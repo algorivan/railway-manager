@@ -207,13 +207,13 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Mengajar</span></div>
-"Di menu <strong>Rute → + Relasi</strong>, ikuti <strong>3 langkah</strong> ini secara berurutan:<br>
-1. Pilih <strong>Stasiun Awal (Asal)</strong> lewat kotak pencarian (misal Gambir / Bandung / Surabaya).<br>
-2. Pilih <strong>Stasiun Akhir (Tujuan)</strong> yang sudah terbuka—sistem otomatis menghitung jalur rel, jarak km, dan status <strong>Supply-Demand</strong>."
+"Di menu <strong>Rute → + Relasi</strong>, ayo buka koridor emas perdana <strong>Jakarta – Bandung</strong> mengikuti kotak merah satu per satu:<br>
+1. Pilih <strong>Stasiun Awal: Jakarta Gambir (GMR)</strong>.<br>
+2. Pilih <strong>Stasiun Tujuan: Bandung (BD)</strong> — sistem langsung menghitung jarak, kontur jalur, dan celah <strong>Supply &amp; Demand</strong>."
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
-"3. Isi kolom <strong>Nama Perjalanan</strong> dengan nama KA yang ikonik dan mudah dikenali di papan jadwal stasiun—contoh: <strong>KA Parahyangan</strong>, <strong>KA Brantas Ekspres</strong>, atau <strong>KA Penataran</strong>—lalu klik <strong>Buka Relasi</strong>!"
+"3. Amati kartu <strong>Karakteristik Relasi</strong> &amp; <strong>Supply–Demand</strong>, lalu ketik nama layanan yang ikonik (contoh: <strong>KA Parahyangan Perdana</strong>) dan klik <strong>Resmikan Relasi Baru</strong>!"
 </div>
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
@@ -272,17 +272,18 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Mengajar</span></div>
-"Di tab <strong>Rute → Jadwal (24H)</strong>, atur <strong>4 elemen jadwal secara berurutan</strong>:<br>
-1. <strong>Stasiun Pemberhentian:</strong> centang/lepas stasiun antara. Melewati stasiun kecil membuat kereta <em>Ekspres</em> lebih cepat; berhenti di semua stasiun cocok untuk <em>KA Lokal</em>."
+"Di tab <strong>Rute → Jadwal (24H)</strong>, susun jadwal <strong>Jakarta – Bandung 2× PP (Pagi &amp; Sore PP)</strong> sendiri mengikuti kotak panduan merah satu per satu sampai meraih <strong>Nilai A</strong>:<br>
+1. <strong>Stasiun Pemberhentian:</strong> pilih pola Ekspres/Antarkota sesuai kebutuhan.<br>
+2. <strong>Berangkat Pagi:</strong> geser slider <em>Berangkat</em> ke jam puncak pagi (<strong>06:00–08:30 WIB</strong>)."
 </div>
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
-"2. <strong>Jam Berangkat Pertama:</strong> geser dari 04:30 ke jam ramai (mis. <strong>06:00–09:00 WIB</strong>).<br>
-3. <strong>Turnaround (Putar Balik):</strong> beri jeda aman minimal <strong>30–40 menit</strong> di stasiun ujung untuk langsir lokomotif &amp; bersih kabin agar tidak telat berantai!"
+"3. <strong>Kembali &amp; Jeda Langsir:</strong> geser slider <em>Kembali</em> agar jeda langsir di Bandung aman minimal <strong>25–40 menit</strong> untuk putar lokomotif &amp; bersih kabin.<br>
+4. <strong>Frekuensi 2× PP:</strong> geser <em>Frekuensi / Hari</em> ke <strong>2× PP</strong> agar melayani perjalanan <strong>Pagi &amp; Sore PP</strong>."
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
-"4. <strong>Trip PP/hari &amp; Headway:</strong> atur jumlah pulang-pergi dan jarak antar keberangkatan (fleksibel <strong>30 mnt – 16 jam</strong>) sambil memantau garis <strong style='color:#184a8c'>biru (pergi)</strong> &amp; <strong style='color:#d9381e'>merah (balik)</strong>. Klik <strong>Simpan Jadwal</strong> untuk cairkan hibah <strong>+Rp 12 Miliar</strong>!"
+"5. <strong>Headway (Jarak KA):</strong> atur jarak keberangkatan pagi→sore sekitar <strong>7–9 jam</strong> agar bebas bentrok, 1 armada cukup, dan <strong>NILAI GAPEKA = A</strong>! Lalu cek tarif dan klik <strong>Simpan Jadwal</strong> (+Rp 12 M)!"
 </div>
 </div>
 

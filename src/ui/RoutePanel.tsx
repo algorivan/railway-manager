@@ -87,7 +87,7 @@ export function RoutePanel() {
   );
   // Step-by-step Red Box spotlight walkthrough inside Route & Timetable tabs during tutorial
   const [newRouteRedStep, setNewRouteRedStep] = useState<1 | 2 | 3 | 4 | 5>(1);
-  const [schedRedStep, setSchedRedStep] = useState<1 | 2 | 3>(1);
+  const [schedRedStep, setSchedRedStep] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
 
   const [tab, setTab] = useState<'routes' | 'timetable' | 'new' | 'network'>(() => {
     if (!game) return 'routes';
@@ -706,7 +706,7 @@ export function RoutePanel() {
                                       style={{ padding: '2px 7px', fontSize: 9.5 }}
                                       onClick={() => {
                                         sfx.click();
-                                        setSchedRedStep(3);
+                                        setSchedRedStep(6);
                                         setTab('timetable');
                                       }}
                                     >
@@ -1087,12 +1087,15 @@ export function RoutePanel() {
                         {isStep4 && (
                           <div className="tutorial-red-guide-bar">
                             <span>
-                              <strong>Panduan GAPEKA {schedRedStep}/3:</strong>{' '}
-                              {schedRedStep === 1 && 'Pilih Stasiun Pemberhentian (Ekspres / Antarkota / Lokal)'}
-                              {schedRedStep === 2 && 'Atur Jam Berangkat, Frekuensi PP, Headway & Cek Tarif'}
-                              {schedRedStep === 3 && 'Tinjau Grafik & klik Simpan Jadwal GAPEKA'}
+                              <strong>Panduan Jadwal {schedRedStep}/6:</strong>{' '}
+                              {schedRedStep === 1 && '1. Pilih Stasiun Pemberhentian (Ekspres / Antarkota / Lokal)'}
+                              {schedRedStep === 2 && `2. Geser slider Berangkat (${origCode}) ke jam pagi 06:00–08:30 WIB`}
+                              {schedRedStep === 3 && `3. Geser slider Kembali (${destCode}) agar jeda langsir aman ≥ 25 mnt`}
+                              {schedRedStep === 4 && '4. Geser Frekuensi ke 2× PP (keberangkatan Pagi & Sore PP)'}
+                              {schedRedStep === 5 && `5. Atur Headway Pagi–Sore (7–9 jam) hingga NILAI = A (saat ini: ${analysis.grade})`}
+                              {schedRedStep === 6 && '6. Nilai A tercapai! Tinjau grafik lalu klik Simpan GAPEKA (+Rp 12 M)'}
                             </span>
-                            <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <div style={{ display: 'inline-flex', gap: 4, flexShrink: 0 }}>
                               {schedRedStep > 1 && (
                                 <button
                                   type="button"
@@ -1100,20 +1103,20 @@ export function RoutePanel() {
                                   style={{ padding: '2px 7px', fontSize: 9.5 }}
                                   onClick={() => {
                                     sfx.click();
-                                    setSchedRedStep((prev) => Math.max(1, prev - 1) as 1 | 2 | 3);
+                                    setSchedRedStep((prev) => Math.max(1, prev - 1) as 1 | 2 | 3 | 4 | 5 | 6);
                                   }}
                                 >
                                   ←
                                 </button>
                               )}
-                              {schedRedStep < 3 && (
+                              {schedRedStep < 6 && (
                                 <button
                                   type="button"
                                   className="game-btn primary"
                                   style={{ padding: '2px 8px', fontSize: 9.5 }}
                                   onClick={() => {
                                     sfx.click();
-                                    setSchedRedStep((prev) => Math.min(3, prev + 1) as 1 | 2 | 3);
+                                    setSchedRedStep((prev) => Math.min(6, prev + 1) as 1 | 2 | 3 | 4 | 5 | 6);
                                   }}
                                 >
                                   Lanjut →
@@ -1317,34 +1320,8 @@ export function RoutePanel() {
                             );
                           })()}
 
-                        {/* Quick GAPEKA Presets + Schedule Controls */}
-                        <div
-                          className={isStep4 && schedRedStep === 2 ? 'tutorial-red-box' : undefined}
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 8,
-                            padding: isStep4 && schedRedStep === 2 ? 6 : 0,
-                          }}
-                        >
-                          {isStep4 && schedRedStep === 2 && (
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <span className="tutorial-red-tag">2. Jadwal, Frekuensi & Tarif</span>
-                              <button
-                                type="button"
-                                className="game-btn"
-                                style={{ padding: '2px 7px', fontSize: 9.5 }}
-                                onClick={() => {
-                                  sfx.click();
-                                  setExpandedFareRouteId(activeSchedRoute.id);
-                                  setTab('routes');
-                                }}
-                              >
-                                Cek Tarif Tiket →
-                              </button>
-                            </div>
-                          )}
-
+                        {/* Quick GAPEKA Presets + Individual Red-Boxed Schedule Controls */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                           {/* Quick GAPEKA Presets */}
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
                             <button
@@ -1374,8 +1351,14 @@ export function RoutePanel() {
                           </div>
 
                           {/* Controls: Outbound Departure, Return Departure (supports crossing 24:00 -> H+1!), Frequency, Headway */}
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                            <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                          <div className="responsive-2col-grid">
+                            <div
+                              className={isStep4 && schedRedStep === 2 ? 'tutorial-red-box' : undefined}
+                              style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}
+                            >
+                              {isStep4 && schedRedStep === 2 && (
+                                <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>2. Berangkat Pagi (06:00–08:30)</span>
+                              )}
                               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
                                 <strong>Berangkat ({origCode})</strong>
                                 <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
@@ -1396,7 +1379,6 @@ export function RoutePanel() {
                                     15,
                                     currentSched.returnDepartureMin - (currentSched.firstDepartureMin + oneWayMin)
                                   );
-                                  // Allow return departure to extend naturally past 24:00 (H+1 overnight trains!)
                                   const nextRet = nextDep + oneWayMin + keepTurnaround;
                                   setDraftSched({
                                     ...currentSched,
@@ -1404,6 +1386,9 @@ export function RoutePanel() {
                                     firstDepartureMin: nextDep,
                                     returnDepartureMin: Math.round(nextRet / 15) * 15,
                                   });
+                                  if (isStep4 && schedRedStep === 2 && nextDep >= 360 && nextDep <= 510) {
+                                    setSchedRedStep(3);
+                                  }
                                 }}
                               />
                               <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
@@ -1415,7 +1400,13 @@ export function RoutePanel() {
                               </div>
                             </div>
 
-                            <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                            <div
+                              className={isStep4 && schedRedStep === 3 ? 'tutorial-red-box' : undefined}
+                              style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}
+                            >
+                              {isStep4 && schedRedStep === 3 && (
+                                <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>3. Jeda Langsir ≥ 25 mnt</span>
+                              )}
                               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
                                 <strong>Kembali ({destCode})</strong>
                                 <span className="mono" style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
@@ -1431,11 +1422,16 @@ export function RoutePanel() {
                                 value={Math.max(minReturnMin, currentSched.returnDepartureMin)}
                                 onChange={(e) => {
                                   sfx.sliderTick();
+                                  const nextRetVal = Number(e.target.value);
                                   setDraftSched({
                                     ...currentSched,
                                     customTripBlocks: undefined,
-                                    returnDepartureMin: Number(e.target.value),
+                                    returnDepartureMin: nextRetVal,
                                   });
+                                  const newTurn = nextRetVal - (currentSched.firstDepartureMin + oneWayMin);
+                                  if (isStep4 && schedRedStep === 3 && newTurn >= 25 && newTurn <= 120) {
+                                    setSchedRedStep(4);
+                                  }
                                 }}
                               />
                               <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
@@ -1447,8 +1443,14 @@ export function RoutePanel() {
                             </div>
                           </div>
 
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                            <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                          <div className="responsive-2col-grid">
+                            <div
+                              className={isStep4 && schedRedStep === 4 ? 'tutorial-red-box' : undefined}
+                              style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}
+                            >
+                              {isStep4 && schedRedStep === 4 && (
+                                <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>4. Pilih 2× PP (Pagi & Sore)</span>
+                              )}
                               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
                                 <strong>Frekuensi / Hari</strong>
                                 <span className="mono" style={{ fontWeight: 800 }}>
@@ -1475,6 +1477,9 @@ export function RoutePanel() {
                                     tripsPerDay: freq,
                                     headwayMin: Math.max(bounds.min, Math.min(bounds.max, roundedCycle)),
                                   });
+                                  if (isStep4 && schedRedStep === 4 && freq >= 2) {
+                                    setSchedRedStep(5);
+                                  }
                                 }}
                               />
                               <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
@@ -1499,7 +1504,27 @@ export function RoutePanel() {
                                       ? `${hwH} jam`
                                       : `${hwM} mnt`;
                               return (
-                            <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                            <div
+                              className={isStep4 && schedRedStep === 5 ? 'tutorial-red-box' : undefined}
+                              style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}
+                            >
+                              {isStep4 && schedRedStep === 5 && (
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4, marginBottom: 4, flexWrap: 'wrap' }}>
+                                  <span className="tutorial-red-tag">5. Headway → Nilai A</span>
+                                  <button
+                                    type="button"
+                                    className="game-btn"
+                                    style={{ padding: '1px 6px', fontSize: 9 }}
+                                    onClick={() => {
+                                      sfx.click();
+                                      setExpandedFareRouteId(activeSchedRoute.id);
+                                      setTab('routes');
+                                    }}
+                                  >
+                                    Tarif →
+                                  </button>
+                                </div>
+                              )}
                               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
                                 <strong>Headway (Jarak KA)</strong>
                                 <span className="mono" style={{ fontWeight: 800 }}>
@@ -1516,11 +1541,17 @@ export function RoutePanel() {
                                 value={clampedHw}
                                 onChange={(e) => {
                                   sfx.sliderTick();
-                                  setDraftSched({
+                                  const nextHw = Number(e.target.value);
+                                  const nextDraft = {
                                     ...currentSched,
                                     customTripBlocks: undefined,
-                                    headwayMin: Number(e.target.value),
-                                  });
+                                    headwayMin: nextHw,
+                                  };
+                                  setDraftSched(nextDraft);
+                                  if (isStep4 && schedRedStep === 5) {
+                                    const nextChecks = getGapekaTutorialChecks(game, activeSchedRoute, nextDraft, currentStops);
+                                    if (nextChecks.allMet) setSchedRedStep(6);
+                                  }
                                 }}
                               />
                               <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
@@ -1858,7 +1889,7 @@ export function RoutePanel() {
                         <button
                           type="button"
                           className={`game-btn primary ${
-                            isStep4 && (schedRedStep === 3 || tutChecks.allMet)
+                            isStep4 && (schedRedStep === 6 || tutChecks.allMet)
                               ? 'tutorial-red-box'
                               : ''
                           }`}
@@ -1867,8 +1898,8 @@ export function RoutePanel() {
                         >
                           <Save size={14} />{' '}
                           {isStep4 && !tutChecks.allMet
-                            ? `Syarat (${tutChecks.completedCount}/3)`
-                            : 'Simpan GAPEKA'}
+                            ? `Syarat (${tutChecks.completedCount}/3) · Nilai ${analysis.grade}`
+                            : 'Simpan GAPEKA (Nilai A ✓)'}
                         </button>
                       </div>
                     </>
@@ -1885,9 +1916,13 @@ export function RoutePanel() {
                   <span className="tutorial-red-tag">PANDUAN {newRouteRedStep}/5</span>
                   <span style={{ flex: 1 }}>
                     {newRouteRedStep === 1
-                      ? 'Pilih Stasiun Awal perjalanan'
+                      ? game.company.startingHub === 'east'
+                        ? 'Pilih Stasiun Awal: Surabaya Gubeng (SGU)'
+                        : 'Pilih Stasiun Awal: Jakarta Gambir (GMR)'
                       : newRouteRedStep === 2
-                        ? 'Pilih Stasiun Tujuan akhir'
+                        ? game.company.startingHub === 'east'
+                          ? 'Pilih Stasiun Tujuan: Malang (ML)'
+                          : 'Pilih Stasiun Tujuan: Bandung (BD)'
                         : newRouteRedStep === 3
                           ? 'Kenali Karakteristik Relasi (Jarak, Jalur Ganda, Efisiensi)'
                           : newRouteRedStep === 4

@@ -38,6 +38,7 @@ export function DepotFuelPanel() {
   const buyRollingStockToInventory = useGameStore((s) => s.buyRollingStockToInventory);
 
   const [tab, setTab] = useState<'fuel' | 'inventory'>('fuel');
+  const [fuelRedStep, setFuelRedStep] = useState<1 | 2>(1);
   const [targetTrainBySpec, setTargetTrainBySpec] = useState<Record<string, string>>({});
   const [newRescueDepotId, setNewRescueDepotId] = useState('');
 
@@ -127,7 +128,32 @@ export function DepotFuelPanel() {
         <div className="panel-body">
           {tab === 'fuel' ? (
             <>
-          <div className="game-card highlight">
+          {game.tutorialStep === 5 && (
+            <div className="tutorial-red-guide-bar">
+              <span>
+                <strong>Panduan Isi BBM {fuelRedStep}/2:</strong>{' '}
+                {fuelRedStep === 1
+                  ? '1. Pantau grafik Harga Solar Industri di bawah (hijau = murah, merah = mahal)'
+                  : '2. Klik tombol Penuhkan (kotak merah) untuk mengisi tangki solar depo!'}
+              </span>
+              <button
+                type="button"
+                className="game-btn primary"
+                style={{ padding: '2px 8px', fontSize: 9.5, flexShrink: 0 }}
+                onClick={() => {
+                  sfx.click();
+                  setFuelRedStep((s) => (s === 1 ? 2 : 1));
+                }}
+              >
+                {fuelRedStep === 1 ? 'Lanjut →' : '← Harga'}
+              </button>
+            </div>
+          )}
+
+          <div className={`game-card highlight${game.tutorialStep === 5 && fuelRedStep === 2 ? ' tutorial-red-box' : ''}`}>
+            {game.tutorialStep === 5 && fuelRedStep === 2 && (
+              <span className="tutorial-red-tag">2. Isi Tangki Solar Depo</span>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 12, fontWeight: 800 }}>STOK TANGKI SOLAR DEPO</span>
               <span
@@ -167,7 +193,7 @@ export function DepotFuelPanel() {
                     key={idx}
                     type="button"
                     className={`game-btn ${idx === 2 ? 'primary' : ''} ${
-                      game.tutorialStep === 5 && idx === 2 ? 'tutorial-highlight' : ''
+                      game.tutorialStep === 5 && idx === 2 ? 'tutorial-red-box' : ''
                     }`}
                     style={{ flex: 1 }}
                     disabled={buyAmt <= 0 || game.cash < cost}
@@ -184,7 +210,10 @@ export function DepotFuelPanel() {
             </div>
           </div>
 
-          <div className="game-card">
+          <div className={`game-card${game.tutorialStep === 5 && fuelRedStep === 1 ? ' tutorial-red-box' : ''}`}>
+            {game.tutorialStep === 5 && fuelRedStep === 1 && (
+              <span className="tutorial-red-tag">1. Pantau Grafik Harga Solar</span>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 12, fontWeight: 800 }}>HARGA SOLAR INDUSTRI</span>
               <span className="mono" style={{ fontSize: 15, fontWeight: 800, color: priceStatus.color }}>

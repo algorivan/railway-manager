@@ -309,15 +309,15 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
   3: {
     step: 3,
     sceneId: 'Act2_01_Buka_Relasi',
-    objective: '3/10 · Atur Stasiun & Nama Perjalanan',
+    objective: '3/10 · Buat Relasi Jakarta – Bandung',
     guidedChecklist:
-      '3/10 · Buat Relasi: Pilih Stasiun Awal → Pilih Stasiun Akhir → Cek Supply-Demand → Isi Nama Perjalanan KA → Buka Relasi',
+      '3/10 · Buat Relasi: Pilih Jakarta Gambir (GMR) → Bandung (BD) → Cek Karakteristik & Supply-Demand → Nama KA → Resmikan',
     primaryCtaLabel: 'Buka + Relasi',
     openPanel: 'routes',
     routeTab: 'new',
     agreeReply: {
       id: 's3_agree',
-      text: 'Siap Rania! Buka + Relasi untuk atur stasiun awal–akhir & nama KA.',
+      text: 'Siap Rania! Buka + Relasi untuk buat rute Jakarta – Bandung.',
       hint: 'Setuju · Buka + Relasi',
       kind: 'main',
     },
@@ -332,21 +332,21 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
   4: {
     step: 4,
     sceneId: 'Act3_01_Gapeka_Intro',
-    objective: '4/10 · Atur Jadwal GAPEKA Terpadu',
+    objective: '4/10 · Susun Jadwal 2× PP Pagi–Sore (Nilai A)',
     guidedChecklist:
-      '4/10 · Jadwal Terpadu: Atur Stasiun Berhenti → Jam Berangkat Pagi → Turnaround ≥30m → Trip & Headway → Simpan (+Rp 12 M)',
+      '4/10 · Jadwal Sendiri: Stasiun Stop → Berangkat Pagi → Langsir ≥25m → Frekuensi 2× PP → Headway Pagi–Sore (Nilai A) → Simpan',
     primaryCtaLabel: 'Buka Jadwal 24H',
     openPanel: 'routes',
     routeTab: 'timetable',
     agreeReply: {
       id: 's4_agree',
-      text: 'Paham urutannya! Buka Jadwal (24H) untuk atur GAPEKA sekarang.',
+      text: 'Siap! Buka Jadwal (24H) untuk menyusun jadwal 2× PP pagi–sore sampai Nilai A.',
       hint: 'Setuju · Buka Jadwal 24H',
       kind: 'main',
     },
     helpReply: {
       id: 's4_help',
-      text: 'Masih bingung—cara baca grafik garis GAPEKA, Headway & kebutuhan KA?',
+      text: 'Masih bingung—cara atur keberangkatan, langsir, frekuensi 2× PP & headway hingga Nilai A?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act3_DeepDive_Gapeka',

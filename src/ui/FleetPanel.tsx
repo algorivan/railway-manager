@@ -237,6 +237,16 @@ export function FleetPanel() {
         <div className="panel-body">
           {tab === 'list' ? (
             <div className="card-grid">
+              {(game.tutorialStep === 6 || game.tutorialStep === 10) && (
+                <div className="tutorial-red-guide-bar">
+                  <span className="tutorial-red-tag">TUGASKAN KA</span>
+                  <span style={{ flex: 1 }}>
+                    {!assignDraft?.routeId
+                      ? '1. Pilih relasi perjalanan (mis. Jakarta – Bandung) pada dropdown di kotak merah'
+                      : '2. Periksa slot keberangkatan lalu klik tombol Setujui (kotak merah) untuk memberangkatkan KA!'}
+                  </span>
+                </div>
+              )}
               {/* Smart Idle Rotation Recommendation Placeholder */}
               {trains.length > 0 &&
                 (() => {
@@ -957,38 +967,44 @@ export function FleetPanel() {
                                 setAssignDraft(null);
                               };
 
+                              const isTutAssignTarget =
+                                (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId;
                               return (
                                 <>
-                                  <SearchableSelect
-                                    className={(game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId && !evalDraft.hasChanges ? 'tutorial-highlight' : ''}
-                                    style={{ marginTop: 4 }}
-                                    value={evalDraft.effectiveRouteId}
-                                    disabled={!m.isValid}
-                                    placeholder="— Parkir di Depo —"
-                                    searchPlaceholder="Cari relasi atau stasiun..."
-                                    options={[
-                                      { value: '', label: '— Parkir di Depo —', sublabel: 'Hentikan dinas sementara' },
-                                      ...routes.map((r) => ({
-                                        value: r.id,
-                                        label: r.name,
-                                        sublabel: `${r.stationIds[0]}↔${r.stationIds[r.stationIds.length - 1]} • ${r.totalDistanceKm} km`,
-                                      })),
-                                      {
-                                        value: '__NEW_ROUTE__',
-                                        label: '➕ Buat Relasi Baru...',
-                                        sublabel: 'Buka perancang relasi baru',
-                                        badge: 'BARU',
-                                      },
-                                    ]}
-                                    onChange={(val) => {
-                                      if (val === '__NEW_ROUTE__') {
-                                        openNewRouteBuilder(rosteredIds.length > 0 ? t.id : null);
-                                        return;
-                                      }
-                                      sfx.click();
-                                      setAssignDraft(draftSelectRoute(t, val));
-                                    }}
-                                  />
+                                  <div className={isTutAssignTarget && !evalDraft.hasChanges ? 'tutorial-red-box' : undefined} style={{ padding: isTutAssignTarget && !evalDraft.hasChanges ? 5 : 0 }}>
+                                    {isTutAssignTarget && !evalDraft.hasChanges && (
+                                      <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>1. Pilih Relasi Dinas</span>
+                                    )}
+                                    <SearchableSelect
+                                      style={{ marginTop: 4 }}
+                                      value={evalDraft.effectiveRouteId}
+                                      disabled={!m.isValid}
+                                      placeholder="— Parkir di Depo —"
+                                      searchPlaceholder="Cari relasi atau stasiun..."
+                                      options={[
+                                        { value: '', label: '— Parkir di Depo —', sublabel: 'Hentikan dinas sementara' },
+                                        ...routes.map((r) => ({
+                                          value: r.id,
+                                          label: r.name,
+                                          sublabel: `${r.stationIds[0]}↔${r.stationIds[r.stationIds.length - 1]} • ${r.totalDistanceKm} km`,
+                                        })),
+                                        {
+                                          value: '__NEW_ROUTE__',
+                                          label: '➕ Buat Relasi Baru...',
+                                          sublabel: 'Buka perancang relasi baru',
+                                          badge: 'BARU',
+                                        },
+                                      ]}
+                                      onChange={(val) => {
+                                        if (val === '__NEW_ROUTE__') {
+                                          openNewRouteBuilder(rosteredIds.length > 0 ? t.id : null);
+                                          return;
+                                        }
+                                        sfx.click();
+                                        setAssignDraft(draftSelectRoute(t, val));
+                                      }}
+                                    />
+                                  </div>
 
                                   {isActiveOnLine && (
                                     <div
@@ -1048,7 +1064,13 @@ export function FleetPanel() {
                                     const dispatchMode = evalDraft.effectiveDispatchMode;
                                     const pinnedSet = new Set(evalDraft.effectivePinnedSlotIds);
                                     return (
-                                    <div style={{ marginTop: 6 }}>
+                                    <div
+                                      className={isTutAssignTarget && evalDraft.hasChanges ? 'tutorial-red-box' : undefined}
+                                      style={{ marginTop: 6, padding: isTutAssignTarget && evalDraft.hasChanges ? 6 : 0 }}
+                                    >
+                                      {isTutAssignTarget && evalDraft.hasChanges && (
+                                        <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>2. Cek Slot Jam Berangkat</span>
+                                      )}
                                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
                                         <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--muted)' }}>
                                           SLOT KEBERANGKATAN
@@ -1198,7 +1220,7 @@ export function FleetPanel() {
                                         </button>
                                         <button
                                           type="button"
-                                          className={`game-btn success${(game.tutorialStep === 6 || game.tutorialStep === 10) && evalDraft.canApprove ? ' tutorial-highlight' : ''}`}
+                                          className={`game-btn success${isTutAssignTarget && evalDraft.canApprove ? ' tutorial-red-box' : ''}`}
                                           style={{ padding: '4px 10px', fontSize: 9.5 }}
                                           disabled={!m.isValid || !evalDraft.canApprove}
                                           onClick={applyAssignDraft}

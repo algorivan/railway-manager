@@ -97,10 +97,18 @@ export function MissionPsoPanel({ initialTab = 'career' }: { initialTab?: 'caree
 
           {tab === 'pso' && (
             <div className="card-grid">
+              {game.tutorialStep === 8 && (
+                <div className="tutorial-red-guide-bar">
+                  <span className="tutorial-red-tag">KONTRAK PSO</span>
+                  <span style={{ flex: 1 }}>
+                    Klik tombol Terima pada Kontrak Ekspansi (kotak merah) untuk mencairkan modal +Rp 25 M!
+                  </span>
+                </div>
+              )}
               {Object.values(game.psoContracts).map((c) => {
                 const isHighlightTutorial = game.tutorialStep === 8 && c.id === 'PSO_EKSPANSI_PERDANA';
                 return (
-                  <div key={c.id} className={`game-card ${c.active || isHighlightTutorial ? 'highlight' : ''}`}>
+                  <div key={c.id} className={`game-card ${c.active || isHighlightTutorial ? 'highlight' : ''} ${isHighlightTutorial ? 'tutorial-red-box' : ''}`}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800 }}>
                         <FileText size={14} color="var(--cobalt)" />
@@ -179,7 +187,7 @@ export function MissionPsoPanel({ initialTab = 'career' }: { initialTab?: 'caree
                     ) : (
                       <button
                         type="button"
-                        className={`game-btn success ${isHighlightTutorial ? 'tutorial-highlight' : ''}`}
+                        className={`game-btn success ${isHighlightTutorial ? 'tutorial-red-box' : ''}`}
                         onClick={() => {
                           acceptPsoContract(c.id);
                           if (isHighlightTutorial) setActivePanel('fleet');

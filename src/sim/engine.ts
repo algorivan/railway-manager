@@ -2251,39 +2251,45 @@ export function getGapekaTutorialChecks(
 
   const capturesMorningPeak = sched.firstDepartureMin >= 360 && sched.firstDepartureMin <= 510; // 06:00 - 08:30
   const safeTurnaround = analysis.turnaroundMin >= 25 && analysis.turnaroundMin <= 120;
+  const secondTripStart =
+    sched.tripsPerDay >= 2 ? (sched.firstDepartureMin + sched.headwayMin) % 1440 : -1;
+  const hasAfternoonTrip = secondTripStart >= 780 && secondTripStart <= 1170; // 13:00 - 19:30 (sore)
   const multiTripClean =
     sched.tripsPerDay >= 2 &&
     !analysis.hasCyclicCollision &&
     !analysis.hasHeadwayOverlap &&
-    !analysis.hasTurnaroundViolation;
+    !analysis.hasTurnaroundViolation &&
+    analysis.grade === 'A';
 
   const items: GapekaTutorialCheckItem[] = [
     {
       id: 'morning_peak',
-      label: 'Tangkap Jam Puncak Pagi (06:00–08:30)',
+      label: 'Berangkat Pagi (06:00–08:30 WIB)',
       detail: capturesMorningPeak
-        ? `Berangkat ${formatMinutesHHMM(sched.firstDepartureMin)} memotong zona Puncak Pagi (1,40× penumpang)!`
-        : `Saat ini ${formatMinutesHHMM(sched.firstDepartureMin)} (di luar puncak). Geser "Berangkat" ke 06:00–08:30.`,
+        ? `Berangkat ${formatMinutesHHMM(sched.firstDepartureMin)} WIB memotong Jam Puncak Pagi (1,40× penumpang)!`
+        : `Saat ini ${formatMinutesHHMM(sched.firstDepartureMin)} WIB. Geser slider "Berangkat" ke 06:00–08:30 WIB.`,
       met: capturesMorningPeak,
     },
     {
       id: 'safe_turnaround',
       label: 'Jeda Langsir Terminus Aman (25–120 mnt)',
       detail: safeTurnaround
-        ? `Jeda ${analysis.turnaroundMin} menit — cukup untuk putar lokomotif & pembersihan kabin.`
-        : `Saat ini ${Math.max(0, analysis.turnaroundMin)} menit. Geser "Kembali" agar jeda minimal 25 menit.`,
+        ? `Jeda langsir ${analysis.turnaroundMin} menit — aman untuk putar lokomotif & bersih kabin.`
+        : `Saat ini ${Math.max(0, analysis.turnaroundMin)} menit. Geser slider "Kembali" agar jeda langsir ≥ 25 menit.`,
       met: safeTurnaround,
     },
     {
       id: 'multi_trip_clean',
-      label: 'Frekuensi ≥ 2× PP/Hari & Bebas Bentrok',
+      label: 'Frekuensi 2× PP Pagi–Sore & Nilai A',
       detail: multiTripClean
-        ? `${sched.tripsPerDay}× PP/hari rapi (${analysis.hasOvernightService ? 'termasuk rotasi H+1 aman' : '1 armada cukup, tanpa bentrok'}).`
+        ? `${sched.tripsPerDay}× PP/hari (${hasAfternoonTrip ? 'Pagi–Sore PP' : 'multi-trip'}) tercapai dengan Nilai GAPEKA A!`
         : analysis.hasCyclicCollision
-          ? 'Rotasi lintas hari (H+1) menabrak Trip #1 besok pagi — rapatkan headway atau kurangi trip.'
+          ? 'Rotasi lintas hari (H+1) menabrak Trip #1 besok pagi — rapatkan headway.'
           : analysis.hasHeadwayOverlap
-            ? 'Trip saling bertabrakan — lebarkan Jarak Antar-KA agar 1 armada cukup.'
-            : 'Naikkan Frekuensi minimal ke 2× PP/hari agar daya tarik penumpang naik.',
+            ? 'Jadwal tumpang tindih — lebarkan Headway agar 1 armada cukup tanpa bentrok.'
+            : sched.tripsPerDay < 2
+              ? 'Naikkan slider Frekuensi minimal ke 2× PP/hari (keberangkatan pagi & sore PP).'
+              : `Nilai saat ini ${analysis.grade} — atur Headway (7–9 jam) & Jam Berangkat agar tembus Nilai A!`,
       met: multiTripClean,
     },
   ];
