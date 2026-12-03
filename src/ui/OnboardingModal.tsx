@@ -3,7 +3,7 @@ import { Compass, Gauge, TrainFront } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
 import type { StartingHub, TempoMode } from '../sim/types';
 
-const EMBLEM_COLORS = ['#d9381e', '#184a8c', '#137347', '#b45309', '#141619', '#6d28d9'];
+const EMBLEM_COLORS = ['#ec7d00', '#005a9c', '#2ea44f', '#c81e2b', '#004376', '#6d28d9'];
 
 export function OnboardingModal() {
   const startNewCompany = useGameStore((s) => s.startNewCompany);
@@ -25,7 +25,7 @@ export function OnboardingModal() {
     startNewCompany({
       name: cleanName,
       code: cleanCode,
-      primaryColor: '#184a8c',
+      primaryColor: '#005a9c',
       accentColor,
       tempoMode,
       startingHub,
@@ -36,27 +36,40 @@ export function OnboardingModal() {
   return (
     <div className="onboarding-backdrop">
       <div className="onboarding-card">
+        <div className="onboarding-pass-banner">
+          <span>BOARDING PASS · KONSESI REL JAWA</span>
+          <TrainFront size={18} color="#ffffff" />
+        </div>
+
+        <div className="onboarding-pass-body">
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderBottom: '1.5px solid var(--rule)',
-            paddingBottom: 10,
+            borderBottom: '2px dashed var(--kai-orange)',
+            paddingBottom: 12,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
             <div
               className="company-crest"
-              style={{ width: 40, height: 40, fontSize: 15, background: accentColor }}
+              style={{ width: 42, height: 42, fontSize: 15, borderRadius: 12, background: accentColor }}
             >
               {code.toUpperCase().slice(0, 3) || 'NR'}
             </div>
-            <div style={{ fontSize: 19, fontWeight: 800, color: 'var(--ink)', letterSpacing: 1 }}>
-              SEPUR SIMULATOR
+            <div>
+              <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--cobalt)', letterSpacing: '-0.02em', lineHeight: 1.15 }}>
+                SEPUR SIMULATOR
+              </div>
+              <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)', marginTop: 2 }}>
+                Java Railway Management &amp; Dispatch
+              </div>
             </div>
           </div>
-          <TrainFront size={26} color="var(--vermilion)" />
+          <span className="badge-tag mono" style={{ background: 'var(--cobalt-soft)', color: 'var(--cobalt)' }}>
+            KAI EDITION
+          </span>
         </div>
 
         <div className="game-card">
@@ -93,9 +106,10 @@ export function OnboardingModal() {
                     style={{
                       width: 24,
                       height: 24,
-                      borderRadius: 2,
+                      borderRadius: 999,
                       background: c,
-                      border: accentColor === c ? '2.5px solid var(--ink)' : '1px solid var(--rule-soft)',
+                      border: accentColor === c ? '2.5px solid var(--cobalt)' : '1.5px solid var(--rule-soft)',
+                      boxShadow: accentColor === c ? '0 0 0 2px #ffffff inset' : undefined,
                       cursor: 'pointer',
                     }}
                   />
@@ -169,6 +183,7 @@ export function OnboardingModal() {
         >
           Mulai Operasi Konsesi
         </button>
+        </div>
       </div>
     </div>
   );

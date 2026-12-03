@@ -1,17 +1,21 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BatteryFull,
+  Bell,
   Check,
   CheckCheck,
+  ChevronLeft,
+  ChevronRight,
   FastForward,
   HelpCircle,
-  LayoutGrid,
   MessageCircle,
-  Minus,
+  Radio,
   SendHorizontal,
   Signal,
-  Smartphone,
   Sparkles,
+  TrainFront,
+  Volume2,
+  VolumeX,
   Wifi,
   X,
 } from 'lucide-react';
@@ -96,8 +100,6 @@ function turnsToHistoryMessages(
 
 export function NarrativeCommsBar() {
   const game = useGameStore((s) => s.game);
-  const activePanel = useGameStore((s) => s.activePanel);
-  const hasDrawerOpen = useGameStore((s) => Boolean(s.selectedTrainId || s.selectedStationId));
   const dialogueSceneOverride = useGameStore((s) => s.dialogueSceneOverride);
   const dialogueTurnIndex = useGameStore((s) => s.dialogueTurnIndex);
   const dialogueMinimized = useGameStore((s) => s.dialogueMinimized);
@@ -121,8 +123,13 @@ export function NarrativeCommsBar() {
   const resolveScenarioChoice = useGameStore((s) => s.resolveScenarioChoice);
   const dismissScenario = useGameStore((s) => s.dismissScenario);
   const closeScenarioOutcome = useGameStore((s) => s.closeScenarioOutcome);
+  const muted = useGameStore((s) => s.muted);
+  const toggleMute = useGameStore((s) => s.toggleMute);
 
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const [quickShadeOpen, setQuickShadeOpen] = useState(false);
+  const firstNewTurnRef = useRef<HTMLDivElement | null>(null);
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const lastPositionedSceneRef = useRef<string>('');
   const tutorialStep = game?.tutorialStep ?? 'done';
   const activeStoryBeat = game?.activeStoryBeat ?? null;
   const activeScenarioId = game?.activeScenarioId ?? null;
@@ -229,13 +236,12 @@ export function NarrativeCommsBar() {
   const effectivePhoneApp: PhoneAppId = phoneApp ?? (hasUrgentChat ? 'chat' : 'home');
   const safeTurnIndex = Math.max(0, Math.min(dialogueTurnIndex, Math.max(0, turns.length - 1)));
   const isLastTurn = turns.length === 0 || safeTurnIndex >= turns.length - 1;
+  const isCollapsed = dialogueMinimized;
   const isChatVisible =
     Boolean(game) &&
     hasUrgentChat &&
     effectivePhoneApp === 'chat' &&
-    activePanel === null &&
-    !dialogueMinimized &&
-    !hasDrawerOpen;
+    !isCollapsed;
 
   // Natural staggered chat message arrival (typing indicator -> next bubble)
   useEffect(() => {
@@ -246,11 +252,17 @@ export function NarrativeCommsBar() {
     return () => window.clearTimeout(timer);
   }, [isChatVisible, isLastTurn, safeTurnIndex, turns.length, nextDialogueTurn]);
 
-  // Keep newest chat message & reply options scrolled into view
+  // Position scroll cleanly at the FIRST message of a newly arrived chat scene (NEVER auto-scroll to bottom!)
   useEffect(() => {
-    if (!isChatVisible) return;
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [isChatVisible, safeTurnIndex, chatHistory.length, activeSceneKey]);
+    if (!isChatVisible || !activeSceneKey) return;
+    if (lastPositionedSceneRef.current === activeSceneKey) return;
+    lastPositionedSceneRef.current = activeSceneKey;
+    if (chatHistory.length === 0) {
+      if (messagesScrollRef.current) messagesScrollRef.current.scrollTop = 0;
+    } else {
+      firstNewTurnRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }
+  }, [isChatVisible, activeSceneKey, chatHistory.length]);
 
   if (!game) return null;
 
@@ -259,131 +271,6 @@ export function NarrativeCommsBar() {
   const activeTsrCount = (game.speedRestrictions ?? []).filter(
     (r) => r.expiresAtSimSec > game.simTimeSec
   ).length;
-
-  // Compact top objective strip when a full modal panel is open (if urgent tutorial/chat active)
-  if (activePanel !== null) {
-    if (!hasUrgentChat) return null;
-    return (
-      <div className="am4-tutorial-mini-strip">
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          <Sparkles size={13} color="#ffffff" style={{ flexShrink: 0 }} />
-          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 700 }}>
-            {stepBinding ? stepBinding.guidedChecklist : headerBadge}
-          </span>
-        </span>
-        {stepBinding ? (
-          <button
-            type="button"
-            className="am4-mini-skip"
-            onClick={() => {
-              sfx.click();
-              skipTutorial();
-            }}
-          >
-            Lewati
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="am4-mini-skip"
-            onClick={() => {
-              if (activeDynamicOutcomeScene) closeScenarioOutcome(false);
-              else if (activeDynamicScene) dismissScenario();
-              else if (activeProScene) closePostTutorialDialogue();
-              else dismissStoryBeat();
-            }}
-          >
-            Tutup
-          </button>
-        )}
-      </div>
-    );
-  }
-
-  // When a side drawer is open during active tutorial/scenario -> keep guided strip at top
-  if (hasDrawerOpen && hasUrgentChat && !dialogueMinimized) {
-    return (
-      <div className="am4-tutorial-mini-strip">
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          <Sparkles size={13} color="#ffffff" style={{ flexShrink: 0 }} />
-          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 700 }}>
-            {stepBinding ? stepBinding.guidedChecklist : headerBadge}
-          </span>
-        </span>
-        {stepBinding ? (
-          <button
-            type="button"
-            className="am4-mini-skip"
-            onClick={() => {
-              sfx.click();
-              skipTutorial();
-            }}
-          >
-            Lewati
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="am4-mini-skip"
-            onClick={() => {
-              if (activeDynamicOutcomeScene) closeScenarioOutcome(false);
-              else if (activeDynamicScene) dismissScenario();
-              else if (activeProScene) closePostTutorialDialogue();
-              else dismissStoryBeat();
-            }}
-          >
-            Tutup
-          </button>
-        )}
-      </div>
-    );
-  }
-
-  // Always-available floating collapsible bottom-left Smartphone Pill
-  if (dialogueMinimized || hasDrawerOpen) {
-    return (
-      <div className="phone-minimized-dock">
-        <button
-          type="button"
-          className="phone-minimized-pill"
-          aria-label={hasUrgentChat ? 'Buka SepurChat' : 'Buka Menu Ponsel SepurOS'}
-          onClick={() => {
-            if (!hasUrgentChat && effectivePhoneApp === 'chat') {
-              setPhoneApp?.('home');
-            }
-            setDialogueMinimized(false);
-          }}
-        >
-          <span className="phone-mini-icon">
-            <Smartphone size={15} />
-          </span>
-          <span className="phone-mini-copy">
-            <strong>{hasUrgentChat ? 'SepurChat · Grup Direksi' : 'SepurOS · Ponsel'}</strong>
-            <small>
-              {hasUrgentChat
-                ? stepBinding
-                  ? stepBinding.objective
-                  : headerBadge
-                : activeTsrCount > 0
-                  ? `${activeTsrCount} TASPAT · StasiunDB · Radar`
-                  : 'Menu · StasiunDB · Radar'}
-            </small>
-          </span>
-          <span className={`phone-mini-badge${hasUrgentChat ? '' : ' neutral'}`}>
-            {hasUrgentChat ? (
-              <>
-                <MessageCircle size={12} /> Buka
-              </>
-            ) : (
-              <>
-                <LayoutGrid size={12} /> Menu
-              </>
-            )}
-          </span>
-        </button>
-      </div>
-    );
-  }
 
   const visibleTurns = turns.slice(0, safeTurnIndex + 1);
   const typingTurn = !isLastTurn ? turns[safeTurnIndex + 1] : null;
@@ -482,24 +369,177 @@ export function NarrativeCommsBar() {
 
   return (
     <aside
-      className="phone-chat-shell"
+      className={`phone-chat-shell${isCollapsed ? ' collapsed' : ''}`}
       role="region"
-      aria-label="SepurChat — Panduan Tutorial"
+      aria-label="SepurOS — Ponsel Direksi"
     >
+      {/* Side-edge slide toggle handle: right arrow '>' to expand when slid off left, left arrow '<' to collapse */}
+      <button
+        type="button"
+        className={`phone-slide-handle${hasUrgentChat || activeTsrCount > 0 ? ' has-alert' : ''}`}
+        aria-label={isCollapsed ? 'Buka layar ponsel' : 'Geser ponsel ke samping'}
+        title={isCollapsed ? 'Buka ponsel' : 'Geser ke samping'}
+        aria-expanded={!isCollapsed}
+        onClick={() => {
+          if (isCollapsed) {
+            if (!hasUrgentChat && effectivePhoneApp === 'chat') {
+              setPhoneApp?.('home');
+            }
+            setDialogueMinimized(false);
+          } else {
+            setDialogueMinimized(true);
+          }
+        }}
+      >
+        {isCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={16} />}
+        {(hasUrgentChat || activeTsrCount > 0) && isCollapsed && (
+          <span className="phone-handle-dot" aria-hidden="true" />
+        )}
+      </button>
+
       <div className="phone-bezel">
+        {/* Samsung Galaxy Side Volume & Power Keys */}
+        <span className="phone-side-key vol" aria-hidden="true" />
+        <span className="phone-side-key pwr" aria-hidden="true" />
+
         {/* Slim Samsung-Style Punch-Hole Front Camera */}
         <div className="phone-punch-hole" aria-hidden="true" />
 
-        <div className="phone-screen">
-          {/* Phone Status Bar */}
-          <div className="phone-status-bar mono">
-            <span>{timeLabel} WIB</span>
+        <div className={`phone-screen${effectivePhoneApp === 'home' || quickShadeOpen ? ' is-oneui-dark' : ''}`}>
+          {/* Samsung One UI Status Bar (tap to pull down Quick Panel & Notifications) */}
+          <button
+            type="button"
+            className="phone-status-bar mono"
+            aria-label="Panel Cepat One UI"
+            title="Panel Cepat & Notifikasi One UI"
+            onClick={() => setQuickShadeOpen((prev) => !prev)}
+          >
+            <span>{timeLabel}</span>
             <span className="phone-status-icons">
-              <Signal size={11} />
-              <Wifi size={11} />
+              <Wifi size={10.5} />
+              <Signal size={10.5} />
+              <span className="oneui-bat-pct">100%</span>
               <BatteryFull size={12} />
             </span>
-          </div>
+          </button>
+
+          {/* Samsung One UI Quick Panel & Notification Shade Overlay */}
+          {quickShadeOpen && (
+            <div className="oneui-quick-shade" role="dialog" aria-label="Panel Cepat One UI">
+              <div className="oneui-shade-head">
+                <strong className="mono">{timeLabel}</strong>
+                <span>Hari {clock.day} · WIB</span>
+                <button
+                  type="button"
+                  className="oneui-shade-close"
+                  aria-label="Tutup Panel Cepat"
+                  onClick={() => setQuickShadeOpen(false)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              <div className="oneui-quick-tiles">
+                <button
+                  type="button"
+                  className={`oneui-qtile${!muted ? ' on' : ''}`}
+                  onClick={() => toggleMute?.()}
+                >
+                  <span className="oneui-qtile-circle">
+                    {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                  </span>
+                  <span>{muted ? 'Senyap' : 'Suara'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="oneui-qtile on"
+                  onClick={() => {
+                    setQuickShadeOpen(false);
+                    setPhoneApp?.('radar');
+                  }}
+                >
+                  <span className="oneui-qtile-circle">
+                    <Radio size={15} />
+                  </span>
+                  <span>Radar KA</span>
+                </button>
+                <button
+                  type="button"
+                  className="oneui-qtile"
+                  onClick={() => {
+                    setQuickShadeOpen(false);
+                    openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
+                  }}
+                >
+                  <span className="oneui-qtile-circle">
+                    <Sparkles size={15} />
+                  </span>
+                  <span>Panduan</span>
+                </button>
+                <button
+                  type="button"
+                  className="oneui-qtile"
+                  onClick={() => {
+                    setQuickShadeOpen(false);
+                    openPanelWithRouteTab('missions');
+                  }}
+                >
+                  <span className="oneui-qtile-circle">
+                    <TrainFront size={15} />
+                  </span>
+                  <span>Misi</span>
+                </button>
+              </div>
+
+              <div className="oneui-notif-stack">
+                <button
+                  type="button"
+                  className="oneui-notif-card"
+                  onClick={() => {
+                    setQuickShadeOpen(false);
+                    setPhoneApp?.('chat');
+                  }}
+                >
+                  <span className="oneui-notif-ico green">
+                    <MessageCircle size={13} />
+                  </span>
+                  <div className="oneui-notif-body">
+                    <div>
+                      <strong>SepurChat</strong>
+                      <span className="mono">{timeLabel}</span>
+                    </div>
+                    <p>
+                      {hasUrgentChat
+                        ? stepBinding?.objective ?? headerBadge
+                        : 'Grup Direksi Operasi siap menerima laporan'}
+                    </p>
+                  </div>
+                </button>
+
+                {activeTsrCount > 0 && (
+                  <button
+                    type="button"
+                    className="oneui-notif-card"
+                    onClick={() => {
+                      setQuickShadeOpen(false);
+                      setPhoneApp?.('taspat');
+                    }}
+                  >
+                    <span className="oneui-notif-ico amber">
+                      <Bell size={13} />
+                    </span>
+                    <div className="oneui-notif-body">
+                      <div>
+                        <strong>TASPAT</strong>
+                        <span className="mono">{activeTsrCount} aktif</span>
+                      </div>
+                      <p>Pembatasan kecepatan operasional sedang berlangsung</p>
+                    </div>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Active App Router inside Smartphone Screen */}
           {effectivePhoneApp === 'home' ? (
@@ -542,40 +582,31 @@ export function NarrativeCommsBar() {
             />
           ) : (
             <>
-              {/* Chat App Header */}
-              <div className="phone-chat-header">
+              {/* WhatsApp-Style Chat Header (NO progress bar!) */}
+              <div className="phone-chat-header wa-header">
+                <button
+                  type="button"
+                  className="phone-wa-back"
+                  title="Menu Utama HP"
+                  aria-label="Menu Utama HP"
+                  onClick={() => setPhoneApp?.('home')}
+                >
+                  <ChevronLeft size={18} />
+                </button>
                 <div className="phone-group-avatars" aria-hidden="true">
-                  <AdvisorPortrait advisor="wibowo" size={30} />
-                  <AdvisorPortrait advisor="hendra" size={30} />
-                  <AdvisorPortrait advisor="rania" size={30} />
+                  <AdvisorPortrait advisor="wibowo" size={28} />
+                  <AdvisorPortrait advisor="hendra" size={28} />
+                  <AdvisorPortrait advisor="rania" size={28} />
                 </div>
                 <div className="phone-chat-title">
                   <strong>Grup Direksi Operasi</strong>
                   <span className={typingMeta ? 'typing' : ''}>
                     {typingMeta
                       ? `${typingMeta.name} sedang mengetik...`
-                      : 'Pak Wibowo, Pak Hendra, Rania · Aktif'}
+                      : 'Pak Wibowo, Pak Hendra, Rania'}
                   </span>
                 </div>
                 <div className="phone-header-actions">
-                  <button
-                    type="button"
-                    className="phone-head-btn"
-                    title="Menu Utama HP"
-                    aria-label="Menu Utama HP"
-                    onClick={() => setPhoneApp?.('home')}
-                  >
-                    <LayoutGrid size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="phone-head-btn"
-                    title="Minimalkan ponsel"
-                    aria-label="Minimalkan dialog"
-                    onClick={() => setDialogueMinimized(true)}
-                  >
-                    <Minus size={14} />
-                  </button>
                   {stepBinding ? (
                     <button
                       type="button"
@@ -607,39 +638,11 @@ export function NarrativeCommsBar() {
                 </div>
               </div>
 
-              {/* Step Objective & 10-Step Progress Strip */}
-              {hasUrgentChat && (
-                <div className="phone-objective-bar">
-                  <div className="phone-objective-row">
-                    <span className="phone-objective-label">{headerBadge}</span>
-                    {turns.length > 1 && (
-                      <span className="mono phone-turn-counter">
-                        {safeTurnIndex + 1}/{turns.length}
-                      </span>
-                    )}
-                  </div>
-                  {stepBinding && typeof game.tutorialStep === 'number' && (
-                    <div
-                      className="tutorial-progress-strip"
-                      style={{ marginTop: 4 }}
-                      aria-label={`Progres ${game.tutorialStep}/10`}
-                    >
-                      {Array.from({ length: 10 }, (_, idx) => {
-                        const stepNum = idx + 1;
-                        const cur = game.tutorialStep as number;
-                        const cls = stepNum < cur ? 'done' : stepNum === cur ? 'current' : '';
-                        return <span key={stepNum} className={`tut-seg ${cls}`} />;
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-          {/* Scrollable Chat Message Feed */}
-          <div className="phone-chat-messages">
+          {/* Scrollable WhatsApp Chat Message Feed */}
+          <div className="phone-chat-messages wa-wallpaper" ref={messagesScrollRef}>
             {!hasUrgentChat && chatHistory.length === 0 && (
               <div className="chat-day-divider">
-                <span>Belum ada laporan baru — skenario & pesan direksi akan masuk di sini.</span>
+                <span>Belum ada pesan baru</span>
               </div>
             )}
             {/* Persisted chat history from earlier turns / steps */}
@@ -670,17 +673,13 @@ export function NarrativeCommsBar() {
               return (
                 <div key={msg.id} className="chat-row incoming past">
                   <div className="chat-avatar">
-                    <AdvisorPortrait advisor={msg.sender} size={32} />
+                    <AdvisorPortrait advisor={msg.sender} size={30} />
                   </div>
-                  <div
-                    className="chat-bubble incoming"
-                    style={{ borderLeftColor: advMeta.accent }}
-                  >
+                  <div className="chat-bubble incoming">
                     <div className="chat-sender-row">
                       <strong style={{ color: advMeta.accent === '#38bdf8' ? '#0369a1' : advMeta.accent === '#f59e0b' ? '#b45309' : '#15803d' }}>
                         {advMeta.name}
                       </strong>
-                      <span>{advMeta.role}</span>
                     </div>
                     <p className="chat-bubble-text">
                       <RichDialogueText spans={msg.spans} />
@@ -693,10 +692,12 @@ export function NarrativeCommsBar() {
               );
             })}
 
-            {/* Current Section Divider */}
-            <div className="chat-day-divider">
-              <span>{headerBadge}</span>
-            </div>
+            {/* Current Section Date/Context Pill */}
+            {hasUrgentChat && (
+              <div className="chat-day-divider" ref={firstNewTurnRef}>
+                <span>{headerBadge}</span>
+              </div>
+            )}
 
             {/* Active Scene Revealed Advisor Bubbles */}
             {visibleTurns.map((turn) => {
@@ -710,18 +711,11 @@ export function NarrativeCommsBar() {
               return (
                 <div key={turn.id} className="chat-row incoming">
                   <div className="chat-avatar">
-                    <AdvisorPortrait advisor={turn.speaker} size={34} />
+                    <AdvisorPortrait advisor={turn.speaker} size={30} />
                   </div>
-                  <div
-                    className="chat-bubble incoming"
-                    style={{ borderLeftColor: advMeta.accent }}
-                  >
+                  <div className="chat-bubble incoming">
                     <div className="chat-sender-row">
                       <strong style={{ color: nameColor }}>{advMeta.name}</strong>
-                      <span>
-                        {advMeta.role}
-                        {turn.expression ? ` · ${turn.expression}` : ''}
-                      </span>
                     </div>
                     <p className="chat-bubble-text">
                       <RichDialogueText spans={turn.spans} />
@@ -738,7 +732,7 @@ export function NarrativeCommsBar() {
             {typingTurn && typingMeta && (
               <div className="chat-row incoming">
                 <div className="chat-avatar">
-                  <AdvisorPortrait advisor={typingTurn.speaker} size={34} />
+                  <AdvisorPortrait advisor={typingTurn.speaker} size={30} />
                 </div>
                 <button
                   type="button"
@@ -755,246 +749,220 @@ export function NarrativeCommsBar() {
                 </button>
               </div>
             )}
-
-            <div ref={messagesEndRef} />
           </div>
 
-          {/* Interactive Player Reply Composer */}
-          <div className="phone-reply-composer">
+          {/* WhatsApp-Style Reply Composer — Clean Text Only (NO blue hint descriptions!) */}
+          <div className="phone-reply-composer wa-composer">
             {!isLastTurn ? (
               <button
                 type="button"
                 className="phone-fast-next-btn"
                 onClick={() => nextDialogueTurn(turns.length)}
               >
-                Lanjut pesan berikutnya ({safeTurnIndex + 1}/{turns.length})
+                Pesan berikutnya ({safeTurnIndex + 1}/{turns.length})
               </button>
             ) : activeTutorialScene && stepBinding ? (
-              <>
-                <div className="phone-reply-prompt">Pilih pesan balasan Anda:</div>
-                <div className="phone-reply-list">
-                  {tutorialReplies.map((reply) => (
-                    <button
-                      key={reply.id}
-                      type="button"
-                      className={`phone-reply-chip ${reply.kind === 'question' ? 'question' : 'main'}`}
-                      onClick={() => handleTutorialReplyClick(reply)}
-                    >
-                      <span className="phone-reply-icon">
-                        {reply.kind === 'question' ? (
-                          <HelpCircle size={15} />
-                        ) : (
-                          <SendHorizontal size={14} />
-                        )}
-                      </span>
-                      <span className="phone-reply-body">
-                        <span className="phone-reply-text">{reply.text}</span>
-                        {reply.hint && <span className="phone-reply-hint">{reply.hint}</span>}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : activeDynamicOutcomeScene ? (
-              <>
-                <div className="phone-reply-prompt">Langkah selanjutnya:</div>
-                <div className="phone-reply-list">
-                  {scenarioOutcomeOpenTarget?.panel && (
-                    <button
-                      type="button"
-                      className="phone-reply-chip main"
-                      onClick={() => {
-                        appendChatMessages([
-                          ...turnsToHistoryMessages(turns, activeSceneKey, timeLabel),
-                          makePlayerMessage('Siap, saya langsung buka menunya sekarang!', timeLabel),
-                        ]);
-                        closeScenarioOutcome(true);
-                      }}
-                    >
-                      <span className="phone-reply-icon">
+              <div className="phone-reply-list">
+                {tutorialReplies.map((reply) => (
+                  <button
+                    key={reply.id}
+                    type="button"
+                    className={`phone-reply-chip ${reply.kind === 'question' ? 'question' : 'main'}`}
+                    onClick={() => handleTutorialReplyClick(reply)}
+                  >
+                    <span className="phone-reply-body">
+                      <span className="phone-reply-text">{reply.text}</span>
+                    </span>
+                    <span className="phone-reply-icon">
+                      {reply.kind === 'question' ? (
+                        <HelpCircle size={14} />
+                      ) : (
                         <SendHorizontal size={14} />
-                      </span>
-                      <span className="phone-reply-body">
-                        <span className="phone-reply-text">Siap, saya langsung buka menunya sekarang!</span>
-                        <span className="phone-reply-hint">Buka panel terkait</span>
-                      </span>
-                    </button>
-                  )}
+                      )}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : activeDynamicOutcomeScene ? (
+              <div className="phone-reply-list">
+                {scenarioOutcomeOpenTarget?.panel && (
                   <button
                     type="button"
-                    className={`phone-reply-chip ${scenarioOutcomeOpenTarget?.panel ? 'question' : 'main'}`}
+                    className="phone-reply-chip main"
                     onClick={() => {
                       appendChatMessages([
                         ...turnsToHistoryMessages(turns, activeSceneKey, timeLabel),
-                        makePlayerMessage('Oke tim, terima kasih laporannya!', timeLabel),
+                        makePlayerMessage('Siap, saya langsung buka menunya sekarang!', timeLabel),
                       ]);
-                      closeScenarioOutcome(false);
+                      closeScenarioOutcome(true);
                     }}
                   >
-                    <span className="phone-reply-icon">
-                      <Check size={15} />
-                    </span>
                     <span className="phone-reply-body">
-                      <span className="phone-reply-text">Oke tim, terima kasih laporannya!</span>
-                      <span className="phone-reply-hint">Tutup & lanjut operasi</span>
+                      <span className="phone-reply-text">Siap, saya langsung buka menunya sekarang!</span>
+                    </span>
+                    <span className="phone-reply-icon">
+                      <SendHorizontal size={14} />
                     </span>
                   </button>
-                </div>
-              </>
+                )}
+                <button
+                  type="button"
+                  className={`phone-reply-chip ${scenarioOutcomeOpenTarget?.panel ? 'question' : 'main'}`}
+                  onClick={() => {
+                    appendChatMessages([
+                      ...turnsToHistoryMessages(turns, activeSceneKey, timeLabel),
+                      makePlayerMessage('Oke tim, terima kasih laporannya!', timeLabel),
+                    ]);
+                    closeScenarioOutcome(false);
+                  }}
+                >
+                  <span className="phone-reply-body">
+                    <span className="phone-reply-text">Oke tim, terima kasih laporannya!</span>
+                  </span>
+                  <span className="phone-reply-icon">
+                    <Check size={14} />
+                  </span>
+                </button>
+              </div>
             ) : activeDynamicScene && activeDynamicDef ? (
-              <>
-                <div className="phone-reply-prompt">Pilih keputusan Anda:</div>
-                <div className="phone-reply-list">
-                  {activeDynamicScene.choices.map((ch, idx) => {
-                    const eff =
-                      activeDynamicDef.choiceEffects.find(
-                        (e) => e.outcomeSceneId === ch.targetSceneId
-                      ) ?? activeDynamicDef.choiceEffects[idx];
-                    return (
-                      <button
-                        key={ch.targetSceneId}
-                        type="button"
-                        className={`phone-reply-chip ${idx === 0 ? 'main' : 'question'}`}
-                        onClick={() => {
-                          appendChatMessages([
-                            ...turnsToHistoryMessages(turns, activeSceneKey, timeLabel),
-                            makePlayerMessage(ch.label, timeLabel),
-                          ]);
-                          resolveScenarioChoice(
-                            activeDynamicDef.id,
-                            eff?.outcomeSceneId ?? ch.targetSceneId,
-                            eff?.openPanel ?? null,
-                            eff?.routeTab ?? null
-                          );
-                        }}
-                      >
-                        <span className="phone-reply-icon">
-                          <SendHorizontal size={14} />
-                        </span>
-                        <span className="phone-reply-body">
-                          <span className="phone-reply-text">{ch.label}</span>
-                          {eff?.effectHint && (
-                            <span className="phone-reply-hint">{eff.effectHint}</span>
-                          )}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            ) : activeProScene ? (
-              <>
-                <div className="phone-reply-prompt">Pilih topik atau mulai bermain:</div>
-                <div className="phone-reply-list">
-                  {activeProScene.id === 'Ending_Tutorial_Lulus' ? (
-                    <>
-                      <button
-                        type="button"
-                        className="phone-reply-chip main"
-                        onClick={() =>
-                          handleProChoiceClick(
-                            'Terima kasih tim! Siap memimpin jaringan kereta Jawa!',
-                            '__CLOSE__'
-                          )
-                        }
-                      >
-                        <span className="phone-reply-icon">
-                          <Check size={15} />
-                        </span>
-                        <span className="phone-reply-body">
-                          <span className="phone-reply-text">
-                            Terima kasih tim! Siap memimpin jaringan kereta Jawa!
-                          </span>
-                          <span className="phone-reply-hint">Mulai Operasi Bebas</span>
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="phone-reply-chip question"
-                        onClick={() =>
-                          handleProChoiceClick(
-                            'Sebentar, saya mau cek lagi daftar mekanik pro.',
-                            POST_TUTORIAL_PRO_HUB_SCENE_ID
-                          )
-                        }
-                      >
-                        <span className="phone-reply-icon">
-                          <HelpCircle size={15} />
-                        </span>
-                        <span className="phone-reply-body">
-                          <span className="phone-reply-text">
-                            Sebentar, saya mau cek lagi daftar mekanik pro.
-                          </span>
-                        </span>
-                      </button>
-                    </>
-                  ) : (
-                    activeProScene.choices
-                      .filter((c) => Boolean(TUTORIAL_DIALOGUE_SCENES[c.targetSceneId]))
-                      .map((ch) => {
-                        const isFinish = ch.targetSceneId === 'Ending_Tutorial_Lulus';
-                        return (
-                          <button
-                            key={ch.targetSceneId}
-                            type="button"
-                            className={`phone-reply-chip ${isFinish ? 'main' : 'question'}`}
-                            onClick={() => handleProChoiceClick(ch.label, ch.targetSceneId)}
-                          >
-                            <span className="phone-reply-icon">
-                              {isFinish ? <SendHorizontal size={14} /> : <HelpCircle size={15} />}
-                            </span>
-                            <span className="phone-reply-body">
-                              <span className="phone-reply-text">{ch.label}</span>
-                            </span>
-                          </button>
+              <div className="phone-reply-list">
+                {activeDynamicScene.choices.map((ch, idx) => {
+                  const eff =
+                    activeDynamicDef.choiceEffects.find(
+                      (e) => e.outcomeSceneId === ch.targetSceneId
+                    ) ?? activeDynamicDef.choiceEffects[idx];
+                  return (
+                    <button
+                      key={ch.targetSceneId}
+                      type="button"
+                      className={`phone-reply-chip ${idx === 0 ? 'main' : 'question'}`}
+                      onClick={() => {
+                        appendChatMessages([
+                          ...turnsToHistoryMessages(turns, activeSceneKey, timeLabel),
+                          makePlayerMessage(ch.label, timeLabel),
+                        ]);
+                        resolveScenarioChoice(
+                          activeDynamicDef.id,
+                          eff?.outcomeSceneId ?? ch.targetSceneId,
+                          eff?.openPanel ?? null,
+                          eff?.routeTab ?? null
                         );
-                      })
-                  )}
-                </div>
-              </>
-            ) : activeStoryBeatDialogue ? (
-              <>
-                <div className="phone-reply-prompt">Pilih balasan Anda:</div>
-                <div className="phone-reply-list">
-                  {activeStoryBeatDialogue.openPanel && (
+                      }}
+                    >
+                      <span className="phone-reply-body">
+                        <span className="phone-reply-text">{ch.label}</span>
+                      </span>
+                      <span className="phone-reply-icon">
+                        <SendHorizontal size={14} />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : activeProScene ? (
+              <div className="phone-reply-list">
+                {activeProScene.id === 'Ending_Tutorial_Lulus' ? (
+                  <>
                     <button
                       type="button"
                       className="phone-reply-chip main"
                       onClick={() =>
-                        handleStoryBeatReply(
-                          `Oke, saya langsung buka ${activeStoryBeatDialogue.ctaLabel ?? 'menunya'} sekarang!`,
-                          true
+                        handleProChoiceClick(
+                          'Terima kasih tim! Siap memimpin jaringan kereta Jawa!',
+                          '__CLOSE__'
                         )
                       }
                     >
-                      <span className="phone-reply-icon">
-                        <SendHorizontal size={14} />
-                      </span>
                       <span className="phone-reply-body">
                         <span className="phone-reply-text">
-                          Oke, saya langsung buka {activeStoryBeatDialogue.ctaLabel ?? 'menunya'} sekarang!
+                          Terima kasih tim! Siap memimpin jaringan kereta Jawa!
                         </span>
-                        <span className="phone-reply-hint">{activeStoryBeatDialogue.ctaLabel}</span>
+                      </span>
+                      <span className="phone-reply-icon">
+                        <Check size={14} />
                       </span>
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      className="phone-reply-chip question"
+                      onClick={() =>
+                        handleProChoiceClick(
+                          'Sebentar, saya mau cek lagi daftar mekanik pro.',
+                          POST_TUTORIAL_PRO_HUB_SCENE_ID
+                        )
+                      }
+                    >
+                      <span className="phone-reply-body">
+                        <span className="phone-reply-text">
+                          Sebentar, saya mau cek lagi daftar mekanik pro.
+                        </span>
+                      </span>
+                      <span className="phone-reply-icon">
+                        <HelpCircle size={14} />
+                      </span>
+                    </button>
+                  </>
+                ) : (
+                  activeProScene.choices
+                    .filter((c) => Boolean(TUTORIAL_DIALOGUE_SCENES[c.targetSceneId]))
+                    .map((ch) => {
+                      const isFinish = ch.targetSceneId === 'Ending_Tutorial_Lulus';
+                      return (
+                        <button
+                          key={ch.targetSceneId}
+                          type="button"
+                          className={`phone-reply-chip ${isFinish ? 'main' : 'question'}`}
+                          onClick={() => handleProChoiceClick(ch.label, ch.targetSceneId)}
+                        >
+                          <span className="phone-reply-body">
+                            <span className="phone-reply-text">{ch.label}</span>
+                          </span>
+                          <span className="phone-reply-icon">
+                            {isFinish ? <SendHorizontal size={14} /> : <HelpCircle size={14} />}
+                          </span>
+                        </button>
+                      );
+                    })
+                )}
+              </div>
+            ) : activeStoryBeatDialogue ? (
+              <div className="phone-reply-list">
+                {activeStoryBeatDialogue.openPanel && (
                   <button
                     type="button"
-                    className="phone-reply-chip question"
+                    className="phone-reply-chip main"
                     onClick={() =>
-                      handleStoryBeatReply('Siap, terima kasih laporannya tim!', false)
+                      handleStoryBeatReply(
+                        `Oke, saya langsung buka ${activeStoryBeatDialogue.ctaLabel ?? 'menunya'} sekarang!`,
+                        true
+                      )
                     }
                   >
-                    <span className="phone-reply-icon">
-                      <Check size={15} />
-                    </span>
                     <span className="phone-reply-body">
-                      <span className="phone-reply-text">Siap, terima kasih laporannya tim!</span>
-                      <span className="phone-reply-hint">Tutup chat</span>
+                      <span className="phone-reply-text">
+                        Oke, saya langsung buka {activeStoryBeatDialogue.ctaLabel ?? 'menunya'} sekarang!
+                      </span>
+                    </span>
+                    <span className="phone-reply-icon">
+                      <SendHorizontal size={14} />
                     </span>
                   </button>
-                </div>
-              </>
+                )}
+                <button
+                  type="button"
+                  className="phone-reply-chip question"
+                  onClick={() =>
+                    handleStoryBeatReply('Siap, terima kasih laporannya tim!', false)
+                  }
+                >
+                  <span className="phone-reply-body">
+                    <span className="phone-reply-text">Siap, terima kasih laporannya tim!</span>
+                  </span>
+                  <span className="phone-reply-icon">
+                    <Check size={14} />
+                  </span>
+                </button>
+              </div>
             ) : !hasUrgentChat ? (
               <div className="phone-reply-list">
                 <button
@@ -1002,12 +970,11 @@ export function NarrativeCommsBar() {
                   className="phone-reply-chip main"
                   onClick={() => openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID)}
                 >
+                  <span className="phone-reply-body">
+                    <span className="phone-reply-text">Buka Panduan Mekanik Pro</span>
+                  </span>
                   <span className="phone-reply-icon">
                     <Sparkles size={14} />
-                  </span>
-                  <span className="phone-reply-body">
-                    <span className="phone-reply-text">Buka Panduan Mekanik Pro (Act 7)</span>
-                    <span className="phone-reply-hint">Tanya Pak Wibowo, Pak Hendra & Rania</span>
                   </span>
                 </button>
               </div>
@@ -1016,16 +983,51 @@ export function NarrativeCommsBar() {
             </>
           )}
 
-          {/* Clickable Smartphone Home Indicator Bar */}
-          <button
-            type="button"
-            className="phone-home-bar"
-            aria-label="Kembali ke Menu Utama Ponsel"
-            title="Menu Utama Ponsel"
-            onClick={() => setPhoneApp?.('home')}
-          >
-            <span />
-          </button>
+          {/* Authentic Samsung One UI 3-Button Navigation Bar (|||  □  <) */}
+          <nav className="oneui-nav-bar" aria-label="Navigasi Ponsel One UI">
+            <button
+              type="button"
+              className="oneui-nav-btn"
+              aria-label="Panel Cepat One UI"
+              title="Panel Cepat"
+              onClick={() => setQuickShadeOpen((prev) => !prev)}
+            >
+              <span className="oneui-nav-recents" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            </button>
+            <button
+              type="button"
+              className="oneui-nav-btn"
+              aria-label="Kembali ke Menu Utama Ponsel"
+              title="Menu Utama Ponsel"
+              onClick={() => {
+                setQuickShadeOpen(false);
+                setPhoneApp?.('home');
+              }}
+            >
+              <span className="oneui-nav-home" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="oneui-nav-btn"
+              aria-label="Kembali"
+              title="Kembali"
+              onClick={() => {
+                if (quickShadeOpen) {
+                  setQuickShadeOpen(false);
+                } else if (effectivePhoneApp !== 'home') {
+                  setPhoneApp?.('home');
+                } else {
+                  setDialogueMinimized(true);
+                }
+              }}
+            >
+              <ChevronLeft size={15} strokeWidth={2.2} />
+            </button>
+          </nav>
         </div>
       </div>
     </aside>

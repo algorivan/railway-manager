@@ -68,15 +68,18 @@ function bindMockStore(storeObj: Record<string, unknown>) {
 }
 
 describe('NarrativeCommsBar Smartphone Chat UI', () => {
-  it('renders slim Samsung phone UI with typing indicator on Turn 1 and strictly 2 replies (1 Setuju + 1 Tanya) on final turn', () => {
+  it('renders WhatsApp-styled 9:16 phone chat with plain reply chips (no progress bar or blue hints), stays visible alongside open menus, and uses side-slide collapse', () => {
     bindMockStore(makeMockStore({ dialogueTurnIndex: 0 }));
     const turn1Html = renderToStaticMarkup(<NarrativeCommsBar />);
     expect(turn1Html).toContain('phone-chat-shell');
     expect(turn1Html).toContain('phone-punch-hole');
+    expect(turn1Html).toContain('wa-header');
     expect(turn1Html).toContain('Grup Direksi Operasi');
     expect(turn1Html).toContain('Pak Wibowo');
     expect(turn1Html).toContain('Pak Hendra sedang mengetik');
-    expect(turn1Html).toContain('1/3');
+    // No progress bar strip inside WhatsApp chat
+    expect(turn1Html).not.toContain('phone-objective-bar');
+    expect(turn1Html).not.toContain('tutorial-progress-strip');
 
     bindMockStore(makeMockStore({ dialogueTurnIndex: 2 }));
     const turn3Html = renderToStaticMarkup(<NarrativeCommsBar />);
@@ -84,24 +87,26 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     expect(turn3Html).toContain('Pak Wibowo');
     expect(turn3Html).toContain('Pak Hendra');
     expect(turn3Html).toContain('Rania');
-    expect(turn3Html).toContain('3/3');
-    // Strictly 2 reply chips: 1 Setuju + 1 Tanya jika masih bingung
+    // Strictly 2 plain-text reply chips without blue hint descriptions
     const chipCount = (turn3Html.match(/class="phone-reply-chip /g) ?? []).length;
     expect(chipCount).toBe(2);
+    expect(turn3Html).not.toContain('phone-reply-hint');
     expect(turn3Html).toContain(TUTORIAL_STEP_BINDINGS[1].agreeReply.text);
     expect(turn3Html).toContain(TUTORIAL_STEP_BINDINGS[1].helpReply.text);
 
-    // When a navbar panel is open -> collapses into guided micro-checklist top strip
-    bindMockStore(makeMockStore({ activePanel: 'fleet' }));
-    const compactHtml = renderToStaticMarkup(<NarrativeCommsBar />);
-    expect(compactHtml).toContain('am4-tutorial-mini-strip');
-    expect(compactHtml).toContain(TUTORIAL_STEP_BINDINGS[1].guidedChecklist);
+    // When a navbar panel is open and phone is NOT collapsed -> phone stays visible alongside menu!
+    bindMockStore(makeMockStore({ activePanel: 'fleet', dialogueMinimized: false }));
+    const besidePanelHtml = renderToStaticMarkup(<NarrativeCommsBar />);
+    expect(besidePanelHtml).toContain('phone-chat-shell');
+    expect(besidePanelHtml).not.toContain('phone-chat-shell collapsed');
+    expect(besidePanelHtml).toContain('Grup Direksi Operasi');
 
-    // When minimized without panel -> renders floating phone pill
+    // When collapsed -> slides off left with right-arrow expand handle
     bindMockStore(makeMockStore({ dialogueMinimized: true }));
-    const miniHtml = renderToStaticMarkup(<NarrativeCommsBar />);
-    expect(miniHtml).toContain('phone-minimized-pill');
-    expect(miniHtml).toContain('SepurChat');
+    const collapsedHtml = renderToStaticMarkup(<NarrativeCommsBar />);
+    expect(collapsedHtml).toContain('phone-chat-shell collapsed');
+    expect(collapsedHtml).toContain('phone-slide-handle');
+    expect(collapsedHtml).toContain('Buka layar ponsel');
   });
 
   it('renders Post-Tutorial Act 7 Pro Mechanics Hub choices inside the phone chat', () => {
@@ -119,7 +124,7 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     expect(proHtml).toContain('Reputasi Bintang');
   });
 
-  it('renders a dynamic Twine scenario (#11..#44) with real choice hints inside SepurChat', () => {
+  it('renders a dynamic Twine scenario (#11..#44) with plain choice buttons (no blue hint text) inside SepurChat', () => {
     const base = makeMockStore({ dialogueTurnIndex: 1 });
     base.game = {
       ...base.game,
@@ -131,31 +136,37 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     const scHtml = renderToStaticMarkup(<NarrativeCommsBar />);
     expect(scHtml).toContain('Skenario #11');
     expect(scHtml).toContain('overheat pendingin');
-    expect(scHtml).toContain('-Rp 2 M · Pulihkan Armada · +2 Rep');
+    expect(scHtml).not.toContain('phone-reply-hint');
   });
 
-  it('stays available as a bottom-left floating collapsible phone with SepurOS Home Menu and functional apps (StasiunDB, Radar KA, TASPAT, Demand, Kalkulator)', () => {
-    // 1. Post-tutorial idle & minimized -> renders persistent floating bottom-left SepurOS pill
+  it('stays available with One UI 8 Home Menu (icon + name only), side-slide collapse, and functional apps (StasiunDB, Radar KA, TASPAT, Demand, Kalkulator)', () => {
+    // 1. Post-tutorial idle & collapsed -> slides off-left with right-arrow expand handle
     const idleCollapsed = makeMockStore({ dialogueMinimized: true, phoneApp: 'home' });
     idleCollapsed.game = { ...idleCollapsed.game, tutorialStep: 'done' };
     bindMockStore(idleCollapsed);
-    const pillHtml = renderToStaticMarkup(<NarrativeCommsBar />);
-    expect(pillHtml).toContain('phone-minimized-dock');
-    expect(pillHtml).toContain('SepurOS · Ponsel');
-    expect(pillHtml).toContain('StasiunDB');
+    const collapsedHtml = renderToStaticMarkup(<NarrativeCommsBar />);
+    expect(collapsedHtml).toContain('phone-chat-shell collapsed');
+    expect(collapsedHtml).toContain('phone-slide-handle');
+    expect(collapsedHtml).toContain('Buka layar ponsel');
 
-    // 2. Expanded Home Menu -> shows KPI widget & all 6 functional apps
+    // 2. Expanded Samsung One UI Home Screen -> Clock & Now Brief widgets (NO game stats), 6 squircle apps (icon+name only), & 3-button nav bar
     const homeStore = makeMockStore({ dialogueMinimized: false, phoneApp: 'home' });
     homeStore.game = { ...homeStore.game, tutorialStep: 'done' };
     bindMockStore(homeStore);
     const homeHtml = renderToStaticMarkup(<NarrativeCommsBar />);
-    expect(homeHtml).toContain('Menu Utama Ponsel');
+    expect(homeHtml).toContain('oneui-clock-card');
+    expect(homeHtml).toContain('oneui-brief-pill');
+    expect(homeHtml).toContain('oneui-nav-bar');
+    expect(homeHtml).toContain('phone-app-grid');
+    expect(homeHtml).not.toContain('oneui-kpi-row');
     expect(homeHtml).toContain('SepurChat');
     expect(homeHtml).toContain('StasiunDB');
     expect(homeHtml).toContain('Radar KA');
-    expect(homeHtml).toContain('Info TASPAT');
-    expect(homeHtml).toContain('Radar Demand');
+    expect(homeHtml).toContain('TASPAT');
+    expect(homeHtml).toContain('Demand');
     expect(homeHtml).toContain('Kalkulator');
+    expect(homeHtml).not.toContain('Info TASPAT');
+    expect(homeHtml).not.toContain('Radar Demand');
 
     // 3. StasiunDB app -> renders station search, filters, and Java stations with live dynamic demand
     const stDbStore = makeMockStore({ dialogueMinimized: false, phoneApp: 'stations' });
@@ -167,7 +178,7 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     expect(stDbHtml).toContain('Jakarta Gambir');
     expect(stDbHtml).toContain('Bandung');
 
-    // 4. Info TASPAT & Radar Demand & Kalkulator render cleanly
+    // 4. TASPAT & Demand & Kalkulator render cleanly
     const taspatStore = makeMockStore({ dialogueMinimized: false, phoneApp: 'taspat' });
     taspatStore.game = { ...taspatStore.game, tutorialStep: 'done' };
     bindMockStore(taspatStore);

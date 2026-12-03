@@ -4,7 +4,6 @@ import {
   Building2,
   Calculator,
   ChevronLeft,
-  ChevronRight,
   Fuel,
   Gauge,
   Lock,
@@ -28,6 +27,7 @@ import {
   computeSegmentMaxBendDeg,
   computeTrainLiveTelemetry,
   findShortestUnlockedPath,
+  formatSimClock,
   getSegmentEffectiveSpeedLimit,
 } from '../sim/engine';
 import { POST_TUTORIAL_PRO_HUB_SCENE_ID } from '../sim/tutorialDialogue';
@@ -50,12 +50,11 @@ const CLASS_LABEL: Record<string, string> = {
 
 function PhoneSubAppHeader({
   title,
-  subtitle,
   onBack,
   onMinimize,
 }: {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   onBack: () => void;
   onMinimize: () => void;
 }) {
@@ -68,20 +67,19 @@ function PhoneSubAppHeader({
         title="Menu Utama"
         onClick={onBack}
       >
-        <ChevronLeft size={15} />
+        <ChevronLeft size={16} />
       </button>
       <div className="phone-chat-title">
         <strong>{title}</strong>
-        <span>{subtitle}</span>
       </div>
       <button
         type="button"
         className="phone-header-btn"
-        aria-label="Sembunyikan ponsel"
-        title="Sembunyikan ke kiri bawah"
+        aria-label="Geser ponsel ke samping"
+        title="Geser ke samping"
         onClick={onMinimize}
       >
-        <ChevronRight size={14} style={{ transform: 'rotate(90deg)' }} />
+        <ChevronLeft size={15} />
       </button>
     </div>
   );
@@ -90,21 +88,17 @@ function PhoneSubAppHeader({
 export function PhoneHomeScreen({
   game,
   hasUrgentChat,
-  urgentChatLabel,
   onOpenApp,
-  onMinimize,
 }: {
   game: GameState;
   hasUrgentChat: boolean;
-  urgentChatLabel: string;
+  urgentChatLabel?: string;
   onOpenApp: (app: PhoneAppId) => void;
-  onMinimize: () => void;
+  onMinimize?: () => void;
 }) {
   const openPostTutorialDialogue = useGameStore((s) => s.openPostTutorialDialogue);
   const openPanelWithRouteTab = useGameStore((s) => s.openPanelWithRouteTab);
 
-  const stations = Object.values(game.stations);
-  const unlockedStations = stations.filter((s) => s.unlocked).length;
   const trains = Object.values(game.trainsets);
   const alertTrains = trains.filter(
     (t) => t.status === 'breakdown' || t.status === 'waiting_fuel'
@@ -113,123 +107,100 @@ export function PhoneHomeScreen({
     (r) => r.expiresAtSimSec > game.simTimeSec
   );
   const dayInfo = getSimDayOfWeekInfo(game.simTimeSec);
-  const repAvg = getReputationDemandMultiplier(game.reputation);
+  const clock = formatSimClock(game.simTimeSec);
+  const greetingLabel =
+    clock.hour < 11
+      ? 'Morning brief'
+      : clock.hour < 15
+        ? 'Midday brief'
+        : clock.hour < 19
+          ? 'Evening brief'
+          : 'Night brief';
 
   const apps: Array<{
     id: PhoneAppId;
     label: string;
-    sub: string;
-    color: string;
+    gradient: string;
     badge?: string;
-    badgeTone?: 'danger' | 'warn' | 'good';
+    badgeTone?: 'danger' | 'warn';
     icon: React.ReactNode;
   }> = [
     {
       id: 'chat',
       label: 'SepurChat',
-      sub: hasUrgentChat ? 'Pesan aktif' : 'Grup Direksi',
-      color: '#0f766e',
+      gradient: 'linear-gradient(145deg, #25d366 0%, #128c7e 100%)',
       badge: hasUrgentChat ? '1' : undefined,
       badgeTone: 'danger',
-      icon: <MessageCircle size={19} />,
+      icon: <MessageCircle size={22} />,
     },
     {
       id: 'stations',
       label: 'StasiunDB',
-      sub: `${unlockedStations}/${stations.length} buka`,
-      color: '#184a8c',
-      icon: <Building2 size={19} />,
+      gradient: 'linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%)',
+      icon: <Building2 size={22} />,
     },
     {
       id: 'radar',
       label: 'Radar KA',
-      sub: `${trains.length} armada`,
-      color: '#0369a1',
+      gradient: 'linear-gradient(145deg, #38bdf8 0%, #0284c7 100%)',
       badge: alertTrains > 0 ? String(alertTrains) : undefined,
       badgeTone: 'danger',
-      icon: <Radio size={19} />,
+      icon: <Radio size={22} />,
     },
     {
       id: 'taspat',
-      label: 'Info TASPAT',
-      sub: activeTsrs.length > 0 ? `${activeTsrs.length} aktif` : 'Lintas aman',
-      color: '#b45309',
+      label: 'TASPAT',
+      gradient: 'linear-gradient(145deg, #fbbf24 0%, #ea580c 100%)',
       badge: activeTsrs.length > 0 ? String(activeTsrs.length) : undefined,
       badgeTone: 'warn',
-      icon: <Gauge size={19} />,
+      icon: <Gauge size={22} />,
     },
     {
       id: 'demand',
-      label: 'Radar Demand',
-      sub: `${dayInfo.dayLabel} · ${repAvg.toFixed(2)}×`,
-      color: '#4f46e5',
-      icon: <TrendingUp size={19} />,
+      label: 'Demand',
+      gradient: 'linear-gradient(145deg, #a78bfa 0%, #6d28d9 100%)',
+      icon: <TrendingUp size={22} />,
     },
     {
       id: 'calc',
       label: 'Kalkulator',
-      sub: 'Tarif & BBM',
-      color: '#334155',
-      icon: <Calculator size={19} />,
+      gradient: 'linear-gradient(145deg, #2dd4bf 0%, #0d9488 100%)',
+      icon: <Calculator size={22} />,
     },
   ];
 
   return (
     <div className="phone-home-view">
-      <div className="phone-home-top">
-        <div>
-          <strong className="phone-home-brand">{game.company.name}</strong>
-          <span className="mono phone-home-sub">
-            SepurOS · {dayInfo.dayLabel} · {game.company.code}
-          </span>
+      {/* Samsung One UI 7/8 Top Widget Pair (Clock + Now Brief — Zero Game Stats) */}
+      <div className="oneui-widget-row">
+        <div className="oneui-clock-card">
+          <span className="oneui-clock-sun" aria-hidden="true" />
+          <strong className="mono">{clock.hhmm}</strong>
+          <span>{dayInfo.dayLabel}</span>
+          <small>Hari {clock.day} · WIB</small>
         </div>
-        <button
-          type="button"
-          className="phone-header-btn"
-          aria-label="Sembunyikan ponsel"
-          title="Sembunyikan ke kiri bawah"
-          onClick={onMinimize}
-        >
-          <ChevronRight size={14} style={{ transform: 'rotate(90deg)' }} />
-        </button>
-      </div>
 
-      {/* Live Operations KPI Widget */}
-      <div className="phone-kpi-widget mono">
-        <div>
-          <span>Kas</span>
-          <strong>{formatRupiahCompact(game.cash)}</strong>
-        </div>
-        <div>
-          <span>OTP</span>
-          <strong>{Math.round(game.otpPercent)}%</strong>
-        </div>
-        <div>
-          <span>Rep</span>
-          <strong>{Math.round(game.reputation)}</strong>
-        </div>
-        <div>
-          <span>Relasi</span>
-          <strong>{Object.values(game.routes).filter((r) => r.active).length}</strong>
+        <div className="oneui-brief-stack">
+          <button
+            type="button"
+            className="oneui-brief-pill warm"
+            onClick={() => onOpenApp('chat')}
+          >
+            <small className="mono">{clock.hhmm}</small>
+            <strong>{greetingLabel}</strong>
+          </button>
+          <button
+            type="button"
+            className="oneui-brief-pill glass"
+            onClick={() => openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID)}
+          >
+            <Sparkles size={12} />
+            <strong>{hasUrgentChat ? 'Pesan Baru' : 'Panduan'}</strong>
+          </button>
         </div>
       </div>
 
-      {hasUrgentChat && (
-        <button
-          type="button"
-          className="phone-urgent-banner"
-          onClick={() => onOpenApp('chat')}
-        >
-          <MessageCircle size={14} />
-          <span className="phone-urgent-copy">
-            <strong>SepurChat membutuhkan balasan</strong>
-            <small>{urgentChatLabel}</small>
-          </span>
-          <ChevronRight size={14} />
-        </button>
-      )}
-
-      {/* 2x3 App Grid */}
+      {/* Samsung One UI Squircle App Grid — Icon + Name ONLY */}
       <div className="phone-app-grid" role="navigation" aria-label="Menu Utama Ponsel">
         {apps.map((app) => (
           <button
@@ -238,7 +209,7 @@ export function PhoneHomeScreen({
             className="phone-app-tile"
             onClick={() => onOpenApp(app.id)}
           >
-            <span className="phone-app-icon" style={{ background: app.color }}>
+            <span className="phone-app-icon" style={{ background: app.gradient }}>
               {app.icon}
               {app.badge && (
                 <span className={`phone-app-badge ${app.badgeTone ?? 'danger'}`}>
@@ -247,29 +218,66 @@ export function PhoneHomeScreen({
               )}
             </span>
             <strong>{app.label}</strong>
-            <small className="mono">{app.sub}</small>
           </button>
         ))}
       </div>
 
-      {/* Quick Utility Footer Shortcuts */}
-      <div className="phone-home-shortcuts">
+      {/* One UI Floating Pill Search Bar */}
+      <button
+        type="button"
+        className="oneui-search-pill"
+        onClick={() => onOpenApp('stations')}
+      >
+        <Search size={13} />
+        <span>Cari</span>
+      </button>
+
+      {/* Samsung One UI 4-Icon Bottom Dock */}
+      <div className="phone-home-dock">
         <button
           type="button"
-          className="phone-shortcut-btn"
-          onClick={() => openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID)}
+          className="phone-dock-icon-btn"
+          aria-label="SepurChat"
+          title="SepurChat"
+          onClick={() => onOpenApp('chat')}
         >
-          <Sparkles size={12} /> Panduan Pro
+          <span className="phone-dock-squircle" style={{ background: 'linear-gradient(145deg, #25d366 0%, #128c7e 100%)' }}>
+            <MessageCircle size={18} />
+            {hasUrgentChat && <span className="phone-app-badge danger">1</span>}
+          </span>
         </button>
         <button
           type="button"
-          className="phone-shortcut-btn"
-          onClick={() => {
-            onMinimize();
-            openPanelWithRouteTab('missions');
-          }}
+          className="phone-dock-icon-btn"
+          aria-label="StasiunDB"
+          title="StasiunDB"
+          onClick={() => onOpenApp('stations')}
         >
-          <TrainFront size={12} /> Misi & PSO
+          <span className="phone-dock-squircle" style={{ background: 'linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%)' }}>
+            <Building2 size={18} />
+          </span>
+        </button>
+        <button
+          type="button"
+          className="phone-dock-icon-btn"
+          aria-label="Panduan"
+          title="Panduan"
+          onClick={() => openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID)}
+        >
+          <span className="phone-dock-squircle" style={{ background: 'linear-gradient(145deg, #f59e0b 0%, #d97706 100%)' }}>
+            <Sparkles size={18} />
+          </span>
+        </button>
+        <button
+          type="button"
+          className="phone-dock-icon-btn"
+          aria-label="Misi"
+          title="Misi"
+          onClick={() => openPanelWithRouteTab('missions')}
+        >
+          <span className="phone-dock-squircle" style={{ background: 'linear-gradient(145deg, #0070ba 0%, #004e8c 100%)' }}>
+            <TrainFront size={18} />
+          </span>
         </button>
       </div>
     </div>

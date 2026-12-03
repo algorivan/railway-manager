@@ -107,7 +107,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
   const hourTicks = [0, 3, 6, 9, 12, 15, 18, 21, 24];
 
   const turnStroke = analysis.hasTurnaroundViolation
-    ? '#d9381e'
+    ? '#ec7d00'
     : analysis.turnaroundMin < 25
       ? '#b45309'
       : '#137347';
@@ -252,7 +252,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                 textAnchor="end"
                 fontSize={isEndpoint ? '8.5' : sp.isStop ? '7.8' : '6.8'}
                 fontWeight={isEndpoint ? '800' : sp.isStop ? '700' : '500'}
-                fill={isEndpoint ? '#141619' : sp.isStop ? '#184a8c' : '#94a3b8'}
+                fill={isEndpoint ? '#141619' : sp.isStop ? '#005a9c' : '#94a3b8'}
                 fontFamily="JetBrains Mono, monospace"
               >
                 {sp.isStop ? sp.code : `${sp.code}·`}
@@ -293,7 +293,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                     y1={p.y1}
                     x2={xOf(p.t2)}
                     y2={p.y2}
-                    stroke="#184a8c"
+                    stroke="#005a9c"
                     strokeWidth={2.2}
                     strokeDasharray={p.isNextDay ? '5,2' : undefined}
                   >
@@ -304,7 +304,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                   </line>
                   {p.isNextDay && p.t1 === 0 && (
                     <g>
-                      <rect x={padL + 2} y={Math.max(padT + 2, p.y1 - 6)} width={16} height={10} fill="#184a8c" rx={1.5} />
+                      <rect x={padL + 2} y={Math.max(padT + 2, p.y1 - 6)} width={16} height={10} fill="#005a9c" rx={1.5} />
                       <text
                         x={padL + 10}
                         y={Math.max(padT + 9.5, p.y1 + 1.5)}
@@ -320,7 +320,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                   )}
                 </g>
               ))}
-              <circle cx={xOf(outStartMod)} cy={yOrigin} r={2.8} fill="#184a8c" />
+              <circle cx={xOf(outStartMod)} cy={yOrigin} r={2.8} fill="#005a9c" />
 
               {/* Terminus Turnaround / Jeda Langsir horizontal bar */}
               {turnPieces.map((p, idx) => (
@@ -346,7 +346,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                     y1={p.y1}
                     x2={xOf(p.t2)}
                     y2={p.y2}
-                    stroke="#d9381e"
+                    stroke="#ec7d00"
                     strokeWidth={2.2}
                     strokeDasharray={p.isNextDay ? '5,2' : undefined}
                   >
@@ -357,7 +357,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                   </line>
                   {p.isNextDay && p.t1 === 0 && (
                     <g>
-                      <rect x={padL + 2} y={Math.min(yTerminus - 12, Math.max(padT + 2, p.y1 - 6))} width={16} height={10} fill="#d9381e" rx={1.5} />
+                      <rect x={padL + 2} y={Math.min(yTerminus - 12, Math.max(padT + 2, p.y1 - 6))} width={16} height={10} fill="#ec7d00" rx={1.5} />
                       <text
                         x={padL + 10}
                         y={Math.min(yTerminus - 4.5, Math.max(padT + 9.5, p.y1 + 1.5))}
@@ -373,7 +373,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                   )}
                 </g>
               ))}
-              <circle cx={xOf(retStartMod)} cy={yTerminus} r={2.5} fill="#d9381e" />
+              <circle cx={xOf(retStartMod)} cy={yTerminus} r={2.5} fill="#ec7d00" />
 
               {/* Compact Trip Number Tag near midpoint of outbound leg */}
               <rect
@@ -381,7 +381,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                 y={tagY - 7}
                 width={18}
                 height={12}
-                fill="#184a8c"
+                fill="#005a9c"
                 rx={1}
               />
               <text
@@ -410,7 +410,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                 cy={cy}
                 r={c.isSingleTrack ? 5.2 : 3.4}
                 fill={c.isSingleTrack ? '#fef3c7' : '#ffffff'}
-                stroke={c.isSingleTrack ? '#d9381e' : '#184a8c'}
+                stroke={c.isSingleTrack ? '#ec7d00' : '#005a9c'}
                 strokeWidth={1.6}
               >
                 <title>
@@ -425,7 +425,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                   textAnchor="middle"
                   fontSize="7.5"
                   fontWeight="900"
-                  fill="#d9381e"
+                  fill="#ec7d00"
                 >
                   ×
                 </text>
@@ -510,7 +510,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
             const liveY = padT + Math.max(0, Math.min(1, curKm / totalKm)) * plotH;
             const dotFill =
               t.status === 'breakdown' || t.status === 'waiting_fuel'
-                ? '#d9381e'
+                ? '#ec7d00'
                 : t.status === 'waiting_signal'
                   ? '#d97706'
                   : '#137347';
@@ -548,13 +548,13 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
 
       <div className="gapeka-legend-bar">
         <span>
-          <i style={{ background: '#184a8c' }} /> Berangkat (Ganjil)
+          <i style={{ background: '#005a9c' }} /> Berangkat (Ganjil)
         </span>
         <span>
           <i style={{ background: turnStroke }} /> Langsir ({analysis.turnaroundMin}m)
         </span>
         <span>
-          <i style={{ background: '#d9381e' }} /> Kembali (Genap)
+          <i style={{ background: '#ec7d00' }} /> Kembali (Genap)
         </span>
         {analysis.hasOvernightService && (
           <span style={{ color: 'var(--cobalt)', fontWeight: 800 }}>

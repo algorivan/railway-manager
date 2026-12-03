@@ -287,20 +287,20 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
   2: {
     step: 2,
     sceneId: 'Act1_01_Pengenalan_Armada',
-    objective: '2/10 · Rakit Armada (Best Practice)',
+    objective: '2/10 · Rakit Armada Perdana',
     guidedChecklist:
-      '2/10 · Rakit Best Practice: Pilih Loko (CC201/203) → 2–3 Eko + 1 Eks → 1 Makan + 1 Pembangkit → Cek kW & beban → Beli',
+      '2/10 · Pesanan Perdana: Pilih CC 203 → 5× K3 Ekonomi → 2× K1 Eksekutif → 1× M1 Restorasi → 1× P Pembangkit → Beli',
     primaryCtaLabel: 'Buka Armada',
     openPanel: 'fleet',
     agreeReply: {
       id: 's2_agree',
-      text: 'Paham best practice-nya! Buka Armada untuk rakit kereta perdana.',
+      text: 'Siap! Buka menu Armada untuk merakit rangkaian sesuai pesanan.',
       hint: 'Setuju · Buka Armada',
       kind: 'main',
     },
     helpReply: {
       id: 's2_help',
-      text: 'Masih bingung—kenapa wajib Pembangkit & bagaimana soal Inventory?',
+      text: 'Masih bingung—kenapa harus ada gerbong Pembangkit & Restorasi?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act1_DeepDive_Inventory',

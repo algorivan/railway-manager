@@ -142,17 +142,17 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Mengajar</span></div>
-"Di menu <strong>Armada → Rakit</strong>, jangan asal pasang gerbong! Ikuti <strong>3 Best Practice</strong> ini:<br>
-1. Pilih <strong>Lokomotif</strong> sesuai rute: <strong>CC201</strong> irit untuk awal, <strong>CC203</strong> seimbang, <strong>CC206</strong> bertenaga untuk rangkaian panjang.<br>
-2. Wajib pasang <strong>1 Kereta Pembangkit</strong> agar daya listrik AC &amp; lampu seluruh gerbong mencukupi!"
+"Di menu <strong>Armada → Rakit</strong>, kita rakit rangkaian perdana dari kosong tanpa preset sesuai pesanan dinas:<br>
+1. Pilih lokomotif <strong>CC 203</strong> (seimbang &amp; bertenaga untuk 9 kereta).<br>
+2. Pasang <strong>5 gerbong Ekonomi (K3)</strong> dan <strong>2 gerbong Eksekutif (K1)</strong>."
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
-"3. Kombinasikan komposisi penumpang yang seimbang: misal <strong>2–3 Ekonomi</strong> (tulang punggung penumpang), <strong>1 Eksekutif</strong> (margin tiket tinggi), plus <strong>1 Kereta Makan</strong> untuk bonus kepuasan &amp; reputasi!"
+"3. Lengkapi dengan <strong>1 gerbong Restorasi (M1)</strong> untuk layanan makan &amp; reputasi, serta <strong>1 gerbong Pembangkit (P)</strong> agar suplai listrik AC seluruh rangkaian tetap hijau!"
 </div>
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
-"Pastikan indikator <strong>daya listrik (kW)</strong> dan <strong>beban tonase vs daya tarik loko</strong> aman (hijau), beri nama rangkaiannya, lalu klik <strong>Beli &amp; Rakit</strong>!"
+"Ikuti kotak panduan merah satu per satu: <strong>CC 203 + 5 K3 + 2 K1 + 1 M1 + 1 P</strong>. Setelah semua lengkap dan indikator kW serta tonase aman, klik <strong>Beli &amp; Masuk Depo</strong>!"
 </div>
 </div>
 

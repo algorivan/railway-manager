@@ -34,10 +34,11 @@ export function TopBar() {
             {game.company.code}
           </div>
           <span
+            className="company-title"
             style={{
               fontWeight: 800,
               fontSize: 13.5,
-              color: 'var(--ink)',
+              color: '#ffffff',
               textTransform: 'uppercase',
               letterSpacing: 0.4,
               whiteSpace: 'nowrap',

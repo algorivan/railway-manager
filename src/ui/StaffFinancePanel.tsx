@@ -277,7 +277,7 @@ function FinancialPerformanceChart({
                     y={costTop}
                     width={barW}
                     height={costH}
-                    fill="#d9381e"
+                    fill="#c81e2b"
                     opacity={opacity}
                   />
                 </g>
@@ -291,7 +291,7 @@ function FinancialPerformanceChart({
               x2={xFor(safeIdx)}
               y1={padT}
               y2={padT + plotH}
-              stroke="#184a8c"
+              stroke="#005a9c"
               strokeWidth="1"
               strokeDasharray="2 2"
               opacity="0.45"
@@ -302,7 +302,7 @@ function FinancialPerformanceChart({
           {points.length >= 2 && (
             <polyline
               fill="none"
-              stroke="#184a8c"
+              stroke="#005a9c"
               strokeWidth="2.2"
               points={lineCoords}
             />
@@ -318,10 +318,10 @@ function FinancialPerformanceChart({
               metric === 'margin'
                 ? p.marginPct >= 0
                   ? '#137347'
-                  : '#d9381e'
+                  : '#c81e2b'
                 : p.isProjected
                   ? '#ffffff'
-                  : '#184a8c';
+                  : '#005a9c';
             const showLabel = i === 0 || i === n - 1 || i % labelStride === 0;
 
             return (
@@ -343,7 +343,7 @@ function FinancialPerformanceChart({
                   cy={cy}
                   r={isSel ? 4.5 : 3}
                   fill={dotFill}
-                  stroke="#184a8c"
+                  stroke="#005a9c"
                   strokeWidth={isSel ? 2 : 1.5}
                 />
                 {showLabel && (
@@ -353,7 +353,7 @@ function FinancialPerformanceChart({
                     textAnchor="middle"
                     fontSize="8.5"
                     fontWeight={isSel ? '800' : '600'}
-                    fill={isSel ? '#184a8c' : '#58606c'}
+                    fill={isSel ? '#005a9c' : '#58606c'}
                     fontFamily="JetBrains Mono, monospace"
                   >
                     {p.label}
@@ -370,15 +370,15 @@ function FinancialPerformanceChart({
         {metric === 'pnl' ? (
           <>
             <span><i style={{ background: '#137347' }} />Rev</span>
-            <span><i style={{ background: '#d9381e' }} />Cost</span>
-            <span><i style={{ background: '#184a8c' }} />Net</span>
+            <span><i style={{ background: '#c81e2b' }} />Cost</span>
+            <span><i style={{ background: '#005a9c' }} />Net</span>
           </>
         ) : metric === 'cash' ? (
-          <span><i style={{ background: '#184a8c' }} />Saldo Kas</span>
+          <span><i style={{ background: '#005a9c' }} />Saldo Kas</span>
         ) : (
           <>
             <span><i style={{ background: '#137347' }} />Positif</span>
-            <span><i style={{ background: '#d9381e' }} />Negatif</span>
+            <span><i style={{ background: '#c81e2b' }} />Negatif</span>
           </>
         )}
         <span style={{ marginLeft: 'auto', opacity: 0.75 }}>*Live</span>
@@ -563,7 +563,7 @@ export function StaffFinancePanel() {
                     }}
                   >
                     <div style={{ width: `${netFuelPct}%`, background: '#d97706' }} />
-                    <div style={{ width: `${netTacPct}%`, background: '#184a8c' }} />
+                    <div style={{ width: `${netTacPct}%`, background: '#005a9c' }} />
                     <div style={{ width: `${netCrewPct}%`, background: '#0f766e' }} />
                     <div style={{ width: `${netMaintPct}%`, background: '#64748b' }} />
                   </div>
@@ -832,7 +832,7 @@ export function StaffFinancePanel() {
                               }}
                             >
                               <div style={{ width: `${fuelPct}%`, background: '#d97706' }} />
-                              <div style={{ width: `${tacPct}%`, background: '#184a8c' }} />
+                              <div style={{ width: `${tacPct}%`, background: '#005a9c' }} />
                               <div style={{ width: `${crewPct}%`, background: '#0f766e' }} />
                               <div style={{ width: `${maintPct}%`, background: '#64748b' }} />
                             </div>

@@ -85,6 +85,9 @@ export function RoutePanel() {
   const [expandedLocalRouteId, setExpandedLocalRouteId] = useState<string | null>(() =>
     game?.tutorialStep === 10 ? Object.keys(game.routes)[0] ?? null : null
   );
+  // Step-by-step Red Box spotlight walkthrough inside Route & Timetable tabs during tutorial
+  const [newRouteRedStep, setNewRouteRedStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [schedRedStep, setSchedRedStep] = useState<1 | 2 | 3>(1);
 
   const [tab, setTab] = useState<'routes' | 'timetable' | 'new' | 'network'>(() => {
     if (!game) return 'routes';
@@ -689,73 +692,97 @@ export function RoutePanel() {
                             </div>
 
                             {/* Class Fares Header + Tarif Ideal */}
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                              <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                <Tag size={11} /> TARIF UTAMA ({originCode} ↔ {destCode})
-                              </span>
-                              <button
-                                type="button"
-                                className="game-btn"
-                                style={{ padding: '3px 8px', fontSize: 10 }}
-                                onClick={() => {
-                                  sfx.click();
-                                  updateRouteFares(r.id, getRecommendedFares(r.totalDistanceKm));
-                                }}
-                              >
-                                <Wand2 size={11} /> Tarif Ideal
-                              </button>
-                            </div>
-
-                            <div className="card-grid">
-                              {(
-                                [
-                                  ['economy', 'Ekonomi', eco, classPool.perTripEconomy, 20_000, Math.max(250_000, eco.idealFare * 2)],
-                                  ['executive', 'Eksekutif', exec, classPool.perTripExecutive, 45_000, Math.max(550_000, exec.idealFare * 2)],
-                                  ['luxury', 'Luxury', lux, classPool.perTripLuxury, 120_000, Math.max(1_200_000, lux.idealFare * 2)],
-                                ] as const
-                              ).map(([key, label, analysis, poolPax, minF, maxF]) => (
-                                <div
-                                  key={key}
-                                  style={{
-                                    padding: '8px 10px',
-                                    background: 'var(--surface)',
-                                    border: '1px solid var(--rule-soft)',
+                            <div
+                              className={game.tutorialStep === 4 || game.tutorialStep === 10 ? 'tutorial-red-box' : undefined}
+                              style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: game.tutorialStep === 4 || game.tutorialStep === 10 ? 6 : 0 }}
+                            >
+                              {(game.tutorialStep === 4 || game.tutorialStep === 10) && (
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                  <span className="tutorial-red-tag">Atur Tarif & Okupansi Kelas</span>
+                                  {game.tutorialStep === 4 && (
+                                    <button
+                                      type="button"
+                                      className="game-btn primary"
+                                      style={{ padding: '2px 7px', fontSize: 9.5 }}
+                                      onClick={() => {
+                                        sfx.click();
+                                        setSchedRedStep(3);
+                                        setTab('timetable');
+                                      }}
+                                    >
+                                      ← Kembali ke Jadwal
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                  <Tag size={11} /> TARIF UTAMA ({originCode} ↔ {destCode})
+                                </span>
+                                <button
+                                  type="button"
+                                  className="game-btn"
+                                  style={{ padding: '3px 8px', fontSize: 10 }}
+                                  onClick={() => {
+                                    sfx.click();
+                                    updateRouteFares(r.id, getRecommendedFares(r.totalDistanceKm));
                                   }}
                                 >
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-                                    <strong>{label}</strong>
-                                    <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
-                                      {formatRupiahExact(r.fares[key])}
-                                    </span>
-                                  </div>
-                                  <input
-                                    type="range"
-                                    className="game-slider"
-                                    min={minF}
-                                    max={maxF}
-                                    step={5_000}
-                                    value={r.fares[key]}
-                                    onChange={(e) => {
-                                      sfx.sliderTick();
-                                      updateRouteFares(r.id, {
-                                        ...r.fares,
-                                        [key]: Number(e.target.value),
-                                      });
+                                  <Wand2 size={11} /> Tarif Ideal
+                                </button>
+                              </div>
+
+                              <div className="card-grid">
+                                {(
+                                  [
+                                    ['economy', 'Ekonomi', eco, classPool.perTripEconomy, 20_000, Math.max(250_000, eco.idealFare * 2)],
+                                    ['executive', 'Eksekutif', exec, classPool.perTripExecutive, 45_000, Math.max(550_000, exec.idealFare * 2)],
+                                    ['luxury', 'Luxury', lux, classPool.perTripLuxury, 120_000, Math.max(1_200_000, lux.idealFare * 2)],
+                                  ] as const
+                                ).map(([key, label, analysis, poolPax, minF, maxF]) => (
+                                  <div
+                                    key={key}
+                                    style={{
+                                      padding: '8px 10px',
+                                      background: 'var(--surface)',
+                                      border: '1px solid var(--rule-soft)',
                                     }}
-                                  />
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
-                                    <span style={{ color: moodColor(analysis.mood), fontWeight: 800 }}>
-                                      {analysis.moodLabel}
-                                    </span>
-                                    <span className="mono">
-                                      ~{Math.round(poolPax * analysis.loadFactor)} pax • {Math.round(analysis.loadFactor * 100)}%
-                                    </span>
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                      <strong>{label}</strong>
+                                      <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                                        {formatRupiahExact(r.fares[key])}
+                                      </span>
+                                    </div>
+                                    <input
+                                      type="range"
+                                      className="game-slider"
+                                      min={minF}
+                                      max={maxF}
+                                      step={5_000}
+                                      value={r.fares[key]}
+                                      onChange={(e) => {
+                                        sfx.sliderTick();
+                                        updateRouteFares(r.id, {
+                                          ...r.fares,
+                                          [key]: Number(e.target.value),
+                                        });
+                                      }}
+                                    />
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
+                                      <span style={{ color: moodColor(analysis.mood), fontWeight: 800 }}>
+                                        {analysis.moodLabel}
+                                      </span>
+                                      <span className="mono">
+                                        ~{Math.round(poolPax * analysis.loadFactor)} pax • {Math.round(analysis.loadFactor * 100)}%
+                                      </span>
+                                    </div>
+                                    <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 1 }}>
+                                      BEP {formatRupiahExact(analysis.breakEvenPerSeat)} • {analysis.rivalSummary}
+                                    </div>
                                   </div>
-                                  <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 1 }}>
-                                    BEP {formatRupiahExact(analysis.breakEvenPerSeat)} • {analysis.rivalSummary}
-                                  </div>
-                                </div>
-                              ))}
+                                ))}
+                              </div>
                             </div>
 
                             {/* Local Station-to-Station Segment Tariff Sub-Dropdown */}
@@ -1057,8 +1084,48 @@ export function RoutePanel() {
                           />
                         )}
 
+                        {isStep4 && (
+                          <div className="tutorial-red-guide-bar">
+                            <span>
+                              <strong>Panduan GAPEKA {schedRedStep}/3:</strong>{' '}
+                              {schedRedStep === 1 && 'Pilih Stasiun Pemberhentian (Ekspres / Antarkota / Lokal)'}
+                              {schedRedStep === 2 && 'Atur Jam Berangkat, Frekuensi PP, Headway & Cek Tarif'}
+                              {schedRedStep === 3 && 'Tinjau Grafik & klik Simpan Jadwal GAPEKA'}
+                            </span>
+                            <div style={{ display: 'inline-flex', gap: 4 }}>
+                              {schedRedStep > 1 && (
+                                <button
+                                  type="button"
+                                  className="game-btn"
+                                  style={{ padding: '2px 7px', fontSize: 9.5 }}
+                                  onClick={() => {
+                                    sfx.click();
+                                    setSchedRedStep((prev) => Math.max(1, prev - 1) as 1 | 2 | 3);
+                                  }}
+                                >
+                                  ←
+                                </button>
+                              )}
+                              {schedRedStep < 3 && (
+                                <button
+                                  type="button"
+                                  className="game-btn primary"
+                                  style={{ padding: '2px 8px', fontSize: 9.5 }}
+                                  onClick={() => {
+                                    sfx.click();
+                                    setSchedRedStep((prev) => Math.min(3, prev + 1) as 1 | 2 | 3);
+                                  }}
+                                >
+                                  Lanjut →
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
                         {/* INTERACTIVE STOP STATION SELECTOR (Express vs Intercity vs All Local Stops!) */}
                         <div
+                          className={isStep4 && schedRedStep === 1 ? 'tutorial-red-box' : undefined}
                           style={{
                             padding: 8,
                             background: 'var(--paper)',
@@ -1068,6 +1135,9 @@ export function RoutePanel() {
                             gap: 6,
                           }}
                         >
+                          {isStep4 && schedRedStep === 1 && (
+                            <span className="tutorial-red-tag">1. Stasiun Pemberhentian</span>
+                          )}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--ink)' }}>
                               STASIUN PEMBERHENTIAN ({currentStops.length}/{activeSchedRoute.stationIds.length})
@@ -1247,194 +1317,223 @@ export function RoutePanel() {
                             );
                           })()}
 
-                        {/* Quick GAPEKA Presets */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
-                          <button
-                            type="button"
-                            className="game-btn"
-                            style={{ padding: '5px 6px', fontSize: 10 }}
-                            onClick={() => applyPreset('peak_commuter')}
-                          >
-                            Komuter Puncak
-                          </button>
-                          <button
-                            type="button"
-                            className="game-btn"
-                            style={{ padding: '5px 6px', fontSize: 10 }}
-                            onClick={() => applyPreset('balanced')}
-                          >
-                            Seimbang
-                          </button>
-                          <button
-                            type="button"
-                            className="game-btn"
-                            style={{ padding: '5px 6px', fontSize: 10 }}
-                            onClick={() => applyPreset('night_express')}
-                          >
-                            Ekspres Malam
-                          </button>
-                        </div>
-
-                        {/* Controls: Outbound Departure, Return Departure (supports crossing 24:00 -> H+1!), Frequency, Headway */}
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                          <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
-                              <strong>Berangkat ({origCode})</strong>
-                              <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
-                                {formatMinutesHHMM(currentSched.firstDepartureMin)}
-                              </span>
+                        {/* Quick GAPEKA Presets + Schedule Controls */}
+                        <div
+                          className={isStep4 && schedRedStep === 2 ? 'tutorial-red-box' : undefined}
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                            padding: isStep4 && schedRedStep === 2 ? 6 : 0,
+                          }}
+                        >
+                          {isStep4 && schedRedStep === 2 && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span className="tutorial-red-tag">2. Jadwal, Frekuensi & Tarif</span>
+                              <button
+                                type="button"
+                                className="game-btn"
+                                style={{ padding: '2px 7px', fontSize: 9.5 }}
+                                onClick={() => {
+                                  sfx.click();
+                                  setExpandedFareRouteId(activeSchedRoute.id);
+                                  setTab('routes');
+                                }}
+                              >
+                                Cek Tarif Tiket →
+                              </button>
                             </div>
-                            <input
-                              type="range"
-                              className="game-slider"
-                              min={0}
-                              max={1425}
-                              step={15}
-                              value={currentSched.firstDepartureMin}
-                              onChange={(e) => {
-                                sfx.sliderTick();
-                                const nextDep = Number(e.target.value);
-                                const keepTurnaround = Math.max(
-                                  15,
-                                  currentSched.returnDepartureMin - (currentSched.firstDepartureMin + oneWayMin)
-                                );
-                                // Allow return departure to extend naturally past 24:00 (H+1 overnight trains!)
-                                const nextRet = nextDep + oneWayMin + keepTurnaround;
-                                setDraftSched({
-                                  ...currentSched,
-                                  customTripBlocks: undefined,
-                                  firstDepartureMin: nextDep,
-                                  returnDepartureMin: Math.round(nextRet / 15) * 15,
-                                });
-                              }}
-                            />
-                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                              Tiba {destCode}:{' '}
-                              <strong className="mono">
-                                {formatMinutesWithDay(currentSched.firstDepartureMin + oneWayMin)}
-                              </strong>{' '}
-                              (~{oneWayMin} mnt)
+                          )}
+
+                          {/* Quick GAPEKA Presets */}
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '5px 6px', fontSize: 10 }}
+                              onClick={() => applyPreset('peak_commuter')}
+                            >
+                              Komuter Puncak
+                            </button>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '5px 6px', fontSize: 10 }}
+                              onClick={() => applyPreset('balanced')}
+                            >
+                              Seimbang
+                            </button>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '5px 6px', fontSize: 10 }}
+                              onClick={() => applyPreset('night_express')}
+                            >
+                              Ekspres Malam
+                            </button>
+                          </div>
+
+                          {/* Controls: Outbound Departure, Return Departure (supports crossing 24:00 -> H+1!), Frequency, Headway */}
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                            <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                                <strong>Berangkat ({origCode})</strong>
+                                <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                                  {formatMinutesHHMM(currentSched.firstDepartureMin)}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                className="game-slider"
+                                min={0}
+                                max={1425}
+                                step={15}
+                                value={currentSched.firstDepartureMin}
+                                onChange={(e) => {
+                                  sfx.sliderTick();
+                                  const nextDep = Number(e.target.value);
+                                  const keepTurnaround = Math.max(
+                                    15,
+                                    currentSched.returnDepartureMin - (currentSched.firstDepartureMin + oneWayMin)
+                                  );
+                                  // Allow return departure to extend naturally past 24:00 (H+1 overnight trains!)
+                                  const nextRet = nextDep + oneWayMin + keepTurnaround;
+                                  setDraftSched({
+                                    ...currentSched,
+                                    customTripBlocks: undefined,
+                                    firstDepartureMin: nextDep,
+                                    returnDepartureMin: Math.round(nextRet / 15) * 15,
+                                  });
+                                }}
+                              />
+                              <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                Tiba {destCode}:{' '}
+                                <strong className="mono">
+                                  {formatMinutesWithDay(currentSched.firstDepartureMin + oneWayMin)}
+                                </strong>{' '}
+                                (~{oneWayMin} mnt)
+                              </div>
+                            </div>
+
+                            <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                                <strong>Kembali ({destCode})</strong>
+                                <span className="mono" style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
+                                  {formatMinutesWithDay(currentSched.returnDepartureMin)}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                className="game-slider"
+                                min={minReturnMin}
+                                max={Math.min(2865, minReturnMin + 1380)}
+                                step={15}
+                                value={Math.max(minReturnMin, currentSched.returnDepartureMin)}
+                                onChange={(e) => {
+                                  sfx.sliderTick();
+                                  setDraftSched({
+                                    ...currentSched,
+                                    customTripBlocks: undefined,
+                                    returnDepartureMin: Number(e.target.value),
+                                  });
+                                }}
+                              />
+                              <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                Jeda langsir: <strong>{Math.max(0, analysis.turnaroundMin)} mnt</strong>
+                                {currentSched.returnDepartureMin + oneWayMin >= 1440 && (
+                                  <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}> • Lintas Hari (H+1)</span>
+                                )}
+                              </div>
                             </div>
                           </div>
 
-                          <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
-                              <strong>Kembali ({destCode})</strong>
-                              <span className="mono" style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
-                                {formatMinutesWithDay(currentSched.returnDepartureMin)}
-                              </span>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                            <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                                <strong>Frekuensi / Hari</strong>
+                                <span className="mono" style={{ fontWeight: 800 }}>
+                                  {currentSched.tripsPerDay}× PP
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                className="game-slider"
+                                min={1}
+                                max={6}
+                                step={1}
+                                value={currentSched.tripsPerDay}
+                                onChange={(e) => {
+                                  sfx.sliderTick();
+                                  const freq = Number(e.target.value);
+                                  const bounds = getHeadwayBoundsForTrips(freq);
+                                  const curTurn = Math.max(25, analysis.turnaroundMin);
+                                  const minCycle = oneWayMin * 2 + curTurn + 20;
+                                  const roundedCycle = Math.ceil(minCycle / 15) * 15;
+                                  setDraftSched({
+                                    ...currentSched,
+                                    customTripBlocks: undefined,
+                                    tripsPerDay: freq,
+                                    headwayMin: Math.max(bounds.min, Math.min(bounds.max, roundedCycle)),
+                                  });
+                                }}
+                              />
+                              <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                Daya tarik: ×{analysis.frequencyMultiplier}
+                              </div>
                             </div>
-                            <input
-                              type="range"
-                              className="game-slider"
-                              min={minReturnMin}
-                              max={Math.min(2865, minReturnMin + 1380)}
-                              step={15}
-                              value={Math.max(minReturnMin, currentSched.returnDepartureMin)}
-                              onChange={(e) => {
-                                sfx.sliderTick();
-                                setDraftSched({
-                                  ...currentSched,
-                                  customTripBlocks: undefined,
-                                  returnDepartureMin: Number(e.target.value),
-                                });
-                              }}
-                            />
-                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                              Jeda langsir: <strong>{Math.max(0, analysis.turnaroundMin)} mnt</strong>
-                              {currentSched.returnDepartureMin + oneWayMin >= 1440 && (
-                                <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}> • Lintas Hari (H+1)</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
 
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                          <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
-                              <strong>Frekuensi / Hari</strong>
-                              <span className="mono" style={{ fontWeight: 800 }}>
-                                {currentSched.tripsPerDay}× PP
-                              </span>
+                            {(() => {
+                              const hwBounds = getHeadwayBoundsForTrips(currentSched.tripsPerDay);
+                              const clampedHw = Math.max(
+                                hwBounds.min,
+                                Math.min(hwBounds.max, currentSched.headwayMin)
+                              );
+                              const hwH = Math.floor(clampedHw / 60);
+                              const hwM = clampedHw % 60;
+                              const hwLabel =
+                                currentSched.tripsPerDay <= 1
+                                  ? 'Tunggal'
+                                  : hwH > 0 && hwM > 0
+                                    ? `${hwH}j ${hwM}m`
+                                    : hwH > 0
+                                      ? `${hwH} jam`
+                                      : `${hwM} mnt`;
+                              return (
+                            <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                                <strong>Headway (Jarak KA)</strong>
+                                <span className="mono" style={{ fontWeight: 800 }}>
+                                  {hwLabel}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                className="game-slider"
+                                min={hwBounds.min}
+                                max={hwBounds.max}
+                                step={15}
+                                disabled={currentSched.tripsPerDay <= 1}
+                                value={clampedHw}
+                                onChange={(e) => {
+                                  sfx.sliderTick();
+                                  setDraftSched({
+                                    ...currentSched,
+                                    customTripBlocks: undefined,
+                                    headwayMin: Number(e.target.value),
+                                  });
+                                }}
+                              />
+                              <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                Silang: <strong>{analysis.singleTrackCrossings}</strong> (1T) • Susul:{' '}
+                                <strong>{analysis.overtakes.length}</strong>
+                                {analysis.estimatedSignalDelayMin > 0
+                                  ? ` • Antre ~${analysis.estimatedSignalDelayMin}m`
+                                  : ''}
+                              </div>
                             </div>
-                            <input
-                              type="range"
-                              className="game-slider"
-                              min={1}
-                              max={6}
-                              step={1}
-                              value={currentSched.tripsPerDay}
-                              onChange={(e) => {
-                                sfx.sliderTick();
-                                const freq = Number(e.target.value);
-                                const bounds = getHeadwayBoundsForTrips(freq);
-                                const curTurn = Math.max(25, analysis.turnaroundMin);
-                                const minCycle = oneWayMin * 2 + curTurn + 20;
-                                const roundedCycle = Math.ceil(minCycle / 15) * 15;
-                                setDraftSched({
-                                  ...currentSched,
-                                  customTripBlocks: undefined,
-                                  tripsPerDay: freq,
-                                  headwayMin: Math.max(bounds.min, Math.min(bounds.max, roundedCycle)),
-                                });
-                              }}
-                            />
-                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                              Daya tarik: ×{analysis.frequencyMultiplier}
-                            </div>
+                              );
+                            })()}
                           </div>
-
-                          {(() => {
-                            const hwBounds = getHeadwayBoundsForTrips(currentSched.tripsPerDay);
-                            const clampedHw = Math.max(
-                              hwBounds.min,
-                              Math.min(hwBounds.max, currentSched.headwayMin)
-                            );
-                            const hwH = Math.floor(clampedHw / 60);
-                            const hwM = clampedHw % 60;
-                            const hwLabel =
-                              currentSched.tripsPerDay <= 1
-                                ? 'Tunggal'
-                                : hwH > 0 && hwM > 0
-                                  ? `${hwH}j ${hwM}m`
-                                  : hwH > 0
-                                    ? `${hwH} jam`
-                                    : `${hwM} mnt`;
-                            return (
-                          <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
-                              <strong>Headway (Jarak KA)</strong>
-                              <span className="mono" style={{ fontWeight: 800 }}>
-                                {hwLabel}
-                              </span>
-                            </div>
-                            <input
-                              type="range"
-                              className="game-slider"
-                              min={hwBounds.min}
-                              max={hwBounds.max}
-                              step={15}
-                              disabled={currentSched.tripsPerDay <= 1}
-                              value={clampedHw}
-                              onChange={(e) => {
-                                sfx.sliderTick();
-                                setDraftSched({
-                                  ...currentSched,
-                                  customTripBlocks: undefined,
-                                  headwayMin: Number(e.target.value),
-                                });
-                              }}
-                            />
-                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                              Silang: <strong>{analysis.singleTrackCrossings}</strong> (1T) • Susul:{' '}
-                              <strong>{analysis.overtakes.length}</strong>
-                              {analysis.estimatedSignalDelayMin > 0
-                                ? ` • Antre ~${analysis.estimatedSignalDelayMin}m`
-                                : ''}
-                            </div>
-                          </div>
-                            );
-                          })()}
                         </div>
 
                         {/* View Toggle: Authentic SVG GAPEKA Stringline vs 24H Horizontal Blocks */}
@@ -1758,7 +1857,11 @@ export function RoutePanel() {
 
                         <button
                           type="button"
-                          className={`game-btn primary ${isStep4 && tutChecks.allMet ? 'tutorial-highlight' : ''}`}
+                          className={`game-btn primary ${
+                            isStep4 && (schedRedStep === 3 || tutChecks.allMet)
+                              ? 'tutorial-red-box'
+                              : ''
+                          }`}
                           disabled={isStep4 && !tutChecks.allMet}
                           onClick={handleSaveSchedule}
                         >
@@ -1777,6 +1880,33 @@ export function RoutePanel() {
 
           {tab === 'new' && (
             <div className="game-card highlight">
+              {game.tutorialStep === 3 && (
+                <div className="tutorial-red-guide-bar">
+                  <span className="tutorial-red-tag">PANDUAN {newRouteRedStep}/5</span>
+                  <span style={{ flex: 1 }}>
+                    {newRouteRedStep === 1
+                      ? 'Pilih Stasiun Awal perjalanan'
+                      : newRouteRedStep === 2
+                        ? 'Pilih Stasiun Tujuan akhir'
+                        : newRouteRedStep === 3
+                          ? 'Kenali Karakteristik Relasi (Jarak, Jalur Ganda, Efisiensi)'
+                          : newRouteRedStep === 4
+                            ? 'Baca Supply & Demand penumpang koridor ini'
+                            : 'Beri Nama Layanan KA lalu klik Resmikan Relasi Baru'}
+                  </span>
+                  <button
+                    type="button"
+                    className="game-btn"
+                    style={{ padding: '3px 7px', fontSize: 10 }}
+                    onClick={() => {
+                      sfx.click();
+                      setNewRouteRedStep((s) => (s >= 5 ? 1 : ((s + 1) as 1 | 2 | 3 | 4 | 5)));
+                    }}
+                  >
+                    {newRouteRedStep < 5 ? 'Lanjut →' : 'Ulang'}
+                  </button>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <div style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.5 }}>
                   RANCANG SKEMA RELASI KREATIF
@@ -1786,25 +1916,31 @@ export function RoutePanel() {
                 </span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <div>
+                <div className={game.tutorialStep === 3 && newRouteRedStep === 1 ? 'tutorial-red-box' : undefined}>
                   <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
                     STASIUN ASAL
                   </label>
                   <StationSearchSelect
                     stations={unlockedStations}
                     value={effectiveFrom}
-                    onChange={(sid) => setFromId(sid)}
+                    onChange={(sid) => {
+                      setFromId(sid);
+                      if (game.tutorialStep === 3 && newRouteRedStep === 1) setNewRouteRedStep(2);
+                    }}
                     placeholder="Pilih stasiun asal..."
                   />
                 </div>
-                <div>
+                <div className={game.tutorialStep === 3 && newRouteRedStep === 2 ? 'tutorial-red-box' : undefined}>
                   <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
                     STASIUN TUJUAN
                   </label>
                   <StationSearchSelect
                     stations={unlockedStations}
                     value={effectiveTo}
-                    onChange={(sid) => setToId(sid)}
+                    onChange={(sid) => {
+                      setToId(sid);
+                      if (game.tutorialStep === 3 && newRouteRedStep === 2) setNewRouteRedStep(3);
+                    }}
                     placeholder="Pilih stasiun tujuan..."
                   />
                 </div>
@@ -1826,7 +1962,7 @@ export function RoutePanel() {
                 </div>
               )}
 
-              <div>
+              <div className={game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : undefined}>
                 <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>NAMA LAYANAN KA</label>
                 <input
                   className="game-input"
@@ -1838,6 +1974,7 @@ export function RoutePanel() {
 
               {candidatePath && candidateEfficiency ? (
                 <div
+                  className={game.tutorialStep === 3 && newRouteRedStep === 3 ? 'tutorial-red-box' : undefined}
                   style={{
                     padding: 9,
                     background: 'var(--paper)',
@@ -1950,6 +2087,7 @@ export function RoutePanel() {
 
                     return (
                       <div
+                        className={game.tutorialStep === 3 && newRouteRedStep === 4 ? 'tutorial-red-box' : undefined}
                         style={{
                           padding: '8px 9px',
                           background: '#ffffff',
@@ -2184,7 +2322,9 @@ export function RoutePanel() {
 
               <button
                 type="button"
-                className={`game-btn primary ${game.tutorialStep === 3 ? 'tutorial-highlight' : ''}`}
+                className={`game-btn primary ${
+                  game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : ''
+                }`}
                 disabled={!candidatePath}
                 onClick={handleCreateRoute}
               >

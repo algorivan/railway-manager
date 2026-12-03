@@ -101,10 +101,13 @@ export function FleetPanel() {
   const [fleetFilter, setFleetFilter] = useState<'all' | 'operating' | 'depot' | 'idle_rotation' | 'alert'>('all');
   const [livery, setLivery] = useState<LiveryStyle>('modern');
   const [locoId, setLocoId] = useState(() => (game?.tutorialStep === 9 ? 'CC203' : 'CC201'));
+  // During Tutorial Step 2, start with an EMPTY consist (NO preset!) so the player learns to pick every unit step-by-step
   const [carriages, setCarriages] = useState<string[]>(() =>
-    game?.tutorialStep === 9
-      ? ['K3_NEWGEN', 'K3_NEWGEN', 'K1_EXEC', 'M1_DINING', 'P_POWER']
-      : ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']
+    game?.tutorialStep === 2
+      ? []
+      : game?.tutorialStep === 9
+        ? ['K3_NEWGEN', 'K3_NEWGEN', 'K1_EXEC', 'M1_DINING', 'P_POWER']
+        : ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']
   );
 
   if (!game) return null;
@@ -127,6 +130,41 @@ export function FleetPanel() {
   const metrics = computeConsistMetrics(locoId, carriages, 300);
   const costInfo = getTrainsetBuildCostBreakdown(game, locoId, carriages);
   const buildCost = costInfo.cashCost;
+
+  // Guided Tutorial Step 2 Order (NO preset): CC203 + 5 K3 + 2 K1 + 1 M1 + 1 P
+  const isStep2Guided = game.tutorialStep === 2;
+  const tut2K3Count = carriages.filter((c) => c === 'K3_STD' || c === 'K3_NEWGEN').length;
+  const tut2K1Count = carriages.filter((c) => c === 'K1_EXEC').length;
+  const tut2M1Count = carriages.filter((c) => c === 'M1_DINING').length;
+  const tut2PCount = carriages.filter((c) => c === 'P_POWER').length;
+  const tut2LocoOk = locoId === 'CC203';
+  const tut2OrderReady =
+    tut2LocoOk && tut2K3Count >= 5 && tut2K1Count >= 2 && tut2M1Count >= 1 && tut2PCount >= 1;
+  const tut2NextTarget: 'loco' | 'k3' | 'k1' | 'm1' | 'p' | 'buy' | null = !isStep2Guided
+    ? null
+    : !tut2LocoOk
+      ? 'loco'
+      : tut2K3Count < 5
+        ? 'k3'
+        : tut2K1Count < 2
+          ? 'k1'
+          : tut2M1Count < 1
+            ? 'm1'
+            : tut2PCount < 1
+              ? 'p'
+              : 'buy';
+  const tut2Instruction =
+    tut2NextTarget === 'loco'
+      ? 'Pilih Lokomotif CC 203 di bawah'
+      : tut2NextTarget === 'k3'
+        ? `Tambahkan gerbong Ekonomi K3 (${tut2K3Count}/5)`
+        : tut2NextTarget === 'k1'
+          ? `Tambahkan gerbong Eksekutif K1 (${tut2K1Count}/2)`
+          : tut2NextTarget === 'm1'
+            ? `Tambahkan 1 gerbong Restorasi M1 (${tut2M1Count}/1)`
+            : tut2NextTarget === 'p'
+              ? `Tambahkan 1 gerbong Pembangkit P (${tut2PCount}/1)`
+              : 'Pesanan lengkap! Klik Beli & Masuk Depo';
 
   const handleLoadOrderPreset = () => {
     if (!activeOrderContract?.consistOrder) return;
@@ -1672,6 +1710,38 @@ export function FleetPanel() {
             </div>
           ) : (
             <>
+              {/* Guided Step 2 Consist Checklist (No preset — teaches player item by item with Red Box!) */}
+              {isStep2Guided && (
+                <div className="tutorial-red-guide-bar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <span className="tutorial-red-tag">PANDUAN RAKIT</span>
+                    <span style={{ flex: 1 }}>{tut2Instruction}</span>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                    {[
+                      { label: 'CC 203', ok: tut2LocoOk },
+                      { label: `K3 ${tut2K3Count}/5`, ok: tut2K3Count >= 5 },
+                      { label: `K1 ${tut2K1Count}/2`, ok: tut2K1Count >= 2 },
+                      { label: `M1 ${tut2M1Count}/1`, ok: tut2M1Count >= 1 },
+                      { label: `P ${tut2PCount}/1`, ok: tut2PCount >= 1 },
+                    ].map((it) => (
+                      <span
+                        key={it.label}
+                        className="badge-tag mono"
+                        style={{
+                          background: it.ok ? 'var(--emerald)' : '#ffffff',
+                          color: it.ok ? '#ffffff' : '#991b1b',
+                          border: `1px solid ${it.ok ? 'var(--emerald)' : '#ef4444'}`,
+                          fontSize: 9.5,
+                        }}
+                      >
+                        {it.ok ? '✓' : '○'} {it.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Live Contract Order Checklist when assembling for an active custom-order contract! */}
               {activeOrderContract && orderCheck && (
                 <div
@@ -1841,7 +1911,9 @@ export function FleetPanel() {
                     <button
                       key={l.id}
                       type="button"
-                      className={`catalog-unit-card ${locoId === l.id ? 'selected' : ''}`}
+                      className={`catalog-unit-card ${locoId === l.id ? 'selected' : ''} ${
+                        tut2NextTarget === 'loco' && l.id === 'CC203' ? 'tutorial-red-box' : ''
+                      }`}
                       onClick={() => {
                         sfx.click();
                         setLocoId(l.id);
@@ -1902,11 +1974,18 @@ export function FleetPanel() {
                   {Object.values(CARRIAGE_CATALOG).map((c) => {
                     const countInConsist = carriages.filter((id) => id === c.id).length;
                     const invQty = inv.carriages[c.id] ?? 0;
+                    const isRedBoxCoach =
+                      (tut2NextTarget === 'k3' && (c.id === 'K3_STD' || c.id === 'K3_NEWGEN')) ||
+                      (tut2NextTarget === 'k1' && c.id === 'K1_EXEC') ||
+                      (tut2NextTarget === 'm1' && c.id === 'M1_DINING') ||
+                      (tut2NextTarget === 'p' && c.id === 'P_POWER');
                     return (
                       <button
                         key={c.id}
                         type="button"
-                        className={`catalog-coach-card ${countInConsist > 0 ? 'has-units' : ''}`}
+                        className={`catalog-coach-card ${countInConsist > 0 ? 'has-units' : ''} ${
+                          isRedBoxCoach ? 'tutorial-red-box' : ''
+                        }`}
                         onClick={() => {
                           sfx.click();
                           setCarriages((prev) => [...prev, c.id]);
@@ -1976,12 +2055,14 @@ export function FleetPanel() {
                 <button
                   type="button"
                   className={`game-btn primary ${
-                    game.tutorialStep === 2 || (game.tutorialStep === 9 && orderCheck?.isCompliant)
-                      ? 'tutorial-highlight'
-                      : ''
+                    tut2NextTarget === 'buy'
+                      ? 'tutorial-red-box'
+                      : game.tutorialStep === 9 && orderCheck?.isCompliant
+                        ? 'tutorial-highlight'
+                        : ''
                   }`}
                   style={{ padding: '10px 16px', fontSize: 12 }}
-                  disabled={!metrics.isValid || game.cash < buildCost}
+                  disabled={!metrics.isValid || game.cash < buildCost || (isStep2Guided && !tut2OrderReady)}
                   onClick={handleBuy}
                 >
                   {game.cash < buildCost
