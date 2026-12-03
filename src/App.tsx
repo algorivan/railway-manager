@@ -1,0 +1,93 @@
+import { useEffect } from 'react';
+import { IsoWorldCanvas } from './game/IsoWorldCanvas';
+import { saveGameState } from './sim/storage';
+import { useGameStore } from './store/useGameStore';
+import { ActiveTrainsRail } from './ui/ActiveTrainsRail';
+import { BottomDock } from './ui/BottomDock';
+import { CheatPanel } from './ui/CheatPanel';
+import { DepotFuelPanel } from './ui/DepotFuelPanel';
+import { FleetPanel } from './ui/FleetPanel';
+import { MissionPsoPanel } from './ui/MissionPsoPanel';
+import { NarrativeCommsBar } from './ui/NarrativeCommsBar';
+import { OfflineReportModal } from './ui/OfflineReportModal';
+import { OnboardingModal } from './ui/OnboardingModal';
+import { OpsTickerBar } from './ui/OpsTickerBar';
+import { ReputationPanel } from './ui/ReputationPanel';
+import { RoutePanel } from './ui/RoutePanel';
+import { StaffFinancePanel } from './ui/StaffFinancePanel';
+import { StationSideDrawer } from './ui/StationSideDrawer';
+import { TimetableBoardPanel } from './ui/TimetableBoardPanel';
+import { TopBar } from './ui/TopBar';
+import { TrainSideDrawer } from './ui/TrainSideDrawer';
+
+export function App() {
+  // Boolean selector prevents full-tree React re-render on simulation ticks
+  const hasGame = useGameStore((s) => Boolean(s.game));
+  const loading = useGameStore((s) => s.loading);
+  const activePanel = useGameStore((s) => s.activePanel);
+  const hydrate = useGameStore((s) => s.hydrate);
+
+  useEffect(() => {
+    void hydrate();
+
+    const flushSave = () => {
+      const cur = useGameStore.getState().game;
+      if (cur && cur.initialized) {
+        void saveGameState(cur, true);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) flushSave();
+    };
+    window.addEventListener('pagehide', flushSave);
+    window.addEventListener('beforeunload', flushSave);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushSave);
+      window.removeEventListener('beforeunload', flushSave);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [hydrate]);
+
+  return (
+    <div className="mobile-portrait-stage">
+      <div className="game-viewport">
+        {loading ? (
+          <div className="onboarding-backdrop">
+            <div style={{ fontSize: 15, fontWeight: 800, color: '#38bdf8' }}>
+              🚂 Memuat Jaringan Rel Pulau Jawa...
+            </div>
+          </div>
+        ) : !hasGame ? (
+          <OnboardingModal />
+        ) : (
+          <>
+            <IsoWorldCanvas />
+
+            <TopBar />
+            <OpsTickerBar />
+            <ActiveTrainsRail />
+            <TrainSideDrawer />
+            <StationSideDrawer />
+            <NarrativeCommsBar />
+            <BottomDock />
+
+            {activePanel === 'fleet' && <FleetPanel />}
+            {activePanel === 'routes' && <RoutePanel />}
+            {activePanel === 'timetable' && <TimetableBoardPanel />}
+            {activePanel === 'depot' && <DepotFuelPanel />}
+            {activePanel === 'staff' && <StaffFinancePanel />}
+            {activePanel === 'missions' && <MissionPsoPanel initialTab="career" />}
+            {activePanel === 'news' && <MissionPsoPanel initialTab="news" />}
+            {activePanel === 'reputation' && <ReputationPanel />}
+            {activePanel === 'cheat' && <CheatPanel />}
+
+            <OfflineReportModal />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,137 @@
+import { geoToIso, type IsoPoint } from './isoProjection';
+import type { GameState, TrackSegment } from '../sim/types';
+
+export interface SplineSample {
+  x: number;
+  y: number;
+  angle: number;
+}
+
+export interface PolylineCache {
+  points: IsoPoint[];
+  cumLen: number[];
+  totalLen: number;
+}
+
+/**
+ * Generates a smooth Catmull-Rom curve passing through all control points.
+ */
+function sampleCatmullRom(controls: IsoPoint[], subdivisionsPerSpan = 10): IsoPoint[] {
+  if (controls.length <= 2) return controls;
+  const result: IsoPoint[] = [];
+
+  for (let i = 0; i < controls.length - 1; i++) {
+    const p0 = controls[Math.max(0, i - 1)];
+    const p1 = controls[i];
+    const p2 = controls[i + 1];
+    const p3 = controls[Math.min(controls.length - 1, i + 2)];
+
+    for (let s = 0; s < subdivisionsPerSpan; s++) {
+      const t = s / subdivisionsPerSpan;
+      const t2 = t * t;
+      const t3 = t2 * t;
+
+      const x =
+        0.5 *
+        (2 * p1.x +
+          (-p0.x + p2.x) * t +
+          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+      const y =
+        0.5 *
+        (2 * p1.y +
+          (-p0.y + p2.y) * t +
+          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+
+      result.push({ x, y });
+    }
+  }
+  result.push(controls[controls.length - 1]);
+  return result;
+}
+
+const segmentCache = new Map<string, PolylineCache>();
+
+/**
+ * Returns a cached high-resolution smooth isometric polyline for a track segment
+ * ordered from seg.fromId -> seg.toId.
+ */
+export function getSegmentPolyline(state: GameState, seg: TrackSegment): PolylineCache {
+  const cached = segmentCache.get(seg.id);
+  if (cached) return cached;
+
+  const fromSt = state.stations[seg.fromId];
+  const toSt = state.stations[seg.toId];
+  if (!fromSt || !toSt) {
+    return { points: [{ x: 0, y: 0 }], cumLen: [0], totalLen: 0 };
+  }
+
+  const controls: IsoPoint[] = [
+    geoToIso(fromSt.lat, fromSt.lng),
+    ...(seg.waypoints ?? []).map(([lat, lng]) => geoToIso(lat, lng)),
+    geoToIso(toSt.lat, toSt.lng),
+  ];
+
+  const points = sampleCatmullRom(controls, 12);
+  const cumLen: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    cumLen.push(total);
+  }
+
+  const built: PolylineCache = { points, cumLen, totalLen: Math.max(1, total) };
+  segmentCache.set(seg.id, built);
+  return built;
+}
+
+/**
+ * Samples position and tangent angle along a polyline at arc-length distance `dist`
+ * (measured in world pixels from start of polyline). If `reversed` is true, traverses end -> start.
+ */
+export function samplePolylineAtDistance(
+  poly: PolylineCache,
+  distFromTravelStart: number,
+  reversed: boolean
+): SplineSample {
+  const clamped = Math.max(0, Math.min(poly.totalLen, distFromTravelStart));
+  const targetS = reversed ? poly.totalLen - clamped : clamped;
+
+  const { points, cumLen } = poly;
+  if (points.length < 2) return { x: points[0]?.x ?? 0, y: points[0]?.y ?? 0, angle: 0 };
+
+  // Binary search in cumLen
+  let lo = 0;
+  let hi = cumLen.length - 2;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cumLen[mid] <= targetS && targetS <= cumLen[mid + 1]) {
+      lo = mid;
+      break;
+    }
+    if (cumLen[mid] < targetS) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const idx = Math.max(0, Math.min(points.length - 2, lo));
+  const segLen = Math.max(0.0001, cumLen[idx + 1] - cumLen[idx]);
+  const localT = (targetS - cumLen[idx]) / segLen;
+
+  const pA = points[idx];
+  const pB = points[idx + 1];
+  const x = pA.x + (pB.x - pA.x) * localT;
+  const y = pA.y + (pB.y - pA.y) * localT;
+
+  const dx = reversed ? pA.x - pB.x : pB.x - pA.x;
+  const dy = reversed ? pA.y - pB.y : pB.y - pA.y;
+  const angle = Math.atan2(dy, dx);
+
+  return { x, y, angle };
+}
+
+/**
+ * Determines whether a segment should be traversed reversed given route endpoints (startStId -> endStId).
+ */
+export function isSegmentReversed(seg: TrackSegment, startStId: string): boolean {
+  return seg.toId === startStId;
+}

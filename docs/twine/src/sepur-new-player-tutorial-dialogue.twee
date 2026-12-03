@@ -1,0 +1,671 @@
+:: StoryTitle
+Sepur Simulator - New Player Multi-Dialogue Tutorial
+
+
+:: StoryData
+{
+  "ifid": "4A7D2E91-8C10-4F2B-9E35-61B8C4D20003",
+  "format": "Harlowe",
+  "format-version": "3.1.0",
+  "start": "Act0_01_Pembukaan",
+  "tag-colors": {
+    "act-0": "purple",
+    "act-1": "orange",
+    "act-2": "green",
+    "act-3": "blue",
+    "act-4": "yellow",
+    "act-5": "red",
+    "deep-dive": "gray",
+    "wibowo": "purple",
+    "hendra": "orange",
+    "rania": "green",
+    "multi-speaker": "blue"
+  },
+  "zoom": 0.5
+}
+
+
+:: StoryStylesheet [stylesheet]
+tw-story {
+  background-color: #f3f2ee;
+  color: #141619;
+  font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+  padding: 2rem 7%;
+  font-size: 1.02rem;
+  line-height: 1.55;
+}
+tw-sidebar { display: none; }
+.top-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  margin-bottom: 16px;
+  background: #ffffff;
+  border: 2px solid #141619;
+  box-shadow: 4px 4px 0 rgba(20, 22, 25, 0.22);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+.act-pill { padding: 2px 8px; background: #e6eef8; color: #184a8c; border: 1px solid #184a8c; font-weight: 800; }
+.dialogue-stack { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 16px; }
+.dlg-bubble { padding: 12px 14px; background: #ffffff; border: 1px solid #c9cdd4; border-left: 4px solid #184a8c; }
+.dlg-wibowo { border-left-color: #38bdf8; }
+.dlg-hendra { border-left-color: #f59e0b; }
+.dlg-rania { border-left-color: #22c55e; }
+.dlg-speaker { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 0.82rem; font-weight: 800; }
+.dlg-role { color: #58606c; font-weight: 600; font-size: 0.78rem; }
+.mech-box { padding: 10px 12px; margin: 10px 0 14px; background: #eae8e1; border: 1px solid #c9cdd4; font-size: 0.88rem; }
+.mech-box strong { color: #184a8c; }
+.choice-list { margin-top: 12px; padding: 10px 14px; background: #ffffff; border: 1px solid #c9cdd4; }
+tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: none; border-bottom: 2px solid #184a8c; }
+tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d9381e; }
+
+
+:: Header [header]
+{<div class="top-hud"><span class="act-pill">$actLabel</span><span>Step: $tutStep</span><span>Kas: Rp $cashM M</span><span>Armada: $fleetCount KA</span><span>Solar: $fuelPct%</span><span>Reputasi: $rep/100</span></div>}
+
+
+:: Act0_01_Pembukaan [act-0 wibowo multi-speaker] {"position":"100,320","size":"150,110"}
+(set: $actLabel to "ACT 0 · Pengenalan")\
+(set: $tutStep to "1/10")\
+(set: $cashM to 30)\
+(set: $fleetCount to 0)\
+(set: $fuelPct to 40)\
+(set: $rep to 50)\
+## Act 0 · Hari Pertama Direktur Operasi
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Ramah</span></div>
+"Selamat pagi, Direktur! Mulai hari ini Anda memimpin operasi kereta api Pulau Jawa. Kami bertiga siap mendampingi lewat grup chat ini."
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Siaga</span></div>
+"Salam kenal, Bos! Saya Hendra, urusan rakit armada, stok solar, dan bengkel ada di bawah saya."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Antusias</span></div>
+"Halo! Saya Rania. Saya bantu Anda merancang rute, menyusun jadwal GAPEKA 24 jam, mengatur tarif, hingga memantau laba-rugi tiap relasi."
+</div>
+</div>
+
+<div class="choice-list">
+* [["Siap tim! Ayo terima mandat dan mulai tahap pertama."->Act0_02_Mandat]]
+* [["Masih bingung—boleh jelaskan dulu cara kerja game ini?"->Act0_DeepDive_Overview]]
+</div>
+
+
+:: Act0_DeepDive_Overview [deep-dive wibowo rania] {"position":"100,560","size":"150,110"}
+## Penjelasan · 4 Roda Utama Permainan
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Alur mainnya sangat jelas: <strong>(1) Rakit Armada</strong> sesuai standar teknis, <strong>(2) Buka Relasi &amp; Beri Nama KA</strong>, <strong>(3) Atur Jadwal GAPEKA 24H</strong>, lalu <strong>(4) Isi Solar &amp; Berangkatkan Kereta</strong>!"
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Santai saja, setiap langkah akan kami pandu langsung sambil praktik. Tiap tahap lulus juga langsung mencairkan hibah kas!"
+</div>
+</div>
+
+* [["Oke, sekarang paham! Terima mandat sekarang."->Act0_02_Mandat]]
+* [["Ulangi perkenalan tim dulu."->Act0_01_Pembukaan]]
+
+
+:: Act0_02_Mandat [act-0 wibowo hendra] {"position":"320,320","size":"150,110"}
+## Act 0 · Mandat Konsesi Diterima
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Tegas</span></div>
+"Mandat resmi aktif dengan modal awal <strong>Rp 30 Miliar</strong>! Langkah pertama kita adalah merakit rangkaian kereta perdana yang kuat dan sesuai standar."
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Ayo masuk ke menu <strong>Armada</strong>, saya ajari <em>best practice</em> memilih lokomotif dan gerbongnya!"
+</div>
+</div>
+
+* [["Siap! Mulai tahap 2 (Rakit Armada)."->Act1_01_Pengenalan_Armada]]
+* [["Tunggu, jelaskan ulang gambaran besarnya dulu."->Act0_DeepDive_Overview]]
+
+
+:: Act1_01_Pengenalan_Armada [act-1 hendra rania multi-speaker] {"position":"560,320","size":"150,110"}
+(set: $actLabel to "ACT 1 · Best Practice Rakit Armada")\
+(set: $tutStep to "2/10")\
+## Act 1 · Belajar Merakit Gerbong Sesuai Best Practice
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Mengajar</span></div>
+"Di menu <strong>Armada → Rakit</strong>, jangan asal pasang gerbong! Ikuti <strong>3 Best Practice</strong> ini:<br>
+1. Pilih <strong>Lokomotif</strong> sesuai rute: <strong>CC201</strong> irit untuk awal, <strong>CC203</strong> seimbang, <strong>CC206</strong> bertenaga untuk rangkaian panjang.<br>
+2. Wajib pasang <strong>1 Kereta Pembangkit</strong> agar daya listrik AC &amp; lampu seluruh gerbong mencukupi!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"3. Kombinasikan komposisi penumpang yang seimbang: misal <strong>2–3 Ekonomi</strong> (tulang punggung penumpang), <strong>1 Eksekutif</strong> (margin tiket tinggi), plus <strong>1 Kereta Makan</strong> untuk bonus kepuasan &amp; reputasi!"
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Pastikan indikator <strong>daya listrik (kW)</strong> dan <strong>beban tonase vs daya tarik loko</strong> aman (hijau), beri nama rangkaiannya, lalu klik <strong>Beli &amp; Rakit</strong>!"
+</div>
+</div>
+
+<div class="choice-list">
+* [["Paham best practice-nya! Buka menu Armada sekarang."->Act1_02_Armada_Terbeli]]
+* [["Masih bingung—kenapa butuh Pembangkit & gimana kalau nanti mau ubah gerbong?"->Act1_DeepDive_Inventory]]
+</div>
+
+
+:: Act1_DeepDive_Inventory [deep-dive hendra rania] {"position":"560,560","size":"150,110"}
+## Penjelasan · Best Practice Komposisi & Inventory Depo
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Setiap gerbong AC menyedot listrik (kW minus). Tanpa <strong>Kereta Pembangkit</strong> (penyuplai kW plus), kenyamanan anjlok dan reputasi turun. Lalu kalau beban gerbong melebihi daya tarik lokomotif, laju kereta melambat dan boros solar!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Tenang kalau mau ubah nanti: gerbong yang dilepas otomatis masuk ke <strong>Depo → Inventory Sarana</strong> dan bisa dipasang ulang gratis (Rp 0) ke rangkaian lain!"
+</div>
+</div>
+
+* [["Jelas banget! Buka menu Armada untuk rakit sekarang."->Act1_02_Armada_Terbeli]]
+* [["Kembali baca urutan best practice tadi."->Act1_01_Pengenalan_Armada]]
+
+
+:: Act1_02_Armada_Terbeli [act-1 hendra rania] {"position":"780,320","size":"150,110"}
+(set: $cashM to $cashM - 12)\
+(set: $fleetCount to $fleetCount + 1)\
+## Act 1 Selesai · Rangkaian Perdana Tiba!
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Puas</span></div>
+"Mantap! Rangkaian perdana sudah keluar dari Balai Yasa dengan komposisi rapi."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Sekarang ayo buka relasi perjalanan pertama! Saya pandu cara pilih stasiun awal, stasiun akhir, dan memberi nama perjalanannya."
+</div>
+</div>
+
+* [["Lanjut ke Tahap 3 (Buat Relasi)."->Act2_01_Buka_Relasi]]
+
+
+:: Act2_01_Buka_Relasi [act-2 rania wibowo multi-speaker] {"position":"1020,320","size":"150,110"}
+(set: $actLabel to "ACT 2 · Atur Stasiun & Nama KA")\
+(set: $tutStep to "3/10")\
+## Act 2 · Mengatur Stasiun Awal–Akhir & Memberi Nama Perjalanan
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Mengajar</span></div>
+"Di menu <strong>Rute → + Relasi</strong>, ikuti <strong>3 langkah</strong> ini secara berurutan:<br>
+1. Pilih <strong>Stasiun Awal (Asal)</strong> lewat kotak pencarian (misal Gambir / Bandung / Surabaya).<br>
+2. Pilih <strong>Stasiun Akhir (Tujuan)</strong> yang sudah terbuka—sistem otomatis menghitung jalur rel, jarak km, dan status <strong>Supply-Demand</strong>."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"3. Isi kolom <strong>Nama Perjalanan</strong> dengan nama KA yang ikonik dan mudah dikenali di papan jadwal stasiun—contoh: <strong>KA Parahyangan</strong>, <strong>KA Brantas Ekspres</strong>, atau <strong>KA Penataran</strong>—lalu klik <strong>Buka Relasi</strong>!"
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Jika kota incaran masih terkunci, kelak Anda bisa membukanya kapan saja di tab <strong>Koridor</strong>—termasuk lingkar Jabodetabek, Sukabumi, Cilacap, dan jalur Heritage."
+</div>
+</div>
+
+<div class="choice-list">
+* [["Siap! Buka + Relasi untuk atur stasiun & nama KA."->Act2_02_Relasi_Terbuat]]
+* [["Masih bingung—tips memilih stasiun awal-akhir & baca Supply-Demand?"->Act2_DeepDive_Koridor]]
+</div>
+
+
+:: Act2_DeepDive_Koridor [deep-dive rania wibowo] {"position":"1020,560","size":"150,110"}
+## Penjelasan · Memilih Stasiun Awal–Akhir & Nama Perjalanan
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"• Cari pasangan stasiun yang jaraknya <strong>80–250 km</strong> dulu agar armada perdana bisa jalan bolak-balik (PP) cepat dalam sehari.<br>
+• Utamakan indikator <strong>Defisit Penumpang</strong> (warna hijau/kuning)—artinya peminat jauh lebih banyak dari kursi tersedia!<br>
+• <strong>Nama Perjalanan</strong> yang Anda ketik akan langsung tampil di papan FIDS stasiun, label kereta di peta, dan laporan keuangan."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Kalau salah ketik nama, santai saja—nanti tetap bisa diganti ulang di kartu relasi."
+</div>
+</div>
+
+* [["Mengerti! Buka + Relasi sekarang."->Act2_02_Relasi_Terbuat]]
+* [["Kembali baca panduan langkahnya."->Act2_01_Buka_Relasi]]
+
+
+:: Act2_02_Relasi_Terbuat [act-2 rania] {"position":"1240,320","size":"150,110"}
+## Act 2 Selesai · Relasi Dibuka dengan Draft Jadwal Awal
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Waspada</span></div>
+"Relasi perdana resmi tercatat! Tapi lihat dulu—sistem sengaja memberi draft jadwal Subuh <strong>04:30 WIB</strong>, hanya <strong>1× PP</strong>, dan jeda putar balik <strong>15 menit</strong>."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Sekarang ayo belajar mengatur <strong>Jadwal GAPEKA 24 Jam secara terpadu</strong> supaya kereta penuh penumpang dan bebas telat!"
+</div>
+</div>
+
+* [["Lanjut ke Tahap 4 (Atur Jadwal Terpadu)."->Act3_01_Gapeka_Intro]]
+
+
+:: Act3_01_Gapeka_Intro [act-3 rania wibowo multi-speaker] {"position":"1480,320","size":"150,110"}
+(set: $actLabel to "ACT 3 · Jadwal GAPEKA Terpadu")\
+(set: $tutStep to "4/10")\
+## Act 3 · Mengatur Jadwal GAPEKA 24H Secara Terpadu
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Mengajar</span></div>
+"Di tab <strong>Rute → Jadwal (24H)</strong>, atur <strong>4 elemen jadwal secara berurutan</strong>:<br>
+1. <strong>Stasiun Pemberhentian:</strong> centang/lepas stasiun antara. Melewati stasiun kecil membuat kereta <em>Ekspres</em> lebih cepat; berhenti di semua stasiun cocok untuk <em>KA Lokal</em>."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"2. <strong>Jam Berangkat Pertama:</strong> geser dari 04:30 ke jam ramai (mis. <strong>06:00–09:00 WIB</strong>).<br>
+3. <strong>Turnaround (Putar Balik):</strong> beri jeda aman minimal <strong>30–40 menit</strong> di stasiun ujung untuk langsir lokomotif &amp; bersih kabin agar tidak telat berantai!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"4. <strong>Trip PP/hari &amp; Headway:</strong> atur jumlah pulang-pergi dan jarak antar keberangkatan (fleksibel <strong>30 mnt – 16 jam</strong>) sambil memantau garis <strong style='color:#184a8c'>biru (pergi)</strong> &amp; <strong style='color:#d9381e'>merah (balik)</strong>. Klik <strong>Simpan Jadwal</strong> untuk cairkan hibah <strong>+Rp 12 Miliar</strong>!"
+</div>
+</div>
+
+<div class="choice-list">
+* [["Paham alur jadwalnya! Buka Jadwal (24H) sekarang."->Act3_02_Gapeka_Lulus]]
+* [["Masih bingung—cara baca grafik garis GAPEKA, Headway & kebutuhan armada?"->Act3_DeepDive_Gapeka]]
+</div>
+
+
+:: Act3_DeepDive_Gapeka [deep-dive rania wibowo] {"position":"1480,560","size":"150,110"}
+## Penjelasan · Membaca Grafik GAPEKA, Headway & Tarif
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"• <strong>Sumbu mendatar</strong> = jam 00:00–24:00 WIB; <strong>sumbu tegak</strong> = urutan stasiun.<br>
+• <strong>Garis Biru</strong> = perjalanan pergi; <strong>Blok Abu-abu</strong> = waktu turnaround; <strong>Garis Merah</strong> = perjalanan balik.<br>
+• <strong>Kebutuhan Armada</strong> otomatis dihitung di panel KPI: kalau punya 1 rangkaian dulu, pastikan kebutuhan armada = <strong>1 KA</strong> (atau gunakan tombol preset <strong>Seimbang</strong>)!"
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Setelah jadwal tersimpan, Anda juga bisa cek harga tiket di tab <strong>Tarif</strong> dan menjaga tarif tetap dekat <strong>Tarif Ideal</strong>."
+</div>
+</div>
+
+* [["Jelas banget! Buka Jadwal (24H) sekarang."->Act3_02_Gapeka_Lulus]]
+* [["Kembali baca 4 urutan pengaturan jadwal."->Act3_01_Gapeka_Intro]]
+
+
+:: Act3_02_Gapeka_Lulus [act-3 wibowo hendra] {"position":"1700,320","size":"150,110"}
+(set: $cashM to $cashM + 12)\
+## Act 3 Selesai · Sertifikasi GAPEKA (+Rp 12 M)
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Apresiasi</span></div>
+"Grafik GAPEKA Anda terpadu dan layak operasi! Kementerian mencairkan <strong>Hibah Sertifikasi +Rp 12 Miliar</strong>."
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Sebelum kereta berangkat, ayo isi penuh tangki solar di menu <strong>Depo</strong>!"
+</div>
+</div>
+
+* [["Lanjut ke Tahap 5 (Depo Solar)."->Act4_01_Depo_Solar]]
+
+
+:: Act4_01_Depo_Solar [act-4 hendra multi-speaker] {"position":"1940,320","size":"150,110"}
+(set: $actLabel to "ACT 4 · Depo Solar & Bengkel")\
+(set: $tutStep to "5/10")\
+## Act 4 · Mengisi Tangki Solar & Mengenal Bengkel
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Serius</span></div>
+"Kereta baru dari Balai Yasa hanya membawa cadangan pengantaran <strong>120 liter</strong>. Setiap berangkat dari stasiun asal, kereta menyedot bahan bakar dari <strong>Tangki Solar Depo</strong>."
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Buka menu <strong>Depo</strong>, lihat grafik fluktuasi harga solar industri, lalu klik <strong>Penuhkan</strong> agar perjalanan perdana tidak mogok kehabisan solar!"
+</div>
+</div>
+
+<div class="choice-list">
+* [["Siap! Buka menu Depo dan isi penuh tangki solar."->Act4_02_Tugaskan_Armada]]
+* [["Masih bingung—kapan waktu beli solar murah & pakai Bengkel Servis?"->Act4_DeepDive_Bengkel]]
+</div>
+
+
+:: Act4_DeepDive_Bengkel [deep-dive hendra] {"position":"1940,560","size":"150,110"}
+## Penjelasan · Strategi Harga Solar & Bengkel Servis
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"• <strong>Solar:</strong> kalau grafik batang berwarna hijau (murah), borong penuh &amp; upgrade kapasitas tangki (Lv 1–6). Kalau merah (mahal), beli seperlunya.<br>
+• <strong>Bengkel Servis:</strong> kirim kereta ke bengkel saat kondisi mesin turun ke <strong>30–40%</strong> supaya tidak mogok mendadak di lintas!"
+</div>
+</div>
+
+* [["Paham! Buka menu Depo sekarang."->Act4_02_Tugaskan_Armada]]
+* [["Kembali ke arahan Depo."->Act4_01_Depo_Solar]]
+
+
+:: Act4_02_Tugaskan_Armada [act-4 hendra rania multi-speaker] {"position":"2180,320","size":"150,110"}
+(set: $fuelPct to 100)\
+(set: $cashM to $cashM - 1)\
+(set: $tutStep to "6/10")\
+## Act 4B · Menugaskan Armada ke Slot Jadwal & Persetujuan
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Semangat</span></div>
+"Tangki solar penuh 100%! Sekarang buka menu <strong>Armada</strong> dan pilih rangkaian perdana Anda."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Pilih relasi yang tadi dibuat, klik salah satu <strong>Slot Jam Keberangkatan</strong> (mis. Trip 1 Pergi), cek ringkasannya, lalu tekan <strong>Setujui</strong> agar kereta langsung meluncur!"
+</div>
+</div>
+
+<div class="choice-list">
+* [["Siap! Buka menu Armada untuk pilih slot & klik Setujui."->Act5_01_Inspeksi_Peta]]
+* [["Masih bingung—apa bedanya slot Arah Pergi, Arah Balik, & tombol Setujui?"->Act4_DeepDive_Tugaskan]]
+</div>
+
+
+:: Act4_DeepDive_Tugaskan [deep-dive rania hendra] {"position":"2180,560","size":"150,110"}
+## Penjelasan · Slot Keberangkatan & Konfirmasi Setujui
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"• <strong>Slot Pergi / Balik:</strong> menentukan stasiun awal dan jam keberangkatan pertama rangkaian tersebut sesuai jadwal GAPEKA.<br>
+• <strong>Tombol Setujui / Batal:</strong> mencegah salah klik—penugasan baru berlaku setelah Anda klik <strong>Setujui</strong>!"
+</div>
+</div>
+
+* [["Oke jelas! Buka menu Armada sekarang."->Act5_01_Inspeksi_Peta]]
+* [["Kembali ke arahan penugasan."->Act4_02_Tugaskan_Armada]]
+
+
+:: Act5_01_Inspeksi_Peta [act-5 wibowo rania multi-speaker] {"position":"2420,320","size":"150,110"}
+(set: $actLabel to "ACT 5 · Inspeksi Live di Peta")\
+(set: $tutStep to "7/10")\
+## Act 5 · Memantau Kereta & Papan Stasiun Live
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Bangga</span></div>
+"Peluit pertama berbunyi! Rangkaian perdana Anda resmi melaju di peta Jawa. Sekarang coba <strong>ketuk ikon kereta</strong> langsung di peta untuk membuka panel <strong>Detail Kereta</strong>!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Mengetuk kereta memberi hadiah inspeksi <strong>+Rp 10 Miliar &amp; +4 Reputasi</strong>. Anda juga bisa mengetuk nama stasiun untuk melihat <strong>Papan Keberangkatan KAI (FIDS)</strong>."
+</div>
+</div>
+
+<div class="choice-list">
+* [["Siap! Minimalkan chat dulu lalu saya ketuk keretanya di peta."->Act6_01_Kontrak_PSO]]
+* [["Masih bingung—apa saja informasi di Detail Kereta & Detail Stasiun?"->Act5_DeepDive_Peta]]
+</div>
+
+
+:: Act5_DeepDive_Peta [deep-dive wibowo] {"position":"2420,560","size":"150,110"}
+## Penjelasan · Detail Kereta & Papan Stasiun KAI
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"• <strong>Detail Kereta:</strong> menampilkan kecepatan, penumpang terangkut, sisa solar, progres perjalanan, daftar stasiun berhenti, hingga tombol <strong>+ Dinas Idle</strong>.<br>
+• <strong>Detail Stasiun:</strong> menampilkan Papan Keberangkatan KAI (<em>ON TIME / DELAY / BATAL</em>) yang barisnya bisa diklik untuk langsung melompat ke kereta tersebut!"
+</div>
+</div>
+
+* [["Paham! Saya tutup chat dulu dan ketuk keretanya di peta."->Act6_01_Kontrak_PSO]]
+* [["Kembali ke arahan inspeksi."->Act5_01_Inspeksi_Peta]]
+
+
+:: Act6_01_Kontrak_PSO [act-5 wibowo hendra multi-speaker] {"position":"2660,320","size":"150,110"}
+(set: $actLabel to "ACT 6 · Misi & Kontrak PSO")\
+(set: $tutStep to "8/10")\
+(set: $cashM to $cashM + 10)\
+(set: $rep to $rep + 4)\
+## Act 6A · Misi Karir & Kontrak Ekspansi (+Rp 25 M)
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Antusias</span></div>
+"Inspeksi sukses! Bonus <strong>+Rp 10 Miliar</strong> &amp; <strong>+4 Reputasi</strong> masuk kas. Kini buka menu <strong>Misi → Kontrak &amp; Modal</strong>."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Terima <strong>Kontrak Ekspansi Armada Perdana</strong> untuk langsung mencairkan suntikan modal di muka <strong>+Rp 25 Miliar</strong> guna membangun armada kedua!"
+</div>
+</div>
+
+<div class="choice-list">
+* [["Siap! Buka menu Misi untuk terima kontrak +Rp 25 M."->Act6_02_Rakit_Kontrak]]
+* [["Masih bingung—apa bedanya Milestone Karir vs Kontrak PSO?"->Act6_DeepDive_Misi]]
+</div>
+
+
+:: Act6_DeepDive_Misi [deep-dive wibowo] {"position":"2660,560","size":"150,110"}
+## Penjelasan · Milestone Karir vs Kontrak PSO
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"• <strong>Milestone Karir (Bab 1–3):</strong> target permanen otomatis—begitu tercapai, tinggal Anda klik Klaim Hadiah.<br>
+• <strong>Kontrak PSO:</strong> proyek layanan publik yang memberi <strong>modal di muka</strong>, subsidi per trip, dan bonus tuntas bila syarat tarif maksimal, OTP, &amp; rangkaian terpenuhi."
+</div>
+</div>
+
+* [["Mengerti! Buka menu Misi sekarang."->Act6_02_Rakit_Kontrak]]
+* [["Kembali ke arahan kontrak."->Act6_01_Kontrak_PSO]]
+
+
+:: Act6_02_Rakit_Kontrak [act-5 hendra rania multi-speaker] {"position":"2880,320","size":"150,110"}
+(set: $actLabel to "ACT 6B · Rakit Pesanan Kontrak")\
+(set: $tutStep to "9/10")\
+(set: $cashM to $cashM + 25)\
+## Act 6B · Merakit Rangkaian Sesuai Spesifikasi Kontrak
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Teliti</span></div>
+"Dana <strong>+Rp 25 Miliar</strong> sudah cair! Sekarang praktikkan lagi <em>best practice</em> perakitan di menu <strong>Armada → Rakit</strong> sesuai spesifikasi kontrak:"
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Pasang <strong>CC203 atau CC206</strong> + minimal <strong>2 Ekonomi</strong> + <strong>1 Eksekutif</strong> + <strong>1 Kereta Makan</strong> + <strong>1 Pembangkit</strong>. Pantau kotak checklist otomatis sampai semua hijau!"
+</div>
+</div>
+
+<div class="choice-list">
+* [["Siap! Buka Armada dan rakit rangkaian pesanan kontrak."->Act6_03_Tugaskan_Kedua]]
+* [["Masih bingung—boleh ulangi cara cek checklist pesanan kontrak?"->Act6_DeepDive_RakitKontrak]]
+</div>
+
+
+:: Act6_DeepDive_RakitKontrak [deep-dive hendra] {"position":"2880,560","size":"150,110"}
+## Penjelasan · Membaca Checklist Pesanan Kontrak
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Di tab <strong>Rakit</strong> menu Armada, kotak <strong>Checklist Kontrak</strong> tampil otomatis di atas tombol Beli. Begitu lokomotif (CC203/CC206) dan seluruh gerbong wajib terpasang, semua tanda berubah hijau—tinggal klik <strong>Beli &amp; Rakit</strong>!"
+</div>
+</div>
+
+* [["Oke jelas! Buka menu Armada sekarang."->Act6_03_Tugaskan_Kedua]]
+* [["Kembali ke arahan perakitan kontrak."->Act6_02_Rakit_Kontrak]]
+
+
+:: Act6_03_Tugaskan_Kedua [act-5 rania wibowo multi-speaker] {"position":"3100,320","size":"150,110"}
+(set: $actLabel to "ACT 6C · Tugaskan Armada Kedua")\
+(set: $tutStep to "10/10")\
+(set: $cashM to $cashM - 20)\
+(set: $fleetCount to $fleetCount + 1)\
+## Act 6C · Luncurkan Armada Ekspansi Kedua
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Semangat</span></div>
+"Langkah terakhir tutorial dasar! Buka menu <strong>Armada</strong>, tugaskan rangkaian kedua ke slot jadwal kosong (atau buat relasi kedua), lalu klik <strong>Setujui</strong>."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Begitu armada kedua meluncur, Anda resmi lulus sertifikasi dasar Direktur Operasi dan membuka 44 skenario dinamis!"
+</div>
+</div>
+
+<div class="choice-list">
+* [["Siap! Buka menu Armada dan tugaskan kereta kedua."->Act7_01_Briefing_Lanjutan]]
+* [["Masih bingung—sebaiknya ditaruh di relasi sama atau relasi baru?"->Act6_DeepDive_ArmadaKedua]]
+</div>
+
+
+:: Act6_DeepDive_ArmadaKedua [deep-dive rania] {"position":"3100,560","size":"150,110"}
+## Penjelasan · Menempatkan Armada Kedua
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Keduanya bagus! Menaruhnya di <strong>slot berbeda pada relasi yang sama</strong> (mis. arah balik) menggandakan frekuensi &amp; mempercepat target 5 trip kontrak. Menaruhnya di <strong>relasi baru</strong> memperluas jaringan Anda."
+</div>
+</div>
+
+* [["Mantap! Buka menu Armada sekarang."->Act7_01_Briefing_Lanjutan]]
+* [["Kembali ke arahan tahap 10."->Act6_03_Tugaskan_Kedua]]
+
+
+:: Act7_01_Briefing_Lanjutan [act-3 rania hendra wibowo multi-speaker] {"position":"3340,320","size":"160,120"}
+(set: $actLabel to "ACT 7 · Mekanik Pro")\
+(set: $tutStep to "Selesai (Pro)")\
+## Act 7 · Selamat Lulus Dasar! Pelajari 3 Mekanik Pro
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Bangga</span></div>
+"Selamat! Tutorial dasar 10 tahap resmi tuntas! Sebelum bebas bereksplorasi, tim punya 3 panduan singkat mekanik pro: <strong>Dinas Idle</strong>, <strong>Analisis Keuangan &amp; SDM</strong>, serta <strong>Reputasi ★</strong>."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Mau lanjut baca panduan pro atau langsung pimpin operasi bebas?"
+</div>
+</div>
+
+<div class="choice-list">
+* [[1. Dinas Idle Kereta (Maksimalkan Jam Tunggu Armada)->Act7_02_Dinas_Idle]]
+* [[2. Analisis Keuangan & Manajemen SDM/Kru->Act7_03_Keuangan_SDM]]
+* [[3. Reputasi Bintang ★, OTP & Kontrol Kecepatan Waktu->Act7_04_Reputasi_Waktu]]
+* [[Selesai & Mulai Permainan Bebas!->Ending_Tutorial_Lulus]]
+</div>
+
+
+:: Act7_02_Dinas_Idle [act-3 rania hendra] {"position":"3180,560","size":"150,110"}
+## Mekanik Pro 1 · Dinas Idle & Auto-Fit Jadwal
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Antusias</span></div>
+"Kadang kereta jarak jauh menunggu berjam-jam di stasiun awal atau stasiun akhir sebelum jadwal baliknya tiba. Sayang kalau rangkaian hanya diam!"
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Buka <strong>Detail Kereta</strong> lalu klik <strong>+ Dinas Idle</strong>—tersedia pilihan slot jadwal yang cocok dari stasiun asal maupun akhir, atau buat relasi baru dengan jadwal <strong>Auto-Fit</strong> otomatis!"
+</div>
+</div>
+
+* [[Lanjut ke Analisis Keuangan & SDM->Act7_03_Keuangan_SDM]]
+* [[Kembali ke Daftar Mekanik Pro->Act7_01_Briefing_Lanjutan]]
+
+
+:: Act7_03_Keuangan_SDM [act-3 rania wibowo] {"position":"3380,560","size":"150,110"}
+## Mekanik Pro 2 · Analisis Keuangan & Manajemen Kru (SDM)
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Fokus</span></div>
+"Buka menu <strong>Keuangan</strong> untuk melihat relasi mana yang <strong>Untung</strong>, <strong>Tipis</strong>, atau <strong>Rugi</strong> lengkap dengan rincian 4 biaya: <strong>BBM, Akses Rel (TAC), Gaji Kru, dan Est. Servis</strong>."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Di tab <strong>SDM &amp; Kru</strong>, pastikan jumlah Masinis, Kondektur, Teknisi, dan Petugas Stasiun mencukupi agar OTP dan reputasi tetap prima."
+</div>
+</div>
+
+* [[Lanjut ke Reputasi & Kontrol Waktu->Act7_04_Reputasi_Waktu]]
+* [[Kembali ke Daftar Mekanik Pro->Act7_01_Briefing_Lanjutan]]
+
+
+:: Act7_04_Reputasi_Waktu [act-3 wibowo hendra] {"position":"3580,560","size":"150,110"}
+## Mekanik Pro 3 · Reputasi Bintang ★, OTP & Tempo Simulasi
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Ketuk ikon <strong>Bintang ★</strong> di bilah atas kapan saja untuk audit reputasi. Reputasi tinggi memberi pengali penumpang dan bonus tarif ideal lebih besar."
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Gunakan ikon <strong>Jam / Petir</strong> di bilah atas untuk atur kecepatan waktu (1×–120×) atau menguji 34 skenario dinamis lainnya!"
+</div>
+</div>
+
+* [[Selesai! Siap Memimpin Operasi Penuh->Ending_Tutorial_Lulus]]
+* [[Kembali ke Daftar Mekanik Pro->Act7_01_Briefing_Lanjutan]]
+
+
+:: Ending_Tutorial_Lulus [act-0 wibowo hendra rania multi-speaker] {"position":"3600,320","size":"150,110"}
+(set: $actLabel to "SELESAI · Mode Bebas")\
+## Selamat Bertugas, Direktur!
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Seluruh mekanik dasar dan pro sudah di tangan Anda. Target besar kita: satukan jaringan rel Trans-Jawa hingga reputasi bintang 4+!"
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Depo dan bengkel selalu siaga 24 jam. Kalau ada insiden, saya langsung hubungi lewat SepurChat!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Semoga setiap kereta penuh dan setiap relasi mencetak laba! Selamat bermain, Direktur!"
+</div>
+</div>
+
+* [[Ulangi Simulasi Tutorial dari Awal->Act0_01_Pembukaan]]
+
+
+:: Ending_Skip_Sandbox [act-0 wibowo] {"position":"320,80","size":"150,100"}
+(set: $actLabel to "SKIP · Mode Sandbox")\
+(set: $tutStep to "done")\
+## Tutorial Dilewati — Mode Bebas Aktif
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Baik, Direktur. Seluruh menu terbuka penuh dan kami tetap siaga menghubungi Anda lewat SepurChat bila ada kejadian penting."
+</div>
+</div>
+
+* [[Kembali ke Pembukaan Tutorial->Act0_01_Pembukaan]]

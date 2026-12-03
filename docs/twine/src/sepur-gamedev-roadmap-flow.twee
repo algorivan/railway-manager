@@ -1,0 +1,169 @@
+:: StoryTitle
+Sepur Simulator - Game Dev & Career Flowchart
+
+
+:: StoryData
+{
+  "ifid": "9C2A10D4-6B31-42E9-8A12-4F81B2C30002",
+  "format": "Harlowe",
+  "format-version": "3.1.0",
+  "start": "Core_Game_Loop",
+  "tag-colors": {
+    "loop": "blue",
+    "chapter-1": "green",
+    "chapter-2": "orange",
+    "chapter-3": "purple",
+    "backlog": "red"
+  },
+  "zoom": 0.65
+}
+
+
+:: StoryStylesheet [stylesheet]
+tw-story {
+  background-color: #f3f2ee;
+  color: #141619;
+  font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+  padding: 2.5rem 8%;
+  font-size: 1.05rem;
+  line-height: 1.55;
+}
+tw-sidebar { display: none; }
+.card {
+  padding: 12px 14px;
+  margin: 12px 0;
+  background: #ffffff;
+  border: 1px solid #c9cdd4;
+}
+tw-link, .enchantment-link {
+  color: #184a8c;
+  font-weight: 800;
+  text-decoration: none;
+  border-bottom: 2px solid #184a8c;
+}
+
+
+:: Core_Game_Loop [loop] {"position":"120,260","size":"150,110"}
+# Sepur Simulator — Arsitektur Alur Game & Pengembangan
+
+Peta visual ini merangkum **Core Management Loop**, **Progresi Karir (Bab 1–3)**, serta **Backlog Skenario Game Development**.
+
+<div class="card">
+<strong>Siklus Inti Permainan:</strong><br>
+Rakit Armada → Rancang Rute & GAPEKA → Isi Solar & Kelola Kru → Pantau Operasi Live → Audit Keuangan → Ekspansi Koridor & Kontrak PSO
+</div>
+
+**Jelajahi Modul:**
+* [[1. Siklus Armada & Depo->Loop_Armada_Depo]]
+* [[2. Siklus Rute, GAPEKA & Dinas Idle->Loop_Rute_Gapeka]]
+* [[3. Siklus Keuangan, SDM & Reputasi->Loop_Keuangan_SDM]]
+* [[4. Progresi Karir Bab 1 → Bab 3->Bab_1_Awal_Operasi]]
+* [[5. Backlog Pengembangan Skenario Baru->Backlog_GameDev]]
+
+
+:: Loop_Armada_Depo [loop] {"position":"380,80","size":"150,100"}
+## Modul Armada & Depo
+
+* Rakit rangkaian dari katalog lokomotif + gerbong (atau pakai ulang inventory gudang depo).
+* Pantau stok solar industri (fluktuasi harga pasar) & level tangki (Lv 1–6).
+* Kelola bengkel servis (slot perbaikan & pencegahan breakdown).
+
+* [[Lanjut ke Rute & GAPEKA->Loop_Rute_Gapeka]]
+* [[Kembali ke Core Loop->Core_Game_Loop]]
+
+
+:: Loop_Rute_Gapeka [loop] {"position":"620,80","size":"150,100"}
+## Modul Rute, GAPEKA & Dinas Idle
+
+* Buka koridor antar-stasiun (Jabodetabek, Pantura, Selatan, Cilacap, Sukabumi, Heritage).
+* Atur jadwal fleksibel (headway 30 mnt – 16 jam, stasiun berhenti, turnaround).
+* Manfaatkan jendela tunggu rangkaian untuk **Dinas Idle** otomatis (auto-fit jadwal).
+
+* [[Lanjut ke Keuangan & SDM->Loop_Keuangan_SDM]]
+* [[Kembali ke Core Loop->Core_Game_Loop]]
+
+
+:: Loop_Keuangan_SDM [loop] {"position":"860,80","size":"150,100"}
+## Modul Keuangan, SDM & Reputasi
+
+* Analisis profitabilitas per relasi: Pendapatan vs Biaya (BBM, Akses Rel/TAC, Gaji Kru, Est. Servis).
+* Kelola kuota masinis, kondektur, teknisi, dan petugas stasiun.
+* Jaga OTP & tarif ideal untuk menaikkan reputasi (bintang ★) dan daya tarik penumpang.
+
+* [[Masuk ke Progresi Karir->Bab_1_Awal_Operasi]]
+* [[Kembali ke Core Loop->Core_Game_Loop]]
+
+
+:: Bab_1_Awal_Operasi [chapter-1] {"position":"380,320","size":"150,110"}
+## Bab 1 · Awal Operasi
+
+<div class="card">
+<strong>Milestone Aktif:</strong><br>
+1. <strong>Peluit Pertama (M1_FIRST_TRIPS):</strong> 2 trip selesai, OTP ≥ 80% → <em>+Rp 4 M, +6 Rep</em><br>
+2. <strong>Tangki Depo Terjaga (M1_FUEL_SUPPLY):</strong> Beli solar ≥ 1× & stok &gt; 5.000 L → <em>+Rp 3 M, +4 Rep</em>
+</div>
+
+* [[Lanjut ke Bab 2 · Ekspansi Regional->Bab_2_Ekspansi_Regional]]
+* [[Kembali ke Core Loop->Core_Game_Loop]]
+
+
+:: Bab_2_Ekspansi_Regional [chapter-2] {"position":"620,320","size":"150,110"}
+## Bab 2 · Ekspansi Regional & PSO
+
+<div class="card">
+<strong>Milestone Aktif:</strong><br>
+1. <strong>Armada Berkembang (M2_FLEET_THREE):</strong> ≥ 2 rangkaian aktif &amp; ≥ 16 kru → <em>+Rp 8 M, +8 Rep</em><br>
+2. <strong>Pelayan Publik Andal (M2_PSO_HERO):</strong> Tuntaskan ≥ 1 Kontrak PSO → <em>+Rp 10 M, +10 Rep</em><br><br>
+<strong>Kontrak PSO Tersedia:</strong> Ekspansi Perdana, Charter Bisnis Jawa, Lokal Walahar, Bandung Raya, Tumapel, Parahyangan, Penataran, Mataram, Tapalkuda.
+</div>
+
+* [[Lanjut ke Bab 3 · Penguasa Lintas Jawa->Bab_3_Trans_Jawa]]
+* [[Kembali ke Bab 1->Bab_1_Awal_Operasi]]
+
+
+:: Bab_3_Trans_Jawa [chapter-3] {"position":"860,320","size":"150,110"}
+## Bab 3 · Penguasa Lintas Jawa
+
+<div class="card">
+<strong>Milestone Aktif:</strong><br>
+1. <strong>Kebangkitan Jalur Heritage (M3_HERITAGE):</strong> Reaktivasi jalur nonaktif Garut atau Demak → <em>+Rp 12 M, +12 Rep</em><br>
+2. <strong>Penguasa Lintas Jawa (M3_TRANS_JAVA):</strong> Buka GMR &amp; SGU, Reputasi ≥ 4,0★ → <em>+Rp 20 M, +15 Rep</em>
+</div>
+
+* [[Lihat Backlog Pengembangan Berikutnya->Backlog_GameDev]]
+* [[Kembali ke Core Loop->Core_Game_Loop]]
+
+
+:: Backlog_GameDev [backlog] {"position":"620,540","size":"160,110"}
+## Backlog Skenario Game Development
+
+Ide modul skenario yang bisa dirancang dan disimulasikan dulu di Twine sebelum masuk kode:
+
+* [[Event Musiman: Angkutan Mudik Lebaran->Backlog_Mudik]]
+* [[Event Gangguan Alam: Longsor Jalur Selatan->Backlog_Cuaca]]
+* [[Integrasi Teknis: Parser .twee → Engine React->Backlog_Bridge]]
+* [[Kembali ke Core Loop->Core_Game_Loop]]
+
+
+:: Backlog_Mudik [backlog] {"position":"380,720","size":"150,100"}
+### Backlog · Angkutan Mudik Lebaran
+
+Lonjakan permintaan penumpang +60% pada lintas Jakarta → Yogyakarta/Surabaya selama 7 hari simulasi. Pemain ditantang mengoptimalkan rangkaian tambahan & dinas idle tanpa menjatuhkan OTP.
+
+* [[Kembali ke Backlog->Backlog_GameDev]]
+
+
+:: Backlog_Cuaca [backlog] {"position":"620,720","size":"150,100"}
+### Backlog · Gangguan Cuaca & Rekayasa Pola Operasi
+
+Hujan deras memutus sementara segmen jalur selatan selama 6 jam simulasi. Pilihan: putar rute via Pantura, sediakan bus pengganti, atau tahan jadwal di stasiun terdekat.
+
+* [[Kembali ke Backlog->Backlog_GameDev]]
+
+
+:: Backlog_Bridge [backlog] {"position":"860,720","size":"150,100"}
+### Backlog · Exporter .twee → JSON/TypeScript
+
+Script build yang membaca file <code>docs/twine/src/*.twee</code> dan menghasilkan struktur JSON tervalidasi untuk <code>NarrativeCommsBar.tsx</code> dan sistem event dinamis di <code>engine.ts</code>.
+
+* [[Kembali ke Backlog->Backlog_GameDev]]

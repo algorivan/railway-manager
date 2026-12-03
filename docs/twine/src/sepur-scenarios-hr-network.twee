@@ -1,0 +1,412 @@
+:: StoryTitle
+Sepur Simulator - Skenario 26-37 (SDM & Ekspansi Jaringan)
+
+
+:: StoryData
+{
+  "ifid": "8D42E7F1-91A4-4C33-A109-6F2B8E1C0026",
+  "format": "Harlowe",
+  "format-version": "3.1.0",
+  "start": "Hub_HR_Network",
+  "tag-colors": {
+    "hr": "yellow",
+    "network": "blue",
+    "outcome": "gray",
+    "wibowo": "purple",
+    "hendra": "orange",
+    "rania": "green"
+  },
+  "zoom": 0.45
+}
+
+
+:: StoryStylesheet [stylesheet]
+tw-story { background: #f3f2ee; color: #141619; font-family: 'Outfit', system-ui, sans-serif; padding: 2rem 7%; font-size: 1.02rem; line-height: 1.55; }
+tw-sidebar { display: none; }
+.dlg-bubble { padding: 12px 14px; margin: 10px 0; background: #ffffff; border: 1px solid #c9cdd4; border-left: 4px solid #184a8c; }
+.dlg-wibowo { border-left-color: #38bdf8; }
+.dlg-hendra { border-left-color: #f59e0b; }
+.dlg-rania { border-left-color: #22c55e; }
+.dlg-speaker { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.84rem; font-weight: 800; }
+.dlg-role { color: #58606c; font-weight: 600; font-size: 0.78rem; }
+tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: none; border-bottom: 2px solid #184a8c; }
+
+
+:: Hub_HR_Network [hr network] {"position":"100,120","size":"160,120"}
+## Katalog Skenario 26–37 · SDM & Ekspansi Jaringan
+
+**SDM, Kru & Layanan Penumpang (26–30):**
+* [[26. Kekurangan Masinis & Kondektur->SC26_Kurang_Kru]]
+* [[27. Program Pelatihan & Sertifikasi Kru->SC27_Pelatihan_Kru]]
+* [[28. Viral Positif Kereta Makan->SC28_Viral_Kereta_Makan]]
+* [[29. Protes Penumpang Kereta Batal->SC29_Protes_Batal]]
+* [[30. Apresiasi Reputasi Bintang 4,0★->SC30_Reputasi_Bintang4]]
+
+**Ekspansi Jaringan & Jalur Heritage (31–37):**
+* [[31. Mandat Komuter Lingkar Jabodetabek->SC31_Jabodetabek]]
+* [[32. Proyek KA Bandara Soekarno-Hatta->SC32_Bandara_Soetta]]
+* [[33. Lintas Pegunungan Jakarta – Sukabumi->SC33_Sukabumi]]
+* [[34. Cabang Selatan Maos – Cilacap->SC34_Cilacap]]
+* [[35. Reaktivasi Jalur Heritage Garut->SC35_Heritage_Garut]]
+* [[36. Reaktivasi Jalur Heritage Demak->SC36_Heritage_Demak]]
+* [[37. Tantangan Trans-Jawa Penuh->SC37_Trans_Jawa]]
+
+
+:: SC26_Kurang_Kru [hr wibowo hendra] {"position":"380,100","size":"140,100"}
+## #26 · Krisis Kekurangan Masinis & Kondektur
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Khawatir</span></div>
+"Armada kita terus bertambah, tapi kuota <strong>Masinis, Kondektur, dan Teknisi</strong> mulai kewalahan mengejar shift dinas!"
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Kelelahan kru bisa menurunkan OTP dan reputasi keselamatan. Buka menu <strong>Keuangan → SDM &amp; Kru</strong> untuk rekrutmen, atau adakan rekrutmen kilat sekarang."
+</div>
+</div>
+
+* [[Rekrutmen kilat tenaga cadangan (-Rp 1,5 M, +2% OTP & +2 Rep)->SC26_A]]
+* [[Buka menu Keuangan → SDM & Kru untuk atur sendiri->SC26_B]]
+
+
+:: SC26_A [outcome wibowo] {"position":"560,100","size":"120,90"}
+## Hasil #26A · Kru Cadangan Masuk
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Shift dinas kembali seimbang! Risiko kelelahan masinis teratasi dan ketepatan waktu meningkat."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC26_B [outcome hendra] {"position":"700,100","size":"120,90"}
+## Hasil #26B · Menuju Panel SDM
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Silakan sesuaikan jumlah masinis, kondektur, teknisi, dan petugas stasiun di tab SDM &amp; Kru."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC27_Pelatihan_Kru [hr wibowo rania] {"position":"380,260","size":"140,100"}
+## #27 · Program Pelatihan & Sertifikasi Kru
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Akademi Perkeretaapian menawarkan program sertifikasi <em>eco-driving</em> masinis dan hospitality kondektur untuk seluruh tim Anda."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Biayanya Rp 2,5 Miliar, tapi dampak jangka panjangnya pada reputasi layanan dan ketepatan waktu sangat terasa!"
+</div>
+</div>
+
+* [[Ikuti pelatihan penuh (-Rp 2,5 M, +5 Rep & +3% OTP)->SC27_A]]
+* [[Pelatihan internal hemat (-Rp 600 jt, +2 Rep)->SC27_B]]
+
+
+:: SC27_A [outcome wibowo] {"position":"560,260","size":"120,90"}
+## Hasil #27A · Lulusan Akademi Terbaik
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Masinis makin presisi menjaga grafik GAPEKA dan pelayanan kabin mendapat pujian luas (+5 Rep)!"</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC27_B [outcome rania] {"position":"700,260","size":"120,90"}
+## Hasil #27B · Coaching Internal Berjalan
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Hemat anggaran dan tetap efektif! Standar pelayanan kru meningkat (+2 Rep)."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC28_Viral_Kereta_Makan [hr rania] {"position":"380,420","size":"140,100"}
+## #28 · Viral Positif: Kuliner Kereta Makan & Kabin Bersih!
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Senang</span></div>
+"Berita seru, Bos! Review menu <strong>Kereta Makan</strong> dan kebersihan rangkaian kita sedang viral positif di media sosial!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Kita bisa manfaatkan momentum ini dengan merilis menu kuliner khas Jawa edisi spesial untuk meraup pemasukan tambahan."
+</div>
+</div>
+
+* [[Rilis menu kuliner khas Jawa (+Rp 3 M & +4 Rep)->SC28_A]]
+* [[Bagikan apresiasi kopi gratis penumpang (+5 Rep)->SC28_B]]
+
+
+:: SC28_A [outcome rania] {"position":"560,420","size":"120,90"}
+## Hasil #28A · Penjualan Kereta Makan Meledak!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Menu spesial ludes di setiap perjalanan! Tambahan pendapatan +Rp 3 Miliar dan reputasi +4!"</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC28_B [outcome rania] {"position":"700,420","size":"120,90"}
+## Hasil #28B · Penumpang Makin Loyal
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Penumpang terkesan sekali! Loyalitas dan bintang reputasi langsung melonjak +5!"</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC29_Protes_Batal [hr wibowo rania] {"position":"380,580","size":"140,100"}
+## #29 · Protes Penumpang Akibat Status BATAL di Stasiun
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Serius</span></div>
+"Ada jadwal relasi tanpa rangkaian yang muncul berstatus <strong>BATAL</strong> di papan keberangkatan stasiun. Penumpang mulai mengeluh."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Segera tugaskan rangkaian ke relasi kosong tersebut atau nonaktifkan sementara, lalu pertimbangkan kompensasi agar kepercayaan publik tidak jatuh."
+</div>
+</div>
+
+* [[Beri kompensasi voucher (-Rp 1,2 M, pulihkan +3 Rep) & buka Armada->SC29_A]]
+* [[Sampaikan pengumuman resmi & cek Jadwal->SC29_B]]
+
+
+:: SC29_A [outcome rania] {"position":"560,580","size":"120,90"}
+## Hasil #29A · Kepercayaan Publik Terjaga
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Langkah tanggap! Penumpang menghargai keterbukaan kita, sekarang mari alokasikan armada di menu Armada."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC29_B [outcome wibowo] {"position":"700,580","size":"120,90"}
+## Hasil #29B · Evaluasi Papan Jadwal
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Baik, periksa seluruh baris yang tanpa KA di menu Jadwal agar tidak terulang."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC30_Reputasi_Bintang4 [hr wibowo rania] {"position":"380,740","size":"140,100"}
+## #30 · Pencapaian Bintang 4,0★ — Layanan Priority!
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Bangga</span></div>
+"Selamat, Direktur! Reputasi operator Anda resmi menembus <strong>4,0 Bintang (80/100)</strong>!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Di level ini, penumpang rela membayar <strong>Tarif Ideal lebih tinggi</strong> dan okupansi kelas <strong>Eksekutif &amp; Luxury</strong> melonjak tajam! Sponsor perbankan juga mengucurkan bonus prestise +Rp 8 M."
+</div>
+</div>
+
+* [[Terima bonus prestise (+Rp 8 M) & buka Audit Reputasi->SC30_A]]
+* [[Gunakan bonus (+Rp 8 M) untuk ekspansi armada baru->SC30_B]]
+
+
+:: SC30_A [outcome wibowo] {"position":"560,740","size":"120,90"}
+## Hasil #30A · Prestise Nasional
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Bonus +Rp 8 Miliar cair! Terus jaga OTP dan layanan untuk mengincar bintang 5,0."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC30_B [outcome rania] {"position":"700,740","size":"120,90"}
+## Hasil #30B · Siap Rakit Kelas Luxury
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Dengan reputasi 4,0★, gerbong Eksekutif dan Luxury akan menjadi mesin cetak laba terbaik Anda!"</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC31_Jabodetabek [network wibowo rania] {"position":"1120,100","size":"140,100"}
+## #31 · Mandat Komuter Lingkar Jabodetabek
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Jaringan lingkar Jabodetabek (<strong>Jakarta Kota, Tanah Abang, Manggarai, Jatinegara, Tanjung Priok, Tangerang, Nambo</strong>) kini terbuka luas!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Karakter komuter ibu kota adalah <strong>frekuensi rapat</strong> dan <strong>tarif ringan</strong>. Pemerintah DKI memberi dana dukungan awal +Rp 4 M jika kita siap melayani."
+</div>
+</div>
+
+* [[Terima dukungan komuter (+Rp 4 M) & buka tab Koridor->SC31_A]]
+* [[Fokuskan dulu untuk dinas idle pengumpan (+Rp 2 M)->SC31_B]]
+
+
+:: SC31_A [outcome rania] {"position":"1300,100","size":"120,90"}
+## Hasil #31A · Komuter Jabodetabek Siap Dibuka
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Dana +Rp 4 Miliar masuk! Gunakan headway 30–60 menit untuk mengangkut gelombang komuter."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC31_B [outcome rania] {"position":"1440,100","size":"120,90"}
+## Hasil #31B · Pengumpan Efisien
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Strategi cerdas! Rangkaian jarak jauh yang idle di Jakarta bisa langsung mengisi trayek pendek."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC32_Bandara_Soetta [network wibowo rania] {"position":"1120,260","size":"140,100"}
+## #32 · Proyek Kereta Bandara Soekarno-Hatta
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Akses jalur khusus menuju <strong>Bandara Soekarno-Hatta (BST)</strong> siap dioperasikan! Penumpang pesawat sangat mengutamakan ketepatan waktu ketat."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Penumpang bandara bersedia membayar tarif premium dengan perjalanan ekspres non-stop dari pusat kota Jakarta."
+</div>
+</div>
+
+* [[Siapkan layanan ekspres Bandara (+Rp 3 M & +2 Rep)->SC32_A]]
+* [[Pelajari rutenya dulu di tab Koridor->SC32_B]]
+
+
+:: SC32_A [outcome wibowo] {"position":"1300,260","size":"120,90"}
+## Hasil #32A · Lisensi KA Bandara Aktif
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Dukungan prasarana +Rp 3 Miliar cair! Pastikan turnaround cukup agar tak ada penumpang tertinggal pesawat."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC32_B [outcome rania] {"position":"1440,260","size":"120,90"}
+## Hasil #32B · Cek Koridor Bandara
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Silakan tinjau koneksi Batuceper – Bandara Soetta di tab Koridor."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC33_Sukabumi [network wibowo rania] {"position":"1120,420","size":"140,100"}
+## #33 · Jalur Pegunungan Jakarta Kota – Bogor – Sukabumi
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Trayek indah <strong>Jakarta Kota – Bogor – Sukabumi (SI)</strong> punya pasar gabungan komuter harian dan wisatawan akhir pekan!"
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Jalur pegunungan butuh lokomotif bertenaga stabil. Pemda Jawa Barat menawarkan hibah operasional +Rp 3 M untuk pembukaan layanan."
+</div>
+</div>
+
+* [[Ambil hibah jalur Sukabumi (+Rp 3 M) & buka Rute->SC33_A]]
+* [[Jadwalkan untuk ekspansi berikutnya (+1 Rep)->SC33_B]]
+
+
+:: SC33_A [outcome rania] {"position":"1300,420","size":"120,90"}
+## Hasil #33A · Trayek Pangrango Siap Jalan
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Hibah +Rp 3 Miliar masuk kas! Anda bisa langsung membuat relasi JAKK/BOO – SI."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC33_B [outcome wibowo] {"position":"1440,420","size":"120,90"}
+## Hasil #33B · Dicatat di Rencana Ekspansi
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Baik, jalur Bogor – Sukabumi selalu terbuka kapan saja Anda siap."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC34_Cilacap [network wibowo rania] {"position":"1120,580","size":"140,100"}
+## #34 · Cabang Selatan Maos – Cilacap
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Cabang selatan <strong>Maos – Kasugihan – Karangkandri – Gumilir – Cilacap (CP)</strong> kini siap menampung KA penumpang langsung maupun pengumpan!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Cilacap adalah simpul pelabuhan dan industri penting di selatan Jawa Tengah—sangat cocok untuk relasi baru atau dinas idle dari Purwokerto/Kroya!"
+</div>
+</div>
+
+* [[Klaim dukungan konektivitas (+Rp 3 M) & buka Rute->SC34_A]]
+* [[Mantap, nanti saya hubungkan dari jalur selatan (+1 Rep)->SC34_B]]
+
+
+:: SC34_A [outcome rania] {"position":"1300,580","size":"120,90"}
+## Hasil #34A · Konektivitas Cilacap Terbuka
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Dana +Rp 3 Miliar cair! Silakan buat relasi menuju stasiun Cilacap (CP)."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC34_B [outcome wibowo] {"position":"1440,580","size":"120,90"}
+## Hasil #34B · Siap Kapan Saja
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Siap! Cabang Maos–Cilacap menanti kereta perdana Anda."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC35_Heritage_Garut [network wibowo] {"position":"1120,740","size":"140,100"}
+## #35 · Reaktivasi Jalur Heritage Cibatu – Garut
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Antusias</span></div>
+"Jalur bersejarah legendaris <strong>Cibatu – Garut (GRT)</strong> siap direaktivasi! Warga Priangan sangat menantikan kembalinya peluit kereta di Garut."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Reaktivasi jalur Heritage di tab <strong>Koridor</strong> akan membuka pencapaian Milestone Bab 3 dan menaikkan reputasi secara drastis!"
+</div>
+</div>
+
+* [[Ambil dana persiapan reaktivasi (+Rp 4 M, +3 Rep) & buka Koridor->SC35_A]]
+* [[Tinjau nanti setelah kas lebih longgar->SC35_B]]
+
+
+:: SC35_A [outcome wibowo] {"position":"1300,740","size":"120,90"}
+## Hasil #35A · Menuju Reaktivasi Garut
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Dukungan awal +Rp 4 Miliar cair! Cari segmen Heritage Garut di tab Koridor."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC35_B [outcome wibowo] {"position":"1440,740","size":"120,90"}
+## Hasil #35B · Rencana Heritage Disimpan
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Baik, jalur bersejarah Garut selalu tersedia di tab Koridor."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC36_Heritage_Demak [network wibowo rania] {"position":"1120,900","size":"140,100"}
+## #36 · Reaktivasi Jalur Heritage Demak
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Pemerintah Jawa Tengah mengajak perusahaan Anda menghidupkan kembali <strong>Jalur Heritage Demak</strong> yang dulu menjadi urat nadi perdagangan pesisir!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Selain menggenjot reputasi nasional, jalur ini memberi akses penumpang komuter baru menuju Semarang."
+</div>
+</div>
+
+* [[Terima hibah survei Heritage (+Rp 4 M, +3 Rep) & buka Koridor->SC36_A]]
+* [[Simpan dulu untuk fase ekspansi Pantura berikutnya->SC36_B]]
+
+
+:: SC36_A [outcome wibowo] {"position":"1300,900","size":"120,90"}
+## Hasil #36A · Persiapan Heritage Demak
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Hibah +Rp 4 Miliar disetujui! Silakan buka jalur Demak di tab Koridor."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC36_B [outcome rania] {"position":"1440,900","size":"120,90"}
+## Hasil #36B · Prioritas Jaringan Utama
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Baik, Direktur. Begitu Semarang–Pantura padat, Demak siap jadi pengumpan emas!"</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC37_Trans_Jawa [network wibowo rania] {"position":"1120,1060","size":"140,100"}
+## #37 · Tantangan Besar: Lintas Trans-Jawa Penuh!
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Bangga</span></div>
+"Jaringan kita kini menghubungkan poros barat dan timur Pulau Jawa! Inilah saatnya mengoperasikan KA unggulan <strong>Trans-Jawa</strong> jarak jauh."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Rangkaian Eksekutif + Luxury + Kereta Makan di koridor Jakarta – Surabaya – Banyuwangi adalah mahkota profit operator!"
+</div>
+</div>
+
+* [[Terima dana peluncuran Trans-Jawa (+Rp 10 M, +4 Rep) & buka Rute->SC37_A]]
+* [[Siapkan armada unggulan dulu di menu Armada (+Rp 10 M)->SC37_B]]
+
+
+:: SC37_A [outcome wibowo] {"position":"1300,1060","size":"120,90"}
+## Hasil #37A · Era Trans-Jawa Dimulai!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Dana peluncuran +Rp 10 Miliar cair! Wujudkan perjalanan lintas Jawa yang legendaris."</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]
+
+
+:: SC37_B [outcome rania] {"position":"1440,1060","size":"120,90"}
+## Hasil #37B · Persiapan Armada Mahkota
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Gunakan lokomotif CC206 berkecepatan tinggi dengan rangkaian Eksekutif &amp; Luxury untuk jarak jauh!"</div></div>
+* [[Kembali ke Katalog->Hub_HR_Network]]

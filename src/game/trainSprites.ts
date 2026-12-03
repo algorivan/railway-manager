@@ -1,0 +1,82 @@
+import { Assets, Texture } from 'pixi.js';
+import type { LiveryStyle } from '../sim/types';
+
+/**
+ * Miniature real-world proportional train scale on the Java map:
+ * Every locomotive and carriage is scaled strictly relative to its actual length in meters!
+ * - CC201 (14.2 m) -> 6.25 px long × 2.55 px wide
+ * - CC203 (15.2 m) -> 6.69 px long × 2.55 px wide
+ * - CC206 (15.8 m) -> 6.95 px long × 2.55 px wide
+ * - Coaches (20.0 m) -> 8.80 px long × 2.40 px wide
+ * Tight 0.55 px coupler gap keeps consists compact, sleek, and accurately proportional to real length!
+ */
+export const METERS_TO_WORLD_PX = 0.44;
+export const COUPLER_GAP_WORLD_PX = 0.55;
+
+const LOCO_DISPLAY_H = 2.55;
+const COACH_DISPLAY_H = 2.4;
+
+const loadedTextures: {
+  cc206Top: Texture | null;
+  cc201Top: Texture | null;
+  coachTop: Texture | null;
+} = {
+  cc206Top: null,
+  cc201Top: null,
+  coachTop: null,
+};
+
+let preloadPromise: Promise<void> | null = null;
+
+export function preloadTrainSpriteTextures(): Promise<void> {
+  if (!preloadPromise) {
+    preloadPromise = Promise.all([
+      Assets.load<Texture>('/assets/trains/loco-cc206-top.png').then((t) => {
+        loadedTextures.cc206Top = t;
+      }),
+      Assets.load<Texture>('/assets/trains/loco-cc201-top.png').then((t) => {
+        loadedTextures.cc201Top = t;
+      }),
+      Assets.load<Texture>('/assets/trains/coach-modern-top.png').then((t) => {
+        loadedTextures.coachTop = t;
+      }),
+    ])
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+  return preloadPromise;
+}
+
+export function getLocomotiveTexture(locoSpecId: string): Texture {
+  if (locoSpecId === 'CC206' && loadedTextures.cc206Top) {
+    return loadedTextures.cc206Top;
+  }
+  if (loadedTextures.cc201Top) {
+    return loadedTextures.cc201Top;
+  }
+  return Texture.WHITE;
+}
+
+export function getCarriageTexture(): Texture {
+  return loadedTextures.coachTop ?? Texture.WHITE;
+}
+
+export function getUnitTint(specId: string, livery: LiveryStyle, isNight: boolean): number {
+  if (specId === 'P_POWER') return isNight ? 0x94a3b8 : 0xb8c4d0;
+  if (specId === 'K1_LUXURY') return isNight ? 0xfde68a : 0xfffbeb;
+  if (specId === 'M1_DINING') return isNight ? 0xfed7aa : 0xfff1f2;
+  if (livery === 'vintage') return isNight ? 0xe7d8b1 : 0xfef3c7;
+  if (livery === 'stainless') return isNight ? 0xcbd5e1 : 0xf1f5f9;
+  return isNight ? 0xe2e8f0 : 0xffffff;
+}
+
+/** Real-world meter-proportional display dimensions for any locomotive or carriage */
+export function getUnitSpriteDimensions(
+  lengthM: number,
+  kind: 'loco' | 'coach'
+): { w: number; h: number } {
+  return {
+    w: Number((lengthM * METERS_TO_WORLD_PX).toFixed(2)),
+    h: kind === 'loco' ? LOCO_DISPLAY_H : COACH_DISPLAY_H,
+  };
+}

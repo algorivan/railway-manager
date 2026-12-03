@@ -1,0 +1,1168 @@
+import { create } from 'zustand';
+import { sfx } from '../audio/sfx';
+import { INITIAL_PSO_CONTRACTS, INITIAL_SEGMENTS, INITIAL_STATIONS } from '../sim/javaData';
+import { createDefaultLocalFares } from '../sim/economy';
+import {
+  POST_TUTORIAL_PRO_HUB_SCENE_ID,
+  type ChatThreadMessage,
+} from '../sim/tutorialDialogue';
+import {
+  acceptPsoContractAction,
+  adaptRouteForIdleTrainAction,
+  addRouteToTrainsetRosterAction,
+  adjustStaffAction,
+  advanceTutorialIntroAction,
+  applyOfflineCatchup,
+  assignTrainsetToRouteAction,
+  attachCarriageFromInventoryAction,
+  buyFuelAction,
+  buyRollingStockToInventoryAction,
+  buyTrainsetAction,
+  cancelPendingTransitionAction,
+  cheatAddCashAction,
+  cheatAdvanceTimeAction,
+  cheatRefillAllFuelAction,
+  cheatRepairAllTrainsAction,
+  cheatUnlockAllNetworkAction,
+  claimMilestoneAction,
+  completeTutorialInspectAction,
+  createDefaultSchedule,
+  createNewGame,
+  createRouteAction,
+  deleteRouteAction,
+  detachCarriageFromTrainsetAction,
+  disbandTrainsetToInventoryAction,
+  dismissScenarioAction,
+  dismissStoryBeatAction,
+  executePendingTransitionNowAction,
+  findShortestUnlockedPath,
+  type AssignSlotSelection,
+  getInterCityCorridorBundles,
+  getTempoMultiplier,
+  renameRouteAction,
+  renameTrainsetAction,
+  updateTrainsetAction,
+  removeRouteFromTrainsetRosterAction,
+  repairBreakdownAction,
+  resolveScenarioChoiceAction,
+  resyncFleetToGapekaScheduleAction,
+  sendToMaintenanceAction,
+  setSalaryAndTrainingAction,
+  setTrainsetDispatchModeAction,
+  skipTutorialAction,
+  swapTrainsetLocoFromInventoryAction,
+  syncStaffQuotaToNeeds,
+  tickSimulation,
+  triggerScenarioAction,
+  unlockSegmentAction,
+  updateRouteFaresAction,
+  updateRouteLocalFareAction,
+  updateRouteScheduleAction,
+  upgradeFuelTankAction,
+  upgradeSegmentDoubleTrackAction,
+  upgradeServiceSlotsAction,
+} from '../sim/engine';
+import { clearGameState, loadGameState, saveGameState } from '../sim/storage';
+import type {
+  CompanyProfile,
+  FloatingMapEvent,
+  GameState,
+  LiveryStyle,
+  OfflineCatchupReport,
+  RouteFares,
+  RouteSchedule,
+  TrainDispatchMode,
+} from '../sim/types';
+
+export type ActivePanel =
+  | null
+  | 'fleet'
+  | 'routes'
+  | 'timetable'
+  | 'depot'
+  | 'staff'
+  | 'missions'
+  | 'news'
+  | 'reputation'
+  | 'cheat';
+
+export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
+
+export type PhoneAppId = 'home' | 'chat' | 'stations' | 'radar' | 'taspat' | 'demand' | 'calc';
+
+export type CameraMode = 'isometric' | 'strategic';
+export type MapTheme = 'light' | 'dark';
+export type BasemapStyle = 'relief' | 'natgeo' | 'minimal' | 'dark';
+
+interface GameStore {
+  game: GameState | null;
+  loading: boolean;
+  activePanel: ActivePanel;
+  selectedTrainId: string | null;
+  selectedStationId: string | null;
+  selectedSegmentId: string | null;
+  routeDraftFromId: string | null;
+  routeDraftIdleTrainId: string | null;
+  routeInitialTab: RoutePanelTab | null;
+  followTrainId: string | null;
+  cameraMode: CameraMode;
+  zoomCommand: { dir: 1 | -1; nonce: number } | null;
+  mapTheme: MapTheme;
+  basemapStyle: BasemapStyle;
+  muted: boolean;
+  /** Extra live simulation time multiplier (0 = paused, 1 = normal, 2/5/10/30/60/120 = fast-forward) */
+  timeSpeedMultiplier: number;
+  floatingEvents: FloatingMapEvent[];
+  offlineReport: OfflineCatchupReport | null;
+  /** Active Twine dialogue scene override (deep-dive branch or sub-scene within current step) */
+  dialogueSceneOverride: string | null;
+  /** Active turn index inside the current multi-turn dialogue scene */
+  dialogueTurnIndex: number;
+  /** Whether player minimized the dialogue card into the compact objective strip */
+  dialogueMinimized: boolean;
+  /** Active screen/app inside the bottom-left floating smartphone */
+  phoneApp: PhoneAppId;
+  /** Post-tutorial optional Pro Mechanics Twine dialogue hub (Act 7) */
+  postTutorialDialogueSceneId: string | null;
+  /** Persistent smartphone group-chat message log across tutorial steps */
+  chatHistory: ChatThreadMessage[];
+  /** Twine outcome passage shown right after player picks a dynamic scenario reply */
+  scenarioOutcomeSceneId: string | null;
+  /** Optional panel/tab to open after reading a scenario outcome */
+  scenarioOutcomeOpenTarget: { panel: ActivePanel; routeTab?: RoutePanelTab | null } | null;
+
+  hydrate: () => Promise<void>;
+  startNewCompany: (profile: CompanyProfile) => void;
+  resetGame: () => Promise<void>;
+  tickRealSeconds: (dtRealSec: number) => void;
+
+  setActivePanel: (panel: ActivePanel) => void;
+  setSelectedTrainId: (id: string | null) => void;
+  setSelectedStationId: (id: string | null) => void;
+  openRouteBuilderFromStation: (stationId: string, idleTrainId?: string | null) => void;
+  openNewRouteBuilder: (idleTrainId?: string | null) => void;
+  openCorridorsPanel: () => void;
+  clearRouteDraftFromId: () => void;
+  clearRouteInitialTab: () => void;
+  setSelectedSegmentId: (id: string | null) => void;
+  setFollowTrainId: (id: string | null) => void;
+  setCameraMode: (mode: CameraMode) => void;
+  requestZoom: (dir: 1 | -1) => void;
+  toggleMapTheme: () => void;
+  toggleMute: () => void;
+  setTimeSpeedMultiplier: (mult: number) => void;
+  dismissOfflineReport: () => void;
+
+  // Player actions
+  buyFuel: (liters: number) => void;
+  upgradeFuelTank: () => void;
+  upgradeServiceSlots: () => void;
+  unlockSegment: (segmentId: string) => void;
+  upgradeSegmentDoubleTrack: (segmentId: string) => void;
+  buyTrainset: (payload: {
+    name: string;
+    livery: LiveryStyle;
+    locoSpecId: string;
+    carriageSpecIds: string[];
+  }) => void;
+  createRoute: (payload: {
+    name: string;
+    fromId: string;
+    toId: string;
+    viaId?: string;
+    fares: RouteFares;
+    idleTrainId?: string;
+  }) => string | null;
+  updateRouteFares: (routeId: string, fares: RouteFares) => void;
+  updateRouteLocalFare: (routeId: string, segmentId: string, localFare: RouteFares) => void;
+  updateRouteSchedule: (
+    routeId: string,
+    schedule: RouteSchedule,
+    stopStationIds?: string[]
+  ) => void;
+  assignTrainsetToRoute: (
+    trainsetId: string,
+    routeId: string | null,
+    startEndOrSlot?: 'origin' | 'terminus' | AssignSlotSelection,
+    transitionMode?: 'auto' | 'manual',
+    manualStopStationId?: string
+  ) => void;
+  setTrainsetDispatchMode: (
+    trainsetId: string,
+    dispatchMode: TrainDispatchMode,
+    pinnedSlotIds?: string[]
+  ) => void;
+  addRouteToTrainsetRoster: (
+    trainsetId: string,
+    routeId: string,
+    selectedSlotIds?: string[]
+  ) => void;
+  adaptRouteForIdleTrain: (trainsetId: string, routeId: string) => void;
+  removeRouteFromTrainsetRoster: (trainsetId: string, routeId: string) => void;
+  executePendingTransitionNow: (trainsetId: string) => void;
+  cancelPendingTransition: (trainsetId: string) => void;
+  resyncFleetToGapekaSchedule: (onlyRouteId?: string) => void;
+  renameTrainset: (trainsetId: string, newName: string) => void;
+  updateTrainset: (
+    trainsetId: string,
+    payload: {
+      name?: string;
+      livery?: LiveryStyle;
+      locoSpecId?: string;
+      carriageSpecIds?: string[];
+    }
+  ) => void;
+  renameRoute: (routeId: string, newName: string) => void;
+  deleteRoute: (routeId: string) => void;
+  detachCarriageFromTrainset: (trainsetId: string, carriageIndex: number) => void;
+  attachCarriageFromInventory: (trainsetId: string, carriageSpecId: string) => void;
+  swapTrainsetLocoFromInventory: (trainsetId: string, newLocoSpecId: string) => void;
+  disbandTrainsetToInventory: (trainsetId: string) => void;
+  buyRollingStockToInventory: (kind: 'loco' | 'carriage', specId: string) => void;
+  sendToMaintenance: (
+    trainsetId: string,
+    transitionMode?: 'auto' | 'manual',
+    manualStopStationId?: string
+  ) => void;
+  repairBreakdown: (trainsetId: string) => void;
+  adjustStaff: (role: 'masinis' | 'kondektur' | 'teknisi' | 'stasiun', delta: number) => void;
+  setSalaryAndTraining: (salaryMultiplier: number, trainingLevel: number) => void;
+  acceptPsoContract: (contractId: string) => void;
+  claimMilestone: (milestoneId: string) => void;
+  advanceTutorialIntro: () => void;
+  skipTutorial: () => void;
+  dismissStoryBeat: () => void;
+  openPanelWithRouteTab: (panel: ActivePanel, routeTab?: RoutePanelTab | null) => void;
+  setDialogueScene: (sceneId: string | null) => void;
+  nextDialogueTurn: (maxTurns: number) => void;
+  prevDialogueTurn: () => void;
+  setDialogueMinimized: (minimized: boolean) => void;
+  setPhoneApp: (app: PhoneAppId) => void;
+  openPhoneApp: (app: PhoneAppId) => void;
+  openPostTutorialDialogue: (sceneId?: string) => void;
+  closePostTutorialDialogue: () => void;
+  appendChatMessages: (messages: ChatThreadMessage[]) => void;
+  triggerScenario: (scenarioId: string) => void;
+  resolveScenarioChoice: (
+    scenarioId: string,
+    outcomeSceneId: string,
+    openPanel?: ActivePanel,
+    routeTab?: RoutePanelTab | null
+  ) => void;
+  dismissScenario: () => void;
+  closeScenarioOutcome: (openPendingPanel?: boolean) => void;
+  cheatAddCash: (amountRp: number) => void;
+  cheatAdvanceTime: (minutes: number) => void;
+  cheatRefillAllFuel: () => void;
+  cheatRepairAllTrains: () => void;
+  cheatUnlockAllNetwork: () => void;
+}
+
+let lastAutoSaveMs = 0;
+
+function persistIfNeeded(state: GameState, force = false): void {
+  const now = Date.now();
+  if (force || now - lastAutoSaveMs >= 18_000) {
+    lastAutoSaveMs = now;
+    void saveGameState(state, force);
+  }
+}
+
+export const useGameStore = create<GameStore>((set, get) => ({
+  game: null,
+  loading: true,
+  activePanel: null,
+  selectedTrainId: null,
+  selectedStationId: null,
+  selectedSegmentId: null,
+  routeDraftFromId: null,
+  routeDraftIdleTrainId: null,
+  routeInitialTab: null,
+  followTrainId: null,
+  cameraMode: 'isometric',
+  zoomCommand: null,
+  mapTheme: 'light',
+  basemapStyle: 'relief',
+  muted: false,
+  timeSpeedMultiplier: 1,
+  floatingEvents: [],
+  offlineReport: null,
+  dialogueSceneOverride: null,
+  dialogueTurnIndex: 0,
+  dialogueMinimized: false,
+  phoneApp: 'chat',
+  postTutorialDialogueSceneId: null,
+  chatHistory: [],
+  scenarioOutcomeSceneId: null,
+  scenarioOutcomeOpenTarget: null,
+
+  hydrate: async () => {
+    const saved = await loadGameState();
+    if (saved && saved.initialized) {
+      // Backfill all active Java stations & prune/migrate split segments cleanly
+      for (const def of INITIAL_STATIONS) {
+        if (!saved.stations[def.id]) {
+          saved.stations[def.id] = { ...def };
+        } else {
+          if (!saved.stations[def.id].stationClass) {
+            saved.stations[def.id].stationClass = def.stationClass;
+          }
+          if (saved.stations[def.id].code !== def.code) {
+            saved.stations[def.id].code = def.code;
+          }
+        }
+      }
+      // Auto-unlock newly plotted Jakarta ring stations when West starter is unlocked
+      if (saved.stations['GMR']?.unlocked && saved.stations['JNG']?.unlocked) {
+        for (const sid of ['JAKK', 'KPB', 'DU', 'PSE', 'MRI', 'THB']) {
+          if (saved.stations[sid]) saved.stations[sid].unlocked = true;
+        }
+      }
+      if (saved.stations['BD']?.unlocked && saved.stations['CCL']?.unlocked) {
+        for (const sid of ['KAC', 'RCK']) {
+          if (saved.stations[sid]) saved.stations[sid].unlocked = true;
+        }
+      }
+      // Rebuild segments cleanly from INITIAL_SEGMENTS (removing obsolete pre-split mega-segments)
+      const prevSegs = saved.segments ?? {};
+      const nextSegs: GameState['segments'] = {};
+      for (const def of INITIAL_SEGMENTS) {
+        const existing = prevSegs[def.id];
+        if (existing) {
+          nextSegs[def.id] = {
+            ...existing,
+            waypoints: existing.waypoints ?? def.waypoints,
+            unlockReq: def.unlockReq,
+            unlockCost: existing.unlocked ? existing.unlockCost : def.unlockCost,
+          };
+        } else {
+          const bothEndpointsUnlocked = Boolean(
+            saved.stations[def.fromId]?.unlocked && saved.stations[def.toId]?.unlocked
+          );
+          nextSegs[def.id] = { ...def, unlocked: bothEndpointsUnlocked };
+        }
+      }
+      saved.segments = nextSegs;
+
+      // Unlock any newly inserted intermediate small stations & sub-segments inside already-unlocked inter-city corridors
+      for (const bundle of getInterCityCorridorBundles(saved)) {
+        if (
+          saved.stations[bundle.fromCityId]?.unlocked &&
+          saved.stations[bundle.toCityId]?.unlocked &&
+          !bundle.isInactive
+        ) {
+          for (const stId of bundle.stationIds) {
+            if (saved.stations[stId]) saved.stations[stId].unlocked = true;
+          }
+          for (const segId of bundle.segmentIds) {
+            if (saved.segments[segId]) saved.segments[segId].unlocked = true;
+          }
+        }
+      }
+
+      // Migrate any existing routes whose old segment IDs were replaced by split sub-segments
+      for (const r of Object.values(saved.routes)) {
+        const hasMissingSeg = r.segmentIds.some((sid) => !saved.segments[sid]);
+        if (hasMissingSeg && r.stationIds.length >= 2) {
+          const orig = r.stationIds[0];
+          const dest = r.stationIds[r.stationIds.length - 1];
+          const rebuilt = findShortestUnlockedPath(saved, orig, dest);
+          if (rebuilt) {
+            r.stationIds = rebuilt.stationIds;
+            r.segmentIds = rebuilt.segmentIds;
+            r.totalDistanceKm = rebuilt.distanceKm;
+            for (const ts of Object.values(saved.trainsets)) {
+              if (ts.routeId === r.id) {
+                ts.currentSegmentIndex = Math.min(ts.currentSegmentIndex, Math.max(0, r.segmentIds.length - 1));
+                ts.segmentProgress = 0;
+              }
+            }
+          }
+        }
+        if (!r.schedule) {
+          r.schedule = createDefaultSchedule(r.totalDistanceKm);
+        }
+        if (!r.localFares) {
+          r.localFares = createDefaultLocalFares(saved, r.segmentIds);
+        }
+      }
+      saved.staff = syncStaffQuotaToNeeds(saved);
+      for (const psoDef of INITIAL_PSO_CONTRACTS) {
+        if (!saved.psoContracts[psoDef.id]) {
+          saved.psoContracts[psoDef.id] = { ...psoDef };
+        } else {
+          if (saved.psoContracts[psoDef.id].upfrontGrant === undefined) {
+            saved.psoContracts[psoDef.id].upfrontGrant = psoDef.upfrontGrant;
+          }
+          if (!saved.psoContracts[psoDef.id].consistOrder && psoDef.consistOrder) {
+            saved.psoContracts[psoDef.id].consistOrder = psoDef.consistOrder;
+          }
+        }
+      }
+      if (!saved.tutorialStep) {
+        saved.tutorialStep = 'done';
+      }
+      if (!saved.seenStoryBeats) {
+        saved.seenStoryBeats = {};
+      }
+      if (saved.activeStoryBeat === undefined) {
+        saved.activeStoryBeat = null;
+      }
+
+      const { state: caughtUp, report } = applyOfflineCatchup(saved, Date.now());
+      // Automatically resync pre-update existing saves once so all active trains match live GAPEKA clock without conflict!
+      const state =
+        caughtUp.gapekaSyncedVersion !== 2
+          ? resyncFleetToGapekaScheduleAction(caughtUp)
+          : caughtUp;
+      persistIfNeeded(state, true);
+      const hasUrgentChat =
+        state.tutorialStep !== 'done' ||
+        Boolean(state.activeScenarioId) ||
+        Boolean(state.activeStoryBeat);
+      set({
+        game: state,
+        loading: false,
+        offlineReport: report,
+        dialogueMinimized: !hasUrgentChat,
+        phoneApp: hasUrgentChat ? 'chat' : 'home',
+      });
+    } else {
+      set({ game: null, loading: false });
+    }
+  },
+
+  startNewCompany: (profile) => {
+    const fresh = createNewGame(profile, Date.now());
+    persistIfNeeded(fresh, true);
+    sfx.click();
+    set({
+      game: fresh,
+      activePanel: null,
+      followTrainId: null,
+      selectedTrainId: null,
+      selectedStationId: null,
+      routeDraftFromId: null,
+      cameraMode: 'isometric',
+      offlineReport: null,
+      dialogueSceneOverride: null,
+      dialogueTurnIndex: 0,
+      dialogueMinimized: false,
+      postTutorialDialogueSceneId: null,
+      chatHistory: [],
+      scenarioOutcomeSceneId: null,
+      scenarioOutcomeOpenTarget: null,
+    });
+  },
+
+  resetGame: async () => {
+    await clearGameState();
+    set({
+      game: null,
+      activePanel: null,
+      selectedTrainId: null,
+      selectedStationId: null,
+      selectedSegmentId: null,
+      routeDraftFromId: null,
+      followTrainId: null,
+      floatingEvents: [],
+      offlineReport: null,
+    });
+  },
+
+  tickRealSeconds: (dtRealSec) => {
+    const { game, floatingEvents, timeSpeedMultiplier } = get();
+    if (!game || !game.initialized || timeSpeedMultiplier <= 0) return;
+
+    const now = Date.now();
+    // Apply tempo multiplier (Easy 4x real-time, Realistic 1x real-time) × user fast-forward multiplier
+    const totalDtSimSec = dtRealSec * getTempoMultiplier(game.company.tempoMode) * timeSpeedMultiplier;
+    let curState = game;
+    const allEvents: FloatingMapEvent[] = [];
+    const cueSet = new Set<string>();
+
+    // Sub-step in <= 60s sim chunks at high fast-forward speeds so trains never skip stops
+    let remaining = totalDtSimSec;
+    const maxStep = 60;
+    const suppressHeavyAudio = timeSpeedMultiplier >= 10;
+    while (remaining > 0.0001) {
+      const step = Math.min(maxStep, remaining);
+      const res = tickSimulation(curState, step, now, !suppressHeavyAudio);
+      curState = res.state;
+      if (res.events.length > 0) allEvents.push(...res.events);
+      for (const c of res.cues) cueSet.add(c);
+      remaining -= step;
+    }
+
+    for (const cue of cueSet) {
+      if (cue === 'coin') sfx.coin();
+      else if (cue === 'whistle') sfx.playDepartureSemboyanSequence(false);
+      else if (cue === 'horn') sfx.horn();
+      else if (cue === 'alert') {
+        const hasBreakdown = Object.values(curState.trainsets).some((t) => t.status === 'breakdown');
+        if (hasBreakdown) sfx.playSemboyan39Danger();
+        else sfx.alert();
+      } else if (cue === 'milestone') sfx.milestone();
+    }
+
+    const activeFloaters = floatingEvents.filter((e) => now - e.createdAtMs < 3_600);
+    const mergedFloaters =
+      allEvents.length > 0 ? [...activeFloaters, ...allEvents].slice(-16) : activeFloaters;
+
+    persistIfNeeded(curState, false);
+    set({ game: curState, floatingEvents: mergedFloaters });
+  },
+
+  setActivePanel: (panel) => {
+    sfx.click();
+    set({ activePanel: panel, ...(panel !== 'routes' ? { routeInitialTab: null } : {}) });
+  },
+  setSelectedTrainId: (id) => {
+    const { game } = get();
+    if (id && game && game.tutorialStep === 7) {
+      const next = completeTutorialInspectAction(game);
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ selectedTrainId: id, selectedStationId: null, game: next });
+      return;
+    }
+    set({ selectedTrainId: id, ...(id ? { selectedStationId: null } : {}) });
+  },
+  setSelectedStationId: (id) => {
+    set({ selectedStationId: id, ...(id ? { selectedTrainId: null, followTrainId: null } : {}) });
+  },
+  openRouteBuilderFromStation: (stationId, idleTrainId = null) => {
+    set({
+      selectedStationId: null,
+      routeDraftFromId: stationId,
+      routeDraftIdleTrainId: idleTrainId,
+      routeInitialTab: 'new',
+      activePanel: 'routes',
+    });
+  },
+  openNewRouteBuilder: (idleTrainId = null) => {
+    sfx.click();
+    set({
+      selectedStationId: null,
+      routeDraftFromId: '__NEW__',
+      routeDraftIdleTrainId: idleTrainId,
+      routeInitialTab: 'new',
+      activePanel: 'routes',
+    });
+  },
+  openCorridorsPanel: () => {
+    sfx.click();
+    set({
+      selectedStationId: null,
+      routeDraftFromId: null,
+      routeDraftIdleTrainId: null,
+      routeInitialTab: 'network',
+      activePanel: 'routes',
+    });
+  },
+  clearRouteDraftFromId: () => set({ routeDraftFromId: null, routeDraftIdleTrainId: null }),
+  clearRouteInitialTab: () => set({ routeInitialTab: null }),
+  setSelectedSegmentId: (id) => set({ selectedSegmentId: id }),
+  setFollowTrainId: (id) => set({ followTrainId: id }),
+  requestZoom: (dir) => set({ zoomCommand: { dir, nonce: Date.now() + Math.random() } }),
+  setCameraMode: (mode) => {
+    sfx.click();
+    set({ cameraMode: mode });
+  },
+  toggleMapTheme: () => {
+    sfx.click();
+    const nextDark = get().mapTheme === 'light';
+    set({ mapTheme: nextDark ? 'dark' : 'light', basemapStyle: nextDark ? 'dark' : 'relief' });
+  },
+  toggleMute: () => {
+    const next = !get().muted;
+    sfx.setMuted(next);
+    if (!next) sfx.click();
+    set({ muted: next });
+  },
+  setTimeSpeedMultiplier: (mult) => {
+    const clamped = Math.max(0, Math.min(120, mult));
+    sfx.click();
+    set({ timeSpeedMultiplier: clamped });
+  },
+  dismissOfflineReport: () => {
+    sfx.click();
+    set({ offlineReport: null });
+  },
+
+  buyFuel: (liters) => {
+    const { game } = get();
+    if (!game) return;
+    const next = buyFuelAction(game, liters);
+    if (next !== game) {
+      sfx.fuelPump();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  upgradeFuelTank: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = upgradeFuelTankAction(game);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  upgradeServiceSlots: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = upgradeServiceSlotsAction(game);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  unlockSegment: (segmentId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = unlockSegmentAction(game, segmentId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  upgradeSegmentDoubleTrack: (segmentId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = upgradeSegmentDoubleTrackAction(game, segmentId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  buyTrainset: (payload) => {
+    const { game } = get();
+    if (!game) return;
+    const next = buyTrainsetAction(game, payload);
+    if (next !== game) {
+      sfx.horn();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  createRoute: (payload) => {
+    const { game } = get();
+    if (!game) return null;
+    const prevIds = new Set(Object.keys(game.routes));
+    const next = createRouteAction(game, payload);
+    if (next !== game) {
+      sfx.whistle();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      return Object.keys(next.routes).find((id) => !prevIds.has(id)) ?? null;
+    }
+    return null;
+  },
+  updateRouteFares: (routeId, fares) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateRouteFaresAction(game, routeId, fares);
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  updateRouteLocalFare: (routeId, segmentId, localFare) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateRouteLocalFareAction(game, routeId, segmentId, localFare);
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  updateRouteSchedule: (routeId, schedule, stopStationIds) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateRouteScheduleAction(game, routeId, schedule, stopStationIds);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  assignTrainsetToRoute: (
+    trainsetId,
+    routeId,
+    startEndOrSlot,
+    transitionMode = 'auto',
+    manualStopStationId
+  ) => {
+    const { game } = get();
+    if (!game) return;
+    const wasStep6 = game.tutorialStep === 6;
+    const wasStep10 = game.tutorialStep === 10;
+    const next = assignTrainsetToRouteAction(
+      game,
+      trainsetId,
+      routeId,
+      startEndOrSlot,
+      transitionMode,
+      manualStopStationId
+    );
+    if (next !== game) {
+      if (routeId) {
+        sfx.playDepartureSemboyanSequence(true);
+      }
+      persistIfNeeded(next, true);
+      const graduatedTutorial = wasStep10 && next.tutorialStep === 'done';
+      set({
+        game: next,
+        ...(wasStep6 && routeId
+          ? { activePanel: null, followTrainId: trainsetId, cameraMode: 'isometric' as const }
+          : {}),
+        ...(graduatedTutorial
+          ? {
+              activePanel: null,
+              dialogueSceneOverride: null,
+              dialogueTurnIndex: 0,
+              dialogueMinimized: false,
+              postTutorialDialogueSceneId: POST_TUTORIAL_PRO_HUB_SCENE_ID,
+            }
+          : {}),
+      });
+    }
+  },
+  executePendingTransitionNow: (trainsetId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = executePendingTransitionNowAction(game, trainsetId);
+    if (next !== game) {
+      sfx.whistle();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  setTrainsetDispatchMode: (trainsetId, dispatchMode, pinnedSlotIds) => {
+    const { game } = get();
+    if (!game) return;
+    const next = setTrainsetDispatchModeAction(game, trainsetId, dispatchMode, pinnedSlotIds);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  cancelPendingTransition: (trainsetId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = cancelPendingTransitionAction(game, trainsetId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  resyncFleetToGapekaSchedule: (onlyRouteId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = resyncFleetToGapekaScheduleAction(game, onlyRouteId);
+    sfx.milestone();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  addRouteToTrainsetRoster: (trainsetId, routeId, selectedSlotIds) => {
+    const { game } = get();
+    if (!game) return;
+    const next = addRouteToTrainsetRosterAction(game, trainsetId, routeId, selectedSlotIds);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  adaptRouteForIdleTrain: (trainsetId, routeId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = adaptRouteForIdleTrainAction(game, trainsetId, routeId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  removeRouteFromTrainsetRoster: (trainsetId, routeId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = removeRouteFromTrainsetRosterAction(game, trainsetId, routeId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  renameTrainset: (trainsetId, newName) => {
+    const { game } = get();
+    if (!game) return;
+    const next = renameTrainsetAction(game, trainsetId, newName);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  updateTrainset: (trainsetId, payload) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateTrainsetAction(game, trainsetId, payload);
+    if (next !== game) {
+      sfx.coin();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  renameRoute: (routeId, newName) => {
+    const { game } = get();
+    if (!game) return;
+    const next = renameRouteAction(game, routeId, newName);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  deleteRoute: (routeId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = deleteRouteAction(game, routeId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  detachCarriageFromTrainset: (trainsetId, carriageIndex) => {
+    const { game } = get();
+    if (!game) return;
+    const next = detachCarriageFromTrainsetAction(game, trainsetId, carriageIndex);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  attachCarriageFromInventory: (trainsetId, carriageSpecId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = attachCarriageFromInventoryAction(game, trainsetId, carriageSpecId);
+    if (next !== game) {
+      sfx.repair();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  swapTrainsetLocoFromInventory: (trainsetId, newLocoSpecId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = swapTrainsetLocoFromInventoryAction(game, trainsetId, newLocoSpecId);
+    if (next !== game) {
+      sfx.horn();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  disbandTrainsetToInventory: (trainsetId) => {
+    const { game, selectedTrainId, followTrainId } = get();
+    if (!game) return;
+    const next = disbandTrainsetToInventoryAction(game, trainsetId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({
+        game: next,
+        ...(selectedTrainId === trainsetId ? { selectedTrainId: null } : {}),
+        ...(followTrainId === trainsetId ? { followTrainId: null } : {}),
+      });
+    }
+  },
+  buyRollingStockToInventory: (kind, specId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = buyRollingStockToInventoryAction(game, kind, specId);
+    if (next !== game) {
+      sfx.coin();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  sendToMaintenance: (trainsetId, transitionMode = 'auto', manualStopStationId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = sendToMaintenanceAction(game, trainsetId, transitionMode, manualStopStationId);
+    if (next !== game) {
+      sfx.repair();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  repairBreakdown: (trainsetId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = repairBreakdownAction(game, trainsetId);
+    if (next !== game) {
+      sfx.repair();
+      setTimeout(() => sfx.horn(0, 0.45), 420);
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  adjustStaff: (role, delta) => {
+    const { game } = get();
+    if (!game) return;
+    const next = adjustStaffAction(game, role, delta);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  setSalaryAndTraining: (salaryMultiplier, trainingLevel) => {
+    const { game } = get();
+    if (!game) return;
+    const next = setSalaryAndTrainingAction(game, salaryMultiplier, trainingLevel);
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  acceptPsoContract: (contractId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = acceptPsoContractAction(game, contractId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  claimMilestone: (milestoneId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = claimMilestoneAction(game, milestoneId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  advanceTutorialIntro: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = advanceTutorialIntroAction(game);
+    if (next !== game) {
+      persistIfNeeded(next, true);
+      set({
+        game: next,
+        dialogueSceneOverride: null,
+        dialogueTurnIndex: 0,
+        dialogueMinimized: false,
+      });
+    }
+  },
+  skipTutorial: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = skipTutorialAction(game);
+    persistIfNeeded(next, true);
+    set({
+      game: next,
+      dialogueSceneOverride: null,
+      dialogueTurnIndex: 0,
+      dialogueMinimized: false,
+      postTutorialDialogueSceneId: null,
+    });
+  },
+  dismissStoryBeat: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = dismissStoryBeatAction(game);
+    persistIfNeeded(next, true);
+    set({ game: next, dialogueTurnIndex: 0 });
+  },
+  openPanelWithRouteTab: (panel, routeTab = null) => {
+    sfx.click();
+    set({
+      activePanel: panel,
+      routeInitialTab: panel === 'routes' ? routeTab : null,
+      selectedTrainId: null,
+      selectedStationId: null,
+    });
+  },
+  setDialogueScene: (sceneId) => {
+    sfx.click();
+    set({
+      dialogueSceneOverride: sceneId,
+      dialogueTurnIndex: 0,
+      dialogueMinimized: false,
+      phoneApp: 'chat',
+    });
+  },
+  nextDialogueTurn: (maxTurns) => {
+    const cur = get().dialogueTurnIndex;
+    if (cur + 1 < maxTurns) {
+      sfx.click();
+      set({ dialogueTurnIndex: cur + 1 });
+    }
+  },
+  prevDialogueTurn: () => {
+    const cur = get().dialogueTurnIndex;
+    if (cur > 0) {
+      sfx.click();
+      set({ dialogueTurnIndex: cur - 1 });
+    }
+  },
+  setDialogueMinimized: (minimized) => {
+    sfx.click();
+    set({ dialogueMinimized: minimized });
+  },
+  setPhoneApp: (app) => {
+    sfx.click();
+    set({ phoneApp: app });
+  },
+  openPhoneApp: (app) => {
+    sfx.click();
+    set({
+      phoneApp: app,
+      dialogueMinimized: false,
+      activePanel: null,
+    });
+  },
+  openPostTutorialDialogue: (sceneId = POST_TUTORIAL_PRO_HUB_SCENE_ID) => {
+    sfx.click();
+    set({
+      postTutorialDialogueSceneId: sceneId,
+      dialogueSceneOverride: null,
+      dialogueTurnIndex: 0,
+      dialogueMinimized: false,
+      phoneApp: 'chat',
+    });
+  },
+  closePostTutorialDialogue: () => {
+    sfx.click();
+    set({
+      postTutorialDialogueSceneId: null,
+      dialogueSceneOverride: null,
+      dialogueTurnIndex: 0,
+      dialogueMinimized: true,
+      phoneApp: 'home',
+    });
+  },
+  appendChatMessages: (messages) => {
+    if (messages.length === 0) return;
+    set((s) => ({
+      chatHistory: [...s.chatHistory, ...messages].slice(-60),
+    }));
+  },
+  triggerScenario: (scenarioId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = triggerScenarioAction(game, scenarioId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({
+        game: next,
+        activePanel: null,
+        selectedTrainId: null,
+        selectedStationId: null,
+        dialogueTurnIndex: 0,
+        dialogueMinimized: false,
+        phoneApp: 'chat',
+        scenarioOutcomeSceneId: null,
+        scenarioOutcomeOpenTarget: null,
+      });
+    }
+  },
+  resolveScenarioChoice: (scenarioId, outcomeSceneId, openPanel = null, routeTab = null) => {
+    const { game } = get();
+    if (!game) return;
+    const next = resolveScenarioChoiceAction(game, scenarioId, outcomeSceneId);
+    sfx.coin();
+    persistIfNeeded(next, true);
+    set({
+      game: next,
+      dialogueTurnIndex: 0,
+      dialogueMinimized: false,
+      phoneApp: 'chat',
+      scenarioOutcomeSceneId: outcomeSceneId,
+      scenarioOutcomeOpenTarget: openPanel ? { panel: openPanel, routeTab } : null,
+    });
+  },
+  dismissScenario: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = dismissScenarioAction(game);
+    persistIfNeeded(next, true);
+    set({
+      game: next,
+      dialogueTurnIndex: 0,
+      dialogueMinimized: true,
+      phoneApp: 'home',
+      scenarioOutcomeSceneId: null,
+      scenarioOutcomeOpenTarget: null,
+    });
+  },
+  closeScenarioOutcome: (openPendingPanel = false) => {
+    const target = get().scenarioOutcomeOpenTarget;
+    sfx.click();
+    set({
+      scenarioOutcomeSceneId: null,
+      scenarioOutcomeOpenTarget: null,
+      dialogueTurnIndex: 0,
+      dialogueMinimized: true,
+      phoneApp: 'home',
+      ...(openPendingPanel && target?.panel
+        ? {
+            activePanel: target.panel,
+            routeInitialTab: target.panel === 'routes' ? (target.routeTab ?? null) : null,
+          }
+        : {}),
+    });
+  },
+  cheatAddCash: (amountRp) => {
+    const { game } = get();
+    if (!game) return;
+    const next = cheatAddCashAction(game, amountRp);
+    if (next !== game) {
+      sfx.coin();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  cheatAdvanceTime: (minutes) => {
+    const { game } = get();
+    if (!game) return;
+    const next = cheatAdvanceTimeAction(game, minutes, Date.now());
+    sfx.milestone();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  cheatRefillAllFuel: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = cheatRefillAllFuelAction(game);
+    sfx.fuelPump();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  cheatRepairAllTrains: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = cheatRepairAllTrainsAction(game);
+    sfx.repair();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  cheatUnlockAllNetwork: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = cheatUnlockAllNetworkAction(game);
+    sfx.milestone();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+}));

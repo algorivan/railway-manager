@@ -1,0 +1,161 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+import { getRecommendedFares } from '../sim/economy';
+import {
+  buyRollingStockToInventoryAction,
+  buyTrainsetAction,
+  createNewGame,
+  createRouteAction,
+  getDepotInventory,
+  getTrainsetEditCostBreakdown,
+  updateTrainsetAction,
+} from '../sim/engine';
+import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import { useGameStore } from '../store/useGameStore';
+import { TrainSideDrawer, TrainsetEditor } from './TrainSideDrawer';
+
+vi.mock('../store/useGameStore', () => ({ useGameStore: vi.fn() }));
+
+it('shows the route and trainset, with return-direction endpoints and only scheduled stops', () => {
+  let game = createNewGame({
+    name: 'Kereta Nusantara',
+    code: 'KN',
+    primaryColor: '#184a8c',
+    accentColor: '#d9381e',
+    tempoMode: 'easy',
+    startingHub: 'west',
+    createdAtRealMs: 0,
+  }, 0);
+  game = buyTrainsetAction(game, {
+    name: 'Rangkaian Satu',
+    livery: 'modern',
+    locoSpecId: 'CC201',
+    carriageSpecIds: ['K3_STD'],
+  });
+  game = createRouteAction(game, {
+    name: 'Parahyangan Ekspres',
+    fromId: 'GMR',
+    toId: 'BD',
+    fares: getRecommendedFares(175),
+  });
+  const route = Object.values(game.routes)[0];
+  const viaStationId = route.stationIds[1];
+  route.stopStationIds = ['GMR', 'BD'];
+  const train = Object.values(game.trainsets)[0];
+  train.routeId = route.id;
+  train.status = 'waiting_schedule';
+  train.timerSimSec = 12 * 3600;
+  train.direction = -1;
+  train.currentSegmentIndex = route.segmentIds.length - 1;
+  const store = { game, activePanel: null, selectedTrainId: train.id } as ReturnType<typeof useGameStore.getState>;
+  vi.mocked(useGameStore).mockImplementation((select) => select(store));
+
+  const markup = renderToStaticMarkup(<TrainSideDrawer />);
+  expect(markup.match(/<section /g)).toHaveLength(3);
+  expect(markup).toContain('<h2>Parahyangan Ekspres</h2><p>Rangkaian Satu</p>');
+  expect(markup).toContain('aria-label="Edit trainset"');
+  expect(markup).toMatch(/tsd-endpoints.*>BD<.*>GMR<.*tsd-journey/);
+  expect(markup).toMatch(/tsd-schedule.*<li[^>]*>.*>BD<.*<li[^>]*>.*>GMR</);
+  expect(markup.match(/<li /g)).toHaveLength(2);
+  expect(markup).not.toContain(game.stations[viaStationId].name);
+  expect(markup).toContain('Jadwal pemberhentian');
+  expect(markup).toContain('Pax onboard');
+  expect(markup).toContain('Dinas Idle');
+  expect(markup).toContain('Idle 12 j 0 mnt');
+});
+
+it('edits trainset name, livery, locomotive, and consist formation with fair depot inventory accounting', () => {
+  let game = createNewGame(
+    {
+      name: 'Kereta Nusantara',
+      code: 'KN',
+      primaryColor: '#184a8c',
+      accentColor: '#d9381e',
+      tempoMode: 'easy',
+      startingHub: 'west',
+      createdAtRealMs: 0,
+    },
+    7
+  );
+  game = { ...game, cash: 80_000_000_000 };
+  game = buyTrainsetAction(game, {
+    name: 'KA Argo Awal',
+    livery: 'modern',
+    locoSpecId: 'CC201',
+    carriageSpecIds: ['K3_STD', 'K1_EXEC', 'P_POWER'],
+  });
+  // Put 1x K1_LUXURY into depot inventory so attaching it is free
+  game = buyRollingStockToInventoryAction(game, 'carriage', 'K1_LUXURY');
+
+  const tid = Object.keys(game.trainsets)[0];
+  const cashBeforeReorder = game.cash;
+
+  // 1. Rename + livery change + reorder existing carriages => FREE (Rp 0)
+  const reordered = updateTrainsetAction(game, tid, {
+    name: 'KA Argo Baru',
+    livery: 'stainless',
+    locoSpecId: 'CC201',
+    carriageSpecIds: ['K1_EXEC', 'K3_STD', 'P_POWER'],
+  });
+  expect(reordered.cash).toBe(cashBeforeReorder);
+  expect(reordered.trainsets[tid].name).toBe('KA Argo Baru');
+  expect(reordered.trainsets[tid].livery).toBe('stainless');
+  expect(reordered.trainsets[tid].carriageSpecIds).toEqual(['K1_EXEC', 'K3_STD', 'P_POWER']);
+
+  // 2. Replace K3_STD with Depot K1_LUXURY + buy new M1_DINING + upgrade loco to CC203
+  const nextCarriages = ['K1_EXEC', 'K1_LUXURY', 'M1_DINING', 'P_POWER'];
+  const breakdown = getTrainsetEditCostBreakdown(reordered, tid, 'CC203', nextCarriages);
+  expect(breakdown.usedFromDepotCount).toBe(1); // K1_LUXURY from depot
+  expect(breakdown.returnedToDepotCount).toBe(2); // CC201 + K3_STD returned
+  expect(breakdown.newPurchaseCount).toBe(2); // CC203 + M1_DINING bought
+  expect(breakdown.cashCost).toBe(
+    LOCO_CATALOG['CC203'].purchasePrice + CARRIAGE_CATALOG['M1_DINING'].purchasePrice
+  );
+
+  const edited = updateTrainsetAction(reordered, tid, {
+    name: 'KA Argo Suite',
+    livery: 'vintage',
+    locoSpecId: 'CC203',
+    carriageSpecIds: nextCarriages,
+  });
+  expect(edited.cash).toBe(reordered.cash - breakdown.cashCost);
+  expect(edited.trainsets[tid].name).toBe('KA Argo Suite');
+  expect(edited.trainsets[tid].locoSpecId).toBe('CC203');
+  expect(edited.trainsets[tid].carriageSpecIds).toEqual(nextCarriages);
+  const invAfter = getDepotInventory(edited);
+  expect(invAfter.locomotives['CC201']).toBe(1);
+  expect(invAfter.carriages['K3_STD']).toBe(1);
+  expect(invAfter.carriages['K1_LUXURY'] ?? 0).toBe(0);
+
+  // 3. Reject invalid consist (no carriages) without mutating state
+  const rejected = updateTrainsetAction(edited, tid, {
+    name: 'Invalid',
+    carriageSpecIds: [],
+  });
+  expect(rejected).toBe(edited);
+
+  // 4. TrainsetEditor renders inline controls cleanly
+  const store = { game: edited, updateTrainset: vi.fn() } as unknown as ReturnType<
+    typeof useGameStore.getState
+  >;
+  vi.mocked(useGameStore).mockImplementation((select) => select(store));
+  const editorMarkup = renderToStaticMarkup(
+    <TrainsetEditor
+      game={edited}
+      train={edited.trainsets[tid]}
+      draft={{
+        name: 'KA Argo Suite',
+        livery: 'vintage',
+        locoSpecId: 'CC203',
+        carriageSpecIds: nextCarriages,
+      }}
+      onChangeDraft={() => {}}
+      onClose={() => {}}
+    />
+  );
+  expect(editorMarkup).toContain('Edit nama trainset');
+  expect(editorMarkup).toContain('Susunan gerbong');
+  expect(editorMarkup).toContain('Tambah gerbong');
+  expect(editorMarkup).toContain('CC 203');
+  expect(editorMarkup).toContain('Simpan');
+});

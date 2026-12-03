@@ -1,0 +1,2529 @@
+import { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Circle,
+  LockOpen,
+  Map,
+  Pencil,
+  Plus,
+  Save,
+  Search,
+  Sparkles,
+  Tag,
+  TrainFront,
+  Trash2,
+  TrendingUp,
+  Users,
+  Wand2,
+  X,
+} from 'lucide-react';
+import { sfx } from '../audio/sfx';
+import {
+  analyzeClassTariff,
+  estimateCorridorClassDemandPerTrip,
+  evaluateRouteDynamicDemand,
+  getRecommendedFares,
+} from '../sim/economy';
+import {
+  computeIdleFitScheduleForTrain,
+  createDefaultSchedule,
+  estimateRouteOneWayMinutes,
+  evaluateCandidateRouteEfficiency,
+  evaluateCorridorSupplyDemand,
+  evaluateRouteGapeka,
+  evaluateSegmentUnlock,
+  findPathViaStation,
+  formatMinutesHHMM,
+  formatMinutesWithDay,
+  getGapekaTutorialChecks,
+  getHeadwayBoundsForTrips,
+  getInterCityCorridorBundles,
+  getRecommendedGapekaPreset,
+  getRouteStopStationIds,
+  getRouteTerminusIdleWindows,
+  getStopPresetIds,
+  getTrainAssignedRouteIds,
+  getTrainIdleWindowSummary,
+  type GapekaPresetId,
+  type StopPresetId,
+} from '../sim/engine';
+import type { RouteSchedule } from '../sim/types';
+import { useGameStore } from '../store/useGameStore';
+import { formatRupiahCompact, formatRupiahExact } from './format';
+import { GapekaChart } from './GapekaChart';
+import { SearchableSelect } from './SearchableSelect';
+import { StationSearchSelect } from './StationSearchSelect';
+
+export function RoutePanel() {
+  const game = useGameStore((s) => s.game);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const updateRouteFares = useGameStore((s) => s.updateRouteFares);
+  const updateRouteLocalFare = useGameStore((s) => s.updateRouteLocalFare);
+  const updateRouteSchedule = useGameStore((s) => s.updateRouteSchedule);
+  const renameRoute = useGameStore((s) => s.renameRoute);
+  const deleteRoute = useGameStore((s) => s.deleteRoute);
+  const createRoute = useGameStore((s) => s.createRoute);
+  const unlockSegment = useGameStore((s) => s.unlockSegment);
+  const upgradeSegmentDoubleTrack = useGameStore((s) => s.upgradeSegmentDoubleTrack);
+  const resyncFleetToGapekaSchedule = useGameStore((s) => s.resyncFleetToGapekaSchedule);
+  const addRouteToTrainsetRoster = useGameStore((s) => s.addRouteToTrainsetRoster);
+
+  const routeDraftFromId = useGameStore((s) => s.routeDraftFromId);
+  const routeDraftIdleTrainId = useGameStore((s) => s.routeDraftIdleTrainId);
+  const routeInitialTab = useGameStore((s) => s.routeInitialTab);
+  const clearRouteDraftFromId = useGameStore((s) => s.clearRouteDraftFromId);
+  const clearRouteInitialTab = useGameStore((s) => s.clearRouteInitialTab);
+
+  const [expandedFareRouteId, setExpandedFareRouteId] = useState<string | null>(() =>
+    game?.tutorialStep === 10 ? Object.keys(game.routes)[0] ?? null : null
+  );
+  const [expandedLocalRouteId, setExpandedLocalRouteId] = useState<string | null>(() =>
+    game?.tutorialStep === 10 ? Object.keys(game.routes)[0] ?? null : null
+  );
+
+  const [tab, setTab] = useState<'routes' | 'timetable' | 'new' | 'network'>(() => {
+    if (!game) return 'routes';
+    if (routeInitialTab) return routeInitialTab;
+    if (routeDraftFromId) return 'new';
+    if (game.tutorialStep === 4) return 'timetable';
+    if (Object.keys(game.routes).length === 0) return 'new';
+    return 'routes';
+  });
+
+  useEffect(() => {
+    if (routeInitialTab) {
+      setTab(routeInitialTab);
+      clearRouteInitialTab();
+    }
+  }, [routeInitialTab, clearRouteInitialTab]);
+
+  useEffect(() => {
+    if (routeDraftFromId && routeDraftFromId !== '__NEW__') {
+      setFromId(routeDraftFromId);
+      setTab('new');
+    } else if (routeDraftIdleTrainId) {
+      const latestGame = useGameStore.getState().game;
+      const idleSummary = latestGame
+        ? getTrainIdleWindowSummary(latestGame, routeDraftIdleTrainId)
+        : null;
+      const bestSt = idleSummary?.stationWindows[0]?.stationId ?? idleSummary?.anchorStationIds[0];
+      if (bestSt) setFromId(bestSt);
+      setTab('new');
+    }
+  }, [routeDraftFromId, routeDraftIdleTrainId]);
+
+  const [routeName, setRouteName] = useState(() =>
+    game?.company.startingHub === 'east' ? 'KA Penataran Perdana' : 'KA Parahyangan Perdana'
+  );
+  const [fromId, setFromId] = useState(() => {
+    if (routeDraftFromId && routeDraftFromId !== '__NEW__') return routeDraftFromId;
+    if (routeDraftIdleTrainId && game) {
+      const idleSummary = getTrainIdleWindowSummary(game, routeDraftIdleTrainId);
+      return idleSummary?.stationWindows[0]?.stationId ?? idleSummary?.anchorStationIds[0] ?? '';
+    }
+    return '';
+  });
+  const [viaId, setViaId] = useState('');
+  const [toId, setToId] = useState('');
+  const [selectedScheduleRouteId, setSelectedScheduleRouteId] = useState('');
+  const [draftSched, setDraftSched] = useState<RouteSchedule | null>(null);
+  const [draftStops, setDraftStops] = useState<string[] | null>(null);
+  const [scheduleView, setScheduleView] = useState<'gapeka' | 'blocks'>('gapeka');
+  const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
+  const [editRouteName, setEditRouteName] = useState('');
+  const [confirmDeleteRouteId, setConfirmDeleteRouteId] = useState<string | null>(null);
+  const [showAllSdStations, setShowAllSdStations] = useState(false);
+  const [routeSearch, setRouteSearch] = useState('');
+  const [routeFilter, setRouteFilter] = useState<'all' | 'active' | 'no_fleet' | 'deficit' | 'unconfigured'>('all');
+  const [corridorSearch, setCorridorSearch] = useState('');
+  const [corridorFilter, setCorridorFilter] = useState<'all' | 'ready' | 'locked' | 'unlocked' | 'heritage'>('all');
+  const [expandedCorridorId, setExpandedCorridorId] = useState<string | null>(null);
+  const [idleTargetForRoute, setIdleTargetForRoute] = useState<{ routeId: string; trainId: string } | null>(null);
+
+  if (!game) return null;
+
+  const unlockedStations = Object.values(game.stations).filter((s) => s.unlocked);
+  const effectiveFrom = fromId || unlockedStations[0]?.id || '';
+  const effectiveTo = toId || unlockedStations[unlockedStations.length - 1]?.id || '';
+  const effectiveVia =
+    viaId && viaId !== effectiveFrom && viaId !== effectiveTo ? viaId : undefined;
+  const candidatePath =
+    effectiveFrom && effectiveTo && effectiveFrom !== effectiveTo
+      ? findPathViaStation(game, effectiveFrom, effectiveVia, effectiveTo)
+      : null;
+  const candidateEfficiency = candidatePath
+    ? evaluateCandidateRouteEfficiency(game, candidatePath)
+    : null;
+
+  const routes = Object.values(game.routes);
+  const allStationsCount = Object.keys(game.stations).length;
+  const ketapangUnlocked = Boolean(game.stations['BWI']?.unlocked);
+  const ownedTrainsCount = Object.keys(game.trainsets).length;
+  const configuredGapekaCount = routes.filter((r) => r.schedule?.configured).length;
+
+  const activeSchedRoute =
+    routes.find((r) => r.id === selectedScheduleRouteId) ?? routes[0] ?? null;
+  const currentSched: RouteSchedule | null = activeSchedRoute
+    ? draftSched ?? activeSchedRoute.schedule ?? createDefaultSchedule(activeSchedRoute.totalDistanceKm)
+    : null;
+  const currentStops: string[] = activeSchedRoute
+    ? getRouteStopStationIds(activeSchedRoute, draftStops ?? undefined)
+    : [];
+
+  const handleCreateRoute = () => {
+    if (!candidatePath) return;
+    const idleTrainId = routeDraftIdleTrainId ?? undefined;
+    const createdId = createRoute({
+      name: routeName,
+      fromId: effectiveFrom,
+      toId: effectiveTo,
+      viaId: effectiveVia,
+      fares: getRecommendedFares(candidatePath.distanceKm),
+      idleTrainId,
+    });
+    setRouteName('');
+    setViaId('');
+    clearRouteDraftFromId();
+    setDraftSched(null);
+    setDraftStops(null);
+    if (createdId) {
+      // Automatically select the newly created route in Jadwal (24H) dropdown!
+      setSelectedScheduleRouteId(createdId);
+      setIdleTargetForRoute(idleTrainId ? { routeId: createdId, trainId: idleTrainId } : null);
+    }
+    setTab('timetable'); // Always direct player straight to Jadwal GAPEKA!
+  };
+
+  const handleSaveSchedule = () => {
+    if (!activeSchedRoute || !currentSched) return;
+    const wasStep4 = game.tutorialStep === 4;
+    const savedRouteId = activeSchedRoute.id;
+    updateRouteSchedule(savedRouteId, currentSched, currentStops);
+    if (idleTargetForRoute && idleTargetForRoute.routeId === savedRouteId) {
+      addRouteToTrainsetRoster(idleTargetForRoute.trainId, savedRouteId);
+      setIdleTargetForRoute(null);
+    }
+    setDraftSched(null);
+    setDraftStops(null);
+    if (wasStep4) {
+      setActivePanel(null);
+    } else {
+      // Direct player straight to Tarif tab with this route's tariff dropdown expanded!
+      setExpandedFareRouteId(savedRouteId);
+      setTab('routes');
+    }
+  };
+
+  return (
+    <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
+      <div className="game-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="panel-header">
+          <div className="panel-title">
+            <Map size={16} />
+            <span>Rute, Jadwal & Jaringan</span>
+          </div>
+          <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="panel-tabs">
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'routes' ? 'active' : ''}`}
+            onClick={() => setTab('routes')}
+          >
+            Tarif ({routes.length})
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'timetable' ? 'active' : ''} ${
+              game.tutorialStep === 4 && tab !== 'timetable' ? 'tutorial-highlight' : ''
+            }`}
+            onClick={() => {
+              setDraftSched(null);
+              setDraftStops(null);
+              setTab('timetable');
+            }}
+          >
+            Jadwal (24H)
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'new' ? 'active' : ''} ${
+              game.tutorialStep === 3 && tab !== 'new' ? 'tutorial-highlight' : ''
+            }`}
+            onClick={() => setTab('new')}
+          >
+            + Relasi
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'network' ? 'active' : ''}`}
+            onClick={() => setTab('network')}
+          >
+            Koridor
+          </button>
+        </div>
+
+        <div className="panel-body">
+          {tab === 'routes' && (() => {
+            const trainList = Object.values(game.trainsets);
+            const routeMeta = routes.map((r) => {
+              const assignedCount = trainList.filter((tr) =>
+                getTrainAssignedRouteIds(tr).includes(r.id)
+              ).length;
+              const sd = evaluateCorridorSupplyDemand(game, r.stationIds, r.stopStationIds);
+              const isConfigured = Boolean(r.schedule?.configured);
+              const isDeficit = sd.demandStatus === 'deficit' || sd.demandStatus === 'potential';
+              return { route: r, assignedCount, sd, isConfigured, isDeficit };
+            });
+
+            const q = routeSearch.trim().toLowerCase();
+            const filteredMeta = routeMeta.filter(({ route: r, assignedCount, isConfigured, isDeficit }) => {
+              if (routeFilter === 'active' && assignedCount === 0) return false;
+              if (routeFilter === 'no_fleet' && assignedCount > 0) return false;
+              if (routeFilter === 'deficit' && !isDeficit) return false;
+              if (routeFilter === 'unconfigured' && isConfigured) return false;
+              if (!q) return true;
+              const stationHay = r.stationIds
+                .map((sid) => `${sid} ${game.stations[sid]?.code ?? ''} ${game.stations[sid]?.name ?? ''}`)
+                .join(' ');
+              return `${r.name} ${stationHay}`.toLowerCase().includes(q);
+            });
+
+            return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {/* Search Box & Filter Bar */}
+              {routes.length > 0 && (
+                <div
+                  className="game-card"
+                  style={{ padding: '7px 9px', gap: 6, background: 'var(--paper)' }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '4px 8px',
+                      background: 'var(--surface)',
+                      border: '1px solid var(--rule-soft)',
+                    }}
+                  >
+                    <Search size={13} color="var(--muted)" />
+                    <input
+                      type="text"
+                      value={routeSearch}
+                      onChange={(e) => setRouteSearch(e.target.value)}
+                      placeholder="Cari relasi, stasiun, atau kode..."
+                      style={{
+                        border: 'none',
+                        outline: 'none',
+                        background: 'transparent',
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        width: '100%',
+                        color: 'var(--ink)',
+                      }}
+                    />
+                    {routeSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setRouteSearch('')}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          cursor: 'pointer',
+                          padding: 2,
+                          color: 'var(--muted)',
+                        }}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    {(
+                      [
+                        ['all', `Semua (${routeMeta.length})`],
+                        ['active', `Beroperasi (${routeMeta.filter((m) => m.assignedCount > 0).length})`],
+                        ['no_fleet', `Tanpa Armada (${routeMeta.filter((m) => m.assignedCount === 0).length})`],
+                        ['deficit', `Peluang (${routeMeta.filter((m) => m.isDeficit).length})`],
+                        ['unconfigured', `Belum GAPEKA (${routeMeta.filter((m) => !m.isConfigured).length})`],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`game-btn ${routeFilter === id ? 'primary' : ''}`}
+                        style={{ padding: '3px 7px', fontSize: 9.5 }}
+                        onClick={() => {
+                          sfx.click();
+                          setRouteFilter(id);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {routes.length === 0 ? (
+                <div className="game-card">
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    Belum ada relasi
+                  </div>
+                </div>
+              ) : filteredMeta.length === 0 ? (
+                <div className="game-card">
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                    Tidak ada hasil
+                  </div>
+                </div>
+              ) : (
+                filteredMeta.map(({ route: r, assignedCount, sd, isConfigured }) => {
+                  const isExpanded = expandedFareRouteId === r.id || editingRouteId === r.id;
+                  const isLocalExpanded = expandedLocalRouteId === r.id;
+                  const originCode = game.stations[r.stationIds[0]]?.code ?? r.stationIds[0];
+                  const destCode =
+                    game.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
+                    r.stationIds[r.stationIds.length - 1];
+                  const tripsPerDay = r.schedule?.tripsPerDay ?? 3;
+
+                  const moodColor = (m: string) =>
+                    m === 'overcrowd'
+                      ? 'var(--vermilion)'
+                      : m === 'murah'
+                        ? 'var(--cobalt)'
+                        : m === 'ideal'
+                          ? 'var(--emerald)'
+                          : m === 'mahal'
+                            ? 'var(--amber)'
+                            : 'var(--vermilion)';
+
+                  const stColor =
+                    sd.demandStatus === 'deficit'
+                      ? 'var(--emerald)'
+                      : sd.demandStatus === 'potential'
+                        ? 'var(--cobalt)'
+                        : sd.demandStatus === 'balanced'
+                          ? 'var(--amber)'
+                          : 'var(--vermilion)';
+
+                  const dynDemand = evaluateRouteDynamicDemand(game, r, r.segmentIds[0], game.simTimeSec);
+                  const dynColor =
+                    dynDemand.totalMultiplier >= 1.25
+                      ? 'var(--emerald)'
+                      : dynDemand.totalMultiplier < 0.85
+                        ? 'var(--amber)'
+                        : 'var(--cobalt)';
+
+                  return (
+                    <div
+                      key={r.id}
+                      className={`game-card ${isExpanded ? 'highlight' : ''}`}
+                      style={{ padding: isExpanded ? undefined : '8px 10px', gap: isExpanded ? 8 : 0 }}
+                    >
+                      {/* Simple Dropdown Row Header */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          cursor: 'pointer',
+                        }}
+                        onClick={() => {
+                          if (editingRouteId === r.id) return;
+                          sfx.click();
+                          setExpandedFareRouteId(isExpanded ? null : r.id);
+                        }}
+                      >
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                            <span
+                              style={{
+                                width: 8,
+                                height: 8,
+                                background: r.color,
+                                display: 'inline-block',
+                                border: '1px solid var(--ink)',
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span style={{ fontSize: 12.5, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {r.name}
+                            </span>
+                            <span className="mono" style={{ fontSize: 10, fontWeight: 700, color: 'var(--cobalt)' }}>
+                              {originCode}↔{destCode}
+                            </span>
+                            <span
+                              className="badge-tag mono"
+                              style={{
+                                background: assignedCount > 0 ? 'var(--emerald)' : 'var(--muted)',
+                                color: '#ffffff',
+                                fontSize: 8.5,
+                                padding: '1px 5px',
+                              }}
+                            >
+                              {assignedCount} KA
+                            </span>
+                            <span
+                              className="badge-tag mono"
+                              style={{
+                                background: isConfigured ? 'var(--cobalt-soft)' : 'var(--amber-soft)',
+                                color: isConfigured ? 'var(--cobalt)' : '#9a5b00',
+                                border: `1px solid ${isConfigured ? 'var(--cobalt)' : 'var(--amber)'}`,
+                                fontSize: 8.5,
+                                padding: '1px 5px',
+                              }}
+                            >
+                              {isConfigured ? `${tripsPerDay}× PP` : 'Draft'}
+                            </span>
+                            <span
+                              className="badge-tag mono"
+                              style={{
+                                background: 'var(--paper)',
+                                color: dynColor,
+                                border: `1px solid ${dynColor}`,
+                                fontSize: 8.5,
+                                padding: '1px 5px',
+                              }}
+                              title={`${dynDemand.dayLabel} · ${dynDemand.windowLabel} · Rep ×${dynDemand.reputationMultiplier.toFixed(2)}`}
+                            >
+                              ×{dynDemand.totalMultiplier.toFixed(2)} {dynDemand.windowLabel}
+                            </span>
+                          </div>
+                          <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', marginTop: 2 }}>
+                            {r.totalDistanceKm} km • Eko {formatRupiahCompact(r.fares.economy)} • Eks {formatRupiahCompact(r.fares.executive)} •{' '}
+                            <strong style={{ color: 'var(--emerald)' }}>{formatRupiahCompact(r.totalRevenue)}</strong> ({r.totalPassengers.toLocaleString('id-ID')} pax)
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="game-btn"
+                            style={{ padding: '4px 7px', fontSize: 10 }}
+                            title="Buka Jadwal GAPEKA relasi ini"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              sfx.click();
+                              setSelectedScheduleRouteId(r.id);
+                              setDraftSched(null);
+                              setDraftStops(null);
+                              setTab('timetable');
+                            }}
+                          >
+                            <CalendarClock size={12} /> Jadwal
+                          </button>
+                          <span style={{ color: 'var(--muted)', display: 'inline-flex', alignItems: 'center' }}>
+                            {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Expanded Simple Dropdown Body */}
+                      {isExpanded && (() => {
+                        const classPool = estimateCorridorClassDemandPerTrip(game, r);
+                        const eco = analyzeClassTariff(
+                          r.fares.economy,
+                          'economy',
+                          r.totalDistanceKm,
+                          game.fuel.marketPricePerLiter,
+                          game.reputation,
+                          game.otpPercent,
+                          72,
+                          tripsPerDay
+                        );
+                        const exec = analyzeClassTariff(
+                          r.fares.executive,
+                          'executive',
+                          r.totalDistanceKm,
+                          game.fuel.marketPricePerLiter,
+                          game.reputation,
+                          game.otpPercent,
+                          88,
+                          tripsPerDay
+                        );
+                        const lux = analyzeClassTariff(
+                          r.fares.luxury,
+                          'luxury',
+                          r.totalDistanceKm,
+                          game.fuel.marketPricePerLiter,
+                          game.reputation,
+                          game.otpPercent,
+                          96,
+                          tripsPerDay
+                        );
+
+                        return (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid var(--rule-soft)', paddingTop: 8 }}>
+                            {/* Route Path + Rename / Delete Actions */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              {editingRouteId === r.id ? (
+                                <form
+                                  style={{ display: 'flex', gap: 4, alignItems: 'center', flex: 1 }}
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    renameRoute(r.id, editRouteName);
+                                    setEditingRouteId(null);
+                                  }}
+                                >
+                                  <input
+                                    className="game-input"
+                                    style={{ padding: '4px 7px', fontSize: 11.5 }}
+                                    value={editRouteName}
+                                    maxLength={48}
+                                    autoFocus
+                                    onChange={(e) => setEditRouteName(e.target.value)}
+                                  />
+                                  <button type="submit" className="game-btn primary" style={{ padding: '4px 7px' }}>
+                                    <Check size={12} />
+                                  </button>
+                                  <button type="button" className="game-btn" style={{ padding: '4px 6px' }} onClick={() => setEditingRouteId(null)}>
+                                    <X size={12} />
+                                  </button>
+                                </form>
+                              ) : (
+                                <>
+                                  <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', flex: 1, minWidth: 160 }}>
+                                    {r.stationIds.map((sid) => game.stations[sid]?.code ?? sid).join(' → ')}
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                                    <button
+                                      type="button"
+                                      className="game-btn"
+                                      style={{ padding: '3px 7px', fontSize: 10 }}
+                                      onClick={() => {
+                                        sfx.click();
+                                        setEditingRouteId(r.id);
+                                        setEditRouteName(r.name);
+                                      }}
+                                    >
+                                      <Pencil size={10} /> Ubah Nama
+                                    </button>
+                                    {confirmDeleteRouteId === r.id ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="game-btn danger"
+                                          style={{ padding: '3px 7px', fontSize: 10 }}
+                                          onClick={() => {
+                                            deleteRoute(r.id);
+                                            setConfirmDeleteRouteId(null);
+                                            setExpandedFareRouteId(null);
+                                            if (selectedScheduleRouteId === r.id) {
+                                              setSelectedScheduleRouteId('');
+                                              setDraftSched(null);
+                                              setDraftStops(null);
+                                            }
+                                          }}
+                                        >
+                                          Yakin Hapus?
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="game-btn"
+                                          style={{ padding: '3px 6px', fontSize: 10 }}
+                                          onClick={() => setConfirmDeleteRouteId(null)}
+                                        >
+                                          Batal
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="game-btn"
+                                        style={{ padding: '3px 7px', fontSize: 10, color: 'var(--vermilion)' }}
+                                        onClick={() => {
+                                          sfx.click();
+                                          setConfirmDeleteRouteId(r.id);
+                                        }}
+                                      >
+                                        <Trash2 size={10} /> Hapus
+                                      </button>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+
+                            {/* Supply & Demand Compact Strip */}
+                            <div
+                              style={{
+                                padding: '6px 8px',
+                                background: 'var(--paper)',
+                                border: '1px solid var(--rule-soft)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
+                                fontSize: 10,
+                              }}
+                            >
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <Users size={11} color="var(--cobalt)" />
+                                Demand <strong className="mono">{sd.dailyDemandPax.toLocaleString('id-ID')}</strong>
+                              </span>
+                              <span>
+                                Suplai <strong className="mono" style={{ color: 'var(--cobalt)' }}>{sd.existingDailySupplyPax.toLocaleString('id-ID')}</strong>
+                              </span>
+                              <span>
+                                Celah{' '}
+                                <strong className="mono" style={{ color: sd.unmetDailyDemandPax > 0 ? 'var(--emerald)' : 'var(--vermilion)' }}>
+                                  {sd.unmetDailyDemandPax > 0 ? `+${sd.unmetDailyDemandPax.toLocaleString('id-ID')}` : '0'}
+                                </strong>
+                              </span>
+                              <span className="badge-tag mono" style={{ background: stColor, color: '#ffffff', fontSize: 8.5, padding: '1px 5px' }}>
+                                {sd.demandStatusLabel} ({sd.supplyCoveragePct}%)
+                              </span>
+                            </div>
+
+                            {/* Class Fares Header + Tarif Ideal */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                              <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <Tag size={11} /> TARIF UTAMA ({originCode} ↔ {destCode})
+                              </span>
+                              <button
+                                type="button"
+                                className="game-btn"
+                                style={{ padding: '3px 8px', fontSize: 10 }}
+                                onClick={() => {
+                                  sfx.click();
+                                  updateRouteFares(r.id, getRecommendedFares(r.totalDistanceKm));
+                                }}
+                              >
+                                <Wand2 size={11} /> Tarif Ideal
+                              </button>
+                            </div>
+
+                            <div className="card-grid">
+                              {(
+                                [
+                                  ['economy', 'Ekonomi', eco, classPool.perTripEconomy, 20_000, Math.max(250_000, eco.idealFare * 2)],
+                                  ['executive', 'Eksekutif', exec, classPool.perTripExecutive, 45_000, Math.max(550_000, exec.idealFare * 2)],
+                                  ['luxury', 'Luxury', lux, classPool.perTripLuxury, 120_000, Math.max(1_200_000, lux.idealFare * 2)],
+                                ] as const
+                              ).map(([key, label, analysis, poolPax, minF, maxF]) => (
+                                <div
+                                  key={key}
+                                  style={{
+                                    padding: '8px 10px',
+                                    background: 'var(--surface)',
+                                    border: '1px solid var(--rule-soft)',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                    <strong>{label}</strong>
+                                    <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                                      {formatRupiahExact(r.fares[key])}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    className="game-slider"
+                                    min={minF}
+                                    max={maxF}
+                                    step={5_000}
+                                    value={r.fares[key]}
+                                    onChange={(e) => {
+                                      sfx.sliderTick();
+                                      updateRouteFares(r.id, {
+                                        ...r.fares,
+                                        [key]: Number(e.target.value),
+                                      });
+                                    }}
+                                  />
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
+                                    <span style={{ color: moodColor(analysis.mood), fontWeight: 800 }}>
+                                      {analysis.moodLabel}
+                                    </span>
+                                    <span className="mono">
+                                      ~{Math.round(poolPax * analysis.loadFactor)} pax • {Math.round(analysis.loadFactor * 100)}%
+                                    </span>
+                                  </div>
+                                  <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 1 }}>
+                                    BEP {formatRupiahExact(analysis.breakEvenPerSeat)} • {analysis.rivalSummary}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* Local Station-to-Station Segment Tariff Sub-Dropdown */}
+                            <div style={{ borderTop: '1px solid var(--rule-soft)', paddingTop: 6 }}>
+                              <button
+                                type="button"
+                                className={`game-btn ${isLocalExpanded ? 'primary' : ''}`}
+                                style={{ width: '100%', justifyContent: 'space-between', fontSize: 10.5 }}
+                                onClick={() => {
+                                  sfx.click();
+                                  setExpandedLocalRouteId(isLocalExpanded ? null : r.id);
+                                }}
+                              >
+                                <span>Tarif Lokal ({r.segmentIds.length} Segmen)</span>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                  {isLocalExpanded ? 'Tutup' : 'Atur'}
+                                  {isLocalExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                                </span>
+                              </button>
+
+                              {isLocalExpanded && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                                  {r.segmentIds.map((segId) => {
+                                    const seg = game.segments[segId];
+                                    if (!seg) return null;
+                                    const lf = r.localFares?.[segId] ?? getRecommendedFares(seg.distanceKm);
+                                    const segEco = analyzeClassTariff(
+                                      lf.economy,
+                                      'economy',
+                                      seg.distanceKm,
+                                      game.fuel.marketPricePerLiter,
+                                      game.reputation,
+                                      game.otpPercent,
+                                      72,
+                                      r.schedule?.tripsPerDay ?? 3
+                                    );
+                                    const segExec = analyzeClassTariff(
+                                      lf.executive,
+                                      'executive',
+                                      seg.distanceKm,
+                                      game.fuel.marketPricePerLiter,
+                                      game.reputation,
+                                      game.otpPercent,
+                                      88,
+                                      r.schedule?.tripsPerDay ?? 3
+                                    );
+                                    return (
+                                      <div
+                                        key={segId}
+                                        style={{
+                                          padding: '7px 9px',
+                                          background: 'var(--surface)',
+                                          border: '1px solid var(--rule)',
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontWeight: 800 }}>
+                                          <span>
+                                            {seg.fromId} ↔ {seg.toId} ({seg.distanceKm} km)
+                                          </span>
+                                          <span className="mono" style={{ color: moodColor(segEco.mood) }}>
+                                            LF {Math.round(segEco.loadFactor * 100)}%
+                                            {segEco.overcrowdingPenalty > 0 ? ' (SESAK!)' : ''}
+                                          </span>
+                                        </div>
+
+                                        <div style={{ marginTop: 4 }}>
+                                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
+                                            <span>Ekonomi</span>
+                                            <strong className="mono">{formatRupiahExact(lf.economy)}</strong>
+                                          </div>
+                                          <input
+                                            type="range"
+                                            className="game-slider"
+                                            min={10_000}
+                                            max={Math.max(120_000, segEco.idealFare * 2)}
+                                            step={5_000}
+                                            value={lf.economy}
+                                            onChange={(e) => {
+                                              sfx.sliderTick();
+                                              updateRouteLocalFare(r.id, segId, {
+                                                ...lf,
+                                                economy: Number(e.target.value),
+                                              });
+                                            }}
+                                          />
+                                        </div>
+
+                                        <div>
+                                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
+                                            <span>Eksekutif (LF {Math.round(segExec.loadFactor * 100)}%)</span>
+                                            <strong className="mono">{formatRupiahExact(lf.executive)}</strong>
+                                          </div>
+                                          <input
+                                            type="range"
+                                            className="game-slider"
+                                            min={25_000}
+                                            max={Math.max(250_000, segExec.idealFare * 2)}
+                                            step={5_000}
+                                            value={lf.executive}
+                                            onChange={(e) => {
+                                              sfx.sliderTick();
+                                              updateRouteLocalFare(r.id, segId, {
+                                                ...lf,
+                                                executive: Number(e.target.value),
+                                              });
+                                            }}
+                                          />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              className="game-btn primary"
+                              style={{ padding: '6px 10px', fontSize: 10.5 }}
+                              onClick={() => {
+                                sfx.milestone();
+                                setActivePanel('fleet');
+                              }}
+                            >
+                              <TrainFront size={13} /> Pilih Armada →
+                            </button>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            );
+          })()}
+
+          {/* NEW: 24-HOUR VISUAL TIMETABLE / GAPEKA TAB */}
+          {tab === 'timetable' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {!activeSchedRoute || !currentSched ? (
+                <div className="game-card">
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    Belum ada relasi
+                  </div>
+                </div>
+              ) : (
+                (() => {
+                  const oneWayMin = estimateRouteOneWayMinutes(
+                    activeSchedRoute,
+                    game.stations,
+                    currentStops
+                  );
+                  const allStopOneWayMin = estimateRouteOneWayMinutes(
+                    activeSchedRoute,
+                    game.stations,
+                    activeSchedRoute.stationIds
+                  );
+                  const savedMinutes = Math.max(0, allStopOneWayMin - oneWayMin);
+                  const minReturnMin = currentSched.firstDepartureMin + oneWayMin + 10;
+                  const analysis = evaluateRouteGapeka(
+                    game,
+                    activeSchedRoute,
+                    currentSched,
+                    currentStops
+                  );
+                  const blocks = analysis.blocks;
+                  const tutChecks = getGapekaTutorialChecks(
+                    game,
+                    activeSchedRoute,
+                    currentSched,
+                    currentStops
+                  );
+                  const origCode = activeSchedRoute.stationIds[0];
+                  const destCode = activeSchedRoute.stationIds[activeSchedRoute.stationIds.length - 1];
+                  const isStep4 = game.tutorialStep === 4;
+                  const stopSet = new Set(currentStops);
+
+                  const gradeColor =
+                    analysis.grade === 'A'
+                      ? 'var(--emerald)'
+                      : analysis.grade === 'B'
+                        ? 'var(--cobalt)'
+                        : analysis.grade === 'C'
+                          ? 'var(--amber)'
+                          : 'var(--vermilion)';
+
+                  const applyPreset = (preset: GapekaPresetId) => {
+                    sfx.click();
+                    setDraftSched(
+                      getRecommendedGapekaPreset(activeSchedRoute.totalDistanceKm, preset, oneWayMin)
+                    );
+                  };
+
+                  const applyStops = (nextStops: string[]) => {
+                    const sanitized = getRouteStopStationIds(activeSchedRoute, nextStops);
+                    setDraftStops(sanitized);
+                    const nextOneWay = estimateRouteOneWayMinutes(
+                      activeSchedRoute,
+                      game.stations,
+                      sanitized
+                    );
+                    const minRet = currentSched.firstDepartureMin + nextOneWay + 20;
+                    if (currentSched.returnDepartureMin < minRet) {
+                      setDraftSched({
+                        ...currentSched,
+                        returnDepartureMin: Math.ceil(minRet / 15) * 15,
+                      });
+                    }
+                  };
+
+                  const applyStopPreset = (preset: StopPresetId) => {
+                    sfx.click();
+                    applyStops(getStopPresetIds(game, activeSchedRoute, preset));
+                  };
+
+                  const toggleStopStation = (stationId: string) => {
+                    if (stationId === origCode || stationId === destCode) return;
+                    sfx.click();
+                    const next = stopSet.has(stationId)
+                      ? currentStops.filter((id) => id !== stationId)
+                      : [...currentStops, stationId];
+                    applyStops(next);
+                  };
+
+                  return (
+                    <>
+                      {isStep4 && (
+                        <div className="gapeka-coach-card">
+                          <div className="gapeka-checklist">
+                            {tutChecks.items.map((item) => (
+                              <div
+                                key={item.id}
+                                className={`gapeka-check-item ${item.met ? 'met' : ''}`}
+                              >
+                                {item.met ? (
+                                  <CheckCircle2 size={14} color="var(--emerald)" style={{ flexShrink: 0, marginTop: 1 }} />
+                                ) : (
+                                  <Circle size={14} color="var(--muted)" style={{ flexShrink: 0, marginTop: 1 }} />
+                                )}
+                                <div style={{ fontSize: 11, fontWeight: 800, color: item.met ? 'var(--emerald)' : 'var(--ink)' }}>
+                                  {item.label}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                            <span className="mono" style={{ fontSize: 10.5, fontWeight: 800, color: tutChecks.allMet ? 'var(--emerald)' : 'var(--cobalt)' }}>
+                              {tutChecks.completedCount}/3
+                            </span>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '5px 9px', fontSize: 10.5 }}
+                              onClick={() => applyPreset('balanced')}
+                            >
+                              <Wand2 size={12} /> Auto-Tune
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="game-card highlight">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
+                            <CalendarClock size={15} color="var(--cobalt)" />
+                            <span>GAPEKA 24H</span>
+                          </div>
+                          {analysis.assignedTrainsets >= 2 && (
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '3px 7px', fontSize: 9.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                              onClick={() => {
+                                resyncFleetToGapekaSchedule(activeSchedRoute.id);
+                                setDraftSched(null);
+                              }}
+                            >
+                              Sebar {analysis.assignedTrainsets} Armada
+                            </button>
+                          )}
+                        </div>
+
+                        {routes.length > 1 && (
+                          <SearchableSelect
+                            value={activeSchedRoute.id}
+                            searchPlaceholder="Cari relasi untuk atur jadwal..."
+                            options={routes.map((r) => ({
+                              value: r.id,
+                              label: r.name,
+                              sublabel: `${r.stationIds[0]}–${r.stationIds[r.stationIds.length - 1]} (${r.totalDistanceKm} km)`,
+                            }))}
+                            onChange={(val) => {
+                              setSelectedScheduleRouteId(val);
+                              setDraftSched(null);
+                              setDraftStops(null);
+                            }}
+                          />
+                        )}
+
+                        {/* INTERACTIVE STOP STATION SELECTOR (Express vs Intercity vs All Local Stops!) */}
+                        <div
+                          style={{
+                            padding: 8,
+                            background: 'var(--paper)',
+                            border: '1px solid var(--rule-soft)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--ink)' }}>
+                              STASIUN PEMBERHENTIAN ({currentStops.length}/{activeSchedRoute.stationIds.length})
+                            </span>
+                            <span className="mono" style={{ fontSize: 10, color: savedMinutes > 0 ? 'var(--emerald)' : 'var(--muted)', fontWeight: 800 }}>
+                              {savedMinutes > 0
+                                ? `⚡ Hemat ${savedMinutes} mnt (${oneWayMin} mnt/arah)`
+                                : `Semua Stop (${oneWayMin} mnt/arah)`}
+                            </span>
+                          </div>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '4px 5px', fontSize: 9.5 }}
+                              onClick={() => applyStopPreset('express')}
+                            >
+                              Ekspres (Hub)
+                            </button>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '4px 5px', fontSize: 9.5 }}
+                              onClick={() => applyStopPreset('intercity')}
+                            >
+                              Antarkota
+                            </button>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '4px 5px', fontSize: 9.5 }}
+                              onClick={() => applyStopPreset('all')}
+                            >
+                              Semua (Lokal)
+                            </button>
+                          </div>
+
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {activeSchedRoute.stationIds.map((sid, idx) => {
+                              const st = game.stations[sid];
+                              const isEndpoint =
+                                idx === 0 || idx === activeSchedRoute.stationIds.length - 1;
+                              const isStop = isEndpoint || stopSet.has(sid);
+                              return (
+                                <button
+                                  key={sid}
+                                  type="button"
+                                  disabled={isEndpoint}
+                                  onClick={() => toggleStopStation(sid)}
+                                  title={
+                                    isEndpoint
+                                      ? `${st?.name ?? sid} (Stasiun Asal/Tujuan — wajib berhenti)`
+                                      : isStop
+                                        ? `${st?.name ?? sid} — Klik agar KERETA LANGSUNG (LS)`
+                                        : `${st?.name ?? sid} — Klik agar KERETA BERHENTI`
+                                  }
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 3,
+                                    padding: '3px 7px',
+                                    fontSize: 10,
+                                    fontWeight: 800,
+                                    borderRadius: 2,
+                                    cursor: isEndpoint ? 'default' : 'pointer',
+                                    border: isStop
+                                      ? '1.5px solid var(--cobalt)'
+                                      : '1px dashed var(--rule-soft)',
+                                    background: isEndpoint
+                                      ? 'var(--ink)'
+                                      : isStop
+                                        ? 'var(--cobalt)'
+                                        : 'var(--surface)',
+                                    color: isStop ? '#ffffff' : 'var(--muted)',
+                                    opacity: isEndpoint ? 0.92 : 1,
+                                  }}
+                                >
+                                  <span className="mono">{st?.code ?? sid}</span>
+                                  <span style={{ fontSize: 9, fontWeight: 600 }}>
+                                    {isEndpoint ? '★' : isStop ? '●' : 'LS'}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Live GAPEKA Engineering Audit KPI Strip */}
+                        <div className="gapeka-kpi-strip">
+                          <div className="gapeka-kpi-cell">
+                            <span className="gapeka-kpi-label">NILAI</span>
+                            <strong className="mono" style={{ fontSize: 15, color: gradeColor }}>
+                              {analysis.grade}
+                            </strong>
+                          </div>
+                          <div className="gapeka-kpi-cell">
+                            <span className="gapeka-kpi-label">PUNCAK</span>
+                            <strong className="mono" style={{ fontSize: 12, color: analysis.peakCapturePct > 0 ? 'var(--emerald)' : 'var(--vermilion)' }}>
+                              {analysis.peakCapturePct}% (×{analysis.avgDemandMultiplier})
+                            </strong>
+                          </div>
+                          <div className="gapeka-kpi-cell">
+                            <span className="gapeka-kpi-label">LANGSIR</span>
+                            <strong
+                              className="mono"
+                              style={{
+                                fontSize: 12,
+                                color: analysis.hasTurnaroundViolation
+                                  ? 'var(--vermilion)'
+                                  : analysis.turnaroundMin < 25
+                                    ? 'var(--amber)'
+                                    : 'var(--emerald)',
+                              }}
+                            >
+                              {Math.max(0, analysis.turnaroundMin)} mnt
+                            </strong>
+                          </div>
+                          <div className="gapeka-kpi-cell">
+                            <span className="gapeka-kpi-label">BUTUH KA</span>
+                            <strong
+                              className="mono"
+                              style={{
+                                fontSize: 12,
+                                color:
+                                  analysis.minRequiredTrainsets > Math.max(1, analysis.assignedTrainsets)
+                                    ? 'var(--amber)'
+                                    : 'var(--ink)',
+                              }}
+                            >
+                              {analysis.minRequiredTrainsets} Rangk.
+                            </strong>
+                          </div>
+                        </div>
+
+                        {/* Idle-Duty Window Snap Bar when configuring a newly created idle route */}
+                        {idleTargetForRoute &&
+                          idleTargetForRoute.routeId === activeSchedRoute.id &&
+                          (() => {
+                            const idleInfo = getTrainIdleWindowSummary(game, idleTargetForRoute.trainId);
+                            const idleFit = computeIdleFitScheduleForTrain(
+                              game,
+                              idleTargetForRoute.trainId,
+                              activeSchedRoute.stationIds[0],
+                              activeSchedRoute.stationIds[activeSchedRoute.stationIds.length - 1],
+                              oneWayMin
+                            );
+                            if (!idleInfo || !idleFit) return null;
+                            return (
+                              <div
+                                style={{
+                                  padding: '6px 8px',
+                                  background: 'rgba(15,118,110,0.08)',
+                                  border: '1.5px solid #0f766e',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: '#0f766e' }}>
+                                  {idleInfo.trainLabel} · Idle {idleFit.windowRangeHHMM} ({idleFit.maxFitTrips}× PP)
+                                </span>
+                                <button
+                                  type="button"
+                                  className="game-btn success"
+                                  style={{ padding: '3px 8px', fontSize: 9.5 }}
+                                  onClick={() => {
+                                    sfx.click();
+                                    setDraftSched(idleFit.schedule);
+                                  }}
+                                >
+                                  Pas Jam Idle
+                                </button>
+                              </div>
+                            );
+                          })()}
+
+                        {/* Quick GAPEKA Presets */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                          <button
+                            type="button"
+                            className="game-btn"
+                            style={{ padding: '5px 6px', fontSize: 10 }}
+                            onClick={() => applyPreset('peak_commuter')}
+                          >
+                            Komuter Puncak
+                          </button>
+                          <button
+                            type="button"
+                            className="game-btn"
+                            style={{ padding: '5px 6px', fontSize: 10 }}
+                            onClick={() => applyPreset('balanced')}
+                          >
+                            Seimbang
+                          </button>
+                          <button
+                            type="button"
+                            className="game-btn"
+                            style={{ padding: '5px 6px', fontSize: 10 }}
+                            onClick={() => applyPreset('night_express')}
+                          >
+                            Ekspres Malam
+                          </button>
+                        </div>
+
+                        {/* Controls: Outbound Departure, Return Departure (supports crossing 24:00 -> H+1!), Frequency, Headway */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                          <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                              <strong>Berangkat ({origCode})</strong>
+                              <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                                {formatMinutesHHMM(currentSched.firstDepartureMin)}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              className="game-slider"
+                              min={0}
+                              max={1425}
+                              step={15}
+                              value={currentSched.firstDepartureMin}
+                              onChange={(e) => {
+                                sfx.sliderTick();
+                                const nextDep = Number(e.target.value);
+                                const keepTurnaround = Math.max(
+                                  15,
+                                  currentSched.returnDepartureMin - (currentSched.firstDepartureMin + oneWayMin)
+                                );
+                                // Allow return departure to extend naturally past 24:00 (H+1 overnight trains!)
+                                const nextRet = nextDep + oneWayMin + keepTurnaround;
+                                setDraftSched({
+                                  ...currentSched,
+                                  customTripBlocks: undefined,
+                                  firstDepartureMin: nextDep,
+                                  returnDepartureMin: Math.round(nextRet / 15) * 15,
+                                });
+                              }}
+                            />
+                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                              Tiba {destCode}:{' '}
+                              <strong className="mono">
+                                {formatMinutesWithDay(currentSched.firstDepartureMin + oneWayMin)}
+                              </strong>{' '}
+                              (~{oneWayMin} mnt)
+                            </div>
+                          </div>
+
+                          <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                              <strong>Kembali ({destCode})</strong>
+                              <span className="mono" style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
+                                {formatMinutesWithDay(currentSched.returnDepartureMin)}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              className="game-slider"
+                              min={minReturnMin}
+                              max={Math.min(2865, minReturnMin + 1380)}
+                              step={15}
+                              value={Math.max(minReturnMin, currentSched.returnDepartureMin)}
+                              onChange={(e) => {
+                                sfx.sliderTick();
+                                setDraftSched({
+                                  ...currentSched,
+                                  customTripBlocks: undefined,
+                                  returnDepartureMin: Number(e.target.value),
+                                });
+                              }}
+                            />
+                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                              Jeda langsir: <strong>{Math.max(0, analysis.turnaroundMin)} mnt</strong>
+                              {currentSched.returnDepartureMin + oneWayMin >= 1440 && (
+                                <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}> • Lintas Hari (H+1)</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                          <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                              <strong>Frekuensi / Hari</strong>
+                              <span className="mono" style={{ fontWeight: 800 }}>
+                                {currentSched.tripsPerDay}× PP
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              className="game-slider"
+                              min={1}
+                              max={6}
+                              step={1}
+                              value={currentSched.tripsPerDay}
+                              onChange={(e) => {
+                                sfx.sliderTick();
+                                const freq = Number(e.target.value);
+                                const bounds = getHeadwayBoundsForTrips(freq);
+                                const curTurn = Math.max(25, analysis.turnaroundMin);
+                                const minCycle = oneWayMin * 2 + curTurn + 20;
+                                const roundedCycle = Math.ceil(minCycle / 15) * 15;
+                                setDraftSched({
+                                  ...currentSched,
+                                  customTripBlocks: undefined,
+                                  tripsPerDay: freq,
+                                  headwayMin: Math.max(bounds.min, Math.min(bounds.max, roundedCycle)),
+                                });
+                              }}
+                            />
+                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                              Daya tarik: ×{analysis.frequencyMultiplier}
+                            </div>
+                          </div>
+
+                          {(() => {
+                            const hwBounds = getHeadwayBoundsForTrips(currentSched.tripsPerDay);
+                            const clampedHw = Math.max(
+                              hwBounds.min,
+                              Math.min(hwBounds.max, currentSched.headwayMin)
+                            );
+                            const hwH = Math.floor(clampedHw / 60);
+                            const hwM = clampedHw % 60;
+                            const hwLabel =
+                              currentSched.tripsPerDay <= 1
+                                ? 'Tunggal'
+                                : hwH > 0 && hwM > 0
+                                  ? `${hwH}j ${hwM}m`
+                                  : hwH > 0
+                                    ? `${hwH} jam`
+                                    : `${hwM} mnt`;
+                            return (
+                          <div style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                              <strong>Headway (Jarak KA)</strong>
+                              <span className="mono" style={{ fontWeight: 800 }}>
+                                {hwLabel}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              className="game-slider"
+                              min={hwBounds.min}
+                              max={hwBounds.max}
+                              step={15}
+                              disabled={currentSched.tripsPerDay <= 1}
+                              value={clampedHw}
+                              onChange={(e) => {
+                                sfx.sliderTick();
+                                setDraftSched({
+                                  ...currentSched,
+                                  customTripBlocks: undefined,
+                                  headwayMin: Number(e.target.value),
+                                });
+                              }}
+                            />
+                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                              Silang: <strong>{analysis.singleTrackCrossings}</strong> (1T) • Susul:{' '}
+                              <strong>{analysis.overtakes.length}</strong>
+                              {analysis.estimatedSignalDelayMin > 0
+                                ? ` • Antre ~${analysis.estimatedSignalDelayMin}m`
+                                : ''}
+                            </div>
+                          </div>
+                            );
+                          })()}
+                        </div>
+
+                        {/* View Toggle: Authentic SVG GAPEKA Stringline vs 24H Horizontal Blocks */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                          <button
+                            type="button"
+                            className={`game-btn ${scheduleView === 'gapeka' ? 'primary' : ''}`}
+                            style={{ padding: '5px 8px', fontSize: 10.5 }}
+                            onClick={() => setScheduleView('gapeka')}
+                          >
+                            Grafik GAPEKA (Garis)
+                          </button>
+                          <button
+                            type="button"
+                            className={`game-btn ${scheduleView === 'blocks' ? 'primary' : ''}`}
+                            style={{ padding: '5px 8px', fontSize: 10.5 }}
+                            onClick={() => setScheduleView('blocks')}
+                          >
+                            Blok Dinas 24 Jam
+                          </button>
+                        </div>
+
+                        {scheduleView === 'gapeka' ? (
+                          <GapekaChart
+                            game={game}
+                            route={activeSchedRoute}
+                            analysis={analysis}
+                            stopStationIds={currentStops}
+                          />
+                        ) : (
+                          <div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, marginBottom: 4 }}>
+                              <span style={{ fontWeight: 800, textTransform: 'uppercase' }}>
+                                BLOK PERJALANAN HARIAN (00:00 – 24:00)
+                              </span>
+                              <span style={{ display: 'flex', gap: 8, fontSize: 9.5 }}>
+                                <span style={{ color: 'var(--cobalt)', fontWeight: 800 }}>■ Berangkat</span>
+                                <span style={{ color: 'var(--muted)', fontWeight: 800 }}>▤ Langsir</span>
+                                <span style={{ color: 'var(--vermilion)', fontWeight: 800 }}>■ Kembali</span>
+                              </span>
+                            </div>
+
+                            <div className="timetable-grid">
+                              <div className="timetable-axis">
+                                <div style={{ padding: '4px 6px', borderRight: '1px solid var(--rule-soft)', textAlign: 'center' }}>
+                                  DINAS
+                                </div>
+                                <div className="timetable-hours mono">
+                                  <span>00</span>
+                                  <span>04</span>
+                                  <span>08</span>
+                                  <span>12</span>
+                                  <span>16</span>
+                                  <span>20</span>
+                                  <span>24</span>
+                                </div>
+                              </div>
+
+                              {blocks.map((b) => {
+                                const toWrappedSlices = (startMin: number, endMin: number) => {
+                                  const slices: Array<{ left: number; width: number; isH1: boolean }> = [];
+                                  if (endMin <= startMin) return slices;
+                                  let cur = startMin;
+                                  for (let guard = 0; guard < 3 && cur < endMin; guard++) {
+                                    const day = Math.floor(cur / 1440);
+                                    const nextMid = (day + 1) * 1440;
+                                    const segEnd = Math.min(endMin, nextMid);
+                                    const l = ((cur - day * 1440) / 1440) * 100;
+                                    const w = Math.max(1.2, ((segEnd - cur) / 1440) * 100);
+                                    slices.push({ left: l, width: Math.min(100 - l, w), isH1: day > 0 });
+                                    cur = segEnd;
+                                  }
+                                  return slices;
+                                };
+
+                                const outSlices = toWrappedSlices(b.outboundStartMin, b.outboundEndMin);
+                                const turnSlices = toWrappedSlices(b.outboundEndMin, b.returnStartMin);
+                                const retSlices = toWrappedSlices(b.returnStartMin, b.returnEndMin);
+
+                                return (
+                                  <div key={b.tripNo} className="timetable-row">
+                                    <div className="timetable-row-label mono">PP #{b.tripNo}</div>
+                                    <div className="timetable-track">
+                                      {outSlices.map((s, i) => (
+                                        <div
+                                          key={`o_${i}`}
+                                          className="tt-block outbound"
+                                          style={{ left: `${s.left}%`, width: `${s.width}%` }}
+                                          title={`Berangkat ${formatMinutesWithDay(b.outboundStartMin)}–${formatMinutesWithDay(b.outboundEndMin)}`}
+                                        >
+                                          {s.isH1 ? `+1 ${origCode}→${destCode}` : `${origCode}→${destCode}`}
+                                        </div>
+                                      ))}
+                                      {turnSlices.map((s, i) => (
+                                        <div
+                                          key={`t_${i}`}
+                                          className="tt-block turnaround"
+                                          style={{ left: `${s.left}%`, width: `${s.width}%` }}
+                                          title={`Jeda langsir ${b.turnaroundMin} menit`}
+                                        />
+                                      ))}
+                                      {retSlices.map((s, i) => (
+                                        <div
+                                          key={`r_${i}`}
+                                          className="tt-block return"
+                                          style={{ left: `${s.left}%`, width: `${s.width}%` }}
+                                          title={`Kembali ${formatMinutesWithDay(b.returnStartMin)}–${formatMinutesWithDay(b.returnEndMin)}`}
+                                        >
+                                          {s.isH1 ? `+1 ${destCode}→${origCode}` : `${destCode}→${origCode}`}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Terminus Idle Windows + Editable Per-Slot Timetable Table */}
+                        {(() => {
+                          const idleWins = getRouteTerminusIdleWindows(
+                            { ...activeSchedRoute, schedule: currentSched, stopStationIds: currentStops },
+                            game.stations
+                          ).filter((w) => w.idleMin >= 180);
+                          const parseHHMM = (val: string): number | null => {
+                            const [hStr, mStr] = val.split(':');
+                            const hh = Number(hStr);
+                            const mm = Number(mStr);
+                            if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
+                            return Math.max(0, Math.min(1435, hh * 60 + mm));
+                          };
+                          const updateTripTime = (
+                            tripNo: number,
+                            field: 'outboundStartMin' | 'returnStartMin',
+                            hhmmVal: string
+                          ) => {
+                            const parsed = parseHHMM(hhmmVal);
+                            if (parsed === null) return;
+                            const baseBlocks = blocks.map((blk) => ({
+                              tripNo: blk.tripNo,
+                              outboundStartMin: blk.outboundStartMin,
+                              returnStartMin: blk.returnStartMin,
+                            }));
+                            const nextBlocks = baseBlocks.map((blk) => {
+                              if (blk.tripNo !== tripNo) return blk;
+                              if (field === 'outboundStartMin') {
+                                return { ...blk, outboundStartMin: parsed };
+                              }
+                              const outEnd = blk.outboundStartMin + oneWayMin;
+                              const normalizedRet =
+                                parsed < outEnd && parsed + 1440 - outEnd >= 15 ? parsed + 1440 : parsed;
+                              return { ...blk, returnStartMin: normalizedRet };
+                            });
+                            setDraftSched({
+                              ...currentSched,
+                              firstDepartureMin: nextBlocks[0]?.outboundStartMin ?? currentSched.firstDepartureMin,
+                              returnDepartureMin: nextBlocks[0]?.returnStartMin ?? currentSched.returnDepartureMin,
+                              customTripBlocks: nextBlocks,
+                            });
+                          };
+                          return (
+                            <>
+                              {(idleWins.length > 0 || currentSched.customTripBlocks) && (
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                                    {idleWins.map((w) => (
+                                      <span
+                                        key={w.stationId}
+                                        className="badge-tag mono"
+                                        style={{
+                                          background: 'rgba(15,118,110,0.1)',
+                                          color: '#0f766e',
+                                          border: '1px solid rgba(15,118,110,0.4)',
+                                          fontSize: 9,
+                                        }}
+                                      >
+                                        Idle {w.stationId}: {Math.floor(w.idleMin / 60)}j {w.idleMin % 60}m ({w.rangeHHMM})
+                                      </span>
+                                    ))}
+                                  </div>
+                                  {currentSched.customTripBlocks && (
+                                    <button
+                                      type="button"
+                                      className="game-btn"
+                                      style={{ padding: '2px 7px', fontSize: 9 }}
+                                      onClick={() =>
+                                        setDraftSched({
+                                          ...currentSched,
+                                          customTripBlocks: undefined,
+                                        })
+                                      }
+                                    >
+                                      Reset Headway
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                              <table className="tt-table mono">
+                                <thead>
+                                  <tr>
+                                    <th>Trip</th>
+                                    <th>Brkt {origCode}</th>
+                                    <th>Tiba {destCode}</th>
+                                    <th>Brkt {destCode}</th>
+                                    <th>Tiba {origCode}</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {blocks.map((b) => (
+                                    <tr key={b.tripNo}>
+                                      <td>#{b.tripNo}</td>
+                                      <td>
+                                        <input
+                                          type="time"
+                                          className="mono"
+                                          aria-label={`Brkt ${origCode} #${b.tripNo}`}
+                                          value={formatMinutesHHMM(b.outboundStartMin)}
+                                          onChange={(e) =>
+                                            updateTripTime(b.tripNo, 'outboundStartMin', e.target.value)
+                                          }
+                                          style={{
+                                            width: 72,
+                                            padding: '2px 3px',
+                                            fontSize: 10,
+                                            fontWeight: 800,
+                                            color: 'var(--cobalt)',
+                                            border: '1px solid var(--rule-soft)',
+                                            background: 'var(--surface)',
+                                          }}
+                                        />
+                                      </td>
+                                      <td style={b.outboundEndMin >= 1440 ? { color: 'var(--cobalt)', fontWeight: 700 } : undefined}>
+                                        {formatMinutesWithDay(b.outboundEndMin)}
+                                      </td>
+                                      <td>
+                                        <input
+                                          type="time"
+                                          className="mono"
+                                          aria-label={`Brkt ${destCode} #${b.tripNo}`}
+                                          value={formatMinutesHHMM(b.returnStartMin)}
+                                          onChange={(e) =>
+                                            updateTripTime(b.tripNo, 'returnStartMin', e.target.value)
+                                          }
+                                          style={{
+                                            width: 72,
+                                            padding: '2px 3px',
+                                            fontSize: 10,
+                                            fontWeight: 800,
+                                            color: 'var(--vermilion)',
+                                            border: '1px solid var(--rule-soft)',
+                                            background: 'var(--surface)',
+                                          }}
+                                        />
+                                      </td>
+                                      <td style={b.returnEndMin >= 1440 ? { color: 'var(--cobalt)', fontWeight: 800 } : undefined}>
+                                        {formatMinutesWithDay(b.returnEndMin)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </>
+                          );
+                        })()}
+
+                        {/* Engineering Warnings, Overnight Info Notes & Summary */}
+                        <div style={{ fontSize: 11, fontWeight: 700, color: gradeColor }}>
+                          {analysis.summary}
+                        </div>
+
+                        {analysis.infoNotes.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            {analysis.infoNotes.map((note, idx) => (
+                              <div
+                                key={idx}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'flex-start',
+                                  gap: 6,
+                                  padding: '6px 8px',
+                                  background: 'var(--cobalt-soft)',
+                                  border: '1px solid var(--cobalt)',
+                                  fontSize: 10.5,
+                                  color: 'var(--cobalt)',
+                                  fontWeight: 700,
+                                  lineHeight: 1.35,
+                                }}
+                              >
+                                <CalendarClock size={13} style={{ flexShrink: 0, marginTop: 1 }} />
+                                <span>{note}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {analysis.warnings.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            {analysis.warnings.map((w, idx) => (
+                              <div
+                                key={idx}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'flex-start',
+                                  gap: 6,
+                                  padding: '6px 8px',
+                                  background: 'var(--vermilion-soft)',
+                                  border: '1px solid var(--vermilion)',
+                                  fontSize: 10.5,
+                                  color: 'var(--vermilion)',
+                                  fontWeight: 700,
+                                  lineHeight: 1.35,
+                                }}
+                              >
+                                <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
+                                <span>{w}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          className={`game-btn primary ${isStep4 && tutChecks.allMet ? 'tutorial-highlight' : ''}`}
+                          disabled={isStep4 && !tutChecks.allMet}
+                          onClick={handleSaveSchedule}
+                        >
+                          <Save size={14} />{' '}
+                          {isStep4 && !tutChecks.allMet
+                            ? `Syarat (${tutChecks.completedCount}/3)`
+                            : 'Simpan GAPEKA'}
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()
+              )}
+            </div>
+          )}
+
+          {tab === 'new' && (
+            <div className="game-card highlight">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                  RANCANG SKEMA RELASI KREATIF
+                </div>
+                <span className="mono" style={{ fontSize: 10, color: 'var(--cobalt)', fontWeight: 800 }}>
+                  {unlockedStations.length} Stasiun Siap
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div>
+                  <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                    STASIUN ASAL
+                  </label>
+                  <StationSearchSelect
+                    stations={unlockedStations}
+                    value={effectiveFrom}
+                    onChange={(sid) => setFromId(sid)}
+                    placeholder="Pilih stasiun asal..."
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                    STASIUN TUJUAN
+                  </label>
+                  <StationSearchSelect
+                    stations={unlockedStations}
+                    value={effectiveTo}
+                    onChange={(sid) => setToId(sid)}
+                    placeholder="Pilih stasiun tujuan..."
+                  />
+                </div>
+              </div>
+
+              {unlockedStations.length >= 4 && (
+                <div>
+                  <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                    VIA (OPSIONAL)
+                  </label>
+                  <StationSearchSelect
+                    stations={unlockedStations.filter(
+                      (s) => s.id !== effectiveFrom && s.id !== effectiveTo
+                    )}
+                    value={viaId}
+                    onChange={(sid) => setViaId(sid)}
+                    emptyOptionLabel="Otomatis (Jalur Terpendek)"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>NAMA LAYANAN KA</label>
+                <input
+                  className="game-input"
+                  value={routeName}
+                  onChange={(e) => setRouteName(e.target.value)}
+                  placeholder="Contoh: KA Blambangan Ekspres / Argo Wilis"
+                />
+              </div>
+
+              {candidatePath && candidateEfficiency ? (
+                <div
+                  style={{
+                    padding: 9,
+                    background: 'var(--paper)',
+                    border: '1px solid var(--rule-soft)',
+                    fontSize: 11,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <span
+                      className="badge-tag"
+                      style={{
+                        background: 'var(--cobalt)',
+                        color: '#ffffff',
+                      }}
+                    >
+                      {candidateEfficiency.corridorTag}
+                    </span>
+                    <span
+                      className="badge-tag mono"
+                      style={{
+                        background:
+                          candidateEfficiency.grade === 'A+' || candidateEfficiency.grade === 'A'
+                            ? 'var(--emerald)'
+                            : candidateEfficiency.grade === 'B'
+                              ? 'var(--cobalt)'
+                              : 'var(--amber)',
+                        color: '#ffffff',
+                      }}
+                    >
+                      EFISIENSI {candidateEfficiency.grade} ({candidateEfficiency.score})
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: 11, lineHeight: 1.35 }}>
+                    <strong>Lintas ({candidatePath.stationIds.length} stasiun):</strong>{' '}
+                    <span className="mono">{candidatePath.stationIds.join(' → ')}</span>
+                  </div>
+
+                  <div className="gapeka-kpi-strip">
+                    <div className="gapeka-kpi-cell">
+                      <span className="gapeka-kpi-label">JARAK</span>
+                      <strong className="mono" style={{ fontSize: 11.5 }}>
+                        {candidatePath.distanceKm} km
+                      </strong>
+                    </div>
+                    <div className="gapeka-kpi-cell">
+                      <span className="gapeka-kpi-label">1 ARAH</span>
+                      <strong className="mono" style={{ fontSize: 11.5 }}>
+                        {Math.floor(candidateEfficiency.oneWayMin / 60)}j {candidateEfficiency.oneWayMin % 60}m
+                      </strong>
+                    </div>
+                    <div className="gapeka-kpi-cell">
+                      <span className="gapeka-kpi-label">GANDA</span>
+                      <strong
+                        className="mono"
+                        style={{
+                          fontSize: 11.5,
+                          color: candidateEfficiency.doubleTrackPct >= 80 ? 'var(--emerald)' : 'var(--amber)',
+                        }}
+                      >
+                        {candidateEfficiency.doubleTrackPct}%
+                      </strong>
+                    </div>
+                    <div className="gapeka-kpi-cell">
+                      <span className="gapeka-kpi-label">CELAH PAX/HR</span>
+                      <strong
+                        className="mono"
+                        style={{
+                          fontSize: 11,
+                          color:
+                            candidateEfficiency.supplyDemand.demandStatus === 'oversupply'
+                              ? 'var(--vermilion)'
+                              : candidateEfficiency.supplyDemand.demandStatus === 'balanced'
+                                ? 'var(--amber)'
+                                : 'var(--emerald)',
+                        }}
+                      >
+                        {candidateEfficiency.supplyDemand.unmetDailyDemandPax > 0
+                          ? `+${candidateEfficiency.supplyDemand.unmetDailyDemandPax.toLocaleString('id-ID')}`
+                          : 'Jenuh'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {/* Passenger Supply & Demand Analysis across ALL traversed stations */}
+                  {(() => {
+                    const sd = candidateEfficiency.supplyDemand;
+                    const statusColor =
+                      sd.demandStatus === 'deficit'
+                        ? 'var(--emerald)'
+                        : sd.demandStatus === 'potential'
+                          ? 'var(--cobalt)'
+                          : sd.demandStatus === 'balanced'
+                            ? 'var(--amber)'
+                            : 'var(--vermilion)';
+                    const covClamped = Math.min(100, sd.supplyCoveragePct);
+                    const sortedStations = [...sd.stationBreakdown].sort((a, b) =>
+                      a.isEndpoint !== b.isEndpoint
+                        ? a.isEndpoint
+                          ? -1
+                          : 1
+                        : b.dailyDemandPax - a.dailyDemandPax
+                    );
+                    const visibleStations = showAllSdStations
+                      ? sd.stationBreakdown
+                      : sortedStations.slice(0, 4);
+
+                    return (
+                      <div
+                        style={{
+                          padding: '8px 9px',
+                          background: '#ffffff',
+                          border: '1.5px solid var(--rule-soft)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--ink)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <Users size={12} color="var(--cobalt)" />
+                            SUPPLY & DEMAND PAX ({sd.stationBreakdown.length} STASIUN DILALUI)
+                          </span>
+                          <span
+                            className="badge-tag mono"
+                            style={{ background: statusColor, color: '#ffffff', fontSize: 8.5, padding: '1px 6px' }}
+                          >
+                            {sd.demandStatusLabel}
+                          </span>
+                        </div>
+
+                        <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                          <div className="gapeka-kpi-cell">
+                            <span className="gapeka-kpi-label">DEMAND HARIAN</span>
+                            <strong className="mono" style={{ fontSize: 11.5, color: 'var(--ink)' }}>
+                              {sd.dailyDemandPax.toLocaleString('id-ID')} pax
+                            </strong>
+                          </div>
+                          <div className="gapeka-kpi-cell">
+                            <span className="gapeka-kpi-label">SUPLAI EKSISTING</span>
+                            <strong className="mono" style={{ fontSize: 11.5, color: 'var(--cobalt)' }}>
+                              {sd.existingDailySupplyPax.toLocaleString('id-ID')} kursi
+                            </strong>
+                          </div>
+                          <div className="gapeka-kpi-cell">
+                            <span className="gapeka-kpi-label">BELUM TERLAYANI</span>
+                            <strong className="mono" style={{ fontSize: 11.5, color: statusColor }}>
+                              {sd.unmetDailyDemandPax > 0
+                                ? `+${sd.unmetDailyDemandPax.toLocaleString('id-ID')} pax`
+                                : '0 pax (Jenuh)'}
+                            </strong>
+                          </div>
+                        </div>
+
+                        {/* Supply Coverage Meter */}
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5, color: 'var(--muted)', marginBottom: 2 }}>
+                            <span>Suplai vs Demand</span>
+                            <strong className="mono" style={{ color: statusColor }}>
+                              {sd.supplyCoveragePct}%
+                            </strong>
+                          </div>
+                          <div className="meter-track" style={{ height: 6 }}>
+                            <div
+                              className="meter-fill"
+                              style={{ width: `${covClamped}%`, background: statusColor }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Per-Class Supply vs Demand Breakdown */}
+                        <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                          {(
+                            [
+                              ['EKONOMI', '#ea580c', sd.dailyDemandByClass.economy, sd.existingSupplyByClass.economy, sd.unmetByClass.economy],
+                              ['EKSEKUTIF', '#184a8c', sd.dailyDemandByClass.executive, sd.existingSupplyByClass.executive, sd.unmetByClass.executive],
+                              ['LUXURY', '#b45309', sd.dailyDemandByClass.luxury, sd.existingSupplyByClass.luxury, sd.unmetByClass.luxury],
+                            ] as const
+                          ).map(([label, color, dem, sup, gap]) => (
+                            <div key={label} className="gapeka-kpi-cell" style={{ padding: '4px 5px' }}>
+                              <span className="gapeka-kpi-label" style={{ color }}>{label}</span>
+                              <span className="mono" style={{ fontSize: 9.5, fontWeight: 800 }}>
+                                {dem.toLocaleString('id-ID')} / {sup.toLocaleString('id-ID')}
+                              </span>
+                              <span className="mono" style={{ fontSize: 8.5, color: gap > 0 ? 'var(--emerald)' : 'var(--vermilion)', fontWeight: 700 }}>
+                                {gap > 0 ? `Celah +${gap.toLocaleString('id-ID')}` : 'Penuh'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Per-Station Supply & Demand Table */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--muted)' }}>
+                              {showAllSdStations
+                                ? `SELURUH STASIUN DILALUI (${sd.stationBreakdown.length}):`
+                                : `STASIUN UTAMA DILALUI (${visibleStations.length}/${sd.stationBreakdown.length}):`}
+                            </span>
+                            {sd.stationBreakdown.length > 4 && (
+                              <button
+                                type="button"
+                                className="game-btn"
+                                style={{ padding: '1px 6px', fontSize: 8.5 }}
+                                onClick={() => {
+                                  sfx.click();
+                                  setShowAllSdStations((v) => !v);
+                                }}
+                              >
+                                {showAllSdStations ? 'Ringkas' : `Lihat Semua (${sd.stationBreakdown.length})`}
+                              </button>
+                            )}
+                          </div>
+                          <div style={{ maxHeight: showAllSdStations ? 165 : 'none', overflowY: showAllSdStations ? 'auto' : 'visible' }}>
+                            <table className="tt-table" style={{ fontSize: 9.5 }}>
+                              <thead>
+                                <tr>
+                                  <th style={{ textAlign: 'left' }}>Stasiun</th>
+                                  <th>Demand/hr</th>
+                                  <th>Suplai</th>
+                                  <th>Celah Pax</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {visibleStations.map((st) => (
+                                  <tr key={st.stationId}>
+                                    <td style={{ textAlign: 'left', fontWeight: st.isEndpoint ? 800 : 600 }}>
+                                      <span className="mono" style={{ color: 'var(--cobalt)' }}>{st.code}</span> {st.name}
+                                    </td>
+                                    <td className="mono">{st.dailyDemandPax.toLocaleString('id-ID')}</td>
+                                    <td className="mono" style={{ color: 'var(--muted)' }}>
+                                      {st.existingSupplyPax.toLocaleString('id-ID')}
+                                    </td>
+                                    <td
+                                      className="mono"
+                                      style={{
+                                        fontWeight: 800,
+                                        color: st.unmetDemandPax > 0 ? 'var(--emerald)' : 'var(--vermilion)',
+                                      }}
+                                    >
+                                      {st.unmetDemandPax > 0
+                                        ? `+${st.unmetDemandPax.toLocaleString('id-ID')}`
+                                        : '0'}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Live Idle-Train PP Rest Window Check when creating a route from an idle trainset! */}
+                  {routeDraftIdleTrainId &&
+                    (() => {
+                      const idleInfo = getTrainIdleWindowSummary(game, routeDraftIdleTrainId);
+                      const idleFit = computeIdleFitScheduleForTrain(
+                        game,
+                        routeDraftIdleTrainId,
+                        effectiveFrom,
+                        effectiveTo,
+                        candidateEfficiency.oneWayMin
+                      );
+                      if (!idleInfo || !idleFit) return null;
+                      const requiredPpMin = idleFit.ppDurationMin;
+                      const sharesAnchor =
+                        idleInfo.anchorStationIds.length === 0 ||
+                        idleInfo.anchorStationIds.includes(effectiveFrom) ||
+                        idleInfo.anchorStationIds.includes(effectiveTo);
+                      const fitsIdle = sharesAnchor && idleFit.fitsCompletely;
+                      const diffMin = Math.abs(idleFit.usableMin - requiredPpMin);
+                      const fmtHM = (m: number) => `${Math.floor(m / 60)}j ${m % 60}m`;
+
+                      return (
+                        <div
+                          style={{
+                            padding: '7px 9px',
+                            background: fitsIdle ? 'rgba(15,118,110,0.08)' : 'var(--vermilion-soft)',
+                            border: `1.5px solid ${fitsIdle ? '#0f766e' : 'var(--vermilion)'}`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 4,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                            <strong style={{ fontSize: 10.5, color: fitsIdle ? '#0f766e' : 'var(--vermilion)' }}>
+                              {fitsIdle
+                                ? `✓ COCOK IDLE (+${fmtHM(diffMin)})`
+                                : !sharesAnchor
+                                  ? `⚠ STASIUN UJUNG TIDAK COCOK (${idleInfo.anchorStationIds.join('/')})`
+                                  : `⚠ DURASI PP LEBIH ${fmtHM(diffMin)}`}
+                            </strong>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '1px 5px', fontSize: 9 }}
+                              onClick={() => clearRouteDraftFromId()}
+                            >
+                              <X size={10} />
+                            </button>
+                          </div>
+                          <div className="mono" style={{ fontSize: 10, color: 'var(--ink)' }}>
+                            {idleInfo.trainLabel} · {game.stations[idleFit.windowStationId]?.code ?? idleFit.windowStationId} Idle {fmtHM(idleFit.windowDurationMin)} ({idleFit.windowRangeHHMM}) · PP {fmtHM(requiredPpMin)}
+                          </div>
+                          {idleInfo.stationWindows.length > 1 && (
+                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                              {idleInfo.stationWindows.map((win) => {
+                                const code = game.stations[win.stationId]?.code ?? win.stationId;
+                                const isActiveSt = effectiveFrom === win.stationId;
+                                return (
+                                  <button
+                                    key={win.stationId}
+                                    type="button"
+                                    className={`game-btn${isActiveSt ? ' primary' : ''}`}
+                                    style={{ padding: '2px 6px', fontSize: 9 }}
+                                    onClick={() => {
+                                      sfx.click();
+                                      setFromId(win.stationId);
+                                    }}
+                                  >
+                                    {code} · {fmtHM(win.idleMin)} ({win.rangeHHMM})
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          <div className="mono" style={{ fontSize: 9.5, fontWeight: 700, color: '#0f766e' }}>
+                            Auto-Jadwal: {formatMinutesHHMM(idleFit.schedule.firstDepartureMin)} → {formatMinutesWithDay(idleFit.schedule.returnDepartureMin)} · {idleFit.schedule.tripsPerDay}× PP
+                          </div>
+                        </div>
+                      );
+                    })()}
+                </div>
+              ) : (
+                <div style={{ fontSize: 11.5, color: 'var(--vermilion)' }}>
+                  Jalur tidak terhubung
+                </div>
+              )}
+
+              <button
+                type="button"
+                className={`game-btn primary ${game.tutorialStep === 3 ? 'tutorial-highlight' : ''}`}
+                disabled={!candidatePath}
+                onClick={handleCreateRoute}
+              >
+                <Plus size={14} /> Resmikan Relasi Baru
+              </button>
+            </div>
+          )}
+
+          {tab === 'network' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* Trans-Java -> Banyuwangi Ketapang Expansion Tracker */}
+              <div className="game-card highlight" style={{ background: ketapangUnlocked ? 'var(--emerald-soft)' : 'var(--cobalt-soft)', borderColor: ketapangUnlocked ? 'var(--emerald)' : 'var(--cobalt)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: ketapangUnlocked ? 'var(--emerald)' : 'var(--cobalt)' }}>
+                    {ketapangUnlocked
+                      ? '✓ KORIDOR TRANS-JAWA HINGGA KETAPANG (BWI) TERBUKA!'
+                      : 'EKSPEDISI LINTAS JAWA → BANYUWANGI KETAPANG (BWI)'}
+                  </div>
+                  <span className="mono" style={{ fontSize: 11, fontWeight: 800 }}>
+                    {unlockedStations.length}/{allStationsCount} Stasiun
+                  </span>
+                </div>
+                <div className="meter-track" style={{ height: 7 }}>
+                  <div
+                    className="meter-fill"
+                    style={{
+                      width: `${Math.round((unlockedStations.length / Math.max(1, allStationsCount)) * 100)}%`,
+                      background: ketapangUnlocked ? 'var(--emerald)' : 'var(--cobalt)',
+                    }}
+                  />
+                </div>
+                <div className="gapeka-kpi-strip">
+                  <div className="gapeka-kpi-cell">
+                    <span className="gapeka-kpi-label">ARMADA</span>
+                    <strong className="mono" style={{ fontSize: 12 }}>{ownedTrainsCount}</strong>
+                  </div>
+                  <div className="gapeka-kpi-cell">
+                    <span className="gapeka-kpi-label">TRIP</span>
+                    <strong className="mono" style={{ fontSize: 12 }}>{game.totalTripsCompleted}</strong>
+                  </div>
+                  <div className="gapeka-kpi-cell">
+                    <span className="gapeka-kpi-label">OTP</span>
+                    <strong className="mono" style={{ fontSize: 12, color: game.otpPercent >= 80 ? 'var(--emerald)' : 'var(--amber)' }}>
+                      {Math.round(game.otpPercent)}%
+                    </strong>
+                  </div>
+                  <div className="gapeka-kpi-cell">
+                    <span className="gapeka-kpi-label">GAPEKA</span>
+                    <strong className="mono" style={{ fontSize: 12 }}>{configuredGapekaCount}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {(() => {
+                const allBundles = getInterCityCorridorBundles(game)
+                  .map((corridor) => ({
+                    corridor,
+                    evalU: evaluateSegmentUnlock(game, corridor.id),
+                  }))
+                  .sort((a, b) => {
+                    const rank = (c: typeof a.corridor, e: typeof a.evalU) =>
+                      e.canUnlock ? 0 : !c.unlocked && e.isConnected ? 1 : !c.unlocked ? 2 : 3;
+                    return rank(a.corridor, a.evalU) - rank(b.corridor, b.evalU);
+                  });
+
+                const cq = corridorSearch.trim().toLowerCase();
+                const filteredBundles = allBundles.filter(({ corridor, evalU }) => {
+                  if (corridorFilter === 'ready' && !evalU.canUnlock) return false;
+                  if (corridorFilter === 'locked' && corridor.unlocked) return false;
+                  if (corridorFilter === 'unlocked' && !corridor.unlocked) return false;
+                  if (corridorFilter === 'heritage' && !corridor.isInactive) return false;
+                  if (!cq) return true;
+                  const stHay = corridor.stationIds
+                    .map((sid) => `${sid} ${game.stations[sid]?.code ?? ''} ${game.stations[sid]?.name ?? ''}`)
+                    .join(' ');
+                  return `${corridor.title} ${evalU.tierLabel} ${stHay}`.toLowerCase().includes(cq);
+                });
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div
+                      className="game-card"
+                      style={{ padding: '7px 9px', gap: 6, background: 'var(--paper)' }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '4px 8px',
+                          background: 'var(--surface)',
+                          border: '1px solid var(--rule-soft)',
+                        }}
+                      >
+                        <Search size={13} color="var(--muted)" />
+                        <input
+                          type="text"
+                          value={corridorSearch}
+                          onChange={(e) => setCorridorSearch(e.target.value)}
+                          placeholder="Cari koridor, kota, atau stasiun..."
+                          style={{
+                            border: 'none',
+                            outline: 'none',
+                            background: 'transparent',
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            width: '100%',
+                            color: 'var(--ink)',
+                          }}
+                        />
+                        {corridorSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setCorridorSearch('')}
+                            style={{
+                              border: 'none',
+                              background: 'transparent',
+                              cursor: 'pointer',
+                              padding: 2,
+                              color: 'var(--muted)',
+                            }}
+                          >
+                            <X size={11} />
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {(
+                          [
+                            ['all', `Semua (${allBundles.length})`],
+                            ['ready', `Siap Buka (${allBundles.filter((x) => x.evalU.canUnlock).length})`],
+                            ['locked', `Terkunci (${allBundles.filter((x) => !x.corridor.unlocked).length})`],
+                            ['unlocked', `Terbuka (${allBundles.filter((x) => x.corridor.unlocked).length})`],
+                            ['heritage', `Heritage (${allBundles.filter((x) => x.corridor.isInactive).length})`],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            className={`game-btn ${corridorFilter === id ? 'primary' : ''}`}
+                            style={{ padding: '3px 7px', fontSize: 9.5 }}
+                            onClick={() => {
+                              sfx.click();
+                              setCorridorFilter(id);
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {filteredBundles.length === 0 ? (
+                      <div className="game-card">
+                        <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                          Tidak ada hasil
+                        </div>
+                      </div>
+                    ) : (
+                      filteredBundles.map(({ corridor, evalU }) => {
+                        const isExpanded = expandedCorridorId === corridor.id;
+                        const isKetapangCorr = corridor.toCityId === 'BWI' || corridor.fromCityId === 'BWI';
+                        const firstSingleSeg = corridor.unlocked
+                          ? corridor.segmentIds
+                              .map((sid) => game.segments[sid])
+                              .find((s) => s && !s.isDoubleTrack && s.doubleTrackCost > 0)
+                          : undefined;
+                        const fromCode = game.stations[corridor.fromCityId]?.code ?? corridor.fromCityId;
+                        const toCode = game.stations[corridor.toCityId]?.code ?? corridor.toCityId;
+
+                        return (
+                          <div
+                            key={corridor.id}
+                            className={`game-card ${evalU.canUnlock || isExpanded ? 'highlight' : ''}`}
+                            style={{ padding: isExpanded ? undefined : '8px 10px', gap: isExpanded ? 7 : 0 }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                cursor: 'pointer',
+                              }}
+                              onClick={() => {
+                                sfx.click();
+                                setExpandedCorridorId(isExpanded ? null : corridor.id);
+                              }}
+                            >
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: 12.5, fontWeight: 800 }}>
+                                    {corridor.title}
+                                  </span>
+                                  <span className="mono" style={{ fontSize: 10, fontWeight: 700, color: 'var(--cobalt)' }}>
+                                    {fromCode}↔{toCode}
+                                  </span>
+                                  {!corridor.unlocked ? (
+                                    <span
+                                      className="badge-tag"
+                                      style={{
+                                        background: corridor.isInactive
+                                          ? 'var(--amber-soft)'
+                                          : isKetapangCorr
+                                            ? 'var(--vermilion-soft)'
+                                            : 'var(--cobalt-soft)',
+                                        color: corridor.isInactive
+                                          ? 'var(--amber)'
+                                          : isKetapangCorr
+                                            ? 'var(--vermilion)'
+                                            : 'var(--cobalt)',
+                                        border: `1px solid ${
+                                          corridor.isInactive
+                                            ? 'var(--amber)'
+                                            : isKetapangCorr
+                                              ? 'var(--vermilion)'
+                                              : 'var(--cobalt)'
+                                        }`,
+                                        fontSize: 8.5,
+                                        padding: '1px 5px',
+                                      }}
+                                    >
+                                      {corridor.isInactive && <Sparkles size={9} />} {evalU.tierLabel}
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className="badge-tag mono"
+                                      style={{
+                                        background: 'var(--emerald-soft)',
+                                        color: 'var(--emerald)',
+                                        border: '1px solid var(--emerald)',
+                                        fontSize: 8.5,
+                                        padding: '1px 5px',
+                                      }}
+                                    >
+                                      {corridor.isDoubleTrackAll ? '2T AKTIF' : '1T AKTIF'}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', marginTop: 2 }}>
+                                  {corridor.totalDistanceKm} km • {corridor.isDoubleTrackAll ? 'Jalur Ganda' : 'Jalur Tunggal'}
+                                  {corridor.smallStationIds.length > 0 ? ` • +${corridor.smallStationIds.length} Stasiun` : ''}
+                                  {!corridor.unlocked ? ` • ${formatRupiahCompact(corridor.totalUnlockCost)}` : ''}
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                                {!corridor.unlocked && evalU.canUnlock && (
+                                  <button
+                                    type="button"
+                                    className="game-btn primary"
+                                    style={{ padding: '4px 8px', fontSize: 10 }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      sfx.click();
+                                      unlockSegment(corridor.id);
+                                    }}
+                                  >
+                                    <LockOpen size={11} /> Buka
+                                  </button>
+                                )}
+                                <span style={{ color: 'var(--muted)', display: 'inline-flex', alignItems: 'center' }}>
+                                  {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                                </span>
+                              </div>
+                            </div>
+
+                            {isExpanded && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--rule-soft)', paddingTop: 7 }}>
+                                <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                  {corridor.stationIds.map((sid) => game.stations[sid]?.name ?? sid).join(' → ')}
+                                </div>
+
+                                {!corridor.unlocked && evalU.items.length > 0 && (
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                    {evalU.items.map((item) => (
+                                      <span
+                                        key={item.label}
+                                        className="badge-tag"
+                                        style={{
+                                          fontSize: 9,
+                                          background: item.met ? 'var(--emerald-soft)' : 'var(--paper)',
+                                          color: item.met ? 'var(--emerald)' : 'var(--muted)',
+                                          border: `1px solid ${item.met ? 'var(--emerald)' : 'var(--rule-soft)'}`,
+                                        }}
+                                      >
+                                        {item.met ? '✓' : '○'} {item.label}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {!corridor.unlocked ? (
+                                  <button
+                                    type="button"
+                                    className={`game-btn ${evalU.canUnlock ? 'primary' : ''}`}
+                                    disabled={!evalU.canUnlock}
+                                    onClick={() => {
+                                      sfx.click();
+                                      unlockSegment(corridor.id);
+                                    }}
+                                  >
+                                    <LockOpen size={13} />
+                                    {!evalU.isConnected
+                                      ? 'Belum Terhubung'
+                                      : !evalU.reqsMet
+                                        ? 'Syarat Belum Terpenuhi'
+                                        : !evalU.hasCash
+                                          ? `Kas Kurang (${formatRupiahCompact(corridor.totalUnlockCost)})`
+                                          : `${corridor.isInactive ? 'Reaktivasi' : 'Buka Koridor'} (${formatRupiahCompact(corridor.totalUnlockCost)})`}
+                                  </button>
+                                ) : firstSingleSeg ? (
+                                  <button
+                                    type="button"
+                                    className="game-btn success"
+                                    disabled={game.cash < firstSingleSeg.doubleTrackCost}
+                                    onClick={() => upgradeSegmentDoubleTrack(firstSingleSeg.id)}
+                                  >
+                                    <TrendingUp size={13} /> Jalur Ganda {firstSingleSeg.fromId}–{firstSingleSeg.toId} (
+                                    {formatRupiahCompact(firstSingleSeg.doubleTrackCost)})
+                                  </button>
+                                ) : (
+                                  <div style={{ fontSize: 10.5, color: 'var(--emerald)', fontWeight: 800 }}>
+                                    ✓ Jalur Ganda Aktif
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

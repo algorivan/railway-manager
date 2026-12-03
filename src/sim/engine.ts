@@ -1,0 +1,9166 @@
+import {
+  CARRIAGE_CATALOG,
+  CAREER_MILESTONES,
+  INITIAL_PSO_CONTRACTS,
+  INITIAL_SEGMENTS,
+  INITIAL_STATIONS,
+  LOCO_CATALOG,
+  ROUTE_COLORS,
+} from './javaData';
+import {
+  DYNAMIC_SCENARIOS_BY_ID,
+  SCENARIO_COOLDOWN_SIM_SEC,
+  evaluateDynamicScenarioTrigger,
+  type ScenarioEvalContext,
+} from './scenarioEvents';
+import {
+  calculateFrequencyMultiplier,
+  calculateOvercrowdingPenalty,
+  calculateTrackAccessCharge,
+  computeConsistMetrics,
+  createDefaultLocalFares,
+  estimateSegmentBoarding,
+  evaluateContractConsistOrder,
+  evaluateRouteDynamicDemand,
+  getDailyStaffPayroll,
+  getReputationDemandMultiplier,
+  getRequiredStaff,
+  getStationDailyDemandByClass,
+  getTimeOfDayMultiplier,
+} from './economy';
+import type {
+  CompanyProfile,
+  DepotInventory,
+  FloatingMapEvent,
+  GameState,
+  LiveryStyle,
+  NewsLogItem,
+  OfflineCatchupReport,
+  ReputationEvent,
+  Route,
+  RouteFares,
+  RouteSchedule,
+  Station,
+  StoryBeatId,
+  TemporarySpeedRestriction,
+  TrackSegment,
+  TrainDispatchMode,
+  Trainset,
+} from './types';
+
+export type SoundCue = 'whistle' | 'horn' | 'coin' | 'alert' | 'fuel' | 'milestone';
+
+export interface TickResult {
+  state: GameState;
+  events: FloatingMapEvent[];
+  cues: SoundCue[];
+}
+
+export function nextRandom(rngState: number): { value: number; nextRng: number } {
+  let t = (rngState + 0x6d2b79f5) | 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  const value = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  return { value, nextRng: (rngState + 0x6d2b79f5) | 0 };
+}
+
+export function getTempoMultiplier(mode: CompanyProfile['tempoMode']): number {
+  return mode === 'easy' ? 4 : 1;
+}
+
+export function formatSimClock(simTimeSec: number): { day: number; hhmm: string; hour: number } {
+  const day = Math.floor(simTimeSec / 86400) + 1;
+  const secInDay = ((simTimeSec % 86400) + 86400) % 86400;
+  const hour = Math.floor(secInDay / 3600);
+  const minute = Math.floor((secInDay % 3600) / 60);
+  const hhmm = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  return { day, hhmm, hour };
+}
+
+export function formatMinutesHHMM(totalMinutes: number): string {
+  const norm = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const hh = Math.floor(norm / 60);
+  const mm = norm % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/** Formats minutes with overnight day-offset badge when crossing 24:00 (e.g. 1530 -> "01:30 (+1)") */
+export function formatMinutesWithDay(totalMinutes: number): string {
+  const rounded = Math.round(totalMinutes);
+  const dayOffset = Math.floor(rounded / 1440);
+  const base = formatMinutesHHMM(rounded);
+  return dayOffset > 0 ? `${base} (+${dayOffset})` : base;
+}
+
+/** Returns the locomotive's onboard fuel tank capacity in liters */
+export function getLocoFuelCapacityL(locoSpecId: string): number {
+  return LOCO_CATALOG[locoSpecId]?.fuelTankCapacityL ?? 3_000;
+}
+
+/** Returns current fuel carried onboard the train's locomotive (safe fallback for older saves) */
+export function getTrainOnboardFuelL(train: Trainset): number {
+  const cap = getLocoFuelCapacityL(train.locoSpecId);
+  if (typeof train.fuelLiters === 'number' && Number.isFinite(train.fuelLiters)) {
+    return Math.max(0, Math.min(cap, train.fuelLiters));
+  }
+  return Math.round(cap * 0.7);
+}
+
+/** Returns all route IDs rostered to a trainset (safely falls back to active routeId for older saves) */
+export function getTrainAssignedRouteIds(train: Trainset): string[] {
+  const list = train.assignedRouteIds && train.assignedRouteIds.length > 0
+    ? [...train.assignedRouteIds]
+    : train.routeId
+      ? [train.routeId]
+      : [];
+  if (train.routeId && !list.includes(train.routeId)) {
+    list.unshift(train.routeId);
+  }
+  return Array.from(new Set(list));
+}
+
+export interface MultiRouteCompatibilityResult {
+  compatible: boolean;
+  /** True when the idle trainset covers non-conflicting trip slot(s) on a multi-trip route */
+  partialSlotFit: boolean;
+  compatibleTripNos: number[];
+  conflictingTripNos: number[];
+  /** True when the route shares an endpoint & the trainset has enough idle rest time to add/shift a frequency slot! */
+  canAdaptFrequency: boolean;
+  suggestedOutboundStartMin?: number;
+  suggestedReturnStartMin?: number;
+  sharedStationId: string | null;
+  reason: string;
+  candidateWindowSummary: string;
+}
+
+/** Extracts active running-leg intervals [start, end] (minutes, may exceed 1440) for a route */
+function getRouteActiveLegIntervals(
+  state: GameState,
+  route: Route
+): Array<{ start: number; end: number; label: string }> {
+  const blocks = computeScheduleBlocks(route, state.stations);
+  const legs: Array<{ start: number; end: number; label: string }> = [];
+  for (const b of blocks) {
+    legs.push({
+      start: b.outboundStartMin,
+      end: b.outboundEndMin,
+      label: `${formatMinutesHHMM(b.outboundStartMin)}–${formatMinutesHHMM(b.outboundEndMin)}`,
+    });
+    legs.push({
+      start: b.returnStartMin,
+      end: b.returnEndMin,
+      label: `${formatMinutesHHMM(b.returnStartMin)}–${formatMinutesHHMM(b.returnEndMin)}`,
+    });
+  }
+  return legs;
+}
+
+/** Checks 24-hour cyclic overlap between two [start, end] intervals with a minimum shunting/turnaround buffer */
+function intervalsOverlapCyclic24h(
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number,
+  bufferMin = 15
+): boolean {
+  const norm = (x: number) => ((x % 1440) + 1440) % 1440;
+  const aLen = Math.max(1, aEnd - aStart);
+  const bLen = Math.max(1, bEnd - bStart);
+  const a0 = norm(aStart);
+  const b0 = norm(bStart);
+
+  for (const shift of [-1440, 0, 1440]) {
+    const s1 = a0 - bufferMin;
+    const e1 = a0 + aLen + bufferMin;
+    const s2 = b0 + shift;
+    const e2 = b0 + shift + bLen;
+    if (s1 < e2 && s2 < e1) return true;
+  }
+  return false;
+}
+
+/**
+ * Evaluates whether a candidate route can be added to a trainset's multi-route roster
+ * (using the trainset's idle window at a shared endpoint station without schedule overlap).
+ */
+export function evaluateTrainMultiRouteAssignment(
+  state: GameState,
+  trainsetId: string,
+  candidateRouteId: string
+): MultiRouteCompatibilityResult {
+  const ts = state.trainsets[trainsetId];
+  const cand = state.routes[candidateRouteId];
+  if (!ts || !cand) {
+    return {
+      compatible: false,
+      partialSlotFit: false,
+      compatibleTripNos: [],
+      conflictingTripNos: [],
+      canAdaptFrequency: false,
+      sharedStationId: null,
+      reason: 'Armada atau relasi tidak ditemukan.',
+      candidateWindowSummary: '—',
+    };
+  }
+  const metrics = computeConsistMetrics(ts.locoSpecId, ts.carriageSpecIds);
+  if (!metrics.isValid) {
+    return {
+      compatible: false,
+      partialSlotFit: false,
+      compatibleTripNos: [],
+      conflictingTripNos: [],
+      canAdaptFrequency: false,
+      sharedStationId: null,
+      reason: 'Susunan rangkaian belum valid untuk dinas.',
+      candidateWindowSummary: '—',
+    };
+  }
+
+  const candBlocks = computeScheduleBlocks(cand, state.stations);
+  const candLegs = getRouteActiveLegIntervals(state, cand);
+  const candidateWindowSummary =
+    candLegs.length > 0
+      ? candLegs.slice(0, 2).map((l) => l.label).join(' & ') + (candLegs.length > 2 ? '…' : '')
+      : '—';
+
+  const existingIds = getTrainAssignedRouteIds(ts).filter((id) => Boolean(state.routes[id]));
+  if (existingIds.includes(candidateRouteId)) {
+    return {
+      compatible: false,
+      partialSlotFit: false,
+      compatibleTripNos: [],
+      conflictingTripNos: [],
+      canAdaptFrequency: false,
+      sharedStationId: null,
+      reason: 'Relasi sudah terdaftar pada rangkaian ini.',
+      candidateWindowSummary,
+    };
+  }
+  if (existingIds.length === 0) {
+    return {
+      compatible: true,
+      partialSlotFit: false,
+      compatibleTripNos: candBlocks.map((b) => b.tripNo),
+      conflictingTripNos: [],
+      canAdaptFrequency: false,
+      sharedStationId: cand.stationIds[0] ?? null,
+      reason: 'Siap dijadikan relasi utama.',
+      candidateWindowSummary,
+    };
+  }
+
+  // 1. Check shared endpoint station continuity (origin or terminus must connect!)
+  const candOrig = cand.stationIds[0];
+  const candDest = cand.stationIds[cand.stationIds.length - 1];
+  let sharedStationId: string | null = null;
+  for (const eid of existingIds) {
+    const er = state.routes[eid];
+    if (!er) continue;
+    const eOrig = er.stationIds[0];
+    const eDest = er.stationIds[er.stationIds.length - 1];
+    if (candOrig === eOrig || candOrig === eDest) {
+      sharedStationId = candOrig;
+      break;
+    }
+    if (candDest === eOrig || candDest === eDest) {
+      sharedStationId = candDest;
+      break;
+    }
+  }
+  if (!sharedStationId) {
+    return {
+      compatible: false,
+      partialSlotFit: false,
+      compatibleTripNos: [],
+      conflictingTripNos: candBlocks.map((b) => b.tripNo),
+      canAdaptFrequency: false,
+      sharedStationId: null,
+      reason: `Tidak berbagi stasiun ujung (${candOrig}/${candDest}) dengan relasi aktif rangkaian.`,
+      candidateWindowSummary,
+    };
+  }
+
+  // 2. Check PER-TRIP 24h cyclic schedule compatibility (with 15-minute shunting buffer!)
+  const existingLegs: Array<{ start: number; end: number; routeName: string; label: string }> = [];
+  for (const eid of existingIds) {
+    const er = state.routes[eid];
+    if (!er) continue;
+    for (const eLeg of getRouteActiveLegIntervals(state, er)) {
+      existingLegs.push({ ...eLeg, routeName: er.name });
+    }
+  }
+
+  // Gather exact station-bound idle windows for THIS physical trainset (handles 1x PP, 48h cycles, and multi-trainset routes!)
+  const trainStationWindows = getTrainStationIdleWindows(state, trainsetId);
+  const sharedTerminusWindow =
+    trainStationWindows.find((w) => w.stationId === sharedStationId && w.usableMin >= 60) ?? null;
+
+  const fitsInsideTerminusWindow = (b: TimetableTripBlock, win: StationIdleWindow): boolean => {
+    // Support candidate routes starting AT sharedStationId (outbound first) OR ending AT sharedStationId (return first)
+    const startsWithOutbound = candOrig === sharedStationId;
+    const rawStart = startsWithOutbound ? b.outboundStartMin : b.returnStartMin;
+    const rawEnd = startsWithOutbound
+      ? b.returnEndMin
+      : (() => {
+          let e = b.outboundEndMin;
+          while (e < rawStart) e += 1440;
+          return e;
+        })();
+    const startMod = ((rawStart % 1440) + 1440) % 1440;
+    const totalSpan = Math.max(1, rawEnd - rawStart);
+    let offsetFromUsableStart = startMod - win.usableStartMin;
+    if (offsetFromUsableStart < 0) offsetFromUsableStart += 1440;
+    return offsetFromUsableStart + totalSpan <= win.usableMin;
+  };
+
+  const compatibleTripNos: number[] = [];
+  const conflictingTripNos: number[] = [];
+  let firstConflictNote = '';
+
+  for (const b of candBlocks) {
+    const outLabel = `${formatMinutesHHMM(b.outboundStartMin)}–${formatMinutesHHMM(b.outboundEndMin)}`;
+    const retLabel = `${formatMinutesHHMM(b.returnStartMin)}–${formatMinutesHHMM(b.returnEndMin)}`;
+    if (sharedTerminusWindow && fitsInsideTerminusWindow(b, sharedTerminusWindow)) {
+      compatibleTripNos.push(b.tripNo);
+      continue;
+    }
+    let tripConflicts = false;
+    for (const eLeg of existingLegs) {
+      if (
+        intervalsOverlapCyclic24h(b.outboundStartMin, b.outboundEndMin, eLeg.start, eLeg.end, 15) ||
+        intervalsOverlapCyclic24h(b.returnStartMin, b.returnEndMin, eLeg.start, eLeg.end, 15)
+      ) {
+        tripConflicts = true;
+        if (!firstConflictNote) {
+          firstConflictNote = `Bentrok dengan ${eLeg.routeName} (${eLeg.label} vs ${outLabel}/${retLabel})`;
+        }
+        break;
+      }
+    }
+    if (tripConflicts) conflictingTripNos.push(b.tripNo);
+    else compatibleTripNos.push(b.tripNo);
+  }
+
+  // Compute whether a new +1 Idle Frequency slot can be scheduled inside this trainset's idle window AT sharedStationId!
+  const candOneWayMin = estimateRouteOneWayMinutes(cand, state.stations);
+  let canAdaptFrequency = false;
+  let suggestedOutboundStartMin: number | undefined;
+  let suggestedReturnStartMin: number | undefined;
+
+  if (sharedTerminusWindow && sharedTerminusWindow.usableMin >= candOneWayMin * 2 + 25) {
+    canAdaptFrequency = true;
+    suggestedOutboundStartMin = Math.round(sharedTerminusWindow.usableStartMin / 5) * 5;
+    suggestedReturnStartMin = suggestedOutboundStartMin + candOneWayMin + 25;
+  }
+
+  const sharedSt = state.stations[sharedStationId];
+  const sharedLabel = `${sharedSt?.name ?? sharedStationId} (${sharedStationId})`;
+
+  if (conflictingTripNos.length === 0 && compatibleTripNos.length > 0) {
+    return {
+      compatible: true,
+      partialSlotFit: false,
+      compatibleTripNos,
+      conflictingTripNos: [],
+      canAdaptFrequency,
+      suggestedOutboundStartMin,
+      suggestedReturnStartMin,
+      sharedStationId,
+      reason: `Cocok penuh! Memanfaatkan idle di ${sharedLabel} tanpa bentrok jadwal.`,
+      candidateWindowSummary,
+    };
+  }
+
+  // Multi-trip route partial slot fit: if >=1 trip fits cleanly inside the idle window while other trainset(s) handle the rest!
+  if (compatibleTripNos.length > 0 && candBlocks.length >= 2) {
+    return {
+      compatible: true,
+      partialSlotFit: true,
+      compatibleTripNos,
+      conflictingTripNos,
+      canAdaptFrequency,
+      suggestedOutboundStartMin,
+      suggestedReturnStartMin,
+      sharedStationId,
+      reason: `Cocok untuk Trip #${compatibleTripNos.join(', #')} di jam idle ${sharedLabel} (Trip #${conflictingTripNos.join(', #')} ditangani rangkaian lain).`,
+      candidateWindowSummary,
+    };
+  }
+
+  return {
+    compatible: false,
+    partialSlotFit: false,
+    compatibleTripNos,
+    conflictingTripNos,
+    canAdaptFrequency,
+    suggestedOutboundStartMin,
+    suggestedReturnStartMin,
+    sharedStationId,
+    reason: canAdaptFrequency
+      ? `${firstConflictNote}. Bisa atur/tambah +1 frekuensi idle (${formatMinutesHHMM(suggestedOutboundStartMin ?? 420)} WIB)!`
+      : firstConflictNote || 'Jadwal bentrok dan jam istirahat tidak cukup untuk 1× PP.',
+    candidateWindowSummary,
+  };
+}
+
+export interface TrainIdleWindowSummary {
+  trainsetId: string;
+  trainLabel: string;
+  longestIdleMin: number;
+  longestIdleRangeHHMM: string;
+  totalIdleMinPerDay: number;
+  anchorStationIds: string[];
+  stationWindows: StationIdleWindow[];
+}
+
+/**
+ * Single source of truth for a physical trainset's exact station-bound idle windows.
+ * - Handles 1x PP, multi-day 48h long-haul cycles (e.g. ML 15:00 <-> GMR 16:00),
+ *   pinned-slot trainsets, and multi-trainset routes (where each physical trainset
+ *   runs its own assigned trip block instead of all trips of the route simultaneously!).
+ * - Deducts already-rostered secondary idle-duty trips at their shared terminus.
+ * - Reconciles against the trainset's live waiting timer so reported idle windows
+ *   never contradict the physical countdown shown on the train.
+ */
+export function getTrainStationIdleWindows(
+  state: GameState,
+  trainsetId: string
+): StationIdleWindow[] {
+  const ts = state.trainsets[trainsetId];
+  if (!ts) return [];
+
+  const rosteredIds = getTrainAssignedRouteIds(ts).filter((id) => Boolean(state.routes[id]));
+  const turnaroundBuf = 25;
+  const preDepartBuf = 25;
+
+  const makeWindow = (stationId: string, arrAbs: number, depAbs: number): StationIdleWindow => {
+    let dep = depAbs;
+    while (dep < arrAbs) dep += 1440;
+    const idleMin = Math.min(1440, Math.max(0, Math.round(dep - arrAbs)));
+    const arrMod = ((Math.round(arrAbs) % 1440) + 1440) % 1440;
+    const depMod = ((Math.round(dep) % 1440) + 1440) % 1440;
+    const usableMin = Math.max(0, idleMin - turnaroundBuf - preDepartBuf);
+    const usableStartMin = (arrMod + turnaroundBuf) % 1440;
+    const usableEndMin = (((depMod - preDepartBuf) % 1440) + 1440) % 1440;
+    return {
+      stationId,
+      arriveMin: arrMod,
+      nextDepartMin: depMod,
+      idleMin,
+      usableStartMin,
+      usableEndMin,
+      usableMin,
+      rangeHHMM: `${formatMinutesHHMM(arrMod)}–${formatMinutesHHMM(depMod)}`,
+    };
+  };
+
+  if (rosteredIds.length === 0) {
+    const stId = ts.lastStationId || ts.homeDepotId;
+    return stId ? [makeWindow(stId, 0, 1440)] : [];
+  }
+
+  const primaryRoute = state.routes[rosteredIds[0]];
+  if (!primaryRoute || primaryRoute.stationIds.length < 2) return [];
+
+  const origId = primaryRoute.stationIds[0];
+  const destId = primaryRoute.stationIds[primaryRoute.stationIds.length - 1];
+  const allBlocks = computeScheduleBlocks(primaryRoute, state.stations);
+  if (allBlocks.length === 0) return [];
+
+  const fleetOnPrimary = Object.values(state.trainsets).filter(
+    (other) =>
+      getTrainAssignedRouteIds(other).includes(primaryRoute.id) &&
+      other.status !== 'parked' &&
+      other.status !== 'maintenance'
+  );
+
+  // Determine the exact trip block(s) operated by THIS physical trainset
+  let operatedBlocks = allBlocks;
+  if (ts.dispatchMode === 'pinned_slot' && ts.pinnedSlotIds && ts.pinnedSlotIds.length > 0) {
+    const pinnedTrips = new Set(
+      ts.pinnedSlotIds
+        .map((sid) => Number.parseInt(sid.split('_')[1] ?? '', 10))
+        .filter((n) => Number.isFinite(n))
+    );
+    const matched = allBlocks.filter((b) => pinnedTrips.has(b.tripNo));
+    if (matched.length > 0) operatedBlocks = matched;
+  } else if (allBlocks.length >= 2 && fleetOnPrimary.length >= 2) {
+    const slotTripNo = ts.assignedSlotId
+      ? Number.parseInt(ts.assignedSlotId.split('_')[1] ?? '', 10)
+      : NaN;
+    const myTripNo =
+      ts.routeId === primaryRoute.id
+        ? (Number.isFinite(slotTripNo) ? slotTripNo : ts.currentTripNo ?? 1)
+        : 1;
+    const matched = allBlocks.find((b) => b.tripNo === myTripNo) ?? allBlocks[0];
+    operatedBlocks = [matched];
+  }
+
+  const sortedBlocks = [...operatedBlocks].sort((a, b) => a.outboundStartMin - b.outboundStartMin);
+  const bestByStation = new Map<string, StationIdleWindow>();
+  const consider = (win: StationIdleWindow) => {
+    const prev = bestByStation.get(win.stationId);
+    if (!prev || win.idleMin > prev.idleMin) {
+      bestByStation.set(win.stationId, win);
+    }
+  };
+
+  for (let i = 0; i < sortedBlocks.length; i++) {
+    const cur = sortedBlocks[i];
+    const next = sortedBlocks[(i + 1) % sortedBlocks.length];
+    consider(makeWindow(destId, cur.outboundEndMin, cur.returnStartMin));
+    consider(makeWindow(origId, cur.returnEndMin, next.outboundStartMin));
+  }
+
+  // Deduct already-rostered secondary idle-duty trips from their shared terminus window
+  for (const secId of rosteredIds.slice(1)) {
+    const sr = state.routes[secId];
+    if (!sr || sr.stationIds.length < 2) continue;
+    const sOrig = sr.stationIds[0];
+    const sDest = sr.stationIds[sr.stationIds.length - 1];
+    const sharedSt = bestByStation.has(sOrig)
+      ? sOrig
+      : bestByStation.has(sDest)
+        ? sDest
+        : null;
+    if (!sharedSt) continue;
+
+    const baseWin = bestByStation.get(sharedSt)!;
+    const secBlocks = computeScheduleBlocks(sr, state.stations);
+    const prefSlots = ts.idleRouteSlotIds?.[secId];
+    const usedBlocks =
+      prefSlots && prefSlots.length > 0
+        ? secBlocks.filter((b) =>
+            prefSlots.some((sid) => Number.parseInt(sid.split('_')[1] ?? '', 10) === b.tripNo)
+          )
+        : secBlocks.slice(0, 1);
+
+    // Compute remaining free gaps inside [0, baseWin.idleMin] after subtracting secondary busy spans
+    let freeSpans: Array<[number, number]> = [[0, baseWin.idleMin]];
+    for (const sb of usedBlocks) {
+      const startsOut = sOrig === sharedSt;
+      const bStart = startsOut ? sb.outboundStartMin : sb.returnStartMin;
+      let bEnd = startsOut ? sb.returnEndMin : sb.outboundEndMin;
+      while (bEnd < bStart) bEnd += 1440;
+      const dur = Math.max(1, bEnd - bStart);
+      let relStart = (((bStart % 1440) + 1440) % 1440) - baseWin.arriveMin;
+      if (relStart < 0) relStart += 1440;
+      const relEnd = relStart + dur;
+      if (relStart >= baseWin.idleMin) continue;
+
+      const nextSpans: Array<[number, number]> = [];
+      for (const [fs, fe] of freeSpans) {
+        if (relEnd <= fs || relStart >= fe) {
+          nextSpans.push([fs, fe]);
+        } else {
+          if (relStart > fs) nextSpans.push([fs, relStart]);
+          if (relEnd < fe) nextSpans.push([relEnd, fe]);
+        }
+      }
+      freeSpans = nextSpans;
+    }
+
+    if (freeSpans.length > 0) {
+      freeSpans.sort((a, b) => b[1] - b[0] - (a[1] - a[0]));
+      const [bestS, bestE] = freeSpans[0];
+      bestByStation.set(
+        sharedSt,
+        makeWindow(sharedSt, baseWin.arriveMin + bestS, baseWin.arriveMin + bestE)
+      );
+    } else {
+      bestByStation.set(sharedSt, makeWindow(sharedSt, baseWin.arriveMin, baseWin.arriveMin));
+    }
+  }
+
+  // Reconcile with the train's live waiting countdown at its current station so reported idle
+  // never contradicts the real physical wait time shown on the trainset!
+  if (
+    (ts.status === 'waiting_schedule' || ts.status === 'turnaround') &&
+    ts.lastStationId &&
+    ts.timerSimSec > 0
+  ) {
+    const liveWaitMin = Math.round(ts.timerSimSec / 60);
+    const simMinNow = (((state.simTimeSec / 60) % 1440) + 1440) % 1440;
+    const existing = bestByStation.get(ts.lastStationId);
+    if (!existing || liveWaitMin > existing.idleMin + 5) {
+      bestByStation.set(
+        ts.lastStationId,
+        makeWindow(ts.lastStationId, simMinNow, simMinNow + liveWaitMin)
+      );
+    }
+  }
+
+  return Array.from(bestByStation.values()).sort((a, b) => b.idleMin - a.idleMin);
+}
+
+/**
+ * Calculates the longest continuous idle rest window (in minutes & HH:MM range)
+ * for a physical trainset across its terminus stations using `getTrainStationIdleWindows`.
+ */
+export function getTrainIdleWindowSummary(
+  state: GameState,
+  trainsetId: string
+): TrainIdleWindowSummary | null {
+  const ts = state.trainsets[trainsetId];
+  if (!ts) return null;
+
+  const rosteredIds = getTrainAssignedRouteIds(ts).filter((id) => Boolean(state.routes[id]));
+  const stationWindows = getTrainStationIdleWindows(state, trainsetId);
+  const anchorSet = new Set<string>(stationWindows.map((w) => w.stationId));
+
+  for (const rid of rosteredIds) {
+    const r = state.routes[rid];
+    if (!r) continue;
+    if (r.stationIds[0]) anchorSet.add(r.stationIds[0]);
+    if (r.stationIds[r.stationIds.length - 1]) {
+      anchorSet.add(r.stationIds[r.stationIds.length - 1]);
+    }
+  }
+
+  const trainLabel = formatTrainServiceLabel(state, ts);
+  const best = stationWindows[0];
+  if (!best) {
+    return {
+      trainsetId,
+      trainLabel,
+      longestIdleMin: 1440,
+      longestIdleRangeHHMM: '00:00–24:00',
+      totalIdleMinPerDay: 1440,
+      anchorStationIds: Array.from(anchorSet),
+      stationWindows: [],
+    };
+  }
+
+  const totalIdleMinPerDay = Math.min(
+    1440,
+    stationWindows.reduce((acc, w) => acc + w.idleMin, 0)
+  );
+
+  return {
+    trainsetId,
+    trainLabel,
+    longestIdleMin: best.idleMin,
+    longestIdleRangeHHMM: best.rangeHHMM,
+    totalIdleMinPerDay: Math.round(totalIdleMinPerDay),
+    anchorStationIds: Array.from(anchorSet),
+    stationWindows,
+  };
+}
+
+export interface IdleFitSchedulePreview {
+  schedule: RouteSchedule;
+  windowStationId: string;
+  windowStartMin: number;
+  windowEndMin: number;
+  windowDurationMin: number;
+  windowRangeHHMM: string;
+  usableStartMin: number;
+  usableMin: number;
+  fitsCompletely: boolean;
+  maxFitTrips: number;
+  ppDurationMin: number;
+}
+
+/**
+ * Computes an automatic GAPEKA RouteSchedule fitted directly inside an idle trainset's
+ * available rest window at the shared endpoint station (supporting daytime & overnight H+1 windows).
+ */
+export function computeIdleFitScheduleForTrain(
+  state: GameState,
+  trainsetId: string,
+  fromId: string,
+  toId: string,
+  oneWayMin: number
+): IdleFitSchedulePreview | null {
+  const stationWindows = getTrainStationIdleWindows(state, trainsetId);
+  if (stationWindows.length === 0) return null;
+
+  const chosen =
+    stationWindows.find((w) => w.stationId === fromId) ??
+    stationWindows.find((w) => w.stationId === toId) ??
+    stationWindows[0];
+
+  const windowStationId = chosen.stationId;
+  const windowStartMin = chosen.arriveMin;
+  const windowEndMin = chosen.nextDepartMin;
+  const windowDurationMin = chosen.idleMin;
+  const usableStartMin = chosen.usableStartMin;
+  const usableMin = chosen.usableMin;
+
+  const turnaround = 25;
+  const safeOneWay = Math.max(15, Math.round(oneWayMin));
+  const rawFirstDep = Math.ceil(usableStartMin / 15) * 15;
+  const firstDepartureMin = ((rawFirstDep % 1440) + 1440) % 1440;
+  const roundSlip = (firstDepartureMin - usableStartMin + 1440) % 1440;
+  const availSpan = Math.max(0, usableMin - roundSlip);
+
+  const returnDepartureMin = Math.ceil((firstDepartureMin + safeOneWay + turnaround) / 15) * 15;
+  const singlePpSpan = returnDepartureMin + safeOneWay - firstDepartureMin;
+  const fitsCompletely = availSpan >= singlePpSpan;
+
+  const cycleMin = Math.ceil((singlePpSpan + 20) / 15) * 15;
+  const maxFitTrips = fitsCompletely
+    ? Math.max(1, Math.min(6, Math.floor((availSpan + 20) / Math.max(45, cycleMin))))
+    : 1;
+  const tripsPerDay = maxFitTrips;
+  const bounds = getHeadwayBoundsForTrips(tripsPerDay);
+  const headwayMin =
+    tripsPerDay > 1
+      ? Math.max(bounds.min, Math.min(bounds.max, cycleMin))
+      : Math.max(bounds.min, Math.min(720, cycleMin));
+
+  return {
+    schedule: {
+      firstDepartureMin,
+      returnDepartureMin,
+      tripsPerDay,
+      headwayMin,
+      configured: false,
+    },
+    windowStationId,
+    windowStartMin,
+    windowEndMin,
+    windowDurationMin,
+    windowRangeHHMM: `${formatMinutesHHMM(windowStartMin)}–${formatMinutesHHMM(windowEndMin)}`,
+    usableStartMin,
+    usableMin,
+    fitsCompletely,
+    maxFitTrips,
+    ppDurationMin: singlePpSpan,
+  };
+}
+
+export interface IdleRotationMatch {
+  trainsetId: string;
+  trainLabel: string;
+  candidateRouteId: string;
+  candidateRouteName: string;
+  candidateCorridor: string;
+  sharedStationId: string;
+  sharedStationName: string;
+  routeHasNoTrains: boolean;
+  reason: string;
+  candidateWindowSummary: string;
+}
+
+export interface IdleCandidateTrainHint {
+  trainsetId: string;
+  trainLabel: string;
+  currentRouteName: string;
+  idleHoursPerDay: number;
+  anchorStationIds: string[];
+  primaryIdleStationId: string;
+  primaryIdleStationName: string;
+}
+
+export interface IdleRotationRecommendationSummary {
+  matches: IdleRotationMatch[];
+  idleTrainHints: IdleCandidateTrainHint[];
+}
+
+/**
+ * Analyzes all trainsets & routes to recommend:
+ * 1. Ready-to-assign non-conflicting idle rotation pairs (trainset + secondary route)
+ * 2. Trainsets with significant daily idle windows (>= 4h/day) that can take on a new secondary route!
+ */
+export function getIdleRotationRecommendations(
+  state: GameState
+): IdleRotationRecommendationSummary {
+  const trainsets = Object.values(state.trainsets);
+  const routes = Object.values(state.routes).filter((r) => r.active);
+  const matches: IdleRotationMatch[] = [];
+  const idleTrainHints: IdleCandidateTrainHint[] = [];
+
+  for (const ts of trainsets) {
+    const rosteredIds = getTrainAssignedRouteIds(ts).filter((id) => Boolean(state.routes[id]));
+    if (rosteredIds.length === 0) continue;
+
+    const summary = getTrainIdleWindowSummary(state, ts.id);
+    if (!summary) continue;
+
+    const idleHoursPerDay = Math.max(0, Number((summary.longestIdleMin / 60).toFixed(1)));
+    const primaryRoute = state.routes[rosteredIds[0]];
+    const trainLabel = summary.trainLabel;
+    const preferredIdleStationId =
+      summary.stationWindows[0]?.stationId ?? summary.anchorStationIds[0] ?? '';
+
+    if (idleHoursPerDay >= 4 && preferredIdleStationId) {
+      idleTrainHints.push({
+        trainsetId: ts.id,
+        trainLabel,
+        currentRouteName: primaryRoute?.name ?? ts.name,
+        idleHoursPerDay,
+        anchorStationIds: summary.anchorStationIds,
+        primaryIdleStationId: preferredIdleStationId,
+        primaryIdleStationName:
+          state.stations[preferredIdleStationId]?.name ?? preferredIdleStationId,
+      });
+    }
+
+    // Check every non-rostered route for ready idle compatibility
+    for (const cand of routes) {
+      if (rosteredIds.includes(cand.id)) continue;
+      const check = evaluateTrainMultiRouteAssignment(state, ts.id, cand.id);
+      if (!check.compatible || !check.sharedStationId) continue;
+
+      const routeHasNoTrains = !trainsets.some((other) =>
+        getTrainAssignedRouteIds(other).includes(cand.id)
+      );
+      const orig = cand.stationIds[0];
+      const dest = cand.stationIds[cand.stationIds.length - 1];
+      matches.push({
+        trainsetId: ts.id,
+        trainLabel,
+        candidateRouteId: cand.id,
+        candidateRouteName: cand.name,
+        candidateCorridor: `${orig}↔${dest}`,
+        sharedStationId: check.sharedStationId,
+        sharedStationName: state.stations[check.sharedStationId]?.name ?? check.sharedStationId,
+        routeHasNoTrains,
+        reason: check.reason,
+        candidateWindowSummary: check.candidateWindowSummary,
+      });
+    }
+  }
+
+  // Prioritize unserved routes first, then by route name
+  matches.sort((a, b) => {
+    if (a.routeHasNoTrains !== b.routeHasNoTrains) return a.routeHasNoTrains ? -1 : 1;
+    return a.trainLabel.localeCompare(b.trainLabel);
+  });
+
+  // Sort idle trainset candidates by longest available daily idle hours first
+  idleTrainHints.sort((a, b) => b.idleHoursPerDay - a.idleHoursPerDay);
+
+  return { matches, idleTrainHints };
+}
+
+export interface StationIdleWindow {
+  stationId: string;
+  arriveMin: number;
+  nextDepartMin: number;
+  idleMin: number;
+  usableStartMin: number;
+  usableEndMin: number;
+  usableMin: number;
+  rangeHHMM: string;
+}
+
+/**
+ * Computes exact physical layover / idle windows at each terminus of a route
+ * (e.g. ML 15:00 -> GMR 04:00 (+1), GMR 16:00 (+1) -> ML 05:00 (+2) yields
+ * 12h idle at GMR [04:00–16:00] and 10h idle at ML [05:00–15:00]).
+ */
+export function getRouteTerminusIdleWindows(
+  route: Route,
+  stations?: Record<string, Station>
+): StationIdleWindow[] {
+  const blocks = computeScheduleBlocks(route, stations);
+  if (blocks.length === 0 || route.stationIds.length < 2) return [];
+  const origId = route.stationIds[0];
+  const destId = route.stationIds[route.stationIds.length - 1];
+  const turnaroundBuf = 25;
+  const preDepartBuf = 25;
+
+  const buildWindow = (stationId: string, arriveMin: number, nextDepartMin: number): StationIdleWindow => {
+    const arrMod = ((Math.round(arriveMin) % 1440) + 1440) % 1440;
+    const depMod = ((Math.round(nextDepartMin) % 1440) + 1440) % 1440;
+    let idleMin = depMod - arrMod;
+    if (idleMin < 0) idleMin += 1440;
+    const usableMin = Math.max(0, idleMin - turnaroundBuf - preDepartBuf);
+    const usableStartMin = (arrMod + turnaroundBuf) % 1440;
+    const usableEndMin = ((depMod - preDepartBuf) % 1440 + 1440) % 1440;
+    return {
+      stationId,
+      arriveMin: arrMod,
+      nextDepartMin: depMod,
+      idleMin,
+      usableStartMin,
+      usableEndMin,
+      usableMin,
+      rangeHHMM: `${formatMinutesHHMM(arrMod)}–${formatMinutesHHMM(depMod)}`,
+    };
+  };
+
+  // Use primary trip block #1 to evaluate standard layover at terminus (destId) and origin (origId)
+  const b0 = blocks[0];
+  const destWindow = buildWindow(destId, b0.outboundEndMin, b0.returnStartMin);
+  const origWindow = buildWindow(origId, b0.returnEndMin, b0.outboundStartMin);
+  return [destWindow, origWindow];
+}
+
+/**
+ * Picks the best non-conflicting upcoming GAPEKA departure from `currentStationId`:
+ * - Enforces Slot-Pool Reservation so sibling trainsets on the same route never claim the same departure slot.
+ * - Honors `dispatchMode === 'pinned_slot'` + `pinnedSlotIds` when configured by the player.
+ * - Applies the Return-to-Base Guard before taking any secondary idle-rotation route so the primary route
+ *   (e.g. ML 15:00 <-> GMR 16:00) is NEVER delayed by an idle trip!
+ */
+function pickNextRosteredDeparture(
+  routesMap: Record<string, Route>,
+  train: Trainset,
+  currentStationId: string,
+  simSec: number,
+  allTrainsets?: Record<string, Trainset>,
+  stationsMap?: Record<string, Station>
+): {
+  route: Route;
+  direction: 1 | -1;
+  startSegIdx: number;
+  slotId: string;
+  slot: ReturnType<typeof getNextGapekaDeparture>;
+} | null {
+  const rosteredIds = getTrainAssignedRouteIds(train).filter((rid) => {
+    const r = routesMap[rid];
+    return Boolean(r && r.active && r.segmentIds.length > 0);
+  });
+  if (rosteredIds.length === 0) return null;
+
+  const primaryRouteId = rosteredIds[0];
+  const simMinOfDay = (((simSec / 60) % 1440) + 1440) % 1440;
+
+  // Build active slot reservations held by sibling trainsets (within ±60 min of the same departure cycle)
+  const claimedEntries: Array<{ routeId: string; slotId: string; depSimSec: number }> = [];
+  if (allTrainsets) {
+    for (const other of Object.values(allTrainsets)) {
+      if (other.id === train.id || !other.routeId) continue;
+      if (
+        other.status === 'parked' ||
+        other.status === 'maintenance' ||
+        other.status === 'breakdown'
+      ) {
+        continue;
+      }
+      const otherSlotId =
+        other.assignedSlotId ?? `${other.direction === 1 ? 'out' : 'ret'}_${other.currentTripNo ?? 1}`;
+      let otherDepSimSec: number | null = null;
+      if (typeof other.claimedDepartureSimSec === 'number') {
+        otherDepSimSec = other.claimedDepartureSimSec;
+      } else if (
+        other.status === 'waiting_schedule' ||
+        other.status === 'turnaround' ||
+        other.status === 'boarding'
+      ) {
+        otherDepSimSec = simSec + Math.max(0, other.timerSimSec);
+      } else if (other.status === 'running' && typeof other.tripDepartureSimSec === 'number') {
+        otherDepSimSec = other.tripDepartureSimSec;
+      } else if (typeof other.scheduledDepartureMin === 'number') {
+        const otherDepMod = ((other.scheduledDepartureMin % 1440) + 1440) % 1440;
+        let diffMin = otherDepMod - simMinOfDay;
+        if (diffMin < -360) diffMin += 1440;
+        if (diffMin > 1080) diffMin -= 1440;
+        otherDepSimSec = simSec + diffMin * 60;
+      }
+      if (otherDepSimSec !== null) {
+        claimedEntries.push({
+          routeId: other.routeId,
+          slotId: otherSlotId,
+          depSimSec: otherDepSimSec,
+        });
+      }
+    }
+  }
+
+  const isSlotClaimedBySibling = (
+    routeId: string,
+    slotId: string,
+    candidateDepSimSec: number
+  ): boolean =>
+    claimedEntries.some(
+      (c) =>
+        c.routeId === routeId &&
+        c.slotId === slotId &&
+        Math.abs(c.depSimSec - candidateDepSimSec) < 3600
+    );
+
+  const pinnedSet =
+    train.dispatchMode === 'pinned_slot' && train.pinnedSlotIds && train.pinnedSlotIds.length > 0
+      ? new Set(train.pinnedSlotIds)
+      : null;
+  const pinnedTripNos = pinnedSet
+    ? new Set(
+        Array.from(pinnedSet)
+          .map((sid) => Number.parseInt(sid.split('_')[1] ?? '', 10))
+          .filter((n) => Number.isFinite(n))
+      )
+    : null;
+
+  interface CandidatePick {
+    route: Route;
+    direction: 1 | -1;
+    startSegIdx: number;
+    slotId: string;
+    slot: NextGapekaSlot;
+    trueDeltaMin: number;
+    claimed: boolean;
+  }
+
+  const collectCandidatesForRoute = (r: Route, applyPinned: boolean): CandidatePick[] => {
+    const origId = r.stationIds[0];
+    const destId = r.stationIds[r.stationIds.length - 1];
+    const dirs: Array<{ dir: 1 | -1; segIdx: number }> = [];
+    if (origId === currentStationId) dirs.push({ dir: 1, segIdx: 0 });
+    if (destId === currentStationId) dirs.push({ dir: -1, segIdx: Math.max(0, r.segmentIds.length - 1) });
+    if (dirs.length === 0) return [];
+
+    const blocks = computeScheduleBlocks(r, stationsMap);
+    const minTurn = r.id === primaryRouteId ? Math.max(15, Math.min(r.turnaroundMin, 20)) : 15;
+    const allPicks: CandidatePick[] = [];
+
+    for (const { dir, segIdx } of dirs) {
+      for (const b of blocks) {
+        const slotId = `${dir === 1 ? 'out' : 'ret'}_${b.tripNo}`;
+        const legStart = dir === 1 ? b.outboundStartMin : b.returnStartMin;
+        const depMin = ((legStart % 1440) + 1440) % 1440;
+        let delta = depMin - simMinOfDay;
+        if (delta < minTurn) delta += 1440;
+        const candidateDepSimSec = simSec + delta * 60;
+        const claimed = isSlotClaimedBySibling(r.id, slotId, candidateDepSimSec);
+        allPicks.push({
+          route: r,
+          direction: dir,
+          startSegIdx: segIdx,
+          slotId,
+          slot: {
+            tripNo: b.tripNo,
+            departureMin: Math.round(depMin),
+            waitSimSec: Math.max(600, Math.round(delta * 60)),
+            alignedToSlot: delta > minTurn + 2,
+          },
+          trueDeltaMin: delta,
+          claimed,
+        });
+      }
+    }
+
+    if (applyPinned && pinnedSet && allPicks.length > 0) {
+      const exactPinned = allPicks.filter((p) => pinnedSet.has(p.slotId));
+      if (exactPinned.length > 0) return exactPinned;
+      // If pinned to outbound Trip #k and now at terminus, take matching return Trip #k back cleanly
+      if (pinnedTripNos && pinnedTripNos.size > 0) {
+        const pairedPinned = allPicks.filter((p) => pinnedTripNos.has(p.slot.tripNo));
+        if (pairedPinned.length > 0) return pairedPinned;
+      }
+    }
+
+    // Secondary idle-duty route explicit slot selection (when user chose specific slot(s) on Dinas Idle!)
+    const routeIdlePrefs = !applyPinned ? train.idleRouteSlotIds?.[r.id] : undefined;
+    if (routeIdlePrefs && routeIdlePrefs.length > 0 && allPicks.length > 0) {
+      const prefSet = new Set(routeIdlePrefs);
+      const exactPref = allPicks.filter((p) => prefSet.has(p.slotId));
+      if (exactPref.length > 0) return exactPref;
+      const prefTripNos = new Set(
+        routeIdlePrefs
+          .map((sid) => Number.parseInt(sid.split('_')[1] ?? '', 10))
+          .filter((n) => Number.isFinite(n))
+      );
+      if (prefTripNos.size > 0) {
+        const pairedPref = allPicks.filter((p) => prefTripNos.has(p.slot.tripNo));
+        if (pairedPref.length > 0) return pairedPref;
+      }
+    }
+
+    return allPicks;
+  };
+
+  const pickBest = (list: CandidatePick[]): CandidatePick | null => {
+    if (list.length === 0) return null;
+    const unclaimed = list.filter((p) => !p.claimed);
+    const pool = unclaimed.length > 0 ? unclaimed : list;
+    pool.sort((a, b) => a.trueDeltaMin - b.trueDeltaMin);
+    return pool[0];
+  };
+
+  // 1. Evaluate primary route departure from currentStationId (if train is at an endpoint of primary route)
+  const primaryRoute = routesMap[primaryRouteId];
+  const primaryPick = primaryRoute
+    ? pickBest(collectCandidatesForRoute(primaryRoute, true))
+    : null;
+
+  // 2. Evaluate secondary (idle-rotation) routes departing from currentStationId
+  const secondaryPicks: CandidatePick[] = [];
+  for (const rid of rosteredIds) {
+    if (rid === primaryRouteId) continue;
+    const secRoute = routesMap[rid];
+    if (!secRoute) continue;
+    const secCandidates = collectCandidatesForRoute(secRoute, false);
+
+    // If train is currently on the secondary route at its outer terminus (NOT an endpoint of primaryRoute),
+    // it MUST take the return leg back to the shared hub without being blocked by the idle guard!
+    const isAtPrimaryEndpoint = Boolean(primaryPick);
+    if (!isAtPrimaryEndpoint) {
+      const retPick = pickBest(secCandidates);
+      if (retPick) secondaryPicks.push(retPick);
+      continue;
+    }
+
+    // RETURN-TO-BASE GUARD: Only take a secondary idle trip from the primary hub if the full
+    // round-trip (outbound + turnaround + return back to currentStationId) finishes with >= 30m margin
+    // BEFORE the next primary route departure!
+    const secOneWay = estimateRouteOneWayMinutes(secRoute, stationsMap);
+    const secBlocks = computeScheduleBlocks(secRoute, stationsMap);
+    const safeSecCandidates = secCandidates.filter((cand) => {
+      if (cand.claimed) return false;
+      const secOutEndDelta = cand.trueDeltaMin + secOneWay;
+      const retDir: 1 | -1 = cand.direction === 1 ? -1 : 1;
+      // Find earliest return departure on secRoute after arriving at its outer terminus
+      let bestRetDelta = Infinity;
+      const arrivalAtOuterMod = (((simMinOfDay + secOutEndDelta) % 1440) + 1440) % 1440;
+      for (const b of secBlocks) {
+        const retStartMod = (((retDir === 1 ? b.outboundStartMin : b.returnStartMin) % 1440) + 1440) % 1440;
+        let waitAtOuter = retStartMod - arrivalAtOuterMod;
+        if (waitAtOuter < 15) waitAtOuter += 1440;
+        if (waitAtOuter < bestRetDelta) {
+          bestRetDelta = waitAtOuter;
+        }
+      }
+      if (!Number.isFinite(bestRetDelta)) return false;
+      const returnToBaseDelta = secOutEndDelta + bestRetDelta + secOneWay;
+      return returnToBaseDelta + 30 <= primaryPick!.trueDeltaMin;
+    });
+
+    const bestSafeSec = pickBest(safeSecCandidates);
+    if (bestSafeSec) secondaryPicks.push(bestSafeSec);
+  }
+
+  // Prefer safe idle-rotation departure if it departs sooner than primary AND passes Return-to-Base Guard!
+  const bestSec = pickBest(secondaryPicks);
+  if (bestSec && (!primaryPick || bestSec.trueDeltaMin < primaryPick.trueDeltaMin)) {
+    return {
+      route: bestSec.route,
+      direction: bestSec.direction,
+      startSegIdx: bestSec.startSegIdx,
+      slotId: bestSec.slotId,
+      slot: bestSec.slot,
+    };
+  }
+
+  if (primaryPick) {
+    return {
+      route: primaryPick.route,
+      direction: primaryPick.direction,
+      startSegIdx: primaryPick.startSegIdx,
+      slotId: primaryPick.slotId,
+      slot: primaryPick.slot,
+    };
+  }
+
+  return null;
+}
+
+export interface RouteDepartureTimeSlotOption {
+  slotId: string;
+  tripNo: number;
+  direction: 1 | -1;
+  departureMin: number;
+  departureHHMM: string;
+  arrivalHHMM: string;
+  originId: string;
+  originCode: string;
+  destId: string;
+  destCode: string;
+  directionLabel: string;
+  occupiedByTrainNames: string[];
+  isAvailable: boolean;
+}
+
+/**
+ * Lists every GAPEKA departure time slot (both Outbound/Ganjil and Return/Genap) for a route,
+ * along with live occupancy status so players pick available departure slots in multiple-choice form.
+ */
+export function getRouteDepartureTimeSlots(
+  state: GameState,
+  routeId: string,
+  excludeTrainsetId?: string
+): RouteDepartureTimeSlotOption[] {
+  const route = state.routes[routeId];
+  if (!route) return [];
+  const blocks = computeScheduleBlocks(route, state.stations);
+  const origId = route.stationIds[0];
+  const destId = route.stationIds[route.stationIds.length - 1];
+  const origCode = state.stations[origId]?.code ?? origId;
+  const destCode = state.stations[destId]?.code ?? destId;
+
+  const trainsOnRoute = Object.values(state.trainsets).filter(
+    (t) => t.id !== excludeTrainsetId && t.routeId === routeId
+  );
+
+  const slots: RouteDepartureTimeSlotOption[] = [];
+  for (const b of blocks) {
+    const outSlotId = `out_${b.tripNo}`;
+    const outOcc = trainsOnRoute
+      .filter(
+        (t) =>
+          t.assignedSlotId === outSlotId ||
+          (!t.assignedSlotId && t.direction === 1 && (t.currentTripNo ?? 1) === b.tripNo)
+      )
+      .map((t) => formatTrainServiceLabel(state, t));
+
+    slots.push({
+      slotId: outSlotId,
+      tripNo: b.tripNo,
+      direction: 1,
+      departureMin: b.outboundStartMin,
+      departureHHMM: formatMinutesWithDay(b.outboundStartMin),
+      arrivalHHMM: formatMinutesWithDay(b.outboundEndMin),
+      originId: origId,
+      originCode: origCode,
+      destId,
+      destCode,
+      directionLabel: 'Ganjil',
+      occupiedByTrainNames: outOcc,
+      isAvailable: outOcc.length === 0,
+    });
+
+    const retSlotId = `ret_${b.tripNo}`;
+    const retOcc = trainsOnRoute
+      .filter(
+        (t) =>
+          t.assignedSlotId === retSlotId ||
+          (!t.assignedSlotId && t.direction === -1 && (t.currentTripNo ?? 1) === b.tripNo)
+      )
+      .map((t) => formatTrainServiceLabel(state, t));
+
+    slots.push({
+      slotId: retSlotId,
+      tripNo: b.tripNo,
+      direction: -1,
+      departureMin: b.returnStartMin,
+      departureHHMM: formatMinutesWithDay(b.returnStartMin),
+      arrivalHHMM: formatMinutesWithDay(b.returnEndMin),
+      originId: destId,
+      originCode: destCode,
+      destId: origId,
+      destCode: origCode,
+      directionLabel: 'Genap',
+      occupiedByTrainNames: retOcc,
+      isAvailable: retOcc.length === 0,
+    });
+  }
+
+  slots.sort((a, b) => (a.departureMin % 1440) - (b.departureMin % 1440));
+  return slots;
+}
+
+/**
+ * Returns the real 2-digit sequential creation number of a trainset ("01", "02", "03", ...)
+ * strictly matching the order in which trainsets were created (never hallucinated).
+ */
+export function getTrainCreationSeq(state: GameState, train: Trainset): string {
+  const keys = Object.keys(state.trainsets);
+  const pos = keys.indexOf(train.id);
+  if (pos >= 0) {
+    return String(pos + 1).padStart(2, '0');
+  }
+  const seqMatch = train.code.match(/(\d+)$/);
+  return seqMatch ? seqMatch[1].padStart(2, '0') : '01';
+}
+
+/** Formats sequential train code by creation order: "KA 01", "KA 02", ... */
+export function formatTrainCodeLabel(state: GameState, train: Trainset): string {
+  return `KA ${getTrainCreationSeq(state, train)}`;
+}
+
+/**
+ * Formats authentic Indonesian railway display label: "Nama Layanan (Nomor Urut Kereta)"
+ * Example: "KA Parahyangan (01)" when assigned to route "KA Parahyangan",
+ * or "Trainset 01 (01)" when parked in depot without a route.
+ */
+export function formatTrainServiceLabel(state: GameState, train: Trainset): string {
+  const seqNo = getTrainCreationSeq(state, train);
+  const route = train.routeId ? state.routes[train.routeId] : null;
+  const serviceName = route?.name?.trim() || train.name.trim();
+  return `${serviceName} (${seqNo})`;
+}
+
+export function estimateOneWayMinutes(distanceKm: number): number {
+  return Math.max(35, Math.round((distanceKm / 78) * 60));
+}
+
+/** Returns ordered stop station IDs for a route (always includes origin & terminus). */
+export function getRouteStopStationIds(route: Route, override?: string[]): string[] {
+  if (route.stationIds.length <= 2) return [...route.stationIds];
+  const raw = override ?? route.stopStationIds;
+  if (!raw || raw.length === 0) return [...route.stationIds];
+  const set = new Set(raw);
+  set.add(route.stationIds[0]);
+  set.add(route.stationIds[route.stationIds.length - 1]);
+  return route.stationIds.filter((sid) => set.has(sid));
+}
+
+export type StopPresetId = 'express' | 'intercity' | 'all';
+
+/** Computes 1-tap stop station presets: Express (Major Hubs), Intercity (Major+Medium), or All (Local) */
+export function getStopPresetIds(
+  state: GameState,
+  route: Route,
+  preset: StopPresetId
+): string[] {
+  if (preset === 'all' || route.stationIds.length <= 2) return [...route.stationIds];
+  const origin = route.stationIds[0];
+  const dest = route.stationIds[route.stationIds.length - 1];
+  return route.stationIds.filter((sid) => {
+    if (sid === origin || sid === dest) return true;
+    const st = state.stations[sid];
+    if (!st) return false;
+    if (preset === 'express') return st.stationClass === 'besar';
+    return st.stationClass === 'besar' || st.stationClass === 'menengah';
+  });
+}
+
+export interface SegmentSpeedLimitInfo {
+  baseTrackLimitKmh: number;
+  effectiveLimitKmh: number;
+  isRestricted: boolean;
+  restrictionKind: 'none' | 'curve' | 'mountain' | 'event_tsr';
+  restrictionLabel: string | null;
+  curveMaxDeg: number;
+}
+
+/**
+ * Computes the sharpest turning angle (degrees, 0..180) along a segment's geographic polyline
+ * [from, ...waypoints, to] to automatically identify sharp railway curves!
+ */
+export function computeSegmentMaxBendDeg(
+  from: { lat: number; lng: number } | undefined,
+  to: { lat: number; lng: number } | undefined,
+  waypoints: Array<[number, number]>
+): number {
+  if (!from || !to || waypoints.length === 0) return 0;
+  const pts: Array<[number, number]> = [
+    [from.lat, from.lng],
+    ...waypoints,
+    [to.lat, to.lng],
+  ];
+  let maxBend = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const v1x = pts[i][1] - pts[i - 1][1];
+    const v1y = pts[i][0] - pts[i - 1][0];
+    const v2x = pts[i + 1][1] - pts[i][1];
+    const v2y = pts[i + 1][0] - pts[i][0];
+    const len1 = Math.hypot(v1x, v1y);
+    const len2 = Math.hypot(v2x, v2y);
+    if (len1 < 1e-6 || len2 < 1e-6) continue;
+    const cosA = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (len1 * len2)));
+    const bendDeg = (Math.acos(cosA) * 180) / Math.PI;
+    if (bendDeg > maxBend) maxBend = bendDeg;
+  }
+  return Math.round(maxBend);
+}
+
+/**
+ * Resolves the active speed limit on a track segment considering:
+ * 1. Base track limit (`seg.maxSpeedKmh`)
+ * 2. Mountain contour gradient (`grade === 'mountain'` -> max 75 km/h double / 65 km/h single)
+ * 3. Sharp curve zones (`curveSpeedLimitKmh` or polyline bend >= 32° -> 60-75 km/h in curved zone)
+ * 4. Active Temporary Speed Restrictions / TASPAT (`state.speedRestrictions`) from weather/landslide/maintenance events
+ */
+export function getSegmentEffectiveSpeedLimit(
+  state: GameState,
+  segmentId: string,
+  progress01?: number
+): SegmentSpeedLimitInfo {
+  const seg = state.segments[segmentId];
+  if (!seg) {
+    return {
+      baseTrackLimitKmh: 100,
+      effectiveLimitKmh: 100,
+      isRestricted: false,
+      restrictionKind: 'none',
+      restrictionLabel: null,
+      curveMaxDeg: 0,
+    };
+  }
+
+  const baseTrackLimitKmh = seg.maxSpeedKmh;
+  let limit = baseTrackLimitKmh;
+  let restrictionKind: SegmentSpeedLimitInfo['restrictionKind'] = 'none';
+  let restrictionLabel: string | null = null;
+
+  // 1. Mountain contour gradient limit
+  if (seg.grade === 'mountain') {
+    const mountainCap = seg.isDoubleTrack ? 75 : 65;
+    if (mountainCap < limit) {
+      limit = mountainCap;
+      restrictionKind = 'mountain';
+      restrictionLabel = `Pegunungan ${mountainCap} km/j`;
+    }
+  }
+
+  // 2. Curve speed zone (explicit curveSpeedLimitKmh or derived from waypoints bend angle)
+  const curveMaxDeg = computeSegmentMaxBendDeg(
+    state.stations[seg.fromId],
+    state.stations[seg.toId],
+    seg.waypoints
+  );
+  const inCurveZone = progress01 === undefined || (progress01 >= 0.2 && progress01 <= 0.8);
+  const curveCap =
+    seg.curveSpeedLimitKmh ??
+    (curveMaxDeg >= 48 ? (seg.grade === 'mountain' ? 55 : 60) : curveMaxDeg >= 32 ? 75 : undefined);
+  if (inCurveZone && curveCap !== undefined && curveCap < limit) {
+    limit = curveCap;
+    restrictionKind = 'curve';
+    restrictionLabel = `Tikungan ${curveCap} km/j`;
+  }
+
+  // 3. Active Temporary Speed Restrictions (TASPAT Event: Longsor, Banjir, Perawatan Rel)
+  const activeTsrs = (state.speedRestrictions ?? []).filter(
+    (t) =>
+      t.expiresAtSimSec > state.simTimeSec &&
+      (t.segmentIds.length === 0 || t.segmentIds.includes(segmentId))
+  );
+  for (const tsr of activeTsrs) {
+    if (tsr.maxSpeedKmh < limit) {
+      limit = tsr.maxSpeedKmh;
+      restrictionKind = 'event_tsr';
+      restrictionLabel = `${tsr.reason} (${tsr.maxSpeedKmh} km/j)`;
+    }
+  }
+
+  return {
+    baseTrackLimitKmh,
+    effectiveLimitKmh: Math.max(25, Math.round(limit)),
+    isRestricted: restrictionKind !== 'none',
+    restrictionKind,
+    restrictionLabel,
+    curveMaxDeg,
+  };
+}
+
+/**
+ * Estimates average effective speed along a segment (blending straight & curve zones + mountain + active TSR)
+ */
+export function getSegmentAverageEffectiveSpeedKmh(state: GameState, segmentId: string): number {
+  const straight = getSegmentEffectiveSpeedLimit(state, segmentId, 0.05).effectiveLimitKmh;
+  const curved = getSegmentEffectiveSpeedLimit(state, segmentId, 0.5).effectiveLimitKmh;
+  // 40% straight approaches + 60% curved middle zone
+  return Math.max(25, Math.round(straight * 0.4 + curved * 0.6));
+}
+
+/**
+ * Estimates one-way travel time incorporating segment-level speed restrictions
+ * (mountain contours, sharp curves, and active event TSRs).
+ */
+export function estimateRouteOneWayMinutesWithSpeedLimits(
+  state: GameState,
+  route: Route,
+  stopOverride?: string[]
+): {
+  baseOneWayMin: number;
+  speedLimitedOneWayMin: number;
+  extraTsrMin: number;
+  extraPermanentMin: number;
+  activeTsrLabels: string[];
+} {
+  const baseOneWayMin = estimateRouteOneWayMinutes(route, state.stations, stopOverride);
+  if (route.segmentIds.length === 0) {
+    return {
+      baseOneWayMin,
+      speedLimitedOneWayMin: baseOneWayMin,
+      extraTsrMin: 0,
+      extraPermanentMin: 0,
+      activeTsrLabels: [],
+    };
+  }
+
+  const activeStops = getRouteStopStationIds(route, stopOverride);
+  const intermediateStops = activeStops.slice(1, -1);
+  let stopOverheadMin = 0;
+  for (const sid of intermediateStops) {
+    const cls = state.stations[sid]?.stationClass;
+    stopOverheadMin += cls === 'besar' ? 3 : cls === 'menengah' ? 2 : 0.75;
+  }
+
+  const stateWithoutTsr: GameState = { ...state, speedRestrictions: [] };
+  let permRunMin = 0;
+  let fullRunMin = 0;
+  const tsrLabelSet = new Set<string>();
+
+  for (const segId of route.segmentIds) {
+    const seg = state.segments[segId];
+    if (!seg) continue;
+    const permSpd = Math.min(88, getSegmentAverageEffectiveSpeedKmh(stateWithoutTsr, segId));
+    const fullSpd = Math.min(88, getSegmentAverageEffectiveSpeedKmh(state, segId));
+    permRunMin += (seg.distanceKm / Math.max(25, permSpd)) * 60;
+    fullRunMin += (seg.distanceKm / Math.max(25, fullSpd)) * 60;
+
+    const info = getSegmentEffectiveSpeedLimit(state, segId, 0.5);
+    if (info.restrictionKind === 'event_tsr' && info.restrictionLabel) {
+      tsrLabelSet.add(info.restrictionLabel);
+    }
+  }
+
+  const permTotalMin = Math.max(baseOneWayMin, Math.round(permRunMin + stopOverheadMin));
+  const fullTotalMin = Math.max(permTotalMin, Math.round(fullRunMin + stopOverheadMin));
+  return {
+    baseOneWayMin,
+    speedLimitedOneWayMin: fullTotalMin,
+    extraPermanentMin: Math.max(0, permTotalMin - baseOneWayMin),
+    extraTsrMin: Math.max(0, fullTotalMin - permTotalMin),
+    activeTsrLabels: Array.from(tsrLabelSet),
+  };
+}
+
+/**
+ * Estimates one-way travel time incorporating selected intermediate stop dwell & braking overhead.
+ * Skipping intermediate stations makes Express trains noticeably faster on GAPEKA!
+ */
+export function estimateRouteOneWayMinutes(
+  route: Route,
+  stations?: Record<string, Station>,
+  stopOverride?: string[]
+): number {
+  const activeStops = getRouteStopStationIds(route, stopOverride);
+  const intermediateStops = activeStops.slice(1, -1);
+  // Base cruising speed (~88 km/h) when non-stop; each intermediate stop adds realistic dwell + braking
+  const baseRunMin = (route.totalDistanceKm / 88) * 60;
+  let stopOverheadMin = 0;
+  for (const sid of intermediateStops) {
+    const cls = stations?.[sid]?.stationClass;
+    stopOverheadMin += cls === 'besar' ? 3 : cls === 'menengah' ? 2 : 0.75;
+  }
+  return Math.max(30, Math.round(baseRunMin + stopOverheadMin));
+}
+
+export function createDefaultSchedule(distanceKm: number): RouteSchedule {
+  const oneWayMin = estimateOneWayMinutes(distanceKm);
+  const firstDepartureMin = 360; // 06:00
+  const returnDepartureMin = Math.round((firstDepartureMin + oneWayMin + 30) / 15) * 15;
+  const cycleMin = oneWayMin * 2 + 60;
+  const tripsPerDay = Math.max(1, Math.min(4, Math.floor(960 / Math.max(90, cycleMin))));
+  const headwayMin = Math.max(cycleMin, Math.round(900 / Math.max(1, tripsPerDay)));
+  return {
+    firstDepartureMin,
+    returnDepartureMin,
+    tripsPerDay,
+    headwayMin,
+    configured: false,
+  };
+}
+
+export interface TimetableTripBlock {
+  tripNo: number;
+  outboundStartMin: number;
+  outboundEndMin: number;
+  returnStartMin: number;
+  returnEndMin: number;
+  turnaroundMin: number;
+  hasConflict: boolean;
+}
+
+export type GapekaPresetId = 'peak_commuter' | 'balanced' | 'night_express';
+
+export interface GapekaCrossingPoint {
+  timeMin: number;
+  distanceFraction: number; // 0 = origin, 1 = terminus
+  segmentId: string;
+  isSingleTrack: boolean;
+  outboundTripNo: number;
+  returnTripNo: number;
+  /** Optional opposing route name when crossing occurs with another active route sharing this corridor */
+  otherRouteName?: string;
+}
+
+export interface GapekaOvertakePoint {
+  timeMin: number;
+  distanceFraction: number;
+  segmentId: string;
+  isSingleTrack: boolean;
+  fastRouteName: string;
+  slowRouteName: string;
+  tripNo: number;
+}
+
+export interface GapekaTrackInterval {
+  segmentId: string;
+  startFrac: number;
+  endFrac: number;
+  isDoubleTrack: boolean;
+}
+
+export interface GapekaAnalysis {
+  blocks: TimetableTripBlock[];
+  oneWayMin: number;
+  turnaroundMin: number;
+  minRequiredTrainsets: number;
+  assignedTrainsets: number;
+  singleTrackSegments: number;
+  trackIntervals: GapekaTrackInterval[];
+  crossings: GapekaCrossingPoint[];
+  singleTrackCrossings: number;
+  overtakes: GapekaOvertakePoint[];
+  /** Estimated daily signal delay (min) from single-track crossings & station siding overtakes */
+  estimatedSignalDelayMin: number;
+  peakCapturePct: number;
+  avgDemandMultiplier: number;
+  frequencyMultiplier: number;
+  hasTurnaroundViolation: boolean;
+  hasHeadwayOverlap: boolean;
+  /** True whenever any trip crosses 24:00 WIB into the next day (H+1) — valid overnight operation! */
+  hasMidnightOverflow: boolean;
+  /** Semantic alias for overnight (cross-midnight H+1) train schedules */
+  hasOvernightService: boolean;
+  /** Number of trips that cross 24:00 WIB into H+1 */
+  overnightTripsCount: number;
+  /** True only when a wrapped overnight return collides with next-day Trip #1 departure */
+  hasCyclicCollision: boolean;
+  /** Extra travel minutes added by mountain contour, sharp curves, or active event TSRs */
+  extraSpeedLimitMin?: number;
+  /** True when active speed limits squeeze turnaround or induce a schedule conflict */
+  hasSpeedLimitConflict?: boolean;
+  /** Active TASPAT / speed restriction labels affecting this route */
+  activeSpeedRestrictions?: string[];
+  grade: 'A' | 'B' | 'C' | 'D';
+  summary: string;
+  infoNotes: string[];
+  warnings: string[];
+}
+
+export interface GapekaTutorialCheckItem {
+  id: 'morning_peak' | 'safe_turnaround' | 'multi_trip_clean';
+  label: string;
+  detail: string;
+  met: boolean;
+}
+
+export interface GapekaTutorialChecks {
+  items: GapekaTutorialCheckItem[];
+  allMet: boolean;
+  completedCount: number;
+}
+
+/** Dynamic flexible headway bounds (30m min; up to 16h for 2x PP, scaled cleanly for 3x-6x PP) */
+export function getHeadwayBoundsForTrips(tripsPerDay: number): { min: number; max: number } {
+  const min = 30;
+  if (tripsPerDay <= 1) return { min, max: 1440 };
+  if (tripsPerDay === 2) return { min, max: 960 };
+  const max = Math.max(min, Math.floor(1440 / tripsPerDay / 15) * 15);
+  return { min, max };
+}
+
+export function getRecommendedGapekaPreset(
+  distanceKm: number,
+  preset: GapekaPresetId,
+  oneWayMinOverride?: number
+): RouteSchedule {
+  const oneWayMin = oneWayMinOverride ?? estimateOneWayMinutes(distanceKm);
+  const roundTo15 = (m: number) => Math.round(m / 15) * 15;
+
+  if (preset === 'peak_commuter') {
+    const firstDepartureMin = 390; // 06:30 WIB (Puncak Pagi 1.40x)
+    const turnaround = 40;
+    const returnDepartureMin = Math.min(1320, roundTo15(firstDepartureMin + oneWayMin + turnaround));
+    const singleCycle = oneWayMin * 2 + turnaround + 30;
+    const tripsPerDay = Math.max(2, Math.min(4, Math.floor((1380 - firstDepartureMin) / Math.max(120, singleCycle))));
+    const bounds = getHeadwayBoundsForTrips(tripsPerDay);
+    const headwayMin = Math.max(roundTo15(singleCycle), 180);
+    return {
+      firstDepartureMin,
+      returnDepartureMin,
+      tripsPerDay,
+      headwayMin: Math.max(bounds.min, Math.min(bounds.max, headwayMin)),
+      configured: true,
+    };
+  }
+
+  if (preset === 'night_express') {
+    const firstDepartureMin = 1140; // 19:00 WIB (Kereta Malam Lintas Hari -> tiba H+1!)
+    const turnaround = 45;
+    const returnDepartureMin = roundTo15(firstDepartureMin + oneWayMin + turnaround);
+    return {
+      firstDepartureMin,
+      returnDepartureMin,
+      tripsPerDay: 1,
+      headwayMin: 720,
+      configured: true,
+    };
+  }
+
+  // 'balanced' — Optimal 2-3x PP catching both morning and afternoon peaks with 1 trainset
+  const firstDepartureMin = 390; // 06:30 WIB
+  const turnaround = 40;
+  const returnDepartureMin = roundTo15(firstDepartureMin + oneWayMin + turnaround);
+  const minSafeHeadway = roundTo15(oneWayMin * 2 + turnaround + 30);
+  const maxOneTrainTrips = Math.max(
+    2,
+    Math.min(3, Math.floor((1410 - firstDepartureMin - (oneWayMin * 2 + turnaround)) / Math.max(120, minSafeHeadway)) + 1)
+  );
+  const bounds = getHeadwayBoundsForTrips(maxOneTrainTrips);
+  return {
+    firstDepartureMin,
+    returnDepartureMin,
+    tripsPerDay: maxOneTrainTrips,
+    headwayMin: Math.max(bounds.min, Math.min(bounds.max, Math.max(120, minSafeHeadway))),
+    configured: true,
+  };
+}
+
+export function computeScheduleBlocks(
+  route: Route,
+  stations?: Record<string, Station>,
+  stopOverride?: string[]
+): TimetableTripBlock[] {
+  const sched = route.schedule ?? createDefaultSchedule(route.totalDistanceKm);
+  const oneWayMin = estimateRouteOneWayMinutes(route, stations, stopOverride);
+  const baseTurnaround = sched.returnDepartureMin - (sched.firstDepartureMin + oneWayMin);
+  const effectiveTurnaround = Math.max(15, baseTurnaround);
+  const blocks: TimetableTripBlock[] = [];
+
+  if (sched.customTripBlocks && sched.customTripBlocks.length > 0) {
+    const sortedCustom = [...sched.customTripBlocks].sort((a, b) => a.tripNo - b.tripNo);
+    for (let i = 0; i < sortedCustom.length; i++) {
+      const cb = sortedCustom[i];
+      const outStart = cb.outboundStartMin;
+      const outEnd = outStart + oneWayMin;
+      // Support next-day return times cleanly (e.g. ML 15:00->04:00 (+1), GMR 16:00 (+1))
+      const retStart =
+        cb.returnStartMin < outEnd && cb.returnStartMin + 1440 - outEnd >= 15
+          ? cb.returnStartMin + 1440
+          : cb.returnStartMin;
+      const retEnd = retStart + oneWayMin;
+      const rawTurn = retStart - outEnd;
+      blocks.push({
+        tripNo: cb.tripNo || i + 1,
+        outboundStartMin: outStart,
+        outboundEndMin: outEnd,
+        returnStartMin: retStart,
+        returnEndMin: retEnd,
+        turnaroundMin: Math.max(15, rawTurn),
+        hasConflict: rawTurn < 15,
+      });
+    }
+  } else {
+    for (let i = 0; i < Math.max(1, Math.min(6, sched.tripsPerDay)); i++) {
+      const shift = i * Math.max(30, sched.headwayMin);
+      const outStart = sched.firstDepartureMin + shift;
+      const outEnd = outStart + oneWayMin;
+      const retStart = sched.returnDepartureMin + shift;
+      const retEnd = retStart + oneWayMin;
+      const hasConflict =
+        baseTurnaround < 15 ||
+        (i > 0 && outStart < blocks[i - 1].returnEndMin + 15);
+      blocks.push({
+        tripNo: i + 1,
+        outboundStartMin: outStart,
+        outboundEndMin: outEnd,
+        returnStartMin: retStart,
+        returnEndMin: retEnd,
+        turnaroundMin: effectiveTurnaround,
+        hasConflict,
+      });
+    }
+  }
+
+  // Append any extra PP frequency slots added specifically for idle-trainset rotation
+  if (sched.extraIdleSlots && sched.extraIdleSlots.length > 0) {
+    for (const extra of sched.extraIdleSlots) {
+      const outStart = extra.outboundStartMin;
+      const outEnd = outStart + oneWayMin;
+      const retStart = extra.returnStartMin;
+      const retEnd = retStart + oneWayMin;
+      const turn = Math.max(15, retStart - outEnd);
+      blocks.push({
+        tripNo: extra.tripNo,
+        outboundStartMin: outStart,
+        outboundEndMin: outEnd,
+        returnStartMin: retStart,
+        returnEndMin: retEnd,
+        turnaroundMin: turn,
+        hasConflict: retStart - outEnd < 15,
+      });
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Comprehensive GAPEKA engineering evaluation:
+ * - Concurrent fleet requirement (sweepline across 00:00–24:00)
+ * - Outbound vs Return crossing intersections (highlighting Single-Track Persilangan)
+ * - Time-of-Day Peak Hour capture & Frequency Multiplier
+ * - Turnaround safety, headway overlap & midnight overflow audit
+ */
+export function evaluateRouteGapeka(
+  state: GameState,
+  route: Route,
+  scheduleOverride?: RouteSchedule,
+  stopOverride?: string[]
+): GapekaAnalysis {
+  const sched = scheduleOverride ?? route.schedule ?? createDefaultSchedule(route.totalDistanceKm);
+  const effectiveStops = getRouteStopStationIds(route, stopOverride);
+  const previewRoute: Route = { ...route, schedule: sched, stopStationIds: effectiveStops };
+  const speedTiming = estimateRouteOneWayMinutesWithSpeedLimits(state, previewRoute, effectiveStops);
+  const effectiveOneWayMin =
+    speedTiming.extraTsrMin > 0
+      ? speedTiming.speedLimitedOneWayMin
+      : speedTiming.baseOneWayMin;
+  const rawBlocks = computeScheduleBlocks(previewRoute, state.stations, effectiveStops);
+  // Shift arrival times when active Event TSR slows down the corridor so conflicts are caught accurately!
+  const blocks =
+    speedTiming.extraTsrMin > 0
+      ? rawBlocks.map((b) => {
+          const outEnd = b.outboundStartMin + effectiveOneWayMin;
+          const retEnd = b.returnStartMin + effectiveOneWayMin;
+          const turn = b.returnStartMin - outEnd;
+          return {
+            ...b,
+            outboundEndMin: outEnd,
+            returnEndMin: retEnd,
+            turnaroundMin: turn,
+            hasConflict: turn < 20,
+          };
+        })
+      : rawBlocks;
+  const oneWayMin = effectiveOneWayMin;
+  const turnaroundMin = sched.returnDepartureMin - (sched.firstDepartureMin + oneWayMin);
+
+  // 1. Minimum physical trainsets needed (exact 24-hour cyclic decomposition, supporting multi-day >24h cycles like ML 15:00 <-> GMR 16:00!)
+  const sweepEvents: Array<{ t: number; delta: number }> = [];
+  for (const b of blocks) {
+    const start = b.outboundStartMin;
+    const end = b.returnEndMin + 15;
+    const span = Math.max(1, end - start);
+    const fullDays = Math.floor(span / 1440);
+    const rem = span % 1440;
+    if (fullDays > 0) {
+      sweepEvents.push({ t: 0, delta: fullDays }, { t: 1440, delta: -fullDays });
+    }
+    if (rem > 0) {
+      const sMod = ((start % 1440) + 1440) % 1440;
+      const eMod = (sMod + rem) % 1440;
+      if (sMod + rem <= 1440) {
+        sweepEvents.push({ t: sMod, delta: 1 }, { t: sMod + rem, delta: -1 });
+      } else {
+        // Crosses midnight (24:00 -> 00:00 H+1): split into [sMod..1440] and [0..eMod]
+        sweepEvents.push({ t: sMod, delta: 1 }, { t: 1440, delta: -1 });
+        if (eMod > 0) {
+          sweepEvents.push({ t: 0, delta: 1 }, { t: eMod, delta: -1 });
+        }
+      }
+    }
+  }
+  sweepEvents.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.delta - b.delta));
+  let curActive = 0;
+  let minRequiredTrainsets = 1;
+  for (const ev of sweepEvents) {
+    curActive += ev.delta;
+    if (curActive > minRequiredTrainsets) minRequiredTrainsets = curActive;
+  }
+
+  const assignedTrainsets = Object.values(state.trainsets).filter(
+    (t) => t.routeId === route.id
+  ).length;
+
+  // 2. Cumulative segment fractions for crossing & overtake detection (single-track vs double-track)
+  const segRanges: Array<{
+    id: string;
+    fromStId: string;
+    toStId: string;
+    startFrac: number;
+    endFrac: number;
+    isDoubleTrack: boolean;
+  }> = [];
+  let accKm = 0;
+  const totalKm = Math.max(1, route.totalDistanceKm);
+  let singleTrackSegments = 0;
+  for (let sIdx = 0; sIdx < route.segmentIds.length; sIdx++) {
+    const segId = route.segmentIds[sIdx];
+    const seg = state.segments[segId];
+    const len = seg?.distanceKm ?? 20;
+    const isDouble = seg?.isDoubleTrack ?? true;
+    if (!isDouble) singleTrackSegments++;
+    segRanges.push({
+      id: segId,
+      fromStId: route.stationIds[sIdx] ?? seg?.fromId ?? '',
+      toStId: route.stationIds[sIdx + 1] ?? seg?.toId ?? '',
+      startFrac: accKm / totalKm,
+      endFrac: (accKm + len) / totalKm,
+      isDoubleTrack: isDouble,
+    });
+    accKm += len;
+  }
+
+  const trackIntervals: GapekaTrackInterval[] = segRanges.map((sr) => ({
+    segmentId: sr.id,
+    startFrac: sr.startFrac,
+    endFrac: sr.endFrac,
+    isDoubleTrack: sr.isDoubleTrack,
+  }));
+
+  // 2a. Self-route outbound vs return crossings
+  const crossings: GapekaCrossingPoint[] = [];
+  for (const outB of blocks) {
+    for (const retB of blocks) {
+      const tCross = (outB.outboundStartMin + retB.returnStartMin + oneWayMin) / 2;
+      if (
+        tCross > outB.outboundStartMin + 2 &&
+        tCross < outB.outboundEndMin - 2 &&
+        tCross > retB.returnStartMin + 2 &&
+        tCross < retB.returnEndMin - 2
+      ) {
+        const frac = (tCross - outB.outboundStartMin) / Math.max(1, oneWayMin);
+        const segMatch =
+          segRanges.find((sr) => frac >= sr.startFrac && frac <= sr.endFrac) ?? segRanges[0];
+        crossings.push({
+          timeMin: Math.round(tCross),
+          distanceFraction: Number(frac.toFixed(3)),
+          segmentId: segMatch?.id ?? '',
+          isSingleTrack: segMatch ? !segMatch.isDoubleTrack : false,
+          outboundTripNo: outB.tripNo,
+          returnTripNo: retB.tripNo,
+        });
+      }
+    }
+  }
+
+  // 2b. Cross-route shared corridor Persilangan (Single Track) & Penyusulan (Express vs Local Overtake)!
+  const overtakes: GapekaOvertakePoint[] = [];
+  const myAvgSpeedKmPerMin = totalKm / Math.max(1, oneWayMin);
+  const segIndexById = new Map(segRanges.map((sr) => [sr.id, sr]));
+
+  for (const otherRoute of Object.values(state.routes)) {
+    if (otherRoute.id === route.id || !otherRoute.active) continue;
+    const sharedSegs = otherRoute.segmentIds.filter((sid) => segIndexById.has(sid));
+    if (sharedSegs.length === 0) continue;
+
+    const otherBlocks = computeScheduleBlocks(otherRoute, state.stations);
+    const otherOneWay = estimateRouteOneWayMinutes(otherRoute, state.stations);
+    const otherTotalKm = Math.max(1, otherRoute.totalDistanceKm);
+    const otherAvgSpeedKmPerMin = otherTotalKm / Math.max(1, otherOneWay);
+
+    // Build segment time fractions on otherRoute
+    let otherAccKm = 0;
+    const otherSegFracs = new Map<
+      string,
+      { fromStId: string; toStId: string; startFrac: number; endFrac: number }
+    >();
+    for (let j = 0; j < otherRoute.segmentIds.length; j++) {
+      const sid = otherRoute.segmentIds[j];
+      const len = state.segments[sid]?.distanceKm ?? 20;
+      otherSegFracs.set(sid, {
+        fromStId: otherRoute.stationIds[j] ?? '',
+        toStId: otherRoute.stationIds[j + 1] ?? '',
+        startFrac: otherAccKm / otherTotalKm,
+        endFrac: (otherAccKm + len) / otherTotalKm,
+      });
+      otherAccKm += len;
+    }
+
+    // Check shared segments for opposing single-track crossings OR same-direction overtakes
+    for (const sid of sharedSegs) {
+      const mySR = segIndexById.get(sid)!;
+      const otSR = otherSegFracs.get(sid)!;
+      const sameOrientation = mySR.fromStId === otSR.fromStId && mySR.toStId === otSR.toStId;
+
+      for (const myB of blocks) {
+        const mySegOutS = myB.outboundStartMin + mySR.startFrac * oneWayMin;
+        const mySegOutE = myB.outboundStartMin + mySR.endFrac * oneWayMin;
+        const mySegRetS = myB.returnStartMin + (1 - mySR.endFrac) * oneWayMin;
+        const mySegRetE = myB.returnStartMin + (1 - mySR.startFrac) * oneWayMin;
+
+        for (const otB of otherBlocks) {
+          const otSegOutS = otB.outboundStartMin + otSR.startFrac * otherOneWay;
+          const otSegOutE = otB.outboundStartMin + otSR.endFrac * otherOneWay;
+          const otSegRetS = otB.returnStartMin + (1 - otSR.endFrac) * otherOneWay;
+          const otSegRetE = otB.returnStartMin + (1 - otSR.startFrac) * otherOneWay;
+
+          const checkPair = (
+            aS: number,
+            aE: number,
+            bS: number,
+            bE: number,
+            isOpposite: boolean,
+            tripNo: number
+          ) => {
+            const modA = ((aS % 1440) + 1440) % 1440;
+            const modAE = modA + (aE - aS);
+            const modB = ((bS % 1440) + 1440) % 1440;
+            const modBE = modB + (bE - bS);
+            const overlaps = Math.max(modA, modB) < Math.min(modAE, modBE);
+            if (!overlaps) return;
+
+            const midT = Math.round((Math.max(modA, modB) + Math.min(modAE, modBE)) / 2);
+            const midFrac = Number(((mySR.startFrac + mySR.endFrac) / 2).toFixed(3));
+
+            if (isOpposite && !mySR.isDoubleTrack) {
+              if (
+                !crossings.some(
+                  (c) => c.segmentId === sid && Math.abs(c.timeMin - midT) < 12
+                )
+              ) {
+                crossings.push({
+                  timeMin: midT,
+                  distanceFraction: midFrac,
+                  segmentId: sid,
+                  isSingleTrack: true,
+                  outboundTripNo: tripNo,
+                  returnTripNo: otB.tripNo,
+                  otherRouteName: otherRoute.name,
+                });
+              }
+            } else if (
+              !isOpposite &&
+              Math.abs(myAvgSpeedKmPerMin - otherAvgSpeedKmPerMin) > 0.06
+            ) {
+              // Same-direction faster train catches slower train -> Penyusulan!
+              if (
+                !overtakes.some(
+                  (ov) => ov.segmentId === sid && Math.abs(ov.timeMin - midT) < 18
+                )
+              ) {
+                const iAmFaster = myAvgSpeedKmPerMin > otherAvgSpeedKmPerMin;
+                overtakes.push({
+                  timeMin: midT,
+                  distanceFraction: midFrac,
+                  segmentId: sid,
+                  isSingleTrack: !mySR.isDoubleTrack,
+                  fastRouteName: iAmFaster ? route.name : otherRoute.name,
+                  slowRouteName: iAmFaster ? otherRoute.name : route.name,
+                  tripNo,
+                });
+              }
+            }
+          };
+
+          // Outbound vs Outbound & Outbound vs Return
+          checkPair(mySegOutS, mySegOutE, otSegOutS, otSegOutE, !sameOrientation, myB.tripNo);
+          checkPair(mySegOutS, mySegOutE, otSegRetS, otSegRetE, sameOrientation, myB.tripNo);
+          // Return vs Outbound & Return vs Return
+          checkPair(mySegRetS, mySegRetE, otSegOutS, otSegOutE, sameOrientation, myB.tripNo);
+          checkPair(mySegRetS, mySegRetE, otSegRetS, otSegRetE, !sameOrientation, myB.tripNo);
+        }
+      }
+    }
+  }
+
+  const singleTrackCrossings = crossings.filter((c) => c.isSingleTrack).length;
+  const estimatedSignalDelayMin = singleTrackCrossings * 7 + overtakes.length * 4;
+
+  // 3. Time-of-Day Peak Hour Capture & Avg Demand Multiplier
+  const departureTimes: number[] = [];
+  for (const b of blocks) {
+    departureTimes.push(b.outboundStartMin, b.returnStartMin);
+  }
+  let peakHits = 0;
+  let demandSum = 0;
+  for (const mins of departureTimes) {
+    const tod = getTimeOfDayMultiplier((mins % 1440) * 60);
+    demandSum += tod.multiplier;
+    if (tod.multiplier >= 1.35) peakHits++;
+  }
+  const peakCapturePct =
+    departureTimes.length > 0 ? Math.round((peakHits / departureTimes.length) * 100) : 0;
+  const avgDemandMultiplier =
+    departureTimes.length > 0 ? Number((demandSum / departureTimes.length).toFixed(2)) : 1.0;
+  const frequencyMultiplier = calculateFrequencyMultiplier(sched.tripsPerDay);
+
+  // 4. Operational Validation Flags (Crossing 24:00 / H+1 is ALLOWED for overnight trains!)
+  const hasTurnaroundViolation = turnaroundMin < 20;
+  const hasHeadwayOverlap = blocks.some(
+    (b, idx) => idx > 0 && b.outboundStartMin < blocks[idx - 1].returnEndMin + 15
+  );
+  const overnightBlocks = blocks.filter((b) => b.outboundEndMin > 1440 || b.returnEndMin > 1440);
+  const overnightTripsCount = overnightBlocks.length;
+  const hasMidnightOverflow = overnightTripsCount > 0;
+  const hasOvernightService = hasMidnightOverflow;
+
+  // Cyclic collision only occurs if the last overnight trip wraps around midnight AND overlaps next day's Trip #1!
+  const firstStart = blocks[0]?.outboundStartMin ?? 0;
+  const lastEnd = blocks[blocks.length - 1]?.returnEndMin ?? 0;
+  const hasCyclicCollision =
+    lastEnd > 1440 && lastEnd - 1440 > firstStart - 15 && (blocks.length > 1 || lastEnd - firstStart > 1425);
+
+  const infoNotes: string[] = [];
+  if (hasOvernightService) {
+    const latestArrival = Math.max(...blocks.map((b) => b.returnEndMin));
+    infoNotes.push(
+      `Operasi Lintas Hari (H+1): ${overnightTripsCount} trip melewati pukul 24:00 WIB (tiba akhir ${formatMinutesWithDay(latestArrival)}). Valid untuk KA malam & jarak jauh.`
+    );
+  }
+  if (overtakes.length > 0) {
+    infoNotes.push(
+      `Penyusulan Terdeteksi (${overtakes.length} titik): KA berkecepatan lebih rendah otomatis menepi di jalur belok stasiun untuk disusul KA Ekspres (est. antre ~${overtakes.length * 4} mnt).`
+    );
+  }
+
+  const warnings: string[] = [];
+  if (hasTurnaroundViolation) {
+    warnings.push(
+      `Jeda langsir terlalu sempit (${Math.max(0, Math.round(turnaroundMin))} mnt). Minimal 25 mnt agar kru sempat memutar lokomotif & menjaga OTP.`
+    );
+  }
+  if (hasCyclicCollision) {
+    warnings.push(
+      `Rotasi lintas hari (H+1) menabrak jadwal Trip #1 keesokan hari (${formatMinutesWithDay(lastEnd)} vs ${formatMinutesHHMM(firstStart)}) — butuh minimal ${minRequiredTrainsets} armada atau kurangi frekuensi.`
+    );
+  }
+  if (hasHeadwayOverlap) {
+    warnings.push(
+      `Jadwal tumpang tindih — butuh minimal ${minRequiredTrainsets} rangkaian beroperasi paralel pada relasi ini.`
+    );
+  }
+  if (singleTrackCrossings > 0) {
+    warnings.push(
+      `Terdeteksi ${singleTrackCrossings} titik persilangan di jalur tunggal (est. antre sinyal ~${singleTrackCrossings * 7} mnt/hari). Kereta berprioritas rendah wajib berhenti di stasiun silang — upgrade Jalur Ganda untuk meniadakan antrean!`
+    );
+  }
+  if (peakCapturePct === 0) {
+    warnings.push(
+      'Belum ada keberangkatan di Jam Puncak (06:00–09:00 / 15:00–19:00). Geser jam berangkat agar okupansi naik hingga 1,40×!'
+    );
+  }
+
+  // 5. Compute Overall GAPEKA Engineering Grade (overnight H+1 service is NOT penalized unless cyclic collision!)
+  let score = 100;
+  if (hasTurnaroundViolation) score -= 35;
+  else if (turnaroundMin < 25) score -= 12;
+  if (hasCyclicCollision && assignedTrainsets < minRequiredTrainsets) score -= 18;
+  if (hasHeadwayOverlap && assignedTrainsets < minRequiredTrainsets) score -= 18;
+  if (peakCapturePct === 0) score -= 22;
+  else if (peakCapturePct < 35) score -= 8;
+  if (sched.tripsPerDay < 2 && !hasOvernightService) score -= 12;
+  if (singleTrackCrossings > 0) score -= Math.min(18, singleTrackCrossings * 5);
+
+  const grade: GapekaAnalysis['grade'] =
+    score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 50 ? 'C' : 'D';
+
+  const summary =
+    grade === 'A'
+      ? hasOvernightService
+        ? 'GAPEKA Lintas Hari Prima — rotasi H+1 aman, jeda langsir cukup, bebas bentrok.'
+        : 'GAPEKA Prima — Jam Puncak optimal, jeda langsir aman, bebas bentrok.'
+      : grade === 'B'
+        ? 'GAPEKA Layak Operasi — masih bisa dioptimalkan di jam puncak / headway.'
+        : grade === 'C'
+          ? 'GAPEKA Kurang Efisien — perbaiki jeda langsir atau jam berangkat.'
+          : 'GAPEKA Bermasalah — potensi keterlambatan OTP & bentrok jadwal tinggi!';
+
+  const extraSpeedLimitMin = speedTiming.extraPermanentMin + speedTiming.extraTsrMin;
+  const hasSpeedLimitConflict =
+    (speedTiming.extraTsrMin > 0 || speedTiming.extraPermanentMin >= 15) &&
+    (hasTurnaroundViolation || hasCyclicCollision || hasHeadwayOverlap);
+
+  if (speedTiming.activeTsrLabels.length > 0) {
+    warnings.push(
+      `TASPAT Aktif (${speedTiming.activeTsrLabels.join(', ')}): durasi tempuh melambat +${speedTiming.extraTsrMin} mnt. Periksa ulang jeda turnaround agar tidak bentrok!`
+    );
+  } else if (speedTiming.extraPermanentMin >= 10) {
+    infoNotes.push(
+      `Kontur pegunungan/tikungan menambah estimasi tempuh ~+${speedTiming.extraPermanentMin} mnt dibanding lintas datar.`
+    );
+  }
+
+  return {
+    blocks,
+    oneWayMin,
+    turnaroundMin,
+    minRequiredTrainsets,
+    assignedTrainsets,
+    singleTrackSegments,
+    trackIntervals,
+    crossings,
+    singleTrackCrossings,
+    overtakes,
+    estimatedSignalDelayMin,
+    peakCapturePct,
+    avgDemandMultiplier,
+    frequencyMultiplier,
+    hasTurnaroundViolation,
+    hasHeadwayOverlap,
+    hasMidnightOverflow,
+    hasOvernightService,
+    overnightTripsCount,
+    hasCyclicCollision,
+    extraSpeedLimitMin,
+    hasSpeedLimitConflict,
+    activeSpeedRestrictions: speedTiming.activeTsrLabels,
+    grade,
+    summary,
+    infoNotes,
+    warnings,
+  };
+}
+
+/** Interactive 3-step certification checks for Tutorial Step 4 (GAPEKA Academy) */
+export function getGapekaTutorialChecks(
+  state: GameState,
+  route: Route,
+  scheduleOverride?: RouteSchedule,
+  stopOverride?: string[]
+): GapekaTutorialChecks {
+  const sched = scheduleOverride ?? route.schedule ?? createDefaultSchedule(route.totalDistanceKm);
+  const analysis = evaluateRouteGapeka(state, route, sched, stopOverride);
+
+  const capturesMorningPeak = sched.firstDepartureMin >= 360 && sched.firstDepartureMin <= 510; // 06:00 - 08:30
+  const safeTurnaround = analysis.turnaroundMin >= 25 && analysis.turnaroundMin <= 120;
+  const multiTripClean =
+    sched.tripsPerDay >= 2 &&
+    !analysis.hasCyclicCollision &&
+    !analysis.hasHeadwayOverlap &&
+    !analysis.hasTurnaroundViolation;
+
+  const items: GapekaTutorialCheckItem[] = [
+    {
+      id: 'morning_peak',
+      label: 'Tangkap Jam Puncak Pagi (06:00–08:30)',
+      detail: capturesMorningPeak
+        ? `Berangkat ${formatMinutesHHMM(sched.firstDepartureMin)} memotong zona Puncak Pagi (1,40× penumpang)!`
+        : `Saat ini ${formatMinutesHHMM(sched.firstDepartureMin)} (di luar puncak). Geser "Berangkat" ke 06:00–08:30.`,
+      met: capturesMorningPeak,
+    },
+    {
+      id: 'safe_turnaround',
+      label: 'Jeda Langsir Terminus Aman (25–120 mnt)',
+      detail: safeTurnaround
+        ? `Jeda ${analysis.turnaroundMin} menit — cukup untuk putar lokomotif & pembersihan kabin.`
+        : `Saat ini ${Math.max(0, analysis.turnaroundMin)} menit. Geser "Kembali" agar jeda minimal 25 menit.`,
+      met: safeTurnaround,
+    },
+    {
+      id: 'multi_trip_clean',
+      label: 'Frekuensi ≥ 2× PP/Hari & Bebas Bentrok',
+      detail: multiTripClean
+        ? `${sched.tripsPerDay}× PP/hari rapi (${analysis.hasOvernightService ? 'termasuk rotasi H+1 aman' : '1 armada cukup, tanpa bentrok'}).`
+        : analysis.hasCyclicCollision
+          ? 'Rotasi lintas hari (H+1) menabrak Trip #1 besok pagi — rapatkan headway atau kurangi trip.'
+          : analysis.hasHeadwayOverlap
+            ? 'Trip saling bertabrakan — lebarkan Jarak Antar-KA agar 1 armada cukup.'
+            : 'Naikkan Frekuensi minimal ke 2× PP/hari agar daya tarik penumpang naik.',
+      met: multiTripClean,
+    },
+  ];
+
+  const completedCount = items.filter((i) => i.met).length;
+  return {
+    items,
+    allMet: completedCount === items.length,
+    completedCount,
+  };
+}
+
+export interface NextGapekaSlot {
+  tripNo: number;
+  departureMin: number;
+  waitSimSec: number;
+  alignedToSlot: boolean;
+}
+
+/**
+ * Finds the next GAPEKA departure slot for a train at origin (direction === 1) or terminus (direction === -1).
+ * If a GAPEKA slot falls within [minTurnaroundMin .. 150 min] ahead, aligns departure directly to that slot!
+ */
+export function getNextGapekaDeparture(
+  route: Route,
+  simTimeSec: number,
+  direction: 1 | -1,
+  minTurnaroundMin: number
+): NextGapekaSlot {
+  const blocks = computeScheduleBlocks(route);
+  const simMinOfDay = (((simTimeSec / 60) % 1440) + 1440) % 1440;
+  const minWaitMin = Math.max(15, minTurnaroundMin);
+
+  let bestDelta = Infinity;
+  let bestSlot: { tripNo: number; depMin: number } = {
+    tripNo: 1,
+    depMin: direction === 1 ? blocks[0].outboundStartMin : blocks[0].returnStartMin,
+  };
+
+  for (const b of blocks) {
+    const depMin = (direction === 1 ? b.outboundStartMin : b.returnStartMin) % 1440;
+    let delta = depMin - simMinOfDay;
+    if (delta < minWaitMin) delta += 1440;
+    if (delta < bestDelta) {
+      bestDelta = delta;
+      bestSlot = { tripNo: b.tripNo, depMin };
+    }
+  }
+
+  // ALWAYS adhere strictly to the next real GAPEKA slot so trains NEVER auto-depart off-schedule!
+  return {
+    tripNo: bestSlot.tripNo,
+    departureMin: Math.round(bestSlot.depMin),
+    waitSimSec: Math.max(600, Math.round(bestDelta * 60)),
+    alignedToSlot: bestDelta > minWaitMin + 2,
+  };
+}
+
+export interface TrainStopScheduleItem {
+  stationId: string;
+  code: string;
+  name: string;
+  stationClass: Station['stationClass'];
+  distanceFromOriginKm: number;
+  scheduledHHMM: string;
+  dwellMin: number;
+  /** Extra dwell minutes added dynamically by scheduled crossing (Silang) or overtake (Susul) */
+  dwellExtraMin?: number;
+  /** Human-readable reason for extra dwell (e.g. "Silang KA", "Disusul KA Cepat") */
+  dwellReason?: string;
+  /** True if train stops here to board/alight; false if pass-through (Langsung / LS) */
+  isStop: boolean;
+  state: 'passed' | 'current' | 'upcoming';
+}
+
+export interface StationDynamicDwellInfo {
+  baseMin: number;
+  crossingExtraMin: number;
+  overtakeExtraMin: number;
+  totalMin: number;
+  reason: string | null;
+}
+
+/**
+ * Computes dynamic station dwell time for a station on a route:
+ * - Base dwell by station class (Besar 6m, Menengah 4m, Kecil 2m)
+ * - Automatically adds +6m when a scheduled Single-Track Crossing (Persilangan) falls on an adjacent segment
+ * - Automatically adds +5m when a scheduled Overtake (Penyusulan) slows this route at an adjacent segment
+ */
+export function getScheduledStationDwellInfo(
+  state: GameState,
+  route: Route,
+  stationId: string,
+  analysisOverride?: GapekaAnalysis
+): StationDynamicDwellInfo {
+  const idx = route.stationIds.indexOf(stationId);
+  const st = state.stations[stationId];
+  const isEndpoint = idx <= 0 || idx >= route.stationIds.length - 1;
+  const stopSet = new Set(getRouteStopStationIds(route));
+  const isStop = isEndpoint || stopSet.has(stationId);
+
+  const baseMin = !isStop
+    ? 0
+    : isEndpoint
+      ? route.turnaroundMin
+      : st?.stationClass === 'besar'
+        ? 6
+        : st?.stationClass === 'menengah'
+          ? 4
+          : 2;
+
+  if (isEndpoint || idx === -1) {
+    return { baseMin, crossingExtraMin: 0, overtakeExtraMin: 0, totalMin: baseMin, reason: null };
+  }
+
+  const analysis = analysisOverride ?? evaluateRouteGapeka(state, route);
+  const segBefore = idx > 0 ? route.segmentIds[idx - 1] : null;
+  const segAfter = idx < route.segmentIds.length ? route.segmentIds[idx] : null;
+  const adjacentSegs = new Set([segBefore, segAfter].filter(Boolean) as string[]);
+
+  const hasCrossingHere = analysis.crossings.some(
+    (c) => c.isSingleTrack && adjacentSegs.has(c.segmentId)
+  );
+  const hasOvertakeHere = analysis.overtakes.some(
+    (ov) => ov.slowRouteName === route.name && adjacentSegs.has(ov.segmentId)
+  );
+
+  const crossingExtraMin = hasCrossingHere ? 6 : 0;
+  const overtakeExtraMin = hasOvertakeHere ? 5 : 0;
+  const totalMin = baseMin + crossingExtraMin + overtakeExtraMin;
+
+  const reasonParts: string[] = [];
+  if (crossingExtraMin > 0) reasonParts.push(`+${crossingExtraMin}m Silang`);
+  if (overtakeExtraMin > 0) reasonParts.push(`+${overtakeExtraMin}m Susul`);
+
+  return {
+    baseMin,
+    crossingExtraMin,
+    overtakeExtraMin,
+    totalMin,
+    reason: reasonParts.length > 0 ? reasonParts.join(' • ') : null,
+  };
+}
+
+export interface TrainLiveTelemetry {
+  routeName: string;
+  originCode: string;
+  destCode: string;
+  directionLabel: string;
+  overallProgressPct: number;
+  elapsedTripMin: number;
+  effectiveSpeedKmh: number;
+  locoMaxSpeedKmh: number;
+  trackMaxSpeedKmh: number;
+  trackConditionLabel: string;
+  activeSpeedLimitKind?: SegmentSpeedLimitInfo['restrictionKind'];
+  activeSpeedLimitLabel?: string | null;
+  remainingDistanceKm: number;
+  remainingToNextStopKm: number;
+  etaNextStopMin: number;
+  etaTerminusMin: number;
+  etaTerminusHHMM: string;
+  fuelNeededRemainingL: number;
+  fuelNeededFullTripL: number;
+  /** Onboard diesel fuel currently carried in this locomotive's own tank */
+  onboardFuelL: number;
+  onboardFuelMaxL: number;
+  onboardFuelPct: number;
+  /** Estimated remaining range (km) on current onboard locomotive fuel */
+  onboardRangeKm: number;
+  depotFuelL: number;
+  depotFuelMaxL: number;
+  depotFuelPct: number;
+  estimatedTripsLeft: number;
+  activeTripNo: number;
+  scheduledDepartureHHMM: string;
+  stops: TrainStopScheduleItem[];
+}
+
+/** Computes complete live telemetry for the Train Side Inspector Drawer */
+export function computeTrainLiveTelemetry(
+  state: GameState,
+  train: Trainset
+): TrainLiveTelemetry | null {
+  const route = train.routeId ? state.routes[train.routeId] : null;
+  const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
+  const depotFuelL = Math.round(state.fuel.currentLiters);
+  const depotFuelMaxL = Math.max(1, Math.round(state.fuel.maxCapacityLiters));
+  const depotFuelPct = Math.round((depotFuelL / depotFuelMaxL) * 100);
+
+  const onboardFuelMaxL = getLocoFuelCapacityL(train.locoSpecId);
+  const onboardFuelL = Math.round(getTrainOnboardFuelL(train));
+  const onboardFuelPct = Math.max(0, Math.min(100, Math.round((onboardFuelL / Math.max(1, onboardFuelMaxL)) * 100)));
+  const onboardRangeKm =
+    metrics.fuelPerKmL > 0 ? Math.round(onboardFuelL / metrics.fuelPerKmL) : 0;
+
+  if (!route || route.segmentIds.length === 0) {
+    return {
+      routeName: 'Parkir di Depo (Belum Ditugaskan)',
+      originCode: train.homeDepotId,
+      destCode: '—',
+      directionLabel: 'Siaga Depo',
+      overallProgressPct: 0,
+      elapsedTripMin: 0,
+      effectiveSpeedKmh: 0,
+      locoMaxSpeedKmh: metrics.maxSpeedKmh,
+      trackMaxSpeedKmh: 0,
+      trackConditionLabel: 'Parkir Depo',
+      remainingDistanceKm: 0,
+      remainingToNextStopKm: 0,
+      etaNextStopMin: 0,
+      etaTerminusMin: 0,
+      etaTerminusHHMM: '--:--',
+      fuelNeededRemainingL: 0,
+      fuelNeededFullTripL: 0,
+      onboardFuelL,
+      onboardFuelMaxL,
+      onboardFuelPct,
+      onboardRangeKm,
+      depotFuelL,
+      depotFuelMaxL,
+      depotFuelPct,
+      estimatedTripsLeft: 0,
+      activeTripNo: 1,
+      scheduledDepartureHHMM: '--:--',
+      stops: [],
+    };
+  }
+
+  const orderedStations =
+    train.direction === 1 ? [...route.stationIds] : [...route.stationIds].reverse();
+  const orderedSegIds =
+    train.direction === 1 ? [...route.segmentIds] : [...route.segmentIds].reverse();
+
+  // Map train.currentSegmentIndex into orderedSegIds index (0 .. N-1)
+  const orderedSegIdx =
+    train.direction === 1
+      ? train.currentSegmentIndex
+      : Math.max(0, route.segmentIds.length - 1 - train.currentSegmentIndex);
+
+  const reqStaff = getRequiredStaff(state);
+  const crewAdequate =
+    state.staff.masinis >= reqStaff.masinis && state.staff.kondektur >= reqStaff.kondektur;
+  const crewSpeedFactor = crewAdequate ? 1.0 : 0.78;
+
+  const segSpeedKmh = (segId: string): number => {
+    const seg = state.segments[segId];
+    if (!seg) return 75;
+    const singleTrackFactor = seg.isDoubleTrack ? 1.0 : 0.86;
+    const gradeFactor = seg.grade === 'mountain' ? 0.88 : 1.0;
+    return Math.max(
+      30,
+      Math.min(metrics.maxSpeedKmh, seg.maxSpeedKmh) *
+        singleTrackFactor *
+        gradeFactor *
+        crewSpeedFactor
+    );
+  };
+
+  const activeSegId = orderedSegIds[Math.min(orderedSegIdx, orderedSegIds.length - 1)];
+  const activeSeg = state.segments[activeSegId];
+  const activeLimitInfo = activeSeg
+    ? getSegmentEffectiveSpeedLimit(state, activeSegId, train.segmentProgress)
+    : null;
+  const trackMaxSpeedKmh = activeLimitInfo?.effectiveLimitKmh ?? activeSeg?.maxSpeedKmh ?? 100;
+  const trackConditionLabel = !activeSeg
+    ? 'Siaga'
+    : activeLimitInfo?.restrictionLabel
+      ? activeLimitInfo.restrictionLabel
+      : activeSeg.grade === 'mountain'
+        ? activeSeg.isDoubleTrack
+          ? 'Tanjakan • Jalur Ganda'
+          : 'Tanjakan • Jalur Tunggal'
+        : activeSeg.isDoubleTrack
+          ? 'Datar • Jalur Ganda'
+          : 'Datar • Jalur Tunggal';
+  const currentSpeed =
+    train.status === 'running'
+      ? Math.round(Math.min(segSpeedKmh(activeSegId), trackMaxSpeedKmh))
+      : 0;
+
+  const stopSet = new Set(getRouteStopStationIds(route));
+
+  // Distance traveled & remaining along the current direction (skipping dwell on pass-through stations!)
+  let traveledKm = 0;
+  let estimatedElapsedMin = 0;
+  let remainingKm = 0;
+  let remainingToNextStopKm = 0;
+  let foundNextStop = false;
+  let remainingTimeMin = train.status === 'running' ? 0 : Math.ceil(train.timerSimSec / 60);
+  let etaNextStopMin = train.status === 'running' ? 0 : Math.ceil(train.timerSimSec / 60);
+
+  orderedSegIds.forEach((segId, idx) => {
+    const seg = state.segments[segId];
+    const dist = seg?.distanceKm ?? 25;
+    const spd = segSpeedKmh(segId);
+    const nextStationId = orderedStations[idx + 1];
+    const stopsAtNext = idx + 1 === orderedStations.length - 1 || stopSet.has(nextStationId);
+    const station = state.stations[orderedStations[idx]];
+    const dwell = stopSet.has(orderedStations[idx])
+      ? station?.stationClass === 'besar' ? 6 : station?.stationClass === 'menengah' ? 4 : 2
+      : 0;
+
+    if (idx < orderedSegIdx) {
+      traveledKm += dist;
+      estimatedElapsedMin += (dist / spd) * 60 + (idx > 0 ? dwell : 0);
+    } else if (idx === orderedSegIdx) {
+      const prog = Math.max(0, Math.min(1, train.segmentProgress));
+      traveledKm += dist * prog;
+      estimatedElapsedMin += (dist * prog / spd) * 60;
+      if (idx > 0) estimatedElapsedMin += Math.max(0, dwell - train.timerSimSec / 60);
+      const rem = dist * (1 - prog);
+      remainingKm += rem;
+      const legMin = (rem / spd) * 60;
+      remainingTimeMin += legMin;
+      if (!foundNextStop) {
+        remainingToNextStopKm += rem;
+        etaNextStopMin += legMin;
+        if (stopsAtNext) foundNextStop = true;
+      }
+    } else {
+      remainingKm += dist;
+      const legMin = (dist / spd) * 60;
+      remainingTimeMin += dwell + legMin;
+      if (!foundNextStop) {
+        remainingToNextStopKm += dist;
+        etaNextStopMin += dwell + legMin;
+        if (stopsAtNext) foundNextStop = true;
+      }
+    }
+  });
+
+  const totalDist = Math.max(1, route.totalDistanceKm);
+  const overallProgressPct = Math.max(0, Math.min(100, Math.round((traveledKm / totalDist) * 100)));
+  const waitingAtOrigin = orderedSegIdx === 0 && train.status !== 'running' && train.status !== 'breakdown';
+  const elapsedTripMin =
+    waitingAtOrigin || train.status === 'parked' || train.status === 'maintenance'
+      ? 0
+      : Math.max(0, Math.floor(
+          train.tripDepartureSimSec === undefined
+            ? estimatedElapsedMin
+            : (state.simTimeSec - train.tripDepartureSimSec) / 60
+        ));
+
+  const simMinOfDay = (((state.simTimeSec / 60) % 1440) + 1440) % 1440;
+  const etaTerminusMin = Math.max(0, Math.round(remainingTimeMin));
+  const etaTerminusHHMM = formatMinutesWithDay(simMinOfDay + etaTerminusMin);
+
+  const fuelNeededRemainingL = Math.ceil(remainingKm * metrics.fuelPerKmL);
+  const fuelNeededFullTripL = Math.ceil(totalDist * 2 * metrics.fuelPerKmL);
+  const estimatedTripsLeft =
+    fuelNeededFullTripL > 0 ? Math.floor(onboardFuelL / fuelNeededFullTripL) : 0;
+
+  // Build scheduled stop times aligned to active GAPEKA block (with dynamic crossing/overtake dwell!)
+  const gapekaAudit = evaluateRouteGapeka(state, route);
+  const blocks = gapekaAudit.blocks;
+  const activeTripNo = Math.max(1, Math.min(blocks.length, train.currentTripNo ?? 1));
+  const activeBlock = blocks[activeTripNo - 1] ?? blocks[0];
+  const baseDepMin =
+    train.scheduledDepartureMin ??
+    (train.direction === 1 ? activeBlock.outboundStartMin : activeBlock.returnStartMin);
+  const oneWayMin = estimateRouteOneWayMinutes(route, state.stations);
+  const firstRemainingStationIdx = orderedSegIdx + (train.status === 'running' ? 1 : 0);
+  const nextStopIdx = orderedStations.findIndex((id, idx) => idx >= firstRemainingStationIdx && stopSet.has(id));
+
+  let accKm = 0;
+  const stops: TrainStopScheduleItem[] = orderedStations.map((sid, idx) => {
+    const st = state.stations[sid];
+    const isEndpoint = idx === 0 || idx === orderedStations.length - 1;
+    const isStop = isEndpoint || stopSet.has(sid);
+    const frac = idx === 0 ? 0 : idx === orderedStations.length - 1 ? 1 : accKm / totalDist;
+    const schedMin = baseDepMin + frac * oneWayMin;
+    const dwellInfo = getScheduledStationDwellInfo(state, route, sid, gapekaAudit);
+    const dwellMin = dwellInfo.totalMin;
+    const dwellExtraMin = dwellInfo.crossingExtraMin + dwellInfo.overtakeExtraMin;
+
+    const currentIdx = isStop ? nextStopIdx : firstRemainingStationIdx;
+    const stopState = idx < firstRemainingStationIdx ? 'passed' : idx === currentIdx ? 'current' : 'upcoming';
+
+    const item: TrainStopScheduleItem = {
+      stationId: sid,
+      code: st?.code ?? sid,
+      name: st?.name ?? sid,
+      stationClass: st?.stationClass ?? 'menengah',
+      distanceFromOriginKm: Math.round(accKm),
+      scheduledHHMM: formatMinutesWithDay(schedMin),
+      dwellMin,
+      dwellExtraMin: dwellExtraMin > 0 ? dwellExtraMin : undefined,
+      dwellReason: dwellInfo.reason ?? undefined,
+      isStop,
+      state: stopState,
+    };
+    if (idx < orderedSegIds.length) {
+      accKm += state.segments[orderedSegIds[idx]]?.distanceKm ?? 25;
+    }
+    return item;
+  });
+
+  return {
+    routeName: route.name,
+    originCode: orderedStations[0] ?? activeSeg?.fromId ?? '—',
+    destCode: orderedStations[orderedStations.length - 1] ?? activeSeg?.toId ?? '—',
+    directionLabel: train.direction === 1 ? 'Berangkat (Ganjil)' : 'Kembali (Genap)',
+    overallProgressPct,
+    elapsedTripMin,
+    effectiveSpeedKmh: currentSpeed,
+    locoMaxSpeedKmh: metrics.maxSpeedKmh,
+    trackMaxSpeedKmh,
+    trackConditionLabel,
+    activeSpeedLimitKind: activeLimitInfo?.restrictionKind ?? 'none',
+    activeSpeedLimitLabel: activeLimitInfo?.restrictionLabel ?? null,
+    remainingDistanceKm: Math.round(remainingKm),
+    remainingToNextStopKm: Math.round(remainingToNextStopKm),
+    etaNextStopMin: Math.max(0, Math.round(etaNextStopMin)),
+    etaTerminusMin,
+    etaTerminusHHMM,
+    fuelNeededRemainingL,
+    fuelNeededFullTripL,
+    onboardFuelL,
+    onboardFuelMaxL,
+    onboardFuelPct,
+    onboardRangeKm,
+    depotFuelL,
+    depotFuelMaxL,
+    depotFuelPct,
+    estimatedTripsLeft,
+    activeTripNo,
+    scheduledDepartureHHMM: formatMinutesWithDay(baseDepMin),
+    stops,
+  };
+}
+
+/**
+ * Computes authentic Indonesian railway corridor & VIA station summary for a route in a given travel direction.
+ * Highlights major/medium intermediate hubs & whether the service traverses Pantura, Selatan, Priangan, Wilis, or Tapal Kuda!
+ */
+export function getRouteCorridorViaInfo(
+  state: GameState,
+  route: Route,
+  direction: 1 | -1 = 1
+): {
+  originName: string;
+  destName: string;
+  corridorLabel: string;
+  viaStationNames: string[];
+  viaSummary: string;
+  stopPatternLabel: string;
+} {
+  const ordered = direction === 1 ? route.stationIds : [...route.stationIds].reverse();
+  const originId = ordered[0];
+  const destId = ordered[ordered.length - 1];
+  const originName = state.stations[originId]?.name ?? originId;
+  const destName = state.stations[destId]?.name ?? destId;
+
+  const idSet = new Set(route.stationIds);
+  let corridorLabel = 'Lintas Regional';
+  if (idSet.has('SMT') || idSet.has('TG') || idSet.has('PK') || idSet.has('CU') || idSet.has('SBI')) {
+    corridorLabel = 'Jalur Utara (Pantura)';
+  } else if (idSet.has('CLP') || idSet.has('GM') || idSet.has('KKD')) {
+    corridorLabel = 'Lintas Cilacap';
+  } else if (idSet.has('YK') || idSet.has('SLO') || idSet.has('PWT') || idSet.has('MN') || idSet.has('KTA')) {
+    corridorLabel = 'Jalur Selatan';
+  } else if (idSet.has('KD') || idSet.has('TA') || idSet.has('BL')) {
+    corridorLabel = 'Lingkar Wilis';
+  } else if (idSet.has('PB') || idSet.has('JR') || idSet.has('KBR') || idSet.has('BWI')) {
+    corridorLabel = 'Tapal Kuda Timur';
+  } else if (idSet.has('PWK') || idSet.has('PDL') || idSet.has('BD') || idSet.has('TSM') || idSet.has('BJR')) {
+    corridorLabel = 'Lintas Priangan';
+  } else if (idSet.has('SI') || idSet.has('CCR') || idSet.has('CBD')) {
+    corridorLabel = 'Lintas Bogor–Sukabumi';
+  } else if (idSet.has('NMO') || idSet.has('CBN')) {
+    corridorLabel = 'Lintas Nambo';
+  } else if (idSet.has('BOO') || idSet.has('DP') || idSet.has('CTA')) {
+    corridorLabel = 'Lintas Bogor';
+  } else if (idSet.has('BST')) {
+    corridorLabel = 'Lintas Bandara Soetta';
+  } else if (idSet.has('TNG') || idSet.has('BPR') || idSet.has('KDS')) {
+    corridorLabel = 'Lintas Tangerang';
+  } else if (idSet.has('TPK') || idSet.has('AC')) {
+    corridorLabel = 'Lintas Tanjung Priok';
+  } else if (idSet.has('RK') || idSet.has('SG') || idSet.has('MER')) {
+    corridorLabel = 'Lintas Banten';
+  } else if (idSet.has('SGU') || idSet.has('SDA') || idSet.has('BG') || idSet.has('ML')) {
+    corridorLabel = 'Komuter Jatim';
+  } else if (idSet.has('GMR') || idSet.has('BKS') || idSet.has('CKR') || idSet.has('CKP')) {
+    corridorLabel = 'Lintas Jabodetabek';
+  }
+
+  // Pick up to 4 landmark intermediate VIA stations (prioritizing besar -> menengah -> stopped hubs)
+  const stopSet = new Set(getRouteStopStationIds(route));
+  const mids = ordered.slice(1, -1);
+  const landmarks: Station[] = [];
+  for (const sid of mids) {
+    const st = state.stations[sid];
+    if (!st) continue;
+    if (st.stationClass === 'besar' || st.isMajorHub || st.stationClass === 'menengah') {
+      landmarks.push(st);
+    }
+  }
+  const picked: Station[] = [];
+  if (landmarks.length > 0) {
+    // Evenly pick up to 4 landmark stations in travel order
+    const maxCount = 4;
+    if (landmarks.length <= maxCount) {
+      picked.push(...landmarks);
+    } else {
+      for (let i = 0; i < maxCount; i++) {
+        const idx = Math.round((i * (landmarks.length - 1)) / (maxCount - 1));
+        const st = landmarks[idx];
+        if (!picked.some((p) => p.id === st.id)) picked.push(st);
+      }
+    }
+  } else if (mids.length > 0) {
+    const midSt = state.stations[mids[Math.floor(mids.length / 2)]];
+    if (midSt) picked.push(midSt);
+  }
+
+  const viaStationNames = picked.map((s) => s.name);
+  const viaSummary =
+    viaStationNames.length > 0 ? `via ${viaStationNames.join(' • ')}` : 'Langsung (Direct)';
+
+  const stopRatio = route.stationIds.length > 2 ? (stopSet.size - 2) / (route.stationIds.length - 2) : 1;
+  const stopPatternLabel =
+    route.stationIds.length <= 2
+      ? 'Langsung'
+      : stopRatio <= 0.25
+        ? 'Ekspres'
+        : stopRatio <= 0.65
+          ? 'Antarkota'
+          : 'Lokal';
+
+  return {
+    originName,
+    destName,
+    corridorLabel,
+    viaStationNames,
+    viaSummary,
+    stopPatternLabel,
+  };
+}
+
+export interface NetworkLiveTrainRow {
+  trainsetId: string;
+  code: string;
+  name: string;
+  locoSpecId: string;
+  status: Trainset['status'];
+  routeId: string | null;
+  routeName: string;
+  routeColor: string;
+  direction: 1 | -1;
+  originCode: string;
+  originName: string;
+  destCode: string;
+  destName: string;
+  corridorLabel: string;
+  viaSummary: string;
+  stopPatternLabel: string;
+  serviceClasses: string[];
+  directionLabel: string;
+  currentStationCode: string;
+  nextStopCode: string;
+  nextStopName: string;
+  etaNextStopMin: number;
+  etaTerminusMin: number;
+  etaTerminusHHMM: string;
+  effectiveSpeedKmh: number;
+  paxOnboard: number;
+  totalSeats: number;
+  loadFactorPct: number;
+  overallProgressPct: number;
+  activeTripNo: number;
+  scheduledDepartureHHMM: string;
+  onboardFuelPct: number;
+  delayMin: number;
+  isIdleRotation: boolean;
+}
+
+export interface NetworkDailyScheduleRow {
+  id: string;
+  routeId: string;
+  routeName: string;
+  routeColor: string;
+  tripNo: number;
+  trainNumberLabel: string;
+  direction: 1 | -1;
+  directionLabel: string;
+  originCode: string;
+  originName: string;
+  destCode: string;
+  destName: string;
+  corridorLabel: string;
+  viaSummary: string;
+  stopPatternLabel: string;
+  serviceClasses: string[];
+  departureMin: number;
+  departureHHMM: string;
+  arrivalMin: number;
+  arrivalHHMM: string;
+  oneWayMin: number;
+  stopCount: number;
+  totalStationCount: number;
+  assignedTrainsCount: number;
+  assignedTrainsets: Array<{
+    id: string;
+    label: string;
+    status: Trainset['status'];
+    hasPendingTransition: boolean;
+  }>;
+  isOvernight: boolean;
+  isExtraIdleFreq: boolean;
+}
+
+/** Computes the full network Live Operations Table + Daily GAPEKA Timetable Board */
+export function computeNetworkTimetableBoard(state: GameState): {
+  liveRows: NetworkLiveTrainRow[];
+  dailyScheduleRows: NetworkDailyScheduleRow[];
+} {
+  const liveRows: NetworkLiveTrainRow[] = [];
+
+  const getClassesForMetrics = (m: ReturnType<typeof computeConsistMetrics>): string[] => {
+    const cls: string[] = [];
+    if (m.luxurySeats > 0) cls.push('LUX');
+    if (m.executiveSeats > 0) cls.push('EKS');
+    if (m.economySeats > 0) cls.push('EKO');
+    if (m.hasDining) cls.push('M1');
+    return cls;
+  };
+
+  for (const train of Object.values(state.trainsets)) {
+    const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
+    const tel = computeTrainLiveTelemetry(state, train);
+    if (!tel) continue;
+    const route = train.routeId ? state.routes[train.routeId] : null;
+    const viaInfo = route
+      ? getRouteCorridorViaInfo(state, route, train.direction)
+      : {
+          originName: state.stations[train.lastStationId]?.name ?? train.lastStationId,
+          destName: 'Depo',
+          corridorLabel: 'Depo Sarana',
+          viaStationNames: [],
+          viaSummary: 'Stabling di Depo',
+          stopPatternLabel: 'Parkir',
+        };
+    const paxOnboard =
+      train.passengersOnboard.economy +
+      train.passengersOnboard.executive +
+      train.passengersOnboard.luxury;
+    const nextStopItem =
+      tel.stops.find((s) => s.state !== 'passed' && s.isStop) ??
+      tel.stops[tel.stops.length - 1];
+
+    liveRows.push({
+      trainsetId: train.id,
+      code: train.code,
+      name: formatTrainServiceLabel(state, train),
+      locoSpecId: train.locoSpecId,
+      status: train.status,
+      routeId: train.routeId,
+      routeName: tel.routeName,
+      routeColor: route?.color ?? '#64748b',
+      direction: train.direction,
+      originCode: tel.originCode,
+      originName: viaInfo.originName,
+      destCode: tel.destCode,
+      destName: viaInfo.destName,
+      corridorLabel: viaInfo.corridorLabel,
+      viaSummary: viaInfo.viaSummary,
+      stopPatternLabel: viaInfo.stopPatternLabel,
+      serviceClasses: getClassesForMetrics(metrics),
+      directionLabel: tel.directionLabel,
+      currentStationCode: state.stations[train.lastStationId]?.code ?? train.lastStationId,
+      nextStopCode: nextStopItem?.code ?? tel.destCode,
+      nextStopName: nextStopItem?.name ?? '—',
+      etaNextStopMin: tel.etaNextStopMin,
+      etaTerminusMin: tel.etaTerminusMin,
+      etaTerminusHHMM: tel.etaTerminusHHMM,
+      effectiveSpeedKmh: tel.effectiveSpeedKmh,
+      paxOnboard,
+      totalSeats: metrics.totalSeats,
+      loadFactorPct:
+        metrics.totalSeats > 0 ? Math.round((paxOnboard / metrics.totalSeats) * 100) : 0,
+      overallProgressPct: tel.overallProgressPct,
+      activeTripNo: tel.activeTripNo,
+      scheduledDepartureHHMM: tel.scheduledDepartureHHMM,
+      onboardFuelPct: tel.onboardFuelPct,
+      delayMin: Math.round(train.delayMin ?? 0),
+      isIdleRotation: getTrainAssignedRouteIds(train).length > 1,
+    });
+  }
+
+  // Sort live trains: running first (soonest ETA), then boarding/waiting, then parked
+  const statusRank: Record<Trainset['status'], number> = {
+    running: 0,
+    waiting_signal: 1,
+    boarding: 2,
+    waiting_schedule: 3,
+    turnaround: 4,
+    waiting_fuel: 5,
+    breakdown: 6,
+    maintenance: 7,
+    parked: 8,
+  };
+  liveRows.sort((a, b) => {
+    const r = statusRank[a.status] - statusRank[b.status];
+    if (r !== 0) return r;
+    return a.etaNextStopMin - b.etaNextStopMin;
+  });
+
+  const dailyScheduleRows: NetworkDailyScheduleRow[] = [];
+  const allRoutes = Object.values(state.routes);
+  let nextSeqKaOdd = 1;
+  allRoutes.forEach((route) => {
+    const blocks = computeScheduleBlocks(route, state.stations);
+    const extraTripNos = new Set((route.schedule?.extraIdleSlots ?? []).map((e) => e.tripNo));
+    const oneWayMin = estimateRouteOneWayMinutes(route, state.stations);
+    const stopCount = getRouteStopStationIds(route).length;
+    const assignedTrains = Object.values(state.trainsets).filter((t) =>
+      getTrainAssignedRouteIds(t).includes(route.id)
+    );
+    const assignedTrainsCount = assignedTrains.length;
+    const classSet = new Set<string>();
+    for (const tr of assignedTrains) {
+      for (const c of getClassesForMetrics(computeConsistMetrics(tr.locoSpecId, tr.carriageSpecIds))) {
+        classSet.add(c);
+      }
+    }
+    const serviceClasses = classSet.size > 0 ? Array.from(classSet) : ['EKO', 'EKS'];
+    const originCode = state.stations[route.stationIds[0]]?.code ?? route.stationIds[0];
+    const destCode =
+      state.stations[route.stationIds[route.stationIds.length - 1]]?.code ??
+      route.stationIds[route.stationIds.length - 1];
+    const outVia = getRouteCorridorViaInfo(state, route, 1);
+    const retVia = getRouteCorridorViaInfo(state, route, -1);
+
+    for (const b of blocks) {
+      // Strictly sequential train numbers following creation order (KA 1/2, KA 3/4, KA 5/6, ...) — zero hallucinated 100-series numbers!
+      const kaOdd = nextSeqKaOdd;
+      const kaEven = nextSeqKaOdd + 1;
+      nextSeqKaOdd += 2;
+      const isExtraIdleFreq = extraTripNos.has(b.tripNo);
+      const outSlotKey = `out_${b.tripNo}`;
+      const retSlotKey = `ret_${b.tripNo}`;
+      const mapTrainRef = (t: Trainset) => ({
+        id: t.id,
+        label: formatTrainServiceLabel(state, t),
+        status: t.status,
+        hasPendingTransition: Boolean(t.pendingTransition),
+      });
+      const outSlotTrains = assignedTrains.filter(
+        (t) =>
+          t.assignedSlotId === outSlotKey ||
+          (!t.assignedSlotId && t.direction === 1 && (t.currentTripNo ?? 1) === b.tripNo)
+      );
+      const retSlotTrains = assignedTrains.filter(
+        (t) =>
+          t.assignedSlotId === retSlotKey ||
+          (!t.assignedSlotId && t.direction === -1 && (t.currentTripNo ?? 1) === b.tripNo)
+      );
+      const outRefs = (outSlotTrains.length > 0 ? outSlotTrains : assignedTrains).map(mapTrainRef);
+      const retRefs = (retSlotTrains.length > 0 ? retSlotTrains : assignedTrains).map(mapTrainRef);
+
+      dailyScheduleRows.push({
+        id: `${route.id}_out_${b.tripNo}`,
+        routeId: route.id,
+        routeName: route.name,
+        routeColor: route.color,
+        tripNo: b.tripNo,
+        trainNumberLabel: `KA ${kaOdd}`,
+        direction: 1,
+        directionLabel: 'Ganjil (Berangkat)',
+        originCode,
+        originName: outVia.originName,
+        destCode,
+        destName: outVia.destName,
+        corridorLabel: outVia.corridorLabel,
+        viaSummary: outVia.viaSummary,
+        stopPatternLabel: outVia.stopPatternLabel,
+        serviceClasses,
+        departureMin: b.outboundStartMin,
+        departureHHMM: formatMinutesWithDay(b.outboundStartMin),
+        arrivalMin: b.outboundEndMin,
+        arrivalHHMM: formatMinutesWithDay(b.outboundEndMin),
+        oneWayMin,
+        stopCount,
+        totalStationCount: route.stationIds.length,
+        assignedTrainsCount,
+        assignedTrainsets: outRefs,
+        isOvernight: b.outboundEndMin >= 1440,
+        isExtraIdleFreq,
+      });
+      dailyScheduleRows.push({
+        id: `${route.id}_ret_${b.tripNo}`,
+        routeId: route.id,
+        routeName: route.name,
+        routeColor: route.color,
+        tripNo: b.tripNo,
+        trainNumberLabel: `KA ${kaEven}`,
+        direction: -1,
+        directionLabel: 'Genap (Kembali)',
+        originCode: destCode,
+        originName: retVia.originName,
+        destCode: originCode,
+        destName: retVia.destName,
+        corridorLabel: retVia.corridorLabel,
+        viaSummary: retVia.viaSummary,
+        stopPatternLabel: retVia.stopPatternLabel,
+        serviceClasses,
+        departureMin: b.returnStartMin,
+        departureHHMM: formatMinutesWithDay(b.returnStartMin),
+        arrivalMin: b.returnEndMin,
+        arrivalHHMM: formatMinutesWithDay(b.returnEndMin),
+        oneWayMin,
+        stopCount,
+        totalStationCount: route.stationIds.length,
+        assignedTrainsCount,
+        assignedTrainsets: retRefs,
+        isOvernight: b.returnStartMin >= 1440 || b.returnEndMin >= 1440,
+        isExtraIdleFreq,
+      });
+    }
+  });
+
+  dailyScheduleRows.sort((a, b) => (a.departureMin % 1440) - (b.departureMin % 1440));
+  return { liveRows, dailyScheduleRows };
+}
+
+export type StationScheduleStatus = 'ontime' | 'delay' | 'canceled';
+
+export interface StationLiveTrainEvent {
+  trainsetId: string;
+  trainCode: string;
+  trainName: string;
+  routeId: string;
+  routeName: string;
+  routeColor: string;
+  kind: 'departing' | 'arriving';
+  status: Trainset['status'];
+  originCode: string;
+  destCode: string;
+  destName: string;
+  direction: 1 | -1;
+  tripNo: number;
+  inMin: number;
+  etaHHMM: string;
+  distanceKm: number;
+  isStop: boolean;
+  effectiveSpeedKmh: number;
+  scheduleStatus: StationScheduleStatus;
+  delayMin: number;
+  statusReason?: string;
+}
+
+export interface StationScheduledEvent {
+  id: string;
+  routeId: string;
+  routeName: string;
+  routeColor: string;
+  tripNo: number;
+  trainNumber: string;
+  trainNumberLabel: string;
+  direction: 1 | -1;
+  originCode: string;
+  originName: string;
+  destCode: string;
+  destName: string;
+  arrivalMin: number;
+  arrivalHHMM: string;
+  departureMin: number;
+  departureHHMM: string;
+  estimatedArrivalHHMM: string;
+  estimatedDepartureHHMM: string;
+  dwellMin: number;
+  dwellExtraMin?: number;
+  dwellReason?: string;
+  isStop: boolean;
+  role: 'origin' | 'terminus' | 'stop' | 'pass';
+  trainsetId?: string;
+  scheduleStatus: StationScheduleStatus;
+  delayMin: number;
+  statusReason?: string;
+}
+
+const STATION_DELAY_THRESHOLD_MIN = 3;
+const STATION_FUEL_CANCEL_THRESHOLD_MIN = 60;
+
+function evaluateTrainLiveScheduleStatus(train: Trainset): {
+  scheduleStatus: StationScheduleStatus;
+  delayMin: number;
+  statusReason?: string;
+} {
+  const rawDelay = Math.max(0, Math.round(train.delayMin ?? 0));
+  if (train.status === 'breakdown') {
+    return { scheduleStatus: 'canceled', delayMin: 0, statusReason: 'Gangguan sarana' };
+  }
+  if (train.status === 'maintenance') {
+    return { scheduleStatus: 'canceled', delayMin: 0, statusReason: 'Dalam perawatan' };
+  }
+  if (train.status === 'parked') {
+    return { scheduleStatus: 'canceled', delayMin: 0, statusReason: 'Rangkaian di depo' };
+  }
+  if (train.status === 'waiting_fuel') {
+    if (rawDelay >= STATION_FUEL_CANCEL_THRESHOLD_MIN) {
+      return { scheduleStatus: 'canceled', delayMin: 0, statusReason: 'BBM habis' };
+    }
+    return {
+      scheduleStatus: 'delay',
+      delayMin: Math.max(1, rawDelay),
+      statusReason: 'Menunggu BBM',
+    };
+  }
+  if (train.status === 'waiting_signal') {
+    return {
+      scheduleStatus: 'delay',
+      delayMin: Math.max(1, rawDelay),
+      statusReason: train.signalHoldReason === 'crossing' ? 'Tunggu silang' : 'Tunggu susul',
+    };
+  }
+  if (rawDelay >= STATION_DELAY_THRESHOLD_MIN) {
+    return {
+      scheduleStatus: 'delay',
+      delayMin: rawDelay,
+      statusReason: 'Keterlambatan lintas',
+    };
+  }
+  return { scheduleStatus: 'ontime', delayMin: 0 };
+}
+
+function circularMinuteDelta(targetMin: number, referenceMin: number): number {
+  const diff = (((targetMin - referenceMin) % 1440) + 1440) % 1440;
+  return diff > 720 ? diff - 1440 : diff;
+}
+
+/**
+ * Computes Live Upcoming Arrivals/Departures, Daily GAPEKA Schedule, and Current Departure Board
+ * (with ontime/delay/canceled status) specifically for a single station (displayed inside StationSideDrawer!).
+ */
+export function computeStationTimetable(
+  state: GameState,
+  stationId: string
+): {
+  liveEvents: StationLiveTrainEvent[];
+  scheduledEvents: StationScheduledEvent[];
+  currentDepartures: StationScheduledEvent[];
+} {
+  const station = state.stations[stationId];
+  if (!station) return { liveEvents: [], scheduledEvents: [], currentDepartures: [] };
+
+  const simMinOfDay = (((state.simTimeSec / 60) % 1440) + 1440) % 1440;
+  const reqStaff = getRequiredStaff(state);
+  const crewAdequate =
+    state.staff.masinis >= reqStaff.masinis && state.staff.kondektur >= reqStaff.kondektur;
+  const crewSpeedFactor = crewAdequate ? 1.0 : 0.78;
+
+  const liveEvents: StationLiveTrainEvent[] = [];
+
+  for (const train of Object.values(state.trainsets)) {
+    if (!train.routeId || train.status === 'parked' || train.status === 'maintenance') continue;
+    const route = state.routes[train.routeId];
+    if (!route || !route.stationIds.includes(stationId)) continue;
+
+    const orderedStations =
+      train.direction === 1 ? [...route.stationIds] : [...route.stationIds].reverse();
+    const orderedSegIds =
+      train.direction === 1 ? [...route.segmentIds] : [...route.segmentIds].reverse();
+    const targetIdx = orderedStations.indexOf(stationId);
+    if (targetIdx === -1) continue;
+
+    const orderedSegIdx =
+      train.direction === 1
+        ? train.currentSegmentIndex
+        : Math.max(0, route.segmentIds.length - 1 - train.currentSegmentIndex);
+
+    const stopSet = new Set(getRouteStopStationIds(route));
+    const isEndpoint = targetIdx === 0 || targetIdx === orderedStations.length - 1;
+    const isStop = isEndpoint || stopSet.has(stationId);
+    const originId = orderedStations[0];
+    const destId = orderedStations[orderedStations.length - 1];
+    const originCode = state.stations[originId]?.code ?? originId;
+    const destCode = state.stations[destId]?.code ?? destId;
+    const destName = state.stations[destId]?.name ?? destCode;
+    const liveStatus = evaluateTrainLiveScheduleStatus(train);
+
+    const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
+    const segSpeedKmh = (segId: string) => {
+      const seg = state.segments[segId];
+      if (!seg) return 75;
+      return Math.max(
+        30,
+        Math.min(metrics.maxSpeedKmh, seg.maxSpeedKmh) *
+          (seg.isDoubleTrack ? 1.0 : 0.86) *
+          (seg.grade === 'mountain' ? 0.88 : 1.0) *
+          crewSpeedFactor
+      );
+    };
+
+    // Case 1: Train is currently stopped AT this station waiting to depart!
+    if (train.status !== 'running' && train.lastStationId === stationId) {
+      const waitMin = Math.max(0, Math.ceil(train.timerSimSec / 60));
+      liveEvents.push({
+        trainsetId: train.id,
+        trainCode: train.code,
+        trainName: formatTrainServiceLabel(state, train),
+        routeId: route.id,
+        routeName: route.name,
+        routeColor: route.color,
+        kind: 'departing',
+        status: train.status,
+        originCode,
+        destCode,
+        destName,
+        direction: train.direction,
+        tripNo: train.currentTripNo ?? 1,
+        inMin: waitMin,
+        etaHHMM: formatMinutesWithDay(simMinOfDay + waitMin),
+        distanceKm: 0,
+        isStop: true,
+        effectiveSpeedKmh: 0,
+        scheduleStatus: liveStatus.scheduleStatus,
+        delayMin: liveStatus.delayMin,
+        statusReason: liveStatus.statusReason,
+      });
+      continue;
+    }
+
+    // Case 2: Train is ahead of or at an earlier station heading TOWARD this station
+    const startSeg = orderedSegIdx;
+    if (targetIdx > startSeg) {
+      let distKm = 0;
+      let etaMin = train.status === 'running' ? 0 : Math.ceil(train.timerSimSec / 60);
+      for (let i = startSeg; i < targetIdx && i < orderedSegIds.length; i++) {
+        const segId = orderedSegIds[i];
+        const seg = state.segments[segId];
+        const d = seg?.distanceKm ?? 25;
+        const spd = segSpeedKmh(segId);
+        if (i === startSeg && train.status === 'running') {
+          const rem = d * Math.max(0, 1 - train.segmentProgress);
+          distKm += rem;
+          etaMin += (rem / spd) * 60;
+        } else {
+          if (i > startSeg) {
+            const interStId = orderedStations[i];
+            if (stopSet.has(interStId)) {
+              const cls = state.stations[interStId]?.stationClass;
+              etaMin += cls === 'besar' ? 6 : cls === 'menengah' ? 4 : 2;
+            }
+          }
+          distKm += d;
+          etaMin += (d / spd) * 60;
+        }
+      }
+
+      const activeSegId = orderedSegIds[Math.min(startSeg, orderedSegIds.length - 1)];
+      liveEvents.push({
+        trainsetId: train.id,
+        trainCode: train.code,
+        trainName: formatTrainServiceLabel(state, train),
+        routeId: route.id,
+        routeName: route.name,
+        routeColor: route.color,
+        kind: 'arriving',
+        status: train.status,
+        originCode,
+        destCode,
+        destName,
+        direction: train.direction,
+        tripNo: train.currentTripNo ?? 1,
+        inMin: Math.max(1, Math.round(etaMin)),
+        etaHHMM: formatMinutesWithDay(simMinOfDay + etaMin),
+        distanceKm: Math.round(distKm),
+        isStop,
+        effectiveSpeedKmh: train.status === 'running' ? Math.round(segSpeedKmh(activeSegId)) : 0,
+        scheduleStatus: liveStatus.scheduleStatus,
+        delayMin: liveStatus.delayMin,
+        statusReason: liveStatus.statusReason,
+      });
+    }
+  }
+
+  liveEvents.sort((a, b) => a.inMin - b.inMin);
+
+  const liveByTrainId = new Map<string, StationLiveTrainEvent>();
+  for (const ev of liveEvents) {
+    if (!liveByTrainId.has(ev.trainsetId)) {
+      liveByTrainId.set(ev.trainsetId, ev);
+    }
+  }
+
+  // Daily GAPEKA Schedule for every route passing through this station (with sequential KA numbers & ontime/delay/canceled status)
+  const scheduledEvents: StationScheduledEvent[] = [];
+  let nextSeqKaOdd = 1;
+
+  for (const route of Object.values(state.routes)) {
+    const idxOut = route.stationIds.indexOf(stationId);
+    if (idxOut === -1) {
+      nextSeqKaOdd += computeScheduleBlocks(route, state.stations).length * 2;
+      continue;
+    }
+
+    const totalDist = Math.max(1, route.totalDistanceKm);
+    let distFromOrigin = 0;
+    for (let i = 0; i < idxOut && i < route.segmentIds.length; i++) {
+      distFromOrigin += state.segments[route.segmentIds[i]]?.distanceKm ?? 20;
+    }
+    const fracOut =
+      idxOut === 0 ? 0 : idxOut === route.stationIds.length - 1 ? 1 : distFromOrigin / totalDist;
+    const fracRet = 1 - fracOut;
+
+    const stopSet = new Set(getRouteStopStationIds(route));
+    const oneWayMin = estimateRouteOneWayMinutes(route, state.stations);
+    const routeAudit = evaluateRouteGapeka(state, route);
+    const blocks = routeAudit.blocks;
+    const dwellInfo = getScheduledStationDwellInfo(state, route, stationId, routeAudit);
+    const dynamicDwellMin = dwellInfo.totalMin;
+    const extraDwellMin = dwellInfo.crossingExtraMin + dwellInfo.overtakeExtraMin;
+
+    const origId = route.stationIds[0];
+    const destId = route.stationIds[route.stationIds.length - 1];
+    const origCode = state.stations[origId]?.code ?? origId;
+    const origName = state.stations[origId]?.name ?? origCode;
+    const destCode = state.stations[destId]?.code ?? destId;
+    const destName = state.stations[destId]?.name ?? destCode;
+
+    const routeTrains = Object.values(state.trainsets).filter((t) =>
+      getTrainAssignedRouteIds(t).includes(route.id)
+    );
+    const operationalRouteTrains = routeTrains.filter(
+      (t) => evaluateTrainLiveScheduleStatus(t).scheduleStatus !== 'canceled'
+    );
+
+    const resolveSlotStatus = (
+      direction: 1 | -1,
+      tripNo: number,
+      arrivalMin: number,
+      departureMin: number,
+      role: StationScheduledEvent['role']
+    ): {
+      trainsetId?: string;
+      scheduleStatus: StationScheduleStatus;
+      delayMin: number;
+      statusReason?: string;
+    } => {
+      if (!route.active) {
+        return { scheduleStatus: 'canceled', delayMin: 0, statusReason: 'Relasi nonaktif' };
+      }
+      if (routeTrains.length === 0) {
+        return { scheduleStatus: 'canceled', delayMin: 0, statusReason: 'Tanpa rangkaian' };
+      }
+
+      const slotKey = `${direction === 1 ? 'out' : 'ret'}_${tripNo}`;
+      const exactTrain = routeTrains.find(
+        (t) =>
+          t.routeId === route.id &&
+          (t.assignedSlotId === slotKey ||
+            (!t.assignedSlotId && t.direction === direction && (t.currentTripNo ?? 1) === tripNo))
+      );
+
+      if (exactTrain) {
+        const evalRes = evaluateTrainLiveScheduleStatus(exactTrain);
+        let scheduleStatus = evalRes.scheduleStatus;
+        let delayMin = evalRes.delayMin;
+        let statusReason = evalRes.statusReason;
+
+        if (scheduleStatus !== 'canceled' && exactTrain.direction === direction) {
+          const liveEv = liveByTrainId.get(exactTrain.id);
+          if (liveEv) {
+            const targetScheduledMin = role === 'terminus' ? arrivalMin : departureMin;
+            const liveEtaMin = simMinOfDay + liveEv.inMin;
+            const lateByMin = Math.round(circularMinuteDelta(liveEtaMin, targetScheduledMin));
+            if (lateByMin >= STATION_DELAY_THRESHOLD_MIN && lateByMin <= 360) {
+              scheduleStatus = 'delay';
+              delayMin = Math.max(delayMin, lateByMin);
+              statusReason = statusReason ?? 'Estimasi terlambat';
+            }
+          }
+        }
+
+        return {
+          trainsetId: exactTrain.id,
+          scheduleStatus,
+          delayMin,
+          statusReason,
+        };
+      }
+
+      // No trainset currently pinned to this exact slot: check if route has enough operational trainsets
+      if (operationalRouteTrains.length === 0) {
+        const broken = routeTrains.find((t) => t.status === 'breakdown');
+        if (broken) {
+          return { trainsetId: broken.id, scheduleStatus: 'canceled', delayMin: 0, statusReason: 'Gangguan sarana' };
+        }
+        const fuelCanceled = routeTrains.find(
+          (t) => t.status === 'waiting_fuel' && (t.delayMin ?? 0) >= STATION_FUEL_CANCEL_THRESHOLD_MIN
+        );
+        if (fuelCanceled) {
+          return { trainsetId: fuelCanceled.id, scheduleStatus: 'canceled', delayMin: 0, statusReason: 'BBM habis' };
+        }
+        const inMaint = routeTrains.find((t) => t.status === 'maintenance');
+        if (inMaint) {
+          return { trainsetId: inMaint.id, scheduleStatus: 'canceled', delayMin: 0, statusReason: 'Dalam perawatan' };
+        }
+        return {
+          trainsetId: routeTrains[0].id,
+          scheduleStatus: 'canceled',
+          delayMin: 0,
+          statusReason: 'Rangkaian di depo',
+        };
+      }
+
+      const fallbackTrain =
+        routeTrains.find(
+          (t) => t.dispatchMode === 'pinned_slot' && t.pinnedSlotIds?.includes(slotKey)
+        ) ??
+        operationalRouteTrains.find((t) => t.routeId === route.id && t.direction === direction) ??
+        operationalRouteTrains.find((t) => t.routeId === route.id) ??
+        operationalRouteTrains[0] ??
+        routeTrains[0];
+
+      // If fleet count is below minRequiredTrainsets and this departure is imminent ([-15m..+90m])
+      // with ALL operational trainsets busy on other legs/directions, mark this uncovered departure as CANCELED!
+      if (operationalRouteTrains.length < routeAudit.minRequiredTrainsets && role !== 'terminus') {
+        const depDeltaMin = circularMinuteDelta(departureMin, simMinOfDay);
+        if (depDeltaMin >= -15 && depDeltaMin <= 90) {
+          const canAnyCover = operationalRouteTrains.some((t) => {
+            const liveEv = liveByTrainId.get(t.id);
+            if (liveEv && liveEv.direction === direction && liveEv.inMin <= Math.max(90, depDeltaMin + 60)) {
+              return true;
+            }
+            return t.routeId === route.id && t.direction === direction && t.lastStationId === stationId;
+          });
+          if (!canAnyCover) {
+            return {
+              trainsetId: fallbackTrain?.id,
+              scheduleStatus: 'canceled',
+              delayMin: 0,
+              statusReason: 'Armada kurang',
+            };
+          }
+        }
+      }
+
+      return { trainsetId: fallbackTrain?.id, scheduleStatus: 'ontime', delayMin: 0 };
+    };
+
+    for (const b of blocks) {
+      const kaOdd = nextSeqKaOdd;
+      const kaEven = nextSeqKaOdd + 1;
+      nextSeqKaOdd += 2;
+
+      // Outbound (direction = 1)
+      const isOutOrig = idxOut === 0;
+      const isOutTerm = idxOut === route.stationIds.length - 1;
+      const isOutStop = isOutOrig || isOutTerm || stopSet.has(stationId);
+      const outTime = b.outboundStartMin + fracOut * oneWayMin;
+      const outDwell = isOutOrig || isOutTerm ? 0 : dynamicDwellMin;
+      const outArrMin = Math.round(outTime);
+      const outDepMin = Math.round(outTime + outDwell);
+      const outRole: StationScheduledEvent['role'] = isOutOrig
+        ? 'origin'
+        : isOutTerm
+          ? 'terminus'
+          : isOutStop
+            ? 'stop'
+            : 'pass';
+      const outStatus = resolveSlotStatus(1, b.tripNo, outArrMin, outDepMin, outRole);
+
+      scheduledEvents.push({
+        id: `${route.id}_out_${b.tripNo}`,
+        routeId: route.id,
+        routeName: route.name,
+        routeColor: route.color,
+        tripNo: b.tripNo,
+        trainNumber: String(kaOdd),
+        trainNumberLabel: `KA ${kaOdd}`,
+        direction: 1,
+        originCode: origCode,
+        originName: origName,
+        destCode,
+        destName,
+        arrivalMin: outArrMin,
+        arrivalHHMM: formatMinutesWithDay(outArrMin),
+        departureMin: outDepMin,
+        departureHHMM: formatMinutesWithDay(outDepMin),
+        estimatedArrivalHHMM: formatMinutesWithDay(outArrMin + outStatus.delayMin),
+        estimatedDepartureHHMM: formatMinutesWithDay(outDepMin + outStatus.delayMin),
+        dwellMin: outDwell,
+        dwellExtraMin: !isOutOrig && !isOutTerm && extraDwellMin > 0 ? extraDwellMin : undefined,
+        dwellReason: !isOutOrig && !isOutTerm ? dwellInfo.reason ?? undefined : undefined,
+        isStop: isOutStop,
+        role: outRole,
+        trainsetId: outStatus.trainsetId,
+        scheduleStatus: outStatus.scheduleStatus,
+        delayMin: outStatus.delayMin,
+        statusReason: outStatus.statusReason,
+      });
+
+      // Return (direction = -1)
+      const isRetOrig = isOutTerm;
+      const isRetTerm = isOutOrig;
+      const isRetStop = isRetOrig || isRetTerm || stopSet.has(stationId);
+      const retTime = b.returnStartMin + fracRet * oneWayMin;
+      const retDwell = isRetOrig || isRetTerm ? 0 : dynamicDwellMin;
+      const retArrMin = Math.round(retTime);
+      const retDepMin = Math.round(retTime + retDwell);
+      const retRole: StationScheduledEvent['role'] = isRetOrig
+        ? 'origin'
+        : isRetTerm
+          ? 'terminus'
+          : isRetStop
+            ? 'stop'
+            : 'pass';
+      const retStatus = resolveSlotStatus(-1, b.tripNo, retArrMin, retDepMin, retRole);
+
+      scheduledEvents.push({
+        id: `${route.id}_ret_${b.tripNo}`,
+        routeId: route.id,
+        routeName: route.name,
+        routeColor: route.color,
+        tripNo: b.tripNo,
+        trainNumber: String(kaEven),
+        trainNumberLabel: `KA ${kaEven}`,
+        direction: -1,
+        originCode: destCode,
+        originName: destName,
+        destCode: origCode,
+        destName: origName,
+        arrivalMin: retArrMin,
+        arrivalHHMM: formatMinutesWithDay(retArrMin),
+        departureMin: retDepMin,
+        departureHHMM: formatMinutesWithDay(retDepMin),
+        estimatedArrivalHHMM: formatMinutesWithDay(retArrMin + retStatus.delayMin),
+        estimatedDepartureHHMM: formatMinutesWithDay(retDepMin + retStatus.delayMin),
+        dwellMin: retDwell,
+        dwellExtraMin: !isRetOrig && !isRetTerm && extraDwellMin > 0 ? extraDwellMin : undefined,
+        dwellReason: !isRetOrig && !isRetTerm ? dwellInfo.reason ?? undefined : undefined,
+        isStop: isRetStop,
+        role: retRole,
+        trainsetId: retStatus.trainsetId,
+        scheduleStatus: retStatus.scheduleStatus,
+        delayMin: retStatus.delayMin,
+        statusReason: retStatus.statusReason,
+      });
+    }
+  }
+
+  scheduledEvents.sort((a, b) => (a.arrivalMin % 1440) - (b.arrivalMin % 1440));
+
+  // Current Departure Board: upcoming passenger departures relative to live clock (including active delayed trains!)
+  const departureHorizonOffset = (ev: StationScheduledEvent): number => {
+    const liveEv = ev.trainsetId ? liveByTrainId.get(ev.trainsetId) : undefined;
+    if (liveEv && liveEv.kind === 'departing') {
+      return liveEv.inMin;
+    }
+    if (ev.scheduleStatus === 'delay') {
+      const estDiff = circularMinuteDelta(ev.departureMin + ev.delayMin, simMinOfDay);
+      if (estDiff >= -10 && estDiff <= 360) {
+        return Math.max(-5, estDiff);
+      }
+    }
+    const windowStart = (((simMinOfDay - 10) % 1440) + 1440) % 1440;
+    const depMod = ((ev.departureMin % 1440) + 1440) % 1440;
+    return ((((depMod - windowStart) % 1440) + 1440) % 1440) - 10;
+  };
+
+  const currentDepartures = scheduledEvents
+    .filter((ev) => ev.isStop && ev.role !== 'terminus')
+    .sort((a, b) => departureHorizonOffset(a) - departureHorizonOffset(b));
+
+  return { liveEvents, scheduledEvents, currentDepartures };
+}
+
+function addNews(
+  log: NewsLogItem[],
+  simTimeSec: number,
+  title: string,
+  detail: string,
+  severity: NewsLogItem['severity']
+): NewsLogItem[] {
+  const item: NewsLogItem = {
+    id: `news_${Math.floor(simTimeSec)}_${log.length}`,
+    simTimeSec,
+    title,
+    detail,
+    severity,
+  };
+  return [item, ...log].slice(0, 35);
+}
+
+function addReputationEvent(
+  log: ReputationEvent[] | undefined,
+  simTimeSec: number,
+  delta: number,
+  reason: string,
+  category: ReputationEvent['category']
+): ReputationEvent[] {
+  const rounded = Number(delta.toFixed(2));
+  if (rounded === 0) return log ?? [];
+  const item: ReputationEvent = {
+    id: `rep_${Math.floor(simTimeSec)}_${(log?.length ?? 0)}_${Math.round(Math.abs(rounded * 100))}`,
+    simTimeSec,
+    delta: rounded,
+    reason,
+    category,
+  };
+  return [item, ...(log ?? [])].slice(0, 28);
+}
+
+export interface ReputationFactorItem {
+  id: string;
+  title: string;
+  detail: string;
+  impact: 'positive' | 'negative' | 'neutral';
+  deltaHint: string;
+  category: ReputationEvent['category'];
+}
+
+export interface ReputationScorecard {
+  score: number;
+  stars: number;
+  ratingLabel: string;
+  demandMultiplier: number;
+  fareBonusPct: number;
+  estimatedDailyDelta: number;
+  factors: ReputationFactorItem[];
+  recentEvents: ReputationEvent[];
+}
+
+/**
+ * Evaluates all live positive & negative factors driving company reputation (0..100 / 0..5.0 ★),
+ * surfaced transparently when clicking the Star/OTP pill in TopBar.
+ */
+export function evaluateReputationFactors(state: GameState): ReputationScorecard {
+  const score = Math.max(0, Math.min(100, Number(state.reputation.toFixed(1))));
+  const stars = Number((score / 20).toFixed(1));
+  const ratingLabel =
+    score >= 88
+      ? 'Bintang 5 — Operator Prima'
+      : score >= 74
+        ? 'Terpercaya & Favorit Penumpang'
+        : score >= 55
+          ? 'Cukup Baik — Masih Bisa Ditingkatkan'
+          : score >= 35
+            ? 'Perlu Perbaikan Layanan'
+            : 'Krisis Kepercayaan Penumpang';
+
+  const demandMultiplier = Number((0.5 + 0.5 * (score / 100)).toFixed(2));
+  const fareBonusPct = Math.round((score / 100) * 12);
+
+  const factors: ReputationFactorItem[] = [];
+  let estimatedDailyDelta = 0;
+
+  // 1. OTP & Punctuality
+  if (state.otpPercent >= 90) {
+    estimatedDailyDelta += 1.2;
+    factors.push({
+      id: 'otp',
+      title: `Ketepatan Waktu Prima (OTP ${Math.round(state.otpPercent)}%)`,
+      detail: 'Kereta konsisten tepat waktu sesuai GAPEKA — meningkatkan kepercayaan penumpang setiap hari.',
+      impact: 'positive',
+      deltaHint: '+1,2 / hari',
+      category: 'otp',
+    });
+  } else if (state.otpPercent < 75) {
+    estimatedDailyDelta -= 1.8;
+    factors.push({
+      id: 'otp',
+      title: `Keterlambatan Tinggi (OTP ${Math.round(state.otpPercent)}%)`,
+      detail: 'Banyak antrean silang jalur tunggal, jeda langsir sempit, atau gangguan — menurunkan reputasi.',
+      impact: 'negative',
+      deltaHint: '-1,8 / hari',
+      category: 'otp',
+    });
+  } else {
+    factors.push({
+      id: 'otp',
+      title: `Ketepatan Waktu Standar (OTP ${Math.round(state.otpPercent)}%)`,
+      detail: 'Dorong OTP ke ≥90% (upgrade Jalur Ganda & jaga jeda langsir ≥25m) untuk bonus reputasi harian.',
+      impact: 'neutral',
+      deltaHint: '0,0 / hari',
+      category: 'otp',
+    });
+  }
+
+  // 2. Crew Morale & Staffing
+  const req = getRequiredStaff(state);
+  const understaffed =
+    state.staff.masinis < req.masinis ||
+    state.staff.kondektur < req.kondektur ||
+    state.staff.teknisi < req.teknisi;
+  if (!understaffed && state.staff.morale >= 80) {
+    estimatedDailyDelta += 0.8;
+    factors.push({
+      id: 'crew',
+      title: `Pelayanan Kru Ramah (Moral ${state.staff.morale}%)`,
+      detail: 'Kuota masinis, kondektur, & teknisi terpenuhi dengan moral tinggi.',
+      impact: 'positive',
+      deltaHint: '+0,8 / hari',
+      category: 'crew',
+    });
+  } else if (understaffed || state.staff.morale < 55) {
+    estimatedDailyDelta -= 1.2;
+    factors.push({
+      id: 'crew',
+      title: understaffed ? 'Kekurangan Kru Operasional' : `Moral Kru Rendah (${state.staff.morale}%)`,
+      detail: 'Rekrut kru sesuai kuota atau naikkan skala gaji/pelatihan di menu SDM.',
+      impact: 'negative',
+      deltaHint: '-1,2 / hari',
+      category: 'crew',
+    });
+  } else {
+    factors.push({
+      id: 'crew',
+      title: `Kinerja Kru Stabil (Moral ${state.staff.morale}%)`,
+      detail: 'Naikkan moral kru ≥80% agar pelanggan memberi ulasan pelayanan bintang 5.',
+      impact: 'neutral',
+      deltaHint: '0,0 / hari',
+      category: 'crew',
+    });
+  }
+
+  // 3. Fleet Condition, AC Power & Cabin Amenities (Dining M1 / Luxury)
+  const activeTrains = Object.values(state.trainsets).filter((t) => t.routeId !== null);
+  const brokenTrains = activeTrains.filter((t) => t.status === 'breakdown');
+  const dryFuelTrains = activeTrains.filter((t) => t.status === 'waiting_fuel');
+  const poorConditionTrains = activeTrains.filter((t) => t.condition < 50);
+  const powerDeficitTrains = activeTrains.filter(
+    (t) => computeConsistMetrics(t.locoSpecId, t.carriageSpecIds).netPowerKw < 0
+  );
+  const diningTrains = activeTrains.filter(
+    (t) => computeConsistMetrics(t.locoSpecId, t.carriageSpecIds).hasDining
+  );
+  const avgCondition =
+    activeTrains.length > 0
+      ? Math.round(activeTrains.reduce((s, t) => s + t.condition, 0) / activeTrains.length)
+      : 100;
+
+  if (brokenTrains.length > 0 || dryFuelTrains.length > 0) {
+    estimatedDailyDelta -= brokenTrains.length * 3 + dryFuelTrains.length * 1.5;
+    factors.push({
+      id: 'incidents',
+      title: `Gangguan Aktif (${brokenTrains.length} Mogok, ${dryFuelTrains.length} BBM Habis)`,
+      detail: 'Segera perbaiki kereta mogok & isi tangki solar depo agar reputasi tidak terus merosot!',
+      impact: 'negative',
+      deltaHint: `-${(brokenTrains.length * 3 + dryFuelTrains.length * 1.5).toFixed(1)} insiden`,
+      category: 'incident',
+    });
+  }
+
+  if (activeTrains.length > 0) {
+    if (poorConditionTrains.length > 0) {
+      estimatedDailyDelta -= 1.0;
+      factors.push({
+        id: 'condition',
+        title: `${poorConditionTrains.length} Armada Kondisi Buruk (<50%)`,
+        detail: 'Kirim armada ke Bengkel Servis Depo sebelum mogok di tengah lintas.',
+        impact: 'negative',
+        deltaHint: '-1,0 / hari',
+        category: 'service',
+      });
+    } else if (avgCondition >= 85) {
+      estimatedDailyDelta += 0.6;
+      factors.push({
+        id: 'condition',
+        title: `Armada Terawat & Bersih (Rata-rata ${avgCondition}%)`,
+        detail: 'Kereta dalam kondisi prima meningkatkan kenyamanan perjalanan penumpang.',
+        impact: 'positive',
+        deltaHint: '+0,6 / hari',
+        category: 'service',
+      });
+    }
+
+    if (powerDeficitTrains.length > 0) {
+      estimatedDailyDelta -= 0.8;
+      factors.push({
+        id: 'ac_power',
+        title: `${powerDeficitTrains.length} Rangkaian Defisit Listrik AC`,
+        detail: 'Tambahkan Kereta Pembangkit (P) agar AC & penerangan kabin tidak padam.',
+        impact: 'negative',
+        deltaHint: '-0,8 / hari',
+        category: 'service',
+      });
+    }
+
+    if (diningTrains.length > 0) {
+      estimatedDailyDelta += 0.4;
+      factors.push({
+        id: 'dining',
+        title: `Layanan Restorasi Kereta Makan (${diningTrains.length} KA)`,
+        detail: 'Keberadaan Kereta Makan M1 memberi nilai tambah kepuasan penumpang setiap perjalanan.',
+        impact: 'positive',
+        deltaHint: '+0,25 / trip',
+        category: 'service',
+      });
+    }
+  }
+
+  // 4. Fare Fairness & Overcrowding across active routes
+  const activeRoutes = Object.values(state.routes).filter((r) => r.active);
+  const crowdedRoutes = activeRoutes.filter((r) => (r.lastLoadFactorPct ?? 0) > 105);
+  const overpricedRoutes = activeRoutes.filter(
+    (r) => r.lastLoadFactorPct !== undefined && r.lastLoadFactorPct > 0 && r.lastLoadFactorPct < 22
+  );
+  if (crowdedRoutes.length > 0) {
+    estimatedDailyDelta -= 0.7;
+    factors.push({
+      id: 'crowd',
+      title: `Kabin Sesak / Overcrowding (${crowdedRoutes.length} Relasi)`,
+      detail: 'Okupansi >105% memicu keluhan penumpang — tambah gerbong atau naikkan tarif sedikit.',
+      impact: 'negative',
+      deltaHint: '-0,35 / leg',
+      category: 'fare',
+    });
+  } else if (overpricedRoutes.length > 0) {
+    estimatedDailyDelta -= 0.5;
+    factors.push({
+      id: 'overpriced',
+      title: `Tarif Terlalu Mahal (${overpricedRoutes.length} Relasi Sepi)`,
+      detail: 'Okupansi <22% menandakan penumpang mengeluhkan harga tiket — gunakan "Tarif Ideal" di menu Rute.',
+      impact: 'negative',
+      deltaHint: '-0,5 / hari',
+      category: 'fare',
+    });
+  } else if (activeRoutes.length > 0) {
+    factors.push({
+      id: 'fare_ok',
+      title: 'Kewajaran Tarif & Kepadatan Terjaga',
+      detail: 'Tidak ada relasi yang terlalu sesak atau ditinggal penumpang karena kemahalan.',
+      impact: 'positive',
+      deltaHint: 'Stabil',
+      category: 'fare',
+    });
+  }
+
+  return {
+    score,
+    stars,
+    ratingLabel,
+    demandMultiplier,
+    fareBonusPct,
+    estimatedDailyDelta: Number(estimatedDailyDelta.toFixed(1)),
+    factors,
+    recentEvents: state.reputationLog ?? [],
+  };
+}
+
+export function createNewGame(
+  company: CompanyProfile,
+  nowRealMs = Date.now(),
+  seed = 123456
+): GameState {
+  const stations: Record<string, Station> = {};
+  for (const s of INITIAL_STATIONS) {
+    stations[s.id] = { ...s };
+  }
+  const segments: Record<string, TrackSegment> = {};
+  for (const seg of INITIAL_SEGMENTS) {
+    segments[seg.id] = { ...seg };
+  }
+  const psoContracts: GameState['psoContracts'] = {};
+  for (const c of INITIAL_PSO_CONTRACTS) {
+    psoContracts[c.id] = { ...c };
+  }
+
+  const isWest = company.startingHub === 'west';
+  const starterSegmentIds = isWest
+    ? [
+        'SEG_JAKK_MGB',
+        'SEG_MGB_JUA',
+        'SEG_JUA_GMR',
+        'SEG_GMR_GDD',
+        'SEG_GDD_CKI',
+        'SEG_CKI_MRI',
+        'SEG_JAKK_KPB',
+        'SEG_KPB_RJW',
+        'SEG_RJW_KMO',
+        'SEG_KMO_PSE',
+        'SEG_PSE_JNG',
+        'SEG_JAKK_DU',
+        'SEG_DU_THB',
+        'SEG_THB_SUD',
+        'SEG_SUD_MRI',
+        'SEG_MRI_JNG',
+        'SEG_JNG_KLD',
+        'SEG_KLD_CUK',
+        'SEG_CUK_KRJ',
+        'SEG_KRJ_BKS',
+        'SEG_BKS_TB',
+        'SEG_TB_CIT',
+        'SEG_CIT_CKR',
+        'SEG_CKR_LMB',
+        'SEG_LMB_KDH',
+        'SEG_KDH_KRW',
+        'SEG_KRW_KLI',
+        'SEG_KLI_KOS',
+        'SEG_KOS_DWN',
+        'SEG_DWN_CKP',
+        'SEG_CKP_CBR',
+        'SEG_CBR_PWK',
+        'SEG_PWK_CA',
+        'SEG_CA_SUT',
+        'SEG_SUT_PLR',
+        'SEG_PLR_RH',
+        'SEG_RH_SKT',
+        'SEG_SKT_CLE',
+        'SEG_CLE_PDL',
+        'SEG_PDL_GK',
+        'SEG_GK_CMI',
+        'SEG_CMI_CMD',
+        'SEG_CMD_BD',
+        'SEG_BD_KAC',
+        'SEG_KAC_GDB',
+        'SEG_GDB_CMK',
+        'SEG_CMK_RCK',
+        'SEG_RCK_HRP',
+        'SEG_HRP_CCL',
+      ]
+    : [
+        'SEG_WO_SGU',
+        'SEG_WO_WR',
+        'SEG_WR_GDG',
+        'SEG_GDG_SDA',
+        'SEG_SDA_TGA',
+        'SEG_TGA_PR',
+        'SEG_PR_BG',
+        'SEG_BG_SKJ',
+        'SEG_SKJ_SN',
+        'SEG_SN_LW',
+        'SEG_LW_SGS',
+        'SEG_SGS_BMG',
+        'SEG_BMG_ML',
+      ];
+
+  for (const segId of starterSegmentIds) {
+    const seg = segments[segId];
+    if (seg) {
+      seg.unlocked = true;
+      if (stations[seg.fromId]) stations[seg.fromId].unlocked = true;
+      if (stations[seg.toId]) stations[seg.toId].unlocked = true;
+    }
+  }
+
+  const simStartSec = 6 * 3600 + 30 * 60; // Day 1, 06:30 WIB (morning peak!)
+
+  const initialState: GameState = {
+    version: 2,
+    initialized: true,
+    company,
+    simTimeSec: simStartSec,
+    lastSavedRealMs: nowRealMs,
+    cash: 48_000_000_000, // Rp 48 Miliar modal konsesi awal (cukup bangun 4+ rangkaian awal + BBM + ekspansi!)
+    reputation: 58, // ~2.9 stars
+    otpPercent: 92,
+    stations,
+    segments,
+    trainsets: {}, // Mulai dari 0 armada — pemain merakit & memberangkatkan sendiri lewat skenario!
+    depotInventory: { locomotives: {}, carriages: {} },
+    routes: {}, // Mulai dari 0 relasi — pemain membuat relasi & tarif sendiri!
+    fuel: {
+      currentLiters: 1_200, // Tangki hampir kosong -> mendorong skenario isi solar depo!
+      maxCapacityLiters: 60_000, // Kapasitas besar agar bisa menopang hingga 8 armada awal!
+      tankLevel: 1,
+      marketPricePerLiter: 11_400,
+      priceHistory: [12_400, 12_100, 11_750, 11_400],
+      pricePhase: 1.4,
+      serviceSlots: 3,
+      serviceSlotLevel: 1,
+    },
+    staff: {
+      masinis: 10,
+      kondektur: 10,
+      teknisi: 10,
+      stasiun: 12,
+      salaryMultiplier: 1.0,
+      trainingLevel: 1,
+      morale: 84,
+    },
+    psoContracts,
+    claimedMilestones: {},
+    finance: {
+      todayTicketRevenue: 0,
+      todayDiningRevenue: 0,
+      todayPsoRevenue: 0,
+      todayFuelSpend: 0,
+      todayStaffCost: 0,
+      todayTrackAccessCost: 0,
+      todayMaintenanceCost: 0,
+      lifetimeRevenue: 0,
+      lifetimePassengers: 0,
+      dailyHistory: [],
+      intradayHistory: [],
+    },
+    newsLog: [
+      {
+        id: 'news_init',
+        simTimeSec: simStartSec,
+        title: `Konsesi Lintas Diterbitkan untuk ${company.name}`,
+        detail: `Izin koridor ${isWest ? 'Gambir – Bandung' : 'Surabaya – Malang'} aktif. Ikuti arahan Pak Wibowo, Pak Hendra & Rania untuk keberangkatan perdana.`,
+        severity: 'good',
+      },
+    ],
+    totalTripsCompleted: 0,
+    reactivatedLinesCount: 0,
+    fuelPurchasesCount: 0,
+    lastDailySettlementDay: 1,
+    gapekaSyncedVersion: 2,
+    rngState: seed,
+    tutorialStep: 1,
+    activeStoryBeat: null,
+    seenStoryBeats: {},
+    activeScenarioId: null,
+    seenScenarios: {},
+    lastScenarioTriggerSec: 0,
+  };
+
+  return {
+    ...initialState,
+    staff: syncStaffQuotaToNeeds(initialState),
+  };
+}
+
+/**
+ * Automatically grows crew quota (Masinis, Kondektur, Teknisi, Petugas Stasiun)
+ * so operational staffing scales seamlessly as fleet and unlocked corridors grow.
+ */
+export function syncStaffQuotaToNeeds(state: GameState): GameState['staff'] {
+  const req = getRequiredStaff(state);
+  return {
+    ...state.staff,
+    masinis: Math.max(state.staff.masinis, req.masinis),
+    kondektur: Math.max(state.staff.kondektur, req.kondektur),
+    teknisi: Math.max(state.staff.teknisi, req.teknisi),
+    stasiun: Math.max(state.staff.stasiun, req.stasiun),
+  };
+}
+
+export function findShortestUnlockedPath(
+  state: GameState,
+  fromId: string,
+  toId: string
+): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
+  if (fromId === toId) return null;
+  if (!state.stations[fromId]?.unlocked || !state.stations[toId]?.unlocked) return null;
+
+  const adj: Record<string, Array<{ next: string; segId: string; dist: number }>> = {};
+  for (const seg of Object.values(state.segments)) {
+    if (!seg.unlocked) continue;
+    (adj[seg.fromId] ??= []).push({ next: seg.toId, segId: seg.id, dist: seg.distanceKm });
+    (adj[seg.toId] ??= []).push({ next: seg.fromId, segId: seg.id, dist: seg.distanceKm });
+  }
+
+  const distMap: Record<string, number> = { [fromId]: 0 };
+  const prev: Record<string, { station: string; segId: string }> = {};
+  const visited = new Set<string>();
+
+  while (true) {
+    let curr: string | null = null;
+    let best = Infinity;
+    for (const [node, d] of Object.entries(distMap)) {
+      if (!visited.has(node) && d < best) {
+        best = d;
+        curr = node;
+      }
+    }
+    if (!curr) break;
+    if (curr === toId) break;
+    visited.add(curr);
+
+    for (const edge of adj[curr] ?? []) {
+      const nd = best + edge.dist;
+      if (nd < (distMap[edge.next] ?? Infinity)) {
+        distMap[edge.next] = nd;
+        prev[edge.next] = { station: curr, segId: edge.segId };
+      }
+    }
+  }
+
+  if (distMap[toId] === undefined) return null;
+
+  const stationIds: string[] = [toId];
+  const segmentIds: string[] = [];
+  let walk = toId;
+  while (walk !== fromId) {
+    const p = prev[walk];
+    if (!p) return null;
+    segmentIds.push(p.segId);
+    stationIds.push(p.station);
+    walk = p.station;
+  }
+
+  stationIds.reverse();
+  segmentIds.reverse();
+  return { stationIds, segmentIds, distanceKm: distMap[toId] };
+}
+
+/**
+ * Finds an unlocked corridor path from `fromId` to `toId`, optionally routing through `viaId`
+ * (allowing creative Pantura vs Selatan / regional loop schemes!).
+ */
+export function findPathViaStation(
+  state: GameState,
+  fromId: string,
+  viaId: string | undefined,
+  toId: string
+): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
+  if (!viaId || viaId === fromId || viaId === toId) {
+    return findShortestUnlockedPath(state, fromId, toId);
+  }
+  const legA = findShortestUnlockedPath(state, fromId, viaId);
+  const legB = findShortestUnlockedPath(state, viaId, toId);
+  if (!legA || !legB) return null;
+
+  // Reject backtracking over identical segments
+  const used = new Set(legA.segmentIds);
+  for (const s of legB.segmentIds) {
+    if (used.has(s)) return null;
+  }
+
+  return {
+    stationIds: [...legA.stationIds, ...legB.stationIds.slice(1)],
+    segmentIds: [...legA.segmentIds, ...legB.segmentIds],
+    distanceKm: legA.distanceKm + legB.distanceKm,
+  };
+}
+
+export interface StationCorridorSupplyDemand {
+  stationId: string;
+  code: string;
+  name: string;
+  stationClass: Station['stationClass'];
+  isEndpoint: boolean;
+  dailyDemandPax: number;
+  existingSupplyPax: number;
+  unmetDemandPax: number;
+  economyDemand: number;
+  executiveDemand: number;
+  luxuryDemand: number;
+}
+
+export interface CorridorClassSupplyDemand {
+  economy: number;
+  executive: number;
+  luxury: number;
+}
+
+export interface CorridorSupplyDemandAnalysis {
+  dailyDemandPax: number;
+  existingDailySupplyPax: number;
+  unmetDailyDemandPax: number;
+  supplyCoveragePct: number;
+  demandStatus: 'deficit' | 'potential' | 'balanced' | 'oversupply';
+  demandStatusLabel: string;
+  dailyDemandByClass: CorridorClassSupplyDemand;
+  existingSupplyByClass: CorridorClassSupplyDemand;
+  unmetByClass: CorridorClassSupplyDemand;
+  dominantClassLabel: string;
+  stationBreakdown: StationCorridorSupplyDemand[];
+}
+
+export interface RouteEfficiencyAnalysis {
+  grade: 'A+' | 'A' | 'B' | 'C';
+  score: number;
+  avgSpeedKmh: number;
+  oneWayMin: number;
+  doubleTrackPct: number;
+  singleTrackCount: number;
+  mountainSegments: number;
+  totalCorridorDemand: number;
+  recommendedTrainsetsFor2PP: number;
+  estimatedNetProfitPerPP: number;
+  supplyDemand: CorridorSupplyDemandAnalysis;
+  corridorTag: string;
+  tip: string;
+}
+
+/**
+ * Computes passenger Supply & Demand across ALL traversed stations of a corridor or route:
+ * - Demand: aggregates class-segmented daily passenger demand across every traversed station
+ *   (endpoints carry primary corridor pull; intermediate stations add boarding/alighting turnover).
+ * - Supply: sums live daily seat capacity supplied by all existing active routes & trainsets
+ *   stopping at overlapping stations along this corridor, broken down by Economy / Executive / Luxury.
+ */
+export function evaluateCorridorSupplyDemand(
+  state: GameState,
+  stationIds: string[],
+  stopStationIds?: string[]
+): CorridorSupplyDemandAnalysis {
+  const activeIds =
+    stopStationIds && stopStationIds.length >= 2 ? stopStationIds : stationIds;
+  const activeSet = new Set(activeIds);
+  const origId = activeIds[0];
+  const destId = activeIds[activeIds.length - 1];
+
+  // 1. Compute per-station corridor demand for every station traversed
+  const stationDemandMeta = new Map<
+    string,
+    {
+      st: Station;
+      isEndpoint: boolean;
+      demand: number;
+      eco: number;
+      exec: number;
+      lux: number;
+    }
+  >();
+
+  const repEco = getReputationDemandMultiplier(state.reputation, 'economy');
+  const repExec = getReputationDemandMultiplier(state.reputation, 'executive');
+  const repLux = getReputationDemandMultiplier(state.reputation, 'luxury');
+
+  for (const sid of activeIds) {
+    const st = state.stations[sid];
+    if (!st) continue;
+    const isEndpoint = sid === origId || sid === destId;
+    const captureWeight = isEndpoint
+      ? 0.22
+      : st.stationClass === 'besar'
+        ? 0.14
+        : st.stationClass === 'menengah'
+          ? 0.12
+          : 0.1;
+    const byCls = getStationDailyDemandByClass(st);
+    const eco = Math.max(10, Math.round(byCls.economy * captureWeight * repEco));
+    const exec = Math.max(2, Math.round(byCls.executive * captureWeight * repExec));
+    const lux = Math.max(0, Math.round(byCls.luxury * captureWeight * repLux));
+    stationDemandMeta.set(sid, {
+      st,
+      isEndpoint,
+      demand: eco + exec + lux,
+      eco,
+      exec,
+      lux,
+    });
+  }
+
+  // 2. Accumulate existing daily seat supply at each traversed station from all active routes & trainsets
+  const supplyByStation = new Map<string, { eco: number; exec: number; lux: number }>();
+  for (const sid of activeIds) {
+    supplyByStation.set(sid, { eco: 0, exec: 0, lux: 0 });
+  }
+
+  for (const existingRoute of Object.values(state.routes)) {
+    if (!existingRoute.active) continue;
+    const rStops = getRouteStopStationIds(existingRoute);
+    const overlappingStops = rStops.filter((sid) => activeSet.has(sid));
+    if (overlappingStops.length === 0) continue;
+
+    const assignedTrains = Object.values(state.trainsets).filter(
+      (t) =>
+        getTrainAssignedRouteIds(t).includes(existingRoute.id) &&
+        t.status !== 'parked'
+    );
+    if (assignedTrains.length === 0) continue;
+
+    // Average consist seats per departure by class
+    let ecoSeatsSum = 0;
+    let execSeatsSum = 0;
+    let luxSeatsSum = 0;
+    for (const tr of assignedTrains) {
+      const m = computeConsistMetrics(tr.locoSpecId, tr.carriageSpecIds);
+      ecoSeatsSum += m.economySeats;
+      execSeatsSum += m.executiveSeats;
+      luxSeatsSum += m.luxurySeats;
+    }
+    const avgEco = ecoSeatsSum / assignedTrains.length;
+    const avgExec = execSeatsSum / assignedTrains.length;
+    const avgLux = luxSeatsSum / assignedTrains.length;
+
+    const scheduledDepartures = computeScheduleBlocks(existingRoute, state.stations).length * 2;
+    const rOneWayMin = estimateRouteOneWayMinutes(existingRoute, state.stations);
+    const maxDepsPerTrain = Math.max(2, Math.floor(1260 / Math.max(45, rOneWayMin + 25)));
+    const effectiveDepartures = Math.min(
+      scheduledDepartures,
+      assignedTrains.length * maxDepsPerTrain
+    );
+
+    // Seat turnover factor along intermediate stops (1.0 for 2-stop express, up to 1.45 for multi-stop)
+    const turnoverFactor = rStops.length <= 2 ? 1.0 : Math.min(1.45, 1.0 + (rStops.length - 2) * 0.06);
+    const totalRouteEco = effectiveDepartures * avgEco * turnoverFactor;
+    const totalRouteExec = effectiveDepartures * avgExec * turnoverFactor;
+    const totalRouteLux = effectiveDepartures * avgLux * turnoverFactor;
+
+    // Apportion route supply across its stopping stations weighted by station demand & endpoint status
+    const rOrig = rStops[0];
+    const rDest = rStops[rStops.length - 1];
+    let totalWeight = 0;
+    const weights = new Map<string, number>();
+    for (const sid of rStops) {
+      const st = state.stations[sid];
+      const base = st?.dailyDemand ?? 3000;
+      const w = base * (sid === rOrig || sid === rDest ? 1.35 : 0.75);
+      weights.set(sid, w);
+      totalWeight += w;
+    }
+    if (totalWeight <= 0) continue;
+
+    // Weight overlapping stations stronger when route serves >= 2 overlapping stations (same corridor flow)
+    const corridorRelevance = overlappingStops.length >= 2 ? 1.0 : 0.45;
+    for (const sid of overlappingStops) {
+      const share = ((weights.get(sid) ?? 0) / totalWeight) * corridorRelevance;
+      const cur = supplyByStation.get(sid)!;
+      cur.eco += totalRouteEco * share;
+      cur.exec += totalRouteExec * share;
+      cur.lux += totalRouteLux * share;
+    }
+  }
+
+  // 3. Build full corridor & per-station Supply vs Demand metrics
+  let dailyEco = 0;
+  let dailyExec = 0;
+  let dailyLux = 0;
+  let supplyEco = 0;
+  let supplyExec = 0;
+  let supplyLux = 0;
+  const stationBreakdown: StationCorridorSupplyDemand[] = [];
+
+  for (const sid of activeIds) {
+    const dm = stationDemandMeta.get(sid);
+    if (!dm) continue;
+    const sp = supplyByStation.get(sid) ?? { eco: 0, exec: 0, lux: 0 };
+    const stSupplyEco = Math.round(sp.eco);
+    const stSupplyExec = Math.round(sp.exec);
+    const stSupplyLux = Math.round(sp.lux);
+    const stSupplyTotal = stSupplyEco + stSupplyExec + stSupplyLux;
+
+    dailyEco += dm.eco;
+    dailyExec += dm.exec;
+    dailyLux += dm.lux;
+    supplyEco += stSupplyEco;
+    supplyExec += stSupplyExec;
+    supplyLux += stSupplyLux;
+
+    stationBreakdown.push({
+      stationId: sid,
+      code: dm.st.code,
+      name: dm.st.name,
+      stationClass: dm.st.stationClass,
+      isEndpoint: dm.isEndpoint,
+      dailyDemandPax: dm.demand,
+      existingSupplyPax: stSupplyTotal,
+      unmetDemandPax: Math.max(0, dm.demand - stSupplyTotal),
+      economyDemand: dm.eco,
+      executiveDemand: dm.exec,
+      luxuryDemand: dm.lux,
+    });
+  }
+
+  const dailyDemandPax = dailyEco + dailyExec + dailyLux;
+  const existingDailySupplyPax = supplyEco + supplyExec + supplyLux;
+  const unmetDailyDemandPax = Math.max(0, dailyDemandPax - existingDailySupplyPax);
+  const supplyCoveragePct =
+    dailyDemandPax > 0 ? Math.round((existingDailySupplyPax / dailyDemandPax) * 100) : 0;
+
+  const demandStatus: CorridorSupplyDemandAnalysis['demandStatus'] =
+    supplyCoveragePct < 35
+      ? 'deficit'
+      : supplyCoveragePct < 75
+        ? 'potential'
+        : supplyCoveragePct <= 105
+          ? 'balanced'
+          : 'oversupply';
+
+  const demandStatusLabel =
+    demandStatus === 'deficit'
+      ? 'Defisit Kursi (Peluang Tinggi)'
+      : demandStatus === 'potential'
+        ? 'Potensial (Demand > Suplai)'
+        : demandStatus === 'balanced'
+          ? 'Seimbang (Kompetitif)'
+          : 'Jenuh (Oversupply)';
+
+  const unmetEco = Math.max(0, dailyEco - supplyEco);
+  const unmetExec = Math.max(0, dailyExec - supplyExec);
+  const unmetLux = Math.max(0, dailyLux - supplyLux);
+
+  const dominantClassLabel =
+    unmetLux >= 180 && unmetLux / Math.max(1, unmetDailyDemandPax) >= 0.08
+      ? 'Campuran Premium (Eko + Eksekutif + Luxury)'
+      : unmetExec / Math.max(1, unmetDailyDemandPax) >= 0.28
+        ? 'Eksekutif & Ekonomi Berimbang'
+        : 'Dominan Ekonomi / Komuter';
+
+  return {
+    dailyDemandPax,
+    existingDailySupplyPax,
+    unmetDailyDemandPax,
+    supplyCoveragePct,
+    demandStatus,
+    demandStatusLabel,
+    dailyDemandByClass: { economy: dailyEco, executive: dailyExec, luxury: dailyLux },
+    existingSupplyByClass: { economy: supplyEco, executive: supplyExec, luxury: supplyLux },
+    unmetByClass: { economy: unmetEco, executive: unmetExec, luxury: unmetLux },
+    dominantClassLabel,
+    stationBreakdown,
+  };
+}
+
+/** Evaluates how effective & efficient a player's custom route plan is before launching it */
+export function evaluateCandidateRouteEfficiency(
+  state: GameState,
+  path: { stationIds: string[]; segmentIds: string[]; distanceKm: number }
+): RouteEfficiencyAnalysis {
+  let weightedSpeedSum = 0;
+  let doubleTrackKm = 0;
+  let singleTrackCount = 0;
+  let mountainSegments = 0;
+
+  for (const segId of path.segmentIds) {
+    const seg = state.segments[segId];
+    if (!seg) continue;
+    const eff =
+      seg.maxSpeedKmh * (seg.isDoubleTrack ? 1.0 : 0.86) * (seg.grade === 'mountain' ? 0.88 : 1.0);
+    weightedSpeedSum += eff * seg.distanceKm;
+    if (seg.isDoubleTrack) doubleTrackKm += seg.distanceKm;
+    else singleTrackCount++;
+    if (seg.grade === 'mountain') mountainSegments++;
+  }
+
+  const totalDist = Math.max(1, path.distanceKm);
+  const avgSpeedKmh = Math.round(weightedSpeedSum / totalDist);
+  const oneWayMin = Math.max(30, Math.round((totalDist / Math.max(45, avgSpeedKmh)) * 60));
+  const doubleTrackPct = Math.round((doubleTrackKm / totalDist) * 100);
+
+  let totalCorridorDemand = 0;
+  for (const sid of path.stationIds) {
+    totalCorridorDemand += state.stations[sid]?.dailyDemand ?? 8000;
+  }
+  const avgDemandPerStop = totalCorridorDemand / Math.max(1, path.stationIds.length);
+  const supplyDemand = evaluateCorridorSupplyDemand(state, path.stationIds);
+
+  // Recommended physical trainsets to comfortably sustain 2x PP/day
+  const fullCycleMin = oneWayMin * 2 + 50;
+  const recommendedTrainsetsFor2PP = fullCycleMin > 720 ? 2 : 1;
+
+  // Retained for backward compatibility with analytics/tests (UI focuses on Supply & Demand Pax)
+  const indicativeRevPerPP = Math.round(
+    (15_000 + 620 * totalDist) * 210 * 2 * Math.min(1.25, avgDemandPerStop / 15_000)
+  );
+  const indicativeOpexPerPP = Math.round(totalDist * 2 * (3.4 * state.fuel.marketPricePerLiter + 38_000));
+  const estimatedNetProfitPerPP = Math.max(10_000_000, indicativeRevPerPP - indicativeOpexPerPP);
+
+  // Efficiency score (0..100) rewarding unmet passenger demand, fast double-track speed, and clean corridor balance
+  let score = 56;
+  score += Math.min(16, Math.round((avgSpeedKmh - 65) * 0.38));
+  score += Math.round((doubleTrackPct / 100) * 12);
+  score += Math.min(16, Math.round((supplyDemand.unmetDailyDemandPax / 12_000) * 14));
+  if (supplyDemand.demandStatus === 'oversupply') score -= 14;
+  else if (supplyDemand.demandStatus === 'balanced') score -= 4;
+  if (singleTrackCount >= 3) score -= 7;
+  if (totalDist > 700) score -= 3;
+  score = Math.max(35, Math.min(99, score));
+
+  const grade: RouteEfficiencyAnalysis['grade'] =
+    score >= 88 ? 'A+' : score >= 76 ? 'A' : score >= 62 ? 'B' : 'C';
+
+  const corridorTag =
+    totalDist >= 650
+      ? 'Ekspres Trans-Jawa Jarak Jauh'
+      : totalDist >= 280
+        ? 'Antar-Kota Menengah'
+        : 'Komuter / Regional Cepat';
+
+  const fmtPax = (n: number) => n.toLocaleString('id-ID');
+  const tip =
+    supplyDemand.demandStatus === 'oversupply'
+      ? `Koridor ini sudah jenuh (suplai ${fmtPax(supplyDemand.existingDailySupplyPax)} kursi/hr melebihi demand ${fmtPax(supplyDemand.dailyDemandPax)} pax/hr). Pertimbangkan jalur via lain atau bedakan kelas layanan.`
+      : doubleTrackPct >= 85
+        ? `Peluang ${fmtPax(supplyDemand.unmetDailyDemandPax)} pax/hari belum terlayani (${supplyDemand.dominantClassLabel}) di jalur ${doubleTrackPct}% Ganda — ideal untuk frekuensi tinggi!`
+        : singleTrackCount >= 2
+          ? `Tersedia celah ${fmtPax(supplyDemand.unmetDailyDemandPax)} pax/hari (${supplyDemand.dominantClassLabel}), namun melewati ${singleTrackCount} petak jalur tunggal — atur jeda GAPEKA agar minim persilangan.`
+          : `Permintaan koridor ${fmtPax(supplyDemand.dailyDemandPax)} pax/hari (${fmtPax(supplyDemand.unmetDailyDemandPax)} belum terlayani) — cocok untuk ${recommendedTrainsetsFor2PP} rangkaian (${supplyDemand.dominantClassLabel}).`;
+
+  return {
+    grade,
+    score,
+    avgSpeedKmh,
+    oneWayMin,
+    doubleTrackPct,
+    singleTrackCount,
+    mountainSegments,
+    totalCorridorDemand,
+    recommendedTrainsetsFor2PP,
+    estimatedNetProfitPerPP,
+    supplyDemand,
+    corridorTag,
+    tip,
+  };
+}
+
+export interface SegmentUnlockCheckItem {
+  label: string;
+  met: boolean;
+}
+
+export interface CorridorBundle {
+  /** Representative segment ID (first locked segment or first segment in corridor) */
+  id: string;
+  fromCityId: string;
+  toCityId: string;
+  title: string;
+  segmentIds: string[];
+  /** Ordered station IDs from fromCityId to toCityId */
+  stationIds: string[];
+  /** Intermediate small stations unlocked together with this inter-city corridor */
+  smallStationIds: string[];
+  totalDistanceKm: number;
+  totalUnlockCost: number;
+  isDoubleTrackAll: boolean;
+  isInactive: boolean;
+  unlocked: boolean;
+  unlockReq?: TrackSegment['unlockReq'];
+}
+
+export interface SegmentUnlockEvaluation {
+  canUnlock: boolean;
+  isConnected: boolean;
+  reqsMet: boolean;
+  hasCash: boolean;
+  tierLabel: string;
+  items: SegmentUnlockCheckItem[];
+  corridor?: CorridorBundle;
+}
+
+function buildStationAdjacency(state: GameState): Map<string, TrackSegment[]> {
+  const adj = new Map<string, TrackSegment[]>();
+  for (const seg of Object.values(state.segments)) {
+    if (!adj.has(seg.fromId)) adj.set(seg.fromId, []);
+    if (!adj.has(seg.toId)) adj.set(seg.toId, []);
+    adj.get(seg.fromId)!.push(seg);
+    adj.get(seg.toId)!.push(seg);
+  }
+  return adj;
+}
+
+function isCityAnchorStation(
+  state: GameState,
+  stationId: string,
+  adj: Map<string, TrackSegment[]>
+): boolean {
+  const st = state.stations[stationId];
+  if (!st) return true;
+  if (st.stationClass === 'besar' || st.stationClass === 'menengah' || st.isMajorHub) return true;
+  if (st.isHeritageInactive) return true;
+  const degree = adj.get(stationId)?.length ?? 0;
+  return degree !== 2;
+}
+
+/**
+ * Groups consecutive small-station segments between two City Anchor stations
+ * (besar/menengah/majorHub/junction/terminus) into a single Inter-City Corridor Bundle.
+ * Unlocking ANY segment in this bundle unlocks the entire inter-city corridor + all small stations inside it!
+ */
+export function getCorridorBundleForSegment(
+  state: GameState,
+  segmentId: string,
+  adjOverride?: Map<string, TrackSegment[]>
+): CorridorBundle | null {
+  const seed = state.segments[segmentId];
+  if (!seed) return null;
+  const adj = adjOverride ?? buildStationAdjacency(state);
+
+  const walkSide = (
+    startNode: string,
+    cameFromSegId: string
+  ): { segs: TrackSegment[]; nodes: string[] } => {
+    const segs: TrackSegment[] = [];
+    const nodes: string[] = [startNode];
+    let cur = startNode;
+    let prevSegId = cameFromSegId;
+    let guard = 0;
+
+    while (!isCityAnchorStation(state, cur, adj) && guard < 40) {
+      guard++;
+      const inc = adj.get(cur) ?? [];
+      const nextSeg = inc.find(
+        (s) => s.id !== prevSegId && Boolean(s.isInactive) === Boolean(seed.isInactive)
+      );
+      if (!nextSeg) break;
+      const nextNode = nextSeg.fromId === cur ? nextSeg.toId : nextSeg.fromId;
+      segs.push(nextSeg);
+      nodes.push(nextNode);
+      prevSegId = nextSeg.id;
+      cur = nextNode;
+    }
+    return { segs, nodes };
+  };
+
+  const left = walkSide(seed.fromId, seed.id);
+  const right = walkSide(seed.toId, seed.id);
+
+  const orderedSegs = [...left.segs.reverse(), seed, ...right.segs];
+  const orderedNodes = [...left.nodes.reverse(), ...right.nodes];
+
+  const fromCityId = orderedNodes[0];
+  const toCityId = orderedNodes[orderedNodes.length - 1];
+  const fromCity = state.stations[fromCityId];
+  const toCity = state.stations[toCityId];
+  const smallStationIds = orderedNodes.slice(1, -1);
+
+  const lockedSegs = orderedSegs.filter((s) => !s.unlocked);
+  const totalDistanceKm = orderedSegs.reduce((acc, s) => acc + s.distanceKm, 0);
+  const totalUnlockCost =
+    lockedSegs.length > 0
+      ? lockedSegs.reduce((acc, s) => acc + s.unlockCost, 0)
+      : orderedSegs.reduce((acc, s) => acc + s.unlockCost, 0);
+
+  const unlockReq = orderedSegs.find((s) => s.unlockReq)?.unlockReq;
+  const representativeId = lockedSegs[0]?.id ?? orderedSegs[0].id;
+
+  return {
+    id: representativeId,
+    fromCityId,
+    toCityId,
+    title: `${fromCity?.name ?? fromCityId} – ${toCity?.name ?? toCityId}`,
+    segmentIds: orderedSegs.map((s) => s.id),
+    stationIds: orderedNodes,
+    smallStationIds,
+    totalDistanceKm,
+    totalUnlockCost,
+    isDoubleTrackAll: orderedSegs.every((s) => s.isDoubleTrack),
+    isInactive: orderedSegs.some((s) => s.isInactive),
+    unlocked: lockedSegs.length === 0,
+    unlockReq,
+  };
+}
+
+/** Lists all deduplicated Inter-City Corridors across Pulau Jawa */
+export function getInterCityCorridorBundles(state: GameState): CorridorBundle[] {
+  const adj = buildStationAdjacency(state);
+  const visitedSegs = new Set<string>();
+  const bundles: CorridorBundle[] = [];
+
+  for (const seg of Object.values(state.segments)) {
+    if (visitedSegs.has(seg.id)) continue;
+    const bundle = getCorridorBundleForSegment(state, seg.id, adj);
+    if (!bundle) continue;
+    for (const sid of bundle.segmentIds) visitedSegs.add(sid);
+    bundles.push(bundle);
+  }
+  return bundles;
+}
+
+/** Checks connectivity, operational licensing requirements, and cash for unlocking an inter-city corridor */
+export function evaluateSegmentUnlock(
+  state: GameState,
+  segmentId: string
+): SegmentUnlockEvaluation {
+  const seg = state.segments[segmentId];
+  if (!seg) {
+    return {
+      canUnlock: false,
+      isConnected: false,
+      reqsMet: false,
+      hasCash: false,
+      tierLabel: 'Tidak Dikenal',
+      items: [],
+    };
+  }
+
+  const corridor = getCorridorBundleForSegment(state, segmentId);
+  const checkStationIds = corridor ? corridor.stationIds : [seg.fromId, seg.toId];
+  const isConnected = checkStationIds.some((sid) => Boolean(state.stations[sid]?.unlocked));
+  const req = corridor?.unlockReq ?? seg.unlockReq;
+  const unlockCost = corridor ? corridor.totalUnlockCost : seg.unlockCost;
+  const alreadyUnlocked = corridor ? corridor.unlocked : seg.unlocked;
+
+  const items: SegmentUnlockCheckItem[] = [
+    {
+      label: 'Terhubung stasiun kota terbuka',
+      met: isConnected,
+    },
+  ];
+
+  const ownedTrains = Object.keys(state.trainsets).length;
+  const configuredRoutes = Object.values(state.routes).filter((r) => r.schedule?.configured).length;
+
+  if (req?.minTrainsets) {
+    items.push({
+      label: `Min. ${req.minTrainsets} Armada (${ownedTrains}/${req.minTrainsets})`,
+      met: ownedTrains >= req.minTrainsets,
+    });
+  }
+  if (req?.minConfiguredRoutes) {
+    items.push({
+      label: `Min. ${req.minConfiguredRoutes} GAPEKA Disahkan (${configuredRoutes}/${req.minConfiguredRoutes})`,
+      met: configuredRoutes >= req.minConfiguredRoutes,
+    });
+  }
+  if (req?.minTripsCompleted) {
+    items.push({
+      label: `Min. ${req.minTripsCompleted} Trip Tuntas (${state.totalTripsCompleted}/${req.minTripsCompleted})`,
+      met: state.totalTripsCompleted >= req.minTripsCompleted,
+    });
+  }
+  if (req?.minOtpPercent) {
+    items.push({
+      label: `OTP ≥ ${req.minOtpPercent}% (Saat ini ${Math.round(state.otpPercent)}%)`,
+      met: state.otpPercent >= req.minOtpPercent,
+    });
+  }
+
+  const reqsMet = items.every((i) => i.met);
+  const hasCash = state.cash >= unlockCost;
+
+  return {
+    canUnlock: !alreadyUnlocked && isConnected && reqsMet && hasCash,
+    isConnected,
+    reqsMet,
+    hasCash,
+    tierLabel: req?.tierLabel ?? (seg.isInactive ? 'Reaktivasi Heritage' : 'Koridor Antar-Kota'),
+    items,
+    corridor: corridor ?? undefined,
+  };
+}
+
+export function getTrainGeoPosition(
+  state: GameState,
+  train: Trainset
+): { lat: number; lng: number; angleRad: number } {
+  if (!train.routeId || !state.routes[train.routeId]) {
+    const st = state.stations[train.lastStationId] ?? Object.values(state.stations)[0];
+    return { lat: st.lat, lng: st.lng, angleRad: 0 };
+  }
+  const route = state.routes[train.routeId];
+  const segId = route.segmentIds[train.currentSegmentIndex];
+  const seg = state.segments[segId];
+  if (!seg) {
+    const st = state.stations[train.lastStationId] ?? Object.values(state.stations)[0];
+    return { lat: st.lat, lng: st.lng, angleRad: 0 };
+  }
+
+  const fromStId = route.stationIds[train.currentSegmentIndex];
+  const toStId = route.stationIds[train.currentSegmentIndex + 1];
+  const a = state.stations[fromStId];
+  const b = state.stations[toStId];
+  if (!a || !b) return { lat: -7.0, lng: 109.0, angleRad: 0 };
+
+  const start = train.direction === 1 ? a : b;
+  const end = train.direction === 1 ? b : a;
+  const t = Math.max(0, Math.min(1, train.segmentProgress));
+  const lat = start.lat + (end.lat - start.lat) * t;
+  const lng = start.lng + (end.lng - start.lng) * t;
+  const angleRad = Math.atan2(-(end.lat - start.lat), end.lng - start.lng);
+  return { lat, lng, angleRad };
+}
+
+export function tickSimulation(
+  prevState: GameState,
+  dtSimSec: number,
+  nowRealMs = Date.now(),
+  emitVisualEvents = true
+): TickResult {
+  if (!prevState.initialized || dtSimSec <= 0) {
+    return { state: prevState, events: [], cues: [] };
+  }
+
+  const events: FloatingMapEvent[] = [];
+  const cues: SoundCue[] = [];
+  let rng = prevState.rngState;
+
+  const prevSimSec = prevState.simTimeSec;
+  const nextSimSec = prevSimSec + dtSimSec;
+
+  const trainsets: Record<string, Trainset> = {};
+  for (const [id, ts] of Object.entries(prevState.trainsets)) {
+    trainsets[id] = {
+      ...ts,
+      passengersOnboard: { ...ts.passengersOnboard },
+    };
+  }
+  const routes: Record<string, Route> = {};
+  for (const [id, r] of Object.entries(prevState.routes)) {
+    routes[id] = { ...r };
+  }
+  const psoContracts: GameState['psoContracts'] = {};
+  for (const [id, c] of Object.entries(prevState.psoContracts)) {
+    psoContracts[id] = { ...c };
+  }
+
+  const fuel = { ...prevState.fuel, priceHistory: [...prevState.fuel.priceHistory] };
+  // Auto-sync crew quota to operational needs (fleet & unlocked stations)
+  const staff = syncStaffQuotaToNeeds(prevState);
+  const finance = {
+    ...prevState.finance,
+    dailyHistory: [...(prevState.finance.dailyHistory ?? [])],
+    intradayHistory: [...(prevState.finance.intradayHistory ?? [])],
+  };
+  let cash = prevState.cash;
+  let reputation = prevState.reputation;
+  let otpPercent = prevState.otpPercent;
+  let totalTripsCompleted = prevState.totalTripsCompleted;
+  let newsLog = prevState.newsLog;
+  let reputationLog = prevState.reputationLog ?? [];
+  let lastDailySettlementDay = prevState.lastDailySettlementDay;
+
+  const applyRepDelta = (
+    delta: number,
+    reason: string,
+    category: ReputationEvent['category']
+  ) => {
+    const nextRep = Math.max(5, Math.min(100, Number((reputation + delta).toFixed(2))));
+    const actualDelta = Number((nextRep - reputation).toFixed(2));
+    reputation = nextRep;
+    if (actualDelta !== 0) {
+      reputationLog = addReputationEvent(reputationLog, nextSimSec, actualDelta, reason, category);
+    }
+  };
+
+  // 1. Update fluctuating solar market price every 30 sim-minutes
+  const prevHalfHour = Math.floor(prevSimSec / 1800);
+  const nextHalfHour = Math.floor(nextSimSec / 1800);
+  if (nextHalfHour > prevHalfHour) {
+    const steps = Math.min(24, nextHalfHour - prevHalfHour);
+    for (let i = 0; i < steps; i++) {
+      fuel.pricePhase += 0.42;
+      const r = nextRandom(rng);
+      rng = r.nextRng;
+      const wave = Math.sin(fuel.pricePhase) * 2_200 + (r.value - 0.5) * 900;
+      const nextPrice = Math.max(9_600, Math.min(16_200, Math.round((12_600 + wave) / 100) * 100));
+      fuel.marketPricePerLiter = nextPrice;
+      fuel.priceHistory.push(nextPrice);
+      if (fuel.priceHistory.length > 20) fuel.priceHistory.shift();
+    }
+  }
+
+  // 2. Daily settlement (staff payroll + daily financial snapshot + morale drift)
+  const currentDay = Math.floor(nextSimSec / 86400) + 1;
+  if (currentDay > lastDailySettlementDay) {
+    const daysPassed = currentDay - lastDailySettlementDay;
+    const dailyPayroll = getDailyStaffPayroll(prevState);
+    const totalPayroll = dailyPayroll * daysPassed;
+
+    // Record closing daily financial snapshot(s) BEFORE resetting today's counters
+    const closingRevenue =
+      finance.todayTicketRevenue + finance.todayDiningRevenue + finance.todayPsoRevenue;
+    const closingStaff = finance.todayStaffCost > 0 ? finance.todayStaffCost : dailyPayroll;
+    const closingCost =
+      finance.todayFuelSpend +
+      closingStaff +
+      finance.todayTrackAccessCost +
+      finance.todayMaintenanceCost;
+    const closingNet = closingRevenue - closingCost;
+
+    finance.dailyHistory.push({
+      day: lastDailySettlementDay,
+      revenue: Math.round(closingRevenue),
+      cost: Math.round(closingCost),
+      netProfit: Math.round(closingNet),
+      cashEnd: Math.round(cash - dailyPayroll),
+      fuelCost: Math.round(finance.todayFuelSpend),
+      tacCost: Math.round(finance.todayTrackAccessCost),
+      staffCost: Math.round(closingStaff),
+      maintCost: Math.round(finance.todayMaintenanceCost),
+      otpPercent: Math.round(otpPercent),
+    });
+    for (let d = lastDailySettlementDay + 1; d < currentDay; d++) {
+      finance.dailyHistory.push({
+        day: d,
+        revenue: 0,
+        cost: Math.round(dailyPayroll),
+        netProfit: Math.round(-dailyPayroll),
+        cashEnd: Math.round(cash - dailyPayroll * (d - lastDailySettlementDay + 1)),
+        fuelCost: 0,
+        tacCost: 0,
+        staffCost: Math.round(dailyPayroll),
+        maintCost: 0,
+        otpPercent: Math.round(otpPercent),
+      });
+    }
+    if (finance.dailyHistory.length > 90) {
+      finance.dailyHistory = finance.dailyHistory.slice(-90);
+    }
+    finance.intradayHistory = [];
+
+    cash -= totalPayroll;
+    finance.todayStaffCost = dailyPayroll;
+    finance.todayTicketRevenue = 0;
+    finance.todayDiningRevenue = 0;
+    finance.todayPsoRevenue = 0;
+    finance.todayFuelSpend = 0;
+    finance.todayTrackAccessCost = 0;
+    finance.todayMaintenanceCost = 0;
+    for (const r of Object.values(routes)) {
+      r.todayRevenue = 0;
+      r.todayTrackAccessCost = 0;
+      r.todayFuelCost = 0;
+      r.todayMaintenanceCost = 0;
+      r.todayPassengers = 0;
+    }
+
+    // Morale trends toward salary + training target
+    const req = getRequiredStaff(prevState);
+    const understaffed =
+      staff.masinis < req.masinis ||
+      staff.kondektur < req.kondektur ||
+      staff.teknisi < req.teknisi;
+    const targetMorale = Math.min(
+      100,
+      Math.max(
+        25,
+        Math.round(
+          68 +
+            (staff.salaryMultiplier - 1.0) * 85 +
+            (staff.trainingLevel - 1) * 4 -
+            (understaffed ? 18 : 0)
+        )
+      )
+    );
+    staff.morale = Math.round(staff.morale + (targetMorale - staff.morale) * 0.35);
+    lastDailySettlementDay = currentDay;
+
+    // Daily Reputation Review (OTP, Crew Morale, Active Fleet Condition, AC Power, & Tariff Fairness)
+    if (otpPercent >= 90) {
+      applyRepDelta(1.2, `OTP Harian Prima (${Math.round(otpPercent)}%)`, 'otp');
+    } else if (otpPercent < 75) {
+      applyRepDelta(-1.8, `Keluhan Keterlambatan (OTP ${Math.round(otpPercent)}%)`, 'otp');
+    }
+
+    if (!understaffed && staff.morale >= 80) {
+      applyRepDelta(0.8, `Pelayanan Kru Ramah (Moral ${staff.morale}%)`, 'crew');
+    } else if (understaffed || staff.morale < 55) {
+      applyRepDelta(-1.2, understaffed ? 'Kekurangan Kru Operasional' : `Moral Kru Rendah (${staff.morale}%)`, 'crew');
+    }
+
+    const activeList = Object.values(trainsets).filter((t) => t.routeId !== null);
+    if (activeList.length > 0) {
+      const avgCond = activeList.reduce((s, t) => s + t.condition, 0) / activeList.length;
+      if (activeList.some((t) => t.condition < 50)) {
+        applyRepDelta(-1.0, 'Armada beroperasi dalam kondisi kurang terawat (<50%)', 'service');
+      } else if (avgCond >= 85) {
+        applyRepDelta(0.6, `Kondisi Armada Terawat (${Math.round(avgCond)}%)`, 'service');
+      }
+      if (
+        activeList.some(
+          (t) => computeConsistMetrics(t.locoSpecId, t.carriageSpecIds).netPowerKw < 0
+        )
+      ) {
+        applyRepDelta(-0.8, 'Keluhan AC kabin padam (defisit daya Kereta Pembangkit)', 'service');
+      }
+    }
+
+    const activeRouteList = Object.values(routes).filter((r) => r.active);
+    if (
+      activeRouteList.some(
+        (r) => r.lastLoadFactorPct !== undefined && r.lastLoadFactorPct > 0 && r.lastLoadFactorPct < 22
+      )
+    ) {
+      applyRepDelta(-0.5, 'Keluhan tarif tiket terlalu mahal pada relasi sepi', 'fare');
+    }
+
+    newsLog = addNews(
+      newsLog,
+      nextSimSec,
+      `Tutup Buku Hari ke-${currentDay - 1}`,
+      `Gaji kru dibayarkan Rp ${(totalPayroll / 1_000_000).toFixed(1)} jt. Moral kru ${staff.morale}% • Reputasi ${(reputation / 20).toFixed(1)} ★.`,
+      understaffed ? 'warn' : 'info'
+    );
+  }
+
+  // Crew readiness multiplier
+  const reqStaff = getRequiredStaff(prevState);
+  const crewAdequate = staff.masinis >= reqStaff.masinis && staff.kondektur >= reqStaff.kondektur;
+  const crewSpeedFactor = crewAdequate ? 1.0 : 0.78;
+
+  // ==========================================================================
+  // PPKA BLOCK SIGNALING HELPERS (PERSILANGAN JALUR TUNGGAL & PENYUSULAN!)
+  // Every station has side passing platforms (peron samping / jalur belok)
+  // so lower-priority trains can yield while express/opposing trains clear peron utama!
+  // ==========================================================================
+  const getTrainPriority = (t: Trainset): number => {
+    const m = computeConsistMetrics(t.locoSpecId, t.carriageSpecIds);
+    const r = t.routeId ? routes[t.routeId] : null;
+    const stopRatio = r
+      ? getRouteStopStationIds(r).length / Math.max(2, r.stationIds.length)
+      : 1;
+    const expressBonus = (1 - stopRatio) * 28;
+    const classBonus =
+      m.totalSeats > 0 ? ((m.luxurySeats * 2 + m.executiveSeats) / m.totalSeats) * 14 : 0;
+    return m.maxSpeedKmh * 0.55 + expressBonus + classBonus;
+  };
+
+  const getSegEndpoints = (
+    r: Route,
+    segIndex: number,
+    dir: 1 | -1
+  ): { segId: string; fromStId: string; toStId: string } | null => {
+    const segId = r.segmentIds[segIndex];
+    if (!segId) return null;
+    const fromStId = dir === 1 ? r.stationIds[segIndex] : r.stationIds[segIndex + 1];
+    const toStId = dir === 1 ? r.stationIds[segIndex + 1] : r.stationIds[segIndex];
+    return { segId, fromStId, toStId };
+  };
+
+  const checkBlockEntryClearance = (
+    selfId: string,
+    segId: string,
+    fromStId: string,
+    toStId: string,
+    myPriority: number
+  ): { reason: 'crossing' | 'overtake'; blockedBy: string } | null => {
+    const seg = prevState.segments[segId];
+    if (!seg) return null;
+    const sameDirClearance = seg.isDoubleTrack ? 0.12 : 0.28;
+
+    for (const other of Object.values(trainsets)) {
+      if (other.id === selfId || !other.routeId || !routes[other.routeId]) continue;
+      if (other.status !== 'running') continue;
+
+      const oRoute = routes[other.routeId];
+      const oMove = getSegEndpoints(oRoute, other.currentSegmentIndex, other.direction);
+      if (!oMove) continue;
+      const otherPriority = getTrainPriority(other);
+
+      // 1. PERSILANGAN JALUR TUNGGAL: Opposing train physically occupies this single-track block!
+      if (
+        !seg.isDoubleTrack &&
+        oMove.segId === segId &&
+        oMove.fromStId === toStId &&
+        oMove.toStId === fromStId
+      ) {
+        return { reason: 'crossing', blockedBy: other.name };
+      }
+
+      // 2. PENYUSULAN (Station Siding Yield): A faster/higher-priority Express is imminently arriving
+      //    at THIS station (fromStId) and will immediately continue onto the SAME next segment (segId)!
+      if (
+        otherPriority > myPriority + 4 &&
+        oMove.toStId === fromStId &&
+        other.segmentProgress >= 0.45
+      ) {
+        const otherNextIdx = other.currentSegmentIndex + other.direction;
+        const otherNextMove = getSegEndpoints(oRoute, otherNextIdx, other.direction);
+        if (
+          otherNextMove &&
+          otherNextMove.segId === segId &&
+          otherNextMove.fromStId === fromStId &&
+          otherNextMove.toStId === toStId
+        ) {
+          return { reason: 'overtake', blockedBy: other.name };
+        }
+      }
+
+      // 3. Same-direction block headway safety (Double Track allows tighter spacing than Single Track)
+      if (
+        oMove.segId === segId &&
+        oMove.fromStId === fromStId &&
+        oMove.toStId === toStId &&
+        other.segmentProgress < sameDirClearance
+      ) {
+        return {
+          reason: otherPriority > myPriority + 4 ? 'overtake' : 'crossing',
+          blockedBy: other.name,
+        };
+      }
+    }
+    return null;
+  };
+
+  // Process higher-priority Express trains BEFORE slower Local trains for clean deterministic dispatch!
+  const orderedTrains = Object.values(trainsets).sort(
+    (a, b) => getTrainPriority(b) - getTrainPriority(a)
+  );
+
+  // 3. Advance every trainset
+  for (const train of orderedTrains) {
+    const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
+
+    if (train.status === 'maintenance') {
+      train.timerSimSec -= dtSimSec;
+      if (train.timerSimSec <= 0) {
+        train.timerSimSec = 0;
+        train.condition = 100;
+        train.activeDutyHours = 0;
+        train.status = train.routeId && routes[train.routeId]?.active ? 'turnaround' : 'parked';
+        train.timerSimSec = train.status === 'turnaround' ? 180 : 0;
+        newsLog = addNews(
+          newsLog,
+          nextSimSec,
+          `${formatTrainServiceLabel(prevState, train)} Selesai Servis`,
+          'Kondisi sarana kembali 100% prima (jam dinas di-reset) dan siap melayani penumpang.',
+          'good'
+        );
+      }
+      continue;
+    }
+
+    if (train.status === 'parked' || train.status === 'breakdown') {
+      continue;
+    }
+
+    // Track cumulative active duty hours worked since last depot maintenance
+    const dtHours = dtSimSec / 3600;
+    const prevDutyHours = train.activeDutyHours ?? 0;
+    train.activeDutyHours = Number((prevDutyHours + dtHours).toFixed(3));
+    const fatigueMult = 1 + Math.min(0.85, train.activeDutyHours / 36);
+
+    // Active station duty (boarding/turnaround/signal hold/waiting schedule) causes light idling engine & AC wear
+    if (train.status !== 'running' && train.status !== 'waiting_fuel') {
+      const idleWear = dtHours * 0.22 * fatigueMult;
+      train.condition = Math.max(5, Number((train.condition - idleWear).toFixed(2)));
+    }
+
+    const route = train.routeId ? routes[train.routeId] : null;
+    if (!route || !route.active || route.segmentIds.length === 0) {
+      train.status = 'parked';
+      continue;
+    }
+
+    const currentMove = getSegEndpoints(route, train.currentSegmentIndex, train.direction);
+    if (!currentMove) continue;
+    const currentSegId = currentMove.segId;
+    const currentSeg = prevState.segments[currentSegId];
+    if (!currentSeg) continue;
+    const myPriority = getTrainPriority(train);
+
+    const locoTankCap = getLocoFuelCapacityL(train.locoSpecId);
+    let onboardFuel = getTrainOnboardFuelL(train);
+    train.fuelLiters = Number(onboardFuel.toFixed(1));
+
+    const tryRefuelFromDepot = (minRequiredL: number, forceFullTopUp: boolean): boolean => {
+      if (forceFullTopUp || onboardFuel < minRequiredL || onboardFuel < locoTankCap * 0.35) {
+        const spaceL = Math.max(0, locoTankCap - onboardFuel);
+        const drawL = Math.min(spaceL, fuel.currentLiters);
+        if (drawL > 0) {
+          fuel.currentLiters = Math.max(0, fuel.currentLiters - drawL);
+          onboardFuel = Math.min(locoTankCap, onboardFuel + drawL);
+          train.fuelLiters = Number(onboardFuel.toFixed(1));
+        }
+      }
+      return onboardFuel >= minRequiredL;
+    };
+
+    const beginSegment = () => {
+      const originId = train.direction === 1 ? route.stationIds[0] : route.stationIds.at(-1);
+      if (currentMove.fromStId === originId) train.tripDepartureSimSec = nextSimSec;
+      train.status = 'running';
+      train.segmentProgress = 0;
+      train.signalHoldReason = undefined;
+      train.signalBlockedByTrain = undefined;
+      train.signalBlockedSegId = undefined;
+    };
+
+    const enterSignalHold = (
+      segId: string,
+      stationId: string,
+      hold: { reason: 'crossing' | 'overtake'; blockedBy: string }
+    ) => {
+      const wasAlreadyHolding =
+        train.status === 'waiting_signal' &&
+        train.signalHoldReason === hold.reason &&
+        train.signalBlockedSegId === segId;
+      train.status = 'waiting_signal';
+      train.signalHoldReason = hold.reason;
+      train.signalBlockedByTrain = hold.blockedBy;
+      train.signalBlockedSegId = segId;
+      train.timerSimSec = 0;
+      if (!wasAlreadyHolding) {
+        const st = prevState.stations[stationId];
+        const segName = prevState.segments[segId]?.name ?? segId;
+        newsLog = addNews(
+          newsLog,
+          nextSimSec,
+          hold.reason === 'crossing'
+            ? `Persilangan di ${st?.code ?? stationId}: ${train.name} Menepi`
+            : `Penyusulan di ${st?.code ?? stationId}: ${train.name} di Peron Samping`,
+          hold.reason === 'crossing'
+            ? `${train.name} menunggu di peron samping ${st?.name ?? stationId} karena jalur tunggal ${segName} dipakai ${hold.blockedBy}.`
+            : `${train.name} berhenti di peron samping ${st?.name ?? stationId} memberi jalan peron utama untuk ${hold.blockedBy}.`,
+          'info'
+        );
+        if (emitVisualEvents && st) {
+          events.push({
+            id: `evt_sig_${train.id}_${Math.floor(nextSimSec)}`,
+            lat: st.lat,
+            lng: st.lng,
+            text: hold.reason === 'crossing' ? '⊗ SILANG' : '≫ SUSUL',
+            kind: 'boarding',
+            createdAtMs: nowRealMs,
+          });
+        }
+      }
+    };
+
+    // Auto-resume if waiting for fuel and depot solar is now available to refill locomotive tank
+    if (train.status === 'waiting_fuel') {
+      const neededLiters = Math.ceil(currentSeg.distanceKm * metrics.fuelPerKmL);
+      if (tryRefuelFromDepot(neededLiters, true)) {
+        const sigHold = checkBlockEntryClearance(
+          train.id,
+          currentSegId,
+          currentMove.fromStId,
+          currentMove.toStId,
+          myPriority
+        );
+        if (sigHold) {
+          enterSignalHold(currentSegId, currentMove.fromStId, sigHold);
+        } else {
+          beginSegment();
+          if (emitVisualEvents) cues.push('whistle');
+        }
+      } else {
+        train.delayMin = Number(((train.delayMin ?? 0) + dtSimSec / 60).toFixed(1));
+      }
+      continue;
+    }
+
+    // WAITING AT STATION SIDE PLATFORM (PERON SAMPING) FOR CROSSING OR OVERTAKE CLEARANCE
+    if (train.status === 'waiting_signal') {
+      const sigHold = checkBlockEntryClearance(
+        train.id,
+        currentSegId,
+        currentMove.fromStId,
+        currentMove.toStId,
+        myPriority
+      );
+      if (sigHold) {
+        train.signalHoldReason = sigHold.reason;
+        train.signalBlockedByTrain = sigHold.blockedBy;
+        train.signalBlockedSegId = currentSegId;
+        train.delayMin = Number(((train.delayMin ?? 0) + dtSimSec / 60).toFixed(1));
+        // Gentle OTP penalty when held by single-track crossing or overtake (incentivizes Double Track / GAPEKA!)
+        otpPercent = Math.max(40, Number((otpPercent - (dtSimSec / 60) * 0.025).toFixed(2)));
+        continue;
+      }
+
+      // Signal GREEN (Semboyan 5 Aman)! Resume departure onto the track cleanly!
+      beginSegment();
+      if (emitVisualEvents) cues.push('whistle');
+      continue;
+    }
+
+    if (
+      train.status === 'boarding' ||
+      train.status === 'turnaround' ||
+      train.status === 'waiting_schedule'
+    ) {
+      train.timerSimSec -= dtSimSec;
+      if (train.timerSimSec <= 0) {
+        train.timerSimSec = 0;
+
+        // ANTI-BUNCHING DEPARTURE GUARD: Prevent two trains of the SAME route & direction from departing
+        // bumper-to-bumper at a terminus (e.g. legacy bunched saves or overflow trains on same slot)!
+        const originStForDir =
+          train.direction === 1 ? route.stationIds[0] : route.stationIds[route.stationIds.length - 1];
+        if (train.lastStationId === originStForDir && !train.tripDepartureSimSec) {
+          const sameRouteBunched = Object.values(trainsets).some(
+            (other) =>
+              other.id !== train.id &&
+              other.routeId === train.routeId &&
+              other.direction === train.direction &&
+              other.status === 'running' &&
+              typeof other.tripDepartureSimSec === 'number' &&
+              nextSimSec - other.tripDepartureSimSec >= 0 &&
+              nextSimSec - other.tripDepartureSimSec < 25 * 60
+          );
+          if (sameRouteBunched) {
+            const altPick = pickNextRosteredDeparture(
+              routes,
+              train,
+              train.lastStationId,
+              nextSimSec + 25 * 60,
+              trainsets,
+              prevState.stations
+            );
+            if (altPick) {
+              train.routeId = altPick.route.id;
+              train.direction = altPick.direction;
+              train.currentSegmentIndex = altPick.startSegIdx;
+              train.assignedSlotId = altPick.slotId;
+              train.currentTripNo = altPick.slot.tripNo;
+              train.scheduledDepartureMin = altPick.slot.departureMin;
+              train.status = 'waiting_schedule';
+              train.timerSimSec = Math.max(25 * 60, altPick.slot.waitSimSec);
+              train.claimedDepartureSimSec = nextSimSec + train.timerSimSec;
+            } else {
+              train.status = 'waiting_schedule';
+              train.timerSimSec = 30 * 60;
+              train.claimedDepartureSimSec = nextSimSec + 30 * 60;
+            }
+            continue;
+          }
+        }
+
+        // Refuel locomotive onboard tank from depot at termini/depots or when low
+        const neededLiters = Math.ceil(currentSeg.distanceKm * metrics.fuelPerKmL);
+        const curSt = prevState.stations[train.lastStationId];
+        const isTerminusOrDepot =
+          Boolean(curSt?.hasDepot) ||
+          train.lastStationId === route.stationIds[0] ||
+          train.lastStationId === route.stationIds[route.stationIds.length - 1];
+
+        if (!tryRefuelFromDepot(neededLiters, isTerminusOrDepot)) {
+          train.status = 'waiting_fuel';
+          otpPercent = Math.max(40, otpPercent - 2);
+          applyRepDelta(-1.5, `${train.name} tertahan kehabisan BBM solar`, 'incident');
+          newsLog = addNews(
+            newsLog,
+            nextSimSec,
+            `BBM Lokomotif & Depo Habis! ${train.name} Tertahan`,
+            `Tangki lokomotif tersisa ${Math.round(onboardFuel)} L (butuh ${neededLiters} L untuk ${currentSeg.name}) dan BBM depo kosong!`,
+            'alert'
+          );
+          if (emitVisualEvents) {
+            const st = prevState.stations[train.lastStationId];
+            if (st) {
+              events.push({
+                id: `evt_fuel_${train.id}_${nowRealMs}`,
+                lat: st.lat,
+                lng: st.lng,
+                text: 'BBM HABIS!',
+                kind: 'alert',
+                createdAtMs: nowRealMs,
+              });
+            }
+            cues.push('alert');
+          }
+          continue;
+        }
+
+        // Board passengers for this leg (using per-segment local station-to-station fares & elasticity!)
+        const boarding = estimateSegmentBoarding(
+          prevState,
+          train,
+          route,
+          currentSegId,
+          currentSeg.distanceKm
+        );
+        train.passengersOnboard = {
+          economy: boarding.economyBoarded,
+          executive: boarding.executiveBoarded,
+          luxury: boarding.luxuryBoarded,
+        };
+
+        const tacCost = calculateTrackAccessCharge(currentSeg.distanceKm, metrics.totalWeightTons);
+        const legFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter);
+        const legNetRevenue = boarding.ticketRevenue + boarding.diningRevenue;
+        cash += legNetRevenue - tacCost;
+        finance.todayTicketRevenue += boarding.ticketRevenue;
+        finance.todayDiningRevenue += boarding.diningRevenue;
+        finance.todayTrackAccessCost += tacCost;
+        finance.lifetimeRevenue += legNetRevenue;
+        const totalBoarded =
+          boarding.economyBoarded + boarding.executiveBoarded + boarding.luxuryBoarded;
+        finance.lifetimePassengers += totalBoarded;
+        route.totalRevenue += legNetRevenue;
+        route.totalPassengers += totalBoarded;
+        route.totalTrackAccessCost = (route.totalTrackAccessCost ?? 0) + tacCost;
+        route.totalFuelCost = (route.totalFuelCost ?? 0) + legFuelCost;
+        route.todayRevenue = (route.todayRevenue ?? 0) + legNetRevenue;
+        route.todayTrackAccessCost = (route.todayTrackAccessCost ?? 0) + tacCost;
+        route.todayFuelCost = (route.todayFuelCost ?? 0) + legFuelCost;
+        route.todayPassengers = (route.todayPassengers ?? 0) + totalBoarded;
+        route.lastLoadFactorPct = Math.round(boarding.loadFactorRatio * 100);
+
+        // Overcrowding (>100% LF) nudges OTP & Reputation down (passenger discomfort!)
+        if (boarding.overcrowdingPenalty > 0) {
+          otpPercent = Math.max(40, Number((otpPercent - boarding.overcrowdingPenalty * 1.4).toFixed(1)));
+          if (boarding.overcrowdingPenalty > 0.08) {
+            applyRepDelta(-0.35, `Kabin ${train.name} terlalu sesak (overcrowding)`, 'fare');
+          }
+        }
+
+        // Check PPKA Block Signal BEFORE entering the track segment (Persilangan / Penyusulan)!
+        const sigHold = checkBlockEntryClearance(
+          train.id,
+          currentSegId,
+          currentMove.fromStId,
+          currentMove.toStId,
+          myPriority
+        );
+        if (sigHold) {
+          enterSignalHold(currentSegId, currentMove.fromStId, sigHold);
+          continue;
+        }
+
+        beginSegment();
+
+        if (emitVisualEvents) {
+          const st = prevState.stations[train.lastStationId];
+          if (st && legNetRevenue > 0) {
+            events.push({
+              id: `evt_inc_${train.id}_${Math.floor(nextSimSec)}`,
+              lat: st.lat,
+              lng: st.lng,
+              text: `+Rp ${(legNetRevenue / 1_000_000).toFixed(1)} jt`,
+              kind: 'income',
+              createdAtMs: nowRealMs,
+            });
+          }
+          cues.push('coin');
+        }
+      }
+      continue;
+    }
+
+    // RUNNING along current segment (respecting curve speed zones, mountain contours, & active Event TSRs!)
+    const segLimitInfo = getSegmentEffectiveSpeedLimit(
+      prevState,
+      currentSegId,
+      train.segmentProgress
+    );
+    const trackSpeed = segLimitInfo.effectiveLimitKmh;
+    const singleTrackFactor = currentSeg.isDoubleTrack ? 1.0 : 0.90;
+    const gradeFactor =
+      currentSeg.grade === 'mountain' && segLimitInfo.restrictionKind === 'none' ? 0.88 : 1.0;
+    let effectiveSpeedKmh =
+      Math.min(metrics.maxSpeedKmh, trackSpeed) *
+      singleTrackFactor *
+      gradeFactor *
+      crewSpeedFactor;
+
+    // Semboyan 6 (Yellow Signal — Same-Direction Block Following):
+    // If closing within 16% of a slower train ahead on the exact same segment, match its speed safely!
+    for (const other of Object.values(trainsets)) {
+      if (other.id === train.id || other.status !== 'running' || !other.routeId || !routes[other.routeId]) {
+        continue;
+      }
+      const oMove = getSegEndpoints(routes[other.routeId], other.currentSegmentIndex, other.direction);
+      if (
+        oMove &&
+        oMove.segId === currentSegId &&
+        oMove.fromStId === currentMove.fromStId &&
+        oMove.toStId === currentMove.toStId &&
+        other.segmentProgress > train.segmentProgress &&
+        other.segmentProgress - train.segmentProgress < 0.16
+      ) {
+        const oMetrics = computeConsistMetrics(other.locoSpecId, other.carriageSpecIds);
+        const oSpd =
+          Math.min(oMetrics.maxSpeedKmh, trackSpeed) *
+          singleTrackFactor *
+          gradeFactor *
+          crewSpeedFactor;
+        if (oSpd < effectiveSpeedKmh) {
+          effectiveSpeedKmh = oSpd * 0.96;
+          train.delayMin = Number(((train.delayMin ?? 0) + (dtSimSec / 60) * 0.25).toFixed(1));
+        }
+      }
+    }
+
+    const kmTraveled = (effectiveSpeedKmh * dtSimSec) / 3600;
+    const progressDelta = kmTraveled / Math.max(1, currentSeg.distanceKm);
+    train.segmentProgress += progressDelta;
+    train.totalKm += kmTraveled;
+
+    // Continuous real-time fuel burn from the locomotive's own onboard diesel tank!
+    const burnedL = kmTraveled * metrics.fuelPerKmL;
+    onboardFuel = Math.max(0, onboardFuel - burnedL);
+    train.fuelLiters = Number(onboardFuel.toFixed(1));
+
+    // Enhanced Maintenance Wear Model:
+    // 1. Steep mountain climbs (grade === 'mountain') inflict 2.15× mechanical & braking wear
+    // 2. Proportional to BOTH distance traveled AND active duty hours worked (thermal/mechanical fatigue)
+    // 3. Scales with consist weight ratio & passenger overload
+    const onboardCount =
+      train.passengersOnboard.economy +
+      train.passengersOnboard.executive +
+      train.passengersOnboard.luxury;
+    const currentLf = metrics.totalSeats > 0 ? onboardCount / metrics.totalSeats : 0;
+    const overloadWear = Math.max(0, 0.5 * (currentLf - 1.0));
+    const weightRatio = metrics.totalWeightTons / Math.max(1, metrics.maxWeightTons);
+    const weightStrain = Math.max(0, weightRatio - 0.55) * 0.7;
+    const isSteepMountain = currentSeg.grade === 'mountain';
+    const gradeWearMult = isSteepMountain ? 2.15 : 1.0;
+    const techBasePerKm = staff.teknisi >= reqStaff.teknisi ? 0.018 : 0.028;
+    const distWear = kmTraveled * techBasePerKm * gradeWearMult * (1 + overloadWear + weightStrain);
+    const timeWorkedWear = dtHours * (isSteepMountain ? 1.45 : 0.72) * (1 + weightStrain);
+    const totalWear = (distWear + timeWorkedWear) * fatigueMult;
+    train.condition = Math.max(5, Number((train.condition - totalWear).toFixed(2)));
+
+    // Risk of breakdown if condition < 28%
+    if (train.condition < 28) {
+      const r = nextRandom(rng);
+      rng = r.nextRng;
+      const riskPerKm = ((28 - train.condition) / 28) * 0.008;
+      if (r.value < kmTraveled * riskPerKm) {
+        train.status = 'breakdown';
+        train.breakdownFixCost = 185_000_000;
+        otpPercent = Math.max(35, otpPercent - 4);
+        applyRepDelta(-3.0, `${train.name} mogok di lintas ${currentSeg.name}`, 'incident');
+        newsLog = addNews(
+          newsLog,
+          nextSimSec,
+          `GANGGUAN! ${train.name} Mogok di Lintas`,
+          `Kondisi sarana kritis (${Math.round(train.condition)}%) di segmen ${currentSeg.name}. Kirim tim perbaikan segera!`,
+          'alert'
+        );
+        if (emitVisualEvents) {
+          const pos = getTrainGeoPosition(prevState, train);
+          events.push({
+            id: `evt_brk_${train.id}_${nowRealMs}`,
+            lat: pos.lat,
+            lng: pos.lng,
+            text: 'KERETA MOGOK!',
+            kind: 'alert',
+            createdAtMs: nowRealMs,
+          });
+          cues.push('alert');
+        }
+        continue;
+      }
+    }
+
+    // Arrived at end of current segment
+    if (train.segmentProgress >= 1) {
+      train.segmentProgress = 0;
+      const arrivedStationId =
+        train.direction === 1
+          ? route.stationIds[train.currentSegmentIndex + 1]
+          : route.stationIds[train.currentSegmentIndex];
+      train.lastStationId = arrivedStationId;
+
+      const atEndForward =
+        train.direction === 1 && train.currentSegmentIndex >= route.segmentIds.length - 1;
+      const atEndBackward = train.direction === -1 && train.currentSegmentIndex <= 0;
+
+      // CHECK SCHEDULED AUTOMATIC/MANUAL TRANSITION (Reassignment or Depot Maintenance) upon physically reaching target station!
+      // NEVER teleports an active train to the opposite terminus: if targetStationId is on the current route,
+      // the train completes its journey (turning around if needed) until it physically arrives at targetStationId!
+      const pt = train.pendingTransition;
+      const targetOnCurrentRoute = pt ? route.stationIds.includes(pt.targetStationId) : false;
+      const reachedPlannedTarget = Boolean(
+        pt &&
+          (arrivedStationId === pt.targetStationId ||
+            (!targetOnCurrentRoute && (atEndForward || atEndBackward)))
+      );
+      if (pt && reachedPlannedTarget) {
+        if (pt.kind === 'maintenance') {
+          const activeMaint = Object.values(trainsets).filter(
+            (t) => t.status === 'maintenance'
+          ).length;
+          const missingPct = Math.max(5, 100 - train.condition);
+          const maintCost = Math.round(missingPct * 2_400_000);
+          if (activeMaint < fuel.serviceSlots && cash >= maintCost) {
+            cash -= maintCost;
+            finance.todayMaintenanceCost += maintCost;
+            route.totalMaintenanceCost = (route.totalMaintenanceCost ?? 0) + maintCost;
+            route.todayMaintenanceCost = (route.todayMaintenanceCost ?? 0) + maintCost;
+            train.status = 'maintenance';
+            train.tripDepartureSimSec = undefined;
+            train.timerSimSec = Math.round(missingPct * 45);
+            train.passengersOnboard = { economy: 0, executive: 0, luxury: 0 };
+            train.pendingTransition = null;
+            newsLog = addNews(
+              newsLog,
+              nextSimSec,
+              `Servis Terjadwal Dimulai: ${formatTrainServiceLabel(prevState, train)}`,
+              `Tiba di ${prevState.stations[arrivedStationId]?.name ?? arrivedStationId} dan otomatis masuk depo perawatan.`,
+              'info'
+            );
+            continue;
+          }
+        } else if (pt.kind === 'reassign') {
+          const targetRoute = pt.targetRouteId ? routes[pt.targetRouteId] : null;
+          train.passengersOnboard = { economy: 0, executive: 0, luxury: 0 };
+          train.pendingTransition = null;
+          train.tripDepartureSimSec = undefined;
+          train.delayMin = 0;
+          train.signalHoldReason = undefined;
+          train.signalBlockedByTrain = undefined;
+          train.signalBlockedSegId = undefined;
+
+          if (!targetRoute) {
+            train.routeId = null;
+            train.assignedRouteIds = [];
+            train.assignedSlotId = undefined;
+            train.status = 'parked';
+            train.timerSimSec = 0;
+            newsLog = addNews(
+              newsLog,
+              nextSimSec,
+              `${train.name} Selesai Dinas & Parkir Depo`,
+              `Berhenti teratur di ${prevState.stations[arrivedStationId]?.name ?? arrivedStationId}.`,
+              'info'
+            );
+            continue;
+          } else {
+            const newDir: 1 | -1 = pt.targetDirection ?? 1;
+            const startSegIdx = newDir === 1 ? 0 : Math.max(0, targetRoute.segmentIds.length - 1);
+            const newStartSt =
+              newDir === 1
+                ? targetRoute.stationIds[0]
+                : targetRoute.stationIds[targetRoute.stationIds.length - 1];
+            const depMin = pt.targetDepartureMin ?? targetRoute.schedule?.firstDepartureMin ?? 360;
+            const simMinNow = (((nextSimSec / 60) % 1440) + 1440) % 1440;
+            let waitMin = (((depMin % 1440) + 1440) % 1440) - simMinNow;
+            if (waitMin < 0) waitMin += 1440;
+            // Strictly wait until the exact scheduled departure minute of the new schedule (never auto-depart early!)
+            const waitSec = Math.max(12, Math.round(waitMin * 60));
+
+            const existingRoster = getTrainAssignedRouteIds(train).filter((rid) => Boolean(routes[rid]));
+            train.routeId = targetRoute.id;
+            train.assignedRouteIds = existingRoster.includes(targetRoute.id)
+              ? existingRoster
+              : [targetRoute.id];
+            train.direction = newDir;
+            train.currentSegmentIndex = startSegIdx;
+            train.lastStationId = newStartSt;
+            train.currentTripNo = pt.targetTripNo ?? 1;
+            train.scheduledDepartureMin = depMin;
+            train.assignedSlotId = pt.targetSlotId;
+            train.status = waitMin <= 2 ? 'boarding' : 'waiting_schedule';
+            train.timerSimSec = waitSec;
+            newsLog = addNews(
+              newsLog,
+              nextSimSec,
+              `Pindah Jadwal Otomatis: ${targetRoute.name}`,
+              `${train.name} berhenti di ${prevState.stations[newStartSt]?.name ?? newStartSt} dan siap berangkat jadwal baru pukul ${formatMinutesHHMM(depMin)} WIB.`,
+              'good'
+            );
+            continue;
+          }
+        }
+      }
+
+      if (atEndForward || atEndBackward) {
+        // Reached terminus! Complete full one-way trip & run Slot-Pool Claimer + Return-to-Base Idle Guard!
+        const tripDelayMin = train.delayMin ?? 0;
+        train.tripDepartureSimSec = undefined;
+        const rosteredPick = pickNextRosteredDeparture(
+          routes,
+          train,
+          arrivedStationId,
+          nextSimSec,
+          trainsets,
+          prevState.stations
+        );
+        if (rosteredPick) {
+          const rotated = rosteredPick.route.id !== train.routeId;
+          train.routeId = rosteredPick.route.id;
+          train.direction = rosteredPick.direction;
+          train.currentSegmentIndex = rosteredPick.startSegIdx;
+          train.status = rosteredPick.slot.alignedToSlot ? 'waiting_schedule' : 'turnaround';
+          train.timerSimSec = rosteredPick.slot.waitSimSec;
+          train.scheduledDepartureMin = rosteredPick.slot.departureMin;
+          train.currentTripNo = rosteredPick.slot.tripNo;
+          train.assignedSlotId = rosteredPick.slotId;
+          train.claimedDepartureSimSec = nextSimSec + rosteredPick.slot.waitSimSec;
+          if (rotated) {
+            const stName = prevState.stations[arrivedStationId]?.name ?? arrivedStationId;
+            newsLog = addNews(
+              newsLog,
+              nextSimSec,
+              `Rotasi Rangkaian Idle: ${rosteredPick.route.name}`,
+              `${train.name} memanfaatkan waktu idle di ${stName} untuk dinas ${rosteredPick.route.name} (brkt ${formatMinutesHHMM(rosteredPick.slot.departureMin)} WIB).`,
+              'info'
+            );
+          }
+        } else {
+          const nextDir: 1 | -1 = train.direction === 1 ? -1 : 1;
+          const nextSlot = getNextGapekaDeparture(route, nextSimSec, nextDir, route.turnaroundMin);
+          train.direction = nextDir;
+          train.status = nextSlot.alignedToSlot ? 'waiting_schedule' : 'turnaround';
+          train.timerSimSec = nextSlot.waitSimSec;
+          train.scheduledDepartureMin = nextSlot.departureMin;
+          train.currentTripNo = nextSlot.tripNo;
+          train.assignedSlotId = `${nextDir === 1 ? 'out' : 'ret'}_${nextSlot.tripNo}`;
+          train.claimedDepartureSimSec = nextSimSec + nextSlot.waitSimSec;
+        }
+        train.delayMin = 0;
+        train.signalHoldReason = undefined;
+        train.signalBlockedByTrain = undefined;
+        train.signalBlockedSegId = undefined;
+        train.tripsCompleted += 1;
+        totalTripsCompleted += 1;
+
+        // OTP & reputation adjustment based on punctuality (delayMin), crew readiness, & cabin quality!
+        const gapekaOtpDelta =
+          tripDelayMin >= 8
+            ? -1.1
+            : route.turnaroundMin < 20
+              ? -0.6
+              : route.schedule?.configured && route.turnaroundMin >= 25
+                ? 0.55
+                : 0.35;
+        otpPercent = Math.max(
+          40,
+          Math.min(99, Number((otpPercent + (crewAdequate ? gapekaOtpDelta : -0.45)).toFixed(1)))
+        );
+
+        if (tripDelayMin >= 8) {
+          const delayPen = -Math.min(1.5, Number((0.4 + tripDelayMin * 0.06).toFixed(2)));
+          applyRepDelta(
+            delayPen,
+            `${train.name} tiba terlambat +${Math.round(tripDelayMin)} mnt di ${arrivedStationId}`,
+            'otp'
+          );
+        } else if (tripDelayMin < 2) {
+          const qualityBonus =
+            (metrics.hasDining ? 0.2 : 0) +
+            (metrics.netPowerKw >= 0 && train.condition >= 85 ? 0.15 : 0);
+          applyRepDelta(
+            Number((0.45 + qualityBonus).toFixed(2)),
+            qualityBonus > 0
+              ? `${train.name} tiba tepat waktu dengan layanan kabin prima`
+              : `${train.name} tiba tepat waktu di ${arrivedStationId}`,
+            'service'
+          );
+        } else {
+          applyRepDelta(0.15, `${train.name} menyelesaikan perjalanan ke ${arrivedStationId}`, 'otp');
+        }
+
+        // Check active PSO contracts matching route endpoints
+        for (const pso of Object.values(psoContracts)) {
+          if (!pso.active || pso.completed) continue;
+          const startId = route.stationIds[0];
+          const endId = route.stationIds[route.stationIds.length - 1];
+          const matchesEnds =
+            Boolean(pso.anyRoute) ||
+            (startId === pso.fromId && endId === pso.toId) ||
+            (startId === pso.toId && endId === pso.fromId);
+          const matchesOrder = pso.consistOrder
+            ? evaluateContractConsistOrder(train.locoSpecId, train.carriageSpecIds, pso.consistOrder)
+                .isCompliant
+            : true;
+          if (
+            matchesEnds &&
+            matchesOrder &&
+            route.fares.economy <= pso.maxEconomyFare &&
+            otpPercent >= pso.minOtpPercent
+          ) {
+            pso.completedTrips += 1;
+            cash += pso.subsidyPerTrip;
+            finance.todayPsoRevenue += pso.subsidyPerTrip;
+            finance.lifetimeRevenue += pso.subsidyPerTrip;
+            if (pso.completedTrips >= pso.targetTrips) {
+              pso.completed = true;
+              pso.active = false;
+              cash += pso.completionBonus;
+              applyRepDelta(5, `Kontrak PSO Tuntas: ${pso.title}`, 'expansion');
+              newsLog = addNews(
+                newsLog,
+                nextSimSec,
+                `Kontrak PSO Tuntas: ${pso.title}`,
+                `Bonus Rp ${(pso.completionBonus / 1_000_000).toFixed(0)} jt diterima!`,
+                'good'
+              );
+              if (emitVisualEvents) cues.push('milestone');
+            }
+          }
+        }
+      } else {
+        // Intermediate station: STOP if selected in route.stopStationIds, else PASS THROUGH (Langsung / LS)!
+        const stopSet = new Set(getRouteStopStationIds(route));
+        train.currentSegmentIndex += train.direction;
+
+        if (stopSet.has(arrivedStationId)) {
+          // DYNAMIC STATION DWELL TIME:
+          // Base class dwell + scheduled GAPEKA crossing/overtake extension + live crossing/overtake extension + crowd penalty!
+          const dwellInfo = getScheduledStationDwellInfo(prevState, route, arrivedStationId);
+          let dynamicDwellSec = dwellInfo.baseMin * 60;
+          let extraSec = (dwellInfo.crossingExtraMin + dwellInfo.overtakeExtraMin) * 60;
+
+          // Live check: if next single-track segment is occupied OR a faster Express is closing in behind,
+          // automatically add dynamic dwell buffer at this station's side platform!
+          const upcomingMove = getSegEndpoints(route, train.currentSegmentIndex, train.direction);
+          if (upcomingMove && extraSec === 0) {
+            const liveHold = checkBlockEntryClearance(
+              train.id,
+              upcomingMove.segId,
+              upcomingMove.fromStId,
+              upcomingMove.toStId,
+              myPriority
+            );
+            if (liveHold) {
+              extraSec = liveHold.reason === 'crossing' ? 360 : 300;
+            }
+          }
+
+          const crowdPenalty = calculateOvercrowdingPenalty(currentLf);
+          dynamicDwellSec = Math.ceil(dynamicDwellSec * (1 + crowdPenalty)) + extraSec;
+          train.status = 'boarding';
+          train.timerSimSec = dynamicDwellSec;
+        } else {
+          // Non-stop pass-through (Langsung / LS): STILL obeys PPKA block signaling!
+          // If next single-track segment is occupied or a faster train is overtaking,
+          // even an LS train safely pulls into this station's side platform (peron samping)!
+          const nextMove = getSegEndpoints(route, train.currentSegmentIndex, train.direction);
+          const nextSegId = nextMove?.segId ?? '';
+          const nextSeg = nextSegId ? prevState.segments[nextSegId] : undefined;
+          if (nextSeg && nextMove) {
+            const neededLiters = Math.ceil(nextSeg.distanceKm * metrics.fuelPerKmL);
+            if (!tryRefuelFromDepot(neededLiters, false)) {
+              train.status = 'waiting_fuel';
+              otpPercent = Math.max(40, otpPercent - 2);
+            } else {
+              // Collect through-ticket segment revenue & TAC seamlessly for express pass-through
+              const passBoarding = estimateSegmentBoarding(
+                prevState,
+                train,
+                route,
+                nextSegId,
+                nextSeg.distanceKm
+              );
+              const tacCost = calculateTrackAccessCharge(nextSeg.distanceKm, metrics.totalWeightTons);
+              const passFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter);
+              const legNet = passBoarding.ticketRevenue + passBoarding.diningRevenue;
+              cash += legNet - tacCost;
+              finance.todayTicketRevenue += passBoarding.ticketRevenue;
+              finance.todayDiningRevenue += passBoarding.diningRevenue;
+              finance.todayTrackAccessCost += tacCost;
+              finance.lifetimeRevenue += legNet;
+              route.totalRevenue += legNet;
+              route.totalTrackAccessCost = (route.totalTrackAccessCost ?? 0) + tacCost;
+              route.totalFuelCost = (route.totalFuelCost ?? 0) + passFuelCost;
+              route.todayRevenue = (route.todayRevenue ?? 0) + legNet;
+              route.todayTrackAccessCost = (route.todayTrackAccessCost ?? 0) + tacCost;
+              route.todayFuelCost = (route.todayFuelCost ?? 0) + passFuelCost;
+
+              const lsSigHold = checkBlockEntryClearance(
+                train.id,
+                nextSegId,
+                nextMove.fromStId,
+                nextMove.toStId,
+                myPriority
+              );
+              if (lsSigHold) {
+                enterSignalHold(nextSegId, arrivedStationId, lsSigHold);
+              } else {
+                train.status = 'running';
+                train.timerSimSec = 0;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 3b. Record 2-hour intraday financial performance point for the 24H timeline chart
+  if (Math.floor(nextSimSec / 7200) > Math.floor(prevState.simTimeSec / 7200)) {
+    const clkNow = formatSimClock(nextSimSec);
+    const curRev =
+      finance.todayTicketRevenue + finance.todayDiningRevenue + finance.todayPsoRevenue;
+    const curCost =
+      finance.todayFuelSpend +
+      finance.todayStaffCost +
+      finance.todayTrackAccessCost +
+      finance.todayMaintenanceCost;
+    finance.intradayHistory.push({
+      simTimeSec: nextSimSec,
+      label: clkNow.hhmm,
+      revenue: Math.round(curRev),
+      cost: Math.round(curCost),
+      netProfit: Math.round(curRev - curCost),
+      cash: Math.round(cash),
+    });
+    if (finance.intradayHistory.length > 24) {
+      finance.intradayHistory = finance.intradayHistory.slice(-24);
+    }
+  }
+
+  // 4. Contextual Post-Tutorial Story Beats (non-blocking narrative moments)
+  let activeStoryBeat = prevState.activeStoryBeat;
+  const seenStoryBeats = { ...prevState.seenStoryBeats };
+
+  if (prevState.tutorialStep === 'done' && !activeStoryBeat) {
+    const triggerBeat = (beat: StoryBeatId) => {
+      if (!seenStoryBeats[beat]) {
+        activeStoryBeat = beat;
+        seenStoryBeats[beat] = true;
+      }
+    };
+
+    if (Object.values(trainsets).some((t) => t.status === 'breakdown')) {
+      triggerBeat('first_breakdown');
+    } else if (Object.values(psoContracts).some((p) => p.completed)) {
+      triggerBeat('first_pso_done');
+    } else if (
+      Object.keys(trainsets).length > 0 &&
+      fuel.currentLiters / Math.max(1, fuel.maxCapacityLiters) < 0.2
+    ) {
+      triggerBeat('low_fuel_warning');
+    } else if (finance.lifetimeRevenue > 0) {
+      triggerBeat('first_revenue');
+    }
+  }
+
+  // 4b. Auto-expire Temporary Speed Restrictions (TASPAT) once their duration elapses
+  const rawSpeedRestrictions = prevState.speedRestrictions ?? [];
+  const activeSpeedRestrictions = rawSpeedRestrictions.filter((t) => t.expiresAtSimSec > nextSimSec);
+  if (activeSpeedRestrictions.length < rawSpeedRestrictions.length) {
+    const expired = rawSpeedRestrictions.filter((t) => t.expiresAtSimSec <= nextSimSec);
+    for (const ex of expired) {
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `TASPAT Dicabut: ${ex.reason}`,
+        `Batas kecepatan sementara (${ex.maxSpeedKmh} km/j) selesai — lintas kembali ke kecepatan normal.`,
+        'good'
+      );
+    }
+  }
+
+  // 5. Dynamic 44-Scenario Twine Engine Trigger (checked on 30-min sim boundary after cooldown)
+  let activeScenarioId = prevState.activeScenarioId ?? null;
+  let seenScenarios = prevState.seenScenarios ?? {};
+  let lastScenarioTriggerSec = prevState.lastScenarioTriggerSec ?? 0;
+
+  const prevHalfHourBucket = Math.floor(prevState.simTimeSec / 1800);
+  const nextHalfHourBucket = Math.floor(nextSimSec / 1800);
+  const canCheckScenario =
+    prevState.tutorialStep === 'done' &&
+    !activeScenarioId &&
+    !activeStoryBeat &&
+    nextHalfHourBucket > prevHalfHourBucket &&
+    (lastScenarioTriggerSec === 0 ||
+      nextSimSec - lastScenarioTriggerSec >= SCENARIO_COOLDOWN_SIM_SEC);
+
+  const nextStateBase: GameState = {
+    ...prevState,
+    simTimeSec: nextSimSec,
+    lastSavedRealMs: nowRealMs,
+    cash,
+    reputation,
+    otpPercent,
+    trainsets,
+    routes,
+    fuel,
+    staff,
+    psoContracts,
+    finance,
+    newsLog,
+    reputationLog,
+    totalTripsCompleted,
+    lastDailySettlementDay,
+    rngState: rng,
+    activeStoryBeat,
+    seenStoryBeats,
+    activeScenarioId,
+    seenScenarios,
+    lastScenarioTriggerSec,
+    speedRestrictions: activeSpeedRestrictions,
+  };
+
+  if (canCheckScenario) {
+    const ctx = buildScenarioEvalContext(nextStateBase);
+    const matched = evaluateDynamicScenarioTrigger(nextStateBase, ctx);
+    if (matched) {
+      activeScenarioId = matched.id;
+      seenScenarios = { ...seenScenarios, [matched.id]: ctx.day };
+      lastScenarioTriggerSec = nextSimSec;
+    }
+  }
+
+  return {
+    state: {
+      ...nextStateBase,
+      activeScenarioId,
+      seenScenarios,
+      lastScenarioTriggerSec,
+    },
+    events,
+    cues,
+  };
+}
+
+export function applyOfflineCatchup(
+  state: GameState,
+  nowRealMs = Date.now()
+): { state: GameState; report: OfflineCatchupReport | null } {
+  const elapsedRealSec = Math.max(0, Math.floor((nowRealMs - state.lastSavedRealMs) / 1000));
+  if (elapsedRealSec < 60) {
+    return { state: { ...state, lastSavedRealMs: nowRealMs }, report: null };
+  }
+
+  const cappedRealSec = Math.min(elapsedRealSec, 72 * 3600);
+  const mult = getTempoMultiplier(state.company.tempoMode);
+  const totalSimSec = cappedRealSec * mult;
+
+  const startRevenue = state.finance.lifetimeRevenue;
+  const startPax = state.finance.lifetimePassengers;
+  const startFuel = state.fuel.currentLiters;
+  const startTrips = state.totalTripsCompleted;
+  const startNewsCount = state.newsLog.length;
+
+  let cur = state;
+  let remaining = totalSimSec;
+  const stepSec = 120; // 2 sim-minute deterministic slices
+  while (remaining > 0) {
+    const dt = Math.min(stepSec, remaining);
+    cur = tickSimulation(cur, dt, nowRealMs, false).state;
+    remaining -= dt;
+  }
+
+  const stoppedForFuel = Object.values(cur.trainsets).some((t) => t.status === 'waiting_fuel');
+  const newAlerts = cur.newsLog
+    .slice(0, Math.max(0, cur.newsLog.length - startNewsCount + 3))
+    .filter((n) => n.severity === 'alert')
+    .map((n) => n.title);
+
+  const report: OfflineCatchupReport = {
+    elapsedRealSec: cappedRealSec,
+    elapsedSimMin: Math.round(totalSimSec / 60),
+    revenueEarned: Math.max(0, cur.finance.lifetimeRevenue - startRevenue),
+    fuelUsedLiters: Math.max(0, Math.round(startFuel - cur.fuel.currentLiters)),
+    tripsCompleted: Math.max(0, cur.totalTripsCompleted - startTrips),
+    passengersCarried: Math.max(0, cur.finance.lifetimePassengers - startPax),
+    stoppedForFuel,
+    incidents: [...new Set(newAlerts)].slice(0, 3),
+  };
+
+  return { state: { ...cur, lastSavedRealMs: nowRealMs }, report };
+}
+
+// ============================================================================
+// PLAYER ACTIONS (Pure Reducers)
+// ============================================================================
+
+export function buyFuelAction(state: GameState, liters: number): GameState {
+  const space = Math.max(0, state.fuel.maxCapacityLiters - state.fuel.currentLiters);
+  const actual = Math.min(space, Math.max(0, Math.round(liters)));
+  if (actual <= 0) return state;
+  const cost = actual * state.fuel.marketPricePerLiter;
+  if (state.cash < cost) return state;
+
+  return {
+    ...state,
+    cash: state.cash - cost,
+    fuel: {
+      ...state.fuel,
+      currentLiters: state.fuel.currentLiters + actual,
+    },
+    finance: {
+      ...state.finance,
+      todayFuelSpend: state.finance.todayFuelSpend + cost,
+    },
+    fuelPurchasesCount: state.fuelPurchasesCount + 1,
+    tutorialStep: state.tutorialStep === 5 ? 6 : state.tutorialStep,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Isi Tangki Solar +${actual.toLocaleString('id-ID')} L`,
+      `Dibeli di harga Rp ${state.fuel.marketPricePerLiter.toLocaleString('id-ID')}/L (Total Rp ${(cost / 1_000_000).toFixed(1)} jt).`,
+      'info'
+    ),
+  };
+}
+
+export function upgradeFuelTankAction(state: GameState): GameState {
+  const cost = state.fuel.tankLevel * 650_000_000;
+  if (state.cash < cost || state.fuel.tankLevel >= 6) return state;
+  return {
+    ...state,
+    cash: state.cash - cost,
+    fuel: {
+      ...state.fuel,
+      tankLevel: state.fuel.tankLevel + 1,
+      maxCapacityLiters: state.fuel.maxCapacityLiters + 15_000,
+    },
+  };
+}
+
+export function upgradeServiceSlotsAction(state: GameState): GameState {
+  const cost = state.fuel.serviceSlotLevel * 850_000_000;
+  if (state.cash < cost || state.fuel.serviceSlotLevel >= 5) return state;
+  const nextState: GameState = {
+    ...state,
+    cash: state.cash - cost,
+    fuel: {
+      ...state.fuel,
+      serviceSlotLevel: state.fuel.serviceSlotLevel + 1,
+      serviceSlots: state.fuel.serviceSlots + 1,
+    },
+  };
+  return { ...nextState, staff: syncStaffQuotaToNeeds(nextState) };
+}
+
+export function unlockSegmentAction(state: GameState, segmentId: string): GameState {
+  const seg = state.segments[segmentId];
+  if (!seg || seg.unlocked) return state;
+  const evalUnlock = evaluateSegmentUnlock(state, segmentId);
+  if (!evalUnlock.canUnlock) return state;
+
+  const corridor = evalUnlock.corridor;
+  const segIdsToUnlock = corridor ? corridor.segmentIds : [segmentId];
+  const stIdsToUnlock = corridor ? corridor.stationIds : [seg.fromId, seg.toId];
+  const unlockCost = corridor ? corridor.totalUnlockCost : seg.unlockCost;
+  const corridorTitle = corridor ? corridor.title : seg.name;
+  const corridorDistKm = corridor ? corridor.totalDistanceKm : seg.distanceKm;
+  const smallCount = corridor ? corridor.smallStationIds.length : 0;
+  const isHeritage = corridor ? corridor.isInactive : seg.isInactive;
+
+  const triggeredHeritageBeat =
+    isHeritage &&
+    state.tutorialStep === 'done' &&
+    !state.seenStoryBeats['first_heritage_reactivated'];
+
+  const nextSegments = { ...state.segments };
+  for (const sid of segIdsToUnlock) {
+    if (nextSegments[sid]) {
+      nextSegments[sid] = { ...nextSegments[sid], unlocked: true, isInactive: false };
+    }
+  }
+  const nextStations = { ...state.stations };
+  for (const stId of stIdsToUnlock) {
+    if (nextStations[stId]) {
+      nextStations[stId] = { ...nextStations[stId], unlocked: true };
+    }
+  }
+
+  const repGain = isHeritage ? 6 : 2;
+  const nextState: GameState = {
+    ...state,
+    cash: state.cash - unlockCost,
+    reputation: Math.min(100, state.reputation + repGain),
+    reputationLog: addReputationEvent(
+      state.reputationLog,
+      state.simTimeSec,
+      repGain,
+      isHeritage ? `Reaktivasi jalur heritage ${corridorTitle}` : `Pembukaan koridor ${corridorTitle}`,
+      'expansion'
+    ),
+    reactivatedLinesCount: state.reactivatedLinesCount + (isHeritage ? 1 : 0),
+    activeStoryBeat: triggeredHeritageBeat ? 'first_heritage_reactivated' : state.activeStoryBeat,
+    seenStoryBeats: triggeredHeritageBeat
+      ? { ...state.seenStoryBeats, first_heritage_reactivated: true }
+      : state.seenStoryBeats,
+    segments: nextSegments,
+    stations: nextStations,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      isHeritage
+        ? `Jalur Heritage Direaktivasi: ${corridorTitle}`
+        : `Koridor Antar-Kota Dibuka: ${corridorTitle}`,
+      smallCount > 0
+        ? `Jarak ${corridorDistKm} km termasuk ${smallCount} stasiun kecil di sepanjang lintas kini aktif beroperasi.`
+        : `Jarak ${corridorDistKm} km kini dapat dilalui rangkaian perusahaan.`,
+      'good'
+    ),
+  };
+  return {
+    ...nextState,
+    staff: syncStaffQuotaToNeeds(nextState),
+  };
+}
+
+export function upgradeSegmentDoubleTrackAction(state: GameState, segmentId: string): GameState {
+  const seg = state.segments[segmentId];
+  if (!seg || !seg.unlocked || seg.isDoubleTrack || state.cash < seg.doubleTrackCost) return state;
+  return {
+    ...state,
+    cash: state.cash - seg.doubleTrackCost,
+    reputation: Math.min(100, Number((state.reputation + 1.5).toFixed(1))),
+    reputationLog: addReputationEvent(
+      state.reputationLog,
+      state.simTimeSec,
+      1.5,
+      `Upgrade Jalur Ganda ${seg.name}`,
+      'expansion'
+    ),
+    segments: {
+      ...state.segments,
+      [segmentId]: {
+        ...seg,
+        isDoubleTrack: true,
+        maxSpeedKmh: Math.min(120, seg.maxSpeedKmh + 10),
+      },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Jalur Ganda Rampung: ${seg.name}`,
+      'Antrean persilangan berkurang dan batas kecepatan meningkat.',
+      'good'
+    ),
+  };
+}
+
+/** Returns a clean cloned DepotInventory (safe migration fallback for older saves) */
+export function getDepotInventory(state: GameState): DepotInventory {
+  return {
+    locomotives: { ...(state.depotInventory?.locomotives ?? {}) },
+    carriages: { ...(state.depotInventory?.carriages ?? {}) },
+  };
+}
+
+/** Total count of idle locomotives + carriages stored inside the depot inventory */
+export function getDepotInventoryCount(state: GameState): {
+  locos: number;
+  carriages: number;
+  total: number;
+} {
+  const inv = state.depotInventory;
+  const locos = Object.values(inv?.locomotives ?? {}).reduce((s, n) => s + Math.max(0, n), 0);
+  const carriages = Object.values(inv?.carriages ?? {}).reduce((s, n) => s + Math.max(0, n), 0);
+  return { locos, carriages, total: locos + carriages };
+}
+
+/**
+ * Calculates how much cash is needed to assemble a consist after pulling any owned
+ * locomotives and carriages for FREE from the Depot Inventory!
+ */
+export function getTrainsetBuildCostBreakdown(
+  state: GameState,
+  locoSpecId: string,
+  carriageSpecIds: string[]
+): {
+  grossCost: number;
+  cashCost: number;
+  savedFromInventory: number;
+  usedInventoryLoco: boolean;
+  usedInventoryCarriages: number;
+  remainingInventory: DepotInventory;
+} {
+  const inv = getDepotInventory(state);
+  const loco = LOCO_CATALOG[locoSpecId];
+  const locoPrice = loco?.purchasePrice ?? 0;
+
+  let usedInventoryLoco = false;
+  let cashCost = 0;
+  let grossCost = locoPrice;
+
+  if ((inv.locomotives[locoSpecId] ?? 0) > 0) {
+    inv.locomotives[locoSpecId] -= 1;
+    if (inv.locomotives[locoSpecId] <= 0) delete inv.locomotives[locoSpecId];
+    usedInventoryLoco = true;
+  } else {
+    cashCost += locoPrice;
+  }
+
+  let usedInventoryCarriages = 0;
+  for (const cid of carriageSpecIds) {
+    const price = CARRIAGE_CATALOG[cid]?.purchasePrice ?? 0;
+    grossCost += price;
+    if ((inv.carriages[cid] ?? 0) > 0) {
+      inv.carriages[cid] -= 1;
+      if (inv.carriages[cid] <= 0) delete inv.carriages[cid];
+      usedInventoryCarriages += 1;
+    } else {
+      cashCost += price;
+    }
+  }
+
+  return {
+    grossCost,
+    cashCost,
+    savedFromInventory: grossCost - cashCost,
+    usedInventoryLoco,
+    usedInventoryCarriages,
+    remainingInventory: inv,
+  };
+}
+
+export function buyTrainsetAction(
+  state: GameState,
+  payload: { name: string; livery: LiveryStyle; locoSpecId: string; carriageSpecIds: string[] }
+): GameState {
+  const loco = LOCO_CATALOG[payload.locoSpecId];
+  if (!loco) return state;
+  const metrics = computeConsistMetrics(payload.locoSpecId, payload.carriageSpecIds);
+  if (!metrics.isValid) return state;
+
+  const costInfo = getTrainsetBuildCostBreakdown(
+    state,
+    payload.locoSpecId,
+    payload.carriageSpecIds
+  );
+  if (state.cash < costInfo.cashCost) return state;
+
+  const existingNums = Object.values(state.trainsets).map((t) => {
+    const m = t.code.match(/(\d+)$/) ?? t.id.match(/^TS_(\d+)/);
+    return m ? Number(m[1]) : 0;
+  });
+  const idx = Math.max(Object.keys(state.trainsets).length, ...existingNums) + 1;
+  let suffix = Date.now() % 10000;
+  let id = `TS_${String(idx).padStart(2, '0')}_${suffix}`;
+  while (state.trainsets[id]) {
+    suffix += 1;
+    id = `TS_${String(idx).padStart(2, '0')}_${suffix}`;
+  }
+  const homeDepotId = state.company.startingHub === 'west' ? 'GMR' : 'SGU';
+
+  const newTrain: Trainset = {
+    id,
+    code: `${state.company.code}-${String(idx).padStart(2, '0')}`,
+    name: payload.name.trim() || `Trainset ${String(idx).padStart(2, '0')}`,
+    livery: payload.livery,
+    locoSpecId: payload.locoSpecId,
+    carriageSpecIds: [...payload.carriageSpecIds],
+    homeDepotId,
+    condition: 100,
+    status: 'parked',
+    routeId: null,
+    direction: 1,
+    currentSegmentIndex: 0,
+    segmentProgress: 0,
+    timerSimSec: 0,
+    totalKm: 0,
+    passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+    lastStationId: homeDepotId,
+    breakdownFixCost: 0,
+    tripsCompleted: 0,
+    // Delivered from Balai Yasa with ferry reserve; topped up to full tank from depot on first dispatch
+    fuelLiters: 120,
+  };
+
+  // Check if newly bought trainset satisfies active contract consistOrder for Tutorial Step 9 -> 10
+  let nextTutorialStep = state.tutorialStep;
+  if (state.tutorialStep === 2) {
+    nextTutorialStep = 3;
+  } else if (state.tutorialStep === 9) {
+    const activeOrderContract = Object.values(state.psoContracts).find(
+      (c) => c.active && c.consistOrder
+    );
+    const meetsOrder = activeOrderContract?.consistOrder
+      ? evaluateContractConsistOrder(
+          payload.locoSpecId,
+          payload.carriageSpecIds,
+          activeOrderContract.consistOrder
+        ).isCompliant
+      : true;
+    if (meetsOrder) {
+      nextTutorialStep = 10;
+    }
+  }
+
+  const reusedPartsNote =
+    costInfo.savedFromInventory > 0
+      ? ` (menggunakan ${costInfo.usedInventoryLoco ? '1 loko + ' : ''}${costInfo.usedInventoryCarriages} gerbong dari Gudang Depo)`
+      : '';
+
+  const nextState: GameState = {
+    ...state,
+    cash: state.cash - costInfo.cashCost,
+    trainsets: { ...state.trainsets, [id]: newTrain },
+    depotInventory: costInfo.remainingInventory,
+    tutorialStep: nextTutorialStep,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Armada Baru Tiba: ${newTrain.name}`,
+      `${loco.code} + ${payload.carriageSpecIds.length} kereta siap ditugaskan ke rute${reusedPartsNote}.`,
+      'good'
+    ),
+  };
+  return {
+    ...nextState,
+    staff: syncStaffQuotaToNeeds(nextState),
+  };
+}
+
+export function createRouteAction(
+  state: GameState,
+  payload: {
+    name: string;
+    fromId: string;
+    toId: string;
+    viaId?: string;
+    fares: RouteFares;
+    idleTrainId?: string;
+  }
+): GameState {
+  const path = findPathViaStation(state, payload.fromId, payload.viaId, payload.toId);
+  if (!path) return state;
+  const idx = Object.keys(state.routes).length + 1;
+  const id = `ROUTE_${String(idx).padStart(2, '0')}_${Date.now() % 1000}`;
+  const localFares = createDefaultLocalFares(state, path.segmentIds);
+  const baseRoute: Route = {
+    id,
+    name:
+      payload.name.trim() ||
+      `KA ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`,
+    color: ROUTE_COLORS[(idx - 1) % ROUTE_COLORS.length],
+    stationIds: path.stationIds,
+    stopStationIds: [...path.stationIds],
+    segmentIds: path.segmentIds,
+    totalDistanceKm: path.distanceKm,
+    fares: { ...payload.fares },
+    localFares,
+    schedule: createDefaultSchedule(path.distanceKm),
+    turnaroundMin: state.tutorialStep === 3 ? 15 : 25,
+    active: true,
+    psoContractId: null,
+    totalRevenue: 0,
+    totalPassengers: 0,
+  };
+  const oneWayMin = estimateRouteOneWayMinutes(baseRoute, state.stations);
+  // If created as an idle-duty route for a specific trainset, auto-fit the schedule to its idle window!
+  const idleFit =
+    payload.idleTrainId && state.tutorialStep !== 3
+      ? computeIdleFitScheduleForTrain(
+          state,
+          payload.idleTrainId,
+          payload.fromId,
+          payload.toId,
+          oneWayMin
+        )
+      : null;
+  // During Step 3 onboarding, start with a sub-optimal Subuh draft (04:30, 1x PP, 15m tight turnaround)
+  // so Step 4's GAPEKA Academy lets the player visually diagnose & tune it on the stringline chart!
+  const defaultSched: RouteSchedule =
+    state.tutorialStep === 3
+      ? {
+          firstDepartureMin: 270, // 04:30 WIB (Subuh, off-peak)
+          returnDepartureMin: Math.min(1320, Math.round((270 + estimateOneWayMinutes(path.distanceKm) + 15) / 15) * 15),
+          tripsPerDay: 1,
+          headwayMin: Math.max(240, Math.round((estimateOneWayMinutes(path.distanceKm) * 2 + 60) / 15) * 15),
+          configured: false,
+        }
+      : idleFit
+        ? idleFit.schedule
+        : createDefaultSchedule(path.distanceKm);
+  const route: Route = {
+    ...baseRoute,
+    schedule: defaultSched,
+  };
+  return {
+    ...state,
+    routes: { ...state.routes, [id]: route },
+    tutorialStep: state.tutorialStep === 3 ? 4 : state.tutorialStep,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Relasi Baru Dibuka: ${route.name}`,
+      `${route.stationIds.join(' → ')} (${route.totalDistanceKm} km). Atur jadwal GAPEKA di tab Jadwal.`,
+      'good'
+    ),
+  };
+}
+
+export function updateRouteScheduleAction(
+  state: GameState,
+  routeId: string,
+  schedule: RouteSchedule,
+  stopStationIds?: string[]
+): GameState {
+  const route = state.routes[routeId];
+  if (!route) return state;
+  const nextStops = getRouteStopStationIds(route, stopStationIds);
+  const oneWayMin = estimateRouteOneWayMinutes(route, state.stations, nextStops);
+  const turnaroundMin = Math.max(
+    15,
+    Math.min(360, schedule.returnDepartureMin - (schedule.firstDepartureMin + oneWayMin))
+  );
+
+  const isStep4Grad = state.tutorialStep === 4;
+  const gapekaGrant = isStep4Grad ? 12_000_000_000 : 0; // +Rp 12 M hibah sertifikasi GAPEKA
+
+  const updatedRoute: Route = {
+    ...route,
+    stopStationIds: nextStops,
+    turnaroundMin,
+    schedule: { ...schedule, configured: true },
+  };
+  const tempState: GameState = {
+    ...state,
+    routes: {
+      ...state.routes,
+      [routeId]: updatedRoute,
+    },
+  };
+
+  // AUTO-REBALANCE EXISTING TRAINS ON THIS ROUTE ACROSS ALL AVAILABLE TIME SLOTS!
+  // When frequency increases (e.g. 1x PP -> 3x PP), trainsets already assigned to this route
+  // automatically spread across the newly available departure time slots to fulfill route capacity!
+  const newSlots = getRouteDepartureTimeSlots(tempState, routeId);
+  const assignedTrainsOnRoute = Object.values(state.trainsets).filter((t) => t.routeId === routeId);
+  const nextTrainsets = { ...state.trainsets };
+  let rebalancedCount = 0;
+
+  if (assignedTrainsOnRoute.length > 0 && newSlots.length > 0) {
+    // Prefer alternating outbound/return or chronological distinct slots for each trainset
+    const outboundSlots = newSlots.filter((s) => s.direction === 1);
+    const returnSlots = newSlots.filter((s) => s.direction === -1);
+    const orderedSlots: RouteDepartureTimeSlotOption[] = [];
+    const maxLen = Math.max(outboundSlots.length, returnSlots.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (outboundSlots[i]) orderedSlots.push(outboundSlots[i]);
+      if (returnSlots[i]) orderedSlots.push(returnSlots[i]);
+    }
+
+    assignedTrainsOnRoute.forEach((tr, idx) => {
+      const slot = orderedSlots[idx % orderedSlots.length];
+      if (!slot) return;
+      const alreadySame =
+        tr.assignedSlotId === slot.slotId && tr.scheduledDepartureMin === slot.departureMin;
+      if (!alreadySame) {
+        rebalancedCount++;
+        const isOnLine =
+          tr.status === 'running' ||
+          tr.status === 'waiting_signal' ||
+          tr.status === 'boarding' ||
+          tr.status === 'waiting_schedule' ||
+          tr.status === 'turnaround';
+        const needsStationReposition =
+          tr.direction !== slot.direction || tr.lastStationId !== slot.originId;
+        if (isOnLine && needsStationReposition) {
+          // NEVER teleport an active train to the opposite end station!
+          // Schedule it realistically to switch onto the new slot once it physically arrives at slot.originId!
+          const originStName = state.stations[slot.originId]?.name ?? slot.originId;
+          nextTrainsets[tr.id] = {
+            ...tr,
+            assignedSlotId: slot.slotId,
+            pendingTransition: {
+              kind: 'reassign',
+              mode: 'auto',
+              targetStationId: slot.originId,
+              targetRouteId: routeId,
+              targetDirection: slot.direction,
+              targetTripNo: slot.tripNo,
+              targetDepartureMin: slot.departureMin,
+              targetSlotId: slot.slotId,
+              summary: `Pindah ke slot ${slot.departureHHMM} (${slot.originCode}→${slot.destCode}) setelah tiba di ${originStName}`,
+            },
+          };
+        } else {
+          nextTrainsets[tr.id] = {
+            ...tr,
+            assignedSlotId: slot.slotId,
+            currentTripNo: slot.tripNo,
+            scheduledDepartureMin: slot.departureMin,
+          };
+        }
+      }
+    });
+  }
+
+  return {
+    ...state,
+    cash: state.cash + gapekaGrant,
+    tutorialStep: isStep4Grad ? 5 : state.tutorialStep,
+    routes: {
+      ...state.routes,
+      [routeId]: updatedRoute,
+    },
+    trainsets: nextTrainsets,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      isStep4Grad ? `GAPEKA Tersertifikasi! Hibah +Rp 12 M Cair` : `Jadwal Disahkan: ${route.name}`,
+      `Berhenti di ${nextStops.length}/${route.stationIds.length} stasiun • Berangkat ${formatMinutesWithDay(schedule.firstDepartureMin)}, kembali ${formatMinutesWithDay(schedule.returnDepartureMin)}, ${schedule.tripsPerDay}× PP/hari.${
+        rebalancedCount > 0
+          ? ` ${rebalancedCount} armada otomatis mengisi slot frekuensi terbaru.`
+          : ''
+      }`,
+      'good'
+    ),
+  };
+}
+
+export function updateRouteFaresAction(
+  state: GameState,
+  routeId: string,
+  fares: RouteFares
+): GameState {
+  const route = state.routes[routeId];
+  if (!route) return state;
+  // Scale local fares proportionally when corridor-wide base tariff changes
+  const ecoRatio = route.fares.economy > 0 ? fares.economy / route.fares.economy : 1;
+  const execRatio = route.fares.executive > 0 ? fares.executive / route.fares.executive : 1;
+  const luxRatio = route.fares.luxury > 0 ? fares.luxury / route.fares.luxury : 1;
+  const existingLocal = route.localFares ?? createDefaultLocalFares(state, route.segmentIds);
+  const nextLocal: Record<string, RouteFares> = {};
+  const roundTo5k = (v: number) => Math.max(10_000, Math.round(v / 5_000) * 5_000);
+  for (const [segId, lf] of Object.entries(existingLocal)) {
+    nextLocal[segId] = {
+      economy: roundTo5k(lf.economy * ecoRatio),
+      executive: roundTo5k(lf.executive * execRatio),
+      luxury: roundTo5k(lf.luxury * luxRatio),
+    };
+  }
+  return {
+    ...state,
+    routes: {
+      ...state.routes,
+      [routeId]: { ...route, fares: { ...fares }, localFares: nextLocal },
+    },
+  };
+}
+
+export function updateRouteLocalFareAction(
+  state: GameState,
+  routeId: string,
+  segmentId: string,
+  localFare: RouteFares
+): GameState {
+  const route = state.routes[routeId];
+  if (!route) return state;
+  const baseLocal = route.localFares ?? createDefaultLocalFares(state, route.segmentIds);
+  return {
+    ...state,
+    routes: {
+      ...state.routes,
+      [routeId]: {
+        ...route,
+        localFares: {
+          ...baseLocal,
+          [segmentId]: { ...localFare },
+        },
+      },
+    },
+  };
+}
+
+export interface AssignSlotSelection {
+  slotId?: string;
+  direction: 1 | -1;
+  tripNo: number;
+  departureMin: number;
+}
+
+export function assignTrainsetToRouteAction(
+  state: GameState,
+  trainsetId: string,
+  routeId: string | null,
+  startEndOrSlot?: 'origin' | 'terminus' | AssignSlotSelection,
+  transitionMode: 'auto' | 'manual' = 'auto',
+  manualStopStationId?: string,
+  /** Sandbox/test-only override: depart right away instead of waiting at platform for the GAPEKA slot */
+  dispatchImmediately = false
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts) return state;
+
+  const isActiveOnLine =
+    ts.routeId !== null &&
+    (ts.status === 'running' ||
+      ts.status === 'boarding' ||
+      ts.status === 'waiting_signal' ||
+      ts.status === 'waiting_schedule' ||
+      ts.status === 'turnaround');
+  const currentRoute = ts.routeId ? state.routes[ts.routeId] : null;
+
+  if (!routeId) {
+    if (isActiveOnLine && currentRoute && (transitionMode === 'auto' || Boolean(manualStopStationId))) {
+      const endStId =
+        ts.direction === 1
+          ? currentRoute.stationIds[currentRoute.stationIds.length - 1]
+          : currentRoute.stationIds[0];
+      const stopStId =
+        transitionMode === 'manual' && manualStopStationId && currentRoute.stationIds.includes(manualStopStationId)
+          ? manualStopStationId
+          : endStId;
+      const stopStName = state.stations[stopStId]?.name ?? stopStId;
+      return {
+        ...state,
+        trainsets: {
+          ...state.trainsets,
+          [trainsetId]: {
+            ...ts,
+            pendingTransition: {
+              kind: 'reassign',
+              mode: transitionMode,
+              targetStationId: stopStId,
+              targetRouteId: null,
+              summary: `Parkir Depo (${transitionMode === 'auto' ? 'otomatis' : 'manual'}) setelah tiba di ${stopStName}`,
+            },
+          },
+        },
+      };
+    }
+    return {
+      ...state,
+      trainsets: {
+        ...state.trainsets,
+        [trainsetId]: {
+          ...ts,
+          routeId: null,
+          assignedRouteIds: [],
+          assignedSlotId: undefined,
+          pendingTransition: null,
+          status: 'parked',
+          timerSimSec: 0,
+          tripDepartureSimSec: undefined,
+        },
+      },
+    };
+  }
+
+  const route = state.routes[routeId];
+  if (!route) return state;
+
+  let nextTutorial = state.tutorialStep;
+  if (state.tutorialStep === 6) nextTutorial = 7;
+  else if (state.tutorialStep === 10) nextTutorial = 'done';
+
+  // Resolve target departure slot (explicit slot object, legacy 'origin'/'terminus', or auto-pick first available slot!)
+  const slots = getRouteDepartureTimeSlots(state, routeId, trainsetId);
+  let chosenDir: 1 | -1 = 1;
+  let chosenTripNo = 1;
+  let chosenDepMin = route.schedule?.firstDepartureMin ?? 360;
+  let chosenSlotId: string | undefined;
+
+  if (typeof startEndOrSlot === 'object' && startEndOrSlot !== null) {
+    chosenDir = startEndOrSlot.direction;
+    chosenTripNo = startEndOrSlot.tripNo;
+    chosenDepMin = startEndOrSlot.departureMin;
+    chosenSlotId = startEndOrSlot.slotId ?? `${chosenDir === 1 ? 'out' : 'ret'}_${chosenTripNo}`;
+  } else if (startEndOrSlot === 'terminus') {
+    const firstRet = slots.find((s) => s.direction === -1 && s.isAvailable) ?? slots.find((s) => s.direction === -1);
+    chosenDir = -1;
+    chosenTripNo = firstRet?.tripNo ?? 1;
+    chosenDepMin = firstRet?.departureMin ?? route.schedule?.returnDepartureMin ?? 540;
+    chosenSlotId = firstRet?.slotId ?? 'ret_1';
+  } else if (startEndOrSlot === 'origin') {
+    const firstOut = slots.find((s) => s.direction === 1 && s.isAvailable) ?? slots.find((s) => s.direction === 1);
+    chosenDir = 1;
+    chosenTripNo = firstOut?.tripNo ?? 1;
+    chosenDepMin = firstOut?.departureMin ?? route.schedule?.firstDepartureMin ?? 360;
+    chosenSlotId = firstOut?.slotId ?? 'out_1';
+  } else {
+    // Smart Anti-Bunching Slot Picker: balance outbound/return directions and maximize time separation
+    // across existing trainsets on this route so multiple trainsets never bunch up in a convoy!
+    const existingOnRoute = Object.values(state.trainsets).filter(
+      (t) =>
+        t.id !== trainsetId &&
+        t.routeId === routeId &&
+        t.status !== 'parked' &&
+        t.status !== 'maintenance' &&
+        t.status !== 'breakdown'
+    );
+    const outCount = existingOnRoute.filter((t) => t.direction === 1).length;
+    const retCount = existingOnRoute.filter((t) => t.direction === -1).length;
+    const preferredDir: 1 | -1 = outCount <= retCount ? 1 : -1;
+
+    const existingDepMins = existingOnRoute.map((t) => {
+      const m = t.scheduledDepartureMin ?? route.schedule?.firstDepartureMin ?? 360;
+      return ((m % 1440) + 1440) % 1440;
+    });
+    const circularDist = (a: number, b: number) => {
+      const d = Math.abs((((a - b) % 1440) + 1440) % 1440);
+      return Math.min(d, 1440 - d);
+    };
+    const minDistToExisting = (depMin: number) => {
+      if (existingDepMins.length === 0) return 1440;
+      const mod = ((depMin % 1440) + 1440) % 1440;
+      return Math.min(...existingDepMins.map((em) => circularDist(mod, em)));
+    };
+
+    const avail = slots.filter((s) => s.isAvailable);
+    const basePool = avail.length > 0 ? avail : slots;
+    const dirPool = basePool.filter((s) => s.direction === preferredDir);
+    const candidatePool = dirPool.length > 0 ? dirPool : basePool;
+
+    const autoSlot =
+      existingDepMins.length === 0
+        ? candidatePool[0]
+        : [...candidatePool].sort((a, b) => {
+            const distDiff = minDistToExisting(b.departureMin) - minDistToExisting(a.departureMin);
+            if (distDiff !== 0) return distDiff;
+            return (a.departureMin % 1440) - (b.departureMin % 1440);
+          })[0];
+
+    if (autoSlot) {
+      chosenDir = autoSlot.direction;
+      chosenTripNo = autoSlot.tripNo;
+      chosenDepMin = autoSlot.departureMin;
+      chosenSlotId = autoSlot.slotId;
+    }
+  }
+
+  const startSegIdx = chosenDir === 1 ? 0 : Math.max(0, route.segmentIds.length - 1);
+  const startStationId =
+    chosenDir === 1 ? route.stationIds[0] : route.stationIds[route.stationIds.length - 1];
+
+  // REALISTIC SCHEDULED TRANSITION (NEVER teleports a moving train to another station!):
+  // - Auto mode: if startStationId is on the train's current route, targetStationId = startStationId so
+  //   the train physically runs until arriving at the new schedule's departure station, stops there, and begins the new schedule!
+  //   If startStationId is not on currentRoute, it finishes its current leg to its terminus first.
+  // - Manual mode with manualStopStationId: stops at the player's chosen station on currentRoute to execute the transition.
+  const shouldQueueSchedule =
+    isActiveOnLine &&
+    currentRoute !== null &&
+    (transitionMode === 'auto' || Boolean(manualStopStationId));
+
+  if (shouldQueueSchedule && currentRoute) {
+    const endStId =
+      ts.direction === 1
+        ? currentRoute.stationIds[currentRoute.stationIds.length - 1]
+        : currentRoute.stationIds[0];
+    const targetStationId =
+      transitionMode === 'manual' && manualStopStationId && currentRoute.stationIds.includes(manualStopStationId)
+        ? manualStopStationId
+        : currentRoute.stationIds.includes(startStationId)
+          ? startStationId
+          : endStId;
+    const targetStName = state.stations[targetStationId]?.name ?? targetStationId;
+
+    return {
+      ...state,
+      tutorialStep: nextTutorial,
+      trainsets: {
+        ...state.trainsets,
+        [trainsetId]: {
+          ...ts,
+          pendingTransition: {
+            kind: 'reassign',
+            mode: transitionMode,
+            targetStationId,
+            targetRouteId: routeId,
+            targetDirection: chosenDir,
+            targetTripNo: chosenTripNo,
+            targetDepartureMin: chosenDepMin,
+            targetSlotId: chosenSlotId,
+            summary: `Pindah ke ${route.name} (${formatMinutesHHMM(chosenDepMin)} WIB) setelah tiba di ${targetStName}`,
+          },
+        },
+      },
+      newsLog: addNews(
+        state.newsLog,
+        state.simTimeSec,
+        `Pindah Jadwal Terjadwal: ${ts.name}`,
+        `Kereta akan menyelesaikan perjalanan hingga tiba di ${targetStName}, lalu beralih menjadi keberangkatan ${route.name} pukul ${formatMinutesHHMM(chosenDepMin)} WIB.`,
+        'info'
+      ),
+    };
+  }
+
+  // STRICT GAPEKA SCHEDULE ADHERENCE:
+  // Always wait at the departure station platform until the exact scheduled departure minute!
+  // Never auto-depart off-schedule when the current clock doesn't match the chosen GAPEKA slot.
+  const simMinNow = (((state.simTimeSec / 60) % 1440) + 1440) % 1440;
+  let waitMinToSlot = (((chosenDepMin % 1440) + 1440) % 1440) - simMinNow;
+  if (waitMinToSlot < -2) waitMinToSlot += 1440;
+  const shouldWaitForSlot = !dispatchImmediately && waitMinToSlot > 2;
+
+  const existingRoster = getTrainAssignedRouteIds(ts).filter((rid) => Boolean(state.routes[rid]));
+  const nextAssignedRouteIds = existingRoster.includes(routeId) ? existingRoster : [routeId];
+
+  return {
+    ...state,
+    tutorialStep: nextTutorial,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        routeId,
+        assignedRouteIds: nextAssignedRouteIds,
+        assignedSlotId: chosenSlotId,
+        claimedDepartureSimSec: state.simTimeSec + (shouldWaitForSlot ? Math.round(waitMinToSlot * 60) : 12),
+        pendingTransition: null,
+        direction: chosenDir,
+        currentSegmentIndex: startSegIdx,
+        segmentProgress: shouldWaitForSlot ? 0 : 0.04,
+        lastStationId: startStationId,
+        status: shouldWaitForSlot ? 'waiting_schedule' : 'boarding',
+        timerSimSec: shouldWaitForSlot ? Math.round(waitMinToSlot * 60) : 12,
+        scheduledDepartureMin: chosenDepMin,
+        tripDepartureSimSec: undefined,
+        currentTripNo: chosenTripNo,
+        delayMin: 0,
+      },
+    },
+  };
+}
+
+/** Switches a trainset between 'auto_pool' (best-effort non-conflicting) and 'pinned_slot' (selected slots) */
+export function setTrainsetDispatchModeAction(
+  state: GameState,
+  trainsetId: string,
+  dispatchMode: TrainDispatchMode,
+  pinnedSlotIds?: string[]
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts) return state;
+  const cleanedPinned =
+    dispatchMode === 'pinned_slot'
+      ? Array.from(new Set((pinnedSlotIds ?? ts.pinnedSlotIds ?? []).filter(Boolean)))
+      : [];
+  return {
+    ...state,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        dispatchMode,
+        pinnedSlotIds: cleanedPinned,
+      },
+    },
+  };
+}
+
+/** Immediately executes a queued pending transition (manual override) */
+export function executePendingTransitionNowAction(
+  state: GameState,
+  trainsetId: string
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  const pt = ts?.pendingTransition;
+  if (!ts || !pt) return state;
+
+  if (pt.kind === 'maintenance') {
+    return sendToMaintenanceAction(state, trainsetId, 'manual');
+  }
+  return assignTrainsetToRouteAction(
+    state,
+    trainsetId,
+    pt.targetRouteId ?? null,
+    pt.targetRouteId
+      ? {
+          slotId: pt.targetSlotId,
+          direction: pt.targetDirection ?? 1,
+          tripNo: pt.targetTripNo ?? 1,
+          departureMin: pt.targetDepartureMin ?? 360,
+        }
+      : undefined,
+    'manual'
+  );
+}
+
+/** Cancels a queued scheduled reassignment or maintenance */
+export function cancelPendingTransitionAction(
+  state: GameState,
+  trainsetId: string
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts || !ts.pendingTransition) return state;
+  return {
+    ...state,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: { ...ts, pendingTransition: null },
+    },
+  };
+}
+
+/**
+ * Resets conflicting/unconfigured route schedules to clean conflict-free default GAPEKA presets
+ * and resynchronizes every active trainset's physical position, departure slot, and waiting timer
+ * to match the exact live simulation clock (simTimeSec) with zero slot overlap.
+ */
+export function resyncFleetToGapekaScheduleAction(
+  state: GameState,
+  onlyRouteId?: string
+): GameState {
+  const nextRoutes: Record<string, Route> = { ...state.routes };
+  const usedStartMinutesBySeg = new Map<string, Set<number>>();
+  let fixedRoutesCount = 0;
+
+  // Step 1: Ensure target route(s) have clean, conflict-free GAPEKA timetables with enough slots for assigned fleet!
+  const routeList = onlyRouteId
+    ? state.routes[onlyRouteId]
+      ? [state.routes[onlyRouteId]]
+      : []
+    : Object.values(state.routes);
+  for (const r of routeList) {
+    const oneWayMin = estimateRouteOneWayMinutes(r, state.stations);
+    const activeCountOnRoute = Object.values(state.trainsets).filter(
+      (t) =>
+        t.routeId === r.id &&
+        t.status !== 'parked' &&
+        t.status !== 'maintenance' &&
+        t.status !== 'breakdown'
+    ).length;
+    const audit = evaluateRouteGapeka(
+      { ...state, routes: nextRoutes },
+      r
+    );
+    const minTripsForFleet = Math.min(6, Math.max(1, Math.ceil(activeCountOnRoute / 2)));
+    const needsReset =
+      !r.schedule?.configured ||
+      audit.hasTurnaroundViolation ||
+      audit.hasHeadwayOverlap ||
+      audit.hasCyclicCollision ||
+      (activeCountOnRoute >= 2 && (r.schedule?.tripsPerDay ?? 1) < minTripsForFleet);
+
+    let sched: RouteSchedule = { ...r.schedule };
+    if (needsReset) {
+      const preset = getRecommendedGapekaPreset(r.totalDistanceKm, 'balanced', oneWayMin);
+      const targetTrips = Math.min(6, Math.max(preset.tripsPerDay, minTripsForFleet));
+      let candidateFirst = r.schedule?.configured ? r.schedule.firstDepartureMin : preset.firstDepartureMin;
+      // Stagger departure by +20 min increments if another route already starts on a shared segment at the same minute
+      for (let shift = 0; shift < 8; shift++) {
+        const testMin = (candidateFirst + shift * 20) % 1440;
+        const collides = r.segmentIds.some((sid) => usedStartMinutesBySeg.get(sid)?.has(testMin));
+        if (!collides) {
+          candidateFirst = testMin;
+          break;
+        }
+      }
+      const safeTurnaround = Math.max(25, Math.min(45, Math.round(oneWayMin * 0.22)));
+      const hwBounds = getHeadwayBoundsForTrips(targetTrips);
+      const spreadHeadway = Math.max(
+        60,
+        Math.min(hwBounds.max, Math.floor(1440 / Math.max(1, targetTrips) / 15) * 15)
+      );
+      sched = {
+        ...preset,
+        firstDepartureMin: candidateFirst,
+        returnDepartureMin: candidateFirst + oneWayMin + safeTurnaround,
+        tripsPerDay: targetTrips,
+        headwayMin: targetTrips > 1 ? spreadHeadway : preset.headwayMin,
+        configured: true,
+        customTripBlocks: undefined,
+        extraIdleSlots: undefined,
+      };
+      fixedRoutesCount++;
+    }
+
+    for (const sid of r.segmentIds) {
+      if (!usedStartMinutesBySeg.has(sid)) usedStartMinutesBySeg.set(sid, new Set());
+      usedStartMinutesBySeg.get(sid)!.add(sched.firstDepartureMin % 1440);
+    }
+
+    const turnaroundMin = Math.max(
+      20,
+      Math.min(360, sched.returnDepartureMin - (sched.firstDepartureMin + oneWayMin))
+    );
+    nextRoutes[r.id] = {
+      ...r,
+      schedule: { ...sched, configured: true },
+      turnaroundMin,
+    };
+  }
+
+  const syncedState: GameState = {
+    ...state,
+    routes: nextRoutes,
+  };
+
+  // Helper to place a trainset at exact proportional distance along route for elapsedMin/oneWayMin
+  const placeEnRoute = (
+    route: Route,
+    direction: 1 | -1,
+    frac: number
+  ): { segIdx: number; segProg: number; lastStId: string } => {
+    const totalKm = Math.max(1, route.totalDistanceKm);
+    const targetKm = Math.max(0.01, Math.min(0.98, frac)) * totalKm;
+    const segCount = route.segmentIds.length;
+    if (segCount === 0) {
+      return { segIdx: 0, segProg: 0, lastStId: route.stationIds[0] ?? '' };
+    }
+    let acc = 0;
+    if (direction === 1) {
+      for (let i = 0; i < segCount; i++) {
+        const len = Math.max(1, state.segments[route.segmentIds[i]]?.distanceKm ?? 20);
+        if (acc + len >= targetKm || i === segCount - 1) {
+          const prog = Math.max(0.02, Math.min(0.96, (targetKm - acc) / len));
+          return { segIdx: i, segProg: prog, lastStId: route.stationIds[i] };
+        }
+        acc += len;
+      }
+    } else {
+      for (let i = segCount - 1; i >= 0; i--) {
+        const len = Math.max(1, state.segments[route.segmentIds[i]]?.distanceKm ?? 20);
+        if (acc + len >= targetKm || i === 0) {
+          const prog = Math.max(0.02, Math.min(0.96, (targetKm - acc) / len));
+          return { segIdx: i, segProg: prog, lastStId: route.stationIds[i + 1] };
+        }
+        acc += len;
+      }
+    }
+    return {
+      segIdx: direction === 1 ? 0 : segCount - 1,
+      segProg: 0.05,
+      lastStId: direction === 1 ? route.stationIds[0] : route.stationIds[route.stationIds.length - 1],
+    };
+  };
+
+  // Step 2: Assign every active trainset a maximally separated, alternating-direction GAPEKA slot & sync position!
+  const nextTrainsets: Record<string, Trainset> = { ...state.trainsets };
+  const nowMin = (((state.simTimeSec / 60) % 1440) + 1440) % 1440;
+  let syncedTrainsCount = 0;
+
+  const targetRoutes = onlyRouteId
+    ? nextRoutes[onlyRouteId]
+      ? [nextRoutes[onlyRouteId]]
+      : []
+    : Object.values(nextRoutes);
+
+  const circularGapMin = (a: number, b: number) => {
+    const d = Math.abs((((a - b) % 1440) + 1440) % 1440);
+    return Math.min(d, 1440 - d);
+  };
+
+  for (const route of targetRoutes) {
+    const activeTrains = Object.values(state.trainsets)
+      .filter(
+        (t) =>
+          t.routeId === route.id &&
+          t.status !== 'parked' &&
+          t.status !== 'maintenance' &&
+          t.status !== 'breakdown'
+      )
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (activeTrains.length === 0) continue;
+
+    const oneWayMin = estimateRouteOneWayMinutes(route, state.stations);
+    const allSlots = getRouteDepartureTimeSlots(syncedState, route.id);
+    if (allSlots.length === 0) continue;
+
+    // Greedy farthest-point alternating-direction slot assignment so N trains spread evenly across 24h!
+    const claimedSlotIds = new Set<string>();
+    const chosenDeps: number[] = [];
+    const assignedSlotByTrain = new Map<string, RouteDepartureTimeSlotOption>();
+
+    activeTrains.forEach((tr, idx) => {
+      const desiredDir: 1 | -1 = idx % 2 === 0 ? 1 : -1;
+      const unclaimed = allSlots.filter((s) => !claimedSlotIds.has(s.slotId));
+      const basePool = unclaimed.length > 0 ? unclaimed : allSlots;
+      const dirPool = basePool.filter((s) => s.direction === desiredDir);
+      const pool = dirPool.length > 0 ? dirPool : basePool;
+
+      const picked =
+        chosenDeps.length === 0
+          ? pool[0]
+          : [...pool].sort((a, b) => {
+              const distA = Math.min(...chosenDeps.map((d) => circularGapMin(a.departureMin, d)));
+              const distB = Math.min(...chosenDeps.map((d) => circularGapMin(b.departureMin, d)));
+              if (distB !== distA) return distB - distA;
+              return (a.departureMin % 1440) - (b.departureMin % 1440);
+            })[0];
+
+      assignedSlotByTrain.set(tr.id, picked);
+      claimedSlotIds.add(picked.slotId);
+      chosenDeps.push(picked.departureMin);
+    });
+
+    for (const tr of activeTrains) {
+      const slot = assignedSlotByTrain.get(tr.id)!;
+      const elapsedPrimary = ((nowMin - (slot.departureMin % 1440)) + 1440) % 1440;
+
+      // Check paired opposite leg of the same tripNo (only if no other train owns it)
+      const oppSlotId = `${slot.direction === 1 ? 'ret' : 'out'}_${slot.tripNo}`;
+      const oppSlot = !claimedSlotIds.has(oppSlotId)
+        ? allSlots.find((s) => s.slotId === oppSlotId)
+        : undefined;
+      const elapsedOpp = oppSlot
+        ? ((nowMin - (oppSlot.departureMin % 1440)) + 1440) % 1440
+        : Infinity;
+
+      if (elapsedPrimary > 0 && elapsedPrimary < oneWayMin) {
+        const pos = placeEnRoute(route, slot.direction, elapsedPrimary / oneWayMin);
+        nextTrainsets[tr.id] = {
+          ...tr,
+          direction: slot.direction,
+          currentSegmentIndex: pos.segIdx,
+          segmentProgress: pos.segProg,
+          lastStationId: pos.lastStId,
+          status: 'running',
+          timerSimSec: 0,
+          delayMin: 0,
+          pendingTransition: null,
+          signalHoldReason: undefined,
+          signalBlockedByTrain: undefined,
+          signalBlockedSegId: undefined,
+          assignedSlotId: slot.slotId,
+          currentTripNo: slot.tripNo,
+          scheduledDepartureMin: slot.departureMin,
+          tripDepartureSimSec: state.simTimeSec - elapsedPrimary * 60,
+          claimedDepartureSimSec: state.simTimeSec - elapsedPrimary * 60,
+        };
+      } else if (oppSlot && elapsedOpp > 0 && elapsedOpp < oneWayMin) {
+        const pos = placeEnRoute(route, oppSlot.direction, elapsedOpp / oneWayMin);
+        nextTrainsets[tr.id] = {
+          ...tr,
+          direction: oppSlot.direction,
+          currentSegmentIndex: pos.segIdx,
+          segmentProgress: pos.segProg,
+          lastStationId: pos.lastStId,
+          status: 'running',
+          timerSimSec: 0,
+          delayMin: 0,
+          pendingTransition: null,
+          signalHoldReason: undefined,
+          signalBlockedByTrain: undefined,
+          signalBlockedSegId: undefined,
+          assignedSlotId: oppSlot.slotId,
+          currentTripNo: oppSlot.tripNo,
+          scheduledDepartureMin: oppSlot.departureMin,
+          tripDepartureSimSec: state.simTimeSec - elapsedOpp * 60,
+          claimedDepartureSimSec: state.simTimeSec - elapsedOpp * 60,
+        };
+      } else {
+        // Choose whichever unclaimed leg (primary slot or paired oppSlot) departs SOONEST from nowMin!
+        let nextSlot = slot;
+        let waitMin = (((slot.departureMin % 1440) + 1440) % 1440) - nowMin;
+        if (waitMin < 0) waitMin += 1440;
+        if (oppSlot) {
+          let oppWait = (((oppSlot.departureMin % 1440) + 1440) % 1440) - nowMin;
+          if (oppWait < 0) oppWait += 1440;
+          if (oppWait < waitMin) {
+            nextSlot = oppSlot;
+            waitMin = oppWait;
+          }
+        }
+        const startSegIdx =
+          nextSlot.direction === 1 ? 0 : Math.max(0, route.segmentIds.length - 1);
+        const waitSec = Math.max(12, Math.round(waitMin * 60));
+        nextTrainsets[tr.id] = {
+          ...tr,
+          direction: nextSlot.direction,
+          currentSegmentIndex: startSegIdx,
+          segmentProgress: 0,
+          lastStationId: nextSlot.originId,
+          status: waitMin <= 2 ? 'boarding' : 'waiting_schedule',
+          timerSimSec: waitSec,
+          delayMin: 0,
+          pendingTransition: null,
+          signalHoldReason: undefined,
+          signalBlockedByTrain: undefined,
+          signalBlockedSegId: undefined,
+          assignedSlotId: nextSlot.slotId,
+          currentTripNo: nextSlot.tripNo,
+          scheduledDepartureMin: nextSlot.departureMin,
+          tripDepartureSimSec: undefined,
+          claimedDepartureSimSec: state.simTimeSec + waitSec,
+        };
+      }
+      syncedTrainsCount++;
+    }
+  }
+
+  return {
+    ...state,
+    gapekaSyncedVersion: 2,
+    routes: nextRoutes,
+    trainsets: nextTrainsets,
+    newsLog:
+      syncedTrainsCount > 0 || fixedRoutesCount > 0
+        ? addNews(
+            state.newsLog,
+            state.simTimeSec,
+            `Jadwal GAPEKA Diselaraskan (${syncedTrainsCount} Armada)`,
+            `${fixedRoutesCount > 0 ? `${fixedRoutesCount} relasi direset ke jadwal default anti-bentrok & ` : ''}${syncedTrainsCount} rangkaian kini sinkron tepat dengan jam simulasi berjalan.`,
+            'good'
+          )
+        : state.newsLog,
+  };
+}
+
+/**
+ * Adds a non-conflicting secondary route to a trainset's multi-route idle roster
+ * (e.g., utilizing a long-distance express trainset's idle window for a regional express).
+ */
+export function addRouteToTrainsetRosterAction(
+  state: GameState,
+  trainsetId: string,
+  routeId: string,
+  selectedSlotIds?: string[]
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  const cand = state.routes[routeId];
+  if (!ts || !cand) return state;
+  const check = evaluateTrainMultiRouteAssignment(state, trainsetId, routeId);
+  if (!check.compatible) return state;
+
+  const existing = getTrainAssignedRouteIds(ts);
+  if (existing.length === 0) {
+    return assignTrainsetToRouteAction(state, trainsetId, routeId, 'origin');
+  }
+
+  const nextAssigned = [...existing, routeId];
+  const cleanedIdleSlots =
+    selectedSlotIds && selectedSlotIds.length > 0
+      ? Array.from(new Set(selectedSlotIds.filter(Boolean)))
+      : undefined;
+  const nextIdleRouteSlotIds = cleanedIdleSlots
+    ? { ...(ts.idleRouteSlotIds ?? {}), [routeId]: cleanedIdleSlots }
+    : ts.idleRouteSlotIds;
+  let updatedTs: Trainset = {
+    ...ts,
+    assignedRouteIds: nextAssigned,
+    idleRouteSlotIds: nextIdleRouteSlotIds,
+  };
+
+  // If trainset is currently waiting_schedule / turnaround at a shared station and the new route departs sooner, rotate immediately!
+  if (
+    (ts.status === 'waiting_schedule' || ts.status === 'turnaround') &&
+    ts.lastStationId
+  ) {
+    const pick = pickNextRosteredDeparture(
+      state.routes,
+      updatedTs,
+      ts.lastStationId,
+      state.simTimeSec,
+      state.trainsets,
+      state.stations
+    );
+    if (pick && pick.route.id === routeId) {
+      updatedTs = {
+        ...updatedTs,
+        routeId: pick.route.id,
+        direction: pick.direction,
+        currentSegmentIndex: pick.startSegIdx,
+        segmentProgress: 0,
+        status: pick.slot.alignedToSlot ? 'waiting_schedule' : 'turnaround',
+        timerSimSec: pick.slot.waitSimSec,
+        scheduledDepartureMin: pick.slot.departureMin,
+        tripDepartureSimSec: undefined,
+        currentTripNo: pick.slot.tripNo,
+        assignedSlotId: pick.slotId,
+        claimedDepartureSimSec: state.simTimeSec + pick.slot.waitSimSec,
+      };
+    }
+  }
+
+  const sharedStName = check.sharedStationId
+    ? state.stations[check.sharedStationId]?.name ?? check.sharedStationId
+    : '';
+
+  return {
+    ...state,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: updatedTs,
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Dinas Idle Ditambahkan: ${cand.name}`,
+      `${ts.name} kini merangkap ${nextAssigned.length} relasi (rotasi idle di ${sharedStName} tanpa bentrok GAPEKA).`,
+      'good'
+    ),
+  };
+}
+
+/**
+ * Adapts a candidate route's GAPEKA to fit an idle trainset's rest window by either:
+ * - Shifting a 0-train 1-trip route directly into the idle rest window, OR
+ * - Adding a brand-new +1 PP Frequency slot (`extraIdleSlots`) inside the idle rest window
+ *   without disturbing existing trips on multi-trainset routes!
+ * Then immediately rosters the idle trainset onto the route.
+ */
+export function adaptRouteForIdleTrainAction(
+  state: GameState,
+  trainsetId: string,
+  routeId: string
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  const cand = state.routes[routeId];
+  if (!ts || !cand) return state;
+
+  const check = evaluateTrainMultiRouteAssignment(state, trainsetId, routeId);
+  if (!check.canAdaptFrequency || check.suggestedOutboundStartMin === undefined || check.suggestedReturnStartMin === undefined) {
+    return state;
+  }
+
+  const assignedOthers = Object.values(state.trainsets).filter(
+    (other) => other.id !== trainsetId && getTrainAssignedRouteIds(other).includes(routeId)
+  ).length;
+  const existingSched = cand.schedule ?? createDefaultSchedule(cand.totalDistanceKm);
+  const existingBlocks = computeScheduleBlocks(cand, state.stations);
+  const nextTripNo =
+    existingBlocks.reduce((m, b) => Math.max(m, b.tripNo), existingSched.tripsPerDay) + 1;
+
+  let nextSchedule: RouteSchedule;
+  let modeNote: string;
+  if (assignedOthers === 0 && existingBlocks.length <= 1) {
+    // Route has no trains yet and only 1 trip -> shift its schedule cleanly into the idle window!
+    nextSchedule = {
+      ...existingSched,
+      firstDepartureMin: check.suggestedOutboundStartMin,
+      returnDepartureMin: check.suggestedReturnStartMin,
+      configured: true,
+    };
+    modeNote = `Jadwal ${cand.name} disesuaikan ke ${formatMinutesHHMM(check.suggestedOutboundStartMin)}–${formatMinutesHHMM(check.suggestedReturnStartMin)} WIB`;
+  } else {
+    // Multi-trainset / active route -> append +1 extra PP frequency slot right inside the idle window!
+    const prevExtras = existingSched.extraIdleSlots ?? [];
+    nextSchedule = {
+      ...existingSched,
+      configured: true,
+      extraIdleSlots: [
+        ...prevExtras,
+        {
+          tripNo: nextTripNo,
+          outboundStartMin: check.suggestedOutboundStartMin,
+          returnStartMin: check.suggestedReturnStartMin,
+          assignedTrainsetId: trainsetId,
+        },
+      ],
+    };
+    modeNote = `+1 frekuensi PP (Trip #${nextTripNo}, brkt ${formatMinutesHHMM(check.suggestedOutboundStartMin)} WIB) ditambahkan untuk dinas idle`;
+  }
+
+  const stateWithUpdatedRoute: GameState = {
+    ...state,
+    routes: {
+      ...state.routes,
+      [routeId]: {
+        ...cand,
+        schedule: nextSchedule,
+      },
+    },
+  };
+
+  // Now roster the idle trainset cleanly onto the adapted route!
+  const rostered = addRouteToTrainsetRosterAction(stateWithUpdatedRoute, trainsetId, routeId);
+  return {
+    ...rostered,
+    newsLog: addNews(
+      rostered.newsLog,
+      state.simTimeSec,
+      `Frekuensi Idle Disesuaikan: ${cand.name}`,
+      `${modeNote} dengan rangkaian ${ts.name}.`,
+      'good'
+    ),
+  };
+}
+
+/** Removes a route from a trainset's multi-route roster cleanly */
+export function removeRouteFromTrainsetRosterAction(
+  state: GameState,
+  trainsetId: string,
+  routeId: string
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts) return state;
+  const existing = getTrainAssignedRouteIds(ts);
+  if (!existing.includes(routeId)) return state;
+
+  const remaining = existing.filter((id) => id !== routeId && Boolean(state.routes[id]));
+  if (remaining.length === 0) {
+    return assignTrainsetToRouteAction(state, trainsetId, null);
+  }
+  const nextIdleSlotMap = ts.idleRouteSlotIds ? { ...ts.idleRouteSlotIds } : undefined;
+  if (nextIdleSlotMap) delete nextIdleSlotMap[routeId];
+
+  if (ts.routeId === routeId) {
+    const fallbackRouteId = remaining[0];
+    const reassigned = assignTrainsetToRouteAction(
+      state,
+      trainsetId,
+      fallbackRouteId,
+      'origin',
+      'manual'
+    );
+    return {
+      ...reassigned,
+      trainsets: {
+        ...reassigned.trainsets,
+        [trainsetId]: {
+          ...reassigned.trainsets[trainsetId],
+          assignedRouteIds: remaining,
+          idleRouteSlotIds: nextIdleSlotMap,
+        },
+      },
+    };
+  }
+
+  return {
+    ...state,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        assignedRouteIds: remaining,
+        idleRouteSlotIds: nextIdleSlotMap,
+      },
+    },
+  };
+}
+
+export function renameTrainsetAction(
+  state: GameState,
+  trainsetId: string,
+  newName: string
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  const trimmed = newName.trim().slice(0, 42);
+  if (!ts || !trimmed || ts.name === trimmed) return state;
+  return {
+    ...state,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: { ...ts, name: trimmed },
+    },
+  };
+}
+
+/**
+ * Computes exact net cash cost and resulting Depot Inventory when editing an existing trainset's
+ * locomotive and/or carriage consist:
+ * - Units kept from the current trainset are FREE.
+ * - Extra units already available in Depot Inventory are pulled FREE.
+ * - Remaining missing units are purchased new from catalog prices.
+ * - Removed units from the current trainset are returned cleanly to Depot Inventory.
+ */
+export function getTrainsetEditCostBreakdown(
+  state: GameState,
+  trainsetId: string,
+  nextLocoSpecId: string,
+  nextCarriageSpecIds: string[]
+): {
+  cashCost: number;
+  newPurchaseCount: number;
+  usedFromDepotCount: number;
+  returnedToDepotCount: number;
+  remainingInventory: DepotInventory;
+} {
+  const ts = state.trainsets[trainsetId];
+  const baseInv = getDepotInventory(state);
+  if (!ts) {
+    return {
+      cashCost: 0,
+      newPurchaseCount: 0,
+      usedFromDepotCount: 0,
+      returnedToDepotCount: 0,
+      remainingInventory: baseInv,
+    };
+  }
+
+  const poolLocos: Record<string, number> = { ...baseInv.locomotives };
+  const poolCarriages: Record<string, number> = { ...baseInv.carriages };
+  const ownLocos: Record<string, number> = { [ts.locoSpecId]: 1 };
+  const ownCarriages: Record<string, number> = {};
+  for (const cid of ts.carriageSpecIds) {
+    ownCarriages[cid] = (ownCarriages[cid] ?? 0) + 1;
+  }
+
+  let cashCost = 0;
+  let newPurchaseCount = 0;
+  let usedFromDepotCount = 0;
+
+  // Allocate target locomotive
+  if ((ownLocos[nextLocoSpecId] ?? 0) > 0) {
+    ownLocos[nextLocoSpecId] -= 1;
+  } else if ((poolLocos[nextLocoSpecId] ?? 0) > 0) {
+    poolLocos[nextLocoSpecId] -= 1;
+    usedFromDepotCount += 1;
+  } else {
+    cashCost += LOCO_CATALOG[nextLocoSpecId]?.purchasePrice ?? 0;
+    newPurchaseCount += 1;
+  }
+
+  // Allocate target carriages
+  for (const cid of nextCarriageSpecIds) {
+    if ((ownCarriages[cid] ?? 0) > 0) {
+      ownCarriages[cid] -= 1;
+    } else if ((poolCarriages[cid] ?? 0) > 0) {
+      poolCarriages[cid] -= 1;
+      usedFromDepotCount += 1;
+    } else {
+      cashCost += CARRIAGE_CATALOG[cid]?.purchasePrice ?? 0;
+      newPurchaseCount += 1;
+    }
+  }
+
+  // Return any unused units from the original consist back into Depot Inventory
+  let returnedToDepotCount = 0;
+  for (const [lid, qty] of Object.entries(ownLocos)) {
+    if (qty > 0) {
+      poolLocos[lid] = (poolLocos[lid] ?? 0) + qty;
+      returnedToDepotCount += qty;
+    }
+  }
+  for (const [cid, qty] of Object.entries(ownCarriages)) {
+    if (qty > 0) {
+      poolCarriages[cid] = (poolCarriages[cid] ?? 0) + qty;
+      returnedToDepotCount += qty;
+    }
+  }
+
+  for (const key of Object.keys(poolLocos)) {
+    if (poolLocos[key] <= 0) delete poolLocos[key];
+  }
+  for (const key of Object.keys(poolCarriages)) {
+    if (poolCarriages[key] <= 0) delete poolCarriages[key];
+  }
+
+  return {
+    cashCost,
+    newPurchaseCount,
+    usedFromDepotCount,
+    returnedToDepotCount,
+    remainingInventory: {
+      locomotives: poolLocos,
+      carriages: poolCarriages,
+    },
+  };
+}
+
+/**
+ * Edits an existing trainset's identity (name, livery) and consist formation (locomotive + carriage order/composition),
+ * automatically pulling available units from Depot Inventory, purchasing any additional units, and storing removed units back in Depot Inventory.
+ */
+export function updateTrainsetAction(
+  state: GameState,
+  trainsetId: string,
+  payload: {
+    name?: string;
+    livery?: LiveryStyle;
+    locoSpecId?: string;
+    carriageSpecIds?: string[];
+  }
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts) return state;
+
+  const nextName =
+    payload.name !== undefined ? payload.name.trim().slice(0, 42) || ts.name : ts.name;
+  const nextLivery = payload.livery ?? ts.livery;
+  const nextLocoSpecId = payload.locoSpecId ?? ts.locoSpecId;
+  const nextCarriages = payload.carriageSpecIds
+    ? [...payload.carriageSpecIds]
+    : [...ts.carriageSpecIds];
+
+  const newLoco = LOCO_CATALOG[nextLocoSpecId];
+  if (!newLoco) return state;
+  if (nextCarriages.some((cid) => !CARRIAGE_CATALOG[cid])) return state;
+
+  const sameCarriages =
+    nextCarriages.length === ts.carriageSpecIds.length &&
+    nextCarriages.every((cid, idx) => cid === ts.carriageSpecIds[idx]);
+  if (
+    nextName === ts.name &&
+    nextLivery === ts.livery &&
+    nextLocoSpecId === ts.locoSpecId &&
+    sameCarriages
+  ) {
+    return state;
+  }
+
+  const nextMetrics = computeConsistMetrics(nextLocoSpecId, nextCarriages);
+  if (!nextMetrics.isValid) return state;
+
+  const costInfo = getTrainsetEditCostBreakdown(
+    state,
+    trainsetId,
+    nextLocoSpecId,
+    nextCarriages
+  );
+  if (state.cash < costInfo.cashCost) return state;
+
+  const clampedPax = {
+    economy: Math.min(ts.passengersOnboard.economy, nextMetrics.economySeats),
+    executive: Math.min(ts.passengersOnboard.executive, nextMetrics.executiveSeats),
+    luxury: Math.min(ts.passengersOnboard.luxury, nextMetrics.luxurySeats),
+  };
+  const nextFuelLiters =
+    nextLocoSpecId !== ts.locoSpecId
+      ? Math.min(getTrainOnboardFuelL(ts), newLoco.fuelTankCapacityL)
+      : ts.fuelLiters;
+
+  const consistChanged = nextLocoSpecId !== ts.locoSpecId || !sameCarriages;
+  const newsDetailParts: string[] = [];
+  if (consistChanged) {
+    newsDetailParts.push(
+      `${newLoco.code} + ${nextCarriages.length} kereta (${nextMetrics.totalSeats} kursi)`
+    );
+  }
+  if (costInfo.usedFromDepotCount > 0) {
+    newsDetailParts.push(`${costInfo.usedFromDepotCount} dari Depo`);
+  }
+  if (costInfo.returnedToDepotCount > 0) {
+    newsDetailParts.push(`${costInfo.returnedToDepotCount} disimpan ke Depo`);
+  }
+  if (costInfo.newPurchaseCount > 0) {
+    newsDetailParts.push(`${costInfo.newPurchaseCount} unit baru dibeli`);
+  }
+
+  return {
+    ...state,
+    cash: state.cash - costInfo.cashCost,
+    depotInventory: costInfo.remainingInventory,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        name: nextName,
+        livery: nextLivery,
+        locoSpecId: nextLocoSpecId,
+        carriageSpecIds: nextCarriages,
+        passengersOnboard: clampedPax,
+        fuelLiters: nextFuelLiters,
+      },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Rangkaian Diperbarui: ${nextName}`,
+      newsDetailParts.length > 0
+        ? newsDetailParts.join(' · ')
+        : `Identitas/corak ${nextName} telah diperbarui.`,
+      'good'
+    ),
+  };
+}
+
+export function renameRouteAction(
+  state: GameState,
+  routeId: string,
+  newName: string
+): GameState {
+  const route = state.routes[routeId];
+  const trimmed = newName.trim().slice(0, 48);
+  if (!route || !trimmed || route.name === trimmed) return state;
+  return {
+    ...state,
+    routes: {
+      ...state.routes,
+      [routeId]: { ...route, name: trimmed },
+    },
+  };
+}
+
+/** Deletes a route cleanly and parks all trainsets currently assigned to it */
+export function deleteRouteAction(state: GameState, routeId: string): GameState {
+  const route = state.routes[routeId];
+  if (!route) return state;
+
+  const nextRoutes = { ...state.routes };
+  delete nextRoutes[routeId];
+
+  const nextTrainsets: Record<string, Trainset> = {};
+  let parkedCount = 0;
+  for (const [tid, ts] of Object.entries(state.trainsets)) {
+    const remainingIds = getTrainAssignedRouteIds(ts).filter(
+      (id) => id !== routeId && Boolean(nextRoutes[id])
+    );
+    if (ts.routeId === routeId) {
+      if (remainingIds.length > 0) {
+        const fb = nextRoutes[remainingIds[0]];
+        nextTrainsets[tid] = {
+          ...ts,
+          routeId: fb.id,
+          assignedRouteIds: remainingIds,
+          direction: 1,
+          currentSegmentIndex: 0,
+          segmentProgress: 0,
+          tripDepartureSimSec: undefined,
+          lastStationId: fb.stationIds[0],
+          status: 'boarding',
+          timerSimSec: 15,
+          passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+        };
+      } else {
+        parkedCount++;
+        nextTrainsets[tid] = {
+          ...ts,
+          routeId: null,
+          assignedRouteIds: [],
+          status: 'parked',
+          timerSimSec: 0,
+          segmentProgress: 0,
+          tripDepartureSimSec: undefined,
+          passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+        };
+      }
+    } else if (ts.assignedRouteIds?.includes(routeId)) {
+      nextTrainsets[tid] = { ...ts, assignedRouteIds: remainingIds };
+    } else {
+      nextTrainsets[tid] = ts;
+    }
+  }
+
+  return {
+    ...state,
+    routes: nextRoutes,
+    trainsets: nextTrainsets,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Relasi Dihapus: ${route.name}`,
+      parkedCount > 0
+        ? `${parkedCount} rangkaian pada relasi ini otomatis diparkir kembali ke depo.`
+        : `Relasi ${route.stationIds[0]}–${route.stationIds[route.stationIds.length - 1]} telah ditutup.`,
+      'info'
+    ),
+  };
+}
+
+/** Detaches a single carriage from a trainset and moves it into the Depot Inventory */
+export function detachCarriageFromTrainsetAction(
+  state: GameState,
+  trainsetId: string,
+  carriageIndex: number
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts) return state;
+  if (carriageIndex < 0 || carriageIndex >= ts.carriageSpecIds.length) return state;
+
+  const removedSpecId = ts.carriageSpecIds[carriageIndex];
+  const nextCarriages = ts.carriageSpecIds.filter((_, idx) => idx !== carriageIndex);
+  const inv = getDepotInventory(state);
+  inv.carriages[removedSpecId] = (inv.carriages[removedSpecId] ?? 0) + 1;
+
+  const nextMetrics = computeConsistMetrics(ts.locoSpecId, nextCarriages);
+  const mustPark = !nextMetrics.isValid || nextCarriages.length === 0;
+  const clampedPax = {
+    economy: Math.min(ts.passengersOnboard.economy, nextMetrics.economySeats),
+    executive: Math.min(ts.passengersOnboard.executive, nextMetrics.executiveSeats),
+    luxury: Math.min(ts.passengersOnboard.luxury, nextMetrics.luxurySeats),
+  };
+
+  const carName = CARRIAGE_CATALOG[removedSpecId]?.code ?? removedSpecId;
+
+  return {
+    ...state,
+    depotInventory: inv,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        carriageSpecIds: nextCarriages,
+        passengersOnboard: mustPark ? { economy: 0, executive: 0, luxury: 0 } : clampedPax,
+        ...(mustPark
+          ? {
+              routeId: null,
+              assignedRouteIds: [],
+              assignedSlotId: undefined,
+              pendingTransition: null,
+              status: 'parked' as const,
+              timerSimSec: 0,
+            }
+          : {}),
+      },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Gerbong Dilepas: ${carName} → Gudang Depo`,
+      `${carName} dikeluarkan dari ${ts.name} dan disimpan di Inventory Depo.${mustPark ? ' Rangkaian diparkir karena susunan belum siap operasi.' : ''}`,
+      'info'
+    ),
+  };
+}
+
+/** Attaches a stored carriage from the Depot Inventory onto an existing trainset (FREE!) */
+export function attachCarriageFromInventoryAction(
+  state: GameState,
+  trainsetId: string,
+  carriageSpecId: string
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  const spec = CARRIAGE_CATALOG[carriageSpecId];
+  if (!ts || !spec) return state;
+
+  const inv = getDepotInventory(state);
+  if ((inv.carriages[carriageSpecId] ?? 0) <= 0) return state;
+
+  const nextCarriages = [...ts.carriageSpecIds, carriageSpecId];
+  const loco = LOCO_CATALOG[ts.locoSpecId];
+  const nextMetrics = computeConsistMetrics(ts.locoSpecId, nextCarriages);
+  if (
+    loco &&
+    (nextCarriages.length > loco.maxCarriages || nextMetrics.totalWeightTons > loco.maxWeightTons)
+  ) {
+    return state;
+  }
+
+  inv.carriages[carriageSpecId] -= 1;
+  if (inv.carriages[carriageSpecId] <= 0) delete inv.carriages[carriageSpecId];
+
+  return {
+    ...state,
+    depotInventory: inv,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        carriageSpecIds: nextCarriages,
+      },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Gerbong Disambung: ${spec.code} → ${ts.name}`,
+      `${spec.name} diambil dari Inventory Depo dan digandeng ke rangkaian.`,
+      'good'
+    ),
+  };
+}
+
+/** Swaps a trainset's locomotive with a stored locomotive from Depot Inventory */
+export function swapTrainsetLocoFromInventoryAction(
+  state: GameState,
+  trainsetId: string,
+  newLocoSpecId: string
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  const newLoco = LOCO_CATALOG[newLocoSpecId];
+  if (!ts || !newLoco || ts.locoSpecId === newLocoSpecId) return state;
+
+  const inv = getDepotInventory(state);
+  if ((inv.locomotives[newLocoSpecId] ?? 0) <= 0) return state;
+
+  const nextMetrics = computeConsistMetrics(newLocoSpecId, ts.carriageSpecIds);
+  if (
+    ts.carriageSpecIds.length > newLoco.maxCarriages ||
+    nextMetrics.totalWeightTons > newLoco.maxWeightTons
+  ) {
+    return state;
+  }
+
+  inv.locomotives[newLocoSpecId] -= 1;
+  if (inv.locomotives[newLocoSpecId] <= 0) delete inv.locomotives[newLocoSpecId];
+  inv.locomotives[ts.locoSpecId] = (inv.locomotives[ts.locoSpecId] ?? 0) + 1;
+
+  const oldCode = LOCO_CATALOG[ts.locoSpecId]?.code ?? ts.locoSpecId;
+  const clampedFuel = Math.min(getTrainOnboardFuelL(ts), newLoco.fuelTankCapacityL);
+
+  return {
+    ...state,
+    depotInventory: inv,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        locoSpecId: newLocoSpecId,
+        fuelLiters: clampedFuel,
+      },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Tukar Lokomotif: ${oldCode} ↔ ${newLoco.code}`,
+      `${ts.name} kini ditarik ${newLoco.code}; ${oldCode} disimpan kembali ke Inventory Depo.`,
+      'good'
+    ),
+  };
+}
+
+/** Disbands an entire trainset and stores its locomotive + all carriages inside Depot Inventory */
+export function disbandTrainsetToInventoryAction(state: GameState, trainsetId: string): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts) return state;
+
+  const inv = getDepotInventory(state);
+  inv.locomotives[ts.locoSpecId] = (inv.locomotives[ts.locoSpecId] ?? 0) + 1;
+  for (const cid of ts.carriageSpecIds) {
+    inv.carriages[cid] = (inv.carriages[cid] ?? 0) + 1;
+  }
+
+  const nextTrainsets = { ...state.trainsets };
+  delete nextTrainsets[trainsetId];
+
+  const locoCode = LOCO_CATALOG[ts.locoSpecId]?.code ?? ts.locoSpecId;
+
+  return {
+    ...state,
+    depotInventory: inv,
+    trainsets: nextTrainsets,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Rangkaian Dibongkar ke Depo: ${ts.name}`,
+      `1× ${locoCode} dan ${ts.carriageSpecIds.length} gerbong kini tersimpan di Inventory Depo.`,
+      'info'
+    ),
+  };
+}
+
+/** Purchases a standalone locomotive or carriage directly into the Depot Inventory */
+export function buyRollingStockToInventoryAction(
+  state: GameState,
+  kind: 'loco' | 'carriage',
+  specId: string
+): GameState {
+  const inv = getDepotInventory(state);
+  if (kind === 'loco') {
+    const loco = LOCO_CATALOG[specId];
+    if (!loco || state.cash < loco.purchasePrice) return state;
+    inv.locomotives[specId] = (inv.locomotives[specId] ?? 0) + 1;
+    return {
+      ...state,
+      cash: state.cash - loco.purchasePrice,
+      depotInventory: inv,
+      newsLog: addNews(
+        state.newsLog,
+        state.simTimeSec,
+        `Stok Depo +1 ${loco.code}`,
+        `${loco.name} dibeli dan disimpan di Inventory Depo.`,
+        'good'
+      ),
+    };
+  }
+
+  const car = CARRIAGE_CATALOG[specId];
+  if (!car || state.cash < car.purchasePrice) return state;
+  inv.carriages[specId] = (inv.carriages[specId] ?? 0) + 1;
+  return {
+    ...state,
+    cash: state.cash - car.purchasePrice,
+    depotInventory: inv,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Stok Depo +1 ${car.code}`,
+      `${car.name} dibeli dan disimpan di Inventory Depo.`,
+      'good'
+    ),
+  };
+}
+
+export function sendToMaintenanceAction(
+  state: GameState,
+  trainsetId: string,
+  transitionMode: 'auto' | 'manual' = 'auto',
+  manualStopStationId?: string
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts || ts.status === 'maintenance') return state;
+  const activeMaint = Object.values(state.trainsets).filter(
+    (t) => t.status === 'maintenance'
+  ).length;
+  if (activeMaint >= state.fuel.serviceSlots) return state;
+
+  const missingPct = Math.max(5, 100 - ts.condition);
+  const cost = Math.round(missingPct * 2_400_000);
+  if (state.cash < cost) return state;
+
+  // If train is actively operating on a route, schedule maintenance gracefully upon reaching terminus or player-chosen stop station!
+  const isActiveOnLine =
+    ts.routeId !== null &&
+    (ts.status === 'running' ||
+      ts.status === 'boarding' ||
+      ts.status === 'waiting_signal' ||
+      ts.status === 'waiting_schedule' ||
+      ts.status === 'turnaround');
+  const curRoute = ts.routeId ? state.routes[ts.routeId] : null;
+  if (isActiveOnLine && curRoute && (transitionMode === 'auto' || Boolean(manualStopStationId))) {
+    const endStId =
+      ts.direction === 1
+        ? curRoute.stationIds[curRoute.stationIds.length - 1]
+        : curRoute.stationIds[0];
+    const targetStId =
+      transitionMode === 'manual' && manualStopStationId && curRoute.stationIds.includes(manualStopStationId)
+        ? manualStopStationId
+        : endStId;
+    const targetStName = state.stations[targetStId]?.name ?? targetStId;
+    return {
+      ...state,
+      trainsets: {
+        ...state.trainsets,
+        [trainsetId]: {
+          ...ts,
+          pendingTransition: {
+            kind: 'maintenance',
+            mode: transitionMode,
+            targetStationId: targetStId,
+            summary: `Masuk Servis Depo (${transitionMode === 'auto' ? 'otomatis' : 'manual'}) setelah tiba di ${targetStName}`,
+          },
+        },
+      },
+      newsLog: addNews(
+        state.newsLog,
+        state.simTimeSec,
+        `Servis Depo Terjadwal: ${formatTrainServiceLabel(state, ts)}`,
+        `Akan masuk perawatan setelah menyelesaikan perjalanan & tiba di ${targetStName}.`,
+        'info'
+      ),
+    };
+  }
+
+  return {
+    ...state,
+    cash: state.cash - cost,
+    finance: {
+      ...state.finance,
+      todayMaintenanceCost: state.finance.todayMaintenanceCost + cost,
+    },
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        pendingTransition: null,
+        status: 'maintenance',
+        timerSimSec: Math.round(missingPct * 45), // 15-60 sim minutes
+      },
+    },
+  };
+}
+
+export function repairBreakdownAction(state: GameState, trainsetId: string): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts || ts.status !== 'breakdown') return state;
+  if (state.cash < ts.breakdownFixCost) return state;
+  return {
+    ...state,
+    cash: state.cash - ts.breakdownFixCost,
+    finance: {
+      ...state.finance,
+      todayMaintenanceCost: state.finance.todayMaintenanceCost + ts.breakdownFixCost,
+    },
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        condition: 65,
+        status: 'running',
+        breakdownFixCost: 0,
+      },
+    },
+  };
+}
+
+export function adjustStaffAction(
+  state: GameState,
+  role: 'masinis' | 'kondektur' | 'teknisi' | 'stasiun',
+  delta: number
+): GameState {
+  const req = getRequiredStaff(state);
+  const minRequired = Math.max(1, req[role]);
+  const nextVal = Math.max(minRequired, state.staff[role] + delta);
+  const actualAdded = Math.max(0, nextVal - state.staff[role]);
+  const hireFee = actualAdded * 12_000_000;
+  if (state.cash < hireFee) return state;
+  return {
+    ...state,
+    cash: state.cash - hireFee,
+    staff: { ...state.staff, [role]: nextVal },
+  };
+}
+
+export function setSalaryAndTrainingAction(
+  state: GameState,
+  salaryMultiplier: number,
+  trainingLevel: number
+): GameState {
+  const clampedSalary = Math.max(0.75, Math.min(1.35, Number(salaryMultiplier.toFixed(2))));
+  const clampedTraining = Math.max(1, Math.min(5, Math.round(trainingLevel)));
+  const moraleBoost =
+    clampedSalary > state.staff.salaryMultiplier ? 3 : clampedSalary < state.staff.salaryMultiplier ? -4 : 0;
+
+  return {
+    ...state,
+    staff: {
+      ...state.staff,
+      salaryMultiplier: clampedSalary,
+      trainingLevel: clampedTraining,
+      morale: Math.max(20, Math.min(100, state.staff.morale + moraleBoost)),
+    },
+  };
+}
+
+export function acceptPsoContractAction(state: GameState, contractId: string): GameState {
+  const c = state.psoContracts[contractId];
+  if (!c || c.active || c.completed) return state;
+  const grant = c.upfrontGrant ?? 0;
+  return {
+    ...state,
+    cash: state.cash + grant,
+    tutorialStep: state.tutorialStep === 8 ? 9 : state.tutorialStep,
+    psoContracts: {
+      ...state.psoContracts,
+      [contractId]: { ...c, active: true },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      grant > 0
+        ? `Suntikan Modal Cair +Rp ${(grant / 1_000_000_000).toFixed(1)} M!`
+        : `Mandat PSO Diterima: ${c.title}`,
+      `Kontrak "${c.title}" aktif. Gunakan dana untuk merakit armada baru & jaga OTP ≥ ${c.minOtpPercent}%.`,
+      'good'
+    ),
+  };
+}
+
+export function claimMilestoneAction(state: GameState, milestoneId: string): GameState {
+  if (state.claimedMilestones[milestoneId]) return state;
+  const def = CAREER_MILESTONES.find((m) => m.id === milestoneId);
+  if (!def || !def.isComplete(state)) return state;
+  return {
+    ...state,
+    cash: state.cash + def.rewardMoney,
+    reputation: Math.min(100, state.reputation + def.rewardRep),
+    reputationLog: addReputationEvent(
+      state.reputationLog,
+      state.simTimeSec,
+      def.rewardRep,
+      `Milestone: ${def.title}`,
+      'expansion'
+    ),
+    claimedMilestones: { ...state.claimedMilestones, [milestoneId]: true },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Milestone Tercapai: ${def.title}!`,
+      `Hadiah Rp ${(def.rewardMoney / 1_000_000).toFixed(0)} jt + reputasi meningkat.`,
+      'good'
+    ),
+  };
+}
+
+export function advanceTutorialIntroAction(state: GameState): GameState {
+  if (state.tutorialStep !== 1) return state;
+  return { ...state, tutorialStep: 2 };
+}
+
+export function completeTutorialInspectAction(state: GameState): GameState {
+  if (state.tutorialStep !== 7) return state;
+  return {
+    ...state,
+    tutorialStep: 8,
+    cash: state.cash + 10_000_000_000,
+    reputation: Math.min(100, state.reputation + 4),
+    reputationLog: addReputationEvent(
+      state.reputationLog,
+      state.simTimeSec,
+      4,
+      'Lulus Inspeksi Operasi Perdana',
+      'expansion'
+    ),
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      'Inspeksi Lulus! Insentif +Rp 10 M & Kontrak +Rp 25 M Dibuka',
+      'Bonus operasi perdana Rp 10 M masuk kas! Buka Misi → Kontrak untuk mencairkan Suntikan Modal Ekspansi Rp 25 M guna membangun hingga 8 rangkaian!',
+      'good'
+    ),
+  };
+}
+
+export function skipTutorialAction(state: GameState): GameState {
+  return { ...state, tutorialStep: 'done', activeStoryBeat: null };
+}
+
+export function dismissStoryBeatAction(state: GameState): GameState {
+  return { ...state, activeStoryBeat: null };
+}
+
+export function buildScenarioEvalContext(state: GameState): ScenarioEvalContext {
+  const clk = formatSimClock(state.simTimeSec);
+  const trains = Object.values(state.trainsets);
+  const routes = Object.values(state.routes);
+  const fin = computeNetworkFinancialAnalysis(state);
+  const hasLossRoute = fin.lossCount > 0;
+
+  let hasIdleTrain3h = false;
+  for (const t of trains) {
+    if (!t.routeId) continue;
+    const wins = getTrainStationIdleWindows(state, t.id);
+    if (wins.some((w) => w.idleMin >= 180)) {
+      hasIdleTrain3h = true;
+      break;
+    }
+  }
+
+  let hasOverpricedRoute = false;
+  let hasUnassignedRoute = false;
+  for (const r of routes) {
+    const assigned = trains.some((t) => getTrainAssignedRouteIds(t).includes(r.id));
+    if (!assigned) hasUnassignedRoute = true;
+    const idealEko = Math.max(15_000, r.totalDistanceKm * 650);
+    if (r.fares.economy > idealEko * 1.35) {
+      hasOverpricedRoute = true;
+    }
+  }
+
+  const req = getRequiredStaff(state);
+  const hasCrewShortage =
+    state.staff.masinis < req.masinis ||
+    state.staff.kondektur < req.kondektur ||
+    state.staff.teknisi < req.teknisi ||
+    state.staff.stasiun < req.stasiun;
+
+  const hasDiningCar = trains.some((t) =>
+    t.carriageSpecIds.some((cid) => CARRIAGE_CATALOG[cid]?.role === 'dining')
+  );
+  const hasLuxuryOrExecCar = trains.some((t) =>
+    t.carriageSpecIds.some(
+      (cid) =>
+        CARRIAGE_CATALOG[cid]?.role === 'executive' ||
+        CARRIAGE_CATALOG[cid]?.role === 'luxury'
+    )
+  );
+
+  return {
+    day: clk.day,
+    hour: clk.hour,
+    hasLossRoute,
+    hasIdleTrain3h,
+    hasOverpricedRoute,
+    hasUnassignedRoute,
+    hasCrewShortage,
+    hasDiningCar,
+    hasLuxuryOrExecCar,
+  };
+}
+
+export function triggerScenarioAction(state: GameState, scenarioId: string): GameState {
+  const def = DYNAMIC_SCENARIOS_BY_ID[scenarioId];
+  if (!def) return state;
+  const clk = formatSimClock(state.simTimeSec);
+  return {
+    ...state,
+    activeScenarioId: def.id,
+    seenScenarios: { ...(state.seenScenarios ?? {}), [def.id]: clk.day },
+    lastScenarioTriggerSec: state.simTimeSec,
+  };
+}
+
+export function dismissScenarioAction(state: GameState): GameState {
+  if (!state.activeScenarioId) return state;
+  return { ...state, activeScenarioId: null };
+}
+
+export function resolveScenarioChoiceAction(
+  state: GameState,
+  scenarioId: string,
+  outcomeSceneId: string
+): GameState {
+  const def = DYNAMIC_SCENARIOS_BY_ID[scenarioId];
+  if (!def) return { ...state, activeScenarioId: null };
+  const effect =
+    def.choiceEffects.find((e) => e.outcomeSceneId === outcomeSceneId) ?? def.choiceEffects[0];
+  if (!effect) return { ...state, activeScenarioId: null };
+
+  const cashDelta = effect.cashDelta ?? 0;
+  const repDelta = effect.reputationDelta ?? 0;
+  const otpDelta = effect.otpDelta ?? 0;
+  const fuelDelta = effect.fuelDeltaLiters ?? 0;
+
+  const nextCash = state.cash + cashDelta;
+  const nextRep = Math.max(0, Math.min(100, state.reputation + repDelta));
+  const nextOtp = Math.max(40, Math.min(100, state.otpPercent + otpDelta));
+  const nextFuelLiters = Math.max(
+    0,
+    Math.min(state.fuel.maxCapacityLiters, state.fuel.currentLiters + fuelDelta)
+  );
+
+  let nextTrainsets = state.trainsets;
+  if (effect.repairAllLowTrains) {
+    nextTrainsets = { ...state.trainsets };
+    for (const [tid, ts] of Object.entries(nextTrainsets)) {
+      if (ts.status === 'breakdown' || ts.condition < 60) {
+        nextTrainsets[tid] = {
+          ...ts,
+          condition: Math.max(ts.condition, 92),
+          status: ts.status === 'breakdown' ? 'running' : ts.status,
+          timerSimSec: ts.status === 'breakdown' ? 0 : ts.timerSimSec,
+        };
+      }
+    }
+  }
+
+  let nextRepLog = state.reputationLog ?? [];
+  if (repDelta !== 0) {
+    nextRepLog = addReputationEvent(
+      nextRepLog,
+      state.simTimeSec,
+      repDelta,
+      `Skenario #${def.number}: ${def.title}`,
+      repDelta < 0 ? 'incident' : 'service'
+    );
+  }
+
+  const nextNews = addNews(
+    state.newsLog,
+    state.simTimeSec,
+    `Keputusan #${def.number} · ${def.title}`,
+    `Dampak: ${effect.effectHint}`,
+    repDelta < 0 ? 'warn' : 'good'
+  );
+
+  const resolvedState: GameState = {
+    ...state,
+    cash: nextCash,
+    reputation: nextRep,
+    otpPercent: nextOtp,
+    fuel: { ...state.fuel, currentLiters: nextFuelLiters },
+    trainsets: nextTrainsets,
+    reputationLog: nextRepLog,
+    newsLog: nextNews,
+    activeScenarioId: null,
+  };
+
+  // Weather/Disruption scenarios apply real Temporary Speed Restrictions (TASPAT) + auto-reconcile GAPEKA!
+  if (scenarioId === 'SC40_Longsor_Selatan' && outcomeSceneId === 'SC40_B') {
+    const mountainSegIds = Object.values(state.segments)
+      .filter((s) => s.grade === 'mountain')
+      .map((s) => s.id);
+    return applySpeedRestrictionAction(resolvedState, {
+      id: `tsr_longsor_${Math.floor(state.simTimeSec)}`,
+      segmentIds: mountainSegIds,
+      maxSpeedKmh: 40,
+      reason: 'TASPAT Longsor Jalur Selatan',
+      expiresAtSimSec: state.simTimeSec + 6 * 3600,
+    });
+  }
+  if (scenarioId === 'SC41_Banjir_Pantura' && outcomeSceneId === 'SC41_B') {
+    const panturaSegIds = Object.values(state.segments)
+      .filter((s) => s.grade === 'flat' && s.maxSpeedKmh >= 100)
+      .slice(0, 8)
+      .map((s) => s.id);
+    return applySpeedRestrictionAction(resolvedState, {
+      id: `tsr_banjir_${Math.floor(state.simTimeSec)}`,
+      segmentIds: panturaSegIds,
+      maxSpeedKmh: 45,
+      reason: 'TASPAT Banjir Rob Pantura',
+      expiresAtSimSec: state.simTimeSec + 6 * 3600,
+    });
+  }
+
+  return resolvedState;
+}
+
+/**
+ * Inspects all active routes against current speed restrictions (curves, mountain contours,
+ * and active event TSRs) and automatically shifts tight turnaround / headway timings so slower
+ * speed limits NEVER cause turnaround deadlocks or cyclic GAPEKA collisions!
+ */
+export function reconcileSchedulesForSpeedLimits(state: GameState): {
+  state: GameState;
+  adjustedRouteIds: string[];
+} {
+  const roundTo15 = (m: number) => Math.ceil(m / 15) * 15;
+  const nextRoutes = { ...state.routes };
+  const adjustedRouteIds: string[] = [];
+
+  for (const [rid, route] of Object.entries(state.routes)) {
+    if (!route.active || !route.schedule) continue;
+    const sched = route.schedule;
+    const timing = estimateRouteOneWayMinutesWithSpeedLimits(state, route);
+    const effectiveOneWay = timing.speedLimitedOneWayMin;
+
+    let changed = false;
+    let nextReturnDep = sched.returnDepartureMin;
+    let nextHeadway = sched.headwayMin;
+    let nextTrips = sched.tripsPerDay;
+    let nextCustomBlocks = sched.customTripBlocks;
+
+    const minSafeReturn = roundTo15(sched.firstDepartureMin + effectiveOneWay + 30);
+    if (nextReturnDep < sched.firstDepartureMin + effectiveOneWay + 20) {
+      nextReturnDep = minSafeReturn;
+      changed = true;
+    }
+
+    const effectiveTurnaround = Math.max(25, nextReturnDep - (sched.firstDepartureMin + effectiveOneWay));
+    const singleCycle = effectiveOneWay * 2 + effectiveTurnaround + 20;
+    const assignedTrains = Object.values(state.trainsets).filter((t) =>
+      getTrainAssignedRouteIds(t).includes(rid)
+    ).length;
+
+    // For 1-train multi-trip schedules, widen headway if speed limits would make Trip k overlap Trip k+1
+    if (nextTrips > 1 && assignedTrains <= 1 && nextHeadway < singleCycle) {
+      const bounds = getHeadwayBoundsForTrips(nextTrips);
+      const safeHeadway = Math.min(bounds.max, roundTo15(singleCycle));
+      if (safeHeadway !== nextHeadway) {
+        nextHeadway = safeHeadway;
+        changed = true;
+      }
+      // Guard against cyclic midnight collision on single-train schedules
+      const lastRetEnd =
+        sched.firstDepartureMin +
+        (nextTrips - 1) * nextHeadway +
+        effectiveOneWay +
+        effectiveTurnaround +
+        effectiveOneWay;
+      if (lastRetEnd - sched.firstDepartureMin > 1425 && nextTrips > 1) {
+        nextTrips = Math.max(1, nextTrips - 1);
+        changed = true;
+      }
+    }
+
+    // Reconcile customTripBlocks if present
+    if (nextCustomBlocks && nextCustomBlocks.length > 0) {
+      const fixedBlocks = nextCustomBlocks.map((cb) => {
+        const minRet = roundTo15(cb.outboundStartMin + effectiveOneWay + 25);
+        const retAdj =
+          cb.returnStartMin < cb.outboundStartMin + effectiveOneWay + 20 &&
+          cb.returnStartMin + 1440 - (cb.outboundStartMin + effectiveOneWay) > 720
+            ? minRet
+            : cb.returnStartMin;
+        if (retAdj !== cb.returnStartMin) changed = true;
+        return { ...cb, returnStartMin: retAdj };
+      });
+      nextCustomBlocks = fixedBlocks;
+    }
+
+    if (changed) {
+      adjustedRouteIds.push(rid);
+      nextRoutes[rid] = {
+        ...route,
+        turnaroundMin: effectiveTurnaround,
+        schedule: {
+          ...sched,
+          returnDepartureMin: nextReturnDep,
+          headwayMin: nextHeadway,
+          tripsPerDay: nextTrips,
+          ...(nextCustomBlocks ? { customTripBlocks: nextCustomBlocks } : {}),
+        },
+      };
+    }
+  }
+
+  if (adjustedRouteIds.length === 0) {
+    return { state, adjustedRouteIds };
+  }
+
+  return {
+    state: {
+      ...state,
+      routes: nextRoutes,
+    },
+    adjustedRouteIds,
+  };
+}
+
+/**
+ * Registers a Temporary Speed Restriction (TASPAT) on specific track segments and immediately
+ * reconciles affected GAPEKA schedules to prevent turnaround or cyclic schedule conflicts.
+ */
+export function applySpeedRestrictionAction(
+  state: GameState,
+  restriction: TemporarySpeedRestriction
+): GameState {
+  const existing = (state.speedRestrictions ?? []).filter(
+    (t) => t.id !== restriction.id && t.expiresAtSimSec > state.simTimeSec
+  );
+  const withTsr: GameState = {
+    ...state,
+    speedRestrictions: [...existing, restriction],
+  };
+
+  const { state: reconciled, adjustedRouteIds } = reconcileSchedulesForSpeedLimits(withTsr);
+  const adjNote =
+    adjustedRouteIds.length > 0
+      ? ` ${adjustedRouteIds.length} jadwal relasi otomatis disesuaikan agar bebas bentrok.`
+      : '';
+
+  return {
+    ...reconciled,
+    newsLog: addNews(
+      reconciled.newsLog,
+      reconciled.simTimeSec,
+      `${restriction.reason} (${restriction.maxSpeedKmh} km/j)`,
+      `Pembatasan kecepatan sementara aktif di ${restriction.segmentIds.length || 'seluruh'} petak.${adjNote}`,
+      'warn'
+    ),
+  };
+}
+
+// ============================================================================
+// SANDBOX / CHEAT ACTIONS (CASH, TIME SKIP, FUEL, REPAIR, UNLOCK NETWORK)
+// ============================================================================
+
+export function cheatAddCashAction(state: GameState, amountRp: number): GameState {
+  const safeAmt = Math.round(amountRp);
+  if (!Number.isFinite(safeAmt) || safeAmt <= 0) return state;
+  const labelM = safeAmt >= 1_000_000_000_000
+    ? `Rp ${(safeAmt / 1_000_000_000_000).toFixed(1)} T`
+    : `Rp ${(safeAmt / 1_000_000_000).toFixed(1)} M`;
+  return {
+    ...state,
+    cash: state.cash + safeAmt,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Sandbox Cheat: Kas +${labelM}`,
+      `Saldo kas perusahaan ditambah instan sebesar ${labelM}.`,
+      'good'
+    ),
+  };
+}
+
+/** Fast-forwards simulation time accurately in 60-second sim chunks */
+export function cheatAdvanceTimeAction(
+  state: GameState,
+  minutes: number,
+  nowRealMs = Date.now()
+): GameState {
+  const safeMin = Math.max(1, Math.min(1440, Math.round(minutes)));
+  const totalSimSec = safeMin * 60;
+  let cur = state;
+  let remaining = totalSimSec;
+  const stepSec = 60;
+  while (remaining > 0) {
+    const dt = Math.min(stepSec, remaining);
+    cur = tickSimulation(cur, dt, nowRealMs, false).state;
+    remaining -= dt;
+  }
+  const label = safeMin >= 60 ? `${(safeMin / 60).toFixed(safeMin % 60 === 0 ? 0 : 1)} jam` : `${safeMin} menit`;
+  return {
+    ...cur,
+    newsLog: addNews(
+      cur.newsLog,
+      cur.simTimeSec,
+      `Percepat Waktu: +${label}`,
+      `Simulasi dipercepat ${label} ke ${formatSimClock(cur.simTimeSec).hhmm} WIB (Hari ${formatSimClock(cur.simTimeSec).day}).`,
+      'info'
+    ),
+  };
+}
+
+export function cheatRefillAllFuelAction(state: GameState): GameState {
+  const nextTrainsets: Record<string, Trainset> = {};
+  for (const [id, ts] of Object.entries(state.trainsets)) {
+    nextTrainsets[id] = {
+      ...ts,
+      fuelLiters: getLocoFuelCapacityL(ts.locoSpecId),
+      ...(ts.status === 'waiting_fuel' ? { status: 'running' as const } : {}),
+    };
+  }
+  return {
+    ...state,
+    fuel: {
+      ...state.fuel,
+      currentLiters: state.fuel.maxCapacityLiters,
+    },
+    trainsets: nextTrainsets,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      'Sandbox Cheat: BBM Depo & Lokomotif Penuh 100%',
+      'Tangki solar depo dan seluruh tangki lokomotif telah diisi penuh secara gratis.',
+      'good'
+    ),
+  };
+}
+
+export function cheatRepairAllTrainsAction(state: GameState): GameState {
+  const nextTrainsets: Record<string, Trainset> = {};
+  for (const [id, ts] of Object.entries(state.trainsets)) {
+    nextTrainsets[id] = {
+      ...ts,
+      condition: 100,
+      activeDutyHours: 0,
+      breakdownFixCost: 0,
+      ...(ts.status === 'breakdown' || ts.status === 'maintenance'
+        ? { status: ts.routeId ? ('boarding' as const) : ('parked' as const), timerSimSec: ts.routeId ? 10 : 0 }
+        : {}),
+    };
+  }
+  return {
+    ...state,
+    trainsets: nextTrainsets,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      'Sandbox Cheat: Semua Armada Prima 100%',
+      'Seluruh rangkaian telah diperbaiki ke kondisi 100% dan bebas mogok.',
+      'good'
+    ),
+  };
+}
+
+export function cheatUnlockAllNetworkAction(state: GameState): GameState {
+  const nextStations: Record<string, Station> = {};
+  for (const [id, st] of Object.entries(state.stations)) {
+    nextStations[id] = { ...st, unlocked: true };
+  }
+  const nextSegments: Record<string, TrackSegment> = {};
+  for (const [id, seg] of Object.entries(state.segments)) {
+    nextSegments[id] = { ...seg, unlocked: true };
+  }
+  const nextState: GameState = {
+    ...state,
+    stations: nextStations,
+    segments: nextSegments,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      'Sandbox Cheat: Seluruh Rel Pulau Jawa Terbuka!',
+      `Semua ${Object.keys(nextStations).length} stasiun & ${Object.keys(nextSegments).length} ruas rel dari Merak hingga Ketapang siap dioperasikan.`,
+      'good'
+    ),
+  };
+  return {
+    ...nextState,
+    staff: syncStaffQuotaToNeeds(nextState),
+  };
+}
+
+export interface RouteFinancialReport {
+  routeId: string;
+  routeName: string;
+  routeColor: string;
+  corridorCode: string;
+  distanceKm: number;
+  assignedTrainCount: number;
+  tripsPerDay: number;
+  loadFactorPct: number;
+  estDailyRevenue: number;
+  estDailyFuelCost: number;
+  estDailyTacCost: number;
+  estDailyCrewCost: number;
+  estDailyMaintCost: number;
+  estDailyTotalCost: number;
+  estDailyProfit: number;
+  marginPct: number;
+  profitStatus: 'untung' | 'tipis' | 'rugi' | 'nonaktif';
+  todayRevenue: number;
+  todayCost: number;
+  todayProfit: number;
+  lifetimeRevenue: number;
+  lifetimeTrackedCost: number;
+  lifetimePassengers: number;
+  dynamicDemandMult: number;
+  demandWindowLabel: string;
+}
+
+export interface NetworkFinancialAnalysis {
+  todayIn: number;
+  todayOut: number;
+  todayNet: number;
+  todayBreakdown: {
+    ticket: number;
+    dining: number;
+    pso: number;
+    fuel: number;
+    tac: number;
+    staff: number;
+    maintenance: number;
+  };
+  estDailyRevenue: number;
+  estDailyFuelCost: number;
+  estDailyTacCost: number;
+  estDailyCrewCost: number;
+  estDailyMaintCost: number;
+  estDailyCost: number;
+  estDailyProfit: number;
+  estDailyMarginPct: number;
+  profitableCount: number;
+  thinMarginCount: number;
+  lossCount: number;
+  inactiveCount: number;
+  routes: RouteFinancialReport[];
+}
+
+/**
+ * Evaluates company-wide and per-route profitability (daily projected P&L + actual recorded ledger)
+ * including exact cost breakdown: BBM Solar, Akses Rel (TAC), Gaji Kru, and Estimasi Servis.
+ */
+export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinancialAnalysis {
+  const f = state.finance;
+  const todayIn = f.todayTicketRevenue + f.todayDiningRevenue + f.todayPsoRevenue;
+  const todayOut =
+    f.todayFuelSpend + f.todayStaffCost + f.todayTrackAccessCost + f.todayMaintenanceCost;
+  const todayNet = todayIn - todayOut;
+
+  const allTrainsets = Object.values(state.trainsets);
+  const activeTrainsets = allTrainsets.filter(
+    (t) =>
+      getTrainAssignedRouteIds(t).some((rid) => Boolean(state.routes[rid]?.active)) &&
+      t.status !== 'parked'
+  );
+  const totalActiveTrains = Math.max(1, activeTrainsets.length);
+  const dailyPayroll = getDailyStaffPayroll(state);
+  const reqStaff = getRequiredStaff(state);
+  const techBasePerKm = state.staff.teknisi >= reqStaff.teknisi ? 0.018 : 0.028;
+
+  const reports: RouteFinancialReport[] = [];
+
+  for (const r of Object.values(state.routes)) {
+    const origCode = state.stations[r.stationIds[0]]?.code ?? r.stationIds[0] ?? '—';
+    const destCode =
+      state.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
+      r.stationIds[r.stationIds.length - 1] ??
+      '—';
+    const corridorCode = `${origCode}↔${destCode}`;
+
+    const assignedTrains = allTrainsets.filter(
+      (t) => getTrainAssignedRouteIds(t).includes(r.id) && t.status !== 'parked'
+    );
+    const blocks = computeScheduleBlocks(r, state.stations);
+    const tripsPerDay = Math.max(1, blocks.length);
+
+    const todayRevenue = Math.round(r.todayRevenue ?? 0);
+    const todayCost = Math.round(
+      (r.todayFuelCost ?? 0) + (r.todayTrackAccessCost ?? 0) + (r.todayMaintenanceCost ?? 0)
+    );
+    const todayProfit = todayRevenue - todayCost;
+    const lifetimeTrackedCost = Math.round(
+      (r.totalFuelCost ?? 0) + (r.totalTrackAccessCost ?? 0) + (r.totalMaintenanceCost ?? 0)
+    );
+
+    const dynDemand = evaluateRouteDynamicDemand(state, r, r.segmentIds[0], state.simTimeSec);
+
+    if (!r.active || assignedTrains.length === 0 || r.segmentIds.length === 0) {
+      reports.push({
+        routeId: r.id,
+        routeName: r.name,
+        routeColor: r.color,
+        corridorCode,
+        distanceKm: r.totalDistanceKm,
+        assignedTrainCount: assignedTrains.length,
+        tripsPerDay,
+        loadFactorPct: r.lastLoadFactorPct ?? 0,
+        estDailyRevenue: 0,
+        estDailyFuelCost: 0,
+        estDailyTacCost: 0,
+        estDailyCrewCost: 0,
+        estDailyMaintCost: 0,
+        estDailyTotalCost: 0,
+        estDailyProfit: 0,
+        marginPct: 0,
+        profitStatus: 'nonaktif',
+        todayRevenue,
+        todayCost,
+        todayProfit,
+        lifetimeRevenue: Math.round(r.totalRevenue),
+        lifetimeTrackedCost,
+        lifetimePassengers: r.totalPassengers,
+        dynamicDemandMult: dynDemand.totalMultiplier,
+        demandWindowLabel: dynDemand.windowLabel,
+      });
+      continue;
+    }
+
+    const legsPerDay = tripsPerDay * 2;
+    let avgLegRevenue = 0;
+    let avgLegFuel = 0;
+    let avgLegTac = 0;
+    let avgLegMaint = 0;
+    let avgLfSum = 0;
+
+    for (const ts of assignedTrains) {
+      const metrics = computeConsistMetrics(ts.locoSpecId, ts.carriageSpecIds);
+      const weightRatio = metrics.totalWeightTons / Math.max(1, metrics.maxWeightTons);
+      const weightStrain = Math.max(0, weightRatio - 0.55) * 0.7;
+
+      let tsLegRev = 0;
+      let tsLegFuel = 0;
+      let tsLegTac = 0;
+      let tsLegMaint = 0;
+      let tsSegLfAcc = 0;
+      let segCount = 0;
+
+      for (const segId of r.segmentIds) {
+        const seg = state.segments[segId];
+        if (!seg) continue;
+        const boarding = estimateSegmentBoarding(state, ts, r, segId, seg.distanceKm);
+        tsLegRev += boarding.ticketRevenue + boarding.diningRevenue;
+        tsLegTac += calculateTrackAccessCharge(seg.distanceKm, metrics.totalWeightTons);
+        const liters = Math.ceil(seg.distanceKm * metrics.fuelPerKmL);
+        tsLegFuel += liters * state.fuel.marketPricePerLiter;
+
+        const isMountain = seg.grade === 'mountain';
+        const gradeWearMult = isMountain ? 2.15 : 1.0;
+        const segHours =
+          seg.distanceKm / Math.max(35, Math.min(metrics.maxSpeedKmh, seg.maxSpeedKmh));
+        const wearPct =
+          (seg.distanceKm * techBasePerKm * gradeWearMult +
+            segHours * (isMountain ? 1.45 : 0.72)) *
+          (1 + weightStrain);
+        tsLegMaint += wearPct * 2_400_000;
+        tsSegLfAcc += boarding.loadFactorRatio;
+        segCount++;
+      }
+
+      avgLegRevenue += tsLegRev;
+      avgLegFuel += tsLegFuel;
+      avgLegTac += tsLegTac;
+      avgLegMaint += tsLegMaint;
+      avgLfSum += segCount > 0 ? tsSegLfAcc / segCount : 0;
+    }
+
+    const nTrains = assignedTrains.length;
+    const estDailyRevenue = Math.round((avgLegRevenue / nTrains) * legsPerDay);
+    const estDailyFuelCost = Math.round((avgLegFuel / nTrains) * legsPerDay);
+    const estDailyTacCost = Math.round((avgLegTac / nTrains) * legsPerDay);
+    const estDailyMaintCost = Math.round((avgLegMaint / nTrains) * legsPerDay);
+
+    // Proportional share of daily staff payroll based on assigned trainsets (split across idle-rostered routes)
+    let trainShareUnits = 0;
+    for (const ts of assignedTrains) {
+      const routeCount = Math.max(
+        1,
+        getTrainAssignedRouteIds(ts).filter((rid) => Boolean(state.routes[rid]?.active)).length
+      );
+      trainShareUnits += 1 / routeCount;
+    }
+    const estDailyCrewCost = Math.round((dailyPayroll / totalActiveTrains) * trainShareUnits);
+    const estDailyTotalCost =
+      estDailyFuelCost + estDailyTacCost + estDailyCrewCost + estDailyMaintCost;
+    const estDailyProfit = estDailyRevenue - estDailyTotalCost;
+    const marginPct =
+      estDailyRevenue > 0
+        ? Math.round((estDailyProfit / estDailyRevenue) * 100)
+        : estDailyTotalCost > 0
+          ? -100
+          : 0;
+    const profitStatus: RouteFinancialReport['profitStatus'] =
+      estDailyProfit < 0 ? 'rugi' : marginPct < 15 ? 'tipis' : 'untung';
+
+    reports.push({
+      routeId: r.id,
+      routeName: r.name,
+      routeColor: r.color,
+      corridorCode,
+      distanceKm: r.totalDistanceKm,
+      assignedTrainCount: nTrains,
+      tripsPerDay,
+      loadFactorPct:
+        r.lastLoadFactorPct !== undefined
+          ? r.lastLoadFactorPct
+          : Math.round((avgLfSum / nTrains) * 100),
+      estDailyRevenue,
+      estDailyFuelCost,
+      estDailyTacCost,
+      estDailyCrewCost,
+      estDailyMaintCost,
+      estDailyTotalCost,
+      estDailyProfit,
+      marginPct,
+      profitStatus,
+      todayRevenue,
+      todayCost,
+      todayProfit,
+      lifetimeRevenue: Math.round(r.totalRevenue),
+      lifetimeTrackedCost,
+      lifetimePassengers: r.totalPassengers,
+      dynamicDemandMult: dynDemand.totalMultiplier,
+      demandWindowLabel: dynDemand.windowLabel,
+    });
+  }
+
+  // Default sort: highest estimated daily profit first (inactive routes at bottom)
+  reports.sort((a, b) => {
+    if (a.profitStatus === 'nonaktif' && b.profitStatus !== 'nonaktif') return 1;
+    if (a.profitStatus !== 'nonaktif' && b.profitStatus === 'nonaktif') return -1;
+    return b.estDailyProfit - a.estDailyProfit;
+  });
+
+  const estDailyRevenue = reports.reduce((s, r) => s + r.estDailyRevenue, 0);
+  const estDailyFuelCost = reports.reduce((s, r) => s + r.estDailyFuelCost, 0);
+  const estDailyTacCost = reports.reduce((s, r) => s + r.estDailyTacCost, 0);
+  const estDailyCrewCost = reports.reduce((s, r) => s + r.estDailyCrewCost, 0);
+  const estDailyMaintCost = reports.reduce((s, r) => s + r.estDailyMaintCost, 0);
+  const estDailyCost = estDailyFuelCost + estDailyTacCost + estDailyCrewCost + estDailyMaintCost;
+  const estDailyProfit = estDailyRevenue - estDailyCost;
+  const estDailyMarginPct =
+    estDailyRevenue > 0
+      ? Math.round((estDailyProfit / estDailyRevenue) * 100)
+      : estDailyCost > 0
+        ? -100
+        : 0;
+
+  return {
+    todayIn,
+    todayOut,
+    todayNet,
+    todayBreakdown: {
+      ticket: Math.round(f.todayTicketRevenue),
+      dining: Math.round(f.todayDiningRevenue),
+      pso: Math.round(f.todayPsoRevenue),
+      fuel: Math.round(f.todayFuelSpend),
+      tac: Math.round(f.todayTrackAccessCost),
+      staff: Math.round(f.todayStaffCost),
+      maintenance: Math.round(f.todayMaintenanceCost),
+    },
+    estDailyRevenue,
+    estDailyFuelCost,
+    estDailyTacCost,
+    estDailyCrewCost,
+    estDailyMaintCost,
+    estDailyCost,
+    estDailyProfit,
+    estDailyMarginPct,
+    profitableCount: reports.filter((r) => r.profitStatus === 'untung').length,
+    thinMarginCount: reports.filter((r) => r.profitStatus === 'tipis').length,
+    lossCount: reports.filter((r) => r.profitStatus === 'rugi').length,
+    inactiveCount: reports.filter((r) => r.profitStatus === 'nonaktif').length,
+    routes: reports,
+  };
+}
+
+export type FinanceTimelineRange = '24H' | '7H' | '30H' | 'ALL';
+
+export interface FinancialChartPoint {
+  key: string;
+  label: string;
+  revenue: number;
+  cost: number;
+  netProfit: number;
+  marginPct: number;
+  cash: number;
+  isLive?: boolean;
+  isProjected?: boolean;
+}
+
+export interface FinancialPerformanceSeries {
+  range: FinanceTimelineRange;
+  points: FinancialChartPoint[];
+  periodRevenue: number;
+  periodCost: number;
+  periodNet: number;
+  periodMarginPct: number;
+  deltaVsPrevPct: number | null;
+  projectedDailyNet: number;
+}
+
+function calcMarginPct(rev: number, net: number, cost: number): number {
+  if (rev > 0) return Math.round((net / rev) * 100);
+  if (cost > 0) return -100;
+  return 0;
+}
+
+/**
+ * Builds consulting-grade time-series financial performance data for 24H, 7H, 30H, or ALL timelines.
+ */
+export function buildFinancialPerformanceSeries(
+  state: GameState,
+  range: FinanceTimelineRange
+): FinancialPerformanceSeries {
+  const analysis = computeNetworkFinancialAnalysis(state);
+  const clk = formatSimClock(state.simTimeSec);
+  const todayRev = analysis.todayIn;
+  const todayCost = analysis.todayOut;
+  const todayNet = analysis.todayNet;
+  const dailyHistory = state.finance.dailyHistory ?? [];
+  const intradayHistory = state.finance.intradayHistory ?? [];
+
+  let points: FinancialChartPoint[] = [];
+
+  if (range === '24H') {
+    const basePoints: FinancialChartPoint[] = intradayHistory.map((p, idx) => ({
+      key: `intra_${p.simTimeSec}_${idx}`,
+      label: p.label,
+      revenue: p.revenue,
+      cost: p.cost,
+      netProfit: p.netProfit,
+      marginPct: calcMarginPct(p.revenue, p.netProfit, p.cost),
+      cash: p.cash,
+    }));
+
+    // Ensure a clean 00:00 anchor if intraday history just started
+    if (basePoints.length === 0) {
+      basePoints.push({
+        key: 'intra_start',
+        label: '00:00',
+        revenue: 0,
+        cost: 0,
+        netProfit: 0,
+        marginPct: 0,
+        cash: Math.round(state.cash - todayNet),
+      });
+    }
+
+    // Append current live reading
+    const lastLabel = basePoints[basePoints.length - 1]?.label;
+    if (lastLabel !== clk.hhmm) {
+      basePoints.push({
+        key: 'intra_live',
+        label: `${clk.hhmm}*`,
+        revenue: todayRev,
+        cost: todayCost,
+        netProfit: todayNet,
+        marginPct: calcMarginPct(todayRev, todayNet, todayCost),
+        cash: Math.round(state.cash),
+        isLive: true,
+      });
+    } else {
+      basePoints[basePoints.length - 1] = {
+        ...basePoints[basePoints.length - 1],
+        label: `${clk.hhmm}*`,
+        revenue: todayRev,
+        cost: todayCost,
+        netProfit: todayNet,
+        marginPct: calcMarginPct(todayRev, todayNet, todayCost),
+        cash: Math.round(state.cash),
+        isLive: true,
+      };
+    }
+
+    // Add projected end-of-day run-rate marker when routes exist
+    if (analysis.estDailyRevenue > 0 || analysis.estDailyCost > 0) {
+      basePoints.push({
+        key: 'intra_proj',
+        label: 'Est.24H',
+        revenue: analysis.estDailyRevenue,
+        cost: analysis.estDailyCost,
+        netProfit: analysis.estDailyProfit,
+        marginPct: analysis.estDailyMarginPct,
+        cash: Math.round(state.cash + (analysis.estDailyProfit - todayNet)),
+        isProjected: true,
+      });
+    }
+
+    points = basePoints;
+  } else {
+    const slicedDaily =
+      range === '7H'
+        ? dailyHistory.slice(-6)
+        : range === '30H'
+          ? dailyHistory.slice(-29)
+          : dailyHistory;
+
+    const histPoints: FinancialChartPoint[] = slicedDaily.map((d) => ({
+      key: `day_${d.day}`,
+      label: `H${d.day}`,
+      revenue: d.revenue,
+      cost: d.cost,
+      netProfit: d.netProfit,
+      marginPct: calcMarginPct(d.revenue, d.netProfit, d.cost),
+      cash: d.cashEnd,
+    }));
+
+    // Append live current day
+    histPoints.push({
+      key: `day_${clk.day}_live`,
+      label: `H${clk.day}*`,
+      revenue: todayRev,
+      cost: todayCost,
+      netProfit: todayNet,
+      marginPct: calcMarginPct(todayRev, todayNet, todayCost),
+      cash: Math.round(state.cash),
+      isLive: true,
+    });
+
+    // If still on Day 1–2, append projected next-day run-rate so chart shows clear trend immediately
+    if (histPoints.length < 3 && (analysis.estDailyRevenue > 0 || analysis.estDailyCost > 0)) {
+      histPoints.push({
+        key: `day_${clk.day + 1}_proj`,
+        label: `Est.H${clk.day + 1}`,
+        revenue: analysis.estDailyRevenue,
+        cost: analysis.estDailyCost,
+        netProfit: analysis.estDailyProfit,
+        marginPct: analysis.estDailyMarginPct,
+        cash: Math.round(state.cash + analysis.estDailyProfit),
+        isProjected: true,
+      });
+    }
+
+    points = histPoints;
+  }
+
+  // Aggregate period totals (for 24H, cumulative live reading; for multi-day, sum of actual points)
+  const actualPoints = points.filter((p) => !p.isProjected);
+  let periodRevenue = 0;
+  let periodCost = 0;
+  if (range === '24H') {
+    const latest = actualPoints[actualPoints.length - 1];
+    periodRevenue = latest?.revenue ?? todayRev;
+    periodCost = latest?.cost ?? todayCost;
+  } else {
+    periodRevenue = actualPoints.reduce((s, p) => s + p.revenue, 0);
+    periodCost = actualPoints.reduce((s, p) => s + p.cost, 0);
+  }
+  const periodNet = periodRevenue - periodCost;
+  const periodMarginPct = calcMarginPct(periodRevenue, periodNet, periodCost);
+
+  // Delta vs previous point (trend %)
+  let deltaVsPrevPct: number | null = null;
+  if (actualPoints.length >= 2) {
+    const cur = actualPoints[actualPoints.length - 1].netProfit;
+    const prev = actualPoints[actualPoints.length - 2].netProfit;
+    if (Math.abs(prev) >= 1_000_000) {
+      deltaVsPrevPct = Math.round(((cur - prev) / Math.abs(prev)) * 100);
+    }
+  }
+
+  return {
+    range,
+    points,
+    periodRevenue,
+    periodCost,
+    periodNet,
+    periodMarginPct,
+    deltaVsPrevPct,
+    projectedDailyNet: analysis.estDailyProfit,
+  };
+}

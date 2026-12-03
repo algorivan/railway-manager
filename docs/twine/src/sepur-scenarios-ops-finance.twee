@@ -1,0 +1,504 @@
+:: StoryTitle
+Sepur Simulator - Skenario 11-25 (Operasional & Keuangan)
+
+
+:: StoryData
+{
+  "ifid": "5B19C4A2-3E77-49D1-8B02-7D3E1A5C0011",
+  "format": "Harlowe",
+  "format-version": "3.1.0",
+  "start": "Hub_Ops_Finance",
+  "tag-colors": {
+    "ops": "orange",
+    "finance": "green",
+    "outcome": "gray",
+    "wibowo": "purple",
+    "hendra": "orange",
+    "rania": "green"
+  },
+  "zoom": 0.45
+}
+
+
+:: StoryStylesheet [stylesheet]
+tw-story { background: #f3f2ee; color: #141619; font-family: 'Outfit', system-ui, sans-serif; padding: 2rem 7%; font-size: 1.02rem; line-height: 1.55; }
+tw-sidebar { display: none; }
+.dlg-bubble { padding: 12px 14px; margin: 10px 0; background: #ffffff; border: 1px solid #c9cdd4; border-left: 4px solid #184a8c; }
+.dlg-wibowo { border-left-color: #38bdf8; }
+.dlg-hendra { border-left-color: #f59e0b; }
+.dlg-rania { border-left-color: #22c55e; }
+.dlg-speaker { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.84rem; font-weight: 800; }
+.dlg-role { color: #58606c; font-weight: 600; font-size: 0.78rem; }
+tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: none; border-bottom: 2px solid #184a8c; }
+
+
+:: Hub_Ops_Finance [ops finance] {"position":"100,120","size":"160,120"}
+## Katalog Skenario 11–25 · Operasional & Keuangan
+
+**Operasional Harian & Teknis Armada (11–18):**
+* [[11. Lokomotif Overheat Jam Sibuk->SC11_Overheat]]
+* [[12. Stok Solar Kritis <20%->SC12_Solar_Kritis]]
+* [[13. Antrean Bengkel Penuh->SC13_Bengkel_Penuh]]
+* [[14. Lonjakan Harga Solar Industri->SC14_Solar_Mahal]]
+* [[15. Promo Solar Murah Depo->SC15_Solar_Murah]]
+* [[16. Peluang Dinas Idle Kereta->SC16_Dinas_Idle]]
+* [[17. Keterlambatan Berantai Turnaround->SC17_Turnaround_Mepet]]
+* [[18. Sidak Keselamatan Balai Yasa->SC18_Sidak_Keselamatan]]
+
+**Komersial, Tarif & Keuangan (19–25):**
+* [[19. Pendapatan Tiket Perdana->SC19_Tiket_Perdana]]
+* [[20. Audit Relasi Merugi->SC20_Relasi_Rugi]]
+* [[21. Persaingan Bus AKAP & Tol->SC21_Perang_Tarif_Tol]]
+* [[22. Pesanan Charter Korporat->SC22_Charter_Korporat]]
+* [[23. Keluhan Tarif Terlalu Tinggi->SC23_Keluhan_Tarif]]
+* [[24. Rekomendasi Koridor Defisit->SC24_Koridor_Defisit]]
+* [[25. Evaluasi Biaya TAC & Margin->SC25_Evaluasi_TAC]]
+
+
+:: SC11_Overheat [ops hendra wibowo] {"position":"380,100","size":"140,100"}
+## #11 · Lokomotif Overheat Jam Sibuk
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Darurat</span></div>
+"Darurat, Bos! Salah satu lokomotif kita mengalami <strong>overheat pendingin</strong> 30 menit sebelum jam keberangkatan sibuk."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Penumpang sudah memadati peron. Jika dibatalkan begitu saja, reputasi ketepatan waktu bisa terpukul. Apa keputusan Anda?"
+</div>
+</div>
+
+* [[Kirim tim perbaikan ekspres sekarang (-Rp 2 M, armada pulih & +2 Rep)->SC11_A]]
+* [[Tarik rangkaian cadangan sementara (Gratis, delay ringan -1 Rep)->SC11_B]]
+* [[Tahan dulu untuk servis reguler (Hemat kas, -4 Rep)->SC11_C]]
+
+
+:: SC11_A [outcome hendra] {"position":"560,60","size":"120,90"}
+## Hasil #11A · Perbaikan Ekspres Berhasil
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Tim teknisi sigap mengganti radiator tepat waktu! Kereta berangkat on-time dan penumpang memuji kesigapan kita."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC11_B [outcome hendra] {"position":"700,60","size":"120,90"}
+## Hasil #11B · Rangkaian Cadangan Dikerahkan
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Rangkaian cadangan berhasil mengambil alih tugas meski sempat telat 15 menit. Kas aman, tapi segera jadwalkan servis lokomotifnya."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC11_C [outcome wibowo] {"position":"840,60","size":"120,90"}
+## Hasil #11C · Keberangkatan Ditahan
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Keputusan aman secara teknis, namun banyak penumpang kecewa di peron. Pastikan perawatan berkala lebih disiplin ke depannya."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC12_Solar_Kritis [ops hendra] {"position":"380,260","size":"140,100"}
+## #12 · Stok Solar Depo Kritis (<20%)
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Waspada</span></div>
+"Alarm tangki berbunyi, Bos! Cadangan solar depo turun di bawah <strong>20%</strong>. Kalau habis, kereta yang baru tiba tidak bisa mengisi BBM dan langsung tertahan di stasiun."
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Saya bisa datangkan truk tangki darurat +3.000 L sekarang, atau Anda mau langsung buka menu Depo untuk atur sendiri?"
+</div>
+</div>
+
+* [[Datangkan truk tangki darurat +3.000 L sekarang (-Rp 45 jt)->SC12_A]]
+* [[Saya buka menu Depo langsung untuk cek harga & isi penuh->SC12_B]]
+
+
+:: SC12_A [outcome hendra] {"position":"560,260","size":"120,90"}
+## Hasil #12A · Pasokan Darurat Masuk
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Truk tangki darurat sudah membongkar +3.000 L solar! Operasional aman untuk sementara, jangan lupa pantau harga solar di Depo."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC12_B [outcome hendra] {"position":"700,260","size":"120,90"}
+## Hasil #12B · Menuju Panel Depo
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Siap! Saya bukakan menu Depo Solar sekarang agar Anda bisa isi sesuai kebutuhan."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC13_Bengkel_Penuh [ops hendra] {"position":"380,420","size":"140,100"}
+## #13 · Antrean Bengkel Depo Penuh
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Sibuk</span></div>
+"Bengkel servis kita sedang penuh sesak sementara ada armada lain yang kondisinya mulai menurun. Kalau menunggu antrean normal, jadwal besok bisa terganggu."
+</div>
+</div>
+
+* [[Bayar lembur shift malam teknisi (-Rp 1,5 M, pulihkan kondisi armada)->SC13_A]]
+* [[Saya buka menu Depo untuk tambah slot bengkel permanen->SC13_B]]
+
+
+:: SC13_A [outcome hendra] {"position":"560,420","size":"120,90"}
+## Hasil #13A · Lembur Teknisi Tuntas
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Kerja keras tim malam membuahkan hasil! Seluruh armada kritis kembali prima di atas 85%."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC13_B [outcome hendra] {"position":"700,420","size":"120,90"}
+## Hasil #13B · Ekspansi Slot Bengkel
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Langkah jangka panjang yang tepat! Silakan tambah slot bengkel di menu Depo."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC14_Solar_Mahal [ops hendra rania] {"position":"380,580","size":"140,100"}
+## #14 · Lonjakan Harga Solar Industri
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Harga solar industri hari ini melonjak tajam di atas <strong>Rp 14.000/L</strong> akibat gangguan distribusi energi."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Pemasok menawarkan kontrak pasokan subsidi +4.000 L dengan harga miring hari ini, atau kita tahan pembelian sambil menunggu harga turun."
+</div>
+</div>
+
+* [[Ambil kontrak pasokan tetap +4.000 L (-Rp 44 jt)->SC14_A]]
+* [[Tahan pembelian & optimalkan margin di menu Keuangan->SC14_B]]
+
+
+:: SC14_A [outcome rania] {"position":"560,580","size":"120,90"}
+## Hasil #14A · Pasokan Terkunci
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Cerdas! +4.000 L solar masuk tangki dengan harga di bawah pasar saat ini, biaya BBM harian tetap terkendali."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC14_B [outcome rania] {"position":"700,580","size":"120,90"}
+## Hasil #14B · Fokus Efisiensi Biaya
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Baik, kita hemat stok yang ada sambil memantau relasi paling boros di Analisis Keuangan."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC15_Solar_Murah [ops hendra] {"position":"380,740","size":"140,100"}
+## #15 · Promo Harga Solar Industri Turun!
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Antusias</span></div>
+"Kabar bagus, Bos! Harga solar industri sedang anjlok di bawah <strong>Rp 11.000/L</strong>. Ini momen emas untuk menimbun cadangan tangki depo!"
+</div>
+</div>
+
+* [[Borong paket promo +5.000 L langsung (-Rp 48 jt)->SC15_A]]
+* [[Buka menu Depo untuk upgrade tangki & beli sendiri->SC15_B]]
+
+
+:: SC15_A [outcome hendra] {"position":"560,740","size":"120,90"}
+## Hasil #15A · Stok Murah Aman
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Mantap! +5.000 L solar murah langsung mengisi tangki depo. Kita hemat besar untuk beberapa hari ke depan."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC15_B [outcome hendra] {"position":"700,740","size":"120,90"}
+## Hasil #15B · Menuju Depo Solar
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Siap! Silakan atur pembelian dan kapasitas tangki di menu Depo."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC16_Dinas_Idle [ops rania hendra] {"position":"380,900","size":"140,100"}
+## #16 · Peluang Optimasi Dinas Idle Kereta
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Antusias</span></div>
+"Saya mendeteksi ada rangkaian kita yang punya waktu tunggu (<strong>idle</strong>) lebih dari 3 jam di stasiun asal/akhir!"
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Daripada menganggur di emplasemen, kita bisa beri <strong>Dinas Idle</strong> ke relasi pengumpan yang otomatis pas dengan jam kosongnya!"
+</div>
+</div>
+
+* [[Buka menu Armada & cek tombol + Dinas Idle sekarang->SC16_A]]
+* [[Biarkan istirahat dulu untuk jaga kondisi mesin (+1 Rep)->SC16_B]]
+
+
+:: SC16_A [outcome rania] {"position":"560,900","size":"120,90"}
+## Hasil #16A · Menuju Alokasi Dinas Idle
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Pilih rangkaian yang idle lalu klik <strong>+ Dinas Idle</strong>—slot yang cocok atau pembuat relasi auto-fit langsung tersedia!"</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC16_B [outcome hendra] {"position":"700,900","size":"120,90"}
+## Hasil #16B · Prioritas Istirahat Armada
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Setuju, jeda ekstra membuat kebersihan kabin dan inspeksi rem makin teliti. Penumpang pun nyaman!"</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC17_Turnaround_Mepet [ops wibowo rania] {"position":"380,1060","size":"140,100"}
+## #17 · Keterlambatan Berantai Akibat Turnaround Mepet
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Serius</span></div>
+"Evaluasi OTP menunjukkan ada gejala keterlambatan berantai di stasiun ujung. Waktu putar balik (<strong>turnaround</strong>) yang terlalu pendek membuat langsir lokomotif terburu-buru."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Kita bisa longgarkan turnaround minimal 30–40 menit di GAPEKA, atau tambah kru peron sementara untuk mempercepat pembersihan kabin."
+</div>
+</div>
+
+* [[Buka Rute → Jadwal 24H untuk benahi turnaround->SC17_A]]
+* [[Kerahkan kru peron cepat (-Rp 1 M, +3% OTP & +2 Rep)->SC17_B]]
+
+
+:: SC17_A [outcome wibowo] {"position":"560,1060","size":"120,90"}
+## Hasil #17A · Penyelarasan GAPEKA
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Tepat sekali! Jadwal yang realistis adalah kunci OTP di atas 90%."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC17_B [outcome rania] {"position":"700,1060","size":"120,90"}
+## Hasil #17B · Kru Peron Cepat Aktif
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Proses bersih-bersih dan boarding jadi jauh lebih kilat! Ketepatan waktu langsung membaik."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC18_Sidak_Keselamatan [ops wibowo hendra] {"position":"380,1220","size":"140,100"}
+## #18 · Sidak Keselamatan Balai Yasa & Dirjen KA
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Tegas</span></div>
+"Tim inspeksi keselamatan nasional melakukan sidak mendadak terhadap sistem rem, kelistrikan pembangkit, dan kelayakan lokomotif armada Anda!"
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Kita bisa jalankan uji kalibrasi penuh agar meraih sertifikat keselamatan emas (+Rp 5 M &amp; +4 Rep), atau jalani pemeriksaan standar."
+</div>
+</div>
+
+* [[Jalankan uji kalibrasi penuh (-Rp 1,5 M → Hibah Keselamatan +Rp 5 M, +4 Rep)->SC18_A]]
+* [[Jalani pemeriksaan standar saja (+1 Rep)->SC18_B]]
+
+
+:: SC18_A [outcome wibowo] {"position":"560,1220","size":"120,90"}
+## Hasil #18A · Sertifikat Keselamatan Emas!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Hasil audit luar biasa! Kementerian memberikan hibah keselamatan bersih +Rp 3,5 M dan +4 Reputasi."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC18_B [outcome hendra] {"position":"700,1220","size":"120,90"}
+## Hasil #18B · Lulus Pemeriksaan Standar
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Semua armada lolos standar laik jalan tanpa catatan merah. Reputasi naik tipis +1."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC19_Tiket_Perdana [finance rania] {"position":"1120,100","size":"140,100"}
+## #19 · Pendapatan Tiket Perdana & Pembukuan
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Gembira</span></div>
+"Selamat, Direktur! Tiket perjalanan penumpang perdana telah terjual dan arus kas operasional resmi mengalir."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Mulai sekarang, buka menu <strong>Keuangan</strong> secara berkala untuk memantau relasi mana yang cetak laba besar dan mana yang biaya operasionalnya perlu ditekan."
+</div>
+</div>
+
+* [[Buka Analisis Keuangan sekarang untuk cek laporan perdana->SC19_A]]
+* [[Mantap Rania! Lanjutkan pantauan operasional->SC19_B]]
+
+
+:: SC19_A [outcome rania] {"position":"1300,100","size":"120,90"}
+## Hasil #19A · Membuka Analisis Keuangan
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Laporan laba-rugi harian per relasi siap Anda periksa di menu Keuangan!"</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC19_B [outcome rania] {"position":"1440,100","size":"120,90"}
+## Hasil #19B · Siap Ekspansi
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Siap, Bos! Saya akan langsung kabari kalau ada relasi yang marginnya mulai menipis."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC20_Relasi_Rugi [finance rania] {"position":"1120,260","size":"140,100"}
+## #20 · Peringatan Audit: Ada Relasi Merugi!
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Fokus</span></div>
+"Perhatian, Direktur! Audit <strong>Analisis Keuangan</strong> mendeteksi ada relasi yang biaya BBM, Akses Rel (TAC), dan gajinya lebih tinggi daripada penjualan tiket."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Sebaiknya segera evaluasi tarif tiketnya, kurangi jadwal jam sepi, atau lakukan promosi digital untuk mendongkrak okupansi!"
+</div>
+</div>
+
+* [[Buka Analisis Keuangan untuk bedah relasi yang rugi->SC20_A]]
+* [[Jalankan promo digital koridor (-Rp 1,2 M, +3 Rep)->SC20_B]]
+
+
+:: SC20_A [outcome rania] {"position":"1300,260","size":"120,90"}
+## Hasil #20A · Bedah Laporan Keuangan
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Gunakan filter <strong>Rugi</strong> di Analisis Keuangan untuk melihat rincian BBM, TAC, Kru, dan Servisnya."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC20_B [outcome rania] {"position":"1440,260","size":"120,90"}
+## Hasil #20B · Kampanye Promo Berhasil
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Kampanye promo berhasil menarik minat penumpang baru dan menaikkan reputasi +3!"</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC21_Perang_Tarif_Tol [finance rania wibowo] {"position":"1120,420","size":"140,100"}
+## #21 · Persaingan Bus AKAP & Tol Trans-Jawa
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Operator bus AKAP lewat tol baru saja membanting harga tiket 15% di koridor utama kita!"
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Keunggulan kereta api adalah bebas macet dan kenyamanan. Kita mau jawab dengan layanan premium atau buka promo tarif?"
+</div>
+</div>
+
+* [[Tingkatkan layanan kabin & promosi bebas macet (-Rp 1,8 M, +4 Rep)->SC21_A]]
+* [[Buka menu Rute → Tarif untuk sesuaikan harga tiket->SC21_B]]
+
+
+:: SC21_A [outcome rania] {"position":"1300,420","size":"120,90"}
+## Hasil #21A · Keunggulan Bebas Macet Menang
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Penumpang bisnis dan keluarga tetap memilih kereta kita yang tepat waktu. Reputasi naik +4!"</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC21_B [outcome rania] {"position":"1440,420","size":"120,90"}
+## Hasil #21B · Penyesuaian Tarif
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Silakan atur tarif kompetitif di tab Tarif menu Rute."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC22_Charter_Korporat [finance rania hendra] {"position":"1120,580","size":"140,100"}
+## #22 · Permintaan Charter Kereta Korporat
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Antusias</span></div>
+"Ada penawaran sewa kereta luar biasa (<strong>Charter Korporat</strong>) untuk rombongan konferensi nasional! Mereka siap membayar tunai <strong>+Rp 6 Miliar</strong>."
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Operasi charter butuh tambahan konsumsi solar sekitar 1.500 L dari tangki depo, tapi marginnya luar biasa besar."
+</div>
+</div>
+
+* [[Terima Charter Korporat (+Rp 6 M, -1.500 L solar, +2 Rep)->SC22_A]]
+* [[Tolak sopan agar fokus penuh ke jadwal reguler (+1 Rep)->SC22_B]]
+
+
+:: SC22_A [outcome rania] {"position":"1300,580","size":"120,90"}
+## Hasil #22A · Charter Korporat Sukses!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Pembayaran +Rp 6 Miliar resmi cair ke kas perusahaan dan rombongan puas berat dengan layanan kita!"</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC22_B [outcome wibowo] {"position":"1440,580","size":"120,90"}
+## Hasil #22B · Konsistensi Jadwal Reguler
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Dedikasi terhadap penumpang reguler patut diapresiasi. Jadwal harian tetap 100% stabil."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC23_Keluhan_Tarif [finance rania wibowo] {"position":"1120,740","size":"140,100"}
+## #23 · Keluhan Penumpang: Harga Tiket Terlalu Tinggi
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Banyak masukan di media sosial mengenai harga tiket salah satu relasi kita yang jauh di atas <strong>Tarif Ideal</strong>."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Kalau kursi terlalu kosong, total pendapatan malah turun. Mau langsung buka menu Tarif atau terbitkan voucher diskon akhir pekan?"
+</div>
+</div>
+
+* [[Buka menu Rute → Tarif untuk koreksi ke Tarif Ideal->SC23_A]]
+* [[Sebar voucher diskon akhir pekan (-Rp 1 M, +3 Rep)->SC23_B]]
+
+
+:: SC23_A [outcome rania] {"position":"1300,740","size":"120,90"}
+## Hasil #23A · Menuju Penyesuaian Tarif
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Menjaga tarif dekat kisaran ideal adalah cara tercepat menjaga kursi penuh dan bintang reputasi naik."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC23_B [outcome rania] {"position":"1440,740","size":"120,90"}
+## Hasil #23B · Voucher Meredam Keluhan
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Voucher akhir pekan disambut hangat! Sentimen publik langsung positif (+3 Reputasi)."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC24_Koridor_Defisit [finance rania] {"position":"1120,900","size":"140,100"}
+## #24 · Peluang Emas: Koridor Defisit Penumpang
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Semangat</span></div>
+"Riset pasar kami menemukan beberapa koridor terbuka yang mengalami <strong>defisit kapasitas</strong>—penumpang berebut tiket tapi jadwal kereta masih minim!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Ini kesempatan emas membuka relasi baru atau menambah frekuensi perjalanan. Pemda setempat bahkan siap memberi insentif promosi +Rp 2 M."
+</div>
+</div>
+
+* [[Klaim insentif promosi (+Rp 2 M) & buka menu Rute->SC24_A]]
+* [[Catat dulu, saya mau fokus optimalkan rute lama->SC24_B]]
+
+
+:: SC24_A [outcome rania] {"position":"1300,900","size":"120,90"}
+## Hasil #24A · Insentif Cair!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Insentif promosi +Rp 2 Miliar masuk! Gunakan tab <strong>+ Relasi</strong> untuk menjemput pasar defisit tersebut."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC24_B [outcome rania] {"position":"1440,900","size":"120,90"}
+## Hasil #24B · Konsolidasi Rute Utama
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Baik, Bos! Data peluang koridor tetap saya simpan di tab Rute."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC25_Evaluasi_TAC [finance rania wibowo] {"position":"1120,1060","size":"140,100"}
+## #25 · Negosiasi Biaya Akses Rel (TAC) & Efisiensi
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Seiring bertambahnya frekuensi perjalanan, biaya <strong>Track Access Charge (TAC)</strong> menjadi salah satu komponen pengeluaran terbesar kita."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Operator dengan OTP stabil berhak mengajukan <strong>rebat TAC</strong> sebesar +Rp 3,5 Miliar dari pengelola prasarana!"
+</div>
+</div>
+
+* [[Ajukan Rebat TAC efisiensi (+Rp 3,5 M & buka Keuangan)->SC25_A]]
+* [[Alokasikan rebat langsung untuk bonus kru (+Rp 1,5 M & +3 Rep)->SC25_B]]
+
+
+:: SC25_A [outcome rania] {"position":"1300,1060","size":"120,90"}
+## Hasil #25A · Rebat TAC Disetujui
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Rebat TAC +Rp 3,5 Miliar berhasil dicairkan! Margin harian kita makin kokoh."</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+
+:: SC25_B [outcome wibowo] {"position":"1440,1060","size":"120,90"}
+## Hasil #25B · Moril Kru Meningkat
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Kepedulian Anda pada kru lapangan langsung mendongkrak semangat layanan dan reputasi +3!"</div></div>
+* [[Kembali ke Katalog->Hub_Ops_Finance]]

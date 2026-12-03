@@ -1,0 +1,261 @@
+:: StoryTitle
+Sepur Simulator - Skenario 38-44 (Event Musiman & Endgame)
+
+
+:: StoryData
+{
+  "ifid": "2E71B9C8-5D40-4A88-9F12-3C8A4E2D0038",
+  "format": "Harlowe",
+  "format-version": "3.1.0",
+  "start": "Hub_Events_Endgame",
+  "tag-colors": {
+    "event": "red",
+    "endgame": "purple",
+    "outcome": "gray",
+    "wibowo": "purple",
+    "hendra": "orange",
+    "rania": "green"
+  },
+  "zoom": 0.5
+}
+
+
+:: StoryStylesheet [stylesheet]
+tw-story { background: #f3f2ee; color: #141619; font-family: 'Outfit', system-ui, sans-serif; padding: 2rem 7%; font-size: 1.02rem; line-height: 1.55; }
+tw-sidebar { display: none; }
+.dlg-bubble { padding: 12px 14px; margin: 10px 0; background: #ffffff; border: 1px solid #c9cdd4; border-left: 4px solid #184a8c; }
+.dlg-wibowo { border-left-color: #38bdf8; }
+.dlg-hendra { border-left-color: #f59e0b; }
+.dlg-rania { border-left-color: #22c55e; }
+.dlg-speaker { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.84rem; font-weight: 800; }
+.dlg-role { color: #58606c; font-weight: 600; font-size: 0.78rem; }
+tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: none; border-bottom: 2px solid #184a8c; }
+
+
+:: Hub_Events_Endgame [event endgame] {"position":"100,140","size":"160,120"}
+## Katalog Skenario 38–44 · Event Musiman & Endgame
+
+**Event Musiman, Cuaca & Dinamika Publik (38–42):**
+* [[38. Puncak Angkutan Mudik Lebaran->SC38_Mudik_Lebaran]]
+* [[39. Musim Libur Nataru & Wisata->SC39_Libur_Nataru]]
+* [[40. Gangguan Longsor Jalur Selatan->SC40_Longsor_Selatan]]
+* [[41. Banjir Rob Lintas Pantura->SC41_Banjir_Pantura]]
+* [[42. Hari Kereta Api Nasional & Railfans->SC42_Hari_KA_Nasional]]
+
+**Misi Strategis & Endgame Direksi (43–44):**
+* [[43. Audit Kinerja & Tender Konsesi Nasional->SC43_Audit_Nasional]]
+* [[44. Operator Kereta Api Terbaik Nusantara->SC44_Endgame_Nusantara]]
+
+
+:: SC38_Mudik_Lebaran [event rania hendra wibowo] {"position":"380,100","size":"150,110"}
+## #38 · Puncak Angkutan Mudik & Arus Balik Lebaran!
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Antusias</span></div>
+"Puncak <strong>Angkutan Mudik</strong> resmi tiba! Pemesanan tiket di seluruh koridor Jawa melonjak drastis hingga 100% keterisian!"
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Posko angkutan Lebaran siaga 24 jam. Kita bisa buka KA Tambahan untuk meraup pemasukan besar (+Rp 12 M), atau fokus menjaga ketepatan waktu penuh (+6 Rep)!"
+</div>
+</div>
+
+* [[Jalankan KA Tambahan Mudik (+Rp 12 M, -2.500 L solar, +3 Rep)->SC38_A]]
+* [[Fokus Posko Mudik Zero-Delay (+Rp 6 M & +6 Rep)->SC38_B]]
+
+
+:: SC38_A [outcome rania] {"position":"580,100","size":"130,90"}
+## Hasil #38A · Panen Penumpang Mudik!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"KA Tambahan Mudik habis terjual dalam hitungan menit! Pemasukan ekstra +Rp 12 Miliar masuk kas!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC38_B [outcome wibowo] {"position":"740,100","size":"130,90"}
+## Hasil #38B · Rekor Posko Mudik Terbaik!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Masyarakat memuji ketepatan waktu mudik tahun ini! Reputasi meroket +6 dan bonus operasional +Rp 6 Miliar!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC39_Libur_Nataru [event rania] {"position":"380,280","size":"150,110"}
+## #39 · Musim Libur Nataru & Wisata Jawa
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Gembira</span></div>
+"Libur panjang <strong>Natal &amp; Tahun Baru</strong> memicu lonjakan wisatawan menuju Bandung, Yogyakarta, Malang, dan Banyuwangi!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Segmen Eksekutif dan Luxury sedang paling laris. Bagaimana strategi kita?"
+</div>
+</div>
+
+* [[Luncurkan paket wisata kereta Eksekutif (+Rp 8 M, +3 Rep)->SC39_A]]
+* [[Tambahkan promo keluarga Ekonomi (+Rp 4 M, +5 Rep)->SC39_B]]
+
+
+:: SC39_A [outcome rania] {"position":"580,280","size":"130,90"}
+## Hasil #39A · Paket Wisata Laris Manis
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Kereta wisata penuh sepanjang pekan liburan! Tambahan laba bersih +Rp 8 Miliar!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC39_B [outcome rania] {"position":"740,280","size":"130,90"}
+## Hasil #39B · Favorit Keluarga Indonesia
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Keluarga dari berbagai kota berbondong-bondong naik kereta kita! Reputasi naik +5 dan kas +Rp 4 M!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC40_Longsor_Selatan [event wibowo hendra] {"position":"380,460","size":"150,110"}
+## #40 · Gangguan Cuaca: Longsor Sementara Jalur Selatan
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Darurat</span></div>
+"Hujan lebat memicu longsoran tebing di petak pegunungan jalur selatan! Alat berat sedang menuju lokasi."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Kita harus pilih pola operasi darurat: kirim tim evakuasi cepat &amp; bus overstappen, atau tahan jadwal sampai rel steril."
+</div>
+</div>
+
+* [[Kerahkan tim normalisasi cepat & overstappen (-Rp 2,5 M, +4 Rep)->SC40_A]]
+* [[Terapkan pembatasan kecepatan aman (-Rp 500 jt, -1% OTP, +1 Rep)->SC40_B]]
+
+
+:: SC40_A [outcome wibowo] {"position":"580,460","size":"130,90"}
+## Hasil #40A · Penanganan Darurat Gemilang
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Jalur pulih jauh lebih cepat dari perkiraan dan penumpang terlayani dengan aman. Publik memberi apresiasi +4 Reputasi!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC40_B [outcome hendra] {"position":"740,460","size":"130,90"}
+## Hasil #40B · Keselamatan Tetap Utama
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Seluruh rangkaian melintas perlahan dengan selamat tanpa insiden sedikit pun."</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC41_Banjir_Pantura [event wibowo hendra] {"position":"380,640","size":"150,110"}
+## #41 · Banjir Rob Lintas Pantura
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Waspada</span></div>
+"Pasang air laut menggenangi beberapa petak rel di pesisir Pantura. Lokomotif diesel hidrolik/elektrik butuh pengawalan ekstra."
+</div>
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
+"Bagaimana langkah operasi kita menghadapi genangan Pantura hari ini?"
+</div>
+</div>
+
+* [[Aktifkan lokomotif penarik khusus & pompa rel (-Rp 2 M, +3 Rep)->SC41_A]]
+* [[Alihkan pola operasi sementara & beri konsumsi penumpang (-Rp 1 M, +2 Rep)->SC41_B]]
+
+
+:: SC41_A [outcome hendra] {"position":"580,640","size":"130,90"}
+## Hasil #41A · Lintas Pantura Tetap Tembus!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Pompa bekerja maksimal dan rangkaian berhasil melintas aman tanpa gangguan traksi!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC41_B [outcome wibowo] {"position":"740,640","size":"130,90"}
+## Hasil #41B · Penumpang Terlayani Baik
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Konsumsi gratis dan informasi jadwal yang transparan membuat penumpang tetap tenang (+2 Rep)."</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC42_Hari_KA_Nasional [event wibowo rania hendra] {"position":"380,820","size":"150,110"}
+## #42 · Hari Kereta Api Nasional & Festival Railfans
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Meriah</span></div>
+"Selamat <strong>Hari Kereta Api Nasional</strong>! Komunitas <em>railfans</em> dari seluruh Jawa ingin menggelar pameran sejarah lokomotif di stasiun hub Anda!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Acara ini bisa jadi ajang promosi gratis sekaligus mendongkrak reputasi perusahaan di seluruh Indonesia."
+</div>
+</div>
+
+* [[Gelar Open House Balai Yasa & Parade Livery (-Rp 1 M, +7 Rep)->SC42_A]]
+* [[Buka gerai merchandise & tiket koleksi (+Rp 4 M, +4 Rep)->SC42_B]]
+
+
+:: SC42_A [outcome hendra] {"position":"580,820","size":"130,90"}
+## Hasil #42A · Festival Railfans Sukses Besar!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-hendra"><div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>"Ribuan pengunjung antusias berfoto dengan lokomotif kita! Reputasi nasional melonjak +7!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC42_B [outcome rania] {"position":"740,820","size":"130,90"}
+## Hasil #42B · Koleksi Ludes Terjual!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Merchandise dan tiket edisi spesial habis diburu kolektor! +Rp 4 Miliar dan +4 Reputasi!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC43_Audit_Nasional [endgame wibowo rania] {"position":"1040,260","size":"150,110"}
+## #43 · Audit Kinerja & Tender Konsesi Nasional
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Hormat</span></div>
+"Perusahaan Anda masuk nominasi <strong>Tender Konsesi Nasional</strong>! Dewan audit menilai jumlah armada, ketepatan OTP, kesehatan keuangan, dan cakupan koridor Anda."
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Jika kita lolos dengan predikat sangat baik, pemerintah mengucurkan dana ekspansi infrastruktur <strong>+Rp 15 Miliar</strong>!"
+</div>
+</div>
+
+* [[Serahkan laporan kinerja penuh & terima dana ekspansi (+Rp 15 M, +5 Rep)->SC43_A]]
+* [[Dedikasikan bonus untuk layanan publik & kru (+Rp 10 M, +8 Rep)->SC43_B]]
+
+
+:: SC43_A [outcome wibowo] {"position":"1240,260","size":"130,90"}
+## Hasil #43A · Tender Konsesi Dimenangkan!
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Selamat! Dana ekspansi +Rp 15 Miliar resmi cair. Selangkah lagi menuju gelar Operator Terbaik Nusantara!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC43_B [outcome rania] {"position":"1400,260","size":"130,90"}
+## Hasil #43B · Operator Panutan Nasional
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Media nasional menyoroti komitmen sosial perusahaan Anda! +Rp 10 Miliar dan +8 Reputasi!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC44_Endgame_Nusantara [endgame wibowo hendra rania] {"position":"1040,480","size":"160,120"}
+## #44 · Puncak Karir: Operator Kereta Api Terbaik Nusantara!
+
+<div class="dialogue-stack">
+<div class="dlg-bubble dlg-wibowo">
+<div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian · Ekspresi: Bangga</span></div>
+"Luar biasa, Direktur! Dari satu rangkaian perdana, Anda kini menyatukan jaringan rel Jawa dari barat hingga ujung timur dengan reputasi bintang 4+!"
+</div>
+<div class="dlg-bubble dlg-hendra">
+<div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
+"Balai Yasa dan seluruh kru depo bangga menjadi bagian dari sejarah perkeretaapian ini!"
+</div>
+<div class="dlg-bubble dlg-rania">
+<div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
+"Penghargaan <strong>Operator Kereta Api Terbaik Nusantara</strong> + hibah kehormatan <strong>+Rp 25 Miliar</strong> resmi menjadi milik Anda. Mode <em>Endless Expansion</em> terus berjalan!"
+</div>
+</div>
+
+* [[Terima Penghargaan Nusantara (+Rp 25 M, +10 Rep) & Lanjut Endless!->SC44_A]]
+* [[Rayakan bersama penumpang & kru (+Rp 15 M, +12 Rep) & Lanjut Endless!->SC44_B]]
+
+
+:: SC44_A [outcome wibowo] {"position":"1240,480","size":"130,90"}
+## Hasil #44A · Sang Penguasa Lintas Jawa
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Sejarah baru terukir! Teruskan inovasi GAPEKA dan jaringan rel Anda tanpa batas!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]
+
+
+:: SC44_B [outcome rania] {"position":"1400,480","size":"130,90"}
+## Hasil #44B · Legenda Perkeretaapian
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Seluruh stasiun menyambut meriah! Selamat menikmati mode Endless Expansion, Direktur!"</div></div>
+* [[Kembali ke Katalog->Hub_Events_Endgame]]

@@ -1,0 +1,520 @@
+:: StoryTitle
+Sepur Simulator - Tutorial & Narrative Flow
+
+
+:: StoryData
+{
+  "ifid": "7E8E62A5-49F4-4B94-9C46-9D0D7A5E1001",
+  "format": "Harlowe",
+  "format-version": "3.1.0",
+  "start": "Start",
+  "tag-colors": {
+    "tutorial": "blue",
+    "wibowo": "purple",
+    "hendra": "orange",
+    "rania": "green",
+    "story-beat": "yellow",
+    "dev-idea": "red",
+    "branch": "gray"
+  },
+  "zoom": 0.6
+}
+
+
+:: StoryStylesheet [stylesheet]
+tw-story {
+  background-color: #f3f2ee;
+  color: #141619;
+  font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+  padding: 2.5rem 8%;
+  font-size: 1.05rem;
+  line-height: 1.55;
+}
+tw-sidebar {
+  display: none;
+}
+.hud-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  background: #ffffff;
+  border: 2px solid #141619;
+  box-shadow: 4px 4px 0 rgba(20, 22, 25, 0.2);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.advisor-card {
+  padding: 12px 14px;
+  margin: 12px 0;
+  background: #ffffff;
+  border: 1px solid #c9cdd4;
+  border-left: 4px solid #184a8c;
+}
+.advisor-wibowo { border-left-color: #38bdf8; }
+.advisor-hendra { border-left-color: #f59e0b; }
+.advisor-rania { border-left-color: #22c55e; }
+.meta-box {
+  padding: 10px 12px;
+  margin: 10px 0;
+  background: #eae8e1;
+  border: 1px solid #c9cdd4;
+  font-size: 0.9rem;
+}
+tw-link, .enchantment-link {
+  color: #184a8c;
+  font-weight: 800;
+  text-decoration: none;
+  border-bottom: 2px solid #184a8c;
+}
+tw-link:hover, .enchantment-link:hover {
+  color: #d9381e;
+  border-bottom-color: #d9381e;
+}
+
+
+:: Header [header]
+{(if: (passage:)'s name is not "Start")[<div class="hud-bar"><span>Tahap: $stepLabel</span><span>|</span><span>Kas: Rp $cashM M</span><span>|</span><span>Reputasi: $rep/100</span><span>|</span><span>Armada: $fleetCount KA</span><span>|</span><span>Solar: $fuelPct%</span></div>]}
+
+
+:: Start [branch] {"position":"100,260","size":"140,100"}
+(set: $cashM to 30)\
+(set: $rep to 50)\
+(set: $fleetCount to 0)\
+(set: $fuelPct to 40)\
+(set: $stepLabel to "Menu Utama")\
+# Sepur Simulator — Peta Skenario Tutorial & Narasi
+
+Dokumen interaktif ini memetakan **seluruh alur tutorial 10 tahap**, **5 Story Beat pasca-tutorial**, serta **cabang skenario pengembangan baru** (*branching game dev scenarios*).
+
+<div class="meta-box">
+<strong>Advisor Utama:</strong><br>
+• <strong>Pak Wibowo</strong> — Inspektur Perkeretaapian (Konsesi, Inspeksi, PSO, Heritage)<br>
+• <strong>Pak Hendra</strong> — Kepala Depo Senior (Armada, Solar, Bengkel, Insiden)<br>
+• <strong>Rania</strong> — Analis Komersial (Relasi, GAPEKA 24H, Tarif, Analisis Keuangan)
+</div>
+
+**Pilih jalur simulasi:**
+* [[Mulai Tutorial 10 Tahap (Baseline Game)->Tut_01_Mandat]]
+* [[Lewati Tutorial → Masuk Sandbox & Story Beats->Tut_Skip]]
+* [[Eksplorasi Cabang Skenario Pengembangan Baru->Dev_Hub]]
+
+
+:: Tut_01_Mandat [tutorial wibowo] {"position":"320,260","size":"140,100"}
+(set: $stepLabel to "1/10 · Mandat Konsesi")\
+## Tahap 1/10 · Terima Mandat Konsesi
+
+<div class="advisor-card advisor-wibowo">
+<strong>Pak Wibowo (Inspektur Perkeretaapian):</strong><br>
+"Selamat datang, Direktur Operasi. Mandat konsesi perkeretaapian Jawa resmi dibuka. Fokus pertama kita adalah menyiapkan armada perdana dan rute operasi yang disiplin GAPEKA."
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 1 → 2</code> via <code>advanceTutorialIntroAction()</code><br>
+<strong>UI CTA:</strong> Tombol <em>Terima Mandat</em> di <code>NarrativeCommsBar</code>
+</div>
+
+* [[Terima Mandat → Lanjut ke Tahap 2->Tut_02_Rakit_Armada]]
+* [[Lewati Tutorial->Tut_Skip]]
+
+
+:: Tut_02_Rakit_Armada [tutorial hendra] {"position":"520,260","size":"140,100"}
+(set: $stepLabel to "2/10 · Rakit Armada")\
+## Tahap 2/10 · Rakit & Beli Armada
+
+<div class="advisor-card advisor-hendra">
+<strong>Pak Hendra (Kepala Depo Senior):</strong><br>
+"Sebelum membuka perjalanan, kita butuh rangkaian pertama. Buka menu <strong>Armada</strong>, pilih lokomotif dan kereta penumpang sesuai anggaran, lalu rakit rangkaian perdana."
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 2 → 3</code> saat pembelian rangkaian pertama di <code>buyTrainsetAction()</code><br>
+<strong>UI Highlight:</strong> Tombol dock <code>Armada</code> (<code>tut === 2</code>)
+</div>
+
+* [[Beli & Rakit Rangkaian Perdana (-Rp 12 M)->Tut_03_Relasi_Perdana]]
+* [[Lewati Tutorial->Tut_Skip]]
+
+
+:: Tut_03_Relasi_Perdana [tutorial rania] {"position":"720,260","size":"140,100"}
+(set: $cashM to $cashM - 12)\
+(set: $fleetCount to $fleetCount + 1)\
+(set: $stepLabel to "3/10 · Relasi Pertama")\
+## Tahap 3/10 · Buat Relasi Pertama
+
+<div class="advisor-card advisor-rania">
+<strong>Rania (Analis Komersial):</strong><br>
+"Armada sudah siap di depo! Sekarang buka menu <strong>Rute → + Relasi</strong> untuk menentukan stasiun asal dan tujuan perdana kita."
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 3 → 4</code> via <code>createRouteAction()</code><br>
+<strong>Catatan Desain:</strong> Relasi perdana sengaja dibuat dengan draft jadwal Subuh <code>04:30 WIB</code>, <code>1× PP</code>, dan turnaround ketat <code>15 mnt</code> agar pemain bisa mendiagnosisnya di tahap GAPEKA berikutnya.
+</div>
+
+* [[Buka Relasi Pertama → Lanjut ke GAPEKA 24H->Tut_04_Gapeka_24H]]
+* [[Lewati Tutorial->Tut_Skip]]
+
+
+:: Tut_04_Gapeka_24H [tutorial rania] {"position":"920,260","size":"140,100"}
+(set: $stepLabel to "4/10 · GAPEKA 24H")\
+## Tahap 4/10 · Atur GAPEKA 24H
+
+<div class="advisor-card advisor-rania">
+<strong>Rania (Analis Komersial):</strong><br>
+"Perhatikan diagram garis GAPEKA. Draft 04:30 terlalu sepi dan turnaround 15 menit terlalu mepet. Sesuaikan jam berangkat, headway, dan waktu putar balik agar jadwal layak operasi!"
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 4 → 5</code> via <code>updateRouteScheduleAction()</code><br>
+<strong>Reward Otomatis:</strong> Hibah Sertifikasi GAPEKA <strong>+Rp 12 M</strong>
+</div>
+
+* [[Simpan Jadwal GAPEKA Ideal (+Rp 12 M)->Tut_05_Solar_Depo]]
+* [[Lewati Tutorial->Tut_Skip]]
+
+
+:: Tut_05_Solar_Depo [tutorial hendra] {"position":"1120,260","size":"140,100"}
+(set: $cashM to $cashM + 12)\
+(set: $stepLabel to "5/10 · Solar Depo")\
+## Tahap 5/10 · Isi Tangki Solar
+
+<div class="advisor-card advisor-hendra">
+<strong>Pak Hendra (Kepala Depo Senior):</strong><br>
+"Rangkaian dari Balai Yasa hanya membawa cadangan pengantaran 120 L. Buka menu <strong>Depo</strong> dan isi penuh tangki solar industri sebelum keberangkatan pertama."
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 5 → 6</code> via <code>buyFuelAction()</code><br>
+<strong>UI Highlight:</strong> Tombol dock <code>Depo</code> dan tombol <em>Penuhkan</em>
+</div>
+
+* [[Isi Penuh Tangki Solar Depo->Tut_06_Tugaskan_Armada]]
+* [[Lewati Tutorial->Tut_Skip]]
+
+
+:: Tut_06_Tugaskan_Armada [tutorial hendra] {"position":"1320,260","size":"140,100"}
+(set: $fuelPct to 100)\
+(set: $cashM to $cashM - 1)\
+(set: $stepLabel to "6/10 · Tugaskan Armada")\
+## Tahap 6/10 · Tugaskan Armada
+
+<div class="advisor-card advisor-hendra">
+<strong>Pak Hendra (Kepala Depo Senior):</strong><br>
+"Solar aman, jadwal siap. Buka menu <strong>Armada</strong>, pilih relasi dan slot jadwal keberangkatan, lalu klik <strong>Setujui</strong> agar kereta mulai berdinas."
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 6 → 7</code> via <code>assignTrainToRouteAction()</code>
+</div>
+
+* [[Tugaskan Armada & Setujui Slot Jadwal->Tut_07_Inspeksi_Peta]]
+* [[Lewati Tutorial->Tut_Skip]]
+
+
+:: Tut_07_Inspeksi_Peta [tutorial wibowo] {"position":"1520,260","size":"140,100"}
+(set: $stepLabel to "7/10 · Inspeksi Peta")\
+## Tahap 7/10 · Ketuk Kereta di Peta
+
+<div class="advisor-card advisor-wibowo">
+<strong>Pak Wibowo (Inspektur Perkeretaapian):</strong><br>
+"Kereta pertama sudah bergerak di lintas! Ketuk ikon kereta langsung di peta untuk membuka panel <strong>Detail Kereta</strong> dan memantau kecepatan, okupansi, serta progres perjalanan."
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 7 → 8</code> via <code>completeTutorialInspectAction()</code><br>
+<strong>Reward Otomatis:</strong> <strong>+Rp 10 M</strong> & <strong>+4 Reputasi</strong>
+</div>
+
+* [[Ketuk Kereta di Peta (+Rp 10 M, +4 Rep)->Tut_08_Kontrak_Ekspansi]]
+* [[Lewati Tutorial->Tut_Skip]]
+
+
+:: Tut_08_Kontrak_Ekspansi [tutorial wibowo] {"position":"1720,260","size":"140,100"}
+(set: $cashM to $cashM + 10)\
+(set: $rep to $rep + 4)\
+(set: $stepLabel to "8/10 · Kontrak Ekspansi")\
+## Tahap 8/10 · Terima Kontrak (+Rp 25 M)
+
+<div class="advisor-card advisor-wibowo">
+<strong>Pak Wibowo (Inspektur Perkeretaapian):</strong><br>
+"Kementerian menawarkan <strong>Kontrak Ekspansi Armada Perdana</strong> dengan suntikan modal di muka <strong>Rp 25 M</strong>. Buka menu <strong>Misi → Kontrak & Modal</strong> untuk menerimanya."
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 8 → 9</code> via <code>acceptPsoContractAction('PSO_EKSPANSI_PERDANA')</code><br>
+<strong>Syarat Rangkaian:</strong> <code>CC203/CC206 + Min. 2 Ekonomi + 1 Eksekutif + 1 Makan + 1 Pembangkit</code><br>
+<strong>Syarat Operasi:</strong> Tarif Eko ≤ Rp 110.000, OTP ≥ 78%, 5 trip (Bonus tuntas +Rp 6 M)
+</div>
+
+* [[Terima Kontrak PSO (+Rp 25 M di muka)->Tut_09_Rakit_Kontrak]]
+* [[Lewati Tutorial->Tut_Skip]]
+
+
+:: Tut_09_Rakit_Kontrak [tutorial hendra] {"position":"1920,260","size":"140,100"}
+(set: $cashM to $cashM + 25)\
+(set: $stepLabel to "9/10 · Rakit Kontrak")\
+## Tahap 9/10 · Rakit Rangkaian Kontrak
+
+<div class="advisor-card advisor-hendra">
+<strong>Pak Hendra (Kepala Depo Senior):</strong><br>
+"Gunakan dana kontrak untuk merakit armada kedua yang memenuhi seluruh spesifikasi pesanan: lokomotif CC203/CC206, 2 Ekonomi, 1 Eksekutif, 1 Kereta Makan, dan 1 Pembangkit."
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 9 → 10</code> saat <code>evaluateContractConsistOrder()</code> terpenuhi di <code>buyTrainsetAction()</code>
+</div>
+
+* [[Rakit Armada Kedua Sesuai Kontrak (-Rp 20 M)->Tut_10_Armada_Kedua]]
+* [[Lewati Tutorial->Tut_Skip]]
+
+
+:: Tut_10_Armada_Kedua [tutorial rania] {"position":"2120,260","size":"140,100"}
+(set: $cashM to $cashM - 20)\
+(set: $fleetCount to $fleetCount + 1)\
+(set: $stepLabel to "10/10 · Armada Kedua")\
+## Tahap 10/10 · Tugaskan Armada Baru
+
+<div class="advisor-card advisor-rania">
+<strong>Rania (Analis Komersial):</strong><br>
+"Armada ekspansi siap beroperasi! Tugaskan ke slot jadwal yang tersedia untuk meningkatkan frekuensi perjalanan dan mulai menuntaskan target kontrak."
+</div>
+
+<div class="meta-box">
+<strong>Engine Hook:</strong> <code>tutorialStep: 10 → 'done'</code> via <code>assignTrainToRouteAction()</code>
+</div>
+
+* [[Tugaskan Armada Baru → Selesaikan Tutorial->Tutorial_Selesai]]
+
+
+:: Tut_Skip [branch] {"position":"1120,60","size":"140,100"}
+(set: $stepLabel to "Sandbox (Tutorial Dilewati)")\
+## Tutorial Dilewati
+
+Pemain menekan tombol **Lewati** (`skipTutorialAction()`), sehingga `tutorialStep` langsung berpindah ke `'done'` dan mode bebas (*sandbox*) aktif penuh.
+
+* [[Lanjut ke Post-Tutorial & Story Beats->Tutorial_Selesai]]
+* [[Kembali ke Start->Start]]
+
+
+:: Tutorial_Selesai [branch] {"position":"2340,260","size":"150,110"}
+(set: $stepLabel to "Operasi Bebas (Done)")\
+## Tutorial Selesai — Mode Operasi Penuh Aktif
+
+Mulai titik ini (`tutorialStep === 'done'`), sistem mengaktifkan **Story Beats kontekstual** berdasarkan kejadian nyata di jaringan serta membuka ruang untuk **skenario lanjutan**.
+
+**1. Story Beats Aktif Saat Ini (Engine):**
+* [[Beat 1: Pendapatan Tiket Perdana->Beat_First_Revenue]]
+* [[Beat 2: Peringatan Stok Solar <20%->Beat_Low_Fuel]]
+* [[Beat 3: Darurat Rangkaian Mogok->Beat_First_Breakdown]]
+* [[Beat 4: Kontrak PSO Selesai->Beat_First_PSO_Done]]
+* [[Beat 5: Jalur Heritage Aktif->Beat_Heritage_Active]]
+
+**2. Cabang Skenario Pengembangan Baru (Game Dev):**
+* [[Buka Hub Pengembangan Skenario Baru->Dev_Hub]]
+* [[Ulangi dari Start->Start]]
+
+
+:: Beat_First_Revenue [story-beat rania] {"position":"1920,500","size":"140,100"}
+(set: $stepLabel to "Story Beat · Revenue")\
+## Story Beat · Pendapatan Tiket Perdana
+
+<div class="advisor-card advisor-rania">
+<strong>Rania (Analis Komersial):</strong><br>
+"Tiket perdana telah terjual dan arus kas operasional mulai masuk! Pantau terus menu <strong>Keuangan</strong> untuk mengecek relasi mana yang paling menguntungkan dan biaya operasionalnya."
+</div>
+
+<div class="meta-box">
+<strong>Trigger:</strong> <code>first_revenue</code> — saat perjalanan pertama menghasilkan pendapatan tiket.
+</div>
+
+* [[Kembali ke Hub Operasi->Tutorial_Selesai]]
+* [[Lihat Pengembangan: Skenario Audit Keuangan->Dev_Finance_Audit_Event]]
+
+
+:: Beat_Low_Fuel [story-beat hendra] {"position":"2120,500","size":"140,100"}
+(set: $stepLabel to "Story Beat · Solar")\
+## Story Beat · Stok Solar < 20%
+
+<div class="advisor-card advisor-hendra">
+<strong>Pak Hendra (Kepala Depo Senior):</strong><br>
+"Peringatan! Cadangan solar depo turun di bawah 20%. Segera beli stok saat harga industri miring atau kereta akan tertahan di stasiun."
+</div>
+
+<div class="meta-box">
+<strong>Trigger:</strong> <code>low_fuel_warning</code> — saat rasio solar depo &lt; 20%.
+</div>
+
+* [[Kembali ke Hub Operasi->Tutorial_Selesai]]
+
+
+:: Beat_First_Breakdown [story-beat hendra] {"position":"2320,500","size":"140,100"}
+(set: $stepLabel to "Story Beat · Mogok")\
+## Story Beat · Darurat Rangkaian Mogok
+
+<div class="advisor-card advisor-hendra">
+<strong>Pak Hendra (Kepala Depo Senior):</strong><br>
+"Salah satu rangkaian mengalami gangguan teknis di lintas! Kirim ke bengkel depo dan pertimbangkan menambah slot bengkel jika armada makin banyak."
+</div>
+
+<div class="meta-box">
+<strong>Trigger:</strong> <code>first_breakdown</code> — insiden breakdown perdana.
+</div>
+
+* [[Uji Percabangan Krisis Operasional (Konsep Baru)->Dev_Crisis_Branch]]
+* [[Kembali ke Hub Operasi->Tutorial_Selesai]]
+
+
+:: Beat_First_PSO_Done [story-beat wibowo] {"position":"2520,500","size":"140,100"}
+(set: $stepLabel to "Story Beat · PSO")\
+## Story Beat · Kontrak PSO Selesai
+
+<div class="advisor-card advisor-wibowo">
+<strong>Pak Wibowo (Inspektur Perkeretaapian):</strong><br>
+"Selamat! Kontrak layanan publik pertama berhasil tuntas sesuai standar OTP dan tarif. Reputasi perusahaan meningkat dan peluang koridor strategis makin terbuka."
+</div>
+
+<div class="meta-box">
+<strong>Trigger:</strong> <code>first_pso_done</code> — saat kontrak PSO pertama mencapai <code>completed: true</code>.
+</div>
+
+* [[Kembali ke Hub Operasi->Tutorial_Selesai]]
+
+
+:: Beat_Heritage_Active [story-beat wibowo] {"position":"2720,500","size":"140,100"}
+(set: $stepLabel to "Story Beat · Heritage")\
+## Story Beat · Jalur Heritage Aktif
+
+<div class="advisor-card advisor-wibowo">
+<strong>Pak Wibowo (Inspektur Perkeretaapian):</strong><br>
+"Jalur bersejarah kembali hidup! Reaktivasi ini tidak hanya membuka pasar baru, tetapi juga mengangkat reputasi operator di tingkat nasional."
+</div>
+
+<div class="meta-box">
+<strong>Trigger:</strong> <code>first_heritage_reactivated</code> — saat segmen nonaktif (Garut / Demak) direaktivasi.
+</div>
+
+* [[Kembali ke Hub Operasi->Tutorial_Selesai]]
+
+
+:: Dev_Hub [dev-idea] {"position":"1120,520","size":"150,110"}
+(set: $stepLabel to "Game Dev · Skenario Baru")\
+## Hub Pengembangan Skenario & Tutorial Lanjutan
+
+Area ini disiapkan khusus untuk merancang **fitur tutorial lanjutan dan event bercabang** sebelum diimplementasikan ke engine TypeScript:
+
+* [[1. Tutorial Lanjutan: Dinas Idle Kereta->Dev_Idle_Duty_Tutorial]]
+* [[2. Skenario Audit Keuangan & Relasi Rugi->Dev_Finance_Audit_Event]]
+* [[3. Arc Ekspansi Jabodetabek, Cilacap & Sukabumi->Dev_Jabodetabek_Commuter_Arc]]
+* [[4. Contoh Percabangan Keputusan: Krisis Lokomotif->Dev_Crisis_Branch]]
+
+---
+* [[Kembali ke Start->Start]]
+* [[Kembali ke Hub Operasi->Tutorial_Selesai]]
+
+
+:: Dev_Idle_Duty_Tutorial [dev-idea rania] {"position":"720,740","size":"150,110"}
+(set: $stepLabel to "Konsep · Dinas Idle")\
+## Konsep Tutorial Lanjutan · Dinas Idle
+
+<div class="advisor-card advisor-rania">
+<strong>Rania (Analis Komersial):</strong><br>
+"Kereta jarak jauh kita punya waktu tunggu lebih dari 4 jam di stasiun akhir. Daripada menganggur di emplasemen, kita bisa beri <strong>Dinas Idle</strong> ke relasi pengumpan yang otomatis pas dengan jam tunggunya!"
+</div>
+
+<div class="meta-box">
+<strong>Kondisi Trigger Usulan:</strong> Ada rangkaian dengan jendela idle ≥ 3 jam di stasiun asal/akhir.<br>
+<strong>Langkah Pemain:</strong> Buka <em>Detail Kereta</em> → klik <code>+ Dinas Idle</code> → pilih slot jadwal tersedia atau buat relasi baru (auto-fit idle).
+</div>
+
+* [[Simulasikan Alokasi Dinas Idle (+Efisiensi Armada)->Dev_Hub]]
+* [[Kembali ke Hub Game Dev->Dev_Hub]]
+
+
+:: Dev_Finance_Audit_Event [dev-idea rania] {"position":"960,740","size":"150,110"}
+(set: $stepLabel to "Konsep · Audit Keuangan")\
+## Konsep Skenario · Audit Keuangan Relasi
+
+<div class="advisor-card advisor-rania">
+<strong>Rania (Analis Komersial):</strong><br>
+"Laporan <strong>Analisis Keuangan</strong> menunjukkan ada relasi yang biaya BBM, TAC rel, dan kru-nya lebih besar daripada pendapatan tiket. Bagaimana keputusan Anda?"
+</div>
+
+**Cabang Pilihan Pemain (Draft):**
+* [[Opsi A: Naikkan okupansi via penyesuaian tarif & frekuensi->Dev_Finance_A]]
+* [[Opsi B: Relokasi rangkaian ke koridor defisit penumpang->Dev_Finance_B]]
+* [[Kembali ke Hub Game Dev->Dev_Hub]]
+
+
+:: Dev_Finance_A [dev-idea rania] {"position":"860,940","size":"140,100"}
+### Hasil Opsi A · Optimasi Tarif & Headway
+
+Pemain diarahkan membuka panel **Rute → Tarif & Jadwal** untuk menyesuaikan harga tiket ke kisaran ideal serta memangkas perjalanan di jam sepi.
+
+* [[Kembali ke Hub Game Dev->Dev_Hub]]
+
+
+:: Dev_Finance_B [dev-idea rania] {"position":"1060,940","size":"140,100"}
+### Hasil Opsi B · Relokasi Armada
+
+Pemain diarahkan ke tab **Rute → Filter Defisit** untuk memindahkan rangkaian ke koridor dengan permintaan penumpang tinggi.
+
+* [[Kembali ke Hub Game Dev->Dev_Hub]]
+
+
+:: Dev_Jabodetabek_Commuter_Arc [dev-idea wibowo] {"position":"1240,740","size":"150,110"}
+(set: $stepLabel to "Konsep · Ekspansi Baru")\
+## Konsep Arc · Ekspansi Jabodetabek, Sukabumi & Cilacap
+
+<div class="advisor-card advisor-wibowo">
+<strong>Pak Wibowo (Inspektur Perkeretaapian):</strong><br>
+"Jaringan lingkar Jabodetabek (Tanjung Priok, Tangerang, Bandara Soetta, Nambo), jalur pegunungan Jakarta Kota – Sukabumi, serta cabang selatan Maos – Cilacap kini terbuka. Pilih fokus ekspansi koridor Anda."
+</div>
+
+* [[Fokus Komuter Jabodetabek (Frekuensi Tinggi, Tarif Ringan)->Dev_Hub]]
+* [[Fokus Cabang Regional Sukabumi & Cilacap (Layanan Campuran)->Dev_Hub]]
+* [[Kembali ke Hub Game Dev->Dev_Hub]]
+
+
+:: Dev_Crisis_Branch [dev-idea hendra] {"position":"1500,740","size":"150,110"}
+(set: $stepLabel to "Konsep · Krisis Bercabang")\
+## Contoh Percabangan Keputusan · Krisis Lokomotif Jam Sibuk
+
+<div class="advisor-card advisor-hendra">
+<strong>Pak Hendra (Kepala Depo Senior):</strong><br>
+"Lokomotif kereta unggulan mengalami overheat 30 menit sebelum jam keberangkatan sibuk! Kita harus ambil keputusan cepat."
+</div>
+
+**Pilih respons operasional:**
+* [[Opsi 1: Kirim tim perbaikan ekspres (-Rp 2 M, OTP terjaga, +2 Rep)->Dev_Crisis_Express]]
+* [[Opsi 2: Tarik rangkaian idle cadangan (Gratis, delay ringan, -1 Rep)->Dev_Crisis_Backup]]
+* [[Opsi 3: Batalkan keberangkatan (Hemat biaya, -6 Rep)->Dev_Crisis_Cancel]]
+
+
+:: Dev_Crisis_Express [dev-idea hendra] {"position":"1340,940","size":"140,100"}
+(set: $cashM to $cashM - 2)\
+(set: $rep to $rep + 2)\
+### Dampak · Perbaikan Ekspres
+
+Tim teknisi mengganti komponen darurat tepat waktu. Keberangkatan tetap on-time, penumpang puas, kas berkurang **Rp 2 M**, reputasi **+2**.
+
+* [[Kembali ke Hub Game Dev->Dev_Hub]]
+
+
+:: Dev_Crisis_Backup [dev-idea hendra] {"position":"1510,940","size":"140,100"}
+(set: $rep to $rep - 1)\
+### Dampak · Rangkaian Cadangan
+
+Rangkaian idle dialihkan sementara. Terjadi keterlambatan ringan 15 menit, biaya nol, reputasi **-1**.
+
+* [[Kembali ke Hub Game Dev->Dev_Hub]]
+
+
+:: Dev_Crisis_Cancel [dev-idea hendra] {"position":"1680,940","size":"140,100"}
+(set: $rep to $rep - 6)\
+### Dampak · Pembatalan Perjalanan
+
+Tiket dikembalikan kepada penumpang dan perjalanan dibatalkan. Kas aman, tetapi reputasi turun **-6** dan muncul peringatan di papan jadwal stasiun.
+
+* [[Kembali ke Hub Game Dev->Dev_Hub]]

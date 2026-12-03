@@ -1,0 +1,1064 @@
+import { CARRIAGE_CATALOG, LOCO_CATALOG } from './javaData';
+import type {
+  ConsistMetrics,
+  ContractConsistOrder,
+  GameState,
+  Route,
+  RouteFares,
+  Station,
+  Trainset,
+} from './types';
+
+export interface StationClassDemand {
+  total: number;
+  economy: number;
+  executive: number;
+  luxury: number;
+  economySharePct: number;
+  executiveSharePct: number;
+  luxurySharePct: number;
+  profileLabel: string;
+}
+
+export type StationDemandArchetype = 'commuter' | 'airport' | 'tourism' | 'intercity';
+
+export interface DynamicDemandBreakdown {
+  /** Combined effective multiplier applied to base demand */
+  totalMultiplier: number;
+  timeMultiplier: number;
+  dayOfWeekMultiplier: number;
+  reputationMultiplier: number;
+  corridorSynergyMultiplier: number;
+  saturationMultiplier: number;
+  archetype: StationDemandArchetype;
+  windowLabel: string;
+  dayLabel: string;
+  isWeekend: boolean;
+  reputationByClass: {
+    economy: number;
+    executive: number;
+    luxury: number;
+  };
+}
+
+export interface StationDynamicDemandSnapshot {
+  baseDailyDemand: number;
+  effectiveDailyDemand: number;
+  archetype: StationDemandArchetype;
+  breakdown: DynamicDemandBreakdown;
+  byClass: StationClassDemand;
+}
+
+export interface CorridorClassPool {
+  dailyEconomy: number;
+  dailyExecutive: number;
+  dailyLuxury: number;
+  perTripEconomy: number;
+  perTripExecutive: number;
+  perTripLuxury: number;
+}
+
+export interface TariffAnalysis {
+  breakEvenPerSeat: number;
+  idealFare: number;
+  /** Raw demand-to-capacity ratio (can exceed 1.0 when underpriced -> overcrowding!) */
+  rawLoadRatio: number;
+  loadFactor: number; // capped 0..1.35 for display (100%+ = overcrowded)
+  overcrowdingPenalty: number; // Phi_overcrowd from SIMULATION_RULES §4.1.2
+  mood: 'overcrowd' | 'murah' | 'ideal' | 'mahal' | 'ditinggal';
+  moodLabel: string;
+  rivalSummary: string;
+}
+
+export interface OrderComplianceItem {
+  label: string;
+  met: boolean;
+}
+
+export interface OrderComplianceResult {
+  isCompliant: boolean;
+  items: OrderComplianceItem[];
+}
+
+// Authoritative elasticity exponents from railway-manager SIMULATION_RULES.md §5.2.3
+const ELASTICITY_EXPONENTS: Record<'economy' | 'executive' | 'luxury', number> = {
+  economy: 1.6,
+  executive: 0.75,
+  luxury: 0.35,
+};
+
+// Benchmark boarding + per-km rates from railway-manager ECONOMY_RULES.md §3.1.1
+const BENCHMARK_BOARDING = { economy: 15_000, executive: 50_000, luxury: 150_000 };
+const BENCHMARK_PER_KM = { economy: 450, executive: 1_250, luxury: 3_500 };
+
+/** Checks whether a locomotive + carriages consist fulfills a contract's custom consistOrder */
+export function evaluateContractConsistOrder(
+  locoSpecId: string,
+  carriageSpecIds: string[],
+  order: ContractConsistOrder
+): OrderComplianceResult {
+  const items: OrderComplianceItem[] = [];
+  let ecoCount = 0;
+  let execCount = 0;
+  let luxCount = 0;
+  let hasDining = false;
+  let hasPower = false;
+
+  for (const cid of carriageSpecIds) {
+    const spec = CARRIAGE_CATALOG[cid];
+    if (!spec) continue;
+    if (spec.role === 'economy') ecoCount++;
+    else if (spec.role === 'executive') execCount++;
+    else if (spec.role === 'luxury') luxCount++;
+    else if (spec.role === 'dining') hasDining = true;
+    else if (spec.role === 'power') hasPower = true;
+  }
+
+  if (order.allowedLocoIds && order.allowedLocoIds.length > 0) {
+    items.push({
+      label: `Lokomotif ${order.allowedLocoIds.join(' / ')}`,
+      met: order.allowedLocoIds.includes(locoSpecId),
+    });
+  }
+  if (order.minEconomyCars) {
+    items.push({
+      label: `Min. ${order.minEconomyCars}× Kereta Ekonomi (${ecoCount}/${order.minEconomyCars})`,
+      met: ecoCount >= order.minEconomyCars,
+    });
+  }
+  if (order.minExecutiveCars) {
+    items.push({
+      label: `Min. ${order.minExecutiveCars}× Kereta Eksekutif (${execCount}/${order.minExecutiveCars})`,
+      met: execCount >= order.minExecutiveCars,
+    });
+  }
+  if (order.minLuxuryCars) {
+    items.push({
+      label: `Min. ${order.minLuxuryCars}× Kereta Luxury (${luxCount}/${order.minLuxuryCars})`,
+      met: luxCount >= order.minLuxuryCars,
+    });
+  }
+  if (order.requireDiningCar) {
+    items.push({
+      label: 'Wajib 1× Kereta Makan (M1)',
+      met: hasDining,
+    });
+  }
+  if (order.requirePowerCar) {
+    items.push({
+      label: 'Wajib 1× Kereta Pembangkit (P)',
+      met: hasPower,
+    });
+  }
+
+  return {
+    isCompliant: items.every((i) => i.met),
+    items,
+  };
+}
+
+export function computeConsistMetrics(
+  locoSpecId: string,
+  carriageSpecIds: string[],
+  minPlatformLengthM = 300
+): ConsistMetrics {
+  const loco = LOCO_CATALOG[locoSpecId] ?? LOCO_CATALOG.CC201;
+  let totalLengthM = loco.lengthM;
+  let totalWeightTons = 0;
+  let fuelPerKmL = loco.fuelPerKmL;
+  let economySeats = 0;
+  let executiveSeats = 0;
+  let luxurySeats = 0;
+  let hasDining = false;
+  let hasPowerCar = false;
+  let netPowerKw = 110;
+  let comfortSum = 0;
+  let passengerCoachCount = 0;
+
+  for (const cid of carriageSpecIds) {
+    const spec = CARRIAGE_CATALOG[cid];
+    if (!spec) continue;
+    totalLengthM += spec.lengthM;
+    totalWeightTons += spec.weightTons;
+    fuelPerKmL += spec.extraFuelPerKmL;
+    netPowerKw += spec.powerKw;
+    if (spec.role === 'economy') {
+      economySeats += spec.seats;
+      comfortSum += spec.comfort;
+      passengerCoachCount++;
+    } else if (spec.role === 'executive') {
+      executiveSeats += spec.seats;
+      comfortSum += spec.comfort;
+      passengerCoachCount++;
+    } else if (spec.role === 'luxury') {
+      luxurySeats += spec.seats;
+      comfortSum += spec.comfort;
+      passengerCoachCount++;
+    } else if (spec.role === 'dining') {
+      hasDining = true;
+    } else if (spec.role === 'power') {
+      hasPowerCar = true;
+    }
+  }
+
+  const totalSeats = economySeats + executiveSeats + luxurySeats;
+  const avgComfort =
+    passengerCoachCount > 0
+      ? Math.min(100, Math.round(comfortSum / passengerCoachCount + (hasDining ? 7 : 0)))
+      : 50;
+
+  const warnings: string[] = [];
+  if (carriageSpecIds.length > loco.maxCarriages) {
+    warnings.push(`Melebihi batas tarik loko (${carriageSpecIds.length}/${loco.maxCarriages} gerbong).`);
+  }
+  if (totalWeightTons > loco.maxWeightTons) {
+    warnings.push(`Beban rangkaian (${totalWeightTons}t) melebihi daya tarik (${loco.maxWeightTons}t).`);
+  }
+  if (totalLengthM > minPlatformLengthM) {
+    warnings.push(`Panjang rangkaian (${Math.round(totalLengthM)}m) melebihi peron (${minPlatformLengthM}m).`);
+  }
+  if (netPowerKw < 0) {
+    warnings.push('Daya listrik AC kurang! Tambahkan 1 Kereta Pembangkit (P).');
+  }
+  if (totalSeats === 0) {
+    warnings.push('Tambahkan minimal 1 kereta penumpang.');
+  }
+
+  const weightRatio = totalWeightTons / Math.max(1, loco.maxWeightTons);
+  const speedPenalty = weightRatio > 0.85 ? 10 : 0;
+
+  return {
+    totalLengthM: Math.round(totalLengthM),
+    totalWeightTons,
+    maxSpeedKmh: Math.max(60, loco.maxSpeedKmh - speedPenalty),
+    fuelPerKmL: Number(fuelPerKmL.toFixed(2)),
+    economySeats,
+    executiveSeats,
+    luxurySeats,
+    totalSeats,
+    hasDining,
+    hasPowerCar,
+    netPowerKw,
+    avgComfort,
+    carriageCount: carriageSpecIds.length,
+    maxCarriages: loco.maxCarriages,
+    maxWeightTons: loco.maxWeightTons,
+    isValid: warnings.length === 0,
+    warnings,
+  };
+}
+
+const DAY_LABELS_ID = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'] as const;
+
+const AIRPORT_STATION_IDS = new Set(['BST']);
+const COMMUTER_HUB_IDS = new Set([
+  'JAKK', 'MRI', 'THB', 'JNG', 'BKS', 'CKR', 'BOO', 'DP', 'TNG', 'TPK', 'NMO',
+  'SRP', 'PDL', 'CCL', 'CMI', 'KAC', 'SDA', 'WO',
+]);
+const TOURISM_HERITAGE_IDS = new Set([
+  'BD', 'YK', 'LPN', 'SLO', 'ML', 'MLK', 'SI', 'GRT', 'BWI', 'KTG', 'CP', 'PWT',
+]);
+
+export function classifyStationArchetype(station: Station): StationDemandArchetype {
+  if (AIRPORT_STATION_IDS.has(station.id)) return 'airport';
+  if (COMMUTER_HUB_IDS.has(station.id) || station.stationClass === 'kecil') return 'commuter';
+  if (TOURISM_HERITAGE_IDS.has(station.id) || station.terrain === 'highland') return 'tourism';
+  return 'intercity';
+}
+
+/**
+ * Class-differentiated Reputation Demand Multiplier (baseline 1.00x at reputation = 50):
+ * - Economy:   0.72x (rep 0) -> 1.00x (rep 50) -> 1.24x (rep 100)
+ * - Executive: 0.56x (rep 0) -> 1.00x (rep 50) -> 1.40x (rep 100)
+ * - Luxury:    0.38x (rep 0) -> 1.00x (rep 50) -> 1.62x (rep 100)
+ */
+export function getReputationDemandMultiplier(
+  reputation: number,
+  seatClass?: 'economy' | 'executive' | 'luxury'
+): number {
+  const rep = Math.max(0, Math.min(100, reputation));
+  const delta = (rep - 50) / 50; // -1.0 .. +1.0
+  if (seatClass === 'economy') {
+    return Number((1.0 + (delta >= 0 ? delta * 0.24 : delta * 0.28)).toFixed(3));
+  }
+  if (seatClass === 'executive') {
+    return Number((1.0 + (delta >= 0 ? delta * 0.4 : delta * 0.44)).toFixed(3));
+  }
+  if (seatClass === 'luxury') {
+    return Number((1.0 + (delta >= 0 ? delta * 0.62 : delta * 0.62)).toFixed(3));
+  }
+  // Weighted network average
+  return Number((1.0 + (delta >= 0 ? delta * 0.34 : delta * 0.36)).toFixed(3));
+}
+
+export function getSimDayOfWeekInfo(simTimeSec: number): {
+  dayIndex: number; // 0=Sen .. 6=Min
+  dayLabel: string;
+  isWeekend: boolean;
+  isFridayEvening: boolean;
+  hour: number;
+} {
+  const dayNumber = Math.floor(Math.max(0, simTimeSec) / 86400);
+  const dayIndex = dayNumber % 7;
+  const hour = Math.floor((Math.max(0, simTimeSec) / 3600) % 24);
+  const isWeekend = dayIndex === 5 || dayIndex === 6;
+  const isFridayEvening = dayIndex === 4 && hour >= 16;
+  return {
+    dayIndex,
+    dayLabel: DAY_LABELS_ID[dayIndex],
+    isWeekend,
+    isFridayEvening,
+    hour,
+  };
+}
+
+/**
+ * Archetype-aware Time-of-Day & Day-of-Week demand curve:
+ * - Commuter: sharp morning (06-09) & evening (16-19) weekday rush; quieter weekends & late night
+ * - Airport: strong early flights (04-08) & evening arrivals (17-22) all week
+ * - Tourism/Highland: strong Fri evening + Sat/Sun leisure surge + daytime sightseeing (09-16)
+ * - Intercity: strong morning express (06-09) + evening/night sleeper (18-23) + weekend surge
+ */
+export function getContextualTimeDemand(
+  simTimeSec: number,
+  archetype: StationDemandArchetype = 'intercity',
+  routeDistanceKm?: number
+): {
+  timeMultiplier: number;
+  dayOfWeekMultiplier: number;
+  windowLabel: string;
+  dayLabel: string;
+  isWeekend: boolean;
+  hour: number;
+} {
+  const { dayLabel, isWeekend, isFridayEvening, hour } = getSimDayOfWeekInfo(simTimeSec);
+  const isLongHaul = (routeDistanceKm ?? 0) >= 320;
+  const isShortCommuter = routeDistanceKm !== undefined && routeDistanceKm <= 110;
+
+  let timeMultiplier = 1.0;
+  let windowLabel = 'Normal';
+
+  if (archetype === 'airport') {
+    if (hour >= 4 && hour < 9) {
+      timeMultiplier = 1.48;
+      windowLabel = 'Flight Pagi';
+    } else if (hour >= 17 && hour < 22) {
+      timeMultiplier = 1.44;
+      windowLabel = 'Flight Malam';
+    } else if (hour >= 9 && hour < 17) {
+      timeMultiplier = 1.08;
+      windowLabel = 'Flight Siang';
+    } else {
+      timeMultiplier = 0.58;
+      windowLabel = 'Dini Hari';
+    }
+  } else if (archetype === 'commuter' || isShortCommuter) {
+    if (hour >= 6 && hour < 9) {
+      timeMultiplier = isWeekend ? 1.1 : 1.56;
+      windowLabel = isWeekend ? 'Pagi Santai' : 'Rush Pagi';
+    } else if (hour >= 16 && hour < 20) {
+      timeMultiplier = isWeekend ? 1.18 : 1.52;
+      windowLabel = isWeekend ? 'Sore Libur' : 'Rush Sore';
+    } else if (hour >= 9 && hour < 16) {
+      timeMultiplier = 0.88;
+      windowLabel = 'Siang';
+    } else if (hour >= 4 && hour < 6) {
+      timeMultiplier = 0.92;
+      windowLabel = 'Subuh';
+    } else if (hour >= 20 && hour < 23) {
+      timeMultiplier = 0.78;
+      windowLabel = 'Malam';
+    } else {
+      timeMultiplier = 0.25;
+      windowLabel = 'Dini Hari';
+    }
+  } else if (archetype === 'tourism') {
+    if (hour >= 7 && hour < 11) {
+      timeMultiplier = 1.42;
+      windowLabel = 'Wisata Pagi';
+    } else if (hour >= 11 && hour < 16) {
+      timeMultiplier = 1.24;
+      windowLabel = 'Wisata Siang';
+    } else if (hour >= 16 && hour < 20) {
+      timeMultiplier = 1.36;
+      windowLabel = 'Arus Balik';
+    } else if (hour >= 20 && hour < 23) {
+      timeMultiplier = 1.02;
+      windowLabel = 'Malam';
+    } else if (hour >= 5 && hour < 7) {
+      timeMultiplier = 0.9;
+      windowLabel = 'Subuh';
+    } else {
+      timeMultiplier = 0.32;
+      windowLabel = 'Dini Hari';
+    }
+  } else {
+    // Intercity / Trans-Jawa
+    if (hour >= 6 && hour < 9) {
+      timeMultiplier = 1.42;
+      windowLabel = 'Puncak Pagi';
+    } else if (hour >= 15 && hour < 19) {
+      timeMultiplier = 1.36;
+      windowLabel = 'Puncak Sore';
+    } else if (hour >= 19 && hour < 23) {
+      timeMultiplier = isLongHaul ? 1.46 : 1.18;
+      windowLabel = isLongHaul ? 'KA Malam Prima' : 'Kereta Malam';
+    } else if (hour >= 9 && hour < 15) {
+      timeMultiplier = 0.94;
+      windowLabel = 'Siang Normal';
+    } else if (hour >= 4 && hour < 6) {
+      timeMultiplier = 0.82;
+      windowLabel = 'Subuh';
+    } else {
+      timeMultiplier = isLongHaul ? 0.52 : 0.35;
+      windowLabel = 'Dini Hari';
+    }
+  }
+
+  let dayOfWeekMultiplier = 1.0;
+  if (archetype === 'commuter') {
+    dayOfWeekMultiplier = isWeekend ? 0.84 : 1.08;
+  } else if (archetype === 'tourism') {
+    dayOfWeekMultiplier = isWeekend ? 1.32 : isFridayEvening ? 1.24 : 0.95;
+  } else if (archetype === 'airport') {
+    dayOfWeekMultiplier = isWeekend || isFridayEvening ? 1.14 : 1.02;
+  } else {
+    dayOfWeekMultiplier = isWeekend ? 1.18 : isFridayEvening ? 1.16 : 1.0;
+  }
+
+  return {
+    timeMultiplier: Number(timeMultiplier.toFixed(2)),
+    dayOfWeekMultiplier: Number(dayOfWeekMultiplier.toFixed(2)),
+    windowLabel,
+    dayLabel,
+    isWeekend,
+    hour,
+  };
+}
+
+/** 6-window Time-of-Day demand multiplier curve from SIMULATION_RULES §5.2.2 */
+export function getTimeOfDayMultiplier(simTimeSec: number): {
+  multiplier: number;
+  label: string;
+  hour: number;
+} {
+  const hour = Math.floor((simTimeSec / 3600) % 24);
+  if (hour >= 6 && hour < 9) return { multiplier: 1.4, label: 'Puncak Pagi', hour };
+  if (hour >= 15 && hour < 19) return { multiplier: 1.35, label: 'Puncak Sore', hour };
+  if (hour >= 19 && hour < 23) return { multiplier: 1.1, label: 'Kereta Malam', hour };
+  if (hour >= 9 && hour < 15) return { multiplier: 0.9, label: 'Siang Normal', hour };
+  if (hour >= 4 && hour < 6) return { multiplier: 0.8, label: 'Subuh', hour };
+  return { multiplier: 0.35, label: 'Dini Hari', hour };
+}
+
+/** Service Frequency Multiplier F(f) = 1.0 - 0.7 * e^(-0.45 * f) (SIMULATION_RULES §5.2.4) */
+export function calculateFrequencyMultiplier(tripsPerDay: number): number {
+  const f = Math.max(1, tripsPerDay);
+  return Number((1.0 - 0.7 * Math.exp(-0.45 * f)).toFixed(3));
+}
+
+/** Overcrowding Dwell Penalty Phi_overcrowd (SIMULATION_RULES §4.1.2) */
+export function calculateOvercrowdingPenalty(loadFactorRatio: number): number {
+  if (loadFactorRatio <= 1.0) return 0;
+  if (loadFactorRatio <= 1.5) return Number((1.5 * (loadFactorRatio - 1.0)).toFixed(3));
+  return Number((0.75 + 3.0 * (loadFactorRatio - 1.5)).toFixed(3));
+}
+
+/** Authoritative benchmark fare P_boarding + P_per_km * D_km (ECONOMY_RULES §3.1.1) */
+export function getRecommendedFares(distanceKm: number): RouteFares {
+  const d = Math.max(10, distanceKm);
+  const roundTo5k = (v: number) => Math.max(15_000, Math.round(v / 5_000) * 5_000);
+  return {
+    economy: roundTo5k(BENCHMARK_BOARDING.economy + BENCHMARK_PER_KM.economy * d),
+    executive: roundTo5k(BENCHMARK_BOARDING.executive + BENCHMARK_PER_KM.executive * d),
+    luxury: roundTo5k(BENCHMARK_BOARDING.luxury + BENCHMARK_PER_KM.luxury * d),
+  };
+}
+
+/** Builds default local station-to-station fares for every segment in a route */
+export function createDefaultLocalFares(
+  state: GameState,
+  segmentIds: string[]
+): Record<string, RouteFares> {
+  const map: Record<string, RouteFares> = {};
+  for (const segId of segmentIds) {
+    const seg = state.segments[segId];
+    if (!seg) continue;
+    map[segId] = getRecommendedFares(seg.distanceKm);
+  }
+  return map;
+}
+
+/** Power-law elasticity E_C = (P_C / P_bar)^(-epsilon_C), cliff at 2.5x (SIMULATION_RULES §5.2.3) */
+export function calculatePowerLawElasticity(
+  fare: number,
+  benchmarkFare: number,
+  seatClass: 'economy' | 'executive' | 'luxury'
+): number {
+  if (benchmarkFare <= 0) return 1;
+  const ratio = fare / benchmarkFare;
+  if (ratio > 2.5) return 0;
+  const clampedRatio = Math.max(0.25, ratio);
+  return Math.pow(clampedRatio, -ELASTICITY_EXPONENTS[seatClass]);
+}
+
+export function analyzeClassTariff(
+  fare: number,
+  seatClass: 'economy' | 'executive' | 'luxury',
+  distanceKm: number,
+  fuelPricePerLiter: number,
+  reputation: number,
+  otpPercent: number,
+  avgComfort: number,
+  tripsPerDay = 3
+): TariffAnalysis {
+  const idealFares = getRecommendedFares(distanceKm);
+  const baseIdeal = idealFares[seatClass];
+
+  // Quality Q(q) & Reputation R(rep) & Frequency F(f) from SIMULATION_RULES §5.2
+  const qualityIndex = 0.7 + 0.3 * (avgComfort / 100);
+  const repFactor = 0.5 + 0.5 * (reputation / 100);
+  const freqFactor = calculateFrequencyMultiplier(tripsPerDay);
+  const otpFactor = 0.85 + 0.15 * (otpPercent / 100);
+
+  const idealFare = Math.max(
+    15_000,
+    Math.round((baseIdeal * (0.88 + (reputation / 100) * 0.12 + (avgComfort / 100) * 0.06)) / 5_000) *
+      5_000
+  );
+
+  // Power-law elasticity drives realistic occupancy (including >100% overcrowding when underpriced!)
+  const elasticity = calculatePowerLawElasticity(fare, baseIdeal, seatClass);
+  const rawLoadRatio = Number(
+    (0.86 * elasticity * (0.65 + 0.45 * freqFactor) * qualityIndex * repFactor * otpFactor * 1.18).toFixed(3)
+  );
+  const loadFactor = Math.min(1.35, Math.max(0, rawLoadRatio));
+  const overcrowdingPenalty = calculateOvercrowdingPenalty(loadFactor);
+
+  // Direct OPEX per seat including weight-based TAC (ECONOMY_RULES §4.1)
+  const tripFuelCost = distanceKm * 3.4 * fuelPricePerLiter;
+  const tacCost = distanceKm * (25_000 + 5_000 * 2.4);
+  const fixedCrewShare = 1_600_000 * Math.min(1, distanceKm / 120);
+  const seatWeight = seatClass === 'economy' ? 280 : seatClass === 'executive' ? 140 : 65;
+  const breakEvenPerSeat = Math.max(
+    10_000,
+    Math.round((tripFuelCost + tacCost + fixedCrewShare) / seatWeight / 1_000) * 1_000
+  );
+
+  let mood: TariffAnalysis['mood'];
+  let moodLabel: string;
+  if (loadFactor > 1.04) {
+    mood = 'overcrowd';
+    moodLabel = 'Penuh Sesak! (Dwell Melar)';
+  } else if (loadFactor >= 0.92) {
+    mood = 'murah';
+    moodLabel = 'Laris Tinggi (Sangat Diminati)';
+  } else if (loadFactor >= 0.72) {
+    mood = 'ideal';
+    moodLabel = 'Okupansi Sehat (75–95%)';
+  } else if (loadFactor >= 0.4) {
+    mood = 'mahal';
+    moodLabel = 'Agak Mahal (Sepi Sebagian)';
+  } else {
+    mood = 'ditinggal';
+    moodLabel = 'Terlalu Mahal (Ditinggal)';
+  }
+
+  const rivalSummary =
+    distanceKm > 300
+      ? seatClass === 'economy'
+        ? 'Pesaing: Bus AKAP Trans-Jawa'
+        : 'Pesaing: Pesawat & Tol'
+      : 'Pesaing: Shuttle & Bus Tol';
+
+  return {
+    breakEvenPerSeat,
+    idealFare,
+    rawLoadRatio,
+    loadFactor,
+    overcrowdingPenalty,
+    mood,
+    moodLabel,
+    rivalSummary,
+  };
+}
+
+export function getRequiredStaff(state: GameState): {
+  masinis: number;
+  kondektur: number;
+  teknisi: number;
+  stasiun: number;
+} {
+  const trainCount = Math.max(1, Object.keys(state.trainsets).length);
+  let weightedStations = 0;
+  for (const s of Object.values(state.stations)) {
+    if (!s.unlocked) continue;
+    if (s.stationClass === 'besar') weightedStations += 2;
+    else if (s.stationClass === 'menengah') weightedStations += 1;
+    else weightedStations += 0.25;
+  }
+  return {
+    masinis: trainCount * 2,
+    kondektur: trainCount * 2,
+    teknisi: Math.max(2, trainCount + state.fuel.serviceSlots),
+    stasiun: Math.max(3, Math.ceil(weightedStations)),
+  };
+}
+
+export function getDailyStaffPayroll(state: GameState): number {
+  const { masinis, kondektur, teknisi, stasiun, salaryMultiplier, trainingLevel } = state.staff;
+  const base =
+    masinis * 420_000 + kondektur * 300_000 + teknisi * 360_000 + stasiun * 260_000;
+  const trainingCost = (trainingLevel - 1) * 450_000;
+  return Math.round(base * salaryMultiplier + trainingCost);
+}
+
+/** Weight-based Track Access Charge (ECONOMY_RULES §4.1) */
+export function calculateTrackAccessCharge(distanceKm: number, totalConsistWeightTons: number): number {
+  const ratePerKm = 25_000 + 5_000 * (totalConsistWeightTons / 100);
+  return Math.round(distanceKm * ratePerKm);
+}
+
+export function computeRouteDistance(state: GameState, segmentIds: string[]): number {
+  return segmentIds.reduce((acc, sid) => acc + (state.segments[sid]?.distanceKm ?? 0), 0);
+}
+
+/**
+ * Splits a station's daily passenger demand across Economy, Executive, and Luxury classes
+ * based on Station Class ('besar' / 'menengah' / 'kecil') & Terrain ('urban' / 'highland' / 'coastal' / 'valley').
+ * - Stasiun Besar: strong Executive & Luxury business/tourism share (~56% Eko / 33% Ekse / 11% Lux)
+ * - Stasiun Menengah: balanced intercity mix (~70% Eko / 25% Ekse / 5% Lux)
+ * - Stasiun Kecil / Lokal: heavily commuter & local Economy (~86% Eko / 12.5% Ekse / 1.5% Lux)
+ */
+export function getStationDailyDemandByClass(station: Station): StationClassDemand {
+  let ecoShare: number;
+  let execShare: number;
+  let luxShare: number;
+
+  if (station.classDemandMix) {
+    ecoShare = station.classDemandMix.economy;
+    execShare = station.classDemandMix.executive;
+    luxShare = station.classDemandMix.luxury;
+  } else {
+    if (station.stationClass === 'besar') {
+      ecoShare = 0.56;
+      execShare = 0.33;
+      luxShare = 0.11;
+    } else if (station.stationClass === 'menengah') {
+      ecoShare = 0.7;
+      execShare = 0.25;
+      luxShare = 0.05;
+    } else {
+      ecoShare = 0.86;
+      execShare = 0.125;
+      luxShare = 0.015;
+    }
+
+    if (station.terrain === 'urban') {
+      execShare += 0.03;
+      luxShare += 0.015;
+      ecoShare -= 0.045;
+    } else if (station.terrain === 'highland') {
+      execShare += 0.02;
+      luxShare += 0.01;
+      ecoShare -= 0.03;
+    } else {
+      ecoShare += 0.015;
+      execShare -= 0.01;
+      luxShare -= 0.005;
+    }
+  }
+
+  const sum = Math.max(0.001, ecoShare + execShare + luxShare);
+  ecoShare = Math.max(0.05, ecoShare / sum);
+  execShare = Math.max(0.02, execShare / sum);
+  luxShare = Math.max(0.005, luxShare / sum);
+  const norm = ecoShare + execShare + luxShare;
+  ecoShare /= norm;
+  execShare /= norm;
+  luxShare /= norm;
+
+  const total = Math.max(0, Math.round(station.dailyDemand));
+  const economy = Math.round(total * ecoShare);
+  const executive = Math.round(total * execShare);
+  const luxury = Math.max(0, total - economy - executive);
+
+  const economySharePct = Math.round(ecoShare * 100);
+  const executiveSharePct = Math.round(execShare * 100);
+  const luxurySharePct = Math.max(1, 100 - economySharePct - executiveSharePct);
+
+  const profileLabel =
+    station.stationClass === 'besar'
+      ? 'Hub Bisnis & Ekspres (Eksekutif/Luxury Kuat)'
+      : station.stationClass === 'menengah'
+        ? 'Pasar Campuran Antarkota (Eko + Ekse)'
+        : 'Komuter & KA Lokal (Dominan Ekonomi)';
+
+  return {
+    total,
+    economy,
+    executive,
+    luxury,
+    economySharePct,
+    executiveSharePct,
+    luxurySharePct,
+    profileLabel,
+  };
+}
+
+/**
+ * Computes effective per-trip demand pool for Economy, Executive, and Luxury on a route or segment,
+ * blending local segment station demand (55%) with through-corridor endpoint demand (45%) and GAPEKA frequency.
+ */
+export function estimateCorridorClassDemandPerTrip(
+  state: GameState,
+  route: Route,
+  segmentId?: string
+): CorridorClassPool {
+  const origSt = state.stations[route.stationIds[0]];
+  const destSt = state.stations[route.stationIds[route.stationIds.length - 1]];
+  const origD = origSt ? getStationDailyDemandByClass(origSt) : null;
+  const destD = destSt ? getStationDailyDemandByClass(destSt) : null;
+
+  const endpointEco = origD && destD ? (origD.economy + destD.economy) / 2 : 7000;
+  const endpointExec = origD && destD ? (origD.executive + destD.executive) / 2 : 2000;
+  const endpointLux = origD && destD ? (origD.luxury + destD.luxury) / 2 : 400;
+
+  let localEco = endpointEco;
+  let localExec = endpointExec;
+  let localLux = endpointLux;
+
+  if (segmentId && state.segments[segmentId]) {
+    const seg = state.segments[segmentId];
+    const sA = state.stations[seg.fromId];
+    const sB = state.stations[seg.toId];
+    if (sA && sB) {
+      const dA = getStationDailyDemandByClass(sA);
+      const dB = getStationDailyDemandByClass(sB);
+      localEco = (dA.economy + dB.economy) / 2;
+      localExec = (dA.executive + dB.executive) / 2;
+      localLux = (dA.luxury + dB.luxury) / 2;
+    }
+  } else if (route.stationIds.length > 2) {
+    const activeStops =
+      route.stopStationIds && route.stopStationIds.length >= 2
+        ? route.stopStationIds
+        : route.stationIds;
+    let eSum = 0;
+    let xSum = 0;
+    let lSum = 0;
+    let cnt = 0;
+    for (const sid of activeStops) {
+      const st = state.stations[sid];
+      if (!st) continue;
+      const d = getStationDailyDemandByClass(st);
+      eSum += d.economy;
+      xSum += d.executive;
+      lSum += d.luxury;
+      cnt++;
+    }
+    if (cnt > 0) {
+      localEco = eSum / cnt;
+      localExec = xSum / cnt;
+      localLux = lSum / cnt;
+    }
+  }
+
+  const dailyEconomy = Math.round(localEco * 0.55 + endpointEco * 0.45);
+  const dailyExecutive = Math.round(localExec * 0.55 + endpointExec * 0.45);
+  const dailyLuxury = Math.round(localLux * 0.55 + endpointLux * 0.45);
+
+  const tripsPerDay = Math.max(1, route.schedule?.tripsPerDay ?? 3);
+  const freqFactor = calculateFrequencyMultiplier(tripsPerDay);
+  // Effective rail operator market share per one-way departure (scales gently with frequency!)
+  const oneWayTrips = tripsPerDay * 2;
+  const captureRatio = (0.145 * (0.72 + 0.55 * freqFactor)) / Math.pow(oneWayTrips, 0.72);
+
+  return {
+    dailyEconomy,
+    dailyExecutive,
+    dailyLuxury,
+    perTripEconomy: Math.max(12, Math.round(dailyEconomy * captureRatio)),
+    perTripExecutive: Math.max(4, Math.round(dailyExecutive * captureRatio)),
+    perTripLuxury: Math.max(1, Math.round(dailyLuxury * captureRatio)),
+  };
+}
+
+/**
+ * Computes live station-level dynamic demand incorporating station archetype,
+ * hour-of-day, day-of-week (weekday vs weekend), and operator reputation by class.
+ */
+export function getStationDynamicDemand(
+  station: Station,
+  simTimeSec: number,
+  reputation: number
+): StationDynamicDemandSnapshot {
+  const archetype = classifyStationArchetype(station);
+  const ctx = getContextualTimeDemand(simTimeSec, archetype);
+  const repEco = getReputationDemandMultiplier(reputation, 'economy');
+  const repExec = getReputationDemandMultiplier(reputation, 'executive');
+  const repLux = getReputationDemandMultiplier(reputation, 'luxury');
+  const repAvg = getReputationDemandMultiplier(reputation);
+
+  const baseClass = getStationDailyDemandByClass(station);
+  const timeAndDay = ctx.timeMultiplier * ctx.dayOfWeekMultiplier;
+  const eco = Math.max(0, Math.round(baseClass.economy * timeAndDay * repEco));
+  const exec = Math.max(0, Math.round(baseClass.executive * timeAndDay * repExec));
+  const lux = Math.max(0, Math.round(baseClass.luxury * timeAndDay * repLux));
+  const total = eco + exec + lux;
+
+  const totalMult = Number((timeAndDay * repAvg).toFixed(2));
+  const ecoPct = total > 0 ? Math.round((eco / total) * 100) : baseClass.economySharePct;
+  const execPct = total > 0 ? Math.round((exec / total) * 100) : baseClass.executiveSharePct;
+  const luxPct = Math.max(0, 100 - ecoPct - execPct);
+
+  return {
+    baseDailyDemand: baseClass.total,
+    effectiveDailyDemand: total,
+    archetype,
+    breakdown: {
+      totalMultiplier: totalMult,
+      timeMultiplier: ctx.timeMultiplier,
+      dayOfWeekMultiplier: ctx.dayOfWeekMultiplier,
+      reputationMultiplier: repAvg,
+      corridorSynergyMultiplier: 1,
+      saturationMultiplier: 1,
+      archetype,
+      windowLabel: ctx.windowLabel,
+      dayLabel: ctx.dayLabel,
+      isWeekend: ctx.isWeekend,
+      reputationByClass: {
+        economy: repEco,
+        executive: repExec,
+        luxury: repLux,
+      },
+    },
+    byClass: {
+      ...baseClass,
+      total,
+      economy: eco,
+      executive: exec,
+      luxury: lux,
+      economySharePct: ecoPct,
+      executiveSharePct: execPct,
+      luxurySharePct: luxPct,
+    },
+  };
+}
+
+const MAJOR_JAKARTA_IDS = new Set(['GMR', 'PSE', 'JAKK', 'MRI', 'JNG', 'THB']);
+const MAJOR_EAST_IDS = new Set(['SGU', 'SBI', 'ML', 'YK', 'SLO', 'SMT', 'BWI']);
+const MAJOR_WEST_TOURISM_IDS = new Set(['BD', 'SI', 'GRT', 'CP']);
+
+/**
+ * Evaluates full dynamic demand multipliers for a route (or specific segment) at a given sim time:
+ * combines station/route archetype, time-of-day, day-of-week, corridor city-pair synergy,
+ * overlapping route saturation, and class-differentiated operator reputation.
+ */
+export function evaluateRouteDynamicDemand(
+  state: GameState,
+  route: Route,
+  segmentId?: string,
+  simTimeSec = state.simTimeSec
+): DynamicDemandBreakdown {
+  const origId = route.stationIds[0];
+  const destId = route.stationIds[route.stationIds.length - 1];
+  const origSt = state.stations[origId];
+  const destSt = state.stations[destId];
+
+  // Determine route archetype from endpoints & distance
+  let archetype: StationDemandArchetype = 'intercity';
+  if (route.stationIds.some((sid) => AIRPORT_STATION_IDS.has(sid))) {
+    archetype = 'airport';
+  } else if (
+    route.totalDistanceKm <= 95 &&
+    ((origSt && classifyStationArchetype(origSt) === 'commuter') ||
+      (destSt && classifyStationArchetype(destSt) === 'commuter'))
+  ) {
+    archetype = 'commuter';
+  } else if (
+    (origSt && classifyStationArchetype(origSt) === 'tourism') ||
+    (destSt && classifyStationArchetype(destSt) === 'tourism')
+  ) {
+    archetype = 'tourism';
+  }
+
+  const ctx = getContextualTimeDemand(simTimeSec, archetype, route.totalDistanceKm);
+
+  // Corridor synergy (real city-pair gravity & express/local alignment)
+  let synergy = 1.0;
+  const touchesJakarta = route.stationIds.some((sid) => MAJOR_JAKARTA_IDS.has(sid));
+  const touchesEast = route.stationIds.some((sid) => MAJOR_EAST_IDS.has(sid));
+  const touchesWestTourism = route.stationIds.some((sid) => MAJOR_WEST_TOURISM_IDS.has(sid));
+  if (archetype === 'airport') {
+    synergy += 0.16;
+  } else if (touchesJakarta && touchesWestTourism) {
+    synergy += 0.14;
+  } else if (touchesJakarta && touchesEast) {
+    synergy += 0.15;
+  } else if (touchesWestTourism && touchesEast) {
+    synergy += 0.1;
+  }
+  if (origSt?.stationClass === 'besar' && destSt?.stationClass === 'besar') {
+    synergy += 0.06;
+  }
+
+  // Corridor saturation: when multiple separate active routes overlap the same segment,
+  // per-route demand adjusts cleanly instead of infinitely duplicating demand
+  let overlappingRoutes = 1;
+  if (segmentId) {
+    overlappingRoutes = Math.max(
+      1,
+      Object.values(state.routes).filter(
+        (r) => r.active && r.segmentIds.includes(segmentId)
+      ).length
+    );
+  }
+  const saturationMultiplier =
+    overlappingRoutes <= 1
+      ? 1.0
+      : Number(Math.max(0.58, 1 / Math.pow(overlappingRoutes, 0.28)).toFixed(3));
+
+  const repEco = getReputationDemandMultiplier(state.reputation, 'economy');
+  const repExec = getReputationDemandMultiplier(state.reputation, 'executive');
+  const repLux = getReputationDemandMultiplier(state.reputation, 'luxury');
+  const repAvg = getReputationDemandMultiplier(state.reputation);
+
+  const corridorSynergyMultiplier = Number(synergy.toFixed(2));
+  const totalMultiplier = Number(
+    (
+      ctx.timeMultiplier *
+      ctx.dayOfWeekMultiplier *
+      corridorSynergyMultiplier *
+      saturationMultiplier *
+      repAvg
+    ).toFixed(2)
+  );
+
+  return {
+    totalMultiplier,
+    timeMultiplier: ctx.timeMultiplier,
+    dayOfWeekMultiplier: ctx.dayOfWeekMultiplier,
+    reputationMultiplier: repAvg,
+    corridorSynergyMultiplier,
+    saturationMultiplier,
+    archetype,
+    windowLabel: ctx.windowLabel,
+    dayLabel: ctx.dayLabel,
+    isWeekend: ctx.isWeekend,
+    reputationByClass: {
+      economy: repEco,
+      executive: repExec,
+      luxury: repLux,
+    },
+  };
+}
+
+export function estimateSegmentBoarding(
+  state: GameState,
+  train: Trainset,
+  route: Route,
+  segmentId: string,
+  segmentDistanceKm: number
+): {
+  economyBoarded: number;
+  executiveBoarded: number;
+  luxuryBoarded: number;
+  ticketRevenue: number;
+  diningRevenue: number;
+  loadFactorRatio: number;
+  overcrowdingPenalty: number;
+  dynamicDemandMultiplier: number;
+} {
+  const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
+  const dyn = evaluateRouteDynamicDemand(state, route, segmentId, state.simTimeSec);
+  const moraleBonus = 0.85 + (state.staff.morale / 100) * 0.25;
+  const tripsPerDay = route.schedule?.tripsPerDay ?? 3;
+
+  // Use local station-to-station fare override if configured, else scaled from route fare!
+  const localFare = route.localFares?.[segmentId] ?? getRecommendedFares(segmentDistanceKm);
+
+  const ecoAnalysis = analyzeClassTariff(
+    localFare.economy,
+    'economy',
+    segmentDistanceKm,
+    state.fuel.marketPricePerLiter,
+    state.reputation,
+    state.otpPercent,
+    metrics.avgComfort,
+    tripsPerDay
+  );
+  const execAnalysis = analyzeClassTariff(
+    localFare.executive,
+    'executive',
+    segmentDistanceKm,
+    state.fuel.marketPricePerLiter,
+    state.reputation,
+    state.otpPercent,
+    metrics.avgComfort,
+    tripsPerDay
+  );
+  const luxAnalysis = analyzeClassTariff(
+    localFare.luxury,
+    'luxury',
+    segmentDistanceKm,
+    state.fuel.marketPricePerLiter,
+    state.reputation,
+    state.otpPercent,
+    metrics.avgComfort,
+    tripsPerDay
+  );
+
+  // Station daily demand pool per class governs real passenger availability & class occupancy!
+  const classPool = estimateCorridorClassDemandPerTrip(state, route, segmentId);
+  const envMult =
+    dyn.timeMultiplier *
+    dyn.dayOfWeekMultiplier *
+    dyn.corridorSynergyMultiplier *
+    dyn.saturationMultiplier *
+    moraleBonus;
+
+  const ecoDemand = Math.round(
+    classPool.perTripEconomy * ecoAnalysis.loadFactor * envMult * dyn.reputationByClass.economy
+  );
+  const execDemand = Math.round(
+    classPool.perTripExecutive * execAnalysis.loadFactor * envMult * dyn.reputationByClass.executive
+  );
+  const luxDemand = Math.round(
+    classPool.perTripLuxury * luxAnalysis.loadFactor * envMult * dyn.reputationByClass.luxury
+  );
+
+  // Economy allows up to 125% standing overcrowding; Executive/Luxury capped strictly at 100% seated
+  const economyBoarded = Math.min(Math.round(metrics.economySeats * 1.25), Math.max(0, ecoDemand));
+  const executiveBoarded = Math.min(metrics.executiveSeats, Math.max(0, execDemand));
+  const luxuryBoarded = Math.min(metrics.luxurySeats, Math.max(0, luxDemand));
+
+  const ticketRevenue = Math.round(
+    economyBoarded * localFare.economy +
+      executiveBoarded * localFare.executive +
+      luxuryBoarded * localFare.luxury
+  );
+
+  // Class-differentiated Dining Ancillary Revenue (ECONOMY_RULES §3.2)
+  const diningRevenue = metrics.hasDining
+    ? Math.round(
+        (economyBoarded * 10_000 + executiveBoarded * 35_000 + luxuryBoarded * 85_000) *
+          Math.min(1, segmentDistanceKm / 80 + 0.35)
+      )
+    : 0;
+
+  const totalBoarded = economyBoarded + executiveBoarded + luxuryBoarded;
+  const loadFactorRatio = metrics.totalSeats > 0 ? totalBoarded / metrics.totalSeats : 0;
+  const overcrowdingPenalty = calculateOvercrowdingPenalty(loadFactorRatio);
+
+  return {
+    economyBoarded,
+    executiveBoarded,
+    luxuryBoarded,
+    ticketRevenue,
+    diningRevenue,
+    loadFactorRatio,
+    overcrowdingPenalty,
+    dynamicDemandMultiplier: dyn.totalMultiplier,
+  };
+}
