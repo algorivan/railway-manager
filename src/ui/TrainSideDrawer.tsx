@@ -22,6 +22,7 @@ import { sfx } from '../audio/sfx';
 import { computeConsistMetrics } from '../sim/economy';
 import {
   computeTrainLiveTelemetry,
+  estimateRescueDispatch,
   getDepotInventory,
   getRouteDepartureTimeSlots,
   getRouteStopStationIds,
@@ -704,6 +705,9 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
   const isFollowing = useGameStore((s) => s.followTrainId === train.id);
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
+  const sendToMaintenance = useGameStore((s) => s.sendToMaintenance);
+  const dispatchRescueUnit = useGameStore((s) => s.dispatchRescueUnit);
+  const repairBreakdown = useGameStore((s) => s.repairBreakdown);
   const [showControls, setShowControls] = useState(false);
   const [editDraft, setEditDraft] = useState<TrainsetEditDraft | null>(null);
   const [showIdleDuty, setShowIdleDuty] = useState(false);
@@ -868,6 +872,95 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
             <dd className="mono">{passengers.toLocaleString('id-ID')} <small>/ {totalSeats.toLocaleString('id-ID')}</small></dd>
           </div>
         </dl>
+
+        {train.status === 'breakdown' && (() => {
+          const assignedRu = train.assignedRescueUnitId
+            ? game.rescueUnits?.[train.assignedRescueUnitId]
+            : null;
+          const est = !assignedRu ? estimateRescueDispatch(game, train.id) : null;
+          return (
+            <div
+              style={{
+                padding: '7px 8px',
+                background: 'var(--vermilion-soft)',
+                border: '1.5px solid var(--vermilion)',
+                display: 'grid',
+                gap: 6,
+              }}
+            >
+              <div className="mono" style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--vermilion)' }}>
+                ⚠ MOGOK DI LINTAS ({Math.round(train.delayMin ?? 0)} mnt)
+              </div>
+              {assignedRu && assignedRu.status !== 'standby' ? (
+                <div className="mono" style={{ fontSize: 10, color: 'var(--ink)', fontWeight: 700 }}>
+                  {assignedRu.code}:{' '}
+                  {assignedRu.status === 'recovering'
+                    ? `Sedang evakuasi (~${Math.max(1, Math.ceil(assignedRu.timerSimSec / 60))} mnt)`
+                    : `Menuju lokasi dari Depo ${game.stations[assignedRu.homeDepotStationId]?.code ?? assignedRu.homeDepotStationId}`}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  {est && (
+                    <button
+                      type="button"
+                      className="game-btn primary"
+                      style={{ flex: 1, fontSize: 10, padding: '5px 7px' }}
+                      disabled={game.cash < est.dispatchFee}
+                      onClick={() => dispatchRescueUnit(train.id)}
+                    >
+                      Kirim {est.rescueUnit.code} ({Math.round(est.distanceKm)}km · ~{est.etaMin}m · {formatRupiahCompact(est.dispatchFee)})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="game-btn danger"
+                    style={{ fontSize: 10, padding: '5px 7px' }}
+                    disabled={game.cash < train.breakdownFixCost}
+                    onClick={() => repairBreakdown(train.id)}
+                  >
+                    Darurat ({formatRupiahCompact(train.breakdownFixCost)})
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {train.status !== 'breakdown' &&
+          train.status !== 'maintenance' &&
+          train.condition < 25 &&
+          train.pendingTransition?.kind !== 'maintenance' && (
+            <div
+              style={{
+                padding: '6px 8px',
+                background: train.condition < 20 ? 'var(--vermilion-soft)' : 'var(--amber-soft)',
+                border: `1px solid ${train.condition < 20 ? 'var(--vermilion)' : 'var(--amber)'}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+              }}
+            >
+              <span
+                className="mono"
+                style={{
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: train.condition < 20 ? 'var(--vermilion)' : 'var(--amber)',
+                }}
+              >
+                ⚠ WEAR {Math.round(train.condition)}% {train.condition < 20 ? '(KRITIS MOGOK)' : ''}
+              </span>
+              <button
+                type="button"
+                className={`game-btn${train.condition < 20 ? ' danger' : ''}`}
+                style={{ padding: '3px 7px', fontSize: 9.5, flexShrink: 0 }}
+                onClick={() => sendToMaintenance(train.id, 'auto')}
+              >
+                Servis Stasiun Akhir
+              </button>
+            </div>
+          )}
 
         {telemetry.activeSpeedLimitLabel && (
           <div

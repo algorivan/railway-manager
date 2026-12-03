@@ -16,6 +16,7 @@ import {
   assignTrainsetToRouteAction,
   attachCarriageFromInventoryAction,
   buyFuelAction,
+  buyRescueUnitAction,
   buyRollingStockToInventoryAction,
   buyTrainsetAction,
   cancelPendingTransitionAction,
@@ -34,11 +35,13 @@ import {
   disbandTrainsetToInventoryAction,
   dismissScenarioAction,
   dismissStoryBeatAction,
+  dispatchRescueUnitAction,
   executePendingTransitionNowAction,
   findShortestUnlockedPath,
   type AssignSlotSelection,
   getInterCityCorridorBundles,
   getTempoMultiplier,
+  relocateRescueUnitAction,
   renameRouteAction,
   renameTrainsetAction,
   updateTrainsetAction,
@@ -46,6 +49,7 @@ import {
   repairBreakdownAction,
   resolveScenarioChoiceAction,
   resyncFleetToGapekaScheduleAction,
+  scheduleBulkMaintenanceAction,
   sendToMaintenanceAction,
   setSalaryAndTrainingAction,
   setTrainsetDispatchModeAction,
@@ -224,7 +228,11 @@ interface GameStore {
     transitionMode?: 'auto' | 'manual',
     manualStopStationId?: string
   ) => void;
+  scheduleBulkMaintenance: (opts?: { maxConditionPct?: number; trainsetIds?: string[] }) => void;
   repairBreakdown: (trainsetId: string) => void;
+  buyRescueUnit: (depotStationId: string) => void;
+  relocateRescueUnit: (rescueUnitId: string, targetDepotStationId: string) => void;
+  dispatchRescueUnit: (trainsetId: string, preferredRescueUnitId?: string) => void;
   adjustStaff: (role: 'masinis' | 'kondektur' | 'teknisi' | 'stasiun', delta: number) => void;
   setSalaryAndTraining: (salaryMultiplier: number, trainingLevel: number) => void;
   acceptPsoContract: (contractId: string) => void;
@@ -407,6 +415,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
       if (saved.activeStoryBeat === undefined) {
         saved.activeStoryBeat = null;
+      }
+      if (!saved.rescueUnits || Object.keys(saved.rescueUnits).length === 0) {
+        const homeDepot = saved.company.startingHub === 'west' ? 'GMR' : 'SGU';
+        saved.rescueUnits = {
+          NR_01: {
+            id: 'NR_01',
+            code: 'NR-01',
+            name: 'Kereta Penolong NR-01',
+            homeDepotStationId: homeDepot,
+            currentStationId: homeDepot,
+            status: 'standby',
+            targetTrainsetId: null,
+            pathStationIds: [],
+            pathSegmentIds: [],
+            currentPathIndex: 0,
+            segmentProgress: 0,
+            timerSimSec: 0,
+            speedKmh: 80,
+            rescuesCompleted: 0,
+          },
+        };
       }
 
       const { state: caughtUp, report } = applyOfflineCatchup(saved, Date.now());
@@ -901,6 +930,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ game: next });
     }
   },
+  scheduleBulkMaintenance: (opts) => {
+    const { game } = get();
+    if (!game) return;
+    const next = scheduleBulkMaintenanceAction(game, opts);
+    if (next !== game) {
+      sfx.repair();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
   repairBreakdown: (trainsetId) => {
     const { game } = get();
     if (!game) return;
@@ -908,6 +947,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (next !== game) {
       sfx.repair();
       setTimeout(() => sfx.horn(0, 0.45), 420);
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  buyRescueUnit: (depotStationId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = buyRescueUnitAction(game, depotStationId);
+    if (next !== game) {
+      sfx.coin();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  relocateRescueUnit: (rescueUnitId, targetDepotStationId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = relocateRescueUnitAction(game, rescueUnitId, targetDepotStationId);
+    if (next !== game) {
+      sfx.horn();
+      persistIfNeeded(next, true);
+      set({ game: next });
+    }
+  },
+  dispatchRescueUnit: (trainsetId, preferredRescueUnitId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = dispatchRescueUnitAction(game, trainsetId, preferredRescueUnitId);
+    if (next !== game) {
+      sfx.horn();
       persistIfNeeded(next, true);
       set({ game: next });
     }

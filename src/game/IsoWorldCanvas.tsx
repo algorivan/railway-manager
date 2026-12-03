@@ -6,6 +6,7 @@ import {
   formatMinutesHHMM,
   formatSimClock,
   formatTrainServiceLabel,
+  getRescueUnitGeoPosition,
   getRouteStopStationIds,
   getTempoMultiplier,
 } from '../sim/engine';
@@ -566,6 +567,10 @@ export function IsoWorldCanvas() {
       const prevTrainStatus = new Map<string, Trainset['status']>();
       const crossingPlayedKey = new Map<string, string>();
       const arrivalPlayedKey = new Map<string, string>();
+      const departurePaPlayedKey = new Map<string, string>();
+      const welcomePaPlayedKey = new Map<string, string>();
+      const arrivalPaPlayedKey = new Map<string, string>();
+      let lastSafetyPaMs = 0;
 
       app.ticker.add(() => {
         const now = performance.now();
@@ -1018,22 +1023,29 @@ export function IsoWorldCanvas() {
           visual.badge.visible = showBadge;
           if (showBadge) {
             const serviceLabel = formatTrainServiceLabel(curGame, train);
+            const isCritWear =
+              train.condition < 20 &&
+              train.status !== 'breakdown' &&
+              train.pendingTransition?.kind !== 'maintenance';
             const isAlert =
               train.status === 'breakdown' ||
               train.status === 'waiting_fuel' ||
-              train.status === 'waiting_signal';
+              train.status === 'waiting_signal' ||
+              isCritWear;
             const statusText =
               train.status === 'breakdown'
                 ? `${serviceLabel} • ⚠ MOGOK`
                 : train.status === 'waiting_fuel'
                   ? `${serviceLabel} • ⛽ BBM HABIS`
-                  : train.status === 'waiting_signal'
-                    ? train.signalHoldReason === 'overtake'
-                      ? `${serviceLabel} • » SUSUL`
-                      : `${serviceLabel} • ⊗ SILANG`
-                    : train.status === 'waiting_schedule' && train.scheduledDepartureMin !== undefined
-                      ? `${serviceLabel} • ⏱${formatMinutesHHMM(train.scheduledDepartureMin)}`
-                      : serviceLabel;
+                  : isCritWear
+                    ? `${serviceLabel} • ⚠ WEAR ${Math.round(train.condition)}%`
+                    : train.status === 'waiting_signal'
+                      ? train.signalHoldReason === 'overtake'
+                        ? `${serviceLabel} • » SUSUL`
+                        : `${serviceLabel} • ⊗ SILANG`
+                      : train.status === 'waiting_schedule' && train.scheduledDepartureMin !== undefined
+                        ? `${serviceLabel} • ⏱${formatMinutesHHMM(train.scheduledDepartureMin)}`
+                        : serviceLabel;
             if (statusText !== visual.lastBadgeText) {
               visual.badge.text = statusText;
               visual.lastBadgeText = statusText;
@@ -1076,6 +1088,21 @@ export function IsoWorldCanvas() {
                 .stroke({ width: 1.1 * invScale, color: leaderColor, alpha: 0.42 });
             }
           }
+        }
+
+        // 4b. Render active Kereta Penolong (NR) units on the rail network with pulsing amber beacon
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 220);
+        for (const ru of Object.values(curGame.rescueUnits ?? {})) {
+          if (ru.status === 'standby') continue;
+          const pos = getRescueUnitGeoPosition(curGame, ru);
+          const pt = geoToIso(pos.lat, pos.lng);
+          badgeLeadersLayer
+            .circle(pt.x, pt.y, (8 + pulse * 4) * invScale)
+            .fill({ color: 0xf59e0b, alpha: 0.25 + pulse * 0.25 });
+          badgeLeadersLayer
+            .circle(pt.x, pt.y, 5.2 * invScale)
+            .fill({ color: 0xf59e0b, alpha: 0.98 })
+            .stroke({ width: 1.8 * invScale, color: 0x111827, alpha: 1 });
         }
 
         // Cleanup pooled trains that no longer exist (e.g., resetGame)
@@ -1202,6 +1229,23 @@ export function IsoWorldCanvas() {
                   sfx.playDepartureSemboyanSequence(false);
                 }
 
+                // PA Context 2: Welcome Onboard saat kereta baru melaju keluar stasiun awal
+                const isFirstSeg =
+                  !!route &&
+                  ((train.direction === 1 && train.currentSegmentIndex === 0) ||
+                    (train.direction === -1 &&
+                      train.currentSegmentIndex === route.segmentIds.length - 1));
+                if (isFirstSeg && p >= 0.22 && p <= 0.42 && prox > 0.35) {
+                  const welKey = `${train.routeId}_${train.direction}_${train.tripsCompleted}`;
+                  if (welcomePaPlayedKey.get(tid) !== welKey) {
+                    welcomePaPlayedKey.set(tid, welKey);
+                    void sfx.playDynamicPaAnnouncement('welcome', null, {
+                      volume: Math.min(1.0, Math.max(0.75, prox * 1.05)),
+                      cooldownAfterEndSec: 18,
+                    });
+                  }
+                }
+
                 const accelCurve = p < 0.15 ? 0.25 + (p / 0.15) * 0.75 : 1.0;
                 // Only decelerate/brake if stopping at the next station (LS trains cruise through!)
                 const brakeCurve = stopsAtNext && p > 0.82 ? Math.max(0.15, (1 - p) / 0.18) : 1.0;
@@ -1224,6 +1268,18 @@ export function IsoWorldCanvas() {
                   }
                 }
 
+                // PA Context 3: Arrival Announcement menjelang stasiun pemberhentian terjadwal (nama stasiun dinamis!)
+                if (stopsAtNext && p >= 0.72 && prox > 0.28) {
+                  const arrPaKey = `${train.currentSegmentIndex}_${train.direction}_${nextStationId}`;
+                  if (arrivalPaPlayedKey.get(tid) !== arrPaKey) {
+                    arrivalPaPlayedKey.set(tid, arrPaKey);
+                    void sfx.playDynamicPaAnnouncement('arrival', nextStationId, {
+                      volume: Math.min(1.0, Math.max(0.82, prox * 1.1)),
+                      cooldownAfterEndSec: 14,
+                    });
+                  }
+                }
+
                 // STATE C: Kereta mendekati stasiun pemberhentian terjadwal (bukan LS!)
                 // -> Full Bel Stasiun + Full Suara Kereta Memasuki Stasiun (tanpa cut-off!)
                 if (stopsAtNext && p >= 0.82 && prox > 0.28) {
@@ -1235,6 +1291,24 @@ export function IsoWorldCanvas() {
                   }
                 }
               } else {
+                const route = train.routeId ? curGame.routes[train.routeId] : null;
+                // PA Context 1: Departure Boarding Announcement saat kereta boarding di stasiun (tujuan akhir dinamis!)
+                if (train.status === 'boarding' && route && prox > 0.30) {
+                  const terminusId =
+                    train.direction === 1
+                      ? route.stationIds[route.stationIds.length - 1]
+                      : route.stationIds[0];
+                  const depKey = `${train.routeId}_${train.direction}_${train.lastStationId}_${train.tripsCompleted}`;
+                  if (departurePaPlayedKey.get(tid) !== depKey) {
+                    departurePaPlayedKey.set(tid, depKey);
+                    void sfx.playDynamicPaAnnouncement('departure', terminusId, {
+                      volume: Math.min(1.0, Math.max(0.82, prox * 1.1)),
+                      delaySec: 0.6,
+                      cooldownAfterEndSec: 16,
+                    });
+                  }
+                }
+
                 // STATE D: Kereta baru masuk status boarding/turnaround di stasiun yang sedang di-zoom
                 if (
                   prevStatus === 'running' &&
@@ -1249,13 +1323,26 @@ export function IsoWorldCanvas() {
               }
             }
 
-            // Station crowd ambience bed only (no random idle bell over empty stations!)
+            // Station crowd ambience bed + periodic bilingual Safety PA when zoomed near an active station
             for (const st of Object.values(curGame.stations)) {
               if (!st.unlocked) continue;
               const sp = geoToIso(st.lat, st.lng);
               const distWorld = Math.hypot(sp.x - camera.x, sp.y - camera.y);
               const prox = Math.max(0, 1 - distWorld / 300) * zoomAudioFactor;
               if (prox > stationProximity) stationProximity = prox;
+            }
+
+            // PA Context 4: Himbauan Keselamatan (ID + EN) berkala saat pantau stasiun ramai / perjalanan
+            if (
+              (stationProximity > 0.55 || runningProximity > 0.55) &&
+              !sfx.isPaAnnouncementPlaying() &&
+              Date.now() - lastSafetyPaMs > 95_000
+            ) {
+              lastSafetyPaMs = Date.now();
+              void sfx.playDynamicPaAnnouncement('safety', null, {
+                volume: Math.min(0.95, Math.max(0.72, Math.max(stationProximity, runningProximity) * 1.0)),
+                cooldownAfterEndSec: 35,
+              });
             }
           }
 

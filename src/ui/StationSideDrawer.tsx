@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { CalendarClock, Plus, Route as RouteIcon, TrainFront, X } from 'lucide-react';
+import { CalendarClock, Plus, Route as RouteIcon, TrainFront, Volume2, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { getStationVoiceClip } from '../audio/stationVoiceManifest';
 import { getStationDynamicDemand } from '../sim/economy';
 import {
   computeStationTimetable,
@@ -306,6 +307,25 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               </div>
             </div>
             <div className="tsd-actions">
+              <button
+                className="game-btn"
+                type="button"
+                aria-label="Putar pengumuman stasiun"
+                title={
+                  getStationVoiceClip(station.id)
+                    ? `Putar pengumuman Stasiun ${station.name} (ElevenLabs)`
+                    : `Putar pengumuman Stasiun ${station.name} (Hybrid Browser TTS)`
+                }
+                onClick={() => {
+                  void sfx.playDynamicPaAnnouncement('arrival', station.id, {
+                    force: true,
+                    volume: 1.0,
+                    stationName: station.name,
+                  });
+                }}
+              >
+                <Volume2 size={14} />
+              </button>
               {station.unlocked && (
                 <button
                   className="game-btn"

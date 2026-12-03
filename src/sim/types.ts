@@ -218,6 +218,12 @@ export interface Trainset {
   pendingTransition?: TrainPendingTransition | null;
   /** Cumulative active duty hours worked since last depot maintenance (accelerates mechanical fatigue) */
   activeDutyHours?: number;
+  /** Sim timestamp (sec) when the trainset entered breakdown (tracks prolonged unaddressed outage) */
+  breakdownSinceSimSec?: number;
+  /** One-shot proactive wear alert threshold tracker (<25% warn, <20% critical breakdown risk) */
+  wearAlertLevel?: 'none' | 'warn25' | 'crit20';
+  /** Active Kereta Penolong (NR) unit ID currently dispatched to rescue this trainset */
+  assignedRescueUnitId?: string | null;
 }
 
 export interface RouteFares {
@@ -446,6 +452,26 @@ export interface TemporarySpeedRestriction {
   expiresAtSimSec: number;
 }
 
+export type RescueUnitStatus = 'standby' | 'en_route' | 'recovering' | 'returning';
+
+export interface RescueUnit {
+  id: string;
+  code: string;
+  name: string;
+  /** Big Station Depot ID where this Kereta Penolong (NR) is stationed */
+  homeDepotStationId: string;
+  currentStationId: string;
+  status: RescueUnitStatus;
+  targetTrainsetId: string | null;
+  pathStationIds: string[];
+  pathSegmentIds: string[];
+  currentPathIndex: number;
+  segmentProgress: number;
+  timerSimSec: number;
+  speedKmh: number;
+  rescuesCompleted: number;
+}
+
 export interface GameState {
   version: number;
   initialized: boolean;
@@ -487,4 +513,6 @@ export interface GameState {
   lastScenarioTriggerSec?: number;
   /** Active Temporary Speed Restrictions (TASPAT) from weather/landslide/maintenance events */
   speedRestrictions?: TemporarySpeedRestriction[];
+  /** Kereta Penolong (NR) rescue units stationed at Big Station Depots */
+  rescueUnits?: Record<string, RescueUnit>;
 }

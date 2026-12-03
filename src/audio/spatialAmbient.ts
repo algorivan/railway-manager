@@ -109,10 +109,13 @@ class SpatialAmbientEngine {
       return;
     }
 
+    // Duck background train/crowd ambience smoothly while ElevenLabs PA Announcer is speaking
+    const paDuck = sfx.isPaAnnouncementPlaying() ? 0.35 : 1.0;
+
     // 1. Running Train Loop
     if (this.ensureLoopRunning(this.runningLayer) && this.runningLayer.gain && this.runningLayer.source) {
       const speedBoost = 0.55 + frame.speedNorm * 0.65;
-      const targetGain = frame.runningProximity * 0.42 * speedBoost;
+      const targetGain = frame.runningProximity * 0.42 * speedBoost * paDuck;
       const targetRate = 0.84 + frame.speedNorm * 0.34 - frame.brakingIntensity * 0.18;
 
       this.runningLayer.gain.gain.setTargetAtTime(targetGain, now, 0.18);
@@ -125,17 +128,17 @@ class SpatialAmbientEngine {
 
     // 2. Idle Locomotive Engine Loop
     if (this.ensureLoopRunning(this.idleLayer) && this.idleLayer.gain) {
-      this.idleLayer.gain.gain.setTargetAtTime(frame.idleProximity * 0.34, now, 0.22);
+      this.idleLayer.gain.gain.setTargetAtTime(frame.idleProximity * 0.34 * paDuck, now, 0.22);
     }
 
     // 3. Pure Station Crowd Ambience (studio crowd sample + warm procedural hall bed, ZERO announcer!)
     const hasSample = this.ensureLoopRunning(this.stationLayer);
     if (hasSample && this.stationLayer.gain) {
-      this.stationLayer.gain.gain.setTargetAtTime(frame.stationProximity * 0.36, now, 0.28);
+      this.stationLayer.gain.gain.setTargetAtTime(frame.stationProximity * 0.36 * paDuck, now, 0.28);
     }
     if (this.ensureCrowdSynth() && this.synthCrowdGain) {
       // Layer subtle crowd murmur bed (or full if sample not loaded yet)
-      const crowdGain = hasSample ? frame.stationProximity * 0.09 : frame.stationProximity * 0.22;
+      const crowdGain = (hasSample ? frame.stationProximity * 0.09 : frame.stationProximity * 0.22) * paDuck;
       this.synthCrowdGain.gain.setTargetAtTime(crowdGain, now, 0.28);
     }
 

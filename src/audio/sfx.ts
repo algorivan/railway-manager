@@ -5,6 +5,18 @@
 // JPL Level Crossing, and ElevenLabs Indonesian PA Station Announcer!
 // ============================================================================
 
+import { INITIAL_STATIONS } from '../sim/javaData';
+import {
+  PA_TEMPLATES,
+  buildPaPlaybackSchedule,
+  getStationVoiceClip,
+  type PaContextId,
+} from './stationVoiceManifest';
+
+const STATION_NAME_BY_ID: Record<string, string> = Object.fromEntries(
+  INITIAL_STATIONS.map((s) => [s.id, s.name.replace(/\s*\([^)]*\)/g, '').trim()])
+);
+
 export type AudioAssetKey =
   | 'ui_click'
   | 'train_running'
@@ -17,7 +29,14 @@ export type AudioAssetKey =
   | 'jpl_walkie'
   | 'station_bell_id'
   | 'station_ambience'
-  | 'station_announcer_id';
+  | 'station_announcer_id'
+  | 'pa_departure'
+  | 'pa_welcome'
+  | 'pa_arrival'
+  | 'pa_safety'
+  | 'stations_batch_1'
+  | 'stations_batch_2'
+  | 'stations_batch_3';
 
 const ASSET_PATHS: Record<AudioAssetKey, string> = {
   ui_click: '/audio/ui_click.mp3',
@@ -32,11 +51,19 @@ const ASSET_PATHS: Record<AudioAssetKey, string> = {
   station_bell_id: '/audio/station_bell_id.mp3',
   station_ambience: '/audio/station_ambience.mp3',
   station_announcer_id: '/audio/station_announcer_id.mp3',
+  pa_departure: '/audio/pa_departure.mp3',
+  pa_welcome: '/audio/pa_welcome.mp3',
+  pa_arrival: '/audio/pa_arrival.mp3',
+  pa_safety: '/audio/pa_safety.mp3',
+  stations_batch_1: '/audio/stations_batch_1.mp3',
+  stations_batch_2: '/audio/stations_batch_2.mp3',
+  stations_batch_3: '/audio/stations_batch_3.mp3',
 };
 
 class SfxEngine {
   private ctx: AudioContext | null = null;
   private buffers = new Map<AudioAssetKey, AudioBuffer>();
+  private loadingPromises = new Map<AudioAssetKey, Promise<AudioBuffer | null>>();
   private loadingStarted = false;
   public muted = false;
 
@@ -48,8 +75,15 @@ class SfxEngine {
   private activeUntilSec = new Map<AudioAssetKey, number>();
   /** Tracks minimum AudioContext timestamp (seconds) before a sample may re-trigger */
   private cooldownUntilSec = new Map<AudioAssetKey, number>();
-  /** Active long-running sample gains so mute toggle works smoothly mid-playback */
-  private activeNodes = new Set<{ gain: GainNode; baseVol: number }>();
+  /** Active long-running sample gains so mute toggle & PA ducking work smoothly mid-playback */
+  private activeNodes = new Set<{ gain: GainNode; baseVol: number; isPa?: boolean }>();
+  /** Dedicated DynamicsCompressor bus for crisp 175% PA Announcer loudness without harsh clipping */
+  private paCompressor: DynamicsCompressorNode | null = null;
+  /** Active PA announcer nodes + exclusive lock window so two PAs never overlap */
+  private activePaNodes = new Set<{ src: AudioBufferSourceNode; gain: GainNode }>();
+  private paActiveUntilSec = 0;
+  private paCooldownUntilSec = 0;
+  private paSequenceToken = 0;
 
   public isSamplePlaying(key: AudioAssetKey): boolean {
     const ctx = this.ctx;
@@ -82,6 +116,29 @@ class SfxEngine {
     return this.ctx;
   }
 
+  private loadBuffer(key: AudioAssetKey): Promise<AudioBuffer | null> {
+    const existing = this.buffers.get(key);
+    if (existing) return Promise.resolve(existing);
+    const inFlight = this.loadingPromises.get(key);
+    if (inFlight) return inFlight;
+
+    const url = ASSET_PATHS[key];
+    const promise = fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+      .then((decoded) => {
+        if (decoded) this.buffers.set(key, decoded);
+        return decoded;
+      })
+      .catch(() => null)
+      .finally(() => {
+        this.loadingPromises.delete(key);
+      });
+
+    this.loadingPromises.set(key, promise);
+    return promise;
+  }
+
   /** Must be called on first user gesture to unlock AudioContext & preload all ElevenLabs MP3s */
   public unlockAndPreload(): void {
     const ctx = this.getContext();
@@ -92,16 +149,8 @@ class SfxEngine {
     if (this.loadingStarted) return;
     this.loadingStarted = true;
 
-    (Object.entries(ASSET_PATHS) as Array<[AudioAssetKey, string]>).forEach(([key, url]) => {
-      void fetch(url)
-        .then((res) => (res.ok ? res.arrayBuffer() : null))
-        .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
-        .then((decoded) => {
-          if (decoded) this.buffers.set(key, decoded);
-        })
-        .catch(() => {
-          // Graceful fallback to synth if offline/blocked
-        });
+    (Object.keys(ASSET_PATHS) as AudioAssetKey[]).forEach((key) => {
+      void this.loadBuffer(key);
     });
   }
 
@@ -111,6 +160,14 @@ class SfxEngine {
 
   public setMuted(m: boolean): void {
     this.muted = m;
+    if (m && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      this.paSequenceToken += 1;
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore browser TTS cancel errors
+      }
+    }
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     for (const item of this.activeNodes) {
@@ -161,10 +218,12 @@ class SfxEngine {
     if (opts?.playbackRate) src.playbackRate.setValueAtTime(rate, startAt);
 
     const gain = ctx.createGain();
-    const vol = opts?.volume ?? 0.55;
+    const rawVol = opts?.volume ?? 0.55;
+    const duckFactor = this.isPaAnnouncementPlaying() && key !== 'ui_click' ? 0.35 : 1.0;
+    const vol = rawVol * duckFactor;
     gain.gain.setValueAtTime(this.muted ? 0.0001 : vol, startAt);
 
-    const tracked = { gain, baseVol: vol };
+    const tracked = { gain, baseVol: rawVol, isPa: false };
     this.activeNodes.add(tracked);
     src.onended = () => {
       this.activeNodes.delete(tracked);
@@ -645,15 +704,350 @@ class SfxEngine {
   }
 
   // --------------------------------------------------------------------------
-  // 4. STATION CHIME (EVENT-DRIVEN ONLY — NO RANDOM IDLE SPAM)
+  // 4. DYNAMIC ELEVENLABS PA STATION ANNOUNCER (4 CONTEXTS + 89 STATION NAMES)
+  //    Sample-accurate Web Audio splicing right into each "stasiun [PAUSE]" slot!
   // --------------------------------------------------------------------------
 
-  public playStationAnnouncement(volume = 0.5): void {
+  private getPaDestination(ctx: AudioContext): AudioNode {
+    if (!this.paCompressor) {
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.setValueAtTime(-2.5, ctx.currentTime);
+      comp.knee.setValueAtTime(8, ctx.currentTime);
+      comp.ratio.setValueAtTime(4, ctx.currentTime);
+      comp.attack.setValueAtTime(0.003, ctx.currentTime);
+      comp.release.setValueAtTime(0.14, ctx.currentTime);
+      comp.connect(ctx.destination);
+      this.paCompressor = comp;
+    }
+    return this.paCompressor;
+  }
+
+  private duckNonPaSamples(startAt: number, endAt: number): void {
+    if (this.muted) return;
+    for (const item of this.activeNodes) {
+      if (item.isPa) continue;
+      try {
+        const ducked = Math.max(0.001, item.baseVol * 0.35);
+        item.gain.gain.setTargetAtTime(ducked, startAt, 0.08);
+        item.gain.gain.setTargetAtTime(item.baseVol, endAt, 0.25);
+      } catch {
+        // Ignore ended nodes
+      }
+    }
+  }
+
+  public isPaAnnouncementPlaying(): boolean {
+    const ctx = this.ctx;
+    if (!ctx) return false;
+    return ctx.currentTime < this.paActiveUntilSec;
+  }
+
+  public stopActivePaAnnouncement(): void {
+    this.paSequenceToken += 1;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore browser TTS cancel errors
+      }
+    }
+    const ctx = this.ctx;
+    const now = ctx?.currentTime ?? 0;
+    for (const node of this.activePaNodes) {
+      try {
+        node.gain.gain.cancelScheduledValues(now);
+        node.gain.gain.setTargetAtTime(0.0001, now, 0.02);
+        node.src.stop(now + 0.06);
+      } catch {
+        // Already stopped
+      }
+    }
+    this.activePaNodes.clear();
+    this.paActiveUntilSec = now;
+  }
+
+  private playPaSliceAndWait(
+    ctx: AudioContext,
+    buf: AudioBuffer,
+    dest: AudioNode,
+    offsetSec: number,
+    durationSec: number,
+    vol: number,
+    delaySec = 0.01,
+    token: number
+  ): Promise<void> {
+    if (token !== this.paSequenceToken || this.muted || durationSec <= 0.02) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const segStart = ctx.currentTime + Math.max(0.005, delaySec);
+      const segEnd = segStart + durationSec;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      const fadeSec = Math.min(0.012, durationSec * 0.25);
+      const needsFadeIn = offsetSec > 0.01;
+      const needsFadeOut = offsetSec + durationSec < buf.duration - 0.02;
+
+      if (needsFadeIn) {
+        gain.gain.setValueAtTime(0.0001, segStart);
+        gain.gain.linearRampToValueAtTime(vol, segStart + fadeSec);
+      } else {
+        gain.gain.setValueAtTime(vol, segStart);
+      }
+      if (needsFadeOut) {
+        gain.gain.setValueAtTime(vol, Math.max(segStart + fadeSec, segEnd - fadeSec));
+        gain.gain.linearRampToValueAtTime(0.0001, segEnd);
+      }
+
+      src.connect(gain).connect(dest);
+      const trackedMute = { gain, baseVol: vol, isPa: true };
+      const trackedPa = { src, gain };
+      this.activeNodes.add(trackedMute);
+      this.activePaNodes.add(trackedPa);
+
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        this.activeNodes.delete(trackedMute);
+        this.activePaNodes.delete(trackedPa);
+        resolve();
+      };
+      src.onended = done;
+      window.setTimeout(done, Math.ceil((delaySec + durationSec + 0.25) * 1000));
+      src.start(segStart, offsetSec, durationSec);
+    });
+  }
+
+  private speakStationNameBrowserTts(stationName: string, token: number): Promise<void> {
+    if (
+      token !== this.paSequenceToken ||
+      this.muted ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window)
+    ) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const synth = window.speechSynthesis;
+      const utt = new SpeechSynthesisUtterance(stationName);
+      utt.lang = 'id-ID';
+      utt.rate = 0.92;
+      utt.pitch = 0.86;
+      utt.volume = 1.0;
+
+      const voices = synth.getVoices?.() ?? [];
+      const idVoice =
+        voices.find((v) => /id[-_]?id/i.test(v.lang) && /male|pria|ardi|damayanti/i.test(v.name)) ??
+        voices.find((v) => /^id/i.test(v.lang));
+      if (idVoice) utt.voice = idVoice;
+
+      let settled = false;
+      const estMs = Math.max(900, Math.min(3500, Math.round((0.45 + stationName.length * 0.085) * 1000)));
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      utt.onend = done;
+      utt.onerror = done;
+      window.setTimeout(done, estMs + 1400);
+
+      try {
+        synth.cancel();
+        synth.speak(utt);
+      } catch {
+        done();
+      }
+    });
+  }
+
+  /**
+   * Plays one of the 4 ElevenLabs Indonesian Male Railway Announcer contexts
+   * ('departure' | 'welcome' | 'arrival' | 'safety'), dynamically inserting the
+   * ElevenLabs-generated station name voice clip at the exact millisecond after "stasiun",
+   * or falling back seamlessly to Browser Indonesian TTS for non-indexed small stations.
+   */
+  public async playDynamicPaAnnouncement(
+    context: PaContextId,
+    stationId?: string | null,
+    opts?: {
+      volume?: number;
+      delaySec?: number;
+      force?: boolean;
+      cooldownAfterEndSec?: number;
+      stationName?: string;
+    }
+  ): Promise<number> {
+    this.unlockAndPreload();
+    const ctx = this.getContext();
+    if (!ctx || this.muted) return 0;
+
+    const now = ctx.currentTime;
+    const force = Boolean(opts?.force);
+    if (!force && now < Math.max(this.paActiveUntilSec, this.paCooldownUntilSec)) {
+      return 0;
+    }
+
+    const tpl = PA_TEMPLATES[context];
+    const stationClip = tpl.slots.length > 0 ? getStationVoiceClip(stationId) : null;
+    const fallbackStationName =
+      !stationClip && tpl.slots.length > 0
+        ? (opts?.stationName ?? (stationId ? STATION_NAME_BY_ID[stationId] : undefined))
+        : undefined;
+
+    // Reserve PA lock immediately while async buffers decode to prevent concurrent triggers
+    this.paActiveUntilSec = Math.max(this.paActiveUntilSec, now + 5);
+
+    const [tplBuf, spriteBuf] = await Promise.all([
+      this.loadBuffer(tpl.bufferKey),
+      stationClip ? this.loadBuffer(stationClip.sprite) : Promise.resolve(null),
+    ]);
+
+    const liveCtx = this.getContext();
+    if (!liveCtx || this.muted || !tplBuf) {
+      this.paActiveUntilSec = liveCtx?.currentTime ?? 0;
+      return 0;
+    }
+
+    if (force) {
+      this.stopActivePaAnnouncement();
+    }
+
+    const resolvedClip = stationClip && spriteBuf ? stationClip : null;
+    const PA_VOLUME_BOOST = 1.75; // 175% clear broadcast loudness above station bells & ambient
+    const baseVol = Math.min(1.0, Math.max(0.28, opts?.volume ?? 0.92));
+    const vol = baseVol * PA_VOLUME_BOOST;
+    const paDest = this.getPaDestination(liveCtx);
+
+    // Hybrid Browser TTS Fallback for non-indexed small stations:
+    // Plays ElevenLabs template slices around each "stasiun [PAUSE]" slot and speaks the station name via id-ID Web Speech API!
+    if (
+      !resolvedClip &&
+      tpl.slots.length > 0 &&
+      fallbackStationName &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window
+    ) {
+      const myToken = ++this.paSequenceToken;
+      const approxTotal = tplBuf.duration + tpl.slots.length * 1.4;
+      const baseStart = liveCtx.currentTime + Math.max(0.02, opts?.delaySec ?? 0.04);
+      this.paActiveUntilSec = baseStart + approxTotal;
+      this.duckNonPaSamples(baseStart, baseStart + approxTotal);
+
+      let cursorSec = 0;
+      let firstDelay = Math.max(0.02, opts?.delaySec ?? 0.04);
+      for (const slot of tpl.slots) {
+        if (myToken !== this.paSequenceToken || this.muted) return 0;
+        const partEnd = Math.min(tplBuf.duration, slot.cutEndSec);
+        if (partEnd > cursorSec) {
+          await this.playPaSliceAndWait(
+            liveCtx,
+            tplBuf,
+            paDest,
+            cursorSec,
+            partEnd - cursorSec,
+            vol,
+            firstDelay,
+            myToken
+          );
+          firstDelay = 0.01;
+        }
+        if (myToken !== this.paSequenceToken || this.muted) return 0;
+        this.paActiveUntilSec = liveCtx.currentTime + (tplBuf.duration - slot.resumeStartSec) + 3;
+        await this.speakStationNameBrowserTts(fallbackStationName, myToken);
+        if (myToken !== this.paSequenceToken || this.muted) return 0;
+        if (slot.postGapSec > 0) {
+          await new Promise((r) => window.setTimeout(r, Math.round(slot.postGapSec * 1000)));
+        }
+        cursorSec = Math.min(tplBuf.duration, slot.resumeStartSec);
+      }
+      if (myToken === this.paSequenceToken && !this.muted && cursorSec < tplBuf.duration) {
+        const tailDur = tplBuf.duration - cursorSec;
+        this.paActiveUntilSec = liveCtx.currentTime + tailDur + 0.1;
+        await this.playPaSliceAndWait(liveCtx, tplBuf, paDest, cursorSec, tailDur, vol, 0.01, myToken);
+      }
+      if (myToken === this.paSequenceToken) {
+        this.paActiveUntilSec = liveCtx.currentTime;
+        this.paCooldownUntilSec = liveCtx.currentTime + (opts?.cooldownAfterEndSec ?? 14);
+      }
+      return approxTotal;
+    }
+
+    const { segments, totalDurationSec } = buildPaPlaybackSchedule(
+      context,
+      tplBuf.duration,
+      resolvedClip
+    );
+    if (segments.length === 0) return 0;
+
+    const baseStart = liveCtx.currentTime + Math.max(0.02, opts?.delaySec ?? 0.04);
+    const fadeSec = 0.012;
+    const endAt = baseStart + totalDurationSec;
+
+    // Duck active bells/brakes/ambient while PA announcer is speaking
+    this.duckNonPaSamples(baseStart, endAt);
+
+    for (const seg of segments) {
+      const buf = seg.bufferKey === tpl.bufferKey ? tplBuf : spriteBuf;
+      if (!buf) continue;
+
+      const src = liveCtx.createBufferSource();
+      src.buffer = buf;
+
+      const gain = liveCtx.createGain();
+      const segStart = baseStart + seg.startAtOffsetSec;
+      const segEnd = segStart + seg.durationSec;
+
+      if (this.muted) {
+        gain.gain.setValueAtTime(0.0001, segStart);
+      } else {
+        const needsFadeIn = seg.offsetSec > 0.01;
+        const needsFadeOut = seg.offsetSec + seg.durationSec < buf.duration - 0.02;
+        const effFade = Math.min(fadeSec, seg.durationSec * 0.25);
+
+        if (needsFadeIn) {
+          gain.gain.setValueAtTime(0.0001, segStart);
+          gain.gain.linearRampToValueAtTime(vol, segStart + effFade);
+        } else {
+          gain.gain.setValueAtTime(vol, segStart);
+        }
+
+        if (needsFadeOut) {
+          gain.gain.setValueAtTime(vol, Math.max(segStart + effFade, segEnd - effFade));
+          gain.gain.linearRampToValueAtTime(0.0001, segEnd);
+        }
+      }
+
+      src.connect(gain).connect(paDest);
+      const trackedMute = { gain, baseVol: vol, isPa: true };
+      const trackedPa = { src, gain };
+      this.activeNodes.add(trackedMute);
+      this.activePaNodes.add(trackedPa);
+      src.onended = () => {
+        this.activeNodes.delete(trackedMute);
+        this.activePaNodes.delete(trackedPa);
+      };
+
+      src.start(segStart, seg.offsetSec, seg.durationSec);
+    }
+
+    this.paActiveUntilSec = endAt;
+    this.paCooldownUntilSec = endAt + (opts?.cooldownAfterEndSec ?? 14);
+    return totalDurationSec;
+  }
+
+  public playStationAnnouncement(volume = 0.58, stationId?: string | null): void {
     const nowMs = Date.now();
-    if (nowMs - this.lastAnnounceMs < 35_000) return;
+    if (nowMs - this.lastAnnounceMs < 20_000) return;
     this.lastAnnounceMs = nowMs;
 
-    this.playStationArrivalBell(Math.min(0.64, volume));
+    this.playStationArrivalBell(Math.min(0.54, volume * 0.85));
+    void this.playDynamicPaAnnouncement('arrival', stationId, {
+      volume: Math.min(0.68, volume),
+      delaySec: 1.4,
+    });
   }
 }
 

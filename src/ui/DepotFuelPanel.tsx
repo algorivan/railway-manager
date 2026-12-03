@@ -1,7 +1,23 @@
 import { useState } from 'react';
-import { ArrowUpCircle, Fuel, Package, Plus, TrainFront, Wrench, X } from 'lucide-react';
+import {
+  ArrowUpCircle,
+  Fuel,
+  LifeBuoy,
+  Package,
+  Plus,
+  TrainFront,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import { formatTrainServiceLabel, getDepotInventory, getDepotInventoryCount } from '../sim/engine';
+import {
+  RESCUE_UNIT_PURCHASE_COST,
+  estimateRescueDispatch,
+  formatTrainServiceLabel,
+  getDepotInventory,
+  getDepotInventoryCount,
+  getEligibleRescueDepotStations,
+} from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
@@ -14,11 +30,16 @@ export function DepotFuelPanel() {
   const buyFuel = useGameStore((s) => s.buyFuel);
   const upgradeFuelTank = useGameStore((s) => s.upgradeFuelTank);
   const upgradeServiceSlots = useGameStore((s) => s.upgradeServiceSlots);
+  const scheduleBulkMaintenance = useGameStore((s) => s.scheduleBulkMaintenance);
+  const buyRescueUnit = useGameStore((s) => s.buyRescueUnit);
+  const relocateRescueUnit = useGameStore((s) => s.relocateRescueUnit);
+  const dispatchRescueUnit = useGameStore((s) => s.dispatchRescueUnit);
   const attachCarriageFromInventory = useGameStore((s) => s.attachCarriageFromInventory);
   const buyRollingStockToInventory = useGameStore((s) => s.buyRollingStockToInventory);
 
   const [tab, setTab] = useState<'fuel' | 'inventory'>('fuel');
   const [targetTrainBySpec, setTargetTrainBySpec] = useState<Record<string, string>>({});
+  const [newRescueDepotId, setNewRescueDepotId] = useState('');
 
   if (!game) return null;
 
@@ -36,6 +57,35 @@ export function DepotFuelPanel() {
   const slotUpgradeCost = fuel.serviceSlotLevel * 850_000_000;
   const trains = Object.values(game.trainsets);
   const activeMaintenance = trains.filter((t) => t.status === 'maintenance');
+  const queuedMaintenance = trains.filter((t) => t.pendingTransition?.kind === 'maintenance');
+  const critWearTrains = trains.filter(
+    (t) =>
+      t.condition < 25 &&
+      t.status !== 'maintenance' &&
+      t.status !== 'breakdown' &&
+      t.pendingTransition?.kind !== 'maintenance'
+  );
+  const worn50Trains = trains.filter(
+    (t) =>
+      t.condition <= 50 &&
+      t.status !== 'maintenance' &&
+      t.status !== 'breakdown' &&
+      t.pendingTransition?.kind !== 'maintenance'
+  );
+  const worn80Trains = trains.filter(
+    (t) =>
+      t.condition <= 80 &&
+      t.status !== 'maintenance' &&
+      t.status !== 'breakdown' &&
+      t.pendingTransition?.kind !== 'maintenance'
+  );
+  const brokenTrains = trains.filter((t) => t.status === 'breakdown');
+  const rescueUnits = Object.values(game.rescueUnits ?? {});
+  const eligibleRescueDepots = getEligibleRescueDepotStations(game);
+  const selectedRescueDepotId =
+    newRescueDepotId && eligibleRescueDepots.some((s) => s.id === newRescueDepotId)
+      ? newRescueDepotId
+      : (eligibleRescueDepots[0]?.id ?? '');
   const inv = getDepotInventory(game);
   const invCounts = getDepotInventoryCount(game);
   const storedLocos = Object.entries(inv.locomotives).filter(([, qty]) => qty > 0);
@@ -224,6 +274,203 @@ export function DepotFuelPanel() {
                     🔧 {t.name} — ~{Math.max(1, Math.ceil(t.timerSimSec / 60))} mnt sim
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Bulk Repair Schedule after Terminus Arrival */}
+            <div style={{ paddingTop: 6, borderTop: '1px dashed var(--rule-soft)', display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5 }}>
+                <strong style={{ color: 'var(--ink)' }}>JADWAL SERVIS MASSAL (STASIUN AKHIR)</strong>
+                {queuedMaintenance.length > 0 && (
+                  <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                    {queuedMaintenance.length} terjadwal
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`game-btn${critWearTrains.length > 0 ? ' danger' : ''}`}
+                  style={{ flex: 1, fontSize: 10.5, padding: '5px 7px' }}
+                  disabled={critWearTrains.length === 0}
+                  onClick={() => scheduleBulkMaintenance({ maxConditionPct: 24.99 })}
+                >
+                  Kritis &lt;25% ({critWearTrains.length})
+                </button>
+                <button
+                  type="button"
+                  className="game-btn"
+                  style={{ flex: 1, fontSize: 10.5, padding: '5px 7px' }}
+                  disabled={worn50Trains.length === 0}
+                  onClick={() => scheduleBulkMaintenance({ maxConditionPct: 50 })}
+                >
+                  Wear ≤50% ({worn50Trains.length})
+                </button>
+                <button
+                  type="button"
+                  className="game-btn"
+                  style={{ flex: 1, fontSize: 10.5, padding: '5px 7px' }}
+                  disabled={worn80Trains.length === 0}
+                  onClick={() => scheduleBulkMaintenance({ maxConditionPct: 80 })}
+                >
+                  Semua ≤80% ({worn80Trains.length})
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Kereta Penolong (NR) & Penempatan Depo Stasiun Besar */}
+          <div className="game-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
+                <LifeBuoy size={14} color="var(--amber)" />
+                <span>KERETA PENOLONG (NR · {rescueUnits.length} UNIT)</span>
+              </div>
+              <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                {eligibleRescueDepots.length} Depo Stasiun Besar
+              </span>
+            </div>
+
+            {brokenTrains.length > 0 && (
+              <div style={{ display: 'grid', gap: 5 }}>
+                {brokenTrains.map((bt) => {
+                  const est = estimateRescueDispatch(game, bt.id);
+                  const assignedRu = bt.assignedRescueUnitId
+                    ? game.rescueUnits?.[bt.assignedRescueUnitId]
+                    : null;
+                  return (
+                    <div
+                      key={bt.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '6px 8px',
+                        background: 'var(--vermilion-soft)',
+                        border: '1px solid var(--vermilion)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ fontSize: 11, color: 'var(--vermilion)' }}>
+                          ⚠ {bt.name} MOGOK ({Math.round(bt.delayMin ?? 0)} mnt)
+                        </strong>
+                        <div className="mono" style={{ fontSize: 9.5, color: 'var(--ink)' }}>
+                          {assignedRu
+                            ? `${assignedRu.code}: ${assignedRu.status === 'recovering' ? 'Sedang evakuasi' : 'Menuju lokasi'}`
+                            : est
+                              ? `Terdekat: ${est.rescueUnit.code} (${game.stations[est.rescueUnit.homeDepotStationId]?.code}) · ${Math.round(est.distanceKm)} km · ~${est.etaMin}m`
+                              : 'Tidak ada NR siaga'}
+                        </div>
+                      </div>
+                      {!assignedRu && est && (
+                        <button
+                          type="button"
+                          className="game-btn primary"
+                          style={{ padding: '4px 8px', fontSize: 10, flexShrink: 0 }}
+                          disabled={game.cash < est.dispatchFee}
+                          onClick={() => dispatchRescueUnit(bt.id)}
+                        >
+                          Kirim {est.rescueUnit.code} ({formatRupiahCompact(est.dispatchFee)})
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gap: 6 }}>
+              {rescueUnits.map((ru) => {
+                const homeSt = game.stations[ru.homeDepotStationId];
+                const curSt = game.stations[ru.currentStationId];
+                const statusLabel =
+                  ru.status === 'standby'
+                    ? 'SIAGA'
+                    : ru.status === 'en_route'
+                      ? 'MENUJU LOKASI'
+                      : ru.status === 'recovering'
+                        ? 'EVAKUASI'
+                        : 'KEMBALI DEPO';
+                return (
+                  <div
+                    key={ru.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '6px 8px',
+                      background: 'var(--paper)',
+                      border: '1px solid var(--rule-soft)',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                        <strong className="mono">{ru.code}</strong>
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: 9,
+                            fontWeight: 800,
+                            padding: '1px 5px',
+                            background: ru.status === 'standby' ? 'rgba(15,118,110,0.12)' : 'var(--amber-soft)',
+                            color: ru.status === 'standby' ? '#0f766e' : 'var(--amber)',
+                          }}
+                        >
+                          {statusLabel}
+                        </span>
+                      </div>
+                      <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                        Depo {homeSt?.name ?? ru.homeDepotStationId} ({homeSt?.code ?? ru.homeDepotStationId})
+                        {ru.status !== 'standby' ? ` · di ${curSt?.code ?? ru.currentStationId}` : ''}
+                        {ru.rescuesCompleted > 0 ? ` · ${ru.rescuesCompleted}× evakuasi` : ''}
+                      </div>
+                    </div>
+                    {ru.status === 'standby' && eligibleRescueDepots.length > 1 && (
+                      <select
+                        className="game-select"
+                        aria-label={`Relokasi ${ru.code}`}
+                        style={{ maxWidth: 135, fontSize: 10, padding: '3px 6px' }}
+                        value={ru.homeDepotStationId}
+                        onChange={(e) => relocateRescueUnit(ru.id, e.target.value)}
+                      >
+                        {eligibleRescueDepots.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            Depo {st.code} ({st.name})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {eligibleRescueDepots.length > 0 && (
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', paddingTop: 4 }}>
+                <select
+                  className="game-select"
+                  aria-label="Pilih depo stasiun besar untuk NR baru"
+                  style={{ flex: 1, fontSize: 10.5 }}
+                  value={selectedRescueDepotId}
+                  onChange={(e) => setNewRescueDepotId(e.target.value)}
+                >
+                  {eligibleRescueDepots.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      Depo {st.code} · {st.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="game-btn primary"
+                  style={{ flexShrink: 0, fontSize: 10.5, padding: '6px 9px' }}
+                  disabled={!selectedRescueDepotId || game.cash < RESCUE_UNIT_PURCHASE_COST}
+                  onClick={() => buyRescueUnit(selectedRescueDepotId)}
+                >
+                  <Plus size={11} /> Beli NR ({formatRupiahCompact(RESCUE_UNIT_PURCHASE_COST)})
+                </button>
               </div>
             )}
           </div>
