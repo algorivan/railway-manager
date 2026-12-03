@@ -36,6 +36,8 @@ export type TrainStatus =
   | 'waiting_fuel'
   | 'breakdown';
 
+export type TrainMotionPhase = 'stopped' | 'accelerating' | 'cruising' | 'decelerating';
+
 export interface Station {
   id: string;
   code: string;
@@ -224,6 +226,12 @@ export interface Trainset {
   wearAlertLevel?: 'none' | 'warn25' | 'crit20';
   /** Active Kereta Penolong (NR) unit ID currently dispatched to rescue this trainset */
   assignedRescueUnitId?: string | null;
+  /** Instantaneous real-time speed in km/h (governed by acceleration/deceleration physics) */
+  currentSpeedKmh?: number;
+  /** Active target speed in km/h after speed-limit lookahead & station approach braking */
+  targetSpeedKmh?: number;
+  /** Real-time traction/braking phase */
+  motionPhase?: TrainMotionPhase;
 }
 
 export interface RouteFares {

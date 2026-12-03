@@ -14,6 +14,7 @@ import {
 import { formatSimClock, getTempoMultiplier } from '../sim/engine';
 import { DYNAMIC_SCENARIOS } from '../sim/scenarioEvents';
 import { useGameStore } from '../store/useGameStore';
+import { SearchableSelect } from './SearchableSelect';
 import { formatRupiahCompact } from './format';
 
 const SPEED_OPTIONS: Array<{ mult: number; label: string }> = [
@@ -242,17 +243,16 @@ export function CheatPanel() {
               UJI SKENARIO TWINE (#11–#44)
             </div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <select
-                className="game-select"
+              <SearchableSelect
+                style={{ flex: 1, minWidth: 0 }}
                 value={selectedScenarioId}
-                onChange={(e) => setSelectedScenarioId(e.target.value)}
-              >
-                {DYNAMIC_SCENARIOS.map((sc) => (
-                  <option key={sc.id} value={sc.id}>
-                    #{sc.number} · {sc.title}
-                  </option>
-                ))}
-              </select>
+                searchPlaceholder="Cari nomor atau judul skenario..."
+                options={DYNAMIC_SCENARIOS.map((sc) => ({
+                  value: sc.id,
+                  label: `#${sc.number} · ${sc.title}`,
+                }))}
+                onChange={(val) => setSelectedScenarioId(val)}
+              />
               <button
                 type="button"
                 className="game-btn primary"

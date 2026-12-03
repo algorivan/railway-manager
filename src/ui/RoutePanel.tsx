@@ -1199,10 +1199,10 @@ export function RoutePanel() {
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: 3,
-                                    padding: '3px 7px',
+                                    padding: '4px 9px',
                                     fontSize: 10,
                                     fontWeight: 800,
-                                    borderRadius: 2,
+                                    borderRadius: 999,
                                     cursor: isEndpoint ? 'default' : 'pointer',
                                     border: isStop
                                       ? '1.5px solid var(--cobalt)'

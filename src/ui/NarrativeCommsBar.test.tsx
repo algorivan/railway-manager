@@ -68,10 +68,20 @@ function bindMockStore(storeObj: Record<string, unknown>) {
 }
 
 describe('NarrativeCommsBar Smartphone Chat UI', () => {
-  it('renders WhatsApp-styled 9:16 phone chat with plain reply chips (no progress bar or blue hints), stays visible alongside open menus, and uses side-slide collapse', () => {
+  it('opens SepurChat to the main Chat List menu first (not directly into group chat), and renders WhatsApp group chat with plain reply chips when opened', () => {
+    // 1. Default opening of SepurChat -> shows WhatsApp Chat List main screen FIRST!
     bindMockStore(makeMockStore({ dialogueTurnIndex: 0 }));
-    const turn1Html = renderToStaticMarkup(<NarrativeCommsBar />);
-    expect(turn1Html).toContain('phone-chat-shell');
+    const listHtml = renderToStaticMarkup(<NarrativeCommsBar />);
+    expect(listHtml).toContain('phone-chat-shell');
+    expect(listHtml).toContain('wa-list-shell');
+    expect(listHtml).toContain('SepurChat');
+    expect(listHtml).toContain('Cari percakapan');
+    expect(listHtml).toContain('Grup Direksi Operasi');
+    expect(listHtml).toContain('wa-unread-pill');
+    expect(listHtml).not.toContain('wa-wallpaper');
+
+    // 2. Inside Group Chat -> Turn 1 typing indicator, no progress bar
+    const turn1Html = renderToStaticMarkup(<NarrativeCommsBar initialChatView="group" />);
     expect(turn1Html).toContain('phone-punch-hole');
     expect(turn1Html).toContain('wa-header');
     expect(turn1Html).toContain('Grup Direksi Operasi');
@@ -82,7 +92,7 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     expect(turn1Html).not.toContain('tutorial-progress-strip');
 
     bindMockStore(makeMockStore({ dialogueTurnIndex: 2 }));
-    const turn3Html = renderToStaticMarkup(<NarrativeCommsBar />);
+    const turn3Html = renderToStaticMarkup(<NarrativeCommsBar initialChatView="group" />);
     // All 3 advisors visible in chat feed
     expect(turn3Html).toContain('Pak Wibowo');
     expect(turn3Html).toContain('Pak Hendra');
@@ -117,7 +127,7 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     base.game = { ...base.game, tutorialStep: 'done' };
     bindMockStore(base);
 
-    const proHtml = renderToStaticMarkup(<NarrativeCommsBar />);
+    const proHtml = renderToStaticMarkup(<NarrativeCommsBar initialChatView="group" />);
     expect(proHtml).toContain('phone-chat-shell');
     expect(proHtml).toContain('Dinas Idle Kereta');
     expect(proHtml).toContain('Analisis Keuangan');
@@ -133,13 +143,13 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     };
     bindMockStore(base);
 
-    const scHtml = renderToStaticMarkup(<NarrativeCommsBar />);
+    const scHtml = renderToStaticMarkup(<NarrativeCommsBar initialChatView="group" />);
     expect(scHtml).toContain('Skenario #11');
     expect(scHtml).toContain('overheat pendingin');
     expect(scHtml).not.toContain('phone-reply-hint');
   });
 
-  it('stays available with One UI 8 Home Menu (icon + name only), side-slide collapse, and functional apps (StasiunDB, Radar KA, TASPAT, Demand, Kalkulator)', () => {
+  it('stays available with Samsung One UI Home Screen (no game stats, no navbar overlap, distinct icons), side-slide collapse, and functional apps', () => {
     // 1. Post-tutorial idle & collapsed -> slides off-left with right-arrow expand handle
     const idleCollapsed = makeMockStore({ dialogueMinimized: true, phoneApp: 'home' });
     idleCollapsed.game = { ...idleCollapsed.game, tutorialStep: 'done' };
@@ -149,7 +159,7 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     expect(collapsedHtml).toContain('phone-slide-handle');
     expect(collapsedHtml).toContain('Buka layar ponsel');
 
-    // 2. Expanded Samsung One UI Home Screen -> Clock & Now Brief widgets (NO game stats), 6 squircle apps (icon+name only), & 3-button nav bar
+    // 2. Expanded Samsung One UI Home Screen -> Clock & Now Brief widgets (NO game stats), 6 distinct squircle apps (icon+name only, NO main navbar overlap), & 3-button nav bar
     const homeStore = makeMockStore({ dialogueMinimized: false, phoneApp: 'home' });
     homeStore.game = { ...homeStore.game, tutorialStep: 'done' };
     bindMockStore(homeStore);
@@ -159,6 +169,7 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     expect(homeHtml).toContain('oneui-nav-bar');
     expect(homeHtml).toContain('phone-app-grid');
     expect(homeHtml).not.toContain('oneui-kpi-row');
+    expect(homeHtml).not.toContain('aria-label="Misi"');
     expect(homeHtml).toContain('SepurChat');
     expect(homeHtml).toContain('StasiunDB');
     expect(homeHtml).toContain('Radar KA');

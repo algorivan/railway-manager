@@ -7,13 +7,14 @@ import {
   ChevronLeft,
   ChevronRight,
   FastForward,
+  Gauge,
   HelpCircle,
   MessageCircle,
   Radio,
+  Search,
   SendHorizontal,
   Signal,
   Sparkles,
-  TrainFront,
   Volume2,
   VolumeX,
   Wifi,
@@ -98,7 +99,11 @@ function turnsToHistoryMessages(
   }));
 }
 
-export function NarrativeCommsBar() {
+export function NarrativeCommsBar({
+  initialChatView = 'list',
+}: {
+  initialChatView?: 'list' | 'group';
+} = {}) {
   const game = useGameStore((s) => s.game);
   const dialogueSceneOverride = useGameStore((s) => s.dialogueSceneOverride);
   const dialogueTurnIndex = useGameStore((s) => s.dialogueTurnIndex);
@@ -127,6 +132,9 @@ export function NarrativeCommsBar() {
   const toggleMute = useGameStore((s) => s.toggleMute);
 
   const [quickShadeOpen, setQuickShadeOpen] = useState(false);
+  const [chatView, setChatView] = useState<'list' | 'group'>(initialChatView);
+  const [chatSearch, setChatSearch] = useState('');
+  const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'groups'>('all');
   const firstNewTurnRef = useRef<HTMLDivElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const lastPositionedSceneRef = useRef<string>('');
@@ -241,7 +249,15 @@ export function NarrativeCommsBar() {
     Boolean(game) &&
     hasUrgentChat &&
     effectivePhoneApp === 'chat' &&
+    chatView === 'group' &&
     !isCollapsed;
+
+  // Reset SepurChat back to main chat list menu whenever leaving SepurChat
+  useEffect(() => {
+    if (effectivePhoneApp !== 'chat') {
+      setChatView('list');
+    }
+  }, [effectivePhoneApp]);
 
   // Natural staggered chat message arrival (typing indicator -> next bubble)
   useEffect(() => {
@@ -469,6 +485,7 @@ export function NarrativeCommsBar() {
                   onClick={() => {
                     setQuickShadeOpen(false);
                     openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
+                    setChatView('group');
                   }}
                 >
                   <span className="oneui-qtile-circle">
@@ -478,16 +495,16 @@ export function NarrativeCommsBar() {
                 </button>
                 <button
                   type="button"
-                  className="oneui-qtile"
+                  className={`oneui-qtile${activeTsrCount > 0 ? ' on' : ''}`}
                   onClick={() => {
                     setQuickShadeOpen(false);
-                    openPanelWithRouteTab('missions');
+                    setPhoneApp?.('taspat');
                   }}
                 >
                   <span className="oneui-qtile-circle">
-                    <TrainFront size={15} />
+                    <Gauge size={15} />
                   </span>
-                  <span>Misi</span>
+                  <span>TASPAT</span>
                 </button>
               </div>
 
@@ -497,6 +514,7 @@ export function NarrativeCommsBar() {
                   className="oneui-notif-card"
                   onClick={() => {
                     setQuickShadeOpen(false);
+                    setChatView('list');
                     setPhoneApp?.('chat');
                   }}
                 >
@@ -547,7 +565,14 @@ export function NarrativeCommsBar() {
               game={game}
               hasUrgentChat={hasUrgentChat}
               urgentChatLabel={stepBinding ? stepBinding.objective : headerBadge}
-              onOpenApp={(app) => setPhoneApp?.(app)}
+              onOpenApp={(app) => {
+                if (app === 'chat') setChatView('list');
+                setPhoneApp?.(app);
+              }}
+              onOpenGuide={() => {
+                openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
+                setChatView('group');
+              }}
               onMinimize={() => setDialogueMinimized(true)}
             />
           ) : effectivePhoneApp === 'stations' ? (
@@ -580,6 +605,153 @@ export function NarrativeCommsBar() {
               onBack={() => setPhoneApp?.('home')}
               onMinimize={() => setDialogueMinimized(true)}
             />
+          ) : chatView === 'list' ? (
+            (() => {
+              const latestGroupPreview =
+                turns[0]?.text ??
+                chatHistory[chatHistory.length - 1]?.text ??
+                'Siap menerima laporan operasional rel Jawa.';
+              const qChat = chatSearch.trim().toLowerCase();
+              const threads = [
+                {
+                  id: 'direksi',
+                  title: 'Grup Direksi Operasi',
+                  preview: latestGroupPreview,
+                  time: timeLabel,
+                  unreadCount: hasUrgentChat ? Math.max(1, turns.length) : 0,
+                  isGroup: true,
+                  onOpen: () => {
+                    sfx.click();
+                    setChatView('group');
+                  },
+                },
+                {
+                  id: 'panduan',
+                  title: 'Panduan Mekanik Pro',
+                  preview: 'Dinas Idle, GAPEKA, Keuangan & Reputasi',
+                  time: 'Info',
+                  unreadCount: 0,
+                  isGroup: false,
+                  onOpen: () => {
+                    sfx.click();
+                    openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
+                    setChatView('group');
+                  },
+                },
+                {
+                  id: 'taspat',
+                  title: 'Saluran Info TASPAT',
+                  preview:
+                    activeTsrCount > 0
+                      ? `${activeTsrCount} pembatasan kecepatan aktif di lintas`
+                      : 'Semua lintas bebas pembatasan kecepatan',
+                  time: activeTsrCount > 0 ? 'Aktif' : 'Aman',
+                  unreadCount: activeTsrCount,
+                  isGroup: false,
+                  onOpen: () => {
+                    sfx.click();
+                    setPhoneApp?.('taspat');
+                  },
+                },
+              ].filter((t) => {
+                if (chatFilter === 'unread' && t.unreadCount === 0) return false;
+                if (chatFilter === 'groups' && !t.isGroup) return false;
+                if (qChat && !`${t.title} ${t.preview}`.toLowerCase().includes(qChat)) return false;
+                return true;
+              });
+
+              return (
+                <div className="wa-list-shell">
+                  <div className="wa-list-header">
+                    <strong>SepurChat</strong>
+                    <button
+                      type="button"
+                      className="phone-header-btn"
+                      aria-label="Geser ponsel ke samping"
+                      title="Geser ke samping"
+                      onClick={() => setDialogueMinimized(true)}
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                  </div>
+
+                  <div className="wa-list-search-wrap">
+                    <div className="wa-list-search">
+                      <Search size={13} />
+                      <input
+                        type="text"
+                        value={chatSearch}
+                        onChange={(e) => setChatSearch(e.target.value)}
+                        placeholder="Cari percakapan..."
+                      />
+                    </div>
+
+                    <div className="wa-list-filters">
+                      {(
+                        [
+                          ['all', 'Semua'],
+                          ['unread', 'Belum dibaca'],
+                          ['groups', 'Grup'],
+                        ] as const
+                      ).map(([fid, flabel]) => (
+                        <button
+                          key={fid}
+                          type="button"
+                          className={`wa-filter-pill${chatFilter === fid ? ' active' : ''}`}
+                          onClick={() => setChatFilter(fid)}
+                        >
+                          {flabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="wa-thread-list" role="list" aria-label="Daftar Obrolan SepurChat">
+                    {threads.length === 0 ? (
+                      <div className="wa-thread-empty">Tidak ada percakapan cocok</div>
+                    ) : (
+                      threads.map((th) => (
+                        <button
+                          key={th.id}
+                          type="button"
+                          className="wa-thread-row"
+                          onClick={th.onOpen}
+                        >
+                          {th.id === 'direksi' ? (
+                            <div className="wa-thread-avatar-group" aria-hidden="true">
+                              <AdvisorPortrait advisor="wibowo" size={32} />
+                            </div>
+                          ) : th.id === 'panduan' ? (
+                            <span className="wa-thread-avatar-ico indigo" aria-hidden="true">
+                              <Sparkles size={16} />
+                            </span>
+                          ) : (
+                            <span className="wa-thread-avatar-ico amber" aria-hidden="true">
+                              <Gauge size={16} />
+                            </span>
+                          )}
+
+                          <div className="wa-thread-copy">
+                            <div className="wa-thread-top">
+                              <strong>{th.title}</strong>
+                              <span className={`mono${th.unreadCount > 0 ? ' unread' : ''}`}>
+                                {th.time}
+                              </span>
+                            </div>
+                            <div className="wa-thread-bottom">
+                              <p>{th.preview}</p>
+                              {th.unreadCount > 0 && (
+                                <span className="wa-unread-pill mono">{th.unreadCount}</span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })()
           ) : (
             <>
               {/* WhatsApp-Style Chat Header (NO progress bar!) */}
@@ -587,9 +759,9 @@ export function NarrativeCommsBar() {
                 <button
                   type="button"
                   className="phone-wa-back"
-                  title="Menu Utama HP"
-                  aria-label="Menu Utama HP"
-                  onClick={() => setPhoneApp?.('home')}
+                  title="Kembali ke Daftar Chat"
+                  aria-label="Kembali ke Daftar Chat"
+                  onClick={() => setChatView('list')}
                 >
                   <ChevronLeft size={18} />
                 </button>
@@ -1005,6 +1177,7 @@ export function NarrativeCommsBar() {
               title="Menu Utama Ponsel"
               onClick={() => {
                 setQuickShadeOpen(false);
+                setChatView('list');
                 setPhoneApp?.('home');
               }}
             >
@@ -1018,6 +1191,8 @@ export function NarrativeCommsBar() {
               onClick={() => {
                 if (quickShadeOpen) {
                   setQuickShadeOpen(false);
+                } else if (effectivePhoneApp === 'chat' && chatView === 'group') {
+                  setChatView('list');
                 } else if (effectivePhoneApp !== 'home') {
                   setPhoneApp?.('home');
                 } else {

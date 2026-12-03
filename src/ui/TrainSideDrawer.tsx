@@ -873,6 +873,60 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
           </div>
         </dl>
 
+        {/* Real-Time Speedometer, Acceleration/Deceleration Phase & Active Track Speed Limit */}
+        {origin && (
+          <div className="tsd-speed-strip" aria-label="Telemetri kecepatan real-time">
+            <div className="tsd-speed-strip-top">
+              <span className={`tsd-motion-pill phase-${telemetry.motionPhase}`}>
+                {telemetry.motionPhase === 'accelerating'
+                  ? '▲ Akselerasi'
+                  : telemetry.motionPhase === 'decelerating'
+                    ? '▼ Deselerasi'
+                    : telemetry.motionPhase === 'cruising'
+                      ? '● Konstan'
+                      : '■ Berhenti'}
+              </span>
+              <span className="mono tsd-limit-readout">
+                Batas <strong>{telemetry.trackMaxSpeedKmh}</strong> km/j
+                {telemetry.targetSpeedKmh > 0 && telemetry.targetSpeedKmh < telemetry.trackMaxSpeedKmh
+                  ? ` · Target ${telemetry.targetSpeedKmh}`
+                  : ''}
+              </span>
+            </div>
+            <div className="tsd-speed-gauge">
+              <div
+                className={`tsd-speed-fill phase-${telemetry.motionPhase}`}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round(
+                      (telemetry.effectiveSpeedKmh / Math.max(10, telemetry.locoMaxSpeedKmh)) * 100
+                    )
+                  )}%`,
+                }}
+              />
+              {telemetry.trackMaxSpeedKmh > 0 && telemetry.trackMaxSpeedKmh < telemetry.locoMaxSpeedKmh && (
+                <span
+                  className="tsd-speed-limit-mark"
+                  style={{
+                    left: `${Math.min(
+                      98,
+                      Math.round(
+                        (telemetry.trackMaxSpeedKmh / Math.max(10, telemetry.locoMaxSpeedKmh)) * 100
+                      )
+                    )}%`,
+                  }}
+                  title={`Batas kecepatan jalur ${telemetry.trackMaxSpeedKmh} km/j`}
+                />
+              )}
+            </div>
+            <div className="tsd-speed-sub">
+              <span>{telemetry.activeSpeedLimitLabel ?? telemetry.trackConditionLabel}</span>
+              <span className="mono">Maks Loko {telemetry.locoMaxSpeedKmh} km/j</span>
+            </div>
+          </div>
+        )}
+
         {train.status === 'breakdown' && (() => {
           const assignedRu = train.assignedRescueUnitId
             ? game.rescueUnits?.[train.assignedRescueUnitId]

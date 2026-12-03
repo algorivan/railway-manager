@@ -428,19 +428,17 @@ export function DepotFuelPanel() {
                       </div>
                     </div>
                     {ru.status === 'standby' && eligibleRescueDepots.length > 1 && (
-                      <select
-                        className="game-select"
-                        aria-label={`Relokasi ${ru.code}`}
-                        style={{ maxWidth: 135, fontSize: 10, padding: '3px 6px' }}
+                      <SearchableSelect
+                        style={{ minWidth: 142, maxWidth: 165 }}
                         value={ru.homeDepotStationId}
-                        onChange={(e) => relocateRescueUnit(ru.id, e.target.value)}
-                      >
-                        {eligibleRescueDepots.map((st) => (
-                          <option key={st.id} value={st.id}>
-                            Depo {st.code} ({st.name})
-                          </option>
-                        ))}
-                      </select>
+                        searchPlaceholder="Cari depo stasiun besar..."
+                        options={eligibleRescueDepots.map((st) => ({
+                          value: st.id,
+                          label: `Depo ${st.code}`,
+                          sublabel: st.name,
+                        }))}
+                        onChange={(val) => relocateRescueUnit(ru.id, val)}
+                      />
                     )}
                   </div>
                 );
@@ -449,19 +447,17 @@ export function DepotFuelPanel() {
 
             {eligibleRescueDepots.length > 0 && (
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', paddingTop: 4 }}>
-                <select
-                  className="game-select"
-                  aria-label="Pilih depo stasiun besar untuk NR baru"
-                  style={{ flex: 1, fontSize: 10.5 }}
+                <SearchableSelect
+                  style={{ flex: 1, minWidth: 0 }}
                   value={selectedRescueDepotId}
-                  onChange={(e) => setNewRescueDepotId(e.target.value)}
-                >
-                  {eligibleRescueDepots.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      Depo {st.code} · {st.name}
-                    </option>
-                  ))}
-                </select>
+                  searchPlaceholder="Cari depo stasiun besar..."
+                  options={eligibleRescueDepots.map((st) => ({
+                    value: st.id,
+                    label: `Depo ${st.code}`,
+                    sublabel: st.name,
+                  }))}
+                  onChange={(val) => setNewRescueDepotId(val)}
+                />
                 <button
                   type="button"
                   className="game-btn primary"

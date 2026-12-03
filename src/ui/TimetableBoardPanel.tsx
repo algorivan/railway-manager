@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Eye,
   Filter,
@@ -59,6 +61,21 @@ function fmtDur(min: number): string {
  * - Tab 2: Buku Jadwal GAPEKA — official train number (Ganjil/Genap), route direction, corridor & VIA stations, WIB (+1)
  * - Tab 3: Grafik GAPEKA — visual 24h Time-Distance chart with live train markers
  */
+const TABLE_PAGE_SIZE = 20;
+const CHART_PAGE_SIZE = 3;
+
+function buildPageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
+  if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages: Array<number | 'ellipsis'> = [1];
+  if (current > 3) pages.push('ellipsis');
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (current < total - 2) pages.push('ellipsis');
+  pages.push(total);
+  return pages;
+}
+
 export function TimetableBoardPanel() {
   const game = useGameStore((s) => s.game);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -71,13 +88,95 @@ export function TimetableBoardPanel() {
   const [directionFilter, setDirectionFilter] = useState<'all' | '1' | '-1'>('all');
   const [routeFilter, setRouteFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
   const [idlePickerTrainId, setIdlePickerTrainId] = useState<string | null>(null);
+
+  // Throttle heavy timetable board computation to 30-second sim buckets (or route/fleet structure changes)
+  const simBucket = game ? Math.floor(game.simTimeSec / 30) : 0;
+  const routesRef = game?.routes;
+  const trainsetsRef = game?.trainsets;
+  const routeCountKey = routesRef ? Object.keys(routesRef).length : 0;
+  const trainCountKey = trainsetsRef ? Object.keys(trainsetsRef).length : 0;
+
+  const boardData = useMemo(() => {
+    if (!game) return { liveRows: [], dailyScheduleRows: [] };
+    return computeNetworkTimetableBoard(game);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routesRef, routeCountKey, trainCountKey, simBucket]);
+
+  const { liveRows, dailyScheduleRows } = boardData;
+  const routes = useMemo(() => (routesRef ? Object.values(routesRef) : []), [routesRef]);
+
+  const q = searchQuery.trim().toLowerCase();
+
+  // Full-dataset search across 100% of live rows (pagination applied AFTER filtering!)
+  const filteredLive = useMemo(
+    () =>
+      liveRows.filter((row) => {
+        if (routeFilter !== 'all' && row.routeId !== routeFilter) return false;
+        if (directionFilter !== 'all' && String(row.direction) !== directionFilter) return false;
+        if (statusFilter === 'running' && row.status !== 'running') return false;
+        if (statusFilter === 'station') {
+          const atSt =
+            row.status === 'boarding' ||
+            row.status === 'turnaround' ||
+            row.status === 'waiting_schedule' ||
+            row.status === 'waiting_signal';
+          if (!atSt) return false;
+        }
+        if (q) {
+          const hay = `${row.name} ${row.code} ${row.routeName} ${row.originCode} ${row.originName} ${row.destCode} ${row.destName} ${row.corridorLabel} ${row.viaSummary} ${row.nextStopName}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }),
+    [liveRows, routeFilter, directionFilter, statusFilter, q]
+  );
+
+  // Full-dataset search across 100% of daily schedule rows (pagination applied AFTER filtering!)
+  const filteredDaily = useMemo(
+    () =>
+      dailyScheduleRows.filter((row) => {
+        if (routeFilter !== 'all' && row.routeId !== routeFilter) return false;
+        if (directionFilter !== 'all' && String(row.direction) !== directionFilter) return false;
+        if (q) {
+          const hay = `${row.trainNumberLabel} ${row.routeName} ${row.originCode} ${row.originName} ${row.destCode} ${row.destName} ${row.corridorLabel} ${row.viaSummary} ${row.directionLabel}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }),
+    [dailyScheduleRows, routeFilter, directionFilter, q]
+  );
+
+  const filteredChartRoutes = useMemo(
+    () => routes.filter((r) => routeFilter === 'all' || r.id === routeFilter),
+    [routes, routeFilter]
+  );
+
+  // Reset to page 1 whenever tab or any search/filter query changes
+  useEffect(() => {
+    setPage(1);
+  }, [tab, searchQuery, routeFilter, directionFilter, statusFilter]);
 
   if (!game) return null;
 
   const clock = formatSimClock(game.simTimeSec);
-  const { liveRows, dailyScheduleRows } = computeNetworkTimetableBoard(game);
-  const routes = Object.values(game.routes);
+
+  const activeTotalCount =
+    tab === 'daily'
+      ? filteredDaily.length
+      : tab === 'live'
+        ? filteredLive.length
+        : filteredChartRoutes.length;
+  const activePageSize = tab === 'chart' ? CHART_PAGE_SIZE : TABLE_PAGE_SIZE;
+  const totalPages = Math.max(1, Math.ceil(activeTotalCount / activePageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageStartIdx = (safePage - 1) * activePageSize;
+  const pageEndIdx = Math.min(activeTotalCount, pageStartIdx + activePageSize);
+
+  const pagedDaily = filteredDaily.slice(pageStartIdx, pageEndIdx);
+  const pagedLive = filteredLive.slice(pageStartIdx, pageEndIdx);
+  const pagedChartRoutes = filteredChartRoutes.slice(pageStartIdx, pageEndIdx);
 
   const runningCount = liveRows.filter((r) => r.status === 'running').length;
   const stationCount = liveRows.filter(
@@ -90,37 +189,6 @@ export function TimetableBoardPanel() {
   const alertCount = liveRows.filter(
     (r) => r.status === 'waiting_fuel' || r.status === 'breakdown'
   ).length;
-
-  const q = searchQuery.trim().toLowerCase();
-
-  const filteredLive = liveRows.filter((row) => {
-    if (routeFilter !== 'all' && row.routeId !== routeFilter) return false;
-    if (directionFilter !== 'all' && String(row.direction) !== directionFilter) return false;
-    if (statusFilter === 'running' && row.status !== 'running') return false;
-    if (statusFilter === 'station') {
-      const atSt =
-        row.status === 'boarding' ||
-        row.status === 'turnaround' ||
-        row.status === 'waiting_schedule' ||
-        row.status === 'waiting_signal';
-      if (!atSt) return false;
-    }
-    if (q) {
-      const hay = `${row.name} ${row.code} ${row.routeName} ${row.originCode} ${row.originName} ${row.destCode} ${row.destName} ${row.corridorLabel} ${row.viaSummary} ${row.nextStopName}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  const filteredDaily = dailyScheduleRows.filter((row) => {
-    if (routeFilter !== 'all' && row.routeId !== routeFilter) return false;
-    if (directionFilter !== 'all' && String(row.direction) !== directionFilter) return false;
-    if (q) {
-      const hay = `${row.trainNumberLabel} ${row.routeName} ${row.originCode} ${row.originName} ${row.destCode} ${row.destName} ${row.corridorLabel} ${row.viaSummary} ${row.directionLabel}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
 
   return (
     <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
@@ -140,7 +208,7 @@ export function TimetableBoardPanel() {
             >
               <RefreshCw size={11} /> {routeFilter !== 'all' ? 'Sebar Relasi' : 'Sebar & Sinkron'}
             </button>
-            <span className="mono" style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>
+            <span className="mono" style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.92)' }}>
               H{clock.day} · {clock.hhmm}
             </span>
             <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
@@ -203,9 +271,10 @@ export function TimetableBoardPanel() {
                       display: 'flex',
                       alignItems: 'center',
                       gap: 6,
-                      padding: '4px 8px',
-                      background: 'var(--paper)',
-                      border: '1px solid var(--rule)',
+                      padding: '6px 10px',
+                      borderRadius: 10,
+                      background: 'var(--surface-alt)',
+                      border: '1.5px solid #d4dfeb',
                     }}
                   >
                     <Search size={12} color="var(--cobalt)" style={{ flexShrink: 0 }} />
@@ -362,7 +431,7 @@ export function TimetableBoardPanel() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredLive.map((row) => {
+                    {pagedLive.map((row) => {
                       const badge = STATUS_BADGE[row.status] ?? STATUS_BADGE.parked;
                       const liveTrain = game.trainsets[row.trainsetId];
                       const seqCode = liveTrain ? formatTrainCodeLabel(game, liveTrain) : row.code;
@@ -576,10 +645,7 @@ export function TimetableBoardPanel() {
             )
           ) : tab === 'chart' ? (
             (() => {
-              const chartRoutes = routes.filter(
-                (r) => routeFilter === 'all' || r.id === routeFilter
-              );
-              if (chartRoutes.length === 0) {
+              if (filteredChartRoutes.length === 0) {
                 return (
                   <div className="game-card">
                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>
@@ -589,9 +655,9 @@ export function TimetableBoardPanel() {
                 );
               }
               return (
-                <div className="tt-scroll-container" style={{ background: 'transparent', border: 'none', paddingRight: 2 }}>
+                <div className="tt-scroll-container" style={{ background: 'transparent', border: 'none', boxShadow: 'none', paddingRight: 2 }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {chartRoutes.map((route) => {
+                  {pagedChartRoutes.map((route) => {
                     const analysis = evaluateRouteGapeka(game, route);
                     const assigned = Object.values(game.trainsets).filter((t) =>
                       getTrainAssignedRouteIds(t).includes(route.id)
@@ -663,7 +729,7 @@ export function TimetableBoardPanel() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredDaily.map((row) => (
+                  {pagedDaily.map((row) => (
                     <tr
                       key={row.id}
                       className={row.assignedTrainsets.length > 0 ? 'clickable-row' : undefined}
@@ -851,6 +917,69 @@ export function TimetableBoardPanel() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {activeTotalCount > 0 && (
+            <div className="tt-pagination-bar">
+              <span className="mono" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>
+                Menampilkan <strong style={{ color: 'var(--ink)' }}>{pageStartIdx + 1}–{pageEndIdx}</strong> dari{' '}
+                <strong style={{ color: 'var(--cobalt)' }}>{activeTotalCount}</strong>{' '}
+                {tab === 'chart' ? 'relasi' : 'jadwal'}
+                {q ? ` (pencarian "${searchQuery.trim()}")` : ''}
+              </span>
+
+              {totalPages > 1 && (
+                <div className="tt-pagination-controls" role="navigation" aria-label="Navigasi Halaman Jadwal">
+                  <button
+                    type="button"
+                    className="tt-page-btn"
+                    disabled={safePage <= 1}
+                    aria-label="Halaman sebelumnya"
+                    onClick={() => {
+                      sfx.click();
+                      setPage((p) => Math.max(1, p - 1));
+                    }}
+                  >
+                    <ChevronLeft size={13} />
+                  </button>
+                  {buildPageNumbers(safePage, totalPages).map((item, idx) =>
+                    item === 'ellipsis' ? (
+                      <span
+                        key={`el-${idx}`}
+                        className="mono"
+                        style={{ padding: '0 4px', fontSize: 11, color: 'var(--muted)' }}
+                      >
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        className={`tt-page-btn mono ${safePage === item ? 'active' : ''}`}
+                        onClick={() => {
+                          sfx.click();
+                          setPage(item);
+                        }}
+                      >
+                        {item}
+                      </button>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    className="tt-page-btn"
+                    disabled={safePage >= totalPages}
+                    aria-label="Halaman berikutnya"
+                    onClick={() => {
+                      sfx.click();
+                      setPage((p) => Math.min(totalPages, p + 1));
+                    }}
+                  >
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

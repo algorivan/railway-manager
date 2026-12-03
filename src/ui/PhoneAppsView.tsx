@@ -1,18 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Building2,
-  Calculator,
   ChevronLeft,
   Fuel,
-  Gauge,
   Lock,
-  MessageCircle,
-  Radio,
   Search,
   Sparkles,
-  TrainFront,
-  TrendingUp,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
@@ -34,6 +27,7 @@ import { POST_TUTORIAL_PRO_HUB_SCENE_ID } from '../sim/tutorialDialogue';
 import type { GameState } from '../sim/types';
 import { useGameStore, type PhoneAppId } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+import { SearchableSelect } from './SearchableSelect';
 
 const ARCHETYPE_BADGE: Record<string, string> = {
   commuter: 'Komuter',
@@ -85,19 +79,140 @@ function PhoneSubAppHeader({
   );
 }
 
+function OneUiAppGlyph({ id }: { id: PhoneAppId | 'guide' }) {
+  switch (id) {
+    case 'chat':
+      return (
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+          <defs>
+            <linearGradient id="ou-wa" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#34e879" />
+              <stop offset="100%" stopColor="#128c5e" />
+            </linearGradient>
+          </defs>
+          <rect width="48" height="48" rx="16" fill="url(#ou-wa)" />
+          <path
+            d="M24 11c-7.2 0-13 5.5-13 12.3 0 2.4.7 4.6 2 6.5L11.5 36l6.5-1.7c1.8 1 3.8 1.5 6 1.5 7.2 0 13-5.5 13-12.5S31.2 11 24 11z"
+            fill="#ffffff"
+          />
+          <circle cx="19" cy="23.5" r="1.9" fill="#128c5e" />
+          <circle cx="24" cy="23.5" r="1.9" fill="#128c5e" />
+          <circle cx="29" cy="23.5" r="1.9" fill="#128c5e" />
+        </svg>
+      );
+    case 'stations':
+      return (
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+          <rect width="48" height="48" rx="16" fill="#ffffff" />
+          <path d="M0 16C0 7.16 7.16 0 16 0h16c8.84 0 16 7.16 16 16v3H0v-3z" fill="#005a9c" />
+          <circle cx="24" cy="10" r="3.2" fill="#ec7d00" />
+          <rect x="11" y="24" width="5" height="13" rx="2" fill="#005a9c" />
+          <rect x="21.5" y="24" width="5" height="13" rx="2" fill="#005a9c" />
+          <rect x="32" y="24" width="5" height="13" rx="2" fill="#005a9c" />
+          <rect x="8" y="36" width="32" height="3.2" rx="1.6" fill="#ec7d00" />
+        </svg>
+      );
+    case 'radar':
+      return (
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+          <defs>
+            <radialGradient id="ou-rad" cx="50%" cy="50%" r="55%">
+              <stop offset="0%" stopColor="#0ea5e9" />
+              <stop offset="100%" stopColor="#0f172a" />
+            </radialGradient>
+          </defs>
+          <rect width="48" height="48" rx="16" fill="url(#ou-rad)" />
+          <circle cx="24" cy="24" r="14" fill="none" stroke="rgba(125,211,252,0.45)" strokeWidth="1.6" />
+          <circle cx="24" cy="24" r="8.5" fill="none" stroke="rgba(125,211,252,0.7)" strokeWidth="1.6" />
+          <path d="M24 24 L35 14 A14 14 0 0 1 38 24 Z" fill="rgba(56,189,248,0.42)" />
+          <circle cx="24" cy="24" r="3" fill="#ffffff" />
+          <circle cx="31" cy="18" r="2.6" fill="#34d399" />
+        </svg>
+      );
+    case 'taspat':
+      return (
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+          <defs>
+            <linearGradient id="ou-tsr" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fde047" />
+              <stop offset="100%" stopColor="#f59e0b" />
+            </linearGradient>
+          </defs>
+          <rect width="48" height="48" rx="16" fill="url(#ou-tsr)" />
+          <circle cx="24" cy="24" r="14.5" fill="#ffffff" stroke="#c81e2b" strokeWidth="3.5" />
+          <text
+            x="24"
+            y="28.5"
+            textAnchor="middle"
+            fontSize="13.5"
+            fontWeight="800"
+            fill="#1b2a41"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            40
+          </text>
+        </svg>
+      );
+    case 'demand':
+      return (
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+          <rect width="48" height="48" rx="16" fill="#f8fafc" />
+          <rect x="9" y="26" width="6.5" height="12" rx="3" fill="#38bdf8" />
+          <rect x="20.7" y="19" width="6.5" height="19" rx="3" fill="#6366f1" />
+          <rect x="32.5" y="12" width="6.5" height="26" rx="3" fill="#ec7d00" />
+          <path d="M11 21 L23 14 L35 9" fill="none" stroke="#10b981" strokeWidth="2.6" strokeLinecap="round" />
+          <circle cx="35" cy="9" r="2.6" fill="#10b981" />
+        </svg>
+      );
+    case 'calc':
+      return (
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+          <rect width="48" height="48" rx="16" fill="#1e293b" />
+          <rect x="9" y="9" width="13" height="13" rx="4.5" fill="#334155" />
+          <rect x="26" y="9" width="13" height="13" rx="4.5" fill="#334155" />
+          <rect x="9" y="26" width="13" height="13" rx="4.5" fill="#334155" />
+          <rect x="26" y="26" width="13" height="13" rx="6.5" fill="#22c55e" />
+          <path d="M15.5 12.5v6M12.5 15.5h6" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
+          <path d="M29.5 15.5h6" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
+          <path d="M13 30l5 5M18 30l-5 5" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
+          <path d="M29.5 31h6M29.5 34.5h6" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'guide':
+    default:
+      return (
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+          <defs>
+            <linearGradient id="ou-gd" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#818cf8" />
+              <stop offset="100%" stopColor="#4f46e5" />
+            </linearGradient>
+          </defs>
+          <rect width="48" height="48" rx="16" fill="url(#ou-gd)" />
+          <path
+            d="M24 10 L27.6 20.4 L38 24 L27.6 27.6 L24 38 L20.4 27.6 L10 24 L20.4 20.4 Z"
+            fill="#ffffff"
+          />
+          <circle cx="34.5" cy="13.5" r="2.5" fill="#fde047" />
+        </svg>
+      );
+  }
+}
+
 export function PhoneHomeScreen({
   game,
   hasUrgentChat,
   onOpenApp,
+  onOpenGuide,
 }: {
   game: GameState;
   hasUrgentChat: boolean;
   urgentChatLabel?: string;
   onOpenApp: (app: PhoneAppId) => void;
+  onOpenGuide?: () => void;
   onMinimize?: () => void;
 }) {
   const openPostTutorialDialogue = useGameStore((s) => s.openPostTutorialDialogue);
-  const openPanelWithRouteTab = useGameStore((s) => s.openPanelWithRouteTab);
 
   const trains = Object.values(game.trainsets);
   const alertTrains = trains.filter(
@@ -117,55 +232,50 @@ export function PhoneHomeScreen({
           ? 'Evening brief'
           : 'Night brief';
 
+  const triggerGuide = () => {
+    if (onOpenGuide) {
+      onOpenGuide();
+    } else {
+      openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
+    }
+  };
+
+  // Dedicated phone-native utility apps ONLY (zero overlap with main bottom navbar!)
   const apps: Array<{
     id: PhoneAppId;
     label: string;
-    gradient: string;
     badge?: string;
     badgeTone?: 'danger' | 'warn';
-    icon: React.ReactNode;
   }> = [
     {
       id: 'chat',
       label: 'SepurChat',
-      gradient: 'linear-gradient(145deg, #25d366 0%, #128c7e 100%)',
       badge: hasUrgentChat ? '1' : undefined,
       badgeTone: 'danger',
-      icon: <MessageCircle size={22} />,
     },
     {
       id: 'stations',
       label: 'StasiunDB',
-      gradient: 'linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%)',
-      icon: <Building2 size={22} />,
     },
     {
       id: 'radar',
       label: 'Radar KA',
-      gradient: 'linear-gradient(145deg, #38bdf8 0%, #0284c7 100%)',
       badge: alertTrains > 0 ? String(alertTrains) : undefined,
       badgeTone: 'danger',
-      icon: <Radio size={22} />,
     },
     {
       id: 'taspat',
       label: 'TASPAT',
-      gradient: 'linear-gradient(145deg, #fbbf24 0%, #ea580c 100%)',
       badge: activeTsrs.length > 0 ? String(activeTsrs.length) : undefined,
       badgeTone: 'warn',
-      icon: <Gauge size={22} />,
     },
     {
       id: 'demand',
       label: 'Demand',
-      gradient: 'linear-gradient(145deg, #a78bfa 0%, #6d28d9 100%)',
-      icon: <TrendingUp size={22} />,
     },
     {
       id: 'calc',
       label: 'Kalkulator',
-      gradient: 'linear-gradient(145deg, #2dd4bf 0%, #0d9488 100%)',
-      icon: <Calculator size={22} />,
     },
   ];
 
@@ -192,7 +302,7 @@ export function PhoneHomeScreen({
           <button
             type="button"
             className="oneui-brief-pill glass"
-            onClick={() => openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID)}
+            onClick={triggerGuide}
           >
             <Sparkles size={12} />
             <strong>{hasUrgentChat ? 'Pesan Baru' : 'Panduan'}</strong>
@@ -200,7 +310,7 @@ export function PhoneHomeScreen({
         </div>
       </div>
 
-      {/* Samsung One UI Squircle App Grid — Icon + Name ONLY */}
+      {/* Samsung One UI Distinct Squircle App Grid — Icon + Name ONLY */}
       <div className="phone-app-grid" role="navigation" aria-label="Menu Utama Ponsel">
         {apps.map((app) => (
           <button
@@ -209,8 +319,8 @@ export function PhoneHomeScreen({
             className="phone-app-tile"
             onClick={() => onOpenApp(app.id)}
           >
-            <span className="phone-app-icon" style={{ background: app.gradient }}>
-              {app.icon}
+            <span className="phone-app-icon custom-svg">
+              <OneUiAppGlyph id={app.id} />
               {app.badge && (
                 <span className={`phone-app-badge ${app.badgeTone ?? 'danger'}`}>
                   {app.badge}
@@ -232,7 +342,7 @@ export function PhoneHomeScreen({
         <span>Cari</span>
       </button>
 
-      {/* Samsung One UI 4-Icon Bottom Dock */}
+      {/* Samsung One UI 4-Icon Bottom Dock (Phone-Native Only, Zero Navbar Overlap) */}
       <div className="phone-home-dock">
         <button
           type="button"
@@ -241,8 +351,8 @@ export function PhoneHomeScreen({
           title="SepurChat"
           onClick={() => onOpenApp('chat')}
         >
-          <span className="phone-dock-squircle" style={{ background: 'linear-gradient(145deg, #25d366 0%, #128c7e 100%)' }}>
-            <MessageCircle size={18} />
+          <span className="phone-dock-squircle custom-svg">
+            <OneUiAppGlyph id="chat" />
             {hasUrgentChat && <span className="phone-app-badge danger">1</span>}
           </span>
         </button>
@@ -253,8 +363,19 @@ export function PhoneHomeScreen({
           title="StasiunDB"
           onClick={() => onOpenApp('stations')}
         >
-          <span className="phone-dock-squircle" style={{ background: 'linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%)' }}>
-            <Building2 size={18} />
+          <span className="phone-dock-squircle custom-svg">
+            <OneUiAppGlyph id="stations" />
+          </span>
+        </button>
+        <button
+          type="button"
+          className="phone-dock-icon-btn"
+          aria-label="Radar KA"
+          title="Radar KA"
+          onClick={() => onOpenApp('radar')}
+        >
+          <span className="phone-dock-squircle custom-svg">
+            <OneUiAppGlyph id="radar" />
           </span>
         </button>
         <button
@@ -262,21 +383,10 @@ export function PhoneHomeScreen({
           className="phone-dock-icon-btn"
           aria-label="Panduan"
           title="Panduan"
-          onClick={() => openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID)}
+          onClick={triggerGuide}
         >
-          <span className="phone-dock-squircle" style={{ background: 'linear-gradient(145deg, #f59e0b 0%, #d97706 100%)' }}>
-            <Sparkles size={18} />
-          </span>
-        </button>
-        <button
-          type="button"
-          className="phone-dock-icon-btn"
-          aria-label="Misi"
-          title="Misi"
-          onClick={() => openPanelWithRouteTab('missions')}
-        >
-          <span className="phone-dock-squircle" style={{ background: 'linear-gradient(145deg, #0070ba 0%, #004e8c 100%)' }}>
-            <TrainFront size={18} />
+          <span className="phone-dock-squircle custom-svg">
+            <OneUiAppGlyph id="guide" />
           </span>
         </button>
       </div>
@@ -787,30 +897,24 @@ export function FareFuelCalcApp({
         <div className="phone-section-label">KALKULATOR TARIF RELASI</div>
         <div className="phone-calc-card">
           <div className="phone-calc-selects">
-            <select
-              className="game-select"
-              aria-label="Stasiun asal kalkulator"
+            <SearchableSelect
               value={fromId}
-              onChange={(e) => setFromId(e.target.value)}
-            >
-              {unlockedStations.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.code} · {st.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className="game-select"
-              aria-label="Stasiun tujuan kalkulator"
+              searchPlaceholder="Cari stasiun asal..."
+              options={unlockedStations.map((st) => ({
+                value: st.id,
+                label: `${st.code} · ${st.name}`,
+              }))}
+              onChange={(val) => setFromId(val)}
+            />
+            <SearchableSelect
               value={toId}
-              onChange={(e) => setToId(e.target.value)}
-            >
-              {unlockedStations.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.code} · {st.name}
-                </option>
-              ))}
-            </select>
+              searchPlaceholder="Cari stasiun tujuan..."
+              options={unlockedStations.map((st) => ({
+                value: st.id,
+                label: `${st.code} · ${st.name}`,
+              }))}
+              onChange={(val) => setToId(val)}
+            />
           </div>
 
           {path && fares ? (

@@ -6,6 +6,7 @@ import {
   buyFuelAction,
   buyTrainsetAction,
   computeSegmentMaxBendDeg,
+  computeTrainLiveTelemetry,
   createNewGame,
   createRouteAction,
   evaluateRouteGapeka,
@@ -32,16 +33,35 @@ function makeBase() {
 }
 
 describe('Segment Speed Limits (Tikungan, Pegunungan, Event TASPAT) & Anti-Conflict Schedule Reconciliation', () => {
-  it('enforces mountain contour cap and sharp curve speed zones inside curved middle section', () => {
+  it('enforces mountain 30%@10km/h (curve) / 30%@20km/h / 40%@40km/h profile and sharp flat curve speed zones', () => {
     const g = makeBase();
     const mountainSeg = Object.values(g.segments).find((s) => s.grade === 'mountain');
     expect(mountainSeg).toBeDefined();
 
-    const mInfo = getSegmentEffectiveSpeedLimit(g, mountainSeg!.id, 0.05);
-    expect(mInfo.effectiveLimitKmh).toBeLessThanOrEqual(75);
-    expect(mInfo.restrictionKind).toBe('mountain');
+    // Sample 100 evenly spaced points along the mountain segment and verify exact 30% / 30% / 40% distribution
+    let count10 = 0;
+    let count20 = 0;
+    let count40 = 0;
+    for (let i = 0; i < 100; i++) {
+      const p = (i + 0.5) / 100;
+      const info = getSegmentEffectiveSpeedLimit(g, mountainSeg!.id, p);
+      if (info.effectiveLimitKmh === 10) count10++;
+      else if (info.effectiveLimitKmh === 20) count20++;
+      else if (info.effectiveLimitKmh === 40) count40++;
+    }
+    expect(count10).toBe(30);
+    expect(count20).toBe(30);
+    expect(count40).toBe(40);
 
-    // Synthetic sharp-bend segment (90-degree curve)
+    const mEntry = getSegmentEffectiveSpeedLimit(g, mountainSeg!.id, 0.05);
+    expect(mEntry.effectiveLimitKmh).toBe(40);
+    expect(mEntry.restrictionKind).toBe('mountain');
+    const mCurve = getSegmentEffectiveSpeedLimit(g, mountainSeg!.id, 0.5);
+    expect(mCurve.effectiveLimitKmh).toBe(10);
+    expect(mCurve.restrictionKind).toBe('curve');
+    expect(mCurve.restrictionLabel).toContain('10 km/j');
+
+    // Synthetic sharp-bend flat segment (90-degree curve)
     const sharpState = {
       ...g,
       segments: {
@@ -80,6 +100,74 @@ describe('Segment Speed Limits (Tikungan, Pegunungan, Event TASPAT) & Anti-Confl
     expect(inCurve.effectiveLimitKmh).toBe(60);
     expect(inCurve.restrictionKind).toBe('curve');
     expect(inCurve.restrictionLabel).toContain('Tikungan 60 km/j');
+  });
+
+  it('accelerates smoothly from 0 km/h on departure, decelerates for lower speed limits & station arrival, and reports real-time telemetry', () => {
+    let g = makeBase();
+    g = buyFuelAction(g, 8_000);
+    g = buyTrainsetAction(g, {
+      name: 'KA Uji Fisika',
+      livery: 'modern',
+      locoSpecId: 'CC203',
+      carriageSpecIds: ['K3_EKO', 'K1_EXEC', 'P_POWER'],
+    });
+    g = createRouteAction(g, {
+      name: 'KA Uji Laju',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: getRecommendedFares(170),
+    });
+    const rid = Object.keys(g.routes)[0];
+    const tid = Object.keys(g.trainsets)[0];
+    g = assignTrainsetToRouteAction(g, tid, rid);
+
+    // Place train cleanly at departure (0 km/h, running) on first flat segment
+    g = {
+      ...g,
+      trainsets: {
+        ...g.trainsets,
+        [tid]: {
+          ...g.trainsets[tid],
+          status: 'running',
+          currentSegmentIndex: 0,
+          segmentProgress: 0,
+          currentSpeedKmh: 0,
+          motionPhase: 'accelerating',
+        },
+      },
+    };
+
+    // Tick 10 sim-sec -> train accelerates smoothly from 0 to intermediate speed (NOT instant 100 km/h!)
+    const t1 = tickSimulation(g, 10, 1000).state;
+    const tel1 = computeTrainLiveTelemetry(t1, t1.trainsets[tid])!;
+    expect(tel1.effectiveSpeedKmh).toBeGreaterThan(5);
+    expect(tel1.effectiveSpeedKmh).toBeLessThan(50);
+    expect(tel1.motionPhase).toBe('accelerating');
+
+    // Tick another 15 sim-sec -> continues accelerating smoothly
+    const t2 = tickSimulation(t1, 15, 2000).state;
+    const tel2 = computeTrainLiveTelemetry(t2, t2.trainsets[tid])!;
+    expect(tel2.effectiveSpeedKmh).toBeGreaterThan(tel1.effectiveSpeedKmh);
+
+    // Place train at high speed (90 km/h) approaching a stopping station -> decelerates smoothly!
+    const nearStopState = {
+      ...t2,
+      trainsets: {
+        ...t2.trainsets,
+        [tid]: {
+          ...t2.trainsets[tid],
+          status: 'running' as const,
+          segmentProgress: 0.85,
+          currentSpeedKmh: 90,
+          motionPhase: 'cruising' as const,
+        },
+      },
+    };
+    const tBrake = tickSimulation(nearStopState, 3, 3000).state;
+    const telBrake = computeTrainLiveTelemetry(tBrake, tBrake.trainsets[tid])!;
+    expect(telBrake.effectiveSpeedKmh).toBeLessThan(90);
+    expect(telBrake.effectiveSpeedKmh).toBeGreaterThan(0);
+    expect(telBrake.motionPhase).toBe('decelerating');
   });
 
   it('activates Event TASPAT (Longsor 40 km/j), auto-reconciles GAPEKA to prevent turnaround/cyclic collisions, and auto-expires', () => {

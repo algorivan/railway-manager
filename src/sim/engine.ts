@@ -46,6 +46,7 @@ import type {
   TemporarySpeedRestriction,
   TrackSegment,
   TrainDispatchMode,
+  TrainMotionPhase,
   Trainset,
 } from './types';
 
@@ -1351,10 +1352,49 @@ export function computeSegmentMaxBendDeg(
 }
 
 /**
+ * Finds the normalized position (0..1) of the sharpest curve vertex along a segment polyline.
+ * Clamped to [0.35, 0.65] so the 30% curve band + 15%/15% transition flanks fit cleanly inside [0, 1].
+ */
+export function computeSegmentCurveCenter01(
+  from: { lat: number; lng: number } | undefined,
+  to: { lat: number; lng: number } | undefined,
+  waypoints: Array<[number, number]>
+): number {
+  if (!from || !to || waypoints.length === 0) return 0.5;
+  const pts: Array<[number, number]> = [
+    [from.lat, from.lng],
+    ...waypoints,
+    [to.lat, to.lng],
+  ];
+  let maxBend = -1;
+  let sharpestIdx = Math.floor(pts.length / 2);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const v1x = pts[i][1] - pts[i - 1][1];
+    const v1y = pts[i][0] - pts[i - 1][0];
+    const v2x = pts[i + 1][1] - pts[i][1];
+    const v2y = pts[i + 1][0] - pts[i][0];
+    const len1 = Math.hypot(v1x, v1y);
+    const len2 = Math.hypot(v2x, v2y);
+    if (len1 < 1e-6 || len2 < 1e-6) continue;
+    const cosA = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (len1 * len2)));
+    const bendDeg = (Math.acos(cosA) * 180) / Math.PI;
+    if (bendDeg > maxBend) {
+      maxBend = bendDeg;
+      sharpestIdx = i;
+    }
+  }
+  const rawPos = sharpestIdx / Math.max(1, pts.length - 1);
+  return Math.max(0.35, Math.min(0.65, rawPos));
+}
+
+/**
  * Resolves the active speed limit on a track segment considering:
  * 1. Base track limit (`seg.maxSpeedKmh`)
- * 2. Mountain contour gradient (`grade === 'mountain'` -> max 75 km/h double / 65 km/h single)
- * 3. Sharp curve zones (`curveSpeedLimitKmh` or polyline bend >= 32° -> 60-75 km/h in curved zone)
+ * 2. Mountain contour gradient (`grade === 'mountain'`):
+ *    - 30% curved section (`[curveCenter - 0.15, curveCenter + 0.15]`): 10 km/h (Tikungan Pegunungan)
+ *    - 30% flanking slope transition (`0.15` before + `0.15` after curve): 20 km/h (Lereng Pegunungan)
+ *    - 40% outer mountain approaches: 40 km/h (Pegunungan)
+ * 3. Non-mountain sharp curve zones (`curveSpeedLimitKmh` or polyline bend >= 32° -> 60-75 km/h)
  * 4. Active Temporary Speed Restrictions / TASPAT (`state.speedRestrictions`) from weather/landslide/maintenance events
  */
 export function getSegmentEffectiveSpeedLimit(
@@ -1379,30 +1419,43 @@ export function getSegmentEffectiveSpeedLimit(
   let restrictionKind: SegmentSpeedLimitInfo['restrictionKind'] = 'none';
   let restrictionLabel: string | null = null;
 
-  // 1. Mountain contour gradient limit
-  if (seg.grade === 'mountain') {
-    const mountainCap = seg.isDoubleTrack ? 75 : 65;
-    if (mountainCap < limit) {
-      limit = mountainCap;
-      restrictionKind = 'mountain';
-      restrictionLabel = `Pegunungan ${mountainCap} km/j`;
-    }
-  }
+  const fromSt = state.stations[seg.fromId];
+  const toSt = state.stations[seg.toId];
+  const curveMaxDeg = computeSegmentMaxBendDeg(fromSt, toSt, seg.waypoints);
+  const curveCenter = computeSegmentCurveCenter01(fromSt, toSt, seg.waypoints);
+  const p = progress01 ?? curveCenter;
 
-  // 2. Curve speed zone (explicit curveSpeedLimitKmh or derived from waypoints bend angle)
-  const curveMaxDeg = computeSegmentMaxBendDeg(
-    state.stations[seg.fromId],
-    state.stations[seg.toId],
-    seg.waypoints
-  );
-  const inCurveZone = progress01 === undefined || (progress01 >= 0.2 && progress01 <= 0.8);
-  const curveCap =
-    seg.curveSpeedLimitKmh ??
-    (curveMaxDeg >= 48 ? (seg.grade === 'mountain' ? 55 : 60) : curveMaxDeg >= 32 ? 75 : undefined);
-  if (inCurveZone && curveCap !== undefined && curveCap < limit) {
-    limit = curveCap;
-    restrictionKind = 'curve';
-    restrictionLabel = `Tikungan ${curveCap} km/j`;
+  // 1. Mountain contour speed profile: 30% curve @ 10 km/h, 30% slope @ 20 km/h, 40% outer @ 40 km/h
+  if (seg.grade === 'mountain') {
+    const curveStart = curveCenter - 0.15;
+    const curveEnd = curveCenter + 0.15;
+    const slopeStart = curveStart - 0.15;
+    const slopeEnd = curveEnd + 0.15;
+
+    if (p >= curveStart && p <= curveEnd) {
+      limit = Math.min(limit, 10);
+      restrictionKind = 'curve';
+      restrictionLabel = 'Tikungan Pegunungan 10 km/j';
+    } else if (p >= slopeStart && p <= slopeEnd) {
+      limit = Math.min(limit, 20);
+      restrictionKind = 'mountain';
+      restrictionLabel = 'Lereng Pegunungan 20 km/j';
+    } else {
+      limit = Math.min(limit, 40);
+      restrictionKind = 'mountain';
+      restrictionLabel = 'Pegunungan 40 km/j';
+    }
+  } else {
+    // 2. Non-mountain curve speed zone (explicit curveSpeedLimitKmh or derived from waypoints bend angle)
+    const inCurveZone = progress01 === undefined || (p >= curveCenter - 0.25 && p <= curveCenter + 0.25);
+    const curveCap =
+      seg.curveSpeedLimitKmh ??
+      (curveMaxDeg >= 48 ? 60 : curveMaxDeg >= 32 ? 75 : undefined);
+    if (inCurveZone && curveCap !== undefined && curveCap < limit) {
+      limit = curveCap;
+      restrictionKind = 'curve';
+      restrictionLabel = `Tikungan ${curveCap} km/j`;
+    }
   }
 
   // 3. Active Temporary Speed Restrictions (TASPAT Event: Longsor, Banjir, Perawatan Rel)
@@ -1421,7 +1474,7 @@ export function getSegmentEffectiveSpeedLimit(
 
   return {
     baseTrackLimitKmh,
-    effectiveLimitKmh: Math.max(25, Math.round(limit)),
+    effectiveLimitKmh: Math.max(10, Math.round(limit)),
     isRestricted: restrictionKind !== 'none',
     restrictionKind,
     restrictionLabel,
@@ -1430,13 +1483,16 @@ export function getSegmentEffectiveSpeedLimit(
 }
 
 /**
- * Estimates average effective speed along a segment (blending straight & curve zones + mountain + active TSR)
+ * Estimates average effective speed along a segment by integrating 10 evenly spaced spatial samples
+ * (captures mountain 30%@10 / 30%@20 / 40%@40, curve speed zones, and active TSRs).
  */
 export function getSegmentAverageEffectiveSpeedKmh(state: GameState, segmentId: string): number {
-  const straight = getSegmentEffectiveSpeedLimit(state, segmentId, 0.05).effectiveLimitKmh;
-  const curved = getSegmentEffectiveSpeedLimit(state, segmentId, 0.5).effectiveLimitKmh;
-  // 40% straight approaches + 60% curved middle zone
-  return Math.max(25, Math.round(straight * 0.4 + curved * 0.6));
+  let sum = 0;
+  for (let i = 0; i < 10; i++) {
+    const p = (i + 0.5) / 10;
+    sum += getSegmentEffectiveSpeedLimit(state, segmentId, p).effectiveLimitKmh;
+  }
+  return Math.max(10, Math.round(sum / 10));
 }
 
 /**
@@ -2380,6 +2436,8 @@ export interface TrainLiveTelemetry {
   overallProgressPct: number;
   elapsedTripMin: number;
   effectiveSpeedKmh: number;
+  targetSpeedKmh: number;
+  motionPhase: TrainMotionPhase;
   locoMaxSpeedKmh: number;
   trackMaxSpeedKmh: number;
   trackConditionLabel: string;
@@ -2433,6 +2491,8 @@ export function computeTrainLiveTelemetry(
       overallProgressPct: 0,
       elapsedTripMin: 0,
       effectiveSpeedKmh: 0,
+      targetSpeedKmh: 0,
+      motionPhase: 'stopped',
       locoMaxSpeedKmh: metrics.maxSpeedKmh,
       trackMaxSpeedKmh: 0,
       trackConditionLabel: 'Parkir Depo',
@@ -2504,10 +2564,21 @@ export function computeTrainLiveTelemetry(
         : activeSeg.isDoubleTrack
           ? 'Datar • Jalur Ganda'
           : 'Datar • Jalur Tunggal';
+  const fallbackCruiseSpeed = Math.round(Math.min(segSpeedKmh(activeSegId), trackMaxSpeedKmh));
   const currentSpeed =
     train.status === 'running'
-      ? Math.round(Math.min(segSpeedKmh(activeSegId), trackMaxSpeedKmh))
+      ? Math.round(
+          typeof train.currentSpeedKmh === 'number' ? train.currentSpeedKmh : fallbackCruiseSpeed
+        )
       : 0;
+  const targetSpeed =
+    train.status === 'running'
+      ? Math.round(
+          typeof train.targetSpeedKmh === 'number' ? train.targetSpeedKmh : fallbackCruiseSpeed
+        )
+      : 0;
+  const motionPhase: TrainMotionPhase =
+    train.status === 'running' ? (train.motionPhase ?? 'cruising') : 'stopped';
 
   const stopSet = new Set(getRouteStopStationIds(route));
 
@@ -2634,6 +2705,8 @@ export function computeTrainLiveTelemetry(
     overallProgressPct,
     elapsedTripMin,
     effectiveSpeedKmh: currentSpeed,
+    targetSpeedKmh: targetSpeed,
+    motionPhase,
     locoMaxSpeedKmh: metrics.maxSpeedKmh,
     trackMaxSpeedKmh,
     trackConditionLabel,
@@ -5121,6 +5194,9 @@ export function tickSimulation(
     const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
 
     if (train.status === 'maintenance') {
+      train.currentSpeedKmh = 0;
+      train.targetSpeedKmh = 0;
+      train.motionPhase = 'stopped';
       train.timerSimSec -= dtSimSec;
       if (train.timerSimSec <= 0) {
         train.timerSimSec = 0;
@@ -5258,7 +5334,7 @@ export function tickSimulation(
       return onboardFuel >= minRequiredL;
     };
 
-    const beginSegment = () => {
+    const beginSegment = (preserveMomentum = false) => {
       const originId = train.direction === 1 ? route.stationIds[0] : route.stationIds.at(-1);
       if (currentMove.fromStId === originId) train.tripDepartureSimSec = nextSimSec;
       train.status = 'running';
@@ -5266,6 +5342,10 @@ export function tickSimulation(
       train.signalHoldReason = undefined;
       train.signalBlockedByTrain = undefined;
       train.signalBlockedSegId = undefined;
+      if (!preserveMomentum) {
+        train.currentSpeedKmh = 0;
+        train.motionPhase = 'accelerating';
+      }
     };
 
     const enterSignalHold = (
@@ -5278,6 +5358,9 @@ export function tickSimulation(
         train.signalHoldReason === hold.reason &&
         train.signalBlockedSegId === segId;
       train.status = 'waiting_signal';
+      train.currentSpeedKmh = 0;
+      train.targetSpeedKmh = 0;
+      train.motionPhase = 'stopped';
       train.signalHoldReason = hold.reason;
       train.signalBlockedByTrain = hold.blockedBy;
       train.signalBlockedSegId = segId;
@@ -5412,11 +5495,16 @@ export function tickSimulation(
       continue;
     }
 
+    let activeRunDtSec = dtSimSec;
+
     if (
       train.status === 'boarding' ||
       train.status === 'turnaround' ||
       train.status === 'waiting_schedule'
     ) {
+      train.currentSpeedKmh = 0;
+      train.targetSpeedKmh = 0;
+      train.motionPhase = 'stopped';
       // Auto-enter queued bulk/scheduled maintenance once the train is at its target station and a depot bay opens!
       if (
         train.pendingTransition?.kind === 'maintenance' &&
@@ -5447,7 +5535,9 @@ export function tickSimulation(
       }
 
       train.timerSimSec -= dtSimSec;
+      let runDtAfterDepart = 0;
       if (train.timerSimSec <= 0) {
+        runDtAfterDepart = Math.max(0, -train.timerSimSec);
         train.timerSimSec = 0;
 
         // ANTI-BUNCHING DEPARTURE GUARD: Prevent two trains of the SAME route & direction from departing
@@ -5601,11 +5691,18 @@ export function tickSimulation(
           }
           cues.push('coin');
         }
+        // If leftover sim-seconds remain in this tick after departure, smoothly step acceleration immediately!
+        if (runDtAfterDepart <= 0) {
+          continue;
+        }
+        activeRunDtSec = runDtAfterDepart;
+      } else {
+        continue;
       }
-      continue;
     }
 
-    // RUNNING along current segment (respecting curve speed zones, mountain contours, & active Event TSRs!)
+    // RUNNING along current segment with real-time Acceleration & Deceleration physics!
+    // Obeys mountain 30%@10 / 30%@20 / 40%@40 limits, curve zones, active Event TSRs, & station approach braking!
     const segLimitInfo = getSegmentEffectiveSpeedLimit(
       prevState,
       currentSegId,
@@ -5613,12 +5710,9 @@ export function tickSimulation(
     );
     const trackSpeed = segLimitInfo.effectiveLimitKmh;
     const singleTrackFactor = currentSeg.isDoubleTrack ? 1.0 : 0.90;
-    const gradeFactor =
-      currentSeg.grade === 'mountain' && segLimitInfo.restrictionKind === 'none' ? 0.88 : 1.0;
-    let effectiveSpeedKmh =
+    let targetSpeedKmh =
       Math.min(metrics.maxSpeedKmh, trackSpeed) *
       singleTrackFactor *
-      gradeFactor *
       crewSpeedFactor;
 
     // Semboyan 6 (Yellow Signal — Same-Direction Block Following):
@@ -5638,19 +5732,113 @@ export function tickSimulation(
       ) {
         const oMetrics = computeConsistMetrics(other.locoSpecId, other.carriageSpecIds);
         const oSpd =
-          Math.min(oMetrics.maxSpeedKmh, trackSpeed) *
-          singleTrackFactor *
-          gradeFactor *
-          crewSpeedFactor;
-        if (oSpd < effectiveSpeedKmh) {
-          effectiveSpeedKmh = oSpd * 0.96;
+          typeof other.currentSpeedKmh === 'number' && other.currentSpeedKmh > 0
+            ? other.currentSpeedKmh
+            : Math.min(oMetrics.maxSpeedKmh, trackSpeed) * singleTrackFactor * crewSpeedFactor;
+        if (oSpd < targetSpeedKmh) {
+          targetSpeedKmh = Math.max(8, oSpd * 0.96);
           train.delayMin = Number(((train.delayMin ?? 0) + (dtSimSec / 60) * 0.25).toFixed(1));
         }
       }
     }
 
-    const kmTraveled = (effectiveSpeedKmh * dtSimSec) / 3600;
-    const progressDelta = kmTraveled / Math.max(1, currentSeg.distanceKm);
+    // Traction & Service Braking physics rates (km/h per sim-second)
+    const consistWeightRatio = metrics.totalWeightTons / Math.max(1, metrics.maxWeightTons);
+    const accelKmhPerSec = Math.max(
+      1.0,
+      Math.min(
+        3.4,
+        (currentSeg.grade === 'mountain' ? 1.65 : 2.9) *
+          (1.25 - 0.45 * Math.min(1.1, consistWeightRatio))
+      )
+    );
+    const decelKmhPerSec = currentSeg.grade === 'mountain' ? 2.6 : 3.2;
+
+    // 1. Forward Speed-Limit Lookahead (anticipate upcoming curve / mountain / TASPAT drops!)
+    const segDistKm = Math.max(1, currentSeg.distanceKm);
+    const lookaheadOffsets = [0.04, 0.09, 0.16, 0.24];
+    for (const dProg of lookaheadOffsets) {
+      const pAhead = Math.min(0.99, train.segmentProgress + dProg);
+      if (pAhead <= train.segmentProgress) continue;
+      const aheadLimit =
+        Math.min(
+          metrics.maxSpeedKmh,
+          getSegmentEffectiveSpeedLimit(prevState, currentSegId, pAhead).effectiveLimitKmh
+        ) *
+        singleTrackFactor *
+        crewSpeedFactor;
+      if (aheadLimit < targetSpeedKmh) {
+        const distToZoneKm = (pAhead - train.segmentProgress) * segDistKm;
+        // Kinematic braking curve: v^2 = v_ahead^2 + 2 * a * d (converted cleanly to km/h & km)
+        const vBrakeCurve = Math.sqrt(
+          aheadLimit * aheadLimit + 2 * decelKmhPerSec * 3600 * distToZoneKm * 0.75
+        );
+        targetSpeedKmh = Math.min(targetSpeedKmh, vBrakeCurve);
+      }
+    }
+
+    // 2. Station Arrival Deceleration Lookahead (brake smoothly to platform stop when stopping at next station!)
+    const stopSetNow = new Set(getRouteStopStationIds(route));
+    const isNextTerminus =
+      (train.direction === 1 && train.currentSegmentIndex >= route.segmentIds.length - 1) ||
+      (train.direction === -1 && train.currentSegmentIndex <= 0);
+    const ptNow = train.pendingTransition;
+    const willStopAtNext =
+      isNextTerminus ||
+      stopSetNow.has(currentMove.toStId) ||
+      Boolean(ptNow && ptNow.targetStationId === currentMove.toStId);
+
+    const remSegKm = Math.max(0, (1 - train.segmentProgress) * segDistKm);
+    if (willStopAtNext) {
+      const vStationApproach = Math.max(
+        8,
+        Math.sqrt(2 * decelKmhPerSec * 3600 * remSegKm * 0.65)
+      );
+      targetSpeedKmh = Math.min(targetSpeedKmh, vStationApproach);
+    } else {
+      // Non-stop pass-through (LS): peek at next segment's entry speed limit
+      const nextSegIdxPeek = train.currentSegmentIndex + train.direction;
+      const nextSegIdPeek = route.segmentIds[nextSegIdxPeek];
+      if (nextSegIdPeek && prevState.segments[nextSegIdPeek]) {
+        const nextEntryLimit = getSegmentEffectiveSpeedLimit(prevState, nextSegIdPeek, 0.05)
+          .effectiveLimitKmh;
+        if (nextEntryLimit < targetSpeedKmh) {
+          const vNextCurve = Math.sqrt(
+            nextEntryLimit * nextEntryLimit + 2 * decelKmhPerSec * 3600 * remSegKm * 0.75
+          );
+          targetSpeedKmh = Math.min(targetSpeedKmh, vNextCurve);
+        }
+      }
+    }
+
+    targetSpeedKmh = Math.max(8, targetSpeedKmh);
+    const prevSpeedKmh =
+      typeof train.currentSpeedKmh === 'number'
+        ? train.currentSpeedKmh
+        : train.segmentProgress <= 0.005
+          ? 0
+          : targetSpeedKmh;
+
+    let nextSpeedKmh: number;
+    let motionPhase: TrainMotionPhase;
+    if (prevSpeedKmh < targetSpeedKmh - 0.35) {
+      nextSpeedKmh = Math.min(targetSpeedKmh, prevSpeedKmh + accelKmhPerSec * activeRunDtSec);
+      motionPhase = 'accelerating';
+    } else if (prevSpeedKmh > targetSpeedKmh + 0.35) {
+      nextSpeedKmh = Math.max(targetSpeedKmh, prevSpeedKmh - decelKmhPerSec * activeRunDtSec);
+      motionPhase = 'decelerating';
+    } else {
+      nextSpeedKmh = targetSpeedKmh;
+      motionPhase = 'cruising';
+    }
+
+    train.currentSpeedKmh = Number(nextSpeedKmh.toFixed(1));
+    train.targetSpeedKmh = Number(targetSpeedKmh.toFixed(1));
+    train.motionPhase = motionPhase;
+
+    const effectiveSpeedKmh = Math.max(5, (prevSpeedKmh + nextSpeedKmh) / 2);
+    const kmTraveled = (effectiveSpeedKmh * activeRunDtSec) / 3600;
+    const progressDelta = kmTraveled / segDistKm;
     train.segmentProgress += progressDelta;
     train.totalKm += kmTraveled;
 
@@ -5867,7 +6055,10 @@ export function tickSimulation(
       }
 
       if (atEndForward || atEndBackward) {
-        // Reached terminus! Complete full one-way trip & run Slot-Pool Claimer + Return-to-Base Idle Guard!
+        // Reached terminus! Stop completely (0 km/h) & run Slot-Pool Claimer + Return-to-Base Idle Guard!
+        train.currentSpeedKmh = 0;
+        train.targetSpeedKmh = 0;
+        train.motionPhase = 'stopped';
         const tripDelayMin = train.delayMin ?? 0;
         train.tripDepartureSimSec = undefined;
         const rosteredPick = pickNextRosteredDeparture(
@@ -6023,6 +6214,9 @@ export function tickSimulation(
           const crowdPenalty = calculateOvercrowdingPenalty(currentLf);
           dynamicDwellSec = Math.ceil(dynamicDwellSec * (1 + crowdPenalty)) + extraSec;
           train.status = 'boarding';
+          train.currentSpeedKmh = 0;
+          train.targetSpeedKmh = 0;
+          train.motionPhase = 'stopped';
           train.timerSimSec = dynamicDwellSec;
         } else {
           // Non-stop pass-through (Langsung / LS): STILL obeys PPKA block signaling!
@@ -6035,6 +6229,9 @@ export function tickSimulation(
             const neededLiters = Math.ceil(nextSeg.distanceKm * metrics.fuelPerKmL);
             if (!tryRefuelFromDepot(neededLiters, false)) {
               train.status = 'waiting_fuel';
+              train.currentSpeedKmh = 0;
+              train.targetSpeedKmh = 0;
+              train.motionPhase = 'stopped';
               otpPercent = Math.max(40, otpPercent - 2);
             } else {
               // Collect through-ticket segment revenue & TAC seamlessly for express pass-through

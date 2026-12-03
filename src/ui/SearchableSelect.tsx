@@ -124,13 +124,15 @@ export function SearchableSelect({
         <div
           style={{
             position: 'absolute',
-            top: 'calc(100% + 4px)',
+            top: 'calc(100% + 5px)',
             left: 0,
             right: 0,
             zIndex: 70,
             background: '#ffffff',
             border: '1px solid var(--rule)',
-            boxShadow: '3px 3px 0 rgba(20, 22, 25, 0.18)',
+            borderRadius: 12,
+            overflow: 'hidden',
+            boxShadow: 'var(--shadow-float)',
             display: 'flex',
             flexDirection: 'column',
             maxHeight: 240,
