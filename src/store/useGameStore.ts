@@ -94,7 +94,15 @@ export type ActivePanel =
 
 export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
 
-export type PhoneAppId = 'home' | 'chat' | 'stations' | 'radar' | 'taspat' | 'demand' | 'calc';
+export type PhoneAppId =
+  | 'home'
+  | 'chat'
+  | 'travelin'
+  | 'stations'
+  | 'radar'
+  | 'taspat'
+  | 'demand'
+  | 'calc';
 
 export type CameraMode = 'isometric' | 'strategic';
 export type MapTheme = 'light' | 'dark';

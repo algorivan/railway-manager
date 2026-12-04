@@ -100,6 +100,35 @@ function OneUiAppGlyph({ id }: { id: PhoneAppId | 'guide' }) {
           <circle cx="29" cy="23.5" r="1.9" fill="#128c5e" />
         </svg>
       );
+    case 'travelin':
+      return (
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+          <defs>
+            <linearGradient id="ou-trv" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#0073c6" />
+              <stop offset="100%" stopColor="#004376" />
+            </linearGradient>
+          </defs>
+          <rect width="48" height="48" rx="16" fill="url(#ou-trv)" />
+          {/* KAI Access Boarding-Pass Ticket Silhouette */}
+          <path
+            d="M10 17a3 3 0 0 1 3-3h22a3 3 0 0 1 3 3v4a3 3 0 0 0 0 6v4a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3v-4a3 3 0 0 0 0-6v-4z"
+            fill="#ffffff"
+          />
+          <rect x="10" y="14" width="28" height="6.5" rx="2.5" fill="#ec7d00" />
+          <line
+            x1="15"
+            y1="26"
+            x2="33"
+            y2="26"
+            stroke="#ec7d00"
+            strokeWidth="1.6"
+            strokeDasharray="2.5 2.2"
+          />
+          <rect x="15" y="29" width="10" height="2.4" rx="1.2" fill="#005a9c" />
+          <circle cx="31" cy="30.2" r="2.2" fill="#005a9c" />
+        </svg>
+      );
     case 'stations':
       return (
         <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
@@ -254,6 +283,10 @@ export function PhoneHomeScreen({
       badgeTone: 'danger',
     },
     {
+      id: 'travelin',
+      label: 'Travelin!',
+    },
+    {
       id: 'stations',
       label: 'StasiunDB',
     },
@@ -359,12 +392,12 @@ export function PhoneHomeScreen({
         <button
           type="button"
           className="phone-dock-icon-btn"
-          aria-label="StasiunDB"
-          title="StasiunDB"
-          onClick={() => onOpenApp('stations')}
+          aria-label="Travelin!"
+          title="Travelin! — Jadwal & Harga Tiket KA"
+          onClick={() => onOpenApp('travelin')}
         >
           <span className="phone-dock-squircle custom-svg">
-            <OneUiAppGlyph id="stations" />
+            <OneUiAppGlyph id="travelin" />
           </span>
         </button>
         <button

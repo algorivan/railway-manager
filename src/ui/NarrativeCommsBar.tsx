@@ -49,6 +49,7 @@ import {
   TaspatMonitorApp,
   TrainRadarApp,
 } from './PhoneAppsView';
+import { TravelinApp } from './TravelinApp';
 
 function RichDialogueText({ spans }: { spans: DialogueTextSpan[] }) {
   return (
@@ -573,6 +574,12 @@ export function NarrativeCommsBar({
                 openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
                 setChatView('group');
               }}
+              onMinimize={() => setDialogueMinimized(true)}
+            />
+          ) : effectivePhoneApp === 'travelin' ? (
+            <TravelinApp
+              game={game}
+              onBack={() => setPhoneApp?.('home')}
               onMinimize={() => setDialogueMinimized(true)}
             />
           ) : effectivePhoneApp === 'stations' ? (
