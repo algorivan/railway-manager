@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import {
   CalendarClock,
   ChevronLeft,
@@ -8,6 +8,7 @@ import {
   Filter,
   Gauge,
   LineChart,
+  Loader2,
   RefreshCw,
   Repeat,
   Search,
@@ -84,6 +85,7 @@ export function TimetableBoardPanel() {
   const resyncFleetToGapekaSchedule = useGameStore((s) => s.resyncFleetToGapekaSchedule);
 
   const [tab, setTab] = useState<'live' | 'daily' | 'chart'>('daily');
+  const [isPendingTab, startTabTransition] = useTransition();
   const [statusFilter, setStatusFilter] = useState<'all' | 'running' | 'station'>('all');
   const [directionFilter, setDirectionFilter] = useState<'all' | '1' | '-1'>('all');
   const [routeFilter, setRouteFilter] = useState<string>('all');
@@ -223,7 +225,7 @@ export function TimetableBoardPanel() {
             className={`tab-btn ${tab === 'daily' ? 'active' : ''}`}
             onClick={() => {
               sfx.click();
-              setTab('daily');
+              startTabTransition(() => setTab('daily'));
             }}
           >
             Buku Jadwal KA ({dailyScheduleRows.length})
@@ -233,7 +235,7 @@ export function TimetableBoardPanel() {
             className={`tab-btn ${tab === 'live' ? 'active' : ''}`}
             onClick={() => {
               sfx.click();
-              setTab('live');
+              startTabTransition(() => setTab('live'));
             }}
           >
             Operasi Live ({liveRows.length})
@@ -243,12 +245,27 @@ export function TimetableBoardPanel() {
             className={`tab-btn ${tab === 'chart' ? 'active' : ''}`}
             onClick={() => {
               sfx.click();
-              setTab('chart');
+              startTabTransition(() => setTab('chart'));
             }}
           >
             <LineChart size={11} style={{ verticalAlign: 'middle', marginRight: 3 }} />
             Grafik ({routes.length})
           </button>
+          {isPendingTab && (
+            <span
+              style={{
+                marginLeft: 'auto',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: 10.5,
+                fontWeight: 700,
+                color: 'var(--cobalt)',
+              }}
+            >
+              <Loader2 size={12} className="spin-icon" /> Memuat...
+            </span>
+          )}
         </div>
 
         <div

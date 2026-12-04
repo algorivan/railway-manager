@@ -98,9 +98,27 @@ export type CameraMode = 'isometric' | 'strategic';
 export type MapTheme = 'light' | 'dark';
 export type BasemapStyle = 'relief' | 'natgeo' | 'minimal' | 'dark';
 
+export type ToastTone = 'success' | 'info' | 'warning' | 'danger';
+
+export interface ToastNotification {
+  id: string;
+  title: string;
+  message?: string;
+  tone: ToastTone;
+  createdAtMs: number;
+  durationMs: number;
+}
+
+export interface ActionLoadingState {
+  id: string;
+  label: string;
+}
+
 interface GameStore {
   game: GameState | null;
   loading: boolean;
+  actionLoading: ActionLoadingState | null;
+  toasts: ToastNotification[];
   activePanel: ActivePanel;
   selectedTrainId: string | null;
   selectedStationId: string | null;
@@ -264,9 +282,20 @@ interface GameStore {
   cheatRefillAllFuel: () => void;
   cheatRepairAllTrains: () => void;
   cheatUnlockAllNetwork: () => void;
+  pushToast: (toast: {
+    title: string;
+    message?: string;
+    tone?: ToastTone;
+    durationMs?: number;
+  }) => void;
+  dismissToast: (id: string) => void;
+  flashActionLoading: (label: string, durationMs?: number) => void;
 }
 
 let lastAutoSaveMs = 0;
+let toastSeq = 0;
+let actionLoadingTimer: ReturnType<typeof setTimeout> | null = null;
+const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function persistIfNeeded(state: GameState, force = false): void {
   const now = Date.now();
@@ -279,6 +308,8 @@ function persistIfNeeded(state: GameState, force = false): void {
 export const useGameStore = create<GameStore>((set, get) => ({
   game: null,
   loading: true,
+  actionLoading: null,
+  toasts: [],
   activePanel: null,
   selectedTrainId: null,
   selectedStationId: null,
@@ -462,6 +493,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   startNewCompany: (profile) => {
+    get().flashActionLoading('Menyiapkan jaringan rel Pulau Jawa...', 420);
     const fresh = createNewGame(profile, Date.now());
     persistIfNeeded(fresh, true);
     sfx.click();
@@ -482,12 +514,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
       scenarioOutcomeSceneId: null,
       scenarioOutcomeOpenTarget: null,
     });
+    get().pushToast({
+      title: `Konsesi ${profile.name} Resmi Dibuka`,
+      message: 'Buka SepurChat di ponsel untuk menerima mandat perdana.',
+      tone: 'success',
+    });
   },
 
   resetGame: async () => {
+    set({ actionLoading: { id: `load_${Date.now()}`, label: 'Mereset data konsesi...' } });
     await clearGameState();
     set({
       game: null,
+      actionLoading: null,
       activePanel: null,
       selectedTrainId: null,
       selectedStationId: null,
@@ -497,11 +536,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
       floatingEvents: [],
       offlineReport: null,
     });
+    get().pushToast({
+      title: 'Data Permainan Direset',
+      message: 'Silakan buat perusahaan konsesi baru.',
+      tone: 'info',
+    });
   },
 
   tickRealSeconds: (dtRealSec) => {
     const { game, floatingEvents, timeSpeedMultiplier } = get();
     if (!game || !game.initialized || timeSpeedMultiplier <= 0) return;
+
+    const prevTopNewsId = game.newsLog[0]?.id ?? null;
+    const prevTutorialStep = game.tutorialStep;
+    const prevScenarioId = game.activeScenarioId;
 
     const now = Date.now();
     // Apply tempo multiplier (Easy 4x real-time, Realistic 1x real-time) × user fast-forward multiplier
@@ -540,6 +588,42 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     persistIfNeeded(curState, false);
     set({ game: curState, floatingEvents: mergedFloaters });
+
+    // Trigger pop-up notifications for newly arrived critical/notable engine events
+    const nextTopNews = curState.newsLog[0];
+    if (nextTopNews && nextTopNews.id !== prevTopNewsId && timeSpeedMultiplier <= 30) {
+      if (nextTopNews.severity === 'alert' || nextTopNews.severity === 'warn' || nextTopNews.severity === 'good') {
+        const tone: ToastTone =
+          nextTopNews.severity === 'alert'
+            ? 'danger'
+            : nextTopNews.severity === 'warn'
+              ? 'warning'
+              : 'success';
+        get().pushToast({
+          title: nextTopNews.title,
+          message: nextTopNews.detail,
+          tone,
+          durationMs: tone === 'danger' ? 4800 : 3800,
+        });
+      }
+    }
+    if (!prevScenarioId && curState.activeScenarioId) {
+      get().pushToast({
+        title: 'Pesan Penting di SepurChat!',
+        message: 'Direksi mengirim skenario operasional baru di ponsel.',
+        tone: 'warning',
+        durationMs: 4500,
+      });
+    } else if (prevTutorialStep !== curState.tutorialStep) {
+      get().pushToast({
+        title:
+          curState.tutorialStep === 'done'
+            ? 'Tutorial Selesai! Selamat Bertugas'
+            : `Lanjut ke Tahap ${curState.tutorialStep}/10`,
+        message: 'Cek arahan berikutnya di SepurChat atau kotak panduan merah.',
+        tone: 'success',
+      });
+    }
   },
 
   setActivePanel: (panel) => {
@@ -553,6 +637,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ selectedTrainId: id, selectedStationId: null, game: next });
+      get().pushToast({
+        title: 'Inspeksi Kereta Selesai! (+Rp 10 M)',
+        message: 'Reputasi +4. Lanjut ke tahap Kontrak PSO.',
+        tone: 'success',
+      });
       return;
     }
     set({ selectedTrainId: id, ...(id ? { selectedStationId: null } : {}) });
@@ -627,6 +716,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.fuelPump();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading('Mengisi tangki solar depo...', 320);
+      const added = Math.round(next.fuel.currentLiters - game.fuel.currentLiters);
+      get().pushToast({
+        title: 'BBM Solar Depo Diisi',
+        message: `+${added.toLocaleString('id-ID')} L solar masuk tangki (${Math.round((next.fuel.currentLiters / Math.max(1, next.fuel.maxCapacityLiters)) * 100)}%).`,
+        tone: 'success',
+      });
     }
   },
   upgradeFuelTank: () => {
@@ -637,6 +733,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading('Memperluas tangki solar...', 350);
+      get().pushToast({
+        title: 'Tangki Solar Diperbesar',
+        message: `Kapasitas baru: ${next.fuel.maxCapacityLiters.toLocaleString('id-ID')} L (Level ${next.fuel.tankLevel}/6).`,
+        tone: 'success',
+      });
     }
   },
   upgradeServiceSlots: () => {
@@ -647,6 +749,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading('Menambah jalur bengkel...', 350);
+      get().pushToast({
+        title: 'Slot Bengkel Bertambah',
+        message: `Bengkel Depo kini mendukung ${next.fuel.serviceSlots} rangkaian sekaligus.`,
+        tone: 'success',
+      });
     }
   },
   unlockSegment: (segmentId) => {
@@ -657,6 +765,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
+      const segName = next.segments[segmentId]?.name ?? segmentId;
+      get().flashActionLoading(`Membuka jalur ${segName}...`, 400);
+      get().pushToast({
+        title: 'Koridor Rel Dibuka!',
+        message: `Petak ${segName} kini siap dilintasi kereta Anda.`,
+        tone: 'success',
+      });
     }
   },
   upgradeSegmentDoubleTrack: (segmentId) => {
@@ -667,6 +782,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
+      const segName = next.segments[segmentId]?.name ?? segmentId;
+      get().flashActionLoading(`Membangun Jalur Ganda ${segName}...`, 420);
+      get().pushToast({
+        title: 'Jalur Ganda (Double Track) Aktif',
+        message: `${segName} kini bebas antrean silang.`,
+        tone: 'success',
+      });
     }
   },
   buyTrainset: (payload) => {
@@ -677,6 +799,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.horn();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading(`Merakit ${payload.name} di Balai Yasa...`, 420);
+      get().pushToast({
+        title: `Armada ${payload.name} Siap!`,
+        message: `${payload.locoSpecId} + ${payload.carriageSpecIds.length} kereta masuk Depo.`,
+        tone: 'success',
+      });
     }
   },
   createRoute: (payload) => {
@@ -688,6 +816,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.whistle();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading(`Meresmikan relasi ${payload.name}...`, 380);
+      get().pushToast({
+        title: `Relasi ${payload.name} Diresmikan`,
+        message: `Koridor ${payload.fromId} ↔ ${payload.toId} siap diatur jadwal GAPEKA-nya.`,
+        tone: 'success',
+      });
       return Object.keys(next.routes).find((id) => !prevIds.has(id)) ?? null;
     }
     return null;
@@ -709,11 +843,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
   updateRouteSchedule: (routeId, schedule, stopStationIds) => {
     const { game } = get();
     if (!game) return;
+    const wasStep4 = game.tutorialStep === 4;
     const next = updateRouteScheduleAction(game, routeId, schedule, stopStationIds);
     if (next !== game) {
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
+      const routeName = next.routes[routeId]?.name ?? 'Relasi';
+      get().flashActionLoading('Menyimpan Grafik GAPEKA 24 Jam...', 380);
+      get().pushToast({
+        title: `GAPEKA ${routeName} Disimpan`,
+        message: wasStep4
+          ? 'Sertifikasi GAPEKA lulus! Hibah +Rp 12 Miliar cair.'
+          : `${schedule.tripsPerDay}× PP/hari aktif berlaku pada jaringan.`,
+        tone: 'success',
+      });
     }
   },
   assignTrainsetToRoute: (
@@ -756,6 +900,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
             }
           : {}),
       });
+      const tsName = next.trainsets[trainsetId]?.name ?? 'Armada';
+      const rName = routeId ? (next.routes[routeId]?.name ?? 'Relasi') : null;
+      get().flashActionLoading(
+        rName ? `Menugaskan ${tsName} ke ${rName}...` : `Menarik ${tsName} ke Depo...`,
+        360
+      );
+      get().pushToast({
+        title: rName ? `${tsName} Resmi Berdinas!` : `${tsName} Ditarik ke Depo`,
+        message: rName ? `Ditugaskan pada relasi ${rName}.` : 'Rangkaian akan parkir di depo.',
+        tone: rName ? 'success' : 'info',
+      });
     }
   },
   executePendingTransitionNow: (trainsetId) => {
@@ -791,10 +946,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
   resyncFleetToGapekaSchedule: (onlyRouteId) => {
     const { game } = get();
     if (!game) return;
+    get().flashActionLoading('Menyelaraskan armada ke slot GAPEKA...', 360);
     const next = resyncFleetToGapekaScheduleAction(game, onlyRouteId);
     sfx.milestone();
     persistIfNeeded(next, true);
     set({ game: next });
+    get().pushToast({
+      title: 'Armada Diselaraskan',
+      message: 'Posisi dan slot GAPEKA seluruh armada aktif diperbarui.',
+      tone: 'info',
+    });
   },
   addRouteToTrainsetRoster: (trainsetId, routeId, selectedSlotIds) => {
     const { game } = get();
@@ -804,6 +965,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({
+        title: 'Dinas Idle Ditambahkan',
+        message: `${next.trainsets[trainsetId]?.name ?? 'Armada'} mendapat relasi rotasi baru.`,
+        tone: 'success',
+      });
     }
   },
   adaptRouteForIdleTrain: (trainsetId, routeId) => {
@@ -814,6 +980,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({
+        title: 'Jadwal Disesuaikan ke Jam Idle',
+        message: 'Slot perjalanan relasi sudah disinkronkan.',
+        tone: 'success',
+      });
     }
   },
   removeRouteFromTrainsetRoster: (trainsetId, routeId) => {
@@ -824,6 +995,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.click();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({
+        title: 'Relasi Rotasi Dilepas',
+        tone: 'info',
+      });
     }
   },
   renameTrainset: (trainsetId, newName) => {
@@ -834,6 +1009,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.click();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({ title: `Nama KA diubah ke ${newName}`, tone: 'info' });
     }
   },
   updateTrainset: (trainsetId, payload) => {
@@ -844,6 +1020,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.coin();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading('Memperbarui susunan rangkaian...', 320);
+      get().pushToast({
+        title: 'Rangkaian Diperbarui',
+        message: `${next.trainsets[trainsetId]?.name ?? 'Trainset'} berhasil dimodifikasi.`,
+        tone: 'success',
+      });
     }
   },
   renameRoute: (routeId, newName) => {
@@ -854,16 +1036,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.click();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({ title: `Nama relasi diubah ke ${newName}`, tone: 'info' });
     }
   },
   deleteRoute: (routeId) => {
     const { game } = get();
     if (!game) return;
+    const oldName = game.routes[routeId]?.name ?? 'Relasi';
     const next = deleteRouteAction(game, routeId);
     if (next !== game) {
       sfx.click();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({ title: `Relasi ${oldName} Dihapus`, tone: 'warning' });
     }
   },
   detachCarriageFromTrainset: (trainsetId, carriageIndex) => {
@@ -928,6 +1113,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.repair();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({
+        title: 'Perawatan Depo Dijadwalkan',
+        message: `${next.trainsets[trainsetId]?.name ?? 'Armada'} akan diservis hingga 100%.`,
+        tone: 'info',
+      });
     }
   },
   scheduleBulkMaintenance: (opts) => {
@@ -938,6 +1128,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.repair();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading('Menjadwalkan bulk repair armada...', 360);
+      get().pushToast({
+        title: 'Bulk Repair Dijadwalkan',
+        message: 'Armada yang aus akan otomatis masuk bengkel setiba di stasiun akhir.',
+        tone: 'success',
+      });
     }
   },
   repairBreakdown: (trainsetId) => {
@@ -949,6 +1145,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       setTimeout(() => sfx.horn(0, 0.45), 420);
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading('Memperbaiki armada mogok...', 360);
+      get().pushToast({
+        title: 'Perbaikan Darurat Selesai',
+        message: `${next.trainsets[trainsetId]?.name ?? 'Armada'} kembali beroperasi.`,
+        tone: 'success',
+      });
     }
   },
   buyRescueUnit: (depotStationId) => {
@@ -959,6 +1161,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.coin();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading('Menyiagakan Kereta Penolong (NR)...', 380);
+      get().pushToast({
+        title: 'Kereta Penolong (NR) Siaga',
+        message: `Unit NR baru ditempatkan di Depo ${next.stations[depotStationId]?.name ?? depotStationId}.`,
+        tone: 'success',
+      });
     }
   },
   relocateRescueUnit: (rescueUnitId, targetDepotStationId) => {
@@ -969,6 +1177,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.horn();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({
+        title: 'Relokasi Kereta Penolong',
+        message: `Dipindahkan ke Depo ${next.stations[targetDepotStationId]?.name ?? targetDepotStationId}.`,
+        tone: 'info',
+      });
     }
   },
   dispatchRescueUnit: (trainsetId, preferredRescueUnitId) => {
@@ -979,6 +1192,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.horn();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().flashActionLoading('Mengerahkan Kereta Penolong (NR)...', 380);
+      get().pushToast({
+        title: 'Kereta Penolong Dikerahkan!',
+        message: `Unit NR meluncur mengevakuasi ${next.trainsets[trainsetId]?.name ?? 'armada mogok'}.`,
+        tone: 'warning',
+      });
     }
   },
   adjustStaff: (role, delta) => {
@@ -1006,6 +1225,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
+      const title = next.psoContracts[contractId]?.title ?? 'Kontrak PSO';
+      get().flashActionLoading('Memproses kontrak & pencairan modal...', 380);
+      get().pushToast({
+        title: 'Kontrak PSO Diterima!',
+        message: `${title} aktif beroperasi.`,
+        tone: 'success',
+      });
     }
   },
   claimMilestone: (milestoneId) => {
@@ -1016,6 +1242,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({
+        title: 'Hadiah Milestone Diklaim!',
+        message: 'Bonus kas & reputasi perusahaan berhasil ditambahkan.',
+        tone: 'success',
+      });
     }
   },
   advanceTutorialIntro: () => {
@@ -1144,11 +1375,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
         scenarioOutcomeSceneId: null,
         scenarioOutcomeOpenTarget: null,
       });
+      get().pushToast({
+        title: 'Skenario Operasi Masuk di SepurChat',
+        message: 'Buka Grup Direksi Operasi untuk mengambil keputusan.',
+        tone: 'warning',
+      });
     }
   },
   resolveScenarioChoice: (scenarioId, outcomeSceneId, openPanel = null, routeTab = null) => {
     const { game } = get();
     if (!game) return;
+    get().flashActionLoading('Menerapkan keputusan direksi...', 340);
     const next = resolveScenarioChoiceAction(game, scenarioId, outcomeSceneId);
     sfx.coin();
     persistIfNeeded(next, true);
@@ -1159,6 +1396,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       phoneApp: 'chat',
       scenarioOutcomeSceneId: outcomeSceneId,
       scenarioOutcomeOpenTarget: openPanel ? { panel: openPanel, routeTab } : null,
+    });
+    get().pushToast({
+      title: 'Keputusan Direksi Diterapkan',
+      message: 'Dampak operasional & kas telah diperbarui.',
+      tone: 'success',
     });
   },
   dismissScenario: () => {
@@ -1200,15 +1442,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.coin();
       persistIfNeeded(next, true);
       set({ game: next });
+      get().pushToast({
+        title: 'Dana Sandbox Ditambahkan',
+        message: `+Rp ${(amountRp / 1_000_000_000).toFixed(0)} Miliar masuk saldo kas.`,
+        tone: 'success',
+      });
     }
   },
   cheatAdvanceTime: (minutes) => {
     const { game } = get();
     if (!game) return;
+    get().flashActionLoading(`Mempercepat simulasi +${minutes} menit...`, 420);
     const next = cheatAdvanceTimeAction(game, minutes, Date.now());
     sfx.milestone();
     persistIfNeeded(next, true);
     set({ game: next });
+    get().pushToast({
+      title: `Simulasi Dipercepat +${minutes >= 60 ? `${(minutes / 60).toFixed(0)} Jam` : `${minutes} Menit`}`,
+      message: 'Jadwal dan posisi kereta telah diperbarui.',
+      tone: 'info',
+    });
   },
   cheatRefillAllFuel: () => {
     const { game } = get();
@@ -1217,6 +1470,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.fuelPump();
     persistIfNeeded(next, true);
     set({ game: next });
+    get().pushToast({ title: 'Seluruh Tangki BBM Penuh (100%)', tone: 'success' });
   },
   cheatRepairAllTrains: () => {
     const { game } = get();
@@ -1225,13 +1479,64 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.repair();
     persistIfNeeded(next, true);
     set({ game: next });
+    get().pushToast({ title: 'Seluruh Armada Dipulihkan (100%)', tone: 'success' });
   },
   cheatUnlockAllNetwork: () => {
     const { game } = get();
     if (!game) return;
+    get().flashActionLoading('Membuka seluruh jaringan rel Pulau Jawa...', 450);
     const next = cheatUnlockAllNetworkAction(game);
     sfx.milestone();
     persistIfNeeded(next, true);
     set({ game: next });
+    get().pushToast({
+      title: 'Seluruh Jalur Pulau Jawa Terbuka!',
+      message: 'Semua koridor & stasiun siap dioperasikan.',
+      tone: 'success',
+    });
+  },
+  pushToast: ({ title, message, tone = 'info', durationMs }) => {
+    const id = `toast_${Date.now()}_${++toastSeq}`;
+    const ttl = durationMs ?? (tone === 'danger' ? 4800 : tone === 'warning' ? 4000 : 3400);
+    const item: ToastNotification = {
+      id,
+      title,
+      message,
+      tone,
+      createdAtMs: Date.now(),
+      durationMs: ttl,
+    };
+    set((s) => ({
+      toasts: [item, ...s.toasts].slice(0, 4),
+    }));
+    const timer = setTimeout(() => {
+      toastTimers.delete(id);
+      set((s) => ({
+        toasts: s.toasts.filter((t) => t.id !== id),
+      }));
+    }, ttl);
+    toastTimers.set(id, timer);
+  },
+  dismissToast: (id) => {
+    const timer = toastTimers.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimers.delete(id);
+    }
+    set((s) => ({
+      toasts: s.toasts.filter((t) => t.id !== id),
+    }));
+  },
+  flashActionLoading: (label, durationMs = 360) => {
+    if (actionLoadingTimer) {
+      clearTimeout(actionLoadingTimer);
+      actionLoadingTimer = null;
+    }
+    const id = `act_${Date.now()}_${++toastSeq}`;
+    set({ actionLoading: { id, label } });
+    actionLoadingTimer = setTimeout(() => {
+      actionLoadingTimer = null;
+      set((s) => (s.actionLoading?.id === id ? { actionLoading: null } : s));
+    }, durationMs);
   },
 }));

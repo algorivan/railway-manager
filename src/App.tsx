@@ -9,6 +9,7 @@ import { DepotFuelPanel } from './ui/DepotFuelPanel';
 import { FleetPanel } from './ui/FleetPanel';
 import { MissionPsoPanel } from './ui/MissionPsoPanel';
 import { NarrativeCommsBar } from './ui/NarrativeCommsBar';
+import { BootLoadingScreen, NotificationOverlay } from './ui/NotificationOverlay';
 import { OfflineReportModal } from './ui/OfflineReportModal';
 import { OnboardingModal } from './ui/OnboardingModal';
 import { OpsTickerBar } from './ui/OpsTickerBar';
@@ -53,13 +54,12 @@ export function App() {
     <div className="mobile-portrait-stage">
       <div className="game-viewport">
         {loading ? (
-          <div className="onboarding-backdrop">
-            <div style={{ fontSize: 15, fontWeight: 800, color: '#38bdf8' }}>
-              🚂 Memuat Jaringan Rel Pulau Jawa...
-            </div>
-          </div>
+          <BootLoadingScreen />
         ) : !hasGame ? (
-          <OnboardingModal />
+          <>
+            <OnboardingModal />
+            <NotificationOverlay />
+          </>
         ) : (
           <>
             <IsoWorldCanvas />
@@ -83,6 +83,7 @@ export function App() {
             {activePanel === 'cheat' && <CheatPanel />}
 
             <OfflineReportModal />
+            <NotificationOverlay />
           </>
         )}
       </div>
