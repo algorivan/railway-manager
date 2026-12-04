@@ -36,9 +36,11 @@ import {
   dismissScenarioAction,
   dismissStoryBeatAction,
   dispatchRescueUnitAction,
+  evaluateSegmentUnlock,
   executePendingTransitionNowAction,
   findShortestUnlockedPath,
   type AssignSlotSelection,
+  getCorridorBundleForSegment,
   getInterCityCorridorBundles,
   getTempoMultiplier,
   relocateRescueUnitAction,
@@ -129,6 +131,7 @@ interface GameStore {
   followTrainId: string | null;
   cameraMode: CameraMode;
   zoomCommand: { dir: 1 | -1; nonce: number } | null;
+  mapFocusCommand: { lat: number; lng: number; scale?: number; nonce: number } | null;
   mapTheme: MapTheme;
   basemapStyle: BasemapStyle;
   muted: boolean;
@@ -164,12 +167,15 @@ interface GameStore {
   openRouteBuilderFromStation: (stationId: string, idleTrainId?: string | null) => void;
   openNewRouteBuilder: (idleTrainId?: string | null) => void;
   openCorridorsPanel: () => void;
+  openRoutePanelTab: (tab: RoutePanelTab) => void;
   clearRouteDraftFromId: () => void;
   clearRouteInitialTab: () => void;
   setSelectedSegmentId: (id: string | null) => void;
   setFollowTrainId: (id: string | null) => void;
   setCameraMode: (mode: CameraMode) => void;
   requestZoom: (dir: 1 | -1) => void;
+  focusMapLocation: (lat: number, lng: number, scale?: number) => void;
+  focusMapForCorridorUnlock: (focusStationId?: string) => void;
   toggleMapTheme: () => void;
   toggleMute: () => void;
   setTimeSpeedMultiplier: (mult: number) => void;
@@ -320,6 +326,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   followTrainId: null,
   cameraMode: 'isometric',
   zoomCommand: null,
+  mapFocusCommand: null,
   mapTheme: 'light',
   basemapStyle: 'relief',
   muted: false,
@@ -636,7 +643,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const next = completeTutorialInspectAction(game);
       sfx.milestone();
       persistIfNeeded(next, true);
-      set({ selectedTrainId: id, selectedStationId: null, game: next });
+      set({ selectedTrainId: id, selectedStationId: null, selectedSegmentId: null, game: next });
       get().pushToast({
         title: 'Inspeksi Kereta Selesai! (+Rp 10 M)',
         message: 'Reputasi +4. Lanjut ke tahap Kontrak PSO.',
@@ -644,14 +651,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
       return;
     }
-    set({ selectedTrainId: id, ...(id ? { selectedStationId: null } : {}) });
+    set({ selectedTrainId: id, ...(id ? { selectedStationId: null, selectedSegmentId: null } : {}) });
   },
   setSelectedStationId: (id) => {
-    set({ selectedStationId: id, ...(id ? { selectedTrainId: null, followTrainId: null } : {}) });
+    set({
+      selectedStationId: id,
+      ...(id ? { selectedTrainId: null, selectedSegmentId: null, followTrainId: null } : {}),
+    });
   },
   openRouteBuilderFromStation: (stationId, idleTrainId = null) => {
     set({
       selectedStationId: null,
+      selectedSegmentId: null,
       routeDraftFromId: stationId,
       routeDraftIdleTrainId: idleTrainId,
       routeInitialTab: 'new',
@@ -662,6 +673,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.click();
     set({
       selectedStationId: null,
+      selectedSegmentId: null,
       routeDraftFromId: '__NEW__',
       routeDraftIdleTrainId: idleTrainId,
       routeInitialTab: 'new',
@@ -672,17 +684,95 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.click();
     set({
       selectedStationId: null,
+      selectedSegmentId: null,
       routeDraftFromId: null,
       routeDraftIdleTrainId: null,
       routeInitialTab: 'network',
       activePanel: 'routes',
     });
   },
+  openRoutePanelTab: (tab) => {
+    sfx.click();
+    set({
+      selectedStationId: null,
+      selectedSegmentId: null,
+      routeDraftFromId: null,
+      routeDraftIdleTrainId: null,
+      routeInitialTab: tab,
+      activePanel: 'routes',
+    });
+  },
   clearRouteDraftFromId: () => set({ routeDraftFromId: null, routeDraftIdleTrainId: null }),
   clearRouteInitialTab: () => set({ routeInitialTab: null }),
-  setSelectedSegmentId: (id) => set({ selectedSegmentId: id }),
+  setSelectedSegmentId: (id) =>
+    set({
+      selectedSegmentId: id,
+      ...(id ? { selectedTrainId: null, selectedStationId: null, followTrainId: null } : {}),
+    }),
   setFollowTrainId: (id) => set({ followTrainId: id }),
   requestZoom: (dir) => set({ zoomCommand: { dir, nonce: Date.now() + Math.random() } }),
+  focusMapLocation: (lat, lng, scale) =>
+    set({
+      mapFocusCommand: { lat, lng, scale, nonce: Date.now() + Math.random() },
+    }),
+  focusMapForCorridorUnlock: (focusStationId) => {
+    const { game } = get();
+    sfx.click();
+    if (!game) {
+      set({ activePanel: null });
+      return;
+    }
+    const bundles = getInterCityCorridorBundles(game);
+    // 1. Prefer locked bundle directly touching focusStationId (if provided)
+    let chosen = focusStationId
+      ? bundles.find(
+          (b) => !b.unlocked && (b.fromCityId === focusStationId || b.toCityId === focusStationId)
+        )
+      : undefined;
+    // 2. Otherwise pick the first locked corridor that is connected & unlockable now
+    if (!chosen) {
+      const locked = bundles.filter((b) => !b.unlocked);
+      chosen =
+        locked.find((b) => evaluateSegmentUnlock(game, b.id).canUnlock) ??
+        locked.find((b) => evaluateSegmentUnlock(game, b.id).isConnected) ??
+        locked[0];
+    }
+
+    if (chosen) {
+      const fromSt = game.stations[chosen.fromCityId];
+      const toSt = game.stations[chosen.toCityId];
+      const lat =
+        fromSt && toSt
+          ? (fromSt.lat + toSt.lat) * 0.5
+          : (fromSt?.lat ?? toSt?.lat ?? -7.0);
+      const lng =
+        fromSt && toSt
+          ? (fromSt.lng + toSt.lng) * 0.5
+          : (fromSt?.lng ?? toSt?.lng ?? 109.5);
+      set({
+        activePanel: null,
+        selectedTrainId: null,
+        selectedStationId: null,
+        followTrainId: null,
+        selectedSegmentId: chosen.id,
+        mapFocusCommand: { lat, lng, scale: 1.55, nonce: Date.now() + Math.random() },
+      });
+      get().pushToast({
+        title: `Koridor ${chosen.title} Disorot`,
+        message: 'Klik jalur putus-putus di peta kapan saja untuk membuka koridor baru.',
+        tone: 'info',
+        durationMs: 4200,
+      });
+      return;
+    }
+
+    set({ activePanel: null, selectedTrainId: null, selectedStationId: null });
+    get().pushToast({
+      title: 'Klik Jalur di Peta',
+      message: 'Klik garis rel di peta untuk membuka koridor terkunci atau upgrade Jalur Ganda.',
+      tone: 'info',
+    });
+  },
   setCameraMode: (mode) => {
     sfx.click();
     set({ cameraMode: mode });
@@ -760,16 +850,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
   unlockSegment: (segmentId) => {
     const { game } = get();
     if (!game) return;
+    const bundleBefore = getCorridorBundleForSegment(game, segmentId);
     const next = unlockSegmentAction(game, segmentId);
     if (next !== game) {
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
-      const segName = next.segments[segmentId]?.name ?? segmentId;
-      get().flashActionLoading(`Membuka jalur ${segName}...`, 400);
+      const label = bundleBefore?.title ?? next.segments[segmentId]?.name ?? segmentId;
+      get().flashActionLoading(`Membuka koridor ${label}...`, 420);
       get().pushToast({
-        title: 'Koridor Rel Dibuka!',
-        message: `Petak ${segName} kini siap dilintasi kereta Anda.`,
+        title: bundleBefore?.isInactive ? 'Jalur Heritage Direaktivasi!' : 'Koridor Rel Dibuka!',
+        message: `Koridor ${label} kini aktif dan siap dilintasi kereta Anda.`,
         tone: 'success',
       });
     }

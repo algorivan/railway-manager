@@ -5,6 +5,7 @@ import { useGameStore } from './store/useGameStore';
 import { ActiveTrainsRail } from './ui/ActiveTrainsRail';
 import { BottomDock } from './ui/BottomDock';
 import { CheatPanel } from './ui/CheatPanel';
+import { CorridorUnlockDrawer } from './ui/CorridorUnlockDrawer';
 import { DepotFuelPanel } from './ui/DepotFuelPanel';
 import { FleetPanel } from './ui/FleetPanel';
 import { MissionPsoPanel } from './ui/MissionPsoPanel';
@@ -69,6 +70,7 @@ export function App() {
             <ActiveTrainsRail />
             <TrainSideDrawer />
             <StationSideDrawer />
+            <CorridorUnlockDrawer />
             <NarrativeCommsBar />
             <BottomDock />
 

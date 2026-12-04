@@ -1,0 +1,113 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createNewGame,
+  evaluateSegmentUnlock,
+  getInterCityCorridorBundles,
+  unlockSegmentAction,
+  upgradeSegmentDoubleTrackAction,
+} from '../sim/engine';
+import type { CompanyProfile } from '../sim/types';
+import { useGameStore } from '../store/useGameStore';
+import { CorridorUnlockDrawer } from './CorridorUnlockDrawer';
+import { MissionPsoPanel } from './MissionPsoPanel';
+
+vi.mock('../store/useGameStore', () => ({ useGameStore: vi.fn() }));
+
+const TEST_COMPANY: CompanyProfile = {
+  name: 'PT Ekspansi Rel',
+  code: 'EKR',
+  primaryColor: '#005A9C',
+  accentColor: '#EC7D00',
+  tempoMode: 'realistic',
+  startingHub: 'west',
+  createdAtRealMs: 1_700_000_000_000,
+};
+
+function bindStore(overrides: Record<string, unknown>) {
+  const storeObj = {
+    game: null,
+    selectedSegmentId: null,
+    setSelectedSegmentId: vi.fn(),
+    unlockSegment: vi.fn(),
+    upgradeSegmentDoubleTrack: vi.fn(),
+    openRouteBuilderFromStation: vi.fn(),
+    openCorridorsPanel: vi.fn(),
+    setActivePanel: vi.fn(),
+    openRoutePanelTab: vi.fn(),
+    focusMapForCorridorUnlock: vi.fn(),
+    claimMilestone: vi.fn(),
+    acceptPsoContract: vi.fn(),
+    ...overrides,
+  };
+  vi.mocked(useGameStore).mockImplementation(
+    ((selector?: (s: Record<string, unknown>) => unknown) =>
+      selector ? selector(storeObj) : storeObj) as never
+  );
+  return storeObj;
+}
+
+describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
+  it('renders KAI Boarding-Pass drawer for locked corridor and unlocks entire bundle', () => {
+    let game = createNewGame(TEST_COMPANY);
+    game = { ...game, cash: 500_000_000_000 };
+
+    const bundles = getInterCityCorridorBundles(game);
+    const unlockable = bundles.find(
+      (b) => !b.unlocked && evaluateSegmentUnlock(game, b.id).canUnlock
+    );
+    expect(unlockable).toBeDefined();
+
+    bindStore({
+      game,
+      selectedSegmentId: unlockable!.id,
+    });
+
+    const html = renderToStaticMarkup(<CorridorUnlockDrawer />);
+    expect(html).toContain('corridor-unlock-drawer');
+    expect(html).toContain('Langkah &amp; Syarat Pembukaan Koridor');
+    expect(html).toContain(game.stations[unlockable!.fromCityId].code);
+    expect(html).toContain(game.stations[unlockable!.toCityId].code);
+    expect(html).toMatch(/Buka Koridor Sekarang|Reaktivasi Heritage/);
+
+    // Execute unlock action triggered by the drawer button
+    const updated = unlockSegmentAction(game, unlockable!.id);
+    expect(updated.segments[unlockable!.id].unlocked).toBe(true);
+    expect(updated.stations[unlockable!.toCityId].unlocked).toBe(true);
+  });
+
+  it('renders Double Track upgrade card for unlocked single-track corridor', () => {
+    let game = createNewGame(TEST_COMPANY);
+    game = { ...game, cash: 500_000_000_000 };
+
+    const unlockedSingle = Object.values(game.segments).find(
+      (seg) => seg.unlocked && !seg.isDoubleTrack && seg.doubleTrackCost > 0
+    );
+    expect(unlockedSingle).toBeDefined();
+
+    bindStore({
+      game,
+      selectedSegmentId: unlockedSingle!.id,
+    });
+
+    const html = renderToStaticMarkup(<CorridorUnlockDrawer />);
+    expect(html).toContain('KORIDOR AKTIF');
+    expect(html).toContain('Upgrade ke Jalur Ganda');
+
+    const upgraded = upgradeSegmentDoubleTrackAction(game, unlockedSingle!.id);
+    expect(upgraded.segments[unlockedSingle!.id].isDoubleTrack).toBe(true);
+  });
+
+  it('renders 100-mission guided career campaign with spotlight step-by-step coach', () => {
+    const game = createNewGame(TEST_COMPANY);
+    bindStore({ game });
+
+    const html = renderToStaticMarkup(<MissionPsoPanel initialTab="career" />);
+    expect(html).toContain('Misi Karir 100 Tingkat');
+    expect(html).toContain('0 / 100 Misi Tuntas');
+    expect(html).toContain('PANDUAN MISI AKTIF');
+    expect(html).toContain('Rakit Rangkaian Perdana');
+    expect(html).toContain('BAB 1');
+    expect(html).toContain('BAB 10');
+  });
+});

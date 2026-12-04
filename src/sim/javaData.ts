@@ -1,7 +1,5 @@
 import type {
   CarriageSpec,
-  CareerMilestone,
-  GameState,
   LocoSpec,
   PsoContract,
   Station,
@@ -13060,69 +13058,15 @@ export const INITIAL_PSO_CONTRACTS: PsoContract[] = [
   },
 ];
 
-export interface MilestoneDefinition extends Omit<CareerMilestone, 'claimed'> {
-  isComplete: (state: GameState) => boolean;
-}
-
-export const CAREER_MILESTONES: MilestoneDefinition[] = [
-  {
-    id: 'M1_FIRST_TRIPS',
-    chapter: 1,
-    title: 'Peluit Pertama',
-    description: 'Selesaikan 2 perjalanan kereta penumpang dengan OTP minimal 80%.',
-    rewardMoney: 4_000_000_000,
-    rewardRep: 6,
-    isComplete: (s) => s.totalTripsCompleted >= 2 && s.otpPercent >= 80,
-  },
-  {
-    id: 'M1_FUEL_SUPPLY',
-    chapter: 1,
-    title: 'Tangki Depo Terjaga',
-    description: 'Lakukan pembelian stok solar depo minimal 1 kali dan jaga stok > 5.000 L.',
-    rewardMoney: 3_000_000_000,
-    rewardRep: 4,
-    isComplete: (s) => s.fuelPurchasesCount >= 1 && s.fuel.currentLiters >= 5_000,
-  },
-  {
-    id: 'M2_FLEET_THREE',
-    chapter: 2,
-    title: 'Armada Berkembang',
-    description: 'Operasikan minimal 2 rangkaian kereta aktif dan rekrut total 16 kru.',
-    rewardMoney: 8_000_000_000,
-    rewardRep: 8,
-    isComplete: (s) =>
-      Object.values(s.trainsets).length >= 2 &&
-      s.staff.masinis + s.staff.kondektur + s.staff.teknisi + s.staff.stasiun >= 16,
-  },
-  {
-    id: 'M2_PSO_HERO',
-    chapter: 2,
-    title: 'Pelayan Publik Andal',
-    description: 'Selesaikan minimal 1 Kontrak Subsidi Pemerintah (PSO).',
-    rewardMoney: 10_000_000_000,
-    rewardRep: 10,
-    isComplete: (s) => Object.values(s.psoContracts).some((c) => c.completed),
-  },
-  {
-    id: 'M3_HERITAGE',
-    chapter: 3,
-    title: 'Kebangkitan Jalur Heritage',
-    description: 'Reaktivasi minimal 1 jalur nonaktif bersejarah (Garut atau Demak).',
-    rewardMoney: 12_000_000_000,
-    rewardRep: 12,
-    isComplete: (s) => s.reactivatedLinesCount >= 1,
-  },
-  {
-    id: 'M3_TRANS_JAVA',
-    chapter: 3,
-    title: 'Penguasa Lintas Jawa',
-    description: 'Buka stasiun Jakarta Gambir dan Surabaya Gubeng dengan reputasi minimal 4,0 bintang.',
-    rewardMoney: 20_000_000_000,
-    rewardRep: 15,
-    isComplete: (s) =>
-      Boolean(s.stations['GMR']?.unlocked && s.stations['SGU']?.unlocked && s.reputation >= 80),
-  },
-];
+export {
+  CAREER_CHAPTERS,
+  CAREER_MILESTONES,
+  type CareerChapterMeta,
+  type MilestoneDefinition,
+  type MissionActionTarget,
+  type MissionCategory,
+  type MissionStep,
+} from './careerMissions';
 
 export const ROUTE_COLORS = [
   '#f97316',

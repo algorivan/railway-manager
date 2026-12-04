@@ -352,7 +352,7 @@ export interface PsoContract {
 
 export interface CareerMilestone {
   id: string;
-  chapter: 1 | 2 | 3;
+  chapter: number;
   title: string;
   description: string;
   rewardMoney: number;

@@ -3,9 +3,11 @@ import { Application, Container, Graphics, Sprite, Text, TextStyle } from 'pixi.
 import { sfx } from '../audio/sfx';
 import { spatialAudio } from '../audio/spatialAmbient';
 import {
+  evaluateSegmentUnlock,
   formatMinutesHHMM,
   formatSimClock,
   formatTrainServiceLabel,
+  getCorridorBundleForSegment,
   getRescueUnitGeoPosition,
   getRouteStopStationIds,
   getTempoMultiplier,
@@ -163,6 +165,22 @@ function sampleTrainAlongSpline(
   const sampleDist = Math.max(0, Math.min(arc.totalLen, clampedHeadArc - offsetBehindWorld * fitScale));
   const pt = sampleOrderedRouteArc(arc, sampleDist);
   return { ...pt, fitScale };
+}
+
+function distPointToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
 export function IsoWorldCanvas() {
@@ -403,7 +421,7 @@ export function IsoWorldCanvas() {
 
         for (const st of Object.values(curGame.stations)) {
           const sp = geoToIso(st.lat, st.lng);
-          if (Math.hypot(wp.x - sp.x, wp.y - sp.y) < 28 / Math.max(0.3, camera.scale)) {
+          if (Math.hypot(wp.x - sp.x, wp.y - sp.y) < 24 / Math.max(0.3, camera.scale)) {
             sfx.click();
             store.setSelectedStationId(st.id);
             camera.targetX = sp.x;
@@ -412,8 +430,39 @@ export function IsoWorldCanvas() {
           }
         }
 
+        // Click-on-map Corridor / Track Segment selection (supports unlocking locked corridors directly on map!)
+        const segHitRadius = 22 / Math.max(0.35, camera.scale);
+        let bestSegId: string | null = null;
+        let bestSegScore = Infinity;
+        for (const seg of Object.values(curGame.segments)) {
+          const pts = getSegmentPolyline(curGame, seg).points;
+          if (pts.length < 2) continue;
+          let minD = Infinity;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const d = distPointToSegment(wp.x, wp.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
+            if (d < minD) minD = d;
+          }
+          if (minD <= segHitRadius) {
+            // Slightly prefer locked corridors at junctions so players easily tap locked tracks to expand
+            const weighted = minD * (seg.unlocked ? 1.0 : 0.84);
+            if (weighted < bestSegScore) {
+              bestSegScore = weighted;
+              bestSegId = seg.id;
+            }
+          }
+        }
+
+        if (bestSegId) {
+          sfx.click();
+          store.setSelectedSegmentId(bestSegId);
+          camera.targetX = wp.x;
+          camera.targetY = wp.y;
+          return;
+        }
+
         if (store.selectedTrainId) store.setSelectedTrainId(null);
         if (store.selectedStationId) store.setSelectedStationId(null);
+        if (store.selectedSegmentId) store.setSelectedSegmentId(null);
       };
 
       const MIN_ZOOM = 0.35;
@@ -457,6 +506,7 @@ export function IsoWorldCanvas() {
 
       let prevCameraMode = useGameStore.getState().cameraMode;
       let prevZoomNonce = useGameStore.getState().zoomCommand?.nonce ?? 0;
+      let prevFocusNonce = useGameStore.getState().mapFocusCommand?.nonce ?? 0;
       const unsubMode = useGameStore.subscribe((s) => {
         if (s.mapTheme !== currentTheme) {
           currentTheme = s.mapTheme;
@@ -482,6 +532,20 @@ export function IsoWorldCanvas() {
           if (s.cameraMode !== nextMode) {
             prevCameraMode = nextMode;
             useGameStore.setState({ cameraMode: nextMode });
+          }
+        }
+        if (s.mapFocusCommand && s.mapFocusCommand.nonce !== prevFocusNonce) {
+          prevFocusNonce = s.mapFocusCommand.nonce;
+          const targetPt = geoToIso(s.mapFocusCommand.lat, s.mapFocusCommand.lng);
+          camera.targetX = targetPt.x;
+          camera.targetY = targetPt.y;
+          if (s.mapFocusCommand.scale) {
+            camera.targetScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, s.mapFocusCommand.scale));
+            const nextMode = camera.targetScale < 0.72 ? 'strategic' : 'isometric';
+            if (s.cameraMode !== nextMode) {
+              prevCameraMode = nextMode;
+              useGameStore.setState({ cameraMode: nextMode });
+            }
           }
         }
       });
@@ -652,7 +716,8 @@ export function IsoWorldCanvas() {
         const routeSig = Object.values(curGame.routes)
           .map((r) => `${r.id}:${r.active ? 1 : 0}`)
           .join(',');
-        const trackDirtyKey = `${Math.round(railWorldScale * 18)}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${routeSig}`;
+        const selectedSegId = store.selectedSegmentId;
+        const trackDirtyKey = `${Math.round(railWorldScale * 18)}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${routeSig}_${selectedSegId ?? ''}`;
 
         if (trackDirtyKey !== lastTrackDirtyKey) {
           lastTrackDirtyKey = trackDirtyKey;
@@ -661,21 +726,59 @@ export function IsoWorldCanvas() {
           const singleGaugeW = 3.2 * railWorldScale;
           const lockedDashW = 2.0 * railWorldScale;
 
+          // Resolve frontier locked corridors (connected to an unlocked station) so players spot clickable expansion lines!
+          const frontierLockedSegIds = new Set<string>();
+          const canUnlockNowSegIds = new Set<string>();
+          const visitedLocked = new Set<string>();
+          for (const seg of Object.values(curGame.segments)) {
+            if (seg.unlocked || visitedLocked.has(seg.id)) continue;
+            const bundle = getCorridorBundleForSegment(curGame, seg.id);
+            if (!bundle) continue;
+            for (const sid of bundle.segmentIds) visitedLocked.add(sid);
+            const ev = evaluateSegmentUnlock(curGame, bundle.id);
+            if (ev.isConnected) {
+              for (const sid of bundle.segmentIds) {
+                frontierLockedSegIds.add(sid);
+                if (ev.canUnlock) canUnlockNowSegIds.add(sid);
+              }
+            }
+          }
+
           for (const seg of Object.values(curGame.segments)) {
             const poly = getSegmentPolyline(curGame, seg);
             const pts = poly.points;
             if (pts.length < 2) continue;
 
             if (!seg.unlocked) {
-              const color = seg.isInactive ? 0xd97706 : 0x64748b;
+              const isFrontier = frontierLockedSegIds.has(seg.id);
+              const isReadyNow = canUnlockNowSegIds.has(seg.id);
+              const color = seg.isInactive
+                ? 0xd97706
+                : isReadyNow
+                  ? 0xec7d00
+                  : isFrontier
+                    ? 0x005a9c
+                    : 0x64748b;
+              const dashWidth = isReadyNow
+                ? lockedDashW * 1.45
+                : isFrontier
+                  ? lockedDashW * 1.2
+                  : lockedDashW;
+              const dashAlpha = seg.isInactive
+                ? 0.84
+                : isReadyNow
+                  ? 0.88
+                  : isFrontier
+                    ? 0.68
+                    : 0.42;
               for (let i = 0; i < pts.length - 1; i += 2) {
                 tracksLayer
                   .moveTo(pts[i].x, pts[i].y)
                   .lineTo(pts[i + 1].x, pts[i + 1].y)
                   .stroke({
                     color,
-                    width: lockedDashW,
-                    alpha: seg.isInactive ? 0.78 : 0.45,
+                    width: dashWidth,
+                    alpha: dashAlpha,
                     cap: 'round',
                   });
               }
@@ -742,6 +845,41 @@ export function IsoWorldCanvas() {
                 color: col,
                 width: 9.0 * railWorldScale,
                 alpha: isStrategic ? 0.4 : 0.2,
+                cap: 'round',
+                join: 'round',
+              });
+            }
+          }
+
+          // Highlight the currently clicked / selected inter-city corridor bundle in KAI Orange / KAI Ocean Blue!
+          if (selectedSegId && curGame.segments[selectedSegId]) {
+            const bundle = getCorridorBundleForSegment(curGame, selectedSegId);
+            const hlIds = bundle ? bundle.segmentIds : [selectedSegId];
+            const isLockedBundle = bundle ? !bundle.unlocked : !curGame.segments[selectedSegId].unlocked;
+            const glowColor = isLockedBundle ? 0xec7d00 : 0x005a9c;
+            const coreColor = isLockedBundle ? 0xfff7ed : 0xdbeafe;
+
+            for (const sid of hlIds) {
+              const seg = curGame.segments[sid];
+              if (!seg) continue;
+              const pts = getSegmentPolyline(curGame, seg).points;
+              if (pts.length < 2) continue;
+              tracksLayer.moveTo(pts[0].x, pts[0].y);
+              for (let i = 1; i < pts.length; i++) tracksLayer.lineTo(pts[i].x, pts[i].y);
+              tracksLayer.stroke({
+                color: glowColor,
+                width: 11.5 * railWorldScale,
+                alpha: 0.46,
+                cap: 'round',
+                join: 'round',
+              });
+
+              tracksLayer.moveTo(pts[0].x, pts[0].y);
+              for (let i = 1; i < pts.length; i++) tracksLayer.lineTo(pts[i].x, pts[i].y);
+              tracksLayer.stroke({
+                color: coreColor,
+                width: 3.4 * railWorldScale,
+                alpha: 0.94,
                 cap: 'round',
                 join: 'round',
               });
