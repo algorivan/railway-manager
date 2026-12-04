@@ -62,9 +62,13 @@ export function getCarriageTexture(): Texture {
 }
 
 export function getUnitTint(specId: string, livery: LiveryStyle, isNight: boolean): number {
-  if (specId === 'P_POWER') return isNight ? 0x94a3b8 : 0xb8c4d0;
-  if (specId === 'K1_LUXURY') return isNight ? 0xfde68a : 0xfffbeb;
-  if (specId === 'M1_DINING') return isNight ? 0xfed7aa : 0xfff1f2;
+  if (specId === 'P_POWER') return isNight ? 0x64748b : 0x94a3b8;
+  if (specId === 'MP_DINING_POWER') return isNight ? 0xd97706 : 0xfed7aa;
+  if (specId === 'K1_LUXURY') return isNight ? 0xb45309 : 0xd6c3a5;
+  if (specId === 'M1_DINING') return isNight ? 0xfca5a5 : 0xfde6d8;
+  if (specId === 'K1_EXEC') return isNight ? 0xcbd5e1 : 0xe2ecfa;
+  if (specId === 'K3_NEWGEN') return isNight ? 0xbae6fd : 0xf1f5f9;
+  if (specId === 'K3_PREM') return isNight ? 0x99f6e4 : 0xe6f4f1;
   if (livery === 'vintage') return isNight ? 0xe7d8b1 : 0xfef3c7;
   if (livery === 'stainless') return isNight ? 0xcbd5e1 : 0xf1f5f9;
   return isNight ? 0xe2e8f0 : 0xffffff;

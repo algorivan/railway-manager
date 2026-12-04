@@ -712,7 +712,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 14_000_000_000,
     rewardRep: 6,
     actionTarget: { kind: 'panel', panel: 'fleet', label: 'Lengkapi K1 & M1' },
-    getMetricText: (s) => `${carriageSpecCount(s, ['K1_EXEC'])}/2 K1 · ${carriageSpecCount(s, ['M1_DINING'])}/1 M1`,
+    getMetricText: (s) => `${carriageSpecCount(s, ['K1_EXEC'])}/2 K1 · ${carriageSpecCount(s, ['M1_DINING', 'MP_DINING_POWER'])}/1 M1/MP1`,
     steps: [
       {
         id: 's1',
@@ -721,8 +721,8 @@ const RAW_MISSIONS: RawMissionSpec[] = [
       },
       {
         id: 's2',
-        label: 'Pasang minimal 1 Kereta Makan / Restorasi (M1)',
-        isDone: (s) => carriageSpecCount(s, ['M1_DINING']) >= 1,
+        label: 'Pasang minimal 1 Kereta Makan (M1) atau Campuran (MP1)',
+        isDone: (s) => carriageSpecCount(s, ['M1_DINING', 'MP_DINING_POWER']) >= 1,
       },
     ],
   },

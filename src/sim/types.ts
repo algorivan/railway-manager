@@ -3,7 +3,13 @@ export type LiveryStyle = 'modern' | 'stainless' | 'vintage';
 export type StartingHub = 'west' | 'east';
 export type TerrainType = 'urban' | 'coastal' | 'highland' | 'valley';
 export type StationClass = 'besar' | 'menengah' | 'kecil';
-export type CarriageRole = 'economy' | 'executive' | 'luxury' | 'dining' | 'power';
+export type CarriageRole = 'economy' | 'executive' | 'luxury' | 'dining' | 'power' | 'dining_power';
+export type SteelFinishKind =
+  | 'painted_steel'
+  | 'brushed_stainless'
+  | 'satin_stainless'
+  | 'anodized_titanium'
+  | 'galvanized_steel';
 export type AdvisorId = 'wibowo' | 'hendra' | 'rania';
 
 /**
@@ -126,6 +132,12 @@ export interface CarriageSpec {
   extraFuelPerKmL: number;
   purchasePrice: number;
   description: string;
+  /** Exterior metal finish type (mild painted steel, brushed stainless, satin stainless, anodized titanium, galvanized) */
+  materialFinish?: SteelFinishKind;
+  /** Short human-readable finish label shown in fleet catalog */
+  materialLabel?: string;
+  /** Distinct color stripe / livery motif label */
+  motifLabel?: string;
 }
 
 export interface ConsistMetrics {

@@ -9261,7 +9261,10 @@ export function buildScenarioEvalContext(state: GameState): ScenarioEvalContext 
     state.staff.stasiun < req.stasiun;
 
   const hasDiningCar = trains.some((t) =>
-    t.carriageSpecIds.some((cid) => CARRIAGE_CATALOG[cid]?.role === 'dining')
+    t.carriageSpecIds.some((cid) => {
+      const role = CARRIAGE_CATALOG[cid]?.role;
+      return role === 'dining' || role === 'dining_power';
+    })
   );
   const hasLuxuryOrExecCar = trains.some((t) =>
     t.carriageSpecIds.some(

@@ -48,9 +48,9 @@ import {
 } from './trainAssignDraft';
 
 const LIVERY_OPTIONS: Array<{ id: LiveryStyle; label: string }> = [
-  { id: 'modern', label: 'Nusantara Modern (Putih–Oranye–Biru)' },
-  { id: 'stainless', label: 'Stainless Steel (Perak–Biru)' },
-  { id: 'vintage', label: 'Heritage Klasik (Krem–Biru–Oranye)' },
+  { id: 'modern', label: 'Nusantara Studio (Finishing Pabrik & Motif Kelas)' },
+  { id: 'stainless', label: 'Brushed Stainless Steel (Kilap Logam Dingin)' },
+  { id: 'vintage', label: 'Heritage Klasik (Finishing Baja Hangat)' },
 ];
 
 export function FleetPanel() {
@@ -133,10 +133,12 @@ export function FleetPanel() {
 
   // Guided Tutorial Step 2 Order (NO preset): CC203 + 5 K3 + 2 K1 + 1 M1 + 1 P
   const isStep2Guided = game.tutorialStep === 2;
-  const tut2K3Count = carriages.filter((c) => c === 'K3_STD' || c === 'K3_NEWGEN').length;
+  const tut2K3Count = carriages.filter(
+    (c) => c === 'K3_STD' || c === 'K3_PREM' || c === 'K3_NEWGEN'
+  ).length;
   const tut2K1Count = carriages.filter((c) => c === 'K1_EXEC').length;
-  const tut2M1Count = carriages.filter((c) => c === 'M1_DINING').length;
-  const tut2PCount = carriages.filter((c) => c === 'P_POWER').length;
+  const tut2M1Count = carriages.filter((c) => c === 'M1_DINING' || c === 'MP_DINING_POWER').length;
+  const tut2PCount = carriages.filter((c) => c === 'P_POWER' || c === 'MP_DINING_POWER').length;
   const tut2LocoOk = locoId === 'CC203';
   const tut2OrderReady =
     tut2LocoOk && tut2K3Count >= 5 && tut2K1Count >= 2 && tut2M1Count >= 1 && tut2PCount >= 1;
@@ -1653,7 +1655,14 @@ export function FleetPanel() {
                                 </span>
                               </div>
                               <div style={{ fontSize: 10, color: 'var(--muted)' }}>
-                                {cSpec.seats > 0 ? `${cSpec.seats} kursi` : cSpec.role === 'power' ? '+380 kW AC' : 'Kereta Makan'} • {cSpec.weightTons} ton
+                                {cSpec.seats > 0
+                                  ? `${cSpec.seats} kursi`
+                                  : cSpec.role === 'dining_power'
+                                    ? `+${cSpec.powerKw} kW AC + Restorasi`
+                                    : cSpec.role === 'power'
+                                      ? `+${cSpec.powerKw} kW AC`
+                                      : 'Kereta Makan'}{' '}
+                                • {cSpec.weightTons} ton
                               </div>
                             </div>
                           </div>
@@ -1997,10 +2006,13 @@ export function FleetPanel() {
                     const countInConsist = carriages.filter((id) => id === c.id).length;
                     const invQty = inv.carriages[c.id] ?? 0;
                     const isRedBoxCoach =
-                      (tut2NextTarget === 'k3' && (c.id === 'K3_STD' || c.id === 'K3_NEWGEN')) ||
+                      (tut2NextTarget === 'k3' &&
+                        (c.id === 'K3_STD' || c.id === 'K3_PREM' || c.id === 'K3_NEWGEN')) ||
                       (tut2NextTarget === 'k1' && c.id === 'K1_EXEC') ||
-                      (tut2NextTarget === 'm1' && c.id === 'M1_DINING') ||
-                      (tut2NextTarget === 'p' && c.id === 'P_POWER');
+                      (tut2NextTarget === 'm1' &&
+                        (c.id === 'M1_DINING' || c.id === 'MP_DINING_POWER')) ||
+                      (tut2NextTarget === 'p' &&
+                        (c.id === 'P_POWER' || c.id === 'MP_DINING_POWER'));
                     return (
                       <button
                         key={c.id}
@@ -2040,10 +2052,51 @@ export function FleetPanel() {
                         <div style={{ fontSize: 9.5, fontWeight: 600, color: 'var(--muted)', textAlign: 'left' }}>
                           {c.seats > 0
                             ? `${c.seats} kursi • Nyaman ${c.comfort}`
-                            : c.role === 'power'
-                              ? '+380 kW AC • 44t'
-                              : 'Restorasi F&B +Nyaman'}
+                            : c.role === 'dining_power'
+                              ? `+${c.powerKw} kW AC • Restorasi F&B`
+                              : c.role === 'power'
+                                ? `+${c.powerKw} kW AC • ${c.weightTons}t`
+                                : 'Restorasi F&B +Nyaman'}
                         </div>
+                        {c.materialLabel && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              gap: 4,
+                              width: '100%',
+                              marginTop: 2,
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: 8.5,
+                                fontWeight: 800,
+                                padding: '1.5px 6px',
+                                borderRadius: 999,
+                                background: 'var(--surface-alt)',
+                                color: 'var(--cobalt)',
+                                border: '1px solid var(--rule-soft)',
+                              }}
+                            >
+                              {c.materialLabel}
+                            </span>
+                            {c.motifLabel && (
+                              <span
+                                style={{
+                                  fontSize: 8.5,
+                                  fontWeight: 700,
+                                  padding: '1.5px 6px',
+                                  borderRadius: 999,
+                                  background: 'var(--kai-orange-soft)',
+                                  color: '#b45309',
+                                }}
+                              >
+                                {c.motifLabel}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </button>
                     );
                   })}

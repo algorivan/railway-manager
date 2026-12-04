@@ -112,6 +112,10 @@ export function evaluateContractConsistOrder(
     else if (spec.role === 'luxury') luxCount++;
     else if (spec.role === 'dining') hasDining = true;
     else if (spec.role === 'power') hasPower = true;
+    else if (spec.role === 'dining_power') {
+      hasDining = true;
+      hasPower = true;
+    }
   }
 
   if (order.allowedLocoIds && order.allowedLocoIds.length > 0) {
@@ -198,6 +202,9 @@ export function computeConsistMetrics(
       hasDining = true;
     } else if (spec.role === 'power') {
       hasPowerCar = true;
+    } else if (spec.role === 'dining_power') {
+      hasDining = true;
+      hasPowerCar = true;
     }
   }
 
@@ -218,7 +225,7 @@ export function computeConsistMetrics(
     warnings.push(`Panjang rangkaian (${Math.round(totalLengthM)}m) melebihi peron (${minPlatformLengthM}m).`);
   }
   if (netPowerKw < 0) {
-    warnings.push('Daya listrik AC kurang! Tambahkan 1 Kereta Pembangkit (P).');
+    warnings.push('Daya listrik AC kurang! Tambahkan Kereta Pembangkit (P) atau Campuran (MP1).');
   }
   if (totalSeats === 0) {
     warnings.push('Tambahkan minimal 1 kereta penumpang.');

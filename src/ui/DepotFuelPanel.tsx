@@ -609,7 +609,14 @@ export function DepotFuelPanel() {
                                 </span>
                               </div>
                               <div style={{ fontSize: 10, color: 'var(--muted)' }}>
-                                {spec.seats > 0 ? `${spec.seats} kursi` : spec.role === 'power' ? '+380 kW AC' : 'Kereta Makan'} • {spec.weightTons}t
+                                {spec.seats > 0
+                                  ? `${spec.seats} kursi`
+                                  : spec.role === 'dining_power'
+                                    ? `+${spec.powerKw} kW AC + Restorasi`
+                                    : spec.role === 'power'
+                                      ? `+${spec.powerKw} kW AC`
+                                      : 'Kereta Makan'}{' '}
+                                • {spec.weightTons}t
                               </div>
                             </div>
                           </div>
