@@ -98,16 +98,17 @@ describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
     expect(upgraded.segments[unlockedSingle!.id].isDoubleTrack).toBe(true);
   });
 
-  it('renders 100-mission guided career campaign with spotlight step-by-step coach', () => {
+  it('renders only the current active mission queue (max 4) and keeps future missions locked', () => {
     const game = createNewGame(TEST_COMPANY);
     bindStore({ game });
 
     const html = renderToStaticMarkup(<MissionPsoPanel initialTab="career" />);
-    expect(html).toContain('Misi Karir 100 Tingkat');
-    expect(html).toContain('0 / 100 Misi Tuntas');
-    expect(html).toContain('PANDUAN MISI AKTIF');
+    expect(html).toContain('0 / 100 Tuntas');
+    expect(html).toContain('MISI UTAMA · #1');
     expect(html).toContain('Rakit Rangkaian Perdana');
-    expect(html).toContain('BAB 1');
-    expect(html).toContain('BAB 10');
+    expect(html).toContain('96 misi lanjutan terbuka otomatis');
+    // Best-practice: never spoil/flood future chapter missions upfront!
+    expect(html).not.toContain('Maharaja Rel Nusantara');
+    expect(html).not.toContain('BAB 10');
   });
 });

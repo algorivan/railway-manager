@@ -232,11 +232,11 @@ export function CorridorUnlockDrawer() {
                 <Circle size={14} color="var(--muted)" />
               )}
               <div className="cud-check-text">
-                <strong>Koneksi ke jaringan aktif</strong>
+                <strong>Koneksi jaringan</strong>
                 <small>
                   {evalUnlock.isConnected
-                    ? 'Tersambung dengan stasiun yang sudah terbuka'
-                    : 'Buka koridor yang menempel ke jalur aktif terlebih dahulu'}
+                    ? 'Tersambung ke jalur aktif'
+                    : 'Buka koridor penghubung dulu'}
                 </small>
               </div>
             </div>
@@ -336,8 +336,7 @@ export function CorridorUnlockDrawer() {
                 <span className="mono">{formatRupiahCompact(nextUpgradeSeg.doubleTrackCost)}</span>
               </div>
               <p>
-                Petak <strong>{nextUpgradeSeg.name}</strong> masih jalur tunggal. Upgrade ke jalur ganda
-                menghilangkan antrean persilangan & menambah batas kecepatan +10 km/j.
+                Petak <strong>{nextUpgradeSeg.name}</strong> · bebas antrean silang &amp; +10 km/j.
               </p>
               <button
                 type="button"

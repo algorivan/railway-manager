@@ -203,11 +203,16 @@ export function IsoWorldCanvas() {
     };
 
     const smokeParticles: SmokeParticle[] = [];
+    const activePointers = new Map<number, { x: number; y: number }>();
     let isDragging = false;
+    let dragPointerId: number | null = null;
+    let isPinching = false;
     let dragStartX = 0;
     let dragStartY = 0;
     let dragMoved = false;
     let lastPinchDist = 0;
+    let lastPinchMidX = 0;
+    let lastPinchMidY = 0;
 
     const initialGame = useGameStore.getState().game;
     if (initialGame) {
@@ -300,16 +305,108 @@ export function IsoWorldCanvas() {
         y: (sy - app.screen.height / 2) / camera.scale + camera.y,
       });
 
+      const MIN_ZOOM = 0.35;
+      const MAX_ZOOM = 18.0;
+
+      let prevCameraMode = useGameStore.getState().cameraMode;
+      let prevZoomNonce = useGameStore.getState().zoomCommand?.nonce ?? 0;
+      let prevFocusNonce = useGameStore.getState().mapFocusCommand?.nonce ?? 0;
+
+      const syncCameraModeSilently = (scale: number) => {
+        const nextMode = scale < 0.72 ? 'strategic' : 'isometric';
+        if (useGameStore.getState().cameraMode !== nextMode) {
+          prevCameraMode = nextMode;
+          useGameStore.setState({ cameraMode: nextMode });
+        }
+      };
+
+      const clampTargetCamera = (x: number, y: number) => {
+        camera.targetX = Math.max(120, Math.min(WORLD_WIDTH - 120, x));
+        camera.targetY = Math.max(120, Math.min(WORLD_HEIGHT - 120, y));
+      };
+
+      const getPinchMetrics = () => {
+        const pts = Array.from(activePointers.values());
+        const p1 = pts[0];
+        const p2 = pts[1];
+        return {
+          dist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
+          midX: (p1.x + p2.x) * 0.5,
+          midY: (p1.y + p2.y) * 0.5,
+        };
+      };
+
       const onPointerDown = (e: PointerEvent) => {
         sfx.unlockAndPreload();
-        isDragging = true;
-        dragMoved = false;
-        dragStartX = e.clientX;
-        dragStartY = e.clientY;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        try {
+          app.canvas.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore browsers that reject capture on synthetic events
+        }
+
+        if (activePointers.size === 1) {
+          isDragging = true;
+          dragPointerId = e.pointerId;
+          isPinching = false;
+          dragMoved = false;
+          dragStartX = e.clientX;
+          dragStartY = e.clientY;
+        } else if (activePointers.size >= 2) {
+          // Immediately switch to multi-touch pinch-to-zoom — NEVER pan with individual fingers!
+          isDragging = false;
+          dragPointerId = null;
+          isPinching = true;
+          dragMoved = true;
+          if (useGameStore.getState().followTrainId) {
+            useGameStore.getState().setFollowTrainId(null);
+          }
+          const m = getPinchMetrics();
+          lastPinchDist = m.dist;
+          lastPinchMidX = m.midX;
+          lastPinchMidY = m.midY;
+        }
       };
 
       const onPointerMove = (e: PointerEvent) => {
-        if (!isDragging) return;
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        // Two-finger pinch-to-zoom anchored cleanly on the midpoint between fingers
+        if (activePointers.size >= 2) {
+          isDragging = false;
+          dragPointerId = null;
+          isPinching = true;
+          dragMoved = true;
+
+          const { dist, midX, midY } = getPinchMetrics();
+          if (lastPinchDist > 8 && dist > 8) {
+            const ratio = Math.max(0.5, Math.min(2.0, dist / lastPinchDist));
+            const oldScale = camera.targetScale;
+            const newScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, oldScale * ratio));
+            const rect = app.canvas.getBoundingClientRect();
+            const prevSx = lastPinchMidX - rect.left;
+            const prevSy = lastPinchMidY - rect.top;
+            const curSx = midX - rect.left;
+            const curSy = midY - rect.top;
+
+            // Keep the world coordinate under the user's fingers anchored during pinch zoom
+            const worldAtPrevMidX = (prevSx - app.screen.width / 2) / oldScale + camera.targetX;
+            const worldAtPrevMidY = (prevSy - app.screen.height / 2) / oldScale + camera.targetY;
+            camera.targetScale = newScale;
+            clampTargetCamera(
+              worldAtPrevMidX - (curSx - app.screen.width / 2) / newScale,
+              worldAtPrevMidY - (curSy - app.screen.height / 2) / newScale
+            );
+            syncCameraModeSilently(newScale);
+          }
+          lastPinchDist = dist;
+          lastPinchMidX = midX;
+          lastPinchMidY = midY;
+          return;
+        }
+
+        if (!isDragging || isPinching || e.pointerId !== dragPointerId) return;
         const dx = e.clientX - dragStartX;
         const dy = e.clientY - dragStartY;
         if (Math.hypot(dx, dy) > 6) dragMoved = true;
@@ -320,14 +417,52 @@ export function IsoWorldCanvas() {
           useGameStore.getState().setFollowTrainId(null);
         }
 
-        camera.targetX = Math.max(120, Math.min(WORLD_WIDTH - 120, camera.targetX - dx / camera.scale));
-        camera.targetY = Math.max(120, Math.min(WORLD_HEIGHT - 120, camera.targetY - dy / camera.scale));
+        clampTargetCamera(
+          camera.targetX - dx / camera.scale,
+          camera.targetY - dy / camera.scale
+        );
       };
 
       const onPointerUp = (e: PointerEvent) => {
-        if (!isDragging) return;
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.delete(e.pointerId);
+        try {
+          if (app.canvas.hasPointerCapture(e.pointerId)) {
+            app.canvas.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Ignore
+        }
+
+        // Still 2+ fingers touching -> keep pinching seamlessly
+        if (activePointers.size >= 2) {
+          const m = getPinchMetrics();
+          lastPinchDist = m.dist;
+          lastPinchMidX = m.midX;
+          lastPinchMidY = m.midY;
+          return;
+        }
+
+        // Dropped from 2 fingers to 1 finger -> re-anchor single-finger pan WITHOUT jump or click
+        if (activePointers.size === 1) {
+          const [remId, remPos] = Array.from(activePointers.entries())[0];
+          isPinching = false;
+          isDragging = true;
+          dragPointerId = remId;
+          dragStartX = remPos.x;
+          dragStartY = remPos.y;
+          dragMoved = true;
+          lastPinchDist = 0;
+          return;
+        }
+
+        // All fingers lifted
+        const wasDraggingOrPinching = dragMoved || isPinching || e.type === 'pointercancel';
         isDragging = false;
-        if (dragMoved) return;
+        isPinching = false;
+        dragPointerId = null;
+        lastPinchDist = 0;
+        if (wasDraggingOrPinching) return;
 
         const rect = app.canvas.getBoundingClientRect();
         const wp = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
@@ -465,48 +600,39 @@ export function IsoWorldCanvas() {
         if (store.selectedSegmentId) store.setSelectedSegmentId(null);
       };
 
-      const MIN_ZOOM = 0.35;
-      const MAX_ZOOM = 18.0;
-
       const onWheel = (e: WheelEvent) => {
         e.preventDefault();
         const zoomFactor = e.deltaY < 0 ? 1.16 : 0.86;
-        camera.targetScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.targetScale * zoomFactor));
-        const nextMode = camera.targetScale < 0.72 ? 'strategic' : 'isometric';
-        if (useGameStore.getState().cameraMode !== nextMode) {
-          useGameStore.setState({ cameraMode: nextMode });
-        }
+        const oldScale = camera.targetScale;
+        const newScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, oldScale * zoomFactor));
+        const rect = app.canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const worldAtCursorX = (sx - app.screen.width / 2) / oldScale + camera.targetX;
+        const worldAtCursorY = (sy - app.screen.height / 2) / oldScale + camera.targetY;
+        camera.targetScale = newScale;
+        clampTargetCamera(
+          worldAtCursorX - (sx - app.screen.width / 2) / newScale,
+          worldAtCursorY - (sy - app.screen.height / 2) / newScale
+        );
+        syncCameraModeSilently(newScale);
       };
 
-      const onTouchMove = (e: TouchEvent) => {
-        if (e.touches.length === 2) {
-          isDragging = false;
-          const dist = Math.hypot(
-            e.touches[0].clientX - e.touches[1].clientX,
-            e.touches[0].clientY - e.touches[1].clientY
-          );
-          if (lastPinchDist > 0) {
-            const ratio = dist / lastPinchDist;
-            camera.targetScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.targetScale * ratio));
-          }
-          lastPinchDist = dist;
+      // Prevent Safari/mobile browser native page pinch-zoom/scroll on multi-touch over map canvas
+      const onTouchPreventDefault = (e: TouchEvent) => {
+        if (e.touches.length >= 2) {
+          e.preventDefault();
         }
-      };
-
-      const onTouchEnd = () => {
-        lastPinchDist = 0;
       };
 
       app.canvas.addEventListener('pointerdown', onPointerDown);
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
       app.canvas.addEventListener('wheel', onWheel, { passive: false });
-      app.canvas.addEventListener('touchmove', onTouchMove, { passive: true });
-      app.canvas.addEventListener('touchend', onTouchEnd);
+      app.canvas.addEventListener('touchstart', onTouchPreventDefault, { passive: false });
+      app.canvas.addEventListener('touchmove', onTouchPreventDefault, { passive: false });
 
-      let prevCameraMode = useGameStore.getState().cameraMode;
-      let prevZoomNonce = useGameStore.getState().zoomCommand?.nonce ?? 0;
-      let prevFocusNonce = useGameStore.getState().mapFocusCommand?.nonce ?? 0;
       const unsubMode = useGameStore.subscribe((s) => {
         if (s.mapTheme !== currentTheme) {
           currentTheme = s.mapTheme;
@@ -1510,9 +1636,10 @@ export function IsoWorldCanvas() {
         app.canvas.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
         app.canvas.removeEventListener('wheel', onWheel);
-        app.canvas.removeEventListener('touchmove', onTouchMove);
-        app.canvas.removeEventListener('touchend', onTouchEnd);
+        app.canvas.removeEventListener('touchstart', onTouchPreventDefault);
+        app.canvas.removeEventListener('touchmove', onTouchPreventDefault);
       };
     };
 
