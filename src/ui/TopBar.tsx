@@ -1,4 +1,4 @@
-import { Bell, Fuel, Moon, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet, Zap } from 'lucide-react';
+import { Bell, Fuel, Moon, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet } from 'lucide-react';
 import { formatSimClock, getTempoMultiplier } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -23,71 +23,120 @@ export function TopBar() {
   const isLowFuel = fuelPct <= 20;
   const stars = (game.reputation / 20).toFixed(1);
   const alertCount = game.newsLog.filter((n) => n.severity === 'alert').length;
+  const isPhoneActive =
+    Boolean(game.activeScenarioId) ||
+    (game.tutorialStep !== 'done' && !dialogueMinimized) ||
+    Boolean(postTutorialDialogueSceneId);
 
   const TimeIcon = hour >= 19 || hour < 5 ? Moon : hour >= 17 || hour < 7 ? Sunrise : Sun;
 
   return (
     <header className="hud-topbar">
-      <div className="hud-top-row">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-          <div className="company-crest" style={{ background: game.company.accentColor }}>
-            {game.company.code}
-          </div>
-          <span
-            className="company-title"
-            style={{
-              fontWeight: 800,
-              fontSize: 13.5,
-              color: '#ffffff',
-              textTransform: 'uppercase',
-              letterSpacing: 0.4,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: 185,
-            }}
-          >
-            {game.company.name}
-          </span>
+      {/* Zone 1: Brand Identity */}
+      <div className="topbar-brand">
+        <div className="company-crest" style={{ background: game.company.accentColor }}>
+          {game.company.code}
         </div>
+        <span className="company-title">{game.company.name}</span>
+      </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <button
-            type="button"
-            className="hud-pill compact clickable"
-            onClick={() => setActivePanel('cheat')}
-            title="Atur Kecepatan Waktu & Menu Cheat"
+      {/* Zone 2: Homogeneous 3-Segment Telemetry Capsule */}
+      <div className="topbar-kpi-strip" role="group" aria-label="Ringkasan Operasi">
+        <button
+          type="button"
+          className="topbar-kpi-cell"
+          onClick={() => setActivePanel('staff')}
+          title="Kas & Laporan Keuangan"
+        >
+          <Wallet size={13} color={game.cash < 0 ? 'var(--vermilion)' : 'var(--emerald)'} />
+          <span
+            className="mono topbar-kpi-val"
+            style={{ color: game.cash < 0 ? 'var(--vermilion)' : 'var(--emerald)' }}
           >
-            <TimeIcon size={12} color="var(--cobalt)" />
-            <span className="mono" style={{ fontSize: 11.5 }}>
-              H{day} {hhmm}
-            </span>
-            <span
-              className={`tempo-badge ${game.company.tempoMode === 'realistic' ? 'realistic' : ''}`}
-              style={
-                timeSpeedMultiplier === 0
-                  ? { background: 'var(--vermilion)', color: '#fff' }
-                  : timeSpeedMultiplier > 1
-                    ? { background: 'var(--amber)', color: '#fff' }
-                    : undefined
-              }
-            >
-              {timeSpeedMultiplier === 0 ? '⏸' : `${effectiveTempo}×`}
-            </span>
-          </button>
+            {formatRupiahCompact(game.cash)}
+          </span>
+        </button>
 
-          <button
-            type="button"
-            className="hud-pill compact clickable"
-            onClick={() => setActivePanel('cheat')}
-            title="Menu Cheat & Percepat Waktu"
+        <span className="topbar-kpi-sep" aria-hidden="true" />
+
+        <button
+          type="button"
+          className={`topbar-kpi-cell ${isLowFuel ? 'is-alert' : ''}`}
+          onClick={() => setActivePanel('depot')}
+          title={`Stok Solar Depo (${fuelPct}%)`}
+        >
+          <Fuel size={13} color={isLowFuel ? 'var(--vermilion)' : 'var(--cobalt)'} />
+          <span className="mono topbar-kpi-val">
+            {(game.fuel.currentLiters / 1000).toFixed(1)}k L
+          </span>
+          <div className="fuel-mini-bar" aria-hidden="true">
+            <div
+              className="fuel-mini-fill"
+              style={{
+                width: `${fuelPct}%`,
+                background: isLowFuel
+                  ? 'var(--vermilion)'
+                  : fuelPct < 45
+                    ? 'var(--amber)'
+                    : 'var(--emerald)',
+              }}
+            />
+          </div>
+        </button>
+
+        <span className="topbar-kpi-sep" aria-hidden="true" />
+
+        <button
+          type="button"
+          className="topbar-kpi-cell"
+          onClick={() => setActivePanel('reputation')}
+          title="Rincian Reputasi & Ketepatan Waktu (OTP)"
+        >
+          <Star size={12} color="var(--kai-orange)" fill="var(--kai-orange)" />
+          <span className="mono topbar-kpi-val">{stars}</span>
+          <span className="topbar-kpi-dot" aria-hidden="true">·</span>
+          <span
+            className="mono topbar-kpi-val"
+            style={{ color: game.otpPercent >= 85 ? 'var(--emerald)' : 'var(--amber)' }}
           >
-            <Zap size={13} color={timeSpeedMultiplier > 1 ? 'var(--amber)' : 'var(--cobalt)'} />
-          </button>
+            {Math.round(game.otpPercent)}%
+          </span>
+        </button>
+      </div>
 
+      {/* Zone 3: Unified Clock/Tempo + Homogeneous Icon Actions */}
+      <div className="topbar-controls">
+        <button
+          type="button"
+          className="topbar-clock-pill"
+          onClick={() => setActivePanel('cheat')}
+          title="Atur Kecepatan Waktu & Kontrol Simulasi"
+        >
+          <TimeIcon size={13} />
+          <span className="mono topbar-clock-text">
+            H{day} {hhmm}
+          </span>
+          <span
+            className={`tempo-badge ${
+              timeSpeedMultiplier === 0
+                ? 'paused'
+                : timeSpeedMultiplier > 1
+                  ? 'boosted'
+                  : game.company.tempoMode === 'realistic'
+                    ? 'realistic'
+                    : ''
+            }`}
+          >
+            {timeSpeedMultiplier === 0 ? '⏸' : `${effectiveTempo}×`}
+          </span>
+        </button>
+
+        <div className="topbar-icon-group">
           <button
             type="button"
-            className="hud-pill compact clickable"
+            className={`topbar-icon-btn ${isPhoneActive ? 'active' : ''} ${
+              game.activeScenarioId ? 'has-alert' : ''
+            }`}
             onClick={() => {
               setActivePanel(null);
               if (game.tutorialStep !== 'done' || game.activeScenarioId) {
@@ -98,108 +147,36 @@ export function TopBar() {
                 openPostTutorialDialogue();
               }
             }}
-            title="Buka SepurChat — Panduan & Skenario Direksi"
+            title="SepurChat — Panduan & Skenario"
+            aria-label="Buka SepurChat"
           >
-            <Smartphone
-              size={13}
-              color={
-                game.activeScenarioId
-                  ? 'var(--vermilion)'
-                  : (game.tutorialStep !== 'done' && !dialogueMinimized) ||
-                      postTutorialDialogueSceneId
-                    ? 'var(--cobalt)'
-                    : 'var(--ink)'
-              }
-            />
-            {game.activeScenarioId && (
-              <span
-                className="mono"
-                style={{ fontSize: 10, fontWeight: 800, color: 'var(--vermilion)' }}
-              >
-                1
-              </span>
-            )}
+            <Smartphone size={14} />
+            {game.activeScenarioId && <span className="topbar-icon-badge">1</span>}
           </button>
 
           <button
             type="button"
-            className="hud-pill compact clickable"
+            className={`topbar-icon-btn ${alertCount > 0 ? 'has-alert' : ''}`}
             onClick={() => setActivePanel('news')}
             title="Log Operasi"
+            aria-label="Buka Log Operasi"
           >
-            <Bell size={13} color={alertCount > 0 ? 'var(--vermilion)' : 'var(--ink)'} />
+            <Bell size={14} />
             {alertCount > 0 && (
-              <span className="mono" style={{ color: 'var(--vermilion)', fontSize: 10 }}>
-                {alertCount}
-              </span>
+              <span className="topbar-icon-badge">{alertCount > 9 ? '9+' : alertCount}</span>
             )}
           </button>
 
           <button
             type="button"
-            className="hud-pill compact clickable"
+            className={`topbar-icon-btn ${muted ? 'is-muted' : ''}`}
             onClick={toggleMute}
             title={muted ? 'Nyalakan Suara' : 'Bisukan Suara'}
+            aria-label={muted ? 'Nyalakan Suara' : 'Bisukan Suara'}
           >
-            {muted ? <VolumeX size={13} color="var(--muted)" /> : <Volume2 size={13} color="var(--ink)" />}
+            {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
         </div>
-      </div>
-
-      <div className="hud-top-row">
-        <button
-          type="button"
-          className="hud-pill compact clickable"
-          onClick={() => setActivePanel('staff')}
-          style={{ flex: 1, justifyContent: 'center' }}
-        >
-          <Wallet size={13} color="var(--emerald)" />
-          <span
-            className="mono"
-            style={{ fontSize: 12, color: game.cash < 0 ? 'var(--vermilion)' : 'var(--emerald)' }}
-          >
-            {formatRupiahCompact(game.cash)}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`hud-pill compact clickable ${isLowFuel ? 'low-fuel' : ''}`}
-          onClick={() => setActivePanel('depot')}
-          style={{ flex: 1, justifyContent: 'center' }}
-        >
-          <Fuel size={13} color={isLowFuel ? 'var(--vermilion)' : 'var(--cobalt)'} />
-          <div className="fuel-mini-bar">
-            <div
-              className="fuel-mini-fill"
-              style={{
-                width: `${fuelPct}%`,
-                background: isLowFuel ? 'var(--vermilion)' : fuelPct < 45 ? 'var(--amber)' : 'var(--emerald)',
-              }}
-            />
-          </div>
-          <span className="mono" style={{ fontSize: 11 }}>
-            {(game.fuel.currentLiters / 1000).toFixed(1)}k L
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="hud-pill compact clickable"
-          style={{ justifyContent: 'center' }}
-          onClick={() => setActivePanel('reputation')}
-          title="Lihat Rincian Faktor Reputasi & OTP"
-        >
-          <Star size={12} color="var(--cobalt)" fill="var(--cobalt)" />
-          <span className="mono" style={{ fontSize: 11 }}>{stars}</span>
-          <span style={{ opacity: 0.35 }}>|</span>
-          <span
-            className="mono"
-            style={{ fontSize: 11, color: game.otpPercent >= 85 ? 'var(--emerald)' : 'var(--amber)' }}
-          >
-            {Math.round(game.otpPercent)}%
-          </span>
-        </button>
       </div>
     </header>
   );
