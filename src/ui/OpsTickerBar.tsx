@@ -15,7 +15,7 @@ const STATUS_SHORT: Record<TrainStatus, string> = {
   waiting_schedule: 'TUNGGU JADWAL',
   waiting_signal: 'SILANG/SUSUL',
   waiting_fuel: 'BBM HABIS',
-  breakdown: 'MOGOK',
+  breakdown: 'BLB',
   maintenance: 'SERVIS DEPO',
   parked: 'DEPO',
 };

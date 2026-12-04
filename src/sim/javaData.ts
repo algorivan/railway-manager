@@ -49,6 +49,21 @@ export const LOCO_CATALOG: Record<string, LocoSpec> = {
     reliability: 0.97,
     description: 'Kabin ganda bertenaga besar untuk rangkaian panjang lintas Jawa & tanjakan berat.',
   },
+  BB304: {
+    id: 'BB304',
+    code: 'BB 304',
+    name: 'Lokomotif Diesel-Hidrolik BB (Tahan Banjir)',
+    maxSpeedKmh: 95,
+    maxCarriages: 7,
+    maxWeightTons: 285,
+    fuelPerKmL: 2.9,
+    fuelTankCapacityL: 2_800,
+    purchasePrice: 5_800_000_000,
+    lengthM: 13.4,
+    reliability: 0.93,
+    floodCapable: true,
+    description: 'Transmisi diesel-hidrolik tahan genangan banjir; tempatkan di depo stasiun untuk menembus petak banjir.',
+  },
 };
 
 export const CARRIAGE_CATALOG: Record<string, CarriageSpec> = {

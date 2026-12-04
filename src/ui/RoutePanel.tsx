@@ -29,6 +29,7 @@ import {
   evaluateRouteDynamicDemand,
   getRecommendedFares,
 } from '../sim/economy';
+import { sortRoutesNewestFirst } from '../sim/opsSystems';
 import {
   computeIdleFitScheduleForTrain,
   createDefaultSchedule,
@@ -163,7 +164,7 @@ export function RoutePanel() {
     ? evaluateCandidateRouteEfficiency(game, candidatePath)
     : null;
 
-  const routes = Object.values(game.routes);
+  const routes = sortRoutesNewestFirst(game.routes);
   const allStationsCount = Object.keys(game.stations).length;
   const ketapangUnlocked = Boolean(game.stations['BWI']?.unlocked);
   const ownedTrainsCount = Object.keys(game.trainsets).length;

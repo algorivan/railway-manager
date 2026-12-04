@@ -90,7 +90,7 @@ export function ActiveTrainsRail() {
                           : t.status === 'waiting_fuel'
                             ? 'BBM!'
                             : t.status === 'breakdown'
-                              ? 'MOGOK!'
+                              ? 'BLB!'
                               : t.status === 'maintenance'
                                 ? 'SERVIS'
                                 : 'DEPO';

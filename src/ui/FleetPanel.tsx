@@ -32,6 +32,7 @@ import {
   getTrainsetBuildCostBreakdown,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import { sortRoutesNewestFirst } from '../sim/opsSystems';
 import type { LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -113,7 +114,7 @@ export function FleetPanel() {
   if (!game) return null;
 
   const trains = Object.values(game.trainsets);
-  const routes = Object.values(game.routes);
+  const routes = sortRoutesNewestFirst(game.routes);
   const inv = getDepotInventory(game);
   const invCounts = getDepotInventoryCount(game);
   const storedLocoEntries = Object.entries(inv.locomotives).filter(([, qty]) => qty > 0);
@@ -541,35 +542,42 @@ export function FleetPanel() {
                   const assignedRoute = t.routeId ? game.routes[t.routeId] : null;
                   const rosteredIds = getTrainAssignedRouteIds(t).filter((rid) => Boolean(game.routes[rid]));
                   const isExpanded = expandedTrainId === t.id || editingTrainId === t.id;
-                  const isAlert = t.status === 'breakdown' || t.status === 'waiting_fuel';
+                  const isLowWear = t.condition < 20 && t.status !== 'breakdown' && t.status !== 'maintenance';
+                  const isAlert = t.status === 'breakdown' || t.status === 'waiting_fuel' || isLowWear;
                   const statusLabel =
-                    t.status === 'running'
-                      ? 'MELAJU'
-                      : t.status === 'boarding'
-                        ? 'BOARDING'
-                        : t.status === 'turnaround'
-                          ? 'LANGSIR'
-                          : t.status === 'waiting_schedule'
-                            ? 'SLOT'
-                            : t.status === 'waiting_signal'
-                              ? 'SILANG'
-                              : t.status === 'waiting_fuel'
-                                ? 'BBM HABIS'
-                                : t.status === 'breakdown'
-                                  ? 'MOGOK'
-                                  : t.status === 'maintenance'
-                                    ? 'SERVIS'
-                                    : 'DEPO';
+                    t.status === 'breakdown'
+                      ? 'BLB!'
+                      : t.status === 'waiting_fuel'
+                        ? 'BBM HABIS'
+                        : isLowWear
+                          ? `WEAR ${Math.round(t.condition)}%`
+                          : t.status === 'running'
+                            ? 'MELAJU'
+                            : t.status === 'boarding'
+                              ? 'BOARDING'
+                              : t.status === 'turnaround'
+                                ? 'LANGSIR'
+                                : t.status === 'waiting_schedule'
+                                  ? 'SLOT'
+                                  : t.status === 'waiting_signal'
+                                    ? t.signalHoldReason === 'hazard' || t.signalHoldReason === 'blb_block'
+                                      ? 'ANTREAN BLB'
+                                      : 'SILANG'
+                                    : t.status === 'maintenance'
+                                      ? 'SERVIS'
+                                      : 'DEPO';
                   const statusBg =
-                    t.status === 'running'
-                      ? 'var(--emerald)'
-                      : isAlert
-                        ? 'var(--vermilion)'
-                        : t.status === 'waiting_signal' || t.status === 'turnaround'
-                          ? 'var(--amber)'
-                          : t.status === 'parked' || t.status === 'maintenance'
-                            ? 'var(--muted)'
-                            : 'var(--cobalt)';
+                    t.status === 'breakdown' || t.status === 'waiting_fuel'
+                      ? 'var(--vermilion)'
+                      : isLowWear
+                        ? 'var(--kai-orange)'
+                        : t.status === 'running'
+                          ? 'var(--emerald)'
+                          : t.status === 'waiting_signal' || t.status === 'turnaround'
+                            ? 'var(--amber)'
+                            : t.status === 'parked' || t.status === 'maintenance'
+                              ? 'var(--muted)'
+                              : 'var(--cobalt)';
 
                   return (
                     <div
@@ -1456,7 +1464,7 @@ export function FleetPanel() {
                                 disabled={game.cash < t.breakdownFixCost}
                                 onClick={() => repairBreakdown(t.id)}
                               >
-                                <Wrench size={13} /> Perbaiki Mogok ({formatRupiahCompact(t.breakdownFixCost)})
+                                <Wrench size={13} /> Evakuasi BLB ({formatRupiahCompact(t.breakdownFixCost)})
                               </button>
                             ) : (
                               <button

@@ -154,7 +154,7 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
     };
     const after6h = tickSimulation(brokenState, 6 * 3600 + 60, 5000);
     expect(after6h.state.trainsets[t1].delayMin).toBeGreaterThanOrEqual(360);
-    expect(after6h.state.newsLog.some((n) => n.title.includes('MOGOK BERKEPANJANGAN'))).toBe(true);
+    expect(after6h.state.newsLog.some((n) => n.title.includes('BLB BERKEPANJANGAN'))).toBe(true);
   });
 
   it('stations Kereta Penolong (NR) at Big Station Depots, dispatches nearest NR, recovers train to default GAPEKA, and returns to depot', () => {

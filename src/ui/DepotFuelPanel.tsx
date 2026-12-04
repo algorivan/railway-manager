@@ -34,6 +34,8 @@ export function DepotFuelPanel() {
   const buyRescueUnit = useGameStore((s) => s.buyRescueUnit);
   const relocateRescueUnit = useGameStore((s) => s.relocateRescueUnit);
   const dispatchRescueUnit = useGameStore((s) => s.dispatchRescueUnit);
+  const dispatchRescueToHazard = useGameStore((s) => s.dispatchRescueToHazard);
+  const deployLocoToStationDepot = useGameStore((s) => s.deployLocoToStationDepot);
   const attachCarriageFromInventory = useGameStore((s) => s.attachCarriageFromInventory);
   const buyRollingStockToInventory = useGameStore((s) => s.buyRollingStockToInventory);
 
@@ -41,6 +43,8 @@ export function DepotFuelPanel() {
   const [fuelRedStep, setFuelRedStep] = useState<1 | 2>(1);
   const [targetTrainBySpec, setTargetTrainBySpec] = useState<Record<string, string>>({});
   const [newRescueDepotId, setNewRescueDepotId] = useState('');
+  const [deployStationId, setDeployStationId] = useState('');
+  const [deployLocoId, setDeployLocoId] = useState('BB304');
 
   if (!game) return null;
 
@@ -653,6 +657,127 @@ export function DepotFuelPanel() {
                   </div>
                 )}
               </div>
+
+              {/* Penempatan Lokomotif Stasiun (BB 304 Tahan Banjir & Cadangan Ganti Loko Tujuan Akhir) */}
+              {(() => {
+                const unlockedSts = Object.values(game.stations).filter((s) => s.unlocked);
+                const effDeploySt = deployStationId || unlockedSts[0]?.id || 'GMR';
+                const repairJobs = game.locoRepairQueue ?? [];
+                const activeHazards = Object.values(game.trackHazards ?? {}).filter((h) => !h.resolved);
+                const stationedEntries = Object.entries(game.stationLocoDepots ?? {}).flatMap(
+                  ([stId, map]) =>
+                    Object.entries(map)
+                      .filter(([, qty]) => qty > 0)
+                      .map(([lid, qty]) => ({ stId, lid, qty }))
+                );
+                return (
+                  <>
+                    {activeHazards.length > 0 && (
+                      <div className="game-card" style={{ borderColor: 'var(--vermilion)', background: 'var(--vermilion-soft)', gap: 6 }}>
+                        <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--vermilion)' }}>
+                          HAMBATAN JALUR AKTIF ({activeHazards.length})
+                        </div>
+                        {activeHazards.map((hz) => (
+                          <div
+                            key={hz.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              padding: '6px 8px',
+                              borderRadius: 10,
+                              background: '#ffffff',
+                            }}
+                          >
+                            <div style={{ fontSize: 10.5 }}>
+                              <strong>{hz.title}</strong>
+                              <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                Sisa {Math.max(1, Math.ceil(hz.remainingWorkSimSec / 3600))}j · {hz.assignedRescueIds.length} NR aktif
+                              </div>
+                            </div>
+                            {!hz.autoClearAtSimSec && (
+                              <button
+                                type="button"
+                                className="game-btn primary"
+                                style={{ padding: '4px 8px', fontSize: 10 }}
+                                onClick={() => dispatchRescueToHazard(hz.id)}
+                              >
+                                + Kirim NR
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="game-card" style={{ gap: 7 }}>
+                      <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--cobalt)' }}>
+                        DEPO LOKOMOTIF STASIUN (GANTI LOKO &amp; BB BANJIR)
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <SearchableSelect
+                          value={deployLocoId}
+                          searchPlaceholder="Pilih lokomotif..."
+                          options={Object.values(LOCO_CATALOG).map((l) => ({
+                            value: l.id,
+                            label: l.code,
+                            sublabel: l.floodCapable ? 'Tahan Banjir' : formatRupiahCompact(l.purchasePrice),
+                          }))}
+                          onChange={setDeployLocoId}
+                        />
+                        <SearchableSelect
+                          value={effDeploySt}
+                          searchPlaceholder="Pilih stasiun..."
+                          options={unlockedSts.map((s) => ({
+                            value: s.id,
+                            label: `${s.name} (${s.code})`,
+                          }))}
+                          onChange={setDeployStationId}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="game-btn primary"
+                        style={{ fontSize: 10.5, padding: '6px 10px' }}
+                        onClick={() => deployLocoToStationDepot(deployLocoId, effDeploySt)}
+                      >
+                        Taruh {LOCO_CATALOG[deployLocoId]?.code ?? deployLocoId} di Depo{' '}
+                        {game.stations[effDeploySt]?.code ?? effDeploySt}
+                      </button>
+
+                      {stationedEntries.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                          {stationedEntries.map((e) => (
+                            <span
+                              key={`${e.stId}_${e.lid}`}
+                              className="badge-tag mono"
+                              style={{ background: 'var(--cobalt-soft)', color: 'var(--cobalt)' }}
+                            >
+                              {game.stations[e.stId]?.code ?? e.stId}: {LOCO_CATALOG[e.lid]?.code ?? e.lid} ×{e.qty}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {repairJobs.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, borderTop: '1px dashed var(--rule-soft)', paddingTop: 6 }}>
+                          <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
+                            SERVIS LOKOMOTIF (6 JAM)
+                          </span>
+                          {repairJobs.map((j) => (
+                            <div key={j.id} className="mono" style={{ fontSize: 10, color: 'var(--ink)' }}>
+                              • {LOCO_CATALOG[j.locoSpecId]?.code ?? j.locoSpecId} @{' '}
+                              {game.stations[j.stationId]?.code ?? j.stationId} — sisa{' '}
+                              {Math.max(1, Math.ceil(j.remainingSimSec / 60))} mnt
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
 
               <div className="game-card">
                 <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>

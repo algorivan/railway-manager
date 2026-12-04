@@ -28,12 +28,29 @@ import {
   getStationDailyDemandByClass,
   getTimeOfDayMultiplier,
 } from './economy';
+import {
+  DEFAULT_FINANCIAL_POLICY,
+  alightManifestAtStation,
+  buildAccidentIncident,
+  buildLegPassengerManifest,
+  computeDelayCompensationStep,
+  computeMidTrackBlbCompensation,
+  computeRoutePolicyRefund,
+  evaluateStationPassengerTransfer,
+  findDetourUnlockedPath,
+  getFinancialPolicy,
+  summarizeManifestCounts,
+} from './opsSystems';
 import type {
+  AccidentIncident,
+  BlbReason,
   CompanyProfile,
   DepotInventory,
+  FinancialPolicySettings,
   FloatingMapEvent,
   GameState,
   LiveryStyle,
+  LocoRepairJob,
   NewsLogItem,
   OfflineCatchupReport,
   ReputationEvent,
@@ -43,6 +60,8 @@ import type {
   RouteSchedule,
   Station,
   StoryBeatId,
+  TrackHazard,
+  TrackHazardKind,
   TemporarySpeedRestriction,
   TrackSegment,
   TrainDispatchMode,
@@ -4093,6 +4112,7 @@ export function createNewGame(
       todayStaffCost: 0,
       todayTrackAccessCost: 0,
       todayMaintenanceCost: 0,
+      todayCompensationCost: 0,
       lifetimeRevenue: 0,
       lifetimePassengers: 0,
       dailyHistory: [],
@@ -4137,6 +4157,11 @@ export function createNewGame(
       },
     },
     lastScenarioTriggerSec: 0,
+    financialPolicy: { ...DEFAULT_FINANCIAL_POLICY },
+    trackHazards: {},
+    accidentIncidents: [],
+    stationLocoDepots: {},
+    locoRepairQueue: [],
   };
 
   return {
@@ -5014,6 +5039,7 @@ export function tickSimulation(
     finance.todayFuelSpend = 0;
     finance.todayTrackAccessCost = 0;
     finance.todayMaintenanceCost = 0;
+    finance.todayCompensationCost = 0;
     for (const r of Object.values(routes)) {
       r.todayRevenue = 0;
       r.todayTrackAccessCost = 0;
@@ -5071,6 +5097,27 @@ export function tickSimulation(
       ) {
         applyRepDelta(-0.8, 'Keluhan AC kabin padam (defisit daya Kereta Pembangkit)', 'service');
       }
+
+      // Daily 3-Hour (180 min) Shunting / Cleaning Rest (Jeda Langsir) Audit!
+      let uncleanCount = 0;
+      for (const t of activeList) {
+        const restMin = t.dailyRestMin ?? 180;
+        const prevClean = t.cleanlinessPct ?? 96;
+        if (restMin < 180) {
+          t.cleanlinessPct = Math.max(35, Math.round(prevClean - 16));
+          uncleanCount += 1;
+        } else {
+          t.cleanlinessPct = Math.min(100, Math.round(prevClean + 12));
+        }
+        t.dailyRestMin = 0;
+      }
+      if (uncleanCount > 0) {
+        applyRepDelta(
+          -Math.min(2.5, uncleanCount * 0.75),
+          `${uncleanCount} armada jeda langsir/pembersihan < 3 jam/hari (kenyamanan turun)`,
+          'service'
+        );
+      }
     }
 
     const activeRouteList = Object.values(routes).filter((r) => r.active);
@@ -5101,16 +5148,80 @@ export function tickSimulation(
   // Every station has side passing platforms (peron samping / jalur belok)
   // so lower-priority trains can yield while express/opposing trains clear peron utama!
   // ==========================================================================
+  // Clone mutable hazard, incident, station depot, & 6-hour loco repair queues
+  const financialPolicy = getFinancialPolicy(prevState);
+  const trackHazards: Record<string, TrackHazard> = {};
+  for (const [hid, h] of Object.entries(prevState.trackHazards ?? {})) {
+    trackHazards[hid] = { ...h, segmentIds: [...h.segmentIds], assignedRescueIds: [...h.assignedRescueIds] };
+  }
+  const accidentIncidents: AccidentIncident[] = (prevState.accidentIncidents ?? []).map((a) => ({ ...a }));
+  const stationLocoDepots: Record<string, Record<string, number>> = {};
+  for (const [stId, map] of Object.entries(prevState.stationLocoDepots ?? {})) {
+    stationLocoDepots[stId] = { ...map };
+  }
+  const locoRepairQueue: LocoRepairJob[] = [];
+  for (const job of prevState.locoRepairQueue ?? []) {
+    const rem = job.remainingSimSec - dtSimSec;
+    if (rem <= 0) {
+      if (!stationLocoDepots[job.stationId]) stationLocoDepots[job.stationId] = {};
+      stationLocoDepots[job.stationId][job.locoSpecId] =
+        (stationLocoDepots[job.stationId][job.locoSpecId] ?? 0) + 1;
+      const stName = prevState.stations[job.stationId]?.name ?? job.stationId;
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `Perbaikan Lokomotif 6 Jam Selesai (${LOCO_CATALOG[job.locoSpecId]?.code ?? job.locoSpecId})`,
+        `Lokomotif kembali prima 100% dan siap pakai di Depo ${stName}.`,
+        'good'
+      );
+    } else {
+      locoRepairQueue.push({ ...job, remainingSimSec: Math.round(rem) });
+    }
+  }
+
+  // Auto-clear timed hazards (e.g. 1-hour earthquake inspection halt)
+  for (const h of Object.values(trackHazards)) {
+    if (h.resolved) continue;
+    if (h.autoClearAtSimSec && nextSimSec >= h.autoClearAtSimSec) {
+      h.resolved = true;
+      h.remainingWorkSimSec = 0;
+      for (const ts of Object.values(trainsets)) {
+        if (ts.status === 'breakdown' && ts.blbReason === 'earthquake') {
+          ts.status = 'running';
+          ts.blbReason = undefined;
+          ts.blbSummary = undefined;
+          ts.breakdownSinceSimSec = undefined;
+        }
+      }
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `Pemeriksaan Jalur Selesai: ${h.title}`,
+        `Petugas stasiun menyatakan rel aman dilintasi kembali setelah pemeriksaan 1 jam.`,
+        'good'
+      );
+    }
+  }
+
+  // Build fast active-hazard lookup by segmentId
+  const activeHazardBySeg = new Map<string, TrackHazard>();
+  for (const h of Object.values(trackHazards)) {
+    if (h.resolved) continue;
+    for (const sid of h.segmentIds) {
+      activeHazardBySeg.set(sid, h);
+    }
+  }
+
+  // Priority: Luxury (1) > Executive (2) > Economy (3) + express/speed tiebreaker!
   const getTrainPriority = (t: Trainset): number => {
     const m = computeConsistMetrics(t.locoSpecId, t.carriageSpecIds);
     const r = t.routeId ? routes[t.routeId] : null;
     const stopRatio = r
       ? getRouteStopStationIds(r).length / Math.max(2, r.stationIds.length)
       : 1;
-    const expressBonus = (1 - stopRatio) * 28;
-    const classBonus =
-      m.totalSeats > 0 ? ((m.luxurySeats * 2 + m.executiveSeats) / m.totalSeats) * 14 : 0;
-    return m.maxSpeedKmh * 0.55 + expressBonus + classBonus;
+    const expressBonus = (1 - stopRatio) * 18;
+    const tierBase = m.luxurySeats > 0 ? 120 : m.executiveSeats > 0 ? 85 : 45;
+    return tierBase + m.maxSpeedKmh * 0.25 + expressBonus;
   };
 
   const getSegEndpoints = (
@@ -5131,18 +5242,38 @@ export function tickSimulation(
     fromStId: string,
     toStId: string,
     myPriority: number
-  ): { reason: 'crossing' | 'overtake'; blockedBy: string } | null => {
+  ): { reason: 'crossing' | 'overtake' | 'blb_block' | 'hazard'; blockedBy: string } | null => {
     const seg = prevState.segments[segId];
     if (!seg) return null;
+    const selfTrain = trainsets[selfId];
+    const selfLoco = selfTrain ? LOCO_CATALOG[selfTrain.locoSpecId] : undefined;
+
+    // 0. Active Track Hazard blocking this segment (Flood bypassable ONLY by BB flood-capable locomotive!)
+    const hz = activeHazardBySeg.get(segId);
+    if (hz && !hz.resolved) {
+      if (!(hz.kind === 'flood' && selfLoco?.floodCapable)) {
+        return { reason: 'hazard', blockedBy: hz.title };
+      }
+    }
+
     const sameDirClearance = seg.isDoubleTrack ? 0.12 : 0.28;
 
     for (const other of Object.values(trainsets)) {
       if (other.id === selfId || !other.routeId || !routes[other.routeId]) continue;
-      if (other.status !== 'running') continue;
 
       const oRoute = routes[other.routeId];
       const oMove = getSegEndpoints(oRoute, other.currentSegmentIndex, other.direction);
       if (!oMove) continue;
+
+      // 0b. BLB Blockage: a train in BLB on this track blocks trains behind (and opposing on single track)!
+      if (other.status === 'breakdown' && oMove.segId === segId) {
+        const sameDir = oMove.fromStId === fromStId && oMove.toStId === toStId;
+        if (sameDir || !seg.isDoubleTrack) {
+          return { reason: 'blb_block', blockedBy: `${other.name} (BLB)` };
+        }
+      }
+
+      if (other.status !== 'running') continue;
       const otherPriority = getTrainPriority(other);
 
       // 1. PERSILANGAN JALUR TUNGGAL: Opposing train physically occupies this single-track block!
@@ -5262,13 +5393,48 @@ export function tickSimulation(
       continue;
     }
 
+    if (
+      train.status === 'parked' ||
+      train.status === 'turnaround' ||
+      train.status === 'waiting_schedule'
+    ) {
+      train.dailyRestMin = Number(((train.dailyRestMin ?? 0) + dtSimSec / 60).toFixed(1));
+    }
+
     if (train.status === 'parked') {
       continue;
     }
 
-    // Prolonged Breakdown Escalation Tracker:
-    // Tracks real outage duration, accumulates delayMin, gently erodes OTP (halved when NR rescue is en route),
-    // and emits escalating incident warnings every 6 sim-hours if left completely unattended!
+    // Tiered Delay Compensation Check (Default: 2-6h Snack, 6-12h Meal, >12h Full Ticket Refund)
+    if ((train.delayMin ?? 0) >= financialPolicy.delaySnackMinHours * 60) {
+      const tRoute = train.routeId ? routes[train.routeId] : null;
+      const fallbackPax =
+        train.passengersOnboard.economy +
+        train.passengersOnboard.executive +
+        train.passengersOnboard.luxury;
+      const delayStep = computeDelayCompensationStep(
+        train.passengerManifest ?? [],
+        fallbackPax,
+        tRoute?.fares.economy ?? 95_000,
+        train.delayMin ?? 0,
+        train.delayCompTierPaid ?? 0,
+        financialPolicy
+      );
+      if (delayStep.nextTier > (train.delayCompTierPaid ?? 0) && delayStep.cost > 0) {
+        train.delayCompTierPaid = delayStep.nextTier;
+        cash -= delayStep.cost;
+        finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + delayStep.cost;
+        newsLog = addNews(
+          newsLog,
+          nextSimSec,
+          `Kompensasi Delay (${Math.floor((train.delayMin ?? 0) / 60)}j): ${train.name}`,
+          `${delayStep.label} untuk ${delayStep.paxCount} penumpang (Rp ${(delayStep.cost / 1_000_000).toFixed(1)} jt).`,
+          'warn'
+        );
+      }
+    }
+
+    // Prolonged BLB (Berhenti Luar Biasa) Escalation Tracker
     if (train.status === 'breakdown') {
       const startedAt = train.breakdownSinceSimSec ?? prevSimSec;
       train.breakdownSinceSimSec = startedAt;
@@ -5283,14 +5449,14 @@ export function tickSimulation(
 
       const prevBucket = Math.floor(prevBrokenHours / 6);
       const nextBucket = Math.floor(nextBrokenHours / 6);
-      if (nextBucket > prevBucket && !rescueActive) {
+      if (nextBucket > prevBucket && !rescueActive && train.blbReason !== 'earthquake') {
         const hrs = nextBucket * 6;
-        applyRepDelta(-1.5, `${train.name} mogok tanpa evakuasi selama ${hrs} jam`, 'incident');
+        applyRepDelta(-1.5, `${train.name} BLB tanpa penanganan selama ${hrs} jam`, 'incident');
         newsLog = addNews(
           newsLog,
           nextSimSec,
-          `MOGOK BERKEPANJANGAN (${hrs} Jam): ${train.name}`,
-          `Rangkaian belum dievakuasi! Kirim Kereta Penolong (NR) dari Depo Stasiun Besar atau lakukan evakuasi darurat.`,
+          `BLB BERKEPANJANGAN (${hrs} Jam): ${train.name}`,
+          `Rangkaian belum dievakuasi! Kirim Kereta Penolong (NR) atau alihkan rute perjalanan.`,
           'alert'
         );
         if (emitVisualEvents) cues.push('alert');
@@ -5342,7 +5508,10 @@ export function tickSimulation(
 
     const beginSegment = (preserveMomentum = false) => {
       const originId = train.direction === 1 ? route.stationIds[0] : route.stationIds.at(-1);
-      if (currentMove.fromStId === originId) train.tripDepartureSimSec = nextSimSec;
+      if (currentMove.fromStId === originId) {
+        train.tripDepartureSimSec = nextSimSec;
+        train.delayCompTierPaid = 0;
+      }
       train.status = 'running';
       train.segmentProgress = 0;
       train.signalHoldReason = undefined;
@@ -5357,7 +5526,7 @@ export function tickSimulation(
     const enterSignalHold = (
       segId: string,
       stationId: string,
-      hold: { reason: 'crossing' | 'overtake'; blockedBy: string }
+      hold: { reason: 'crossing' | 'overtake' | 'blb_block' | 'hazard'; blockedBy: string }
     ) => {
       const wasAlreadyHolding =
         train.status === 'waiting_signal' &&
@@ -5377,12 +5546,18 @@ export function tickSimulation(
         newsLog = addNews(
           newsLog,
           nextSimSec,
-          hold.reason === 'crossing'
-            ? `Persilangan di ${st?.code ?? stationId}: ${train.name} Menepi`
-            : `Penyusulan di ${st?.code ?? stationId}: ${train.name} di Peron Samping`,
-          hold.reason === 'crossing'
-            ? `${train.name} menunggu di peron samping ${st?.name ?? stationId} karena jalur tunggal ${segName} dipakai ${hold.blockedBy}.`
-            : `${train.name} berhenti di peron samping ${st?.name ?? stationId} memberi jalan peron utama untuk ${hold.blockedBy}.`,
+          hold.reason === 'hazard'
+            ? `Hambatan Jalur di ${segName}: ${train.name} Tertahan`
+            : hold.reason === 'blb_block'
+              ? `Antrean BLB di ${st?.code ?? stationId}: ${train.name} Tertahan`
+              : hold.reason === 'crossing'
+                ? `Persilangan di ${st?.code ?? stationId}: ${train.name} Menepi`
+                : `Penyusulan di ${st?.code ?? stationId}: ${train.name} di Peron Samping`,
+          hold.reason === 'hazard' || hold.reason === 'blb_block'
+            ? `${train.name} tertahan sinyal aman di ${st?.name ?? stationId} akibat ${hold.blockedBy}.`
+            : hold.reason === 'crossing'
+              ? `${train.name} menunggu di peron samping ${st?.name ?? stationId} karena jalur tunggal ${segName} dipakai ${hold.blockedBy}.`
+              : `${train.name} berhenti di peron samping ${st?.name ?? stationId} memberi jalan peron utama untuk ${hold.blockedBy}.`,
           'info'
         );
         if (emitVisualEvents && st) {
@@ -5625,7 +5800,7 @@ export function tickSimulation(
           continue;
         }
 
-        // Board passengers for this leg (using per-segment local station-to-station fares & elasticity!)
+        // Board passengers for this leg with per-OD unique origin->destination manifest!
         const boarding = estimateSegmentBoarding(
           prevState,
           train,
@@ -5633,11 +5808,34 @@ export function tickSimulation(
           currentSegId,
           currentSeg.distanceKm
         );
-        train.passengersOnboard = {
-          economy: boarding.economyBoarded,
-          executive: boarding.executiveBoarded,
-          luxury: boarding.luxuryBoarded,
-        };
+        const afterAlight = alightManifestAtStation(train.passengerManifest ?? [], currentMove.fromStId);
+        const newGroups = buildLegPassengerManifest(
+          prevState,
+          route,
+          train.direction,
+          currentMove.fromStId,
+          {
+            economy: boarding.economyBoarded,
+            executive: boarding.executiveBoarded,
+            luxury: boarding.luxuryBoarded,
+          },
+          nextSimSec
+        );
+        const mergedManifest = [...afterAlight.remaining, ...newGroups];
+        train.passengerManifest = mergedManifest;
+        const manifestSummary = summarizeManifestCounts(mergedManifest);
+        train.passengersOnboard =
+          manifestSummary.total > 0
+            ? {
+                economy: Math.min(Math.round(metrics.economySeats * 1.25), manifestSummary.economy),
+                executive: Math.min(metrics.executiveSeats, manifestSummary.executive),
+                luxury: Math.min(metrics.luxurySeats, manifestSummary.luxury),
+              }
+            : {
+                economy: boarding.economyBoarded,
+                executive: boarding.executiveBoarded,
+                luxury: boarding.luxuryBoarded,
+              };
 
         const tacCost = calculateTrackAccessCharge(currentSeg.distanceKm, metrics.totalWeightTons);
         const legFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter);
@@ -5871,9 +6069,10 @@ export function tickSimulation(
     const distWear = kmTraveled * techBasePerKm * gradeWearMult * (1 + overloadWear + weightStrain);
     const timeWorkedWear = dtHours * (isSteepMountain ? 1.45 : 0.72) * (1 + weightStrain);
     const totalWear = (distWear + timeWorkedWear) * fatigueMult;
-    train.condition = Math.max(5, Number((train.condition - totalWear).toFixed(2)));
+    train.condition = Math.max(0, Number((train.condition - totalWear).toFixed(2)));
 
-    // Proactive Wear Threshold Alerts (<25% warning, <20% critical breakdown alert!)
+    // Proactive Wear Warning (<20%): NEVER automatically breaks down at 20%!
+    // Notifies player to schedule service or swap locomotive at terminus depot.
     if (train.condition < 20 && train.wearAlertLevel !== 'crit20') {
       train.wearAlertLevel = 'crit20';
       if (train.pendingTransition?.kind !== 'maintenance') {
@@ -5881,8 +6080,8 @@ export function tickSimulation(
           newsLog,
           nextSimSec,
           `KRITIS WEAR <20%: ${train.name}`,
-          `Kondisi sarana tersisa ${Math.round(train.condition)}%! Risiko mogok sangat tinggi — jadwalkan servis di stasiun akhir sekarang.`,
-          'alert'
+          `Kondisi sarana ${Math.round(train.condition)}%! Rangkaian belum BLB, segera ganti lokomotif di depo stasiun akhir atau jadwalkan servis.`,
+          'warn'
         );
         if (emitVisualEvents) {
           const pos = getTrainGeoPosition(prevState, train);
@@ -5907,45 +6106,172 @@ export function tickSimulation(
           newsLog,
           nextSimSec,
           `Peringatan Keausan (<25%): ${train.name}`,
-          `Kondisi sarana ${Math.round(train.condition)}%. Disarankan menjadwalkan servis depo setelah tiba di stasiun akhir.`,
+          `Kondisi sarana ${Math.round(train.condition)}%. Siapkan lokomotif cadangan di stasiun tujuan akhir atau jadwalkan servis.`,
           'warn'
         );
       }
     }
 
-    // Risk of breakdown if condition < 28%
-    if (train.condition < 28) {
-      const r = nextRandom(rng);
-      rng = r.nextRng;
-      const riskPerKm = ((28 - train.condition) / 28) * 0.008;
-      if (r.value < kmTraveled * riskPerKm) {
-        train.status = 'breakdown';
-        train.breakdownSinceSimSec = nextSimSec;
-        train.assignedRescueUnitId = null;
-        train.breakdownFixCost = 185_000_000;
-        otpPercent = Math.max(35, otpPercent - 4);
-        applyRepDelta(-3.0, `${train.name} mogok di lintas ${currentSeg.name}`, 'incident');
-        newsLog = addNews(
-          newsLog,
-          nextSimSec,
-          `GANGGUAN! ${train.name} Mogok di Lintas`,
-          `Kondisi sarana kritis (${Math.round(train.condition)}%) di segmen ${currentSeg.name}. Kirim tim perbaikan segera!`,
-          'alert'
-        );
-        if (emitVisualEvents) {
-          const pos = getTrainGeoPosition(prevState, train);
-          events.push({
-            id: `evt_brk_${train.id}_${nowRealMs}`,
-            lat: pos.lat,
-            lng: pos.lng,
-            text: 'KERETA MOGOK!',
-            kind: 'alert',
-            createdAtMs: nowRealMs,
-          });
-          cues.push('alert');
+    // Helper: Trigger Mid-Track BLB + Full Per-OD Ticket Refund + 75% Bus Substitution
+    const triggerMidTrackBlb = (
+      reason: BlbReason,
+      headline: string,
+      detail: string,
+      fixCost: number,
+      repPenalty: number
+    ) => {
+      train.status = 'breakdown';
+      train.currentSpeedKmh = 0;
+      train.targetSpeedKmh = 0;
+      train.motionPhase = 'stopped';
+      train.breakdownSinceSimSec = nextSimSec;
+      train.assignedRescueUnitId = null;
+      train.breakdownFixCost = fixCost;
+      train.blbReason = reason;
+      train.blbSummary = detail;
+      train.blbAtStation = false;
+      train.blbPendingPaxResolution = false;
+
+      const comp = computeMidTrackBlbCompensation(
+        train.passengerManifest ?? [],
+        financialPolicy,
+        train.passengersOnboard,
+        route.fares
+      );
+      if (comp.totalCost > 0) {
+        cash -= comp.totalCost;
+        finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + comp.totalCost;
+      }
+      train.passengerManifest = [];
+      train.passengersOnboard = { economy: 0, executive: 0, luxury: 0 };
+
+      otpPercent = Math.max(35, otpPercent - 4);
+      applyRepDelta(repPenalty, `${train.name}: ${headline}`, 'incident');
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `BLB! ${headline}: ${train.name}`,
+        comp.totalPassengers > 0
+          ? `${detail} Kompensasi ${comp.totalPassengers} pnp (${comp.uniqueOdCount} relasi OD): Refund 100% Rp ${(comp.ticketRefund / 1_000_000).toFixed(1)} jt + Bus 75% Rp ${(comp.busCost / 1_000_000).toFixed(1)} jt.`
+          : detail,
+        'alert'
+      );
+      if (emitVisualEvents) {
+        const pos = getTrainGeoPosition(prevState, train);
+        events.push({
+          id: `evt_blb_${train.id}_${Math.floor(nextSimSec)}`,
+          lat: pos.lat,
+          lng: pos.lng,
+          text: 'BLB!',
+          kind: 'alert',
+          createdAtMs: nowRealMs,
+        });
+        cues.push('alert');
+      }
+    };
+
+    // Safety Failure Model:
+    // 1. Wear < 10% -> 2.5% chance of brake failure per mountain segment transit -> curve overspeed derailment (12-24h NR work + 1-15% fatalities)!
+    //    On flat segment with a stopped train ahead -> automatic collision!
+    if (train.condition < 10 && kmTraveled > 0) {
+      const rBrake = nextRandom(rng);
+      rng = rBrake.nextRng;
+      const segTransitFraction = kmTraveled / Math.max(1, segDistKm);
+      const brakeFailProb = 0.025 * segTransitFraction;
+      if (rBrake.value < brakeFailProb) {
+        const rFat = nextRandom(rng);
+        rng = rFat.nextRng;
+        const rDrv = nextRandom(rng);
+        rng = rDrv.nextRng;
+
+        const stoppedAhead = Object.values(trainsets).find((o) => {
+          if (o.id === train.id || !o.routeId) return false;
+          if (o.status !== 'breakdown' && o.status !== 'waiting_signal') return false;
+          const oRoute = routes[o.routeId];
+          const oMove = oRoute ? getSegEndpoints(oRoute, o.currentSegmentIndex, o.direction) : null;
+          return oMove?.segId === currentSegId;
+        });
+
+        if (currentSeg.grade === 'mountain') {
+          const acc = buildAccidentIncident(prevState, train, 'derailment', currentSegId, rFat.value, rDrv.value);
+          accidentIncidents.unshift(acc);
+          const workHours = 12 + Math.round(rFat.value * 12); // 12–24 jam (sebanding terbalik jumlah NR)
+          const hzId = `HZ_DERAIL_${currentSegId}_${Math.floor(nextSimSec)}`;
+          trackHazards[hzId] = {
+            id: hzId,
+            kind: 'derailment',
+            segmentIds: [currentSegId],
+            title: `Anjlokan ${train.name} (${currentSeg.name})`,
+            summary: `Gagal rem di tikungan pegunungan (wear <10%). Butuh evakuasi Kereta Penolong (${workHours} jam dasar).`,
+            createdAtSimSec: nextSimSec,
+            totalWorkSimSec: workHours * 3600,
+            remainingWorkSimSec: workHours * 3600,
+            assignedRescueIds: [],
+            resolved: false,
+          };
+          triggerMidTrackBlb(
+            'brake_failure_derailment',
+            'ANJLOKAN GAGAL REM',
+            `Gagal rem di kontur pegunungan ${currentSeg.name}! ${acc.totalCasualties} korban jiwa (masinis ${acc.driverSurvived ? 'selamat' : 'gugur'}). Kirim NR (${workHours}j) & bayar santunan!`,
+            480_000_000,
+            -acc.repPenaltyApplied
+          );
+          continue;
+        } else if (stoppedAhead) {
+          const acc = buildAccidentIncident(prevState, train, 'collision', currentSegId, rFat.value, rDrv.value);
+          accidentIncidents.unshift(acc);
+          const workHours = 14;
+          const hzId = `HZ_COLL_${currentSegId}_${Math.floor(nextSimSec)}`;
+          trackHazards[hzId] = {
+            id: hzId,
+            kind: 'collision',
+            segmentIds: [currentSegId],
+            title: `Tabrakan ${train.name} × ${stoppedAhead.name}`,
+            summary: `Gagal rem menabrak rangkaian berhenti di petak datar ${currentSeg.name}.`,
+            createdAtSimSec: nextSimSec,
+            totalWorkSimSec: workHours * 3600,
+            remainingWorkSimSec: workHours * 3600,
+            assignedRescueIds: [],
+            resolved: false,
+          };
+          triggerMidTrackBlb(
+            'collision',
+            'TABRAKAN KA (GAGAL REM)',
+            `Menabrak ${stoppedAhead.name} di ${currentSeg.name}! ${acc.totalCasualties} korban jiwa. Evakuasi NR & bayar santunan!`,
+            650_000_000,
+            -acc.repPenaltyApplied
+          );
+          continue;
         }
+      }
+    }
+
+    // 2. Human Error from severely low crew salary (<0.85x): tiny dispatcher error risk
+    if (staff.salaryMultiplier < 0.85 && kmTraveled > 0) {
+      const rHum = nextRandom(rng);
+      rng = rHum.nextRng;
+      if (rHum.value < (0.85 - staff.salaryMultiplier) * 0.0008 * kmTraveled) {
+        triggerMidTrackBlb(
+          'human_error',
+          'BLB HUMAN ERROR PETUGAS',
+          `Kesalahan sinyal/pemberangkatan akibat gaji kru rendah (${Math.round(staff.salaryMultiplier * 100)}%) di ${currentSeg.name}.`,
+          160_000_000,
+          -3.5
+        );
         continue;
       }
+    }
+
+    // 3. Complete wear exhaustion (0%): Mechanical BLB
+    if (train.condition <= 0.1) {
+      triggerMidTrackBlb(
+        'mechanical',
+        'BLB SARANA (WEAR 0%)',
+        `Keausan lokomotif mencapai 0% di ${currentSeg.name}. Kirim Kereta Penolong (NR)!`,
+        220_000_000,
+        -3.0
+      );
+      continue;
     }
 
     // Arrived at end of current segment
@@ -6288,11 +6614,16 @@ export function tickSimulation(
     if (ru.status === 'standby') continue;
 
     if (ru.status === 'en_route') {
+      const targetHazard = ru.targetHazardId ? trackHazards[ru.targetHazardId] : null;
       const targetTrain = ru.targetTrainsetId ? trainsets[ru.targetTrainsetId] : null;
-      // Abort if target train was already repaired or removed
-      if (!targetTrain || targetTrain.status !== 'breakdown') {
+      const hasValidTarget =
+        (targetHazard && !targetHazard.resolved) ||
+        (targetTrain && targetTrain.status === 'breakdown');
+      // Abort if target train/hazard was already cleared or removed
+      if (!hasValidTarget) {
         const revPath = findShortestUnlockedPath(prevState, ru.currentStationId, ru.homeDepotStationId);
         ru.targetTrainsetId = null;
+        ru.targetHazardId = null;
         if (revPath && revPath.segmentIds.length > 0) {
           ru.status = 'returning';
           ru.pathStationIds = revPath.stationIds;
@@ -6312,7 +6643,7 @@ export function tickSimulation(
 
       if (ru.currentPathIndex >= ru.pathSegmentIds.length) {
         ru.status = 'recovering';
-        ru.timerSimSec = 30 * 60; // 30 sim min coupling, stabilization & tow to nearest station
+        ru.timerSimSec = targetHazard ? targetHazard.remainingWorkSimSec : 30 * 60;
         ru.segmentProgress = 0;
         continue;
       }
@@ -6321,7 +6652,7 @@ export function tickSimulation(
       const seg = prevState.segments[segId];
       if (!seg) {
         ru.status = 'recovering';
-        ru.timerSimSec = 30 * 60;
+        ru.timerSimSec = targetHazard ? targetHazard.remainingWorkSimSec : 30 * 60;
         continue;
       }
       const speedLimit = getSegmentEffectiveSpeedLimit(prevState, segId, ru.segmentProgress).effectiveLimitKmh;
@@ -6336,13 +6667,15 @@ export function tickSimulation(
           ru.currentStationId;
         if (ru.currentPathIndex >= ru.pathSegmentIds.length) {
           ru.status = 'recovering';
-          ru.timerSimSec = 30 * 60;
+          ru.timerSimSec = targetHazard ? targetHazard.remainingWorkSimSec : 30 * 60;
           const stName = prevState.stations[ru.currentStationId]?.name ?? ru.currentStationId;
           newsLog = addNews(
             newsLog,
             nextSimSec,
-            `${ru.code} Tiba di Lokasi: ${targetTrain.name}`,
-            `Tim Kereta Penolong mulai proses evakuasi & perbaikan darurat menuju ${stName} (~30 mnt).`,
+            `${ru.code} Tiba di Lokasi: ${targetHazard ? targetHazard.title : targetTrain?.name ?? ''}`,
+            targetHazard
+              ? `Unit ${ru.code} mulai pembersihan/evakuasi hambatan jalur (makin banyak NR = makin cepat).`
+              : `Tim Kereta Penolong mulai proses evakuasi & perbaikan darurat menuju ${stName} (~30 mnt).`,
             'info'
           );
         }
@@ -6351,6 +6684,43 @@ export function tickSimulation(
     }
 
     if (ru.status === 'recovering') {
+      // Multi-NR Hazard Clearing: every NR unit recovering on the same hazard subtracts dtSimSec from remainingWorkSimSec!
+      // Therefore 2 NR units = 2x faster (half the time), 3 NR units = 3x faster!
+      const targetHazard = ru.targetHazardId ? trackHazards[ru.targetHazardId] : null;
+      if (targetHazard) {
+        if (!targetHazard.resolved) {
+          targetHazard.remainingWorkSimSec = Math.max(0, targetHazard.remainingWorkSimSec - dtSimSec);
+          ru.timerSimSec = targetHazard.remainingWorkSimSec;
+        }
+        if (targetHazard.resolved || targetHazard.remainingWorkSimSec <= 0) {
+          if (!targetHazard.resolved) {
+            targetHazard.resolved = true;
+            targetHazard.remainingWorkSimSec = 0;
+            newsLog = addNews(
+              newsLog,
+              nextSimSec,
+              `Hambatan Selesai Dibersihkan: ${targetHazard.title}`,
+              `Jalur kembali aman dilintasi kereta api berkat kerja tim Kereta Penolong (${ru.code}).`,
+              'good'
+            );
+          }
+          ru.rescuesCompleted += 1;
+          ru.targetHazardId = null;
+          const retPath = findShortestUnlockedPath(prevState, ru.currentStationId, ru.homeDepotStationId);
+          if (retPath && retPath.segmentIds.length > 0) {
+            ru.status = 'returning';
+            ru.pathStationIds = retPath.stationIds;
+            ru.pathSegmentIds = retPath.segmentIds;
+            ru.currentPathIndex = 0;
+            ru.segmentProgress = 0;
+          } else {
+            ru.status = 'standby';
+            ru.currentStationId = ru.homeDepotStationId;
+          }
+        }
+        continue;
+      }
+
       ru.timerSimSec -= dtSimSec;
       if (ru.timerSimSec <= 0) {
         ru.timerSimSec = 0;
@@ -6613,6 +6983,11 @@ export function tickSimulation(
     lastScenarioTriggerSec,
     speedRestrictions: activeSpeedRestrictions,
     rescueUnits,
+    financialPolicy,
+    trackHazards,
+    accidentIncidents: accidentIncidents.slice(0, 30),
+    stationLocoDepots,
+    locoRepairQueue,
   };
 
   if (canCheckScenario) {
@@ -7055,6 +7430,7 @@ export function createRouteAction(
     turnaroundMin: state.tutorialStep === 3 ? 15 : 25,
     active: true,
     psoContractId: null,
+    createdAtSimSec: state.simTimeSec,
     totalRevenue: 0,
     totalPassengers: 0,
   };
@@ -7199,9 +7575,24 @@ export function updateRouteScheduleAction(
     });
   }
 
+  // Apply schedule-change refund policy if player modifies an already-configured active route carrying passengers
+  const schedChanged =
+    Boolean(route.schedule?.configured) &&
+    (route.schedule.firstDepartureMin !== schedule.firstDepartureMin ||
+      route.schedule.returnDepartureMin !== schedule.returnDepartureMin ||
+      route.schedule.tripsPerDay !== schedule.tripsPerDay);
+  const schedRefund = schedChanged
+    ? computeRoutePolicyRefund(state, routeId, 'schedule_change')
+    : { affectedPassengers: 0, refundCost: 0, repDelta: 0, refundPct: 100 };
+
   return {
     ...state,
-    cash: state.cash + gapekaGrant,
+    cash: state.cash + gapekaGrant - schedRefund.refundCost,
+    reputation: Math.max(0, Math.min(100, Number((state.reputation + schedRefund.repDelta).toFixed(2)))),
+    finance: {
+      ...state.finance,
+      todayCompensationCost: (state.finance.todayCompensationCost ?? 0) + schedRefund.refundCost,
+    },
     tutorialStep: isStep4Grad ? 5 : state.tutorialStep,
     routes: {
       ...state.routes,
@@ -7215,6 +7606,10 @@ export function updateRouteScheduleAction(
       `Berhenti di ${nextStops.length}/${route.stationIds.length} stasiun • Berangkat ${formatMinutesWithDay(schedule.firstDepartureMin)}, kembali ${formatMinutesWithDay(schedule.returnDepartureMin)}, ${schedule.tripsPerDay}× PP/hari.${
         rebalancedCount > 0
           ? ` ${rebalancedCount} armada otomatis mengisi slot frekuensi terbaru.`
+          : ''
+      }${
+        schedRefund.refundCost > 0
+          ? ` Refund ubah jadwal (${schedRefund.refundPct}%): Rp ${(schedRefund.refundCost / 1_000_000).toFixed(1)} jt.`
           : ''
       }`,
       'good'
@@ -8419,18 +8814,32 @@ export function deleteRouteAction(state: GameState, routeId: string): GameState 
     }
   }
 
+  const cancelRefund = computeRoutePolicyRefund(state, routeId, 'cancel');
+
   return {
     ...state,
+    cash: state.cash - cancelRefund.refundCost,
+    reputation: Math.max(0, Math.min(100, Number((state.reputation + cancelRefund.repDelta).toFixed(2)))),
+    finance: {
+      ...state.finance,
+      todayCompensationCost: (state.finance.todayCompensationCost ?? 0) + cancelRefund.refundCost,
+    },
     routes: nextRoutes,
     trainsets: nextTrainsets,
     newsLog: addNews(
       state.newsLog,
       state.simTimeSec,
       `Relasi Dihapus: ${route.name}`,
-      parkedCount > 0
-        ? `${parkedCount} rangkaian pada relasi ini otomatis diparkir kembali ke depo.`
-        : `Relasi ${route.stationIds[0]}–${route.stationIds[route.stationIds.length - 1]} telah ditutup.`,
-      'info'
+      `${
+        parkedCount > 0
+          ? `${parkedCount} rangkaian pada relasi ini otomatis diparkir kembali ke depo.`
+          : `Relasi ${route.stationIds[0]}–${route.stationIds[route.stationIds.length - 1]} telah ditutup.`
+      }${
+        cancelRefund.refundCost > 0
+          ? ` Refund pembatalan (${cancelRefund.refundPct}%): Rp ${(cancelRefund.refundCost / 1_000_000).toFixed(1)} jt untuk ${cancelRefund.affectedPassengers} penumpang.`
+          : ''
+      }`,
+      cancelRefund.refundCost > 0 ? 'warn' : 'info'
     ),
   };
 }
@@ -10159,5 +10568,523 @@ export function buildFinancialPerformanceSeries(
     periodMarginPct,
     deltaVsPrevPct,
     projectedDailyNet: analysis.estDailyProfit,
+  };
+}
+
+// ============================================================================
+// ADVANCED OPERATIONS: FINANCIAL POLICY, BLB/HAZARD REROUTE, MULTI-NR,
+// ACCIDENT SANTUNAN, BB FLOOD LOCO & TERMINUS LOCOMOTIVE SWAP (6H REPAIR)
+// ============================================================================
+
+export function updateFinancialPolicyAction(
+  state: GameState,
+  patch: Partial<FinancialPolicySettings>
+): GameState {
+  const nextPolicy: FinancialPolicySettings = {
+    ...getFinancialPolicy(state),
+    ...patch,
+  };
+  return {
+    ...state,
+    financialPolicy: nextPolicy,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      'Kebijakan Keuangan Diperbarui',
+      `Refund batal ${nextPolicy.cancelRefundPct}% • Ubah jadwal ${nextPolicy.scheduleChangeRefundPct}% • Delay snack ≥${nextPolicy.delaySnackMinHours}j / makan ≥${nextPolicy.delayMealMinHours}j / refund ≥${nextPolicy.delayFullRefundMinHours}j.`,
+      'info'
+    ),
+  };
+}
+
+/**
+ * Resolves passengers stranded on a train in BLB or severe delay (>2h) at a station:
+ * - 'transfer': Moves compatible OD groups onto a substitute train (unmatched/declining get 100% refund + 75% bus)
+ * - 'refund_bus': Gives 100% ticket refund + 75% OD bus ticket to all passengers
+ */
+export function resolveStationBlbPassengersAction(
+  state: GameState,
+  trainsetId: string,
+  mode: 'transfer' | 'refund_bus',
+  targetTrainsetId?: string
+): GameState {
+  const train = state.trainsets[trainsetId];
+  if (!train) return state;
+
+  const plan = evaluateStationPassengerTransfer(state, train, mode, targetTrainsetId);
+  const nextTrainsets = { ...state.trainsets };
+  nextTrainsets[trainsetId] = {
+    ...train,
+    passengerManifest: [],
+    passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+    blbPendingPaxResolution: false,
+  };
+
+  if (plan.targetTrainId && plan.remainingManifestOnTarget.length > 0) {
+    const tgt = nextTrainsets[plan.targetTrainId];
+    if (tgt) {
+      const merged = [...(tgt.passengerManifest ?? []), ...plan.remainingManifestOnTarget];
+      const sum = summarizeManifestCounts(merged);
+      nextTrainsets[plan.targetTrainId] = {
+        ...tgt,
+        passengerManifest: merged,
+        passengersOnboard: {
+          economy: sum.economy,
+          executive: sum.executive,
+          luxury: sum.luxury,
+        },
+      };
+    }
+  }
+
+  return {
+    ...state,
+    cash: state.cash - plan.totalCost,
+    finance: {
+      ...state.finance,
+      todayCompensationCost: (state.finance.todayCompensationCost ?? 0) + plan.totalCost,
+    },
+    trainsets: nextTrainsets,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      mode === 'transfer'
+        ? `Alih Sarana Penumpang: ${train.name}`
+        : `Kompensasi Tiket & Bus: ${train.name}`,
+      mode === 'transfer'
+        ? `${plan.transferredCount} pnp dialihkan ke ${plan.targetTrainName ?? 'KA lain'}${
+            plan.busAndRefundCount > 0
+              ? `; ${plan.busAndRefundCount} pnp (relasi tidak cocok/menolak) mendapat refund + bus 75% Rp ${(plan.totalCost / 1_000_000).toFixed(1)} jt.`
+              : '.'
+          }`
+        : `${plan.busAndRefundCount} pnp menerima refund 100% + tiket bus 75% (Rp ${(plan.totalCost / 1_000_000).toFixed(1)} jt).`,
+      'info'
+    ),
+  };
+}
+
+/**
+ * Triggers an unexpected Track Hazard (Flood, 12h Landslide, 1h Earthquake, Crossing Vehicle, or Derailment).
+ */
+export function triggerTrackHazardAction(
+  state: GameState,
+  kind: TrackHazardKind,
+  segmentId?: string
+): GameState {
+  const unlockedSegs = Object.values(state.segments).filter((s) => s.unlocked);
+  const seg =
+    (segmentId ? state.segments[segmentId] : undefined) ??
+    unlockedSegs[Math.floor(state.simTimeSec) % Math.max(1, unlockedSegs.length)];
+  if (!seg) return state;
+
+  const hzId = `HZ_${kind.toUpperCase()}_${seg.id}_${Math.floor(state.simTimeSec)}`;
+  const isEarthquake = kind === 'earthquake';
+  const workHours =
+    kind === 'landslide'
+      ? 12
+      : kind === 'derailment'
+        ? 18
+        : kind === 'collision'
+          ? 14
+          : kind === 'flood'
+            ? 8
+            : kind === 'crossing_vehicle'
+              ? 3
+              : 1;
+
+  const titles: Record<TrackHazardKind, string> = {
+    flood: `Banjir Rel ${seg.name}`,
+    landslide: `Longsoran Tebing ${seg.name}`,
+    crossing_vehicle: `Kendaraan Terobos Palang ${seg.name}`,
+    earthquake: `Gempa Bumi — Inspeksi Jalur 1 Jam`,
+    derailment: `Anjlokan Sarana ${seg.name}`,
+    collision: `Tabrakan Sarana ${seg.name}`,
+  };
+  const summaries: Record<TrackHazardKind, string> = {
+    flood: `Genangan banjir merendam ${seg.name}. Alihkan rute atau kerahkan Lokomotif BB (tahan banjir)!`,
+    landslide: `Longsor menutup petak ${seg.name}. Kirim Kereta Penolong (NR) untuk pembersihan 12 jam.`,
+    crossing_vehicle: `Kendaraan menerobos palang perlintasan di ${seg.name}. Evakuasi jalur diperlukan.`,
+    earthquake: `Seluruh kereta di petak terdampak berhenti luar biasa 1 jam untuk pemeriksaan jalur petugas stasiun.`,
+    derailment: `Rangkaian anjlok di ${seg.name}. Kirim 1 atau lebih Kereta Penolong (NR).`,
+    collision: `Tabrakan kereta di ${seg.name}. Evakuasi segera dengan Kereta Penolong (NR).`,
+  };
+
+  const hazard: TrackHazard = {
+    id: hzId,
+    kind,
+    segmentIds: isEarthquake ? unlockedSegs.slice(0, 12).map((s) => s.id) : [seg.id],
+    title: titles[kind],
+    summary: summaries[kind],
+    createdAtSimSec: state.simTimeSec,
+    totalWorkSimSec: workHours * 3600,
+    remainingWorkSimSec: workHours * 3600,
+    assignedRescueIds: [],
+    autoClearAtSimSec: isEarthquake ? state.simTimeSec + 3600 : undefined,
+    resolved: false,
+  };
+
+  const nextTrainsets = { ...state.trainsets };
+  for (const [tid, ts] of Object.entries(nextTrainsets)) {
+    if (!ts.routeId || ts.status === 'parked' || ts.status === 'maintenance') continue;
+    const r = state.routes[ts.routeId];
+    const curSeg = r?.segmentIds[ts.currentSegmentIndex];
+    if (curSeg && hazard.segmentIds.includes(curSeg)) {
+      if (kind === 'flood' && LOCO_CATALOG[ts.locoSpecId]?.floodCapable) continue;
+      nextTrainsets[tid] = {
+        ...ts,
+        status: 'breakdown',
+        currentSpeedKmh: 0,
+        targetSpeedKmh: 0,
+        motionPhase: 'stopped',
+        breakdownSinceSimSec: state.simTimeSec,
+        blbReason: kind === 'derailment' ? 'brake_failure_derailment' : kind,
+        blbSummary: hazard.summary,
+        blbAtStation: ts.segmentProgress <= 0.05 || ts.segmentProgress >= 0.95,
+        blbPendingPaxResolution: ts.segmentProgress <= 0.05 || ts.segmentProgress >= 0.95,
+      };
+    }
+  }
+
+  return {
+    ...state,
+    trainsets: nextTrainsets,
+    trackHazards: {
+      ...(state.trackHazards ?? {}),
+      [hzId]: hazard,
+    },
+    newsLog: addNews(state.newsLog, state.simTimeSec, `BLB DARURAT: ${hazard.title}`, hazard.summary, 'alert'),
+  };
+}
+
+/**
+ * Dynamic Reroute around blocked hazard segments (e.g. YK–GMR via PWT blocked at Cirebon -> back to PWT & via Bandung!).
+ * Automatically recalculates route path & lets Luxury (1) / Executive (2) lead recovery priority!
+ */
+export function rerouteTrainAroundHazardAction(
+  state: GameState,
+  trainsetId: string
+): GameState {
+  const train = state.trainsets[trainsetId];
+  if (!train || !train.routeId) return state;
+  const route = state.routes[train.routeId];
+  if (!route) return state;
+
+  const blocked = new Set<string>();
+  for (const h of Object.values(state.trackHazards ?? {})) {
+    if (!h.resolved) {
+      for (const sid of h.segmentIds) blocked.add(sid);
+    }
+  }
+  if (train.signalBlockedSegId) blocked.add(train.signalBlockedSegId);
+
+  const curFromStId = train.lastStationId || route.stationIds[0];
+  const finalDestId =
+    train.direction === 1
+      ? route.stationIds[route.stationIds.length - 1]
+      : route.stationIds[0];
+
+  const detour = findDetourUnlockedPath(state, curFromStId, finalDestId, blocked);
+  if (!detour || detour.segmentIds.length === 0) return state;
+
+  const nextRoute: Route = {
+    ...route,
+    stationIds: detour.stationIds,
+    stopStationIds: [...detour.stationIds],
+    segmentIds: detour.segmentIds,
+    totalDistanceKm: detour.distanceKm,
+  };
+
+  const nextTrain: Trainset = {
+    ...train,
+    direction: 1,
+    currentSegmentIndex: 0,
+    segmentProgress: 0,
+    status: 'running',
+    blbReason: undefined,
+    blbSummary: undefined,
+    breakdownSinceSimSec: undefined,
+    signalHoldReason: undefined,
+    signalBlockedByTrain: undefined,
+    signalBlockedSegId: undefined,
+    detourStationIds: detour.stationIds,
+    detourSegmentIds: detour.segmentIds,
+    delayMin: Math.round((train.delayMin ?? 0) + 35),
+  };
+
+  return {
+    ...state,
+    routes: { ...state.routes, [route.id]: nextRoute },
+    trainsets: { ...state.trainsets, [trainsetId]: nextTrain },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Rute Dialihkan (Memutar): ${train.name}`,
+      `Dialihkan dari ${state.stations[curFromStId]?.code ?? curFromStId} menuju ${state.stations[finalDestId]?.code ?? finalDestId} (${detour.distanceKm} km) menghindari hambatan jalur.`,
+      'good'
+    ),
+  };
+}
+
+/** Dispatches 1 or more standby Kereta Penolong (NR) units to clear a TrackHazard (inversely speeds up clearing!) */
+export function dispatchRescueToHazardAction(
+  state: GameState,
+  hazardId: string,
+  preferredRescueUnitId?: string
+): GameState {
+  const hazard = state.trackHazards?.[hazardId];
+  if (!hazard || hazard.resolved) return state;
+  const firstSeg = state.segments[hazard.segmentIds[0]];
+  if (!firstSeg) return state;
+  const targetStationId = firstSeg.fromId;
+
+  const allStandby = Object.values(state.rescueUnits ?? {}).filter((u) => u.status === 'standby');
+  const chosen =
+    (preferredRescueUnitId ? allStandby.find((u) => u.id === preferredRescueUnitId) : undefined) ??
+    allStandby[0];
+  if (!chosen) return state;
+
+  const path = findShortestUnlockedPath(state, chosen.currentStationId, targetStationId);
+  const pathStations = path?.stationIds ?? [chosen.currentStationId];
+  const pathSegs = path?.segmentIds ?? [];
+  const arrivedImmediately = pathSegs.length === 0;
+
+  const updatedUnit: RescueUnit = {
+    ...chosen,
+    status: arrivedImmediately ? 'recovering' : 'en_route',
+    targetTrainsetId: null,
+    targetHazardId: hazardId,
+    pathStationIds: pathStations,
+    pathSegmentIds: pathSegs,
+    currentPathIndex: 0,
+    segmentProgress: 0,
+    timerSimSec: arrivedImmediately ? hazard.remainingWorkSimSec : 0,
+  };
+
+  const assignedIds = Array.from(new Set([...hazard.assignedRescueIds, chosen.id]));
+  const updatedHazard: TrackHazard = {
+    ...hazard,
+    assignedRescueIds: assignedIds,
+  };
+
+  return {
+    ...state,
+    rescueUnits: { ...(state.rescueUnits ?? {}), [chosen.id]: updatedUnit },
+    trackHazards: { ...(state.trackHazards ?? {}), [hazardId]: updatedHazard },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `${chosen.code} Dikerahkan ke ${hazard.title}`,
+      `${assignedIds.length} unit NR aktif menangani hambatan (estimasi waktu turun menjadi ~${Math.max(1, Math.round(hazard.remainingWorkSimSec / 3600 / assignedIds.length))} jam).`,
+      'info'
+    ),
+  };
+}
+
+/** Pays fatality compensation (santunan kematian) for an AccidentIncident to recover company reputation */
+export function payAccidentCompensationAction(state: GameState, accidentId: string): GameState {
+  const list = state.accidentIncidents ?? [];
+  const idx = list.findIndex((a) => a.id === accidentId);
+  if (idx === -1 || list[idx].compensationPaid) return state;
+  const acc = list[idx];
+  const policy = getFinancialPolicy(state);
+  const cost = acc.totalCasualties * policy.accidentCompensationPerVictim;
+  if (state.cash < cost) return state;
+
+  const repRecovery = Math.min(acc.repPenaltyApplied, Math.round(acc.repPenaltyApplied * 0.7 + (policy.accidentCompensationPerVictim >= 250_000_000 ? 2 : 0)));
+  const nextList = list.map((item, i) =>
+    i === idx ? { ...item, compensationPaid: true, compensationAmount: cost } : item
+  );
+
+  return {
+    ...state,
+    cash: state.cash - cost,
+    reputation: Math.min(100, Number((state.reputation + repRecovery).toFixed(1))),
+    reputationLog: addReputationEvent(
+      state.reputationLog,
+      state.simTimeSec,
+      repRecovery,
+      `Santunan Korban Kecelakaan ${acc.trainName}`,
+      'incident'
+    ),
+    finance: {
+      ...state.finance,
+      todayCompensationCost: (state.finance.todayCompensationCost ?? 0) + cost,
+    },
+    accidentIncidents: nextList,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Santunan Kematian Dibayarkan (${acc.totalCasualties} Korban)`,
+      `Santunan Rp ${(cost / 1_000_000).toFixed(0)} jt disalurkan kepada keluarga korban ${acc.trainName}. Reputasi pulih +${repRecovery}.`,
+      'good'
+    ),
+  };
+}
+
+/**
+ * Stations a spare locomotive (e.g., fresh CC203/CC206 or flood-capable BB304) at a specific station depot.
+ * Uses idle locomotive from Gudang Depo if available (free), otherwise purchases a new unit directly!
+ */
+export function deployLocoToStationDepotAction(
+  state: GameState,
+  locoSpecId: string,
+  stationId: string
+): GameState {
+  const spec = LOCO_CATALOG[locoSpecId];
+  const st = state.stations[stationId];
+  if (!spec || !st || !st.unlocked) return state;
+
+  const inv = getDepotInventory(state);
+  const fromInv = (inv.locomotives[locoSpecId] ?? 0) > 0;
+  const cost = fromInv ? 0 : spec.purchasePrice;
+  if (state.cash < cost) return state;
+
+  if (fromInv) {
+    inv.locomotives[locoSpecId] = Math.max(0, inv.locomotives[locoSpecId] - 1);
+  }
+  const nextStationDepots: Record<string, Record<string, number>> = {
+    ...(state.stationLocoDepots ?? {}),
+    [stationId]: {
+      ...(state.stationLocoDepots?.[stationId] ?? {}),
+      [locoSpecId]: (state.stationLocoDepots?.[stationId]?.[locoSpecId] ?? 0) + 1,
+    },
+  };
+
+  return {
+    ...state,
+    cash: state.cash - cost,
+    depotInventory: inv,
+    stationLocoDepots: nextStationDepots,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Lokomotif ${spec.code} Siaga di Depo ${st.name}`,
+      fromInv
+        ? `Dipindahkan dari gudang depo ke ${st.name} untuk ganti lokomotif / bantuan lintas.`
+        : `Dibeli (Rp ${(cost / 1_000_000_000).toFixed(1)} M) & ditempatkan di Depo ${st.name}.`,
+      'good'
+    ),
+  };
+}
+
+/**
+ * Swaps a trainset's low-wear locomotive with a fresh spare locomotive stationed at the trainset's terminus/current station depot!
+ * The old locomotive automatically enters a 6-hour (21.600s) service repair job at that depot.
+ */
+export function swapTrainsetLocoAtTerminusAction(
+  state: GameState,
+  trainsetId: string,
+  newLocoSpecId: string
+): GameState {
+  const train = state.trainsets[trainsetId];
+  if (!train || !LOCO_CATALOG[newLocoSpecId]) return state;
+
+  const route = train.routeId ? state.routes[train.routeId] : null;
+  const terminusId = route
+    ? train.direction === 1
+      ? route.stationIds[route.stationIds.length - 1]
+      : route.stationIds[0]
+    : train.lastStationId;
+
+  // Prefer depot at terminus station, else current station
+  const candidateStationId =
+    (state.stationLocoDepots?.[terminusId]?.[newLocoSpecId] ?? 0) > 0
+      ? terminusId
+      : (state.stationLocoDepots?.[train.lastStationId]?.[newLocoSpecId] ?? 0) > 0
+        ? train.lastStationId
+        : null;
+  if (!candidateStationId) return state;
+
+  const oldLocoSpecId = train.locoSpecId;
+  const nextStationDepots: Record<string, Record<string, number>> = {
+    ...(state.stationLocoDepots ?? {}),
+    [candidateStationId]: {
+      ...(state.stationLocoDepots?.[candidateStationId] ?? {}),
+      [newLocoSpecId]: Math.max(
+        0,
+        (state.stationLocoDepots?.[candidateStationId]?.[newLocoSpecId] ?? 1) - 1
+      ),
+    },
+  };
+
+  const repairJob: LocoRepairJob = {
+    id: `REP_${oldLocoSpecId}_${candidateStationId}_${Math.floor(state.simTimeSec)}`,
+    locoSpecId: oldLocoSpecId,
+    stationId: candidateStationId,
+    startedAtSimSec: state.simTimeSec,
+    remainingSimSec: 6 * 3600, // 6 hours repair
+    totalSimSec: 6 * 3600,
+  };
+
+  const nextTrain: Trainset = {
+    ...train,
+    locoSpecId: newLocoSpecId,
+    condition: 100,
+    activeDutyHours: 0,
+    wearAlertLevel: 'none',
+    fuelLiters: LOCO_CATALOG[newLocoSpecId].fuelTankCapacityL,
+  };
+
+  const stName = state.stations[candidateStationId]?.name ?? candidateStationId;
+  return {
+    ...state,
+    trainsets: { ...state.trainsets, [trainsetId]: nextTrain },
+    stationLocoDepots: nextStationDepots,
+    locoRepairQueue: [...(state.locoRepairQueue ?? []), repairJob],
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Ganti Lokomotif di ${stName}: ${train.name}`,
+      `${LOCO_CATALOG[newLocoSpecId].code} baru terpasang (100%). ${LOCO_CATALOG[oldLocoSpecId]?.code ?? oldLocoSpecId} lama masuk servis 6 jam.`,
+      'good'
+    ),
+  };
+}
+
+/** Dispatches a stationed BB304 flood-capable locomotive to pull a train through a flooded segment! */
+export function dispatchFloodLocoAction(state: GameState, trainsetId: string): GameState {
+  const train = state.trainsets[trainsetId];
+  if (!train) return state;
+  // Find any station depot that has a flood-capable BB locomotive
+  const bbEntry = Object.entries(state.stationLocoDepots ?? {}).find(([, map]) =>
+    Object.entries(map).some(([lid, qty]) => qty > 0 && Boolean(LOCO_CATALOG[lid]?.floodCapable))
+  );
+  if (!bbEntry) return state;
+  const [depotStId, map] = bbEntry;
+  const bbLocoId = Object.keys(map).find((lid) => map[lid] > 0 && LOCO_CATALOG[lid]?.floodCapable)!;
+
+  const nextStationDepots = {
+    ...(state.stationLocoDepots ?? {}),
+    [depotStId]: {
+      ...map,
+      [bbLocoId]: Math.max(0, map[bbLocoId] - 1),
+    },
+  };
+  const nextTrain: Trainset = {
+    ...train,
+    locoSpecId: bbLocoId,
+    status: 'running',
+    blbReason: undefined,
+    blbSummary: undefined,
+    breakdownSinceSimSec: undefined,
+    signalHoldReason: undefined,
+    signalBlockedByTrain: undefined,
+    signalBlockedSegId: undefined,
+  };
+  const inv = getDepotInventory(state);
+  inv.locomotives[train.locoSpecId] = (inv.locomotives[train.locoSpecId] ?? 0) + 1;
+
+  return {
+    ...state,
+    trainsets: { ...state.trainsets, [trainsetId]: nextTrain },
+    stationLocoDepots: nextStationDepots,
+    depotInventory: inv,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Lokomotif ${LOCO_CATALOG[bbLocoId].code} Menembus Banjir!`,
+      `${train.name} dikawal lokomotif hidrolik BB dari Depo ${state.stations[depotStId]?.name ?? depotStId} dan melanjutkan perjalanan.`,
+      'good'
+    ),
   };
 }

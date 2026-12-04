@@ -31,10 +31,13 @@ import {
   createNewGame,
   createRouteAction,
   deleteRouteAction,
+  deployLocoToStationDepotAction,
   detachCarriageFromTrainsetAction,
   disbandTrainsetToInventoryAction,
   dismissScenarioAction,
   dismissStoryBeatAction,
+  dispatchFloodLocoAction,
+  dispatchRescueToHazardAction,
   dispatchRescueUnitAction,
   evaluateSegmentUnlock,
   executePendingTransitionNowAction,
@@ -43,9 +46,13 @@ import {
   getCorridorBundleForSegment,
   getInterCityCorridorBundles,
   getTempoMultiplier,
+  payAccidentCompensationAction,
   relocateRescueUnitAction,
   renameRouteAction,
   renameTrainsetAction,
+  rerouteTrainAroundHazardAction,
+  resolveStationBlbPassengersAction,
+  updateFinancialPolicyAction,
   updateTrainsetAction,
   removeRouteFromTrainsetRosterAction,
   repairBreakdownAction,
@@ -56,10 +63,12 @@ import {
   setSalaryAndTrainingAction,
   setTrainsetDispatchModeAction,
   skipTutorialAction,
+  swapTrainsetLocoAtTerminusAction,
   swapTrainsetLocoFromInventoryAction,
   syncStaffQuotaToNeeds,
   tickSimulation,
   triggerScenarioAction,
+  triggerTrackHazardAction,
   unlockSegmentAction,
   updateRouteFaresAction,
   updateRouteLocalFareAction,
@@ -71,12 +80,14 @@ import {
 import { clearGameState, loadGameState, saveGameState } from '../sim/storage';
 import type {
   CompanyProfile,
+  FinancialPolicySettings,
   FloatingMapEvent,
   GameState,
   LiveryStyle,
   OfflineCatchupReport,
   RouteFares,
   RouteSchedule,
+  TrackHazardKind,
   TrainDispatchMode,
 } from '../sim/types';
 
@@ -265,6 +276,19 @@ interface GameStore {
   buyRescueUnit: (depotStationId: string) => void;
   relocateRescueUnit: (rescueUnitId: string, targetDepotStationId: string) => void;
   dispatchRescueUnit: (trainsetId: string, preferredRescueUnitId?: string) => void;
+  updateFinancialPolicy: (patch: Partial<FinancialPolicySettings>) => void;
+  resolveStationBlbPassengers: (
+    trainsetId: string,
+    mode: 'transfer' | 'refund_bus',
+    targetTrainsetId?: string
+  ) => void;
+  rerouteTrainAroundHazard: (trainsetId: string) => void;
+  dispatchRescueToHazard: (hazardId: string, preferredRescueUnitId?: string) => void;
+  triggerTrackHazard: (kind: TrackHazardKind, segmentId?: string) => void;
+  payAccidentCompensation: (accidentId: string) => void;
+  deployLocoToStationDepot: (locoSpecId: string, stationId: string) => void;
+  swapTrainsetLocoAtTerminus: (trainsetId: string, newLocoSpecId: string) => void;
+  dispatchFloodLoco: (trainsetId: string) => void;
   adjustStaff: (role: 'masinis' | 'kondektur' | 'teknisi' | 'stasiun', delta: number) => void;
   setSalaryAndTraining: (salaryMultiplier: number, trainingLevel: number) => void;
   acceptPsoContract: (contractId: string) => void;
@@ -1579,6 +1603,144 @@ export const useGameStore = create<GameStore>((set, get) => ({
     persistIfNeeded(next, true);
     set({ game: next });
     get().pushToast({ title: 'Seluruh Armada Dipulihkan (100%)', tone: 'success' });
+  },
+  updateFinancialPolicy: (patch) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateFinancialPolicyAction(game, patch);
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title: 'Kebijakan Keuangan Disimpan',
+      message: 'Kompensasi delay, refund & santunan diperbarui.',
+      tone: 'success',
+    });
+  },
+  resolveStationBlbPassengers: (trainsetId, mode, targetTrainsetId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = resolveStationBlbPassengersAction(game, trainsetId, mode, targetTrainsetId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: mode === 'transfer' ? 'Penumpang Dialihkan ke KA Lain' : 'Refund & Tiket Bus 75% Cair',
+        tone: 'success',
+      });
+    }
+  },
+  rerouteTrainAroundHazard: (trainsetId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = rerouteTrainAroundHazardAction(game, trainsetId);
+    if (next !== game) {
+      sfx.horn();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'Rute Kereta Dialihkan!',
+        message: 'Kereta memutar menghindari petak hambatan.',
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Jalur Memutar Belum Terbuka',
+        message: 'Buka koridor alternatif atau kirim NR/BB ke lokasi hambatan.',
+        tone: 'warning',
+      });
+    }
+  },
+  dispatchRescueToHazard: (hazardId, preferredRescueUnitId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = dispatchRescueToHazardAction(game, hazardId, preferredRescueUnitId);
+    if (next !== game) {
+      sfx.horn();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'Kereta Penolong (NR) Dikerahkan!',
+        message: 'Makin banyak unit NR = waktu evakuasi makin singkat.',
+        tone: 'info',
+      });
+    }
+  },
+  triggerTrackHazard: (kind, segmentId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = triggerTrackHazardAction(game, kind, segmentId);
+    if (next !== game) {
+      sfx.alert();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'BLB — Hambatan Jalur!',
+        message: 'Cek kereta terdampak untuk alih rute atau kirim NR.',
+        tone: 'danger',
+      });
+    }
+  },
+  payAccidentCompensation: (accidentId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = payAccidentCompensationAction(game, accidentId);
+    if (next !== game) {
+      sfx.coin();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'Santunan Kematian Dibayarkan',
+        message: 'Reputasi perusahaan berangsur pulih.',
+        tone: 'success',
+      });
+    }
+  },
+  deployLocoToStationDepot: (locoSpecId, stationId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = deployLocoToStationDepotAction(game, locoSpecId, stationId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'Lokomotif Siaga di Depo Stasiun',
+        message: 'Siap untuk ganti lokomotif atau tembus banjir.',
+        tone: 'success',
+      });
+    }
+  },
+  swapTrainsetLocoAtTerminus: (trainsetId, newLocoSpecId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = swapTrainsetLocoAtTerminusAction(game, trainsetId, newLocoSpecId);
+    if (next !== game) {
+      sfx.repair();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'Lokomotif Diganti (100% Prima)!',
+        message: 'Lokomotif lama masuk servis 6 jam.',
+        tone: 'success',
+      });
+    }
+  },
+  dispatchFloodLoco: (trainsetId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = dispatchFloodLocoAction(game, trainsetId);
+    if (next !== game) {
+      sfx.horn();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'Lokomotif BB Menembus Banjir!',
+        message: 'Perjalanan dilanjutkan melintasi genangan.',
+        tone: 'success',
+      });
+    }
   },
   cheatUnlockAllNetwork: () => {
     const { game } = get();

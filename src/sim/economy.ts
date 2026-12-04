@@ -1,4 +1,9 @@
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from './javaData';
+import {
+  getCleanlinessComfortFactor,
+  getFinancialPolicy,
+  getFinancialPolicyTrustMultiplier,
+} from './opsSystems';
 import type {
   ConsistMetrics,
   ContractConsistOrder,
@@ -981,6 +986,10 @@ export function estimateSegmentBoarding(
   const dyn = evaluateRouteDynamicDemand(state, route, segmentId, state.simTimeSec);
   const moraleBonus = 0.85 + (state.staff.morale / 100) * 0.25;
   const tripsPerDay = route.schedule?.tripsPerDay ?? 3;
+  const policy = getFinancialPolicy(state);
+  const policyTrustMult = getFinancialPolicyTrustMultiplier(policy);
+  const cleanlinessFactor = getCleanlinessComfortFactor(train.cleanlinessPct ?? 96);
+  const effectiveComfort = Math.max(25, Math.min(100, Math.round(metrics.avgComfort * cleanlinessFactor)));
 
   // Use local station-to-station fare override if configured, else scaled from route fare!
   const localFare = route.localFares?.[segmentId] ?? getRecommendedFares(segmentDistanceKm);
@@ -992,7 +1001,7 @@ export function estimateSegmentBoarding(
     state.fuel.marketPricePerLiter,
     state.reputation,
     state.otpPercent,
-    metrics.avgComfort,
+    effectiveComfort,
     tripsPerDay
   );
   const execAnalysis = analyzeClassTariff(
@@ -1002,7 +1011,7 @@ export function estimateSegmentBoarding(
     state.fuel.marketPricePerLiter,
     state.reputation,
     state.otpPercent,
-    metrics.avgComfort,
+    effectiveComfort,
     tripsPerDay
   );
   const luxAnalysis = analyzeClassTariff(
@@ -1012,18 +1021,21 @@ export function estimateSegmentBoarding(
     state.fuel.marketPricePerLiter,
     state.reputation,
     state.otpPercent,
-    metrics.avgComfort,
+    effectiveComfort,
     tripsPerDay
   );
 
-  // Station daily demand pool per class governs real passenger availability & class occupancy!
+  // Multi-factor occupancy: combines overall corridor demand + segment-to-segment station demand,
+  // price elasticity, facilities/comfort, cleanliness (3h daily langsir), reputation, & refund policy trust!
   const classPool = estimateCorridorClassDemandPerTrip(state, route, segmentId);
   const envMult =
     dyn.timeMultiplier *
     dyn.dayOfWeekMultiplier *
     dyn.corridorSynergyMultiplier *
     dyn.saturationMultiplier *
-    moraleBonus;
+    moraleBonus *
+    policyTrustMult *
+    cleanlinessFactor;
 
   const ecoDemand = Math.round(
     classPool.perTripEconomy * ecoAnalysis.loadFactor * envMult * dyn.reputationByClass.economy

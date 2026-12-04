@@ -17,6 +17,7 @@ const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
   CC201: { label: 'CC201', bg: '#0284c7' },
   CC203: { label: 'CC203', bg: '#0ea5e9' },
   CC206: { label: 'CC206', bg: '#f97316' },
+  BB304: { label: 'BB304', bg: '#0d9488' },
   K3_STD: { label: 'K3 106', bg: '#005a9c' },
   K3_PREM: { label: 'K3 80', bg: '#0284c7' },
   K3_NEWGEN: { label: 'K3 NG', bg: '#ea580c' },

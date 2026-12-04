@@ -65,9 +65,7 @@ export function SearchableSelect({
   }, [open]);
 
   useEffect(() => {
-    if (open) {
-      setTimeout(() => inputRef.current?.focus(), 20);
-    } else {
+    if (!open) {
       setQuery('');
     }
   }, [open]);

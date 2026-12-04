@@ -116,6 +116,8 @@ export interface LocoSpec {
   purchasePrice: number;
   lengthM: number;
   reliability: number; // 0.85 - 0.98
+  /** True for diesel-hydraulic BB locomotives capable of traversing flooded rail segments */
+  floodCapable?: boolean;
   description: string;
 }
 
@@ -176,6 +178,88 @@ export interface TrainPendingTransition {
   summary: string;
 }
 
+export interface PassengerManifestGroup {
+  originId: string;
+  destId: string;
+  classKey: 'economy' | 'executive' | 'luxury';
+  count: number;
+  /** Exact ticket price paid per passenger for this unique origin->dest segment */
+  paidPerPax: number;
+  boardedAtSimSec: number;
+}
+
+export type BlbReason =
+  | 'mechanical'
+  | 'brake_failure_derailment'
+  | 'collision'
+  | 'flood'
+  | 'landslide'
+  | 'crossing_vehicle'
+  | 'earthquake'
+  | 'human_error';
+
+export type TrackHazardKind =
+  | 'flood'
+  | 'landslide'
+  | 'crossing_vehicle'
+  | 'earthquake'
+  | 'derailment'
+  | 'collision';
+
+export interface TrackHazard {
+  id: string;
+  kind: TrackHazardKind;
+  segmentIds: string[];
+  title: string;
+  summary: string;
+  createdAtSimSec: number;
+  totalWorkSimSec: number;
+  remainingWorkSimSec: number;
+  assignedRescueIds: string[];
+  /** Auto-clears at this sim time (e.g. 1-hour earthquake inspection halt) */
+  autoClearAtSimSec?: number;
+  resolved: boolean;
+}
+
+export interface AccidentIncident {
+  id: string;
+  kind: 'derailment' | 'collision' | 'crossing_vehicle';
+  trainsetId: string;
+  trainName: string;
+  segmentId: string;
+  occurredAtSimSec: number;
+  passengersAboard: number;
+  passengerCasualties: number;
+  crewCasualties: number;
+  driverSurvived: boolean;
+  totalCasualties: number;
+  compensationPaid: boolean;
+  compensationAmount: number;
+  repPenaltyApplied: number;
+}
+
+export interface LocoRepairJob {
+  id: string;
+  locoSpecId: string;
+  stationId: string;
+  startedAtSimSec: number;
+  remainingSimSec: number;
+  totalSimSec: number;
+}
+
+export interface FinancialPolicySettings {
+  delaySnackMinHours: number;
+  delaySnackCostPerPax: number;
+  delayMealMinHours: number;
+  delayMealCostPerPax: number;
+  delayFullRefundMinHours: number;
+  delayFullRefundEnabled: boolean;
+  cancelRefundPct: number;
+  scheduleChangeRefundPct: number;
+  busSubstitutionRatePct: number;
+  accidentCompensationPerVictim: number;
+}
+
 export interface Trainset {
   id: string;
   code: string;
@@ -204,8 +288,8 @@ export interface Trainset {
   tripsCompleted: number;
   /** Current diesel fuel remaining inside this locomotive's onboard tank (liters) */
   fuelLiters?: number;
-  /** Signal hold reason when waiting at a station siding (single-track crossing or faster-train overtake) */
-  signalHoldReason?: 'crossing' | 'overtake';
+  /** Signal hold reason when waiting at a station siding (single-track crossing, overtake, BLB block, or track hazard) */
+  signalHoldReason?: 'crossing' | 'overtake' | 'blb_block' | 'hazard';
   /** Display name of the opposing or faster train causing the signal hold */
   signalBlockedByTrain?: string;
   /** Segment ID currently causing the single-track / overtake signal hold */
@@ -244,6 +328,26 @@ export interface Trainset {
   targetSpeedKmh?: number;
   /** Real-time traction/braking phase */
   motionPhase?: TrainMotionPhase;
+  /** Per-OD passenger manifest tracking each group's unique origin, destination, class, and exact fare paid */
+  passengerManifest?: PassengerManifestGroup[];
+  /** Reason code when train enters Berhenti Luar Biasa (BLB) */
+  blbReason?: BlbReason;
+  /** Short status explanation for BLB */
+  blbSummary?: string;
+  /** True when BLB occurred at a station (enables player transfer-to-other-train vs refund+bus policy) */
+  blbAtStation?: boolean;
+  /** True while waiting for player decision to transfer or refund/bus passengers during station BLB */
+  blbPendingPaxResolution?: boolean;
+  /** Highest delay compensation tier already paid on current trip (0=none, 1=snack 2-6h, 2=meal 6-12h, 3=full refund >12h) */
+  delayCompTierPaid?: 0 | 1 | 2 | 3;
+  /** Accumulated daily shunting / cleaning / turnaround rest minutes (target >= 180 min / 3 hours per day) */
+  dailyRestMin?: number;
+  /** Coach interior cleanliness & comfort readiness (0..100, degrades when dailyRestMin < 180) */
+  cleanlinessPct?: number;
+  /** Temporary dynamic detour station sequence around a blocked track hazard */
+  detourStationIds?: string[];
+  /** Temporary dynamic detour segment sequence around a blocked track hazard */
+  detourSegmentIds?: string[];
 }
 
 export interface RouteFares {
@@ -298,6 +402,8 @@ export interface Route {
   turnaroundMin: number;
   active: boolean;
   psoContractId: string | null;
+  /** Sim timestamp when this route was created (used to sort newest-first in UI) */
+  createdAtSimSec?: number;
   totalRevenue: number;
   totalPassengers: number;
   lastLoadFactorPct?: number;
@@ -402,6 +508,8 @@ export interface FinanceLedger {
   todayStaffCost: number;
   todayTrackAccessCost: number;
   todayMaintenanceCost: number;
+  /** Refunds, bus substitution, delay snacks/meals, & accident compensation paid today */
+  todayCompensationCost?: number;
   lifetimeRevenue: number;
   lifetimePassengers: number;
   /** Recorded closing daily financial snapshots (up to 90 sim days) */
@@ -483,6 +591,8 @@ export interface RescueUnit {
   currentStationId: string;
   status: RescueUnitStatus;
   targetTrainsetId: string | null;
+  /** Active TrackHazard ID this Kereta Penolong (NR) is dispatched to clear/evacuate */
+  targetHazardId?: string | null;
   pathStationIds: string[];
   pathSegmentIds: string[];
   currentPathIndex: number;
@@ -535,4 +645,14 @@ export interface GameState {
   speedRestrictions?: TemporarySpeedRestriction[];
   /** Kereta Penolong (NR) rescue units stationed at Big Station Depots */
   rescueUnits?: Record<string, RescueUnit>;
+  /** Player-configurable financial compensation & refund policies */
+  financialPolicy?: FinancialPolicySettings;
+  /** Active track hazards (flood, landslide, derailment, collision, earthquake, crossing incident) */
+  trackHazards?: Record<string, TrackHazard>;
+  /** Accident casualty records requiring fatality compensation (santunan) */
+  accidentIncidents?: AccidentIncident[];
+  /** Spare locomotives stationed at specific station depots (stationId -> locoSpecId -> qty) for terminus swap & BB flood ops */
+  stationLocoDepots?: Record<string, Record<string, number>>;
+  /** Old low-wear locomotives currently undergoing 6-hour depot service repair */
+  locoRepairQueue?: LocoRepairJob[];
 }
