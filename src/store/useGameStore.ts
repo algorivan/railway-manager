@@ -134,7 +134,11 @@ export type ActivePanel =
   | 'reputation'
   | 'research'
   | 'saves'
+  | 'guidebook'
   | 'cheat';
+
+export type GuidebookTopic = 'maintenance' | 'depo_by' | 'platforms' | 'rescue' | 'ops';
+export type DepotHubTab = 'maintenance' | 'depo' | 'balai_yasa' | 'inventory';
 
 export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
 
@@ -210,6 +214,13 @@ interface GameStore {
   scenarioOutcomeSceneId: string | null;
   /** Optional panel/tab to open after reading a scenario outcome */
   scenarioOutcomeOpenTarget: { panel: ActivePanel; routeTab?: RoutePanelTab | null } | null;
+  /** Active Guidebook Utama topic */
+  guidebookTopic: GuidebookTopic;
+  /** Optional initial tab/selection when opening Fleet or Depot & Balai Yasa hub */
+  fleetInitialTab: 'list' | 'inventory' | 'builder' | null;
+  fleetInitialBalaiYasaId: string | null;
+  depotInitialTab: DepotHubTab | null;
+  depotInitialTargetId: string | null;
 
   hydrate: () => Promise<void>;
   refreshSaveSlots: () => Promise<void>;
@@ -225,6 +236,12 @@ interface GameStore {
   tickRealSeconds: (dtRealSec: number) => void;
 
   setActivePanel: (panel: ActivePanel) => void;
+  openGuidebook: (topic?: GuidebookTopic) => void;
+  setGuidebookTopic: (topic: GuidebookTopic) => void;
+  openFleetAssembly: (balaiYasaId?: string | null) => void;
+  clearFleetInitialState: () => void;
+  openDepotHub: (tab?: DepotHubTab, targetId?: string | null) => void;
+  clearDepotInitialState: () => void;
   setSelectedTrainId: (id: string | null) => void;
   setSelectedStationId: (id: string | null) => void;
   openRouteBuilderFromStation: (stationId: string, idleTrainId?: string | null) => void;
@@ -582,6 +599,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
   routeDraftFromId: null,
   routeDraftIdleTrainId: null,
   routeInitialTab: null,
+  guidebookTopic: 'maintenance',
+  fleetInitialTab: null,
+  fleetInitialBalaiYasaId: null,
+  depotInitialTab: null,
+  depotInitialTargetId: null,
   followTrainId: null,
   cameraMode: 'isometric',
   zoomCommand: null,
@@ -868,6 +890,38 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.click();
     set({ activePanel: panel, ...(panel !== 'routes' ? { routeInitialTab: null } : {}) });
   },
+  openGuidebook: (topic) => {
+    set((s) => ({
+      activePanel: 'guidebook',
+      guidebookTopic: topic ?? s.guidebookTopic,
+      selectedTrainId: null,
+      selectedStationId: null,
+      selectedSegmentId: null,
+    }));
+  },
+  setGuidebookTopic: (topic) => set({ guidebookTopic: topic }),
+  openFleetAssembly: (balaiYasaId = null) => {
+    set({
+      activePanel: 'fleet',
+      fleetInitialTab: 'builder',
+      fleetInitialBalaiYasaId: balaiYasaId,
+      selectedTrainId: null,
+      selectedStationId: null,
+      selectedSegmentId: null,
+    });
+  },
+  clearFleetInitialState: () => set({ fleetInitialTab: null, fleetInitialBalaiYasaId: null }),
+  openDepotHub: (tab = 'maintenance', targetId = null) => {
+    set({
+      activePanel: 'depot',
+      depotInitialTab: tab,
+      depotInitialTargetId: targetId,
+      selectedTrainId: null,
+      selectedStationId: null,
+      selectedSegmentId: null,
+    });
+  },
+  clearDepotInitialState: () => set({ depotInitialTab: null, depotInitialTargetId: null }),
   setSelectedTrainId: (id) => {
     const { game } = get();
     if (id && game && game.tutorialStep === 7) {

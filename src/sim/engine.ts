@@ -122,6 +122,8 @@ export {
   ensureBalaiYasaMap,
   findAvailablePlatformTrack,
   getBalaiYasaAtStation,
+  getBalaiYasaGeoPosition,
+  getDepotGeoPosition,
   getStationMaxPlatformCount,
   getStationPlatformCount,
   getStationPlatformOccupancy,

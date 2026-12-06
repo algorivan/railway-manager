@@ -9,7 +9,9 @@ import {
   createNewGame,
   createRouteAction,
   ensureBalaiYasaMap,
+  getBalaiYasaGeoPosition,
   getBalaiYasaSlots,
+  getDepotGeoPosition,
   getStationMaxPlatformCount,
   getStationPlatformCount,
   getStationPlatformUpgradeCost,
@@ -211,5 +213,34 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     // Locked station BY (e.g. BY_YK before YK corridor unlocked) cannot be unlocked yet
     const blockedUnlock = unlockBalaiYasaAction(westGame, 'BY_YK');
     expect(ensureBalaiYasaMap(blockedUnlock)['BY_YK'].unlocked).toBe(false);
+  });
+
+  it('assigns distinct geographic branch locations for all 6 Balai Yasa and station Depo yards', () => {
+    const g = makeGame('west');
+    const byMap = ensureBalaiYasaMap(g);
+
+    for (const by of Object.values(byMap)) {
+      const host = g.stations[by.stationId];
+      expect(host).toBeDefined();
+      const byPos = getBalaiYasaGeoPosition(by, g.stations);
+      expect(byPos).not.toBeNull();
+      // Must be geographically distinct from the host station dot
+      const dLat = Math.abs(byPos!.lat - host.lat);
+      const dLng = Math.abs(byPos!.lng - host.lng);
+      expect(dLat + dLng).toBeGreaterThan(0.01);
+
+      // And must not overlap with the host station's Depo spur coordinate
+      const depPos = getDepotGeoPosition(host);
+      const sepLat = Math.abs(byPos!.lat - depPos.lat);
+      const sepLng = Math.abs(byPos!.lng - depPos.lng);
+      expect(sepLat + sepLng).toBeGreaterThan(0.01);
+    }
+
+    for (const st of Object.values(g.stations)) {
+      if (st.stationClass === 'besar') {
+        const depPos = getDepotGeoPosition(st);
+        expect(Math.abs(depPos.lat - st.lat) + Math.abs(depPos.lng - st.lng)).toBeGreaterThan(0.01);
+      }
+    }
   });
 });

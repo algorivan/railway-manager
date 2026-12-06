@@ -1,0 +1,200 @@
+import { useState } from 'react';
+import { Lock, Plus } from 'lucide-react';
+import { sfx } from '../audio/sfx';
+import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import {
+  isCarriageUnlockedByResearch,
+  isLocoUnlockedByResearch,
+} from '../sim/researchTree';
+import type { GameState, LiveryStyle } from '../sim/types';
+import { useGameStore } from '../store/useGameStore';
+import { formatRupiahCompact } from './format';
+import { RealTrainUnitSvg } from './RealTrainUnitSvg';
+
+export type StockCategoryFilter =
+  | 'all'
+  | 'loco'
+  | 'economy'
+  | 'executive'
+  | 'luxury'
+  | 'support';
+
+const CATEGORY_TABS: Array<{ id: StockCategoryFilter; label: string }> = [
+  { id: 'all', label: 'Semua' },
+  { id: 'loco', label: 'Lokomotif' },
+  { id: 'economy', label: 'Ekonomi' },
+  { id: 'executive', label: 'Eksekutif' },
+  { id: 'luxury', label: 'Luxury' },
+  { id: 'support', label: 'Makan & Pembangkit' },
+];
+
+export function StandaloneStockCatalog({
+  game,
+  livery = 'modern',
+}: {
+  game: GameState;
+  livery?: LiveryStyle;
+}) {
+  const buyRollingStockToInventory = useGameStore((s) => s.buyRollingStockToInventory);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const [category, setCategory] = useState<StockCategoryFilter>('all');
+
+  const locos = Object.values(LOCO_CATALOG);
+  const carriages = Object.values(CARRIAGE_CATALOG);
+
+  const visibleLocos = category === 'all' || category === 'loco' ? locos : [];
+  const visibleCarriages = carriages.filter((c) => {
+    if (category === 'all') return true;
+    if (category === 'loco') return false;
+    if (category === 'economy') return c.role === 'economy';
+    if (category === 'executive') return c.role === 'executive';
+    if (category === 'luxury') return c.role === 'luxury';
+    return c.role === 'dining' || c.role === 'power' || c.role === 'dining_power';
+  });
+
+  return (
+    <div className="game-card" style={{ gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+        <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)' }}>
+          BELI SATUAN KE GUDANG
+        </span>
+        <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+          {visibleLocos.length + visibleCarriages.length} model
+        </span>
+      </div>
+
+      {/* Category Filter Pills */}
+      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+        {CATEGORY_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`game-btn ${category === t.id ? 'primary' : ''}`}
+            style={{ padding: '3px 8px', fontSize: 9.5 }}
+            onClick={() => {
+              sfx.click();
+              setCategory(t.id);
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Visual Unit Grid with RealTrainUnitSvg side profiles */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(205px, 1fr))', gap: 7 }}>
+        {visibleLocos.map((l) => {
+          const unlocked = isLocoUnlockedByResearch(game, l.id);
+          return (
+            <div
+              key={l.id}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '7px 8px',
+                borderRadius: 8,
+                background: 'var(--paper)',
+                border: '1px solid var(--rule-soft)',
+                opacity: unlocked ? 1 : 0.72,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div className="catalog-unit-thumb" style={{ width: 62, flexShrink: 0 }}>
+                  <RealTrainUnitSvg kind="loco" specId={l.id} livery={livery} compact hideBadge />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {l.code}
+                  </div>
+                  <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                    {l.maxSpeedKmh} km/j · maks {l.maxCarriages} kr{l.floodCapable ? ' · banjir' : ''}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`game-btn ${unlocked ? '' : ''}`}
+                style={{ justifyContent: 'space-between', padding: '4px 8px', fontSize: 10 }}
+                disabled={unlocked && game.cash < l.purchasePrice}
+                onClick={() =>
+                  unlocked
+                    ? buyRollingStockToInventory('loco', l.id)
+                    : setActivePanel('research')
+                }
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  {unlocked ? <Plus size={10} /> : <Lock size={10} />}
+                  {unlocked ? 'Beli Unit' : 'Riset R&D'}
+                </span>
+                <strong className="mono" style={{ color: unlocked ? 'var(--emerald)' : '#7c3aed' }}>
+                  {unlocked ? formatRupiahCompact(l.purchasePrice) : 'Terkunci'}
+                </strong>
+              </button>
+            </div>
+          );
+        })}
+
+        {visibleCarriages.map((c) => {
+          const unlocked = isCarriageUnlockedByResearch(game, c.id);
+          const specMeta =
+            c.seats > 0
+              ? `${c.seats} kursi · ${c.weightTons}t`
+              : c.role === 'dining_power'
+                ? `+${c.powerKw} kW · Resto`
+                : c.role === 'power'
+                  ? `+${c.powerKw} kW AC`
+                  : `Restorasi · ${c.weightTons}t`;
+          return (
+            <div
+              key={c.id}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '7px 8px',
+                borderRadius: 8,
+                background: 'var(--paper)',
+                border: '1px solid var(--rule-soft)',
+                opacity: unlocked ? 1 : 0.72,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div className="catalog-unit-thumb" style={{ width: 62, flexShrink: 0 }}>
+                  <RealTrainUnitSvg kind="coach" specId={c.id} livery={livery} compact hideBadge />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {c.code}
+                  </div>
+                  <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                    {specMeta}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="game-btn"
+                style={{ justifyContent: 'space-between', padding: '4px 8px', fontSize: 10 }}
+                disabled={unlocked && game.cash < c.purchasePrice}
+                onClick={() =>
+                  unlocked
+                    ? buyRollingStockToInventory('carriage', c.id)
+                    : setActivePanel('research')
+                }
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  {unlocked ? <Plus size={10} /> : <Lock size={10} />}
+                  {unlocked ? 'Beli Unit' : 'Riset R&D'}
+                </span>
+                <strong className="mono" style={{ color: unlocked ? 'var(--emerald)' : '#7c3aed' }}>
+                  {unlocked ? formatRupiahCompact(c.purchasePrice) : 'Terkunci'}
+                </strong>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

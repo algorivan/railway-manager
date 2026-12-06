@@ -1,4 +1,4 @@
-import { Bell, Fuel, Moon, Save, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet } from 'lucide-react';
+import { Bell, BookOpen, Fuel, Moon, Save, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet } from 'lucide-react';
 import { formatSimClock, getTempoMultiplier } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -165,6 +165,16 @@ export function TopBar() {
             {alertCount > 0 && (
               <span className="topbar-icon-badge">{alertCount > 9 ? '9+' : alertCount}</span>
             )}
+          </button>
+
+          <button
+            type="button"
+            className="topbar-icon-btn"
+            onClick={() => setActivePanel('guidebook')}
+            title="Guidebook Utama — Panduan Mekanik Permainan"
+            aria-label="Buka Guidebook Utama"
+          >
+            <BookOpen size={14} />
           </button>
 
           <button

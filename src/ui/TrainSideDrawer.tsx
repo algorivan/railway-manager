@@ -40,6 +40,7 @@ import { sortRoutesNewestFirst } from '../sim/opsSystems';
 import type { GameState, LiveryStyle, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+import { InfoGuideButton } from './GuidebookPanel';
 import { IdleDutyPicker } from './IdleDutyPicker';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 import { SearchableSelect } from './SearchableSelect';
@@ -1033,7 +1034,10 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong style={{ color: 'var(--ink)' }}>Perawatan KAI</strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <strong style={{ color: 'var(--ink)' }}>Perawatan KAI</strong>
+                        <InfoGuideButton topic="maintenance" />
+                      </div>
                       <span
                         className="mono"
                         style={{

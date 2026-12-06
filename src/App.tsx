@@ -8,6 +8,7 @@ import { CheatPanel } from './ui/CheatPanel';
 import { CorridorUnlockDrawer } from './ui/CorridorUnlockDrawer';
 import { DepotFuelPanel } from './ui/DepotFuelPanel';
 import { FleetPanel } from './ui/FleetPanel';
+import { GuidebookPanel } from './ui/GuidebookPanel';
 import { MainMenuScreen } from './ui/MainMenuScreen';
 import { MissionPsoPanel } from './ui/MissionPsoPanel';
 import { NarrativeCommsBar } from './ui/NarrativeCommsBar';
@@ -84,6 +85,7 @@ export function App() {
             {activePanel === 'staff' && <StaffFinancePanel />}
             {activePanel === 'research' && <ResearchPanel />}
             {activePanel === 'saves' && <SaveSlotsPanel />}
+            {activePanel === 'guidebook' && <GuidebookPanel />}
             {activePanel === 'missions' && <MissionPsoPanel initialTab="career" />}
             {activePanel === 'news' && <MissionPsoPanel initialTab="news" />}
             {activePanel === 'reputation' && <ReputationPanel />}

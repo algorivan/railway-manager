@@ -2372,18 +2372,20 @@ body,
   right: 0;
   z-index: 45;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 4px;
-  padding: 5px 6px calc(5px + var(--safe-bottom)) 6px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  padding: 5px 5px calc(5px + var(--safe-bottom)) 5px;
   background: linear-gradient(135deg, #0064ad 0%, #004e8c 100%);
   border-top: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 -6px 20px rgba(0, 42, 78, 0.24);
+  overflow: hidden;
 }
 
 .dock-btn {
   position: relative;
+  min-width: 0;
   height: 46px;
-  padding: 4px 4px;
+  padding: 4px 2px;
   border-radius: 12px;
   border: none;
   background: transparent;
@@ -2394,11 +2396,90 @@ body,
   justify-content: center;
   gap: 2px;
   font-family: inherit;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.1px;
+  letter-spacing: 0.05px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+/* Compact Info button directing to main Guidebook */
+.info-guide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--surface-alt);
+  color: var(--cobalt);
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.info-guide-btn:hover {
+  background: var(--cobalt-soft);
+  border-color: var(--cobalt);
+}
+
+/* Symmetrical Fleet Toolbar: Narrow Search + Filters + Blue Accent Rakit Button */
+.fleet-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  background: var(--paper);
+  border: 1px solid var(--rule-soft);
+  border-radius: 10px;
+}
+.fleet-toolbar-search {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 1 180px;
+  min-width: 135px;
+  height: 30px;
+  padding: 0 8px;
+  background: #ffffff;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.fleet-toolbar-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+}
+.fleet-rakit-btn {
+  margin-left: auto;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: none;
+  background: var(--cobalt);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 100, 173, 0.28);
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+.fleet-rakit-btn:hover {
+  filter: brightness(1.08);
 }
 
 .dock-btn:hover:not(.active) {
@@ -4585,7 +4666,7 @@ body,
     left: 50%;
     right: auto;
     bottom: 12px;
-    width: min(588px, 56vw);
+    width: min(650px, 64vw);
     transform: translateX(-50%);
     padding: 6px 8px;
     border: 1px solid rgba(255, 255, 255, 0.22);
@@ -5215,14 +5296,14 @@ body,
 @media (max-width: 899px) {
 
   .hud-bottom-dock {
-    padding: 4px 5px calc(4px + var(--safe-bottom)) 5px;
-    gap: 3px;
+    padding: 4px 4px calc(4px + var(--safe-bottom)) 4px;
+    gap: 2px;
   }
 
   .dock-btn {
-    height: 44px;
-    font-size: 9.5px;
-    border-radius: 10px;
+    height: 42px;
+    font-size: 8.5px;
+    border-radius: 9px;
   }
 
   .game-panel {

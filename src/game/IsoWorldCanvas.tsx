@@ -9,7 +9,9 @@ import {
   formatMinutesHHMM,
   formatSimClock,
   formatTrainServiceLabel,
+  getBalaiYasaGeoPosition,
   getCorridorBundleForSegment,
+  getDepotGeoPosition,
   getRescueUnitGeoPosition,
   getRouteStopStationIds,
   getTempoMultiplier,
@@ -559,36 +561,57 @@ export function IsoWorldCanvas() {
           return;
         }
 
-        // Click-on-map Balai Yasa workshop markers (6 canonical Java Balai Yasa!)
-        const byMapClick = ensureBalaiYasaMap(curGame);
-        const facClickOffset = 14 / Math.max(0.25, camera.scale);
+        // Click-on-map Accident / Collision Casualty markers
         const facHitRadius = 18 / Math.max(0.3, camera.scale);
-        for (const by of Object.values(byMapClick)) {
-          const hostSt = curGame.stations[by.stationId];
-          if (!hostSt) continue;
-          const sp = geoToIso(hostSt.lat, hostSt.lng);
-          const bx = sp.x - facClickOffset;
-          const byY = sp.y - facClickOffset * 0.72;
-          if (Math.hypot(wp.x - bx, wp.y - byY) < facHitRadius) {
+        for (const acc of curGame.accidentIncidents ?? []) {
+          const isRecent = curGame.simTimeSec - acc.occurredAtSimSec < 24 * 3600;
+          const hasActiveHz = Object.values(curGame.trackHazards ?? {}).some(
+            (h) => !h.resolved && h.segmentIds.includes(acc.segmentId)
+          );
+          if (!hasActiveHz && acc.compensationPaid && !isRecent) continue;
+          const seg = curGame.segments[acc.segmentId];
+          if (!seg) continue;
+          const poly = getSegmentPolyline(curGame, seg).points;
+          if (poly.length < 2) continue;
+          const midPt = poly[Math.floor(poly.length / 2)];
+          if (Math.hypot(wp.x - midPt.x, wp.y - midPt.y) < facHitRadius) {
             sfx.click();
-            store.setSelectedStationId(hostSt.id);
-            camera.targetX = sp.x;
-            camera.targetY = sp.y;
+            if (curGame.trainsets[acc.trainsetId]?.status === 'breakdown') {
+              store.setSelectedTrainId(acc.trainsetId);
+            } else {
+              store.openDepotHub('maintenance');
+            }
+            camera.targetX = midPt.x;
+            camera.targetY = midPt.y;
             return;
           }
         }
 
-        // Click-on-map Depo markers beside besar/menengah depot stations
+        // Click-on-map Balai Yasa workshop markers (distinct geographic location + dedicated branch track!)
+        const byMapClick = ensureBalaiYasaMap(curGame);
+        for (const by of Object.values(byMapClick)) {
+          const byGeo = getBalaiYasaGeoPosition(by, curGame.stations);
+          if (!byGeo) continue;
+          const bp = geoToIso(byGeo.lat, byGeo.lng);
+          if (Math.hypot(wp.x - bp.x, wp.y - bp.y) < facHitRadius) {
+            sfx.click();
+            store.openDepotHub('balai_yasa', by.id);
+            camera.targetX = bp.x;
+            camera.targetY = bp.y;
+            return;
+          }
+        }
+
+        // Click-on-map Depo markers (distinct geographic location + dedicated branch track!)
         for (const st of Object.values(curGame.stations)) {
           if (!stationHasMapDepot(st) || !st.unlocked) continue;
-          const sp = geoToIso(st.lat, st.lng);
-          const dx = sp.x + facClickOffset;
-          const dy = sp.y + facClickOffset * 0.68;
-          if (Math.hypot(wp.x - dx, wp.y - dy) < facHitRadius) {
+          const depGeo = getDepotGeoPosition(st);
+          const dp = geoToIso(depGeo.lat, depGeo.lng);
+          if (Math.hypot(wp.x - dp.x, wp.y - dp.y) < facHitRadius) {
             sfx.click();
-            store.setSelectedStationId(st.id);
-            camera.targetX = sp.x;
-            camera.targetY = sp.y;
+            store.openDepotHub('depo', st.id);
+            camera.targetX = dp.x;
+            camera.targetY = dp.y;
             return;
           }
         }
@@ -1145,7 +1168,7 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // Draw Depo Yards (on Besar & Depot stations) + 6 Balai Yasa Workshop Markers on the Map!
+        // Draw Dedicated Depo Branch Tracks (separate geo-location) + 6 Balai Yasa Branch Tracks on the Map!
         const depotCountByStation = new Map<string, number>();
         for (const t of Object.values(curGame.trainsets)) {
           if (t.stablingLocation === 'depot' || t.status === 'parked') {
@@ -1157,83 +1180,101 @@ export function IsoWorldCanvas() {
         }
         const byMapLive = ensureBalaiYasaMap(curGame);
         facilitiesLayer.clear();
-        const facOff = 14 * invScale;
         const showDepotBadges = camera.scale >= 0.85;
         const usedFacLabelKeys = new Set<string>();
 
-        // 1. Depo markers on all unlocked Besar stations (and Menengah stations with a depot or stabled trains)
+        // 1. Dedicated Depo Branch Spur + Yard Marker at distinct geographic coordinates
         for (const st of Object.values(curGame.stations)) {
           const stabledCount = depotCountByStation.get(st.id) ?? 0;
           const showDepot =
-            st.unlocked && (st.stationClass === 'besar' || (stationHasMapDepot(st) && (showDepotBadges || stabledCount > 0)));
+            st.unlocked &&
+            (st.stationClass === 'besar' ||
+              (stationHasMapDepot(st) && (showDepotBadges || stabledCount > 0)));
           if (!showDepot) continue;
           const sp = geoToIso(st.lat, st.lng);
-          const dx = sp.x + facOff;
-          const dy = sp.y + facOff * 0.68;
+          const depGeo = getDepotGeoPosition(st);
+          const dp = geoToIso(depGeo.lat, depGeo.lng);
+          // Angled railway junction elbow for realistic turnout branch
+          const midX = sp.x + (dp.x - sp.x) * 0.55;
+          const midY = sp.y + (dp.y - sp.y) * 0.25;
 
-          // Short siding spur connecting station to Depo yard
+          // Ballast bed + cobalt steel spur track to separate Depo yard
           facilitiesLayer
             .moveTo(sp.x, sp.y)
-            .lineTo(dx, dy)
-            .stroke({ color: 0x0284c7, width: 1.5 * invScale, alpha: 0.72 });
+            .lineTo(midX, midY)
+            .lineTo(dp.x, dp.y)
+            .stroke({ color: 0xffffff, width: 3.4 * railWorldScale, alpha: 0.72, cap: 'round', join: 'round' })
+            .moveTo(sp.x, sp.y)
+            .lineTo(midX, midY)
+            .lineTo(dp.x, dp.y)
+            .stroke({ color: 0x0284c7, width: 1.8 * railWorldScale, alpha: 0.92, cap: 'round', join: 'round' });
 
-          // Depo shed marker (cobalt rectangle + roof accent)
-          const boxW = 6.2 * invScale;
-          const boxH = 4.4 * invScale;
+          // Depo yard node marker
+          const boxW = 6.8 * invScale;
+          const boxH = 4.6 * invScale;
           facilitiesLayer
-            .roundRect(dx - boxW * 0.5, dy - boxH * 0.5, boxW, boxH, 1.2 * invScale)
-            .fill({ color: stabledCount > 0 ? 0x0369a1 : 0x1e3a5f, alpha: 0.94 })
-            .stroke({ color: 0xffffff, width: 1.1 * invScale, alpha: 0.95 });
+            .roundRect(dp.x - boxW * 0.5, dp.y - boxH * 0.5, boxW, boxH, 1.4 * invScale)
+            .fill({ color: stabledCount > 0 ? 0x0064ad : 0x1e3a5f, alpha: 0.96 })
+            .stroke({ color: 0xffffff, width: 1.2 * invScale, alpha: 0.95 });
 
           if (showDepotBadges || stabledCount > 0) {
             const key = `DEPOT_${st.id}`;
             usedFacLabelKeys.add(key);
             let lbl = facilityLabelMap.get(key);
             if (!lbl) {
-              lbl = new Text({ text: 'DEPO', style: facilityStyleDepot, resolution: 2 });
+              lbl = new Text({ text: `DEPO ${st.code}`, style: facilityStyleDepot, resolution: 2 });
               lbl.anchor.set(0.5, 0);
               labelsLayer.addChild(lbl);
               facilityLabelMap.set(key, lbl);
             }
-            const nextTxt = stabledCount > 0 ? `DEPO·${stabledCount}` : 'DEPO';
+            const nextTxt = stabledCount > 0 ? `DEPO ${st.code} · ${stabledCount}` : `DEPO ${st.code}`;
             if (lbl.text !== nextTxt) lbl.text = nextTxt;
             lbl.visible = true;
-            lbl.position.set(dx, dy + 3.4 * invScale);
+            lbl.position.set(dp.x, dp.y + 3.6 * invScale);
             lbl.scale.set(invScale);
           }
         }
 
-        // 2. 6 Balai Yasa workshop markers (BY Manggarai, Kiaracondong, Cirebon Prujakan, Tegal, Yogyakarta, Surabaya Gubeng)
+        // 2. 6 Balai Yasa Dedicated Workshop Branch Tracks & Markers at distinct geographic locations
         for (const by of Object.values(byMapLive)) {
           const hostSt = curGame.stations[by.stationId];
-          if (!hostSt) continue;
+          const byGeo = getBalaiYasaGeoPosition(by, curGame.stations);
+          if (!hostSt || !byGeo) continue;
           const sp = geoToIso(hostSt.lat, hostSt.lng);
-          const bx = sp.x - facOff;
-          const byY = sp.y - facOff * 0.72;
+          const bp = geoToIso(byGeo.lat, byGeo.lng);
+          const midX = sp.x + (bp.x - sp.x) * 0.48;
+          const midY = sp.y + (bp.y - sp.y) * 0.22;
 
-          // Workshop spur track
+          // Ballast bed + KAI Orange (unlocked) or Slate (locked) branch spur track
           facilitiesLayer
             .moveTo(sp.x, sp.y)
-            .lineTo(bx, byY)
+            .lineTo(midX, midY)
+            .lineTo(bp.x, bp.y)
+            .stroke({ color: 0xffffff, width: 3.6 * railWorldScale, alpha: by.unlocked ? 0.78 : 0.45, cap: 'round', join: 'round' })
+            .moveTo(sp.x, sp.y)
+            .lineTo(midX, midY)
+            .lineTo(bp.x, bp.y)
             .stroke({
               color: by.unlocked ? 0xf37021 : 0x64748b,
-              width: 1.8 * invScale,
-              alpha: by.unlocked ? 0.88 : 0.55,
+              width: 2.0 * railWorldScale,
+              alpha: by.unlocked ? 0.95 : 0.65,
+              cap: 'round',
+              join: 'round',
             });
 
-          // Balai Yasa industrial hexagon/factory marker
-          const r = (by.unlocked ? 4.8 : 4.0) * invScale;
+          // Balai Yasa industrial hexagon node
+          const r = (by.unlocked ? 5.2 : 4.2) * invScale;
           facilitiesLayer
             .poly([
-              bx, byY - r,
-              bx + r * 0.92, byY - r * 0.45,
-              bx + r * 0.92, byY + r * 0.45,
-              bx, byY + r,
-              bx - r * 0.92, byY + r * 0.45,
-              bx - r * 0.92, byY - r * 0.45,
+              bp.x, bp.y - r,
+              bp.x + r * 0.92, bp.y - r * 0.45,
+              bp.x + r * 0.92, bp.y + r * 0.45,
+              bp.x, bp.y + r,
+              bp.x - r * 0.92, bp.y + r * 0.45,
+              bp.x - r * 0.92, bp.y - r * 0.45,
             ])
-            .fill({ color: by.unlocked ? 0xf37021 : 0x475569, alpha: by.unlocked ? 0.96 : 0.82 })
-            .stroke({ color: 0xffffff, width: 1.2 * invScale, alpha: 0.95 });
+            .fill({ color: by.unlocked ? 0xf37021 : 0x475569, alpha: by.unlocked ? 0.98 : 0.85 })
+            .stroke({ color: 0xffffff, width: 1.3 * invScale, alpha: 0.95 });
 
           const showByLbl = by.unlocked || camera.scale >= 0.65 || store.selectedStationId === hostSt.id;
           if (showByLbl) {
@@ -1242,7 +1283,7 @@ export function IsoWorldCanvas() {
             let lbl = facilityLabelMap.get(key);
             if (!lbl) {
               lbl = new Text({
-                text: by.unlocked ? `🏭 ${by.code}` : `🔒 ${by.code}`,
+                text: by.unlocked ? by.code : `${by.code} (Kunci)`,
                 style: by.unlocked ? facilityStyleByUnlocked : facilityStyleByLocked,
                 resolution: 2,
               });
@@ -1250,19 +1291,21 @@ export function IsoWorldCanvas() {
               labelsLayer.addChild(lbl);
               facilityLabelMap.set(key, lbl);
             }
-            const nextTxt = by.unlocked ? `🏭 ${by.code}` : `🔒 ${by.code}`;
+            const nextTxt = by.unlocked ? by.code : `${by.code} (Kunci)`;
             if (lbl.text !== nextTxt) lbl.text = nextTxt;
             const targetStyle = by.unlocked ? facilityStyleByUnlocked : facilityStyleByLocked;
             if (lbl.style !== targetStyle) lbl.style = targetStyle;
             lbl.visible = true;
-            lbl.position.set(bx, byY - r - 1.5 * invScale);
+            lbl.position.set(bp.x, bp.y - r - 2.0 * invScale);
             lbl.scale.set(invScale);
           }
         }
 
-        // Hide unused facility labels cleanly (leave NR_ labels managed in section 4b)
+        // Hide unused facility labels cleanly (leave NR_ and ACC_ labels managed in sections 4b/4c)
         for (const [key, lbl] of facilityLabelMap.entries()) {
-          if (!key.startsWith('NR_') && !usedFacLabelKeys.has(key)) lbl.visible = false;
+          if (!key.startsWith('NR_') && !key.startsWith('ACC_') && !usedFacLabelKeys.has(key)) {
+            lbl.visible = false;
+          }
         }
 
         // Draw crisp selection ring around clicked station
@@ -1429,14 +1472,19 @@ export function IsoWorldCanvas() {
           const fitScale = headSample.fitScale;
 
           // Visual offset:
-          // - When stabled in Depo (>1h before departure), position the waiting consist on the station's Depo yard spur!
+          // - When stabled in Depo (>1h before departure), position the consist at the station's distinct Depo geo-site!
           // - When staged at a Station Platform (Jalur 1..N), offset laterally by platform track so parallel tracks are distinct!
           let posOffsetX = 0;
           let posOffsetY = 0;
           if (train.status !== 'running') {
             if (train.stablingLocation === 'depot') {
-              posOffsetX = facOff;
-              posOffsetY = facOff * 0.68;
+              const hostSt = curGame.stations[train.lastStationId];
+              if (hostSt) {
+                const depGeo = getDepotGeoPosition(hostSt);
+                const dp = geoToIso(depGeo.lat, depGeo.lng);
+                posOffsetX = dp.x - headSample.x;
+                posOffsetY = dp.y - headSample.y;
+              }
             } else if (train.assignedPlatformTrack && train.assignedPlatformTrack > 1) {
               const perpAngle = headSample.angle + Math.PI * 0.5;
               const laneShift = (train.assignedPlatformTrack - 1) * 1.9 * FIXED_TRAIN_WIDTH_SCALE;
@@ -1587,10 +1635,10 @@ export function IsoWorldCanvas() {
           }
           const nrTxt =
             ru.status === 'en_route'
-              ? `🚑 ${ru.code} • PRIORITAS`
+              ? `${ru.code} • PRIORITAS`
               : ru.status === 'recovering'
-                ? `🔧 ${ru.code} • EVAKUASI`
-                : `↩ ${ru.code} • KEMBALI`;
+                ? `${ru.code} • EVAKUASI`
+                : `${ru.code} • KEMBALI`;
           if (nrLbl.text !== nrTxt) nrLbl.text = nrTxt;
           nrLbl.visible = true;
           nrLbl.position.set(pt.x, pt.y - 8 * invScale);
@@ -1598,6 +1646,100 @@ export function IsoWorldCanvas() {
         }
         for (const [key, lbl] of facilityLabelMap.entries()) {
           if (key.startsWith('NR_') && !activeNrLabelKeys.has(key)) {
+            lbl.visible = false;
+          }
+        }
+
+        // 4c. Render Collision / Derailment / Casualty Incident Markers on the Map!
+        const activeAccLabelKeys = new Set<string>();
+        const shownAccidentSegs = new Set<string>();
+        for (const acc of curGame.accidentIncidents ?? []) {
+          const isRecent = curGame.simTimeSec - acc.occurredAtSimSec < 24 * 3600;
+          const hasActiveHz = Object.values(curGame.trackHazards ?? {}).some(
+            (h) => !h.resolved && h.segmentIds.includes(acc.segmentId)
+          );
+          if (!hasActiveHz && acc.compensationPaid && !isRecent) continue;
+          if (acc.totalCasualties <= 0 && !hasActiveHz) continue;
+          const seg = curGame.segments[acc.segmentId];
+          if (!seg) continue;
+          const poly = getSegmentPolyline(curGame, seg).points;
+          if (poly.length < 2) continue;
+          const midPt = poly[Math.floor(poly.length / 2)];
+          shownAccidentSegs.add(acc.segmentId);
+
+          // Pulsing vermilion impact ring + collision X marker
+          const rOuter = (10 + pulse * 5) * invScale;
+          const rCore = 5.4 * invScale;
+          badgeLeadersLayer
+            .circle(midPt.x, midPt.y, rOuter)
+            .fill({ color: 0xd9381e, alpha: 0.22 + pulse * 0.22 })
+            .circle(midPt.x, midPt.y, rCore)
+            .fill({ color: 0x991b1b, alpha: 0.96 })
+            .stroke({ width: 1.6 * invScale, color: 0xfef08a, alpha: 0.98 })
+            .moveTo(midPt.x - 2.6 * invScale, midPt.y - 2.6 * invScale)
+            .lineTo(midPt.x + 2.6 * invScale, midPt.y + 2.6 * invScale)
+            .moveTo(midPt.x + 2.6 * invScale, midPt.y - 2.6 * invScale)
+            .lineTo(midPt.x - 2.6 * invScale, midPt.y + 2.6 * invScale)
+            .stroke({ width: 1.6 * invScale, color: 0xffffff, alpha: 0.98 });
+
+          const accKey = `ACC_${acc.id}`;
+          activeAccLabelKeys.add(accKey);
+          let accLbl = facilityLabelMap.get(accKey);
+          if (!accLbl) {
+            accLbl = new Text({ text: 'TABRAKAN KA', style: badgeStyleAlert, resolution: 2 });
+            accLbl.anchor.set(0.5, 1);
+            labelsLayer.addChild(accLbl);
+            facilityLabelMap.set(accKey, accLbl);
+          }
+          const kindTxt =
+            acc.kind === 'collision'
+              ? 'TABRAKAN KA'
+              : acc.kind === 'derailment'
+                ? 'ANJLOKAN'
+                : 'INSIDEN JPL';
+          const accTxt =
+            acc.totalCasualties > 0
+              ? `${kindTxt} • ${acc.totalCasualties} KORBAN`
+              : kindTxt;
+          if (accLbl.text !== accTxt) accLbl.text = accTxt;
+          accLbl.visible = true;
+          accLbl.position.set(midPt.x, midPt.y - 9 * invScale);
+          accLbl.scale.set(invScale);
+        }
+        // Also display active collision/derailment trackHazards that might not have an accident record yet
+        for (const hz of Object.values(curGame.trackHazards ?? {})) {
+          if (hz.resolved) continue;
+          if (hz.kind !== 'collision' && hz.kind !== 'derailment') continue;
+          const segId = hz.segmentIds[0];
+          if (!segId || shownAccidentSegs.has(segId)) continue;
+          const seg = curGame.segments[segId];
+          if (!seg) continue;
+          const poly = getSegmentPolyline(curGame, seg).points;
+          if (poly.length < 2) continue;
+          const midPt = poly[Math.floor(poly.length / 2)];
+          badgeLeadersLayer
+            .circle(midPt.x, midPt.y, (9 + pulse * 4) * invScale)
+            .fill({ color: 0xd9381e, alpha: 0.25 + pulse * 0.2 })
+            .circle(midPt.x, midPt.y, 4.8 * invScale)
+            .fill({ color: 0xb91c1c, alpha: 0.96 })
+            .stroke({ width: 1.5 * invScale, color: 0xffffff, alpha: 0.95 });
+          const hzKey = `ACC_HZ_${hz.id}`;
+          activeAccLabelKeys.add(hzKey);
+          let hzLbl = facilityLabelMap.get(hzKey);
+          if (!hzLbl) {
+            hzLbl = new Text({ text: hz.title, style: badgeStyleAlert, resolution: 2 });
+            hzLbl.anchor.set(0.5, 1);
+            labelsLayer.addChild(hzLbl);
+            facilityLabelMap.set(hzKey, hzLbl);
+          }
+          const hzTxt = hz.kind === 'collision' ? 'TABRAKAN KA' : 'ANJLOKAN';
+          if (hzLbl.text !== hzTxt) hzLbl.text = hzTxt;
+          hzLbl.visible = true;
+          hzLbl.position.set(midPt.x, midPt.y - 8 * invScale);
+          hzLbl.scale.set(invScale);
+        }
+        for (const [key, lbl] of facilityLabelMap.entries()) {
+          if (key.startsWith('ACC_') && !activeAccLabelKeys.has(key)) {
             lbl.visible = false;
           }
         }

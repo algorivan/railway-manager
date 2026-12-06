@@ -51,6 +51,9 @@ export interface BalaiYasaFacility {
   code: string;
   name: string;
   stationId: string;
+  /** Distinct geographic coordinates for the dedicated Balai Yasa workshop branch on the map */
+  lat?: number;
+  lng?: number;
   regionLabel: string;
   specialty: string;
   unlockCost: number;

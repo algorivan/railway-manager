@@ -18,6 +18,7 @@ import {
 import type { GameState, Station, StationClass } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+import { InfoGuideButton } from './GuidebookPanel';
 
 const CLASS_LABEL: Record<StationClass, string> = {
   besar: 'Stasiun Besar',
@@ -265,7 +266,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
   const setSelectedStationId = useGameStore((s) => s.setSelectedStationId);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
-  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const openFleetAssembly = useGameStore((s) => s.openFleetAssembly);
   const openRouteBuilderFromStation = useGameStore((s) => s.openRouteBuilderFromStation);
   const openCorridorsPanel = useGameStore((s) => s.openCorridorsPanel);
   const upgradeStationPlatforms = useGameStore((s) => s.upgradeStationPlatforms);
@@ -407,9 +408,12 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-              <span className="mono" style={{ fontWeight: 800, color: 'var(--ink)' }}>
-                PERON &amp; JALUR ({platformOcc.size}/{platformCount} TERISI · MAKS {maxPlatformCount})
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                <span className="mono" style={{ fontWeight: 800, color: 'var(--ink)' }}>
+                  PERON ({platformOcc.size}/{platformCount} · MAKS {maxPlatformCount})
+                </span>
+                <InfoGuideButton topic="platforms" />
+              </div>
               {station.unlocked && platformUpgradeCost !== null && (
                 <button
                   type="button"
@@ -542,11 +546,9 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong style={{ color: 'var(--cobalt)' }}>
-                    DEPO SINGGAH ({depotTrains.length} KA Idle)
+                    DEPO SINGGAH ({depotTrains.length} KA)
                   </strong>
-                  <span style={{ fontSize: 9, color: 'var(--muted)' }}>
-                    Auto ke peron ≤1 jam brkt
-                  </span>
+                  <InfoGuideButton topic="depo_by" />
                 </div>
                 {depotTrains.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -583,12 +585,10 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               >
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 800, color: balaiYasaHere.unlocked ? '#b45309' : 'var(--ink)' }}>
-                    {balaiYasaHere.unlocked ? `🏭 ${balaiYasaHere.name}` : `🔒 ${balaiYasaHere.name}`}
+                    {balaiYasaHere.name}
                   </div>
-                  <div style={{ fontSize: 9, color: 'var(--muted)' }}>
-                    {balaiYasaHere.unlocked
-                      ? 'Aktif · Perakitan Armada & Overhaul PA'
-                      : `Terkunci · Buka untuk merakit armada & +1 bay PA`}
+                  <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+                    {balaiYasaHere.unlocked ? 'Aktif · Perakitan & PA' : 'Terkunci'}
                   </div>
                 </div>
                 {balaiYasaHere.unlocked ? (
@@ -598,11 +598,10 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                     style={{ padding: '4px 8px', fontSize: 9.5, flexShrink: 0 }}
                     onClick={() => {
                       sfx.click();
-                      setSelectedStationId(null);
-                      setActivePanel('fleet');
+                      openFleetAssembly(balaiYasaHere.id);
                     }}
                   >
-                    Rakit Armada
+                    Rakit
                   </button>
                 ) : (
                   <button

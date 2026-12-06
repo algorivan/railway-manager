@@ -1,0 +1,250 @@
+import { BookOpen, Info, X } from 'lucide-react';
+import { sfx } from '../audio/sfx';
+import { useGameStore, type GuidebookTopic } from '../store/useGameStore';
+
+interface GuideSection {
+  id: GuidebookTopic;
+  tabLabel: string;
+  title: string;
+  items: Array<{ heading: string; points: string[] }>;
+}
+
+export const GUIDEBOOK_SECTIONS: GuideSection[] = [
+  {
+    id: 'maintenance',
+    tabLabel: 'Perawatan KAI',
+    title: 'Sistem Perawatan Sarana 3 Tingkat',
+    items: [
+      {
+        heading: '1. Pemeriksaan Habis Dinas (Harian)',
+        points: [
+          'Wajib setiap selesai perjalanan atau maksimal setiap 800 km.',
+          'Otomatis dilakukan saat turnaround di stasiun akhir jika jeda ≥20 menit sim (≥15 menit saat tutorial) dan kas ≥Rp 4 juta.',
+          'Melewati 800 km tanpa pemeriksaan memicu status Jatuh Tempo hingga Overdue.',
+        ],
+      },
+      {
+        heading: '2. Perawatan Berkala (P1, P3, P6, P12) — Depo',
+        points: [
+          'Mengikuti siklus 12 langkah KAI: P1 → P1 → P3 → P1 → P1 → P6 → P1 → P1 → P3 → P1 → P1 → P12.',
+          'Dihitung mana yang tercapai lebih dulu: 30 hari kalender atau batas jarak seri lokomotif (CC 201 & BB 304: 15.000 km; CC 203: 17.500 km; CC 206: 20.000 km).',
+          'Petak pegunungan (mountain) menghitung akumulasi jarak perawatan 1,25× lebih cepat.',
+          'Durasi & biaya di Bengkel Depo: P1 (3j · Rp 45 jt), P3 (6j · Rp 110 jt), P6 (12j · Rp 220 jt), P12 (24j · Rp 420 jt).',
+        ],
+      },
+      {
+        heading: '3. Overhaul / Perawatan Akhir (PA) — Balai Yasa',
+        points: [
+          'Dilakukan di Balai Yasa setiap 2 tahun (720 hari) untuk CC 201/BB 304 (350k km) & CC 203 (400k km), atau 4 tahun (1.440 hari) untuk CC 206 (450k km).',
+          'Memakai bay khusus Balai Yasa (terpisah dari Bengkel Depo), durasi 72 jam sim, biaya 15% harga beli lokomotif, dan mereset seluruh siklus.',
+        ],
+      },
+      {
+        heading: 'Masa Tenggang & Overdue',
+        points: [
+          '<85%: Prima · 85–100%: Segera Jadwal · 100–115%: Jatuh Tempo (masa tenggang aman, belum BLB).',
+          '115–135%: Overdue (penalti reputasi harian & risiko BLB mekanis bertahap).',
+          '≥135%: Overdue Kritis (risiko gagal rem di pegunungan & pasti BLB jika dipaksa melewati 155%).',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'depo_by',
+    tabLabel: 'Depo & Balai Yasa',
+    title: 'Peran Depo Singgah vs 6 Balai Yasa',
+    items: [
+      {
+        heading: 'Depo Sarana (Perawatan Rutin & Singgah)',
+        points: [
+          'Tersedia di jalur cabang khusus pada stasiun besar dan stasiun menengah berdepo.',
+          'Kereta yang idle atau menunggu keberangkatan >1 jam di stasiun besar/menengah otomatis disimpan di Depo.',
+          'Saat jadwal berangkat masuk ≤1 jam ke depan, kereta otomatis dilangsir dari Depo ke jalur peron kosong.',
+          'Depo menangani perawatan rutin (Habis Dinas, P1–P12), pengisian solar, dan stok lokomotif cadangan.',
+        ],
+      },
+      {
+        heading: 'Balai Yasa (Perakitan Armada & Overhaul PA)',
+        points: [
+          '6 lokasi di peta: BY Manggarai (MRI), BY Kiaracondong (KAC), BY Cirebon Prujakan (CNP), BY Tegal (TG), BY Yogyakarta (YK), dan BY Surabaya Gubeng (SGU).',
+          'Hanya 1 Balai Yasa terbuka di awal permainan (BY Manggarai untuk start Barat, BY Surabaya Gubeng untuk start Timur); 5 lainnya dibuka pemain setelah jalur stasiunnya terbuka.',
+          'Seluruh perakitan rangkaian armada baru dilakukan di Balai Yasa yang aktif; membuka BY baru menambah +1 bay Overhaul PA.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'platforms',
+    tabLabel: 'Peron & Jalur',
+    title: 'Kapasitas Peron & Mekanik Pindah Jalur',
+    items: [
+      {
+        heading: 'Jumlah Peron Menurut Kelas Stasiun',
+        points: [
+          'Stasiun Besar: 6 jalur awal, dapat diperluas hingga 12 jalur.',
+          'Stasiun Menengah: 3 jalur awal, dapat diperluas hingga 6 jalur.',
+          'Stasiun Kecil: 2 jalur awal, dapat diperluas hingga 3 jalur.',
+        ],
+      },
+      {
+        heading: 'Pindah Jalur & Langsir Manual',
+        points: [
+          'Buka drawer stasiun atau kereta untuk melihat isi Jalur 1..N secara real-time.',
+          'Klik kereta pada jalur terisi lalu pilih jalur kosong untuk Pindah Jalur, atau klik Ke Depo / Langsir ke Peron untuk mengatur emplasemen secara manual.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'rescue',
+    tabLabel: 'Darurat & NR',
+    title: 'Kereta Penolong (NR), Hambatan & Insiden',
+    items: [
+      {
+        heading: 'Kereta Penolong (NR) — Prioritas Utama #1',
+        points: [
+          'Ditempatkan di Depo Stasiun Besar dan dikerahkan langsung ke titik kereta BLB atau hambatan jalur.',
+          'NR memiliki prioritas tertinggi: melaju tanpa silang atau disusul (kereta reguler otomatis mengalah di stasiun).',
+          'Menugaskan lebih dari 1 unit NR pada hambatan berat (anjlokan/longsor/tabrakan) mempercepat pembersihan secara proporsional.',
+        ],
+      },
+      {
+        heading: 'Tabrakan, Korban Jiwa & Banjir',
+        points: [
+          'Gagal rem saat Overdue Kritis di pegunungan atau di belakang kereta berhenti dapat memicu anjlokan/tabrakan dengan korban jiwa yang ditandai langsung di peta.',
+          'Banjir hanya dapat ditembus lokomotif diesel-hidrolik BB 304 yang disiagakan di depo stasiun.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ops',
+    tabLabel: 'Operasi & GAPEKA',
+    title: 'Jadwal GAPEKA, Rotasi Idle & Keuangan',
+    items: [
+      {
+        heading: 'GAPEKA & Jeda Langsir',
+        points: [
+          'Pastikan jeda turnaround ≥25 menit agar Pemeriksaan Habis Dinas berjalan otomatis dan ketepatan waktu (OTP) terjaga.',
+          'Kereta dengan waktu tunggu panjang di stasiun ujung dapat dirotasi ke relasi lain (Dinas Idle) tanpa jadwal bentrok.',
+        ],
+      },
+      {
+        heading: 'R&D & Ekspansi Lintas',
+        points: [
+          'Buka seri lokomotif modern (CC 203, CC 206, BB 304), gerbong generasi baru (Stainless/New Gen), dan ekspansi lintas melalui menu R&D.',
+        ],
+      },
+    ],
+  },
+];
+
+/** Compact Info button that opens the main Guidebook directly to the relevant topic */
+export function InfoGuideButton({
+  topic,
+  label = 'Info',
+  title,
+}: {
+  topic: GuidebookTopic;
+  label?: string;
+  title?: string;
+}) {
+  const openGuidebook = useGameStore((s) => s.openGuidebook);
+  return (
+    <button
+      type="button"
+      className="info-guide-btn"
+      title={title ?? 'Buka panduan di Guidebook Utama'}
+      onClick={(e) => {
+        e.stopPropagation();
+        sfx.click();
+        openGuidebook(topic);
+      }}
+    >
+      <Info size={11} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export function GuidebookPanel() {
+  const activeTopic = useGameStore((s) => s.guidebookTopic);
+  const setGuidebookTopic = useGameStore((s) => s.setGuidebookTopic);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+
+  const current =
+    GUIDEBOOK_SECTIONS.find((s) => s.id === activeTopic) ?? GUIDEBOOK_SECTIONS[0];
+
+  return (
+    <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
+      <div
+        className="game-panel"
+        style={{ maxWidth: 680 }}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Guidebook Utama Sepur Simulator"
+      >
+        <div className="panel-header">
+          <div className="panel-title">
+            <BookOpen size={15} />
+            <span>Guidebook Utama</span>
+          </div>
+          <button
+            type="button"
+            className="panel-close"
+            aria-label="Tutup Guidebook"
+            onClick={() => setActivePanel(null)}
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="panel-tabs">
+          {GUIDEBOOK_SECTIONS.map((sec) => (
+            <button
+              key={sec.id}
+              type="button"
+              className={`tab-btn ${current.id === sec.id ? 'active' : ''}`}
+              onClick={() => {
+                sfx.click();
+                setGuidebookTopic(sec.id);
+              }}
+            >
+              {sec.tabLabel}
+            </button>
+          ))}
+        </div>
+
+        <div className="panel-body">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>
+              {current.title}
+            </div>
+            {current.items.map((item) => (
+              <div key={item.heading} className="game-card" style={{ gap: 6 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--cobalt)' }}>
+                  {item.heading}
+                </div>
+                <ul
+                  style={{
+                    margin: 0,
+                    paddingLeft: 16,
+                    display: 'grid',
+                    gap: 4,
+                    fontSize: 11.5,
+                    lineHeight: 1.45,
+                    color: 'var(--ink)',
+                  }}
+                >
+                  {item.points.map((pt) => (
+                    <li key={pt}>{pt}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

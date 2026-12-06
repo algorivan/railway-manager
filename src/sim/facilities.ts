@@ -57,8 +57,10 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY MRI',
     name: 'Balai Yasa Manggarai',
     stationId: 'MRI',
+    lat: -6.252,
+    lng: 106.818,
     regionLabel: 'Daop 1 Jakarta',
-    specialty: 'Perakitan Armada & Overhaul Kereta/Lokomotif Barat',
+    specialty: 'Perakitan Armada & Overhaul Barat',
     unlockCost: 3_200_000_000,
   },
   {
@@ -66,8 +68,10 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY KAC',
     name: 'Balai Yasa Kiaracondong',
     stationId: 'KAC',
+    lat: -6.978,
+    lng: 107.672,
     regionLabel: 'Daop 2 Bandung',
-    specialty: 'Perakitan Armada & Overhaul Lintas Priangan',
+    specialty: 'Perakitan Armada & Overhaul Priangan',
     unlockCost: 2_800_000_000,
   },
   {
@@ -75,8 +79,10 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY CNP',
     name: 'Balai Yasa Cirebon Prujakan',
     stationId: 'CNP',
+    lat: -6.764,
+    lng: 108.528,
     regionLabel: 'Daop 3 Cirebon',
-    specialty: 'Perakitan Armada & Overhaul Koridor Pantura Barat',
+    specialty: 'Perakitan Armada & Overhaul Pantura Barat',
     unlockCost: 2_600_000_000,
   },
   {
@@ -84,6 +90,8 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY TG',
     name: 'Balai Yasa Tegal',
     stationId: 'TG',
+    lat: -6.912,
+    lng: 109.118,
     regionLabel: 'Daop 4 Semarang (Tegal)',
     specialty: 'Perakitan Sarana & Overhaul Pantura Tengah',
     unlockCost: 2_500_000_000,
@@ -93,8 +101,10 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY YK',
     name: 'Balai Yasa Yogyakarta',
     stationId: 'YK',
+    lat: -7.746,
+    lng: 110.398,
     regionLabel: 'Daop 6 Yogyakarta',
-    specialty: 'Pusat Overhaul PA Lokomotif & Perakitan Jawa Tengah',
+    specialty: 'Pusat Overhaul Lokomotif & Perakitan Jateng',
     unlockCost: 3_400_000_000,
   },
   {
@@ -102,11 +112,43 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY SGU',
     name: 'Balai Yasa Surabaya Gubeng',
     stationId: 'SGU',
+    lat: -7.308,
+    lng: 112.792,
     regionLabel: 'Daop 8 Surabaya',
-    specialty: 'Perakitan Armada & Overhaul Kereta/Lokomotif Timur',
+    specialty: 'Perakitan Armada & Overhaul Timur',
     unlockCost: 3_200_000_000,
   },
 ] as const;
+
+/** Returns the distinct map geographic coordinates of a Balai Yasa workshop site */
+export function getBalaiYasaGeoPosition(
+  by: Pick<BalaiYasaFacility, 'stationId' | 'lat' | 'lng'>,
+  stations: Record<string, Station>
+): { lat: number; lng: number } | null {
+  if (typeof by.lat === 'number' && typeof by.lng === 'number') {
+    return { lat: by.lat, lng: by.lng };
+  }
+  const host = stations[by.stationId];
+  if (!host) return null;
+  return { lat: host.lat - 0.036, lng: host.lng - 0.028 };
+}
+
+/**
+ * Returns the distinct map geographic coordinates for a station's dedicated Depo yard site
+ * (positioned on its own branch spur away from the station dot and opposite any Balai Yasa).
+ */
+export function getDepotGeoPosition(
+  station: Pick<Station, 'id' | 'lat' | 'lng' | 'terrain'>
+): { lat: number; lng: number } {
+  // Deterministic non-overlapping geographic offset (~3-4 km spur on Java map)
+  const coastalNorth = station.terrain === 'coastal';
+  const latDelta = coastalNorth ? -0.028 : 0.028;
+  const lngDelta = station.id === 'YK' ? -0.032 : 0.032;
+  return {
+    lat: Number((station.lat + latDelta).toFixed(5)),
+    lng: Number((station.lng + lngDelta).toFixed(5)),
+  };
+}
 
 export function getStarterBalaiYasaId(startingHub: StartingHub): string {
   return startingHub === 'west' ? 'BY_MRI' : 'BY_SGU';
