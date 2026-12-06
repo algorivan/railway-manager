@@ -8,14 +8,16 @@ import { CheatPanel } from './ui/CheatPanel';
 import { CorridorUnlockDrawer } from './ui/CorridorUnlockDrawer';
 import { DepotFuelPanel } from './ui/DepotFuelPanel';
 import { FleetPanel } from './ui/FleetPanel';
+import { MainMenuScreen } from './ui/MainMenuScreen';
 import { MissionPsoPanel } from './ui/MissionPsoPanel';
 import { NarrativeCommsBar } from './ui/NarrativeCommsBar';
 import { BootLoadingScreen, NotificationOverlay } from './ui/NotificationOverlay';
 import { OfflineReportModal } from './ui/OfflineReportModal';
-import { OnboardingModal } from './ui/OnboardingModal';
 import { OpsTickerBar } from './ui/OpsTickerBar';
 import { ReputationPanel } from './ui/ReputationPanel';
+import { ResearchPanel } from './ui/ResearchPanel';
 import { RoutePanel } from './ui/RoutePanel';
+import { SaveSlotsPanel } from './ui/SaveSlotsPanel';
 import { StaffFinancePanel } from './ui/StaffFinancePanel';
 import { StationSideDrawer } from './ui/StationSideDrawer';
 import { TimetableBoardPanel } from './ui/TimetableBoardPanel';
@@ -25,6 +27,7 @@ import { TrainSideDrawer } from './ui/TrainSideDrawer';
 export function App() {
   // Boolean selector prevents full-tree React re-render on simulation ticks
   const hasGame = useGameStore((s) => Boolean(s.game));
+  const showMainMenu = useGameStore((s) => s.showMainMenu);
   const loading = useGameStore((s) => s.loading);
   const activePanel = useGameStore((s) => s.activePanel);
   const hydrate = useGameStore((s) => s.hydrate);
@@ -56,9 +59,9 @@ export function App() {
       <div className="game-viewport">
         {loading ? (
           <BootLoadingScreen />
-        ) : !hasGame ? (
+        ) : showMainMenu || !hasGame ? (
           <>
-            <OnboardingModal />
+            <MainMenuScreen />
             <NotificationOverlay />
           </>
         ) : (
@@ -79,6 +82,8 @@ export function App() {
             {activePanel === 'timetable' && <TimetableBoardPanel />}
             {activePanel === 'depot' && <DepotFuelPanel />}
             {activePanel === 'staff' && <StaffFinancePanel />}
+            {activePanel === 'research' && <ResearchPanel />}
+            {activePanel === 'saves' && <SaveSlotsPanel />}
             {activePanel === 'missions' && <MissionPsoPanel initialTab="career" />}
             {activePanel === 'news' && <MissionPsoPanel initialTab="news" />}
             {activePanel === 'reputation' && <ReputationPanel />}

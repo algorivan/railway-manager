@@ -42,6 +42,7 @@ import {
   evaluateSegmentUnlock,
   executePendingTransitionNowAction,
   findShortestUnlockedPath,
+  fundResearchGrantAction,
   type AssignSlotSelection,
   getCorridorBundleForSegment,
   getInterCityCorridorBundles,
@@ -60,33 +61,63 @@ import {
   resyncFleetToGapekaScheduleAction,
   scheduleBulkMaintenanceAction,
   sendToMaintenanceAction,
+  setMaintenanceAutoScheduleAction,
   setSalaryAndTrainingAction,
   setTrainsetDispatchModeAction,
+  shuntTrainBetweenDepotAndPlatformAction,
   skipTutorialAction,
   swapTrainsetLocoAtTerminusAction,
   swapTrainsetLocoFromInventoryAction,
+  switchTrainPlatformTrackAction,
   syncStaffQuotaToNeeds,
   tickSimulation,
   triggerScenarioAction,
   triggerTrackHazardAction,
+  unlockBalaiYasaAction,
+  unlockResearchNodeAction,
   unlockSegmentAction,
   updateRouteFaresAction,
   updateRouteLocalFareAction,
   updateRouteScheduleAction,
+  upgradeBalaiYasaSlotsAction,
   upgradeFuelTankAction,
   upgradeSegmentDoubleTrackAction,
   upgradeServiceSlotsAction,
+  upgradeStationPlatformsAction,
+  ensureBalaiYasaMap,
+  ensureTrainMaintenanceState,
+  evaluateTrainMaintenance,
+  getMaintenanceTierSpec,
+  getStationMaxPlatformCount,
+  getStationPlatformCount,
+  stationSupportsDepotStabling,
 } from '../sim/engine';
-import { clearGameState, loadGameState, saveGameState } from '../sim/storage';
+import {
+  JABODETABEK_RING_LOCKED_STATION_IDS,
+  RESEARCH_NODE_MAP,
+  isExpansionUnlocked,
+} from '../sim/researchTree';
+import {
+  clearGameState,
+  deleteSaveSlot,
+  getActiveSaveSlotId,
+  listAllSaveSlots,
+  loadGameFromSlot,
+  saveGameToSlot,
+  setActiveSaveSlotId,
+  type SaveSlotMeta,
+} from '../sim/storage';
 import type {
   CompanyProfile,
   FinancialPolicySettings,
   FloatingMapEvent,
   GameState,
   LiveryStyle,
+  MaintenanceKind,
   OfflineCatchupReport,
   RouteFares,
   RouteSchedule,
+  SaveSlotId,
   TrackHazardKind,
   TrainDispatchMode,
 } from '../sim/types';
@@ -101,6 +132,8 @@ export type ActivePanel =
   | 'missions'
   | 'news'
   | 'reputation'
+  | 'research'
+  | 'saves'
   | 'cheat';
 
 export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
@@ -138,6 +171,9 @@ export interface ActionLoadingState {
 interface GameStore {
   game: GameState | null;
   loading: boolean;
+  showMainMenu: boolean;
+  activeSaveSlotId: SaveSlotId;
+  saveSlots: Record<SaveSlotId, SaveSlotMeta | null>;
   actionLoading: ActionLoadingState | null;
   toasts: ToastNotification[];
   activePanel: ActivePanel;
@@ -176,8 +212,16 @@ interface GameStore {
   scenarioOutcomeOpenTarget: { panel: ActivePanel; routeTab?: RoutePanelTab | null } | null;
 
   hydrate: () => Promise<void>;
+  refreshSaveSlots: () => Promise<void>;
+  loadSaveSlot: (slotId: SaveSlotId) => Promise<void>;
+  saveToSlot: (slotId: SaveSlotId) => Promise<void>;
+  deleteSlot: (slotId: SaveSlotId) => Promise<void>;
+  returnToMainMenu: () => Promise<void>;
+  startNewCompanyInSlot: (slotId: SaveSlotId, profile: CompanyProfile) => Promise<void>;
   startNewCompany: (profile: CompanyProfile) => void;
   resetGame: () => Promise<void>;
+  unlockResearchNode: (nodeId: string) => void;
+  fundResearchGrant: () => void;
   tickRealSeconds: (dtRealSec: number) => void;
 
   setActivePanel: (panel: ActivePanel) => void;
@@ -204,6 +248,19 @@ interface GameStore {
   buyFuel: (liters: number) => void;
   upgradeFuelTank: () => void;
   upgradeServiceSlots: () => void;
+  upgradeBalaiYasaSlots: () => void;
+  upgradeStationPlatforms: (stationId: string) => void;
+  switchTrainPlatformTrack: (trainsetId: string, targetTrackNo: number) => void;
+  shuntTrainBetweenDepotAndPlatform: (
+    trainsetId: string,
+    target: 'depot' | 'station_platform',
+    preferredTrackNo?: number
+  ) => void;
+  unlockBalaiYasa: (balaiYasaId: string) => void;
+  setMaintenanceAutoSchedule: (payload: {
+    autoSchedulePeriodic?: boolean;
+    autoSchedulePa?: boolean;
+  }) => void;
   unlockSegment: (segmentId: string) => void;
   upgradeSegmentDoubleTrack: (segmentId: string) => void;
   buyTrainset: (payload: {
@@ -211,6 +268,7 @@ interface GameStore {
     livery: LiveryStyle;
     locoSpecId: string;
     carriageSpecIds: string[];
+    balaiYasaId?: string;
   }) => void;
   createRoute: (payload: {
     name: string;
@@ -269,9 +327,15 @@ interface GameStore {
   sendToMaintenance: (
     trainsetId: string,
     transitionMode?: 'auto' | 'manual',
-    manualStopStationId?: string
+    manualStopStationId?: string,
+    explicitKind?: MaintenanceKind
   ) => void;
-  scheduleBulkMaintenance: (opts?: { maxConditionPct?: number; trainsetIds?: string[] }) => void;
+  scheduleBulkMaintenance: (opts?: {
+    minUrgency?: 'upcoming' | 'due' | 'overdue';
+    includePa?: boolean;
+    maxConditionPct?: number;
+    trainsetIds?: string[];
+  }) => void;
   repairBreakdown: (trainsetId: string) => void;
   buyRescueUnit: (depotStationId: string) => void;
   relocateRescueUnit: (rescueUnitId: string, targetDepotStationId: string) => void;
@@ -339,13 +403,176 @@ function persistIfNeeded(state: GameState, force = false): void {
   const now = Date.now();
   if (force || now - lastAutoSaveMs >= 18_000) {
     lastAutoSaveMs = now;
-    void saveGameState(state, force);
+    void saveGameToSlot(getActiveSaveSlotId(), state, force);
   }
+}
+
+function migrateLoadedSave(saved: GameState): GameState {
+  // Backfill all active Java stations & prune/migrate split segments cleanly
+  for (const def of INITIAL_STATIONS) {
+    if (!saved.stations[def.id]) {
+      saved.stations[def.id] = { ...def };
+    } else {
+      if (!saved.stations[def.id].stationClass) {
+        saved.stations[def.id].stationClass = def.stationClass;
+      }
+      if (saved.stations[def.id].code !== def.code) {
+        saved.stations[def.id].code = def.code;
+      }
+    }
+  }
+  if (saved.stations['BD']?.unlocked && saved.stations['CCL']?.unlocked) {
+    for (const sid of ['KAC', 'RCK']) {
+      if (saved.stations[sid]) saved.stations[sid].unlocked = true;
+    }
+  }
+  const ringUnlocked = isExpansionUnlocked(saved, 'commuter_electrification');
+
+  // Rebuild segments cleanly from INITIAL_SEGMENTS
+  const prevSegs = saved.segments ?? {};
+  const nextSegs: GameState['segments'] = {};
+  for (const def of INITIAL_SEGMENTS) {
+    const existing = prevSegs[def.id];
+    if (existing) {
+      nextSegs[def.id] = {
+        ...existing,
+        waypoints: existing.waypoints ?? def.waypoints,
+        unlockReq: def.unlockReq,
+        unlockCost: existing.unlocked ? existing.unlockCost : def.unlockCost,
+      };
+    } else {
+      const bothEndpointsUnlocked = Boolean(
+        saved.stations[def.fromId]?.unlocked && saved.stations[def.toId]?.unlocked
+      );
+      nextSegs[def.id] = { ...def, unlocked: bothEndpointsUnlocked };
+    }
+  }
+  saved.segments = nextSegs;
+
+  // Unlock intermediate stations inside already-unlocked inter-city corridors (respecting Jabodetabek Ring lock)
+  for (const bundle of getInterCityCorridorBundles(saved)) {
+    if (
+      saved.stations[bundle.fromCityId]?.unlocked &&
+      saved.stations[bundle.toCityId]?.unlocked &&
+      !bundle.isInactive
+    ) {
+      for (const stId of bundle.stationIds) {
+        if (!ringUnlocked && JABODETABEK_RING_LOCKED_STATION_IDS.has(stId)) continue;
+        if (saved.stations[stId]) saved.stations[stId].unlocked = true;
+      }
+      for (const segId of bundle.segmentIds) {
+        if (saved.segments[segId]) saved.segments[segId].unlocked = true;
+      }
+    }
+  }
+
+  for (const r of Object.values(saved.routes)) {
+    const hasMissingSeg = r.segmentIds.some((sid) => !saved.segments[sid]);
+    if (hasMissingSeg && r.stationIds.length >= 2) {
+      const orig = r.stationIds[0];
+      const dest = r.stationIds[r.stationIds.length - 1];
+      const rebuilt = findShortestUnlockedPath(saved, orig, dest);
+      if (rebuilt) {
+        r.stationIds = rebuilt.stationIds;
+        r.segmentIds = rebuilt.segmentIds;
+        r.totalDistanceKm = rebuilt.distanceKm;
+        for (const ts of Object.values(saved.trainsets)) {
+          if (ts.routeId === r.id) {
+            ts.currentSegmentIndex = Math.min(
+              ts.currentSegmentIndex,
+              Math.max(0, r.segmentIds.length - 1)
+            );
+            ts.segmentProgress = 0;
+          }
+        }
+      }
+    }
+    if (!r.schedule) {
+      r.schedule = createDefaultSchedule(r.totalDistanceKm);
+    }
+    if (!r.localFares) {
+      r.localFares = createDefaultLocalFares(saved, r.segmentIds);
+    }
+  }
+  saved.staff = syncStaffQuotaToNeeds(saved);
+  for (const psoDef of INITIAL_PSO_CONTRACTS) {
+    if (!saved.psoContracts[psoDef.id]) {
+      saved.psoContracts[psoDef.id] = { ...psoDef };
+    } else {
+      if (saved.psoContracts[psoDef.id].upfrontGrant === undefined) {
+        saved.psoContracts[psoDef.id].upfrontGrant = psoDef.upfrontGrant;
+      }
+      if (!saved.psoContracts[psoDef.id].consistOrder && psoDef.consistOrder) {
+        saved.psoContracts[psoDef.id].consistOrder = psoDef.consistOrder;
+      }
+    }
+  }
+  if (!saved.tutorialStep) saved.tutorialStep = 'done';
+  if (!saved.seenStoryBeats) saved.seenStoryBeats = {};
+  if (saved.activeStoryBeat === undefined) saved.activeStoryBeat = null;
+  if (!saved.rescueUnits || Object.keys(saved.rescueUnits).length === 0) {
+    const homeDepot = saved.company.startingHub === 'west' ? 'GMR' : 'SGU';
+    saved.rescueUnits = {
+      NR_01: {
+        id: 'NR_01',
+        code: 'NR-01',
+        name: 'Kereta Penolong NR-01',
+        homeDepotStationId: homeDepot,
+        currentStationId: homeDepot,
+        status: 'standby',
+        targetTrainsetId: null,
+        pathStationIds: [],
+        pathSegmentIds: [],
+        currentPathIndex: 0,
+        segmentProgress: 0,
+        timerSimSec: 0,
+        speedKmh: 80,
+        rescuesCompleted: 0,
+      },
+    };
+  }
+  // Smooth migration to 3-tier KAI maintenance (Habis Dinas, P1-P12, PA Balai Yasa) without sudden overdue
+  if (saved.fuel) {
+    if (saved.fuel.balaiYasaSlots === undefined) saved.fuel.balaiYasaSlots = 2;
+    if (saved.fuel.balaiYasaSlotLevel === undefined) saved.fuel.balaiYasaSlotLevel = 1;
+    if (saved.fuel.autoSchedulePeriodic === undefined) saved.fuel.autoSchedulePeriodic = false;
+    if (saved.fuel.autoSchedulePa === undefined) saved.fuel.autoSchedulePa = false;
+  }
+  for (const ts of Object.values(saved.trainsets ?? {})) {
+    if (!ts.maintenance) {
+      ts.maintenance = ensureTrainMaintenanceState(ts, saved.simTimeSec);
+      const evalM = evaluateTrainMaintenance(ts, saved.simTimeSec);
+      ts.condition = evalM.derivedConditionCompat;
+      ts.wearAlertLevel = 'none';
+    }
+    if (!ts.stablingLocation) {
+      const st = saved.stations[ts.lastStationId];
+      if (ts.status === 'running') ts.stablingLocation = 'on_track';
+      else if (ts.status === 'maintenance') {
+        ts.stablingLocation =
+          ts.maintenance?.activeServiceFacility === 'balai_yasa' ? 'balai_yasa' : 'depot';
+      } else if (ts.status === 'parked' && stationSupportsDepotStabling(st)) {
+        ts.stablingLocation = 'depot';
+      } else {
+        ts.stablingLocation = 'station_platform';
+      }
+    }
+  }
+  for (const st of Object.values(saved.stations ?? {})) {
+    if (st.platformCount === undefined) st.platformCount = getStationPlatformCount(st);
+    if (st.maxPlatformCount === undefined) st.maxPlatformCount = getStationMaxPlatformCount(st);
+    if (st.stationClass === 'besar') st.hasDepot = true;
+  }
+  saved.balaiYasa = ensureBalaiYasaMap(saved);
+  return saved;
 }
 
 export const useGameStore = create<GameStore>((set, get) => ({
   game: null,
   loading: true,
+  showMainMenu: true,
+  activeSaveSlotId: getActiveSaveSlotId(),
+  saveSlots: { slot_1: null, slot_2: null, slot_3: null, slot_4: null },
   actionLoading: null,
   toasts: [],
   activePanel: null,
@@ -375,169 +602,129 @@ export const useGameStore = create<GameStore>((set, get) => ({
   scenarioOutcomeOpenTarget: null,
 
   hydrate: async () => {
-    const saved = await loadGameState();
-    if (saved && saved.initialized) {
-      // Backfill all active Java stations & prune/migrate split segments cleanly
-      for (const def of INITIAL_STATIONS) {
-        if (!saved.stations[def.id]) {
-          saved.stations[def.id] = { ...def };
-        } else {
-          if (!saved.stations[def.id].stationClass) {
-            saved.stations[def.id].stationClass = def.stationClass;
-          }
-          if (saved.stations[def.id].code !== def.code) {
-            saved.stations[def.id].code = def.code;
-          }
-        }
-      }
-      // Auto-unlock newly plotted Jakarta ring stations when West starter is unlocked
-      if (saved.stations['GMR']?.unlocked && saved.stations['JNG']?.unlocked) {
-        for (const sid of ['JAKK', 'KPB', 'DU', 'PSE', 'MRI', 'THB']) {
-          if (saved.stations[sid]) saved.stations[sid].unlocked = true;
-        }
-      }
-      if (saved.stations['BD']?.unlocked && saved.stations['CCL']?.unlocked) {
-        for (const sid of ['KAC', 'RCK']) {
-          if (saved.stations[sid]) saved.stations[sid].unlocked = true;
-        }
-      }
-      // Rebuild segments cleanly from INITIAL_SEGMENTS (removing obsolete pre-split mega-segments)
-      const prevSegs = saved.segments ?? {};
-      const nextSegs: GameState['segments'] = {};
-      for (const def of INITIAL_SEGMENTS) {
-        const existing = prevSegs[def.id];
-        if (existing) {
-          nextSegs[def.id] = {
-            ...existing,
-            waypoints: existing.waypoints ?? def.waypoints,
-            unlockReq: def.unlockReq,
-            unlockCost: existing.unlocked ? existing.unlockCost : def.unlockCost,
-          };
-        } else {
-          const bothEndpointsUnlocked = Boolean(
-            saved.stations[def.fromId]?.unlocked && saved.stations[def.toId]?.unlocked
-          );
-          nextSegs[def.id] = { ...def, unlocked: bothEndpointsUnlocked };
-        }
-      }
-      saved.segments = nextSegs;
-
-      // Unlock any newly inserted intermediate small stations & sub-segments inside already-unlocked inter-city corridors
-      for (const bundle of getInterCityCorridorBundles(saved)) {
-        if (
-          saved.stations[bundle.fromCityId]?.unlocked &&
-          saved.stations[bundle.toCityId]?.unlocked &&
-          !bundle.isInactive
-        ) {
-          for (const stId of bundle.stationIds) {
-            if (saved.stations[stId]) saved.stations[stId].unlocked = true;
-          }
-          for (const segId of bundle.segmentIds) {
-            if (saved.segments[segId]) saved.segments[segId].unlocked = true;
-          }
-        }
-      }
-
-      // Migrate any existing routes whose old segment IDs were replaced by split sub-segments
-      for (const r of Object.values(saved.routes)) {
-        const hasMissingSeg = r.segmentIds.some((sid) => !saved.segments[sid]);
-        if (hasMissingSeg && r.stationIds.length >= 2) {
-          const orig = r.stationIds[0];
-          const dest = r.stationIds[r.stationIds.length - 1];
-          const rebuilt = findShortestUnlockedPath(saved, orig, dest);
-          if (rebuilt) {
-            r.stationIds = rebuilt.stationIds;
-            r.segmentIds = rebuilt.segmentIds;
-            r.totalDistanceKm = rebuilt.distanceKm;
-            for (const ts of Object.values(saved.trainsets)) {
-              if (ts.routeId === r.id) {
-                ts.currentSegmentIndex = Math.min(ts.currentSegmentIndex, Math.max(0, r.segmentIds.length - 1));
-                ts.segmentProgress = 0;
-              }
-            }
-          }
-        }
-        if (!r.schedule) {
-          r.schedule = createDefaultSchedule(r.totalDistanceKm);
-        }
-        if (!r.localFares) {
-          r.localFares = createDefaultLocalFares(saved, r.segmentIds);
-        }
-      }
-      saved.staff = syncStaffQuotaToNeeds(saved);
-      for (const psoDef of INITIAL_PSO_CONTRACTS) {
-        if (!saved.psoContracts[psoDef.id]) {
-          saved.psoContracts[psoDef.id] = { ...psoDef };
-        } else {
-          if (saved.psoContracts[psoDef.id].upfrontGrant === undefined) {
-            saved.psoContracts[psoDef.id].upfrontGrant = psoDef.upfrontGrant;
-          }
-          if (!saved.psoContracts[psoDef.id].consistOrder && psoDef.consistOrder) {
-            saved.psoContracts[psoDef.id].consistOrder = psoDef.consistOrder;
-          }
-        }
-      }
-      if (!saved.tutorialStep) {
-        saved.tutorialStep = 'done';
-      }
-      if (!saved.seenStoryBeats) {
-        saved.seenStoryBeats = {};
-      }
-      if (saved.activeStoryBeat === undefined) {
-        saved.activeStoryBeat = null;
-      }
-      if (!saved.rescueUnits || Object.keys(saved.rescueUnits).length === 0) {
-        const homeDepot = saved.company.startingHub === 'west' ? 'GMR' : 'SGU';
-        saved.rescueUnits = {
-          NR_01: {
-            id: 'NR_01',
-            code: 'NR-01',
-            name: 'Kereta Penolong NR-01',
-            homeDepotStationId: homeDepot,
-            currentStationId: homeDepot,
-            status: 'standby',
-            targetTrainsetId: null,
-            pathStationIds: [],
-            pathSegmentIds: [],
-            currentPathIndex: 0,
-            segmentProgress: 0,
-            timerSimSec: 0,
-            speedKmh: 80,
-            rescuesCompleted: 0,
-          },
-        };
-      }
-
-      const { state: caughtUp, report } = applyOfflineCatchup(saved, Date.now());
-      // Automatically resync pre-update existing saves once so all active trains match live GAPEKA clock without conflict!
-      const state =
-        caughtUp.gapekaSyncedVersion !== 2
-          ? resyncFleetToGapekaScheduleAction(caughtUp)
-          : caughtUp;
-      persistIfNeeded(state, true);
-      const hasUrgentChat =
-        state.tutorialStep !== 'done' ||
-        Boolean(state.activeScenarioId) ||
-        Boolean(state.activeStoryBeat);
-      set({
-        game: state,
-        loading: false,
-        offlineReport: report,
-        dialogueMinimized: !hasUrgentChat,
-        phoneApp: hasUrgentChat ? 'chat' : 'home',
-      });
-    } else {
-      set({ game: null, loading: false });
-    }
+    const slots = await listAllSaveSlots();
+    const activeSlot = getActiveSaveSlotId();
+    set({
+      saveSlots: slots,
+      activeSaveSlotId: activeSlot,
+      loading: false,
+      showMainMenu: true,
+    });
   },
 
-  startNewCompany: (profile) => {
-    get().flashActionLoading('Menyiapkan jaringan rel Pulau Jawa...', 420);
-    const fresh = createNewGame(profile, Date.now());
-    persistIfNeeded(fresh, true);
+  refreshSaveSlots: async () => {
+    const slots = await listAllSaveSlots();
+    set({ saveSlots: slots });
+  },
+
+  loadSaveSlot: async (slotId) => {
+    set({ actionLoading: { id: `load_${Date.now()}`, label: 'Memuat data penyimpanan...' } });
+    const raw = await loadGameFromSlot(slotId);
+    if (!raw || !raw.initialized) {
+      set({ actionLoading: null });
+      get().pushToast({
+        title: 'Slot Kosong',
+        message: 'Belum ada data permainan pada slot ini.',
+        tone: 'warning',
+      });
+      return;
+    }
+    setActiveSaveSlotId(slotId);
+    const migrated = migrateLoadedSave(raw);
+    const { state: caughtUp, report } = applyOfflineCatchup(migrated, Date.now());
+    const state =
+      caughtUp.gapekaSyncedVersion !== 2
+        ? resyncFleetToGapekaScheduleAction(caughtUp)
+        : caughtUp;
+    const meta = await saveGameToSlot(slotId, state, true);
+    const hasUrgentChat =
+      state.tutorialStep !== 'done' ||
+      Boolean(state.activeScenarioId) ||
+      Boolean(state.activeStoryBeat);
+    sfx.click();
+    set((s) => ({
+      game: state,
+      activeSaveSlotId: slotId,
+      saveSlots: { ...s.saveSlots, [slotId]: meta },
+      showMainMenu: false,
+      activePanel: null,
+      actionLoading: null,
+      offlineReport: report,
+      dialogueMinimized: !hasUrgentChat,
+      phoneApp: hasUrgentChat ? 'chat' : 'home',
+      selectedTrainId: null,
+      selectedStationId: null,
+      selectedSegmentId: null,
+    }));
+    get().pushToast({
+      title: `Memuat ${state.company.name}`,
+      message: `Slot ${slotId.replace('slot_', '')} (${state.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'}) berhasil dimuat.`,
+      tone: 'success',
+    });
+  },
+
+  saveToSlot: async (slotId) => {
+    const { game } = get();
+    if (!game) return;
+    get().flashActionLoading(`Menyimpan ke Slot ${slotId.replace('slot_', '')}...`, 350);
+    const meta = await saveGameToSlot(slotId, game, true);
+    sfx.click();
+    set((s) => ({
+      activeSaveSlotId: slotId,
+      saveSlots: { ...s.saveSlots, [slotId]: meta },
+    }));
+    get().pushToast({
+      title: `Tersimpan di Slot ${slotId.replace('slot_', '')}`,
+      message: `${meta.companyName} · Hari ${meta.day} (${meta.gameMode === 'sandbox' ? 'Sandbox' : 'Career'})`,
+      tone: 'success',
+    });
+  },
+
+  deleteSlot: async (slotId) => {
+    await deleteSaveSlot(slotId);
+    const slots = await listAllSaveSlots();
+    const isDeletingCurrent = get().activeSaveSlotId === slotId;
+    set((s) => ({
+      saveSlots: slots,
+      game: isDeletingCurrent && s.showMainMenu ? null : s.game,
+    }));
+    get().pushToast({
+      title: `Slot ${slotId.replace('slot_', '')} Dihapus`,
+      message: 'Slot penyimpanan kini kosong dan siap digunakan.',
+      tone: 'info',
+    });
+  },
+
+  returnToMainMenu: async () => {
+    const { game, activeSaveSlotId } = get();
+    if (game && game.initialized) {
+      const meta = await saveGameToSlot(activeSaveSlotId, game, true);
+      set((s) => ({ saveSlots: { ...s.saveSlots, [activeSaveSlotId]: meta } }));
+    }
+    const slots = await listAllSaveSlots();
     sfx.click();
     set({
+      showMainMenu: true,
+      activePanel: null,
+      selectedTrainId: null,
+      selectedStationId: null,
+      selectedSegmentId: null,
+      saveSlots: slots,
+    });
+  },
+
+  startNewCompanyInSlot: async (slotId, profile) => {
+    get().flashActionLoading('Menyiapkan jaringan rel Pulau Jawa...', 420);
+    setActiveSaveSlotId(slotId);
+    const fresh = createNewGame(profile, Date.now());
+    const meta = await saveGameToSlot(slotId, fresh, true);
+    sfx.click();
+    const isSandbox = profile.gameMode === 'sandbox';
+    set((s) => ({
       game: fresh,
+      activeSaveSlotId: slotId,
+      saveSlots: { ...s.saveSlots, [slotId]: meta },
+      showMainMenu: false,
       activePanel: null,
       followTrainId: null,
       selectedTrainId: null,
@@ -547,24 +734,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offlineReport: null,
       dialogueSceneOverride: null,
       dialogueTurnIndex: 0,
-      dialogueMinimized: false,
+      dialogueMinimized: isSandbox,
+      phoneApp: isSandbox ? 'home' : 'chat',
       postTutorialDialogueSceneId: null,
       chatHistory: [],
       scenarioOutcomeSceneId: null,
       scenarioOutcomeOpenTarget: null,
-    });
+    }));
     get().pushToast({
-      title: `Konsesi ${profile.name} Resmi Dibuka`,
-      message: 'Buka SepurChat di ponsel untuk menerima mandat perdana.',
+      title: isSandbox
+        ? `Sandbox ${profile.name} Siap Beroperasi`
+        : `Karir ${profile.name} Resmi Dibuka`,
+      message: isSandbox
+        ? 'Seluruh teknologi R&D Gen 1–3, ekspansi & Lingkar Jabodetabek terbuka.'
+        : 'Mulai dari Gen 1 (K3 106) — buka SepurChat untuk mandat perdana.',
       tone: 'success',
     });
+  },
+
+  startNewCompany: (profile) => {
+    void get().startNewCompanyInSlot(get().activeSaveSlotId, profile);
   },
 
   resetGame: async () => {
     set({ actionLoading: { id: `load_${Date.now()}`, label: 'Mereset data konsesi...' } });
     await clearGameState();
+    const slots = await listAllSaveSlots();
     set({
       game: null,
+      showMainMenu: true,
+      saveSlots: slots,
       actionLoading: null,
       activePanel: null,
       selectedTrainId: null,
@@ -577,7 +776,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
     get().pushToast({
       title: 'Data Permainan Direset',
-      message: 'Silakan buat perusahaan konsesi baru.',
+      message: 'Silakan pilih mode permainan atau slot baru di Menu Utama.',
       tone: 'info',
     });
   },
@@ -877,6 +1076,97 @@ export const useGameStore = create<GameStore>((set, get) => ({
         message: `Bengkel Depo kini mendukung ${next.fuel.serviceSlots} rangkaian sekaligus.`,
         tone: 'success',
       });
+    }
+  },
+  upgradeBalaiYasaSlots: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = upgradeBalaiYasaSlotsAction(game);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().flashActionLoading('Memperluas bay Balai Yasa...', 350);
+      get().pushToast({
+        title: 'Bay Balai Yasa Bertambah',
+        message: `Balai Yasa kini mendukung ${next.fuel.balaiYasaSlots ?? 2} overhaul PA sekaligus.`,
+        tone: 'success',
+      });
+    }
+  },
+  upgradeStationPlatforms: (stationId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = upgradeStationPlatformsAction(game, stationId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      const st = next.stations[stationId];
+      get().pushToast({
+        title: 'Peron Stasiun Ditambah',
+        message: `${st?.name ?? stationId} kini memiliki ${getStationPlatformCount(st)} jalur peron.`,
+        tone: 'success',
+      });
+    }
+  },
+  switchTrainPlatformTrack: (trainsetId, targetTrackNo) => {
+    const { game } = get();
+    if (!game) return;
+    const next = switchTrainPlatformTrackAction(game, trainsetId, targetTrackNo);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      const ts = next.trainsets[trainsetId];
+      get().pushToast({
+        title: `Pindah Jalur → Jalur ${targetTrackNo}`,
+        message: `${ts?.name ?? 'Kereta'} kini berada di Peron Jalur ${targetTrackNo}.`,
+        tone: 'info',
+      });
+    }
+  },
+  shuntTrainBetweenDepotAndPlatform: (trainsetId, target, preferredTrackNo) => {
+    const { game } = get();
+    if (!game) return;
+    const next = shuntTrainBetweenDepotAndPlatformAction(game, trainsetId, target, preferredTrackNo);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      const ts = next.trainsets[trainsetId];
+      get().pushToast({
+        title: target === 'depot' ? 'Langsir ke Depo' : `Langsir ke Jalur ${ts?.assignedPlatformTrack ?? 1}`,
+        message: `${ts?.name ?? 'Kereta'} berhasil dipindah posisi.`,
+        tone: 'info',
+      });
+    }
+  },
+  unlockBalaiYasa: (balaiYasaId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = unlockBalaiYasaAction(game, balaiYasaId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      const by = ensureBalaiYasaMap(next)[balaiYasaId];
+      get().flashActionLoading(`Membuka ${by?.name ?? 'Balai Yasa'}...`, 400);
+      get().pushToast({
+        title: `${by?.name ?? 'Balai Yasa'} Terbuka!`,
+        message: 'Aktif untuk perakitan armada baru & overhaul PA (+1 bay Balai Yasa).',
+        tone: 'success',
+      });
+    }
+  },
+  setMaintenanceAutoSchedule: (payload) => {
+    const { game } = get();
+    if (!game) return;
+    const next = setMaintenanceAutoScheduleAction(game, payload);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
     }
   },
   unlockSegment: (segmentId) => {
@@ -1228,17 +1518,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ game: next });
     }
   },
-  sendToMaintenance: (trainsetId, transitionMode = 'auto', manualStopStationId) => {
+  sendToMaintenance: (trainsetId, transitionMode = 'auto', manualStopStationId, explicitKind) => {
     const { game } = get();
     if (!game) return;
-    const next = sendToMaintenanceAction(game, trainsetId, transitionMode, manualStopStationId);
+    const next = sendToMaintenanceAction(
+      game,
+      trainsetId,
+      transitionMode,
+      manualStopStationId,
+      explicitKind
+    );
     if (next !== game) {
       sfx.repair();
       persistIfNeeded(next, true);
       set({ game: next });
+      const ts = next.trainsets[trainsetId];
+      const kind =
+        ts?.pendingTransition?.maintenanceKind ??
+        ts?.maintenance?.activeServiceKind ??
+        explicitKind ??
+        'P1';
+      const spec = getMaintenanceTierSpec(kind, ts?.locoSpecId ?? 'CC201');
       get().pushToast({
-        title: 'Perawatan Depo Dijadwalkan',
-        message: `${next.trainsets[trainsetId]?.name ?? 'Armada'} akan diservis hingga 100%.`,
+        title: kind === 'PA' ? 'Overhaul PA Balai Yasa Dijadwalkan' : `Perawatan ${spec.shortLabel} Dijadwalkan`,
+        message: `${ts?.name ?? 'Armada'} akan menjalani ${spec.label}.`,
         tone: 'info',
       });
     }
@@ -1251,10 +1554,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.repair();
       persistIfNeeded(next, true);
       set({ game: next });
-      get().flashActionLoading('Menjadwalkan bulk repair armada...', 360);
+      get().flashActionLoading('Menjadwalkan perawatan massal KAI...', 360);
       get().pushToast({
-        title: 'Bulk Repair Dijadwalkan',
-        message: 'Armada yang aus akan otomatis masuk bengkel setiba di stasiun akhir.',
+        title: 'Perawatan Massal Dijadwalkan',
+        message: 'Armada terjadwal otomatis masuk Depo / Balai Yasa setiba di stasiun akhir.',
         tone: 'success',
       });
     }
@@ -1739,6 +2042,51 @@ export const useGameStore = create<GameStore>((set, get) => ({
         title: 'Lokomotif BB Menembus Banjir!',
         message: 'Perjalanan dilanjutkan melintasi genangan.',
         tone: 'success',
+      });
+    }
+  },
+  unlockResearchNode: (nodeId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = unlockResearchNodeAction(game, nodeId);
+    if (next !== game) {
+      const node = RESEARCH_NODE_MAP[nodeId];
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: `Riset Selesai: ${node?.title ?? nodeId}`,
+        message: node?.unlocksJabodetabekRing
+          ? 'Lingkar Jabodetabek & Program Elektrifikasi resmi terbuka!'
+          : 'Teknologi baru kini tersedia di katalog Armada.',
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Riset Belum Dapat Dibuka',
+        message: 'Periksa prasyarat, Poin Riset (RP), atau kas perusahaan.',
+        tone: 'warning',
+      });
+    }
+  },
+  fundResearchGrant: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = fundResearchGrantAction(game);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'Litbang Balai Yasa +20 RP',
+        message: 'Poin Riset bertambah dari investasi kas Rp 2 M.',
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Kas Tidak Cukup',
+        message: 'Butuh Rp 2 M untuk mendanai proyek riset Balai Yasa.',
+        tone: 'warning',
       });
     }
   },

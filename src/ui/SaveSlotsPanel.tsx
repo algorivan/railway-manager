@@ -1,0 +1,191 @@
+import { useEffect, useState } from 'react';
+import { FolderOpen, HardDrive, Home, Play, Save, Trash2, X } from 'lucide-react';
+import { SAVE_SLOT_IDS } from '../sim/storage';
+import type { SaveSlotId } from '../sim/types';
+import { useGameStore } from '../store/useGameStore';
+import { formatRupiahCompact } from './format';
+
+function formatDateTime(ts: number): string {
+  try {
+    return new Intl.DateTimeFormat('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(ts));
+  } catch {
+    return 'Baru saja';
+  }
+}
+
+export function SaveSlotsPanel() {
+  const game = useGameStore((s) => s.game);
+  const saveSlots = useGameStore((s) => s.saveSlots);
+  const activeSaveSlotId = useGameStore((s) => s.activeSaveSlotId);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const refreshSaveSlots = useGameStore((s) => s.refreshSaveSlots);
+  const saveToSlot = useGameStore((s) => s.saveToSlot);
+  const loadSaveSlot = useGameStore((s) => s.loadSaveSlot);
+  const deleteSlot = useGameStore((s) => s.deleteSlot);
+  const returnToMainMenu = useGameStore((s) => s.returnToMainMenu);
+
+  const [confirmDelete, setConfirmDelete] = useState<SaveSlotId | null>(null);
+
+  useEffect(() => {
+    void refreshSaveSlots();
+  }, [refreshSaveSlots]);
+
+  if (!game) return null;
+
+  return (
+    <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
+      <div className="game-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="panel-header">
+          <div className="panel-title">
+            <HardDrive size={16} />
+            <span>Simpan &amp; Muat Permainan (4 Slot)</span>
+          </div>
+          <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="panel-body">
+          <div className="game-card highlight" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--cobalt)' }}>
+                Sesi Aktif: {game.company.name} ({game.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'})
+              </div>
+              <div className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                Auto-save aktif pada Slot {activeSaveSlotId.replace('slot_', '')} · Simpan manual ke slot mana saja di bawah.
+              </div>
+            </div>
+            <button
+              type="button"
+              className="game-btn"
+              style={{ padding: '7px 12px', fontSize: 11 }}
+              onClick={() => void returnToMainMenu()}
+            >
+              <Home size={13} /> Simpan &amp; Menu Utama
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {SAVE_SLOT_IDS.map((sid, idx) => {
+              const meta = saveSlots[sid];
+              const isActive = sid === activeSaveSlotId;
+              return (
+                <div
+                  key={sid}
+                  className="game-card"
+                  style={{
+                    borderColor: isActive ? 'var(--cobalt)' : undefined,
+                    background: isActive ? 'var(--cobalt-soft)' : undefined,
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                      <div
+                        className="company-crest"
+                        style={{
+                          width: 36,
+                          height: 36,
+                          fontSize: 12,
+                          borderRadius: 10,
+                          background: meta?.accentColor ?? '#cbd5e1',
+                        }}
+                      >
+                        {meta ? meta.companyCode : `S${idx + 1}`}
+                      </div>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 13 }}>
+                            Slot {idx + 1}: {meta ? meta.companyName : 'Slot Kosong'}
+                          </strong>
+                          {isActive && (
+                            <span className="badge-tag" style={{ background: 'var(--cobalt)', color: '#fff', fontSize: 8.5 }}>
+                              AKTIF
+                            </span>
+                          )}
+                          {meta && (
+                            <span
+                              className="badge-tag mono"
+                              style={{
+                                fontSize: 8.5,
+                                background: meta.gameMode === 'sandbox' ? '#ccfbf1' : '#ffffff',
+                                color: meta.gameMode === 'sandbox' ? '#0f766e' : 'var(--cobalt)',
+                                border: '1px solid var(--rule-soft)',
+                              }}
+                            >
+                              {meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'}
+                            </span>
+                          )}
+                        </div>
+                        {meta ? (
+                          <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
+                            Hari {meta.day} · {formatRupiahCompact(meta.cash)} · {meta.fleetCount} KA · {meta.routeCount} Rute · {formatDateTime(meta.savedAtMs)}
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                            Belum ada data tersimpan pada slot ini.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="game-btn success"
+                        style={{ padding: '6px 10px', fontSize: 10.5 }}
+                        onClick={() => void saveToSlot(sid)}
+                      >
+                        <Save size={12} /> Simpan
+                      </button>
+                      {meta && (
+                        <>
+                          <button
+                            type="button"
+                            className="game-btn primary"
+                            style={{ padding: '6px 10px', fontSize: 10.5 }}
+                            onClick={() => void loadSaveSlot(sid)}
+                          >
+                            {isActive ? <FolderOpen size={12} /> : <Play size={12} />} Muat
+                          </button>
+                          {confirmDelete === sid ? (
+                            <button
+                              type="button"
+                              className="game-btn danger"
+                              style={{ padding: '6px 9px', fontSize: 10 }}
+                              onClick={() => {
+                                void deleteSlot(sid);
+                                setConfirmDelete(null);
+                              }}
+                            >
+                              Hapus?
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '6px 8px', color: 'var(--vermilion)' }}
+                              onClick={() => setConfirmDelete(sid)}
+                              title="Hapus Slot"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

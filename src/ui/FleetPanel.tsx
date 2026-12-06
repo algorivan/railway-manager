@@ -6,6 +6,8 @@ import {
   ChevronUp,
   ClipboardCheck,
   Eye,
+  FlaskConical,
+  Lock,
   Package,
   Pencil,
   Plus,
@@ -21,22 +23,33 @@ import {
 import { sfx } from '../audio/sfx';
 import { computeConsistMetrics, evaluateContractConsistOrder } from '../sim/economy';
 import {
+  ensureBalaiYasaMap,
+  evaluateTrainMaintenance,
   evaluateTrainMultiRouteAssignment,
+  formatMaintenanceRemaining,
   formatTrainCodeLabel,
   formatTrainServiceLabel,
   getDepotInventory,
   getDepotInventoryCount,
   getIdleRotationRecommendations,
+  getMaintenanceTierSpec,
   getRouteDepartureTimeSlots,
   getTrainAssignedRouteIds,
   getTrainsetBuildCostBreakdown,
+  getUnlockedBalaiYasaList,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
+import {
+  getResearchNodeRequirementForSpec,
+  isCarriageUnlockedByResearch,
+  isLocoUnlockedByResearch,
+} from '../sim/researchTree';
 import type { LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 import { IdleRouteSlotSelector } from './IdleDutyPicker';
+import { PanelSideGuide } from './PanelSideGuide';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 import { SearchableSelect } from './SearchableSelect';
 import {
@@ -49,9 +62,9 @@ import {
 } from './trainAssignDraft';
 
 const LIVERY_OPTIONS: Array<{ id: LiveryStyle; label: string }> = [
-  { id: 'modern', label: 'Nusantara Studio (Finishing Pabrik & Motif Kelas)' },
-  { id: 'stainless', label: 'Brushed Stainless Steel (Kilap Logam Dingin)' },
-  { id: 'vintage', label: 'Heritage Klasik (Finishing Baja Hangat)' },
+  { id: 'modern', label: 'Finishing Standar Pabrik' },
+  { id: 'stainless', label: 'Brushed Stainless Steel' },
+  { id: 'vintage', label: 'Finishing Baja Klasik' },
 ];
 
 export function FleetPanel() {
@@ -76,6 +89,8 @@ export function FleetPanel() {
   const sendToMaintenance = useGameStore((s) => s.sendToMaintenance);
   const repairBreakdown = useGameStore((s) => s.repairBreakdown);
   const buyTrainset = useGameStore((s) => s.buyTrainset);
+  const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
+  const [selectedBalaiYasaId, setSelectedBalaiYasaId] = useState<string>('');
 
   const [tab, setTab] = useState<'list' | 'inventory' | 'builder'>(() =>
     game && (Object.keys(game.trainsets).length === 0 || game.tutorialStep === 9) ? 'builder' : 'list'
@@ -132,42 +147,29 @@ export function FleetPanel() {
   const costInfo = getTrainsetBuildCostBreakdown(game, locoId, carriages);
   const buildCost = costInfo.cashCost;
 
-  // Guided Tutorial Step 2 Order (NO preset): CC203 + 5 K3 + 2 K1 + 1 M1 + 1 P
+  // Guided Tutorial Step 2 Order (NO preset): Gen 1 Starter -> CC201 + 5× K3 106 + 1× P Pembangkit
   const isStep2Guided = game.tutorialStep === 2;
-  const tut2K3Count = carriages.filter(
-    (c) => c === 'K3_STD' || c === 'K3_PREM' || c === 'K3_NEWGEN'
-  ).length;
-  const tut2K1Count = carriages.filter((c) => c === 'K1_EXEC').length;
-  const tut2M1Count = carriages.filter((c) => c === 'M1_DINING' || c === 'MP_DINING_POWER').length;
+  const tut2K3Count = carriages.filter((c) => c === 'K3_STD').length;
   const tut2PCount = carriages.filter((c) => c === 'P_POWER' || c === 'MP_DINING_POWER').length;
-  const tut2LocoOk = locoId === 'CC203';
-  const tut2OrderReady =
-    tut2LocoOk && tut2K3Count >= 5 && tut2K1Count >= 2 && tut2M1Count >= 1 && tut2PCount >= 1;
-  const tut2NextTarget: 'loco' | 'k3' | 'k1' | 'm1' | 'p' | 'buy' | null = !isStep2Guided
+  const tut2LocoOk = locoId === 'CC201';
+  const tut2OrderReady = tut2LocoOk && tut2K3Count >= 5 && tut2PCount >= 1;
+  const tut2NextTarget: 'loco' | 'k3' | 'p' | 'buy' | null = !isStep2Guided
     ? null
     : !tut2LocoOk
       ? 'loco'
       : tut2K3Count < 5
         ? 'k3'
-        : tut2K1Count < 2
-          ? 'k1'
-          : tut2M1Count < 1
-            ? 'm1'
-            : tut2PCount < 1
-              ? 'p'
-              : 'buy';
+        : tut2PCount < 1
+          ? 'p'
+          : 'buy';
   const tut2Instruction =
     tut2NextTarget === 'loco'
-      ? 'Pilih Lokomotif CC 203 di bawah'
+      ? 'Pilih Lokomotif CC 201 (Gen 1) pada daftar lokomotif'
       : tut2NextTarget === 'k3'
-        ? `Tambahkan gerbong Ekonomi K3 (${tut2K3Count}/5)`
-        : tut2NextTarget === 'k1'
-          ? `Tambahkan gerbong Eksekutif K1 (${tut2K1Count}/2)`
-          : tut2NextTarget === 'm1'
-            ? `Tambahkan 1 gerbong Restorasi M1 (${tut2M1Count}/1)`
-            : tut2NextTarget === 'p'
-              ? `Tambahkan 1 gerbong Pembangkit P (${tut2PCount}/1)`
-              : 'Pesanan lengkap! Klik Beli & Masuk Depo';
+        ? `Tambahkan 5 gerbong Ekonomi Gen 1 K3 106 (${tut2K3Count}/5)`
+        : tut2NextTarget === 'p'
+          ? `Tambahkan 1 gerbong Pembangkit P untuk suplai AC (${tut2PCount}/1)`
+          : 'Rangkaian Gen 1 lengkap! Klik Beli & Masuk Depo di bagian bawah.';
 
   const handleLoadOrderPreset = () => {
     if (!activeOrderContract?.consistOrder) return;
@@ -187,7 +189,16 @@ export function FleetPanel() {
   const handleBuy = () => {
     const wasStep2 = game.tutorialStep === 2;
     const wasStep9 = game.tutorialStep === 9;
-    buyTrainset({ name: newName, livery, locoSpecId: locoId, carriageSpecIds: carriages });
+    const unlockedBys = getUnlockedBalaiYasaList(game);
+    const activeById =
+      unlockedBys.find((b) => b.id === selectedBalaiYasaId)?.id ?? unlockedBys[0]?.id;
+    buyTrainset({
+      name: newName,
+      livery,
+      locoSpecId: locoId,
+      carriageSpecIds: carriages,
+      balaiYasaId: activeById,
+    });
     setNewName(`Trainset ${String(trains.length + 2).padStart(2, '0')}`);
     if (wasStep2) {
       setActivePanel(null);
@@ -198,8 +209,45 @@ export function FleetPanel() {
     }
   };
 
+  const showSideGuide =
+    (tab === 'builder' && isStep2Guided) ||
+    (tab === 'list' && (game.tutorialStep === 6 || game.tutorialStep === 10));
+
   return (
     <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
+      <div
+        className={`panel-with-guide-shell ${showSideGuide ? 'has-guide' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {tab === 'builder' && isStep2Guided && (
+          <PanelSideGuide
+            tag="PANDUAN RAKIT"
+            title="Armada Perdana Gen 1"
+            instruction={tut2Instruction}
+            checklist={[
+              { label: 'CC 201', ok: tut2LocoOk },
+              { label: `K3 106 (${tut2K3Count}/5)`, ok: tut2K3Count >= 5 },
+              { label: `Pembangkit (${tut2PCount}/1)`, ok: tut2PCount >= 1 },
+            ]}
+            footerNote="Panduan tetap tampil di samping saat Anda scroll ke bawah."
+          />
+        )}
+        {tab === 'list' && (game.tutorialStep === 6 || game.tutorialStep === 10) && (
+          <PanelSideGuide
+            tag="TUGASKAN KA"
+            title="Keberangkatan Perdana"
+            instruction={
+              !assignDraft?.routeId
+                ? '1. Pilih relasi perjalanan (mis. Jakarta – Bandung) pada dropdown di kotak merah.'
+                : '2. Periksa slot keberangkatan lalu klik tombol Setujui (kotak merah) untuk memberangkatkan KA!'
+            }
+            checklist={[
+              { label: 'Pilih Relasi', ok: Boolean(assignDraft?.routeId) },
+              { label: 'Klik Setujui', ok: false },
+            ]}
+          />
+        )}
+
       <div className="game-panel" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
           <div className="panel-title">
@@ -240,16 +288,6 @@ export function FleetPanel() {
         <div className="panel-body">
           {tab === 'list' ? (
             <div className="card-grid">
-              {(game.tutorialStep === 6 || game.tutorialStep === 10) && (
-                <div className="tutorial-red-guide-bar">
-                  <span className="tutorial-red-tag">TUGASKAN KA</span>
-                  <span style={{ flex: 1 }}>
-                    {!assignDraft?.routeId
-                      ? '1. Pilih relasi perjalanan (mis. Jakarta – Bandung) pada dropdown di kotak merah'
-                      : '2. Periksa slot keberangkatan lalu klik tombol Setujui (kotak merah) untuk memberangkatkan KA!'}
-                  </span>
-                </div>
-              )}
               {/* Smart Idle Rotation Recommendation Placeholder */}
               {trains.length > 0 &&
                 (() => {
@@ -469,7 +507,7 @@ export function FleetPanel() {
                         ],
                         [
                           'alert',
-                          `Gangguan (${trains.filter((tr) => tr.status === 'breakdown' || tr.status === 'waiting_fuel' || tr.condition < 50).length})`,
+                          `Gangguan (${trains.filter((tr) => tr.status === 'breakdown' || tr.status === 'waiting_fuel' || evaluateTrainMaintenance(tr, game.simTimeSec).isDueOrOverdue).length})`,
                         ],
                       ] as const
                     ).map(([id, label]) => (
@@ -508,7 +546,13 @@ export function FleetPanel() {
                     } else if (fleetFilter === 'idle_rotation') {
                       if (rIds.length <= 1) return false;
                     } else if (fleetFilter === 'alert') {
-                      if (tr.status !== 'breakdown' && tr.status !== 'waiting_fuel' && tr.condition >= 50) return false;
+                      if (
+                        tr.status !== 'breakdown' &&
+                        tr.status !== 'waiting_fuel' &&
+                        !evaluateTrainMaintenance(tr, game.simTimeSec).isDueOrOverdue
+                      ) {
+                        return false;
+                      }
                     }
 
                     if (!q) return true;
@@ -542,42 +586,55 @@ export function FleetPanel() {
                   const assignedRoute = t.routeId ? game.routes[t.routeId] : null;
                   const rosteredIds = getTrainAssignedRouteIds(t).filter((rid) => Boolean(game.routes[rid]));
                   const isExpanded = expandedTrainId === t.id || editingTrainId === t.id;
-                  const isLowWear = t.condition < 20 && t.status !== 'breakdown' && t.status !== 'maintenance';
-                  const isAlert = t.status === 'breakdown' || t.status === 'waiting_fuel' || isLowWear;
+                  const maintEval = evaluateTrainMaintenance(t, game.simTimeSec);
+                  const isMaintAlert =
+                    maintEval.isOverdue && t.status !== 'breakdown' && t.status !== 'maintenance';
+                  const isMaintDue =
+                    maintEval.overallUrgency === 'due' &&
+                    t.status !== 'breakdown' &&
+                    t.status !== 'maintenance';
+                  const isAlert = t.status === 'breakdown' || t.status === 'waiting_fuel' || isMaintAlert;
+                  const activeSvcKind = t.maintenance?.activeServiceKind;
                   const statusLabel =
                     t.status === 'breakdown'
                       ? 'BLB!'
                       : t.status === 'waiting_fuel'
                         ? 'BBM HABIS'
-                        : isLowWear
-                          ? `WEAR ${Math.round(t.condition)}%`
-                          : t.status === 'running'
-                            ? 'MELAJU'
-                            : t.status === 'boarding'
-                              ? 'BOARDING'
-                              : t.status === 'turnaround'
-                                ? 'LANGSIR'
-                                : t.status === 'waiting_schedule'
-                                  ? 'SLOT'
-                                  : t.status === 'waiting_signal'
-                                    ? t.signalHoldReason === 'hazard' || t.signalHoldReason === 'blb_block'
-                                      ? 'ANTREAN BLB'
-                                      : 'SILANG'
-                                    : t.status === 'maintenance'
-                                      ? 'SERVIS'
-                                      : 'DEPO';
+                        : isMaintAlert
+                          ? maintEval.summaryLabel
+                          : isMaintDue
+                            ? maintEval.summaryLabel
+                            : t.status === 'running'
+                              ? 'MELAJU'
+                              : t.status === 'boarding'
+                                ? 'BOARDING'
+                                : t.status === 'turnaround'
+                                  ? 'LANGSIR'
+                                  : t.status === 'waiting_schedule'
+                                    ? 'SLOT'
+                                    : t.status === 'waiting_signal'
+                                      ? t.signalHoldReason === 'hazard' || t.signalHoldReason === 'blb_block'
+                                        ? 'ANTREAN BLB'
+                                        : 'SILANG'
+                                      : t.status === 'maintenance'
+                                        ? activeSvcKind === 'PA'
+                                          ? 'OVERHAUL PA'
+                                          : `SERVIS ${activeSvcKind ?? 'DEPO'}`
+                                        : 'DEPO';
                   const statusBg =
-                    t.status === 'breakdown' || t.status === 'waiting_fuel'
+                    t.status === 'breakdown' || t.status === 'waiting_fuel' || maintEval.isCritical
                       ? 'var(--vermilion)'
-                      : isLowWear
+                      : isMaintAlert
                         ? 'var(--kai-orange)'
-                        : t.status === 'running'
-                          ? 'var(--emerald)'
-                          : t.status === 'waiting_signal' || t.status === 'turnaround'
-                            ? 'var(--amber)'
-                            : t.status === 'parked' || t.status === 'maintenance'
-                              ? 'var(--muted)'
-                              : 'var(--cobalt)';
+                        : isMaintDue
+                          ? 'var(--amber)'
+                          : t.status === 'running'
+                            ? 'var(--emerald)'
+                            : t.status === 'waiting_signal' || t.status === 'turnaround'
+                              ? 'var(--amber)'
+                              : t.status === 'parked' || t.status === 'maintenance'
+                                ? 'var(--muted)'
+                                : 'var(--cobalt)';
 
                   return (
                     <div
@@ -667,9 +724,19 @@ export function FleetPanel() {
                           <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
                             <strong style={{ color: 'var(--cobalt)' }}>{formatTrainCodeLabel(game, t)}</strong>
                             {assignedRoute && t.name.trim() && t.name.trim() !== assignedRoute.name.trim() ? ` • ${t.name}` : ''} • {t.locoSpecId} + {t.carriageSpecIds.length} Kr • {pax}/{m.totalSeats} Krs •{' '}
-                            <span style={{ color: t.condition < 35 ? 'var(--vermilion)' : 'var(--emerald)', fontWeight: 700 }}>
-                              {Math.round(t.condition)}%
-                            </span>
+                            <span
+                              style={{
+                                color: maintEval.isOverdue
+                                  ? 'var(--vermilion)'
+                                  : maintEval.overallUrgency === 'due' || maintEval.overallUrgency === 'upcoming'
+                                    ? 'var(--amber)'
+                                    : 'var(--emerald)',
+                                fontWeight: 700,
+                              }}
+                            >
+                              {maintEval.summaryLabel}
+                            </span>{' '}
+                            ({maintEval.periodic.kind} {Math.round(maintEval.periodic.ratio * 100)}% · PA {Math.round(maintEval.pa.ratio * 100)}%)
                           </div>
                           {/* Explicit Rostered Route Badges right in compact summary header */}
                           {rosteredIds.length > 0 && (
@@ -1455,6 +1522,89 @@ export function FleetPanel() {
                             })()}
                           </div>
 
+                          {/* 3-Tier Real-World KAI Maintenance Status (Habis Dinas, Berkala P1-P12, Overhaul PA Balai Yasa) */}
+                          <div
+                            style={{
+                              display: 'grid',
+                              gap: 4,
+                              padding: '7px 9px',
+                              borderRadius: 8,
+                              background: 'var(--surface-alt)',
+                              border: '1px solid var(--rule-soft)',
+                              fontSize: 10,
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <strong style={{ color: 'var(--ink)' }}>STATUS PERAWATAN KAI (3 SIKLUS)</strong>
+                              <span
+                                className="mono"
+                                style={{
+                                  fontWeight: 800,
+                                  color: maintEval.isOverdue
+                                    ? 'var(--vermilion)'
+                                    : maintEval.overallUrgency === 'due' || maintEval.overallUrgency === 'upcoming'
+                                      ? 'var(--amber)'
+                                      : 'var(--emerald)',
+                                }}
+                              >
+                                {maintEval.summaryLabel}
+                              </span>
+                            </div>
+                            {(
+                              [
+                                {
+                                  key: 'daily' as const,
+                                  title: 'Habis Dinas (Auto Turnaround)',
+                                  detail: formatMaintenanceRemaining('daily', maintEval),
+                                  ratio: maintEval.daily.ratio,
+                                  urgency: maintEval.daily.urgency,
+                                },
+                                {
+                                  key: 'periodic' as const,
+                                  title: `Berkala ${maintEval.periodic.kind} (Depo)`,
+                                  detail: formatMaintenanceRemaining('periodic', maintEval),
+                                  ratio: maintEval.periodic.ratio,
+                                  urgency: maintEval.periodic.urgency,
+                                },
+                                {
+                                  key: 'pa' as const,
+                                  title: 'Overhaul PA (Balai Yasa)',
+                                  detail: formatMaintenanceRemaining('pa', maintEval),
+                                  ratio: maintEval.pa.ratio,
+                                  urgency: maintEval.pa.urgency,
+                                },
+                              ]
+                            ).map((row) => {
+                              const barColor =
+                                row.urgency === 'critical' || row.urgency === 'overdue'
+                                  ? 'var(--vermilion)'
+                                  : row.urgency === 'due'
+                                    ? 'var(--kai-orange)'
+                                    : row.urgency === 'upcoming'
+                                      ? 'var(--amber)'
+                                      : 'var(--emerald)';
+                              return (
+                                <div key={row.key} style={{ display: 'grid', gap: 2 }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                                    <span style={{ fontWeight: 700, color: 'var(--ink)' }}>{row.title}</span>
+                                    <span className="mono" style={{ color: row.urgency === 'ok' ? 'var(--muted)' : barColor, fontWeight: 700 }}>
+                                      {row.detail} ({Math.round(row.ratio * 100)}%)
+                                    </span>
+                                  </div>
+                                  <div style={{ height: 4, borderRadius: 99, background: 'var(--rule-soft)', overflow: 'hidden' }}>
+                                    <div
+                                      style={{
+                                        height: '100%',
+                                        width: `${Math.min(100, Math.round(row.ratio * 100))}%`,
+                                        background: barColor,
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {t.status === 'breakdown' ? (
                               <button
@@ -1467,22 +1617,28 @@ export function FleetPanel() {
                                 <Wrench size={13} /> Evakuasi BLB ({formatRupiahCompact(t.breakdownFixCost)})
                               </button>
                             ) : (
-                              <button
-                                type="button"
-                                className="game-btn"
-                                style={{ flex: 1 }}
-                                disabled={t.status === 'maintenance' || t.condition >= 95}
-                                onClick={() => sendToMaintenance(t.id, 'auto')}
-                              >
-                                <Wrench size={13} />{' '}
-                                {t.status === 'maintenance'
-                                  ? 'Sedang Servis...'
-                                  : t.pendingTransition?.kind === 'maintenance'
-                                    ? 'Servis Terjadwal di Stasiun'
-                                    : t.routeId && t.status !== 'parked'
-                                      ? 'Jadwalkan Servis Depo'
-                                      : 'Servis di Depo'}
-                              </button>
+                              (() => {
+                                const recKind = maintEval.recommendedKind;
+                                const recSpec = recKind ? getMaintenanceTierSpec(recKind, t.locoSpecId) : null;
+                                return (
+                                  <button
+                                    type="button"
+                                    className={`game-btn${maintEval.isOverdue ? ' danger' : maintEval.isDueOrOverdue ? ' primary' : ''}`}
+                                    style={{ flex: 1 }}
+                                    disabled={t.status === 'maintenance' || !recKind}
+                                    onClick={() => recKind && sendToMaintenance(t.id, 'auto', undefined, recKind)}
+                                  >
+                                    <Wrench size={13} />{' '}
+                                    {t.status === 'maintenance'
+                                      ? `Sedang ${t.maintenance?.activeServiceKind ?? 'Servis'}...`
+                                      : t.pendingTransition?.kind === 'maintenance'
+                                        ? `Terjadwal ${t.pendingTransition.maintenanceKind ?? 'Servis'}`
+                                        : !recSpec
+                                          ? 'Sarana Prima (Belum Perlu Servis)'
+                                          : `Jadwalkan ${recSpec.shortLabel} (${formatRupiahCompact(recSpec.costRp)})`}
+                                  </button>
+                                );
+                              })()
                             )}
 
                             {confirmDisbandId === t.id ? (
@@ -1714,72 +1870,149 @@ export function FleetPanel() {
                   BELI UNIT SATUAN KE GUDANG DEPO
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                  {Object.values(LOCO_CATALOG).map((l) => (
+                  {Object.values(LOCO_CATALOG).map((l) => {
+                    const unlocked = isLocoUnlockedByResearch(game, l.id);
+                    return (
                     <button
                       key={l.id}
                       type="button"
                       className="game-btn"
-                      style={{ justifyContent: 'space-between', fontSize: 10, padding: '7px 8px' }}
-                      disabled={game.cash < l.purchasePrice}
-                      onClick={() => buyRollingStockToInventory('loco', l.id)}
+                      style={{ justifyContent: 'space-between', fontSize: 10, padding: '7px 8px', opacity: unlocked ? 1 : 0.65 }}
+                      disabled={unlocked && game.cash < l.purchasePrice}
+                      onClick={() =>
+                        unlocked
+                          ? buyRollingStockToInventory('loco', l.id)
+                          : setActivePanel('research')
+                      }
                     >
-                      <span>+ {l.code}</span>
-                      <strong className="mono" style={{ color: 'var(--emerald)' }}>
-                        {formatRupiahCompact(l.purchasePrice)}
+                      <span>{unlocked ? `+ ${l.code}` : `🔒 ${l.code}`}</span>
+                      <strong className="mono" style={{ color: unlocked ? 'var(--emerald)' : '#7c3aed' }}>
+                        {unlocked ? formatRupiahCompact(l.purchasePrice) : 'Riset R&D'}
                       </strong>
                     </button>
-                  ))}
-                  {Object.values(CARRIAGE_CATALOG).map((c) => (
+                    );
+                  })}
+                  {Object.values(CARRIAGE_CATALOG).map((c) => {
+                    const unlocked = isCarriageUnlockedByResearch(game, c.id);
+                    return (
                     <button
                       key={c.id}
                       type="button"
                       className="game-btn"
-                      style={{ justifyContent: 'space-between', fontSize: 10, padding: '7px 8px' }}
-                      disabled={game.cash < c.purchasePrice}
-                      onClick={() => buyRollingStockToInventory('carriage', c.id)}
+                      style={{ justifyContent: 'space-between', fontSize: 10, padding: '7px 8px', opacity: unlocked ? 1 : 0.65 }}
+                      disabled={unlocked && game.cash < c.purchasePrice}
+                      onClick={() =>
+                        unlocked
+                          ? buyRollingStockToInventory('carriage', c.id)
+                          : setActivePanel('research')
+                      }
                     >
-                      <span>+ {c.code}</span>
-                      <strong className="mono" style={{ color: 'var(--emerald)' }}>
-                        {formatRupiahCompact(c.purchasePrice)}
+                      <span>{unlocked ? `+ ${c.code}` : `🔒 ${c.code}`}</span>
+                      <strong className="mono" style={{ color: unlocked ? 'var(--emerald)' : '#7c3aed' }}>
+                        {unlocked ? formatRupiahCompact(c.purchasePrice) : 'Riset R&D'}
                       </strong>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
           ) : (
             <>
-              {/* Guided Step 2 Consist Checklist (No preset — teaches player item by item with Red Box!) */}
-              {isStep2Guided && (
-                <div className="tutorial-red-guide-bar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <span className="tutorial-red-tag">PANDUAN RAKIT</span>
-                    <span style={{ flex: 1 }}>{tut2Instruction}</span>
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                    {[
-                      { label: 'CC 203', ok: tut2LocoOk },
-                      { label: `K3 ${tut2K3Count}/5`, ok: tut2K3Count >= 5 },
-                      { label: `K1 ${tut2K1Count}/2`, ok: tut2K1Count >= 2 },
-                      { label: `M1 ${tut2M1Count}/1`, ok: tut2M1Count >= 1 },
-                      { label: `P ${tut2PCount}/1`, ok: tut2PCount >= 1 },
-                    ].map((it) => (
-                      <span
-                        key={it.label}
-                        className="badge-tag mono"
-                        style={{
-                          background: it.ok ? 'var(--emerald)' : '#ffffff',
-                          color: it.ok ? '#ffffff' : '#991b1b',
-                          border: `1px solid ${it.ok ? 'var(--emerald)' : '#ef4444'}`,
-                          fontSize: 9.5,
-                        }}
-                      >
-                        {it.ok ? '✓' : '○'} {it.label}
+              {/* Balai Yasa Assembly Workshop Selector (Perakitan Armada dilakukan di Balai Yasa) */}
+              {(() => {
+                const allBys = Object.values(ensureBalaiYasaMap(game));
+                const unlockedBys = allBys.filter((b) => b.unlocked);
+                const activeById =
+                  unlockedBys.find((b) => b.id === selectedBalaiYasaId)?.id ?? unlockedBys[0]?.id ?? '';
+                return (
+                  <div className="game-card" style={{ gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <strong style={{ fontSize: 11.5, color: 'var(--ink)' }}>
+                        🏭 PERAKITAN ARMADA DI BALAI YASA ({unlockedBys.length}/{allBys.length} TERBUKA)
+                      </strong>
+                      <span style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                        Depo = perawatan rutin &amp; singgah sarana
                       </span>
-                    ))}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 5 }}>
+                      {allBys.map((by) => {
+                        const isSelected = by.id === activeById;
+                        const hostSt = game.stations[by.stationId];
+                        const hasAdjUnlocked = Object.values(game.segments).some(
+                          (seg) => seg.unlocked && (seg.fromId === by.stationId || seg.toId === by.stationId)
+                        );
+                        const corridorReady = Boolean(hostSt?.unlocked || hasAdjUnlocked);
+                        const canUnlock = !by.unlocked && corridorReady && game.cash >= by.unlockCost;
+                        return (
+                          <div
+                            key={by.id}
+                            style={{
+                              padding: '6px 8px',
+                              borderRadius: 8,
+                              background: isSelected
+                                ? 'var(--kai-orange-soft)'
+                                : by.unlocked
+                                  ? 'var(--surface-alt)'
+                                  : 'var(--paper)',
+                              border: `1.5px solid ${
+                                isSelected
+                                  ? 'var(--kai-orange)'
+                                  : by.unlocked
+                                    ? 'var(--rule-soft)'
+                                    : 'var(--rule-soft)'
+                              }`,
+                              display: 'grid',
+                              gap: 4,
+                              fontSize: 10,
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                              <strong style={{ color: by.unlocked ? 'var(--ink)' : 'var(--muted)' }}>
+                                {by.unlocked ? '🏭' : '🔒'} {by.name.replace('Balai Yasa ', 'BY ')}
+                              </strong>
+                              <span className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+                                {by.stationId}
+                              </span>
+                            </div>
+                            {by.unlocked ? (
+                              <button
+                                type="button"
+                                className={`game-btn${isSelected ? ' primary' : ''}`}
+                                style={{ padding: '3px 6px', fontSize: 9.5 }}
+                                onClick={() => {
+                                  sfx.click();
+                                  setSelectedBalaiYasaId(by.id);
+                                }}
+                              >
+                                {isSelected ? '✓ Lokasi Perakitan' : 'Pilih Balai Yasa Ini'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="game-btn"
+                                style={{ padding: '3px 6px', fontSize: 9.5 }}
+                                disabled={!canUnlock}
+                                title={
+                                  corridorReady
+                                    ? `Buka ${by.name} (${formatRupiahCompact(by.unlockCost)})`
+                                    : `Buka koridor stasiun ${hostSt?.name ?? by.stationId} terlebih dahulu`
+                                }
+                                onClick={() => unlockBalaiYasa(by.id)}
+                              >
+                                <Lock size={9} />{' '}
+                                {corridorReady
+                                  ? `Buka (${formatRupiahCompact(by.unlockCost)})`
+                                  : `Buka Jalur ${by.stationId} Dulu`}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Live Contract Order Checklist when assembling for an active custom-order contract! */}
               {activeOrderContract && orderCheck && (
@@ -1946,15 +2179,22 @@ export function FleetPanel() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {Object.values(LOCO_CATALOG).map((l) => {
                     const invQty = inv.locomotives[l.id] ?? 0;
+                    const unlocked = isLocoUnlockedByResearch(game, l.id);
+                    const reqNode = unlocked ? null : getResearchNodeRequirementForSpec('loco', l.id);
                     return (
                     <button
                       key={l.id}
                       type="button"
                       className={`catalog-unit-card ${locoId === l.id ? 'selected' : ''} ${
-                        tut2NextTarget === 'loco' && l.id === 'CC203' ? 'tutorial-red-box' : ''
+                        tut2NextTarget === 'loco' && l.id === 'CC201' ? 'tutorial-red-box' : ''
                       }`}
+                      style={!unlocked ? { opacity: 0.68, borderStyle: 'dashed' } : undefined}
                       onClick={() => {
                         sfx.click();
+                        if (!unlocked) {
+                          setActivePanel('research');
+                          return;
+                        }
                         setLocoId(l.id);
                       }}
                     >
@@ -1972,7 +2212,15 @@ export function FleetPanel() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                             <strong style={{ fontSize: 12 }}>{l.code}</strong>
-                            {invQty > 0 && (
+                            {!unlocked && (
+                              <span
+                                className="badge-tag mono"
+                                style={{ background: '#ede9fe', color: '#6d28d9', fontSize: 8.5, padding: '1px 5px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                              >
+                                <Lock size={9} /> R&amp;D
+                              </span>
+                            )}
+                            {unlocked && invQty > 0 && (
                               <span
                                 className="badge-tag mono"
                                 style={{ background: 'var(--emerald)', color: '#fff', fontSize: 8.5, padding: '1px 5px' }}
@@ -1981,12 +2229,18 @@ export function FleetPanel() {
                               </span>
                             )}
                           </span>
-                          <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: locoId === l.id ? '#fff' : 'var(--emerald)' }}>
-                            {invQty > 0 ? 'GRATIS (Gudang)' : formatRupiahCompact(l.purchasePrice)}
+                          <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: !unlocked ? '#7c3aed' : locoId === l.id ? '#fff' : 'var(--emerald)' }}>
+                            {!unlocked
+                              ? 'Buka di R&D'
+                              : invQty > 0
+                                ? 'GRATIS (Gudang)'
+                                : formatRupiahCompact(l.purchasePrice)}
                           </span>
                         </div>
                         <div style={{ fontSize: 10, opacity: 0.85, marginTop: 1 }}>
-                          Maks {l.maxSpeedKmh} km/j • Tarik {l.maxCarriages} kereta • {l.fuelPerKmL} L/km • Tangki {l.fuelTankCapacityL.toLocaleString('id-ID')} L
+                          {unlocked
+                            ? `Maks ${l.maxSpeedKmh} km/j • Tarik ${l.maxCarriages} kereta • ${l.fuelPerKmL} L/km • Tangki ${l.fuelTankCapacityL.toLocaleString('id-ID')} L`
+                            : `Terkunci · Riset "${reqNode?.title ?? 'R&D'}" untuk membuka lokomotif ini.`}
                         </div>
                       </div>
                     </button>
@@ -1998,29 +2252,38 @@ export function FleetPanel() {
               <div className="game-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                    KATALOG GERBONG
+                    KATALOG GERBONG (GEN 1 → GEN 3)
                   </span>
-                  <button
-                    type="button"
-                    className="game-btn"
-                    style={{ padding: '4px 8px', fontSize: 10 }}
-                    onClick={() => setCarriages([])}
-                  >
-                    <Trash2 size={11} /> Kosongkan
-                  </button>
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    <button
+                      type="button"
+                      className="game-btn"
+                      style={{ padding: '4px 8px', fontSize: 10, color: '#6d28d9', borderColor: '#c4b5fd' }}
+                      onClick={() => setActivePanel('research')}
+                    >
+                      <FlaskConical size={11} /> Menu R&amp;D
+                    </button>
+                    <button
+                      type="button"
+                      className="game-btn"
+                      style={{ padding: '4px 8px', fontSize: 10 }}
+                      onClick={() => setCarriages([])}
+                    >
+                      <Trash2 size={11} /> Kosongkan
+                    </button>
+                  </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
                   {Object.values(CARRIAGE_CATALOG).map((c) => {
                     const countInConsist = carriages.filter((id) => id === c.id).length;
                     const invQty = inv.carriages[c.id] ?? 0;
+                    const unlocked = isCarriageUnlockedByResearch(game, c.id);
+                    const reqNode = unlocked ? null : getResearchNodeRequirementForSpec('carriage', c.id);
                     const isRedBoxCoach =
-                      (tut2NextTarget === 'k3' &&
-                        (c.id === 'K3_STD' || c.id === 'K3_PREM' || c.id === 'K3_NEWGEN')) ||
-                      (tut2NextTarget === 'k1' && c.id === 'K1_EXEC') ||
-                      (tut2NextTarget === 'm1' &&
-                        (c.id === 'M1_DINING' || c.id === 'MP_DINING_POWER')) ||
-                      (tut2NextTarget === 'p' &&
-                        (c.id === 'P_POWER' || c.id === 'MP_DINING_POWER'));
+                      unlocked &&
+                      ((tut2NextTarget === 'k3' && c.id === 'K3_STD') ||
+                        (tut2NextTarget === 'p' &&
+                          (c.id === 'P_POWER' || c.id === 'MP_DINING_POWER')));
                     return (
                       <button
                         key={c.id}
@@ -2028,8 +2291,13 @@ export function FleetPanel() {
                         className={`catalog-coach-card ${countInConsist > 0 ? 'has-units' : ''} ${
                           isRedBoxCoach ? 'tutorial-red-box' : ''
                         }`}
+                        style={!unlocked ? { opacity: 0.66, borderStyle: 'dashed' } : undefined}
                         onClick={() => {
                           sfx.click();
+                          if (!unlocked) {
+                            setActivePanel('research');
+                            return;
+                          }
                           setCarriages((prev) => [...prev, c.id]);
                         }}
                       >
@@ -2042,29 +2310,44 @@ export function FleetPanel() {
                             hideBadge
                             title={c.name}
                           />
-                          {countInConsist > 0 && (
-                            <span className="catalog-count-pill mono">×{countInConsist}</span>
+                          {!unlocked ? (
+                            <span
+                              className="catalog-count-pill mono"
+                              style={{ background: '#6d28d9', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                            >
+                              <Lock size={9} /> R&amp;D
+                            </span>
+                          ) : (
+                            countInConsist > 0 && (
+                              <span className="catalog-count-pill mono">×{countInConsist}</span>
+                            )
                           )}
                         </div>
                         <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: 11.5 }}>
                           <span>
-                            <Plus size={11} style={{ verticalAlign: 'middle' }} /> {c.code}
+                            {unlocked ? <Plus size={11} style={{ verticalAlign: 'middle' }} /> : <Lock size={10} style={{ verticalAlign: 'middle' }} />} {c.code}
                           </span>
-                          <span className="mono" style={{ fontSize: 10, color: 'var(--emerald)' }}>
-                            {invQty > 0 ? `Gudang ×${invQty}` : formatRupiahCompact(c.purchasePrice)}
+                          <span className="mono" style={{ fontSize: 10, color: unlocked ? 'var(--emerald)' : '#7c3aed' }}>
+                            {!unlocked
+                              ? 'Riset R&D'
+                              : invQty > 0
+                                ? `Gudang ×${invQty}`
+                                : formatRupiahCompact(c.purchasePrice)}
                           </span>
                         </div>
                         <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink)', textAlign: 'left', lineHeight: 1.2 }}>
                           {c.name.replace('Kereta ', '')}
                         </div>
                         <div style={{ fontSize: 9.5, fontWeight: 600, color: 'var(--muted)', textAlign: 'left' }}>
-                          {c.seats > 0
-                            ? `${c.seats} kursi • Nyaman ${c.comfort}`
-                            : c.role === 'dining_power'
-                              ? `+${c.powerKw} kW AC • Restorasi F&B`
-                              : c.role === 'power'
-                                ? `+${c.powerKw} kW AC • ${c.weightTons}t`
-                                : 'Restorasi F&B +Nyaman'}
+                          {!unlocked
+                            ? `Buka via: ${reqNode?.title ?? 'R&D'}`
+                            : c.seats > 0
+                              ? `${c.seats} kursi • Nyaman ${c.comfort}`
+                              : c.role === 'dining_power'
+                                ? `+${c.powerKw} kW AC • Restorasi F&B`
+                                : c.role === 'power'
+                                  ? `+${c.powerKw} kW AC • ${c.weightTons}t`
+                                  : 'Restorasi F&B +Nyaman'}
                         </div>
                         {c.materialLabel && (
                           <div
@@ -2089,18 +2372,19 @@ export function FleetPanel() {
                             >
                               {c.materialLabel}
                             </span>
-                            {c.motifLabel && (
+                            {c.generation && (
                               <span
+                                className="mono"
                                 style={{
                                   fontSize: 8.5,
-                                  fontWeight: 700,
+                                  fontWeight: 800,
                                   padding: '1.5px 6px',
                                   borderRadius: 999,
-                                  background: 'var(--kai-orange-soft)',
-                                  color: '#b45309',
+                                  background: 'var(--cobalt-soft)',
+                                  color: 'var(--cobalt)',
                                 }}
                               >
-                                {c.motifLabel}
+                                GEN {c.generation}
                               </span>
                             )}
                           </div>
@@ -2158,6 +2442,7 @@ export function FleetPanel() {
             </>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { Bell, Fuel, Moon, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet } from 'lucide-react';
+import { Bell, Fuel, Moon, Save, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet } from 'lucide-react';
 import { formatSimClock, getTempoMultiplier } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -165,6 +165,16 @@ export function TopBar() {
             {alertCount > 0 && (
               <span className="topbar-icon-badge">{alertCount > 9 ? '9+' : alertCount}</span>
             )}
+          </button>
+
+          <button
+            type="button"
+            className="topbar-icon-btn"
+            onClick={() => setActivePanel('saves')}
+            title="Simpan / Muat (4 Slot) & Menu Utama"
+            aria-label="Simpan dan Menu Utama"
+          >
+            <Save size={14} />
           </button>
 
           <button

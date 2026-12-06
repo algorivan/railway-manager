@@ -1,15 +1,23 @@
 import { useState } from 'react';
-import { CalendarClock, Plus, Route as RouteIcon, TrainFront, Volume2, X } from 'lucide-react';
+import { CalendarClock, Lock, Plus, Route as RouteIcon, TrainFront, Volume2, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { getStationVoiceClip } from '../audio/stationVoiceManifest';
 import { getStationDynamicDemand } from '../sim/economy';
 import {
   computeStationTimetable,
   formatSimClock,
+  formatTrainServiceLabel,
+  getBalaiYasaAtStation,
+  getStationMaxPlatformCount,
+  getStationPlatformCount,
+  getStationPlatformOccupancy,
+  getStationPlatformUpgradeCost,
+  stationSupportsDepotStabling,
   type StationScheduledEvent,
 } from '../sim/engine';
 import type { GameState, Station, StationClass } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { formatRupiahCompact } from './format';
 
 const CLASS_LABEL: Record<StationClass, string> = {
   besar: 'Stasiun Besar',
@@ -175,6 +183,7 @@ export function StationScheduleModal({
                   <tr>
                     <th>KA</th>
                     <th>Kereta Api</th>
+                    <th>Jalur</th>
                     <th>Tujuan</th>
                     <th>Datang</th>
                     <th>Berangkat</th>
@@ -207,6 +216,13 @@ export function StationScheduleModal({
                             {!ev.isStop && <span className="ssd-pill-ls">LS</span>}
                             {ev.role === 'terminus' && <span className="ssd-pill-term">AKHIR</span>}
                           </div>
+                        </td>
+                        <td className="mono" style={{ fontSize: 10.5, fontWeight: 800, textAlign: 'center' }}>
+                          {ev.stablingLocation === 'depot'
+                            ? 'DEPO'
+                            : ev.platformTrack
+                              ? `J${ev.platformTrack}`
+                              : '—'}
                         </td>
                         <td className="ssd-detail-dest">{ev.destName}</td>
                         <td className="mono ssd-detail-time">
@@ -249,9 +265,15 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
   const setSelectedStationId = useGameStore((s) => s.setSelectedStationId);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openRouteBuilderFromStation = useGameStore((s) => s.openRouteBuilderFromStation);
   const openCorridorsPanel = useGameStore((s) => s.openCorridorsPanel);
+  const upgradeStationPlatforms = useGameStore((s) => s.upgradeStationPlatforms);
+  const switchTrainPlatformTrack = useGameStore((s) => s.switchTrainPlatformTrack);
+  const shuntTrainBetweenDepotAndPlatform = useGameStore((s) => s.shuntTrainBetweenDepotAndPlatform);
+  const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
   const [showDetails, setShowDetails] = useState(false);
+  const [switchingTrainId, setSwitchingTrainId] = useState<string | null>(null);
 
   const clock = formatSimClock(game.simTimeSec);
   const stationBoard = computeStationTimetable(game, station.id);
@@ -262,6 +284,25 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
       ? 'Heritage'
       : 'Terkunci'
     : null;
+
+  const platformCount = getStationPlatformCount(station);
+  const maxPlatformCount = getStationMaxPlatformCount(station);
+  const platformUpgradeCost = getStationPlatformUpgradeCost(station);
+  const platformOcc = getStationPlatformOccupancy(game.trainsets, station.id);
+  const supportsDepot = stationSupportsDepotStabling(station);
+  const depotTrains = Object.values(game.trainsets).filter(
+    (t) =>
+      t.lastStationId === station.id &&
+      (t.stablingLocation === 'depot' || (t.status === 'parked' && supportsDepot))
+  );
+  const balaiYasaHere = getBalaiYasaAtStation(game, station.id);
+  const canUnlockByHere =
+    Boolean(balaiYasaHere && !balaiYasaHere.unlocked) &&
+    (station.unlocked ||
+      Object.values(game.segments).some(
+        (seg) => seg.unlocked && (seg.fromId === station.id || seg.toId === station.id)
+      )) &&
+    game.cash >= (balaiYasaHere?.unlockCost ?? Infinity);
 
   const stationDemand = getStationDynamicDemand(station, game.simTimeSec, game.reputation);
   const demandTone =
@@ -353,9 +394,233 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               </button>
             </div>
           </div>
+
+          {/* Emplasemen Peron (Jalur 1..N), Pindah Jalur, Depo Singgah & Balai Yasa */}
+          <div
+            style={{
+              marginTop: 8,
+              paddingTop: 8,
+              borderTop: '1px dashed var(--rule-soft)',
+              display: 'grid',
+              gap: 6,
+              fontSize: 10,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+              <span className="mono" style={{ fontWeight: 800, color: 'var(--ink)' }}>
+                PERON &amp; JALUR ({platformOcc.size}/{platformCount} TERISI · MAKS {maxPlatformCount})
+              </span>
+              {station.unlocked && platformUpgradeCost !== null && (
+                <button
+                  type="button"
+                  className="game-btn"
+                  style={{ padding: '2px 7px', fontSize: 9.5 }}
+                  disabled={game.cash < platformUpgradeCost}
+                  onClick={() => upgradeStationPlatforms(station.id)}
+                >
+                  +1 Peron ({formatRupiahCompact(platformUpgradeCost)})
+                </button>
+              )}
+            </div>
+
+            {/* Interactive Platform Track Chips (click occupied track to Pindah Jalur) */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              {Array.from({ length: platformCount }, (_, i) => i + 1).map((trackNo) => {
+                const occTrain = platformOcc.get(trackNo);
+                const isPickingTarget = Boolean(switchingTrainId);
+                const isSource = Boolean(occTrain && occTrain.id === switchingTrainId);
+                return (
+                  <button
+                    key={trackNo}
+                    type="button"
+                    className="game-btn"
+                    style={{
+                      padding: '2px 6px',
+                      fontSize: 9.5,
+                      background: isSource
+                        ? 'var(--kai-orange)'
+                        : occTrain
+                          ? 'var(--cobalt-soft)'
+                          : isPickingTarget
+                            ? 'var(--emerald-soft)'
+                            : 'var(--surface-alt)',
+                      color: isSource
+                        ? '#fff'
+                        : occTrain
+                          ? 'var(--cobalt)'
+                          : isPickingTarget
+                            ? 'var(--emerald)'
+                            : 'var(--muted)',
+                      border: `1px solid ${
+                        isSource
+                          ? 'var(--kai-orange)'
+                          : occTrain
+                            ? 'var(--cobalt)'
+                            : isPickingTarget
+                              ? 'var(--emerald)'
+                              : 'var(--rule-soft)'
+                      }`,
+                    }}
+                    title={
+                      occTrain
+                        ? `${formatTrainServiceLabel(game, occTrain)} di Jalur ${trackNo} — klik untuk Pindah Jalur`
+                        : isPickingTarget
+                          ? `Pindahkan rangkaian ke Jalur ${trackNo}`
+                          : `Jalur ${trackNo} kosong`
+                    }
+                    onClick={() => {
+                      if (isPickingTarget && !occTrain && switchingTrainId) {
+                        switchTrainPlatformTrack(switchingTrainId, trackNo);
+                        setSwitchingTrainId(null);
+                      } else if (occTrain) {
+                        sfx.click();
+                        setSwitchingTrainId(isSource ? null : occTrain.id);
+                      }
+                    }}
+                  >
+                    <strong className="mono">J{trackNo}</strong>
+                    {occTrain ? ` · ${occTrain.code}` : isPickingTarget ? ' · Pindah Sini' : ''}
+                  </button>
+                );
+              })}
+            </div>
+
+            {switchingTrainId && game.trainsets[switchingTrainId] && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 7px',
+                  borderRadius: 7,
+                  background: 'var(--amber-soft)',
+                  border: '1px solid var(--amber)',
+                  fontSize: 9.5,
+                }}
+              >
+                <span>
+                  Pindah Jalur <strong>{game.trainsets[switchingTrainId].code}</strong>: pilih jalur kosong di atas
+                </span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {supportsDepot && (
+                    <button
+                      type="button"
+                      className="game-btn"
+                      style={{ padding: '2px 6px', fontSize: 9 }}
+                      onClick={() => {
+                        shuntTrainBetweenDepotAndPlatform(switchingTrainId, 'depot');
+                        setSwitchingTrainId(null);
+                      }}
+                    >
+                      Ke Depo
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="game-btn"
+                    style={{ padding: '2px 6px', fontSize: 9 }}
+                    onClick={() => setSwitchingTrainId(null)}
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Depo Stabling Yard Summary (Besar & Menengah stations) */}
+            {supportsDepot && station.unlocked && (
+              <div
+                style={{
+                  padding: '5px 7px',
+                  borderRadius: 7,
+                  background: 'var(--surface-alt)',
+                  border: '1px solid var(--rule-soft)',
+                  display: 'grid',
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong style={{ color: 'var(--cobalt)' }}>
+                    DEPO SINGGAH ({depotTrains.length} KA Idle)
+                  </strong>
+                  <span style={{ fontSize: 9, color: 'var(--muted)' }}>
+                    Auto ke peron ≤1 jam brkt
+                  </span>
+                </div>
+                {depotTrains.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                    {depotTrains.map((dt) => (
+                      <button
+                        key={dt.id}
+                        type="button"
+                        className="game-btn"
+                        style={{ padding: '2px 6px', fontSize: 9 }}
+                        title="Klik untuk langsir manual ke peron kosong"
+                        onClick={() => shuntTrainBetweenDepotAndPlatform(dt.id, 'station_platform')}
+                      >
+                        {dt.code} · Langsir ke Peron
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Balai Yasa Workshop Banner (on the 6 BY stations) */}
+            {balaiYasaHere && (
+              <div
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: balaiYasaHere.unlocked ? 'var(--kai-orange-soft)' : 'var(--surface-alt)',
+                  border: `1.5px solid ${balaiYasaHere.unlocked ? 'var(--kai-orange)' : 'var(--rule-soft)'}`,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, color: balaiYasaHere.unlocked ? '#b45309' : 'var(--ink)' }}>
+                    {balaiYasaHere.unlocked ? `🏭 ${balaiYasaHere.name}` : `🔒 ${balaiYasaHere.name}`}
+                  </div>
+                  <div style={{ fontSize: 9, color: 'var(--muted)' }}>
+                    {balaiYasaHere.unlocked
+                      ? 'Aktif · Perakitan Armada & Overhaul PA'
+                      : `Terkunci · Buka untuk merakit armada & +1 bay PA`}
+                  </div>
+                </div>
+                {balaiYasaHere.unlocked ? (
+                  <button
+                    type="button"
+                    className="game-btn primary"
+                    style={{ padding: '4px 8px', fontSize: 9.5, flexShrink: 0 }}
+                    onClick={() => {
+                      sfx.click();
+                      setSelectedStationId(null);
+                      setActivePanel('fleet');
+                    }}
+                  >
+                    Rakit Armada
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="game-btn primary"
+                    style={{ padding: '4px 8px', fontSize: 9.5, flexShrink: 0 }}
+                    disabled={!canUnlockByHere}
+                    onClick={() => unlockBalaiYasa(balaiYasaHere.id)}
+                  >
+                    <Lock size={10} /> Buka ({formatRupiahCompact(balaiYasaHere.unlockCost)})
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* Placeholder 2: Papan Jadwal Keberangkatan KA (Terkini, tanpa Peron) */}
+        {/* Placeholder 2: Papan Jadwal Keberangkatan KA (dengan Jalur / Depo) */}
         <section className="ssd-board" aria-label="Informasi keberangkatan kereta api">
           <div className="ssd-board-banner">
             <span className="ssd-board-emblem" aria-hidden="true">
@@ -399,7 +664,14 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                       {dep.dayOffset && <sup>{dep.dayOffset}</sup>}
                     </span>
                     <span className="ssd-col-train">
-                      <span className="ssd-ka-no mono">{ev.trainNumber}</span>
+                      <span className="ssd-ka-no mono">
+                        {ev.trainNumber}
+                        {ev.stablingLocation === 'depot'
+                          ? ' · DEPO'
+                          : ev.platformTrack
+                            ? ` · J${ev.platformTrack}`
+                            : ''}
+                      </span>
                       <strong className="ssd-ka-name">{ev.routeName}</strong>
                     </span>
                     <span className="ssd-col-dest">{ev.destName}</span>

@@ -2,6 +2,7 @@ import { Radio } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
   computeNetworkTimetableBoard,
+  evaluateTrainMaintenance,
   formatSimClock,
   formatTrainCodeLabel,
 } from '../sim/engine';
@@ -46,12 +47,12 @@ export function OpsTickerBar() {
   const alertCount = liveRows.filter(
     (r) => r.status === 'waiting_fuel' || r.status === 'breakdown'
   ).length;
-  const critWearCount = Object.values(game.trainsets).filter(
+  const overdueMaintCount = Object.values(game.trainsets).filter(
     (t) =>
-      t.condition < 20 &&
       t.status !== 'maintenance' &&
       t.status !== 'breakdown' &&
-      t.pendingTransition?.kind !== 'maintenance'
+      t.pendingTransition?.kind !== 'maintenance' &&
+      evaluateTrainMaintenance(t, game.simTimeSec).isOverdue
   ).length;
 
   const tickerItems: Array<{
@@ -64,32 +65,40 @@ export function OpsTickerBar() {
       key: 'summary',
       text: `HARI ${clock.day} ${clock.hhmm} WIB • ${runningCount} MELAJU • ${stationCount} DI STASIUN • ${dailyScheduleRows.length} JADWAL/HR${
         alertCount > 0 ? ` • ⚠ ${alertCount} GANGGUAN` : ''
-      }${critWearCount > 0 ? ` • ⚠ ${critWearCount} WEAR <20%` : ''}${
-        alertCount === 0 && critWearCount === 0 ? ' • OPERASI NORMAL' : ''
+      }${overdueMaintCount > 0 ? ` • ⚠ ${overdueMaintCount} OVERDUE PERAWATAN` : ''}${
+        alertCount === 0 && overdueMaintCount === 0 ? ' • OPERASI NORMAL' : ''
       }`,
-      tone: alertCount > 0 || critWearCount > 0 ? 'alert' : 'summary',
+      tone: alertCount > 0 || overdueMaintCount > 0 ? 'alert' : 'summary',
     },
   ];
 
   for (const row of liveRows) {
     const train = game.trainsets[row.trainsetId];
     const codeLabel = train ? formatTrainCodeLabel(game, train) : row.code;
-    const isCritWear =
-      Boolean(train) &&
-      train.condition < 20 &&
-      train.status !== 'maintenance' &&
-      train.status !== 'breakdown' &&
-      train.pendingTransition?.kind !== 'maintenance';
-    const isAlert = row.status === 'waiting_fuel' || row.status === 'breakdown' || isCritWear;
-    const isWarn = row.status === 'waiting_signal' || row.delayMin >= 5 || (Boolean(train) && train.condition < 25);
+    const maintEval = train ? evaluateTrainMaintenance(train, game.simTimeSec) : null;
+    const isOverdueMaint =
+      Boolean(train && maintEval) &&
+      maintEval!.isOverdue &&
+      train!.status !== 'maintenance' &&
+      train!.status !== 'breakdown' &&
+      train!.pendingTransition?.kind !== 'maintenance';
+    const isDueMaint =
+      Boolean(train && maintEval) &&
+      maintEval!.overallUrgency === 'due' &&
+      train!.status !== 'maintenance' &&
+      train!.status !== 'breakdown' &&
+      train!.pendingTransition?.kind !== 'maintenance';
+    const isAlert = row.status === 'waiting_fuel' || row.status === 'breakdown' || isOverdueMaint;
+    const isWarn = row.status === 'waiting_signal' || row.delayMin >= 5 || isDueMaint;
     const statusText = STATUS_SHORT[row.status] ?? 'DEPO';
-    const wearTag = isCritWear && train ? ` • ⚠ WEAR ${Math.round(train.condition)}%` : '';
+    const maintTag =
+      (isOverdueMaint || isDueMaint) && maintEval ? ` • ⚠ ${maintEval.summaryLabel}` : '';
 
     const detail = row.routeId
       ? row.status === 'running'
-        ? `${codeLabel} ${row.routeName} (${row.originCode}→${row.destCode}) • ${statusText} ${row.effectiveSpeedKmh} km/j • Stop ${row.nextStopCode} ~${row.etaNextStopMin}m • Tiba ${row.destCode} ${row.etaTerminusHHMM}${wearTag}`
-        : `${codeLabel} ${row.routeName} (${row.originCode}→${row.destCode}) • ${statusText} di ${row.currentStationCode} • Brkt ${row.scheduledDepartureHHMM}${wearTag}`
-      : `${codeLabel} ${row.name} • PARKIR DEPO ${row.currentStationCode}${wearTag}`;
+        ? `${codeLabel} ${row.routeName} (${row.originCode}→${row.destCode}) • ${statusText} ${row.effectiveSpeedKmh} km/j • Stop ${row.nextStopCode} ~${row.etaNextStopMin}m • Tiba ${row.destCode} ${row.etaTerminusHHMM}${maintTag}`
+        : `${codeLabel} ${row.routeName} (${row.originCode}→${row.destCode}) • ${statusText} di ${row.currentStationCode} • Brkt ${row.scheduledDepartureHHMM}${maintTag}`
+      : `${codeLabel} ${row.name} • PARKIR DEPO ${row.currentStationCode}${maintTag}`;
 
     tickerItems.push({
       key: `tr_${row.trainsetId}`,

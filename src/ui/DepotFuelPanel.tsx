@@ -3,6 +3,7 @@ import {
   ArrowUpCircle,
   Fuel,
   LifeBuoy,
+  Lock,
   Package,
   Plus,
   TrainFront,
@@ -12,15 +13,23 @@ import {
 import { sfx } from '../audio/sfx';
 import {
   RESCUE_UNIT_PURCHASE_COST,
+  ensureBalaiYasaMap,
   estimateRescueDispatch,
+  evaluateTrainMaintenance,
+  formatMaintenanceRemaining,
   formatTrainServiceLabel,
+  getBalaiYasaSlotLevel,
+  getBalaiYasaSlots,
+  getBalaiYasaUpgradeCost,
   getDepotInventory,
   getDepotInventoryCount,
   getEligibleRescueDepotStations,
+  getMaintenanceTierSpec,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
+import { PanelSideGuide } from './PanelSideGuide';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 import { SearchableSelect } from './SearchableSelect';
 
@@ -30,6 +39,10 @@ export function DepotFuelPanel() {
   const buyFuel = useGameStore((s) => s.buyFuel);
   const upgradeFuelTank = useGameStore((s) => s.upgradeFuelTank);
   const upgradeServiceSlots = useGameStore((s) => s.upgradeServiceSlots);
+  const upgradeBalaiYasaSlots = useGameStore((s) => s.upgradeBalaiYasaSlots);
+  const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
+  const setMaintenanceAutoSchedule = useGameStore((s) => s.setMaintenanceAutoSchedule);
+  const sendToMaintenance = useGameStore((s) => s.sendToMaintenance);
   const scheduleBulkMaintenance = useGameStore((s) => s.scheduleBulkMaintenance);
   const buyRescueUnit = useGameStore((s) => s.buyRescueUnit);
   const relocateRescueUnit = useGameStore((s) => s.relocateRescueUnit);
@@ -60,26 +73,50 @@ export function DepotFuelPanel() {
 
   const tankUpgradeCost = fuel.tankLevel * 650_000_000;
   const slotUpgradeCost = fuel.serviceSlotLevel * 850_000_000;
+  const balaiYasaSlots = getBalaiYasaSlots(game);
+  const balaiYasaLevel = getBalaiYasaSlotLevel(game);
+  const balaiYasaUpgradeCost = getBalaiYasaUpgradeCost(game);
   const trains = Object.values(game.trainsets);
-  const activeMaintenance = trains.filter((t) => t.status === 'maintenance');
-  const queuedMaintenance = trains.filter((t) => t.pendingTransition?.kind === 'maintenance');
-  const critWearTrains = trains.filter(
-    (t) =>
-      t.condition < 25 &&
+  const evaluatedTrains = trains.map((t) => ({
+    train: t,
+    maint: evaluateTrainMaintenance(t, game.simTimeSec),
+  }));
+  const activeDepotMaint = trains.filter(
+    (t) => t.status === 'maintenance' && (t.maintenance?.activeServiceFacility ?? 'depot') !== 'balai_yasa'
+  );
+  const activeBalaiYasaMaint = trains.filter(
+    (t) => t.status === 'maintenance' && t.maintenance?.activeServiceFacility === 'balai_yasa'
+  );
+  const queuedDepotMaint = trains.filter(
+    (t) => t.pendingTransition?.kind === 'maintenance' && t.pendingTransition.maintenanceKind !== 'PA'
+  );
+  const queuedBalaiYasaMaint = trains.filter(
+    (t) => t.pendingTransition?.kind === 'maintenance' && t.pendingTransition.maintenanceKind === 'PA'
+  );
+  const overdueDepotTrains = evaluatedTrains.filter(
+    ({ train: t, maint }) =>
+      maint.isOverdue &&
       t.status !== 'maintenance' &&
       t.status !== 'breakdown' &&
       t.pendingTransition?.kind !== 'maintenance'
   );
-  const worn50Trains = trains.filter(
-    (t) =>
-      t.condition <= 50 &&
+  const dueDepotTrains = evaluatedTrains.filter(
+    ({ train: t, maint }) =>
+      maint.isDueOrOverdue &&
       t.status !== 'maintenance' &&
       t.status !== 'breakdown' &&
       t.pendingTransition?.kind !== 'maintenance'
   );
-  const worn80Trains = trains.filter(
-    (t) =>
-      t.condition <= 80 &&
+  const upcomingTrains = evaluatedTrains.filter(
+    ({ train: t, maint }) =>
+      maint.needsAttention &&
+      t.status !== 'maintenance' &&
+      t.status !== 'breakdown' &&
+      t.pendingTransition?.kind !== 'maintenance'
+  );
+  const paAttentionTrains = evaluatedTrains.filter(
+    ({ train: t, maint }) =>
+      maint.pa.ratio >= 0.85 &&
       t.status !== 'maintenance' &&
       t.status !== 'breakdown' &&
       t.pendingTransition?.kind !== 'maintenance'
@@ -99,8 +136,38 @@ export function DepotFuelPanel() {
   const maxH = Math.max(...fuel.priceHistory, 16_000);
   const minH = Math.min(...fuel.priceHistory, 9_500);
 
+  const showFuelGuide = tab === 'fuel' && game.tutorialStep === 5;
+
   return (
     <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
+      <div
+        className={`panel-with-guide-shell ${showFuelGuide ? 'has-guide' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {showFuelGuide && (
+          <PanelSideGuide
+            tag={`ISI BBM ${fuelRedStep}/2`}
+            title="Panduan Isi Solar Depo"
+            instruction={
+              fuelRedStep === 1
+                ? '1. Pantau grafik Harga Solar Industri di bawah (hijau = murah, merah = mahal).'
+                : '2. Klik tombol Penuhkan (kotak merah) untuk mengisi tangki solar depo!'
+            }
+            actions={
+              <button
+                type="button"
+                className="game-btn primary"
+                style={{ padding: '4px 10px', fontSize: 10 }}
+                onClick={() => {
+                  sfx.click();
+                  setFuelRedStep((s) => (s === 1 ? 2 : 1));
+                }}
+              >
+                {fuelRedStep === 1 ? 'Lanjut ke Langkah 2 →' : '← Cek Harga Solar'}
+              </button>
+            }
+          />
+        )}
       <div className="game-panel" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
           <div className="panel-title">
@@ -132,28 +199,6 @@ export function DepotFuelPanel() {
         <div className="panel-body">
           {tab === 'fuel' ? (
             <>
-          {game.tutorialStep === 5 && (
-            <div className="tutorial-red-guide-bar">
-              <span>
-                <strong>Panduan Isi BBM {fuelRedStep}/2:</strong>{' '}
-                {fuelRedStep === 1
-                  ? '1. Pantau grafik Harga Solar Industri di bawah (hijau = murah, merah = mahal)'
-                  : '2. Klik tombol Penuhkan (kotak merah) untuk mengisi tangki solar depo!'}
-              </span>
-              <button
-                type="button"
-                className="game-btn primary"
-                style={{ padding: '2px 8px', fontSize: 9.5, flexShrink: 0 }}
-                onClick={() => {
-                  sfx.click();
-                  setFuelRedStep((s) => (s === 1 ? 2 : 1));
-                }}
-              >
-                {fuelRedStep === 1 ? 'Lanjut →' : '← Harga'}
-              </button>
-            </div>
-          )}
-
           <div className={`game-card highlight${game.tutorialStep === 5 && fuelRedStep === 2 ? ' tutorial-red-box' : ''}`}>
             {game.tutorialStep === 5 && fuelRedStep === 2 && (
               <span className="tutorial-red-tag">2. Isi Tangki Solar Depo</span>
@@ -278,7 +323,7 @@ export function DepotFuelPanel() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
                 <Wrench size={14} color="var(--cobalt)" />
                 <span>
-                  BENGKEL SERVIS ({activeMaintenance.length}/{fuel.serviceSlots} SLOT)
+                  BENGKEL DEPO P1–P12 ({activeDepotMaint.length}/{fuel.serviceSlots} SLOT)
                 </span>
               </div>
               <button
@@ -292,64 +337,257 @@ export function DepotFuelPanel() {
                 {fuel.serviceSlotLevel >= 5 ? 'Maks' : `+1 Slot (${formatRupiahCompact(slotUpgradeCost)})`}
               </button>
             </div>
-            {activeMaintenance.length === 0 ? (
+            <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+              <strong>Peran Depo</strong>: perawatan rutin (Habis Dinas otomatis jika jeda ≥20 mnt · Rp 4 jt; Berkala P1: 3j, P3: 6j, P6: 12j, P12: 24j) &amp; tempat singgah sarana idle (otomatis langsir ke peron ≤1 jam sebelum berangkat di stasiun besar &amp; menengah).
+            </div>
+            {(() => {
+              const stabledInDepot = trains.filter((t) => t.stablingLocation === 'depot' && t.status !== 'maintenance');
+              return stabledInDepot.length > 0 ? (
+                <div style={{ fontSize: 10.5, color: 'var(--cobalt)', fontWeight: 700 }}>
+                  Singgah di Depo saat ini: {stabledInDepot.length} KA ({stabledInDepot.slice(0, 4).map((t) => `${t.code}@${t.lastStationId}`).join(', ')}{stabledInDepot.length > 4 ? '…' : ''})
+                </div>
+              ) : null;
+            })()}
+            {activeDepotMaint.length === 0 ? (
               <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                Bengkel kosong
+                Bengkel Depo kosong
               </div>
             ) : (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {activeMaintenance.map((t) => (
-                  <div
-                    key={t.id}
-                    className="badge-tag"
-                    style={{ background: 'var(--amber-soft)', color: 'var(--amber)', border: '1px solid var(--amber)' }}
-                  >
-                    🔧 {t.name} — ~{Math.max(1, Math.ceil(t.timerSimSec / 60))} mnt sim
-                  </div>
-                ))}
+                {activeDepotMaint.map((t) => {
+                  const tier = t.maintenance?.activeServiceKind ?? 'P1';
+                  const hrs = (t.timerSimSec / 3600).toFixed(1);
+                  return (
+                    <div
+                      key={t.id}
+                      className="badge-tag"
+                      style={{ background: 'var(--amber-soft)', color: 'var(--amber)', border: '1px solid var(--amber)' }}
+                    >
+                      🔧 {t.name} ({tier}) — ~{hrs} jam sim
+                    </div>
+                  );
+                })}
               </div>
             )}
 
-            {/* Bulk Repair Schedule after Terminus Arrival */}
+            {/* Bulk Schedule & Optional Auto-Schedule for P1-P12 */}
             <div style={{ paddingTop: 6, borderTop: '1px dashed var(--rule-soft)', display: 'grid', gap: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5 }}>
-                <strong style={{ color: 'var(--ink)' }}>JADWAL SERVIS MASSAL (STASIUN AKHIR)</strong>
-                {queuedMaintenance.length > 0 && (
+                <strong style={{ color: 'var(--ink)' }}>JADWAL PERAWATAN MASSAL (STASIUN AKHIR)</strong>
+                {queuedDepotMaint.length > 0 && (
                   <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
-                    {queuedMaintenance.length} terjadwal
+                    {queuedDepotMaint.length} terjadwal
                   </span>
                 )}
               </div>
               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                 <button
                   type="button"
-                  className={`game-btn${critWearTrains.length > 0 ? ' danger' : ''}`}
+                  className={`game-btn${overdueDepotTrains.length > 0 ? ' danger' : ''}`}
                   style={{ flex: 1, fontSize: 10.5, padding: '5px 7px' }}
-                  disabled={critWearTrains.length === 0}
-                  onClick={() => scheduleBulkMaintenance({ maxConditionPct: 24.99 })}
+                  disabled={overdueDepotTrains.length === 0}
+                  onClick={() => scheduleBulkMaintenance({ minUrgency: 'overdue', includePa: false })}
                 >
-                  Kritis &lt;25% ({critWearTrains.length})
+                  Overdue ({overdueDepotTrains.length})
                 </button>
                 <button
                   type="button"
                   className="game-btn"
                   style={{ flex: 1, fontSize: 10.5, padding: '5px 7px' }}
-                  disabled={worn50Trains.length === 0}
-                  onClick={() => scheduleBulkMaintenance({ maxConditionPct: 50 })}
+                  disabled={dueDepotTrains.length === 0}
+                  onClick={() => scheduleBulkMaintenance({ minUrgency: 'due', includePa: false })}
                 >
-                  Wear ≤50% ({worn50Trains.length})
+                  Jatuh Tempo ({dueDepotTrains.length})
                 </button>
                 <button
                   type="button"
                   className="game-btn"
                   style={{ flex: 1, fontSize: 10.5, padding: '5px 7px' }}
-                  disabled={worn80Trains.length === 0}
-                  onClick={() => scheduleBulkMaintenance({ maxConditionPct: 80 })}
+                  disabled={upcomingTrains.length === 0}
+                  onClick={() => scheduleBulkMaintenance({ minUrgency: 'upcoming', includePa: false })}
                 >
-                  Semua ≤80% ({worn80Trains.length})
+                  Mendekati ≥85% ({upcomingTrains.length})
                 </button>
               </div>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '5px 8px',
+                  borderRadius: 8,
+                  background: 'var(--surface-alt)',
+                  border: '1px solid var(--rule-soft)',
+                  fontSize: 10.5,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>
+                  <strong>Auto-Jadwal P1–P12</strong> — otomatis masuk Depo saat jatuh tempo di stasiun akhir
+                </span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(fuel.autoSchedulePeriodic)}
+                  onChange={(e) => setMaintenanceAutoSchedule({ autoSchedulePeriodic: e.target.checked })}
+                />
+              </label>
             </div>
+          </div>
+
+          {/* Balai Yasa Overhaul (PA / P24) — Separate Facility & Bays */}
+          <div className="game-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800 }}>
+                <Wrench size={14} color="var(--kai-orange)" />
+                <span>
+                  BALAI YASA OVERHAUL PA ({activeBalaiYasaMaint.length}/{balaiYasaSlots} BAY)
+                </span>
+              </div>
+              <button
+                type="button"
+                className="game-btn"
+                style={{ padding: '5px 9px', fontSize: 10.5 }}
+                disabled={balaiYasaLevel >= 5 || game.cash < balaiYasaUpgradeCost}
+                onClick={upgradeBalaiYasaSlots}
+              >
+                <ArrowUpCircle size={12} />
+                {balaiYasaLevel >= 5 ? 'Maks' : `+1 Bay (${formatRupiahCompact(balaiYasaUpgradeCost)})`}
+              </button>
+            </div>
+            <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+              <strong>Peran Balai Yasa</strong>: perakitan armada baru &amp; Overhaul PA tiap 2 thn (4 thn CC 206) atau 350k–450k km (durasi 3 hari sim). Buka Balai Yasa tambahan di peta/di bawah ini untuk menambah lokasi perakitan &amp; +1 bay PA.
+            </div>
+            {/* 6 Canonical Balai Yasa Directory (1 unlocked at start, 5 locked until unlocked by player) */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 5 }}>
+              {Object.values(ensureBalaiYasaMap(game)).map((by) => {
+                const hostSt = game.stations[by.stationId];
+                const hasAdjUnlocked = Object.values(game.segments).some(
+                  (seg) => seg.unlocked && (seg.fromId === by.stationId || seg.toId === by.stationId)
+                );
+                const corridorReady = Boolean(hostSt?.unlocked || hasAdjUnlocked);
+                const canUnlock = !by.unlocked && corridorReady && game.cash >= by.unlockCost;
+                return (
+                  <div
+                    key={by.id}
+                    style={{
+                      padding: '5px 7px',
+                      borderRadius: 7,
+                      background: by.unlocked ? 'var(--kai-orange-soft)' : 'var(--surface-alt)',
+                      border: `1px solid ${by.unlocked ? 'var(--kai-orange)' : 'var(--rule-soft)'}`,
+                      display: 'grid',
+                      gap: 3,
+                      fontSize: 9.5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                      <strong style={{ color: by.unlocked ? '#b45309' : 'var(--muted)' }}>
+                        {by.unlocked ? '🏭' : '🔒'} {by.name.replace('Balai Yasa ', 'BY ')}
+                      </strong>
+                      <span className="mono" style={{ fontSize: 8.5, color: 'var(--muted)' }}>
+                        {by.stationId}
+                      </span>
+                    </div>
+                    {by.unlocked ? (
+                      <span style={{ fontSize: 9, color: 'var(--emerald)', fontWeight: 700 }}>
+                        ✓ Aktif (Perakitan &amp; PA)
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="game-btn"
+                        style={{ padding: '2px 6px', fontSize: 9 }}
+                        disabled={!canUnlock}
+                        onClick={() => unlockBalaiYasa(by.id)}
+                      >
+                        <Lock size={9} />{' '}
+                        {corridorReady
+                          ? `Buka (${formatRupiahCompact(by.unlockCost)})`
+                          : `Buka Jalur ${by.stationId}`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {activeBalaiYasaMaint.length === 0 ? (
+              <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                Bay Balai Yasa kosong{queuedBalaiYasaMaint.length > 0 ? ` · ${queuedBalaiYasaMaint.length} antre masuk PA` : ''}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {activeBalaiYasaMaint.map((t) => {
+                  const hrs = Math.max(1, Math.ceil(t.timerSimSec / 3600));
+                  return (
+                    <div
+                      key={t.id}
+                      className="badge-tag"
+                      style={{ background: 'var(--kai-orange-soft)', color: '#b45309', border: '1px solid var(--kai-orange)' }}
+                    >
+                      🏭 {t.name} ({t.maintenance?.activeBalaiYasaName ?? 'Balai Yasa'}) — ~{hrs}j sim
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {paAttentionTrains.length > 0 && (
+              <div style={{ display: 'grid', gap: 5 }}>
+                {paAttentionTrains.map(({ train: t, maint }) => {
+                  const paSpec = getMaintenanceTierSpec('PA', t.locoSpecId);
+                  return (
+                    <div
+                      key={t.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '5px 8px',
+                        borderRadius: 8,
+                        background: maint.pa.urgency === 'critical' || maint.pa.urgency === 'overdue' ? 'var(--vermilion-soft)' : 'var(--amber-soft)',
+                        border: `1px solid ${maint.pa.urgency === 'critical' || maint.pa.urgency === 'overdue' ? 'var(--vermilion)' : 'var(--amber)'}`,
+                        fontSize: 10.5,
+                      }}
+                    >
+                      <span>
+                        <strong>{formatTrainServiceLabel(game, t)}</strong> · {formatMaintenanceRemaining('pa', maint)} ({Math.round(maint.pa.ratio * 100)}%)
+                      </span>
+                      <button
+                        type="button"
+                        className="game-btn primary"
+                        style={{ padding: '4px 8px', fontSize: 10 }}
+                        onClick={() => sendToMaintenance(t.id, 'auto', undefined, 'PA')}
+                      >
+                        Kirim PA ({formatRupiahCompact(paSpec.costRp)})
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                padding: '5px 8px',
+                borderRadius: 8,
+                background: 'var(--surface-alt)',
+                border: '1px solid var(--rule-soft)',
+                fontSize: 10.5,
+                cursor: 'pointer',
+              }}
+            >
+              <span>
+                <strong>Auto-Jadwal Overhaul PA</strong> — (opsional) otomatis kirim ke Balai Yasa saat jatuh tempo
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(fuel.autoSchedulePa)}
+                onChange={(e) => setMaintenanceAutoSchedule({ autoSchedulePa: e.target.checked })}
+              />
+            </label>
           </div>
 
           {/* Kereta Penolong (NR) & Penempatan Depo Stasiun Besar */}
@@ -819,6 +1057,7 @@ export function DepotFuelPanel() {
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

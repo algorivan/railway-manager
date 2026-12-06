@@ -68,7 +68,7 @@ export function OnboardingModal() {
             </div>
           </div>
           <span className="badge-tag mono" style={{ background: 'var(--cobalt-soft)', color: 'var(--cobalt)' }}>
-            KAI EDITION
+            NUSANTARA
           </span>
         </div>
 

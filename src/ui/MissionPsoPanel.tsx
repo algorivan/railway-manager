@@ -27,6 +27,7 @@ import {
 import { formatSimClock } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
+import { PanelSideGuide } from './PanelSideGuide';
 
 const MAX_ACTIVE_QUEUE = 4; // Best practice: 1 Primary Mission + 3 Upcoming Active Missions
 
@@ -139,8 +140,21 @@ export function MissionPsoPanel({
     setActivePanel(target.panel);
   };
 
+  const showPsoGuide = tab === 'pso' && game.tutorialStep === 8;
+
   return (
     <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
+      <div
+        className={`panel-with-guide-shell ${showPsoGuide ? 'has-guide' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {showPsoGuide && (
+          <PanelSideGuide
+            tag="KONTRAK PSO"
+            title="Modal Ekspansi +Rp 25 M"
+            instruction="Klik tombol Terima pada Kontrak Ekspansi (kotak merah) untuk mendapatkan modal +Rp 25 M."
+          />
+        )}
       <div className="game-panel mission-panel-compact" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
           <div className="panel-title">
@@ -479,14 +493,6 @@ export function MissionPsoPanel({
 
           {tab === 'pso' && (
             <div className="card-grid">
-              {game.tutorialStep === 8 && (
-                <div className="tutorial-red-guide-bar">
-                  <span className="tutorial-red-tag">KONTRAK PSO</span>
-                  <span style={{ flex: 1 }}>
-                    Klik Terima pada Kontrak Ekspansi untuk modal +Rp 25 M.
-                  </span>
-                </div>
-              )}
               {Object.values(game.psoContracts).map((c) => {
                 const isHighlightTutorial =
                   game.tutorialStep === 8 && c.id === 'PSO_EKSPANSI_PERDANA';
@@ -657,6 +663,7 @@ export function MissionPsoPanel({
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

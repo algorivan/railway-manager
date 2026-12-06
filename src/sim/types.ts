@@ -44,6 +44,19 @@ export type TrainStatus =
 
 export type TrainMotionPhase = 'stopped' | 'accelerating' | 'cruising' | 'decelerating';
 
+export type TrainStablingLocation = 'on_track' | 'station_platform' | 'depot' | 'balai_yasa';
+
+export interface BalaiYasaFacility {
+  id: string;
+  code: string;
+  name: string;
+  stationId: string;
+  regionLabel: string;
+  specialty: string;
+  unlockCost: number;
+  unlocked: boolean;
+}
+
 export interface Station {
   id: string;
   code: string;
@@ -55,6 +68,10 @@ export interface Station {
   isMajorHub: boolean;
   hasDepot: boolean;
   platformLengthM: number;
+  /** Number of active passenger/stopping platform tracks (Jalur 1..N) based on stationClass; upgradeable */
+  platformCount?: number;
+  /** Maximum expandable platform tracks for this station class */
+  maxPlatformCount?: number;
   dailyDemand: number;
   /** Optional explicit class demand shares (0..1, summing to 1.0); auto-derived from stationClass + terrain when omitted */
   classDemandMix?: {
@@ -116,6 +133,12 @@ export interface LocoSpec {
   purchasePrice: number;
   lengthM: number;
   reliability: number; // 0.85 - 0.98
+  /** Monthly periodic maintenance km threshold (15,000 - 20,000 km depending on locomotive series) */
+  periodicKmInterval: number;
+  /** Overhaul / PA calendar interval in years (2 years standard, 4 years for modern CC 206) */
+  paIntervalYears: number;
+  /** Overhaul / PA effective km threshold (350,000 - 450,000 km) */
+  paIntervalKm: number;
   /** True for diesel-hydraulic BB locomotives capable of traversing flooded rail segments */
   floodCapable?: boolean;
   description: string;
@@ -138,8 +161,8 @@ export interface CarriageSpec {
   materialFinish?: SteelFinishKind;
   /** Short human-readable finish label shown in fleet catalog */
   materialLabel?: string;
-  /** Distinct color stripe / livery motif label */
-  motifLabel?: string;
+  /** Coach engineering generation (Gen 1, Gen 2, Gen 3) for R&D progression */
+  generation?: 1 | 2 | 3;
 }
 
 export interface ConsistMetrics {
@@ -164,6 +187,38 @@ export interface ConsistMetrics {
 
 export type TrainDispatchMode = 'auto_pool' | 'pinned_slot';
 
+export type MaintenanceKind = 'daily' | 'P1' | 'P3' | 'P6' | 'P12' | 'PA';
+export type PeriodicMaintenanceKind = 'P1' | 'P3' | 'P6' | 'P12';
+export type MaintenanceFacility = 'depot' | 'balai_yasa';
+export type MaintenanceUrgency = 'ok' | 'upcoming' | 'due' | 'overdue' | 'critical';
+
+export interface TrainMaintenanceState {
+  /** Effective km traveled since last Pemeriksaan Habis Dinas (daily check; max 800 km) */
+  dailyKmSinceCheck: number;
+  /** Sim timestamp (sec) of last Pemeriksaan Habis Dinas */
+  lastDailyCheckSimSec: number;
+  /** Trips completed since last Pemeriksaan Habis Dinas */
+  tripsSinceDailyCheck: number;
+  /** 12-step KAI periodic cycle index (0..11): P1,P1,P3,P1,P1,P6,P1,P1,P3,P1,P1,P12 */
+  periodicCycleStep: number;
+  /** Effective km accumulated since last periodic service (mountain segments count 1.25x) */
+  periodicEffectiveKm: number;
+  /** Sim timestamp (sec) when last periodic service (or PA) completed */
+  lastPeriodicCheckSimSec: number;
+  /** Effective km accumulated since last Balai Yasa PA / Overhaul */
+  paEffectiveKm: number;
+  /** Sim timestamp (sec) when last Balai Yasa PA / Overhaul completed */
+  lastPaSimSec: number;
+  /** Active maintenance tier currently being serviced while status === 'maintenance' */
+  activeServiceKind?: MaintenanceKind | null;
+  /** Facility handling active maintenance ('depot' for Habis Dinas/P1-P12, 'balai_yasa' for PA) */
+  activeServiceFacility?: MaintenanceFacility | null;
+  /** Assigned Balai Yasa facility name (e.g. 'Balai Yasa Yogyakarta') when undergoing PA */
+  activeBalaiYasaName?: string | null;
+  /** One-shot alert deduplication key */
+  lastAlertKey?: string | null;
+}
+
 export interface TrainPendingTransition {
   kind: 'reassign' | 'maintenance';
   /** 'auto' = stops gracefully upon reaching targetStationId; 'manual' = immediate switch */
@@ -175,6 +230,8 @@ export interface TrainPendingTransition {
   targetTripNo?: number;
   targetDepartureMin?: number;
   targetSlotId?: string;
+  /** Specific maintenance kind queued (auto-picked if omitted) */
+  maintenanceKind?: MaintenanceKind;
   summary: string;
 }
 
@@ -245,6 +302,8 @@ export interface LocoRepairJob {
   startedAtSimSec: number;
   remainingSimSec: number;
   totalSimSec: number;
+  /** Maintenance tier performed on the swapped-out locomotive */
+  serviceKind?: MaintenanceKind;
 }
 
 export interface FinancialPolicySettings {
@@ -318,8 +377,10 @@ export interface Trainset {
   activeDutyHours?: number;
   /** Sim timestamp (sec) when the trainset entered breakdown (tracks prolonged unaddressed outage) */
   breakdownSinceSimSec?: number;
-  /** One-shot proactive wear alert threshold tracker (<25% warn, <20% critical breakdown risk) */
+  /** One-shot proactive wear alert threshold tracker (legacy compat) */
   wearAlertLevel?: 'none' | 'warn25' | 'crit20';
+  /** Real-world 3-tier KAI maintenance state (Habis Dinas, Berkala P1-P12, Overhaul PA Balai Yasa) */
+  maintenance?: TrainMaintenanceState;
   /** Active Kereta Penolong (NR) unit ID currently dispatched to rescue this trainset */
   assignedRescueUnitId?: string | null;
   /** Instantaneous real-time speed in km/h (governed by acceleration/deceleration physics) */
@@ -348,6 +409,12 @@ export interface Trainset {
   detourStationIds?: string[];
   /** Temporary dynamic detour segment sequence around a blocked track hazard */
   detourSegmentIds?: string[];
+  /** Currently occupied 1-based platform track number (Jalur 1..N) when staged at a station platform */
+  assignedPlatformTrack?: number | null;
+  /** Physical stabling location: on track, station platform (Jalur), Depo yard, or Balai Yasa */
+  stablingLocation?: TrainStablingLocation;
+  /** Balai Yasa facility ID where this trainset was originally assembled */
+  assembledAtBalaiYasaId?: string;
 }
 
 export interface RouteFares {
@@ -428,6 +495,13 @@ export interface FuelState {
   pricePhase: number;
   serviceSlots: number;
   serviceSlotLevel: number;
+  /** Separate Balai Yasa overhaul bays (starts at 2, upgradeable up to level 5) */
+  balaiYasaSlots?: number;
+  balaiYasaSlotLevel?: number;
+  /** Optional Depot automation: auto-queue P1-P12 when due at terminus */
+  autoSchedulePeriodic?: boolean;
+  /** Optional Depot automation: auto-queue PA Balai Yasa when due at terminus */
+  autoSchedulePa?: boolean;
 }
 
 export interface StaffState {
@@ -554,6 +628,28 @@ export interface OfflineCatchupReport {
   incidents: string[];
 }
 
+export type GameMode = 'career' | 'sandbox';
+export type SaveSlotId = 'slot_1' | 'slot_2' | 'slot_3' | 'slot_4';
+export type CareerExpansionId =
+  | 'passenger'
+  | 'freight'
+  | 'tourism'
+  | 'commuter_electrification';
+
+export type ResearchBranch =
+  | 'traction'
+  | 'coach_eco'
+  | 'coach_exec'
+  | 'hospitality'
+  | 'expansion';
+
+export interface ResearchState {
+  researchPoints: number;
+  lifetimeResearchPoints: number;
+  unlockedNodeIds: string[];
+  unlockedExpansions: CareerExpansionId[];
+}
+
 export interface CompanyProfile {
   name: string;
   code: string; // 2-4 chars painted on locomotive emblem
@@ -561,6 +657,7 @@ export interface CompanyProfile {
   accentColor: string;
   tempoMode: TempoMode;
   startingHub: StartingHub;
+  gameMode?: GameMode;
   createdAtRealMs: number;
 }
 
@@ -655,4 +752,8 @@ export interface GameState {
   stationLocoDepots?: Record<string, Record<string, number>>;
   /** Old low-wear locomotives currently undergoing 6-hour depot service repair */
   locoRepairQueue?: LocoRepairJob[];
+  /** 6 Javanese Balai Yasa workshop facilities (1 unlocked at start; rest locked until unlocked by player) */
+  balaiYasa?: Record<string, BalaiYasaFacility>;
+  /** Research & Development (KSP-style tech tree) & Career Expansion unlocks */
+  research?: ResearchState;
 }

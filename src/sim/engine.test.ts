@@ -34,6 +34,7 @@ import {
   evaluateReputationFactors,
   evaluateRouteGapeka,
   evaluateSegmentUnlock,
+  unlockResearchNodeAction,
   evaluateTrainMultiRouteAssignment,
   executePendingTransitionNowAction,
   findPathViaStation,
@@ -1112,8 +1113,15 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     const fTrain = state.trainsets[flatTrainId];
     expect(mTrain.activeDutyHours ?? 0).toBeCloseTo(0.5, 1);
     expect(fTrain.activeDutyHours ?? 0).toBeCloseTo(0.5, 1);
-    // Steep mountain climb causes significantly higher wear (lower remaining condition) than flat line!
-    expect(mTrain.condition).toBeLessThan(fTrain.condition);
+    // Under the 3-tier KAI maintenance model, trains do NOT decay condition daily,
+    // while steep mountain climbs accumulate effective maintenance km 1.25x faster than actual distance!
+    expect(mTrain.condition).toBe(100);
+    expect(fTrain.condition).toBe(100);
+    const mEffRatio = (mTrain.maintenance?.periodicEffectiveKm ?? 0) / Math.max(0.01, mTrain.totalKm);
+    const fEffRatio = (fTrain.maintenance?.periodicEffectiveKm ?? 0) / Math.max(0.01, fTrain.totalKm);
+    expect(mEffRatio).toBeGreaterThan(fEffRatio);
+    expect(mEffRatio).toBeCloseTo(1.25, 1);
+    expect(fEffRatio).toBeCloseTo(1.0, 1);
 
     // Inter-City Corridor Bundle lookup works cleanly on small-station segments
     const ckpCnBundle = getCorridorBundleForSegment(state, 'SEG_PGB_CRA');
@@ -1974,10 +1982,29 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     expect(state.stations['CLP'].code).toBe('CP');
     expect(state.stations['CLP'].name).toBe('Cilacap');
 
-    // Starter Jakarta Layang spine (JAKK -> MGB -> JUA -> GMR -> GDD -> CKI -> MRI) is open immediately
-    for (const sid of ['JAKK', 'MGB', 'JUA', 'GMR', 'GDD', 'CKI', 'MRI']) {
+    // Jabodetabek starter focus: ONLY Gambir, Pasar Senen, Jatinegara, Bekasi, Cikarang open initially;
+    // Lingkar Jabodetabek (JAKK, MGB, JUA, GDD, CKI, MRI, etc.) is locked until Commuter & Electrification R&D!
+    for (const sid of ['GMR', 'PSE', 'JNG', 'BKS', 'CKR']) {
       expect(state.stations[sid].unlocked).toBe(true);
     }
+    expect(state.stations['JAKK'].unlocked).toBe(false);
+    expect(state.stations['MRI'].unlocked).toBe(false);
+
+    // Unlock Commuter Line & Lingkar Jabodetabek expansion via real R&D action to open full Jakarta ring & KRL branches
+    state = {
+      ...state,
+      cash: 80_000_000_000,
+      research: {
+        researchPoints: 500,
+        lifetimeResearchPoints: 500,
+        unlockedNodeIds: ['rd_base_ops', 'rd_freight_ops', 'rd_tourism_rail'],
+        unlockedExpansions: ['passenger', 'freight', 'tourism'],
+      },
+    };
+    state = unlockResearchNodeAction(state, 'rd_jabodetabek_electrification');
+    expect(state.stations['JAKK'].unlocked).toBe(true);
+    expect(state.stations['KPB'].unlocked).toBe(true);
+    expect(state.stations['MRI'].unlocked).toBe(true);
 
     // Meet Tier 1 & Tier 2 requirements
     for (let i = 1; i <= 2; i++) {

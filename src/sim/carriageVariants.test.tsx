@@ -58,6 +58,8 @@ describe('Carriage Variants, Steel Finishes & Hybrid Dining+Power (MP1)', () => 
       K3_STD: '/assets/trains/coach-k3-std-side.png',
       K3_PREM: '/assets/trains/coach-k3-prem-side.png',
       K3_NEWGEN: '/assets/trains/coach-k3-newgen-side.png',
+      K1_GEN1: '/assets/trains/coach-k1-gen1-side.png',
+      K1_GEN2: '/assets/trains/coach-k1-gen2-side.png',
       K1_EXEC: '/assets/trains/coach-k1-exec-side.png',
       K1_LUXURY: '/assets/trains/coach-k1-luxury-side.png',
       M1_DINING: '/assets/trains/coach-m1-dining-side.png',
@@ -68,11 +70,16 @@ describe('Carriage Variants, Steel Finishes & Hybrid Dining+Power (MP1)', () => 
     const seenSrcs = new Set<string>();
     for (const [specId, expectedPath] of Object.entries(expectedSprites)) {
       const html = renderToStaticMarkup(
-        <RealTrainUnitSvg kind="coach" specId={specId} livery="stainless" />
+        <RealTrainUnitSvg kind="coach" specId={specId} livery="stainless" compact />
       );
       expect(html).toContain(expectedPath);
+      expect(html).toContain('object-fit:contain');
       expect(seenSrcs.has(expectedPath)).toBe(false);
       seenSrcs.add(expectedPath);
+    }
+    // Confirm no motifLabel remains on any carriage spec
+    for (const c of Object.values(CARRIAGE_CATALOG)) {
+      expect((c as unknown as Record<string, unknown>).motifLabel).toBeUndefined();
     }
   });
 });

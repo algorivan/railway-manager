@@ -54,7 +54,7 @@ function makeBaseGame() {
   return { game, routeId, trainId: Object.keys(game.trainsets)[0] };
 }
 
-it('renders station identity, KAI departure board without Peron, status mechanics, and Details/Koridor actions', () => {
+it('renders station identity, peron/jalur controls, Depo singgah, KAI departure board, and Details/Koridor actions', () => {
   const { game: baseGame, routeId, trainId } = makeBaseGame();
   const game = assignTrainsetToRouteAction(
     baseGame,
@@ -98,7 +98,9 @@ it('renders station identity, KAI departure board without Peron, status mechanic
   expect(markup).toContain('Stasiun Besar');
   expect(markup).toContain('Informasi Keberangkatan KA');
   expect(markup).toContain('08:21');
-  expect(markup).not.toMatch(/Peron|Platform/i);
+  expect(markup).toContain('PERON');
+  expect(markup).toContain('+1 Peron');
+  expect(markup).toContain('DEPO SINGGAH');
   expect(markup).toContain('Argo Parahyangan');
   expect(markup).toContain('Mataram');
   expect(markup).toContain('DELAY');
@@ -126,7 +128,7 @@ it('renders station identity, KAI departure board without Peron, status mechanic
   expect(modalMarkup).toContain('KA 1');
   expect(modalMarkup).toContain('KA 2');
   expect(modalMarkup).toContain('AKHIR');
-  expect(modalMarkup).not.toMatch(/Peron|Platform/i);
+  expect(modalMarkup).toContain('Jalur');
 });
 
 it('opens RoutePanel directly on the Koridor (network) tab when routeInitialTab is network', () => {

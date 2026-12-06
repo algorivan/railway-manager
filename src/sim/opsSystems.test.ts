@@ -202,7 +202,7 @@ describe('Advanced Railway Operations: Multi-Factor Occupancy, BLB, Delays, Acci
     expect(Math.abs(comp.busCost - Math.round(comp.ticketRefund * 0.75))).toBeLessThanOrEqual(manifest.length);
     expect(comp.totalCost).toBe(comp.ticketRefund + comp.busCost);
 
-    // Wear < 20% (e.g. 18%) MUST warn player without auto-breaking down!
+    // Due / Critical overdue alert triggers proactive warning without auto-breaking down on grace/early critical!
     const lowWearState = {
       ...g,
       trainsets: {
@@ -210,9 +210,21 @@ describe('Advanced Railway Operations: Multi-Factor Occupancy, BLB, Delays, Acci
         [t1]: {
           ...g.trainsets[t1],
           status: 'running' as const,
-          condition: 19.5,
-          wearAlertLevel: 'warn25' as const,
           fuelLiters: 2500,
+          maintenance: {
+            ...(g.trainsets[t1].maintenance ?? {
+              dailyKmSinceCheck: 0,
+              lastDailyCheckSimSec: g.simTimeSec,
+              tripsSinceDailyCheck: 0,
+              periodicCycleStep: 0,
+              periodicEffectiveKm: 0,
+              lastPeriodicCheckSimSec: g.simTimeSec,
+              paEffectiveKm: 0,
+              lastPaSimSec: g.simTimeSec,
+            }),
+            // CC 206 periodic limit = 20,000 km -> 27,200 km = 136% (critical alert, below 155% forced BLB)
+            periodicEffectiveKm: 27_200,
+          },
         },
       },
     };

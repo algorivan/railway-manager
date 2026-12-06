@@ -107,7 +107,7 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
     g = assignTrainsetToRouteAction(g, t1, rid);
     g = assignTrainsetToRouteAction(g, t2, rid);
 
-    // Put t1 running right above 20% wear so a tick crosses below 20%
+    // Put t1 running in critical overdue (>135% P1 limit = 27,200/20,000 km) and t2 due (105% = 21,000/20,000 km)
     g = {
       ...g,
       trainsets: {
@@ -115,29 +115,33 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
         [t1]: {
           ...g.trainsets[t1],
           status: 'running',
-          condition: 20.05,
           fuelLiters: 3000,
-          wearAlertLevel: 'warn25',
+          maintenance: {
+            ...g.trainsets[t1].maintenance!,
+            periodicEffectiveKm: 27_200,
+          },
         },
         [t2]: {
           ...g.trainsets[t2],
           status: 'running',
-          condition: 38,
           fuelLiters: 3000,
+          maintenance: {
+            ...g.trainsets[t2].maintenance!,
+            periodicEffectiveKm: 21_000,
+          },
         },
       },
     };
 
-    const tick1 = tickSimulation(g, 600, 2000);
-    expect(tick1.state.trainsets[t1].condition).toBeLessThan(20);
+    const tick1 = tickSimulation(g, 60, 2000);
     expect(tick1.state.trainsets[t1].wearAlertLevel).toBe('crit20');
-    expect(tick1.state.newsLog.some((n) => n.title.includes('KRITIS WEAR <20%'))).toBe(true);
+    expect(tick1.state.newsLog.some((n) => n.title.includes('KRITIS OVERDUE'))).toBe(true);
 
-    // Bulk repair schedule for all trains <= 50% queues BOTH active trains for terminus maintenance
-    const bulked = scheduleBulkMaintenanceAction(tick1.state, { maxConditionPct: 50 });
+    // Bulk maintenance schedule for all due/overdue trains queues BOTH active trains for terminus maintenance
+    const bulked = scheduleBulkMaintenanceAction(tick1.state, { minUrgency: 'due' });
     expect(bulked.trainsets[t1].pendingTransition?.kind).toBe('maintenance');
     expect(bulked.trainsets[t2].pendingTransition?.kind).toBe('maintenance');
-    expect(bulked.newsLog.some((n) => n.title.includes('Jadwal Servis Massal'))).toBe(true);
+    expect(bulked.newsLog.some((n) => n.title.includes('Jadwal Perawatan Massal'))).toBe(true);
 
     // Unattended breakdown for 6+ hours escalates delay & fires prolonged outage alert
     const brokenState = {
@@ -231,5 +235,90 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
     const relocated = relocateRescueUnitAction(g, 'NR_02', 'GMR');
     expect(relocated.rescueUnits?.NR_02?.homeDepotStationId).toBe('GMR');
     expect(relocated.rescueUnits?.NR_02?.status).toBe('returning');
+  });
+
+  it('gives Kereta Penolong (NR) #1 priority past passthrough stations & traffic without crossing/overtake stalls, reaching mid-track breakdowns directly', () => {
+    let g = makeBase();
+    g = buyFuelAction(g, 25_000);
+    g = buyTrainsetAction(g, {
+      name: 'KA Gangguan MRI',
+      livery: 'modern',
+      locoSpecId: 'CC206',
+      carriageSpecIds: ['K1_EXEC', 'P_POWER'],
+    });
+    g = buyTrainsetAction(g, {
+      name: 'KA Reguler Mengalah',
+      livery: 'modern',
+      locoSpecId: 'CC206',
+      carriageSpecIds: ['K1_LUXURY', 'P_POWER'],
+    });
+    g = createRouteAction(g, {
+      name: 'GMR–BD',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: getRecommendedFares(170),
+    });
+    const [brokenId, otherId] = Object.keys(g.trainsets);
+    const rid = Object.keys(g.routes)[0];
+    g = assignTrainsetToRouteAction(g, brokenId, rid);
+    g = assignTrainsetToRouteAction(g, otherId, rid);
+
+    // Simulate broken train mid-track right after passthrough locked station MRI (SEG_MRI_JNG, progress 0.55)
+    const route = g.routes[rid];
+    const mriSegIdx = route.segmentIds.indexOf('SEG_MRI_JNG');
+    expect(mriSegIdx).toBeGreaterThanOrEqual(0);
+    // Confirm MRI is a passthrough station (unlocked: false in Career mode)
+    expect(g.stations['MRI'].unlocked).toBe(false);
+
+    g = {
+      ...g,
+      trainsets: {
+        ...g.trainsets,
+        [brokenId]: {
+          ...g.trainsets[brokenId],
+          status: 'breakdown',
+          currentSegmentIndex: mriSegIdx,
+          segmentProgress: 0.55,
+          lastStationId: 'MRI',
+          blbAtStation: false,
+          breakdownSinceSimSec: g.simTimeSec,
+          breakdownFixCost: 220_000_000,
+        },
+        // Place a high-priority Luxury train right at GMR ready to depart onto SEG_GMR_GDD
+        [otherId]: {
+          ...g.trainsets[otherId],
+          status: 'boarding',
+          direction: 1,
+          currentSegmentIndex: 0,
+          segmentProgress: 0,
+          lastStationId: 'GMR',
+          timerSimSec: 5,
+          fuelLiters: 3000,
+        },
+      },
+    };
+
+    // NR-01 (at GMR) MUST successfully route through passthrough stations (GDD, CKI, MRI) right onto SEG_MRI_JNG!
+    const est = estimateRescueDispatch(g, brokenId);
+    expect(est).not.toBeNull();
+    expect(est!.pathSegmentIds).toContain('SEG_MRI_JNG');
+
+    g = dispatchRescueUnitAction(g, brokenId);
+    expect(g.rescueUnits?.NR_01?.status).toBe('en_route');
+
+    // First 10s tick: Luxury regular train at GMR yields to NR-01 (Prioritas Utama) instead of blocking it!
+    const after10s = tickSimulation(g, 10, 5000, false).state;
+    expect(after10s.trainsets[otherId].status).toBe('waiting_signal');
+    expect(after10s.trainsets[otherId].signalBlockedByTrain).toContain('NR-01');
+    expect(after10s.rescueUnits?.NR_01?.status).toBe('en_route');
+
+    // Advance 2 hours -> NR-01 reaches mid-track broken train, finishes 30m recovery, and returns to GMR!
+    g = after10s;
+    for (let i = 0; i < 12; i++) {
+      g = tickSimulation(g, 600, 10_000 + i * 1000, false).state;
+    }
+    expect(g.trainsets[brokenId].status).not.toBe('breakdown');
+    expect(g.rescueUnits?.NR_01?.status).toBe('standby');
+    expect(g.rescueUnits?.NR_01?.rescuesCompleted).toBe(1);
   });
 });

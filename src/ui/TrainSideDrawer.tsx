@@ -23,11 +23,17 @@ import { computeConsistMetrics } from '../sim/economy';
 import {
   computeTrainLiveTelemetry,
   estimateRescueDispatch,
+  evaluateTrainMaintenance,
+  formatMaintenanceRemaining,
   getDepotInventory,
+  getMaintenanceTierSpec,
   getRouteDepartureTimeSlots,
   getRouteStopStationIds,
+  getStationPlatformCount,
+  getStationPlatformOccupancy,
   getTrainAssignedRouteIds,
   getTrainsetEditCostBreakdown,
+  stationSupportsDepotStabling,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
@@ -370,14 +376,25 @@ function TrainControls({ game, train }: { game: GameState; train: Trainset }) {
             Perbaiki ({formatRupiahCompact(train.breakdownFixCost)})
           </button>
         ) : (
-          <button
-            className="game-btn"
-            type="button"
-            disabled={train.status === 'maintenance' || train.condition >= 95}
-            onClick={() => sendToMaintenance(train.id, mode, stopId)}
-          >
-            {isActiveOnLine ? 'Jadwalkan servis' : 'Servis depo'}
-          </button>
+          (() => {
+            const mEval = evaluateTrainMaintenance(train, game.simTimeSec);
+            const recKind = mEval.recommendedKind;
+            const recSpec = recKind ? getMaintenanceTierSpec(recKind, train.locoSpecId) : null;
+            return (
+              <button
+                className={`game-btn${mEval.isOverdue ? ' danger' : mEval.isDueOrOverdue ? ' primary' : ''}`}
+                type="button"
+                disabled={train.status === 'maintenance' || !recKind}
+                onClick={() => recKind && sendToMaintenance(train.id, mode, stopId, recKind)}
+              >
+                {!recSpec
+                  ? 'Perawatan Prima'
+                  : isActiveOnLine
+                    ? `Jadwalkan ${recSpec.shortLabel}`
+                    : `${recSpec.shortLabel} (${formatRupiahCompact(recSpec.costRp)})`}
+              </button>
+            );
+          })()
         )}
         {blockedSegment && !blockedSegment.isDoubleTrack && blockedSegment.doubleTrackCost > 0 && (
           <button
@@ -707,6 +724,8 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
   const sendToMaintenance = useGameStore((s) => s.sendToMaintenance);
+  const switchTrainPlatformTrack = useGameStore((s) => s.switchTrainPlatformTrack);
+  const shuntTrainBetweenDepotAndPlatform = useGameStore((s) => s.shuntTrainBetweenDepotAndPlatform);
   const dispatchRescueUnit = useGameStore((s) => s.dispatchRescueUnit);
   const repairBreakdown = useGameStore((s) => s.repairBreakdown);
   const rerouteTrainAroundHazard = useGameStore((s) => s.rerouteTrainAroundHazard);
@@ -976,7 +995,146 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                 </span>
               </div>
 
-              {train.condition < 20 && train.status !== 'breakdown' && (
+              {(() => {
+                const mEval = evaluateTrainMaintenance(train, game.simTimeSec);
+                const rows = [
+                  {
+                    key: 'daily',
+                    label: 'Habis Dinas',
+                    detail: formatMaintenanceRemaining('daily', mEval),
+                    ratio: mEval.daily.ratio,
+                    urgency: mEval.daily.urgency,
+                  },
+                  {
+                    key: 'periodic',
+                    label: `Berkala ${mEval.periodic.kind}`,
+                    detail: formatMaintenanceRemaining('periodic', mEval),
+                    ratio: mEval.periodic.ratio,
+                    urgency: mEval.periodic.urgency,
+                  },
+                  {
+                    key: 'pa',
+                    label: 'Overhaul PA',
+                    detail: formatMaintenanceRemaining('pa', mEval),
+                    ratio: mEval.pa.ratio,
+                    urgency: mEval.pa.urgency,
+                  },
+                ];
+                return (
+                  <div
+                    style={{
+                      padding: '6px 8px',
+                      borderRadius: 10,
+                      background: 'var(--surface-alt)',
+                      border: '1px solid var(--rule-soft)',
+                      display: 'grid',
+                      gap: 4,
+                      fontSize: 9.5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ color: 'var(--ink)' }}>Perawatan KAI</strong>
+                      <span
+                        className="mono"
+                        style={{
+                          fontWeight: 800,
+                          color: mEval.isOverdue
+                            ? 'var(--vermilion)'
+                            : mEval.isDueOrOverdue || mEval.overallUrgency === 'upcoming'
+                              ? 'var(--amber)'
+                              : 'var(--emerald)',
+                        }}
+                      >
+                        {mEval.summaryLabel}
+                      </span>
+                    </div>
+                    {rows.map((r) => {
+                      const col =
+                        r.urgency === 'critical' || r.urgency === 'overdue'
+                          ? 'var(--vermilion)'
+                          : r.urgency === 'due'
+                            ? 'var(--kai-orange)'
+                            : r.urgency === 'upcoming'
+                              ? 'var(--amber)'
+                              : 'var(--emerald)';
+                      return (
+                        <div key={r.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                          <span style={{ fontWeight: 700, color: 'var(--ink)' }}>{r.label}</span>
+                          <span className="mono" style={{ color: r.urgency === 'ok' ? 'var(--muted)' : col, fontWeight: 700 }}>
+                            {r.detail} ({Math.round(r.ratio * 100)}%)
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {/* Posisi Peron / Depo & Pindah Jalur Cepat */}
+              {train.status !== 'running' &&
+                train.status !== 'maintenance' &&
+                train.status !== 'breakdown' &&
+                game.stations[train.lastStationId] &&
+                (() => {
+                  const st = game.stations[train.lastStationId];
+                  const platCount = getStationPlatformCount(st);
+                  const occ = getStationPlatformOccupancy(game.trainsets, st.id, train.id);
+                  const canDepot = stationSupportsDepotStabling(st);
+                  const inDepot = train.stablingLocation === 'depot';
+                  return (
+                    <div
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: 10,
+                        background: 'var(--surface-alt)',
+                        border: '1px solid var(--rule-soft)',
+                        display: 'grid',
+                        gap: 4,
+                        fontSize: 9.5,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ color: 'var(--ink)' }}>
+                          Posisi di {st.code}:{' '}
+                          <span className="mono" style={{ color: inDepot ? 'var(--cobalt)' : 'var(--emerald)' }}>
+                            {inDepot ? 'DEPO SINGGAH' : `PERON JALUR ${train.assignedPlatformTrack ?? 1}`}
+                          </span>
+                        </strong>
+                        {canDepot && !inDepot && (
+                          <button
+                            type="button"
+                            className="game-btn"
+                            style={{ padding: '2px 6px', fontSize: 9 }}
+                            onClick={() => shuntTrainBetweenDepotAndPlatform(train.id, 'depot')}
+                          >
+                            Ke Depo
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'center' }}>
+                        <span style={{ color: 'var(--muted)', fontSize: 9 }}>Pindah Jalur:</span>
+                        {Array.from({ length: platCount }, (_, i) => i + 1).map((tNo) => {
+                          const busy = occ.has(tNo);
+                          const isCurrent = !inDepot && train.assignedPlatformTrack === tNo;
+                          return (
+                            <button
+                              key={tNo}
+                              type="button"
+                              className={`game-btn${isCurrent ? ' primary' : ''}`}
+                              style={{ padding: '1px 5px', fontSize: 9 }}
+                              disabled={busy || isCurrent}
+                              onClick={() => switchTrainPlatformTrack(train.id, tNo)}
+                            >
+                              J{tNo}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              {evaluateTrainMaintenance(train, game.simTimeSec).isDueOrOverdue && train.status !== 'breakdown' && (
                 <div
                   style={{
                     padding: '7px 8px',
@@ -988,7 +1146,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                   }}
                 >
                   <div className="mono" style={{ fontSize: 10, fontWeight: 800, color: '#b45309' }}>
-                    ⚠ WEAR {Math.round(train.condition)}% — GANTI LOKOMOTIF DI DEPO {terminusSt?.code ?? terminusId}
+                    ⚠ {evaluateTrainMaintenance(train, game.simTimeSec).summaryLabel} — GANTI LOKOMOTIF DI DEPO {terminusSt?.code ?? terminusId}
                   </div>
                   <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                     {!readySpareLocoId ? (
@@ -1007,7 +1165,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                         style={{ flex: 1, fontSize: 10, padding: '5px 7px' }}
                         onClick={() => swapTrainsetLocoAtTerminus(train.id, readySpareLocoId)}
                       >
-                        2. Ganti {LOCO_CATALOG[readySpareLocoId]?.code ?? readySpareLocoId} (Lama Servis 6j)
+                        2. Ganti {LOCO_CATALOG[readySpareLocoId]?.code ?? readySpareLocoId} (Siklus Segar)
                       </button>
                     )}
                   </div>
@@ -1144,15 +1302,24 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
           );
         })()}
 
-        {train.status !== 'breakdown' &&
-          train.status !== 'maintenance' &&
-          train.condition < 25 &&
-          train.pendingTransition?.kind !== 'maintenance' && (
+        {(() => {
+          if (
+            train.status === 'breakdown' ||
+            train.status === 'maintenance' ||
+            train.pendingTransition?.kind === 'maintenance'
+          ) {
+            return null;
+          }
+          const mEval = evaluateTrainMaintenance(train, game.simTimeSec);
+          if (!mEval.isDueOrOverdue) return null;
+          const recKind = mEval.recommendedKind ?? mEval.periodic.kind;
+          const recSpec = getMaintenanceTierSpec(recKind, train.locoSpecId);
+          return (
             <div
               style={{
                 padding: '6px 8px',
-                background: train.condition < 20 ? 'var(--vermilion-soft)' : 'var(--amber-soft)',
-                border: `1px solid ${train.condition < 20 ? 'var(--vermilion)' : 'var(--amber)'}`,
+                background: mEval.isOverdue ? 'var(--vermilion-soft)' : 'var(--amber-soft)',
+                border: `1px solid ${mEval.isOverdue ? 'var(--vermilion)' : 'var(--amber)'}`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -1164,21 +1331,22 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                 style={{
                   fontSize: 10,
                   fontWeight: 800,
-                  color: train.condition < 20 ? 'var(--vermilion)' : 'var(--amber)',
+                  color: mEval.isOverdue ? 'var(--vermilion)' : 'var(--amber)',
                 }}
               >
-                ⚠ WEAR {Math.round(train.condition)}% {train.condition < 20 ? '(KRITIS MOGOK)' : ''}
+                ⚠ {mEval.summaryLabel} ({Math.round(mEval.worstRatio * 100)}%)
               </span>
               <button
                 type="button"
-                className={`game-btn${train.condition < 20 ? ' danger' : ''}`}
+                className={`game-btn${mEval.isOverdue ? ' danger' : ''}`}
                 style={{ padding: '3px 7px', fontSize: 9.5, flexShrink: 0 }}
-                onClick={() => sendToMaintenance(train.id, 'auto')}
+                onClick={() => sendToMaintenance(train.id, 'auto', undefined, recKind)}
               >
-                Servis Stasiun Akhir
+                Jadwalkan {recSpec.shortLabel}
               </button>
             </div>
-          )}
+          );
+        })()}
 
         {telemetry.activeSpeedLimitLabel && (
           <div

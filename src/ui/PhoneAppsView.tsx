@@ -19,6 +19,7 @@ import {
 import {
   computeSegmentMaxBendDeg,
   computeTrainLiveTelemetry,
+  evaluateTrainMaintenance,
   findShortestUnlockedPath,
   formatSimClock,
   getSegmentEffectiveSpeedLimit,
@@ -571,7 +572,11 @@ export function TrainRadarApp({
       if (filter === 'idle')
         return t.status === 'parked' || t.status === 'waiting_schedule' || t.status === 'turnaround';
       if (filter === 'alert')
-        return t.status === 'breakdown' || t.status === 'waiting_fuel' || t.condition < 45;
+        return (
+          t.status === 'breakdown' ||
+          t.status === 'waiting_fuel' ||
+          evaluateTrainMaintenance(t, game.simTimeSec).isDueOrOverdue
+        );
       return true;
     });
 
@@ -645,7 +650,7 @@ export function TrainRadarApp({
                   <strong>
                     {pax}/{metrics.totalSeats}
                   </strong>
-                  <small>Kondisi {Math.round(t.condition)}%</small>
+                  <small>{evaluateTrainMaintenance(t, game.simTimeSec).summaryLabel}</small>
                 </span>
               </button>
             );

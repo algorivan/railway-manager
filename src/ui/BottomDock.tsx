@@ -1,5 +1,6 @@
-import { Award, CalendarClock, Fuel, Map, TrainFront, Wallet } from 'lucide-react';
+import { Award, CalendarClock, FlaskConical, Fuel, Map, TrainFront, Wallet } from 'lucide-react';
 import { CAREER_MILESTONES } from '../sim/javaData';
+import { RESEARCH_TREE_NODES, canUnlockResearchNode } from '../sim/researchTree';
 import { useGameStore, type ActivePanel } from '../store/useGameStore';
 
 export function BottomDock() {
@@ -19,6 +20,9 @@ export function BottomDock() {
   const lowFuel = game.fuel.currentLiters / Math.max(1, game.fuel.maxCapacityLiters) < 0.2;
   const claimableMilestones = CAREER_MILESTONES.filter(
     (m) => !game.claimedMilestones[m.id] && m.isComplete(game)
+  ).length;
+  const readyResearchCount = RESEARCH_TREE_NODES.filter(
+    (n) => canUnlockResearchNode(game, n.id).ok
   ).length;
   const tut = game.tutorialStep;
 
@@ -77,6 +81,20 @@ export function BottomDock() {
       >
         <Wallet size={18} />
         <span>Keuangan</span>
+      </button>
+
+      <button
+        type="button"
+        className={`dock-btn ${activePanel === 'research' ? 'active' : ''}`}
+        onClick={() => toggle('research')}
+      >
+        <FlaskConical size={18} />
+        <span>R&amp;D</span>
+        {readyResearchCount > 0 && (
+          <span className="dock-badge" style={{ background: '#7c3aed' }}>
+            {readyResearchCount}
+          </span>
+        )}
       </button>
 
       <button

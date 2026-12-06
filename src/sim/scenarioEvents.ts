@@ -8,6 +8,7 @@ import {
   type DialogueRouteTabTarget,
   type ParsedDialogueScene,
 } from './tutorialDialogue';
+import { evaluateTrainMaintenance } from './maintenance';
 import type { GameState } from './types';
 
 export type ScenarioCategory =
@@ -78,7 +79,9 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
     priority: 95,
     cooldownDays: 5,
     condition: (s, ctx) =>
-      Object.values(s.trainsets).some((t) => t.status === 'breakdown' || t.condition < 42) &&
+      Object.values(s.trainsets).some(
+        (t) => t.status === 'breakdown' || evaluateTrainMaintenance(t, s.simTimeSec).isOverdue
+      ) &&
       (ctx.hour >= 6 && ctx.hour <= 20),
     choiceEffects: [
       {
@@ -133,8 +136,12 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
     cooldownDays: 6,
     condition: (s) => {
       const trains = Object.values(s.trainsets);
-      const inMaint = trains.filter((t) => t.status === 'maintenance').length;
-      const needsMaint = trains.filter((t) => t.condition < 55).length;
+      const inMaint = trains.filter(
+        (t) => t.status === 'maintenance' && (t.maintenance?.activeServiceFacility ?? 'depot') !== 'balai_yasa'
+      ).length;
+      const needsMaint = trains.filter(
+        (t) => evaluateTrainMaintenance(t, s.simTimeSec).isDueOrOverdue
+      ).length;
       return inMaint >= s.fuel.serviceSlots && needsMaint > inMaint;
     },
     choiceEffects: [

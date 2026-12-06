@@ -21,7 +21,9 @@ const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
   K3_STD: { label: 'K3 106', bg: '#005a9c' },
   K3_PREM: { label: 'K3 80', bg: '#0284c7' },
   K3_NEWGEN: { label: 'K3 NG', bg: '#ea580c' },
-  K1_EXEC: { label: 'K1 50', bg: '#1e3a8a' },
+  K1_GEN1: { label: 'K1 G1', bg: '#1d4ed8' },
+  K1_GEN2: { label: 'K1 G2', bg: '#0369a1' },
+  K1_EXEC: { label: 'K1 G3', bg: '#1e3a8a' },
   K1_LUXURY: { label: 'LUX 22', bg: '#92400e' },
   M1_DINING: { label: 'M1', bg: '#b91c1c' },
   MP_DINING_POWER: { label: 'MP1', bg: '#d97706' },
@@ -32,6 +34,8 @@ const COACH_SPRITE_MAP: Record<string, string> = {
   K3_STD: '/assets/trains/coach-k3-std-side.png',
   K3_PREM: '/assets/trains/coach-k3-prem-side.png',
   K3_NEWGEN: '/assets/trains/coach-k3-newgen-side.png',
+  K1_GEN1: '/assets/trains/coach-k1-gen1-side.png',
+  K1_GEN2: '/assets/trains/coach-k1-gen2-side.png',
   K1_EXEC: '/assets/trains/coach-k1-exec-side.png',
   K1_LUXURY: '/assets/trains/coach-k1-luxury-side.png',
   M1_DINING: '/assets/trains/coach-m1-dining-side.png',
@@ -77,22 +81,37 @@ export function RealTrainUnitSvg({
     filter += ' brightness(1.06) contrast(1.05)';
   }
 
-  const imgHeight = compact ? (kind === 'loco' ? 30 : 28) : kind === 'loco' ? 40 : 36;
+  const imgHeight = compact ? (kind === 'loco' ? 36 : 34) : kind === 'loco' ? 40 : 36;
 
   return (
     <div
       onClick={onClick}
       title={title ?? specId}
-      style={{
-        position: 'relative',
-        flex: '0 0 auto',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'flex-end',
-        cursor: onClick ? 'pointer' : 'default',
-        marginRight: compact ? 0 : -1,
-      }}
+      style={
+        compact
+          ? {
+              position: 'relative',
+              width: '100%',
+              height: '100%',
+              maxWidth: '100%',
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: onClick ? 'pointer' : 'default',
+            }
+          : {
+              position: 'relative',
+              flex: '0 0 auto',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              cursor: onClick ? 'pointer' : 'default',
+              marginRight: -1,
+            }
+      }
     >
       {!hideBadge && (
         <span
@@ -114,15 +133,28 @@ export function RealTrainUnitSvg({
       <img
         src={src}
         alt={title ?? specId}
-        style={{
-          height: imgHeight,
-          width: 'auto',
-          maxWidth: '100%',
-          objectFit: 'contain',
-          display: 'block',
-          filter,
-          pointerEvents: 'none',
-        }}
+        style={
+          compact
+            ? {
+                width: '100%',
+                height: '100%',
+                maxWidth: '100%',
+                maxHeight: imgHeight,
+                objectFit: 'contain',
+                objectPosition: 'center',
+                display: 'block',
+                filter,
+                pointerEvents: 'none',
+              }
+            : {
+                height: imgHeight,
+                width: 'auto',
+                objectFit: 'contain',
+                display: 'block',
+                filter,
+                pointerEvents: 'none',
+              }
+        }
       />
     </div>
   );

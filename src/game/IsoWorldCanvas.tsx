@@ -3,7 +3,9 @@ import { Application, Container, Graphics, Sprite, Text, TextStyle } from 'pixi.
 import { sfx } from '../audio/sfx';
 import { spatialAudio } from '../audio/spatialAmbient';
 import {
+  ensureBalaiYasaMap,
   evaluateSegmentUnlock,
+  evaluateTrainMaintenance,
   formatMinutesHHMM,
   formatSimClock,
   formatTrainServiceLabel,
@@ -11,6 +13,7 @@ import {
   getRescueUnitGeoPosition,
   getRouteStopStationIds,
   getTempoMultiplier,
+  stationHasMapDepot,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { GameState, Trainset } from '../sim/types';
@@ -272,6 +275,7 @@ export function IsoWorldCanvas() {
       terrainHost.addChild(buildJavaTerrainLayer(currentTheme));
 
       const tracksLayer = new Graphics();
+      const facilitiesLayer = new Graphics();
       const stationHighlightLayer = new Graphics();
       const stationsLayer = new Container();
       const smokeLayer = new Graphics();
@@ -286,6 +290,7 @@ export function IsoWorldCanvas() {
       world.addChild(
         terrainHost,
         tracksLayer,
+        facilitiesLayer,
         stationHighlightLayer,
         stationsLayer,
         smokeLayer,
@@ -554,6 +559,40 @@ export function IsoWorldCanvas() {
           return;
         }
 
+        // Click-on-map Balai Yasa workshop markers (6 canonical Java Balai Yasa!)
+        const byMapClick = ensureBalaiYasaMap(curGame);
+        const facClickOffset = 14 / Math.max(0.25, camera.scale);
+        const facHitRadius = 18 / Math.max(0.3, camera.scale);
+        for (const by of Object.values(byMapClick)) {
+          const hostSt = curGame.stations[by.stationId];
+          if (!hostSt) continue;
+          const sp = geoToIso(hostSt.lat, hostSt.lng);
+          const bx = sp.x - facClickOffset;
+          const byY = sp.y - facClickOffset * 0.72;
+          if (Math.hypot(wp.x - bx, wp.y - byY) < facHitRadius) {
+            sfx.click();
+            store.setSelectedStationId(hostSt.id);
+            camera.targetX = sp.x;
+            camera.targetY = sp.y;
+            return;
+          }
+        }
+
+        // Click-on-map Depo markers beside besar/menengah depot stations
+        for (const st of Object.values(curGame.stations)) {
+          if (!stationHasMapDepot(st) || !st.unlocked) continue;
+          const sp = geoToIso(st.lat, st.lng);
+          const dx = sp.x + facClickOffset;
+          const dy = sp.y + facClickOffset * 0.68;
+          if (Math.hypot(wp.x - dx, wp.y - dy) < facHitRadius) {
+            sfx.click();
+            store.setSelectedStationId(st.id);
+            camera.targetX = sp.x;
+            camera.targetY = sp.y;
+            return;
+          }
+        }
+
         for (const st of Object.values(curGame.stations)) {
           const sp = geoToIso(st.lat, st.lng);
           if (Math.hypot(wp.x - sp.x, wp.y - sp.y) < 24 / Math.max(0.3, camera.scale)) {
@@ -719,6 +758,27 @@ export function IsoWorldCanvas() {
         fill: 0xfef08a,
         stroke: { color: 0x991b1b, width: 3 },
       });
+      const facilityStyleByUnlocked = new TextStyle({
+        fontFamily: 'JetBrains Mono, monospace',
+        fontSize: 8.5,
+        fontWeight: '800',
+        fill: 0xfff7ed,
+        stroke: { color: 0xb45309, width: 3 },
+      });
+      const facilityStyleByLocked = new TextStyle({
+        fontFamily: 'JetBrains Mono, monospace',
+        fontSize: 8,
+        fontWeight: '700',
+        fill: 0xe2e8f0,
+        stroke: { color: 0x334155, width: 2.8 },
+      });
+      const facilityStyleDepot = new TextStyle({
+        fontFamily: 'JetBrains Mono, monospace',
+        fontSize: 8,
+        fontWeight: '800',
+        fill: 0xe0f2fe,
+        stroke: { color: 0x0f4c81, width: 2.8 },
+      });
       const floaterStyleIncome = new TextStyle({
         fontFamily: 'Outfit, sans-serif',
         fontSize: 14,
@@ -739,6 +799,7 @@ export function IsoWorldCanvas() {
       // ======================================================================
       const stationGraphicsMap = new Map<string, Graphics>();
       const stationLabelMap = new Map<string, Text>();
+      const facilityLabelMap = new Map<string, Text>();
       const floaterPool = new Map<string, Text>();
 
       let lastTrackDirtyKey = '';
@@ -1084,6 +1145,126 @@ export function IsoWorldCanvas() {
           }
         }
 
+        // Draw Depo Yards (on Besar & Depot stations) + 6 Balai Yasa Workshop Markers on the Map!
+        const depotCountByStation = new Map<string, number>();
+        for (const t of Object.values(curGame.trainsets)) {
+          if (t.stablingLocation === 'depot' || t.status === 'parked') {
+            depotCountByStation.set(
+              t.lastStationId,
+              (depotCountByStation.get(t.lastStationId) ?? 0) + 1
+            );
+          }
+        }
+        const byMapLive = ensureBalaiYasaMap(curGame);
+        facilitiesLayer.clear();
+        const facOff = 14 * invScale;
+        const showDepotBadges = camera.scale >= 0.85;
+        const usedFacLabelKeys = new Set<string>();
+
+        // 1. Depo markers on all unlocked Besar stations (and Menengah stations with a depot or stabled trains)
+        for (const st of Object.values(curGame.stations)) {
+          const stabledCount = depotCountByStation.get(st.id) ?? 0;
+          const showDepot =
+            st.unlocked && (st.stationClass === 'besar' || (stationHasMapDepot(st) && (showDepotBadges || stabledCount > 0)));
+          if (!showDepot) continue;
+          const sp = geoToIso(st.lat, st.lng);
+          const dx = sp.x + facOff;
+          const dy = sp.y + facOff * 0.68;
+
+          // Short siding spur connecting station to Depo yard
+          facilitiesLayer
+            .moveTo(sp.x, sp.y)
+            .lineTo(dx, dy)
+            .stroke({ color: 0x0284c7, width: 1.5 * invScale, alpha: 0.72 });
+
+          // Depo shed marker (cobalt rectangle + roof accent)
+          const boxW = 6.2 * invScale;
+          const boxH = 4.4 * invScale;
+          facilitiesLayer
+            .roundRect(dx - boxW * 0.5, dy - boxH * 0.5, boxW, boxH, 1.2 * invScale)
+            .fill({ color: stabledCount > 0 ? 0x0369a1 : 0x1e3a5f, alpha: 0.94 })
+            .stroke({ color: 0xffffff, width: 1.1 * invScale, alpha: 0.95 });
+
+          if (showDepotBadges || stabledCount > 0) {
+            const key = `DEPOT_${st.id}`;
+            usedFacLabelKeys.add(key);
+            let lbl = facilityLabelMap.get(key);
+            if (!lbl) {
+              lbl = new Text({ text: 'DEPO', style: facilityStyleDepot, resolution: 2 });
+              lbl.anchor.set(0.5, 0);
+              labelsLayer.addChild(lbl);
+              facilityLabelMap.set(key, lbl);
+            }
+            const nextTxt = stabledCount > 0 ? `DEPO·${stabledCount}` : 'DEPO';
+            if (lbl.text !== nextTxt) lbl.text = nextTxt;
+            lbl.visible = true;
+            lbl.position.set(dx, dy + 3.4 * invScale);
+            lbl.scale.set(invScale);
+          }
+        }
+
+        // 2. 6 Balai Yasa workshop markers (BY Manggarai, Kiaracondong, Cirebon Prujakan, Tegal, Yogyakarta, Surabaya Gubeng)
+        for (const by of Object.values(byMapLive)) {
+          const hostSt = curGame.stations[by.stationId];
+          if (!hostSt) continue;
+          const sp = geoToIso(hostSt.lat, hostSt.lng);
+          const bx = sp.x - facOff;
+          const byY = sp.y - facOff * 0.72;
+
+          // Workshop spur track
+          facilitiesLayer
+            .moveTo(sp.x, sp.y)
+            .lineTo(bx, byY)
+            .stroke({
+              color: by.unlocked ? 0xf37021 : 0x64748b,
+              width: 1.8 * invScale,
+              alpha: by.unlocked ? 0.88 : 0.55,
+            });
+
+          // Balai Yasa industrial hexagon/factory marker
+          const r = (by.unlocked ? 4.8 : 4.0) * invScale;
+          facilitiesLayer
+            .poly([
+              bx, byY - r,
+              bx + r * 0.92, byY - r * 0.45,
+              bx + r * 0.92, byY + r * 0.45,
+              bx, byY + r,
+              bx - r * 0.92, byY + r * 0.45,
+              bx - r * 0.92, byY - r * 0.45,
+            ])
+            .fill({ color: by.unlocked ? 0xf37021 : 0x475569, alpha: by.unlocked ? 0.96 : 0.82 })
+            .stroke({ color: 0xffffff, width: 1.2 * invScale, alpha: 0.95 });
+
+          const showByLbl = by.unlocked || camera.scale >= 0.65 || store.selectedStationId === hostSt.id;
+          if (showByLbl) {
+            const key = `BY_${by.id}`;
+            usedFacLabelKeys.add(key);
+            let lbl = facilityLabelMap.get(key);
+            if (!lbl) {
+              lbl = new Text({
+                text: by.unlocked ? `🏭 ${by.code}` : `🔒 ${by.code}`,
+                style: by.unlocked ? facilityStyleByUnlocked : facilityStyleByLocked,
+                resolution: 2,
+              });
+              lbl.anchor.set(0.5, 1);
+              labelsLayer.addChild(lbl);
+              facilityLabelMap.set(key, lbl);
+            }
+            const nextTxt = by.unlocked ? `🏭 ${by.code}` : `🔒 ${by.code}`;
+            if (lbl.text !== nextTxt) lbl.text = nextTxt;
+            const targetStyle = by.unlocked ? facilityStyleByUnlocked : facilityStyleByLocked;
+            if (lbl.style !== targetStyle) lbl.style = targetStyle;
+            lbl.visible = true;
+            lbl.position.set(bx, byY - r - 1.5 * invScale);
+            lbl.scale.set(invScale);
+          }
+        }
+
+        // Hide unused facility labels cleanly (leave NR_ labels managed in section 4b)
+        for (const [key, lbl] of facilityLabelMap.entries()) {
+          if (!key.startsWith('NR_') && !usedFacLabelKeys.has(key)) lbl.visible = false;
+        }
+
         // Draw crisp selection ring around clicked station
         stationHighlightLayer.clear();
         if (store.selectedStationId && curGame.stations[store.selectedStationId]) {
@@ -1247,6 +1428,23 @@ export function IsoWorldCanvas() {
           );
           const fitScale = headSample.fitScale;
 
+          // Visual offset:
+          // - When stabled in Depo (>1h before departure), position the waiting consist on the station's Depo yard spur!
+          // - When staged at a Station Platform (Jalur 1..N), offset laterally by platform track so parallel tracks are distinct!
+          let posOffsetX = 0;
+          let posOffsetY = 0;
+          if (train.status !== 'running') {
+            if (train.stablingLocation === 'depot') {
+              posOffsetX = facOff;
+              posOffsetY = facOff * 0.68;
+            } else if (train.assignedPlatformTrack && train.assignedPlatformTrack > 1) {
+              const perpAngle = headSample.angle + Math.PI * 0.5;
+              const laneShift = (train.assignedPlatformTrack - 1) * 1.9 * FIXED_TRAIN_WIDTH_SCALE;
+              posOffsetX = Math.cos(perpAngle) * laneShift;
+              posOffsetY = Math.sin(perpAngle) * laneShift;
+            }
+          }
+
           for (let i = 0; i < totalCarriages; i++) {
             const layout = carLayouts[i];
             const cSample = sampleTrainAlongSpline(
@@ -1261,7 +1459,7 @@ export function IsoWorldCanvas() {
             cSprite.width = layout.w * fitScale;
             cSprite.height = layout.h * fitScale;
             cSprite.tint = getUnitTint(layout.specId, train.livery, isNight);
-            cSprite.position.set(cSample.x, cSample.y);
+            cSprite.position.set(cSample.x + posOffsetX, cSample.y + posOffsetY);
             cSprite.rotation = cSample.angle;
           }
 
@@ -1269,7 +1467,7 @@ export function IsoWorldCanvas() {
           visual.loco.width = locoW * fitScale;
           visual.loco.height = locoH * fitScale;
           visual.loco.tint = getUnitTint(train.locoSpecId, train.livery, isNight);
-          visual.loco.position.set(headSample.x, headSample.y);
+          visual.loco.position.set(headSample.x + posOffsetX, headSample.y + posOffsetY);
           visual.loco.rotation = headSample.angle;
 
           if (spawnSmoke && smokeParticles.length < 36 && (train.status === 'running' || train.status === 'breakdown')) {
@@ -1287,29 +1485,38 @@ export function IsoWorldCanvas() {
           visual.badge.visible = showBadge;
           if (showBadge) {
             const serviceLabel = formatTrainServiceLabel(curGame, train);
-            const isCritWear =
-              train.condition < 20 &&
+            const maintEval = evaluateTrainMaintenance(train, curGame.simTimeSec);
+            const isOverdueMaint =
+              maintEval.isOverdue &&
               train.status !== 'breakdown' &&
               train.pendingTransition?.kind !== 'maintenance';
             const isAlert =
               train.status === 'breakdown' ||
               train.status === 'waiting_fuel' ||
               train.status === 'waiting_signal' ||
-              isCritWear;
+              isOverdueMaint;
+            const locSuffix =
+              train.status !== 'running'
+                ? train.stablingLocation === 'depot'
+                  ? ' • DEPO'
+                  : train.assignedPlatformTrack
+                    ? ` • J${train.assignedPlatformTrack}`
+                    : ''
+                : '';
             const statusText =
               train.status === 'breakdown'
                 ? `${serviceLabel} • ⚠ MOGOK`
                 : train.status === 'waiting_fuel'
                   ? `${serviceLabel} • ⛽ BBM HABIS`
-                  : isCritWear
-                    ? `${serviceLabel} • ⚠ WEAR ${Math.round(train.condition)}%`
+                  : isOverdueMaint
+                    ? `${serviceLabel} • ⚠ ${maintEval.summaryLabel}`
                     : train.status === 'waiting_signal'
                       ? train.signalHoldReason === 'overtake'
-                        ? `${serviceLabel} • » SUSUL`
-                        : `${serviceLabel} • ⊗ SILANG`
+                        ? `${serviceLabel}${locSuffix} • » SUSUL`
+                        : `${serviceLabel}${locSuffix} • ⊗ SILANG`
                       : train.status === 'waiting_schedule' && train.scheduledDepartureMin !== undefined
-                        ? `${serviceLabel} • ⏱${formatMinutesHHMM(train.scheduledDepartureMin)}`
-                        : serviceLabel;
+                        ? `${serviceLabel}${locSuffix} • ⏱${formatMinutesHHMM(train.scheduledDepartureMin)}`
+                        : `${serviceLabel}${locSuffix}`;
             if (statusText !== visual.lastBadgeText) {
               visual.badge.text = statusText;
               visual.lastBadgeText = statusText;
@@ -1327,8 +1534,8 @@ export function IsoWorldCanvas() {
                   : 2;
             labelInputs.push({
               id: train.id,
-              anchorX: headSample.x,
-              anchorY: headSample.y,
+              anchorX: headSample.x + posOffsetX,
+              anchorY: headSample.y + posOffsetY,
               width: visual.badge.width,
               height: visual.badge.height,
               priority,
@@ -1354,8 +1561,9 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // 4b. Render active Kereta Penolong (NR) units on the rail network with pulsing amber beacon
+        // 4b. Render active Kereta Penolong (NR) units on the rail network with pulsing amber beacon & priority label
         const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 220);
+        const activeNrLabelKeys = new Set<string>();
         for (const ru of Object.values(curGame.rescueUnits ?? {})) {
           if (ru.status === 'standby') continue;
           const pos = getRescueUnitGeoPosition(curGame, ru);
@@ -1367,6 +1575,31 @@ export function IsoWorldCanvas() {
             .circle(pt.x, pt.y, 5.2 * invScale)
             .fill({ color: 0xf59e0b, alpha: 0.98 })
             .stroke({ width: 1.8 * invScale, color: 0x111827, alpha: 1 });
+
+          const nrKey = `NR_${ru.id}`;
+          activeNrLabelKeys.add(nrKey);
+          let nrLbl = facilityLabelMap.get(nrKey);
+          if (!nrLbl) {
+            nrLbl = new Text({ text: `🚑 ${ru.code}`, style: badgeStyleAlert, resolution: 2 });
+            nrLbl.anchor.set(0.5, 1);
+            labelsLayer.addChild(nrLbl);
+            facilityLabelMap.set(nrKey, nrLbl);
+          }
+          const nrTxt =
+            ru.status === 'en_route'
+              ? `🚑 ${ru.code} • PRIORITAS`
+              : ru.status === 'recovering'
+                ? `🔧 ${ru.code} • EVAKUASI`
+                : `↩ ${ru.code} • KEMBALI`;
+          if (nrLbl.text !== nrTxt) nrLbl.text = nrTxt;
+          nrLbl.visible = true;
+          nrLbl.position.set(pt.x, pt.y - 8 * invScale);
+          nrLbl.scale.set(invScale);
+        }
+        for (const [key, lbl] of facilityLabelMap.entries()) {
+          if (key.startsWith('NR_') && !activeNrLabelKeys.has(key)) {
+            lbl.visible = false;
+          }
         }
 
         // Cleanup pooled trains that no longer exist (e.g., resetGame)
