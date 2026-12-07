@@ -11,6 +11,7 @@ import {
   buyRollingStockToInventoryAction,
   buyTrainsetAction,
   cancelPendingTransitionAction,
+  changeTrainJourneyAction,
   cheatAddCashAction,
   cheatAdvanceTimeAction,
   cheatRefillAllFuelAction,
@@ -54,9 +55,13 @@ import {
   getRecommendedGapekaPreset,
   getRouteCorridorViaInfo,
   getRouteDepartureTimeSlots,
+  getTrainJourneyPlans,
+  getRouteFinanceDay,
+  quoteTrainJourneyCompensation,
   getRouteTerminusIdleWindows,
   getScheduledStationDwellInfo,
   getStopPresetIds,
+  planGapekaYield,
   getTrainAssignedRouteIds,
   getTrainIdleWindowSummary,
   getTrainStationIdleWindows,
@@ -119,6 +124,153 @@ function setupActiveTrainGame(seed = 42): GameState {
 }
 
 describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
+  it('queues an on-line BLB at an available station and settles only interrupted passenger trips', () => {
+    let state = setupActiveTrainGame();
+    const [trainId] = Object.keys(state.trainsets);
+    const route = Object.values(state.routes)[0];
+    const original = state.trainsets[trainId];
+    const train = { ...original, status: 'running' as const, stablingLocation: 'on_track' as const };
+    const proposal = getTrainJourneyPlans(state, train).find((plan) => plan.journeyChange === 'blb')!;
+    const stationId = proposal.targetStationId;
+    const segmentIndex = route.stationIds.indexOf(stationId) - 1;
+    const destination = route.stationIds.at(-1)!;
+
+    state = {
+      ...state,
+      trainsets: { ...state.trainsets, [trainId]: {
+        ...train,
+        currentSegmentIndex: segmentIndex,
+        lastStationId: route.stationIds[segmentIndex],
+        currentSpeedKmh: 75,
+        segmentProgress: 0.999999,
+        passengersOnboard: { economy: 5, executive: 0, luxury: 0 },
+        passengerManifest: [
+          { originId: route.stationIds[0], destId: stationId, classKey: 'economy', count: 3, paidPerPax: 75_000, boardedAtSimSec: 0 },
+          { originId: route.stationIds[0], destId: destination, classKey: 'economy', count: 2, paidPerPax: 95_000, boardedAtSimSec: 0 },
+        ],
+      } },
+    };
+    expect(stationId).not.toBe(destination);
+    const quote = quoteTrainJourneyCompensation(state, state.trainsets[trainId], stationId, true);
+    expect(quote.totalPassengers).toBe(2);
+    const previouslyRefunded = quoteTrainJourneyCompensation(
+      state, { ...state.trainsets[trainId], delayCompTierPaid: 3, delayRefundPaidAtSimSec: 60 }, stationId, true,
+    );
+    expect(previouslyRefunded.ticketRefund).toBe(0);
+    expect(previouslyRefunded.totalCost).toBe(quote.busCost);
+    const queued = changeTrainJourneyAction(state, trainId, 'blb', stationId);
+    expect(queued.trainsets[trainId].lastStationId).not.toBe(stationId);
+    expect(queued.trainsets[trainId].pendingTransition?.journeyChange).toBe('blb');
+    expect(queued.cash).toBe(state.cash);
+
+    const stopped = tickSimulation(queued, 1, 1_700_000_000_500, false).state;
+    expect(stopped.trainsets[trainId]).toMatchObject({
+      lastStationId: stationId, routeId: null, status: 'parked', stablingLocation: 'station_platform',
+      manualStopAtStation: true, passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+    });
+    expect(stopped.routes[route.id].todayCompensationCost).toBe(quote.totalCost);
+    const after = tickSimulation(stopped, 1, 1_700_000_001_500, false).state;
+    expect(after.routes[route.id].todayCompensationCost).toBe(quote.totalCost);
+    expect(after.trainsets[trainId].lastStationId).toBe(stationId);
+  });
+
+  it('archives the actual revenue and direct costs of each route before daily counters reset', () => {
+    const state = setupActiveTrainGame();
+    const [routeId] = Object.keys(state.routes);
+    const route = {
+      ...state.routes[routeId],
+      todayRevenue: 500_000, todayFuelCost: 100_000, todayTrackAccessCost: 20_000,
+      todayMaintenanceCost: 30_000, todayCompensationCost: 40_000,
+    };
+    const before: GameState = {
+      ...state, simTimeSec: 86_399, lastDailySettlementDay: 1,
+      routes: { [routeId]: route }, trainsets: {},
+    };
+    const after = tickSimulation(before, 1, 1_700_000_000_500, false).state;
+    expect(after.routes[routeId].dailyFinance).toEqual([{ day: 1, revenue: 500_000, cost: 190_000 }]);
+    expect(getRouteFinanceDay(after.routes[routeId], 2)).toEqual({ day: 2, revenue: 0, cost: 0 });
+  });
+
+  it('keeps seconds of runtime delay when the simulation advances in small steps', () => {
+    const state = setupActiveTrainGame();
+    const [trainId] = Object.keys(state.trainsets);
+    const breakdownState: GameState = {
+      ...state,
+      trainsets: {
+        ...state.trainsets,
+        [trainId]: { ...state.trainsets[trainId], status: 'breakdown', delayMin: 0 },
+      },
+    };
+    let game = breakdownState;
+    for (let second = 0; second < 6; second++) {
+      game = tickSimulation(game, 1, 1_700_000_000_000 + second * 1000, false).state;
+    }
+    expect(game.trainsets[trainId].delayMin).toBeCloseTo(0.1);
+  });
+
+  it('reports the cause of a signal hold on the station board', () => {
+    const state = setupActiveTrainGame();
+    const [trainId] = Object.keys(state.trainsets);
+    const train = state.trainsets[trainId];
+    const delayed: GameState = {
+      ...state,
+      trainsets: {
+        ...state.trainsets,
+        [trainId]: { ...train, status: 'waiting_signal', signalHoldReason: 'hazard', delayMin: 4 },
+      },
+    };
+    const { liveEvents } = computeStationTimetable(delayed, train.lastStationId);
+    expect(liveEvents.find((event) => event.trainsetId === trainId)?.statusReason).toBe('Hambatan jalur');
+  });
+
+  it('reserves existing services and saves only the shifted timetable for a new relation', () => {
+    let state: GameState = { ...createNewGame(TEST_COMPANY, 1_700_000_000_000, 42), tutorialStep: 'done' };
+    const fares = getRecommendedFares(56);
+    state = createRouteAction(state, { name: 'KA Lama', fromId: 'PWK', toId: 'PDL', fares });
+    const [oldId] = Object.keys(state.routes);
+    const schedule = { firstDepartureMin: 360, returnDepartureMin: 485, tripsPerDay: 1, headwayMin: 240 };
+    state = updateRouteScheduleAction(state, oldId, schedule);
+    const oldRoute = state.routes[oldId];
+
+    state = createRouteAction(state, {
+      name: 'KA Baru', fromId: 'PDL', toId: 'PWK', fares, prioritizeExistingGapeka: true,
+    });
+    const newRoute = Object.values(state.routes).find((route) => route.id !== oldId)!;
+    expect(planGapekaYield(state, newRoute).shiftMin).toBe(0);
+    const proposal = planGapekaYield(state, newRoute, schedule);
+    expect(proposal.conflictingRoutes).toEqual(['KA Lama']);
+    expect(proposal.shiftMin).toBeGreaterThan(0);
+    expect(updateRouteScheduleAction(state, newRoute.id, schedule)).toBe(state);
+    expect(resyncFleetToGapekaScheduleAction(state, newRoute.id).routes[newRoute.id].schedule.configured).toBe(false);
+
+    state = updateRouteScheduleAction(state, newRoute.id, proposal.schedule);
+    expect(state.routes[oldId]).toBe(oldRoute);
+    expect(state.routes[newRoute.id].schedule.configured).toBe(true);
+    expect(getRouteDepartureTimeSlots(state, newRoute.id)[0]?.departureMin).toBe(proposal.schedule.firstDepartureMin);
+    expect(state.routes[newRoute.id].schedule.returnDepartureMin - state.routes[newRoute.id].schedule.firstDepartureMin)
+      .toBe(schedule.returnDepartureMin - schedule.firstDepartureMin);
+  });
+
+  it('treats opposing single-track reservations as continuous across midnight', () => {
+    let state: GameState = { ...createNewGame(TEST_COMPANY, 1_700_000_000_000, 2), tutorialStep: 'done' };
+    const fares = getRecommendedFares(56);
+    state = createRouteAction(state, { name: 'KA Malam', fromId: 'PWK', toId: 'PDL', fares });
+    const old = Object.values(state.routes)[0];
+    const oneWayMin = estimateRouteOneWayMinutes(old, state.stations);
+    const prevDep = 1440 - Math.floor(oneWayMin / 2);
+    state = updateRouteScheduleAction(state, old.id, {
+      firstDepartureMin: prevDep, returnDepartureMin: prevDep + oneWayMin + 90, tripsPerDay: 1, headwayMin: 240,
+    });
+    state = createRouteAction(state, { name: 'KA Dini Hari', fromId: 'PDL', toId: 'PWK', fares });
+    const next = Object.values(state.routes).find((route) => route.id !== old.id)!;
+    const proposed = planGapekaYield(state, next, {
+      firstDepartureMin: 0, returnDepartureMin: oneWayMin + 90, tripsPerDay: 1, headwayMin: 240,
+    });
+    expect(proposed.conflictingRoutes).toEqual(['KA Malam']);
+    expect(proposed.shiftMin).toBeGreaterThan(0);
+    expect(planGapekaYield(state, next, proposed.schedule).shiftMin).toBe(0);
+  });
+
   it('holds one live connection departure or keeps its slot without rewriting GAPEKA', () => {
     let game = setupActiveTrainGame();
     game = createRouteAction(game, {

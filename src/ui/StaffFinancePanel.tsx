@@ -19,10 +19,12 @@ import { getFinancialPolicy, getFinancialPolicyTrustMultiplier } from '../sim/op
 import {
   buildFinancialPerformanceSeries,
   computeNetworkFinancialAnalysis,
+  getRouteFinanceDay,
   type FinanceTimelineRange,
   type FinancialChartPoint,
   type RouteFinancialReport,
 } from '../sim/engine';
+import type { Route } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 
@@ -51,6 +53,7 @@ function FinancialPerformanceChart({
   onRangeChange,
   onMetricChange,
   deltaVsPrevPct,
+  routeName,
 }: {
   points: FinancialChartPoint[];
   range: FinanceTimelineRange;
@@ -58,6 +61,7 @@ function FinancialPerformanceChart({
   onRangeChange: (r: FinanceTimelineRange) => void;
   onMetricChange: (m: ChartMetricMode) => void;
   deltaVsPrevPct: number | null;
+  routeName?: string;
 }) {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const safeIdx =
@@ -110,7 +114,7 @@ function FinancialPerformanceChart({
   const zeroY = yFor(0);
 
   const ticks = [yMax, yMin + yRange * 0.5, yMin];
-  const barW = Math.max(5, Math.min(16, (plotW / Math.max(3, n)) * 0.24));
+  const barW = Math.max(1, Math.min(16, (plotW / Math.max(3, n)) * 0.24));
 
   const lineCoords = points
     .map((p, i) => {
@@ -132,6 +136,25 @@ function FinancialPerformanceChart({
   return (
     <div className="fin-chart-card">
       {/* Control Bar: Metric Switcher + Timeline Range */}
+      {routeName ? (
+        <div className="ops-section-heading">
+          <h3>Riwayat Keuangan / {routeName}</h3>
+          <span className="ops-meta">Biaya langsung</span>
+          <div className="fin-seg-group" role="group" aria-label="Riwayat relasi">
+            {([['7H', '7 hari'], ['30H', '30 hari'], ['ALL', 'Semua']] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={range === id}
+                className={`fin-seg-btn ${range === id ? 'active' : ''}`}
+                onClick={() => { setSelectedIdx(null); onRangeChange(id); }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
       <div className="fin-chart-toolbar">
         <div className="fin-seg-group" role="tablist" aria-label="Metrik grafik">
           {(
@@ -177,6 +200,8 @@ function FinancialPerformanceChart({
         </div>
       </div>
 
+      )}
+
       {/* Selected Point Executive Readout */}
       {activePoint && (
         <div className="fin-readout-bar mono">
@@ -196,9 +221,9 @@ function FinancialPerformanceChart({
               {formatSignedRupiah(activePoint.netProfit)}
             </strong>
           </span>
-          <span>
-            Kas <strong style={{ color: 'var(--cobalt)' }}>{formatRupiahCompact(activePoint.cash)}</strong>
-          </span>
+          {!routeName && (
+            <span>Kas <strong style={{ color: 'var(--cobalt)' }}>{formatRupiahCompact(activePoint.cash)}</strong></span>
+          )}
           {deltaVsPrevPct !== null && (
             <span
               className="fin-delta-pill"
@@ -331,6 +356,17 @@ function FinancialPerformanceChart({
                 style={{ cursor: 'pointer' }}
                 onClick={() => setSelectedIdx(i)}
                 onMouseEnter={() => setSelectedIdx(i)}
+                tabIndex={0}
+                role="button"
+                aria-pressed={isSel}
+                aria-label={p.label}
+                onFocus={() => setSelectedIdx(i)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setSelectedIdx(i);
+                  }
+                }}
               >
                 <rect
                   x={cx - Math.max(12, stepX / 2)}
@@ -370,9 +406,9 @@ function FinancialPerformanceChart({
       <div className="fin-chart-legend mono">
         {metric === 'pnl' ? (
           <>
-            <span><i style={{ background: '#137347' }} />Rev</span>
+            <span><i style={{ background: '#137347' }} />Revenue</span>
             <span><i style={{ background: '#c81e2b' }} />Cost</span>
-            <span><i style={{ background: '#005a9c' }} />Net</span>
+            <span><i style={{ background: '#005a9c' }} />Profit</span>
           </>
         ) : metric === 'cash' ? (
           <span><i style={{ background: '#005a9c' }} />Saldo Kas</span>
@@ -385,6 +421,33 @@ function FinancialPerformanceChart({
         <span style={{ marginLeft: 'auto', opacity: 0.75 }}>*Live</span>
       </div>
     </div>
+  );
+}
+
+function RouteFinanceHistory({ route, day }: { route: Route; day: number }) {
+  const [range, setRange] = useState<FinanceTimelineRange>('7H');
+  const days = range === '7H' ? 7 : range === '30H' ? 30 : Infinity;
+  const series = [...(route.dailyFinance ?? []).filter((point) => point.day > day - days), getRouteFinanceDay(route, day)];
+  const points: FinancialChartPoint[] = series.map((point) => ({
+    key: String(point.day),
+    label: `H${point.day}`,
+    revenue: point.revenue,
+    cost: point.cost,
+    netProfit: point.revenue - point.cost,
+    cash: 0,
+    marginPct: 0,
+    isLive: point.day === day,
+  }));
+  return (
+    <FinancialPerformanceChart
+      points={points}
+      range={range}
+      metric="pnl"
+      onRangeChange={setRange}
+      onMetricChange={() => {}}
+      deltaVsPrevPct={null}
+      routeName={route.name}
+    />
   );
 }
 
@@ -905,6 +968,12 @@ export function StaffFinancePanel() {
                               {r.lifetimePassengers.toLocaleString('id-ID')} pax · {r.distanceKm} km
                             </span>
                           </div>
+
+                          <RouteFinanceHistory
+                            key={r.routeId}
+                            route={game.routes[r.routeId]}
+                            day={game.lastDailySettlementDay}
+                          />
 
                           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                             <button

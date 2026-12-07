@@ -222,6 +222,8 @@ export interface TrainMaintenanceState {
   lastAlertKey?: string | null;
 }
 
+export type JourneyChangeKind = 'depot' | 'divert' | 'blb';
+
 export interface TrainPendingTransition {
   kind: 'reassign' | 'maintenance';
   /** 'auto' = stops gracefully upon reaching targetStationId; 'manual' = immediate switch */
@@ -230,6 +232,7 @@ export interface TrainPendingTransition {
   targetStationId: string;
   targetRouteId?: string | null;
   parking?: { facility: MaintenanceFacility; stationId: string };
+  journeyChange?: JourneyChangeKind;
   targetDirection?: 1 | -1;
   targetTripNo?: number;
   targetDepartureMin?: number;
@@ -354,7 +357,7 @@ export interface Trainset {
   /** Current diesel fuel remaining inside this locomotive's onboard tank (liters) */
   fuelLiters?: number;
   /** Signal hold reason when waiting at a station siding (single-track crossing, overtake, BLB block, or track hazard) */
-  signalHoldReason?: 'crossing' | 'overtake' | 'blb_block' | 'hazard';
+  signalHoldReason?: 'crossing' | 'overtake' | 'headway' | 'blb_block' | 'hazard' | 'rescue_priority';
   /** Display name of the opposing or faster train causing the signal hold */
   signalBlockedByTrain?: string;
   /** Segment ID currently causing the single-track / overtake signal hold */
@@ -379,6 +382,7 @@ export interface Trainset {
   claimedDepartureSimSec?: number;
   /** Scheduled route reassignment or depot maintenance queued to execute cleanly at targetStationId */
   pendingTransition?: TrainPendingTransition | null;
+  manualStopAtStation?: boolean;
   /** Cumulative active duty hours worked since last depot maintenance (accelerates mechanical fatigue) */
   activeDutyHours?: number;
   /** Sim timestamp (sec) when the trainset entered breakdown (tracks prolonged unaddressed outage) */
@@ -407,6 +411,7 @@ export interface Trainset {
   blbPendingPaxResolution?: boolean;
   /** Highest delay compensation tier already paid on current trip (0=none, 1=snack 2-6h, 2=meal 6-12h, 3=full refund >12h) */
   delayCompTierPaid?: 0 | 1 | 2 | 3;
+  delayRefundPaidAtSimSec?: number;
   /** Accumulated daily shunting / cleaning / turnaround rest minutes (target >= 180 min / 3 hours per day) */
   dailyRestMin?: number;
   /** Coach interior cleanliness & comfort readiness (0..100, degrades when dailyRestMin < 180) */
@@ -477,6 +482,8 @@ export interface Route {
   psoContractId: string | null;
   /** Sim timestamp when this route was created (used to sort newest-first in UI) */
   createdAtSimSec?: number;
+  /** Reserve existing services when publishing the first GAPEKA. */
+  prioritizeExistingGapeka?: boolean;
   totalRevenue: number;
   totalPassengers: number;
   lastLoadFactorPct?: number;
@@ -490,6 +497,15 @@ export interface Route {
   todayFuelCost?: number;
   todayMaintenanceCost?: number;
   todayPassengers?: number;
+  todayCompensationCost?: number;
+  totalCompensationCost?: number;
+  dailyFinance?: RouteFinanceDay[];
+}
+
+export interface RouteFinanceDay {
+  day: number;
+  revenue: number;
+  cost: number;
 }
 
 export interface FuelState {

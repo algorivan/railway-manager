@@ -102,6 +102,7 @@ import type {
   FloatingMapEvent,
   GameState,
   LiveryStyle,
+  JourneyChangeKind,
   LocoRepairJob,
   MaintenanceFacility,
   MaintenanceKind,
@@ -120,6 +121,7 @@ import type {
   TrackSegment,
   TrainDispatchMode,
   TrainMotionPhase,
+  TrainPendingTransition,
   TrainStablingLocation,
   Trainset,
 } from './types';
@@ -297,6 +299,10 @@ function intervalsOverlapCyclic24h(
   return false;
 }
 
+export function requiresInitialGapeka(route: Route): boolean {
+  return Boolean(route.prioritizeExistingGapeka && !route.schedule?.configured);
+}
+
 /**
  * Evaluates whether a candidate route can be added to a trainset's multi-route roster
  * (using the trainset's idle window at a shared endpoint station without schedule overlap).
@@ -308,7 +314,7 @@ export function evaluateTrainMultiRouteAssignment(
 ): MultiRouteCompatibilityResult {
   const ts = state.trainsets[trainsetId];
   const cand = state.routes[candidateRouteId];
-  if (!ts || !cand) {
+  if (!ts || !cand || requiresInitialGapeka(cand)) {
     return {
       compatible: false,
       partialSlotFit: false,
@@ -316,7 +322,7 @@ export function evaluateTrainMultiRouteAssignment(
       conflictingTripNos: [],
       canAdaptFrequency: false,
       sharedStationId: null,
-      reason: 'Armada atau relasi tidak ditemukan.',
+      reason: ts && cand ? 'Simpan GAPEKA relasi sebelum menugaskan armada.' : 'Armada atau relasi tidak ditemukan.',
       candidateWindowSummary: '—',
     };
   }
@@ -1732,6 +1738,7 @@ export interface GapekaCrossingPoint {
   returnTripNo: number;
   /** Optional opposing route name when crossing occurs with another active route sharing this corridor */
   otherRouteName?: string;
+  otherRouteId?: string;
 }
 
 export interface GapekaOvertakePoint {
@@ -1742,6 +1749,7 @@ export interface GapekaOvertakePoint {
   fastRouteName: string;
   slowRouteName: string;
   tripNo: number;
+  otherRouteId?: string;
 }
 
 export interface GapekaTrackInterval {
@@ -1944,6 +1952,122 @@ export function computeScheduleBlocks(
     }
   }
   return blocks;
+}
+
+const GAPEKA_DAY_MIN = 1440;
+const GAPEKA_YIELD_STEP_MIN = 15;
+const GAPEKA_CLEARANCE_MIN = 2;
+
+interface GapekaReservation {
+  fromId: string;
+  start: number;
+  end: number;
+  followMin: number;
+}
+
+export function planGapekaYield(
+  state: GameState,
+  route: Route,
+  schedule = route.schedule,
+  stopIds?: string[]
+): { shiftMin: number | null; schedule: RouteSchedule; conflictingRoutes: string[] } {
+  const assigned = new Set(Object.values(state.trainsets).flatMap(getTrainAssignedRouteIds));
+  const sharedSegments = new Set(route.segmentIds);
+  const protectedServices = Object.values(state.routes).filter((service) =>
+    service.id !== route.id && service.active &&
+    (service.schedule?.configured || assigned.has(service.id)) &&
+    service.segmentIds.some((id) => sharedSegments.has(id))
+  );
+  if (!protectedServices.length) return { shiftMin: 0, schedule, conflictingRoutes: [] };
+
+  const reservations = (service: Route, stops?: string[]) => {
+    const blocks = computeScheduleBlocks(service, state.stations, stops);
+    const runMin = estimateRouteOneWayMinutes(service, state.stations, stops);
+    const totalKm = Math.max(1, service.totalDistanceKm);
+    const bySegment = new Map<string, GapekaReservation[]>();
+    let passedKm = 0;
+
+    service.segmentIds.forEach((id, i) => {
+      const segment = state.segments[id];
+      const start = (passedKm / totalKm) * runMin;
+      passedKm += segment?.distanceKm ?? 20;
+      if (!segment || !sharedSegments.has(id)) return;
+      const end = (passedKm / totalKm) * runMin;
+      const followMin = Math.max(GAPEKA_CLEARANCE_MIN, (end - start) * (segment.isDoubleTrack ? 0.12 : 0.28));
+      const windows = bySegment.get(id) ?? [];
+      for (const block of blocks) {
+        windows.push(
+          { fromId: service.stationIds[i], start: block.outboundStartMin + start, end: block.outboundStartMin + end, followMin },
+          { fromId: service.stationIds[i + 1], start: block.returnStartMin + runMin - end, end: block.returnStartMin + runMin - start, followMin }
+        );
+      }
+      bySegment.set(id, windows);
+    });
+    return bySegment;
+  };
+
+  const proposed = reservations({ ...route, schedule }, stopIds);
+  const offsets = GAPEKA_DAY_MIN / GAPEKA_YIELD_STEP_MIN;
+  const blocked = new Int32Array(offsets + 1);
+  const conflictingRoutes = new Set<string>();
+  for (const oldRoute of protectedServices) {
+    for (const [segmentId, oldWindows] of reservations(oldRoute)) {
+      const segment = state.segments[segmentId];
+      for (const current of proposed.get(segmentId) ?? []) {
+        for (const old of oldWindows) {
+          const sameDirection = current.fromId === old.fromId;
+          if (!sameDirection && segment.isDoubleTrack) continue;
+
+          // Outside this interval the new train either clears the block before the old
+          // service or follows it with enough clearance and without passing it on track.
+          const latestBefore = sameDirection
+            ? Math.min(old.start - current.start - current.followMin, old.end - current.end - GAPEKA_CLEARANCE_MIN)
+            : old.start - current.end - GAPEKA_CLEARANCE_MIN;
+          const earliestAfter = sameDirection
+            ? Math.max(old.start - current.start + old.followMin, old.end - current.end + GAPEKA_CLEARANCE_MIN)
+            : old.end - current.start + GAPEKA_CLEARANCE_MIN;
+
+          const firstDay = Math.ceil(-earliestAfter / GAPEKA_DAY_MIN);
+          const lastDay = Math.floor((GAPEKA_DAY_MIN - latestBefore) / GAPEKA_DAY_MIN);
+          for (let day = firstDay; day <= lastDay; day++) {
+            const dayOffset = day * GAPEKA_DAY_MIN;
+            const first = Math.max(0, Math.floor((latestBefore + dayOffset) / GAPEKA_YIELD_STEP_MIN) + 1);
+            const last = Math.min(offsets - 1, Math.ceil((earliestAfter + dayOffset) / GAPEKA_YIELD_STEP_MIN) - 1);
+            if (first > last) continue;
+            blocked[first]++;
+            blocked[last + 1]--;
+            if (first === 0) conflictingRoutes.add(oldRoute.name);
+          }
+        }
+      }
+    }
+  }
+
+  let active = 0;
+  for (let i = 0; i < offsets; i++) {
+    active += blocked[i];
+    if (active > 0) continue;
+    const shiftMin = i * GAPEKA_YIELD_STEP_MIN;
+    if (!shiftMin) return { shiftMin, schedule, conflictingRoutes: [] };
+    const sameDayShift = shiftMin - Math.floor((schedule.firstDepartureMin + shiftMin) / GAPEKA_DAY_MIN) * GAPEKA_DAY_MIN;
+    const shiftBlock = <T extends { outboundStartMin: number; returnStartMin: number }>(block: T): T => ({
+      ...block,
+      outboundStartMin: block.outboundStartMin + sameDayShift,
+      returnStartMin: block.returnStartMin + sameDayShift,
+    });
+    return {
+      shiftMin,
+      schedule: {
+        ...schedule,
+        firstDepartureMin: schedule.firstDepartureMin + sameDayShift,
+        returnDepartureMin: schedule.returnDepartureMin + sameDayShift,
+        customTripBlocks: schedule.customTripBlocks?.map(shiftBlock),
+        extraIdleSlots: schedule.extraIdleSlots?.map(shiftBlock),
+      },
+      conflictingRoutes: Array.from(conflictingRoutes),
+    };
+  }
+  return { shiftMin: null, schedule, conflictingRoutes: Array.from(conflictingRoutes) };
 }
 
 /**
@@ -2169,6 +2293,7 @@ export function evaluateRouteGapeka(
                   outboundTripNo: tripNo,
                   returnTripNo: otB.tripNo,
                   otherRouteName: otherRoute.name,
+                  otherRouteId: otherRoute.id,
                 });
               }
             } else if (
@@ -2190,6 +2315,7 @@ export function evaluateRouteGapeka(
                   fastRouteName: iAmFaster ? route.name : otherRoute.name,
                   slowRouteName: iAmFaster ? otherRoute.name : route.name,
                   tripNo,
+                  otherRouteId: otherRoute.id,
                 });
               }
             }
@@ -2525,11 +2651,15 @@ export function getScheduledStationDwellInfo(
   const segAfter = idx < route.segmentIds.length ? route.segmentIds[idx] : null;
   const adjacentSegs = new Set([segBefore, segAfter].filter(Boolean) as string[]);
 
+  // Cross-route estimates are advisory for services with planned priority slots.
+  // Actual block occupancy still controls signals when trains run off their plan.
+  const usesDynamicDwell = (otherRouteId?: string) =>
+    !otherRouteId || (!route.prioritizeExistingGapeka && !state.routes[otherRouteId]?.prioritizeExistingGapeka);
   const hasCrossingHere = analysis.crossings.some(
-    (c) => c.isSingleTrack && adjacentSegs.has(c.segmentId)
+    (c) => c.isSingleTrack && adjacentSegs.has(c.segmentId) && usesDynamicDwell(c.otherRouteId)
   );
   const hasOvertakeHere = analysis.overtakes.some(
-    (ov) => ov.slowRouteName === route.name && adjacentSegs.has(ov.segmentId)
+    (ov) => ov.slowRouteName === route.name && adjacentSegs.has(ov.segmentId) && usesDynamicDwell(ov.otherRouteId)
   );
 
   const crossingExtraMin = hasCrossingHere ? 6 : 0;
@@ -3316,6 +3446,19 @@ export interface StationScheduledEvent {
 const STATION_DELAY_THRESHOLD_MIN = 3;
 const STATION_FUEL_CANCEL_THRESHOLD_MIN = 60;
 
+const SIGNAL_HOLD_LABELS: Record<NonNullable<Trainset['signalHoldReason']>, string> = {
+  crossing: 'Tunggu persilangan',
+  overtake: 'Tunggu penyusulan',
+  headway: 'Tunggu jarak aman',
+  blb_block: 'Antrean BLB',
+  hazard: 'Hambatan jalur',
+  rescue_priority: 'Prioritas Kereta Penolong',
+};
+
+export function getSignalHoldLabel(reason: Trainset['signalHoldReason']): string {
+  return reason ? SIGNAL_HOLD_LABELS[reason] : 'Tunggu sinyal';
+}
+
 function evaluateTrainLiveScheduleStatus(train: Trainset): {
   scheduleStatus: StationScheduleStatus;
   delayMin: number;
@@ -3349,7 +3492,7 @@ function evaluateTrainLiveScheduleStatus(train: Trainset): {
     return {
       scheduleStatus: 'delay',
       delayMin: Math.max(1, rawDelay),
-      statusReason: train.signalHoldReason === 'crossing' ? 'Tunggu silang' : 'Tunggu susul',
+      statusReason: getSignalHoldLabel(train.signalHoldReason),
     };
   }
   if (rawDelay >= STATION_DELAY_THRESHOLD_MIN) {
@@ -5293,7 +5436,7 @@ export function tickSimulation(
       finance.todayFuelSpend +
       closingStaff +
       finance.todayTrackAccessCost +
-      finance.todayMaintenanceCost;
+      finance.todayMaintenanceCost + (finance.todayCompensationCost ?? 0);
     const closingNet = closingRevenue - closingCost;
 
     finance.dailyHistory.push({
@@ -5338,7 +5481,12 @@ export function tickSimulation(
     finance.todayMaintenanceCost = 0;
     finance.todayCompensationCost = 0;
     for (const r of Object.values(routes)) {
+      const firstServiceDay = Math.floor((r.createdAtSimSec ?? 0) / 86400) + 1;
+      if (lastDailySettlementDay >= firstServiceDay) {
+        r.dailyFinance = [...(r.dailyFinance ?? []), getRouteFinanceDay(r, lastDailySettlementDay)].slice(-90);
+      }
       r.todayRevenue = 0;
+      r.todayCompensationCost = 0;
       r.todayTrackAccessCost = 0;
       r.todayFuelCost = 0;
       r.todayMaintenanceCost = 0;
@@ -5556,7 +5704,7 @@ export function tickSimulation(
     fromStId: string,
     toStId: string,
     myPriority: number
-  ): { reason: 'crossing' | 'overtake' | 'blb_block' | 'hazard'; blockedBy: string } | null => {
+  ): { reason: NonNullable<Trainset['signalHoldReason']>; blockedBy: string } | null => {
     const seg = prevState.segments[segId];
     if (!seg) return null;
     const selfTrain = trainsets[selfId];
@@ -5571,7 +5719,7 @@ export function tickSimulation(
       const nextSegId = ru.pathSegmentIds[ru.currentPathIndex + 1];
       if (curSegId === segId || nextSegId === segId) {
         return {
-          reason: 'overtake',
+          reason: 'rescue_priority',
           blockedBy: `${ru.code} (Prioritas Utama)`,
         };
       }
@@ -5642,7 +5790,7 @@ export function tickSimulation(
         other.segmentProgress < sameDirClearance
       ) {
         return {
-          reason: otherPriority > myPriority + 4 ? 'overtake' : 'crossing',
+          reason: 'headway',
           blockedBy: other.name,
         };
       }
@@ -5809,7 +5957,7 @@ export function tickSimulation(
     }
 
     if (train.status === 'parked') {
-      if (train.stablingLocation === 'balai_yasa') continue;
+      if (train.stablingLocation === 'balai_yasa' || train.manualStopAtStation) continue;
       const parkedSt = prevState.stations[train.lastStationId];
       if (stationSupportsDepotStabling(parkedSt)) {
         train.stablingLocation = 'depot';
@@ -5841,8 +5989,10 @@ export function tickSimulation(
       );
       if (delayStep.nextTier > (train.delayCompTierPaid ?? 0) && delayStep.cost > 0) {
         train.delayCompTierPaid = delayStep.nextTier;
+        if (delayStep.nextTier === 3) train.delayRefundPaidAtSimSec = nextSimSec;
         cash -= delayStep.cost;
         finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + delayStep.cost;
+        recordRouteCompensation(tRoute, delayStep.cost);
         newsLog = addNews(
           newsLog,
           nextSimSec,
@@ -5859,7 +6009,7 @@ export function tickSimulation(
       train.breakdownSinceSimSec = startedAt;
       const prevBrokenHours = Math.max(0, (prevSimSec - startedAt) / 3600);
       const nextBrokenHours = Math.max(0, (nextSimSec - startedAt) / 3600);
-      train.delayMin = Number(((train.delayMin ?? 0) + dtSimSec / 60).toFixed(1));
+      train.delayMin = (train.delayMin ?? 0) + dtSimSec / 60;
       const rescueActive = Boolean(
         train.assignedRescueUnitId && rescueUnits[train.assignedRescueUnitId]?.status !== 'standby'
       );
@@ -5927,6 +6077,7 @@ export function tickSimulation(
       if (currentMove.fromStId === originId) {
         train.tripDepartureSimSec = nextSimSec;
         train.delayCompTierPaid = 0;
+        train.delayRefundPaidAtSimSec = undefined;
       }
       train.status = 'running';
       train.segmentProgress = 0;
@@ -5942,7 +6093,7 @@ export function tickSimulation(
     const enterSignalHold = (
       segId: string,
       stationId: string,
-      hold: { reason: 'crossing' | 'overtake' | 'blb_block' | 'hazard'; blockedBy: string }
+      hold: { reason: NonNullable<Trainset['signalHoldReason']>; blockedBy: string }
     ) => {
       const wasAlreadyHolding =
         train.status === 'waiting_signal' &&
@@ -5962,18 +6113,8 @@ export function tickSimulation(
         newsLog = addNews(
           newsLog,
           nextSimSec,
-          hold.reason === 'hazard'
-            ? `Hambatan Jalur di ${segName}: ${train.name} Tertahan`
-            : hold.reason === 'blb_block'
-              ? `Antrean BLB di ${st?.code ?? stationId}: ${train.name} Tertahan`
-              : hold.reason === 'crossing'
-                ? `Persilangan di ${st?.code ?? stationId}: ${train.name} Menepi`
-                : `Penyusulan di ${st?.code ?? stationId}: ${train.name} di Peron Samping`,
-          hold.reason === 'hazard' || hold.reason === 'blb_block'
-            ? `${train.name} tertahan sinyal aman di ${st?.name ?? stationId} akibat ${hold.blockedBy}.`
-            : hold.reason === 'crossing'
-              ? `${train.name} menunggu di peron samping ${st?.name ?? stationId} karena jalur tunggal ${segName} dipakai ${hold.blockedBy}.`
-              : `${train.name} berhenti di peron samping ${st?.name ?? stationId} memberi jalan peron utama untuk ${hold.blockedBy}.`,
+          `${getSignalHoldLabel(hold.reason)} / ${train.name} di ${st?.code ?? stationId}`,
+          `${train.name} tertahan sinyal di ${st?.name ?? stationId} pada lintas ${segName} / ${hold.blockedBy}.`,
           'info'
         );
         if (emitVisualEvents && st) {
@@ -5981,7 +6122,7 @@ export function tickSimulation(
             id: `evt_sig_${train.id}_${Math.floor(nextSimSec)}`,
             lat: st.lat,
             lng: st.lng,
-            text: hold.reason === 'crossing' ? '⊗ SILANG' : '≫ SUSUL',
+            text: getSignalHoldLabel(hold.reason),
             kind: 'boarding',
             createdAtMs: nowRealMs,
           });
@@ -6062,7 +6203,7 @@ export function tickSimulation(
           if (emitVisualEvents) cues.push('whistle');
         }
       } else {
-        train.delayMin = Number(((train.delayMin ?? 0) + dtSimSec / 60).toFixed(1));
+        train.delayMin = (train.delayMin ?? 0) + dtSimSec / 60;
       }
       continue;
     }
@@ -6085,7 +6226,7 @@ export function tickSimulation(
         train.signalHoldReason = sigHold.reason;
         train.signalBlockedByTrain = sigHold.blockedBy;
         train.signalBlockedSegId = currentSegId;
-        train.delayMin = Number(((train.delayMin ?? 0) + dtSimSec / 60).toFixed(1));
+        train.delayMin = (train.delayMin ?? 0) + dtSimSec / 60;
         // Gentle OTP penalty when held by single-track crossing or overtake (incentivizes Double Track / GAPEKA!)
         otpPercent = Math.max(40, Number((otpPercent - (dtSimSec / 60) * 0.025).toFixed(2)));
         continue;
@@ -6392,7 +6533,7 @@ export function tickSimulation(
             : Math.min(oMetrics.maxSpeedKmh, trackSpeed) * singleTrackFactor * crewSpeedFactor;
         if (oSpd < targetSpeedKmh) {
           targetSpeedKmh = Math.max(8, oSpd * 0.96);
-          train.delayMin = Number(((train.delayMin ?? 0) + (dtSimSec / 60) * 0.25).toFixed(1));
+          train.delayMin = (train.delayMin ?? 0) + (dtSimSec / 60) * 0.25;
         }
       }
     }
@@ -6617,6 +6758,7 @@ export function tickSimulation(
       if (comp.totalCost > 0) {
         cash -= comp.totalCost;
         finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + comp.totalCost;
+        recordRouteCompensation(route, comp.totalCost);
       }
       train.passengerManifest = [];
       train.passengersOnboard = { economy: 0, executive: 0, luxury: 0 };
@@ -6793,7 +6935,27 @@ export function tickSimulation(
             (!targetOnCurrentRoute && (atEndForward || atEndBackward)))
       );
       if (pt && reachedPlannedTarget) {
-        if (pt.kind === 'maintenance') {
+        if (pt.journeyChange) {
+          const result = applyJourneyChangeAtStation(
+            { ...prevState, simTimeSec: nextSimSec, routes, trainsets }, train, pt
+          );
+          if (result) {
+            Object.assign(train, result.train);
+            if (atEndForward || atEndBackward) {
+              train.tripsCompleted += 1;
+              totalTripsCompleted += 1;
+              train.maintenance.tripsSinceDailyCheck += 1;
+            }
+            cash -= result.compensation;
+            finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + result.compensation;
+            recordRouteCompensation(route, result.compensation);
+            newsLog = addNews(newsLog, nextSimSec, result.title, result.detail, 'info');
+            continue;
+          }
+          train.pendingTransition = null;
+          newsLog = addNews(newsLog, nextSimSec, 'Perubahan perjalanan dibatalkan',
+            `Stasiun atau relasi tujuan ${train.name} sudah tidak tersedia.`, 'warn');
+        } else if (pt.kind === 'maintenance') {
           if (tryEnterMaintenanceBay(train, route, pt.maintenanceKind)) {
             continue;
           }
@@ -8276,6 +8438,7 @@ export function createRouteAction(
     viaId?: string;
     fares: RouteFares;
     idleTrainId?: string;
+    prioritizeExistingGapeka?: boolean;
   }
 ): GameState {
   const path = findPathViaStation(state, payload.fromId, payload.viaId, payload.toId);
@@ -8300,6 +8463,7 @@ export function createRouteAction(
     active: true,
     psoContractId: null,
     createdAtSimSec: state.simTimeSec,
+    prioritizeExistingGapeka: payload.prioritizeExistingGapeka && state.tutorialStep !== 3,
     totalRevenue: 0,
     totalPassengers: 0,
   };
@@ -8331,7 +8495,9 @@ export function createRouteAction(
         : createDefaultSchedule(path.distanceKm);
   const route: Route = {
     ...baseRoute,
-    schedule: defaultSched,
+    schedule: baseRoute.prioritizeExistingGapeka && !idleFit
+      ? planGapekaYield(state, baseRoute, defaultSched).schedule
+      : defaultSched,
   };
   return {
     ...state,
@@ -8356,6 +8522,10 @@ export function updateRouteScheduleAction(
   const route = state.routes[routeId];
   if (!route) return state;
   const nextStops = getRouteStopStationIds(route, stopStationIds);
+  if (requiresInitialGapeka(route) &&
+      planGapekaYield(state, route, schedule, nextStops).shiftMin !== 0) {
+    return state;
+  }
   const oneWayMin = estimateRouteOneWayMinutes(route, state.stations, nextStops);
   const turnaroundMin = Math.max(
     15,
@@ -8453,6 +8623,7 @@ export function updateRouteScheduleAction(
   const schedRefund = schedChanged
     ? computeRoutePolicyRefund(state, routeId, 'schedule_change')
     : { affectedPassengers: 0, refundCost: 0, repDelta: 0, refundPct: 100 };
+  recordRouteCompensation(updatedRoute, schedRefund.refundCost);
 
   return {
     ...state,
@@ -8601,6 +8772,194 @@ function parkTrainAtFacility(train: Trainset, parking: NonNullable<NonNullable<T
   };
 }
 
+function recordRouteCompensation(route: Route | null | undefined, cost: number) {
+  if (!route || cost <= 0) return;
+  route.todayCompensationCost = (route.todayCompensationCost ?? 0) + cost;
+  route.totalCompensationCost = (route.totalCompensationCost ?? 0) + cost;
+}
+
+export function getRouteFinanceDay(route: Route, day: number) {
+  return {
+    day,
+    revenue: Math.round(route.todayRevenue ?? 0),
+    cost: Math.round((route.todayFuelCost ?? 0) + (route.todayTrackAccessCost ?? 0) +
+      (route.todayMaintenanceCost ?? 0) + (route.todayCompensationCost ?? 0)),
+  };
+}
+
+export function getTrainJourneyPlans(state: GameState, train: Trainset) {
+  const current = train.routeId ? state.routes[train.routeId] : undefined;
+  if (!current || train.pendingTransition ||
+      !['running', 'boarding', 'waiting_signal', 'waiting_schedule', 'turnaround'].includes(train.status)) return [];
+  const moving = train.status === 'running';
+  const index = moving
+    ? train.currentSegmentIndex + (train.direction === 1 ? 1 : 0)
+    : current.stationIds.indexOf(train.lastStationId);
+  if (index < 0) return [];
+  const remaining = (train.direction === 1
+    ? current.stationIds.slice(index)
+    : current.stationIds.slice(0, index + 1).reverse()).filter((id) => state.stations[id]?.unlocked);
+  if (!remaining.length) return [];
+
+  const plans: TrainPendingTransition[] = [];
+  const depot = getTrainParkingPlan(state, train, 'depot');
+  if (depot) {
+    plans.push({
+      kind: 'reassign', mode: 'auto', journeyChange: 'depot',
+      targetStationId: depot.afterStationId ?? train.lastStationId,
+      parking: { facility: depot.facility, stationId: depot.stationId },
+      summary: `Kembali ke ${depot.name}`,
+    });
+  }
+
+  for (const route of Object.values(state.routes)) {
+    if (!route.active || requiresInitialGapeka(route) || !route.segmentIds.length) continue;
+    const forward = route.stationIds[0];
+    const backward = route.stationIds.at(-1);
+    const stationId = remaining.find((id) => {
+      if (id !== forward && id !== backward) return false;
+      return route.id !== current.id || (id === forward ? 1 : -1) !== train.direction;
+    });
+    if (!stationId) continue;
+    plans.push({
+      kind: 'reassign', mode: 'auto', journeyChange: 'divert',
+      targetStationId: stationId, targetRouteId: route.id,
+      targetDirection: stationId === forward ? 1 : -1,
+      summary: route.id === current.id ? `Balik arah / ${route.name}` : `Alihkan ke ${route.name}`,
+    });
+  }
+
+  const stopStationId = remaining.find((id) => findAvailablePlatformTrack(state.stations[id], state.trainsets, train.id) !== null);
+  if (stopStationId) {
+    plans.push({
+      kind: 'reassign', mode: 'auto', journeyChange: 'blb',
+      targetStationId: stopStationId,
+      summary: 'Berhenti Luar Biasa',
+    });
+  }
+  return plans;
+}
+
+export function quoteTrainJourneyCompensation(state: GameState, train: Trainset, stationId: string, preview = false) {
+  const route = train.routeId ? state.routes[train.routeId] : undefined;
+  const manifest = train.passengerManifest ?? [];
+  const delivered = new Set([stationId]);
+  if (preview && route) {
+    const current = route.stationIds.indexOf(train.lastStationId);
+    const target = route.stationIds.indexOf(stationId);
+    if (current >= 0 && target >= 0) {
+      for (const id of route.stationIds.slice(Math.min(current, target), Math.max(current, target) + 1)) {
+        if (getRouteStopStationIds(route).includes(id)) delivered.add(id);
+      }
+    }
+  }
+  const terminus = route?.stationIds[train.direction === 1 ? route.stationIds.length - 1 : 0];
+  const fallback = !manifest.length && terminus !== stationId ? train.passengersOnboard : undefined;
+  const interrupted = manifest.filter((group) => !delivered.has(group.destId));
+  const quote = computeMidTrackBlbCompensation(interrupted, getFinancialPolicy(state), fallback, route?.fares);
+  if (train.delayCompTierPaid !== 3) return quote;
+
+  const paidAt = train.delayRefundPaidAtSimSec ?? Infinity;
+  const ticketRefund = interrupted
+    .filter((group) => group.boardedAtSimSec > paidAt)
+    .reduce((sum, group) => sum + group.count * group.paidPerPax, 0);
+  return { ...quote, ticketRefund, totalCost: ticketRefund + quote.busCost };
+}
+
+function applyJourneyChangeAtStation(state: GameState, train: Trainset, plan: TrainPendingTransition) {
+  const station = state.stations[plan.targetStationId];
+  if (!station || train.lastStationId !== station.id) return null;
+  const route = plan.targetRouteId ? state.routes[plan.targetRouteId] : undefined;
+  const direction = plan.targetDirection ?? 1;
+  if (plan.journeyChange === 'divert' && (!route?.active || requiresInitialGapeka(route) ||
+      station.id !== route.stationIds[direction === 1 ? 0 : route.stationIds.length - 1])) return null;
+
+  const compensation = quoteTrainJourneyCompensation(state, train, station.id).totalCost;
+  const next = parkTrainAtFacility(train, plan.parking ?? { facility: 'depot', stationId: station.id });
+  next.manualStopAtStation = plan.journeyChange === 'blb' || undefined;
+  next.segmentProgress = 0;
+  next.delayMin = 0;
+  next.signalHoldReason = undefined;
+  next.signalBlockedByTrain = undefined;
+  next.signalBlockedSegId = undefined;
+  next.connectionDecision = undefined;
+  if (!plan.parking) next.stablingLocation = 'station_platform';
+  if (plan.journeyChange === 'blb') {
+    const platform = findAvailablePlatformTrack(station, state.trainsets, train.id);
+    if (platform === null) return null;
+    next.assignedPlatformTrack = platform;
+  }
+  if (route) {
+    const roster = route.id === train.routeId ? getTrainAssignedRouteIds(train) : [route.id];
+    const picked = pickNextRosteredDeparture(
+      { [route.id]: route }, { ...next, routeId: route.id, assignedRouteIds: roster, dispatchMode: 'auto_pool' },
+      station.id, state.simTimeSec, state.trainsets, state.stations
+    );
+    if (!picked) return null;
+    const { slot, slotId } = picked;
+    Object.assign(next, {
+      routeId: route.id,
+      assignedRouteIds: roster,
+      direction,
+      currentSegmentIndex: direction === 1 ? 0 : route.segmentIds.length - 1,
+      status: 'waiting_schedule',
+      dispatchMode: 'auto_pool',
+      timerSimSec: slot.waitSimSec,
+      currentTripNo: slot.tripNo,
+      scheduledDepartureMin: slot.departureMin,
+      assignedSlotId: slotId,
+      claimedDepartureSimSec: state.simTimeSec + slot.waitSimSec,
+    } satisfies Partial<Trainset>);
+  }
+  return {
+    train: next, compensation,
+    title: `${plan.summary} / ${train.name}`,
+    detail: `${station.name} / Kompensasi Rp ${compensation.toLocaleString('id-ID')}`,
+  };
+}
+
+export function changeTrainJourneyAction(
+  state: GameState,
+  trainId: string,
+  kind: JourneyChangeKind,
+  targetStationId: string,
+  targetRouteId?: string
+): GameState {
+  const train = state.trainsets[trainId];
+  const plan = train && getTrainJourneyPlans(state, train).find((candidate) =>
+    candidate.journeyChange === kind && candidate.targetStationId === targetStationId &&
+    candidate.targetRouteId === targetRouteId
+  );
+  if (!plan) return state;
+  if (train.status === 'running' || train.lastStationId !== plan.targetStationId) {
+    return {
+      ...state,
+      trainsets: { ...state.trainsets, [trainId]: { ...train, pendingTransition: plan } },
+    };
+  }
+  const result = applyJourneyChangeAtStation(state, train, plan);
+  if (!result) return state;
+  const route = train.routeId ? state.routes[train.routeId] : null;
+  return {
+    ...state,
+    cash: state.cash - result.compensation,
+    finance: {
+      ...state.finance,
+      todayCompensationCost: (state.finance.todayCompensationCost ?? 0) + result.compensation,
+    },
+    routes: route ? {
+      ...state.routes,
+      [route.id]: {
+        ...route,
+        todayCompensationCost: (route.todayCompensationCost ?? 0) + result.compensation,
+        totalCompensationCost: (route.totalCompensationCost ?? 0) + result.compensation,
+      },
+    } : state.routes,
+    trainsets: { ...state.trainsets, [trainId]: result.train },
+    newsLog: addNews(state.newsLog, state.simTimeSec, result.title, result.detail, 'info'),
+  };
+}
+
 export function parkTrainsetForMaintenanceAction(
   state: GameState,
   trainsetId: string,
@@ -8639,7 +8998,7 @@ export function assignTrainsetToRouteAction(
   dispatchImmediately = false
 ): GameState {
   const ts = state.trainsets[trainsetId];
-  if (!ts) return state;
+  if (!ts || ts.pendingTransition?.journeyChange) return state;
 
   const isActiveOnLine =
     ts.routeId !== null &&
@@ -8697,7 +9056,7 @@ export function assignTrainsetToRouteAction(
   }
 
   const route = state.routes[routeId];
-  if (!route) return state;
+  if (!route || requiresInitialGapeka(route)) return state;
 
   let nextTutorial = state.tutorialStep;
   if (state.tutorialStep === 6) nextTutorial = 7;
@@ -8878,6 +9237,7 @@ export function assignTrainsetToRouteAction(
         tripDepartureSimSec: undefined,
         currentTripNo: chosenTripNo,
         delayMin: 0,
+        manualStopAtStation: undefined,
         stablingLocation: startsInDepot ? 'depot' : 'station_platform',
         assignedPlatformTrack: initialTrack,
       },
@@ -8923,7 +9283,7 @@ export function executePendingTransitionNowAction(
   if (pt.kind === 'maintenance') {
     return sendToMaintenanceAction(state, trainsetId, 'manual', undefined, pt.maintenanceKind);
   }
-  if (pt.parking) return state;
+  if (pt.parking || pt.journeyChange) return state;
   return assignTrainsetToRouteAction(
     state,
     trainsetId,
@@ -8976,6 +9336,7 @@ export function resyncFleetToGapekaScheduleAction(
       : []
     : Object.values(state.routes);
   for (const r of routeList) {
+    if (requiresInitialGapeka(r)) continue;
     const oneWayMin = estimateRouteOneWayMinutes(r, state.stations);
     const activeCountOnRoute = Object.values(state.trainsets).filter(
       (t) =>
@@ -8997,7 +9358,7 @@ export function resyncFleetToGapekaScheduleAction(
       (activeCountOnRoute >= 2 && (r.schedule?.tripsPerDay ?? 1) < minTripsForFleet);
 
     let sched: RouteSchedule = { ...r.schedule };
-    if (needsReset) {
+    if (needsReset && !r.prioritizeExistingGapeka) {
       const preset = getRecommendedGapekaPreset(r.totalDistanceKm, 'balanced', oneWayMin);
       const targetTrips = Math.min(6, Math.max(preset.tripsPerDay, minTripsForFleet));
       let candidateFirst = r.schedule?.configured ? r.schedule.firstDepartureMin : preset.firstDepartureMin;
@@ -10050,7 +10411,7 @@ export function sendToMaintenanceAction(
   explicitKind?: MaintenanceKind
 ): GameState {
   const ts = state.trainsets[trainsetId];
-  if (!ts || ts.status === 'maintenance') return state;
+  if (!ts || ts.status === 'maintenance' || ts.pendingTransition?.journeyChange) return state;
 
   const maintEval = evaluateTrainMaintenance(ts, state.simTimeSec);
   const serviceKind: MaintenanceKind =
@@ -11278,7 +11639,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
   const f = state.finance;
   const todayIn = f.todayTicketRevenue + f.todayDiningRevenue + f.todayPsoRevenue;
   const todayOut =
-    f.todayFuelSpend + f.todayStaffCost + f.todayTrackAccessCost + f.todayMaintenanceCost;
+    f.todayFuelSpend + f.todayStaffCost + f.todayTrackAccessCost + f.todayMaintenanceCost + (f.todayCompensationCost ?? 0);
   const todayNet = todayIn - todayOut;
 
   const allTrainsets = Object.values(state.trainsets);
@@ -11306,13 +11667,10 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
     const blocks = computeScheduleBlocks(r, state.stations);
     const tripsPerDay = Math.max(1, blocks.length);
 
-    const todayRevenue = Math.round(r.todayRevenue ?? 0);
-    const todayCost = Math.round(
-      (r.todayFuelCost ?? 0) + (r.todayTrackAccessCost ?? 0) + (r.todayMaintenanceCost ?? 0)
-    );
+    const { revenue: todayRevenue, cost: todayCost } = getRouteFinanceDay(r, state.lastDailySettlementDay);
     const todayProfit = todayRevenue - todayCost;
     const lifetimeTrackedCost = Math.round(
-      (r.totalFuelCost ?? 0) + (r.totalTrackAccessCost ?? 0) + (r.totalMaintenanceCost ?? 0)
+      (r.totalFuelCost ?? 0) + (r.totalTrackAccessCost ?? 0) + (r.totalMaintenanceCost ?? 0) + (r.totalCompensationCost ?? 0)
     );
 
     const dynDemand = evaluateRouteDynamicDemand(state, r, r.segmentIds[0], state.simTimeSec);
@@ -11760,6 +12118,11 @@ export function resolveStationBlbPassengersAction(
     }
   }
 
+  const routes = { ...state.routes };
+  if (train.routeId && routes[train.routeId] && plan.totalCost > 0) {
+    routes[train.routeId] = { ...routes[train.routeId] };
+    recordRouteCompensation(routes[train.routeId], plan.totalCost);
+  }
   return {
     ...state,
     cash: state.cash - plan.totalCost,
@@ -11767,6 +12130,7 @@ export function resolveStationBlbPassengersAction(
       ...state.finance,
       todayCompensationCost: (state.finance.todayCompensationCost ?? 0) + plan.totalCost,
     },
+    routes,
     trainsets: nextTrainsets,
     newsLog: addNews(
       state.newsLog,

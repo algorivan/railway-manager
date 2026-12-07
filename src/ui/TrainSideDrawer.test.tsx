@@ -45,6 +45,7 @@ it('shows the route and trainset, with return-direction endpoints and only sched
   train.routeId = route.id;
   train.status = 'waiting_schedule';
   train.timerSimSec = 12 * 3600;
+  train.delayMin = 7;
   train.direction = -1;
   train.currentSegmentIndex = route.segmentIds.length - 1;
   const store = { game, activePanel: null, selectedTrainId: train.id } as ReturnType<typeof useGameStore.getState>;
@@ -60,7 +61,13 @@ it('shows the route and trainset, with return-direction endpoints and only sched
   expect(markup).not.toContain(game.stations[viaStationId].name);
   expect(markup).toContain('Jadwal pemberhentian');
   expect(markup).toContain('Pax onboard');
-  expect(markup).toContain('Dinas Idle');
+  expect(markup).toContain('Rotasi Idle');
+  expect(markup).toContain('Ubah Rencana Perjalanan');
+  expect(markup).toContain('Keterlambatan');
+  expect(markup).toContain('+7 mnt');
+  expect(markup).toContain('fleet-maintenance-ring');
+  expect(markup).not.toContain('Batas Kecepatan');
+  expect(markup).not.toContain('Akselerasi');
   expect(markup).toContain('Idle 12 j 0 mnt');
 });
 

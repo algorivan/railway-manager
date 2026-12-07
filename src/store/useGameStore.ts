@@ -20,6 +20,7 @@ import {
   buyRollingStockToInventoryAction,
   buyTrainsetAction,
   cancelPendingTransitionAction,
+  changeTrainJourneyAction,
   cheatAddCashAction,
   cheatAdvanceTimeAction,
   cheatRefillAllFuelAction,
@@ -117,6 +118,7 @@ import type {
   FloatingMapEvent,
   GameState,
   LiveryStyle,
+  JourneyChangeKind,
   MaintenanceFacility,
   MaintenanceKind,
   OfflineCatchupReport,
@@ -353,6 +355,7 @@ interface GameStore {
   swapTrainsetLocoFromInventory: (trainsetId: string, newLocoSpecId: string) => void;
   disbandTrainsetToInventory: (trainsetId: string) => void;
   buyRollingStockToInventory: (kind: 'loco' | 'carriage', specId: string) => void;
+  changeTrainJourney: (trainId: string, kind: JourneyChangeKind, stationId: string, routeId?: string) => void;
   parkTrainsetForMaintenance: (trainId: string, facility: MaintenanceFacility) => void;
   sendToMaintenance: (
     trainsetId: string,
@@ -1310,7 +1313,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game } = get();
     if (!game) return null;
     const prevIds = new Set(Object.keys(game.routes));
-    const next = createRouteAction(game, payload);
+    const next = createRouteAction(game, { ...payload, prioritizeExistingGapeka: true });
     if (next !== game) {
       sfx.whistle();
       persistIfNeeded(next, true);
@@ -1603,6 +1606,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
       persistIfNeeded(next, true);
       set({ game: next });
     }
+  },
+  changeTrainJourney: (trainId, kind, stationId, routeId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = changeTrainJourneyAction(game, trainId, kind, stationId, routeId);
+    if (next === game) return;
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title: next.trainsets[trainId].pendingTransition ? 'Perubahan Perjalanan Dijadwalkan' : 'Rencana Perjalanan Diubah',
+      message: next.trainsets[trainId].pendingTransition?.summary ?? next.trainsets[trainId].name,
+      tone: 'info',
+    });
   },
   parkTrainsetForMaintenance: (trainId, facility) => {
     const { game } = get();

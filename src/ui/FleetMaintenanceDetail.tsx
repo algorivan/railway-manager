@@ -24,7 +24,7 @@ function formatHours(seconds: number) {
  * - 3 metric tiles with a highlighted remaining km / hours number + colored percentage ring
  * - Segmented tier picker (Habis Dinas / Berkala / PA) with one primary action
  */
-export function FleetMaintenanceDetail({ game, train }: { game: GameState; train: Trainset }) {
+export function FleetMaintenanceDetail({ game, train, showActions = true }: { game: GameState; train: Trainset; showActions?: boolean }) {
   const sendToMaintenance = useGameStore((store) => store.sendToMaintenance);
   const repairBreakdown = useGameStore((store) => store.repairBreakdown);
   const cancelPendingTransition = useGameStore((store) => store.cancelPendingTransition);
@@ -117,7 +117,7 @@ export function FleetMaintenanceDetail({ game, train }: { game: GameState; train
         })}
       </div>
 
-      {train.status === 'breakdown' ? (
+      {!showActions && train.status !== 'maintenance' ? null : train.status === 'breakdown' ? (
         <div className="fleet-maintenance-action">
           <span className="fleet-maintenance-note" data-tone="danger">BLB · evakuasi dulu</span>
           <button

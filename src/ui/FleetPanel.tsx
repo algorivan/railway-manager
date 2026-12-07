@@ -29,11 +29,13 @@ import {
   getDepotInventoryCount,
   getIdleRotationRecommendations,
   getRouteDepartureTimeSlots,
+  getSignalHoldLabel,
   getTrainAssignedRouteIds,
   getTrainParkingPlan,
   getTrainsetBuildCostBreakdown,
   getUnlockedBalaiYasaList,
   resolveNearestUnlockedBalaiYasa,
+  requiresInitialGapeka,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
@@ -552,9 +554,7 @@ export function FleetPanel() {
                                   : t.status === 'waiting_schedule'
                                     ? 'SLOT'
                                     : t.status === 'waiting_signal'
-                                      ? t.signalHoldReason === 'hazard' || t.signalHoldReason === 'blb_block'
-                                        ? 'ANTREAN BLB'
-                                        : 'SILANG'
+                                      ? getSignalHoldLabel(t.signalHoldReason)
                                       : t.status === 'maintenance'
                                         ? activeSvcKind === 'PA'
                                           ? 'OVERHAUL PA'
@@ -624,7 +624,7 @@ export function FleetPanel() {
                           aria-expanded={isDetailOpen}
                           onClick={() => toggleCard('detail')}
                         >
-                          <strong className="fleet-card-name">{t.name}</strong>
+                          <strong className="fleet-card-name">{assignedRoute ? formatTrainServiceLabel(game, t) : t.name}</strong>
                           <span className="fleet-card-location" data-kind={location.kind} title={statusLabel}>
                             <span className="fleet-card-dot" aria-hidden="true" />
                             {location.label}
@@ -758,9 +758,6 @@ export function FleetPanel() {
                               <span className="ops-chip mono">{t.carriageSpecIds.length}/{m.maxCarriages} gerbong</span>
                             </div>
                             <div className="fleet-consist-track" role="group" aria-label="Lokomotif dan gerbong sesuai urutan rangkaian">
-                              <div className="fleet-consist-loco">
-                                <RealTrainUnitSvg kind="loco" specId={t.locoSpecId} livery={t.livery} title={LOCO_CATALOG[t.locoSpecId]?.name ?? t.locoSpecId} hideBadge />
-                              </div>
                               {t.carriageSpecIds.map((specId, index) => {
                                 const carriageName = CARRIAGE_CATALOG[specId]?.name ?? specId;
                                 return (
@@ -777,6 +774,9 @@ export function FleetPanel() {
                                   </button>
                                 );
                               })}
+                              <div className="fleet-consist-loco">
+                                <RealTrainUnitSvg kind="loco" specId={t.locoSpecId} livery={t.livery} title={LOCO_CATALOG[t.locoSpecId]?.name ?? t.locoSpecId} hideBadge />
+                              </div>
                               {!t.carriageSpecIds.length && <span className="ops-meta">Belum ada gerbong.</span>}
                             </div>
 
@@ -859,7 +859,7 @@ export function FleetPanel() {
                                 t.status !== 'maintenance' &&
                                 t.status !== 'breakdown';
                               const canAssign = m.isValid && t.status !== 'maintenance' && t.status !== 'breakdown' &&
-                                t.status !== 'waiting_fuel' && t.pendingTransition?.kind !== 'maintenance' && !t.pendingTransition?.parking;
+                                t.status !== 'waiting_fuel' && t.pendingTransition?.kind !== 'maintenance' && !t.pendingTransition?.parking && !t.pendingTransition?.journeyChange;
                               const liveAssign = getLiveTrainAssignState(t);
                               const activeRouteIdForSlots =
                                 assignDraft && assignDraft.trainId === t.id
@@ -899,6 +899,7 @@ export function FleetPanel() {
                                       {routes.filter((r) => r.active).map((r) => {
                                         const selected = evalDraft.effectiveRouteId === r.id;
                                         const isCurrent = t.routeId === r.id;
+                                        const needsGapeka = requiresInitialGapeka(r);
                                         const codeA = game.stations[r.stationIds[0]]?.code ?? r.stationIds[0];
                                         const codeB =
                                           game.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
@@ -909,7 +910,7 @@ export function FleetPanel() {
                                             type="button"
                                             aria-pressed={selected}
                                             className={`fleet-assign-option${selected ? ' selected' : ''}`}
-                                            disabled={!canAssign}
+                                            disabled={!canAssign || needsGapeka}
                                             onClick={() => {
                                               sfx.click();
                                               setAssignDraft(draftSelectRoute(t, r.id));
@@ -919,7 +920,7 @@ export function FleetPanel() {
                                             <span className="mono">
                                               {codeA} ↔ {codeB} · {r.totalDistanceKm} km
                                             </span>
-                                            {isCurrent && <em>Aktif</em>}
+                                            {needsGapeka ? <em>Simpan GAPEKA</em> : isCurrent && <em>Aktif</em>}
                                           </button>
                                         );
                                       })}

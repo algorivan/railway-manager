@@ -179,12 +179,10 @@ export function IdleDutyPicker({
     });
 
   return (
-    <div className="tsd-idle-panel">
-      <div className="tsd-idle-head">
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 800, color: '#0f766e' }}>
-          <Repeat size={12} /> DINAS IDLE
-        </span>
-        <span className="mono" style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>
+    <div className="ops-inset">
+      <div className="ops-section-heading">
+        <h3 className="ops-action-row"><Repeat size={14} /> Rotasi Idle</h3>
+        <span className="ops-chip mono">
           {waitMin > 0
             ? `Sisa ${formatHM(waitMin)} · ${anchorCode}${currentStationWin ? ` (${currentStationWin.rangeHHMM})` : ''}`
             : currentStationWin
@@ -249,50 +247,21 @@ export function IdleDutyPicker({
               ? (game.stations[check.sharedStationId]?.code ?? check.sharedStationId)
               : null;
             return (
-              <div
-                key={r.id}
-                style={{
-                  padding: '5px 7px',
-                  background: 'var(--surface)',
-                  border: `1px solid ${
-                    isPicking
-                      ? 'var(--cobalt)'
-                      : check.compatible
-                        ? 'rgba(15,118,110,0.45)'
-                        : check.canAdaptFrequency
-                          ? 'var(--amber)'
-                          : 'var(--rule-soft)'
-                  }`,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div
-                      style={{
-                        fontSize: 10.5,
-                        fontWeight: 800,
-                        color: check.compatible || check.canAdaptFrequency ? 'var(--ink)' : 'var(--muted)',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {r.name}{' '}
-                      <span className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                        {game.stations[r.stationIds[0]]?.code ?? r.stationIds[0]}↔
-                        {game.stations[r.stationIds[r.stationIds.length - 1]]?.code ?? r.stationIds[r.stationIds.length - 1]}
-                      </span>
-                    </div>
-                    <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
-                      {sharedCode ? `${sharedCode} · ` : ''}
-                      {check.candidateWindowSummary}
-                    </div>
+              <div key={r.id} className="ops-inset ops-idle-candidate"
+                data-state={isPicking ? 'selected' : check.canAdaptFrequency && !check.compatible ? 'warning' : 'neutral'}>
+                <div className="ops-line">
+                  <div className="ops-summary">
+                    <strong>{r.name}</strong>
+                    <span className="mono">
+                      {game.stations[r.stationIds[0]]?.code ?? r.stationIds[0]} / {game.stations[r.stationIds.at(-1) ?? '']?.code ?? r.stationIds.at(-1)}
+                    </span>
+                    <span className="mono">{sharedCode ? `${sharedCode} / ` : ''}{check.candidateWindowSummary}</span>
                   </div>
                   {check.compatible ? (
                     <button
                       type="button"
-                      className={`game-btn ${isPicking ? 'primary' : 'success'}`}
-                      style={{ padding: '3px 7px', fontSize: 9.5, flexShrink: 0 }}
+                      className="game-btn primary"
+                      aria-expanded={isPicking}
                       onClick={() => {
                         sfx.click();
                         setPickingRouteId(isPicking ? null : r.id);

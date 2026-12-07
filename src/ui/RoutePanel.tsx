@@ -38,6 +38,7 @@ import {
   evaluateCandidateRouteEfficiency,
   evaluateCorridorSupplyDemand,
   evaluateRouteGapeka,
+  evaluateTrainMultiRouteAssignment,
   evaluateSegmentUnlock,
   getDoubleTrackUpgradeCost,
   findPathViaStation,
@@ -45,10 +46,13 @@ import {
   formatMinutesWithDay,
   getDefaultRouteStops,
   getGapekaTutorialChecks,
+  planGapekaYield,
+  requiresInitialGapeka,
   getHeadwayBoundsForTrips,
   getInterCityCorridorBundles,
   getRecommendedGapekaPreset,
   getRouteStopStationIds,
+  getRouteFinanceDay,
   getRouteTerminusIdleWindows,
   getStopPresetIds,
   getTrainAssignedRouteIds,
@@ -451,8 +455,8 @@ export function RoutePanel() {
                   {filteredMeta.map(({ route, assignedCount }) => {
                     const firstId = route.stationIds[0];
                     const lastId = route.stationIds[route.stationIds.length - 1];
-                    const todayNet = (route.todayRevenue ?? 0) - (route.todayFuelCost ?? 0) -
-                      (route.todayTrackAccessCost ?? 0) - (route.todayMaintenanceCost ?? 0);
+                    const today = getRouteFinanceDay(route, game.lastDailySettlementDay);
+                    const todayNet = today.revenue - today.cost;
                     return (
                       <button
                         key={route.id}
@@ -479,9 +483,25 @@ export function RoutePanel() {
                           <strong>{route.name}</strong>
                           <span className="mono">{game.stations[firstId]?.code ?? firstId} / {game.stations[lastId]?.code ?? lastId}</span>
                         </span>
+                        <span className="route-fare-tokens" aria-label="Tarif per kelas">
+                          {([
+                            ['economy', 'EKO'],
+                            ['executive', 'EKS'],
+                            ['luxury', 'LUX'],
+                          ] as const).map(([key, label]) => (
+                            <span key={key} data-class={key} title={formatRupiahExact(route.fares[key])}>
+                              <span>{label}</span>
+                              <strong className="mono">{formatRupiahCompact(route.fares[key])}</strong>
+                            </span>
+                          ))}
+                        </span>
                         <span className="route-data-values">
                           <span><strong className="mono">{assignedCount}</strong>Trainset</span>
                           <span><strong className="mono">{route.totalPassengers.toLocaleString('id-ID')}</strong>Penumpang terlayani</span>
+                          <span title="Okupansi terakhir yang tercatat saat boarding">
+                            <strong className="mono">{route.lastLoadFactorPct === undefined ? '–' : `${route.lastLoadFactorPct}%`}</strong>
+                            Okupansi
+                          </span>
                           <span data-tone={todayNet < 0 ? 'negative' : todayNet > 0 ? 'positive' : 'neutral'}>
                             <strong className="mono" title={formatRupiahExact(todayNet)}>{todayNet > 0 ? '+' : ''}{formatRupiahCompact(todayNet)}</strong>
                             {todayNet < 0 ? 'Rugi hari ini' : todayNet > 0 ? 'Laba hari ini' : 'Laba / rugi hari ini'}
@@ -921,6 +941,27 @@ export function RoutePanel() {
                         );
                         const savedMinutes = Math.max(0, allStopOneWayMin - oneWayMin);
                         const minReturnMin = currentSched.firstDepartureMin + oneWayMin + 10;
+                        const yieldPlan = requiresInitialGapeka(activeSchedRoute)
+                          ? planGapekaYield(game, activeSchedRoute, currentSched, currentStops)
+                          : null;
+                        const hasPriorityConflict = yieldPlan !== null && yieldPlan.shiftMin !== 0;
+                        const idlePreview = idleTargetForRoute?.routeId === activeSchedRoute.id
+                          ? evaluateTrainMultiRouteAssignment(
+                              {
+                                ...game,
+                                routes: {
+                                  ...game.routes,
+                                  [activeSchedRoute.id]: {
+                                    ...activeSchedRoute,
+                                    stopStationIds: currentStops,
+                                    schedule: { ...currentSched, configured: true },
+                                  },
+                                },
+                              },
+                              idleTargetForRoute.trainId,
+                              activeSchedRoute.id
+                            )
+                          : null;
                         const analysis = evaluateRouteGapeka(
                           game,
                           activeSchedRoute,
@@ -1044,6 +1085,37 @@ export function RoutePanel() {
                                   </button>
                                 )}
                               </div>
+
+                              {yieldPlan && (
+                                <div className="ops-inset">
+                                  <div className="ops-section-heading">
+                                    <h3>Prioritas Relasi Lama</h3>
+                                    {yieldPlan.shiftMin === 0 && <span className="ops-chip" data-tone="positive">Slot sesuai</span>}
+                                  </div>
+                                  {hasPriorityConflict && (
+                                    <div className="ops-line">
+                                      <span className="ops-meta">
+                                        Bentrok dengan {yieldPlan.conflictingRoutes.join(' / ')}.
+                                        {yieldPlan.shiftMin === null ? ' Ubah jam atau frekuensi perjalanan.' : ''}
+                                      </span>
+                                      {yieldPlan.shiftMin !== null && (
+                                        <button type="button" className="game-btn primary" onClick={() => setDraftSched(yieldPlan.schedule)}>
+                                          Geser +{yieldPlan.shiftMin} mnt / {formatMinutesHHMM(yieldPlan.schedule.firstDepartureMin)}
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {idlePreview && !idlePreview.compatible && (
+                                <div className="ops-inset ops-line">
+                                  <span className="ops-meta">{idlePreview.reason}</span>
+                                  <button type="button" className="game-btn" onClick={() => setIdleTargetForRoute(null)}>
+                                    Lepas Target Rotasi Idle
+                                  </button>
+                                </div>
+                              )}
 
                               {/* INTERACTIVE STOP STATION SELECTOR (Express vs Intercity vs All Local Stops!) */}
                               <div
@@ -1811,7 +1883,7 @@ export function RoutePanel() {
                                     ? 'tutorial-red-box'
                                     : ''
                                 }`}
-                                disabled={isStep4 && !tutChecks.allMet}
+                                disabled={hasPriorityConflict || idlePreview?.compatible === false || (isStep4 && !tutChecks.allMet)}
                                 onClick={handleSaveSchedule}
                               >
                                 <Save size={14} />{' '}
