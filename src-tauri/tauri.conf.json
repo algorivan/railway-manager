@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sepur Simulator",
+  "version": "0.1.0",
+  "identifier": "id.algorivan.sepursimulator",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "pnpm build:desktop",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Sepur Simulator — Nusantara Rail Manager",
+        "width": 1366,
+        "height": 840,
+        "minWidth": 960,
+        "minHeight": 620,
+        "center": true,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "category": "Game",
+    "shortDescription": "Simulasi Manajemen & Dispatch Kereta Api Pulau Jawa",
+    "longDescription": "Sepur Simulator adalah simulasi manajemen kereta api lintas Pulau Jawa: rakit rangkaian lokomotif dan gerbong, susun GAPEKA, kelola depo dan Balai Yasa, serta jelajahi diorama stasiun 3D secara real-time."
+  }
+}

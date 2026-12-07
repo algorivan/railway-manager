@@ -5,20 +5,24 @@ import {
   Camera,
   Eye,
   FastForward,
+  Maximize2,
   Pause,
   Play,
+  SlidersHorizontal,
   TrainFront,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { formatSimClock, getStationPlatformCount } from '../sim/engine';
 import type { Station, StationClass, TerrainType } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import type { GraphicsQualityMode } from '../three3d/graphicsProfile';
 import { countStationLiveTrains } from '../three3d/liveTrainSync';
 import type {
   CameraPresetId,
   Station3DLoadProgress,
   StationLiveTrainTrackState,
 } from '../three3d/types';
+import { toggleDesktopFullscreen } from '../utils/nativePlatform';
 
 const LazyStation3DCanvas = lazy(() => import('../three3d/Station3DCanvas'));
 
@@ -114,6 +118,7 @@ export function Station3DModal() {
   const [overlayFading, setOverlayFading] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('overview');
   const [cameraPresetNonce, setCameraPresetNonce] = useState(0);
+  const [qualityMode, setQualityMode] = useState<GraphicsQualityMode>('auto');
   const [followTrainId, setFollowTrainId] = useState<string | null>(null);
   const [previewPassNonce, setPreviewPassNonce] = useState(0);
   const [liveTrains, setLiveTrains] = useState<StationLiveTrainTrackState[]>([]);
@@ -142,18 +147,43 @@ export function Station3DModal() {
     };
   }, [station3DId, loadProgress.stage]);
 
-  // Escape key closes 3D view
+  // Desktop keyboard shortcuts inside 3D view: Esc close, 1-4 camera presets, Space pause/play
   useEffect(() => {
     if (!station3DId) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+        return;
+      }
       if (e.key === 'Escape') {
         sfx.click();
         closeStation3DView();
+        return;
+      }
+      if (e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        sfx.click();
+        const curSpd = useGameStore.getState().timeSpeedMultiplier;
+        setTimeSpeedMultiplier(curSpd === 0 ? 1 : 0);
+        return;
+      }
+      const presetMap: Record<string, CameraPresetId> = {
+        '1': 'overview',
+        '2': 'platform',
+        '3': 'signal',
+        '4': 'aerial',
+      };
+      const picked = presetMap[e.key];
+      if (picked) {
+        sfx.click();
+        setFollowTrainId(null);
+        setCameraPreset(picked);
+        setCameraPresetNonce((n) => n + 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [station3DId, closeStation3DView]);
+  }, [station3DId, closeStation3DView, setTimeSpeedMultiplier]);
 
   const handleLoadProgress = useCallback((next: Station3DLoadProgress) => {
     setLoadProgress(next);
@@ -189,6 +219,7 @@ export function Station3DModal() {
       <Suspense fallback={null}>
         <LazyStation3DCanvas
           stationId={station.id}
+          qualityMode={qualityMode}
           cameraPreset={cameraPreset}
           cameraPresetNonce={cameraPresetNonce}
           followTrainId={followTrainId}
@@ -237,6 +268,37 @@ export function Station3DModal() {
         </div>
 
         <div className="st3d-topbar-right">
+          <div className="st3d-quality-picker" title="Kualitas grafis 3D adaptif">
+            <SlidersHorizontal size={12} />
+            <select
+              aria-label="Kualitas grafis 3D"
+              className="st3d-quality-select"
+              value={qualityMode}
+              onChange={(e) => {
+                sfx.click();
+                setQualityMode(e.target.value as GraphicsQualityMode);
+              }}
+            >
+              <option value="auto">Auto</option>
+              <option value="low">Hemat</option>
+              <option value="high">Tinggi</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            className="st3d-icon-btn"
+            title="Layar Penuh (F11)"
+            aria-label="Layar Penuh"
+            onClick={() => {
+              sfx.click();
+              void toggleDesktopFullscreen();
+            }}
+          >
+            <Maximize2 size={14} />
+          </button>
+
           <div className="st3d-clock-pill mono">
             <span>Hari {clock.day}</span>
             <strong>{clock.hhmm}</strong>
@@ -303,6 +365,9 @@ export function Station3DModal() {
             <Box size={12} />
             <span>Simulasi KA Melintas</span>
           </button>
+          <span className="st3d-desktop-hints mono" aria-hidden="true">
+            WASD Geser · 1–4 Kamera · Spasi Jeda · F11 Layar Penuh
+          </span>
         </div>
 
         <div className="st3d-live-rail" aria-label="Kereta aktif di stasiun">

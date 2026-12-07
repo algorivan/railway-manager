@@ -7,9 +7,54 @@ export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__
 export const GITHUB_RELEASES_API =
   'https://api.github.com/repos/algorivan/railway-manager/releases/latest';
 
-export function isNativeApp(): boolean {
+interface TauriInternalsWindow extends Window {
+  __TAURI_INTERNALS__?: {
+    invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+  };
+  __TAURI__?: unknown;
+}
+
+export function isCapacitorNative(): boolean {
   try {
     return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
+export function isDesktopNativeApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as TauriInternalsWindow;
+  return Boolean(w.__TAURI_INTERNALS__ || w.__TAURI__);
+}
+
+/**
+ * True when running inside either Capacitor Android or Tauri 2 Desktop Native shell.
+ */
+export function isNativeApp(): boolean {
+  return isCapacitorNative() || isDesktopNativeApp();
+}
+
+export async function toggleDesktopFullscreen(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const w = window as TauriInternalsWindow;
+  const tauriInvoke = w.__TAURI_INTERNALS__?.invoke;
+  if (typeof tauriInvoke === 'function') {
+    try {
+      const next = await tauriInvoke<boolean>('toggle_fullscreen');
+      return Boolean(next);
+    } catch {
+      // Fallback to DOM fullscreen API below
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+      return true;
+    }
+    await document.exitFullscreen();
+    return false;
   } catch {
     return false;
   }
@@ -32,7 +77,7 @@ export interface NativeUpdateInfo {
 }
 
 /**
- * Checks GitHub Releases for a newer Android APK release when running inside native Capacitor.
+ * Checks GitHub Releases for a newer Android APK or Desktop Native installer release.
  */
 export async function checkNativeApkUpdate(): Promise<NativeUpdateInfo | null> {
   if (!isNativeApp()) return null;
@@ -48,11 +93,16 @@ export async function checkNativeApkUpdate(): Promise<NativeUpdateInfo | null> {
     };
     const tag = data.tag_name?.trim();
     if (!tag || compareSemver(tag, APP_VERSION) <= 0) return null;
-    const apkAsset = data.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk'));
+
+    const desktopMode = isDesktopNativeApp();
+    const matchedAsset = desktopMode
+      ? data.assets?.find((a) => /\.(msi|exe|dmg|appimage|deb)$/i.test(a.name ?? ''))
+      : data.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk'));
+
     return {
       latestVersion: tag.replace(/^v/i, ''),
       releaseUrl: data.html_url ?? 'https://github.com/algorivan/railway-manager/releases',
-      apkUrl: apkAsset?.browser_download_url ?? null,
+      apkUrl: matchedAsset?.browser_download_url ?? null,
     };
   } catch {
     return null;
@@ -60,30 +110,47 @@ export async function checkNativeApkUpdate(): Promise<NativeUpdateInfo | null> {
 }
 
 /**
- * Configures Android native shell (StatusBar color, SplashScreen hide, and Back button handling).
+ * Configures native shell lifecycle:
+ * - Android Capacitor: StatusBar color, SplashScreen hide, hardware Back button.
+ * - Desktop Native (Tauri 2) & Desktop Browser: F11 fullscreen toggle shortcut.
  */
 export function initNativeShell(onBackButton: () => boolean): () => void {
-  if (!isNativeApp()) return () => undefined;
+  const cleanups: Array<() => void> = [];
 
-  void StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined);
-  void StatusBar.setBackgroundColor({ color: '#005a9c' }).catch(() => undefined);
-  void SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => undefined);
+  if (typeof window !== 'undefined') {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F11') {
+        e.preventDefault();
+        void toggleDesktopFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    cleanups.push(() => window.removeEventListener('keydown', onKeyDown));
+  }
 
-  let cleanup: (() => void) | null = null;
-  void CapApp.addListener('backButton', ({ canGoBack }) => {
-    const handled = onBackButton();
-    if (!handled && !canGoBack) {
-      void CapApp.minimizeApp().catch(() => undefined);
-    }
-  })
-    .then((handle) => {
-      cleanup = () => {
-        void handle.remove();
-      };
+  if (isCapacitorNative()) {
+    void StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined);
+    void StatusBar.setBackgroundColor({ color: '#005a9c' }).catch(() => undefined);
+    void SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => undefined);
+
+    let capCleanup: (() => void) | null = null;
+    void CapApp.addListener('backButton', ({ canGoBack }) => {
+      const handled = onBackButton();
+      if (!handled && !canGoBack) {
+        void CapApp.minimizeApp().catch(() => undefined);
+      }
     })
-    .catch(() => undefined);
+      .then((handle) => {
+        capCleanup = () => {
+          void handle.remove();
+        };
+      })
+      .catch(() => undefined);
+
+    cleanups.push(() => capCleanup?.());
+  }
 
   return () => {
-    cleanup?.();
+    for (const fn of cleanups) fn();
   };
 }

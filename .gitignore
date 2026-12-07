@@ -18,3 +18,7 @@ dist-ssr/
 *.log
 npm-debug.log*
 pnpm-debug.log*
+
+# Tauri Desktop Native build artifacts
+src-tauri/target/
+src-tauri/gen/schemas/

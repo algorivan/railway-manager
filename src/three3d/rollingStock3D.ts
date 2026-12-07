@@ -92,9 +92,11 @@ export interface TrainConsist3DHandle {
   totalLengthM: number;
   wheelSets: THREE.Object3D[];
   headlightMaterials: THREE.MeshBasicMaterial[];
+  headlightBeamMaterials: THREE.MeshBasicMaterial[];
   windowGlowMaterials: THREE.MeshStandardMaterial[];
+  exhaustAnchorLocal: THREE.Vector3;
   updateWheels: (distanceDeltaM: number) => void;
-  setNightFactor: (nightFactor: number) => void;
+  setNightFactor: (nightFactor: number, enableBeams?: boolean) => void;
 }
 
 const RAIL_TOP_Y = 0.24;
@@ -850,6 +852,7 @@ export function buildTrainConsist3D(
   const root = new THREE.Group();
   const wheelSets: THREE.Object3D[] = [];
   const headlightMaterials: THREE.MeshBasicMaterial[] = [];
+  const headlightBeamMaterials: THREE.MeshBasicMaterial[] = [];
   const windowGlowMaterials: THREE.MeshStandardMaterial[] = [];
 
   const units: Array<{ group: THREE.Group; lengthM: number }> = [];
@@ -879,6 +882,27 @@ export function buildTrainConsist3D(
     cursorZ -= u.lengthM + CAR_COUPLER_GAP;
   }
 
+  // Volumetric-style soft headlight beam cone at front of leading locomotive (Desktop High/Ultra)
+  const beamGeo = registry.getGeometry(
+    'rs:headlight-beam',
+    () => new THREE.ConeGeometry(2.65, 16, 12, 1, true)
+  );
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: '#fef08a',
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  headlightBeamMaterials.push(beamMat);
+  const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+  beamMesh.rotation.x = -Math.PI / 2;
+  beamMesh.position.set(0, RAIL_TOP_Y + 1.85, totalLengthM / 2 + 7.8);
+  root.add(beamMesh);
+
+  const exhaustAnchorLocal = new THREE.Vector3(0, RAIL_TOP_Y + 3.65, totalLengthM / 2 - 5.2);
+
   const updateWheels = (distanceDeltaM: number) => {
     if (Math.abs(distanceDeltaM) < 1e-5) return;
     const rad = distanceDeltaM / WHEEL_RADIUS;
@@ -887,7 +911,7 @@ export function buildTrainConsist3D(
     }
   };
 
-  const setNightFactor = (nightFactor: number) => {
+  const setNightFactor = (nightFactor: number, enableBeams = true) => {
     const clamped = Math.max(0, Math.min(1, nightFactor));
     const winEmissive = 0.06 + clamped * 0.92;
     for (let i = 0; i < windowGlowMaterials.length; i++) {
@@ -897,6 +921,10 @@ export function buildTrainConsist3D(
     for (let i = 0; i < headlightMaterials.length; i++) {
       headlightMaterials[i].color.set(hlColor);
     }
+    const beamOpacity = enableBeams ? Math.max(0, (clamped - 0.18) * 0.24) : 0;
+    for (let i = 0; i < headlightBeamMaterials.length; i++) {
+      headlightBeamMaterials[i].opacity = beamOpacity;
+    }
   };
 
   return {
@@ -904,7 +932,9 @@ export function buildTrainConsist3D(
     totalLengthM,
     wheelSets,
     headlightMaterials,
+    headlightBeamMaterials,
     windowGlowMaterials,
+    exhaustAnchorLocal,
     updateWheels,
     setNightFactor,
   };

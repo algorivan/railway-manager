@@ -13,6 +13,7 @@ import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { Station3DLoadingOverlay } from '../ui/Station3DModal';
 import { AssetRegistry3D } from './assetRegistry';
+import { resolveGraphicsProfile } from './graphicsProfile';
 import { computeStationLiveTrains } from './liveTrainSync';
 import {
   buildTrainConsist3D,
@@ -86,8 +87,11 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       const beforeRot = consist.wheelSets[0].rotation.x;
       consist.updateWheels(5);
       expect(consist.wheelSets[0].rotation.x).toBeGreaterThan(beforeRot);
-      consist.setNightFactor(0.9);
+      consist.setNightFactor(0.9, true);
       expect(consist.windowGlowMaterials[0].emissiveIntensity).toBeGreaterThan(0.5);
+      expect(consist.headlightBeamMaterials[0].opacity).toBeGreaterThan(0.1);
+      consist.setNightFactor(0.9, false);
+      expect(consist.headlightBeamMaterials[0].opacity).toBe(0);
     }
 
     registry.dispose();
@@ -213,5 +217,37 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(html).toContain('4 Jalur');
     expect(html).toContain('76%');
     expect(html).toContain('Merakit Jakarta Gambir');
+  });
+
+  it('resolves adaptive 3D graphics profiles for Android mobile, Desktop web, and Desktop Native (Tauri 2)', () => {
+    const mobile = resolveGraphicsProfile('auto', {
+      isMobileViewport: true,
+      isDesktopNative: false,
+      devicePixelRatio: 3,
+    });
+    expect(mobile.tier).toBe('low');
+    expect(mobile.shadowMapSize).toBe(512);
+    expect(mobile.pixelRatio).toBe(1.5);
+    expect(mobile.enableHeadlightBeams).toBe(false);
+
+    const desktopWeb = resolveGraphicsProfile('auto', {
+      isMobileViewport: false,
+      isDesktopNative: false,
+      devicePixelRatio: 2,
+    });
+    expect(desktopWeb.tier).toBe('high');
+    expect(desktopWeb.shadowMapSize).toBe(1024);
+    expect(desktopWeb.antialias).toBe(true);
+    expect(desktopWeb.enableHeadlightBeams).toBe(true);
+
+    const desktopNative = resolveGraphicsProfile('auto', {
+      isMobileViewport: false,
+      isDesktopNative: true,
+      devicePixelRatio: 2,
+    });
+    expect(desktopNative.tier).toBe('ultra');
+    expect(desktopNative.shadowMapSize).toBe(2048);
+    expect(desktopNative.enableDieselExhaust).toBe(true);
+    expect(desktopNative.maxTrees).toBeGreaterThan(mobile.maxTrees);
   });
 });

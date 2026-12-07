@@ -612,7 +612,8 @@ function addSurroundingEnvironment(
   registry: AssetRegistry3D,
   station: Station,
   lastTrackX: number,
-  nightGlowMaterials: THREE.MeshStandardMaterial[]
+  nightGlowMaterials: THREE.MeshStandardMaterial[],
+  maxTrees = 64
 ): void {
   const rand = seededRand(`env:${station.id}`);
 
@@ -663,7 +664,7 @@ function addSurroundingEnvironment(
   });
 
   const treeCoords: Array<[number, number, number]> = [];
-  for (let i = 0; i < 64; i++) {
+  for (let i = 0; i < maxTrees; i++) {
     const side = i % 2 === 0 ? -1 : 1;
     const x =
       side === -1
@@ -812,7 +813,8 @@ function addSurroundingEnvironment(
 export function buildStationScene3D(
   game: GameState,
   station: Station,
-  registry: AssetRegistry3D
+  registry: AssetRegistry3D,
+  options?: { maxTrees?: number }
 ): StationScene3DHandle {
   const root = new THREE.Group();
   root.name = `station:${station.id}`;
@@ -861,7 +863,14 @@ export function buildStationScene3D(
   const signalBulbsByTrack = addTrackSignals(root, registry, layout.trackSlots, platformLengthM);
 
   // 7. Surrounding environment tailored to station.terrain
-  addSurroundingEnvironment(root, registry, station, layout.lastTrackX, nightGlowMaterials);
+  addSurroundingEnvironment(
+    root,
+    registry,
+    station,
+    layout.lastTrackX,
+    nightGlowMaterials,
+    options?.maxTrees ?? 64
+  );
 
   const updateSignalOccupancy = (occupiedTracks: Set<number>) => {
     for (const [trackIdx, bulbs] of signalBulbsByTrack.entries()) {

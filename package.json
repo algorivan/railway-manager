@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:pwa": "VITE_BASE_PATH=/railway-manager/ tsc --noEmit && VITE_BASE_PATH=/railway-manager/ vite build",
+    "build:pwa": "VITE_BASE_PATH=/ tsc --noEmit && VITE_BASE_PATH=/ vite build",
     "build:android": "VITE_TARGET=android VITE_BASE_PATH=/ tsc --noEmit && VITE_TARGET=android VITE_BASE_PATH=/ vite build && npx cap sync android",
+    "build:desktop": "VITE_TARGET=desktop VITE_BASE_PATH=/ tsc --noEmit && VITE_TARGET=desktop VITE_BASE_PATH=/ vite build",
     "cap:sync": "npx cap sync android",
     "preview": "vite preview",
     "test": "vitest run",

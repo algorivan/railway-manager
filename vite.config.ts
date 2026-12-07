@@ -8,7 +8,8 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 };
 
 const basePath = process.env.VITE_BASE_PATH || '/';
-const isNativeBuild = process.env.VITE_TARGET === 'android';
+const isNativeBuild =
+  process.env.VITE_TARGET === 'android' || process.env.VITE_TARGET === 'desktop';
 
 export default defineConfig({
   base: basePath,
@@ -96,8 +97,10 @@ export default defineConfig({
             },
           }),
   ],
+  clearScreen: false,
   server: {
     host: true,
     port: 5173,
+    strictPort: true,
   },
 });

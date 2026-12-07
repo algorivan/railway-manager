@@ -10356,6 +10356,74 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   font-size: 12.5px;
 }
 
+.st3d-quality-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 28, 52, 0.82);
+  color: #93c5fd;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+}
+
+.st3d-quality-select {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  outline: none;
+}
+
+.st3d-quality-select option {
+  background: #0f2540;
+  color: #ffffff;
+}
+
+.st3d-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 28, 52, 0.82);
+  color: #e2e8f0;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.st3d-icon-btn:hover {
+  background: #005a9c;
+  color: #ffffff;
+}
+
+.st3d-desktop-hints {
+  display: none;
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  color: #93c5fd;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (min-width: 960px) {
+  .st3d-desktop-hints {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
 .st3d-speed-group {
   display: inline-flex;
   align-items: center;

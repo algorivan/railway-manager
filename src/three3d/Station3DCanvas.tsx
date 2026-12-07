@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { isDesktopNativeApp } from '../utils/nativePlatform';
 import { AssetRegistry3D } from './assetRegistry';
+import { resolveGraphicsProfile, type GraphicsQualityMode } from './graphicsProfile';
 import { computeStationLiveTrains, STATION_3D_CORRIDOR_HALF_M } from './liveTrainSync';
 import {
   ALL_3D_CARRIAGE_IDS,
@@ -20,6 +22,7 @@ import type {
 
 export interface Station3DCanvasProps {
   stationId: string;
+  qualityMode: GraphicsQualityMode;
   cameraPreset: CameraPresetId;
   cameraPresetNonce: number;
   followTrainId: string | null;
@@ -153,6 +156,7 @@ function getCameraPresetVectors(
 
 export default function Station3DCanvas({
   stationId,
+  qualityMode,
   cameraPreset,
   cameraPresetNonce,
   followTrainId,
@@ -243,17 +247,23 @@ export default function Station3DCanvas({
         if (!game || !station) return;
 
         const isMobile = window.innerWidth < 820;
+        const profile = resolveGraphicsProfile(qualityMode, {
+          isMobileViewport: isMobile,
+          isDesktopNative: isDesktopNativeApp(),
+          devicePixelRatio: window.devicePixelRatio || 1,
+        });
+
         renderer = new THREE.WebGLRenderer({
-          antialias: !isMobile,
+          antialias: profile.antialias,
           powerPreference: 'high-performance',
           alpha: false,
         });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
+        renderer.setPixelRatio(profile.pixelRatio);
         renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.05;
+        renderer.toneMappingExposure = 1.06;
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
@@ -262,7 +272,7 @@ export default function Station3DCanvas({
           46,
           Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
           0.5,
-          950
+          profile.cameraFar
         );
 
         controls = new OrbitControls(camera, renderer.domElement);
@@ -294,17 +304,18 @@ export default function Station3DCanvas({
         await waitFrame();
         if (disposed) return;
 
-        const stationHandle = buildStationScene3D(game, station, registry);
+        const stationHandle = buildStationScene3D(game, station, registry, {
+          maxTrees: profile.maxTrees,
+        });
         scene.add(stationHandle.root);
 
-        // Lighting (Hemisphere + Sun Directional with mobile-friendly shadow map)
+        // Lighting (Hemisphere + Sun Directional with adaptive Desktop/Mobile shadow map)
         const hemiLight = new THREE.HemisphereLight('#e0f2fe', '#475569', 0.85);
         scene.add(hemiLight);
 
         const sunLight = new THREE.DirectionalLight('#fff8eb', 1.65);
         sunLight.castShadow = true;
-        const shadowSize = isMobile ? 512 : 1024;
-        sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+        sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
         sunLight.shadow.camera.near = 10;
         sunLight.shadow.camera.far = 260;
         sunLight.shadow.camera.left = -120;
@@ -331,11 +342,57 @@ export default function Station3DCanvas({
         trainsGroup.name = 'live-trains';
         scene.add(trainsGroup);
 
+        // Lightweight pooled diesel exhaust puffs (Desktop High / Ultra only)
+        interface ExhaustPuff {
+          mesh: THREE.Mesh;
+          age: number;
+          life: number;
+          vy: number;
+          vz: number;
+        }
+        const exhaustPuffs: ExhaustPuff[] = [];
+        const exhaustGeo = registry.getGeometry(
+          'rs:exhaust-puff',
+          () => new THREE.DodecahedronGeometry(0.42, 0)
+        );
+        const exhaustMat = registry.getStdMaterial('rs:exhaust-mat', {
+          color: '#cbd5e1',
+          transparent: true,
+          opacity: 0.34,
+          roughness: 1,
+          depthWrite: false,
+        });
+        let exhaustEmitAccum = 0;
+
+        // Desktop Native WASD / Arrow / Q / E keyboard camera movement
+        const heldKeys = new Set<string>();
+        const onKeyDown = (e: KeyboardEvent) => {
+          const target = e.target as HTMLElement | null;
+          if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+            return;
+          }
+          const k = e.key.toLowerCase();
+          if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+            heldKeys.add(k);
+          }
+        };
+        const onKeyUp = (e: KeyboardEvent) => {
+          heldKeys.delete(e.key.toLowerCase());
+        };
+        const onWindowBlur = () => heldKeys.clear();
+        window.addEventListener('keydown', onKeyDown);
+        window.addEventListener('keyup', onKeyUp);
+        window.addEventListener('blur', onWindowBlur);
+
         const activeVisuals = new Map<string, ActiveTrainVisual>();
         let lastAppliedCamNonce = cameraPresetRef.current.nonce;
         let camLerpGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
         let lastHudPushMs = 0;
         let lastTimeMs = performance.now();
+        const tmpForward = new THREE.Vector3();
+        const tmpRight = new THREE.Vector3();
+        const tmpMove = new THREE.Vector3();
+        const tmpWorldExhaust = new THREE.Vector3();
 
         const handleResize = () => {
           if (!renderer || !container) return;
@@ -351,7 +408,7 @@ export default function Station3DCanvas({
         // Initial render frame before dismissing loading screen
         const initialLight = computeSkyLighting(game.simTimeSec);
         scene.background = initialLight.skyColor;
-        scene.fog = new THREE.Fog(initialLight.fogColor, 150, 560);
+        scene.fog = new THREE.Fog(initialLight.fogColor, profile.fogNear, profile.fogFar);
         sunLight.position.copy(initialLight.sunPos);
         sunLight.color.copy(initialLight.sunColor);
         sunLight.intensity = initialLight.sunIntensity;
@@ -483,7 +540,71 @@ export default function Station3DCanvas({
 
             const deltaZ = (visual.currentZ - prevZ) * visual.directionSign;
             visual.handle.updateWheels(deltaZ);
-            visual.handle.setNightFactor(sky.nightFactor);
+            visual.handle.setNightFactor(sky.nightFactor, profile.enableHeadlightBeams);
+          }
+
+          // Diesel exhaust particles on Desktop High/Ultra
+          if (profile.enableDieselExhaust) {
+            exhaustEmitAccum += dtSec;
+            if (exhaustEmitAccum >= 0.24 && exhaustPuffs.length < 28) {
+              exhaustEmitAccum = 0;
+              for (const vis of activeVisuals.values()) {
+                if (exhaustPuffs.length >= 28) break;
+                tmpWorldExhaust
+                  .copy(vis.handle.exhaustAnchorLocal)
+                  .applyMatrix4(vis.handle.group.matrixWorld);
+                const puffMesh = new THREE.Mesh(exhaustGeo, exhaustMat);
+                puffMesh.position.copy(tmpWorldExhaust);
+                puffMesh.scale.setScalar(0.55);
+                trainsGroup.add(puffMesh);
+                exhaustPuffs.push({
+                  mesh: puffMesh,
+                  age: 0,
+                  life: 1.45,
+                  vy: 2.4,
+                  vz: -vis.directionSign * 2.2,
+                });
+              }
+            }
+            for (let i = exhaustPuffs.length - 1; i >= 0; i--) {
+              const p = exhaustPuffs[i];
+              p.age += dtSec;
+              if (p.age >= p.life) {
+                trainsGroup.remove(p.mesh);
+                exhaustPuffs.splice(i, 1);
+                continue;
+              }
+              const t = p.age / p.life;
+              p.mesh.position.y += p.vy * dtSec;
+              p.mesh.position.z += p.vz * dtSec;
+              p.mesh.scale.setScalar(0.55 + t * 2.1);
+            }
+          }
+
+          // Desktop keyboard smooth camera panning (WASD / Arrow / Q / E)
+          if (heldKeys.size > 0) {
+            camLerpGoal = null;
+            camera.getWorldDirection(tmpForward);
+            tmpForward.y = 0;
+            if (tmpForward.lengthSq() > 1e-4) tmpForward.normalize();
+            tmpRight.crossVectors(tmpForward, camera.up).normalize();
+            tmpMove.set(0, 0, 0);
+            if (heldKeys.has('w') || heldKeys.has('arrowup')) tmpMove.add(tmpForward);
+            if (heldKeys.has('s') || heldKeys.has('arrowdown')) tmpMove.sub(tmpForward);
+            if (heldKeys.has('d') || heldKeys.has('arrowright')) tmpMove.add(tmpRight);
+            if (heldKeys.has('a') || heldKeys.has('arrowleft')) tmpMove.sub(tmpRight);
+            const panStep = 44 * dtSec;
+            if (tmpMove.lengthSq() > 0) {
+              tmpMove.normalize().multiplyScalar(panStep);
+              camera.position.add(tmpMove);
+              controls.target.add(tmpMove);
+            }
+            if (heldKeys.has('e')) {
+              camera.position.y = Math.min(130, camera.position.y + 24 * dtSec);
+            }
+            if (heldKeys.has('q')) {
+              camera.position.y = Math.max(3.5, camera.position.y - 24 * dtSec);
+            }
           }
 
           // Remove trains that left the visible corridor
@@ -536,6 +657,12 @@ export default function Station3DCanvas({
         };
 
         rafId = window.requestAnimationFrame(animate);
+
+        return () => {
+          window.removeEventListener('keydown', onKeyDown);
+          window.removeEventListener('keyup', onKeyUp);
+          window.removeEventListener('blur', onWindowBlur);
+        };
       } catch (err) {
         if (!disposed) {
           setWebglError(
@@ -553,10 +680,14 @@ export default function Station3DCanvas({
       }
     };
 
-    void boot();
+    let detachKeyboard: (() => void) | undefined;
+    void boot().then((fn) => {
+      detachKeyboard = fn;
+    });
 
     return () => {
       disposed = true;
+      detachKeyboard?.();
       if (rafId) window.cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       controls?.dispose();
@@ -568,7 +699,7 @@ export default function Station3DCanvas({
         }
       }
     };
-  }, [stationId]);
+  }, [stationId, qualityMode]);
 
   if (webglError) {
     return (

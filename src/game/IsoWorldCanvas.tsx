@@ -475,7 +475,7 @@ export function IsoWorldCanvas() {
         const wp = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
         const store = useGameStore.getState();
         const curGame = store.game;
-        if (!curGame) return;
+        if (!curGame || store.station3DId) return;
 
         const invZoom = 1 / Math.max(0.35, camera.scale);
         const unitPadWorld = 10 * invZoom; // generous ~10px screen padding around every locomotive & carriage
@@ -861,6 +861,14 @@ export function IsoWorldCanvas() {
         const store = useGameStore.getState();
         const curGame = store.game;
         if (!curGame) return;
+
+        // Single-Active WebGL Context: when 3D Station Diorama is open, keep sim ticking at 4Hz above
+        // but hide the 2D PixiJS world & skip map draw work to save 30-50% GPU on Desktop & Android.
+        if (store.station3DId) {
+          if (world.visible) world.visible = false;
+          return;
+        }
+        if (!world.visible) world.visible = true;
 
         // Helper for smooth 60fps interpolated segment progress between 250ms sim ticks
         const tempoMult =
