@@ -49,10 +49,10 @@ jobs:
   build-tauri:
     name: Build Desktop (${{ matrix.target_name }})
     needs: test
-    fail-fast: false
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 35
     strategy:
+      fail-fast: false
       matrix:
         include:
           - platform: windows-latest
