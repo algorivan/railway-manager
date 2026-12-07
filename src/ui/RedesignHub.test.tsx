@@ -12,7 +12,7 @@ import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { DepotFuelPanel } from './DepotFuelPanel';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
-import { FleetPanel } from './FleetPanel';
+import { FleetPanel, sortAssignableRoutes } from './FleetPanel';
 import { GuidebookPanel } from './GuidebookPanel';
 import { ResearchPanel } from './ResearchPanel';
 import { RoutePanel } from './RoutePanel';
@@ -163,6 +163,48 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     const parkedBy = parkTrainsetForMaintenanceAction(withTrain, tsId, 'balai_yasa');
     expect(parkedBy.trainsets[tsId].status).toBe('parked');
     expect(parkedBy.trainsets[tsId].stablingLocation).toBe('balai_yasa');
+
+    // Tugaskan Relasi renders a sortable route table sorted newest-first by default
+    let gRoutes = createRouteAction(
+      { ...withTrain, simTimeSec: 1_000, tutorialStep: 6 },
+      {
+        name: 'KA Lama Pertama',
+        fromId: 'GMR',
+        toId: 'BD',
+        fares: getRecommendedFares(175),
+      }
+    );
+    gRoutes = createRouteAction(
+      { ...gRoutes, simTimeSec: 5_000, tutorialStep: 6 },
+      {
+        name: 'KA Baru Kedua',
+        fromId: 'GMR',
+        toId: 'PWK',
+        fares: getRecommendedFares(110),
+      }
+    );
+    const allRoutes = Object.values(gRoutes.routes);
+    const newestFirst = sortAssignableRoutes(allRoutes, {}, 'newest', 'desc');
+    expect(newestFirst[0]?.name).toBe('KA Baru Kedua');
+    expect(newestFirst[1]?.name).toBe('KA Lama Pertama');
+    const oldestFirst = sortAssignableRoutes(allRoutes, {}, 'newest', 'asc');
+    expect(oldestFirst[0]?.name).toBe('KA Lama Pertama');
+    const byName = sortAssignableRoutes(allRoutes, {}, 'name', 'asc');
+    expect(byName[0]?.name).toBe('KA Baru Kedua');
+
+    const assignStore = {
+      ...store,
+      game: gRoutes,
+    } as unknown as ReturnType<typeof useGameStore.getState>;
+    vi.mocked(useGameStore).mockImplementation((select) => select(assignStore));
+
+    const assignHtml = renderToStaticMarkup(<FleetPanel />);
+    expect(assignHtml).toContain('fleet-assign-toolbar');
+    expect(assignHtml).toContain('fleet-assign-table');
+    expect(assignHtml).toContain('Relasi Tersedia');
+    expect(assignHtml).toContain('Terbaru');
+    expect(assignHtml).toContain('fleet-assign-code-sq');
+    expect(assignHtml.indexOf('KA Baru Kedua')).toBeLessThan(assignHtml.indexOf('KA Lama Pertama'));
   });
 
   it('renders ResearchPanel, TimetableBoardPanel, and merged Relasi / 3-placeholder RoutePanel without BEP or Kreatif copy', () => {

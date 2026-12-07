@@ -18,10 +18,11 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
 
 ---
 
-## 2. Tata Letak Full-Page Workspace (Tanpa Floating Placeholder Terpotong)
+## 2. Tata Letak Full-Page Workspace, Bottom Dock Persisten & Smooth Scroll
 - Menu berdensitas data/kanvas tinggi — **R&D (`ResearchPanel`)**, **Jadwal (`TimetableBoardPanel`)**, dan **Rute (`RoutePanel`)** — **tidak lagi menggunakan kotak modal floating sempit** yang memotong konten.
-- Ketiga menu tersebut wajib dirender sebagai **satu halaman penuh (`fullpage-workspace`)** menutupi 100% area viewport (`inset: 0`) dengan header navigasi terpadu (tombol kembali ke peta, judul + ikon `Info`, tab segmen, dan metrik inti).
-- Tidak boleh ada kanvas yang terpotong (`cropped`): area utama mengisi seluruh tinggi dan lebar ruang tersisa secara responsif.
+- Ketiga menu tersebut wajib dirender sebagai **halaman workspace penuh (`fullpage-workspace`)** dengan header navigasi terpadu (tombol kembali ke peta, judul + ikon `Info`, tab segmen, dan metrik inti).
+- **Bottom Navigation Bar Persisten + Margin Bawah Menu**: `.hud-bottom-dock` (`z-index: 52`) wajib tetap tampil dan dapat diklik saat membuka menu apa pun (baik modal maupun full-page workspace). Seluruh menu (`game-panel-backdrop`, `fullpage-workspace`, dan `train-side-drawer`) wajib menyediakan ruang/margin bawah `--hud-dock-clearance` agar konten terbawah tidak pernah tertutup dock.
+- **Smooth Scrolling & Custom Scrollbar KAI**: hindari `backdrop-filter: blur()` pada overlay besar yang memicu recomposition berat saat scroll; gunakan `overscroll-behavior: contain`, `contain: layout style paint`, `will-change: scroll-position`, dan scrollbar ramping bertema biru-oranye KAI (`--cobalt` / `--kai-orange`).
 
 ---
 
@@ -56,7 +57,7 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
   - `Rakit` bukan tab datar generik, melainkan CTA biru primer di sisi kanan toolbar.
 - **Kartu Trainset Armada (Collapsed vs Extended)**:
   - Saat *collapsed*, kartu trainset hanya menampilkan **nama trainset** + **posisi saat ini** (`Depo` / `Balai Yasa` / `Peron` / `Lintas`), beserta 2 tombol aksi kanan: **`Tugaskan Relasi`** dan **`Detail`**.
-  - **`Tugaskan Relasi`** membuka daftar pilihan relasi aktif, opsi **`+ Relasi Baru`**, serta opsi manual **`Parkir di Depo`** dan **`Parkir di Balai Yasa`** untuk perawatan.
+  - **`Tugaskan Relasi`** membuka **tabel daftar relasi tersedia** (default diurutkan dari **terbaru dibuat**, disertai pengurutan kolom/tombol Terbaru, Nama, Jarak, Armada), tombol **`+ Relasi Baru`**, serta opsi manual **`Parkir di Depo`** dan **`Parkir di Balai Yasa`** untuk perawatan.
   - **`Detail`** membuka ringkasan teknis & **Status Maintenance** visual (angka menonjol sisa `km`/`jam` + cincin persentase berwarna sesuai urgensi + selector tier perawatan 1-klik).
 - **Detail Kereta (`TrainSideDrawer`)**:
   - **Status Maintenance 3 Baris + Kebersihan Terpadu**: pada side drawer, 3 tingkat perawatan (`Habis Dinas`, `Berkala`, `Overhaul PA`) disajikan dalam **3 baris vertikal penuh** agar tidak pernah overflow, dengan indikator **Kebersihan** & **Langsir** terintegrasi di dalam kontainer yang sama.

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowUpDown,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -44,7 +45,7 @@ import {
   isCarriageUnlockedByResearch,
   isLocoUnlockedByResearch,
 } from '../sim/researchTree';
-import type { LiveryStyle, MaintenanceFacility } from '../sim/types';
+import type { LiveryStyle, MaintenanceFacility, Route } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
@@ -62,6 +63,43 @@ import {
   getLiveTrainAssignState,
   type TrainAssignDraft,
 } from './trainAssignDraft';
+
+export type AssignRouteSortKey = 'newest' | 'name' | 'distance' | 'assigned';
+export type AssignRouteSortDir = 'asc' | 'desc';
+
+export function sortAssignableRoutes(
+  routes: Route[],
+  assignedCountByRoute: Record<string, number>,
+  sortBy: AssignRouteSortKey = 'newest',
+  sortDir: AssignRouteSortDir = 'desc'
+): Route[] {
+  const newestOrdered = sortRoutesNewestFirst(routes);
+  const newestRank = new Map<string, number>();
+  newestOrdered.forEach((r, idx) => newestRank.set(r.id, idx));
+
+  const factor = sortDir === 'asc' ? 1 : -1;
+  return [...newestOrdered].sort((a, b) => {
+    if (sortBy === 'newest') {
+      // newestRank 0 = newest created; desc means newest first
+      const ra = newestRank.get(a.id) ?? 0;
+      const rb = newestRank.get(b.id) ?? 0;
+      return sortDir === 'desc' ? ra - rb : rb - ra;
+    }
+    if (sortBy === 'name') {
+      return a.name.localeCompare(b.name, 'id') * factor;
+    }
+    if (sortBy === 'distance') {
+      if (a.totalDistanceKm !== b.totalDistanceKm) {
+        return (a.totalDistanceKm - b.totalDistanceKm) * factor;
+      }
+      return (newestRank.get(a.id) ?? 0) - (newestRank.get(b.id) ?? 0);
+    }
+    const ca = assignedCountByRoute[a.id] ?? 0;
+    const cb = assignedCountByRoute[b.id] ?? 0;
+    if (ca !== cb) return (ca - cb) * factor;
+    return (newestRank.get(a.id) ?? 0) - (newestRank.get(b.id) ?? 0);
+  });
+}
 
 const LIVERY_OPTIONS: Array<{ id: LiveryStyle; label: string }> = [
   { id: 'modern', label: 'Finishing Standar Pabrik' },
@@ -153,6 +191,8 @@ export function FleetPanel() {
   const [attachTargetBySpec, setAttachTargetBySpec] = useState<Record<string, string>>({});
   const [fleetSearch, setFleetSearch] = useState('');
   const [fleetFilter, setFleetFilter] = useState<'all' | 'operating' | 'depot' | 'idle_rotation' | 'alert'>('all');
+  const [assignSortBy, setAssignSortBy] = useState<AssignRouteSortKey>('newest');
+  const [assignSortDir, setAssignSortDir] = useState<AssignRouteSortDir>('desc');
   const [livery, setLivery] = useState<LiveryStyle>('modern');
   const [locoId, setLocoId] = useState(() => (game?.tutorialStep === 9 ? 'CC203' : 'CC201'));
   // During Tutorial Step 2, start with an EMPTY consist (NO preset!) so the player learns to pick every unit step-by-step
@@ -168,6 +208,33 @@ export function FleetPanel() {
 
   const trains = Object.values(game.trainsets);
   const routes = sortRoutesNewestFirst(game.routes);
+  const activeRoutes = routes.filter((r) => r.active);
+  const newestRouteId = activeRoutes[0]?.id ?? null;
+  const assignedCountByRoute: Record<string, number> = {};
+  for (const tr of trains) {
+    if (tr.routeId) {
+      assignedCountByRoute[tr.routeId] = (assignedCountByRoute[tr.routeId] ?? 0) + 1;
+    }
+  }
+  const sortedAssignableRoutes = sortAssignableRoutes(
+    activeRoutes,
+    assignedCountByRoute,
+    assignSortBy,
+    assignSortDir
+  );
+  const toggleAssignSort = (key: AssignRouteSortKey) => {
+    sfx.click();
+    if (assignSortBy === key) {
+      setAssignSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setAssignSortBy(key);
+      setAssignSortDir(key === 'name' ? 'asc' : 'desc');
+    }
+  };
+  const renderSortIcon = (key: AssignRouteSortKey) => {
+    if (assignSortBy !== key) return <ArrowUpDown size={10} />;
+    return assignSortDir === 'desc' ? <ChevronDown size={11} /> : <ChevronUp size={11} />;
+  };
   const inv = getDepotInventory(game);
   const invCounts = getDepotInventoryCount(game);
   const storedLocoEntries = Object.entries(inv.locomotives).filter(([, qty]) => qty > 0);
@@ -901,47 +968,177 @@ export function FleetPanel() {
                                     {isTutAssignTarget && !evalDraft.hasChanges && (
                                       <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>1. Pilih Relasi Dinas</span>
                                     )}
-                                    <div className="fleet-assign-options" role="group" aria-label="Pilih relasi dinas">
-                                      {routes.filter((r) => r.active).map((r) => {
-                                        const selected = evalDraft.effectiveRouteId === r.id;
-                                        const isCurrent = t.routeId === r.id;
-                                        const needsGapeka = requiresInitialGapeka(r);
-                                        const codeA = game.stations[r.stationIds[0]]?.code ?? r.stationIds[0];
-                                        const codeB =
-                                          game.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
-                                          r.stationIds[r.stationIds.length - 1];
-                                        return (
+                                    <div className="fleet-assign-toolbar">
+                                      <div className="fleet-assign-toolbar-meta">
+                                        <span className="fleet-assign-toolbar-title">Relasi Tersedia</span>
+                                        <span className="fleet-assign-count-pill mono">{sortedAssignableRoutes.length}</span>
+                                        <div className="fleet-assign-sort-group" role="group" aria-label="Urutkan daftar relasi">
                                           <button
-                                            key={r.id}
                                             type="button"
-                                            aria-pressed={selected}
-                                            className={`fleet-assign-option${selected ? ' selected' : ''}`}
-                                            disabled={!canAssign || needsGapeka}
-                                            onClick={() => {
-                                              sfx.click();
-                                              setAssignDraft(draftSelectRoute(t, r.id));
-                                            }}
+                                            className={`fleet-assign-sort-btn${assignSortBy === 'newest' ? ' active' : ''}`}
+                                            onClick={() => toggleAssignSort('newest')}
                                           >
-                                            <strong>{r.name}</strong>
-                                            <span className="mono">
-                                              {codeA} ↔ {codeB} · {r.totalDistanceKm} km
-                                            </span>
-                                            {needsGapeka ? <em>Simpan GAPEKA</em> : isCurrent && <em>Aktif</em>}
+                                            {assignSortBy === 'newest' && assignSortDir === 'asc' ? 'Terlama' : 'Terbaru'}
+                                            {renderSortIcon('newest')}
                                           </button>
-                                        );
-                                      })}
+                                          <button
+                                            type="button"
+                                            className={`fleet-assign-sort-btn${assignSortBy === 'name' ? ' active' : ''}`}
+                                            onClick={() => toggleAssignSort('name')}
+                                          >
+                                            Nama
+                                            {renderSortIcon('name')}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className={`fleet-assign-sort-btn${assignSortBy === 'distance' ? ' active' : ''}`}
+                                            onClick={() => toggleAssignSort('distance')}
+                                          >
+                                            Jarak
+                                            {renderSortIcon('distance')}
+                                          </button>
+                                        </div>
+                                      </div>
                                       <button
                                         type="button"
-                                        className="fleet-assign-option is-new"
+                                        className="fleet-assign-new-btn"
                                         disabled={!canAssign}
                                         onClick={() => {
                                           sfx.click();
                                           openRouteBuilderForAssignment(t.id);
                                         }}
                                       >
-                                        <strong><Plus size={13} /> Relasi Baru</strong>
-                                        <span className="mono">Rancang lalu tugaskan</span>
+                                        <Plus size={12} /> Relasi Baru
                                       </button>
+                                    </div>
+
+                                    <div className="fleet-assign-table-wrap" role="region" aria-label="Tabel pilihan relasi dinas">
+                                      {sortedAssignableRoutes.length === 0 ? (
+                                        <div className="fleet-assign-empty">
+                                          Belum ada relasi aktif. Buat relasi baru untuk menugaskan armada ini.
+                                        </div>
+                                      ) : (
+                                        <table className="fleet-assign-table">
+                                          <thead>
+                                            <tr>
+                                              <th>
+                                                <button
+                                                  type="button"
+                                                  className={`fleet-assign-th-btn${assignSortBy === 'name' ? ' active' : ''}`}
+                                                  onClick={() => toggleAssignSort('name')}
+                                                >
+                                                  Relasi {renderSortIcon('name')}
+                                                </button>
+                                              </th>
+                                              <th>Lintas</th>
+                                              <th className="col-hide-sm">
+                                                <button
+                                                  type="button"
+                                                  className={`fleet-assign-th-btn${assignSortBy === 'distance' ? ' active' : ''}`}
+                                                  onClick={() => toggleAssignSort('distance')}
+                                                >
+                                                  Jarak {renderSortIcon('distance')}
+                                                </button>
+                                              </th>
+                                              <th className="col-hide-sm">
+                                                <button
+                                                  type="button"
+                                                  className={`fleet-assign-th-btn${assignSortBy === 'assigned' ? ' active' : ''}`}
+                                                  onClick={() => toggleAssignSort('assigned')}
+                                                >
+                                                  Armada {renderSortIcon('assigned')}
+                                                </button>
+                                              </th>
+                                              <th>Aksi</th>
+                                            </tr>
+                                          </thead>
+                                          <tbody>
+                                            {sortedAssignableRoutes.map((r) => {
+                                              const selected = evalDraft.effectiveRouteId === r.id;
+                                              const isCurrent = t.routeId === r.id;
+                                              const needsGapeka = requiresInitialGapeka(r);
+                                              const isDisabled = !canAssign || needsGapeka;
+                                              const codeA = game.stations[r.stationIds[0]]?.code ?? r.stationIds[0];
+                                              const codeB =
+                                                game.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
+                                                r.stationIds[r.stationIds.length - 1];
+                                              const assignedCount = assignedCountByRoute[r.id] ?? 0;
+                                              const handleSelectRow = () => {
+                                                if (isDisabled) return;
+                                                sfx.click();
+                                                setAssignDraft(draftSelectRoute(t, r.id));
+                                              };
+                                              return (
+                                                <tr
+                                                  key={r.id}
+                                                  className={`${selected ? 'selected' : ''}${isDisabled ? ' is-disabled' : ''}`}
+                                                  aria-selected={selected}
+                                                  onClick={handleSelectRow}
+                                                >
+                                                  <td>
+                                                    <div className="fleet-assign-route-cell">
+                                                      <span
+                                                        className="fleet-assign-color-dot"
+                                                        style={{ background: r.color }}
+                                                        aria-hidden="true"
+                                                      />
+                                                      <div className="fleet-assign-route-name">
+                                                        <strong>{r.name}</strong>
+                                                        <div className="fleet-assign-route-badges">
+                                                          {r.id === newestRouteId && sortedAssignableRoutes.length > 1 && (
+                                                            <span className="fleet-assign-tag is-new">Terbaru</span>
+                                                          )}
+                                                          {isCurrent && (
+                                                            <span className="fleet-assign-tag is-active">Aktif</span>
+                                                          )}
+                                                          {needsGapeka && (
+                                                            <span className="fleet-assign-tag is-warn">Simpan GAPEKA</span>
+                                                          )}
+                                                        </div>
+                                                      </div>
+                                                    </div>
+                                                  </td>
+                                                  <td>
+                                                    <div className="fleet-assign-corridor mono">
+                                                      <span className="fleet-assign-code-sq">{codeA}</span>
+                                                      <span aria-hidden="true">↔</span>
+                                                      <span className="fleet-assign-code-sq">{codeB}</span>
+                                                    </div>
+                                                  </td>
+                                                  <td className="col-hide-sm fleet-assign-num-cell mono">
+                                                    {r.totalDistanceKm} km
+                                                  </td>
+                                                  <td className="col-hide-sm fleet-assign-num-cell mono">
+                                                    {assignedCount} KA
+                                                  </td>
+                                                  <td>
+                                                    <button
+                                                      type="button"
+                                                      aria-pressed={selected}
+                                                      className={`fleet-assign-pick-btn${selected ? ' selected' : ''}`}
+                                                      disabled={isDisabled}
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        handleSelectRow();
+                                                      }}
+                                                    >
+                                                      {selected ? (
+                                                        <>
+                                                          <Check size={11} /> Dipilih
+                                                        </>
+                                                      ) : needsGapeka ? (
+                                                        'GAPEKA'
+                                                      ) : (
+                                                        'Pilih'
+                                                      )}
+                                                    </button>
+                                                  </td>
+                                                </tr>
+                                              );
+                                            })}
+                                          </tbody>
+                                        </table>
+                                      )}
                                     </div>
                                     <div className="fleet-assign-park" aria-label="Parkir untuk Maintenance manual">
                                       {(['depot', 'balai_yasa'] as const).map((facility) => (
@@ -964,7 +1161,7 @@ export function FleetPanel() {
                                         <div className="ops-inset ops-line fleet-parking-review">
                                           <div className="ops-summary">
                                             <strong>{plan.name}</strong>
-                                            <span>{plan.afterStationId ? `Setelah tiba di ${game.stations[plan.afterStationId]?.name ?? plan.afterStationId}` : 'Parkir sekarang'} / {t.routeId ? 'Penugasan dilepas' : 'Maintenance manual'}</span>
+                                            <span>{plan.afterStationId ? `Setelah tiba di ${game.stations[plan.afterStationId]?.name ?? plan.afterStationId}` : 'Parkir sekarang'} · {t.routeId ? 'Penugasan dilepas' : 'Maintenance manual'}</span>
                                           </div>
                                           <div className="ops-action-row">
                                             <button type="button" className="game-btn" onClick={() => setParkingTarget(null)}>Batal</button>
