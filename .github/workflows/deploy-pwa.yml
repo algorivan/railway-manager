@@ -38,9 +38,9 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
-      - name: Build PWA for GitHub Pages (calanita.tech)
+      - name: Build PWA for GitHub Pages (subpath & custom domain compatible)
         env:
-          VITE_BASE_PATH: /
+          VITE_BASE_PATH: ./
         run: pnpm build
 
       - name: Setup Pages

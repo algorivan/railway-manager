@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-dev-${{ github.event_name }}-${{ github.ref }}
@@ -83,3 +83,17 @@ jobs:
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish debug APK to dev-latest GitHub Release (direct public download)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp "${{ env.APK_PATH }}" sepur-simulator-android-debug.apk
+          if ! gh release view dev-latest >/dev/null 2>&1; then
+            gh release create dev-latest \
+              --prerelease \
+              --title "Dev Latest Build (Auto)" \
+              --notes "Build otomatis terbaru dari branch master. Unduh langsung file APK Android atau installer Desktop tanpa perlu login."
+          fi
+          gh release upload dev-latest sepur-simulator-android-debug.apk --clobber
