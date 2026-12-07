@@ -6,9 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:pwa": "VITE_BASE_PATH=/ tsc --noEmit && VITE_BASE_PATH=/ vite build",
-    "build:android": "VITE_TARGET=android VITE_BASE_PATH=/ tsc --noEmit && VITE_TARGET=android VITE_BASE_PATH=/ vite build && npx cap sync android",
-    "build:desktop": "VITE_TARGET=desktop VITE_BASE_PATH=/ tsc --noEmit && VITE_TARGET=desktop VITE_BASE_PATH=/ vite build",
+    "build:pwa": "node scripts/build-target.mjs pwa",
+    "build:android": "node scripts/build-target.mjs android",
+    "build:desktop": "node scripts/build-target.mjs desktop",
     "blender:build": "blender --background --python scripts/blender/build_gambir_station.py && blender --background --python scripts/blender/build_rolling_stock.py",
     "cap:sync": "npx cap sync android",
     "preview": "vite preview",

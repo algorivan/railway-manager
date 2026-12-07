@@ -11,7 +11,11 @@ interface TauriInternalsWindow extends Window {
   __TAURI_INTERNALS__?: {
     invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
   };
-  __TAURI__?: unknown;
+  __TAURI__?: {
+    core?: {
+      invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+    };
+  };
 }
 
 export function isCapacitorNative(): boolean {
@@ -38,7 +42,7 @@ export function isNativeApp(): boolean {
 export async function toggleDesktopFullscreen(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   const w = window as TauriInternalsWindow;
-  const tauriInvoke = w.__TAURI_INTERNALS__?.invoke;
+  const tauriInvoke = w.__TAURI__?.core?.invoke ?? w.__TAURI_INTERNALS__?.invoke;
   if (typeof tauriInvoke === 'function') {
     try {
       const next = await tauriInvoke<boolean>('toggle_fullscreen');
@@ -126,6 +130,20 @@ export function initNativeShell(onBackButton: () => boolean): () => void {
     };
     window.addEventListener('keydown', onKeyDown);
     cleanups.push(() => window.removeEventListener('keydown', onKeyDown));
+
+    // In Desktop Native shell, suppress default browser right-click menu on game canvas/UI
+    // so right-click camera panning feels native, while keeping copy/paste inside text inputs.
+    if (isDesktopNativeApp()) {
+      const onContextMenu = (e: MouseEvent) => {
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+          return;
+        }
+        e.preventDefault();
+      };
+      window.addEventListener('contextmenu', onContextMenu);
+      cleanups.push(() => window.removeEventListener('contextmenu', onContextMenu));
+    }
   }
 
   if (isCapacitorNative()) {

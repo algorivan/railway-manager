@@ -211,21 +211,29 @@ export async function saveGameToSlot(
 }
 
 export async function loadGameFromSlot(slotId: SaveSlotId): Promise<GameState | null> {
+  let dbState: GameState | null = null;
   const rawDb = await idbGet(slotDbKey(slotId));
   if (rawDb) {
     try {
-      return JSON.parse(rawDb) as GameState;
+      dbState = JSON.parse(rawDb) as GameState;
     } catch {
-      // fall through
+      dbState = null;
     }
   }
+
+  let lsState: GameState | null = null;
   try {
     const rawLs = lsGet(slotLsKey(slotId));
-    if (rawLs) return JSON.parse(rawLs) as GameState;
+    if (rawLs) lsState = JSON.parse(rawLs) as GameState;
   } catch {
-    // ignore
+    lsState = null;
   }
-  return null;
+
+  // Prefer whichever snapshot is newer (protects sync localStorage flush on desktop window close)
+  if (dbState && lsState) {
+    return (lsState.lastSavedRealMs ?? 0) > (dbState.lastSavedRealMs ?? 0) ? lsState : dbState;
+  }
+  return dbState ?? lsState;
 }
 
 export async function deleteSaveSlot(slotId: SaveSlotId): Promise<void> {

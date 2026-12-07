@@ -269,6 +269,18 @@ export default function Station3DCanvas({
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
+        const onContextLost = (e: Event) => {
+          e.preventDefault();
+          if (!disposed) {
+            setWebglError('Konteks GPU WebGL terputus sementara (mode hemat/sleep). Silakan tutup dan buka kembali Stasiun 3D.');
+          }
+        };
+        const onContextRestored = () => {
+          if (!disposed) setWebglError(null);
+        };
+        renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+        renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
+
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(
           46,
@@ -677,6 +689,8 @@ export default function Station3DCanvas({
           window.removeEventListener('keydown', onKeyDown);
           window.removeEventListener('keyup', onKeyUp);
           window.removeEventListener('blur', onWindowBlur);
+          renderer?.domElement.removeEventListener('webglcontextlost', onContextLost);
+          renderer?.domElement.removeEventListener('webglcontextrestored', onContextRestored);
         };
       } catch (err) {
         if (!disposed) {
