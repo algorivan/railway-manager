@@ -9,7 +9,7 @@
     "build:pwa": "node scripts/build-target.mjs pwa",
     "build:android": "node scripts/build-target.mjs android",
     "build:desktop": "node scripts/build-target.mjs desktop",
-    "blender:build": "blender --background --python scripts/blender/build_gambir_station.py && blender --background --python scripts/blender/build_rolling_stock.py",
+    "blender:build": "blender --background --python scripts/blender/build_gambir_station.py && blender --background --python scripts/blender/build_major_stations.py && blender --background --python scripts/blender/build_rolling_stock.py",
     "cap:sync": "npx cap sync android",
     "preview": "vite preview",
     "test": "vitest run",

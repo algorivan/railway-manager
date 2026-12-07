@@ -1,14 +1,44 @@
 import * as THREE from 'three';
-import { getBalaiYasaAtStation, getStationPlatformCount } from '../sim/engine';
+import {
+  computeStationTimetable,
+  formatSimClock,
+  getBalaiYasaAtStation,
+  getStationPlatformCount,
+} from '../sim/engine';
 import type { GameState, Station } from '../sim/types';
 import {
   AssetRegistry3D,
   createStationNameboardTexture,
   createTrackBadgeTexture,
 } from './assetRegistry';
+import { addDetailedCityAndKampung } from './cityEnvironment3D';
 import { buildGambirStation3D } from './gambirStation3D';
-import { addAccurateTrackAssembly } from './proceduralTextures';
+import { addIndonesianFlora } from './indonesianTrees3D';
+import { addAccurateTrackAssembly, drawPidsBoardCanvas } from './proceduralTextures';
+import { addStationForecourtAndRoadside } from './stationForecourt3D';
+import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
+import {
+  bakeSceneSurfaceGradientsAndLighting,
+  createTropicalGroundGradientTexture,
+} from './surfaceGradientAndLighting';
 import type { TrackLayoutSlot } from './types';
+
+/**
+ * Maps every Stasiun Besar (14 major Indonesian stations) to its authentic Blender-sculpted
+ * architectural `.glb` shell under `public/models/`.
+ */
+export function resolveMajorStationGlbPath(station: Station): string | null {
+  if (station.id === 'GMR') return 'models/gambir_station.glb';
+  if (station.stationClass !== 'besar') return null;
+  if (station.id === 'BD' || station.id === 'BOO') return 'models/stations/bandung_artdeco.glb';
+  if (station.id === 'YK' || station.id === 'SLO' || station.id === 'SI') {
+    return 'models/stations/yogya_heritage.glb';
+  }
+  if (station.id === 'JAKK' || station.id === 'SMT' || station.id === 'TPK' || station.id === 'CLP') {
+    return 'models/stations/kota_beos_coastal.glb';
+  }
+  return 'models/stations/gubeng_colonial.glb';
+}
 
 export interface StationScene3DHandle {
   root: THREE.Group;
@@ -21,7 +51,7 @@ export interface StationScene3DHandle {
   signalBulbsByTrack: Map<number, { greenMat: THREE.MeshBasicMaterial; redMat: THREE.MeshBasicMaterial }>;
   nightGlowMaterials: THREE.MeshStandardMaterial[];
   lampLightMaterials: THREE.MeshBasicMaterial[];
-  updateSignalOccupancy: (occupiedTracks: Set<number>) => void;
+  updateSignalOccupancy: (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => void;
   setNightFactor: (nightFactor: number) => void;
   updateScheduleBoards?: (game: GameState) => void;
 }
@@ -500,63 +530,13 @@ function addElectrifiedCatenary(
   root.add(contactWire);
 }
 
-function addTrackSignals(
-  root: THREE.Group,
-  registry: AssetRegistry3D,
-  trackSlots: Map<number, TrackLayoutSlot>,
-  platformLengthM: number
-): Map<number, { greenMat: THREE.MeshBasicMaterial; redMat: THREE.MeshBasicMaterial }> {
-  const map = new Map<number, { greenMat: THREE.MeshBasicMaterial; redMat: THREE.MeshBasicMaterial }>();
-  const poleMat = registry.getStdMaterial('st:signal-pole', {
-    color: '#334155',
-    roughness: 0.6,
-    metalness: 0.5,
-  });
-  const headMat = registry.getStdMaterial('st:signal-head', {
-    color: '#0f172a',
-    roughness: 0.5,
-    metalness: 0.3,
-  });
-  const signalZ = Math.min(130, platformLengthM / 2 + 12);
-
-  for (const [trackIdx, slot] of trackSlots.entries()) {
-    if (slot.isDepotSiding) continue;
-    const greenMat = new THREE.MeshBasicMaterial({ color: '#22c55e' });
-    const redMat = new THREE.MeshBasicMaterial({ color: '#3f1d1d' });
-    map.set(trackIdx, { greenMat, redMat });
-
-    for (const end of [-1, 1]) {
-      const sx = slot.x + 1.85;
-      const sz = end * signalZ;
-      const pole = new THREE.Mesh(registry.getCylinder(0.09, 0.11, 5.2, 6), poleMat);
-      pole.position.set(sx, 2.6, sz);
-      root.add(pole);
-
-      const head = new THREE.Mesh(registry.getBox(0.42, 1.15, 0.34), headMat);
-      head.position.set(sx, 4.9, sz);
-      root.add(head);
-
-      const gBulb = new THREE.Mesh(registry.getCylinder(0.12, 0.12, 0.08, 8), greenMat);
-      gBulb.rotation.x = Math.PI / 2;
-      gBulb.position.set(sx, 5.15, sz - end * 0.16);
-      root.add(gBulb);
-
-      const rBulb = new THREE.Mesh(registry.getCylinder(0.12, 0.12, 0.08, 8), redMat);
-      rBulb.rotation.x = Math.PI / 2;
-      rBulb.position.set(sx, 4.65, sz - end * 0.16);
-      root.add(rBulb);
-    }
-  }
-
-  return map;
-}
-
 function addSurroundingEnvironment(
   root: THREE.Group,
   registry: AssetRegistry3D,
   station: Station,
   lastTrackX: number,
   nightGlowMaterials: THREE.MeshStandardMaterial[],
+  lampLightMaterials: THREE.MeshBasicMaterial[],
   maxTrees = 64
 ): void {
   const rand = seededRand(`env:${station.id}`);
@@ -570,8 +550,9 @@ function addSurroundingEnvironment(
         : station.terrain === 'highland'
           ? '#6a9659'
           : '#7fa858';
-  const groundMat = registry.getStdMaterial(`st:ground:${station.terrain}`, {
-    color: groundColor,
+  const groundGradTex = createTropicalGroundGradientTexture(registry, station.terrain);
+  const groundMat = registry.getStdMaterial(`st:ground-grad:${station.terrain}`, {
+    ...(groundGradTex ? { color: '#ffffff', map: groundGradTex } : { color: groundColor }),
     roughness: 0.95,
     metalness: 0.02,
   });
@@ -580,102 +561,35 @@ function addSurroundingEnvironment(
   ground.receiveShadow = true;
   root.add(ground);
 
-  // Station Forecourt Asphalt & Drop-off Road (west side of station building)
-  const asphaltMat = registry.getStdMaterial('st:asphalt', {
-    color: '#374151',
-    roughness: 0.9,
-    metalness: 0.05,
-  });
-  const road = new THREE.Mesh(registry.getBox(26, 0.08, 360), asphaltMat);
-  road.position.set(-36, 0.04, 0);
-  road.receiveShadow = true;
-  root.add(road);
-
-  // Instanced Trees around station perimeter (low-poly tropical trees — 2 draw calls total!)
-  const trunkMat = registry.getStdMaterial('st:trunk', {
-    color: '#6b4423',
-    roughness: 0.92,
-  });
-  const foliageColor =
-    station.terrain === 'highland'
-      ? '#166534'
-      : station.terrain === 'coastal'
-        ? '#228b22'
-        : '#2f855a';
-  const foliageMat = registry.getStdMaterial(`st:foliage:${station.terrain}`, {
-    color: foliageColor,
-    roughness: 0.85,
+  // Station Forecourt: Drop-Off Lobby, Parking Lot, Perimeter Fence, Kanstin Sidewalks & Jalan Raya
+  const facadeWestX = station.stationClass === 'besar' ? -21.8 : station.stationClass === 'menengah' ? -19.5 : -17.5;
+  addStationForecourtAndRoadside(root, registry, station, {
+    facadeX: facadeWestX,
+    outwardDir: -1,
+    oppositeTrackEdgeX: lastTrackX + 6.5,
+    densityScale: maxTrees / 64,
+    lampLightMaterials,
   });
 
-  const treeCoords: Array<[number, number, number]> = [];
-  for (let i = 0; i < maxTrees; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const x =
-      side === -1
-        ? -52 - rand() * 88
-        : lastTrackX + 16 + rand() * 95;
-    const z = (rand() - 0.5) * 440;
-    const scale = 0.75 + rand() * 0.85;
-    treeCoords.push([x, z, scale]);
-  }
-
-  const trunkGeo = registry.getCylinder(0.22, 0.34, 3.2, 6);
-  const crownGeo = registry.getGeometry('st:tree-crown', () => new THREE.DodecahedronGeometry(2.2, 0));
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCoords.length);
-  const crowns = new THREE.InstancedMesh(crownGeo, foliageMat, treeCoords.length);
-  crowns.castShadow = false;
-  const dummy = new THREE.Object3D();
-
-  treeCoords.forEach(([tx, tz, sc], i) => {
-    dummy.position.set(tx, 1.6 * sc, tz);
-    dummy.scale.set(sc, sc, sc);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(tx, 4.1 * sc, tz);
-    dummy.scale.set(sc * 1.05, sc * 0.95, sc * 1.05);
-    dummy.updateMatrix();
-    crowns.setMatrixAt(i, dummy.matrix);
+  // Authentic varied Indonesian local flora (Beringin, Ketapang Kencana, Palem Raja/Kelapa,
+  // Trembesi/Tabebuya/Flamboyan, & Pisang clumps) lining sidewalks, plazas & kampung edges
+  addIndonesianFlora(root, registry, station, {
+    westSafeX: facadeWestX - 49,
+    eastSafeX: lastTrackX + 9,
+    avenueXs: [facadeWestX - 29.5, facadeWestX - 49.5],
+    maxTrees,
+    isGambirMedanMerdeka: false,
   });
-  trunks.instanceMatrix.needsUpdate = true;
-  crowns.instanceMatrix.needsUpdate = true;
-  root.add(trunks);
-  root.add(crowns);
 
-  // Terrain-specific Landmarks
-  const buildingWinMat = new THREE.MeshStandardMaterial({
-    color: '#334155',
-    roughness: 0.3,
-    metalness: 0.4,
-    emissive: new THREE.Color('#fde68a'),
-    emissiveIntensity: 0.06,
+  // Terrain-specific Landmarks + Detailed Per-Window Skyscrapers & Dense Indonesian Kampung
+  addDetailedCityAndKampung(root, registry, station, {
+    westEdgeX: facadeWestX - 52,
+    eastEdgeX: lastTrackX + 12,
+    densityScale: maxTrees / 64,
+    nightGlowMaterials,
   });
-  nightGlowMaterials.push(buildingWinMat);
 
-  if (station.terrain === 'urban') {
-    // City skyline blocks & shophouses (ruko) on both horizons
-    const colors = ['#e2e8f0', '#cbd5e1', '#f1f5f9', '#dbeafe', '#f5ebe0'];
-    for (let i = 0; i < 28; i++) {
-      const side = i < 16 ? -1 : 1;
-      const bw = 10 + rand() * 14;
-      const bd = 10 + rand() * 16;
-      const bh = 10 + rand() * (station.stationClass === 'besar' ? 38 : 20);
-      const bx = side === -1 ? -62 - rand() * 80 : lastTrackX + 28 + rand() * 80;
-      const bz = (rand() - 0.5) * 340;
-      const mat = registry.getStdMaterial(`st:city:${i % colors.length}`, {
-        color: colors[i % colors.length],
-        roughness: 0.72,
-        metalness: 0.12,
-      });
-      const tower = new THREE.Mesh(registry.getBox(bw, bh, bd), mat);
-      tower.position.set(bx, bh / 2, bz);
-      root.add(tower);
-
-      const band = new THREE.Mesh(registry.getBox(bw + 0.16, bh * 0.58, bd + 0.16), buildingWinMat);
-      band.position.set(bx, bh * 0.54, bz);
-      root.add(band);
-    }
-  } else if (station.terrain === 'coastal') {
+  if (station.terrain === 'coastal') {
     // Java Sea horizon plane + port warehouses
     const seaMat = registry.getStdMaterial('st:sea', {
       color: '#0284c7',
@@ -712,14 +626,14 @@ function addSurroundingEnvironment(
       const sc = 0.8 + rand() * 1.25;
       mtn.scale.set(sc * 1.2, sc, sc * 1.2);
       mtn.position.set(
-        side === 1 ? lastTrackX + 110 + rand() * 75 : -130 - rand() * 70,
+        side === 1 ? lastTrackX + 115 + rand() * 75 : -135 - rand() * 70,
         22 * sc,
         (rand() - 0.5) * 420
       );
       root.add(mtn);
     }
-  } else {
-    // Valley: patchwork Javanese rice paddies (sawah) + terracotta kampung roofs
+  } else if (station.terrain === 'valley') {
+    // Valley: patchwork Javanese rice paddies (sawah)
     const paddyColors = ['#84cc16', '#65a30d', '#a3e635', '#eab308'];
     for (let i = 0; i < 18; i++) {
       const mat = registry.getStdMaterial(`st:paddy:${i % paddyColors.length}`, {
@@ -729,23 +643,11 @@ function addSurroundingEnvironment(
       const patch = new THREE.Mesh(registry.getBox(26 + rand() * 24, 0.14, 28 + rand() * 26), mat);
       const side = i % 2 === 0 ? 1 : -1;
       patch.position.set(
-        side === 1 ? lastTrackX + 36 + rand() * 72 : -72 - rand() * 70,
+        side === 1 ? lastTrackX + 52 + rand() * 72 : -92 - rand() * 70,
         0.04,
         (rand() - 0.5) * 340
       );
       root.add(patch);
-    }
-    const houseWall = registry.getStdMaterial('st:kampung-wall', { color: '#fef3c7', roughness: 0.85 });
-    const houseRoof = registry.getStdMaterial('st:kampung-roof', { color: '#b45309', roughness: 0.8 });
-    for (let i = 0; i < 14; i++) {
-      const hx = -58 - rand() * 44;
-      const hz = (rand() - 0.5) * 260;
-      const house = new THREE.Mesh(registry.getBox(7, 3.6, 8), houseWall);
-      house.position.set(hx, 1.8, hz);
-      root.add(house);
-      const roof = new THREE.Mesh(registry.getBox(8.2, 1.8, 9.2), houseRoof);
-      roof.position.set(hx, 4.4, hz);
-      root.add(roof);
     }
   }
 }
@@ -758,7 +660,7 @@ export function buildStationScene3D(
   game: GameState,
   station: Station,
   registry: AssetRegistry3D,
-  options?: { maxTrees?: number; blenderShell?: THREE.Group | null }
+  options?: { maxTrees?: number; blenderShell?: THREE.Group | null; densityScale?: number }
 ): StationScene3DHandle {
   // Dedicated authentic elevated viaduct diorama for Stasiun Jakarta Gambir (GMR)
   if (station.id === 'GMR') {
@@ -771,6 +673,7 @@ export function buildStationScene3D(
   const balaiYasaHere = getBalaiYasaAtStation(game, station.id);
   const layout = computeStationTrackLayout(station, Boolean(balaiYasaHere));
   const platformLengthM = Math.max(130, Math.min(260, station.platformLengthM || 180));
+  const densityScale = options?.densityScale ?? (options?.maxTrees ? options.maxTrees / 64 : 1.0);
 
   const nightGlowMaterials: THREE.MeshStandardMaterial[] = [];
   const lampLightMaterials: THREE.MeshBasicMaterial[] = [];
@@ -783,8 +686,21 @@ export function buildStationScene3D(
     isElevatedViaduct: false,
   });
 
-  // 2. Main station building (scaled to stationClass) + KAI station nameboard
-  addMainStationBuilding(root, registry, station, nightGlowMaterials);
+  // 2. Main station building — mount Blender-exported major station hero architecture when available!
+  if (options?.blenderShell) {
+    options.blenderShell.name = `station:glb:${station.id}`;
+    root.add(options.blenderShell);
+    // Keep illuminated KAI station nameboard facing platforms
+    const boardTex = createStationNameboardTexture(registry, station.code, station.name, station.daop);
+    if (boardTex) {
+      const boardMat = registry.getBasicMaterial(`st:nameboard:${station.code}`, { map: boardTex });
+      const board = new THREE.Mesh(registry.getBox(0.24, 3.6, 16), boardMat);
+      board.position.set(-8.6, 10.6, 0);
+      root.add(board);
+    }
+  } else {
+    addMainStationBuilding(root, registry, station, nightGlowMaterials);
+  }
 
   // 3. Raised side & island platforms, canopies, benches, LED lighting & JPO skybridge
   addPlatformsAndCanopies(
@@ -795,6 +711,45 @@ export function buildStationScene3D(
     platformLengthM,
     lampLightMaterials
   );
+
+  // 3b. Lively platform accessories (kiosks, 3-bin waste, luggage, planters, vending, PPKA booth, clocks)
+  const canopyH = station.stationClass === 'besar' ? 6.6 : 5.4;
+  addLivelyPlatformProps(root, registry, layout.platforms, {
+    elevationY: 0,
+    platformHeight: 1.02,
+    platformLengthM,
+    canopyHeight: canopyH,
+    densityScale,
+  });
+
+  // 3c. Live Digital PIDS Departure Boards on all Stasiun Besar platforms
+  let pidsCanvas: HTMLCanvasElement | null = null;
+  let pidsTexture: THREE.CanvasTexture | null = null;
+  if (station.stationClass === 'besar' && typeof document !== 'undefined') {
+    pidsCanvas = document.createElement('canvas');
+    pidsCanvas.width = 512;
+    pidsCanvas.height = 256;
+    const initBoard = computeStationTimetable(game, station.id);
+    const initClock = formatSimClock(game.simTimeSec);
+    drawPidsBoardCanvas(pidsCanvas, station.name, initClock.hhmm, initBoard.currentDepartures);
+    pidsTexture = new THREE.CanvasTexture(pidsCanvas);
+    pidsTexture.colorSpace = THREE.SRGBColorSpace;
+    pidsTexture.needsUpdate = true;
+    const pidsMat = new THREE.MeshBasicMaterial({ map: pidsTexture });
+    const housingMat = registry.getStdMaterial('st:pids-housing', { color: '#0f172a', roughness: 0.4 });
+    const screenGeo = registry.getBox(3.2, 1.5, 0.04);
+    for (const plat of layout.platforms) {
+      const hMesh = new THREE.Mesh(registry.getBox(3.4, 1.68, 0.28), housingMat);
+      hMesh.position.set(plat.x, canopyH - 1.45, 0);
+      root.add(hMesh);
+      for (const face of [-1, 1]) {
+        const scr = new THREE.Mesh(screenGeo, pidsMat);
+        scr.position.set(plat.x, canopyH - 1.45, face * 0.16);
+        if (face === -1) scr.rotation.y = Math.PI;
+        root.add(scr);
+      }
+    }
+  }
 
   // 4. Optional Depo / Balai Yasa workshop shed & diesel fuel tank
   if (layout.depotTrackX !== null) {
@@ -812,25 +767,50 @@ export function buildStationScene3D(
     addElectrifiedCatenary(root, registry, Math.min(...passengerXs), Math.max(...passengerXs));
   }
 
-  // 6. Trackside entry/exit color-light signals
-  const signalBulbsByTrack = addTrackSignals(root, registry, layout.trackSlots, platformLengthM);
+  // 6. Vivid 3-aspect KAI color-light signals (Semboyan 5/6/7 + glow halos + dwarf shunt signal)
+  const { signalMap, updateSignals } = addClearKaiSignals(root, registry, layout.trackSlots, {
+    elevationY: 0,
+    platformLengthM,
+  });
+  const signalBulbsByTrack = new Map<
+    number,
+    { greenMat: THREE.MeshBasicMaterial; redMat: THREE.MeshBasicMaterial }
+  >();
+  for (const [tIdx, grp] of signalMap.entries()) {
+    signalBulbsByTrack.set(tIdx, { greenMat: grp.greenMat, redMat: grp.redMat });
+  }
 
-  // 7. Surrounding environment tailored to station.terrain
+  // 7. Surrounding environment tailored to station.terrain + forecourt, parking, sidewalks & city
   addSurroundingEnvironment(
     root,
     registry,
     station,
     layout.lastTrackX,
     nightGlowMaterials,
+    lampLightMaterials,
     options?.maxTrees ?? 64
   );
 
-  const updateSignalOccupancy = (occupiedTracks: Set<number>) => {
-    for (const [trackIdx, bulbs] of signalBulbsByTrack.entries()) {
-      const occ = occupiedTracks.has(trackIdx);
-      bulbs.greenMat.color.set(occ ? '#14532d' : '#22c55e');
-      bulbs.redMat.color.set(occ ? '#ef4444' : '#3f1d1d');
-    }
+  // 8. Apply smooth vertical surface gradients & calibrated PBR lighting across ALL surfaces
+  bakeSceneSurfaceGradientsAndLighting(root);
+
+  let lastPidsSig = '';
+  const updateScheduleBoards = pidsCanvas
+    ? (curGame: GameState) => {
+        if (!pidsCanvas || !pidsTexture) return;
+        const board = computeStationTimetable(curGame, station.id);
+        const clock = formatSimClock(curGame.simTimeSec);
+        const top4 = board.currentDepartures.slice(0, 4);
+        const sig = `${clock.hhmm}|${top4.map((e) => `${e.id}:${e.scheduleStatus}:${e.delayMin}:${e.platformTrack}`).join(',')}`;
+        if (sig === lastPidsSig) return;
+        lastPidsSig = sig;
+        drawPidsBoardCanvas(pidsCanvas, station.name, clock.hhmm, top4);
+        pidsTexture.needsUpdate = true;
+      }
+    : undefined;
+
+  const updateSignalOccupancy = (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => {
+    updateSignals(occupiedTracks, approachingTracks);
   };
 
   const setNightFactor = (nightFactor: number) => {
@@ -856,5 +836,6 @@ export function buildStationScene3D(
     lampLightMaterials,
     updateSignalOccupancy,
     setNightFactor,
+    updateScheduleBoards,
   };
 }

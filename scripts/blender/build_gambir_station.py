@@ -12,6 +12,7 @@ import math
 import os
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 ELEVATION_Z = 8.4  # Maps to Three.js Y = +8.4m
@@ -82,8 +83,115 @@ def make_beveled_box_mesh(name, sx, sy, sz, mat, bevel_w=0.04, segments=1):
     return create_mesh_from_bmesh(name, bm, mat)
 
 
+def make_textured_mat(name, img_arr, metallic=0.0, roughness=0.88):
+    """Creates a PBR material backed by a packed procedural numpy RGBA image."""
+    h, w, _ = img_arr.shape
+    img = bpy.data.images.new(f"{name}_Img", width=w, height=h, alpha=True)
+    img.pixels.foreach_set(img_arr.ravel().astype(np.float32))
+    img.pack()
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    if bsdf:
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Metallic"].default_value = metallic
+        bsdf.inputs["Roughness"].default_value = roughness
+    return mat
+
+
+def make_ballast_image(size=256):
+    """Seamless crushed-andesite ballast gravel with cross-track oil/rust weathering gradient."""
+    rng = np.random.default_rng(1337)
+    arr = np.ones((size, size, 4), dtype=np.float32)
+    u = np.linspace(0.0, 1.0, size)[None, :]
+    # Cross-track tonal gradient: darker weathered rail center -> lighter crushed stone shoulders
+    center_darken = 1.0 - 0.24 * np.exp(-((u - 0.5) / 0.28) ** 2)
+    rust_band = 0.06 * (np.exp(-((u - 0.32) / 0.07) ** 2) + np.exp(-((u - 0.68) / 0.07) ** 2))
+    base_g = 0.48 * center_darken
+    arr[:, :, 0] = np.clip(base_g + rust_band, 0.0, 1.0)
+    arr[:, :, 1] = np.clip(base_g + rust_band * 0.25, 0.0, 1.0)
+    arr[:, :, 2] = np.clip(base_g + 0.02 - rust_band * 0.3, 0.0, 1.0)
+
+    # Multi-scale cohesive gravel chips (smooth contrast avoids distance shimmering)
+    for count, rad_lo, rad_hi, delta_lo, delta_hi in (
+        (900, 2, 5, -0.14, -0.04),
+        (1300, 2, 4, -0.05, 0.09),
+        (550, 1, 3, 0.06, 0.14),
+    ):
+        ys = rng.integers(0, size, count)
+        xs = rng.integers(0, size, count)
+        rs = rng.integers(rad_lo, rad_hi + 1, count)
+        ds = rng.uniform(delta_lo, delta_hi, count)
+        for y, x, r, d in zip(ys, xs, rs, ds):
+            y0, y1 = max(0, y - r), min(size, y + r)
+            x0, x1 = max(0, x - r), min(size, x + r)
+            arr[y0:y1, x0:x1, :3] = np.clip(arr[y0:y1, x0:x1, :3] + d, 0.16, 0.78)
+    return arr
+
+
+def make_sleeper_image(w=256, h=64):
+    """Weathered Indonesian KAI prestressed concrete sleeper with rail-seat iron-oxide staining."""
+    rng = np.random.default_rng(9001)
+    arr = np.ones((h, w, 4), dtype=np.float32)
+    u = np.linspace(0.0, 1.0, w)[None, :]
+    v = np.linspace(0.0, 1.0, h)[:, None]
+    # Subtle bevel edge & lengthwise concrete tone gradient
+    edge_ao = 0.88 + 0.12 * np.sin(v * np.pi)
+    base = (0.71 - 0.05 * np.exp(-((u - 0.5) / 0.22) ** 2)) * edge_ao
+    arr[:, :, 0] = base
+    arr[:, :, 1] = base + 0.01
+    arr[:, :, 2] = base + 0.025
+    # Authentic rust/iron-oxide staining directly under both 1067 mm rails (26.4% & 73.6%)
+    rust = np.exp(-((u - 0.264) / 0.055) ** 2) + np.exp(-((u - 0.736) / 0.055) ** 2)
+    arr[:, :, 0] = np.clip(arr[:, :, 0] - 0.06 * rust, 0.2, 0.92)
+    arr[:, :, 1] = np.clip(arr[:, :, 1] - 0.14 * rust, 0.2, 0.92)
+    arr[:, :, 2] = np.clip(arr[:, :, 2] - 0.19 * rust, 0.2, 0.92)
+    # Fine precast concrete aggregate grain
+    grain = rng.uniform(-0.035, 0.035, (h, w, 1)).astype(np.float32)
+    arr[:, :, :3] = np.clip(arr[:, :, :3] + grain, 0.18, 0.94)
+    return arr
+
+
+def assign_planar_top_uv(bm, scale_x=1.0, scale_y=1.0, offset_x=0.5, offset_y=0.5):
+    uv_layer = bm.loops.layers.uv.verify()
+    for face in bm.faces:
+        for loop in face.loops:
+            co = loop.vert.co
+            loop[uv_layer].uv = (co.x * scale_x + offset_x, co.y * scale_y + offset_y)
+
+
+def make_ballast_prism_mesh(name, length_y, mat):
+    """Beveled trapezoidal crushed-andesite ballast embankment with tiled top-down UVs."""
+    bm = bmesh.new()
+    hy = length_y / 2.0
+    bw = 1.92  # 3.84m bottom width
+    tw = 1.44  # 2.88m top crown width
+    h0, h1 = -0.09, 0.09
+    v = [
+        bm.verts.new((-bw, -hy, h0)),
+        bm.verts.new((bw, -hy, h0)),
+        bm.verts.new((bw, hy, h0)),
+        bm.verts.new((-bw, hy, h0)),
+        bm.verts.new((-tw, -hy, h1)),
+        bm.verts.new((tw, -hy, h1)),
+        bm.verts.new((tw, hy, h1)),
+        bm.verts.new((-tw, hy, h1)),
+    ]
+    bm.faces.new((v[0], v[3], v[2], v[1]))
+    bm.faces.new((v[4], v[5], v[6], v[7]))
+    bm.faces.new((v[0], v[1], v[5], v[4]))
+    bm.faces.new((v[1], v[2], v[6], v[5]))
+    bm.faces.new((v[2], v[3], v[7], v[6]))
+    bm.faces.new((v[3], v[0], v[4], v[7]))
+    assign_planar_top_uv(bm, scale_x=1.0 / (bw * 2.0), scale_y=1.0 / 3.6, offset_x=0.5, offset_y=0.0)
+    return create_mesh_from_bmesh(name, bm, mat)
+
+
 def make_trapezoid_sleeper_mesh(name, mat):
-    """Authentic Indonesian prestressed concrete railway sleeper (bantalan beton)."""
+    """Authentic Indonesian prestressed concrete railway sleeper (bantalan beton) with UVs."""
     bm = bmesh.new()
     # Bottom (2.28 x 0.26), Top (2.14 x 0.19), Height 0.15
     v = [
@@ -102,6 +210,7 @@ def make_trapezoid_sleeper_mesh(name, mat):
     bm.faces.new((v[1], v[2], v[6], v[5]))
     bm.faces.new((v[2], v[3], v[7], v[6]))
     bm.faces.new((v[3], v[0], v[4], v[7]))
+    assign_planar_top_uv(bm, scale_x=1.0 / 2.28, scale_y=1.0 / 0.26, offset_x=0.5, offset_y=0.5)
     return create_mesh_from_bmesh(name, bm, mat)
 
 
@@ -217,9 +326,9 @@ def build_gambir_station_glb():
     mat_skylight = make_mat("SkylightGlass", (0.72, 0.89, 0.98, 1.0), 0.18, 0.14, alpha=0.52)
     mat_rail_head = make_mat("RailHeadSteel", (0.88, 0.90, 0.93, 1.0), 0.92, 0.18)
     mat_rail_web = make_mat("RailWebOxide", (0.34, 0.27, 0.23, 1.0), 0.68, 0.66)
-    mat_sleeper = make_mat("PrestressedSleeper", (0.68, 0.71, 0.75, 1.0), 0.06, 0.88)
+    mat_sleeper = make_textured_mat("PrestressedSleeper", make_sleeper_image(), 0.05, 0.88)
     mat_clip = make_mat("PandrolClip", (0.22, 0.20, 0.19, 1.0), 0.65, 0.62)
-    mat_ballast = make_mat("ViaductBallast", (0.45, 0.48, 0.52, 1.0), 0.04, 0.94)
+    mat_ballast = make_textured_mat("ViaductBallast", make_ballast_image(), 0.03, 0.95)
     mat_platform = make_mat("PlatformTerrazzo", (0.87, 0.85, 0.81, 1.0), 0.06, 0.70)
     mat_tactile = make_mat("SafetyYellow", (0.92, 0.70, 0.04, 1.0), 0.05, 0.56)
     mat_marble = make_mat("MonasMarble", (0.96, 0.96, 0.97, 1.0), 0.08, 0.40)
@@ -295,7 +404,7 @@ def build_gambir_station_glb():
     # =========================================================================
     # 3. ACCURATE 1067 MM VIGNOLES RAILS, TRAPEZOID SLEEPERS, PANDROL & GUARD RAILS
     # =========================================================================
-    ballast_mesh = make_beveled_box_mesh("BallastMesh", 3.45, CORRIDOR_LEN, 0.16, mat_ballast, 0.04)
+    ballast_mesh = make_ballast_prism_mesh("BallastMesh", CORRIDOR_LEN, mat_ballast)
     rail_mesh = make_vignoles_rail_mesh("VignolesR54Rail", CORRIDOR_LEN, mat_rail_head, mat_rail_web)
     guard_mesh = make_beveled_box_mesh("GuardRailMesh", 0.055, CORRIDOR_LEN * 0.88, 0.09, mat_rail_web, 0.01)
     sleeper_mesh = make_trapezoid_sleeper_mesh("PrestressedSleeperMesh", mat_sleeper)
@@ -387,6 +496,8 @@ def build_gambir_station_glb():
         export_apply=False,
         export_materials="EXPORT",
         export_normals=True,
+        export_image_format="WEBP",
+        export_image_quality=85,
     )
     size_kb = os.path.getsize(out_path) / 1024.0
     print(f"[BLENDER CLI] Exported Stasiun Gambir GLB: {out_path} ({size_kb:.1f} KB)")

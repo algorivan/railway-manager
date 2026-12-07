@@ -9,22 +9,170 @@ import { AssetRegistry3D } from './assetRegistry';
  */
 
 export function createBallastTexture(registry: AssetRegistry3D): THREE.CanvasTexture | null {
-  return registry.getSignTexture('tex:ballast-gravel', 256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#686e77';
+  return registry.getSignTexture('tex:ballast-gravel-v2', 512, 512, (ctx, w, h) => {
+    // 1. Base cross-track tonal gradient: darker diesel/brake-dust weathered center
+    //    between rails transitioning smoothly to lighter clean crushed andesite shoulders
+    const crossGrad = ctx.createLinearGradient(0, 0, w, 0);
+    crossGrad.addColorStop(0.0, '#7c8085');
+    crossGrad.addColorStop(0.16, '#75797f');
+    crossGrad.addColorStop(0.36, '#5c6067');
+    crossGrad.addColorStop(0.5, '#52555c');
+    crossGrad.addColorStop(0.64, '#5c6067');
+    crossGrad.addColorStop(0.84, '#75797f');
+    crossGrad.addColorStop(1.0, '#7c8085');
+    ctx.fillStyle = crossGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    // Helper to draw an irregular angular crushed andesite stone (wrapped seamlessly vertically)
+    const drawCrushedStone = (cx: number, cy: number, rx: number, ry: number, rot: number, fill: string) => {
+      ctx.fillStyle = fill;
+      for (const dy of [-h, 0, h]) {
+        const y = cy + dy;
+        if (y < -ry * 2 || y > h + ry * 2) continue;
+        ctx.save();
+        ctx.translate(cx, y);
+        ctx.rotate(rot);
+        ctx.beginPath();
+        ctx.moveTo(-rx, -ry * 0.35);
+        ctx.lineTo(-rx * 0.25, -ry);
+        ctx.lineTo(rx * 0.78, -ry * 0.65);
+        ctx.lineTo(rx, ry * 0.25);
+        ctx.lineTo(rx * 0.3, ry);
+        ctx.lineTo(-rx * 0.72, ry * 0.7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    };
+
+    // 2. Deep crevice shadow layer (cohesive muted basalt tones — prevents harsh 1px moiré shimmer)
+    const shadowTones = ['#42464d', '#4b4f57', '#535458'];
+    for (let i = 0; i < 1100; i++) {
+      const cx = rand() * w;
+      const cy = rand() * h;
+      const r = 3.2 + rand() * 5.2;
+      drawCrushedStone(cx, cy, r, r * (0.62 + rand() * 0.45), rand() * Math.PI, shadowTones[i % shadowTones.length]);
+    }
+
+    // 3. Mid crushed andesite & warm Javanese volcanic gravel stones
+    const midTones = ['#676b72', '#73777e', '#7d7f84', '#6d6964', '#85888e'];
+    for (let i = 0; i < 1500; i++) {
+      const cx = rand() * w;
+      const cy = rand() * h;
+      const r = 2.6 + rand() * 4.4;
+      drawCrushedStone(cx, cy, r, r * (0.58 + rand() * 0.48), rand() * Math.PI, midTones[i % midTones.length]);
+    }
+
+    // 4. Sunlit top angular facets (soft highlight without sparkling contrast spikes)
+    const lightTones = ['#94989f', '#9ea1a6', '#8d8b86'];
+    for (let i = 0; i < 620; i++) {
+      const cx = rand() * w;
+      const cy = rand() * h;
+      const r = 1.9 + rand() * 3.0;
+      drawCrushedStone(cx, cy, r, r * (0.55 + rand() * 0.4), rand() * Math.PI, lightTones[i % lightTones.length]);
+    }
+
+    // 5. Smooth translucent weathering overlay (iron-oxide dust along rail lines + central oil band)
+    const wearGrad = ctx.createLinearGradient(0, 0, w, 0);
+    wearGrad.addColorStop(0.0, 'rgba(130, 122, 108, 0.22)');
+    wearGrad.addColorStop(0.2, 'rgba(65, 62, 58, 0.08)');
+    wearGrad.addColorStop(0.32, 'rgba(92, 62, 46, 0.26)'); // Left rail iron-oxide dust
+    wearGrad.addColorStop(0.5, 'rgba(34, 36, 42, 0.30)');  // Center diesel/grease band
+    wearGrad.addColorStop(0.68, 'rgba(92, 62, 46, 0.26)'); // Right rail iron-oxide dust
+    wearGrad.addColorStop(0.8, 'rgba(65, 62, 58, 0.08)');
+    wearGrad.addColorStop(1.0, 'rgba(130, 122, 108, 0.22)');
+    ctx.fillStyle = wearGrad;
+    ctx.fillRect(0, 0, w, h);
+  });
+}
+
+export function createBallastBumpTexture(registry: AssetRegistry3D): THREE.CanvasTexture | null {
+  return registry.getSignTexture('tex:ballast-bump-v2', 512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#555555';
     ctx.fillRect(0, 0, w, h);
     let seed = 1337;
     const rand = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
     };
-    const tones = ['#525862', '#7b828d', '#8c939e', '#464b54', '#9aa0a8'];
-    for (let i = 0; i < 1600; i++) {
-      ctx.fillStyle = tones[Math.floor(rand() * tones.length)];
-      const x = rand() * w;
-      const y = rand() * h;
-      const r = 1.5 + rand() * 3.4;
-      ctx.fillRect(x, y, r, r * (0.7 + rand() * 0.6));
+    // Soft stone height domes aligned with ballast stone scale (smooth gradients reduce bump aliasing)
+    for (let i = 0; i < 1400; i++) {
+      const cx = rand() * w;
+      const cy = rand() * h;
+      const rad = 3.0 + rand() * 5.2;
+      const lum = Math.round(135 + rand() * 95);
+      const g = ctx.createRadialGradient(cx, cy, 0.4, cx, cy, rad);
+      g.addColorStop(0, `rgb(${lum},${lum},${lum})`);
+      g.addColorStop(1, 'rgba(68,68,68,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fill();
     }
+  });
+}
+
+export function createConcreteSleeperTexture(registry: AssetRegistry3D): THREE.CanvasTexture | null {
+  return registry.getSignTexture('tex:sleeper-concrete-v2', 256, 64, (ctx, w, h) => {
+    // Authentic Indonesian KAI prestressed concrete sleeper (bantalan beton prategang)
+    const baseGrad = ctx.createLinearGradient(0, 0, w, 0);
+    baseGrad.addColorStop(0.0, '#adb3bc');
+    baseGrad.addColorStop(0.18, '#bcc2cb');
+    baseGrad.addColorStop(0.5, '#b2b8c0');
+    baseGrad.addColorStop(0.82, '#bcc2cb');
+    baseGrad.addColorStop(1.0, '#adb3bc');
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle vertical bevel shading along front & back concrete edges
+    const edgeGrad = ctx.createLinearGradient(0, 0, 0, h);
+    edgeGrad.addColorStop(0.0, 'rgba(60, 68, 78, 0.24)');
+    edgeGrad.addColorStop(0.16, 'rgba(255, 255, 255, 0.14)');
+    edgeGrad.addColorStop(0.84, 'rgba(255, 255, 255, 0.08)');
+    edgeGrad.addColorStop(1.0, 'rgba(55, 62, 72, 0.28)');
+    ctx.fillStyle = edgeGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Precast concrete pores & fine aggregate speckles
+    let s = 9001;
+    const rand = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    for (let i = 0; i < 420; i++) {
+      const shade = rand() > 0.45 ? 'rgba(82, 88, 98, 0.16)' : 'rgba(235, 240, 245, 0.18)';
+      ctx.fillStyle = shade;
+      ctx.fillRect(rand() * w, rand() * h, 1.5 + rand() * 3.2, 1.2 + rand() * 2.4);
+    }
+
+    // Authentic rust/iron-oxide rail-seat weathering directly beneath Left & Right rails (1067 mm gauge on 2260 mm sleeper -> 26.4% & 73.6%)
+    for (const rx of [w * 0.264, w * 0.736]) {
+      const rust = ctx.createRadialGradient(rx, h / 2, 4, rx, h / 2, 26);
+      rust.addColorStop(0, 'rgba(116, 74, 48, 0.50)');
+      rust.addColorStop(0.55, 'rgba(104, 70, 50, 0.22)');
+      rust.addColorStop(1, 'rgba(104, 70, 50, 0)');
+      ctx.fillStyle = rust;
+      ctx.fillRect(rx - 28, 0, 56, h);
+
+      // Subtle molded Pandrol shoulder recess outline
+      ctx.strokeStyle = 'rgba(58, 62, 68, 0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(rx - 14, 10, 28, h - 20);
+    }
+
+    // Faint diesel/brake dust darkening across center span
+    const centerWear = ctx.createLinearGradient(w * 0.35, 0, w * 0.65, 0);
+    centerWear.addColorStop(0, 'rgba(42, 46, 52, 0)');
+    centerWear.addColorStop(0.5, 'rgba(42, 46, 52, 0.16)');
+    centerWear.addColorStop(1, 'rgba(42, 46, 52, 0)');
+    ctx.fillStyle = centerWear;
+    ctx.fillRect(w * 0.35, 0, w * 0.3, h);
   });
 }
 
@@ -422,40 +570,49 @@ export function addAccurateTrackAssembly(
   const { corridorLen, elevationY, isElevatedViaduct } = options;
   const railGauge = 1.067; // 1067 mm Cape Gauge
 
-  // Ballast bed (textured gravel on ground stations, concrete plinth/slab ballast trough on Gambir viaduct)
+  // Ballast bed: trapezoidal sloped crushed-andesite prism with diffuse + relief bump texture
   const ballastTex = createBallastTexture(registry);
+  const ballastBump = createBallastBumpTexture(registry);
+  const repeatZ = Math.round(corridorLen / 3.6);
   if (ballastTex) {
-    ballastTex.wrapS = THREE.RepeatWrapping;
+    ballastTex.wrapS = THREE.ClampToEdgeWrapping;
     ballastTex.wrapT = THREE.RepeatWrapping;
-    ballastTex.repeat.set(2, Math.round(corridorLen / 4));
+    ballastTex.repeat.set(1, repeatZ);
+  }
+  if (ballastBump) {
+    ballastBump.wrapS = THREE.ClampToEdgeWrapping;
+    ballastBump.wrapT = THREE.RepeatWrapping;
+    ballastBump.repeat.set(1, repeatZ);
   }
   const ballastMat = registry.getStdMaterial(
-    isElevatedViaduct ? 'st:ballast-viaduct' : 'st:ballast-tex',
+    isElevatedViaduct ? 'st:ballast-viaduct-v2' : 'st:ballast-tex-v2',
     {
-      color: isElevatedViaduct ? '#7c828c' : '#808791',
+      color: isElevatedViaduct ? '#cfd4dc' : '#d6dae0',
       ...(ballastTex ? { map: ballastTex } : {}),
+      ...(ballastBump ? { bumpMap: ballastBump, bumpScale: 0.055 } : {}),
       roughness: 0.94,
-      metalness: 0.04,
+      metalness: 0.03,
     }
   );
 
-  // Prestressed concrete sleeper (trapezoidal tapered cross-section for visual authenticity)
+  // Prestressed concrete sleeper (trapezoidal tapered cross-section + weathered concrete texture)
   const sleeperGeo = registry.getGeometry('st:sleeper-trap', () => {
-    const g = new THREE.BoxGeometry(2.26, 0.14, 0.25);
+    const g = new THREE.BoxGeometry(2.26, 0.145, 0.26);
     const pos = g.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       if (pos.getY(i) > 0) {
-        pos.setZ(i, pos.getZ(i) * 0.78);
-        pos.setX(i, pos.getX(i) * 0.96);
+        pos.setZ(i, pos.getZ(i) * 0.76);
+        pos.setX(i, pos.getX(i) * 0.95);
       }
     }
     g.computeVertexNormals();
     return g;
   });
-  const sleeperMat = registry.getStdMaterial('st:sleeper-concrete', {
-    color: '#b0b7c0',
+  const sleeperTex = createConcreteSleeperTexture(registry);
+  const sleeperMat = registry.getStdMaterial('st:sleeper-concrete-v2', {
+    ...(sleeperTex ? { color: '#ffffff', map: sleeperTex } : { color: '#b4bbc4' }),
     roughness: 0.88,
-    metalness: 0.06,
+    metalness: 0.05,
   });
 
   // Pandrol fastening clip / tie plate
@@ -478,7 +635,18 @@ export function addAccurateTrackAssembly(
     metalness: 0.92,
   });
 
-  const ballastGeo = registry.getBox(3.5, 0.18, corridorLen);
+  // Beveled trapezoidal ballast embankment profile (wider sloped shoulder base -> clean flat crown)
+  const ballastGeo = registry.getGeometry(`st:ballast-prism:${corridorLen}`, () => {
+    const g = new THREE.BoxGeometry(3.85, 0.2, corridorLen);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) > 0) {
+        pos.setX(i, pos.getX(i) * 0.74); // Top crown ~2.85m, bottom sloped shoulder 3.85m
+      }
+    }
+    g.computeVertexNormals();
+    return g;
+  });
   const footGeo = registry.getBox(0.13, 0.035, corridorLen);
   const webGeo = registry.getBox(0.045, 0.085, corridorLen);
   const headGeo = registry.getBox(0.075, 0.042, corridorLen);
@@ -523,15 +691,23 @@ export function addAccurateTrackAssembly(
   instSleepers.receiveShadow = true;
   const instClips = new THREE.InstancedMesh(clipGeo, clipMat, totalSleepers * 2);
 
+  const sleeperTones = [
+    new THREE.Color('#f7f8fa'), // Fresh precast concrete
+    new THREE.Color('#eceef0'), // Normal aged concrete
+    new THREE.Color('#e4e1da'), // Warm dust-weathered concrete
+    new THREE.Color('#dfe4ea'), // Cool damp concrete
+  ];
   const dummy = new THREE.Object3D();
   let sIdx = 0;
   let cIdx = 0;
   for (const tx of trackXPositions) {
     for (let i = 0; i < sleepersPerTrack; i++) {
       const z = -corridorLen / 2 + i * sleeperSpacing + 0.35;
-      dummy.position.set(tx, elevationY + 0.135, z);
+      dummy.position.set(tx, elevationY + 0.138, z);
       dummy.updateMatrix();
-      instSleepers.setMatrixAt(sIdx++, dummy.matrix);
+      instSleepers.setMatrixAt(sIdx, dummy.matrix);
+      instSleepers.setColorAt(sIdx, sleeperTones[(i * 7 + Math.abs(Math.round(tx * 3))) % sleeperTones.length]);
+      sIdx++;
 
       for (const side of [-1, 1]) {
         dummy.position.set(tx + side * (railGauge / 2), elevationY + 0.205, z);
@@ -541,6 +717,7 @@ export function addAccurateTrackAssembly(
     }
   }
   instSleepers.instanceMatrix.needsUpdate = true;
+  if (instSleepers.instanceColor) instSleepers.instanceColor.needsUpdate = true;
   instClips.instanceMatrix.needsUpdate = true;
   root.add(instSleepers);
   root.add(instClips);

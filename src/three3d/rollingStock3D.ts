@@ -4,6 +4,7 @@ import type { LiveryStyle } from '../sim/types';
 import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
 import { getCachedRollingStockGlb } from './glbLoader';
 import { createCoachSideLiveryTexture } from './proceduralTextures';
+import { bakeSceneSurfaceGradientsAndLighting } from './surfaceGradientAndLighting';
 
 export const ALL_3D_LOCO_IDS = ['CC201', 'CC203', 'CC206', 'BB304'] as const;
 export const ALL_3D_CARRIAGE_IDS = [
@@ -96,8 +97,10 @@ export interface TrainConsist3DHandle {
   headlightMaterials: THREE.MeshBasicMaterial[];
   headlightBeamMaterials: THREE.MeshBasicMaterial[];
   windowGlowMaterials: THREE.MeshStandardMaterial[];
+  runningTextTextures: THREE.CanvasTexture[];
   exhaustAnchorLocal: THREE.Vector3;
   updateWheels: (distanceDeltaM: number) => void;
+  updateRunningText: (dtSec: number) => void;
   setNightFactor: (nightFactor: number, enableBeams?: boolean) => void;
 }
 
@@ -895,15 +898,66 @@ export function buildCarriage3D(
   return { group, lengthM };
 }
 
+function createLedRunningTextTexture(
+  registry: AssetRegistry3D,
+  label: string,
+  accentHex = '#fbbf24'
+): THREE.CanvasTexture | null {
+  const key = `rs:led-scroll:${label}:${accentHex}`;
+  const tex = registry.getSignTexture(key, 512, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#080c14';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle LED dot-matrix horizontal scan grid
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    for (let y = 4; y < h; y += 6) {
+      ctx.fillRect(0, y, w, 1);
+    }
+
+    ctx.fillStyle = accentHex;
+    ctx.font = '900 28px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const msg = `◆  ${label.toUpperCase()}  ◆  `;
+    ctx.fillText(msg + msg, 12, h / 2 + 1);
+  });
+  if (tex) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.repeat.set(0.68, 1);
+  }
+  return tex;
+}
+
+function createStaticNameplateTexture(
+  registry: AssetRegistry3D,
+  label: string
+): THREE.CanvasTexture | null {
+  return registry.getSignTexture(`rs:static-plate:${label}`, 256, 48, (ctx, w, h) => {
+    ctx.fillStyle = '#005a9c';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ec7d00';
+    ctx.fillRect(0, h - 6, w, 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 18px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label.toUpperCase(), w / 2, h / 2 - 2, w - 16);
+  });
+}
+
 /**
  * Assembles a complete 3D Trainset Consist (locomotive leading at +Z, followed by carriages in exact order)
  * centered around local Z = 0 so positioning at station platforms is mathematically exact.
+ * Newest-generation carriages (K3_NEWGEN, K1_EXEC, K1_LUXURY) receive live animated LED running-text
+ * displays at BOTH center-above-windows and center-mid-body!
  */
 export function buildTrainConsist3D(
   params: {
     locoSpecId: string;
     carriageSpecIds: string[];
     livery: LiveryStyle;
+    trainLabel?: string;
   },
   registry: AssetRegistry3D
 ): TrainConsist3DHandle {
@@ -912,6 +966,8 @@ export function buildTrainConsist3D(
   const headlightMaterials: THREE.MeshBasicMaterial[] = [];
   const headlightBeamMaterials: THREE.MeshBasicMaterial[] = [];
   const windowGlowMaterials: THREE.MeshStandardMaterial[] = [];
+  const runningTextTextures: THREE.CanvasTexture[] = [];
+  const displayName = (params.trainLabel || 'KA NUSANTARA EKSPRES').trim();
 
   const units: Array<{ group: THREE.Group; lengthM: number }> = [];
 
@@ -982,10 +1038,56 @@ export function buildTrainConsist3D(
   for (const carId of params.carriageSpecIds) {
     const carSpec = CARRIAGE_CATALOG[carId] ?? CARRIAGE_CATALOG.K3_STD;
     const blenderCar = adoptBlenderUnit(carSpec.id, carSpec.lengthM, false);
-    units.push(
+    const unit =
       blenderCar ??
-        buildCarriage3D(carId, params.livery, registry, wheelSets, windowGlowMaterials)
-    );
+      buildCarriage3D(carId, params.livery, registry, wheelSets, windowGlowMaterials);
+
+    // Mount animated LED Running-Text displays (center above windows + center mid-body) on newest Gen 3 series!
+    const isNewestSeries =
+      carSpec.id === 'K3_NEWGEN' || carSpec.id === 'K1_EXEC' || carSpec.id === 'K1_LUXURY';
+    if (isNewestSeries) {
+      const seriesLabel =
+        carSpec.id === 'K1_LUXURY'
+          ? `${displayName} · SUITE LUXURY`
+          : carSpec.id === 'K1_EXEC'
+            ? `${displayName} · EKSEKUTIF NEW GEN`
+            : `${displayName} · EKONOMI NEW GEN`;
+      const ledAccent = carSpec.id === 'K1_LUXURY' ? '#fde68a' : '#fb923c';
+      const ledTex = createLedRunningTextTexture(registry, seriesLabel, ledAccent);
+      if (ledTex) {
+        if (!runningTextTextures.includes(ledTex)) {
+          runningTextTextures.push(ledTex);
+        }
+        const ledMat = registry.getBasicMaterial(`rs:led-mat:${seriesLabel}`, { map: ledTex });
+        const topPanelGeo = registry.getBox(0.025, 0.21, 3.55);
+        const midPanelGeo = registry.getBox(0.025, 0.23, 2.38);
+        for (const side of [-1, 1]) {
+          // Center above windows (cant-rail LED board)
+          const topStrip = new THREE.Mesh(topPanelGeo, ledMat);
+          topStrip.position.set(side * (CAR_WIDTH / 2 + 0.058), RAIL_TOP_Y + 3.24, 0);
+          unit.group.add(topStrip);
+
+          // Center mid-body LED destination board
+          const midStrip = new THREE.Mesh(midPanelGeo, ledMat);
+          midStrip.position.set(side * (CAR_WIDTH / 2 + 0.058), RAIL_TOP_Y + 2.04, 0);
+          unit.group.add(midStrip);
+        }
+      }
+    } else if (carSpec.id !== 'P_POWER') {
+      // Static KAI train nameboard plate on classic Gen 1 / Gen 2 / Dining coaches
+      const plateTex = createStaticNameplateTexture(registry, displayName);
+      if (plateTex) {
+        const plateMat = registry.getBasicMaterial(`rs:plate-mat:${displayName}`, { map: plateTex });
+        const plateGeo = registry.getBox(0.022, 0.22, 2.28);
+        for (const side of [-1, 1]) {
+          const plate = new THREE.Mesh(plateGeo, plateMat);
+          plate.position.set(side * (CAR_WIDTH / 2 + 0.048), RAIL_TOP_Y + 2.04, 0);
+          unit.group.add(plate);
+        }
+      }
+    }
+
+    units.push(unit);
   }
 
   const totalLengthM =
@@ -1037,6 +1139,14 @@ export function buildTrainConsist3D(
     }
   };
 
+  const updateRunningText = (dtSec: number) => {
+    if (runningTextTextures.length === 0) return;
+    const step = dtSec * 0.16;
+    for (let i = 0; i < runningTextTextures.length; i++) {
+      runningTextTextures[i].offset.x = (runningTextTextures[i].offset.x + step) % 1;
+    }
+  };
+
   const setNightFactor = (nightFactor: number, enableBeams = true) => {
     const clamped = Math.max(0, Math.min(1, nightFactor));
     const winEmissive = 0.06 + clamped * 0.92;
@@ -1053,6 +1163,9 @@ export function buildTrainConsist3D(
     }
   };
 
+  // Apply smooth vertical gradient coloring & calibrated metallic PBR lighting across the consist
+  bakeSceneSurfaceGradientsAndLighting(root, { isRollingStock: true });
+
   return {
     group: root,
     totalLengthM,
@@ -1060,8 +1173,10 @@ export function buildTrainConsist3D(
     headlightMaterials,
     headlightBeamMaterials,
     windowGlowMaterials,
+    runningTextTextures,
     exhaustAnchorLocal,
     updateWheels,
+    updateRunningText,
     setNightFactor,
   };
 }

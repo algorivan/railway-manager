@@ -6,6 +6,8 @@ import {
 } from '../sim/engine';
 import type { GameState, Station } from '../sim/types';
 import { AssetRegistry3D } from './assetRegistry';
+import { addDetailedCityAndKampung } from './cityEnvironment3D';
+import { addIndonesianFlora } from './indonesianTrees3D';
 import {
   addAccurateTrackAssembly,
   createGambirSignboardTexture,
@@ -14,6 +16,12 @@ import {
   createSafetyLineTexture,
   drawPidsBoardCanvas,
 } from './proceduralTextures';
+import { addStationForecourtAndRoadside } from './stationForecourt3D';
+import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
+import {
+  bakeSceneSurfaceGradientsAndLighting,
+  createTropicalGroundGradientTexture,
+} from './surfaceGradientAndLighting';
 import type { StationScene3DHandle } from './stationScene3D';
 import type { TrackLayoutSlot } from './types';
 
@@ -96,7 +104,7 @@ export function buildGambirStation3D(
   game: GameState,
   station: Station,
   registry: AssetRegistry3D,
-  options?: { maxTrees?: number; blenderShell?: THREE.Group | null }
+  options?: { maxTrees?: number; blenderShell?: THREE.Group | null; densityScale?: number }
 ): StationScene3DHandle {
   const root = new THREE.Group();
   root.name = 'station:GMR:elevated';
@@ -550,47 +558,28 @@ export function buildGambirStation3D(
   }
   }
 
+  // Lively platform accessories (kiosks, 3-bin recycling, luggage, planters, vending, PPKA booth, clocks)
+  addLivelyPlatformProps(root, registry, layout.platforms, {
+    elevationY: elevY,
+    platformHeight: platH,
+    platformLengthM,
+    canopyHeight: canopyH,
+    densityScale: options?.densityScale ?? 1.0,
+  });
+
   // ============================================================================
-  // 6. ELEVATED COLOR-LIGHT SIGNALS & LAA OVERHEAD CATENARY
+  // 6. ELEVATED 3-ASPECT KAI SIGNALS (WITH CLEAR GLOW HALOS) & LAA CATENARY
   // ============================================================================
+  const { signalMap, updateSignals } = addClearKaiSignals(root, registry, layout.trackSlots, {
+    elevationY: elevY,
+    platformLengthM,
+  });
   const signalBulbsByTrack = new Map<
     number,
     { greenMat: THREE.MeshBasicMaterial; redMat: THREE.MeshBasicMaterial }
   >();
-  const signalHeadMat = registry.getStdMaterial('gmr:sig-head', {
-    color: '#0f172a',
-    roughness: 0.5,
-    metalness: 0.35,
-  });
-  const sigZ = Math.min(140, platformLengthM / 2 + 12);
-
-  for (const [trackIdx, slot] of layout.trackSlots.entries()) {
-    if (slot.isDepotSiding) continue;
-    const greenMat = new THREE.MeshBasicMaterial({ color: '#22c55e' });
-    const redMat = new THREE.MeshBasicMaterial({ color: '#3f1d1d' });
-    signalBulbsByTrack.set(trackIdx, { greenMat, redMat });
-
-    for (const end of [-1, 1]) {
-      const sx = slot.x + 1.85;
-      const sz = end * sigZ;
-      const pole = new THREE.Mesh(registry.getCylinder(0.09, 0.11, 5.0, 6), steelArchMat);
-      pole.position.set(sx, elevY + 2.5, sz);
-      root.add(pole);
-
-      const head = new THREE.Mesh(registry.getBox(0.42, 1.15, 0.34), signalHeadMat);
-      head.position.set(sx, elevY + 4.7, sz);
-      root.add(head);
-
-      const gBulb = new THREE.Mesh(registry.getCylinder(0.12, 0.12, 0.08, 8), greenMat);
-      gBulb.rotation.x = Math.PI / 2;
-      gBulb.position.set(sx, elevY + 4.95, sz - end * 0.16);
-      root.add(gBulb);
-
-      const rBulb = new THREE.Mesh(registry.getCylinder(0.12, 0.12, 0.08, 8), redMat);
-      rBulb.rotation.x = Math.PI / 2;
-      rBulb.position.set(sx, elevY + 4.45, sz - end * 0.16);
-      root.add(rBulb);
-    }
+  for (const [tIdx, grp] of signalMap.entries()) {
+    signalBulbsByTrack.set(tIdx, { greenMat: grp.greenMat, redMat: grp.redMat });
   }
 
   // Electrified LAA catenary gantries along the elevated viaduct
@@ -612,36 +601,50 @@ export function buildGambirStation3D(
   // ============================================================================
   // 7. JAKARTA MEDAN MERDEKA SURROUNDINGS + DISTANT TUGU MONAS SILHOUETTE
   // ============================================================================
-  const groundMat = registry.getStdMaterial('gmr:ground', {
-    color: '#cbd2d9',
+  const groundGradTex = createTropicalGroundGradientTexture(registry, 'urban');
+  const groundMat = registry.getStdMaterial('gmr:ground-grad', {
+    ...(groundGradTex ? { color: '#ffffff', map: groundGradTex } : { color: '#cbd2d9' }),
     roughness: 0.94,
+    metalness: 0.02,
   });
   const ground = new THREE.Mesh(registry.getBox(760, 0.2, 760), groundMat);
   ground.position.set(0, -0.1, 0);
   ground.receiveShadow = true;
   root.add(ground);
 
-  // Medan Merdeka Park green lawn on the West side (-X)
-  const parkMat = registry.getStdMaterial('gmr:monas-park', {
-    color: '#4d8b46',
+  // Medan Merdeka Park lush gradient green lawn on the West side (-X)
+  const parkGradTex = createTropicalGroundGradientTexture(registry, 'gambir-park');
+  const parkMat = registry.getStdMaterial('gmr:monas-park-grad', {
+    ...(parkGradTex ? { color: '#ffffff', map: parkGradTex } : { color: '#4d8b46' }),
     roughness: 0.92,
+    metalness: 0.02,
   });
   const park = new THREE.Mesh(registry.getBox(260, 0.12, 620), parkMat);
   park.position.set(viaductCenterX - 168, 0.04, 0);
   park.receiveShadow = true;
   root.add(park);
 
-  // Jl. Medan Merdeka Timur asphalt roadways on both sides of the elevated station
+  // Detailed East-side Entrance/Exit Drop-Off Lobby, Parking Lot (cars, taxis, Damri bus, moto bay),
+  // Perimeter Security Fence, Black-White Kanstin Sidewalks, Zebra Crossings & Jl. Medan Merdeka Timur
+  const eastFacadeX = viaductCenterX + hallWidth / 2;
+  const westFacadeX = viaductCenterX - hallWidth / 2;
+  addStationForecourtAndRoadside(root, registry, station, {
+    facadeX: eastFacadeX,
+    outwardDir: 1,
+    oppositeTrackEdgeX: westFacadeX - 3.5,
+    densityScale: options?.densityScale ?? 1.0,
+    lampLightMaterials,
+  });
+
+  // West Medan Merdeka drop-off lane asphalt beside park
   const asphaltMat = registry.getStdMaterial('gmr:asphalt', {
-    color: '#374151',
+    color: '#333a45',
     roughness: 0.88,
   });
-  for (const rx of [viaductCenterX - hallWidth / 2 - 14, viaductCenterX + hallWidth / 2 + 14]) {
-    const road = new THREE.Mesh(registry.getBox(14, 0.08, 520), asphaltMat);
-    road.position.set(rx, 0.04, 0);
-    road.receiveShadow = true;
-    root.add(road);
-  }
+  const westRoad = new THREE.Mesh(registry.getBox(12, 0.08, 440), asphaltMat);
+  westRoad.position.set(westFacadeX - 11, 0.04, 0);
+  westRoad.receiveShadow = true;
+  root.add(westRoad);
 
   // Iconic Tugu Monas monument rising across Medan Merdeka Park (-X horizon)
   if (!hasBlenderShell) {
@@ -679,71 +682,26 @@ export function buildGambirStation3D(
   root.add(monasGroup);
   }
 
-  // Central Jakarta skyline towers along East side (Jl. Medan Merdeka Timur / Kementerian)
-  const towerWinMat = new THREE.MeshStandardMaterial({
-    color: '#334155',
-    roughness: 0.28,
-    metalness: 0.45,
-    emissive: new THREE.Color('#fde68a'),
-    emissiveIntensity: 0.08,
+  // Detailed per-window Central Jakarta skyscrapers + dense East kampung neighborhoods behind Jl. Medan Merdeka Timur
+  addDetailedCityAndKampung(root, registry, station, {
+    westEdgeX: westFacadeX - 24,
+    eastEdgeX: eastFacadeX + 52,
+    densityScale: options?.densityScale ?? 1.0,
+    nightGlowMaterials,
   });
-  nightGlowMaterials.push(towerWinMat);
 
-  let seed = 1992;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  const skylineColors = ['#e2e8f0', '#cbd5e1', '#f1f5f9', '#dbeafe'];
-  for (let i = 0; i < 24; i++) {
-    const bw = 12 + rand() * 14;
-    const bd = 12 + rand() * 16;
-    const bh = 18 + rand() * 48;
-    const bx = viaductCenterX + hallWidth / 2 + 34 + rand() * 88;
-    const bz = (rand() - 0.5) * 380;
-    const tMat = registry.getStdMaterial(`gmr:skyline:${i % skylineColors.length}`, {
-      color: skylineColors[i % skylineColors.length],
-      roughness: 0.72,
-      metalness: 0.14,
-    });
-    const tower = new THREE.Mesh(registry.getBox(bw, bh, bd), tMat);
-    tower.position.set(bx, bh / 2, bz);
-    root.add(tower);
-    const glassBand = new THREE.Mesh(registry.getBox(bw + 0.18, bh * 0.62, bd + 0.18), towerWinMat);
-    glassBand.position.set(bx, bh * 0.55, bz);
-    root.add(glassBand);
-  }
+  // Authentic varied Indonesian local trees lining Medan Merdeka Park (Beringin, Palem Raja,
+  // Trembesi) & Jl. Medan Merdeka Timur station sidewalks (Ketapang Kencana, Palem Raja, Tabebuya)
+  addIndonesianFlora(root, registry, station, {
+    westSafeX: westFacadeX - 20,
+    eastSafeX: eastFacadeX + 49,
+    avenueXs: [westFacadeX - 19, eastFacadeX + 29.5, eastFacadeX + 49.5],
+    maxTrees: options?.maxTrees ?? 64,
+    isGambirMedanMerdeka: true,
+  });
 
-  // Instanced tropical trees lining Medan Merdeka Park & station plaza
-  const treeCount = options?.maxTrees ?? 64;
-  const trunkMat = registry.getStdMaterial('gmr:trunk', { color: '#6b4423', roughness: 0.9 });
-  const crownMat = registry.getStdMaterial('gmr:foliage', { color: '#276749', roughness: 0.85 });
-  const trunkGeo = registry.getCylinder(0.24, 0.35, 3.4, 6);
-  const crownGeo = registry.getGeometry('st:tree-crown', () => new THREE.DodecahedronGeometry(2.3, 0));
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < treeCount; i++) {
-    const westSide = i < treeCount * 0.7;
-    const tx = westSide
-      ? viaductCenterX - hallWidth / 2 - 28 - rand() * 92
-      : viaductCenterX + hallWidth / 2 + 24 + rand() * 44;
-    const tz = (rand() - 0.5) * 420;
-    const sc = 0.85 + rand() * 0.85;
-    dummy.position.set(tx, 1.7 * sc, tz);
-    dummy.scale.set(sc, sc, sc);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(tx, 4.3 * sc, tz);
-    dummy.scale.set(sc * 1.1, sc * 0.95, sc * 1.1);
-    dummy.updateMatrix();
-    crowns.setMatrixAt(i, dummy.matrix);
-  }
-  trunks.instanceMatrix.needsUpdate = true;
-  crowns.instanceMatrix.needsUpdate = true;
-  root.add(trunks);
-  root.add(crowns);
+  // Apply smooth vertical surface gradients & calibrated PBR lighting across ALL Gambir surfaces!
+  bakeSceneSurfaceGradientsAndLighting(root);
 
   // Live Updates
   let lastPidsSig = '';
@@ -759,12 +717,8 @@ export function buildGambirStation3D(
     pidsTexture.needsUpdate = true;
   };
 
-  const updateSignalOccupancy = (occupiedTracks: Set<number>) => {
-    for (const [trackIdx, bulbs] of signalBulbsByTrack.entries()) {
-      const occ = occupiedTracks.has(trackIdx);
-      bulbs.greenMat.color.set(occ ? '#14532d' : '#22c55e');
-      bulbs.redMat.color.set(occ ? '#ef4444' : '#3f1d1d');
-    }
+  const updateSignalOccupancy = (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => {
+    updateSignals(occupiedTracks, approachingTracks);
   };
 
   const setNightFactor = (nightFactor: number) => {

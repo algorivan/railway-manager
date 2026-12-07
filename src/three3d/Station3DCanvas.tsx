@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { isDesktopNativeApp } from '../utils/nativePlatform';
@@ -14,7 +15,11 @@ import {
   buildTrainConsist3D,
   type TrainConsist3DHandle,
 } from './rollingStock3D';
-import { buildStationScene3D } from './stationScene3D';
+import { buildStationScene3D, resolveMajorStationGlbPath } from './stationScene3D';
+import {
+  applyTextureAntialiasing,
+  computeTropicalSkyLighting,
+} from './surfaceGradientAndLighting';
 import type {
   CameraPresetId,
   Station3DLoadProgress,
@@ -55,74 +60,6 @@ interface PreviewPassState {
   positionZ: number;
   directionSign: 1 | -1;
   speedMs: number;
-}
-
-function computeSkyLighting(simTimeSec: number): {
-  skyColor: THREE.Color;
-  fogColor: THREE.Color;
-  sunColor: THREE.Color;
-  sunIntensity: number;
-  hemiIntensity: number;
-  nightFactor: number;
-  sunPos: THREE.Vector3;
-} {
-  const hour = ((simTimeSec % 86400) + 86400) % 86400 / 3600;
-  let nightFactor = 0;
-  let skyHex = '#9bd0f5';
-  let fogHex = '#d8e8f5';
-  let sunHex = '#fff8eb';
-  let sunIntensity = 1.65;
-  let hemiIntensity = 0.85;
-
-  if (hour >= 5.2 && hour < 7.2) {
-    // Dawn golden hour
-    const t = (hour - 5.2) / 2.0;
-    nightFactor = 1 - t;
-    skyHex = t < 0.5 ? '#4c5c8a' : '#f5b887';
-    fogHex = t < 0.5 ? '#64748b' : '#f3d7bd';
-    sunHex = '#ffbe76';
-    sunIntensity = 0.65 + t * 0.9;
-    hemiIntensity = 0.45 + t * 0.35;
-  } else if (hour >= 7.2 && hour < 16.8) {
-    // Tropical daylight
-    nightFactor = 0;
-    skyHex = '#8ecae6';
-    fogHex = '#d9eaf4';
-    sunHex = '#fff9ee';
-    sunIntensity = 1.75;
-    hemiIntensity = 0.9;
-  } else if (hour >= 16.8 && hour < 18.8) {
-    // Tropical dusk / sunset
-    const t = (hour - 16.8) / 2.0;
-    nightFactor = t;
-    skyHex = t < 0.5 ? '#e08e5a' : '#313d66';
-    fogHex = t < 0.5 ? '#ecc29f' : '#2c3856';
-    sunHex = '#ff9f43';
-    sunIntensity = 1.45 - t * 1.1;
-    hemiIntensity = 0.72 - t * 0.36;
-  } else {
-    // Night
-    nightFactor = 1;
-    skyHex = '#0f1c34';
-    fogHex = '#162542';
-    sunHex = '#93c5fd';
-    sunIntensity = 0.42;
-    hemiIntensity = 0.42;
-  }
-
-  const sunAngle = ((hour - 6) / 12) * Math.PI;
-  const sunY = Math.max(18, Math.sin(Math.max(0.12, Math.min(Math.PI - 0.12, sunAngle))) * 95);
-  const sunX = Math.cos(sunAngle) * 70 - 25;
-
-  return {
-    skyColor: new THREE.Color(skyHex),
-    fogColor: new THREE.Color(fogHex),
-    sunColor: new THREE.Color(sunHex),
-    sunIntensity,
-    hemiIntensity,
-    nightFactor,
-    sunPos: new THREE.Vector3(sunX, sunY, 52),
-  };
 }
 
 function getCameraPresetVectors(
@@ -262,10 +199,15 @@ export default function Station3DCanvas({
         });
         renderer.setPixelRatio(profile.pixelRatio);
         renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.06;
+        const effectiveAnisotropy = Math.min(
+          renderer.capabilities.getMaxAnisotropy(),
+          profile.anisotropy
+        );
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
@@ -282,6 +224,51 @@ export default function Station3DCanvas({
         renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
 
         const scene = new THREE.Scene();
+
+        // Lightweight procedural PMREM environment map (~1ms once) so gleaming INKA stainless steel
+        // (metallic 0.92), glossy KAI clearcoat paint, and polished R54 steel rails reflect true light!
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        const envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+        scene.environment = envRenderTarget.texture;
+        pmremGenerator.dispose();
+
+        // Smooth Horizon Atmospheric Sky Gradient Dome blended seamlessly into FogExp2
+        const skyUniforms = {
+          topColor: { value: new THREE.Color('#64b5f6') },
+          horizonColor: { value: new THREE.Color('#d9eaf4') },
+          groundColor: { value: new THREE.Color('#94a3b8') },
+        };
+        const skyDomeGeo = registry.getGeometry('st:sky-dome', () => new THREE.SphereGeometry(780, 20, 14));
+        const skyDomeMat = new THREE.ShaderMaterial({
+          uniforms: skyUniforms,
+          side: THREE.BackSide,
+          depthWrite: false,
+          fog: false,
+          vertexShader: `
+            varying vec3 vWorldPos;
+            void main() {
+              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vWorldPos = wp.xyz;
+              gl_Position = projectionMatrix * viewMatrix * wp;
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 topColor;
+            uniform vec3 horizonColor;
+            uniform vec3 groundColor;
+            varying vec3 vWorldPos;
+            void main() {
+              float h = normalize(vWorldPos).y;
+              vec3 col = h >= 0.0
+                ? mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.55))
+                : mix(horizonColor, groundColor, clamp(-h * 3.0, 0.0, 1.0));
+              gl_FragColor = vec4(col, 1.0);
+            }
+          `,
+        });
+        const skyDome = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+        scene.add(skyDome);
+
         const camera = new THREE.PerspectiveCamera(
           46,
           Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
@@ -308,38 +295,55 @@ export default function Station3DCanvas({
         await preloadRollingStockGlbs([...ALL_3D_LOCO_IDS, ...ALL_3D_CARRIAGE_IDS]);
         if (disposed) return;
 
-        // Stage 3: Load Blender Gambir GLB (if Gambir) & assemble station + live PIDS + terrain
+        // Stage 3: Load Blender Station GLB (Gambir or any Stasiun Besar style) & assemble scene
         onLoadProgressRef.current({
           stage: 'station_env',
           percent: 76,
           label: `Merakit ${station.name}`,
-          detail: 'Memuat arsitektur stasiun, rel Vignoles 1067 mm, sinyal & lingkungan...',
+          detail: 'Memuat arsitektur stasiun, rel Vignoles 1067 mm, sinyal & lingkungan kota...',
         });
-        const blenderShell =
-          station.id === 'GMR' ? await tryLoadBlenderGlb('models/gambir_station.glb') : null;
+        const stationGlbPath = resolveMajorStationGlbPath(station);
+        const blenderShell = stationGlbPath ? await tryLoadBlenderGlb(stationGlbPath) : null;
         if (disposed) return;
 
+        const densityScale = profile.tier === 'low' ? 0.55 : profile.tier === 'ultra' ? 1.2 : 1.0;
         const stationHandle = buildStationScene3D(game, station, registry, {
           maxTrees: profile.maxTrees,
           blenderShell,
+          densityScale,
         });
+        applyTextureAntialiasing(stationHandle.root, effectiveAnisotropy);
         scene.add(stationHandle.root);
 
-        // Lighting (Hemisphere + Sun Directional with adaptive Desktop/Mobile shadow map)
-        const hemiLight = new THREE.HemisphereLight('#e0f2fe', '#475569', 0.85);
+        // Balanced 3-Point Tropical Lighting Rig + Warm Station Concourse Fill:
+        // 1. Hemisphere Sky/Earth Bounce Light (prevents harsh flat undersides on viaducts & trees)
+        const hemiLight = new THREE.HemisphereLight('#c2e6ff', '#696254', 0.88);
         scene.add(hemiLight);
 
-        const sunLight = new THREE.DirectionalLight('#fff8eb', 1.65);
+        // 2. Primary Key Sun/Moon DirectionalLight with soft antialiased PCF shadows
+        const sunLight = new THREE.DirectionalLight('#fff8eb', 1.9);
         sunLight.castShadow = true;
         sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
         sunLight.shadow.camera.near = 10;
-        sunLight.shadow.camera.far = 260;
-        sunLight.shadow.camera.left = -120;
-        sunLight.shadow.camera.right = 120;
-        sunLight.shadow.camera.top = 120;
-        sunLight.shadow.camera.bottom = -120;
-        sunLight.shadow.bias = -0.0005;
+        sunLight.shadow.camera.far = 270;
+        sunLight.shadow.camera.left = -125;
+        sunLight.shadow.camera.right = 125;
+        sunLight.shadow.camera.top = 125;
+        sunLight.shadow.camera.bottom = -125;
+        sunLight.shadow.bias = -0.0004;
+        sunLight.shadow.normalBias = 0.032;
+        sunLight.shadow.radius = profile.shadowRadius;
         scene.add(sunLight);
+
+        // 3. Soft Cool-Sky / Golden-Dusk Back-Rim DirectionalLight (zero shadow cost, sculpts stainless steel & palm silhouettes!)
+        const rimLight = new THREE.DirectionalLight('#bae0ff', 0.52);
+        rimLight.castShadow = false;
+        scene.add(rimLight);
+
+        // 4. Warm Station Canopy Concourse PointLight (gently illuminates evening/night platforms & trains)
+        const concourseLight = new THREE.PointLight('#ffcf87', 0.35, 130, 1.5);
+        concourseLight.position.set(0, stationHandle.trackElevationY + 11.5, 0);
+        scene.add(concourseLight);
 
         const initialCam = getCameraPresetVectors(
           'overview',
@@ -425,14 +429,31 @@ export default function Station3DCanvas({
         resizeObserver = new ResizeObserver(handleResize);
         resizeObserver.observe(container);
 
-        // Initial render frame before dismissing loading screen
-        const initialLight = computeSkyLighting(game.simTimeSec);
-        scene.background = initialLight.skyColor;
-        scene.fog = new THREE.Fog(initialLight.fogColor, profile.fogNear, profile.fogFar);
+        // Smooth Exponential Distance Fog calibrated via Koschmieder visibility (el4cteo/blender-time-of-day)
+        const baseFogDensity =
+          station.terrain === 'highland'
+            ? 0.0031
+            : station.terrain === 'coastal'
+              ? 0.0026
+              : 0.0023;
+        const initialLight = computeTropicalSkyLighting(game.simTimeSec);
+        scene.background = initialLight.fogColor;
+        scene.fog = new THREE.FogExp2(initialLight.fogColor, baseFogDensity);
+        scene.environmentIntensity = initialLight.envIntensity;
+        renderer.toneMappingExposure = initialLight.exposure;
+        skyUniforms.topColor.value.copy(initialLight.skyTopColor);
+        skyUniforms.horizonColor.value.copy(initialLight.skyHorizonColor);
+        skyUniforms.groundColor.value.copy(initialLight.fogColor).multiplyScalar(0.75);
         sunLight.position.copy(initialLight.sunPos);
         sunLight.color.copy(initialLight.sunColor);
         sunLight.intensity = initialLight.sunIntensity;
+        hemiLight.color.copy(initialLight.hemiSkyColor);
+        hemiLight.groundColor.copy(initialLight.hemiGroundColor);
         hemiLight.intensity = initialLight.hemiIntensity;
+        rimLight.position.copy(initialLight.rimPos);
+        rimLight.color.copy(initialLight.rimColor);
+        rimLight.intensity = initialLight.rimIntensity;
+        concourseLight.intensity = initialLight.concourseLightIntensity;
         stationHandle.setNightFactor(initialLight.nightFactor);
 
         renderer.render(scene, camera);
@@ -456,16 +477,29 @@ export default function Station3DCanvas({
           const curGame = useGameStore.getState().game;
           if (!curGame || !curGame.stations[stationId]) return;
 
-          // 1. Update Day/Night lighting from live game clock
-          const sky = computeSkyLighting(curGame.simTimeSec);
-          scene.background = sky.skyColor;
-          if (scene.fog instanceof THREE.Fog) {
+          // 1. Update 3-Point Day/Night lighting, IBL intensity, exposure, horizon sky dome & exponential fog
+          const sky = computeTropicalSkyLighting(curGame.simTimeSec);
+          scene.background = sky.fogColor;
+          scene.environmentIntensity = sky.envIntensity;
+          renderer.toneMappingExposure = sky.exposure;
+          skyUniforms.topColor.value.copy(sky.skyTopColor);
+          skyUniforms.horizonColor.value.copy(sky.skyHorizonColor);
+          skyUniforms.groundColor.value.copy(sky.fogColor).multiplyScalar(0.75);
+          skyDome.position.copy(camera.position);
+          if (scene.fog instanceof THREE.FogExp2) {
             scene.fog.color.copy(sky.fogColor);
+            scene.fog.density = baseFogDensity * (1 + sky.nightFactor * 0.22);
           }
           sunLight.position.copy(sky.sunPos);
           sunLight.color.copy(sky.sunColor);
           sunLight.intensity = sky.sunIntensity;
+          hemiLight.color.copy(sky.hemiSkyColor);
+          hemiLight.groundColor.copy(sky.hemiGroundColor);
           hemiLight.intensity = sky.hemiIntensity;
+          rimLight.position.copy(sky.rimPos);
+          rimLight.color.copy(sky.rimColor);
+          rimLight.intensity = sky.rimIntensity;
+          concourseLight.intensity = sky.concourseLightIntensity;
           stationHandle.setNightFactor(sky.nightFactor);
 
           // 2. Sync live simulation trains + optional preview pass-by train
@@ -499,18 +533,25 @@ export default function Station3DCanvas({
           }
 
           const occupiedTracks = new Set<number>();
+          const approachingTracks = new Set<number>();
           const seenIds = new Set<string>();
 
           for (const st of liveList) {
             seenIds.add(st.trainsetId);
-            if (!st.isDepotSiding) occupiedTracks.add(st.trackIndex);
+            if (!st.isDepotSiding) {
+              if (st.phase === 'approaching' && st.distanceM > 70) {
+                approachingTracks.add(st.trackIndex);
+              } else {
+                occupiedTracks.add(st.trackIndex);
+              }
+            }
 
             const slot = st.isDepotSiding
               ? stationHandle.trackSlots.get(0) ?? stationHandle.trackSlots.get(1)
               : stationHandle.trackSlots.get(st.trackIndex) ?? stationHandle.trackSlots.get(1);
             const trackX = slot?.x ?? 0;
 
-            const consistSig = `${st.livery}|${st.locoSpecId}|${st.carriageSpecIds.join(',')}`;
+            const consistSig = `${st.livery}|${st.locoSpecId}|${st.carriageSpecIds.join(',')}|${st.routeName}`;
             let visual = activeVisuals.get(st.trainsetId);
 
             if (!visual || visual.consistSig !== consistSig) {
@@ -522,9 +563,11 @@ export default function Station3DCanvas({
                   locoSpecId: st.locoSpecId,
                   carriageSpecIds: st.carriageSpecIds,
                   livery: st.livery,
+                  trainLabel: st.routeName !== 'Tanpa Relasi' ? st.routeName : st.name,
                 },
                 registry
               );
+              applyTextureAntialiasing(handle.group, effectiveAnisotropy);
               handle.group.position.set(trackX, stationHandle.trackElevationY, st.positionZ);
               handle.group.rotation.y = st.directionSign === 1 ? 0 : Math.PI;
               trainsGroup.add(handle.group);
@@ -561,6 +604,7 @@ export default function Station3DCanvas({
 
             const deltaZ = (visual.currentZ - prevZ) * visual.directionSign;
             visual.handle.updateWheels(deltaZ);
+            visual.handle.updateRunningText(dtSec);
             visual.handle.setNightFactor(sky.nightFactor, profile.enableHeadlightBeams);
           }
 
@@ -636,7 +680,7 @@ export default function Station3DCanvas({
             }
           }
 
-          stationHandle.updateSignalOccupancy(occupiedTracks);
+          stationHandle.updateSignalOccupancy(occupiedTracks, approachingTracks);
 
           // 3. Camera preset or live train follow
           if (cameraPresetRef.current.nonce !== lastAppliedCamNonce) {
@@ -691,6 +735,8 @@ export default function Station3DCanvas({
           window.removeEventListener('blur', onWindowBlur);
           renderer?.domElement.removeEventListener('webglcontextlost', onContextLost);
           renderer?.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+          envRenderTarget.dispose();
+          skyDomeMat.dispose();
         };
       } catch (err) {
         if (!disposed) {

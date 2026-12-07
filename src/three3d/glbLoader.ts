@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { assetUrl } from '../utils/assetUrl';
+import { bakeSceneSurfaceGradientsAndLighting } from './surfaceGradientAndLighting';
 
 const gltfLoader = new GLTFLoader();
 const templateCache = new Map<string, THREE.Group>();
@@ -25,6 +26,9 @@ function loadTemplate(relativeModelPath: string): Promise<THREE.Group | null> {
           obj.castShadow = true;
           obj.receiveShadow = true;
         }
+      });
+      bakeSceneSurfaceGradientsAndLighting(gltf.scene, {
+        isRollingStock: relativeModelPath.includes('rolling_stock'),
       });
       templateCache.set(relativeModelPath, gltf.scene);
       return gltf.scene;

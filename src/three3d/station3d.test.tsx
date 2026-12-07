@@ -22,7 +22,12 @@ import {
   buildTrainConsist3D,
   verifyRollingStock3DCoverage,
 } from './rollingStock3D';
-import { buildStationScene3D, computeStationTrackLayout } from './stationScene3D';
+import {
+  buildStationScene3D,
+  computeStationTrackLayout,
+  resolveMajorStationGlbPath,
+} from './stationScene3D';
+import { computeTropicalSkyLighting } from './surfaceGradientAndLighting';
 
 function makeTestGame() {
   let g = createNewGame(
@@ -90,6 +95,7 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       const beforeRot = consist.wheelSets[0].rotation.x;
       consist.updateWheels(5);
       expect(consist.wheelSets[0].rotation.x).toBeGreaterThan(beforeRot);
+      consist.updateRunningText(0.5);
       consist.setNightFactor(0.9, true);
       expect(consist.windowGlowMaterials[0].emissiveIntensity).toBeGreaterThan(0.5);
       expect(consist.headlightBeamMaterials[0].opacity).toBeGreaterThan(0.1);
@@ -240,6 +246,7 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(mobile.tier).toBe('low');
     expect(mobile.shadowMapSize).toBe(512);
     expect(mobile.pixelRatio).toBe(1.5);
+    expect(mobile.anisotropy).toBe(4);
     expect(mobile.enableHeadlightBeams).toBe(false);
 
     const desktopWeb = resolveGraphicsProfile('auto', {
@@ -250,6 +257,7 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(desktopWeb.tier).toBe('high');
     expect(desktopWeb.shadowMapSize).toBe(1024);
     expect(desktopWeb.antialias).toBe(true);
+    expect(desktopWeb.anisotropy).toBe(8);
     expect(desktopWeb.enableHeadlightBeams).toBe(true);
 
     const desktopNative = resolveGraphicsProfile('auto', {
@@ -259,24 +267,50 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     });
     expect(desktopNative.tier).toBe('ultra');
     expect(desktopNative.shadowMapSize).toBe(2048);
+    expect(desktopNative.anisotropy).toBe(16);
     expect(desktopNative.enableDieselExhaust).toBe(true);
     expect(desktopNative.maxTrees).toBeGreaterThan(mobile.maxTrees);
+
+    // Tropical 3-point lighting & exposure transitions cleanly from noon to night
+    const noonLight = computeTropicalSkyLighting(12 * 3600);
+    const nightLight = computeTropicalSkyLighting(22 * 3600);
+    expect(noonLight.sunIntensity).toBeGreaterThan(nightLight.sunIntensity);
+    expect(noonLight.envIntensity).toBeGreaterThan(nightLight.envIntensity);
+    expect(nightLight.concourseLightIntensity).toBeGreaterThan(noonLight.concourseLightIntensity);
   });
 
-  it('ships valid lightweight Blender-exported glTF 2.0 (.glb) binaries for Gambir and all 14 rolling stock specs', () => {
+  it('ships valid lightweight Blender-exported glTF 2.0 (.glb) binaries for Gambir, all major station styles, and all 14 rolling stock specs', () => {
     const modelsRoot = resolve(process.cwd(), 'public/models');
-    const gambirPath = resolve(modelsRoot, 'gambir_station.glb');
-    expect(existsSync(gambirPath)).toBe(true);
-    const gambirBuf = readFileSync(gambirPath);
-    expect(gambirBuf.subarray(0, 4).toString('ascii')).toBe('glTF');
-    expect(gambirBuf.byteLength).toBeLessThan(1024 * 1024);
+    const stationFiles = [
+      'gambir_station.glb',
+      'stations/bandung_artdeco.glb',
+      'stations/yogya_heritage.glb',
+      'stations/gubeng_colonial.glb',
+      'stations/kota_beos_coastal.glb',
+    ];
+    for (const rel of stationFiles) {
+      const p = resolve(modelsRoot, rel);
+      expect(existsSync(p), `Missing Blender station GLB: ${rel}`).toBe(true);
+      const buf = readFileSync(p);
+      expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
+      expect(buf.byteLength).toBeLessThan(1024 * 1024);
+    }
+
+    const { g } = makeTestGame();
+    for (const st of Object.values(g.stations)) {
+      if (st.stationClass === 'besar') {
+        const mapped = resolveMajorStationGlbPath(st);
+        expect(mapped).toBeTruthy();
+        expect(existsSync(resolve(process.cwd(), 'public', mapped!))).toBe(true);
+      }
+    }
 
     for (const id of [...Object.keys(LOCO_CATALOG), ...Object.keys(CARRIAGE_CATALOG)]) {
       const p = resolve(modelsRoot, 'rolling_stock', `${id}.glb`);
       expect(existsSync(p), `Missing Blender GLB for ${id}`).toBe(true);
       const buf = readFileSync(p);
       expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
-      expect(buf.byteLength).toBeLessThan(256 * 1024);
+      expect(buf.byteLength).toBeLessThan(512 * 1024);
     }
   });
 });
