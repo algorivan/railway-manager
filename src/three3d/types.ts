@@ -1,0 +1,57 @@
+import type { LiveryStyle, TrainStatus } from '../sim/types';
+
+export type Station3DLoadStage =
+  | 'engine'
+  | 'rolling_stock'
+  | 'station_env'
+  | 'live_sync'
+  | 'ready';
+
+export interface Station3DLoadProgress {
+  stage: Station3DLoadStage;
+  percent: number;
+  label: string;
+  detail: string;
+}
+
+export type CameraPresetId = 'overview' | 'platform' | 'signal' | 'aerial' | 'follow';
+
+export type StationTrainPhase =
+  | 'stopped'
+  | 'approaching'
+  | 'passing'
+  | 'departing'
+  | 'depot'
+  | 'preview';
+
+export interface StationLiveTrainTrackState {
+  trainsetId: string;
+  code: string;
+  name: string;
+  routeName: string;
+  livery: LiveryStyle;
+  locoSpecId: string;
+  carriageSpecIds: string[];
+  status: TrainStatus;
+  /** 1-based platform track index (1..platformCount), or 0 when stabled in Depo/Balai Yasa siding */
+  trackIndex: number;
+  isDepotSiding: boolean;
+  phase: StationTrainPhase;
+  /** Longitudinal center position along the station track axis in meters (0 = platform center) */
+  positionZ: number;
+  /** +1 = heading toward +Z, -1 = heading toward -Z */
+  directionSign: 1 | -1;
+  speedKmh: number;
+  /** Unsigned real-world distance from station center in meters */
+  distanceM: number;
+  /** True if scheduled to stop at this station; false if non-stop pass-through (langsung) */
+  isStopping: boolean;
+  /** Optional status subtitle for HUD */
+  statusLabel: string;
+}
+
+export interface TrackLayoutSlot {
+  trackIndex: number;
+  x: number;
+  isDepotSiding: boolean;
+}

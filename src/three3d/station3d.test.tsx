@@ -1,0 +1,217 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { getRecommendedFares } from '../sim/economy';
+import {
+  assignTrainsetToRouteAction,
+  buyFuelAction,
+  buyTrainsetAction,
+  createNewGame,
+  createRouteAction,
+  updateRouteScheduleAction,
+} from '../sim/engine';
+import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import type { LiveryStyle } from '../sim/types';
+import { Station3DLoadingOverlay } from '../ui/Station3DModal';
+import { AssetRegistry3D } from './assetRegistry';
+import { computeStationLiveTrains } from './liveTrainSync';
+import {
+  buildTrainConsist3D,
+  verifyRollingStock3DCoverage,
+} from './rollingStock3D';
+import { buildStationScene3D, computeStationTrackLayout } from './stationScene3D';
+
+function makeTestGame() {
+  let g = createNewGame(
+    {
+      name: 'Sepur 3D Express',
+      code: 'S3',
+      primaryColor: '#005a9c',
+      accentColor: '#ec7d00',
+      tempoMode: 'easy',
+      startingHub: 'west',
+      createdAtRealMs: 0,
+    },
+    0
+  );
+  g = buyFuelAction(g, 10_000);
+  g = buyTrainsetAction(g, {
+    name: 'Argo 3D Uji',
+    livery: 'modern',
+    locoSpecId: 'CC206',
+    carriageSpecIds: ['K1_EXEC', 'M1_DINING', 'K1_LUXURY', 'P_POWER'],
+  });
+  g = createRouteAction(g, {
+    name: 'Argo Parahyangan 3D',
+    fromId: 'GMR',
+    toId: 'BD',
+    fares: getRecommendedFares(175),
+  });
+  const routeId = Object.keys(g.routes)[0];
+  g = updateRouteScheduleAction(g, routeId, {
+    firstDepartureMin: 510,
+    returnDepartureMin: 720,
+    tripsPerDay: 2,
+    headwayMin: 180,
+    configured: true,
+  });
+  const trainId = Object.keys(g.trainsets)[0];
+  return { g, routeId, trainId };
+}
+
+describe('3D Station & Rolling Stock Pipeline', () => {
+  it('covers 100% of LOCO_CATALOG and CARRIAGE_CATALOG with 3D models across all liveries', () => {
+    const coverage = verifyRollingStock3DCoverage();
+    expect(coverage.complete).toBe(true);
+    expect(coverage.missingLocos).toEqual([]);
+    expect(coverage.missingCarriages).toEqual([]);
+    expect(coverage.locoCount).toBe(Object.keys(LOCO_CATALOG).length);
+    expect(coverage.carriageCount).toBe(Object.keys(CARRIAGE_CATALOG).length);
+
+    const registry = new AssetRegistry3D();
+    const allCarriages = Object.keys(CARRIAGE_CATALOG);
+    const liveries: LiveryStyle[] = ['modern', 'stainless', 'vintage'];
+
+    for (const locoId of Object.keys(LOCO_CATALOG)) {
+      const livery = liveries[Object.keys(LOCO_CATALOG).indexOf(locoId) % liveries.length];
+      const consist = buildTrainConsist3D(
+        {
+          locoSpecId: locoId,
+          carriageSpecIds: allCarriages,
+          livery,
+        },
+        registry
+      );
+      expect(consist.totalLengthM).toBeGreaterThan(200);
+      expect(consist.wheelSets.length).toBeGreaterThanOrEqual(4 + allCarriages.length * 4);
+      const beforeRot = consist.wheelSets[0].rotation.x;
+      consist.updateWheels(5);
+      expect(consist.wheelSets[0].rotation.x).toBeGreaterThan(beforeRot);
+      consist.setNightFactor(0.9);
+      expect(consist.windowGlowMaterials[0].emissiveIntensity).toBeGreaterThan(0.5);
+    }
+
+    registry.dispose();
+  });
+
+  it('builds 3D station scenes across station classes, terrains, platforms, depots & live signals', () => {
+    const { g } = makeTestGame();
+    const registry = new AssetRegistry3D();
+
+    const sampleIds = ['GMR', 'BKS', 'JNG', 'BD'];
+    for (const id of sampleIds) {
+      const st = g.stations[id];
+      if (!st) continue;
+      const layout = computeStationTrackLayout(st, false);
+      expect(layout.platformCount).toBeGreaterThanOrEqual(1);
+      expect(layout.trackSlots.has(1)).toBe(true);
+
+      const handle = buildStationScene3D(g, st, registry);
+      expect(handle.root.children.length).toBeGreaterThan(5);
+      expect(handle.signalBulbsByTrack.size).toBe(layout.platformCount);
+
+      // Signal aspect switches red when track 1 is occupied
+      handle.updateSignalOccupancy(new Set([1]));
+      const bulbs1 = handle.signalBulbsByTrack.get(1)!;
+      expect(bulbs1.redMat.color.getHexString()).toBe('ef4444');
+
+      handle.updateSignalOccupancy(new Set());
+      expect(bulbs1.greenMat.color.getHexString()).toBe('22c55e');
+
+      handle.setNightFactor(1);
+    }
+
+    registry.dispose();
+  });
+
+  it('synchronizes stopped platform trains, depot stabling, and approaching/passing trains', () => {
+    const { g: base, routeId, trainId } = makeTestGame();
+
+    // 1. Train staged at GMR platform 2
+    const assigned = assignTrainsetToRouteAction(
+      base,
+      trainId,
+      routeId,
+      { slotId: 'out_1', direction: 1, tripNo: 1, departureMin: 510 },
+      'manual',
+      undefined,
+      true
+    );
+    assigned.trainsets[trainId].lastStationId = 'GMR';
+    assigned.trainsets[trainId].assignedPlatformTrack = 2;
+    assigned.trainsets[trainId].stablingLocation = 'station_platform';
+    assigned.trainsets[trainId].status = 'boarding';
+
+    const stoppedList = computeStationLiveTrains(assigned, 'GMR');
+    expect(stoppedList).toHaveLength(1);
+    expect(stoppedList[0].phase).toBe('stopped');
+    expect(stoppedList[0].trackIndex).toBe(2);
+    expect(stoppedList[0].positionZ).toBe(0);
+
+    // 2. Train running & approaching second station on the route (within visual approach corridor)
+    const route = assigned.routes[routeId];
+    const nextStationId = route.stationIds[1];
+    const approachingGame = {
+      ...assigned,
+      trainsets: {
+        ...assigned.trainsets,
+        [trainId]: {
+          ...assigned.trainsets[trainId],
+          status: 'running' as const,
+          direction: 1 as const,
+          currentSegmentIndex: 0,
+          segmentProgress: 0.96,
+          currentSpeedKmh: 78,
+        },
+      },
+    };
+
+    const approachingList = computeStationLiveTrains(approachingGame, nextStationId);
+    expect(approachingList).toHaveLength(1);
+    expect(['approaching', 'passing']).toContain(approachingList[0].phase);
+    expect(approachingList[0].speedKmh).toBe(78);
+    expect(approachingList[0].positionZ).toBeLessThan(0);
+
+    // 3. Train stabled in Depo at GMR
+    const depotGame = {
+      ...assigned,
+      trainsets: {
+        ...assigned.trainsets,
+        [trainId]: {
+          ...assigned.trainsets[trainId],
+          status: 'parked' as const,
+          stablingLocation: 'depot' as const,
+          lastStationId: 'GMR',
+        },
+      },
+    };
+    const depotList = computeStationLiveTrains(depotGame, 'GMR');
+    expect(depotList).toHaveLength(1);
+    expect(depotList[0].isDepotSiding).toBe(true);
+    expect(depotList[0].phase).toBe('depot');
+  });
+
+  it('renders the 3D Station Loading Transition screen cleanly', () => {
+    const { g } = makeTestGame();
+    const gmr = g.stations.GMR;
+    const html = renderToStaticMarkup(
+      <Station3DLoadingOverlay
+        station={gmr}
+        platformCount={4}
+        progress={{
+          stage: 'station_env',
+          percent: 76,
+          label: 'Merakit Jakarta Gambir',
+          detail: 'Membangun peron, jalur rel 1067 mm, kanopi, sinyal & lingkungan...',
+        }}
+        fadingOut={false}
+      />
+    );
+    expect(html).toContain('st3d-loading-screen');
+    expect(html).toContain('GMR');
+    expect(html).toContain('Jakarta Gambir');
+    expect(html).toContain('Stasiun Besar');
+    expect(html).toContain('4 Jalur');
+    expect(html).toContain('76%');
+    expect(html).toContain('Merakit Jakarta Gambir');
+  });
+});

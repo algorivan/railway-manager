@@ -1,0 +1,911 @@
+import * as THREE from 'three';
+import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import type { LiveryStyle } from '../sim/types';
+import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
+
+export const ALL_3D_LOCO_IDS = ['CC201', 'CC203', 'CC206', 'BB304'] as const;
+export const ALL_3D_CARRIAGE_IDS = [
+  'K3_STD',
+  'K3_PREM',
+  'K3_NEWGEN',
+  'K1_GEN1',
+  'K1_GEN2',
+  'K1_EXEC',
+  'K1_LUXURY',
+  'M1_DINING',
+  'MP_DINING_POWER',
+  'P_POWER',
+] as const;
+
+export interface RollingStock3DCoverageReport {
+  missingLocos: string[];
+  missingCarriages: string[];
+  locoCount: number;
+  carriageCount: number;
+  complete: boolean;
+}
+
+/**
+ * Verifies every single locomotive & carriage in LOCO_CATALOG and CARRIAGE_CATALOG
+ * has a registered 3D asset blueprint.
+ */
+export function verifyRollingStock3DCoverage(): RollingStock3DCoverageReport {
+  const locoSet = new Set<string>(ALL_3D_LOCO_IDS);
+  const carSet = new Set<string>(ALL_3D_CARRIAGE_IDS);
+  const missingLocos = Object.keys(LOCO_CATALOG).filter((id) => !locoSet.has(id));
+  const missingCarriages = Object.keys(CARRIAGE_CATALOG).filter((id) => !carSet.has(id));
+  return {
+    missingLocos,
+    missingCarriages,
+    locoCount: locoSet.size,
+    carriageCount: carSet.size,
+    complete: missingLocos.length === 0 && missingCarriages.length === 0,
+  };
+}
+
+interface LiveryPalette {
+  body: string;
+  roof: string;
+  primaryStripe: string;
+  accentStripe: string;
+  underframe: string;
+  metalness: number;
+  roughness: number;
+}
+
+function resolveLiveryPalette(livery: LiveryStyle, isStainlessCar = false): LiveryPalette {
+  if (livery === 'vintage') {
+    return {
+      body: '#f4ecd8',
+      roof: '#475569',
+      primaryStripe: '#1e3a8a',
+      accentStripe: '#dc2626',
+      underframe: '#1f2937',
+      metalness: 0.12,
+      roughness: 0.56,
+    };
+  }
+  if (livery === 'stainless' || isStainlessCar) {
+    return {
+      body: '#d8dee6',
+      roof: '#64748b',
+      primaryStripe: '#005a9c',
+      accentStripe: '#ec7d00',
+      underframe: '#1e293b',
+      metalness: 0.58,
+      roughness: 0.3,
+    };
+  }
+  return {
+    body: '#f8fafc',
+    roof: '#475569',
+    primaryStripe: '#005a9c',
+    accentStripe: '#ec7d00',
+    underframe: '#1e293b',
+    metalness: 0.18,
+    roughness: 0.44,
+  };
+}
+
+export interface TrainConsist3DHandle {
+  group: THREE.Group;
+  totalLengthM: number;
+  wheelSets: THREE.Object3D[];
+  headlightMaterials: THREE.MeshBasicMaterial[];
+  windowGlowMaterials: THREE.MeshStandardMaterial[];
+  updateWheels: (distanceDeltaM: number) => void;
+  setNightFactor: (nightFactor: number) => void;
+}
+
+const RAIL_TOP_Y = 0.24;
+const WHEEL_RADIUS = 0.44;
+const CAR_WIDTH = 2.94;
+const CAR_COUPLER_GAP = 0.72;
+
+function addBogie(
+  parent: THREE.Group,
+  registry: AssetRegistry3D,
+  zOffset: number,
+  axleCount: 2 | 3,
+  wheelSets: THREE.Object3D[]
+): void {
+  const bogieMat = registry.getStdMaterial('rs:bogie', {
+    color: '#1f2937',
+    roughness: 0.78,
+    metalness: 0.35,
+  });
+  const wheelMat = registry.getStdMaterial('rs:wheel', {
+    color: '#334155',
+    roughness: 0.45,
+    metalness: 0.72,
+  });
+
+  const bogieLen = axleCount === 3 ? 3.55 : 2.35;
+  const frame = new THREE.Mesh(registry.getBox(1.92, 0.34, bogieLen), bogieMat);
+  frame.position.set(0, RAIL_TOP_Y + WHEEL_RADIUS + 0.08, zOffset);
+  frame.castShadow = false;
+  parent.add(frame);
+
+  // Side bolster beams
+  for (const side of [-1, 1]) {
+    const beam = new THREE.Mesh(registry.getBox(0.18, 0.38, bogieLen + 0.16), bogieMat);
+    beam.position.set(side * 1.02, RAIL_TOP_Y + WHEEL_RADIUS + 0.02, zOffset);
+    parent.add(beam);
+  }
+
+  const wheelGeo = registry.getCylinder(WHEEL_RADIUS, WHEEL_RADIUS, 0.14, 12);
+  const axleGeo = registry.getCylinder(0.08, 0.08, 1.56, 8);
+  const offsets = axleCount === 3 ? [-1.22, 0, 1.22] : [-0.78, 0.78];
+
+  for (const axZ of offsets) {
+    const wheelSet = new THREE.Group();
+    wheelSet.position.set(0, RAIL_TOP_Y + WHEEL_RADIUS, zOffset + axZ);
+
+    const axle = new THREE.Mesh(axleGeo, bogieMat);
+    axle.rotation.z = Math.PI / 2;
+    wheelSet.add(axle);
+
+    for (const side of [-1, 1]) {
+      const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.x = side * 0.62;
+      wheelSet.add(wheel);
+    }
+
+    parent.add(wheelSet);
+    wheelSets.push(wheelSet);
+  }
+}
+
+function addCouplersAndCowcatcher(
+  parent: THREE.Group,
+  registry: AssetRegistry3D,
+  halfLen: number,
+  isLoco: boolean
+): void {
+  const darkMat = registry.getStdMaterial('rs:coupler', {
+    color: '#111827',
+    roughness: 0.65,
+    metalness: 0.45,
+  });
+  const hazardMat = registry.getStdMaterial('rs:cowcatcher-warn', {
+    color: '#f59e0b',
+    roughness: 0.5,
+    metalness: 0.15,
+  });
+
+  for (const end of [-1, 1]) {
+    const coupler = new THREE.Mesh(registry.getBox(0.36, 0.24, 0.52), darkMat);
+    coupler.position.set(0, RAIL_TOP_Y + 0.86, end * (halfLen + 0.2));
+    parent.add(coupler);
+
+    if (isLoco) {
+      const plow = new THREE.Mesh(registry.getBox(2.58, 0.58, 0.42), darkMat);
+      plow.position.set(0, RAIL_TOP_Y + 0.48, end * (halfLen - 0.1));
+      plow.rotation.x = end * 0.24;
+      parent.add(plow);
+
+      const stripe = new THREE.Mesh(registry.getBox(2.44, 0.12, 0.45), hazardMat);
+      stripe.position.set(0, RAIL_TOP_Y + 0.52, end * (halfLen - 0.08));
+      parent.add(stripe);
+    }
+  }
+}
+
+/**
+ * Builds an authentic low-poly 3D model for any of the 4 Indonesian locomotives:
+ * CC201, CC203, CC206, BB304.
+ */
+export function buildLocomotive3D(
+  locoSpecId: string,
+  livery: LiveryStyle,
+  registry: AssetRegistry3D,
+  wheelSets: THREE.Object3D[],
+  headlightMaterials: THREE.MeshBasicMaterial[],
+  windowGlowMaterials: THREE.MeshStandardMaterial[]
+): { group: THREE.Group; lengthM: number } {
+  const spec = LOCO_CATALOG[locoSpecId] ?? LOCO_CATALOG.CC201;
+  const lengthM = spec.lengthM;
+  const halfLen = lengthM / 2;
+  const palette = resolveLiveryPalette(livery, false);
+  const group = new THREE.Group();
+  group.name = `loco:${spec.id}`;
+
+  const bodyMat = registry.getStdMaterial(`rs:loco-body:${livery}`, {
+    color: palette.body,
+    roughness: palette.roughness,
+    metalness: palette.metalness,
+  });
+  const roofMat = registry.getStdMaterial(`rs:loco-roof:${livery}`, {
+    color: palette.roof,
+    roughness: 0.62,
+    metalness: 0.25,
+  });
+  const blueMat = registry.getStdMaterial(`rs:loco-primary:${livery}`, {
+    color: palette.primaryStripe,
+    roughness: 0.42,
+    metalness: 0.2,
+  });
+  const orangeMat = registry.getStdMaterial(`rs:loco-accent:${livery}`, {
+    color: palette.accentStripe,
+    roughness: 0.38,
+    metalness: 0.15,
+  });
+  const chassisMat = registry.getStdMaterial('rs:chassis', {
+    color: palette.underframe,
+    roughness: 0.75,
+    metalness: 0.35,
+  });
+  const grilleMat = registry.getStdMaterial('rs:grille', {
+    color: '#334155',
+    roughness: 0.72,
+    metalness: 0.4,
+  });
+  const cabGlassMat = new THREE.MeshStandardMaterial({
+    color: '#0f172a',
+    roughness: 0.14,
+    metalness: 0.65,
+    emissive: new THREE.Color('#fef3c7'),
+    emissiveIntensity: 0.08,
+  });
+  windowGlowMaterials.push(cabGlassMat);
+
+  const headlightMat = new THREE.MeshBasicMaterial({ color: '#fffbeb' });
+  headlightMaterials.push(headlightMat);
+
+  // Chassis & fuel tank
+  const chassis = new THREE.Mesh(registry.getBox(CAR_WIDTH, 0.44, lengthM), chassisMat);
+  chassis.position.set(0, RAIL_TOP_Y + 1.04, 0);
+  chassis.castShadow = true;
+  chassis.receiveShadow = true;
+  group.add(chassis);
+
+  const fuelTank = new THREE.Mesh(
+    registry.getBox(2.15, 0.56, Math.max(3.6, lengthM * 0.34)),
+    chassisMat
+  );
+  fuelTank.position.set(0, RAIL_TOP_Y + 0.62, 0);
+  group.add(fuelTank);
+
+  // Side walkway trim stripe (KAI orange or vintage red)
+  const sillStripe = new THREE.Mesh(registry.getBox(CAR_WIDTH + 0.05, 0.16, lengthM - 0.1), orangeMat);
+  sillStripe.position.set(0, RAIL_TOP_Y + 1.28, 0);
+  group.add(sillStripe);
+
+  // Bogies (Co-Co 3-axle for CC201/CC203/CC206, Bo-Bo 2-axle for BB304)
+  const axleCount: 2 | 3 = spec.id === 'BB304' ? 2 : 3;
+  const bogieOffset = lengthM * 0.285;
+  addBogie(group, registry, bogieOffset, axleCount, wheelSets);
+  addBogie(group, registry, -bogieOffset, axleCount, wheelSets);
+  addCouplersAndCowcatcher(group, registry, halfLen, true);
+
+  const baseY = RAIL_TOP_Y + 1.26;
+
+  if (spec.id === 'CC206') {
+    // GE CM20EMP Dual-Cab Full-Width Heavy Mainliner
+    const mainBody = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.06, 2.26, lengthM - 2.2), bodyMat);
+    mainBody.position.set(0, baseY + 1.13, 0);
+    mainBody.castShadow = true;
+    mainBody.receiveShadow = true;
+    group.add(mainBody);
+
+    // Side KAI blue & orange livery bands
+    const blueBand = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.02, 0.55, lengthM - 2.3), blueMat);
+    blueBand.position.set(0, baseY + 0.68, 0);
+    group.add(blueBand);
+
+    const orangeBand = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.01, 0.22, lengthM - 2.1), orangeMat);
+    orangeBand.position.set(0, baseY + 0.28, 0);
+    group.add(orangeBand);
+
+    // Symmetric sloped dual cabs at +Z (front) and -Z (rear)
+    for (const end of [1, -1]) {
+      const cabLower = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.08, 1.38, 1.45), bodyMat);
+      cabLower.position.set(0, baseY + 0.69, end * (halfLen - 0.85));
+      cabLower.castShadow = true;
+      group.add(cabLower);
+
+      const cabUpper = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.14, 0.92, 1.22), bodyMat);
+      cabUpper.position.set(0, baseY + 1.76, end * (halfLen - 1.05));
+      cabUpper.rotation.x = end * 0.14;
+      group.add(cabUpper);
+
+      const noseBlue = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.04, 0.56, 0.9), blueMat);
+      noseBlue.position.set(0, baseY + 0.68, end * (halfLen - 0.62));
+      group.add(noseBlue);
+
+      const windshield = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.36, 0.68, 0.18), cabGlassMat);
+      windshield.position.set(0, baseY + 1.74, end * (halfLen - 0.44));
+      windshield.rotation.x = end * 0.2;
+      group.add(windshield);
+
+      // Twin LED headlights
+      for (const sx of [-0.72, 0.72]) {
+        const hl = new THREE.Mesh(registry.getBox(0.32, 0.18, 0.1), headlightMat);
+        hl.position.set(sx, baseY + 0.56, end * (halfLen - 0.08));
+        group.add(hl);
+      }
+      const topLamp = new THREE.Mesh(registry.getBox(0.42, 0.18, 0.1), headlightMat);
+      topLamp.position.set(0, baseY + 2.16, end * (halfLen - 0.68));
+      group.add(topLamp);
+    }
+
+    // Roof radiator hump + 2 big cooling fan cowls
+    const roof = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.32, 0.26, lengthM - 2.6), roofMat);
+    roof.position.set(0, baseY + 2.38, 0);
+    group.add(roof);
+
+    for (const fz of [-2.4, 2.4]) {
+      const fan = new THREE.Mesh(registry.getCylinder(0.76, 0.84, 0.2, 12), grilleMat);
+      fan.position.set(0, baseY + 2.58, fz);
+      group.add(fan);
+    }
+
+    // Side dynamic brake & radiator grilles
+    for (const side of [-1, 1]) {
+      const grille = new THREE.Mesh(registry.getBox(0.08, 0.9, 5.4), grilleMat);
+      grille.position.set(side * (CAR_WIDTH / 2 - 0.01), baseY + 1.56, 0);
+      group.add(grille);
+    }
+  } else if (spec.id === 'CC203') {
+    // GE U20C Aerodynamic Sloped Nose Hood Unit
+    const cab = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.08, 2.22, 2.85), bodyMat);
+    cab.position.set(0, baseY + 1.11, halfLen - 3.6);
+    cab.castShadow = true;
+    group.add(cab);
+
+    // Sculpted aerodynamic sloped nose at +Z
+    const noseBase = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.18, 1.32, 2.35), bodyMat);
+    noseBase.position.set(0, baseY + 0.66, halfLen - 1.35);
+    noseBase.castShadow = true;
+    group.add(noseBase);
+
+    const noseSlope = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.24, 0.92, 1.9), blueMat);
+    noseSlope.position.set(0, baseY + 1.36, halfLen - 1.7);
+    noseSlope.rotation.x = 0.42;
+    group.add(noseSlope);
+
+    const frontWindshield = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.36, 0.72, 0.18), cabGlassMat);
+    frontWindshield.position.set(0, baseY + 1.76, halfLen - 2.15);
+    frontWindshield.rotation.x = 0.28;
+    group.add(frontWindshield);
+
+    // Long engine hood (narrower than cab -> classic side walkways!)
+    const longHoodLen = lengthM - 5.25;
+    const longHood = new THREE.Mesh(registry.getBox(2.04, 1.96, longHoodLen), bodyMat);
+    longHood.position.set(0, baseY + 0.98, -halfLen + longHoodLen / 2 + 0.55);
+    longHood.castShadow = true;
+    group.add(longHood);
+
+    const hoodBlue = new THREE.Mesh(registry.getBox(2.08, 0.5, longHoodLen - 0.2), blueMat);
+    hoodBlue.position.set(0, baseY + 0.62, -halfLen + longHoodLen / 2 + 0.55);
+    group.add(hoodBlue);
+
+    const hoodRoof = new THREE.Mesh(registry.getBox(1.94, 0.2, longHoodLen + 2.6), roofMat);
+    hoodRoof.position.set(0, baseY + 2.08, -0.7);
+    group.add(hoodRoof);
+
+    // Radiator grilles on rear of long hood
+    for (const side of [-1, 1]) {
+      const grille = new THREE.Mesh(registry.getBox(0.08, 0.85, 3.6), grilleMat);
+      grille.position.set(side * 1.03, baseY + 1.42, -halfLen + 2.9);
+      group.add(grille);
+
+      const sideWin = new THREE.Mesh(registry.getBox(0.08, 0.64, 1.5), cabGlassMat);
+      sideWin.position.set(side * (CAR_WIDTH / 2 - 0.03), baseY + 1.66, halfLen - 3.6);
+      group.add(sideWin);
+    }
+
+    // Front headlights on sloped nose
+    for (const sx of [-0.58, 0.58]) {
+      const hl = new THREE.Mesh(registry.getBox(0.28, 0.2, 0.12), headlightMat);
+      hl.position.set(sx, baseY + 0.72, halfLen - 0.16);
+      group.add(hl);
+    }
+    const topHl = new THREE.Mesh(registry.getBox(0.38, 0.2, 0.12), headlightMat);
+    topHl.position.set(0, baseY + 2.06, halfLen - 2.3);
+    group.add(topHl);
+  } else if (spec.id === 'BB304') {
+    // Krupp Diesel-Hydraulic BB304 (Compact, raised offset cab, flood-capable intake)
+    const cab = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.1, 2.22, 2.65), bodyMat);
+    cab.position.set(0, baseY + 1.11, 1.35);
+    cab.castShadow = true;
+    group.add(cab);
+
+    const cabRoof = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.16, 0.22, 2.8), roofMat);
+    cabRoof.position.set(0, baseY + 2.3, 1.35);
+    group.add(cabRoof);
+
+    // Front & rear sloping hydraulic hoods
+    const frontHood = new THREE.Mesh(registry.getBox(2.05, 1.46, 3.6), bodyMat);
+    frontHood.position.set(0, baseY + 0.73, halfLen - 2.15);
+    frontHood.castShadow = true;
+    group.add(frontHood);
+
+    const rearHood = new THREE.Mesh(registry.getBox(2.05, 1.56, 5.6), bodyMat);
+    rearHood.position.set(0, baseY + 0.78, -halfLen + 3.15);
+    rearHood.castShadow = true;
+    group.add(rearHood);
+
+    // Hydraulic blue/orange accent stripe along both hoods
+    const band = new THREE.Mesh(registry.getBox(2.1, 0.44, lengthM - 1.2), blueMat);
+    band.position.set(0, baseY + 0.54, 0);
+    group.add(band);
+
+    // Flood-proof high air intake snorkel on roof
+    const snorkel = new THREE.Mesh(registry.getBox(0.9, 0.42, 1.1), grilleMat);
+    snorkel.position.set(0, baseY + 1.76, -2.6);
+    group.add(snorkel);
+
+    // Cab windows front, rear, and sides
+    for (const end of [1, -1]) {
+      const glass = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.44, 0.62, 0.14), cabGlassMat);
+      glass.position.set(0, baseY + 1.74, 1.35 + end * 1.32);
+      group.add(glass);
+
+      const hl = new THREE.Mesh(registry.getBox(0.36, 0.24, 0.12), headlightMat);
+      hl.position.set(0, baseY + 0.92, end * (halfLen - 0.34));
+      group.add(hl);
+    }
+    for (const side of [-1, 1]) {
+      const sw = new THREE.Mesh(registry.getBox(0.08, 0.62, 1.7), cabGlassMat);
+      sw.position.set(side * (CAR_WIDTH / 2 - 0.04), baseY + 1.72, 1.35);
+      group.add(sw);
+    }
+  } else {
+    // CC201 Classic GE U18C Flat-Nose Hood Unit
+    const shortHood = new THREE.Mesh(registry.getBox(2.14, 1.52, 2.2), bodyMat);
+    shortHood.position.set(0, baseY + 0.76, halfLen - 1.45);
+    shortHood.castShadow = true;
+    group.add(shortHood);
+
+    const shortBlue = new THREE.Mesh(registry.getBox(2.18, 0.46, 2.22), blueMat);
+    shortBlue.position.set(0, baseY + 0.58, halfLen - 1.45);
+    group.add(shortBlue);
+
+    const cab = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.08, 2.24, 2.6), bodyMat);
+    cab.position.set(0, baseY + 1.12, halfLen - 3.7);
+    cab.castShadow = true;
+    group.add(cab);
+
+    const longHoodLen = lengthM - 5.35;
+    const longHood = new THREE.Mesh(registry.getBox(2.02, 1.98, longHoodLen), bodyMat);
+    longHood.position.set(0, baseY + 0.99, -halfLen + longHoodLen / 2 + 0.5);
+    longHood.castShadow = true;
+    group.add(longHood);
+
+    const longBlue = new THREE.Mesh(registry.getBox(2.06, 0.48, longHoodLen), blueMat);
+    longBlue.position.set(0, baseY + 0.58, -halfLen + longHoodLen / 2 + 0.5);
+    group.add(longBlue);
+
+    const roof = new THREE.Mesh(registry.getBox(2.1, 0.2, lengthM - 3.0), roofMat);
+    roof.position.set(0, baseY + 2.22, -0.95);
+    group.add(roof);
+
+    // Classic twin flat windshields + side windows
+    const frontGlass = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.36, 0.62, 0.14), cabGlassMat);
+    frontGlass.position.set(0, baseY + 1.8, halfLen - 2.38);
+    group.add(frontGlass);
+
+    for (const side of [-1, 1]) {
+      const sideGlass = new THREE.Mesh(registry.getBox(0.08, 0.62, 1.55), cabGlassMat);
+      sideGlass.position.set(side * (CAR_WIDTH / 2 - 0.03), baseY + 1.72, halfLen - 3.7);
+      group.add(sideGlass);
+
+      const grille = new THREE.Mesh(registry.getBox(0.08, 0.84, 3.2), grilleMat);
+      grille.position.set(side * 1.02, baseY + 1.44, -halfLen + 2.6);
+      group.add(grille);
+    }
+
+    // Classic flat-nose headlights
+    for (const sx of [-0.46, 0.46]) {
+      const hl = new THREE.Mesh(registry.getBox(0.24, 0.22, 0.12), headlightMat);
+      hl.position.set(sx, baseY + 0.92, halfLen - 0.32);
+      group.add(hl);
+    }
+    const topHl = new THREE.Mesh(registry.getBox(0.36, 0.2, 0.12), headlightMat);
+    topHl.position.set(0, baseY + 2.14, halfLen - 2.36);
+    group.add(topHl);
+  }
+
+  // Side locomotive number plate (e.g. "CC 206", "CC 201", "CC 203", "BB 304")
+  const plateTex = createLocoPlateTexture(registry, spec.code);
+  if (plateTex) {
+    const plateMat = registry.getBasicMaterial(`rs:plate:${spec.id}`, { map: plateTex });
+    const plateGeo = registry.getBox(0.04, 0.36, 1.44);
+    for (const side of [-1, 1]) {
+      const plate = new THREE.Mesh(plateGeo, plateMat);
+      plate.position.set(side * (CAR_WIDTH / 2 + 0.01), baseY + 0.96, spec.id === 'CC206' ? 0 : halfLen - 3.7);
+      group.add(plate);
+    }
+  }
+
+  return { group, lengthM };
+}
+
+/**
+ * Builds an authentic low-poly 3D model for any of the 10 Indonesian carriages in CARRIAGE_CATALOG:
+ * K3_STD, K3_PREM, K3_NEWGEN, K1_GEN1, K1_GEN2, K1_EXEC, K1_LUXURY, M1_DINING, MP_DINING_POWER, P_POWER.
+ */
+export function buildCarriage3D(
+  carriageSpecId: string,
+  livery: LiveryStyle,
+  registry: AssetRegistry3D,
+  wheelSets: THREE.Object3D[],
+  windowGlowMaterials: THREE.MeshStandardMaterial[]
+): { group: THREE.Group; lengthM: number } {
+  const spec = CARRIAGE_CATALOG[carriageSpecId] ?? CARRIAGE_CATALOG.K3_STD;
+  const lengthM = spec.lengthM;
+  const halfLen = lengthM / 2;
+  const isStainlessFinish =
+    spec.materialFinish === 'brushed_stainless' || spec.materialFinish === 'satin_stainless';
+  const isLuxury = spec.id === 'K1_LUXURY';
+  const isPower = spec.id === 'P_POWER';
+  const isDining = spec.id === 'M1_DINING';
+  const isDiningPower = spec.id === 'MP_DINING_POWER';
+  const palette = resolveLiveryPalette(livery, isStainlessFinish);
+
+  const group = new THREE.Group();
+  group.name = `carriage:${spec.id}`;
+
+  const bodyColor = isLuxury
+    ? '#1e293b'
+    : isPower
+      ? '#cbd5e1'
+      : palette.body;
+  const bodyMetalness = isLuxury
+    ? 0.62
+    : isStainlessFinish
+      ? 0.62
+      : isPower
+        ? 0.42
+        : palette.metalness;
+  const bodyRoughness = isLuxury
+    ? 0.28
+    : isStainlessFinish
+      ? 0.28
+      : palette.roughness;
+
+  const bodyMat = registry.getStdMaterial(`rs:car-body:${spec.id}:${livery}`, {
+    color: bodyColor,
+    metalness: bodyMetalness,
+    roughness: bodyRoughness,
+  });
+  const roofMat = registry.getStdMaterial(`rs:car-roof:${spec.id}:${livery}`, {
+    color: isLuxury ? '#0f172a' : palette.roof,
+    metalness: 0.28,
+    roughness: 0.56,
+  });
+  const chassisMat = registry.getStdMaterial('rs:chassis', {
+    color: '#1e293b',
+    roughness: 0.78,
+    metalness: 0.35,
+  });
+  const stripeMainColor = isLuxury
+    ? '#d4a13c'
+    : isDining || isDiningPower
+      ? '#ec7d00'
+      : spec.role === 'executive'
+        ? '#005a9c'
+        : palette.primaryStripe;
+  const stripeAccentColor = isLuxury
+    ? '#f8fafc'
+    : isDining || isDiningPower
+      ? '#005a9c'
+      : palette.accentStripe;
+
+  const stripeMainMat = registry.getStdMaterial(`rs:car-s1:${stripeMainColor}`, {
+    color: stripeMainColor,
+    roughness: 0.38,
+    metalness: isLuxury ? 0.5 : 0.16,
+  });
+  const stripeAccentMat = registry.getStdMaterial(`rs:car-s2:${stripeAccentColor}`, {
+    color: stripeAccentColor,
+    roughness: 0.4,
+    metalness: 0.16,
+  });
+  const louverMat = registry.getStdMaterial('rs:grille', {
+    color: '#334155',
+    roughness: 0.72,
+    metalness: 0.4,
+  });
+  const gangwayMat = registry.getStdMaterial('rs:gangway', {
+    color: '#111827',
+    roughness: 0.9,
+    metalness: 0.08,
+  });
+
+  const winMat = new THREE.MeshStandardMaterial({
+    color: spec.generation === 3 || isLuxury ? '#0b1324' : '#1e3a5f',
+    roughness: 0.12,
+    metalness: 0.65,
+    emissive: new THREE.Color(isLuxury || isDining ? '#fcd34d' : '#fef08a'),
+    emissiveIntensity: 0.06,
+  });
+  windowGlowMaterials.push(winMat);
+
+  // Underframe & Bo-Bo bogies (2 axles each)
+  const underframe = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.14, 0.42, lengthM - 0.2), chassisMat);
+  underframe.position.set(0, RAIL_TOP_Y + 0.96, 0);
+  group.add(underframe);
+
+  // Underfloor battery / AC inverter box
+  const underBox = new THREE.Mesh(registry.getBox(1.9, 0.46, 5.4), chassisMat);
+  underBox.position.set(0, RAIL_TOP_Y + 0.62, 0);
+  group.add(underBox);
+
+  const bogieZ = lengthM * 0.34;
+  addBogie(group, registry, bogieZ, 2, wheelSets);
+  addBogie(group, registry, -bogieZ, 2, wheelSets);
+  addCouplersAndCowcatcher(group, registry, halfLen, false);
+
+  // Main Coach Body
+  const baseY = RAIL_TOP_Y + 1.16;
+  const bodyH = 2.28;
+  const body = new THREE.Mesh(registry.getBox(CAR_WIDTH, bodyH, lengthM - 0.45), bodyMat);
+  body.position.set(0, baseY + bodyH / 2, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Rounded-profile low-poly roof + end gangway bellows (bordes)
+  const roofLower = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.16, 0.24, lengthM - 0.5), roofMat);
+  roofLower.position.set(0, baseY + bodyH + 0.12, 0);
+  group.add(roofLower);
+
+  const roofCrown = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.68, 0.16, lengthM - 0.6), roofMat);
+  roofCrown.position.set(0, baseY + bodyH + 0.3, 0);
+  group.add(roofCrown);
+
+  for (const end of [-1, 1]) {
+    const bellows = new THREE.Mesh(registry.getBox(1.42, 2.04, 0.56), gangwayMat);
+    bellows.position.set(0, baseY + 1.08, end * (halfLen - 0.08));
+    group.add(bellows);
+  }
+
+  // Horizontal Livery Stripes
+  const lowerBand = new THREE.Mesh(
+    registry.getBox(CAR_WIDTH + 0.03, 0.34, lengthM - 0.5),
+    stripeMainMat
+  );
+  lowerBand.position.set(0, baseY + 0.38, 0);
+  group.add(lowerBand);
+
+  const accentBand = new THREE.Mesh(
+    registry.getBox(CAR_WIDTH + 0.04, 0.14, lengthM - 0.5),
+    stripeAccentMat
+  );
+  accentBand.position.set(0, baseY + 0.66, 0);
+  group.add(accentBand);
+
+  // Corrugated stainless fluting detail for Gen 2 brushed stainless cars
+  if (spec.materialFinish === 'brushed_stainless') {
+    const fluteMat = registry.getStdMaterial('rs:flute', {
+      color: '#94a3b8',
+      metalness: 0.72,
+      roughness: 0.24,
+    });
+    for (const fy of [0.16, 0.84]) {
+      const rib = new THREE.Mesh(registry.getBox(CAR_WIDTH + 0.05, 0.05, lengthM - 0.8), fluteMat);
+      rib.position.set(0, baseY + fy, 0);
+      group.add(rib);
+    }
+  }
+
+  // Vestibule Doors at both ends of passenger coaches
+  const doorMat = registry.getStdMaterial('rs:door', {
+    color: isLuxury ? '#334155' : '#475569',
+    roughness: 0.45,
+    metalness: 0.35,
+  });
+  for (const side of [-1, 1]) {
+    for (const dz of [-halfLen + 1.25, halfLen - 1.25]) {
+      const door = new THREE.Mesh(registry.getBox(0.06, 1.88, 0.88), doorMat);
+      door.position.set(side * (CAR_WIDTH / 2 + 0.01), baseY + 1.0, dz);
+      group.add(door);
+    }
+  }
+
+  // Distinct Window & Equipment Architecture per Carriage Spec
+  const winY = baseY + 1.46;
+  const sideX = CAR_WIDTH / 2 + 0.018;
+
+  if (isPower) {
+    // P_POWER: 3 large industrial louver bays + minimal crew windows + twin roof generator mufflers
+    for (const side of [-1, 1]) {
+      for (const lz of [-4.6, 0, 4.6]) {
+        const louver = new THREE.Mesh(registry.getBox(0.07, 1.12, 3.3), louverMat);
+        louver.position.set(side * sideX, baseY + 1.38, lz);
+        group.add(louver);
+      }
+      const crewWin = new THREE.Mesh(registry.getBox(0.06, 0.58, 0.9), winMat);
+      crewWin.position.set(side * sideX, winY, halfLen - 2.6);
+      group.add(crewWin);
+    }
+    for (const ez of [-3.4, 3.4]) {
+      const muffler = new THREE.Mesh(registry.getCylinder(0.28, 0.34, 0.46, 10), louverMat);
+      muffler.position.set(0, baseY + bodyH + 0.56, ez);
+      group.add(muffler);
+    }
+  } else if (isDiningPower) {
+    // MP_DINING_POWER: Half café windows (+Z) + half generator louvers (-Z) + exhaust stack
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        const wz = 1.4 + i * 1.85;
+        const win = new THREE.Mesh(registry.getBox(0.06, 0.86, 1.42), winMat);
+        win.position.set(side * sideX, winY, wz);
+        group.add(win);
+      }
+      for (const lz of [-2.4, -6.0]) {
+        const louver = new THREE.Mesh(registry.getBox(0.07, 1.08, 2.8), louverMat);
+        louver.position.set(side * sideX, baseY + 1.38, lz);
+        group.add(louver);
+      }
+    }
+    const stack = new THREE.Mesh(registry.getCylinder(0.26, 0.3, 0.42, 10), louverMat);
+    stack.position.set(0, baseY + bodyH + 0.52, -4.4);
+    group.add(stack);
+  } else if (isDining) {
+    // M1_DINING: Wide panoramic café windows on +Z half, stainless kitchen wall + service vents on -Z half
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const wz = 0.2 + i * 1.75;
+        const win = new THREE.Mesh(registry.getBox(0.06, 0.88, 1.38), winMat);
+        win.position.set(side * sideX, winY, wz);
+        group.add(win);
+      }
+      for (const kz of [-3.2, -5.8]) {
+        const kWin = new THREE.Mesh(registry.getBox(0.06, 0.46, 0.96), winMat);
+        kWin.position.set(side * sideX, winY + 0.16, kz);
+        group.add(kWin);
+      }
+    }
+    const kitchenHood = new THREE.Mesh(registry.getBox(1.5, 0.28, 3.6), louverMat);
+    kitchenHood.position.set(0, baseY + bodyH + 0.46, -4.4);
+    group.add(kitchenHood);
+  } else if (spec.id === 'K3_NEWGEN' || spec.id === 'K1_EXEC') {
+    // Gen 3 New Gen: Sleek continuous dark panoramic tinted glass ribbon
+    const ribbonLen = lengthM - 4.2;
+    for (const side of [-1, 1]) {
+      const ribbon = new THREE.Mesh(registry.getBox(0.06, 0.88, ribbonLen), winMat);
+      ribbon.position.set(side * sideX, winY, 0);
+      group.add(ribbon);
+    }
+  } else if (spec.id === 'K1_GEN2') {
+    // K1 Gen 2: Signature 10 small individual "jendela pesawat" (airplane windows)
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 10; i++) {
+        const wz = -6.75 + i * 1.5;
+        const win = new THREE.Mesh(registry.getBox(0.06, 0.62, 0.78), winMat);
+        win.position.set(side * sideX, winY, wz);
+        group.add(win);
+      }
+    }
+  } else if (isLuxury) {
+    // K1_LUXURY: 6 wide private suite panoramic windows with champagne-gold frames
+    const trimMat = registry.getStdMaterial('rs:lux-trim', {
+      color: '#e5be67',
+      metalness: 0.68,
+      roughness: 0.28,
+    });
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 6; i++) {
+        const wz = -6.25 + i * 2.5;
+        const frame = new THREE.Mesh(registry.getBox(0.05, 0.96, 1.92), trimMat);
+        frame.position.set(side * (sideX - 0.006), winY, wz);
+        group.add(frame);
+
+        const win = new THREE.Mesh(registry.getBox(0.07, 0.84, 1.78), winMat);
+        win.position.set(side * sideX, winY, wz);
+        group.add(win);
+      }
+    }
+  } else {
+    // K3_STD (9 windows), K3_PREM (8 windows), K1_GEN1 (8 tall classic windows)
+    const count = spec.id === 'K3_STD' ? 9 : 8;
+    const span = lengthM - 4.4;
+    const step = span / count;
+    const winW = step * 0.74;
+    const winH = spec.id === 'K1_GEN1' ? 0.88 : 0.78;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < count; i++) {
+        const wz = -span / 2 + step * (i + 0.5);
+        const win = new THREE.Mesh(registry.getBox(0.06, winH, winW), winMat);
+        win.position.set(side * sideX, winY, wz);
+        group.add(win);
+      }
+    }
+  }
+
+  // Roof AC Pods for all passenger & dining coaches
+  if (!isPower) {
+    const acMat = registry.getStdMaterial('rs:ac-pod', {
+      color: isLuxury ? '#334155' : '#94a3b8',
+      roughness: 0.5,
+      metalness: 0.3,
+    });
+    const acH = spec.generation === 3 ? 0.22 : 0.32;
+    for (const az of [-4.6, 4.6]) {
+      const ac = new THREE.Mesh(registry.getBox(1.82, acH, 2.45), acMat);
+      ac.position.set(0, baseY + bodyH + 0.36 + acH / 2, az);
+      group.add(ac);
+    }
+  }
+
+  return { group, lengthM };
+}
+
+/**
+ * Assembles a complete 3D Trainset Consist (locomotive leading at +Z, followed by carriages in exact order)
+ * centered around local Z = 0 so positioning at station platforms is mathematically exact.
+ */
+export function buildTrainConsist3D(
+  params: {
+    locoSpecId: string;
+    carriageSpecIds: string[];
+    livery: LiveryStyle;
+  },
+  registry: AssetRegistry3D
+): TrainConsist3DHandle {
+  const root = new THREE.Group();
+  const wheelSets: THREE.Object3D[] = [];
+  const headlightMaterials: THREE.MeshBasicMaterial[] = [];
+  const windowGlowMaterials: THREE.MeshStandardMaterial[] = [];
+
+  const units: Array<{ group: THREE.Group; lengthM: number }> = [];
+  units.push(
+    buildLocomotive3D(
+      params.locoSpecId,
+      params.livery,
+      registry,
+      wheelSets,
+      headlightMaterials,
+      windowGlowMaterials
+    )
+  );
+  for (const carId of params.carriageSpecIds) {
+    units.push(buildCarriage3D(carId, params.livery, registry, wheelSets, windowGlowMaterials));
+  }
+
+  const totalLengthM =
+    units.reduce((sum, u) => sum + u.lengthM, 0) + Math.max(0, units.length - 1) * CAR_COUPLER_GAP;
+
+  // Place locomotive at front (+Z) and trail carriages behind (-Z), centered at local Z = 0
+  let cursorZ = totalLengthM / 2;
+  for (const u of units) {
+    const centerZ = cursorZ - u.lengthM / 2;
+    u.group.position.z = centerZ;
+    root.add(u.group);
+    cursorZ -= u.lengthM + CAR_COUPLER_GAP;
+  }
+
+  const updateWheels = (distanceDeltaM: number) => {
+    if (Math.abs(distanceDeltaM) < 1e-5) return;
+    const rad = distanceDeltaM / WHEEL_RADIUS;
+    for (let i = 0; i < wheelSets.length; i++) {
+      wheelSets[i].rotation.x += rad;
+    }
+  };
+
+  const setNightFactor = (nightFactor: number) => {
+    const clamped = Math.max(0, Math.min(1, nightFactor));
+    const winEmissive = 0.06 + clamped * 0.92;
+    for (let i = 0; i < windowGlowMaterials.length; i++) {
+      windowGlowMaterials[i].emissiveIntensity = winEmissive;
+    }
+    const hlColor = clamped > 0.35 ? '#fef08a' : '#fffbeb';
+    for (let i = 0; i < headlightMaterials.length; i++) {
+      headlightMaterials[i].color.set(hlColor);
+    }
+  };
+
+  return {
+    group: root,
+    totalLengthM,
+    wheelSets,
+    headlightMaterials,
+    windowGlowMaterials,
+    updateWheels,
+    setNightFactor,
+  };
+}

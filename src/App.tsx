@@ -21,6 +21,7 @@ import { ResearchPanel } from './ui/ResearchPanel';
 import { RoutePanel } from './ui/RoutePanel';
 import { SaveSlotsPanel } from './ui/SaveSlotsPanel';
 import { StaffFinancePanel } from './ui/StaffFinancePanel';
+import { Station3DModal } from './ui/Station3DModal';
 import { StationSideDrawer } from './ui/StationSideDrawer';
 import { TimetableBoardPanel } from './ui/TimetableBoardPanel';
 import { TopBar } from './ui/TopBar';
@@ -54,6 +55,10 @@ export function App() {
     // Native Capacitor Android hardware back button & StatusBar/SplashScreen lifecycle
     const cleanupNative = initNativeShell(() => {
       const st = useGameStore.getState();
+      if (st.station3DId) {
+        st.closeStation3DView();
+        return true;
+      }
       if (st.activePanel) {
         st.setActivePanel(null);
         return true;
@@ -105,6 +110,7 @@ export function App() {
             <ActiveTrainsRail />
             <TrainSideDrawer />
             <StationSideDrawer />
+            <Station3DModal />
             <CorridorUnlockDrawer />
             <NarrativeCommsBar />
             <BottomDock />

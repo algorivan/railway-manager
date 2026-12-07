@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarClock, Lock, Plus, Route as RouteIcon, TrainFront, Volume2, X } from 'lucide-react';
+import { Box, CalendarClock, Lock, Plus, Route as RouteIcon, TrainFront, Volume2, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { getStationVoiceClip } from '../audio/stationVoiceManifest';
 import { getStationDynamicDemand } from '../sim/economy';
@@ -269,6 +269,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
   const openFleetAssembly = useGameStore((s) => s.openFleetAssembly);
   const openRouteBuilderFromStation = useGameStore((s) => s.openRouteBuilderFromStation);
   const openCorridorsPanel = useGameStore((s) => s.openCorridorsPanel);
+  const openStation3DView = useGameStore((s) => s.openStation3DView);
   const upgradeStationPlatforms = useGameStore((s) => s.upgradeStationPlatforms);
   const switchTrainPlatformTrack = useGameStore((s) => s.switchTrainPlatformTrack);
   const shuntTrainBetweenDepotAndPlatform = useGameStore((s) => s.shuntTrainBetweenDepotAndPlatform);
@@ -703,8 +704,19 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
           )}
         </section>
 
-        {/* Placeholder 3: Aksi Cepat (Details Jadwal & Koridor) */}
+        {/* Placeholder 3: Aksi Cepat (Lihat Stasiun 3D, Details Jadwal & Koridor) */}
         <section className="ssd-actions-bar" aria-label="Navigasi stasiun">
+          <button
+            type="button"
+            className="game-btn primary"
+            onClick={() => {
+              sfx.click();
+              openStation3DView(station.id);
+            }}
+          >
+            <Box size={13} />
+            Lihat Stasiun 3D
+          </button>
           <button
             type="button"
             className="game-btn"
@@ -718,7 +730,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
           </button>
           <button
             type="button"
-            className="game-btn primary"
+            className="game-btn"
             onClick={() => {
               openCorridorsPanel();
             }}
