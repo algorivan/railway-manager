@@ -560,6 +560,7 @@ export interface CareerMilestone {
 
 export interface DailyFinanceSnapshot {
   day: number;
+  demandReputation?: number;
   revenue: number;
   cost: number;
   netProfit: number;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getDailyDemandHistory } from './demandHistory';
 import {
   classifyStationArchetype,
   estimateSegmentBoarding,
@@ -13,6 +14,7 @@ import {
   createNewGame,
   createRouteAction,
   evaluateCorridorSupplyDemand,
+  tickSimulation,
 } from './engine';
 
 function makeGame() {
@@ -146,5 +148,34 @@ describe('Dynamic Demand Engine (Relation, Station, Time-of-Day, Day-of-Week & R
     });
     const crowdedDyn = evaluateRouteDynamicDemand(game, r1, r1.segmentIds[0], 8 * 3600);
     expect(crowdedDyn.saturationMultiplier).toBeLessThan(0.85);
+  });
+});
+
+
+describe('Modeled daily demand history', () => {
+  it('shows a deterministic pre-operation baseline on the first day and respects station demand profiles', () => {
+    const game = makeGame();
+    const tourism = getDailyDemandHistory(game, ['BD'], 'station');
+    const commuter = getDailyDemandHistory(game, ['MRI'], 'station');
+
+    expect(tourism.map((entry) => entry.day)).toEqual([-5, -4, -3, -2, -1, 0, 1]);
+    expect(tourism.slice(0, -1).every((entry) => entry.source === 'baseline')).toBe(true);
+    expect(tourism[6].source).toBe('today');
+    expect(tourism[5].total).toBeGreaterThan(tourism[6].total);
+    expect(commuter[5].total).toBeLessThan(commuter[6].total);
+    expect(getDailyDemandHistory(game, ['BD'], 'station')).toEqual(tourism);
+    expect(getDailyDemandHistory(game, ['BD', 'GMR'], 'corridor')[6].total).toBeLessThan(tourism[6].total);
+  });
+
+  it('retains closing reputation for settled days and labels missing history in older saves', () => {
+    const game = { ...makeGame(), reputation: 45, simTimeSec: 86_399 };
+    const { state } = tickSimulation(game, 1, 1_000, false);
+    const historical = getDailyDemandHistory(state, ['BD'], 'station').find(({ day }) => day === 1);
+    const afterChange = getDailyDemandHistory({ ...state, reputation: 90 }, ['BD'], 'station');
+
+    expect(historical?.source).toBe('saved');
+    expect(afterChange.find(({ day }) => day === 1)).toEqual(historical);
+    const legacy = { ...state, finance: { ...state.finance, dailyHistory: [] } };
+    expect(getDailyDemandHistory(legacy, ['BD'], 'station').find(({ day }) => day === 1)?.source).toBe('estimated');
   });
 });

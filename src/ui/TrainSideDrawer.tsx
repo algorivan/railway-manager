@@ -202,7 +202,7 @@ function TrainControls({ game, train }: { game: GameState; train: Trainset }) {
         <>
           <strong>{pending.summary}</strong>
           <div className="tsd-control-row">
-            {(train.status === 'parked' || (
+            {!pending.parking && (train.status === 'parked' || (
               train.status !== 'running' && train.status !== 'waiting_signal' &&
               train.lastStationId === pending.targetStationId
             )) && (

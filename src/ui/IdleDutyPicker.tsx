@@ -3,6 +3,7 @@ import { Check, Plus, Repeat, Route as RouteIcon, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
   evaluateTrainMultiRouteAssignment,
+  type RouteDepartureTimeSlotOption,
   getRouteDepartureTimeSlots,
   getTrainAssignedRouteIds,
   getTrainIdleWindowSummary,
@@ -14,6 +15,39 @@ function formatHM(totalMin: number): string {
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
   return h > 0 ? `${h}j ${m}m` : `${m}m`;
+}
+
+export function DepartureSlotTile({
+  slot,
+  selected,
+  status,
+  disabled,
+  onClick,
+}: {
+  slot: RouteDepartureTimeSlotOption;
+  selected: boolean;
+  status: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="ops-slot"
+      aria-pressed={selected}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span className="ops-slot-heading">
+        <strong className="mono">{slot.departureHHMM} <small>WIB</small></strong>
+        <span className="ops-chip" data-tone={selected ? 'accent' : slot.isAvailable ? 'positive' : 'warning'}>{status}</span>
+      </span>
+      <span className="mono">#{slot.tripNo} / {slot.originCode} → {slot.destCode}</span>
+      {!slot.isAvailable && slot.occupiedByTrainNames[0] && (
+        <span className="ops-slot-occupant" title={slot.occupiedByTrainNames[0]}>{slot.occupiedByTrainNames[0]}</span>
+      )}
+    </button>
+  );
 }
 
 export function IdleRouteSlotSelector({
@@ -55,73 +89,27 @@ export function IdleRouteSlotSelector({
   };
 
   return (
-    <div
-      style={{
-        marginTop: 5,
-        paddingTop: 5,
-        borderTop: '1px solid var(--rule-soft)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 5,
-      }}
-    >
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(128px, 1fr))',
-          gap: 4,
-        }}
-      >
+    <div className="ops-inset ops-idle-slot-picker">
+      <div className="ops-section-heading"><h4>Slot Keberangkatan Idle</h4></div>
+      <div className="ops-slot-grid">
         {eligibleSlots.map((slot) => {
-          const isSelected = selectedIds.includes(slot.slotId);
+          const selected = selectedIds.includes(slot.slotId);
           return (
-            <button
+            <DepartureSlotTile
               key={slot.slotId}
-              type="button"
-              className={`game-btn${isSelected ? ' primary' : ''}`}
-              style={{
-                padding: '4px 6px',
-                fontSize: 9,
-                flexDirection: 'column',
-                alignItems: 'flex-start',
-                gap: 1,
-                textAlign: 'left',
-                opacity: !slot.isAvailable && !isSelected ? 0.72 : 1,
-              }}
+              slot={slot}
+              selected={selected}
+              status={selected ? 'Dipilih' : slot.isAvailable ? 'Kosong' : 'Terisi'}
               onClick={() => toggleSlot(slot.slotId)}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: 4 }}>
-                <strong className="mono" style={{ fontSize: 10 }}>
-                  {slot.departureHHMM}
-                </strong>
-                <span
-                  className="mono"
-                  style={{
-                    fontSize: 8,
-                    fontWeight: 800,
-                    color: isSelected
-                      ? '#fde68a'
-                      : slot.isAvailable
-                        ? 'var(--emerald)'
-                        : 'var(--amber)',
-                  }}
-                >
-                  {isSelected ? '● PILIH' : slot.isAvailable ? 'Kosong' : 'Terisi'}
-                </span>
-              </div>
-              <div className="mono" style={{ fontSize: 8.5, opacity: 0.9 }}>
-                #{slot.tripNo} {slot.originCode}→{slot.destCode}
-              </div>
-            </button>
+            />
           );
         })}
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
+      <div className="ops-action-row ops-actions-end">
         <button
           type="button"
           className="game-btn"
-          style={{ padding: '3px 7px', fontSize: 9.5 }}
           onClick={() => {
             sfx.click();
             onCancel();
@@ -131,8 +119,7 @@ export function IdleRouteSlotSelector({
         </button>
         <button
           type="button"
-          className="game-btn success"
-          style={{ padding: '3px 8px', fontSize: 9.5 }}
+          className="game-btn primary"
           disabled={selectedIds.length === 0}
           onClick={() => onApprove(selectedIds)}
         >

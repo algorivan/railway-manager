@@ -157,6 +157,7 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     expect(maintHtml).toContain('km');
     expect(maintHtml).toContain('Habis Dinas');
     expect(maintHtml).toContain('Overhaul PA');
+    expect(maintHtml).toContain('Biaya dan durasi Maintenance');
 
     // Manual park action sets stablingLocation to depot / balai_yasa cleanly
     const parkedBy = parkTrainsetForMaintenanceAction(withTrain, tsId, 'balai_yasa');
@@ -245,5 +246,10 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     expect(builderHtml).toContain('Preview Lintasan');
     expect(builderHtml).toContain('route-preview-map');
     expect(builderHtml).toContain('route-map-stops');
+    expect(builderHtml).toContain('Demand 7 Hari');
+    expect(builderHtml).toContain('data-source="baseline"');
+    expect(builderHtml).toContain('Perbesar peta');
+    expect(builderHtml).toContain('Fokus Relasi');
+    expect(builderHtml).not.toMatch(/Lintas \(\d+ stasiun\)/);
   });
 });

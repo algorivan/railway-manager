@@ -161,7 +161,7 @@ export function FleetMaintenanceDetail({ game, train }: { game: GameState; train
         </div>
       ) : (
         <div className="fleet-maintenance-manage">
-          <div className="fleet-maintenance-tiers" role="radiogroup" aria-label="Pilih jenis perawatan">
+          <div className="fleet-maintenance-tiers" role="group" aria-label="Pilih jenis Maintenance">
             {tierOptions.map((option) => {
               const optSpec = getMaintenanceTierSpec(option, train.locoSpecId);
               const isActive = option === kind;
@@ -170,20 +170,26 @@ export function FleetMaintenanceDetail({ game, train }: { game: GameState; train
                 <button
                   key={option}
                   type="button"
-                  role="radio"
-                  aria-checked={isActive}
+                  aria-pressed={isActive}
                   className={`fleet-maintenance-tier${isActive ? ' active' : ''}`}
                   onClick={() => setSelectedKind(option)}
                 >
                   <strong>{optSpec.shortLabel}</strong>
-                  <span className="mono">
-                    {formatRupiahCompact(optSpec.costRp)} · {formatHours(optSpec.durationSec)}
-                  </span>
                   {isRecommended && <em>Disarankan</em>}
                 </button>
               );
             })}
           </div>
+          <dl className="maintenance-quote" aria-label="Biaya dan durasi Maintenance">
+            <div className="ops-inset">
+              <dt>Biaya</dt>
+              <dd className="mono">{formatRupiahExact(spec.costRp)}</dd>
+            </div>
+            <div className="ops-inset">
+              <dt>Durasi</dt>
+              <dd className="mono">{formatHours(spec.durationSec)}</dd>
+            </div>
+          </dl>
           <div className="fleet-maintenance-cta">
             <span className="mono" title={formatRupiahExact(spec.costRp)}>
               {facility}

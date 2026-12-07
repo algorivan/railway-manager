@@ -16,7 +16,6 @@ import {
   Search,
   TrainFront,
   Trash2,
-  Wrench,
   X,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
@@ -31,6 +30,7 @@ import {
   getIdleRotationRecommendations,
   getRouteDepartureTimeSlots,
   getTrainAssignedRouteIds,
+  getTrainParkingPlan,
   getTrainsetBuildCostBreakdown,
   getUnlockedBalaiYasaList,
   resolveNearestUnlockedBalaiYasa,
@@ -42,12 +42,12 @@ import {
   isCarriageUnlockedByResearch,
   isLocoUnlockedByResearch,
 } from '../sim/researchTree';
-import type { LiveryStyle } from '../sim/types';
+import type { LiveryStyle, MaintenanceFacility } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { InfoGuideButton } from './GuidebookPanel';
-import { IdleRouteSlotSelector } from './IdleDutyPicker';
+import { DepartureSlotTile, IdleRouteSlotSelector } from './IdleDutyPicker';
 import { PanelSideGuide } from './PanelSideGuide';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 import { SearchableSelect } from './SearchableSelect';
@@ -70,7 +70,6 @@ const LIVERY_OPTIONS: Array<{ id: LiveryStyle; label: string }> = [
 export function FleetPanel() {
   const game = useGameStore((s) => s.game);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
-  const openNewRouteBuilder = useGameStore((s) => s.openNewRouteBuilder);
   const openRouteBuilderFromStation = useGameStore((s) => s.openRouteBuilderFromStation);
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
@@ -116,6 +115,7 @@ export function FleetPanel() {
   const [editTrainName, setEditTrainName] = useState('');
   const [confirmDisbandId, setConfirmDisbandId] = useState<string | null>(null);
   const [assignDraft, setAssignDraft] = useState<TrainAssignDraft | null>(null);
+  const [parkingTarget, setParkingTarget] = useState<{ trainId: string; facility: MaintenanceFacility } | null>(null);
   const [idleSlotPickTarget, setIdleSlotPickTarget] = useState<{ trainId: string; routeId: string } | null>(null);
   const [expandedTrainId, setExpandedTrainId] = useState<string | null>(() => {
     if (!game) return null;
@@ -312,151 +312,77 @@ export function FleetPanel() {
         <div className="panel-body">
           {tab === 'list' ? (
             <div className="card-grid">
-              {/* Smart Idle Rotation Recommendation Placeholder */}
-              {trains.length > 0 &&
-                (() => {
-                  const rec = getIdleRotationRecommendations(game);
-                  return (
-                    <div
-                      className="game-card"
-                      style={{
-                        background: 'rgba(15,118,110,0.06)',
-                        border: '1.5px dashed rgba(15,118,110,0.55)',
-                        gap: 7,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 800, color: '#0f766e', letterSpacing: 0.25 }}>
-                          <span>ROTASI IDLE</span>
-                          <InfoGuideButton topic="ops" />
-                        </div>
-                        <span
-                          className="badge-tag mono"
-                          style={{
-                            background: rec.matches.length > 0 ? '#0f766e' : 'var(--paper)',
-                            color: rec.matches.length > 0 ? '#ffffff' : '#0f766e',
-                            border: '1px solid #0f766e',
-                            fontSize: 8.5,
-                          }}
-                        >
-                          {rec.matches.length > 0
-                            ? `${rec.matches.length} SIAP`
-                            : `${rec.idleTrainHints.length} IDLE`}
-                        </span>
-                      </div>
-
-                      {rec.matches.length > 0 ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          {rec.matches.slice(0, 4).map((m) => (
-                            <div
-                              key={`${m.trainsetId}_${m.candidateRouteId}`}
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                                padding: '6px 8px',
-                                background: '#ffffff',
-                                border: '1px solid rgba(15,118,110,0.35)',
-                              }}
-                            >
-                              <div style={{ minWidth: 0, flex: 1 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', fontSize: 11 }}>
-                                  <strong style={{ color: 'var(--ink)' }}>{m.trainLabel}</strong>
-                                  <span style={{ color: '#0f766e', fontWeight: 800 }}>⇄</span>
-                                  <strong style={{ color: 'var(--cobalt)' }}>{m.candidateRouteName}</strong>
-                                  <span className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                                    ({m.candidateCorridor})
-                                  </span>
-                                  {m.routeHasNoTrains && (
-                                    <span
-                                      className="badge-tag"
-                                      style={{
-                                        background: 'var(--amber-soft)',
-                                        color: '#9a5b00',
-                                        border: '1px solid var(--amber)',
-                                        fontSize: 7.5,
-                                        padding: '0 4px',
-                                      }}
-                                    >
-                                      BUTUH ARMADA
-                                    </span>
-                                  )}
-                                </div>
-                                <div style={{ fontSize: 9.5, color: 'var(--muted)', marginTop: 1 }}>
-                                  Stasiun rotasi: <strong>{m.sharedStationName} ({m.sharedStationId})</strong> • Jam dinas{' '}
-                                  <span className="mono">{m.candidateWindowSummary}</span>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                className="game-btn success"
-                                style={{ padding: '4px 8px', fontSize: 9.5, flexShrink: 0 }}
-                                onClick={() => addRouteToTrainsetRoster(m.trainsetId, m.candidateRouteId)}
-                              >
-                                <Plus size={10} /> Tugaskan Idle
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      ) : rec.idleTrainHints.length > 0 ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          {rec.idleTrainHints.slice(0, 3).map((hint) => (
-                            <div
-                              key={hint.trainsetId}
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                                padding: '6px 8px',
-                                background: '#ffffff',
-                                border: '1px solid var(--rule-soft)',
-                              }}
-                            >
-                              <div style={{ minWidth: 0, flex: 1 }}>
-                                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)' }}>
-                                  {hint.trainLabel}{' '}
-                                  <span className="mono" style={{ fontSize: 9.5, color: '#0f766e' }}>
-                                    • Idle ~{hint.idleHoursPerDay}j/hari
-                                  </span>
-                                </div>
-                                <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', marginTop: 1 }}>
-                                  {hint.anchorStationIds.join(' / ')} · {hint.currentRouteName}
-                                </div>
-                              </div>
-                              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', flexShrink: 0 }}>
-                                {hint.anchorStationIds.slice(0, 2).map((stId) => (
-                                  <button
-                                    key={stId}
-                                    type="button"
-                                    className="game-btn"
-                                    style={{
-                                      padding: '4px 7px',
-                                      fontSize: 9.5,
-                                      color: 'var(--cobalt)',
-                                      borderColor: 'var(--cobalt)',
-                                    }}
-                                    onClick={() => {
-                                      sfx.click();
-                                      openRouteBuilderFromStation(stId, hint.trainsetId);
-                                    }}
-                                  >
-                                    <RouteIcon size={10} /> + {game.stations[stId]?.code ?? stId}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                          Belum ada rangkaian idle
-                        </div>
-                      )}
+              {trains.length > 0 && (() => {
+                const { matches, idleTrainHints } = getIdleRotationRecommendations(game);
+                return (
+                  <section className="game-card ops-idle-card">
+                    <div className="ops-section-heading">
+                      <h3>Rotasi Idle</h3>
+                      <InfoGuideButton topic="ops" />
+                      <span className="ops-chip mono" data-tone={matches.length ? 'positive' : 'neutral'}>
+                        {matches.length ? `${matches.length} siap` : `${idleTrainHints.length} idle`}
+                      </span>
                     </div>
-                  );
-                })()}
+                    {matches.length > 0 ? matches.slice(0, 4).map((match) => {
+                      const choosing = idleSlotPickTarget?.trainId === match.trainsetId &&
+                        idleSlotPickTarget.routeId === match.candidateRouteId;
+                      const fit = choosing ? evaluateTrainMultiRouteAssignment(game, match.trainsetId, match.candidateRouteId) : null;
+                      return (
+                        <div className="ops-inset" key={`${match.trainsetId}-${match.candidateRouteId}`}>
+                          <div className="ops-line">
+                            <div className="ops-summary">
+                              <strong>{match.trainLabel} / {match.candidateRouteName}</strong>
+                              <span className="mono">{match.candidateCorridor} / {match.sharedStationId} / {match.candidateWindowSummary}</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="game-btn primary"
+                              aria-expanded={choosing}
+                              onClick={() => setIdleSlotPickTarget(choosing ? null : { trainId: match.trainsetId, routeId: match.candidateRouteId })}
+                            >
+                              Pilih Slot
+                            </button>
+                          </div>
+                          {fit && (
+                            <IdleRouteSlotSelector
+                              game={game}
+                              trainId={match.trainsetId}
+                              routeId={match.candidateRouteId}
+                              compatibleTripNos={fit.compatibleTripNos}
+                              sharedStationId={fit.sharedStationId}
+                              onCancel={() => setIdleSlotPickTarget(null)}
+                              onApprove={(slotIds) => {
+                                addRouteToTrainsetRoster(match.trainsetId, match.candidateRouteId, slotIds);
+                                setIdleSlotPickTarget(null);
+                              }}
+                            />
+                          )}
+                        </div>
+                      );
+                    }) : idleTrainHints.slice(0, 3).map((hint) => (
+                      <div className="ops-inset ops-line" key={hint.trainsetId}>
+                        <div className="ops-summary">
+                          <strong>{hint.trainLabel}</strong>
+                          <span className="mono">Idle {hint.idleHoursPerDay} jam / hari</span>
+                        </div>
+                        <div className="ops-action-row">
+                          {hint.anchorStationIds.slice(0, 2).map((stationId) => (
+                            <button
+                              key={stationId}
+                              type="button"
+                              className="game-btn"
+                              onClick={() => openRouteBuilderFromStation(stationId, hint.trainsetId)}
+                            >
+                              <Plus size={14} /> Relasi {game.stations[stationId]?.code ?? stationId}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                    {!matches.length && !idleTrainHints.length && <span className="ops-meta">Belum ada trainset idle.</span>}
+                  </section>
+                );
+              })()}
 
               {/* Symmetrical Unified Toolbar: Narrow Search + Filters + Accent Blue Rakit Button */}
               <div className="fleet-toolbar">
@@ -634,26 +560,11 @@ export function FleetPanel() {
                                           ? 'OVERHAUL PA'
                                           : `SERVIS ${activeSvcKind ?? 'DEPO'}`
                                         : 'DEPO';
-                  const statusBg =
-                    t.status === 'breakdown' || t.status === 'waiting_fuel' || maintEval.isCritical
-                      ? 'var(--vermilion)'
-                      : isMaintAlert
-                        ? 'var(--kai-orange)'
-                        : isMaintDue
-                          ? 'var(--amber)'
-                          : t.status === 'running'
-                            ? 'var(--emerald)'
-                            : t.status === 'waiting_signal' || t.status === 'turnaround'
-                              ? 'var(--amber)'
-                              : t.status === 'parked' || t.status === 'maintenance'
-                                ? 'var(--muted)'
-                                : 'var(--cobalt)';
-                  void statusBg;
-
                   const isAssignOpen = isExpanded && expandedMode === 'assign';
                   const isDetailOpen = isExpanded && expandedMode === 'detail';
                   const toggleCard = (mode: 'assign' | 'detail') => {
                     sfx.click();
+                    setParkingTarget(null);
                     if (isExpanded && expandedMode === mode) {
                       setExpandedTrainId(null);
                       if (editingTrainId === t.id) setEditingTrainId(null);
@@ -684,7 +595,7 @@ export function FleetPanel() {
                           : { kind: 'depot', label: `Depo ${curStName}` }
                         : t.stablingLocation === 'balai_yasa'
                           ? { kind: 'balai_yasa', label: resolveNearestUnlockedBalaiYasa(game, t.lastStationId).name }
-                          : t.stablingLocation === 'depot' || t.status === 'parked'
+                          : t.stablingLocation === 'depot' || (t.status === 'parked' && !t.stablingLocation)
                             ? { kind: 'depot', label: `Depo ${curStName}` }
                             : t.status === 'running' && assignedRoute
                               ? {
@@ -697,7 +608,7 @@ export function FleetPanel() {
                                 }
                               : {
                                   kind: 'platform',
-                                  label: `${curStName}${t.assignedPlatformTrack ? ` · Jalur ${t.assignedPlatformTrack}` : ''}`,
+                                  label: `Peron ${curStName}${t.assignedPlatformTrack ? ` · Jalur ${t.assignedPlatformTrack}` : ''}`,
                                 };
 
                   return (
@@ -713,7 +624,7 @@ export function FleetPanel() {
                           aria-expanded={isDetailOpen}
                           onClick={() => toggleCard('detail')}
                         >
-                          <strong className="fleet-card-name">{formatTrainServiceLabel(game, t)}</strong>
+                          <strong className="fleet-card-name">{t.name}</strong>
                           <span className="fleet-card-location" data-kind={location.kind} title={statusLabel}>
                             <span className="fleet-card-dot" aria-hidden="true" />
                             {location.label}
@@ -757,6 +668,7 @@ export function FleetPanel() {
                         >
                           {expandedMode === 'detail' && (
                             <>
+                          <FleetMaintenanceDetail game={game} train={t} />
                           {/* Rename & Detailed Specs */}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             {editingTrainId === t.id ? (
@@ -840,55 +752,32 @@ export function FleetPanel() {
                             )}
                           </div>
 
-                          {/* Interactive Consist Yard Editor: Detach Carriages to Depot Inventory or Couple from Inventory! */}
-                          <div
-                            style={{
-                              padding: '8px 9px',
-                              background: 'var(--paper)',
-                              border: '1px solid var(--rule-soft)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 6,
-                            }}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10 }}>
-                              <strong style={{ color: 'var(--muted)' }}>
-                                SUSUNAN GERBONG
-                              </strong>
-                              <span className="mono" style={{ fontWeight: 700, color: 'var(--cobalt)' }}>
-                                {t.carriageSpecIds.length}/{m.maxCarriages} kereta
-                              </span>
+                          <div className="ops-inset fleet-consist">
+                            <div className="ops-section-heading">
+                              <h3>Susunan Rangkaian</h3>
+                              <span className="ops-chip mono">{t.carriageSpecIds.length}/{m.maxCarriages} gerbong</span>
                             </div>
-
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
-                              <span
-                                className="badge-tag mono"
-                                style={{ background: 'var(--ink)', color: '#fff', fontSize: 9.5 }}
-                              >
-                                {LOCO_CATALOG[t.locoSpecId]?.code ?? t.locoSpecId}
-                              </span>
-                              {t.carriageSpecIds.length === 0 ? (
-                                <span style={{ fontSize: 10, color: 'var(--vermilion)', fontWeight: 700 }}>
-                                  Tanpa gerbong
-                                </span>
-                              ) : (
-                                t.carriageSpecIds.map((cid, cIdx) => {
-                                  const spec = CARRIAGE_CATALOG[cid];
-                                  return (
-                                    <button
-                                      key={`${cid}_${cIdx}`}
-                                      type="button"
-                                      className="game-btn"
-                                      style={{ padding: '3px 6px', fontSize: 9.5, gap: 4 }}
-                                      title={`Keluarkan ${spec?.name ?? cid} dari ${t.name} ke Inventory Depo`}
-                                      onClick={() => detachCarriageFromTrainset(t.id, cIdx)}
-                                    >
-                                      <span className="mono">{spec?.code ?? cid}</span>
-                                      <X size={10} color="var(--vermilion)" />
-                                    </button>
-                                  );
-                                })
-                              )}
+                            <div className="fleet-consist-track" role="group" aria-label="Lokomotif dan gerbong sesuai urutan rangkaian">
+                              <div className="fleet-consist-loco">
+                                <RealTrainUnitSvg kind="loco" specId={t.locoSpecId} livery={t.livery} title={LOCO_CATALOG[t.locoSpecId]?.name ?? t.locoSpecId} hideBadge />
+                              </div>
+                              {t.carriageSpecIds.map((specId, index) => {
+                                const carriageName = CARRIAGE_CATALOG[specId]?.name ?? specId;
+                                return (
+                                  <button
+                                    key={`${specId}-${index}`}
+                                    type="button"
+                                    className="fleet-consist-coach"
+                                    aria-label={`Lepas gerbong ${index + 1}, ${carriageName}, ke Gudang Depo`}
+                                    title={`Lepas ${carriageName} ke Gudang Depo`}
+                                    onClick={() => detachCarriageFromTrainset(t.id, index)}
+                                  >
+                                    <RealTrainUnitSvg kind="coach" specId={specId} livery={t.livery} title={carriageName} hideBadge />
+                                    <X className="fleet-consist-remove" size={15} aria-hidden="true" />
+                                  </button>
+                                );
+                              })}
+                              {!t.carriageSpecIds.length && <span className="ops-meta">Belum ada gerbong.</span>}
                             </div>
 
                             {!m.isValid && (
@@ -969,6 +858,8 @@ export function FleetPanel() {
                                 t.status !== 'parked' &&
                                 t.status !== 'maintenance' &&
                                 t.status !== 'breakdown';
+                              const canAssign = m.isValid && t.status !== 'maintenance' && t.status !== 'breakdown' &&
+                                t.status !== 'waiting_fuel' && t.pendingTransition?.kind !== 'maintenance' && !t.pendingTransition?.parking;
                               const liveAssign = getLiveTrainAssignState(t);
                               const activeRouteIdForSlots =
                                 assignDraft && assignDraft.trainId === t.id
@@ -985,7 +876,7 @@ export function FleetPanel() {
                               );
 
                               const applyAssignDraft = () => {
-                                if (!evalDraft.canApprove) return;
+                                if (!canAssign || !evalDraft.canApprove) return;
                                 const plan = evalDraft.applyPlan;
                                 if (plan.shouldSetDispatchMode) {
                                   setTrainsetDispatchMode(t.id, plan.dispatchMode, plan.pinnedSlotIds);
@@ -1004,8 +895,8 @@ export function FleetPanel() {
                                     {isTutAssignTarget && !evalDraft.hasChanges && (
                                       <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>1. Pilih Relasi Dinas</span>
                                     )}
-                                    <div className="fleet-assign-options" role="listbox" aria-label="Pilih relasi dinas">
-                                      {routes.map((r) => {
+                                    <div className="fleet-assign-options" role="group" aria-label="Pilih relasi dinas">
+                                      {routes.filter((r) => r.active).map((r) => {
                                         const selected = evalDraft.effectiveRouteId === r.id;
                                         const isCurrent = t.routeId === r.id;
                                         const codeA = game.stations[r.stationIds[0]]?.code ?? r.stationIds[0];
@@ -1016,10 +907,9 @@ export function FleetPanel() {
                                           <button
                                             key={r.id}
                                             type="button"
-                                            role="option"
-                                            aria-selected={selected}
+                                            aria-pressed={selected}
                                             className={`fleet-assign-option${selected ? ' selected' : ''}`}
-                                            disabled={!m.isValid}
+                                            disabled={!canAssign}
                                             onClick={() => {
                                               sfx.click();
                                               setAssignDraft(draftSelectRoute(t, r.id));
@@ -1036,34 +926,50 @@ export function FleetPanel() {
                                       <button
                                         type="button"
                                         className="fleet-assign-option is-new"
+                                        disabled={!canAssign}
                                         onClick={() => {
                                           sfx.click();
-                                          if (rosteredIds.length > 0) openNewRouteBuilder(t.id);
-                                          else openRouteBuilderForAssignment(t.id);
+                                          openRouteBuilderForAssignment(t.id);
                                         }}
                                       >
                                         <strong><Plus size={13} /> Relasi Baru</strong>
                                         <span className="mono">Rancang lalu tugaskan</span>
                                       </button>
                                     </div>
-                                    <div className="fleet-assign-park" aria-label="Parkir untuk perawatan manual">
-                                      <button
-                                        type="button"
-                                        className="game-btn"
-                                        disabled={t.status === 'maintenance' || t.status === 'breakdown' || (!t.routeId && t.stablingLocation === 'depot')}
-                                        onClick={() => parkTrainsetForMaintenance(t.id, 'depot')}
-                                      >
-                                        <Wrench size={12} /> Parkir di Depo
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="game-btn"
-                                        disabled={t.status === 'maintenance' || t.status === 'breakdown' || (!t.routeId && t.stablingLocation === 'balai_yasa')}
-                                        onClick={() => parkTrainsetForMaintenance(t.id, 'balai_yasa')}
-                                      >
-                                        <Wrench size={12} /> Parkir di Balai Yasa
-                                      </button>
+                                    <div className="fleet-assign-park" aria-label="Parkir untuk Maintenance manual">
+                                      {(['depot', 'balai_yasa'] as const).map((facility) => (
+                                        <button
+                                          type="button"
+                                          key={facility}
+                                          className="game-btn"
+                                          aria-pressed={parkingTarget?.trainId === t.id && parkingTarget.facility === facility}
+                                          disabled={Boolean(t.pendingTransition) || !getTrainParkingPlan(game, t, facility) || (!t.routeId && t.stablingLocation === facility)}
+                                          onClick={() => setParkingTarget({ trainId: t.id, facility })}
+                                        >
+                                          Parkir di {facility === 'depot' ? 'Depo' : 'Balai Yasa'}
+                                        </button>
+                                      ))}
                                     </div>
+                                    {parkingTarget?.trainId === t.id && (() => {
+                                      const plan = getTrainParkingPlan(game, t, parkingTarget.facility);
+                                      if (!plan || t.pendingTransition) return null;
+                                      return (
+                                        <div className="ops-inset ops-line fleet-parking-review">
+                                          <div className="ops-summary">
+                                            <strong>{plan.name}</strong>
+                                            <span>{plan.afterStationId ? `Setelah tiba di ${game.stations[plan.afterStationId]?.name ?? plan.afterStationId}` : 'Parkir sekarang'} / {t.routeId ? 'Penugasan dilepas' : 'Maintenance manual'}</span>
+                                          </div>
+                                          <div className="ops-action-row">
+                                            <button type="button" className="game-btn" onClick={() => setParkingTarget(null)}>Batal</button>
+                                            <button type="button" className="game-btn primary" onClick={() => {
+                                              parkTrainsetForMaintenance(t.id, plan.facility);
+                                              setParkingTarget(null);
+                                              setAssignDraft(null);
+                                            }}>Konfirmasi Parkir</button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
 
                                   {isActiveOnLine && (
@@ -1124,114 +1030,47 @@ export function FleetPanel() {
                                     const dispatchMode = evalDraft.effectiveDispatchMode;
                                     const pinnedSet = new Set(evalDraft.effectivePinnedSlotIds);
                                     return (
-                                    <div
-                                      className={isTutAssignTarget && evalDraft.hasChanges ? 'tutorial-red-box' : undefined}
-                                      style={{ marginTop: 6, padding: isTutAssignTarget && evalDraft.hasChanges ? 6 : 0 }}
-                                    >
+                                    <div className={`ops-inset ${isTutAssignTarget && evalDraft.hasChanges ? 'tutorial-red-box' : ''}`}>
                                       {isTutAssignTarget && evalDraft.hasChanges && (
-                                        <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>2. Cek Slot Jam Berangkat</span>
+                                        <span className="tutorial-red-tag">2. Cek Slot Jam Berangkat</span>
                                       )}
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                                        <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--muted)' }}>
-                                          SLOT KEBERANGKATAN
-                                        </span>
-                                        <div style={{ display: 'flex', gap: 3 }}>
-                                          <button
-                                            type="button"
-                                            className={`game-btn ${dispatchMode === 'auto_pool' ? 'primary' : ''}`}
-                                            style={{ padding: '2px 6px', fontSize: 8.5 }}
-                                            onClick={() => {
-                                              sfx.click();
-                                              setAssignDraft((prev) => draftSelectDispatchMode(t, prev, 'auto_pool'));
-                                            }}
-                                          >
-                                            Auto
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className={`game-btn ${dispatchMode === 'pinned_slot' ? 'primary' : ''}`}
-                                            style={{ padding: '2px 6px', fontSize: 8.5 }}
-                                            onClick={() => {
-                                              sfx.click();
-                                              setAssignDraft((prev) => draftSelectDispatchMode(t, prev, 'pinned_slot'));
-                                            }}
-                                          >
-                                            Pilih Slot
-                                          </button>
+                                      <div className="ops-section-heading">
+                                        <h3>Slot Keberangkatan</h3>
+                                        <div className="ops-action-row">
+                                          {(['auto_pool', 'pinned_slot'] as const).map((mode) => (
+                                            <button
+                                              key={mode}
+                                              type="button"
+                                              className="game-btn"
+                                              aria-pressed={dispatchMode === mode}
+                                              onClick={() => {
+                                                sfx.click();
+                                                setAssignDraft((prev) => draftSelectDispatchMode(t, prev, mode));
+                                              }}
+                                            >
+                                              {mode === 'auto_pool' ? 'Auto' : 'Pilih Slot'}
+                                            </button>
+                                          ))}
                                         </div>
                                       </div>
-                                      <div
-                                        style={{
-                                          display: 'grid',
-                                          gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))',
-                                          gap: 5,
-                                        }}
-                                      >
+                                      <div className="ops-slot-grid">
                                         {timeSlots.map((slot) => {
-                                          const isLiveSlot =
-                                            evalDraft.live.routeId === evalDraft.effectiveRouteId &&
-                                            evalDraft.live.slotId === slot.slotId;
-                                          const isDraftChosen = evalDraft.effectiveSlotId === slot.slotId;
-                                          const isPinned = dispatchMode === 'pinned_slot' && pinnedSet.has(slot.slotId);
-                                          const isHighlighted = dispatchMode === 'pinned_slot' ? isPinned : isDraftChosen;
+                                          const live = evalDraft.live.routeId === evalDraft.effectiveRouteId && evalDraft.live.slotId === slot.slotId;
+                                          const pinned = dispatchMode === 'pinned_slot' && pinnedSet.has(slot.slotId);
+                                          const selected = dispatchMode === 'pinned_slot' ? pinned : evalDraft.effectiveSlotId === slot.slotId;
+                                          const status = pinned ? 'Pinned' : live ? 'Aktif' : selected ? 'Dipilih' : slot.isAvailable ? 'Kosong' : 'Terisi';
                                           return (
-                                            <button
+                                            <DepartureSlotTile
                                               key={slot.slotId}
-                                              type="button"
-                                              className={`game-btn ${isHighlighted ? 'primary' : ''}`}
-                                              style={{
-                                                padding: '5px 7px',
-                                                fontSize: 9.5,
-                                                flexDirection: 'column',
-                                                alignItems: 'flex-start',
-                                                gap: 2,
-                                                textAlign: 'left',
-                                                opacity: !slot.isAvailable && !isHighlighted ? 0.72 : 1,
-                                              }}
-                                              disabled={!m.isValid}
+                                              slot={slot}
+                                              selected={selected}
+                                              status={status}
+                                              disabled={!canAssign}
                                               onClick={() => {
                                                 sfx.click();
                                                 setAssignDraft((prev) => draftSelectSlot(t, prev, slot.slotId));
                                               }}
-                                            >
-                                              <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', gap: 4 }}>
-                                                <strong className="mono" style={{ fontSize: 10.5 }}>
-                                                  {slot.departureHHMM} WIB
-                                                </strong>
-                                                <span
-                                                  className="mono"
-                                                  style={{
-                                                    fontSize: 8,
-                                                    fontWeight: 800,
-                                                    color: isHighlighted
-                                                      ? '#fde68a'
-                                                      : slot.isAvailable
-                                                        ? 'var(--emerald)'
-                                                        : 'var(--amber)',
-                                                  }}
-                                                >
-                                                  {isPinned
-                                                    ? '● PIN'
-                                                    : isDraftChosen
-                                                      ? evalDraft.hasChanges && !isLiveSlot
-                                                        ? '● PILIHAN'
-                                                        : '● AKTIF'
-                                                      : isLiveSlot
-                                                        ? 'AKTIF'
-                                                        : slot.isAvailable
-                                                          ? '✓ Kosong'
-                                                          : 'Terisi'}
-                                                </span>
-                                              </div>
-                                              <div className="mono" style={{ fontSize: 9, opacity: 0.9 }}>
-                                                #{slot.tripNo} {slot.originCode}→{slot.destCode} ({slot.directionLabel})
-                                              </div>
-                                              {!slot.isAvailable && !isHighlighted && (
-                                                <div style={{ fontSize: 8, opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
-                                                  {slot.occupiedByTrainNames[0]}
-                                                </div>
-                                              )}
-                                            </button>
+                                            />
                                           );
                                         })}
                                       </div>
@@ -1282,7 +1121,7 @@ export function FleetPanel() {
                                           type="button"
                                           className={`game-btn success${isTutAssignTarget && evalDraft.canApprove ? ' tutorial-red-box' : ''}`}
                                           style={{ padding: '4px 10px', fontSize: 9.5 }}
-                                          disabled={!m.isValid || !evalDraft.canApprove}
+                                          disabled={!canAssign || !evalDraft.canApprove}
                                           onClick={applyAssignDraft}
                                         >
                                           <Check size={11} /> Setujui
@@ -1293,21 +1132,10 @@ export function FleetPanel() {
 
                                   {/* Multi-Route Idle Rotation Roster (Dinas Rangkaian Idle) */}
                                   {rosteredIds.length > 0 && (
-                                    <div
-                                      style={{
-                                        marginTop: 7,
-                                        padding: '7px 8px',
-                                        background: 'rgba(15,118,110,0.06)',
-                                        border: '1px solid rgba(15,118,110,0.35)',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        gap: 6,
-                                      }}
-                                    >
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                                        <span style={{ fontSize: 9.5, fontWeight: 800, color: '#0f766e', letterSpacing: 0.3 }}>
-                                          ROTASI IDLE ({rosteredIds.length} RELASI)
-                                        </span>
+                                    <div className="ops-inset">
+                                      <div className="ops-section-heading">
+                                        <h3>Rotasi Idle</h3>
+                                        <span className="ops-chip mono">{rosteredIds.length} relasi</span>
                                       </div>
 
                                       {/* Active Roster Chips */}
@@ -1399,86 +1227,40 @@ export function FleetPanel() {
                                               return (
                                               <div
                                                 key={r.id}
-                                                style={{
-                                                  padding: '5px 7px',
-                                                  background: check.compatible
-                                                    ? '#ffffff'
-                                                    : check.canAdaptFrequency
-                                                      ? 'var(--amber-soft)'
-                                                      : 'rgba(248,250,252,0.75)',
-                                                  border: `1px solid ${
-                                                    isPickingIdle
-                                                      ? 'var(--cobalt)'
-                                                      : check.compatible
-                                                        ? 'rgba(15,118,110,0.45)'
-                                                        : check.canAdaptFrequency
-                                                          ? 'var(--amber)'
-                                                          : 'var(--rule-soft)'
-                                                  }`,
-                                                }}
+                                                className="ops-inset ops-idle-candidate"
+                                                data-state={isPickingIdle ? 'selected' : check.canAdaptFrequency && !check.compatible ? 'warning' : 'neutral'}
                                               >
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                                                  <div style={{ minWidth: 0, flex: 1 }}>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', fontSize: 10.5, fontWeight: 800, color: check.compatible || check.canAdaptFrequency ? 'var(--ink)' : 'var(--muted)' }}>
-                                                      <span>{r.name}</span>
-                                                      <span className="mono" style={{ fontSize: 9.5 }}>
-                                                        ({r.stationIds[0]}↔{r.stationIds[r.stationIds.length - 1]})
-                                                      </span>
-                                                      {check.partialSlotFit && (
-                                                        <span
-                                                          className="badge-tag mono"
-                                                          style={{
-                                                            background: 'var(--cobalt-soft)',
-                                                            color: 'var(--cobalt)',
-                                                            border: '1px solid var(--cobalt)',
-                                                            fontSize: 7.5,
-                                                            padding: '0 4px',
-                                                          }}
-                                                        >
-                                                          SLOT #{check.compatibleTripNos.join(',#')}
-                                                        </span>
-                                                      )}
-                                                    </div>
-                                                    <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
-                                                      {check.candidateWindowSummary}
-                                                    </div>
+                                                 <div className="ops-line">
+                                                  <div className="ops-summary">
+                                                    <strong>{r.name}</strong>
+                                                    <span className="mono">{r.stationIds[0]} / {r.stationIds.at(-1)} / {check.candidateWindowSummary}</span>
                                                   </div>
-                                                  {check.compatible ? (
-                                                    <button
-                                                      type="button"
-                                                      className={`game-btn ${isPickingIdle ? 'primary' : 'success'}`}
-                                                      style={{ padding: '3px 7px', fontSize: 9.5, flexShrink: 0 }}
-                                                      onClick={() => {
-                                                        sfx.click();
-                                                        setIdleSlotPickTarget(
-                                                          isPickingIdle ? null : { trainId: t.id, routeId: r.id }
-                                                        );
-                                                      }}
-                                                    >
-                                                      <Plus size={10} /> Dinas Idle
-                                                    </button>
-                                                  ) : check.canAdaptFrequency ? (
-                                                    <button
-                                                      type="button"
-                                                      className="game-btn primary"
-                                                      style={{ padding: '3px 7px', fontSize: 9.5, flexShrink: 0 }}
-                                                      onClick={() => adaptRouteForIdleTrain(t.id, r.id)}
-                                                    >
-                                                      ⚡ +1 Frek
-                                                    </button>
-                                                  ) : (
-                                                    <button
-                                                      type="button"
-                                                      className="game-btn"
-                                                      style={{ padding: '3px 7px', fontSize: 9.5, flexShrink: 0 }}
-                                                      disabled
-                                                    >
-                                                      Bentrok
-                                                    </button>
-                                                  )}
+                                                  <div className="ops-action-row">
+                                                    {check.partialSlotFit && <span className="ops-chip mono">Slot {check.compatibleTripNos.join(' / ')}</span>}
+                                                    {check.compatible ? (
+                                                      <button
+                                                        type="button"
+                                                        className="game-btn primary"
+                                                        aria-expanded={isPickingIdle}
+                                                        disabled={!canAssign}
+                                                        onClick={() => setIdleSlotPickTarget(isPickingIdle ? null : { trainId: t.id, routeId: r.id })}
+                                                      >
+                                                        Pilih Slot
+                                                      </button>
+                                                    ) : check.canAdaptFrequency ? (
+                                                      <button
+                                                        type="button"
+                                                        className="game-btn"
+                                                        disabled={!canAssign}
+                                                        onClick={() => adaptRouteForIdleTrain(t.id, r.id)}
+                                                      >
+                                                        +1 Frekuensi
+                                                      </button>
+                                                    ) : <span className="ops-chip" data-tone="warning">Bentrok</span>}
+                                                  </div>
                                                 </div>
 
-                                                {isPickingIdle && check.compatible && (
+                                                {isPickingIdle && check.compatible && canAssign && (
                                                   <IdleRouteSlotSelector
                                                     game={game}
                                                     trainId={t.id}
@@ -1508,7 +1290,6 @@ export function FleetPanel() {
 
                           {expandedMode === 'detail' && (
                             <>
-                              <FleetMaintenanceDetail game={game} train={t} />
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {confirmDisbandId === t.id ? (
                               <div style={{ display: 'flex', gap: 4 }}>

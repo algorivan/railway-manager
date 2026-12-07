@@ -317,6 +317,8 @@ interface StationSearchSelectProps {
   onChange: (stationId: string) => void;
   placeholder?: string;
   emptyOptionLabel?: string;
+  inlineOptions?: boolean;
+  ariaLabel?: string;
 }
 
 /**
@@ -331,6 +333,8 @@ export function StationSearchSelect({
   onChange,
   placeholder = 'Pilih stasiun...',
   emptyOptionLabel,
+  inlineOptions = false,
+  ariaLabel,
 }: StationSearchSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -406,6 +410,8 @@ export function StationSearchSelect({
       <button
         type="button"
         className="game-select"
+        aria-expanded={open}
+        aria-label={ariaLabel && `${ariaLabel}: ${selectedStation?.name ?? emptyOptionLabel ?? placeholder}`}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -441,16 +447,14 @@ export function StationSearchSelect({
       {open && (
         <div
           style={{
-            position: 'absolute',
-            top: 'calc(100% + 5px)',
-            left: 0,
-            right: 0,
-            zIndex: 60,
+            ...(inlineOptions
+              ? { marginTop: 5 }
+              : { position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, zIndex: 60 }),
             background: '#ffffff',
             border: '1px solid var(--rule)',
             borderRadius: 12,
             overflow: 'hidden',
-            boxShadow: 'var(--shadow-float)',
+            boxShadow: inlineOptions ? undefined : 'var(--shadow-float)',
             display: 'flex',
             flexDirection: 'column',
             maxHeight: 260,

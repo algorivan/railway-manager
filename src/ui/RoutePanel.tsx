@@ -29,6 +29,7 @@ import {
   estimateCorridorClassDemandPerTrip,
   getRecommendedFares,
 } from '../sim/economy';
+import { getDailyDemandHistory } from '../sim/demandHistory';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
 import {
   computeIdleFitScheduleForTrain,
@@ -58,6 +59,7 @@ import {
 import type { RouteSchedule } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
+import { DailyDemandChart } from './DailyDemandChart';
 import { GapekaChart } from './GapekaChart';
 import { InfoGuideButton } from './GuidebookPanel';
 import { PanelSideGuide } from './PanelSideGuide';
@@ -173,6 +175,7 @@ export function RoutePanel() {
     effectiveFrom && effectiveTo && effectiveFrom !== effectiveTo
       ? findPathViaStation(game, effectiveFrom, effectiveVia, effectiveTo)
       : null;
+  const candidateStops = candidatePath ? getDefaultRouteStops(game, candidatePath.stationIds) : [];
   const candidateEfficiency = candidatePath
     ? evaluateCandidateRouteEfficiency(game, candidatePath)
     : null;
@@ -1846,442 +1849,235 @@ export function RoutePanel() {
 
           {tab === 'new' && (
             <div className="route-builder-layout">
-              <div className="game-card route-builder-scheme">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <h2>Rancang Skema Relasi</h2>
-                <span className="mono" style={{ fontSize: 10, color: 'var(--cobalt)', fontWeight: 800 }}>
-                  {unlockedStations.length} Stasiun Siap
-                </span>
-              </div>
-              {routeDraftAssignTrainId && game.trainsets[routeDraftAssignTrainId] && (
-                <p>Penugasan {game.trainsets[routeDraftAssignTrainId].name} bisa dikonfirmasi setelah GAPEKA disimpan.</p>
-              )}
-              <div className="route-builder-stations">
-                <div className={game.tutorialStep === 3 && newRouteRedStep === 1 ? 'tutorial-red-box' : undefined}>
-                  <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
-                    STASIUN ASAL
-                  </label>
-                  <StationSearchSelect
-                    stations={unlockedStations}
-                    value={effectiveFrom}
-                    onChange={(sid) => {
-                      setFromId(sid);
-                      if (game.tutorialStep === 3 && newRouteRedStep === 1) setNewRouteRedStep(2);
-                    }}
-                    placeholder="Pilih stasiun asal..."
-                  />
+              <section className="game-card route-builder-scheme">
+                <div className="ops-section-heading">
+                  <h2>Rancang Skema Relasi</h2>
+                  <span className="ops-chip mono">{unlockedStations.length} stasiun aktif</span>
                 </div>
-                <div className={game.tutorialStep === 3 && newRouteRedStep === 2 ? 'tutorial-red-box' : undefined}>
-                  <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
-                    STASIUN TUJUAN
-                  </label>
-                  <StationSearchSelect
-                    stations={unlockedStations}
-                    value={effectiveTo}
-                    onChange={(sid) => {
-                      setToId(sid);
-                      if (game.tutorialStep === 3 && newRouteRedStep === 2) setNewRouteRedStep(3);
-                    }}
-                    placeholder="Pilih stasiun tujuan..."
-                  />
-                </div>
-              </div>
-
-              {unlockedStations.length >= 4 && (
-                <div>
-                  <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
-                    VIA (OPSIONAL)
-                  </label>
-                  <StationSearchSelect
-                    stations={unlockedStations.filter(
-                      (s) => s.id !== effectiveFrom && s.id !== effectiveTo
-                    )}
-                    value={viaId}
-                    onChange={(sid) => setViaId(sid)}
-                    emptyOptionLabel="Otomatis (Jalur Terpendek)"
-                  />
-                </div>
-              )}
-
-              <div className={game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : undefined}>
-                <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>NAMA LAYANAN KA</label>
-                <input
-                  className="game-input"
-                  value={routeName}
-                  onChange={(e) => setRouteName(e.target.value)}
-                  placeholder="Contoh: KA Blambangan Ekspres / Argo Wilis"
-                />
-              </div>
-
-              {candidatePath && candidateEfficiency ? (
-                <div
-                  className={game.tutorialStep === 3 && newRouteRedStep === 3 ? 'tutorial-red-box' : undefined}
-                  style={{
-                    padding: 9,
-                    background: 'var(--paper)',
-                    border: '1px solid var(--rule-soft)',
-                    fontSize: 11,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <span
-                      className="badge-tag"
-                      style={{
-                        background: 'var(--cobalt)',
-                        color: '#ffffff',
-                      }}
-                    >
-                      {candidateEfficiency.corridorTag}
-                    </span>
-                    <span
-                      className="badge-tag mono"
-                      style={{
-                        background:
-                          candidateEfficiency.grade === 'A+' || candidateEfficiency.grade === 'A'
-                            ? 'var(--emerald)'
-                            : candidateEfficiency.grade === 'B'
-                              ? 'var(--cobalt)'
-                              : 'var(--amber)',
-                        color: '#ffffff',
-                      }}
-                    >
-                      EFISIENSI {candidateEfficiency.grade} ({candidateEfficiency.score})
-                    </span>
-                  </div>
-
-                  <div style={{ fontSize: 11, lineHeight: 1.35 }}>
-                    <strong>Lintas ({candidatePath.stationIds.length} stasiun):</strong>{' '}
-                    <span className="mono">{candidatePath.stationIds.join(' → ')}</span>
-                  </div>
-
-                  <div className="gapeka-kpi-strip">
-                    <div className="gapeka-kpi-cell">
-                      <span className="gapeka-kpi-label">JARAK</span>
-                      <strong className="mono" style={{ fontSize: 11.5 }}>
-                        {candidatePath.distanceKm} km
-                      </strong>
-                    </div>
-                    <div className="gapeka-kpi-cell">
-                      <span className="gapeka-kpi-label">1 ARAH</span>
-                      <strong className="mono" style={{ fontSize: 11.5 }}>
-                        {Math.floor(candidateEfficiency.oneWayMin / 60)}j {candidateEfficiency.oneWayMin % 60}m
-                      </strong>
-                    </div>
-                    <div className="gapeka-kpi-cell">
-                      <span className="gapeka-kpi-label">GANDA</span>
-                      <strong
-                        className="mono"
-                        style={{
-                          fontSize: 11.5,
-                          color: candidateEfficiency.doubleTrackPct >= 80 ? 'var(--emerald)' : 'var(--amber)',
+                <div className="route-builder-scroll">
+                  {routeDraftAssignTrainId && game.trainsets[routeDraftAssignTrainId] && (
+                    <span className="ops-meta">{game.trainsets[routeDraftAssignTrainId].name} / Tugaskan setelah simpan GAPEKA</span>
+                  )}
+                  <div className="route-builder-stations">
+                    <div className={game.tutorialStep === 3 && newRouteRedStep === 1 ? 'tutorial-red-box' : undefined}>
+                      <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                        STASIUN ASAL
+                      </label>
+                      <StationSearchSelect
+                        stations={unlockedStations}
+                        inlineOptions
+                        ariaLabel="Stasiun Asal"
+                        value={effectiveFrom}
+                        onChange={(sid) => {
+                          setFromId(sid);
+                          if (game.tutorialStep === 3 && newRouteRedStep === 1) setNewRouteRedStep(2);
                         }}
-                      >
-                        {candidateEfficiency.doubleTrackPct}%
-                      </strong>
+                        placeholder="Pilih stasiun asal..."
+                      />
                     </div>
-                    <div className="gapeka-kpi-cell">
-                      <span className="gapeka-kpi-label">CELAH PAX/HR</span>
-                      <strong
-                        className="mono"
-                        style={{
-                          fontSize: 11,
-                          color:
-                            candidateEfficiency.supplyDemand.demandStatus === 'oversupply'
-                              ? 'var(--vermilion)'
-                              : candidateEfficiency.supplyDemand.demandStatus === 'balanced'
-                                ? 'var(--amber)'
-                                : 'var(--emerald)',
+                    <div className={game.tutorialStep === 3 && newRouteRedStep === 2 ? 'tutorial-red-box' : undefined}>
+                      <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                        STASIUN TUJUAN
+                      </label>
+                      <StationSearchSelect
+                        stations={unlockedStations}
+                        inlineOptions
+                        ariaLabel="Stasiun Tujuan"
+                        value={effectiveTo}
+                        onChange={(sid) => {
+                          setToId(sid);
+                          if (game.tutorialStep === 3 && newRouteRedStep === 2) setNewRouteRedStep(3);
                         }}
-                      >
-                        {candidateEfficiency.supplyDemand.unmetDailyDemandPax > 0
-                          ? `+${candidateEfficiency.supplyDemand.unmetDailyDemandPax.toLocaleString('id-ID')}`
-                          : 'Jenuh'}
-                      </strong>
+                        placeholder="Pilih stasiun tujuan..."
+                      />
                     </div>
                   </div>
 
-                  {/* Live Idle-Train PP Rest Window Check when creating a route from an idle trainset! */}
-                  {routeDraftIdleTrainId &&
-                    (() => {
-                      const idleInfo = getTrainIdleWindowSummary(game, routeDraftIdleTrainId);
-                      const idleFit = computeIdleFitScheduleForTrain(
-                        game,
-                        routeDraftIdleTrainId,
-                        effectiveFrom,
-                        effectiveTo,
-                        candidateEfficiency.oneWayMin
-                      );
-                      if (!idleInfo || !idleFit) return null;
-                      const requiredPpMin = idleFit.ppDurationMin;
-                      const sharesAnchor =
-                        idleInfo.anchorStationIds.length === 0 ||
-                        idleInfo.anchorStationIds.includes(effectiveFrom) ||
-                        idleInfo.anchorStationIds.includes(effectiveTo);
-                      const fitsIdle = sharesAnchor && idleFit.fitsCompletely;
-                      const diffMin = Math.abs(idleFit.usableMin - requiredPpMin);
-                      const fmtHM = (m: number) => `${Math.floor(m / 60)}j ${m % 60}m`;
-
-                      return (
-                        <div
-                          style={{
-                            padding: '7px 9px',
-                            background: fitsIdle ? 'rgba(15,118,110,0.08)' : 'var(--vermilion-soft)',
-                            border: `1.5px solid ${fitsIdle ? '#0f766e' : 'var(--vermilion)'}`,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 4,
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                            <strong style={{ fontSize: 10.5, color: fitsIdle ? '#0f766e' : 'var(--vermilion)' }}>
-                              {fitsIdle
-                                ? `✓ COCOK IDLE (+${fmtHM(diffMin)})`
-                                : !sharesAnchor
-                                  ? `⚠ STASIUN UJUNG TIDAK COCOK (${idleInfo.anchorStationIds.join('/')})`
-                                  : `⚠ DURASI PP LEBIH ${fmtHM(diffMin)}`}
-                            </strong>
-                            <button
-                              type="button"
-                              className="game-btn"
-                              style={{ padding: '1px 5px', fontSize: 9 }}
-                              onClick={() => clearRouteDraftFromId()}
-                            >
-                              <X size={10} />
-                            </button>
-                          </div>
-                          <div className="mono" style={{ fontSize: 10, color: 'var(--ink)' }}>
-                            {idleInfo.trainLabel} · {game.stations[idleFit.windowStationId]?.code ?? idleFit.windowStationId} Idle {fmtHM(idleFit.windowDurationMin)} ({idleFit.windowRangeHHMM}) · PP {fmtHM(requiredPpMin)}
-                          </div>
-                          {idleInfo.stationWindows.length > 1 && (
-                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                              {idleInfo.stationWindows.map((win) => {
-                                const code = game.stations[win.stationId]?.code ?? win.stationId;
-                                const isActiveSt = effectiveFrom === win.stationId;
-                                return (
-                                  <button
-                                    key={win.stationId}
-                                    type="button"
-                                    className={`game-btn${isActiveSt ? ' primary' : ''}`}
-                                    style={{ padding: '2px 6px', fontSize: 9 }}
-                                    onClick={() => {
-                                      sfx.click();
-                                      setFromId(win.stationId);
-                                    }}
-                                  >
-                                    {code} · {fmtHM(win.idleMin)} ({win.rangeHHMM})
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                          <div className="mono" style={{ fontSize: 9.5, fontWeight: 700, color: '#0f766e' }}>
-                            Auto-Jadwal: {formatMinutesHHMM(idleFit.schedule.firstDepartureMin)} → {formatMinutesWithDay(idleFit.schedule.returnDepartureMin)} · {idleFit.schedule.tripsPerDay}× PP
-                          </div>
-                        </div>
-                      );
-                    })()}
-                </div>
-              ) : (
-                <div style={{ fontSize: 11.5, color: 'var(--vermilion)' }}>
-                  Jalur tidak terhubung
-                </div>
-              )}
-
-              <button
-                type="button"
-                className={`game-btn primary ${
-                  game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : ''
-                }`}
-                disabled={!candidatePath}
-                onClick={handleCreateRoute}
-              >
-                <Plus size={14} /> Resmikan Relasi Baru
-              </button>
-              </div>
-              <div className="game-card route-builder-demand">
-                <h2><Users size={16} aria-hidden="true" /> Supply &amp; Demand</h2>
-              {candidateEfficiency ? (() => {
-                const sd = candidateEfficiency.supplyDemand;
-                const statusColor =
-                  sd.demandStatus === 'deficit'
-                    ? 'var(--emerald)'
-                    : sd.demandStatus === 'potential'
-                      ? 'var(--cobalt)'
-                      : sd.demandStatus === 'balanced'
-                        ? 'var(--amber)'
-                        : 'var(--vermilion)';
-                const covClamped = Math.min(100, sd.supplyCoveragePct);
-                const sortedStations = [...sd.stationBreakdown].sort((a, b) =>
-                  a.isEndpoint !== b.isEndpoint
-                    ? a.isEndpoint
-                      ? -1
-                      : 1
-                    : b.dailyDemandPax - a.dailyDemandPax
-                );
-                const mainStationIds = new Set([effectiveFrom, effectiveVia, effectiveTo]);
-                const mainStations = sortedStations.filter((station) => mainStationIds.has(station.stationId));
-                const visibleStations = showAllSdStations
-                  ? sd.stationBreakdown
-                  : [...mainStations, ...sortedStations.filter((station) => !mainStationIds.has(station.stationId))].slice(0, 4);
-
-                return (
-                  <div
-                    className={game.tutorialStep === 3 && newRouteRedStep === 4 ? 'tutorial-red-box' : undefined}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--ink)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        {sd.stationBreakdown.length} stasiun dilalui
-                      </span>
-                      <span
-                        className="badge-tag mono"
-                        style={{ background: statusColor, color: '#ffffff', fontSize: 8.5, padding: '1px 6px' }}
-                      >
-                        {sd.demandStatusLabel}
-                      </span>
-                    </div>
-
-                    <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-                      <div className="gapeka-kpi-cell">
-                        <span className="gapeka-kpi-label">DEMAND HARIAN</span>
-                        <strong className="mono" style={{ fontSize: 11.5, color: 'var(--ink)' }}>
-                          {sd.dailyDemandPax.toLocaleString('id-ID')} pax
-                        </strong>
-                      </div>
-                      <div className="gapeka-kpi-cell">
-                        <span className="gapeka-kpi-label">SUPLAI EKSISTING</span>
-                        <strong className="mono" style={{ fontSize: 11.5, color: 'var(--cobalt)' }}>
-                          {sd.existingDailySupplyPax.toLocaleString('id-ID')} kursi
-                        </strong>
-                      </div>
-                      <div className="gapeka-kpi-cell">
-                        <span className="gapeka-kpi-label">BELUM TERLAYANI</span>
-                        <strong className="mono" style={{ fontSize: 11.5, color: statusColor }}>
-                          {sd.unmetDailyDemandPax > 0
-                            ? `+${sd.unmetDailyDemandPax.toLocaleString('id-ID')} pax`
-                            : '0 pax (Jenuh)'}
-                        </strong>
-                      </div>
-                    </div>
-
-                    {/* Supply Coverage Meter */}
+                  {unlockedStations.length >= 4 && (
                     <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5, color: 'var(--muted)', marginBottom: 2 }}>
-                        <span>Suplai vs Demand</span>
-                        <strong className="mono" style={{ color: statusColor }}>
-                          {sd.supplyCoveragePct}%
-                        </strong>
-                      </div>
-                      <div className="meter-track" style={{ height: 6 }}>
-                        <div
-                          className="meter-fill"
-                          style={{ width: `${covClamped}%`, background: statusColor }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Per-Class Supply vs Demand Breakdown */}
-                    <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-                      {(
-                        [
-                          ['EKONOMI', '#ea580c', sd.dailyDemandByClass.economy, sd.existingSupplyByClass.economy, sd.unmetByClass.economy],
-                          ['EKSEKUTIF', '#184a8c', sd.dailyDemandByClass.executive, sd.existingSupplyByClass.executive, sd.unmetByClass.executive],
-                          ['LUXURY', '#b45309', sd.dailyDemandByClass.luxury, sd.existingSupplyByClass.luxury, sd.unmetByClass.luxury],
-                        ] as const
-                      ).map(([label, color, dem, sup, gap]) => (
-                        <div key={label} className="gapeka-kpi-cell" style={{ padding: '4px 5px' }}>
-                          <span className="gapeka-kpi-label" style={{ color }}>{label}</span>
-                          <span className="mono" style={{ fontSize: 9.5, fontWeight: 800 }}>
-                            {dem.toLocaleString('id-ID')} / {sup.toLocaleString('id-ID')}
-                          </span>
-                          <span className="mono" style={{ fontSize: 8.5, color: gap > 0 ? 'var(--emerald)' : 'var(--vermilion)', fontWeight: 700 }}>
-                            {gap > 0 ? `Celah +${gap.toLocaleString('id-ID')}` : 'Penuh'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Per-Station Supply & Demand Table */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--muted)' }}>
-                          {showAllSdStations
-                            ? `SELURUH STASIUN DILALUI (${sd.stationBreakdown.length}):`
-                            : `STASIUN UTAMA DILALUI (${visibleStations.length}/${sd.stationBreakdown.length}):`}
-                        </span>
-                        {sd.stationBreakdown.length > 4 && (
-                          <button
-                            type="button"
-                            className="game-btn"
-                            style={{ padding: '1px 6px', fontSize: 8.5 }}
-                            onClick={() => {
-                              sfx.click();
-                              setShowAllSdStations((v) => !v);
-                            }}
-                          >
-                            {showAllSdStations ? 'Ringkas' : `Lihat Semua (${sd.stationBreakdown.length})`}
-                          </button>
+                      <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                        VIA (OPSIONAL)
+                      </label>
+                      <StationSearchSelect
+                        stations={unlockedStations.filter(
+                          (s) => s.id !== effectiveFrom && s.id !== effectiveTo
                         )}
-                      </div>
-                      <div style={{ maxHeight: showAllSdStations ? 165 : 'none', overflowY: showAllSdStations ? 'auto' : 'visible' }}>
-                        <table className="tt-table" style={{ fontSize: 9.5 }}>
-                          <thead>
-                            <tr>
-                              <th style={{ textAlign: 'left' }}>Stasiun</th>
-                              <th>Demand/hr</th>
-                              <th>Suplai</th>
-                              <th>Celah Pax</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {visibleStations.map((st) => (
-                              <tr key={st.stationId}>
-                                <td style={{ textAlign: 'left', fontWeight: st.isEndpoint ? 800 : 600 }}>
-                                  <span className="mono" style={{ color: 'var(--cobalt)' }}>{st.code}</span> {st.name}
-                                </td>
-                                <td className="mono">{st.dailyDemandPax.toLocaleString('id-ID')}</td>
-                                <td className="mono" style={{ color: 'var(--muted)' }}>
-                                  {st.existingSupplyPax.toLocaleString('id-ID')}
-                                </td>
-                                <td
-                                  className="mono"
-                                  style={{
-                                    fontWeight: 800,
-                                    color: st.unmetDemandPax > 0 ? 'var(--emerald)' : 'var(--vermilion)',
-                                  }}
-                                >
-                                  {st.unmetDemandPax > 0
-                                    ? `+${st.unmetDemandPax.toLocaleString('id-ID')}`
-                                    : '0'}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                        inlineOptions
+                        ariaLabel="Via"
+                        value={effectiveVia ?? ''}
+                        onChange={(sid) => setViaId(sid)}
+                        emptyOptionLabel="Otomatis (Jalur Terpendek)"
+                      />
                     </div>
+                  )}
+
+                  <div className={game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : undefined}>
+                    <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>NAMA LAYANAN KA</label>
+                    <input
+                      className="game-input"
+                      value={routeName}
+                      onChange={(e) => setRouteName(e.target.value)}
+                      placeholder="Contoh: KA Blambangan Ekspres / Argo Wilis"
+                    />
                   </div>
-                );
-              })() : <p>Pilih stasiun asal dan tujuan yang terhubung untuk melihat estimasi Demand.</p>}
-              </div>
+
+                  {candidatePath && candidateEfficiency ? (
+                    <div className={`ops-inset ${game.tutorialStep === 3 && newRouteRedStep === 3 ? 'tutorial-red-box' : ''}`}>
+                      <div className="ops-line">
+                        <span className="ops-chip">{candidateEfficiency.corridorTag}</span>
+                        <span className="ops-chip mono" data-tone={candidateEfficiency.score >= 80 ? 'positive' : 'accent'}>
+                          Efisiensi {candidateEfficiency.grade} / {candidateEfficiency.score}
+                        </span>
+                      </div>
+                      <dl className="route-demand-kpis">
+                        <div><dt>Jarak</dt><dd className="mono">{candidatePath.distanceKm} km</dd></div>
+                        <div><dt>Satu arah</dt><dd className="mono">{Math.floor(candidateEfficiency.oneWayMin / 60)}j {candidateEfficiency.oneWayMin % 60}mnt</dd></div>
+                        <div><dt>Jalur ganda</dt><dd className="mono">{candidateEfficiency.doubleTrackPct}%</dd></div>
+                      </dl>
+
+                      {/* Live Idle-Train PP Rest Window Check when creating a route from an idle trainset! */}
+                      {routeDraftIdleTrainId &&
+                        (() => {
+                          const idleInfo = getTrainIdleWindowSummary(game, routeDraftIdleTrainId);
+                          const idleFit = computeIdleFitScheduleForTrain(
+                            game,
+                            routeDraftIdleTrainId,
+                            effectiveFrom,
+                            effectiveTo,
+                            candidateEfficiency.oneWayMin
+                          );
+                          if (!idleInfo || !idleFit) return null;
+                          const requiredPpMin = idleFit.ppDurationMin;
+                          const sharesAnchor =
+                            idleInfo.anchorStationIds.length === 0 ||
+                            idleInfo.anchorStationIds.includes(effectiveFrom) ||
+                            idleInfo.anchorStationIds.includes(effectiveTo);
+                          const fitsIdle = sharesAnchor && idleFit.fitsCompletely;
+                          const diffMin = Math.abs(idleFit.usableMin - requiredPpMin);
+                          const fmtHM = (m: number) => `${Math.floor(m / 60)}j ${m % 60}m`;
+
+                          return (
+                            <div className="ops-inset">
+                              <div className="ops-section-heading">
+                                <h3>Rotasi Idle</h3>
+                                <span className="ops-chip" data-tone={fitsIdle ? 'positive' : 'warning'}>
+                                  {fitsIdle ? `Sisa ${fmtHM(diffMin)}` : !sharesAnchor ? 'Stasiun ujung berbeda' : `Lewat ${fmtHM(diffMin)}`}
+                                </span>
+                                <button type="button" className="game-btn" aria-label="Lepas konteks Rotasi Idle" onClick={clearRouteDraftFromId}>
+                                  <X size={15} />
+                                </button>
+                              </div>
+                              <div className="ops-summary">
+                                <strong>{idleInfo.trainLabel}</strong>
+                                <span className="mono">{idleFit.windowRangeHHMM} / PP {fmtHM(requiredPpMin)}</span>
+                                <span className="mono">{formatMinutesHHMM(idleFit.schedule.firstDepartureMin)} → {formatMinutesWithDay(idleFit.schedule.returnDepartureMin)} / {idleFit.schedule.tripsPerDay}× PP</span>
+                              </div>
+                              {idleInfo.stationWindows.length > 1 && (
+                                <div className="ops-action-row">
+                                  {idleInfo.stationWindows.map((window) => (
+                                    <button
+                                      key={window.stationId}
+                                      type="button"
+                                      className="game-btn"
+                                      aria-pressed={effectiveFrom === window.stationId}
+                                      onClick={() => setFromId(window.stationId)}
+                                    >
+                                      {game.stations[window.stationId]?.code ?? window.stationId} / {fmtHM(window.idleMin)}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 11.5, color: 'var(--vermilion)' }}>
+                      Jalur tidak terhubung
+                    </div>
+                  )}
+
+                </div>
+                <button
+                  type="button"
+                  className={`game-btn primary ${
+                    game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : ''
+                  }`}
+                  disabled={!candidatePath}
+                  onClick={handleCreateRoute}
+                >
+                  <Plus size={14} /> Resmikan Relasi Baru
+                </button>
+              </section>
+              <section className="game-card route-builder-demand">
+                <h2><Users size={16} aria-hidden="true" /> Supply &amp; Demand</h2>
+                <div className="route-builder-scroll">
+                  {candidatePath ? (() => {
+                    const sd = evaluateCorridorSupplyDemand(game, candidatePath.stationIds, candidateStops);
+                    const anchors = new Set([effectiveFrom, effectiveVia, effectiveTo]);
+                    const ranked = [...sd.stationBreakdown].sort((a, b) =>
+                      Number(anchors.has(b.stationId)) - Number(anchors.has(a.stationId)) ||
+                      b.dailyDemandPax - a.dailyDemandPax
+                    );
+                    const visibleStations = showAllSdStations ? sd.stationBreakdown : ranked.slice(0, 4);
+                    return (
+                      <div className={`route-demand-content ${game.tutorialStep === 3 && newRouteRedStep === 4 ? 'tutorial-red-box' : ''}`}>
+                        <dl className="route-demand-kpis">
+                          <div className="ops-inset"><dt>Demand / hari</dt><dd className="mono">{sd.dailyDemandPax.toLocaleString('id-ID')}</dd></div>
+                          <div className="ops-inset"><dt>Supply / hari</dt><dd className="mono">{sd.existingDailySupplyPax.toLocaleString('id-ID')}</dd></div>
+                          <div className="ops-inset"><dt>Belum terlayani</dt><dd className="mono">{sd.unmetDailyDemandPax.toLocaleString('id-ID')}</dd></div>
+                        </dl>
+                        <DailyDemandChart history={getDailyDemandHistory(game, candidateStops, 'corridor')} />
+                        <div className="ops-section-heading">
+                          <h3>{showAllSdStations ? 'Semua Pemberhentian' : 'Stasiun Utama'}</h3>
+                          {ranked.length > 4 && (
+                            <button type="button" className="game-btn" aria-pressed={showAllSdStations} onClick={() => setShowAllSdStations(!showAllSdStations)}>
+                              {showAllSdStations ? 'Ringkas' : 'Lihat Semua'}
+                            </button>
+                          )}
+                        </div>
+                        <div className="route-demand-table-wrap">
+                          <table className="route-demand-table">
+                            <thead>
+                              <tr><th scope="col">Stasiun</th><th scope="col">Demand</th><th scope="col">Supply</th><th scope="col">Celah</th></tr>
+                            </thead>
+                            <tbody>
+                              {visibleStations.map((station) => (
+                                <tr key={station.stationId}>
+                                  <th scope="row"><strong className="mono">{station.code}</strong><span>{station.name}</span></th>
+                                  <td className="mono">{station.dailyDemandPax.toLocaleString('id-ID')}</td>
+                                  <td className="mono">{station.existingSupplyPax.toLocaleString('id-ID')}</td>
+                                  <td className="mono" data-gap={station.unmetDemandPax > 0}>{station.unmetDemandPax.toLocaleString('id-ID')}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        <details className="ops-inset route-demand-by-class">
+                          <summary>Demand / Supply per kelas</summary>
+                          <dl className="route-demand-kpis">
+                            {(['economy', 'executive', 'luxury'] as const).map((seatClass, index) => (
+                              <div key={seatClass}>
+                                <dt>{['Ekonomi', 'Eksekutif', 'Luxury'][index]}</dt>
+                                <dd className="mono">{sd.dailyDemandByClass[seatClass].toLocaleString('id-ID')} / {sd.existingSupplyByClass[seatClass].toLocaleString('id-ID')}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </details>
+                      </div>
+                    );
+                  })() : <p className="ops-meta">Hubungkan stasiun asal dan tujuan untuk melihat Demand.</p>}
+                </div>
+              </section>
               <div className="game-card route-builder-preview">
                 <h2><Map size={16} aria-hidden="true" /> Preview Lintasan</h2>
-                {candidatePath ? (
-                  <RoutePreviewMap
-                    game={game}
-                    stationIds={candidatePath.stationIds}
-                    segmentIds={candidatePath.segmentIds}
-                    stopIds={getDefaultRouteStops(game, candidatePath.stationIds)}
-                    viaId={effectiveVia}
-                  />
-                ) : <p>Peta akan muncul setelah stasiun asal, tujuan, dan Via terhubung.</p>}
+                <RoutePreviewMap
+                  game={game}
+                  stationIds={candidatePath?.stationIds ?? []}
+                  segmentIds={candidatePath?.segmentIds ?? []}
+                  stopIds={candidateStops}
+                  viaId={effectiveVia}
+                />
               </div>
             </div>
           )}

@@ -1,3 +1,4 @@
+import { getCorridorDemandWeight } from './demandHistory';
 import {
   CARRIAGE_CATALOG,
   CAREER_MILESTONES,
@@ -4653,13 +4654,7 @@ export function evaluateCorridorSupplyDemand(
     const st = state.stations[sid];
     if (!st) continue;
     const isEndpoint = sid === origId || sid === destId;
-    const captureWeight = isEndpoint
-      ? 0.22
-      : st.stationClass === 'besar'
-        ? 0.14
-        : st.stationClass === 'menengah'
-          ? 0.12
-          : 0.1;
+    const captureWeight = getCorridorDemandWeight(st, isEndpoint);
     const byCls = getStationDailyDemandByClass(st);
     const eco = Math.max(10, Math.round(byCls.economy * captureWeight * repEco));
     const exec = Math.max(2, Math.round(byCls.executive * captureWeight * repExec));
@@ -5303,6 +5298,7 @@ export function tickSimulation(
 
     finance.dailyHistory.push({
       day: lastDailySettlementDay,
+      demandReputation: reputation,
       revenue: Math.round(closingRevenue),
       cost: Math.round(closingCost),
       netProfit: Math.round(closingNet),
