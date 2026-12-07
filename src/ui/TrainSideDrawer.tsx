@@ -23,6 +23,7 @@ import { computeConsistMetrics } from '../sim/economy';
 import {
   computeTrainLiveTelemetry,
   estimateRescueDispatch,
+  getDoubleTrackUpgradeCost,
   evaluateTrainMaintenance,
   formatMaintenanceRemaining,
   getDepotInventory,
@@ -389,7 +390,7 @@ function TrainControls({ game, train }: { game: GameState; train: Trainset }) {
                 onClick={() => recKind && sendToMaintenance(train.id, mode, stopId, recKind)}
               >
                 {!recSpec
-                  ? 'Perawatan Prima'
+                  ? 'Maintenance Prima'
                   : isActiveOnLine
                     ? `Jadwalkan ${recSpec.shortLabel}`
                     : `${recSpec.shortLabel} (${formatRupiahCompact(recSpec.costRp)})`}
@@ -401,10 +402,10 @@ function TrainControls({ game, train }: { game: GameState; train: Trainset }) {
           <button
             className="game-btn"
             type="button"
-            disabled={game.cash < blockedSegment.doubleTrackCost}
+            disabled={game.cash < getDoubleTrackUpgradeCost(game, blockedSegment)}
             onClick={() => upgradeSegmentDoubleTrack(blockedSegment.id)}
           >
-            Jalur ganda ({formatRupiahCompact(blockedSegment.doubleTrackCost)})
+            Jalur ganda ({formatRupiahCompact(getDoubleTrackUpgradeCost(game, blockedSegment))})
           </button>
         )}
       </div>
@@ -592,7 +593,7 @@ export function TrainsetEditor({
           </span>
         </div>
         {draft.carriageSpecIds.length === 0 ? (
-          <div className="tsd-editor-empty">Belum ada gerbong — tambahkan di bawah.</div>
+          <div className="tsd-editor-empty">Belum ada gerbong / tambahkan di bawah.</div>
         ) : (
           <div className="tsd-editor-consist-list">
             {draft.carriageSpecIds.map((cid, idx) => {
@@ -855,12 +856,12 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
 
       <section className="tsd-endpoints" aria-label="Stasiun awal dan akhir">
         <div>
-          <strong className="mono">{origin?.code ?? '—'}</strong>
+          <strong className="mono">{origin?.code ?? '-'}</strong>
           {origin && <span>{origin.name}</span>}
         </div>
         <ArrowRight size={21} aria-hidden="true" />
         <div>
-          <strong className="mono">{destination?.code ?? '—'}</strong>
+          <strong className="mono">{destination?.code ?? '-'}</strong>
           {destination && <span>{destination.name}</span>}
         </div>
       </section>
@@ -869,18 +870,18 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
         <dl className="tsd-times">
           <div>
             <dt title="Jadwal keberangkatan">Keberangkatan</dt>
-            <dd className="mono">{origin ? telemetry.scheduledDepartureHHMM : '—'}</dd>
+            <dd className="mono">{origin ? telemetry.scheduledDepartureHHMM : '-'}</dd>
           </div>
           <div>
             <dt title="Perkiraan kedatangan">Kedatangan</dt>
-            <dd className="mono">{origin ? telemetry.etaTerminusHHMM : '—'}</dd>
+            <dd className="mono">{origin ? telemetry.etaTerminusHHMM : '-'}</dd>
           </div>
         </dl>
 
         <div className="tsd-progress">
           <div className="tsd-progress-label">
             <span>Progres</span>
-            <strong className="mono">{origin ? formatElapsed(elapsedTripMin) : '—'}</strong>
+            <strong className="mono">{origin ? formatElapsed(elapsedTripMin) : '-'}</strong>
           </div>
           <progress aria-label="Progres perjalanan" max={1} value={progress} />
         </div>
@@ -1035,7 +1036,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <strong style={{ color: 'var(--ink)' }}>Perawatan KAI</strong>
+                        <strong style={{ color: 'var(--ink)' }}>Maintenance KAI</strong>
                         <InfoGuideButton topic="maintenance" />
                       </div>
                       <span
@@ -1150,7 +1151,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                   }}
                 >
                   <div className="mono" style={{ fontSize: 10, fontWeight: 800, color: '#b45309' }}>
-                    ⚠ {evaluateTrainMaintenance(train, game.simTimeSec).summaryLabel} — GANTI LOKOMOTIF DI DEPO {terminusSt?.code ?? terminusId}
+                    ⚠ {evaluateTrainMaintenance(train, game.simTimeSec).summaryLabel} / GANTI LOKOMOTIF DI DEPO {terminusSt?.code ?? terminusId}
                   </div>
                   <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                     {!readySpareLocoId ? (
@@ -1224,6 +1225,12 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                 </div>
               )}
 
+              {est && (
+                <div className="mono" style={{ fontSize: 10, color: 'var(--ink)' }}>
+                  {est.rescueUnit.code} / estimasi {est.etaMin} menit / {formatRupiahCompact(est.dispatchFee)}
+                </div>
+              )}
+
               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                 <button
                   type="button"
@@ -1265,7 +1272,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                     disabled={game.cash < est.dispatchFee}
                     onClick={() => dispatchRescueUnit(train.id)}
                   >
-                    Kirim {est.rescueUnit.code} ({Math.round(est.distanceKm)}km · {formatRupiahCompact(est.dispatchFee)})
+                    Kirim {est.rescueUnit.code}
                   </button>
                 )}
 

@@ -25,17 +25,15 @@ import {
   ensureBalaiYasaMap,
   evaluateTrainMaintenance,
   evaluateTrainMultiRouteAssignment,
-  formatMaintenanceRemaining,
-  formatTrainCodeLabel,
   formatTrainServiceLabel,
   getDepotInventory,
   getDepotInventoryCount,
   getIdleRotationRecommendations,
-  getMaintenanceTierSpec,
   getRouteDepartureTimeSlots,
   getTrainAssignedRouteIds,
   getTrainsetBuildCostBreakdown,
   getUnlockedBalaiYasaList,
+  resolveNearestUnlockedBalaiYasa,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
@@ -47,6 +45,7 @@ import {
 import type { LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { InfoGuideButton } from './GuidebookPanel';
 import { IdleRouteSlotSelector } from './IdleDutyPicker';
 import { PanelSideGuide } from './PanelSideGuide';
@@ -86,13 +85,15 @@ export function FleetPanel() {
   const attachCarriageFromInventory = useGameStore((s) => s.attachCarriageFromInventory);
   const swapTrainsetLocoFromInventory = useGameStore((s) => s.swapTrainsetLocoFromInventory);
   const disbandTrainsetToInventory = useGameStore((s) => s.disbandTrainsetToInventory);
-  const sendToMaintenance = useGameStore((s) => s.sendToMaintenance);
-  const repairBreakdown = useGameStore((s) => s.repairBreakdown);
   const buyTrainset = useGameStore((s) => s.buyTrainset);
   const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
   const fleetInitialTab = useGameStore((s) => s.fleetInitialTab);
   const fleetInitialBalaiYasaId = useGameStore((s) => s.fleetInitialBalaiYasaId);
   const clearFleetInitialState = useGameStore((s) => s.clearFleetInitialState);
+  const fleetAssignmentTarget = useGameStore((s) => s.fleetAssignmentTarget);
+  const clearFleetAssignmentTarget = useGameStore((s) => s.clearFleetAssignmentTarget);
+  const parkTrainsetForMaintenance = useGameStore((s) => s.parkTrainsetForMaintenance);
+  const openRouteBuilderForAssignment = useGameStore((s) => s.openRouteBuilderForAssignment);
   const [selectedBalaiYasaId, setSelectedBalaiYasaId] = useState<string>(
     () => fleetInitialBalaiYasaId ?? ''
   );
@@ -124,6 +125,23 @@ export function FleetPanel() {
     }
     return null;
   });
+  const [expandedMode, setExpandedMode] = useState<'assign' | 'detail'>(() =>
+    game?.tutorialStep === 6 || game?.tutorialStep === 10 ? 'assign' : 'detail'
+  );
+
+  // Route builder -> GAPEKA saved -> return here with the new route pre-selected for this trainset
+  useEffect(() => {
+    if (!fleetAssignmentTarget) return;
+    const latest = useGameStore.getState().game;
+    const target = latest?.trainsets[fleetAssignmentTarget.trainId];
+    if (target && latest?.routes[fleetAssignmentTarget.routeId]) {
+      setTab('list');
+      setExpandedTrainId(target.id);
+      setExpandedMode('assign');
+      setAssignDraft(draftSelectRoute(target, fleetAssignmentTarget.routeId));
+    }
+    clearFleetAssignmentTarget();
+  }, [fleetAssignmentTarget, clearFleetAssignmentTarget]);
   const [attachTargetBySpec, setAttachTargetBySpec] = useState<Record<string, string>>({});
   const [fleetSearch, setFleetSearch] = useState('');
   const [fleetFilter, setFleetFilter] = useState<'all' | 'operating' | 'depot' | 'idle_rotation' | 'alert'>('all');
@@ -134,7 +152,7 @@ export function FleetPanel() {
     game?.tutorialStep === 2
       ? []
       : game?.tutorialStep === 9
-        ? ['K3_NEWGEN', 'K3_NEWGEN', 'K1_EXEC', 'M1_DINING', 'P_POWER']
+        ? ['K3_STD', 'K3_STD', 'K1_GEN1', 'M1_DINING', 'P_POWER']
         : ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']
   );
 
@@ -158,6 +176,9 @@ export function FleetPanel() {
   const metrics = computeConsistMetrics(locoId, carriages, 300);
   const costInfo = getTrainsetBuildCostBreakdown(game, locoId, carriages);
   const buildCost = costInfo.cashCost;
+  const hasLockedParts = !isLocoUnlockedByResearch(game, locoId) ||
+    carriages.some((id) => !isCarriageUnlockedByResearch(game, id));
+  const needsContractOrder = game.tutorialStep === 9 && Boolean(orderCheck) && !orderCheck?.isCompliant;
 
   // Guided Tutorial Step 2 Order (NO preset): Gen 1 Starter -> CC201 + 5× K3 106 + 1× P Pembangkit
   const isStep2Guided = game.tutorialStep === 2;
@@ -190,7 +211,8 @@ export function FleetPanel() {
     if (ord.allowedLocoIds?.[0]) setLocoId(ord.allowedLocoIds[0]);
     const list: string[] = [];
     for (let i = 0; i < (ord.minEconomyCars ?? 0); i++) list.push('K3_STD');
-    for (let i = 0; i < (ord.minExecutiveCars ?? 0); i++) list.push('K1_EXEC');
+    const executiveCar = game.tutorialStep === 9 ? 'K1_GEN1' : 'K1_EXEC';
+    for (let i = 0; i < (ord.minExecutiveCars ?? 0); i++) list.push(executiveCar);
     for (let i = 0; i < (ord.minLuxuryCars ?? 0); i++) list.push('K1_LUXURY');
     if (ord.requireDiningCar) list.push('M1_DINING');
     if (ord.requirePowerCar) list.push('P_POWER');
@@ -200,7 +222,6 @@ export function FleetPanel() {
 
   const handleBuy = () => {
     const wasStep2 = game.tutorialStep === 2;
-    const wasStep9 = game.tutorialStep === 9;
     const unlockedBys = getUnlockedBalaiYasaList(game);
     const activeById =
       unlockedBys.find((b) => b.id === selectedBalaiYasaId)?.id ?? unlockedBys[0]?.id;
@@ -211,11 +232,10 @@ export function FleetPanel() {
       carriageSpecIds: carriages,
       balaiYasaId: activeById,
     });
+    if (useGameStore.getState().game === game) return;
     setNewName(`Trainset ${String(trains.length + 2).padStart(2, '0')}`);
     if (wasStep2) {
       setActivePanel(null);
-    } else if (wasStep9) {
-      setTab('list');
     } else {
       setTab('list');
     }
@@ -528,7 +548,7 @@ export function FleetPanel() {
               {trains.length === 0 ? (
                 <div className="game-card">
                   <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                    Belum ada armada — klik <strong>+ Rakit</strong> di atas.
+                    Belum ada armada / klik <strong>+ Rakit</strong> di atas.
                   </div>
                 </div>
               ) : (
@@ -576,10 +596,6 @@ export function FleetPanel() {
 
                   return filteredTrains.map((t) => {
                   const m = computeConsistMetrics(t.locoSpecId, t.carriageSpecIds);
-                  const pax =
-                    t.passengersOnboard.economy +
-                    t.passengersOnboard.executive +
-                    t.passengersOnboard.luxury;
                   const assignedRoute = t.routeId ? game.routes[t.routeId] : null;
                   const rosteredIds = getTrainAssignedRouteIds(t).filter((rid) => Boolean(game.routes[rid]));
                   const isExpanded = expandedTrainId === t.id || editingTrainId === t.id;
@@ -632,168 +648,98 @@ export function FleetPanel() {
                               : t.status === 'parked' || t.status === 'maintenance'
                                 ? 'var(--muted)'
                                 : 'var(--cobalt)';
+                  void statusBg;
+
+                  const isAssignOpen = isExpanded && expandedMode === 'assign';
+                  const isDetailOpen = isExpanded && expandedMode === 'detail';
+                  const toggleCard = (mode: 'assign' | 'detail') => {
+                    sfx.click();
+                    if (isExpanded && expandedMode === mode) {
+                      setExpandedTrainId(null);
+                      if (editingTrainId === t.id) setEditingTrainId(null);
+                      return;
+                    }
+                    setExpandedTrainId(t.id);
+                    setExpandedMode(mode);
+                  };
+
+                  const isTrainOnLine =
+                    t.routeId !== null &&
+                    t.status !== 'parked' &&
+                    t.status !== 'maintenance' &&
+                    t.status !== 'breakdown';
+
+                  // Current position: Depo / Balai Yasa / on the line / station platform
+                  const curSt = game.stations[t.lastStationId];
+                  const curStName = curSt?.name ?? t.lastStationId;
+                  const location: { kind: 'alert' | 'depot' | 'balai_yasa' | 'line' | 'platform'; label: string } =
+                    t.status === 'breakdown' || t.status === 'waiting_fuel'
+                      ? { kind: 'alert', label: `${statusLabel} · ${curStName}` }
+                      : t.status === 'maintenance'
+                        ? t.maintenance?.activeServiceFacility === 'balai_yasa'
+                          ? {
+                              kind: 'balai_yasa',
+                              label: t.maintenance?.activeBalaiYasaName ?? resolveNearestUnlockedBalaiYasa(game, t.lastStationId).name,
+                            }
+                          : { kind: 'depot', label: `Depo ${curStName}` }
+                        : t.stablingLocation === 'balai_yasa'
+                          ? { kind: 'balai_yasa', label: resolveNearestUnlockedBalaiYasa(game, t.lastStationId).name }
+                          : t.stablingLocation === 'depot' || t.status === 'parked'
+                            ? { kind: 'depot', label: `Depo ${curStName}` }
+                            : t.status === 'running' && assignedRoute
+                              ? {
+                                  kind: 'line',
+                                  label: `Menuju ${
+                                    game.stations[
+                                      assignedRoute.stationIds[t.direction === 1 ? assignedRoute.stationIds.length - 1 : 0]
+                                    ]?.name ?? ''
+                                  }`,
+                                }
+                              : {
+                                  kind: 'platform',
+                                  label: `${curStName}${t.assignedPlatformTrack ? ` · Jalur ${t.assignedPlatformTrack}` : ''}`,
+                                };
 
                   return (
                     <div
                       key={t.id}
-                      className={`game-card ${isAlert ? 'highlight' : ''}`}
-                      style={{ padding: isExpanded ? undefined : '8px 10px', gap: isExpanded ? 8 : 0 }}
+                      className={`game-card fleet-card${isAlert ? ' highlight' : ''}${isExpanded ? ' is-open' : ''}`}
                     >
-                      {/* Compact Primary Summary Bar (Accordion Header) */}
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 8,
-                          cursor: 'pointer',
-                        }}
-                        onClick={() => {
-                          if (editingTrainId === t.id) return;
-                          sfx.click();
-                          setExpandedTrainId(isExpanded ? null : t.id);
-                        }}
-                      >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 13, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {formatTrainServiceLabel(game, t)}
-                            </span>
-                            <span
-                              className="badge-tag mono"
-                              style={{
-                                background: statusBg,
-                                color: '#ffffff',
-                                fontSize: 8.5,
-                                padding: '1px 5px',
-                              }}
-                            >
-                              {statusLabel}
-                            </span>
-                            {assignedRoute ? (
-                              <span
-                                className="mono"
-                                style={{
-                                  fontSize: 9.5,
-                                  fontWeight: 700,
-                                  color: 'var(--cobalt)',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {assignedRoute.stationIds[0]}↔{assignedRoute.stationIds[assignedRoute.stationIds.length - 1]}
-                              </span>
-                            ) : (
-                              <span style={{ fontSize: 9.5, color: 'var(--amber)', fontWeight: 700 }}>
-                                Belum ditugaskan
-                              </span>
-                            )}
-                            {rosteredIds.length > 1 && (
-                              <span
-                                className="badge-tag mono"
-                                style={{
-                                  background: 'rgba(15,118,110,0.12)',
-                                  color: '#0f766e',
-                                  border: '1px solid #0f766e',
-                                  fontSize: 8,
-                                  padding: '1px 4px',
-                                }}
-                              >
-                                ROTASI {rosteredIds.length} RELASI
-                              </span>
-                            )}
-                            {t.pendingTransition && (
-                              <span
-                                className="badge-tag mono"
-                                style={{
-                                  background: 'var(--amber-soft)',
-                                  color: '#9a5b00',
-                                  border: '1px solid var(--amber)',
-                                  fontSize: 8,
-                                  padding: '1px 4px',
-                                }}
-                              >
-                                ⏳ {t.pendingTransition.kind === 'maintenance' ? 'TERJADWAL SERVIS' : 'PINDAH JADWAL'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
-                            <strong style={{ color: 'var(--cobalt)' }}>{formatTrainCodeLabel(game, t)}</strong>
-                            {assignedRoute && t.name.trim() && t.name.trim() !== assignedRoute.name.trim() ? ` • ${t.name}` : ''} • {t.locoSpecId} + {t.carriageSpecIds.length} Kr • {pax}/{m.totalSeats} Krs •{' '}
-                            <span
-                              style={{
-                                color: maintEval.isOverdue
-                                  ? 'var(--vermilion)'
-                                  : maintEval.overallUrgency === 'due' || maintEval.overallUrgency === 'upcoming'
-                                    ? 'var(--amber)'
-                                    : 'var(--emerald)',
-                                fontWeight: 700,
-                              }}
-                            >
-                              {maintEval.summaryLabel}
-                            </span>{' '}
-                            ({maintEval.periodic.kind} {Math.round(maintEval.periodic.ratio * 100)}% · PA {Math.round(maintEval.pa.ratio * 100)}%)
-                          </div>
-                          {/* Explicit Rostered Route Badges right in compact summary header */}
-                          {rosteredIds.length > 0 && (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 3 }}>
-                              {rosteredIds.map((rid, rIdx) => {
-                                const rr = game.routes[rid];
-                                if (!rr) return null;
-                                const isActiveNow = rid === t.routeId;
-                                const isPrimaryRoute = rIdx === 0 && rosteredIds.length > 1;
-                                return (
-                                  <span
-                                    key={rid}
-                                    className="badge-tag"
-                                    style={{
-                                      background: isActiveNow ? 'var(--cobalt-soft)' : 'rgba(15,118,110,0.1)',
-                                      color: isActiveNow ? 'var(--cobalt)' : '#0f766e',
-                                      border: `1px solid ${isActiveNow ? 'var(--cobalt)' : 'rgba(15,118,110,0.4)'}`,
-                                      fontSize: 8.5,
-                                      padding: '1px 5px',
-                                    }}
-                                  >
-                                    {isActiveNow ? '▶ ' : '⇄ '}
-                                    {rr.name} ({rr.stationIds[0]}↔{rr.stationIds[rr.stationIds.length - 1]})
-                                    {isPrimaryRoute ? ' · UTAMA' : ''}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-
-                        <div
-                          style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}
-                          onClick={(e) => e.stopPropagation()}
+                      {/* Collapsed Header: Nama + Posisi | Tugaskan Relasi + Detail */}
+                      <div className="fleet-card-head">
+                        <button
+                          type="button"
+                          className="fleet-card-identity"
+                          aria-expanded={isDetailOpen}
+                          onClick={() => toggleCard('detail')}
                         >
+                          <strong className="fleet-card-name">{formatTrainServiceLabel(game, t)}</strong>
+                          <span className="fleet-card-location" data-kind={location.kind} title={statusLabel}>
+                            <span className="fleet-card-dot" aria-hidden="true" />
+                            {location.label}
+                          </span>
+                        </button>
+                        <div className="fleet-card-actions">
                           <button
                             type="button"
-                            className="game-btn"
-                            style={{ padding: '4px 7px', fontSize: 10 }}
-                            title="Pantau di peta"
-                            onClick={() => {
-                              sfx.horn();
-                              setSelectedTrainId(t.id);
-                              setFollowTrainId(t.id);
-                              setActivePanel(null);
-                            }}
+                            className={`game-btn primary fleet-card-assign${isAssignOpen ? ' is-open' : ''}${
+                              (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId && !isAssignOpen
+                                ? ' tutorial-red-box'
+                                : ''
+                            }`}
+                            aria-expanded={isAssignOpen}
+                            onClick={() => toggleCard('assign')}
                           >
-                            <Eye size={11} />
+                            <RouteIcon size={13} /> Tugaskan Relasi
+                            {isAssignOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                           </button>
                           <button
                             type="button"
-                            className={`game-btn ${isExpanded ? 'primary' : ''}`}
-                            style={{ padding: '4px 7px', fontSize: 10 }}
-                            aria-label={isExpanded ? 'Tutup detail armada' : 'Buka detail armada'}
-                            onClick={() => {
-                              sfx.click();
-                              setExpandedTrainId(isExpanded ? null : t.id);
-                            }}
+                            className={`game-btn${isDetailOpen ? ' primary' : ''}`}
+                            aria-expanded={isDetailOpen}
+                            onClick={() => toggleCard('detail')}
                           >
-                            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                            Detail
                           </button>
                         </div>
                       </div>
@@ -809,6 +755,8 @@ export function FleetPanel() {
                             gap: 8,
                           }}
                         >
+                          {expandedMode === 'detail' && (
+                            <>
                           {/* Rename & Detailed Specs */}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             {editingTrainId === t.id ? (
@@ -859,6 +807,22 @@ export function FleetPanel() {
                                 <span>
                                   Livery: <strong>{t.livery}</strong>
                                 </span>
+                                {isTrainOnLine && (
+                                  <button
+                                    type="button"
+                                    className="game-btn"
+                                    style={{ padding: '2px 6px', fontSize: 9.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                                    title="Pantau posisi di peta"
+                                    onClick={() => {
+                                      sfx.click();
+                                      setSelectedTrainId(t.id);
+                                      setFollowTrainId(t.id);
+                                      setActivePanel(null);
+                                    }}
+                                  >
+                                    <Eye size={10} /> Pantau
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   className="game-btn"
@@ -901,7 +865,7 @@ export function FleetPanel() {
                                 className="badge-tag mono"
                                 style={{ background: 'var(--ink)', color: '#fff', fontSize: 9.5 }}
                               >
-                                🚂 {LOCO_CATALOG[t.locoSpecId]?.code ?? t.locoSpecId}
+                                {LOCO_CATALOG[t.locoSpecId]?.code ?? t.locoSpecId}
                               </span>
                               {t.carriageSpecIds.length === 0 ? (
                                 <span style={{ fontSize: 10, color: 'var(--vermilion)', fontWeight: 700 }}>
@@ -929,7 +893,7 @@ export function FleetPanel() {
 
                             {!m.isValid && (
                               <div style={{ fontSize: 10, color: 'var(--vermilion)', fontWeight: 700 }}>
-                                ⚠ {m.warnings[0] ?? 'Susunan rangkaian belum memenuhi syarat operasi.'}
+                                {m.warnings[0] ?? 'Susunan rangkaian belum memenuhi syarat operasi.'}
                               </div>
                             )}
 
@@ -993,21 +957,12 @@ export function FleetPanel() {
                             )}
                           </div>
 
-                          {/* Route Assignment + "+ Buat Relasi Baru" Option */}
-                          <div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                              <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
-                                TUGASKAN KE RELASI:
-                              </label>
-                              <button
-                                type="button"
-                                className="game-btn"
-                                style={{ padding: '2px 7px', fontSize: 9.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
-                                onClick={() => openNewRouteBuilder(rosteredIds.length > 0 ? t.id : null)}
-                              >
-                                <RouteIcon size={10} /> + Buat Relasi Baru
-                              </button>
-                            </div>
+                            </>
+                          )}
+
+                          {/* Tugaskan Relasi: extended picker (relasi, relasi baru, parkir Depo / Balai Yasa) */}
+                          {expandedMode === 'assign' && (
+                          <div className="fleet-assign-panel">
                             {(() => {
                               const isActiveOnLine =
                                 t.routeId !== null &&
@@ -1049,35 +1004,66 @@ export function FleetPanel() {
                                     {isTutAssignTarget && !evalDraft.hasChanges && (
                                       <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>1. Pilih Relasi Dinas</span>
                                     )}
-                                    <SearchableSelect
-                                      style={{ marginTop: 4 }}
-                                      value={evalDraft.effectiveRouteId}
-                                      disabled={!m.isValid}
-                                      placeholder="— Parkir di Depo —"
-                                      searchPlaceholder="Cari relasi atau stasiun..."
-                                      options={[
-                                        { value: '', label: '— Parkir di Depo —', sublabel: 'Hentikan dinas sementara' },
-                                        ...routes.map((r) => ({
-                                          value: r.id,
-                                          label: r.name,
-                                          sublabel: `${r.stationIds[0]}↔${r.stationIds[r.stationIds.length - 1]} • ${r.totalDistanceKm} km`,
-                                        })),
-                                        {
-                                          value: '__NEW_ROUTE__',
-                                          label: '➕ Buat Relasi Baru...',
-                                          sublabel: 'Buka perancang relasi baru',
-                                          badge: 'BARU',
-                                        },
-                                      ]}
-                                      onChange={(val) => {
-                                        if (val === '__NEW_ROUTE__') {
-                                          openNewRouteBuilder(rosteredIds.length > 0 ? t.id : null);
-                                          return;
-                                        }
-                                        sfx.click();
-                                        setAssignDraft(draftSelectRoute(t, val));
-                                      }}
-                                    />
+                                    <div className="fleet-assign-options" role="listbox" aria-label="Pilih relasi dinas">
+                                      {routes.map((r) => {
+                                        const selected = evalDraft.effectiveRouteId === r.id;
+                                        const isCurrent = t.routeId === r.id;
+                                        const codeA = game.stations[r.stationIds[0]]?.code ?? r.stationIds[0];
+                                        const codeB =
+                                          game.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
+                                          r.stationIds[r.stationIds.length - 1];
+                                        return (
+                                          <button
+                                            key={r.id}
+                                            type="button"
+                                            role="option"
+                                            aria-selected={selected}
+                                            className={`fleet-assign-option${selected ? ' selected' : ''}`}
+                                            disabled={!m.isValid}
+                                            onClick={() => {
+                                              sfx.click();
+                                              setAssignDraft(draftSelectRoute(t, r.id));
+                                            }}
+                                          >
+                                            <strong>{r.name}</strong>
+                                            <span className="mono">
+                                              {codeA} ↔ {codeB} · {r.totalDistanceKm} km
+                                            </span>
+                                            {isCurrent && <em>Aktif</em>}
+                                          </button>
+                                        );
+                                      })}
+                                      <button
+                                        type="button"
+                                        className="fleet-assign-option is-new"
+                                        onClick={() => {
+                                          sfx.click();
+                                          if (rosteredIds.length > 0) openNewRouteBuilder(t.id);
+                                          else openRouteBuilderForAssignment(t.id);
+                                        }}
+                                      >
+                                        <strong><Plus size={13} /> Relasi Baru</strong>
+                                        <span className="mono">Rancang lalu tugaskan</span>
+                                      </button>
+                                    </div>
+                                    <div className="fleet-assign-park" aria-label="Parkir untuk perawatan manual">
+                                      <button
+                                        type="button"
+                                        className="game-btn"
+                                        disabled={t.status === 'maintenance' || t.status === 'breakdown' || (!t.routeId && t.stablingLocation === 'depot')}
+                                        onClick={() => parkTrainsetForMaintenance(t.id, 'depot')}
+                                      >
+                                        <Wrench size={12} /> Parkir di Depo
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="game-btn"
+                                        disabled={t.status === 'maintenance' || t.status === 'breakdown' || (!t.routeId && t.stablingLocation === 'balai_yasa')}
+                                        onClick={() => parkTrainsetForMaintenance(t.id, 'balai_yasa')}
+                                      >
+                                        <Wrench size={12} /> Parkir di Balai Yasa
+                                      </button>
+                                    </div>
                                   </div>
 
                                   {isActiveOnLine && (
@@ -1120,7 +1106,7 @@ export function FleetPanel() {
                                       }}
                                     >
                                       <div style={{ fontSize: 10, fontWeight: 800, color: '#9a5b00', flex: 1 }}>
-                                        ⏳ {t.pendingTransition.summary}
+                                        {t.pendingTransition.summary}
                                       </div>
                                       <button
                                         type="button"
@@ -1518,129 +1504,12 @@ export function FleetPanel() {
                               );
                             })()}
                           </div>
+                          )}
 
-                          {/* 3-Tier Real-World KAI Maintenance Status (Habis Dinas, Berkala P1-P12, Overhaul PA Balai Yasa) */}
-                          <div
-                            style={{
-                              display: 'grid',
-                              gap: 4,
-                              padding: '7px 9px',
-                              borderRadius: 8,
-                              background: 'var(--surface-alt)',
-                              border: '1px solid var(--rule-soft)',
-                              fontSize: 10,
-                            }}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                                <strong style={{ color: 'var(--ink)' }}>PERAWATAN KAI</strong>
-                                <InfoGuideButton topic="maintenance" />
-                              </div>
-                              <span
-                                className="mono"
-                                style={{
-                                  fontWeight: 800,
-                                  color: maintEval.isOverdue
-                                    ? 'var(--vermilion)'
-                                    : maintEval.overallUrgency === 'due' || maintEval.overallUrgency === 'upcoming'
-                                      ? 'var(--amber)'
-                                      : 'var(--emerald)',
-                                }}
-                              >
-                                {maintEval.summaryLabel}
-                              </span>
-                            </div>
-                            {(
-                              [
-                                {
-                                  key: 'daily' as const,
-                                  title: 'Habis Dinas',
-                                  detail: formatMaintenanceRemaining('daily', maintEval),
-                                  ratio: maintEval.daily.ratio,
-                                  urgency: maintEval.daily.urgency,
-                                },
-                                {
-                                  key: 'periodic' as const,
-                                  title: `Berkala ${maintEval.periodic.kind}`,
-                                  detail: formatMaintenanceRemaining('periodic', maintEval),
-                                  ratio: maintEval.periodic.ratio,
-                                  urgency: maintEval.periodic.urgency,
-                                },
-                                {
-                                  key: 'pa' as const,
-                                  title: 'Overhaul PA',
-                                  detail: formatMaintenanceRemaining('pa', maintEval),
-                                  ratio: maintEval.pa.ratio,
-                                  urgency: maintEval.pa.urgency,
-                                },
-                              ]
-                            ).map((row) => {
-                              const barColor =
-                                row.urgency === 'critical' || row.urgency === 'overdue'
-                                  ? 'var(--vermilion)'
-                                  : row.urgency === 'due'
-                                    ? 'var(--kai-orange)'
-                                    : row.urgency === 'upcoming'
-                                      ? 'var(--amber)'
-                                      : 'var(--emerald)';
-                              return (
-                                <div key={row.key} style={{ display: 'grid', gap: 2 }}>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                                    <span style={{ fontWeight: 700, color: 'var(--ink)' }}>{row.title}</span>
-                                    <span className="mono" style={{ color: row.urgency === 'ok' ? 'var(--muted)' : barColor, fontWeight: 700 }}>
-                                      {row.detail} ({Math.round(row.ratio * 100)}%)
-                                    </span>
-                                  </div>
-                                  <div style={{ height: 4, borderRadius: 99, background: 'var(--rule-soft)', overflow: 'hidden' }}>
-                                    <div
-                                      style={{
-                                        height: '100%',
-                                        width: `${Math.min(100, Math.round(row.ratio * 100))}%`,
-                                        background: barColor,
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-
+                          {expandedMode === 'detail' && (
+                            <>
+                              <FleetMaintenanceDetail game={game} train={t} />
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {t.status === 'breakdown' ? (
-                              <button
-                                type="button"
-                                className="game-btn danger"
-                                style={{ flex: 1 }}
-                                disabled={game.cash < t.breakdownFixCost}
-                                onClick={() => repairBreakdown(t.id)}
-                              >
-                                <Wrench size={13} /> Evakuasi BLB ({formatRupiahCompact(t.breakdownFixCost)})
-                              </button>
-                            ) : (
-                              (() => {
-                                const recKind = maintEval.recommendedKind;
-                                const recSpec = recKind ? getMaintenanceTierSpec(recKind, t.locoSpecId) : null;
-                                return (
-                                  <button
-                                    type="button"
-                                    className={`game-btn${maintEval.isOverdue ? ' danger' : maintEval.isDueOrOverdue ? ' primary' : ''}`}
-                                    style={{ flex: 1 }}
-                                    disabled={t.status === 'maintenance' || !recKind}
-                                    onClick={() => recKind && sendToMaintenance(t.id, 'auto', undefined, recKind)}
-                                  >
-                                    <Wrench size={13} />{' '}
-                                    {t.status === 'maintenance'
-                                      ? `Sedang ${t.maintenance?.activeServiceKind ?? 'Servis'}...`
-                                      : t.pendingTransition?.kind === 'maintenance'
-                                        ? `Terjadwal ${t.pendingTransition.maintenanceKind ?? 'Servis'}`
-                                        : !recSpec
-                                          ? 'Sarana Prima (Belum Perlu Servis)'
-                                          : `Jadwalkan ${recSpec.shortLabel} (${formatRupiahCompact(recSpec.costRp)})`}
-                                  </button>
-                                );
-                              })()
-                            )}
-
                             {confirmDisbandId === t.id ? (
                               <div style={{ display: 'flex', gap: 4 }}>
                                 <button
@@ -1678,6 +1547,8 @@ export function FleetPanel() {
                               </button>
                             )}
                           </div>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1813,7 +1684,7 @@ export function FleetPanel() {
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <strong style={{ fontSize: 12 }}>{cSpec.code} — {cSpec.name}</strong>
+                                <strong style={{ fontSize: 12 }}>{cSpec.code} / {cSpec.name}</strong>
                                 <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
                                   Stok ×{qty}
                                 </span>
@@ -2105,7 +1976,7 @@ export function FleetPanel() {
                 {metrics.warnings.length > 0 && (
                   <div style={{ fontSize: 11, color: 'var(--vermilion)', fontWeight: 800 }}>
                     {metrics.warnings.map((w) => (
-                      <div key={w}>⚠ {w}</div>
+                      <div key={w}>{w}</div>
                     ))}
                   </div>
                 )}
@@ -2387,10 +2258,14 @@ export function FleetPanel() {
                         : ''
                   }`}
                   style={{ padding: '10px 16px', fontSize: 12 }}
-                  disabled={!metrics.isValid || game.cash < buildCost || (isStep2Guided && !tut2OrderReady)}
-                  onClick={handleBuy}
+                  disabled={!hasLockedParts && (!metrics.isValid || needsContractOrder || game.cash < buildCost || (isStep2Guided && !tut2OrderReady))}
+                  onClick={hasLockedParts ? () => setActivePanel('research') : handleBuy}
                 >
-                  {game.cash < buildCost
+                  {hasLockedParts
+                    ? 'Buka R&D untuk Sarana'
+                    : needsContractOrder
+                      ? 'Pesanan Belum Lengkap'
+                      : game.cash < buildCost
                     ? 'Kas Tidak Cukup'
                     : buildCost === 0
                       ? 'Rakit dari Gudang'

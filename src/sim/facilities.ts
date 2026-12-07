@@ -1,3 +1,4 @@
+import { getInfrastructureProjectCost } from './researchTree';
 import type {
   BalaiYasaFacility,
   GameState,
@@ -235,14 +236,15 @@ export function getStationMaxPlatformCount(
 }
 
 export function getStationPlatformUpgradeCost(
-  station: Pick<Station, 'stationClass' | 'platformCount' | 'maxPlatformCount'>
+  station: Pick<Station, 'stationClass' | 'platformCount' | 'maxPlatformCount'>,
+  state?: GameState
 ): number | null {
   const cur = getStationPlatformCount(station);
   const max = getStationMaxPlatformCount(station);
   if (cur >= max) return null;
   const cfg = STATION_PLATFORM_CONFIG[station.stationClass] ?? STATION_PLATFORM_CONFIG.menengah;
   const upgradesDone = Math.max(0, cur - cfg.defaultCount);
-  return cfg.baseUpgradeCostRp + upgradesDone * cfg.stepUpgradeCostRp;
+  return getInfrastructureProjectCost(state, 'platform', cfg.baseUpgradeCostRp + upgradesDone * cfg.stepUpgradeCostRp);
 }
 
 /**

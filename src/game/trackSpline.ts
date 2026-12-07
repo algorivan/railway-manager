@@ -57,7 +57,7 @@ const segmentCache = new Map<string, PolylineCache>();
  * Returns a cached high-resolution smooth isometric polyline for a track segment
  * ordered from seg.fromId -> seg.toId.
  */
-export function getSegmentPolyline(state: GameState, seg: TrackSegment): PolylineCache {
+export function getSegmentPolyline(state: Pick<GameState, 'stations'>, seg: TrackSegment): PolylineCache {
   const cached = segmentCache.get(seg.id);
   if (cached) return cached;
 

@@ -12,12 +12,17 @@ export interface ResearchComponentDef {
   name: string;
   rpCost: number;
   cashCost: number;
+  art?: ResearchComponentArt;
 }
+
+export type ResearchComponentArt =
+  | 'cab' | 'bogie' | 'body' | 'seats' | 'hvac' | 'brake' | 'galley' | 'traction' | 'glass'
+  | 'platform' | 'signal' | 'double-track' | 'turnout' | 'catenary' | 'workshop' | 'concourse' | 'dispatch' | 'interchange';
 
 export interface ResearchNodeDef {
   id: string;
   tier: 0 | 1 | 2 | 3 | 4 | 5;
-  row: number; // 0..3 vertical lane in KSP-style tree
+  row: number;
   branch: ResearchBranch;
   title: string;
   eraLabel: string;
@@ -33,7 +38,10 @@ export interface ResearchNodeDef {
   unlocksJabodetabekRing?: boolean;
   /** Passive engineering bonus label */
   bonusLabel?: string;
+  projectDiscount?: { project: InfrastructureProject; percent: number };
 }
+
+export type InfrastructureProject = 'platform' | 'corridor' | 'double_track' | 'workshop';
 
 export interface CareerExpansionDef {
   id: CareerExpansionId;
@@ -118,11 +126,11 @@ export const CAREER_EXPANSIONS: CareerExpansionDef[] = [
     order: 2,
     title: 'Ekspansi Kereta Api Barang & Logistik',
     shortTitle: 'KA Barang',
-    subtitle: 'Buka lisensi angkutan kargo peti kemas, semen & logistik antarkota dengan kontrak stabil.',
+    subtitle: 'Hubungkan traksi berat dengan persiapan terminal logistik.',
     requiredResearchNodeId: 'rd_freight_ops',
     highlights: [
-      'Membuka operasi kontrak logistik & bonus pendapatan lintas pelabuhan/industri',
-      'Efisiensi konsumsi solar & ketahanan beban tarik rangkaian berat',
+      'Lisensi KA Barang dan akses riset CC206',
+      'Menambah RP dari perjalanan yang selesai',
     ],
   },
   {
@@ -130,11 +138,11 @@ export const CAREER_EXPANSIONS: CareerExpansionDef[] = [
     order: 3,
     title: 'Ekspansi Kereta Api Wisata & Heritage',
     shortTitle: 'KA Wisata',
-    subtitle: 'Buka layanan kereta tematik, panorama & perjalanan rekreasi margin tinggi di jalur pegunungan.',
+    subtitle: 'Gabungkan sarana penumpang dengan kesiapan stasiun Heritage.',
     requiredResearchNodeId: 'rd_tourism_rail',
     highlights: [
-      'Lonjakan okupansi & tarif kelas premium di koridor pegunungan & kota wisata',
-      'Prasyarat pengembangan Suite Class Compartment & layanan hospitality papan atas',
+      'Lisensi KA Wisata dan akses riset Suite Class',
+      'Menambah RP dari perjalanan yang selesai',
     ],
   },
   {
@@ -142,11 +150,11 @@ export const CAREER_EXPANSIONS: CareerExpansionDef[] = [
     order: 4,
     title: 'Ekspansi Commuter Line & Program Elektrifikasi',
     shortTitle: 'Commuter & LAA',
-    subtitle: 'Elektrifikasi jalur LAA 1500V DC dan pembukaan penuh seluruh Stasiun Lingkar Jabodetabek.',
+    subtitle: 'Siapkan persinyalan, stasiun transit, dan LAA 1500V DC untuk membuka Lingkar Jabodetabek.',
     requiredResearchNodeId: 'rd_jabodetabek_electrification',
     highlights: [
       'Membuka seluruh stasiun Lingkar Jabodetabek (Jakarta Kota, Manggarai, Tanah Abang, Sudirman, Duri, Kampung Bandan, dll.)',
-      'Membuka akses ekspansi cabang KRL Bogor, Tangerang/Soetta, Serpong, Tanjung Priok & Nambo',
+      'Lintas yang terbuka dapat dipilih dalam Rute / + Relasi',
     ],
   },
 ];
@@ -186,8 +194,8 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 35,
     cashCost: 2_500_000_000,
     components: [
-      { id: 'cmp_aero_cab', code: 'KABIN-A', name: 'Desain Kabin Aerodinamis', rpCost: 6, cashCost: 450_000_000 },
-      { id: 'cmp_hs_bogie', code: 'BOGIE-K5', name: 'Bogie Kecepatan Tinggi', rpCost: 8, cashCost: 500_000_000 },
+      { id: 'cmp_aero_cab', code: 'KABIN-A', name: 'Desain Kabin Aerodinamis', rpCost: 6, cashCost: 450_000_000, art: 'cab' },
+      { id: 'cmp_hs_bogie', code: 'BOGIE-K5', name: 'Bogie Kecepatan Tinggi', rpCost: 8, cashCost: 500_000_000, art: 'bogie' },
     ],
     unlocksLocos: ['CC203'],
   },
@@ -203,8 +211,8 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 40,
     cashCost: 3_000_000_000,
     components: [
-      { id: 'cmp_k1_frame', code: 'RANGKA-K1', name: 'Rangka Baja Karbon K1', rpCost: 8, cashCost: 500_000_000 },
-      { id: 'cmp_central_ac', code: 'AC-SENTRAL', name: 'Sistem AC Sentral Kabin', rpCost: 7, cashCost: 450_000_000 },
+      { id: 'cmp_k1_frame', code: 'RANGKA-K1', name: 'Rangka Baja Karbon K1', rpCost: 8, cashCost: 500_000_000, art: 'body' },
+      { id: 'cmp_central_ac', code: 'AC-SENTRAL', name: 'Sistem AC Sentral Kabin', rpCost: 7, cashCost: 450_000_000, art: 'hvac' },
     ],
     unlocksCarriages: ['K1_GEN1'],
   },
@@ -220,8 +228,8 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 30,
     cashCost: 2_000_000_000,
     components: [
-      { id: 'cmp_galley', code: 'DAPUR-M1', name: 'Modul Dapur & Pemanas Rel', rpCost: 5, cashCost: 350_000_000 },
-      { id: 'cmp_dining_int', code: 'REST-INT', name: 'Interior Restorasi & Meja', rpCost: 5, cashCost: 300_000_000 },
+      { id: 'cmp_galley', code: 'DAPUR-M1', name: 'Modul Dapur & Pemanas Rel', rpCost: 5, cashCost: 350_000_000, art: 'galley' },
+      { id: 'cmp_dining_int', code: 'REST-INT', name: 'Interior Restorasi & Meja', rpCost: 5, cashCost: 300_000_000, art: 'seats' },
     ],
     unlocksCarriages: ['M1_DINING'],
   },
@@ -239,8 +247,8 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 55,
     cashCost: 3_500_000_000,
     components: [
-      { id: 'cmp_hydro_tx', code: 'TX-HIDRO', name: 'Transmisi Diesel-Hidrolik', rpCost: 10, cashCost: 650_000_000 },
-      { id: 'cmp_water_seal', code: 'SEAL-AIR', name: 'Segel Kedap Air Gandar', rpCost: 9, cashCost: 550_000_000 },
+      { id: 'cmp_hydro_tx', code: 'TX-HIDRO', name: 'Transmisi Diesel-Hidrolik', rpCost: 10, cashCost: 650_000_000, art: 'traction' },
+      { id: 'cmp_water_seal', code: 'SEAL-AIR', name: 'Segel Kedap Air Gandar', rpCost: 9, cashCost: 550_000_000, art: 'bogie' },
     ],
     unlocksLocos: ['BB304'],
   },
@@ -256,9 +264,9 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 70,
     cashCost: 4_500_000_000,
     components: [
-      { id: 'cmp_ss_body_k1', code: 'BODI-SS', name: 'Panel Bodi Stainless Steel', rpCost: 12, cashCost: 800_000_000 },
-      { id: 'cmp_aero_win', code: 'KACA-PSW', name: 'Jendela Kabin Pesawat', rpCost: 10, cashCost: 600_000_000 },
-      { id: 'cmp_overhead_bin', code: 'BAGASI-K1', name: 'Kompartemen Bagasi Tertutup', rpCost: 8, cashCost: 500_000_000 },
+      { id: 'cmp_ss_body_k1', code: 'BODI-SS', name: 'Panel Bodi Stainless Steel', rpCost: 12, cashCost: 800_000_000, art: 'body' },
+      { id: 'cmp_aero_win', code: 'KACA-PSW', name: 'Jendela Kabin Pesawat', rpCost: 10, cashCost: 600_000_000, art: 'glass' },
+      { id: 'cmp_overhead_bin', code: 'BAGASI-K1', name: 'Kompartemen Bagasi Tertutup', rpCost: 8, cashCost: 500_000_000, art: 'body' },
     ],
     unlocksCarriages: ['K1_GEN2'],
   },
@@ -274,8 +282,8 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 60,
     cashCost: 4_000_000_000,
     components: [
-      { id: 'cmp_ss_k3', code: 'RANGKA-SS', name: 'Rangka Stainless K3', rpCost: 10, cashCost: 700_000_000 },
-      { id: 'cmp_recline_80', code: 'SEAT-80', name: 'Kursi Reclining 80-Seat', rpCost: 9, cashCost: 550_000_000 },
+      { id: 'cmp_ss_k3', code: 'RANGKA-SS', name: 'Rangka Stainless K3', rpCost: 10, cashCost: 700_000_000, art: 'body' },
+      { id: 'cmp_recline_80', code: 'SEAT-80', name: 'Kursi Reclining 80-Seat', rpCost: 9, cashCost: 550_000_000, art: 'seats' },
     ],
     unlocksCarriages: ['K3_PREM'],
   },
@@ -286,14 +294,14 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     branch: 'expansion',
     title: 'Ekspansi Kereta Api Barang & Logistik',
     eraLabel: 'Ekspansi Tahap 2',
-    shortDesc: 'Membuka divisi angkutan barang & logistik antarkota (+10% efisiensi beban tarik & kontrak logistik).',
-    prereqIds: ['rd_loco_aero'],
+    shortDesc: 'Sertifikasi traksi, rem, dan terminal untuk membuka lisensi KA Barang serta riset CC206.',
+    prereqIds: ['rd_loco_aero', 'rd_freight_terminal'],
     rpCost: 85,
     cashCost: 6_500_000_000,
     components: [
-      { id: 'cmp_heavy_brake', code: 'REM-BRT', name: 'Sistem Rem Rangkaian Berat', rpCost: 12, cashCost: 900_000_000 },
-      { id: 'cmp_hd_coupler', code: 'COUP-HD', name: 'Coupler Tarik Beban Tinggi', rpCost: 10, cashCost: 850_000_000 },
-      { id: 'cmp_cargo_lic', code: 'IZIN-LOG', name: 'Lisensi Koridor Logistik', rpCost: 12, cashCost: 1_000_000_000 },
+      { id: 'cmp_heavy_brake', code: 'REM-BRT', name: 'Sistem Rem Rangkaian Berat', rpCost: 12, cashCost: 900_000_000, art: 'brake' },
+      { id: 'cmp_hd_coupler', code: 'COUP-HD', name: 'Coupler Tarik Beban Tinggi', rpCost: 10, cashCost: 850_000_000, art: 'brake' },
+      { id: 'cmp_cargo_lic', code: 'IZIN-LOG', name: 'Lisensi Koridor Logistik', rpCost: 12, cashCost: 1_000_000_000, art: 'dispatch' },
     ],
     unlocksExpansion: 'freight',
     bonusLabel: 'Buka Ekspansi KA Barang',
@@ -312,9 +320,9 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 110,
     cashCost: 7_500_000_000,
     components: [
-      { id: 'cmp_dual_cab', code: 'SASIS-206', name: 'Sasis Kabin Ganda CM20EMP', rpCost: 16, cashCost: 1_200_000_000 },
-      { id: 'cmp_acdc_motor', code: 'TRAKSI-HD', name: 'Motor Traksi AC-DC Berat', rpCost: 14, cashCost: 1_100_000_000 },
-      { id: 'cmp_dyn_brake', code: 'REM-DYN', name: 'Rem Dinamis Elektronik', rpCost: 12, cashCost: 950_000_000 },
+      { id: 'cmp_dual_cab', code: 'SASIS-206', name: 'Sasis Kabin Ganda CM20EMP', rpCost: 16, cashCost: 1_200_000_000, art: 'cab' },
+      { id: 'cmp_acdc_motor', code: 'TRAKSI-HD', name: 'Motor Traksi AC-DC Berat', rpCost: 14, cashCost: 1_100_000_000, art: 'traction' },
+      { id: 'cmp_dyn_brake', code: 'REM-DYN', name: 'Rem Dinamis Elektronik', rpCost: 12, cashCost: 950_000_000, art: 'brake' },
     ],
     unlocksLocos: ['CC206'],
   },
@@ -330,8 +338,8 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 95,
     cashCost: 5_500_000_000,
     components: [
-      { id: 'cmp_genset_260', code: 'GEN-260', name: 'Genset Kompak 260 kW', rpCost: 14, cashCost: 900_000_000 },
-      { id: 'cmp_acoustic_wall', code: 'PEREDAM', name: 'Sekat Peredam Restorasi', rpCost: 12, cashCost: 750_000_000 },
+      { id: 'cmp_genset_260', code: 'GEN-260', name: 'Genset Kompak 260 kW', rpCost: 14, cashCost: 900_000_000, art: 'traction' },
+      { id: 'cmp_acoustic_wall', code: 'PEREDAM', name: 'Sekat Peredam Restorasi', rpCost: 12, cashCost: 750_000_000, art: 'glass' },
     ],
     unlocksCarriages: ['MP_DINING_POWER'],
   },
@@ -342,14 +350,14 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     branch: 'expansion',
     title: 'Ekspansi Kereta Api Wisata & Heritage',
     eraLabel: 'Ekspansi Tahap 3',
-    shortDesc: 'Membuka divisi Kereta Wisata & Panorama untuk jalur pegunungan dan destinasi rekreasi unggulan.',
-    prereqIds: ['rd_airplane_window_k1', 'rd_dining_m1'],
+    shortDesc: 'Sertifikasi sarana dan fasilitas Heritage untuk membuka lisensi KA Wisata serta riset Suite Class.',
+    prereqIds: ['rd_airplane_window_k1', 'rd_dining_m1', 'rd_heritage_station'],
     rpCost: 120,
     cashCost: 9_000_000_000,
     components: [
-      { id: 'cmp_pano_glass', code: 'KACA-PANO', name: 'Kaca Panorama Anti-UV', rpCost: 16, cashCost: 1_200_000_000 },
-      { id: 'cmp_lounge_her', code: 'LOUNGE-W', name: 'Interior Lounge Heritage', rpCost: 14, cashCost: 1_100_000_000 },
-      { id: 'cmp_tour_cert', code: 'SERT-WST', name: 'Sertifikasi Lintas Wisata', rpCost: 14, cashCost: 1_000_000_000 },
+      { id: 'cmp_pano_glass', code: 'KACA-PANO', name: 'Kaca Panorama Anti-UV', rpCost: 16, cashCost: 1_200_000_000, art: 'glass' },
+      { id: 'cmp_lounge_her', code: 'LOUNGE-W', name: 'Interior Lounge Heritage', rpCost: 14, cashCost: 1_100_000_000, art: 'seats' },
+      { id: 'cmp_tour_cert', code: 'SERT-WST', name: 'Sertifikasi Lintas Wisata', rpCost: 14, cashCost: 1_000_000_000, art: 'dispatch' },
     ],
     unlocksExpansion: 'tourism',
     bonusLabel: 'Buka Ekspansi KA Wisata',
@@ -368,9 +376,9 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 150,
     cashCost: 10_000_000_000,
     components: [
-      { id: 'cmp_edoor_k1', code: 'PINTU-EL', name: 'Pintu Geser Elektrik Otomatis', rpCost: 18, cashCost: 1_500_000_000 },
-      { id: 'cmp_lam_glass', code: 'KACA-UV3', name: 'Kaca Laminasi Tolak Panas', rpCost: 16, cashCost: 1_300_000_000 },
-      { id: 'cmp_air_susp', code: 'BOGIE-K10', name: 'Suspensi Udara Bogie K10', rpCost: 18, cashCost: 1_400_000_000 },
+      { id: 'cmp_edoor_k1', code: 'PINTU-EL', name: 'Pintu Geser Elektrik Otomatis', rpCost: 18, cashCost: 1_500_000_000, art: 'body' },
+      { id: 'cmp_lam_glass', code: 'KACA-UV3', name: 'Kaca Laminasi Tolak Panas', rpCost: 16, cashCost: 1_300_000_000, art: 'glass' },
+      { id: 'cmp_air_susp', code: 'BOGIE-K10', name: 'Suspensi Udara Bogie K10', rpCost: 18, cashCost: 1_400_000_000, art: 'bogie' },
     ],
     unlocksCarriages: ['K1_EXEC'],
   },
@@ -386,31 +394,31 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 140,
     cashCost: 8_500_000_000,
     components: [
-      { id: 'cmp_captain_72', code: 'SEAT-72', name: 'Kursi Captain-Seat Putar 72', rpCost: 16, cashCost: 1_200_000_000 },
-      { id: 'cmp_pids_k3', code: 'PIDS-NG', name: 'Pintu Elektrik & PIDS Kabin', rpCost: 14, cashCost: 1_100_000_000 },
-      { id: 'cmp_tinted_k3', code: 'KACA-NG', name: 'Kaca Gelap Panoramik', rpCost: 14, cashCost: 1_000_000_000 },
+      { id: 'cmp_captain_72', code: 'SEAT-72', name: 'Kursi Captain-Seat Putar 72', rpCost: 16, cashCost: 1_200_000_000, art: 'seats' },
+      { id: 'cmp_pids_k3', code: 'PIDS-NG', name: 'Pintu Elektrik & PIDS Kabin', rpCost: 14, cashCost: 1_100_000_000, art: 'dispatch' },
+      { id: 'cmp_tinted_k3', code: 'KACA-NG', name: 'Kaca Gelap Panoramik', rpCost: 14, cashCost: 1_000_000_000, art: 'glass' },
     ],
     unlocksCarriages: ['K3_NEWGEN'],
   },
   {
     id: 'rd_jabodetabek_electrification',
     tier: 4,
-    row: 3,
+    row: 1,
     branch: 'expansion',
     title: 'Commuter Line & Elektrifikasi Jabodetabek',
     eraLabel: 'Ekspansi Tahap 4 · LAA 1500V',
     shortDesc: 'Program elektrifikasi jalur & pembukaan penuh Lingkar Jabodetabek (Jakarta Kota, Manggarai, Tanah Abang, Sudirman, Duri, dll.).',
-    prereqIds: ['rd_freight_ops', 'rd_tourism_rail'],
+    prereqIds: ['rd_interchange_operations', 'rd_catenary_engineering'],
     rpCost: 180,
     cashCost: 14_000_000_000,
     components: [
-      { id: 'cmp_laa_1500', code: 'LAA-1500V', name: 'Jaringan LAA 1500V DC', rpCost: 22, cashCost: 2_200_000_000 },
-      { id: 'cmp_substation', code: 'GARDU-TR', name: 'Gardu Traksi Jabodetabek', rpCost: 20, cashCost: 2_000_000_000 },
-      { id: 'cmp_elec_sig', code: 'SINYAL-EL', name: 'Persinyalan Blok Elektrik Padat', rpCost: 18, cashCost: 1_800_000_000 },
+      { id: 'cmp_laa_1500', code: 'LAA-1500V', name: 'Jaringan LAA 1500V DC', rpCost: 22, cashCost: 2_200_000_000, art: 'catenary' },
+      { id: 'cmp_substation', code: 'GARDU-TR', name: 'Gardu Traksi Jabodetabek', rpCost: 20, cashCost: 2_000_000_000, art: 'traction' },
+      { id: 'cmp_elec_sig', code: 'SINYAL-EL', name: 'Persinyalan Blok Elektrik Padat', rpCost: 18, cashCost: 1_800_000_000, art: 'signal' },
     ],
     unlocksExpansion: 'commuter_electrification',
     unlocksJabodetabekRing: true,
-    bonusLabel: 'Buka Lingkar Jabodetabek & KRL',
+    bonusLabel: 'Buka rel & stasiun Lingkar Jabodetabek',
   },
 
   // TIER 5 — Pinnacle Suite Class
@@ -426,11 +434,116 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     rpCost: 220,
     cashCost: 16_000_000_000,
     components: [
-      { id: 'cmp_sleeper_180', code: 'POD-180', name: 'Kabin Sleeper Rebah 180°', rpCost: 24, cashCost: 2_500_000_000 },
-      { id: 'cmp_suite_door', code: 'PINTU-LX', name: 'Pintu Kompartemen Privat', rpCost: 20, cashCost: 2_000_000_000 },
-      { id: 'cmp_first_ife', code: 'IFE-LX', name: 'Sistem Hiburan First Class', rpCost: 18, cashCost: 1_800_000_000 },
+      { id: 'cmp_sleeper_180', code: 'POD-180', name: 'Kabin Sleeper Rebah 180°', rpCost: 24, cashCost: 2_500_000_000, art: 'seats' },
+      { id: 'cmp_suite_door', code: 'PINTU-LX', name: 'Pintu Kompartemen Privat', rpCost: 20, cashCost: 2_000_000_000, art: 'body' },
+      { id: 'cmp_first_ife', code: 'IFE-LX', name: 'Sistem Hiburan First Class', rpCost: 18, cashCost: 1_800_000_000, art: 'dispatch' },
     ],
     unlocksCarriages: ['K1_LUXURY'],
+  },
+  {
+    id: 'rd_infra_foundation', tier: 0, row: 1, branch: 'infrastructure',
+    title: 'Fondasi Prasarana Perkeretaapian', eraLabel: 'Standar Dasar',
+    shortDesc: 'Memulai jalur riset stasiun, lintas, Depo, dan terminal. Proyek konstruksi tetap diajukan dari panel fasilitas.',
+    prereqIds: [], rpCost: 0, cashCost: 0,
+  },
+  {
+    id: 'rd_platform_standard', tier: 1, row: 0, branch: 'infrastructure',
+    title: 'Standarisasi Peron Stasiun', eraLabel: 'Fasilitas Stasiun',
+    shortDesc: 'Standar peron dan akses penumpang mengurangi biaya penambahan jalur peron sebesar 15%.',
+    prereqIds: ['rd_infra_foundation'], rpCost: 20, cashCost: 900_000_000,
+    projectDiscount: { project: 'platform', percent: 15 },
+    components: [
+      { id: 'cmp_platform_module', code: 'PERON', name: 'Modul Peron & Kanopi', rpCost: 5, cashCost: 270_000_000, art: 'platform' },
+      { id: 'cmp_passenger_access', code: 'AKSES', name: 'Akses Penumpang & Jalur Pemandu', rpCost: 4, cashCost: 180_000_000, art: 'concourse' },
+    ],
+  },
+  {
+    id: 'rd_track_survey', tier: 1, row: 1, branch: 'infrastructure',
+    title: 'Survei Lintas & Koridor', eraLabel: 'Perencanaan Jalur',
+    shortDesc: 'Pemetaan lintas dan studi demand mengurangi biaya pembukaan koridor sebesar 10%. Syarat operasi koridor tetap berlaku.',
+    prereqIds: ['rd_infra_foundation'], rpCost: 22, cashCost: 1_100_000_000,
+    projectDiscount: { project: 'corridor', percent: 10 },
+    components: [
+      { id: 'cmp_track_survey', code: 'SURVEI', name: 'Survei Geometri Lintas', rpCost: 6, cashCost: 320_000_000, art: 'double-track' },
+      { id: 'cmp_corridor_demand', code: 'DEMAND', name: 'Studi Demand Trayek', rpCost: 5, cashCost: 240_000_000, art: 'dispatch' },
+    ],
+  },
+  {
+    id: 'rd_depot_workshop', tier: 1, row: 2, branch: 'infrastructure',
+    title: 'Equipment Bengkel Depo', eraLabel: 'Maintenance',
+    shortDesc: 'Peralatan standar mengurangi biaya upgrade kapasitas bengkel Depo sebesar 15%.',
+    prereqIds: ['rd_infra_foundation'], rpCost: 24, cashCost: 1_250_000_000,
+    projectDiscount: { project: 'workshop', percent: 15 },
+    components: [
+      { id: 'cmp_depot_lift', code: 'LIFT', name: 'Lift Pemeriksaan Bogie', rpCost: 6, cashCost: 320_000_000, art: 'workshop' },
+      { id: 'cmp_diagnostic_bench', code: 'DIAG', name: 'Meja Diagnostik Sarana', rpCost: 5, cashCost: 260_000_000, art: 'traction' },
+    ],
+  },
+  {
+    id: 'rd_freight_terminal', tier: 1, row: 3, branch: 'infrastructure',
+    title: 'Terminal Barang & Jalur Siding', eraLabel: 'Logistik',
+    shortDesc: 'Desain terminal dan siding menjadi syarat lisensi KA Barang bersama riset lokomotif CC203.',
+    prereqIds: ['rd_infra_foundation'], rpCost: 26, cashCost: 1_600_000_000,
+    bonusLabel: 'Prasyarat lisensi KA Barang',
+    components: [
+      { id: 'cmp_freight_siding', code: 'SIDING', name: 'Jalur Siding Terminal', rpCost: 7, cashCost: 400_000_000, art: 'turnout' },
+      { id: 'cmp_loading_pad', code: 'MUAT', name: 'Pelataran Bongkar Muat', rpCost: 6, cashCost: 350_000_000, art: 'interchange' },
+    ],
+  },
+  {
+    id: 'rd_heritage_station', tier: 2, row: 0, branch: 'infrastructure',
+    title: 'Restorasi Stasiun Heritage', eraLabel: 'Fasilitas Wisata',
+    shortDesc: 'Standar fasilitas Heritage menjadi syarat lisensi KA Wisata. Reaktivasi lintas diajukan terpisah dari menu Koridor.',
+    prereqIds: ['rd_platform_standard'], rpCost: 34, cashCost: 2_150_000_000,
+    bonusLabel: 'Prasyarat lisensi KA Wisata',
+    components: [
+      { id: 'cmp_heritage_canopy', code: 'KANOPI', name: 'Kanopi Peron Heritage', rpCost: 7, cashCost: 480_000_000, art: 'platform' },
+      { id: 'cmp_heritage_wayfinding', code: 'ARAH', name: 'Akses & Wayfinding Stasiun', rpCost: 7, cashCost: 380_000_000, art: 'concourse' },
+    ],
+  },
+  {
+    id: 'rd_double_track_planning', tier: 2, row: 1, branch: 'infrastructure',
+    title: 'Kapasitas Jalur Ganda', eraLabel: 'Peningkatan Lintas',
+    shortDesc: 'Standar konstruksi petak mengurangi biaya upgrade jalur ganda sebesar 15%. Upgrade tetap dilakukan per petak.',
+    prereqIds: ['rd_track_survey'], rpCost: 38, cashCost: 2_300_000_000,
+    projectDiscount: { project: 'double_track', percent: 15 },
+    components: [
+      { id: 'cmp_parallel_ballast', code: 'REL-2', name: 'Formasi Rel Paralel & Balas', rpCost: 8, cashCost: 520_000_000, art: 'double-track' },
+      { id: 'cmp_track_crossover', code: 'WESEL', name: 'Wesel Penghubung Jalur', rpCost: 7, cashCost: 460_000_000, art: 'turnout' },
+    ],
+  },
+  {
+    id: 'rd_signalling_interlocking', tier: 2, row: 2, branch: 'infrastructure',
+    title: 'Persinyalan & Interlocking', eraLabel: 'Kontrol Lintas',
+    shortDesc: 'Standar blok dan panel kendali menjadi prasyarat untuk stasiun transit dan elektrifikasi.',
+    prereqIds: ['rd_track_survey'], rpCost: 42, cashCost: 2_650_000_000,
+    bonusLabel: 'Prasyarat transit & elektrifikasi',
+    components: [
+      { id: 'cmp_section_signal', code: 'BLOK', name: 'Sinyal Blok & Deteksi Petak', rpCost: 9, cashCost: 600_000_000, art: 'signal' },
+      { id: 'cmp_interlocking_panel', code: 'KENDALI', name: 'Panel Interlocking', rpCost: 8, cashCost: 580_000_000, art: 'dispatch' },
+    ],
+  },
+  {
+    id: 'rd_interchange_operations', tier: 3, row: 0, branch: 'infrastructure',
+    title: 'Stasiun Transit & Integrasi Trayek', eraLabel: 'Jaringan Komuter',
+    shortDesc: 'Rencana transfer peron dan koneksi trayek memenuhi syarat sisi penumpang untuk membuka Lingkar Jabodetabek.',
+    prereqIds: ['rd_platform_standard', 'rd_signalling_interlocking'], rpCost: 54, cashCost: 3_400_000_000,
+    bonusLabel: 'Prasyarat Commuter & LAA',
+    components: [
+      { id: 'cmp_transfer_bridge', code: 'TRANSIT', name: 'Jembatan Transfer Antarperon', rpCost: 10, cashCost: 820_000_000, art: 'concourse' },
+      { id: 'cmp_interchange_plan', code: 'TRAYEK', name: 'Rencana Integrasi Trayek', rpCost: 9, cashCost: 650_000_000, art: 'interchange' },
+    ],
+  },
+  {
+    id: 'rd_catenary_engineering', tier: 3, row: 1, branch: 'infrastructure',
+    title: 'Engineering Listrik Aliran Atas', eraLabel: 'Elektrifikasi',
+    shortDesc: 'Desain portal LAA dan perlindungan suplai menjadi prasyarat kelistrikan Lingkar Jabodetabek.',
+    prereqIds: ['rd_signalling_interlocking'], rpCost: 60, cashCost: 4_000_000_000,
+    bonusLabel: 'Prasyarat Commuter & LAA',
+    components: [
+      { id: 'cmp_catenary_portal', code: 'PORTAL', name: 'Portal LAA & Kawat Kontak', rpCost: 11, cashCost: 960_000_000, art: 'catenary' },
+      { id: 'cmp_traction_protection', code: 'PROTEKSI', name: 'Proteksi Suplai Traksi', rpCost: 10, cashCost: 820_000_000, art: 'traction' },
+    ],
   },
 ];
 
@@ -439,12 +552,46 @@ export const RESEARCH_NODE_MAP: Record<string, ResearchNodeDef> = Object.fromEnt
 );
 
 export const ALL_RESEARCH_NODE_IDS = RESEARCH_TREE_NODES.map((n) => n.id);
+const RESEARCH_ROOTS = ['rd_base_ops', 'rd_infra_foundation'];
 export const ALL_EXPANSION_IDS: CareerExpansionId[] = [
   'passenger',
   'freight',
   'tourism',
   'commuter_electrification',
 ];
+
+export function getResearchTreeGroup(node: ResearchNodeDef): 'rolling_stock' | 'infrastructure' {
+  return node.branch === 'infrastructure' || node.unlocksJabodetabekRing ? 'infrastructure' : 'rolling_stock';
+}
+
+export function getResearchPath(nodeId: string): ResearchNodeDef[] {
+  const visited = new Set<string>();
+  const path: ResearchNodeDef[] = [];
+  const visit = (id: string) => {
+    const node = RESEARCH_NODE_MAP[id];
+    if (!node || visited.has(id)) return;
+    visited.add(id);
+    node.prereqIds.forEach(visit);
+    path.push(node);
+  };
+  visit(nodeId);
+  return path;
+}
+
+const infrastructureDiscounts = RESEARCH_TREE_NODES.flatMap((node) =>
+  node.projectDiscount ? [{ nodeId: node.id, ...node.projectDiscount }] : []
+);
+
+export function getInfrastructureProjectCost(
+  state: GameState | undefined,
+  project: InfrastructureProject,
+  baseCost: number
+): number {
+  const discount = infrastructureDiscounts.find((item) => item.project === project);
+  const researched = discount && (state?.company.gameMode === 'sandbox' ||
+    state?.research?.unlockedNodeIds.includes(discount.nodeId));
+  return researched ? Math.round(baseCost * (100 - discount.percent) / 100) : baseCost;
+}
 
 export function createInitialResearchState(mode: GameMode = 'career'): ResearchState {
   if (mode === 'sandbox') {
@@ -458,26 +605,29 @@ export function createInitialResearchState(mode: GameMode = 'career'): ResearchS
   return {
     researchPoints: 15, // Small seed science grant to introduce R&D
     lifetimeResearchPoints: 15,
-    unlockedNodeIds: ['rd_base_ops'],
+    unlockedNodeIds: [...RESEARCH_ROOTS],
     unlockedExpansions: ['passenger'],
   };
 }
 
 export function getResearchState(state?: GameState | null): ResearchState {
   if (!state) return createInitialResearchState('career');
-  if (state.company.gameMode === 'sandbox') {
-    return state.research ?? createInitialResearchState('sandbox');
-  }
-  if (!state.research) {
+  const sandbox = state.company.gameMode === 'sandbox';
+  const research = state.research;
+  if (!research) {
+    if (sandbox) return createInitialResearchState('sandbox');
     // Legacy save before R&D existed: keep existing unlocked gear working seamlessly
     return {
       researchPoints: 60,
       lifetimeResearchPoints: 60,
-      unlockedNodeIds: [...ALL_RESEARCH_NODE_IDS],
+      unlockedNodeIds: [...RESEARCH_ROOTS, ...RESEARCH_TREE_NODES.filter((node) => node.branch !== 'infrastructure' && node.id !== 'rd_base_ops').map((node) => node.id)],
       unlockedExpansions: [...ALL_EXPANSION_IDS],
     };
   }
-  return state.research;
+  const requiredNodes = sandbox ? ALL_RESEARCH_NODE_IDS : RESEARCH_ROOTS;
+  const missingNodes = requiredNodes.filter((id) => !research.unlockedNodeIds.includes(id));
+  if (!missingNodes.length) return research;
+  return { ...research, unlockedNodeIds: [...research.unlockedNodeIds, ...missingNodes] };
 }
 
 export function isCareerResearchEnforced(state?: GameState | null): boolean {

@@ -4,8 +4,9 @@ import {
   ChevronLeft,
   Fuel,
   Lock,
+  Moon,
   Search,
-  Sparkles,
+  Sun,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
@@ -22,9 +23,9 @@ import {
   evaluateTrainMaintenance,
   findShortestUnlockedPath,
   formatSimClock,
+  getConnectionOpportunity,
   getSegmentEffectiveSpeedLimit,
 } from '../sim/engine';
-import { POST_TUTORIAL_PRO_HUB_SCENE_ID } from '../sim/tutorialDialogue';
 import type { GameState } from '../sim/types';
 import { useGameStore, type PhoneAppId } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -232,93 +233,95 @@ function OneUiAppGlyph({ id }: { id: PhoneAppId | 'guide' }) {
 export function PhoneHomeScreen({
   game,
   hasUrgentChat,
+  urgentChatLabel,
+  page,
+  onChangePage,
   onOpenApp,
   onOpenGuide,
+  onResumeChat,
 }: {
   game: GameState;
   hasUrgentChat: boolean;
   urgentChatLabel?: string;
+  page: number;
+  onChangePage: (page: number) => void;
   onOpenApp: (app: PhoneAppId) => void;
-  onOpenGuide?: () => void;
+  onOpenGuide: () => void;
+  onResumeChat: () => void;
   onMinimize?: () => void;
 }) {
-  const openPostTutorialDialogue = useGameStore((s) => s.openPostTutorialDialogue);
-
   const trains = Object.values(game.trainsets);
   const alertTrains = trains.filter(
     (t) => t.status === 'breakdown' || t.status === 'waiting_fuel'
   ).length;
+  const hasBreakdown = trains.some((train) => train.status === 'breakdown');
   const activeTsrs = (game.speedRestrictions ?? []).filter(
     (r) => r.expiresAtSimSec > game.simTimeSec
   );
   const dayInfo = getSimDayOfWeekInfo(game.simTimeSec);
   const clock = formatSimClock(game.simTimeSec);
-  const greetingLabel =
-    clock.hour < 11
-      ? 'Morning brief'
-      : clock.hour < 15
-        ? 'Midday brief'
-        : clock.hour < 19
-          ? 'Evening brief'
-          : 'Night brief';
-
-  const triggerGuide = () => {
-    if (onOpenGuide) {
-      onOpenGuide();
-    } else {
-      openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
-    }
-  };
+  const isNight = clock.hour >= 19 || clock.hour < 6;
+  const connection = !hasUrgentChat && !alertTrains ? getConnectionOpportunity(game) : null;
 
   // Dedicated phone-native utility apps ONLY (zero overlap with main bottom navbar!)
   const apps: Array<{
     id: PhoneAppId;
+    page: number;
     label: string;
     badge?: string;
     badgeTone?: 'danger' | 'warn';
   }> = [
     {
       id: 'chat',
+      page: 0,
       label: 'SepurChat',
       badge: hasUrgentChat ? '1' : undefined,
       badgeTone: 'danger',
     },
     {
       id: 'travelin',
+      page: 0,
       label: 'Travelin!',
     },
     {
       id: 'stations',
+      page: 1,
       label: 'StasiunDB',
     },
     {
       id: 'radar',
+      page: 0,
       label: 'Radar KA',
       badge: alertTrains > 0 ? String(alertTrains) : undefined,
       badgeTone: 'danger',
     },
     {
       id: 'taspat',
+      page: 1,
       label: 'TASPAT',
       badge: activeTsrs.length > 0 ? String(activeTsrs.length) : undefined,
       badgeTone: 'warn',
     },
     {
       id: 'demand',
+      page: 1,
       label: 'Demand',
     },
     {
       id: 'calc',
+      page: 1,
       label: 'Kalkulator',
     },
+    { id: 'guide', page: 0, label: 'Panduan' },
   ];
 
   return (
     <div className="phone-home-view">
-      {/* Samsung One UI 7/8 Top Widget Pair (Clock + Now Brief — Zero Game Stats) */}
       <div className="oneui-widget-row">
-        <div className="oneui-clock-card">
-          <span className="oneui-clock-sun" aria-hidden="true" />
+        <div className={`oneui-clock-card${isNight ? ' night' : ''}`}>
+          <span className="phone-clock-icon" aria-hidden="true">
+            {isNight ? <Moon size={17} /> : <Sun size={17} />}
+          </span>
           <strong className="mono">{clock.hhmm}</strong>
           <span>{dayInfo.dayLabel}</span>
           <small>Hari {clock.day} · WIB</small>
@@ -328,30 +331,39 @@ export function PhoneHomeScreen({
           <button
             type="button"
             className="oneui-brief-pill warm"
-            onClick={() => onOpenApp('chat')}
+            onClick={hasUrgentChat && !hasBreakdown ? onResumeChat : onOpenGuide}
           >
-            <small className="mono">{clock.hhmm}</small>
-            <strong>{greetingLabel}</strong>
+            <small>{hasBreakdown ? 'Operasi' : hasUrgentChat ? 'SepurChat' : 'Briefing'}</small>
+            <strong>
+              {hasBreakdown ? 'Buka Penanganan KA' : hasUrgentChat ? urgentChatLabel || 'Buka Pesan Aktif' :
+                connection ? 'Sambungan 12 Menit' : 'Panduan Operasi'}
+            </strong>
           </button>
           <button
             type="button"
             className="oneui-brief-pill glass"
-            onClick={triggerGuide}
+            onClick={() => onOpenApp(alertTrains ? 'radar' : activeTsrs.length ? 'taspat' : 'stations')}
           >
-            <Sparkles size={12} />
-            <strong>{hasUrgentChat ? 'Pesan Baru' : 'Panduan'}</strong>
+            <strong>{alertTrains ? `${alertTrains} KA perlu dicek` : activeTsrs.length ? `${activeTsrs.length} TASPAT aktif` : 'Cari Stasiun'}</strong>
           </button>
         </div>
       </div>
 
-      {/* Samsung One UI Distinct Squircle App Grid — Icon + Name ONLY */}
-      <div className="phone-app-grid" role="navigation" aria-label="Menu Utama Ponsel">
-        {apps.map((app) => (
+      <div className="phone-home-pages" role="group" aria-label="Halaman Ponsel">
+        {['Utama', 'Peralatan'].map((label, index) => (
+          <button key={label} type="button" aria-pressed={page === index} onClick={() => onChangePage(index)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div key={page} className="phone-app-grid" role="navigation" aria-label={page === 0 ? 'Menu Utama Ponsel' : 'Peralatan Ponsel'}>
+        {apps.filter((app) => app.page === page).map((app) => (
           <button
             key={app.id}
             type="button"
             className="phone-app-tile"
-            onClick={() => onOpenApp(app.id)}
+            onClick={app.id === 'guide' ? onOpenGuide : () => onOpenApp(app.id)}
           >
             <span className="phone-app-icon custom-svg">
               <OneUiAppGlyph id={app.id} />
@@ -364,65 +376,6 @@ export function PhoneHomeScreen({
             <strong>{app.label}</strong>
           </button>
         ))}
-      </div>
-
-      {/* One UI Floating Pill Search Bar */}
-      <button
-        type="button"
-        className="oneui-search-pill"
-        onClick={() => onOpenApp('stations')}
-      >
-        <Search size={13} />
-        <span>Cari</span>
-      </button>
-
-      {/* Samsung One UI 4-Icon Bottom Dock (Phone-Native Only, Zero Navbar Overlap) */}
-      <div className="phone-home-dock">
-        <button
-          type="button"
-          className="phone-dock-icon-btn"
-          aria-label="SepurChat"
-          title="SepurChat"
-          onClick={() => onOpenApp('chat')}
-        >
-          <span className="phone-dock-squircle custom-svg">
-            <OneUiAppGlyph id="chat" />
-            {hasUrgentChat && <span className="phone-app-badge danger">1</span>}
-          </span>
-        </button>
-        <button
-          type="button"
-          className="phone-dock-icon-btn"
-          aria-label="Travelin!"
-          title="Travelin! — Jadwal & Harga Tiket KA"
-          onClick={() => onOpenApp('travelin')}
-        >
-          <span className="phone-dock-squircle custom-svg">
-            <OneUiAppGlyph id="travelin" />
-          </span>
-        </button>
-        <button
-          type="button"
-          className="phone-dock-icon-btn"
-          aria-label="Radar KA"
-          title="Radar KA"
-          onClick={() => onOpenApp('radar')}
-        >
-          <span className="phone-dock-squircle custom-svg">
-            <OneUiAppGlyph id="radar" />
-          </span>
-        </button>
-        <button
-          type="button"
-          className="phone-dock-icon-btn"
-          aria-label="Panduan"
-          title="Panduan"
-          onClick={triggerGuide}
-        >
-          <span className="phone-dock-squircle custom-svg">
-            <OneUiAppGlyph id="guide" />
-          </span>
-        </button>
       </div>
     </div>
   );

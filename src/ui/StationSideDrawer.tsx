@@ -288,7 +288,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
 
   const platformCount = getStationPlatformCount(station);
   const maxPlatformCount = getStationMaxPlatformCount(station);
-  const platformUpgradeCost = getStationPlatformUpgradeCost(station);
+  const platformUpgradeCost = getStationPlatformUpgradeCost(station, game);
   const platformOcc = getStationPlatformOccupancy(game.trainsets, station.id);
   const supportsDepot = stationSupportsDepotStabling(station);
   const depotTrains = Object.values(game.trainsets).filter(

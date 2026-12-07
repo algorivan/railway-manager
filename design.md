@@ -24,13 +24,14 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
 
 ## 3. Pohon Riset R&D Full-Page, Floating Hover/Click & Komponen Riset
 - **Kanvas Pohon Riset Penuh (Anti-Cropped)**:
-  - Pohon riset menggunakan ruang penuh satu halaman dengan **auto-fit scale responsif** serta kontrol zoom/pan (`-` / `Fit` / `+`) agar seluruh Tier (`Tier 0` s.d. `Tier 5`) dan seluruh jalur cabang tampil utuh tanpa terpotong.
+  - Gunakan tab **Sarana**, **Prasarana**, dan **Career Expansion**. Kontrol ukuran `−` / `Fit` / `+` tetap terlihat saat pemain menggulir pohon. Pertahankan ukuran minimum yang terbaca dan gunakan scroll jika kanvas melebihi layar.
 - **Node Ringkas & Detail Mengambang (Hover + Click)**:
   - Node pada pohon riset hanya menampilkan identitas ringkas: label era/tier, judul pendek, status kunci/aktif, progres komponen (`X/Y`), dan biaya inti.
-  - **Mouse Hover** pada node memunculkan **kartu detail floating** cerdas (menyesuaikan posisi tepi layar agar tidak terpotong) berisi deskripsi, prasyarat, daftar komponen, dan pratinjau sarana (`RealTrainUnitSvg`).
-  - **Klik** pada node akan **menyematkan (pin)** kartu detail floating tersebut agar pemain dapat memenuhi komponen dan menekan tombol buka riset secara langsung.
+  - Hover membuka kartu detail di sisi node yang punya ruang. Kartu tetap terbuka saat pointer berpindah dari node ke detail, lalu tertutup setelah pointer meninggalkan keduanya. Klik atau tap untuk pin. Tutup dengan tombol tutup atau Esc.
+  - Pada layar sempit, kartu mengikuti bawah viewport. Header, biaya, dan tombol buka riset tetap terlihat. Komponen dan prasyarat dapat digulir di badan kartu.
 - **Sistem Komponen Prasyarat Riset**:
   - Setiap tahap riset (Tier 1+) memiliki daftar **item komponen rekayasa** yang wajib dipenuhi satu per satu (mis. *Desain Kabin Aerodinamis*, *Bogie Kecepatan Tinggi*, *Bodi Stainless Steel*, *Jaringan LAA 1500V DC*) sebelum tombol **Buka Riset** aktif.
+  - Gunakan ilustrasi komponen isometrik dari atlas Sarana / Prasarana. Simpan nama dan biaya sebagai teks UI. Career Expansion menunjukkan urutan prasyarat, perkiraan biaya tersisa, dan tombol menuju riset berikutnya.
 
 ---
 
@@ -50,6 +51,13 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
 - **Toolbar Armada (`FleetPanel`)**:
   - Search box (lebar dipersempit, `flex: 0 1 185px`), chip filter status, dan tombol khusus **`+ Rakit`** (aksen biru `var(--cobalt)`) berada sejajar dalam **satu container simetris**.
   - `Rakit` bukan tab datar generik, melainkan CTA biru primer di sisi kanan toolbar.
+- **Kartu Trainset Armada (Collapsed vs Extended)**:
+  - Saat *collapsed*, kartu trainset hanya menampilkan **nama trainset** + **posisi saat ini** (`Depo` / `Balai Yasa` / `Peron` / `Lintas`), beserta 2 tombol aksi kanan: **`Tugaskan Relasi`** dan **`Detail`**.
+  - **`Tugaskan Relasi`** membuka daftar pilihan relasi aktif, opsi **`+ Relasi Baru`**, serta opsi manual **`Parkir di Depo`** dan **`Parkir di Balai Yasa`** untuk perawatan.
+  - **`Detail`** membuka ringkasan teknis & **Status Maintenance** visual (angka menonjol sisa `km`/`jam` + cincin persentase berwarna sesuai urgensi + selector tier perawatan 1-klik).
+- **Menu Rute (`RoutePanel`) Split Relasi & Perancang 3-Placeholder**:
+  - Tab **Tarif** & **Jadwal** disatukan menjadi tab **Relasi** (`50%` kiri daftar relasi ringkas: nama, kode stasiun, trainset, penumpang, laba/rugi · `50%` kanan detail sub-tab `Jadwal GAPEKA` & `Tarif Relasi`), tanpa deskripsi BEP atau pesaing.
+  - Halaman **`Tambah Relasi`** memakai layout 3-placeholder: kiri atas **Rancang Skema Relasi**, kanan atas **Supply & Demand** beserta tabel stasiun utama, dan bawah penuh **Preview Lintasan** (`RoutePreviewMap`) dinamis mengikuti Asal, Tujuan, dan Via.
 
 ---
 

@@ -48,6 +48,9 @@ import {
   getCorridorBundleForSegment,
   getInterCityCorridorBundles,
   getTempoMultiplier,
+  decideConnectionAction,
+  type ConnectionOpportunity,
+  parkTrainsetForMaintenanceAction,
   payAccidentCompensationAction,
   relocateRescueUnitAction,
   renameRouteAction,
@@ -114,6 +117,7 @@ import type {
   FloatingMapEvent,
   GameState,
   LiveryStyle,
+  MaintenanceFacility,
   MaintenanceKind,
   OfflineCatchupReport,
   RouteFares,
@@ -145,6 +149,7 @@ export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
 
 export type PhoneAppId =
   | 'home'
+  | 'guide'
   | 'chat'
   | 'travelin'
   | 'stations'
@@ -187,6 +192,8 @@ interface GameStore {
   selectedSegmentId: string | null;
   routeDraftFromId: string | null;
   routeDraftIdleTrainId: string | null;
+  routeDraftAssignTrainId: string | null;
+  fleetAssignmentTarget: { trainId: string; routeId: string } | null;
   routeInitialTab: RoutePanelTab | null;
   followTrainId: string | null;
   cameraMode: CameraMode;
@@ -248,6 +255,9 @@ interface GameStore {
   setSelectedStationId: (id: string | null) => void;
   openRouteBuilderFromStation: (stationId: string, idleTrainId?: string | null) => void;
   openNewRouteBuilder: (idleTrainId?: string | null) => void;
+  openRouteBuilderForAssignment: (trainId: string) => void;
+  openFleetForRouteAssignment: (trainId: string, routeId: string) => void;
+  clearFleetAssignmentTarget: () => void;
   openCorridorsPanel: () => void;
   openRoutePanelTab: (tab: RoutePanelTab) => void;
   clearRouteDraftFromId: () => void;
@@ -343,6 +353,7 @@ interface GameStore {
   swapTrainsetLocoFromInventory: (trainsetId: string, newLocoSpecId: string) => void;
   disbandTrainsetToInventory: (trainsetId: string) => void;
   buyRollingStockToInventory: (kind: 'loco' | 'carriage', specId: string) => void;
+  parkTrainsetForMaintenance: (trainId: string, facility: MaintenanceFacility) => void;
   sendToMaintenance: (
     trainsetId: string,
     transitionMode?: 'auto' | 'manual',
@@ -359,6 +370,7 @@ interface GameStore {
   buyRescueUnit: (depotStationId: string) => void;
   relocateRescueUnit: (rescueUnitId: string, targetDepotStationId: string) => void;
   dispatchRescueUnit: (trainsetId: string, preferredRescueUnitId?: string) => void;
+  decideConnection: (opportunity: ConnectionOpportunity, decision: 'hold' | 'keep') => boolean;
   updateFinancialPolicy: (patch: Partial<FinancialPolicySettings>) => void;
   resolveStationBlbPassengers: (
     trainsetId: string,
@@ -600,6 +612,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectedSegmentId: null,
   routeDraftFromId: null,
   routeDraftIdleTrainId: null,
+  routeDraftAssignTrainId: null,
+  fleetAssignmentTarget: null,
   routeInitialTab: null,
   guidebookTopic: 'maintenance',
   fleetInitialTab: null,
@@ -890,7 +904,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   setActivePanel: (panel) => {
     sfx.click();
-    set({ activePanel: panel, ...(panel !== 'routes' ? { routeInitialTab: null } : {}) });
+    set({
+      activePanel: panel,
+      ...(panel !== 'routes' ? { routeInitialTab: null, routeDraftAssignTrainId: null } : {}),
+      ...(panel !== 'fleet' ? { fleetAssignmentTarget: null } : {}),
+    });
   },
   openGuidebook: (topic) => {
     set((s) => ({
@@ -952,6 +970,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedSegmentId: null,
       routeDraftFromId: stationId,
       routeDraftIdleTrainId: idleTrainId,
+      routeDraftAssignTrainId: null,
       routeInitialTab: 'new',
       activePanel: 'routes',
     });
@@ -963,10 +982,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedSegmentId: null,
       routeDraftFromId: '__NEW__',
       routeDraftIdleTrainId: idleTrainId,
+      routeDraftAssignTrainId: null,
       routeInitialTab: 'new',
       activePanel: 'routes',
     });
   },
+  openRouteBuilderForAssignment: (trainId) => {
+    get().openNewRouteBuilder();
+    set({ routeDraftAssignTrainId: trainId });
+  },
+  openFleetForRouteAssignment: (trainId, routeId) => {
+    set({ activePanel: 'fleet', fleetInitialTab: 'list', fleetAssignmentTarget: { trainId, routeId } });
+  },
+  clearFleetAssignmentTarget: () => set({ fleetAssignmentTarget: null }),
   openCorridorsPanel: () => {
     sfx.click();
     set({
@@ -974,6 +1002,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedSegmentId: null,
       routeDraftFromId: null,
       routeDraftIdleTrainId: null,
+      routeDraftAssignTrainId: null,
       routeInitialTab: 'network',
       activePanel: 'routes',
     });
@@ -985,11 +1014,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedSegmentId: null,
       routeDraftFromId: null,
       routeDraftIdleTrainId: null,
+      routeDraftAssignTrainId: null,
       routeInitialTab: tab,
       activePanel: 'routes',
     });
   },
-  clearRouteDraftFromId: () => set({ routeDraftFromId: null, routeDraftIdleTrainId: null }),
+  clearRouteDraftFromId: () => set({ routeDraftFromId: null, routeDraftIdleTrainId: null, routeDraftAssignTrainId: null }),
   clearRouteInitialTab: () => set({ routeInitialTab: null }),
   setSelectedSegmentId: (id) =>
     set({
@@ -1574,6 +1604,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ game: next });
     }
   },
+  parkTrainsetForMaintenance: (trainId, facility) => {
+    const { game } = get();
+    if (!game) return;
+    const next = parkTrainsetForMaintenanceAction(game, trainId, facility);
+    if (next === game) return;
+    persistIfNeeded(next, true);
+    set({ game: next });
+    const train = next.trainsets[trainId];
+    get().pushToast({
+      title: train.pendingTransition ? 'Parkir Dijadwalkan' : 'Trainset Sudah Parkir',
+      message: train.pendingTransition?.summary ?? `${train.name} siap untuk Maintenance manual.`,
+      tone: 'info',
+    });
+  },
   sendToMaintenance: (trainsetId, transitionMode = 'auto', manualStopStationId, explicitKind) => {
     const { game } = get();
     if (!game) return;
@@ -1805,6 +1849,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.click();
     set({ phoneApp: app });
   },
+  decideConnection: (opportunity, decision) => {
+    const { game } = get();
+    if (!game) return false;
+    const next = decideConnectionAction(game, opportunity, decision);
+    if (next === game) return false;
+    persistIfNeeded(next, true);
+    set({ game: next });
+    return true;
+  },
   openPhoneApp: (app) => {
     sfx.click();
     set({
@@ -1866,7 +1919,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   resolveScenarioChoice: (scenarioId, outcomeSceneId, openPanel = null, routeTab = null) => {
     const { game } = get();
-    if (!game) return;
+    if (!game || game.activeScenarioId !== scenarioId) return;
     get().flashActionLoading('Menerapkan keputusan direksi...', 340);
     const next = resolveScenarioChoiceAction(game, scenarioId, outcomeSceneId);
     sfx.coin();

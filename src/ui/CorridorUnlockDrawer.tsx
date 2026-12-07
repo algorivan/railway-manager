@@ -15,6 +15,7 @@ import {
 import { sfx } from '../audio/sfx';
 import {
   evaluateSegmentUnlock,
+  getDoubleTrackUpgradeCost,
   getCorridorBundleForSegment,
   getSegmentEffectiveSpeedLimit,
 } from '../sim/engine';
@@ -333,7 +334,7 @@ export function CorridorUnlockDrawer() {
             <div className="cud-upgrade-box">
               <div className="cud-upgrade-head">
                 <strong>Upgrade ke Jalur Ganda (Double Track)</strong>
-                <span className="mono">{formatRupiahCompact(nextUpgradeSeg.doubleTrackCost)}</span>
+                <span className="mono">{formatRupiahCompact(getDoubleTrackUpgradeCost(game, nextUpgradeSeg))}</span>
               </div>
               <p>
                 Petak <strong>{nextUpgradeSeg.name}</strong> · bebas antrean silang &amp; +10 km/j.
@@ -341,13 +342,13 @@ export function CorridorUnlockDrawer() {
               <button
                 type="button"
                 className="game-btn success"
-                disabled={game.cash < nextUpgradeSeg.doubleTrackCost}
+                disabled={game.cash < getDoubleTrackUpgradeCost(game, nextUpgradeSeg)}
                 onClick={() => upgradeSegmentDoubleTrack(nextUpgradeSeg.id)}
               >
                 <TrendingUp size={14} />
-                {game.cash < nextUpgradeSeg.doubleTrackCost
-                  ? `Kas Kurang (${formatRupiahCompact(nextUpgradeSeg.doubleTrackCost)})`
-                  : `Upgrade Jalur Ganda (${formatRupiahCompact(nextUpgradeSeg.doubleTrackCost)})`}
+                {game.cash < getDoubleTrackUpgradeCost(game, nextUpgradeSeg)
+                  ? `Kas Kurang (${formatRupiahCompact(getDoubleTrackUpgradeCost(game, nextUpgradeSeg))})`
+                  : `Upgrade Jalur Ganda (${formatRupiahCompact(getDoubleTrackUpgradeCost(game, nextUpgradeSeg))})`}
               </button>
             </div>
           ) : (

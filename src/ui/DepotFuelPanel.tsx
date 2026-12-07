@@ -22,6 +22,7 @@ import {
   getBalaiYasaUpgradeCost,
   getDepotInventory,
   getDepotInventoryCount,
+  getDepotWorkshopUpgradeCost,
   getEligibleRescueDepotStations,
   getMaintenanceTierSpec,
 } from '../sim/engine';
@@ -124,7 +125,7 @@ export function DepotFuelPanel() {
         : { label: 'NORMAL', color: 'var(--cobalt)' };
 
   const tankUpgradeCost = fuel.tankLevel * 650_000_000;
-  const slotUpgradeCost = fuel.serviceSlotLevel * 850_000_000;
+  const slotUpgradeCost = getDepotWorkshopUpgradeCost(game);
   const balaiYasaSlots = getBalaiYasaSlots(game);
   const balaiYasaLevel = getBalaiYasaSlotLevel(game);
   const balaiYasaUpgradeCost = getBalaiYasaUpgradeCost(game);
@@ -275,7 +276,7 @@ export function DepotFuelPanel() {
               className={`tab-btn ${tab === 'maintenance' ? 'active' : ''}`}
               onClick={() => setTab('maintenance')}
             >
-              Perawatan
+              Maintenance
             </button>
             <button
               type="button"
@@ -1052,7 +1053,7 @@ export function DepotFuelPanel() {
                     const totalPlatforms = getStationPlatformCount(activeDepot);
                     const maxPlatforms = getStationMaxPlatformCount(activeDepot);
                     const platformOcc = getStationPlatformOccupancy(game.trainsets, activeDepot.id);
-                    const platformUpgradeCost = getStationPlatformUpgradeCost(activeDepot);
+                    const platformUpgradeCost = getStationPlatformUpgradeCost(activeDepot, game);
                     const stabledHere = trains.filter(
                       (t) =>
                         t.lastStationId === activeDepot.id &&
@@ -1233,7 +1234,7 @@ export function DepotFuelPanel() {
                               </span>
                               {repairsHere.map((j) => (
                                 <div key={j.id} className="mono" style={{ fontSize: 10, color: 'var(--ink)' }}>
-                                  • {LOCO_CATALOG[j.locoSpecId]?.code ?? j.locoSpecId} — sisa{' '}
+                                  • {LOCO_CATALOG[j.locoSpecId]?.code ?? j.locoSpecId} / sisa{' '}
                                   {Math.max(1, Math.ceil(j.remainingSimSec / 60))} mnt
                                 </div>
                               ))}
@@ -1440,7 +1441,7 @@ export function DepotFuelPanel() {
                               ) : (
                                 paHere.map((tr) => (
                                   <div key={tr.id} className="mono" style={{ fontSize: 10.5, color: '#b45309' }}>
-                                    • {tr.name} — sisa {Math.max(1, Math.ceil(tr.timerSimSec / 3600))}j sim
+                                    • {tr.name} / sisa {Math.max(1, Math.ceil(tr.timerSimSec / 3600))}j sim
                                   </div>
                                 ))
                               )}
@@ -1559,7 +1560,7 @@ export function DepotFuelPanel() {
                               </div>
                               <div style={{ flex: 1 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                  <strong style={{ fontSize: 11.5 }}>{spec.code} — {spec.name}</strong>
+                                  <strong style={{ fontSize: 11.5 }}>{spec.code} / {spec.name}</strong>
                                   <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
                                     ×{qty}
                                   </span>

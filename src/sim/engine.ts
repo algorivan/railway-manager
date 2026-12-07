@@ -46,6 +46,7 @@ import {
   createInitialBalaiYasaMap,
   ensureBalaiYasaMap,
   findAvailablePlatformTrack,
+  getBalaiYasaAtStation,
   getStationMaxPlatformCount,
   getStationPlatformCount,
   getStationPlatformOccupancy,
@@ -80,6 +81,7 @@ import {
   canFulfillResearchComponent,
   canUnlockResearchNode,
   createInitialResearchState,
+  getInfrastructureProjectCost,
   getResearchState,
   isCarriageUnlockedByResearch,
   isExpansionUnlocked,
@@ -100,6 +102,7 @@ import type {
   GameState,
   LiveryStyle,
   LocoRepairJob,
+  MaintenanceFacility,
   MaintenanceKind,
   NewsLogItem,
   OfflineCatchupReport,
@@ -3369,7 +3372,8 @@ function circularMinuteDelta(targetMin: number, referenceMin: number): number {
  */
 export function computeStationTimetable(
   state: GameState,
-  stationId: string
+  stationId: string,
+  { liveOnly = false }: { liveOnly?: boolean } = {},
 ): {
   liveEvents: StationLiveTrainEvent[];
   scheduledEvents: StationScheduledEvent[];
@@ -3510,6 +3514,7 @@ export function computeStationTimetable(
   }
 
   liveEvents.sort((a, b) => a.inMin - b.inMin);
+  if (liveOnly) return { liveEvents, scheduledEvents: [], currentDepartures: [] };
 
   const liveByTrainId = new Map<string, StationLiveTrainEvent>();
   for (const ev of liveEvents) {
@@ -3817,6 +3822,93 @@ export function computeStationTimetable(
     .sort((a, b) => departureHorizonOffset(a) - departureHorizonOffset(b));
 
   return { liveEvents, scheduledEvents, currentDepartures };
+}
+
+export interface ConnectionOpportunity {
+  stationId: string;
+  inbound: StationLiveTrainEvent;
+  outbound: StationLiveTrainEvent;
+  holdMinutes: number;
+}
+
+export function getConnectionOpportunity(state: GameState): ConnectionOpportunity | null {
+  if (state.tutorialStep !== 'done' || Object.keys(state.routes).length < 2) return null;
+
+  const stations = new Set(
+    Object.values(state.trainsets)
+      .filter((train) => train.status === 'waiting_schedule' && !train.pendingTransition &&
+        train.timerSimSec > 0 && train.timerSimSec <= 12 * 60)
+      .map((train) => train.lastStationId)
+  );
+
+  for (const stationId of stations) {
+    const { liveEvents } = computeStationTimetable(state, stationId, { liveOnly: true });
+    for (const outbound of liveEvents) {
+      const train = state.trainsets[outbound.trainsetId];
+      const priorDecision = train.connectionDecision;
+      if (outbound.kind !== 'departing' || outbound.status !== 'waiting_schedule' ||
+          !state.routes[outbound.routeId]?.active || train.pendingTransition ||
+          (priorDecision && priorDecision.routeId === train.routeId &&
+            priorDecision.slotId === train.assignedSlotId && priorDecision.untilSimSec > state.simTimeSec) ||
+          outbound.inMin < 1 || outbound.inMin > 12) continue;
+
+      for (const inbound of liveEvents) {
+        const holdMinutes = inbound.inMin + 2 - outbound.inMin;
+        if (inbound.kind !== 'arriving' || inbound.status !== 'running' || !inbound.isStop ||
+            !state.routes[inbound.routeId]?.active ||
+            inbound.routeId === outbound.routeId || inbound.originCode === outbound.destCode ||
+            holdMinutes < 1 || holdMinutes + Math.max(0, train.delayMin ?? 0) > 12) continue;
+
+        return { stationId, inbound, outbound, holdMinutes };
+      }
+    }
+  }
+
+  return null;
+}
+
+export function decideConnectionAction(
+  state: GameState,
+  expected: ConnectionOpportunity,
+  decision: 'hold' | 'keep'
+): GameState {
+  const opportunity = getConnectionOpportunity(state);
+  if (!opportunity || opportunity.stationId !== expected.stationId ||
+      opportunity.inbound.trainsetId !== expected.inbound.trainsetId ||
+      opportunity.inbound.routeId !== expected.inbound.routeId ||
+      opportunity.outbound.trainsetId !== expected.outbound.trainsetId ||
+      opportunity.outbound.routeId !== expected.outbound.routeId ||
+      opportunity.outbound.direction !== expected.outbound.direction ||
+      opportunity.outbound.tripNo !== expected.outbound.tripNo ||
+      (decision === 'hold' && opportunity.holdMinutes > expected.holdMinutes)) return state;
+
+  const { outbound, stationId, holdMinutes } = opportunity;
+  const train = state.trainsets[outbound.trainsetId];
+  const addedMinutes = decision === 'hold' ? holdMinutes : 0;
+  const timerSimSec = train.timerSimSec + addedMinutes * 60;
+  const untilSimSec = state.simTimeSec + timerSimSec;
+  return {
+    ...state,
+    trainsets: {
+      ...state.trainsets,
+      [train.id]: {
+        ...train,
+        timerSimSec,
+        connectionDecision: { routeId: outbound.routeId, slotId: train.assignedSlotId, untilSimSec },
+        ...(addedMinutes > 0 ? {
+          claimedDepartureSimSec: untilSimSec,
+          delayMin: (train.delayMin ?? 0) + addedMinutes,
+        } : {}),
+      },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      addedMinutes > 0 ? `${outbound.trainName} ditahan ${holdMinutes} menit` : `Slot ${outbound.trainName} dipertahankan`,
+      `Sambungan 12 Menit / ${state.stations[stationId]?.name ?? stationId}`,
+      addedMinutes > 0 ? 'warn' : 'info'
+    ),
+  };
 }
 
 function addNews(
@@ -4948,10 +5040,10 @@ export function getCorridorBundleForSegment(
 
   const lockedSegs = orderedSegs.filter((s) => !s.unlocked);
   const totalDistanceKm = orderedSegs.reduce((acc, s) => acc + s.distanceKm, 0);
-  const totalUnlockCost =
-    lockedSegs.length > 0
-      ? lockedSegs.reduce((acc, s) => acc + s.unlockCost, 0)
-      : orderedSegs.reduce((acc, s) => acc + s.unlockCost, 0);
+  const costSegments = lockedSegs.length ? lockedSegs : orderedSegs;
+  const totalUnlockCost = getInfrastructureProjectCost(
+    state, 'corridor', costSegments.reduce((acc, segment) => acc + segment.unlockCost, 0)
+  );
 
   const unlockReq = orderedSegs.find((s) => s.unlockReq)?.unlockReq;
   const representativeId = lockedSegs[0]?.id ?? orderedSegs[0].id;
@@ -5010,7 +5102,7 @@ export function evaluateSegmentUnlock(
   const checkStationIds = corridor ? corridor.stationIds : [seg.fromId, seg.toId];
   const isConnected = checkStationIds.some((sid) => Boolean(state.stations[sid]?.unlocked));
   const req = corridor?.unlockReq ?? seg.unlockReq;
-  const unlockCost = corridor ? corridor.totalUnlockCost : seg.unlockCost;
+  const unlockCost = corridor?.totalUnlockCost ?? getInfrastructureProjectCost(state, 'corridor', seg.unlockCost);
   const alreadyUnlocked = corridor ? corridor.unlocked : seg.unlocked;
 
   const items: SegmentUnlockCheckItem[] = [
@@ -5721,6 +5813,7 @@ export function tickSimulation(
     }
 
     if (train.status === 'parked') {
+      if (train.stablingLocation === 'balai_yasa') continue;
       const parkedSt = prevState.stations[train.lastStationId];
       if (stationSupportsDepotStabling(parkedSt)) {
         train.stablingLocation = 'depot';
@@ -6719,6 +6812,15 @@ export function tickSimulation(
           train.signalBlockedSegId = undefined;
 
           if (!targetRoute) {
+            if (pt.parking) {
+              Object.assign(train, parkTrainAtFacility(train, pt.parking));
+              const name = pt.parking.facility === 'balai_yasa'
+                ? getBalaiYasaAtStation(prevState, pt.parking.stationId)?.name ?? 'Balai Yasa'
+                : `Depo ${prevState.stations[pt.parking.stationId]?.name ?? pt.parking.stationId}`;
+              newsLog = addNews(newsLog, nextSimSec, `${train.name} Parkir di ${name}`,
+                'Rangkaian selesai dinas dan siap untuk Maintenance manual.', 'info');
+              continue;
+            }
             train.routeId = null;
             train.assignedRouteIds = [];
             train.assignedSlotId = undefined;
@@ -7643,8 +7745,12 @@ export function upgradeFuelTankAction(state: GameState): GameState {
   };
 }
 
+export function getDepotWorkshopUpgradeCost(state: GameState): number {
+  return getInfrastructureProjectCost(state, 'workshop', state.fuel.serviceSlotLevel * 850_000_000);
+}
+
 export function upgradeServiceSlotsAction(state: GameState): GameState {
-  const cost = state.fuel.serviceSlotLevel * 850_000_000;
+  const cost = getDepotWorkshopUpgradeCost(state);
   if (state.cash < cost || state.fuel.serviceSlotLevel >= 5) return state;
   const nextState: GameState = {
     ...state,
@@ -7704,7 +7810,7 @@ export function setMaintenanceAutoScheduleAction(
 export function upgradeStationPlatformsAction(state: GameState, stationId: string): GameState {
   const st = state.stations[stationId];
   if (!st || !st.unlocked) return state;
-  const cost = getStationPlatformUpgradeCost(st);
+  const cost = getStationPlatformUpgradeCost(st, state);
   if (cost === null || state.cash < cost) return state;
   const nextCount = getStationPlatformCount(st) + 1;
   const maxCount = getStationMaxPlatformCount(st);
@@ -7863,7 +7969,7 @@ export function unlockSegmentAction(state: GameState, segmentId: string): GameSt
   const corridor = evalUnlock.corridor;
   const segIdsToUnlock = corridor ? corridor.segmentIds : [segmentId];
   const stIdsToUnlock = corridor ? corridor.stationIds : [seg.fromId, seg.toId];
-  const unlockCost = corridor ? corridor.totalUnlockCost : seg.unlockCost;
+  const unlockCost = corridor?.totalUnlockCost ?? getInfrastructureProjectCost(state, 'corridor', seg.unlockCost);
   const corridorTitle = corridor ? corridor.title : seg.name;
   const corridorDistKm = corridor ? corridor.totalDistanceKm : seg.distanceKm;
   const smallCount = corridor ? corridor.smallStationIds.length : 0;
@@ -7924,12 +8030,18 @@ export function unlockSegmentAction(state: GameState, segmentId: string): GameSt
   };
 }
 
+export function getDoubleTrackUpgradeCost(state: GameState, segment: TrackSegment): number {
+  return getInfrastructureProjectCost(state, 'double_track', segment.doubleTrackCost);
+}
+
 export function upgradeSegmentDoubleTrackAction(state: GameState, segmentId: string): GameState {
   const seg = state.segments[segmentId];
-  if (!seg || !seg.unlocked || seg.isDoubleTrack || state.cash < seg.doubleTrackCost) return state;
+  if (!seg || !seg.unlocked || seg.isDoubleTrack) return state;
+  const cost = getDoubleTrackUpgradeCost(state, seg);
+  if (state.cash < cost) return state;
   return {
     ...state,
-    cash: state.cash - seg.doubleTrackCost,
+    cash: state.cash - cost,
     reputation: Math.min(100, Number((state.reputation + 1.5).toFixed(1))),
     reputationLog: addReputationEvent(
       state.reputationLog,
@@ -8153,6 +8265,12 @@ export function buyTrainsetAction(
   };
 }
 
+export function getDefaultRouteStops(state: Pick<GameState, 'stations'>, stationIds: string[]): string[] {
+  return stationIds.filter(
+    (id, index) => index === 0 || index === stationIds.length - 1 || Boolean(state.stations[id]?.unlocked)
+  );
+}
+
 export function createRouteAction(
   state: GameState,
   payload: {
@@ -8169,9 +8287,6 @@ export function createRouteAction(
   const idx = Object.keys(state.routes).length + 1;
   const id = `ROUTE_${String(idx).padStart(2, '0')}_${Date.now() % 1000}`;
   const localFares = createDefaultLocalFares(state, path.segmentIds);
-  const defaultUnlockedStops = path.stationIds.filter(
-    (sid, i) => i === 0 || i === path.stationIds.length - 1 || Boolean(state.stations[sid]?.unlocked)
-  );
   const baseRoute: Route = {
     id,
     name:
@@ -8179,7 +8294,7 @@ export function createRouteAction(
       `KA ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`,
     color: ROUTE_COLORS[(idx - 1) % ROUTE_COLORS.length],
     stationIds: path.stationIds,
-    stopStationIds: defaultUnlockedStops,
+    stopStationIds: getDefaultRouteStops(state, path.stationIds),
     segmentIds: path.segmentIds,
     totalDistanceKm: path.distanceKm,
     fares: { ...payload.fares },
@@ -8434,6 +8549,87 @@ export interface AssignSlotSelection {
   direction: 1 | -1;
   tripNo: number;
   departureMin: number;
+}
+
+export function getTrainParkingPlan(state: GameState, train: Trainset, facility: MaintenanceFacility) {
+  if (train.status === 'maintenance' || train.status === 'breakdown' || train.status === 'waiting_fuel') return null;
+  const route = train.routeId ? state.routes[train.routeId] : null;
+  const terminusId = route?.stationIds[train.direction === 1 ? route.stationIds.length - 1 : 0];
+  const isAtTerminus = train.lastStationId === terminusId && train.stablingLocation !== 'on_track' &&
+    (train.status === 'waiting_schedule' || train.status === 'turnaround');
+  const afterStationId = train.status !== 'parked' && !isAtTerminus ? terminusId : undefined;
+  const anchorId = afterStationId ?? train.lastStationId;
+
+  if (facility === 'balai_yasa') {
+    const workshop = resolveNearestUnlockedBalaiYasa(state, anchorId);
+    return { facility, stationId: workshop.stationId, name: workshop.name, afterStationId };
+  }
+
+  const anchor = state.stations[anchorId];
+  let depot = stationSupportsDepotStabling(anchor) ? anchor : undefined;
+  let distance = Infinity;
+  if (!depot) {
+    for (const station of Object.values(state.stations)) {
+      if (!station.unlocked || !stationSupportsDepotStabling(station)) continue;
+      const candidateDistance = anchor ? (station.lat - anchor.lat) ** 2 + (station.lng - anchor.lng) ** 2 : 0;
+      if (candidateDistance < distance) {
+        depot = station;
+        distance = candidateDistance;
+      }
+    }
+  }
+  return depot ? { facility, stationId: depot.id, name: `Depo ${depot.name}`, afterStationId } : null;
+}
+
+function parkTrainAtFacility(train: Trainset, parking: NonNullable<NonNullable<Trainset['pendingTransition']>['parking']>): Trainset {
+  return {
+    ...train,
+    lastStationId: parking.stationId,
+    stablingLocation: parking.facility,
+    routeId: null,
+    assignedRouteIds: [],
+    assignedSlotId: undefined,
+    pinnedSlotIds: [],
+    assignedPlatformTrack: null,
+    claimedDepartureSimSec: undefined,
+    scheduledDepartureMin: undefined,
+    currentSpeedKmh: 0,
+    targetSpeedKmh: 0,
+    motionPhase: 'stopped',
+    pendingTransition: null,
+    status: 'parked',
+    timerSimSec: 0,
+    tripDepartureSimSec: undefined,
+    passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+    passengerManifest: [],
+  };
+}
+
+export function parkTrainsetForMaintenanceAction(
+  state: GameState,
+  trainsetId: string,
+  facility: MaintenanceFacility
+): GameState {
+  const train = state.trainsets[trainsetId];
+  if (!train || train.pendingTransition) return state;
+  const plan = getTrainParkingPlan(state, train, facility);
+  if (!plan || (train.status === 'parked' && train.stablingLocation === facility && train.lastStationId === plan.stationId)) return state;
+
+  const parking = { facility, stationId: plan.stationId };
+  const nextTrain: Trainset = plan.afterStationId
+    ? {
+        ...train,
+        pendingTransition: {
+          kind: 'reassign',
+          mode: 'auto',
+          targetStationId: plan.afterStationId,
+          targetRouteId: null,
+          parking,
+          summary: `Parkir di ${plan.name} setelah tiba di ${state.stations[plan.afterStationId]?.name ?? plan.afterStationId}.`,
+        },
+      }
+    : parkTrainAtFacility(train, parking);
+  return { ...state, trainsets: { ...state.trainsets, [trainsetId]: nextTrain } };
 }
 
 export function assignTrainsetToRouteAction(
@@ -8729,8 +8925,9 @@ export function executePendingTransitionNowAction(
   if (!ts || !pt) return state;
 
   if (pt.kind === 'maintenance') {
-    return sendToMaintenanceAction(state, trainsetId, 'manual');
+    return sendToMaintenanceAction(state, trainsetId, 'manual', undefined, pt.maintenanceKind);
   }
+  if (pt.parking) return state;
   return assignTrainsetToRouteAction(
     state,
     trainsetId,

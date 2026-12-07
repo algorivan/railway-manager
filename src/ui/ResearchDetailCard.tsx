@@ -1,0 +1,249 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { CheckCircle2, FlaskConical, X } from 'lucide-react';
+import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import {
+  canFulfillResearchComponent,
+  canUnlockResearchNode,
+  getResearchComponentProgress,
+  RESEARCH_NODE_MAP,
+  type ResearchComponentArt,
+  type ResearchNodeDef,
+} from '../sim/researchTree';
+import type { GameState } from '../sim/types';
+import { assetUrl } from '../utils/assetUrl';
+import { formatRupiahCompact } from './format';
+import { RealTrainUnitSvg } from './RealTrainUnitSvg';
+
+const ROLLING_ART: ResearchComponentArt[] = ['cab', 'bogie', 'body', 'seats', 'hvac', 'brake', 'galley', 'traction', 'glass'];
+const INFRA_ART: ResearchComponentArt[] = ['platform', 'signal', 'double-track', 'turnout', 'catenary', 'workshop', 'concourse', 'dispatch', 'interchange'];
+const ROLLING_ATLAS = assetUrl('assets/research/rolling-stock-atlas.webp');
+const INFRA_ATLAS = assetUrl('assets/research/infrastructure-atlas.webp');
+
+export function ResearchComponentThumbnail({ art }: { art: ResearchComponentArt }) {
+  const infraIndex = INFRA_ART.indexOf(art);
+  const index = infraIndex >= 0 ? infraIndex : ROLLING_ART.indexOf(art);
+  return (
+    <span className="rd-component-art" aria-hidden="true" style={{
+      backgroundImage: `url('${infraIndex >= 0 ? INFRA_ATLAS : ROLLING_ATLAS}')`,
+      backgroundPosition: `${index % 3 * 50}% ${Math.floor(index / 3) * 50}%`,
+    }} />
+  );
+}
+
+type DetailAnchor = Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'>;
+type CardPlacement = { left: number; top: number; bridge?: { left: number; top: number; width: number; height: number } };
+
+export function getResearchDetailPosition(
+  anchor: DetailAnchor | null,
+  card: { width: number; height: number },
+  viewport: { width: number; height: number }
+): { left: number; top: number } {
+  const inset = 12;
+  const gap = 8;
+  const maxLeft = Math.max(inset, viewport.width - card.width - inset);
+  const maxTop = Math.max(inset, viewport.height - card.height - inset);
+  const center = (viewport.width - card.width) / 2;
+  let left = center;
+  let top = (viewport.height - card.height) / 2;
+
+  if (viewport.width < 580) {
+    top = maxTop;
+  } else if (anchor) {
+    if (anchor.right + gap <= maxLeft) {
+      left = anchor.right + gap;
+      top = anchor.top;
+    } else if (anchor.left - gap - card.width >= inset) {
+      left = anchor.left - gap - card.width;
+      top = anchor.top;
+    } else {
+      left = (anchor.right + anchor.left - card.width) / 2;
+      top = anchor.bottom + gap <= maxTop ? anchor.bottom + gap : anchor.top - card.height - gap;
+    }
+  }
+
+  return {
+    left: Math.round(Math.max(inset, Math.min(maxLeft, left))),
+    top: Math.round(Math.max(inset, Math.min(maxTop, top))),
+  };
+}
+
+export function ResearchDetailCard({
+  game, node, unlockedNodes, anchor, pinned, focusOnOpen,
+  onEnter, onLeave, onClose, onOpenNode, onFulfill, onUnlock,
+}: {
+  game: GameState;
+  node: ResearchNodeDef;
+  unlockedNodes: ReadonlySet<string>;
+  anchor: HTMLElement | null;
+  pinned: boolean;
+  focusOnOpen: boolean;
+  onEnter: () => void;
+  onLeave: () => void;
+  onClose: () => void;
+  onOpenNode: (id: string) => void;
+  onFulfill: (id: string, componentId: string) => void;
+  onUnlock: (id: string) => void;
+}) {
+  const cardRef = useRef<HTMLElement>(null);
+  const [position, setPosition] = useState<CardPlacement | null>(null);
+  const active = unlockedNodes.has(node.id);
+  const progress = getResearchComponentProgress(game, node.id);
+  const unlock = canUnlockResearchNode(game, node.id);
+
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    const place = () => {
+      const anchorRect = anchor?.getBoundingClientRect() ?? null;
+      const cardRect = card.getBoundingClientRect();
+      const next: CardPlacement = getResearchDetailPosition(anchorRect, cardRect, {
+        width: document.documentElement.clientWidth,
+        height: document.documentElement.clientHeight,
+      });
+      if (anchorRect && !pinned) {
+        const cardRight = next.left + cardRect.width;
+        const bridgeLeft = cardRight <= anchorRect.left ? cardRight : anchorRect.right;
+        const bridgeRight = cardRight <= anchorRect.left ? anchorRect.left : next.left;
+        const top = Math.max(anchorRect.top, next.top);
+        const bottom = Math.min(anchorRect.bottom, next.top + cardRect.height);
+        const width = bridgeRight - bridgeLeft;
+        if (width > 0 && width <= 10 && bottom > top) {
+          next.bridge = { left: bridgeLeft, top, width, height: bottom - top };
+        }
+      }
+      setPosition((current) => {
+        if (!current || current.left !== next.left || current.top !== next.top) return next;
+        const before = current.bridge;
+        const after = next.bridge;
+        if (!before || !after) return before === after ? current : next;
+        return before.left === after.left && before.top === after.top && before.width === after.width &&
+          before.height === after.height ? current : next;
+      });
+    };
+    place();
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    resize?.observe(card);
+    if (anchor) resize?.observe(anchor);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      resize?.disconnect();
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [anchor, node.id, pinned]);
+
+  const positioned = position !== null;
+  useLayoutEffect(() => {
+    if (focusOnOpen && positioned) cardRef.current?.focus({ preventScroll: true });
+  }, [focusOnOpen, positioned]);
+
+  return (
+    <>
+    {position?.bridge && (
+      <span className="rd-hover-bridge" style={position.bridge} aria-hidden="true" onPointerEnter={onEnter} onPointerLeave={onLeave} />
+    )}
+    <section
+      ref={cardRef}
+      id="research-detail"
+      tabIndex={-1}
+      className={`rd-floating-popover${pinned ? '' : ' is-preview'}`}
+      style={position ? { left: position.left, top: position.top } : { left: 12, top: 12, visibility: 'hidden' }}
+      onPointerEnter={onEnter}
+      onPointerLeave={onLeave}
+      role="dialog"
+      aria-labelledby="research-detail-title"
+    >
+      <header className="rd-detail-header">
+        <div>
+          <div className="rd-detail-eyebrow">Tier {node.tier} / {node.eraLabel}</div>
+          <h2 id="research-detail-title">{node.title}</h2>
+        </div>
+        <button type="button" className="panel-close" aria-label="Tutup detail riset" onClick={onClose}><X size={17} /></button>
+      </header>
+
+      <div className="rd-detail-body">
+        <p className="rd-detail-summary">{node.shortDesc}</p>
+        {(node.projectDiscount || node.bonusLabel) && (
+          <p className="rd-detail-benefit">
+            {node.projectDiscount ? `Biaya proyek −${node.projectDiscount.percent}%` : node.bonusLabel}
+          </p>
+        )}
+
+        {node.prereqIds.length > 0 && (
+          <div className="rd-detail-section">
+            <h3>Prasyarat</h3>
+            <div className="rd-prereq-list">
+              {node.prereqIds.map((id) => (
+                <button key={id} type="button" className="game-btn" onClick={() => onOpenNode(id)}>
+                  <span>{unlockedNodes.has(id) ? 'Aktif' : 'Terkunci'}</span> / {RESEARCH_NODE_MAP[id].title}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {progress.total > 0 && (
+          <div className="rd-detail-section">
+            <h3>Komponen <span>{progress.done}/{progress.total}</span></h3>
+            {progress.items.map(({ def, fulfilled }) => {
+              const check = canFulfillResearchComponent(game, node.id, def.id);
+              return (
+                <div key={def.id} className={`rd-comp-row${fulfilled ? ' done' : ''}`}>
+                  {def.art && <ResearchComponentThumbnail art={def.art} />}
+                  <div className="rd-component-description">
+                    <span>{def.code}</span>
+                    <strong>{def.name}</strong>
+                    {!fulfilled && <small>{def.rpCost} RP / {formatRupiahCompact(def.cashCost)}</small>}
+                  </div>
+                  {fulfilled ? <CheckCircle2 size={18} aria-label="Siap" /> : (
+                    <button
+                      type="button"
+                      className="game-btn primary"
+                      disabled={!check.ok}
+                      title={check.reason ?? `Penuhi ${def.name}`}
+                      aria-label={`Penuhi ${def.name}, ${def.rpCost} RP / ${formatRupiahCompact(def.cashCost)}`}
+                      onClick={() => onFulfill(node.id, def.id)}
+                    >Penuhi</button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {(node.unlocksLocos?.length || node.unlocksCarriages?.length) ? (
+          <div className="rd-detail-section">
+            <h3>Membuka Sarana</h3>
+            {(['loco', 'coach'] as const).flatMap((kind) => (
+              ((kind === 'loco' ? node.unlocksLocos : node.unlocksCarriages) ?? []).map((id) => {
+                const spec = kind === 'loco' ? LOCO_CATALOG[id] : CARRIAGE_CATALOG[id];
+                return spec ? (
+                  <div key={id} className="rd-unlock-preview-chip">
+                    <div><RealTrainUnitSvg kind={kind} specId={id} livery="modern" compact hideBadge /></div>
+                    <strong>{spec.code}</strong>
+                  </div>
+                ) : null;
+              })
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <footer className="rd-detail-footer">
+        {active ? <strong className="rd-detail-active"><CheckCircle2 size={15} /> Riset Aktif</strong> : (
+          <>
+            <div>
+              <strong>{node.rpCost} RP / {formatRupiahCompact(node.cashCost)}</strong>
+              {unlock.reason && <small>{unlock.reason}</small>}
+            </div>
+            <button type="button" className="game-btn primary" disabled={!unlock.ok} onClick={() => onUnlock(node.id)}>
+              <FlaskConical size={14} /> Buka Riset
+            </button>
+          </>
+        )}
+      </footer>
+    </section>
+    </>
+  );
+}

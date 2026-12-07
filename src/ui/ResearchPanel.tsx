@@ -1,108 +1,120 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  CheckCircle2,
-  FlaskConical,
-  Layers,
-  Lock,
-  Maximize2,
-  Minus,
-  Plus,
-  Sparkles,
-  TrainFront,
-  X,
-  Zap,
-} from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Lock, Maximize2, Minus, Plus, Sparkles, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import {
   CAREER_EXPANSIONS,
   RESEARCH_NODE_MAP,
   RESEARCH_TREE_NODES,
-  canFulfillResearchComponent,
-  canUnlockResearchNode,
   getResearchComponentProgress,
+  getResearchPath,
   getResearchState,
+  getResearchTreeGroup,
   type ResearchNodeDef,
 } from '../sim/researchTree';
+import { getTutorialResearchRequirements } from '../sim/tutorialDialogue';
+import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 import { InfoGuideButton } from './GuidebookPanel';
-import { RealTrainUnitSvg } from './RealTrainUnitSvg';
+import { ResearchComponentThumbnail, ResearchDetailCard } from './ResearchDetailCard';
 
-const NODE_W = 186;
-const NODE_H = 92;
-const COL_GAP = 54;
-const ROW_GAP = 26;
-const PAD_X = 28;
-const PAD_Y = 30;
+const NODE_WIDTH = 208;
+const NODE_HEIGHT = 108;
+const COLUMN_GAP = 52;
+const ROW_GAP = 24;
+const PADDING_X = 24;
+const PADDING_TOP = 44;
+const HOVER_EXIT_MS = 240;
+const MIN_FIT = 0.64;
 
-function getNodePos(node: ResearchNodeDef): { x: number; y: number } {
-  return {
-    x: PAD_X + node.tier * (NODE_W + COL_GAP),
-    y: PAD_Y + node.row * (NODE_H + ROW_GAP),
-  };
-}
+type ResearchTab = 'rolling_stock' | 'infrastructure' | 'expansions';
 
 const BRANCH_COLORS: Record<ResearchNodeDef['branch'], string> = {
-  traction: '#0284c7',
+  traction: '#0369a1',
   coach_eco: '#0f766e',
   coach_exec: '#1e3a8a',
-  hospitality: '#b45309',
-  expansion: '#7c3aed',
+  hospitality: '#9a3412',
+  infrastructure: '#075985',
+  expansion: '#6d28d9',
 };
 
-interface AnchorRect {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-  width: number;
-  height: number;
-}
+const STOCK_NODES = RESEARCH_TREE_NODES.filter((node) => getResearchTreeGroup(node) === 'rolling_stock');
+const INFRA_NODES = RESEARCH_TREE_NODES.filter((node) => getResearchTreeGroup(node) === 'infrastructure');
 
-function rectFromElement(el: HTMLElement): AnchorRect {
-  const r = el.getBoundingClientRect();
+function nodePosition(node: ResearchNodeDef) {
   return {
-    left: r.left,
-    right: r.right,
-    top: r.top,
-    bottom: r.bottom,
-    width: r.width,
-    height: r.height,
+    x: PADDING_X + node.tier * (NODE_WIDTH + COLUMN_GAP),
+    y: PADDING_TOP + node.row * (NODE_HEIGHT + ROW_GAP),
   };
 }
 
-function computePopoverStyle(anchor: AnchorRect | null): { left: number; top: number } {
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const popW = Math.min(378, vw - 24);
-  const estH = 390;
+interface DetailSelection {
+  id: string;
+  anchor: HTMLElement | null;
+  pinned: boolean;
+  focus: boolean;
+}
 
-  if (!anchor) {
-    return {
-      left: Math.max(12, Math.round((vw - popW) / 2)),
-      top: Math.max(76, Math.round((vh - estH) / 2)),
-    };
-  }
+function CareerExpansionCards({
+  game, unlockedNodes, onOpenNode,
+}: {
+  game: GameState;
+  unlockedNodes: ReadonlySet<string>;
+  onOpenNode: (id: string) => void;
+}) {
+  const research = getResearchState(game);
 
-  let left = anchor.right + 14;
-  if (left + popW > vw - 12) {
-    left = anchor.left - popW - 14;
-  }
-  if (left < 12) {
-    left = Math.max(12, Math.min(vw - popW - 12, anchor.left + anchor.width / 2 - popW / 2));
-  }
+  return (
+    <div className="panel-body rd-expansion-body">
+      <div className="rd-expansion-grid">
+        {CAREER_EXPANSIONS.map((expansion) => {
+          const active = research.unlockedExpansions.includes(expansion.id);
+          const path = expansion.requiredResearchNodeId ? getResearchPath(expansion.requiredResearchNodeId) : [];
+          const next = path.find((node) => !unlockedNodes.has(node.id));
+          const remaining = path.reduce((total, node) => {
+            if (unlockedNodes.has(node.id)) return total;
+            const parts = getResearchComponentProgress(game, node.id).items.filter((item) => !item.fulfilled);
+            return {
+              rp: total.rp + node.rpCost + parts.reduce((sum, part) => sum + part.def.rpCost, 0),
+              cash: total.cash + node.cashCost + parts.reduce((sum, part) => sum + part.def.cashCost, 0),
+            };
+          }, { rp: 0, cash: 0 });
 
-  let top = anchor.top - 12;
-  if (top + estH > vh - 14) {
-    top = vh - estH - 14;
-  }
-  if (top < 64) {
-    top = 64;
-  }
-
-  return { left: Math.round(left), top: Math.round(top) };
+          return (
+            <article key={expansion.id} className={`game-card rd-expansion-card${active ? ' is-active' : ''}`}>
+              <header>
+                <h2>{expansion.shortTitle}</h2>
+                <span className="rd-expansion-status">{active ? 'Aktif' : 'Terkunci'}</span>
+              </header>
+              {!active && next && <small>Sisa {remaining.rp} RP / {formatRupiahCompact(remaining.cash)}</small>}
+              <details>
+                <summary>Jalur riset dan hasil</summary>
+                <p>{expansion.subtitle}</p>
+                {path.length > 0 && (
+                  <ol className="rd-expansion-path">
+                    {path.map((node) => (
+                      <li key={node.id}>
+                        <button type="button" className="game-btn" onClick={() => onOpenNode(node.id)}>
+                          {node.title}
+                          <span>{unlockedNodes.has(node.id) ? 'Aktif' : 'Terkunci'}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <ul>{expansion.highlights.map((highlight) => <li key={highlight}>{highlight}</li>)}</ul>
+              </details>
+              {!active && next && (
+                <button type="button" className="game-btn primary" onClick={() => onOpenNode(next.id)}>
+                  Riset Berikutnya <ArrowUpRight size={14} />
+                </button>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export function ResearchPanel() {
@@ -111,672 +123,271 @@ export function ResearchPanel() {
   const fulfillResearchComponent = useGameStore((s) => s.fulfillResearchComponent);
   const unlockResearchNode = useGameStore((s) => s.unlockResearchNode);
   const fundResearchGrant = useGameStore((s) => s.fundResearchGrant);
+  const openFleetAssembly = useGameStore((s) => s.openFleetAssembly);
 
-  const [tab, setTab] = useState<'tree' | 'expansions'>('tree');
-  const [hovered, setHovered] = useState<{ id: string; rect: AnchorRect } | null>(null);
-  const [pinned, setPinned] = useState<{ id: string; rect: AnchorRect | null } | null>(null);
+  const [tab, setTab] = useState<ResearchTab>('rolling_stock');
+  const [detail, setDetail] = useState<DetailSelection | null>(null);
   const [manualZoom, setManualZoom] = useState<number | null>(null);
-  const [fitScale, setFitScale] = useState<number>(1);
+  const [fitScale, setFitScale] = useState(1);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const research = getResearchState(game);
-  const unlockedSet = useMemo(() => new Set(research.unlockedNodeIds), [research.unlockedNodeIds]);
+  const unlockedNodes = new Set(research.unlockedNodeIds);
+  const nodes = tab === 'infrastructure' ? INFRA_NODES : STOCK_NODES;
+  const columns = Math.max(...nodes.map((node) => node.tier)) + 1;
+  const rows = Math.max(...nodes.map((node) => node.row)) + 1;
+  const canvasWidth = 2 * PADDING_X + columns * NODE_WIDTH + (columns - 1) * COLUMN_GAP;
+  const canvasHeight = PADDING_TOP + rows * NODE_HEIGHT + (rows - 1) * ROW_GAP + 24;
+  const zoom = manualZoom ?? fitScale;
+  const activeNode = detail ? RESEARCH_NODE_MAP[detail.id] : undefined;
 
-  const canvasW = PAD_X * 2 + 6 * NODE_W + 5 * COL_GAP;
-  const canvasH = PAD_Y * 2 + 4 * NODE_H + 3 * ROW_GAP + 14;
-
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
     const measure = () => {
-      const vw = Math.max(320, el.clientWidth - 44);
-      const vh = Math.max(300, el.clientHeight - 76);
-      const sx = vw / canvasW;
-      const sy = vh / canvasH;
-      const next = Math.min(1.06, Math.max(0.56, Math.min(sx, sy)));
-      setFitScale(Number(next.toFixed(3)));
+      const availableWidth = Math.max(0, viewport.clientWidth - 20);
+      const availableHeight = Math.max(0, viewport.clientHeight - 24);
+      const scale = Math.max(MIN_FIT, Math.min(1.1, availableWidth / canvasWidth, availableHeight / canvasHeight));
+      setFitScale(Math.round(scale * 1000) / 1000);
     };
     measure();
-    const obs = new ResizeObserver(measure);
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [canvasW, canvasH, tab]);
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [canvasWidth, canvasHeight, tab]);
+
+  useLayoutEffect(() => {
+    if (!detail?.pinned || detail.anchor) return;
+    const anchor = viewportRef.current?.querySelector<HTMLElement>(`[data-research-node="${detail.id}"]`);
+    if (!anchor) return;
+    anchor.scrollIntoView({ block: 'nearest', inline: 'center' });
+    setDetail({ ...detail, anchor });
+  }, [detail, tab]);
+
+  useEffect(() => () => {
+    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+  }, []);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (pinned) setPinned(null);
-        else setActivePanel(null);
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (!detail) {
+        setActivePanel(null);
+        return;
       }
+      detail.anchor?.focus({ preventScroll: true });
+      setDetail(null);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pinned, setActivePanel]);
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, [detail, setActivePanel]);
 
   if (!game) return null;
 
-  const activeScale = manualZoom ?? fitScale;
-  const activePopover = pinned ?? hovered;
-  const activeNode = activePopover ? RESEARCH_NODE_MAP[activePopover.id] ?? null : null;
-  const isPinned = Boolean(pinned);
+  const tutorialRequirements = getTutorialResearchRequirements(game);
+  const treeNodeIds = new Set(nodes.map((node) => node.id));
 
-  const renderFloatingPopover = () => {
-    if (!activeNode || !activePopover) return null;
-    const isUnlocked = unlockedSet.has(activeNode.id);
-    const compProgress = getResearchComponentProgress(game, activeNode.id);
-    const unlockCheck = canUnlockResearchNode(game, activeNode.id);
-    const pos = computePopoverStyle(activePopover.rect);
+  const cancelHoverExit = () => {
+    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  };
 
-    return (
-      <div
-        className={`rd-floating-popover${isPinned ? '' : ' is-preview'}`}
-        style={{ left: pos.left, top: pos.top }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-label={`Detail riset ${activeNode.title}`}
-      >
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-              <span
-                className="badge-tag mono"
-                style={{ background: BRANCH_COLORS[activeNode.branch], color: '#fff', fontSize: 8.5 }}
-              >
-                TIER {activeNode.tier} · {activeNode.eraLabel}
-              </span>
-              {isUnlocked && (
-                <span className="badge-tag" style={{ background: 'var(--emerald)', color: '#fff', fontSize: 8.5 }}>
-                  AKTIF
-                </span>
-              )}
-              {!isPinned && (
-                <span className="mono" style={{ fontSize: 8.5, color: 'var(--muted)' }}>
-                  Klik untuk sematkan
-                </span>
-              )}
-            </div>
-            <div style={{ fontSize: 13.5, fontWeight: 900, color: 'var(--ink)', marginTop: 4, lineHeight: 1.25 }}>
-              {activeNode.title}
-            </div>
-          </div>
-          {isPinned && (
-            <button
-              type="button"
-              className="panel-close light-bg"
-              style={{ width: 24, height: 24, flexShrink: 0 }}
-              aria-label="Tutup detail riset"
-              onClick={() => setPinned(null)}
-            >
-              <X size={13} />
-            </button>
-          )}
-        </div>
+  const closeDetail = () => {
+    cancelHoverExit();
+    if (document.activeElement?.closest('#research-detail')) detail?.anchor?.focus({ preventScroll: true });
+    setDetail(null);
+  };
 
-        {/* Concise Description (only inside floating detail card!) */}
-        <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.4 }}>
-          {activeNode.shortDesc}
-        </div>
+  const scheduleHoverExit = () => {
+    cancelHoverExit();
+    hoverTimer.current = setTimeout(() => {
+      hoverTimer.current = null;
+      setDetail((current) => current?.pinned ? current : null);
+    }, HOVER_EXIT_MS);
+  };
 
-        {/* Prerequisites */}
-        {activeNode.prereqIds.length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, fontSize: 10 }}>
-            <span style={{ color: 'var(--muted)', fontWeight: 700 }}>Prasyarat:</span>
-            {activeNode.prereqIds.map((pid) => {
-              const p = RESEARCH_NODE_MAP[pid];
-              const ok = unlockedSet.has(pid);
-              return (
-                <span
-                  key={pid}
-                  className="mono"
-                  style={{
-                    fontWeight: 800,
-                    color: ok ? 'var(--emerald)' : 'var(--vermilion)',
-                  }}
-                >
-                  {ok ? '✓' : '○'} {p?.title ?? pid}
-                </span>
-              );
-            })}
-          </div>
-        )}
+  const jumpToNode = (id: string) => {
+    const node = RESEARCH_NODE_MAP[id];
+    if (!node) return;
+    cancelHoverExit();
+    setTab(getResearchTreeGroup(node));
+    setManualZoom(null);
+    setDetail({ id, anchor: null, pinned: true, focus: true });
+  };
 
-        {/* Engineering Component Checklist (MUST be fulfilled before unlocking stage!) */}
-        {compProgress.total > 0 && (
-          <div style={{ display: 'grid', gap: 5, paddingTop: 6, borderTop: '1px solid var(--rule-soft)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--ink)' }}>
-                KOMPONEN WAJIB ({compProgress.done}/{compProgress.total})
-              </span>
-              <span
-                className="mono"
-                style={{
-                  fontSize: 9.5,
-                  fontWeight: 800,
-                  color: compProgress.allMet ? 'var(--emerald)' : 'var(--kai-orange)',
-                }}
-              >
-                {compProgress.allMet ? 'SIAP BUKA' : `Sisa ${compProgress.remaining}`}
-              </span>
-            </div>
-            {compProgress.items.map(({ def, fulfilled }) => {
-              const compCheck = canFulfillResearchComponent(game, activeNode.id, def.id);
-              return (
-                <div key={def.id} className={`rd-comp-row${fulfilled ? ' done' : ''}`}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                      <span
-                        className="mono"
-                        style={{
-                          fontSize: 8.5,
-                          fontWeight: 800,
-                          color: fulfilled ? '#15803d' : 'var(--cobalt)',
-                        }}
-                      >
-                        {def.code}
-                      </span>
-                      <strong style={{ fontSize: 10.5, color: 'var(--ink)' }}>{def.name}</strong>
-                    </div>
-                    {!fulfilled && (
-                      <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
-                        {def.rpCost} RP · {formatRupiahCompact(def.cashCost)}
-                      </div>
-                    )}
-                  </div>
-                  {fulfilled ? (
-                    <span className="mono" style={{ fontSize: 9.5, fontWeight: 800, color: '#15803d', flexShrink: 0 }}>
-                      ✓ Siap
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="game-btn primary"
-                      style={{ padding: '4px 8px', fontSize: 9.5, flexShrink: 0 }}
-                      disabled={!compCheck.ok}
-                      title={compCheck.reason ?? `Penuhi ${def.name}`}
-                      onClick={() => fulfillResearchComponent(activeNode.id, def.id)}
-                    >
-                      Penuhi
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Unlocked Rolling Stock Sprite Previews */}
-        {((activeNode.unlocksLocos?.length ?? 0) > 0 ||
-          (activeNode.unlocksCarriages?.length ?? 0) > 0) && (
-          <div style={{ display: 'grid', gap: 5, paddingTop: 6, borderTop: '1px solid var(--rule-soft)' }}>
-            <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--muted)' }}>MEMBUKA SARANA</span>
-            {activeNode.unlocksLocos?.map((lid) => {
-              const l = LOCO_CATALOG[lid];
-              if (!l) return null;
-              return (
-                <div key={lid} className="rd-unlock-preview-chip">
-                  <div style={{ width: 92, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <RealTrainUnitSvg kind="loco" specId={lid} livery="modern" compact hideBadge />
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 10.5, fontWeight: 800 }}>{l.code}</div>
-                    <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
-                      {l.maxSpeedKmh} km/j · {l.maxCarriages} kereta
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-            {activeNode.unlocksCarriages?.map((cid) => {
-              const c = CARRIAGE_CATALOG[cid];
-              if (!c) return null;
-              return (
-                <div key={cid} className="rd-unlock-preview-chip">
-                  <div style={{ width: 112, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <RealTrainUnitSvg kind="coach" specId={cid} livery="modern" compact hideBadge />
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 10.5, fontWeight: 800 }}>
-                      {c.code} · {c.name}
-                    </div>
-                    <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
-                      {c.seats > 0 ? `${c.seats} kursi · Nyaman ${c.comfort}` : `+${c.powerKw} kW / Restorasi`}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Final Unlock Footer */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 8,
-            paddingTop: 7,
-            borderTop: '1px solid var(--rule-soft)',
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div className="mono" style={{ fontSize: 11, fontWeight: 800, color: '#7c3aed' }}>
-              {activeNode.rpCost} RP · {formatRupiahCompact(activeNode.cashCost)}
-            </div>
-            {!isUnlocked && unlockCheck.reason && (
-              <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--vermilion)' }}>
-                {unlockCheck.reason}
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            className={`game-btn ${isUnlocked ? 'success' : 'primary'}`}
-            style={{ padding: '7px 12px', fontSize: 10.5, flexShrink: 0 }}
-            disabled={isUnlocked || !unlockCheck.ok}
-            onClick={() => unlockResearchNode(activeNode.id)}
-          >
-            {isUnlocked ? (
-              <>
-                <CheckCircle2 size={12} /> Aktif
-              </>
-            ) : (
-              <>
-                <Zap size={12} /> Buka Riset
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    );
+  const selectTab = (next: ResearchTab) => {
+    sfx.click();
+    closeDetail();
+    setManualZoom(null);
+    setTab(next);
   };
 
   return (
-    <div className="fullpage-workspace" role="region" aria-label="Halaman Research and Development">
+    <div className="fullpage-workspace rd-workspace" role="region" aria-label="Halaman Research and Development">
       <div className="fullpage-panel">
-        <div className="panel-header">
+        <header className="panel-header">
           <div className="panel-title">
-            <button
-              type="button"
-              className="fullpage-back-btn"
-              onClick={() => {
-                sfx.click();
-                setActivePanel(null);
-              }}
-            >
-              <ArrowLeft size={13} /> Peta
+            <button type="button" className="fullpage-back-btn" onClick={() => setActivePanel(null)}>
+              <ArrowLeft size={15} /> Peta
             </button>
-            <FlaskConical size={16} />
-            <span>Research &amp; Development (R&amp;D)</span>
+            <span>Research &amp; Development</span>
             <InfoGuideButton topic="rd" />
           </div>
-          <button
-            type="button"
-            className="panel-close"
-            aria-label="Tutup R&D"
-            onClick={() => setActivePanel(null)}
-          >
-            <X size={15} />
-          </button>
-        </div>
+          <button type="button" className="panel-close" aria-label="Tutup R&D" onClick={() => setActivePanel(null)}><X size={17} /></button>
+        </header>
 
-        <div className="panel-tabs">
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'tree' ? 'active' : ''}`}
-            onClick={() => {
-              sfx.click();
-              setTab('tree');
-            }}
-          >
-            Pohon Riset ({research.unlockedNodeIds.length}/{RESEARCH_TREE_NODES.length})
+        <nav className="panel-tabs rd-tabs" aria-label="Navigasi R&D">
+          {([
+            ['rolling_stock', 'Sarana', STOCK_NODES],
+            ['infrastructure', 'Prasarana', INFRA_NODES],
+          ] as const).map(([id, label, items]) => (
+            <button key={id} type="button" className={`tab-btn${tab === id ? ' active' : ''}`} aria-pressed={tab === id} onClick={() => selectTab(id)}>
+              {label} <span>{items.filter((node) => unlockedNodes.has(node.id)).length}/{items.length}</span>
+            </button>
+          ))}
+          <button type="button" className={`tab-btn${tab === 'expansions' ? ' active' : ''}`} aria-pressed={tab === 'expansions'} onClick={() => selectTab('expansions')}>
+            Career Expansion <span>{research.unlockedExpansions.length}/{CAREER_EXPANSIONS.length}</span>
           </button>
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'expansions' ? 'active' : ''}`}
-            onClick={() => {
-              sfx.click();
-              setPinned(null);
-              setHovered(null);
-              setTab('expansions');
-            }}
-          >
-            Ekspansi Karir ({research.unlockedExpansions.length}/{CAREER_EXPANSIONS.length})
-          </button>
-        </div>
+        </nav>
 
-        {/* Slim Compact Metrics & Funding Bar (Zero Wordy Paragraphs) */}
         <div className="rd-workspace-bar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-              <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>RP</span>
-              <strong className="mono" style={{ fontSize: 16, fontWeight: 900, color: '#7c3aed' }}>
-                {Math.floor(research.researchPoints)}
-              </strong>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-              <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>KAS</span>
-              <strong className="mono" style={{ fontSize: 14, fontWeight: 800, color: 'var(--emerald)' }}>
-                {formatRupiahCompact(game.cash)}
-              </strong>
-            </div>
-            <button
-              type="button"
-              className="game-btn primary"
-              style={{ padding: '5px 10px', fontSize: 10.5 }}
-              disabled={game.cash < 2_000_000_000}
-              onClick={fundResearchGrant}
-            >
-              <Sparkles size={12} /> +20 RP (Rp 2 M)
+          <div className="rd-metrics">
+            <span><strong>{Math.floor(research.researchPoints)}</strong> RP</span>
+            <span><strong>{formatRupiahCompact(game.cash)}</strong> Kas</span>
+            <button type="button" className="game-btn primary" disabled={game.cash < 2_000_000_000} onClick={fundResearchGrant}>
+              <Sparkles size={13} /> +20 RP / Rp 2 M
             </button>
           </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10 }}>
-            <span className="mono" style={{ color: '#15803d', fontWeight: 700 }}>● Aktif</span>
-            <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 700 }}>● Tersedia</span>
-            <span className="mono" style={{ color: 'var(--muted)', fontWeight: 700 }}>● Terkunci</span>
-          </div>
+          {tab !== 'expansions' && (
+            <div className="rd-zoom-controls" aria-label="Ukuran pohon riset">
+              <button type="button" className="game-btn" aria-label="Perkecil pohon" disabled={zoom <= 0.5} onClick={() => {
+                closeDetail();
+                setManualZoom(Math.max(0.5, zoom - 0.12));
+              }}><Minus size={14} /></button>
+              <button type="button" className="game-btn" onClick={() => {
+                closeDetail();
+                setManualZoom(null);
+              }}><Maximize2 size={13} /> Fit {Math.round(zoom * 100)}%</button>
+              <button type="button" className="game-btn" aria-label="Perbesar pohon" disabled={zoom >= 1.4} onClick={() => {
+                closeDetail();
+                setManualZoom(Math.min(1.4, zoom + 0.12));
+              }}><Plus size={14} /></button>
+            </div>
+          )}
         </div>
 
-        {tab === 'tree' ? (
-          <div
-            ref={viewportRef}
-            className="rd-stage-viewport"
-            onClick={() => setPinned(null)}
-          >
+        {game.tutorialStep === 9 && (
+          <div className="rd-workspace-bar" aria-label="Persiapan Rangkaian Kontrak">
+            {tutorialRequirements.length ? (
+              <>
+                <strong>Sarana Wajib / R&D</strong>
+                <div className="rd-tutorial-actions">
+                  {tutorialRequirements.map((node) => (
+                    <button key={node.id} type="button" className="game-btn" onClick={() => jumpToNode(node.id)}>{node.title}</button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <button type="button" className="game-btn primary" onClick={() => openFleetAssembly()}>Buka Armada / Rakit</button>
+            )}
+          </div>
+        )}
+
+        {tab === 'expansions' ? <CareerExpansionCards game={game} unlockedNodes={unlockedNodes} onOpenNode={jumpToNode} /> : (
+          <div key={tab} ref={viewportRef} className="rd-stage-viewport" onClick={closeDetail}>
             <div className="rd-stage-inner">
-              <div
-                style={{
-                  width: Math.round(canvasW * activeScale),
-                  height: Math.round(canvasH * activeScale),
-                  position: 'relative',
-                  flexShrink: 0,
-                }}
-              >
-                <div
-                  className="rd-tree-canvas"
-                  style={{
-                    width: canvasW,
-                    height: canvasH,
-                    transform: `scale(${activeScale})`,
-                    transformOrigin: 'top left',
-                  }}
-                >
-                  {/* Tier Column Headers */}
-                  {[0, 1, 2, 3, 4, 5].map((tier) => (
-                    <div
-                      key={tier}
-                      className="rd-tier-label mono"
-                      style={{ left: PAD_X + tier * (NODE_W + COL_GAP), width: NODE_W }}
-                    >
-                      TIER {tier}
+              <div className="rd-scaled-canvas" style={{ width: canvasWidth * zoom, height: canvasHeight * zoom }}>
+                <div className="rd-tree-canvas" style={{ width: canvasWidth, height: canvasHeight, transform: `scale(${zoom})` }}>
+                  {Array.from({ length: columns }, (_, tier) => (
+                    <div key={tier} className="rd-tier-label mono" style={{ left: PADDING_X + tier * (NODE_WIDTH + COLUMN_GAP), width: NODE_WIDTH }}>
+                      Tier {tier}
                     </div>
                   ))}
-
-                  {/* SVG Connector Edges */}
-                  <svg
-                    width={canvasW}
-                    height={canvasH}
-                    style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
-                  >
-                    {RESEARCH_TREE_NODES.map((node) => {
-                      const dst = getNodePos(node);
-                      const dstUnlocked = unlockedSet.has(node.id);
-                      return node.prereqIds.map((pid) => {
-                        const parent = RESEARCH_NODE_MAP[pid];
-                        if (!parent) return null;
-                        const src = getNodePos(parent);
-                        const x1 = src.x + NODE_W;
-                        const y1 = src.y + NODE_H / 2 + 12;
-                        const x2 = dst.x;
-                        const y2 = dst.y + NODE_H / 2 + 12;
-                        const mx = (x1 + x2) / 2;
-                        const parentUnlocked = unlockedSet.has(pid);
-                        const stroke = dstUnlocked
-                          ? '#16a34a'
-                          : parentUnlocked
-                            ? '#005a9c'
-                            : '#cbd5e1';
-                        return (
-                          <path
-                            key={`${pid}->${node.id}`}
-                            d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`}
-                            fill="none"
-                            stroke={stroke}
-                            strokeWidth={dstUnlocked ? 2.8 : parentUnlocked ? 2.2 : 1.6}
-                            strokeDasharray={parentUnlocked ? undefined : '5 4'}
-                          />
-                        );
-                      });
-                    })}
+                  <svg className="rd-tree-edges" width={canvasWidth} height={canvasHeight} aria-hidden="true">
+                    {nodes.flatMap((node) => node.prereqIds.filter((id) => treeNodeIds.has(id)).map((id) => {
+                      const from = nodePosition(RESEARCH_NODE_MAP[id]);
+                      const to = nodePosition(node);
+                      const x1 = from.x + NODE_WIDTH;
+                      const y1 = from.y + NODE_HEIGHT / 2;
+                      const y2 = to.y + NODE_HEIGHT / 2;
+                      const mid = (x1 + to.x) / 2;
+                      return <path key={`${id}/${node.id}`} d={`M ${x1} ${y1} C ${mid} ${y1} ${mid} ${y2} ${to.x} ${y2}`}
+                        fill="none" stroke={unlockedNodes.has(id) ? '#2782ae' : '#a4b4c2'}
+                        strokeWidth={2} strokeDasharray={unlockedNodes.has(id) ? undefined : '6 5'} />;
+                    }))}
                   </svg>
-
-                  {/* Compact Non-Wordy Tree Nodes (Hover Preview + Click Pin) */}
-                  {RESEARCH_TREE_NODES.map((node) => {
-                    const pos = getNodePos(node);
-                    const unlocked = unlockedSet.has(node.id);
-                    const prereqsMet = node.prereqIds.every((pid) => unlockedSet.has(pid));
-                    const comp = getResearchComponentProgress(game, node.id);
-                    const isFocused = activePopover?.id === node.id;
-                    const accent = BRANCH_COLORS[node.branch];
-
+                  {nodes.map((node) => {
+                    const { x, y } = nodePosition(node);
+                    const active = unlockedNodes.has(node.id);
+                    const ready = node.prereqIds.every((id) => unlockedNodes.has(id));
+                    const progress = getResearchComponentProgress(game, node.id);
+                    const selected = detail?.id === node.id;
+                    const art = node.components?.[0]?.art ?? (node.branch === 'infrastructure' ? 'double-track' : 'cab');
                     return (
                       <button
                         key={node.id}
                         type="button"
-                        className={`rd-node-card ${unlocked ? 'unlocked' : prereqsMet ? 'available' : 'locked'} ${isFocused ? 'selected' : ''}`}
-                        style={{
-                          left: pos.x,
-                          top: pos.y + 12,
-                          width: NODE_W,
-                          height: NODE_H,
-                          borderTop: `3.5px solid ${unlocked ? '#16a34a' : accent}`,
+                        data-research-node={node.id}
+                        aria-haspopup="dialog"
+                        aria-expanded={selected}
+                        aria-controls={selected ? 'research-detail' : undefined}
+                        className={`rd-node-card ${active ? 'unlocked' : ready ? 'available' : 'locked'}${selected ? ' selected' : ''}`}
+                        style={{ left: x, top: y, width: NODE_WIDTH, height: NODE_HEIGHT, borderTopColor: BRANCH_COLORS[node.branch] }}
+                        onPointerEnter={(event) => {
+                          if (event.pointerType !== 'mouse') return;
+                          cancelHoverExit();
+                          const anchor = event.currentTarget;
+                          setDetail((current) => current?.pinned ? current : { id: node.id, anchor, pinned: false, focus: false });
                         }}
-                        onMouseEnter={(e) => {
-                          if (!pinned) {
-                            setHovered({ id: node.id, rect: rectFromElement(e.currentTarget) });
-                          }
-                        }}
-                        onMouseLeave={() => {
-                          setHovered((cur) => (cur?.id === node.id ? null : cur));
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
+                        onPointerLeave={scheduleHoverExit}
+                        onClick={(event) => {
+                          event.stopPropagation();
                           sfx.click();
-                          const rect = rectFromElement(e.currentTarget);
-                          setHovered(null);
-                          setPinned((cur) => (cur?.id === node.id ? null : { id: node.id, rect }));
+                          cancelHoverExit();
+                          setDetail(selected && detail.pinned ? null : { id: node.id, anchor: event.currentTarget, pinned: true, focus: event.detail === 0 });
                         }}
                       >
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            width: '100%',
-                            gap: 4,
-                          }}
-                        >
-                          <span
-                            className="mono"
-                            style={{ fontSize: 8.5, fontWeight: 800, color: unlocked ? '#15803d' : accent }}
-                          >
-                            {node.eraLabel}
-                          </span>
-                          {unlocked ? (
-                            <CheckCircle2 size={13} color="#16a34a" />
-                          ) : prereqsMet ? (
-                            <span className="mono" style={{ fontSize: 8.5, fontWeight: 800, color: '#7c3aed' }}>
-                              {node.rpCost} RP
-                            </span>
-                          ) : (
-                            <Lock size={11} color="#94a3b8" />
-                          )}
-                        </div>
-
-                        <div
-                          style={{
-                            fontSize: 10.5,
-                            fontWeight: 800,
-                            color: 'var(--ink)',
-                            textAlign: 'left',
-                            lineHeight: 1.2,
-                          }}
-                        >
-                          {node.title}
-                        </div>
-
-                        <div
-                          className="mono"
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            width: '100%',
-                            marginTop: 'auto',
-                            fontSize: 8.5,
-                            color: 'var(--muted)',
-                          }}
-                        >
-                          <span>
-                            {unlocked
-                              ? 'Aktif'
-                              : comp.total > 0
-                                ? `Komp ${comp.done}/${comp.total}`
-                                : 'Dasar'}
-                          </span>
-                          {!unlocked && node.cashCost > 0 && (
-                            <span>{formatRupiahCompact(node.cashCost)}</span>
-                          )}
-                        </div>
+                        <span className="rd-node-meta">{node.eraLabel}{active ? <CheckCircle2 size={14} /> : ready ? null : <Lock size={13} />}</span>
+                        <span className="rd-node-content">
+                          <ResearchComponentThumbnail art={art} />
+                          <strong>{node.title}</strong>
+                        </span>
+                        <span className="rd-node-cost mono">
+                          {active ? 'Aktif' : `Komponen ${progress.done}/${progress.total}`}
+                          {!active && <span>{node.rpCost} RP</span>}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
               </div>
             </div>
-
-            {/* Zoom / Fit Controls */}
-            <div className="rd-zoom-controls" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                className="game-btn"
-                style={{ padding: '4px 6px' }}
-                aria-label="Perkecil kanvas riset"
-                onClick={() => setManualZoom(Math.max(0.5, Number((activeScale - 0.12).toFixed(2))))}
-              >
-                <Minus size={12} />
-              </button>
-              <button
-                type="button"
-                className="game-btn"
-                style={{ padding: '4px 8px', fontSize: 10 }}
-                onClick={() => setManualZoom(null)}
-              >
-                <Maximize2 size={11} /> Fit {Math.round(activeScale * 100)}%
-              </button>
-              <button
-                type="button"
-                className="game-btn"
-                style={{ padding: '4px 6px' }}
-                aria-label="Perbesar kanvas riset"
-                onClick={() => setManualZoom(Math.min(1.35, Number((activeScale + 0.12).toFixed(2))))}
-              >
-                <Plus size={12} />
-              </button>
-            </div>
-
-            {renderFloatingPopover()}
-          </div>
-        ) : (
-          /* 4-Stage Career Expansions — Full Page, Concise Non-Wordy Cards */
-          <div className="panel-body">
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
-              {CAREER_EXPANSIONS.map((exp) => {
-                const unlocked = research.unlockedExpansions.includes(exp.id);
-                const reqNode = exp.requiredResearchNodeId
-                  ? RESEARCH_NODE_MAP[exp.requiredResearchNodeId]
-                  : null;
-                const compProg = reqNode ? getResearchComponentProgress(game, reqNode.id) : null;
-                return (
-                  <div
-                    key={exp.id}
-                    className="game-card"
-                    style={{
-                      borderColor: unlocked ? 'var(--emerald)' : 'var(--rule-soft)',
-                      background: unlocked ? 'rgba(22, 163, 74, 0.05)' : undefined,
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <span
-                        className="badge-tag mono"
-                        style={{
-                          background: unlocked ? 'var(--emerald)' : 'var(--cobalt-soft)',
-                          color: unlocked ? '#fff' : 'var(--cobalt)',
-                        }}
-                      >
-                        TAHAP #{exp.order}
-                      </span>
-                      <span
-                        className="badge-tag mono"
-                        style={{
-                          background: unlocked ? '#dcfce7' : '#f1f5f9',
-                          color: unlocked ? '#15803d' : '#64748b',
-                          fontSize: 9.5,
-                        }}
-                      >
-                        {unlocked ? 'AKTIF' : 'TERKUNCI'}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 6,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 900, color: 'var(--ink)' }}>
-                        {exp.order === 1 ? (
-                          <TrainFront size={15} color="var(--cobalt)" />
-                        ) : (
-                          <Layers size={15} color="var(--cobalt)" />
-                        )}
-                        <span>{exp.shortTitle}</span>
-                      </div>
-                      <InfoGuideButton topic="rd" />
-                    </div>
-
-                    {reqNode && !unlocked && (
-                      <div className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                        Syarat: {reqNode.title} · Komp {compProg?.done ?? 0}/{compProg?.total ?? 0}
-                      </div>
-                    )}
-
-                    {!unlocked && exp.requiredResearchNodeId && (
-                      <button
-                        type="button"
-                        className="game-btn primary"
-                        style={{ marginTop: 'auto', padding: '7px 10px', fontSize: 10.5 }}
-                        onClick={() => {
-                          sfx.click();
-                          setTab('tree');
-                          setPinned({ id: exp.requiredResearchNodeId!, rect: null });
-                        }}
-                      >
-                        <FlaskConical size={12} /> Buka di Pohon Riset
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
           </div>
         )}
       </div>
+
+      {activeNode && detail && (
+        <ResearchDetailCard
+          key={activeNode.id}
+          game={game}
+          node={activeNode}
+          unlockedNodes={unlockedNodes}
+          anchor={detail.anchor}
+          pinned={detail.pinned}
+          focusOnOpen={detail.focus}
+          onEnter={cancelHoverExit}
+          onLeave={scheduleHoverExit}
+          onClose={closeDetail}
+          onOpenNode={jumpToNode}
+          onFulfill={fulfillResearchComponent}
+          onUnlock={unlockResearchNode}
+        />
+      )}
     </div>
   );
 }

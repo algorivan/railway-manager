@@ -1,8 +1,17 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { createNewGame } from '../sim/engine';
+import { getRecommendedFares } from '../sim/economy';
+import {
+  buyFuelAction,
+  buyTrainsetAction,
+  createNewGame,
+  createRouteAction,
+  parkTrainsetForMaintenanceAction,
+} from '../sim/engine';
+import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { DepotFuelPanel } from './DepotFuelPanel';
+import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { FleetPanel } from './FleetPanel';
 import { GuidebookPanel } from './GuidebookPanel';
 import { ResearchPanel } from './ResearchPanel';
@@ -12,7 +21,7 @@ import { TimetableBoardPanel } from './TimetableBoardPanel';
 
 vi.mock('../store/useGameStore', () => ({ useGameStore: vi.fn() }));
 
-function makeTestGame() {
+function makeTestGame(): GameState {
   const g = createNewGame(
     {
       name: 'PT Sepur Nusantara',
@@ -26,7 +35,7 @@ function makeTestGame() {
     1000,
     77
   );
-  return { ...g, tutorialStep: 'done' as const };
+  return { ...g, tutorialStep: 'done' };
 }
 
 describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY Hub & Armada Toolbar', () => {
@@ -41,7 +50,7 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
 
     const html = renderToStaticMarkup(<GuidebookPanel />);
     expect(html).toContain('Guidebook Utama');
-    expect(html).toContain('Perawatan KAI');
+    expect(html).toContain('Maintenance KAI');
     expect(html).toContain('Depo &amp; Balai Yasa');
     expect(html).toContain('Peron &amp; Jalur');
     expect(html).toContain('Darurat &amp; NR');
@@ -84,40 +93,31 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
 
     const html = renderToStaticMarkup(<DepotFuelPanel />);
     expect(html).toContain('Depo &amp; Balai Yasa');
-    expect(html).toContain('Perawatan');
+    expect(html).toContain('Maintenance');
     expect(html).toContain('Depo (');
     expect(html).toContain('Balai Yasa (1/6)');
     expect(html).toContain('Gudang (');
     expect(html).toContain('info-guide-btn');
   });
 
-  it('renders FleetPanel with symmetrical toolbar and accent blue Rakit button', () => {
-    const g = makeTestGame();
-    // Ensure at least 1 dummy trainset so FleetPanel opens on 'list' tab
-    const withTrain = {
-      ...g,
+  it('renders FleetPanel with symmetrical toolbar, collapsed card, visual Maintenance status & manual Depo/BY park', () => {
+    let withTrain: GameState = { ...makeTestGame(), cash: 80_000_000_000 };
+    withTrain = buyTrainsetAction(withTrain, {
+      name: 'KA Uji',
+      livery: 'modern',
+      locoSpecId: 'CC201',
+      carriageSpecIds: ['K3_STD', 'P_POWER'],
+    });
+    const tsId = Object.keys(withTrain.trainsets)[0];
+    withTrain = {
+      ...withTrain,
       trainsets: {
-        ts_1: {
-          id: 'ts_1',
-          name: 'KA Uji',
-          code: 'SN-01',
-          livery: 'modern' as const,
-          locoSpecId: 'CC201',
-          carriageSpecIds: ['K3_STD', 'P_POWER'],
-          routeId: null,
-          status: 'parked' as const,
-          direction: 1 as const,
-          currentSegmentIndex: 0,
-          segmentProgress: 0,
-          timerSimSec: 0,
-          onboardFuelL: 3000,
-          wearPct: 100,
-          passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+        ...withTrain.trainsets,
+        [tsId]: {
+          ...withTrain.trainsets[tsId],
           lastStationId: 'GMR',
           homeDepotId: 'GMR',
-          tripsCompleted: 0,
-          lifetimeRevenue: 0,
-          delayMin: 0,
+          stablingLocation: 'depot',
         },
       },
     };
@@ -126,6 +126,10 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
       fleetInitialTab: null,
       fleetInitialBalaiYasaId: null,
       clearFleetInitialState: vi.fn(),
+      fleetAssignmentTarget: null,
+      clearFleetAssignmentTarget: vi.fn(),
+      parkTrainsetForMaintenance: vi.fn(),
+      openRouteBuilderForAssignment: vi.fn(),
       setActivePanel: vi.fn(),
       openGuidebook: vi.fn(),
     } as unknown as ReturnType<typeof useGameStore.getState>;
@@ -136,10 +140,47 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     expect(html).toContain('fleet-toolbar-search');
     expect(html).toContain('fleet-rakit-btn');
     expect(html).toContain('Cari armada...');
+    // Collapsed trainset header shows name, current Depo/Balai Yasa position, Tugaskan Relasi & Detail
+    expect(html).toContain('fleet-card-head');
+    expect(html).toContain('KA Uji');
+    expect(html).toContain('Depo Jakarta Gambir');
+    expect(html).toContain('Tugaskan Relasi');
+    expect(html).toContain('Detail');
+
+    // Visual maintenance status panel shows ring percentage, remaining km/hours, and tier controls
+    const maintHtml = renderToStaticMarkup(
+      <FleetMaintenanceDetail game={withTrain} train={withTrain.trainsets[tsId]} />
+    );
+    expect(maintHtml).toContain('Status Maintenance');
+    expect(maintHtml).toContain('fleet-maintenance-ring');
+    expect(maintHtml).toContain('800');
+    expect(maintHtml).toContain('km');
+    expect(maintHtml).toContain('Habis Dinas');
+    expect(maintHtml).toContain('Overhaul PA');
+
+    // Manual park action sets stablingLocation to depot / balai_yasa cleanly
+    const parkedBy = parkTrainsetForMaintenanceAction(withTrain, tsId, 'balai_yasa');
+    expect(parkedBy.trainsets[tsId].status).toBe('parked');
+    expect(parkedBy.trainsets[tsId].stablingLocation).toBe('balai_yasa');
   });
 
-  it('renders ResearchPanel, TimetableBoardPanel, and RoutePanel as full-page workspaces with Info buttons and R&D component progress', () => {
-    const g = makeTestGame();
+  it('renders ResearchPanel, TimetableBoardPanel, and merged Relasi / 3-placeholder RoutePanel without BEP or Kreatif copy', () => {
+    let g = makeTestGame();
+    g = { ...g, cash: 80_000_000_000 };
+    g = buyFuelAction(g, 10_000);
+    g = buyTrainsetAction(g, {
+      name: 'Argo Perdana',
+      livery: 'modern',
+      locoSpecId: 'CC201',
+      carriageSpecIds: ['K3_STD', 'P_POWER'],
+    });
+    g = createRouteAction(g, {
+      name: 'Parahyangan Uji',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: getRecommendedFares(175),
+    });
+
     const store = {
       game: g,
       setActivePanel: vi.fn(),
@@ -150,6 +191,8 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
       setSelectedTrainId: vi.fn(),
       setFollowTrainId: vi.fn(),
       resyncFleetToGapekaSchedule: vi.fn(),
+      openFleetForRouteAssignment: vi.fn(),
+      routeDraftAssignTrainId: null,
       routeDraftFromId: null,
       routeDraftIdleTrainId: null,
       routeInitialTab: null,
@@ -161,7 +204,10 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     const rdHtml = renderToStaticMarkup(<ResearchPanel />);
     expect(rdHtml).toContain('fullpage-workspace');
     expect(rdHtml).toContain('rd-stage-viewport');
-    expect(rdHtml).toContain('Komp 0/');
+    expect(rdHtml).toContain('Komponen 0/');
+    expect(rdHtml).toContain('Prasarana');
+    expect(rdHtml).toContain('Career Expansion');
+    expect(rdHtml).toContain('rolling-stock-atlas.webp');
     expect(rdHtml).toContain('info-guide-btn');
     expect(rdHtml).toContain('fullpage-back-btn');
 
@@ -170,9 +216,34 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     expect(ttHtml).toContain('fullpage-back-btn');
     expect(ttHtml).toContain('info-guide-btn');
 
-    const routeHtml = renderToStaticMarkup(<RoutePanel />);
-    expect(routeHtml).toContain('fullpage-workspace');
-    expect(routeHtml).toContain('fullpage-back-btn');
-    expect(routeHtml).toContain('info-guide-btn');
+    // Merged Relasi tab (50/50 list + Jadwal GAPEKA / Tarif Relasi sub-tabs, no BEP/Pesaing)
+    const relasiHtml = renderToStaticMarkup(<RoutePanel />);
+    expect(relasiHtml).toContain('fullpage-workspace');
+    expect(relasiHtml).toContain('Relasi (1)');
+    expect(relasiHtml).toContain('Koridor');
+    expect(relasiHtml).toContain('Tambah Relasi');
+    expect(relasiHtml).toContain('route-management-layout');
+    expect(relasiHtml).toContain('route-list-card');
+    expect(relasiHtml).toContain('Jadwal GAPEKA');
+    expect(relasiHtml).toContain('Tarif Relasi');
+    expect(relasiHtml).toContain('Parahyangan Uji');
+    expect(relasiHtml.toLowerCase()).not.toContain('bep');
+    expect(relasiHtml.toLowerCase()).not.toContain('pesaing');
+
+    // 3-placeholder Route Builder (Tambah Relasi) with Scheme + Supply&Demand + Preview Map
+    const builderStore = {
+      ...store,
+      routeInitialTab: 'new',
+    } as unknown as ReturnType<typeof useGameStore.getState>;
+    vi.mocked(useGameStore).mockImplementation((select) => select(builderStore));
+
+    const builderHtml = renderToStaticMarkup(<RoutePanel />);
+    expect(builderHtml).toContain('route-builder-layout');
+    expect(builderHtml).toContain('Rancang Skema Relasi');
+    expect(builderHtml).not.toContain('Kreatif');
+    expect(builderHtml).toContain('Supply &amp; Demand');
+    expect(builderHtml).toContain('Preview Lintasan');
+    expect(builderHtml).toContain('route-preview-map');
+    expect(builderHtml).toContain('route-map-stops');
   });
 });

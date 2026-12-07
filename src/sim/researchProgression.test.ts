@@ -7,7 +7,14 @@ import {
   findShortestUnlockedPath,
   fulfillResearchComponentAction,
   fundResearchGrantAction,
+  getCorridorBundleForSegment,
+  getDepotWorkshopUpgradeCost,
+  getDoubleTrackUpgradeCost,
+  getStationPlatformUpgradeCost,
   unlockResearchNodeAction,
+  upgradeSegmentDoubleTrackAction,
+  upgradeServiceSlotsAction,
+  upgradeStationPlatformsAction,
 } from './engine';
 import {
   ALL_EXPANSION_IDS,
@@ -17,6 +24,9 @@ import {
   JABODETABEK_RING_SEGMENT_IDS,
   canUnlockResearchNode,
   getResearchNodeComponents,
+  getResearchPath,
+  getResearchState,
+  RESEARCH_TREE_NODES,
   isCarriageUnlockedByResearch,
   isExpansionUnlocked,
   isLocoUnlockedByResearch,
@@ -61,6 +71,63 @@ function makeSandbox(seed = 202) {
 }
 
 describe('R&D Tech Tree (Gen 1-3), Career Expansions, Jabodetabek Ring Lock & 4 Save Slots', () => {
+  it('keeps a separate infrastructure root and gives every research dependency an earlier tier', () => {
+    expect(getResearchState(makeCareer()).unlockedNodeIds).toEqual(['rd_base_ops', 'rd_infra_foundation']);
+    for (const node of RESEARCH_TREE_NODES) {
+      const path = getResearchPath(node.id);
+      expect(path.at(-1)?.id).toBe(node.id);
+      expect(new Set(path.map((entry) => entry.id)).size).toBe(path.length);
+      for (const prerequisite of node.prereqIds) {
+        expect(path.find((entry) => entry.id === prerequisite)?.tier).toBeLessThan(node.tier);
+      }
+    }
+  });
+
+  it('preserves previously unlocked licenses when adding the infrastructure root to an older save', () => {
+    const game = makeCareer();
+    const saved = {
+      ...game,
+      research: {
+        ...getResearchState(game),
+        unlockedNodeIds: ['rd_base_ops', 'rd_freight_ops'],
+        unlockedExpansions: ['passenger', 'freight'] as (typeof ALL_EXPANSION_IDS)[number][],
+      },
+    };
+    expect(getResearchState(saved).unlockedNodeIds).toEqual(['rd_base_ops', 'rd_freight_ops', 'rd_infra_foundation']);
+    expect(isExpansionUnlocked(saved, 'freight')).toBe(true);
+    expect(getResearchState(saved).unlockedNodeIds).not.toContain('rd_freight_terminal');
+  });
+
+  it('uses the same researched project prices for upgrades and their UI quotes', () => {
+    const game = makeCareer();
+    const station = game.stations.GMR;
+    const single = Object.values(game.segments).find((segment) =>
+      segment.unlocked && !segment.isDoubleTrack && segment.doubleTrackCost > 0
+    )!;
+    const locked = Object.values(game.segments).find((segment) => !segment.unlocked && segment.unlockCost > 0)!;
+    const upgraded = {
+      ...game,
+      research: {
+        ...getResearchState(game),
+        unlockedNodeIds: [...getResearchState(game).unlockedNodeIds,
+          'rd_platform_standard', 'rd_track_survey', 'rd_double_track_planning', 'rd_depot_workshop'],
+      },
+    };
+
+    const platform = getStationPlatformUpgradeCost(station, upgraded)!;
+    const track = getDoubleTrackUpgradeCost(upgraded, single);
+    const workshop = getDepotWorkshopUpgradeCost(upgraded);
+    expect(platform).toBe(Math.round(getStationPlatformUpgradeCost(station)! * 0.85));
+    expect(track).toBe(Math.round(single.doubleTrackCost * 0.85));
+    expect(workshop).toBe(Math.round(getDepotWorkshopUpgradeCost(game) * 0.85));
+    expect(getCorridorBundleForSegment(upgraded, locked.id)?.totalUnlockCost).toBe(
+      Math.round(getCorridorBundleForSegment(game, locked.id)!.totalUnlockCost * 0.9)
+    );
+    expect(upgradeStationPlatformsAction(upgraded, station.id).cash).toBe(game.cash - platform);
+    expect(upgradeSegmentDoubleTrackAction(upgraded, single.id).cash).toBe(game.cash - track);
+    expect(upgradeServiceSlotsAction(upgraded).cash).toBe(game.cash - workshop);
+  });
+
   it('Career Mode starts at Gen 1 (CC201 + K3 106 ×5 + P) and blocks unresearched Gen 2/Gen 3 rolling stock', () => {
     const g = makeCareer();
 
@@ -169,7 +236,16 @@ describe('R&D Tech Tree (Gen 1-3), Career Expansions, Jabodetabek Ring Lock & 4 
       return unlockResearchNodeAction(cur, nodeId);
     };
 
-    // Research branch: CC203 -> Freight Expansion, Exec Gen 1 -> Exec Gen 2 (Airplane Windows) + M1 -> Tourism -> Jabodetabek Electrification
+    expect(canUnlockResearchNode(g, 'rd_jabodetabek_electrification').missingPrereqs).toEqual([
+      'rd_interchange_operations', 'rd_catenary_engineering',
+    ]);
+    for (const node of getResearchPath('rd_jabodetabek_electrification')) {
+      if (!getResearchState(g).unlockedNodeIds.includes(node.id)) g = fulfillAndUnlock(g, node.id);
+    }
+    expect(isExpansionUnlocked(g, 'commuter_electrification')).toBe(true);
+    expect(isExpansionUnlocked(g, 'freight')).toBe(false);
+    expect(isExpansionUnlocked(g, 'tourism')).toBe(false);
+
     g = fulfillAndUnlock(g, 'rd_loco_aero');
     expect(isLocoUnlockedByResearch(g, 'CC203')).toBe(true);
 
@@ -180,14 +256,13 @@ describe('R&D Tech Tree (Gen 1-3), Career Expansions, Jabodetabek Ring Lock & 4 
     expect(isCarriageUnlockedByResearch(g, 'K1_GEN2')).toBe(true);
 
     g = fulfillAndUnlock(g, 'rd_dining_m1');
+    g = fulfillAndUnlock(g, 'rd_freight_terminal');
     g = fulfillAndUnlock(g, 'rd_freight_ops');
     expect(isExpansionUnlocked(g, 'freight')).toBe(true);
 
+    g = fulfillAndUnlock(g, 'rd_heritage_station');
     g = fulfillAndUnlock(g, 'rd_tourism_rail');
     expect(isExpansionUnlocked(g, 'tourism')).toBe(true);
-
-    g = fulfillAndUnlock(g, 'rd_jabodetabek_electrification');
-    expect(isExpansionUnlocked(g, 'commuter_electrification')).toBe(true);
 
     // Lingkar Jabodetabek stations & segments are now unlocked!
     expect(g.stations['JAKK']?.unlocked).toBe(true);
