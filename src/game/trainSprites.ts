@@ -1,5 +1,6 @@
 import { Assets, Texture } from 'pixi.js';
 import type { LiveryStyle } from '../sim/types';
+import { assetUrl } from '../utils/assetUrl';
 
 /**
  * Miniature real-world proportional train scale on the Java map:
@@ -31,13 +32,13 @@ let preloadPromise: Promise<void> | null = null;
 export function preloadTrainSpriteTextures(): Promise<void> {
   if (!preloadPromise) {
     preloadPromise = Promise.all([
-      Assets.load<Texture>('/assets/trains/loco-cc206-top.png').then((t) => {
+      Assets.load<Texture>(assetUrl('/assets/trains/loco-cc206-top.png')).then((t) => {
         loadedTextures.cc206Top = t;
       }),
-      Assets.load<Texture>('/assets/trains/loco-cc201-top.png').then((t) => {
+      Assets.load<Texture>(assetUrl('/assets/trains/loco-cc201-top.png')).then((t) => {
         loadedTextures.cc201Top = t;
       }),
-      Assets.load<Texture>('/assets/trains/coach-modern-top.png').then((t) => {
+      Assets.load<Texture>(assetUrl('/assets/trains/coach-modern-top.png')).then((t) => {
         loadedTextures.coachTop = t;
       }),
     ])

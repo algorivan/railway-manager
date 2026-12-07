@@ -3,6 +3,7 @@ import { IsoWorldCanvas } from './game/IsoWorldCanvas';
 import { saveGameState } from './sim/storage';
 import { useGameStore } from './store/useGameStore';
 import { ActiveTrainsRail } from './ui/ActiveTrainsRail';
+import { AppUpdatePrompt } from './ui/AppUpdatePrompt';
 import { BottomDock } from './ui/BottomDock';
 import { CheatPanel } from './ui/CheatPanel';
 import { CorridorUnlockDrawer } from './ui/CorridorUnlockDrawer';
@@ -24,6 +25,7 @@ import { StationSideDrawer } from './ui/StationSideDrawer';
 import { TimetableBoardPanel } from './ui/TimetableBoardPanel';
 import { TopBar } from './ui/TopBar';
 import { TrainSideDrawer } from './ui/TrainSideDrawer';
+import { initNativeShell } from './utils/nativePlatform';
 
 export function App() {
   // Boolean selector prevents full-tree React re-render on simulation ticks
@@ -48,10 +50,35 @@ export function App() {
     window.addEventListener('pagehide', flushSave);
     window.addEventListener('beforeunload', flushSave);
     document.addEventListener('visibilitychange', onVisibilityChange);
+
+    // Native Capacitor Android hardware back button & StatusBar/SplashScreen lifecycle
+    const cleanupNative = initNativeShell(() => {
+      const st = useGameStore.getState();
+      if (st.activePanel) {
+        st.setActivePanel(null);
+        return true;
+      }
+      if (st.selectedTrainId) {
+        st.setSelectedTrainId(null);
+        return true;
+      }
+      if (st.selectedStationId) {
+        st.setSelectedStationId(null);
+        return true;
+      }
+      if (st.selectedSegmentId) {
+        st.setSelectedSegmentId(null);
+        return true;
+      }
+      flushSave();
+      return false;
+    });
+
     return () => {
       window.removeEventListener('pagehide', flushSave);
       window.removeEventListener('beforeunload', flushSave);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      cleanupNative();
     };
   }, [hydrate]);
 
@@ -95,6 +122,7 @@ export function App() {
             <NotificationOverlay />
           </>
         )}
+        <AppUpdatePrompt />
       </div>
     </div>
   );

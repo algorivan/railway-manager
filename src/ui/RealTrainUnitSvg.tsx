@@ -1,4 +1,5 @@
 import type { LiveryStyle } from '../sim/types';
+import { assetUrl } from '../utils/assetUrl';
 
 interface RealTrainUnitSvgProps {
   kind: 'loco' | 'coach';
@@ -56,12 +57,13 @@ export function RealTrainUnitSvg({
   compact = false,
   hideBadge = false,
 }: RealTrainUnitSvgProps) {
-  const src =
+  const rawSrc =
     kind === 'loco'
       ? specId === 'CC206'
         ? '/assets/trains/loco-cc206-side.png'
         : '/assets/trains/loco-cc201-side.png'
       : COACH_SPRITE_MAP[specId] ?? '/assets/trains/coach-modern-side.png';
+  const src = assetUrl(rawSrc);
 
   const badge = BADGE_LABELS[specId] ?? { label: specId, bg: '#334155' };
 

@@ -1,0 +1,88 @@
+name: Build Android APK (Capacitor)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Buat GitHub Release otomatis untuk APK ini?'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Read app version
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build web bundle & sync Capacitor Android
+        run: pnpm build:android
+
+      - name: Assemble Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare named APK
+        run: |
+          mkdir -p release-artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-artifacts/sepur-simulator-v${{ steps.meta.outputs.version }}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sepur-simulator-android-v${{ steps.meta.outputs.version }}
+          path: release-artifacts/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release (on tag v* or manual flag)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" != v* ]]; then
+            TAG="v${{ steps.meta.outputs.version }}"
+          fi
+          gh release create "$TAG" "release-artifacts/sepur-simulator-v${{ steps.meta.outputs.version }}.apk" \
+            --title "Sepur Simulator $TAG" \
+            --notes "Rilis otomatis Sepur Simulator $TAG (Android APK siap pasang + PWA live di GitHub Pages)." \
+            --latest || \
+          gh release upload "$TAG" "release-artifacts/sepur-simulator-v${{ steps.meta.outputs.version }}.apk" --clobber

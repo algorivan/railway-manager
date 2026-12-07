@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { INITIAL_STATIONS } from '../sim/javaData';
+import { assetUrl } from '../utils/assetUrl';
 import {
   PA_TEMPLATES,
   buildPaPlaybackSchedule,
@@ -122,7 +123,7 @@ class SfxEngine {
     const inFlight = this.loadingPromises.get(key);
     if (inFlight) return inFlight;
 
-    const url = ASSET_PATHS[key];
+    const url = assetUrl(ASSET_PATHS[key]);
     const promise = fetch(url)
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))

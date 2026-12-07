@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sepur Simulator</string>
+    <string name="title_activity_main">Sepur Simulator</string>
+    <string name="package_name">id.sepur.simulator</string>
+    <string name="custom_url_scheme">id.sepur.simulator</string>
+</resources>

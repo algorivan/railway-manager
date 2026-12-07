@@ -1,4 +1,5 @@
 import type { AdvisorId } from '../sim/types';
+import { assetUrl } from '../utils/assetUrl';
 
 export const ADVISOR_META: Record<
   AdvisorId,
@@ -8,19 +9,19 @@ export const ADVISOR_META: Record<
     name: 'Pak Wibowo',
     role: 'Inspektur Perkeretaapian',
     accent: '#38bdf8',
-    portraitUrl: '/assets/characters/char-wibowo.png',
+    portraitUrl: assetUrl('/assets/characters/char-wibowo.png'),
   },
   hendra: {
     name: 'Pak Hendra',
     role: 'Kepala Depo Senior',
     accent: '#f59e0b',
-    portraitUrl: '/assets/characters/char-hendra.png',
+    portraitUrl: assetUrl('/assets/characters/char-hendra.png'),
   },
   rania: {
     name: 'Rania',
     role: 'Analis Komersial',
     accent: '#22c55e',
-    portraitUrl: '/assets/characters/char-rania.png',
+    portraitUrl: assetUrl('/assets/characters/char-rania.png'),
   },
 };
 
