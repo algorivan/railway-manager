@@ -77,12 +77,18 @@ import {
   JABODETABEK_RING_LOCKED_STATION_IDS,
   JABODETABEK_RING_SEGMENT_IDS,
   RESEARCH_NODE_MAP,
+  canFulfillResearchComponent,
   canUnlockResearchNode,
   createInitialResearchState,
   getResearchState,
   isCarriageUnlockedByResearch,
   isExpansionUnlocked,
   isLocoUnlockedByResearch,
+} from './researchTree';
+export {
+  canFulfillResearchComponent,
+  getResearchComponentProgress,
+  getResearchNodeComponents,
 } from './researchTree';
 import type {
   AccidentIncident,
@@ -12060,6 +12066,43 @@ export function dispatchFloodLocoAction(state: GameState, trainsetId: string): G
 // ============================================================================
 // RESEARCH & DEVELOPMENT (KSP-STYLE TECH TREE) & CAREER EXPANSIONS
 // ============================================================================
+
+/** Fulfills one required engineering component for an R&D tech tree stage (spending component RP + Cash) */
+export function fulfillResearchComponentAction(
+  state: GameState,
+  nodeId: string,
+  componentId: string
+): GameState {
+  const check = canFulfillResearchComponent(state, nodeId, componentId);
+  if (!check.ok) return state;
+  const node = RESEARCH_NODE_MAP[nodeId];
+  const comp = node?.components?.find((c) => c.id === componentId);
+  if (!node || !comp) return state;
+
+  const prevResearch = getResearchState(state);
+  const prevMap = prevResearch.fulfilledComponents ?? {};
+  const nextIds = Array.from(new Set([...(prevMap[nodeId] ?? []), componentId]));
+
+  return {
+    ...state,
+    cash: state.cash - comp.cashCost,
+    research: {
+      ...prevResearch,
+      researchPoints: Math.max(0, Number((prevResearch.researchPoints - comp.rpCost).toFixed(1))),
+      fulfilledComponents: {
+        ...prevMap,
+        [nodeId]: nextIds,
+      },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Komponen R&D Terpenuhi: ${comp.name}`,
+      `${node.title} (${nextIds.length}/${node.components?.length ?? nextIds.length} komponen).`,
+      'info'
+    ),
+  };
+}
 
 /** Unlocks a Research & Development tech tree node (spending RP + Cash) and opens its rolling stock / expansion */
 export function unlockResearchNodeAction(state: GameState, nodeId: string): GameState {

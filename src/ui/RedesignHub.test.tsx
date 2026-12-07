@@ -5,7 +5,10 @@ import { useGameStore } from '../store/useGameStore';
 import { DepotFuelPanel } from './DepotFuelPanel';
 import { FleetPanel } from './FleetPanel';
 import { GuidebookPanel } from './GuidebookPanel';
+import { ResearchPanel } from './ResearchPanel';
+import { RoutePanel } from './RoutePanel';
 import { StandaloneStockCatalog } from './StandaloneStockCatalog';
+import { TimetableBoardPanel } from './TimetableBoardPanel';
 
 vi.mock('../store/useGameStore', () => ({ useGameStore: vi.fn() }));
 
@@ -43,6 +46,7 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     expect(html).toContain('Peron &amp; Jalur');
     expect(html).toContain('Darurat &amp; NR');
     expect(html).toContain('Operasi &amp; GAPEKA');
+    expect(html).toContain('R&amp;D &amp; Ekspansi');
   });
 
   it('renders StandaloneStockCatalog with category tabs and SVG illustrations', () => {
@@ -132,5 +136,43 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     expect(html).toContain('fleet-toolbar-search');
     expect(html).toContain('fleet-rakit-btn');
     expect(html).toContain('Cari armada...');
+  });
+
+  it('renders ResearchPanel, TimetableBoardPanel, and RoutePanel as full-page workspaces with Info buttons and R&D component progress', () => {
+    const g = makeTestGame();
+    const store = {
+      game: g,
+      setActivePanel: vi.fn(),
+      openGuidebook: vi.fn(),
+      fulfillResearchComponent: vi.fn(),
+      unlockResearchNode: vi.fn(),
+      fundResearchGrant: vi.fn(),
+      setSelectedTrainId: vi.fn(),
+      setFollowTrainId: vi.fn(),
+      resyncFleetToGapekaSchedule: vi.fn(),
+      routeDraftFromId: null,
+      routeDraftIdleTrainId: null,
+      routeInitialTab: null,
+      clearRouteDraftFromId: vi.fn(),
+      clearRouteInitialTab: vi.fn(),
+    } as unknown as ReturnType<typeof useGameStore.getState>;
+    vi.mocked(useGameStore).mockImplementation((select) => select(store));
+
+    const rdHtml = renderToStaticMarkup(<ResearchPanel />);
+    expect(rdHtml).toContain('fullpage-workspace');
+    expect(rdHtml).toContain('rd-stage-viewport');
+    expect(rdHtml).toContain('Komp 0/');
+    expect(rdHtml).toContain('info-guide-btn');
+    expect(rdHtml).toContain('fullpage-back-btn');
+
+    const ttHtml = renderToStaticMarkup(<TimetableBoardPanel />);
+    expect(ttHtml).toContain('fullpage-workspace');
+    expect(ttHtml).toContain('fullpage-back-btn');
+    expect(ttHtml).toContain('info-guide-btn');
+
+    const routeHtml = renderToStaticMarkup(<RoutePanel />);
+    expect(routeHtml).toContain('fullpage-workspace');
+    expect(routeHtml).toContain('fullpage-back-btn');
+    expect(routeHtml).toContain('info-guide-btn');
   });
 });

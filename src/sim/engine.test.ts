@@ -1999,6 +1999,9 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
         lifetimeResearchPoints: 500,
         unlockedNodeIds: ['rd_base_ops', 'rd_freight_ops', 'rd_tourism_rail'],
         unlockedExpansions: ['passenger', 'freight', 'tourism'],
+        fulfilledComponents: {
+          rd_jabodetabek_electrification: ['cmp_laa_1500', 'cmp_substation', 'cmp_elec_sig'],
+        },
       },
     };
     state = unlockResearchNodeAction(state, 'rd_jabodetabek_electrification');

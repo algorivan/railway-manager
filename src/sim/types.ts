@@ -651,6 +651,8 @@ export interface ResearchState {
   lifetimeResearchPoints: number;
   unlockedNodeIds: string[];
   unlockedExpansions: CareerExpansionId[];
+  /** Fulfilled engineering component IDs per research node (nodeId -> componentId[]) */
+  fulfilledComponents?: Record<string, string[]>;
 }
 
 export interface CompanyProfile {

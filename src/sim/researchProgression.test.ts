@@ -5,6 +5,7 @@ import {
   createNewGame,
   createRouteAction,
   findShortestUnlockedPath,
+  fulfillResearchComponentAction,
   fundResearchGrantAction,
   unlockResearchNodeAction,
 } from './engine';
@@ -15,6 +16,7 @@ import {
   JABODETABEK_RING_LOCKED_STATION_IDS,
   JABODETABEK_RING_SEGMENT_IDS,
   canUnlockResearchNode,
+  getResearchNodeComponents,
   isCarriageUnlockedByResearch,
   isExpansionUnlocked,
   isLocoUnlockedByResearch,
@@ -138,38 +140,53 @@ describe('R&D Tech Tree (Gen 1-3), Career Expansions, Jabodetabek Ring Lock & 4 
     expect(route.stopStationIds).not.toContain('GDD');
   });
 
-  it('Enforces KSP-style prerequisite chain for Gen 1 -> Gen 2 (Airplane Windows) -> Expansions & unlocks Lingkar Jabodetabek via Electrification R&D', () => {
+  it('Enforces KSP-style prerequisite chain and mandatory engineering components before unlocking each stage & Lingkar Jabodetabek', () => {
     let g = makeCareer();
-    g = { ...g, cash: 250_000_000_000 };
+    g = { ...g, cash: 400_000_000_000 };
 
     // Cannot skip straight to Gen 2 Airplane-Window Executive without Gen 1 Executive first
     expect(canUnlockResearchNode(g, 'rd_airplane_window_k1').ok).toBe(false);
     expect(canUnlockResearchNode(g, 'rd_airplane_window_k1').missingPrereqs).toContain('rd_exec_gen1');
 
-    // Fund R&D lab to accumulate RP
-    for (let i = 0; i < 30; i++) {
+    // Fund R&D lab to accumulate RP for components + research stages
+    for (let i = 0; i < 60; i++) {
       g = fundResearchGrantAction(g);
     }
-    expect(g.research!.researchPoints).toBeGreaterThanOrEqual(600);
+    expect(g.research!.researchPoints).toBeGreaterThanOrEqual(1200);
+
+    // Must fulfill ALL required components before unlocking a stage!
+    const preCompCheck = canUnlockResearchNode(g, 'rd_loco_aero');
+    expect(preCompCheck.ok).toBe(false);
+    expect(preCompCheck.missingComponents.length).toBeGreaterThanOrEqual(2);
+    expect(unlockResearchNodeAction(g, 'rd_loco_aero')).toBe(g);
+
+    const fulfillAndUnlock = (state: typeof g, nodeId: string) => {
+      let cur = state;
+      for (const comp of getResearchNodeComponents(nodeId)) {
+        cur = fulfillResearchComponentAction(cur, nodeId, comp.id);
+      }
+      expect(canUnlockResearchNode(cur, nodeId).ok).toBe(true);
+      return unlockResearchNodeAction(cur, nodeId);
+    };
 
     // Research branch: CC203 -> Freight Expansion, Exec Gen 1 -> Exec Gen 2 (Airplane Windows) + M1 -> Tourism -> Jabodetabek Electrification
-    g = unlockResearchNodeAction(g, 'rd_loco_aero');
+    g = fulfillAndUnlock(g, 'rd_loco_aero');
     expect(isLocoUnlockedByResearch(g, 'CC203')).toBe(true);
 
-    g = unlockResearchNodeAction(g, 'rd_exec_gen1');
+    g = fulfillAndUnlock(g, 'rd_exec_gen1');
     expect(isCarriageUnlockedByResearch(g, 'K1_GEN1')).toBe(true);
 
-    g = unlockResearchNodeAction(g, 'rd_airplane_window_k1');
+    g = fulfillAndUnlock(g, 'rd_airplane_window_k1');
     expect(isCarriageUnlockedByResearch(g, 'K1_GEN2')).toBe(true);
 
-    g = unlockResearchNodeAction(g, 'rd_dining_m1');
-    g = unlockResearchNodeAction(g, 'rd_freight_ops');
+    g = fulfillAndUnlock(g, 'rd_dining_m1');
+    g = fulfillAndUnlock(g, 'rd_freight_ops');
     expect(isExpansionUnlocked(g, 'freight')).toBe(true);
 
-    g = unlockResearchNodeAction(g, 'rd_tourism_rail');
+    g = fulfillAndUnlock(g, 'rd_tourism_rail');
     expect(isExpansionUnlocked(g, 'tourism')).toBe(true);
 
-    g = unlockResearchNodeAction(g, 'rd_jabodetabek_electrification');
+    g = fulfillAndUnlock(g, 'rd_jabodetabek_electrification');
     expect(isExpansionUnlocked(g, 'commuter_electrification')).toBe(true);
 
     // Lingkar Jabodetabek stations & segments are now unlocked!

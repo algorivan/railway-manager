@@ -42,6 +42,7 @@ import {
   evaluateSegmentUnlock,
   executePendingTransitionNowAction,
   findShortestUnlockedPath,
+  fulfillResearchComponentAction,
   fundResearchGrantAction,
   type AssignSlotSelection,
   getCorridorBundleForSegment,
@@ -137,7 +138,7 @@ export type ActivePanel =
   | 'guidebook'
   | 'cheat';
 
-export type GuidebookTopic = 'maintenance' | 'depo_by' | 'platforms' | 'rescue' | 'ops';
+export type GuidebookTopic = 'maintenance' | 'depo_by' | 'platforms' | 'rescue' | 'ops' | 'rd';
 export type DepotHubTab = 'maintenance' | 'depo' | 'balai_yasa' | 'inventory';
 
 export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
@@ -231,6 +232,7 @@ interface GameStore {
   startNewCompanyInSlot: (slotId: SaveSlotId, profile: CompanyProfile) => Promise<void>;
   startNewCompany: (profile: CompanyProfile) => void;
   resetGame: () => Promise<void>;
+  fulfillResearchComponent: (nodeId: string, componentId: string) => void;
   unlockResearchNode: (nodeId: string) => void;
   fundResearchGrant: () => void;
   tickRealSeconds: (dtRealSec: number) => void;
@@ -2096,6 +2098,29 @@ export const useGameStore = create<GameStore>((set, get) => ({
         title: 'Lokomotif BB Menembus Banjir!',
         message: 'Perjalanan dilanjutkan melintasi genangan.',
         tone: 'success',
+      });
+    }
+  },
+  fulfillResearchComponent: (nodeId, componentId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = fulfillResearchComponentAction(game, nodeId, componentId);
+    if (next !== game) {
+      const node = RESEARCH_NODE_MAP[nodeId];
+      const comp = node?.components?.find((c) => c.id === componentId);
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: `Komponen Terpenuhi: ${comp?.code ?? componentId}`,
+        message: comp?.name ?? node?.title ?? nodeId,
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Komponen Belum Dapat Dipenuhi',
+        message: 'Periksa prasyarat, Poin Riset (RP), atau kas perusahaan.',
+        tone: 'warning',
       });
     }
   },

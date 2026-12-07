@@ -137,6 +137,33 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
       },
     ],
   },
+  {
+    id: 'rd',
+    tabLabel: 'R&D & Ekspansi',
+    title: 'Pohon Riset, Komponen Rekayasa & Ekspansi Karir',
+    items: [
+      {
+        heading: 'Poin Riset (RP) & Dana Litbang',
+        points: [
+          'RP diperoleh otomatis dari perjalanan selesai (+4–6 RP), tutup buku harian (+12 RP), dan klaim misi karir (+25 RP).',
+          'Pemain juga dapat mendanai Litbang Balai Yasa (+20 RP seharga Rp 2 M) kapan saja dari halaman R&D.',
+        ],
+      },
+      {
+        heading: 'Komponen Rekayasa Prasyarat Riset',
+        points: [
+          'Setiap tahap riset (Tier 1–5) memiliki 2–3 item komponen rekayasa yang harus dipenuhi lebih dulu (mis. Bogie Kecepatan Tinggi, Bodi Stainless Steel, Jaringan LAA 1500V DC).',
+          'Arahkan kursor (hover) pada node pohon riset untuk melihat ringkasan, lalu klik node untuk menyematkan kartu detail, memenuhi tiap komponen, dan membuka tahap riset tersebut.',
+        ],
+      },
+      {
+        heading: '4 Tahap Ekspansi Karir',
+        points: [
+          'Dimulai dari KA Penumpang Gen 1 (CC 201 + K3 106), lalu membuka Ekspansi KA Barang, Ekspansi KA Wisata, hingga Commuter Line & Elektrifikasi Lingkar Jabodetabek.',
+        ],
+      },
+    ],
+  },
 ];
 
 /** Compact Info button that opens the main Guidebook directly to the relevant topic */

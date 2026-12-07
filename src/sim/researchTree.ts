@@ -6,6 +6,14 @@ import type {
   ResearchState,
 } from './types';
 
+export interface ResearchComponentDef {
+  id: string;
+  code: string;
+  name: string;
+  rpCost: number;
+  cashCost: number;
+}
+
 export interface ResearchNodeDef {
   id: string;
   tier: 0 | 1 | 2 | 3 | 4 | 5;
@@ -17,6 +25,8 @@ export interface ResearchNodeDef {
   prereqIds: string[];
   rpCost: number;
   cashCost: number;
+  /** Engineering component items that MUST be fulfilled before unlocking this stage */
+  components?: ResearchComponentDef[];
   unlocksLocos?: string[];
   unlocksCarriages?: string[];
   unlocksExpansion?: CareerExpansionId;
@@ -175,6 +185,10 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_base_ops'],
     rpCost: 35,
     cashCost: 2_500_000_000,
+    components: [
+      { id: 'cmp_aero_cab', code: 'KABIN-A', name: 'Desain Kabin Aerodinamis', rpCost: 6, cashCost: 450_000_000 },
+      { id: 'cmp_hs_bogie', code: 'BOGIE-K5', name: 'Bogie Kecepatan Tinggi', rpCost: 8, cashCost: 500_000_000 },
+    ],
     unlocksLocos: ['CC203'],
   },
   {
@@ -188,6 +202,10 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_base_ops'],
     rpCost: 40,
     cashCost: 3_000_000_000,
+    components: [
+      { id: 'cmp_k1_frame', code: 'RANGKA-K1', name: 'Rangka Baja Karbon K1', rpCost: 8, cashCost: 500_000_000 },
+      { id: 'cmp_central_ac', code: 'AC-SENTRAL', name: 'Sistem AC Sentral Kabin', rpCost: 7, cashCost: 450_000_000 },
+    ],
     unlocksCarriages: ['K1_GEN1'],
   },
   {
@@ -201,6 +219,10 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_base_ops'],
     rpCost: 30,
     cashCost: 2_000_000_000,
+    components: [
+      { id: 'cmp_galley', code: 'DAPUR-M1', name: 'Modul Dapur & Pemanas Rel', rpCost: 5, cashCost: 350_000_000 },
+      { id: 'cmp_dining_int', code: 'REST-INT', name: 'Interior Restorasi & Meja', rpCost: 5, cashCost: 300_000_000 },
+    ],
     unlocksCarriages: ['M1_DINING'],
   },
 
@@ -216,6 +238,10 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_loco_aero'],
     rpCost: 55,
     cashCost: 3_500_000_000,
+    components: [
+      { id: 'cmp_hydro_tx', code: 'TX-HIDRO', name: 'Transmisi Diesel-Hidrolik', rpCost: 10, cashCost: 650_000_000 },
+      { id: 'cmp_water_seal', code: 'SEAL-AIR', name: 'Segel Kedap Air Gandar', rpCost: 9, cashCost: 550_000_000 },
+    ],
     unlocksLocos: ['BB304'],
   },
   {
@@ -229,6 +255,11 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_exec_gen1'],
     rpCost: 70,
     cashCost: 4_500_000_000,
+    components: [
+      { id: 'cmp_ss_body_k1', code: 'BODI-SS', name: 'Panel Bodi Stainless Steel', rpCost: 12, cashCost: 800_000_000 },
+      { id: 'cmp_aero_win', code: 'KACA-PSW', name: 'Jendela Kabin Pesawat', rpCost: 10, cashCost: 600_000_000 },
+      { id: 'cmp_overhead_bin', code: 'BAGASI-K1', name: 'Kompartemen Bagasi Tertutup', rpCost: 8, cashCost: 500_000_000 },
+    ],
     unlocksCarriages: ['K1_GEN2'],
   },
   {
@@ -242,6 +273,10 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_base_ops', 'rd_dining_m1'],
     rpCost: 60,
     cashCost: 4_000_000_000,
+    components: [
+      { id: 'cmp_ss_k3', code: 'RANGKA-SS', name: 'Rangka Stainless K3', rpCost: 10, cashCost: 700_000_000 },
+      { id: 'cmp_recline_80', code: 'SEAT-80', name: 'Kursi Reclining 80-Seat', rpCost: 9, cashCost: 550_000_000 },
+    ],
     unlocksCarriages: ['K3_PREM'],
   },
   {
@@ -255,6 +290,11 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_loco_aero'],
     rpCost: 85,
     cashCost: 6_500_000_000,
+    components: [
+      { id: 'cmp_heavy_brake', code: 'REM-BRT', name: 'Sistem Rem Rangkaian Berat', rpCost: 12, cashCost: 900_000_000 },
+      { id: 'cmp_hd_coupler', code: 'COUP-HD', name: 'Coupler Tarik Beban Tinggi', rpCost: 10, cashCost: 850_000_000 },
+      { id: 'cmp_cargo_lic', code: 'IZIN-LOG', name: 'Lisensi Koridor Logistik', rpCost: 12, cashCost: 1_000_000_000 },
+    ],
     unlocksExpansion: 'freight',
     bonusLabel: 'Buka Ekspansi KA Barang',
   },
@@ -271,6 +311,11 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_loco_aero', 'rd_freight_ops'],
     rpCost: 110,
     cashCost: 7_500_000_000,
+    components: [
+      { id: 'cmp_dual_cab', code: 'SASIS-206', name: 'Sasis Kabin Ganda CM20EMP', rpCost: 16, cashCost: 1_200_000_000 },
+      { id: 'cmp_acdc_motor', code: 'TRAKSI-HD', name: 'Motor Traksi AC-DC Berat', rpCost: 14, cashCost: 1_100_000_000 },
+      { id: 'cmp_dyn_brake', code: 'REM-DYN', name: 'Rem Dinamis Elektronik', rpCost: 12, cashCost: 950_000_000 },
+    ],
     unlocksLocos: ['CC206'],
   },
   {
@@ -284,6 +329,10 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_dining_m1', 'rd_stainless_k3'],
     rpCost: 95,
     cashCost: 5_500_000_000,
+    components: [
+      { id: 'cmp_genset_260', code: 'GEN-260', name: 'Genset Kompak 260 kW', rpCost: 14, cashCost: 900_000_000 },
+      { id: 'cmp_acoustic_wall', code: 'PEREDAM', name: 'Sekat Peredam Restorasi', rpCost: 12, cashCost: 750_000_000 },
+    ],
     unlocksCarriages: ['MP_DINING_POWER'],
   },
   {
@@ -297,6 +346,11 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_airplane_window_k1', 'rd_dining_m1'],
     rpCost: 120,
     cashCost: 9_000_000_000,
+    components: [
+      { id: 'cmp_pano_glass', code: 'KACA-PANO', name: 'Kaca Panorama Anti-UV', rpCost: 16, cashCost: 1_200_000_000 },
+      { id: 'cmp_lounge_her', code: 'LOUNGE-W', name: 'Interior Lounge Heritage', rpCost: 14, cashCost: 1_100_000_000 },
+      { id: 'cmp_tour_cert', code: 'SERT-WST', name: 'Sertifikasi Lintas Wisata', rpCost: 14, cashCost: 1_000_000_000 },
+    ],
     unlocksExpansion: 'tourism',
     bonusLabel: 'Buka Ekspansi KA Wisata',
   },
@@ -313,6 +367,11 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_airplane_window_k1', 'rd_heavy_cc206'],
     rpCost: 150,
     cashCost: 10_000_000_000,
+    components: [
+      { id: 'cmp_edoor_k1', code: 'PINTU-EL', name: 'Pintu Geser Elektrik Otomatis', rpCost: 18, cashCost: 1_500_000_000 },
+      { id: 'cmp_lam_glass', code: 'KACA-UV3', name: 'Kaca Laminasi Tolak Panas', rpCost: 16, cashCost: 1_300_000_000 },
+      { id: 'cmp_air_susp', code: 'BOGIE-K10', name: 'Suspensi Udara Bogie K10', rpCost: 18, cashCost: 1_400_000_000 },
+    ],
     unlocksCarriages: ['K1_EXEC'],
   },
   {
@@ -326,6 +385,11 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_stainless_k3', 'rd_hybrid_mp1'],
     rpCost: 140,
     cashCost: 8_500_000_000,
+    components: [
+      { id: 'cmp_captain_72', code: 'SEAT-72', name: 'Kursi Captain-Seat Putar 72', rpCost: 16, cashCost: 1_200_000_000 },
+      { id: 'cmp_pids_k3', code: 'PIDS-NG', name: 'Pintu Elektrik & PIDS Kabin', rpCost: 14, cashCost: 1_100_000_000 },
+      { id: 'cmp_tinted_k3', code: 'KACA-NG', name: 'Kaca Gelap Panoramik', rpCost: 14, cashCost: 1_000_000_000 },
+    ],
     unlocksCarriages: ['K3_NEWGEN'],
   },
   {
@@ -339,6 +403,11 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_freight_ops', 'rd_tourism_rail'],
     rpCost: 180,
     cashCost: 14_000_000_000,
+    components: [
+      { id: 'cmp_laa_1500', code: 'LAA-1500V', name: 'Jaringan LAA 1500V DC', rpCost: 22, cashCost: 2_200_000_000 },
+      { id: 'cmp_substation', code: 'GARDU-TR', name: 'Gardu Traksi Jabodetabek', rpCost: 20, cashCost: 2_000_000_000 },
+      { id: 'cmp_elec_sig', code: 'SINYAL-EL', name: 'Persinyalan Blok Elektrik Padat', rpCost: 18, cashCost: 1_800_000_000 },
+    ],
     unlocksExpansion: 'commuter_electrification',
     unlocksJabodetabekRing: true,
     bonusLabel: 'Buka Lingkar Jabodetabek & KRL',
@@ -356,6 +425,11 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     prereqIds: ['rd_k1_newgen', 'rd_tourism_rail'],
     rpCost: 220,
     cashCost: 16_000_000_000,
+    components: [
+      { id: 'cmp_sleeper_180', code: 'POD-180', name: 'Kabin Sleeper Rebah 180°', rpCost: 24, cashCost: 2_500_000_000 },
+      { id: 'cmp_suite_door', code: 'PINTU-LX', name: 'Pintu Kompartemen Privat', rpCost: 20, cashCost: 2_000_000_000 },
+      { id: 'cmp_first_ife', code: 'IFE-LX', name: 'Sistem Hiburan First Class', rpCost: 18, cashCost: 1_800_000_000 },
+    ],
     unlocksCarriages: ['K1_LUXURY'],
   },
 ];
@@ -446,29 +520,120 @@ export function isExpansionUnlocked(
   return getResearchState(state).unlockedExpansions.includes(expId);
 }
 
-export function canUnlockResearchNode(
-  state: GameState,
+export function getResearchNodeComponents(nodeId: string): ResearchComponentDef[] {
+  return RESEARCH_NODE_MAP[nodeId]?.components ?? [];
+}
+
+export function getResearchComponentProgress(
+  state: GameState | null,
   nodeId: string
-): { ok: boolean; reason?: string; missingPrereqs: string[] } {
+): {
+  total: number;
+  done: number;
+  remaining: number;
+  allMet: boolean;
+  items: Array<{ def: ResearchComponentDef; fulfilled: boolean }>;
+} {
+  const defs = getResearchNodeComponents(nodeId);
+  const research = getResearchState(state);
+  const alreadyUnlocked = research.unlockedNodeIds.includes(nodeId);
+  const doneSet = new Set(research.fulfilledComponents?.[nodeId] ?? []);
+  const items = defs.map((def) => ({
+    def,
+    fulfilled: alreadyUnlocked || doneSet.has(def.id),
+  }));
+  const done = items.filter((it) => it.fulfilled).length;
+  const total = items.length;
+  return {
+    total,
+    done,
+    remaining: Math.max(0, total - done),
+    allMet: done >= total,
+    items,
+  };
+}
+
+export function canFulfillResearchComponent(
+  state: GameState,
+  nodeId: string,
+  componentId: string
+): { ok: boolean; reason?: string } {
   const node = RESEARCH_NODE_MAP[nodeId];
-  if (!node) return { ok: false, reason: 'Node riset tidak ditemukan', missingPrereqs: [] };
+  if (!node) return { ok: false, reason: 'Node riset tidak ditemukan' };
+  const comp = (node.components ?? []).find((c) => c.id === componentId);
+  if (!comp) return { ok: false, reason: 'Komponen riset tidak ditemukan' };
   const research = getResearchState(state);
   if (research.unlockedNodeIds.includes(nodeId)) {
-    return { ok: false, reason: 'Sudah diriset', missingPrereqs: [] };
+    return { ok: false, reason: 'Tahap riset sudah terbuka' };
   }
   const missingPrereqs = node.prereqIds.filter((pid) => !research.unlockedNodeIds.includes(pid));
   if (missingPrereqs.length > 0) {
-    return { ok: false, reason: 'Selesaikan riset prasyarat terlebih dahulu', missingPrereqs };
+    return { ok: false, reason: 'Buka tahap prasyarat terlebih dahulu' };
+  }
+  const doneIds = research.fulfilledComponents?.[nodeId] ?? [];
+  if (doneIds.includes(componentId)) {
+    return { ok: false, reason: 'Komponen sudah terpenuhi' };
+  }
+  if (research.researchPoints < comp.rpCost) {
+    return { ok: false, reason: `Butuh ${comp.rpCost} RP` };
+  }
+  if (state.cash < comp.cashCost) {
+    return { ok: false, reason: 'Kas tidak mencukupi' };
+  }
+  return { ok: true };
+}
+
+export function canUnlockResearchNode(
+  state: GameState,
+  nodeId: string
+): {
+  ok: boolean;
+  reason?: string;
+  missingPrereqs: string[];
+  missingComponents: ResearchComponentDef[];
+} {
+  const node = RESEARCH_NODE_MAP[nodeId];
+  if (!node) {
+    return { ok: false, reason: 'Node riset tidak ditemukan', missingPrereqs: [], missingComponents: [] };
+  }
+  const research = getResearchState(state);
+  if (research.unlockedNodeIds.includes(nodeId)) {
+    return { ok: false, reason: 'Sudah diriset', missingPrereqs: [], missingComponents: [] };
+  }
+  const missingPrereqs = node.prereqIds.filter((pid) => !research.unlockedNodeIds.includes(pid));
+  if (missingPrereqs.length > 0) {
+    return {
+      ok: false,
+      reason: 'Selesaikan prasyarat terlebih dahulu',
+      missingPrereqs,
+      missingComponents: [],
+    };
+  }
+  const compProgress = getResearchComponentProgress(state, nodeId);
+  const missingComponents = compProgress.items.filter((i) => !i.fulfilled).map((i) => i.def);
+  if (missingComponents.length > 0) {
+    return {
+      ok: false,
+      reason: `Penuhi komponen riset (${compProgress.done}/${compProgress.total})`,
+      missingPrereqs: [],
+      missingComponents,
+    };
   }
   if (research.researchPoints < node.rpCost) {
     return {
       ok: false,
-      reason: `Butuh ${node.rpCost} Poin Riset (tersedia ${Math.floor(research.researchPoints)} RP)`,
+      reason: `Butuh ${node.rpCost} RP (tersedia ${Math.floor(research.researchPoints)} RP)`,
       missingPrereqs: [],
+      missingComponents: [],
     };
   }
   if (state.cash < node.cashCost) {
-    return { ok: false, reason: 'Kas perusahaan belum mencukupi biaya riset', missingPrereqs: [] };
+    return {
+      ok: false,
+      reason: 'Kas belum mencukupi biaya riset',
+      missingPrereqs: [],
+      missingComponents: [],
+    };
   }
-  return { ok: true, missingPrereqs: [] };
+  return { ok: true, missingPrereqs: [], missingComponents: [] };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import {
+  ArrowLeft,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
@@ -27,6 +28,7 @@ import {
 import type { TrainStatus } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { GapekaChart } from './GapekaChart';
+import { InfoGuideButton } from './GuidebookPanel';
 import { IdleDutyPicker } from './IdleDutyPicker';
 import { SearchableSelect } from './SearchableSelect';
 
@@ -160,6 +162,17 @@ export function TimetableBoardPanel() {
     setPage(1);
   }, [tab, searchQuery, routeFilter, directionFilter, statusFilter]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (idlePickerTrainId) setIdlePickerTrainId(null);
+        else setActivePanel(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [idlePickerTrainId, setActivePanel]);
+
   if (!game) return null;
 
   const clock = formatSimClock(game.simTimeSec);
@@ -193,12 +206,23 @@ export function TimetableBoardPanel() {
   ).length;
 
   return (
-    <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
-      <div className="game-panel wide-panel" onClick={(e) => e.stopPropagation()}>
+    <div className="fullpage-workspace" role="region" aria-label="Halaman Jadwal Perjalanan KA">
+      <div className="fullpage-panel">
         <div className="panel-header">
           <div className="panel-title">
+            <button
+              type="button"
+              className="fullpage-back-btn"
+              onClick={() => {
+                sfx.click();
+                setActivePanel(null);
+              }}
+            >
+              <ArrowLeft size={13} /> Peta
+            </button>
             <CalendarClock size={16} />
             <span>Papan Jadwal Perjalanan KA</span>
+            <InfoGuideButton topic="ops" />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button

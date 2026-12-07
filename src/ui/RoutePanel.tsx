@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -57,6 +58,7 @@ import type { RouteSchedule } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { GapekaChart } from './GapekaChart';
+import { InfoGuideButton } from './GuidebookPanel';
 import { PanelSideGuide } from './PanelSideGuide';
 import { SearchableSelect } from './SearchableSelect';
 import { StationSearchSelect } from './StationSearchSelect';
@@ -121,6 +123,14 @@ export function RoutePanel() {
       setTab('new');
     }
   }, [routeDraftFromId, routeDraftIdleTrainId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActivePanel(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setActivePanel]);
 
   const [routeName, setRouteName] = useState(() =>
     game?.company.startingHub === 'east' ? 'KA Penataran Perdana' : 'KA Parahyangan Perdana'
@@ -229,99 +239,111 @@ export function RoutePanel() {
   const showRouteSideGuide = showNewRouteGuide || showScheduleGuide;
 
   return (
-    <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
-      <div
-        className={`panel-with-guide-shell ${showRouteSideGuide ? 'has-guide' : ''}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {showNewRouteGuide && (
-          <PanelSideGuide
-            tag={`RELASI ${newRouteRedStep}/5`}
-            title="Panduan Buat Relasi"
-            instruction={
-              newRouteRedStep === 1
-                ? game.company.startingHub === 'east'
-                  ? '1. Pilih Stasiun Awal: Surabaya Gubeng (SGU)'
-                  : '1. Pilih Stasiun Awal: Jakarta Gambir (GMR)'
-                : newRouteRedStep === 2
-                  ? game.company.startingHub === 'east'
-                    ? '2. Pilih Stasiun Tujuan: Malang (ML)'
-                    : '2. Pilih Stasiun Tujuan: Bandung (BD)'
-                  : newRouteRedStep === 3
-                    ? '3. Kenali Karakteristik Relasi (Jarak, Jalur Ganda, Efisiensi)'
-                    : newRouteRedStep === 4
-                      ? '4. Baca Supply & Demand penumpang koridor ini'
-                      : '5. Beri Nama Layanan KA lalu klik Resmikan Relasi Baru'
-            }
-            actions={
-              <button
-                type="button"
-                className="game-btn primary"
-                style={{ padding: '4px 10px', fontSize: 10 }}
-                onClick={() => {
-                  sfx.click();
-                  setNewRouteRedStep((s) => (s >= 5 ? 1 : ((s + 1) as 1 | 2 | 3 | 4 | 5)));
-                }}
-              >
-                {newRouteRedStep < 5 ? 'Lanjut →' : 'Ulang'}
-              </button>
-            }
-          />
-        )}
-        {showScheduleGuide && (
-          <PanelSideGuide
-            tag={`JADWAL ${schedRedStep}/6`}
-            title="Panduan GAPEKA (Nilai A)"
-            instruction={
-              schedRedStep === 1
-                ? '1. Pilih Stasiun Pemberhentian (Ekspres / Antarkota / Lokal).'
-                : schedRedStep === 2
-                  ? '2. Geser slider Berangkat ke jam pagi 06:00–08:30 WIB.'
-                  : schedRedStep === 3
-                    ? '3. Geser slider Kembali agar jeda langsir aman ≥ 25 mnt.'
-                    : schedRedStep === 4
-                      ? '4. Geser Frekuensi ke 2× PP (keberangkatan Pagi & Sore PP).'
-                      : schedRedStep === 5
-                        ? '5. Atur Headway Pagi–Sore (7–9 jam) hingga Nilai GAPEKA = A.'
-                        : '6. Nilai A tercapai! Tinjau grafik lalu klik Simpan GAPEKA (+Rp 12 M).'
-            }
-            actions={
-              <div style={{ display: 'inline-flex', gap: 5 }}>
-                {schedRedStep > 1 && (
-                  <button
-                    type="button"
-                    className="game-btn"
-                    style={{ padding: '4px 9px', fontSize: 10 }}
-                    onClick={() => {
-                      sfx.click();
-                      setSchedRedStep((prev) => Math.max(1, prev - 1) as 1 | 2 | 3 | 4 | 5 | 6);
-                    }}
-                  >
-                    ← Sebelumnya
-                  </button>
-                )}
-                {schedRedStep < 6 && (
+    <div className="fullpage-workspace" role="region" aria-label="Halaman Rute, Jadwal dan Jaringan">
+      <div className="fullpage-workspace-shell">
+        {showRouteSideGuide && (
+          <div className="fullpage-guide-rail">
+            {showNewRouteGuide && (
+              <PanelSideGuide
+                tag={`RELASI ${newRouteRedStep}/5`}
+                title="Panduan Buat Relasi"
+                instruction={
+                  newRouteRedStep === 1
+                    ? game.company.startingHub === 'east'
+                      ? '1. Pilih Stasiun Awal: Surabaya Gubeng (SGU)'
+                      : '1. Pilih Stasiun Awal: Jakarta Gambir (GMR)'
+                    : newRouteRedStep === 2
+                      ? game.company.startingHub === 'east'
+                        ? '2. Pilih Stasiun Tujuan: Malang (ML)'
+                        : '2. Pilih Stasiun Tujuan: Bandung (BD)'
+                      : newRouteRedStep === 3
+                        ? '3. Kenali Karakteristik Relasi (Jarak, Jalur Ganda, Efisiensi)'
+                        : newRouteRedStep === 4
+                          ? '4. Baca Supply & Demand penumpang koridor ini'
+                          : '5. Beri Nama Layanan KA lalu klik Resmikan Relasi Baru'
+                }
+                actions={
                   <button
                     type="button"
                     className="game-btn primary"
                     style={{ padding: '4px 10px', fontSize: 10 }}
                     onClick={() => {
                       sfx.click();
-                      setSchedRedStep((prev) => Math.min(6, prev + 1) as 1 | 2 | 3 | 4 | 5 | 6);
+                      setNewRouteRedStep((s) => (s >= 5 ? 1 : ((s + 1) as 1 | 2 | 3 | 4 | 5)));
                     }}
                   >
-                    Lanjut →
+                    {newRouteRedStep < 5 ? 'Lanjut →' : 'Ulang'}
                   </button>
-                )}
-              </div>
-            }
-          />
+                }
+              />
+            )}
+            {showScheduleGuide && (
+              <PanelSideGuide
+                tag={`JADWAL ${schedRedStep}/6`}
+                title="Panduan GAPEKA (Nilai A)"
+                instruction={
+                  schedRedStep === 1
+                    ? '1. Pilih Stasiun Pemberhentian (Ekspres / Antarkota / Lokal).'
+                    : schedRedStep === 2
+                      ? '2. Geser slider Berangkat ke jam pagi 06:00–08:30 WIB.'
+                      : schedRedStep === 3
+                        ? '3. Geser slider Kembali agar jeda langsir aman ≥ 25 mnt.'
+                        : schedRedStep === 4
+                          ? '4. Geser Frekuensi ke 2× PP (keberangkatan Pagi & Sore PP).'
+                          : schedRedStep === 5
+                            ? '5. Atur Headway Pagi–Sore (7–9 jam) hingga Nilai GAPEKA = A.'
+                            : '6. Nilai A tercapai! Tinjau grafik lalu klik Simpan GAPEKA (+Rp 12 M).'
+                }
+                actions={
+                  <div style={{ display: 'inline-flex', gap: 5 }}>
+                    {schedRedStep > 1 && (
+                      <button
+                        type="button"
+                        className="game-btn"
+                        style={{ padding: '4px 9px', fontSize: 10 }}
+                        onClick={() => {
+                          sfx.click();
+                          setSchedRedStep((prev) => Math.max(1, prev - 1) as 1 | 2 | 3 | 4 | 5 | 6);
+                        }}
+                      >
+                        ← Sebelumnya
+                      </button>
+                    )}
+                    {schedRedStep < 6 && (
+                      <button
+                        type="button"
+                        className="game-btn primary"
+                        style={{ padding: '4px 10px', fontSize: 10 }}
+                        onClick={() => {
+                          sfx.click();
+                          setSchedRedStep((prev) => Math.min(6, prev + 1) as 1 | 2 | 3 | 4 | 5 | 6);
+                        }}
+                      >
+                        Lanjut →
+                      </button>
+                    )}
+                  </div>
+                }
+              />
+            )}
+          </div>
         )}
-      <div className="game-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="fullpage-panel">
         <div className="panel-header">
           <div className="panel-title">
+            <button
+              type="button"
+              className="fullpage-back-btn"
+              onClick={() => {
+                sfx.click();
+                setActivePanel(null);
+              }}
+            >
+              <ArrowLeft size={13} /> Peta
+            </button>
             <Map size={16} />
-            <span>Rute, Jadwal & Jaringan</span>
+            <span>Rute, Jadwal &amp; Jaringan</span>
+            <InfoGuideButton topic="ops" />
           </div>
           <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
             <X size={15} />
