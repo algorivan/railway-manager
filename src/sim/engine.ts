@@ -3369,7 +3369,8 @@ function circularMinuteDelta(targetMin: number, referenceMin: number): number {
  */
 export function computeStationTimetable(
   state: GameState,
-  stationId: string
+  stationId: string,
+  { liveOnly = false }: { liveOnly?: boolean } = {},
 ): {
   liveEvents: StationLiveTrainEvent[];
   scheduledEvents: StationScheduledEvent[];
@@ -3510,6 +3511,7 @@ export function computeStationTimetable(
   }
 
   liveEvents.sort((a, b) => a.inMin - b.inMin);
+  if (liveOnly) return { liveEvents, scheduledEvents: [], currentDepartures: [] };
 
   const liveByTrainId = new Map<string, StationLiveTrainEvent>();
   for (const ev of liveEvents) {
@@ -3817,6 +3819,93 @@ export function computeStationTimetable(
     .sort((a, b) => departureHorizonOffset(a) - departureHorizonOffset(b));
 
   return { liveEvents, scheduledEvents, currentDepartures };
+}
+
+export interface ConnectionOpportunity {
+  stationId: string;
+  inbound: StationLiveTrainEvent;
+  outbound: StationLiveTrainEvent;
+  holdMinutes: number;
+}
+
+export function getConnectionOpportunity(state: GameState): ConnectionOpportunity | null {
+  if (state.tutorialStep !== 'done' || Object.keys(state.routes).length < 2) return null;
+
+  const stations = new Set(
+    Object.values(state.trainsets)
+      .filter((train) => train.status === 'waiting_schedule' && !train.pendingTransition &&
+        train.timerSimSec > 0 && train.timerSimSec <= 12 * 60)
+      .map((train) => train.lastStationId)
+  );
+
+  for (const stationId of stations) {
+    const { liveEvents } = computeStationTimetable(state, stationId, { liveOnly: true });
+    for (const outbound of liveEvents) {
+      const train = state.trainsets[outbound.trainsetId];
+      const priorDecision = train.connectionDecision;
+      if (outbound.kind !== 'departing' || outbound.status !== 'waiting_schedule' ||
+          !state.routes[outbound.routeId]?.active || train.pendingTransition ||
+          (priorDecision && priorDecision.routeId === train.routeId &&
+            priorDecision.slotId === train.assignedSlotId && priorDecision.untilSimSec > state.simTimeSec) ||
+          outbound.inMin < 1 || outbound.inMin > 12) continue;
+
+      for (const inbound of liveEvents) {
+        const holdMinutes = inbound.inMin + 2 - outbound.inMin;
+        if (inbound.kind !== 'arriving' || inbound.status !== 'running' || !inbound.isStop ||
+            !state.routes[inbound.routeId]?.active ||
+            inbound.routeId === outbound.routeId || inbound.originCode === outbound.destCode ||
+            holdMinutes < 1 || holdMinutes + Math.max(0, train.delayMin ?? 0) > 12) continue;
+
+        return { stationId, inbound, outbound, holdMinutes };
+      }
+    }
+  }
+
+  return null;
+}
+
+export function decideConnectionAction(
+  state: GameState,
+  expected: ConnectionOpportunity,
+  decision: 'hold' | 'keep'
+): GameState {
+  const opportunity = getConnectionOpportunity(state);
+  if (!opportunity || opportunity.stationId !== expected.stationId ||
+      opportunity.inbound.trainsetId !== expected.inbound.trainsetId ||
+      opportunity.inbound.routeId !== expected.inbound.routeId ||
+      opportunity.outbound.trainsetId !== expected.outbound.trainsetId ||
+      opportunity.outbound.routeId !== expected.outbound.routeId ||
+      opportunity.outbound.direction !== expected.outbound.direction ||
+      opportunity.outbound.tripNo !== expected.outbound.tripNo ||
+      (decision === 'hold' && opportunity.holdMinutes > expected.holdMinutes)) return state;
+
+  const { outbound, stationId, holdMinutes } = opportunity;
+  const train = state.trainsets[outbound.trainsetId];
+  const addedMinutes = decision === 'hold' ? holdMinutes : 0;
+  const timerSimSec = train.timerSimSec + addedMinutes * 60;
+  const untilSimSec = state.simTimeSec + timerSimSec;
+  return {
+    ...state,
+    trainsets: {
+      ...state.trainsets,
+      [train.id]: {
+        ...train,
+        timerSimSec,
+        connectionDecision: { routeId: outbound.routeId, slotId: train.assignedSlotId, untilSimSec },
+        ...(addedMinutes > 0 ? {
+          claimedDepartureSimSec: untilSimSec,
+          delayMin: (train.delayMin ?? 0) + addedMinutes,
+        } : {}),
+      },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      addedMinutes > 0 ? `${outbound.trainName} ditahan ${holdMinutes} menit` : `Slot ${outbound.trainName} dipertahankan`,
+      `Sambungan 12 Menit / ${state.stations[stationId]?.name ?? stationId}`,
+      addedMinutes > 0 ? 'warn' : 'info'
+    ),
+  };
 }
 
 function addNews(

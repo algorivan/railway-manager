@@ -134,7 +134,7 @@ export function FleetPanel() {
     game?.tutorialStep === 2
       ? []
       : game?.tutorialStep === 9
-        ? ['K3_NEWGEN', 'K3_NEWGEN', 'K1_EXEC', 'M1_DINING', 'P_POWER']
+        ? ['K3_STD', 'K3_STD', 'K1_GEN1', 'M1_DINING', 'P_POWER']
         : ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']
   );
 
@@ -158,6 +158,9 @@ export function FleetPanel() {
   const metrics = computeConsistMetrics(locoId, carriages, 300);
   const costInfo = getTrainsetBuildCostBreakdown(game, locoId, carriages);
   const buildCost = costInfo.cashCost;
+  const hasLockedParts = !isLocoUnlockedByResearch(game, locoId) ||
+    carriages.some((id) => !isCarriageUnlockedByResearch(game, id));
+  const needsContractOrder = game.tutorialStep === 9 && Boolean(orderCheck) && !orderCheck?.isCompliant;
 
   // Guided Tutorial Step 2 Order (NO preset): Gen 1 Starter -> CC201 + 5× K3 106 + 1× P Pembangkit
   const isStep2Guided = game.tutorialStep === 2;
@@ -190,7 +193,8 @@ export function FleetPanel() {
     if (ord.allowedLocoIds?.[0]) setLocoId(ord.allowedLocoIds[0]);
     const list: string[] = [];
     for (let i = 0; i < (ord.minEconomyCars ?? 0); i++) list.push('K3_STD');
-    for (let i = 0; i < (ord.minExecutiveCars ?? 0); i++) list.push('K1_EXEC');
+    const executiveCar = game.tutorialStep === 9 ? 'K1_GEN1' : 'K1_EXEC';
+    for (let i = 0; i < (ord.minExecutiveCars ?? 0); i++) list.push(executiveCar);
     for (let i = 0; i < (ord.minLuxuryCars ?? 0); i++) list.push('K1_LUXURY');
     if (ord.requireDiningCar) list.push('M1_DINING');
     if (ord.requirePowerCar) list.push('P_POWER');
@@ -200,7 +204,6 @@ export function FleetPanel() {
 
   const handleBuy = () => {
     const wasStep2 = game.tutorialStep === 2;
-    const wasStep9 = game.tutorialStep === 9;
     const unlockedBys = getUnlockedBalaiYasaList(game);
     const activeById =
       unlockedBys.find((b) => b.id === selectedBalaiYasaId)?.id ?? unlockedBys[0]?.id;
@@ -211,11 +214,10 @@ export function FleetPanel() {
       carriageSpecIds: carriages,
       balaiYasaId: activeById,
     });
+    if (useGameStore.getState().game === game) return;
     setNewName(`Trainset ${String(trains.length + 2).padStart(2, '0')}`);
     if (wasStep2) {
       setActivePanel(null);
-    } else if (wasStep9) {
-      setTab('list');
     } else {
       setTab('list');
     }
@@ -528,7 +530,7 @@ export function FleetPanel() {
               {trains.length === 0 ? (
                 <div className="game-card">
                   <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                    Belum ada armada — klik <strong>+ Rakit</strong> di atas.
+                    Belum ada armada / klik <strong>+ Rakit</strong> di atas.
                   </div>
                 </div>
               ) : (
@@ -1053,10 +1055,10 @@ export function FleetPanel() {
                                       style={{ marginTop: 4 }}
                                       value={evalDraft.effectiveRouteId}
                                       disabled={!m.isValid}
-                                      placeholder="— Parkir di Depo —"
+                                      placeholder="Parkir di Depo"
                                       searchPlaceholder="Cari relasi atau stasiun..."
                                       options={[
-                                        { value: '', label: '— Parkir di Depo —', sublabel: 'Hentikan dinas sementara' },
+                                        { value: '', label: 'Parkir di Depo', sublabel: 'Hentikan dinas sementara' },
                                         ...routes.map((r) => ({
                                           value: r.id,
                                           label: r.name,
@@ -1813,7 +1815,7 @@ export function FleetPanel() {
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <strong style={{ fontSize: 12 }}>{cSpec.code} — {cSpec.name}</strong>
+                                <strong style={{ fontSize: 12 }}>{cSpec.code} / {cSpec.name}</strong>
                                 <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
                                   Stok ×{qty}
                                 </span>
@@ -2387,10 +2389,14 @@ export function FleetPanel() {
                         : ''
                   }`}
                   style={{ padding: '10px 16px', fontSize: 12 }}
-                  disabled={!metrics.isValid || game.cash < buildCost || (isStep2Guided && !tut2OrderReady)}
-                  onClick={handleBuy}
+                  disabled={!hasLockedParts && (!metrics.isValid || needsContractOrder || game.cash < buildCost || (isStep2Guided && !tut2OrderReady))}
+                  onClick={hasLockedParts ? () => setActivePanel('research') : handleBuy}
                 >
-                  {game.cash < buildCost
+                  {hasLockedParts
+                    ? 'Buka R&D untuk Sarana'
+                    : needsContractOrder
+                      ? 'Pesanan Belum Lengkap'
+                      : game.cash < buildCost
                     ? 'Kas Tidak Cukup'
                     : buildCost === 0
                       ? 'Rakit dari Gudang'

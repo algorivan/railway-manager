@@ -8,12 +8,10 @@ export function TopBar() {
   const muted = useGameStore((s) => s.muted);
   const timeSpeedMultiplier = useGameStore((s) => s.timeSpeedMultiplier);
   const dialogueMinimized = useGameStore((s) => s.dialogueMinimized);
-  const postTutorialDialogueSceneId = useGameStore((s) => s.postTutorialDialogueSceneId);
   const toggleMute = useGameStore((s) => s.toggleMute);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const setDialogueMinimized = useGameStore((s) => s.setDialogueMinimized);
-  const openPostTutorialDialogue = useGameStore((s) => s.openPostTutorialDialogue);
-  const closePostTutorialDialogue = useGameStore((s) => s.closePostTutorialDialogue);
+  const setPhoneApp = useGameStore((s) => s.setPhoneApp);
 
   if (!game) return null;
 
@@ -23,10 +21,9 @@ export function TopBar() {
   const isLowFuel = fuelPct <= 20;
   const stars = (game.reputation / 20).toFixed(1);
   const alertCount = game.newsLog.filter((n) => n.severity === 'alert').length;
-  const isPhoneActive =
-    Boolean(game.activeScenarioId) ||
-    (game.tutorialStep !== 'done' && !dialogueMinimized) ||
-    Boolean(postTutorialDialogueSceneId);
+  const isPhoneActive = !dialogueMinimized;
+  const hasBreakdown = Object.values(game.trainsets).some((train) => train.status === 'breakdown');
+  const hasPhoneAlert = Boolean(game.activeScenarioId) || hasBreakdown;
 
   const TimeIcon = hour >= 19 || hour < 5 ? Moon : hour >= 17 || hour < 7 ? Sunrise : Sun;
 
@@ -135,23 +132,24 @@ export function TopBar() {
           <button
             type="button"
             className={`topbar-icon-btn ${isPhoneActive ? 'active' : ''} ${
-              game.activeScenarioId ? 'has-alert' : ''
+              hasPhoneAlert ? 'has-alert' : ''
             }`}
             onClick={() => {
-              setActivePanel(null);
-              if (game.tutorialStep !== 'done' || game.activeScenarioId) {
-                setDialogueMinimized(!dialogueMinimized);
-              } else if (postTutorialDialogueSceneId && !dialogueMinimized) {
-                closePostTutorialDialogue();
-              } else {
-                openPostTutorialDialogue();
+              if (dialogueMinimized) {
+                setActivePanel(null);
+                if (game.tutorialStep === 'done') {
+                  if (hasBreakdown) setPhoneApp('guide');
+                  else if (game.activeScenarioId) setPhoneApp('chat');
+                }
               }
+              setDialogueMinimized(!dialogueMinimized);
             }}
-            title="SepurChat — Panduan & Skenario"
-            aria-label="Buka SepurChat"
+            title="SepurOS / Panduan & Skenario"
+            aria-label={isPhoneActive ? 'Geser ponsel ke samping' : 'Buka layar ponsel'}
+            aria-expanded={isPhoneActive}
           >
             <Smartphone size={14} />
-            {game.activeScenarioId && <span className="topbar-icon-badge">1</span>}
+            {hasPhoneAlert && <span className="topbar-icon-badge">!</span>}
           </button>
 
           <button
@@ -171,7 +169,7 @@ export function TopBar() {
             type="button"
             className="topbar-icon-btn"
             onClick={() => setActivePanel('guidebook')}
-            title="Guidebook Utama — Panduan Mekanik Permainan"
+            title="Guidebook Utama / Panduan Mekanik Permainan"
             aria-label="Buka Guidebook Utama"
           >
             <BookOpen size={14} />

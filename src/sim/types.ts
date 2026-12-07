@@ -339,6 +339,8 @@ export interface Trainset {
   currentSegmentIndex: number;
   segmentProgress: number; // 0..1 along current segment
   timerSimSec: number; // remaining boarding/turnaround/maintenance sim seconds
+  /** One connection decision per waiting departure, expires at the committed departure time. */
+  connectionDecision?: { routeId: string; slotId?: string; untilSimSec: number };
   totalKm: number;
   passengersOnboard: {
     economy: number;

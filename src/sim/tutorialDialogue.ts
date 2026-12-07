@@ -1,5 +1,6 @@
 import tutorialTweeRaw from '../../docs/twine/src/sepur-new-player-tutorial-dialogue.twee?raw';
-import type { AdvisorId, StoryBeatId, TutorialStep } from './types';
+import { getResearchState, RESEARCH_NODE_MAP } from './researchTree';
+import type { AdvisorId, GameState, StoryBeatId, TutorialStep } from './types';
 
 export type DialoguePanelTarget =
   | 'fleet'
@@ -68,6 +69,7 @@ export interface TutorialStepBinding {
   /** Concise step-by-step hands-on guide shown above open navbar panels */
   guidedChecklist: string;
   primaryCtaLabel: string;
+  consequence: string;
   openPanel?: DialoguePanelTarget;
   routeTab?: DialogueRouteTabTarget;
   advanceIntroOnPrimary?: boolean;
@@ -268,6 +270,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     objective: '1/10 · Terima Mandat Konsesi',
     guidedChecklist: '1/10 · Terima Mandat Konsesi untuk memulai operasional',
     primaryCtaLabel: 'Terima Mandat',
+    consequence: 'Buka tahap Rakit Armada. Kas belum berubah.',
     advanceIntroOnPrimary: true,
     agreeReply: {
       id: 's1_agree',
@@ -278,7 +281,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     },
     helpReply: {
       id: 's1_help',
-      text: 'Masih bingung—boleh jelaskan dulu cara kerja game ini?',
+      text: 'Masih bingung. Boleh jelaskan dulu cara kerja game ini?',
       hint: 'Tanya penjelasan',
       kind: 'question',
       nextSceneId: 'Act0_DeepDive_Overview',
@@ -290,7 +293,8 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     objective: '2/10 · Rakit Armada Perdana (Gen 1)',
     guidedChecklist:
       '2/10 · Pesanan Perdana: Lokomotif CC 201 → 5× K3 106 (Ekonomi Gen 1) → 1× P Pembangkit → Beli & Masuk Depo',
-    primaryCtaLabel: 'Buka Armada',
+    primaryCtaLabel: 'Buka Armada / Rakit',
+    consequence: 'Beli & Masuk Depo memakai kas sesuai total dan menyiapkan KA pertama.',
     openPanel: 'fleet',
     agreeReply: {
       id: 's2_agree',
@@ -300,7 +304,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     },
     helpReply: {
       id: 's2_help',
-      text: 'Masih bingung—kenapa harus mulai dari K3 106 & gerbong Pembangkit?',
+      text: 'Masih bingung. Kenapa harus mulai dari K3 106 & gerbong Pembangkit?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act1_DeepDive_Inventory',
@@ -309,21 +313,22 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
   3: {
     step: 3,
     sceneId: 'Act2_01_Buka_Relasi',
-    objective: '3/10 · Buat Relasi Jakarta – Bandung',
+    objective: '3/10 · Buat Relasi Perdana',
     guidedChecklist:
-      '3/10 · Buat Relasi: Pilih Jakarta Gambir (GMR) → Bandung (BD) → Cek Karakteristik & Supply-Demand → Nama KA → Resmikan',
+      'Pilih asal / tujuan. Cek demand, beri nama KA, lalu klik Resmikan Relasi Baru.',
     primaryCtaLabel: 'Buka + Relasi',
+    consequence: 'Relasi tersimpan sebagai draft jadwal. KA berangkat setelah ditugaskan ke slot.',
     openPanel: 'routes',
     routeTab: 'new',
     agreeReply: {
       id: 's3_agree',
-      text: 'Siap Rania! Buka + Relasi untuk buat rute Jakarta – Bandung.',
+      text: 'Buka + Relasi untuk pilih asal dan tujuan dari hub saya.',
       hint: 'Setuju · Buka + Relasi',
       kind: 'main',
     },
     helpReply: {
       id: 's3_help',
-      text: 'Masih bingung—tips memilih stasiun awal-akhir & baca Supply-Demand?',
+      text: 'Masih bingung. Tips memilih stasiun awal-akhir & baca Supply-Demand?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act2_DeepDive_Koridor',
@@ -334,8 +339,9 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     sceneId: 'Act3_01_Gapeka_Intro',
     objective: '4/10 · Susun Jadwal 2× PP Pagi–Sore (Nilai A)',
     guidedChecklist:
-      '4/10 · Jadwal Sendiri: Stasiun Stop → Berangkat Pagi → Langsir ≥25m → Frekuensi 2× PP → Headway Pagi–Sore (Nilai A) → Simpan',
+      '4/10 · Jadwal Sendiri: Stasiun Stop → Berangkat Pagi → Langsir ≥25 menit / Frekuensi 2× PP / Headway pagi–sore / Simpan GAPEKA',
     primaryCtaLabel: 'Buka Jadwal 24H',
+    consequence: 'Jadwal Nilai A mengesahkan slot dan mencairkan hibah Rp 12 miliar.',
     openPanel: 'routes',
     routeTab: 'timetable',
     agreeReply: {
@@ -346,7 +352,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     },
     helpReply: {
       id: 's4_help',
-      text: 'Masih bingung—cara atur keberangkatan, langsir, frekuensi 2× PP & headway hingga Nilai A?',
+      text: 'Masih bingung. Cara atur keberangkatan, langsir, frekuensi 2× PP & headway hingga Nilai A?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act3_DeepDive_Gapeka',
@@ -358,6 +364,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     objective: '5/10 · Isi Tangki Solar Depo',
     guidedChecklist: '5/10 · Depo Solar: Cek grafik harga solar → Klik Penuhkan tangki solar',
     primaryCtaLabel: 'Buka Depo Solar',
+    consequence: 'Penuhkan menambah stok depo. Kas berkurang sesuai harga pada tombol.',
     openPanel: 'depot',
     agreeReply: {
       id: 's5_agree',
@@ -367,7 +374,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     },
     helpReply: {
       id: 's5_help',
-      text: 'Masih bingung—kapan waktu beli solar murah & pakai Bengkel Servis?',
+      text: 'Masih bingung. Kapan waktu beli solar murah & pakai Bengkel Servis?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act4_DeepDive_Bengkel',
@@ -378,7 +385,8 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     sceneId: 'Act4_02_Tugaskan_Armada',
     objective: '6/10 · Tugaskan Armada ke Slot',
     guidedChecklist: '6/10 · Tugaskan Armada: Pilih Relasi → Pilih Slot Jam Berangkat → Klik Setujui',
-    primaryCtaLabel: 'Buka Armada',
+    primaryCtaLabel: 'Buka Armada / Penugasan',
+    consequence: 'Setujui menempatkan KA pada slot pilihan. Cek arah dan jam berangkat sebelum menerapkan.',
     openPanel: 'fleet',
     agreeReply: {
       id: 's6_agree',
@@ -388,7 +396,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     },
     helpReply: {
       id: 's6_help',
-      text: 'Masih bingung—apa bedanya slot Pergi, Balik, dan tombol Setujui?',
+      text: 'Masih bingung. Apa bedanya slot Pergi, Balik, dan tombol Setujui?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act4_DeepDive_Tugaskan',
@@ -400,7 +408,8 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     objective: '7/10 · Ketuk Kereta di Peta',
     guidedChecklist:
       '7/10 · Inspeksi Peta: Ketuk ikon kereta bergerak di peta (Detail Kereta) · +Rp 10 M & +4 Rep',
-    primaryCtaLabel: 'Pantau di Peta',
+    primaryCtaLabel: 'Buka Detail KA',
+    consequence: 'Inspeksi KA menyelesaikan tahap ini. Kas +Rp 10 miliar dan reputasi +4.',
     minimizeOnPrimary: true,
     agreeReply: {
       id: 's7_agree',
@@ -410,7 +419,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     },
     helpReply: {
       id: 's7_help',
-      text: 'Masih bingung—apa saja informasi di Detail Kereta & Detail Stasiun?',
+      text: 'Masih bingung. Apa saja informasi di Detail Kereta & Detail Stasiun?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act5_DeepDive_Peta',
@@ -421,8 +430,9 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     sceneId: 'Act6_01_Kontrak_PSO',
     objective: '8/10 · Terima Kontrak (+Rp 25 M)',
     guidedChecklist:
-      '8/10 · Kontrak PSO: Menu Misi → Tab Kontrak & Modal → Terima Kontrak Ekspansi (+Rp 25 M)',
-    primaryCtaLabel: 'Buka Misi & PSO',
+      '8/10 · Kontrak PSO: Misi / Kontrak PSO / Terima Kontrak Ekspansi (+Rp 25 miliar)',
+    primaryCtaLabel: 'Buka Misi / Kontrak PSO',
+    consequence: 'Kontrak ekspansi memberi Rp 25 miliar di muka dengan syarat tarif, OTP, dan rangkaian.',
     openPanel: 'missions',
     agreeReply: {
       id: 's8_agree',
@@ -432,7 +442,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     },
     helpReply: {
       id: 's8_help',
-      text: 'Masih bingung—apa bedanya Milestone Karir dengan Kontrak PSO?',
+      text: 'Masih bingung. Apa bedanya Milestone Karir dengan Kontrak PSO?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act6_DeepDive_Misi',
@@ -443,8 +453,9 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     sceneId: 'Act6_02_Rakit_Kontrak',
     objective: '9/10 · Rakit Rangkaian Kontrak',
     guidedChecklist:
-      '9/10 · Rakit Kontrak: Pilih CC203/CC206 + min. 2 Eko + 1 Eks + 1 Makan + 1 Pembangkit (cek checklist hijau)',
-    primaryCtaLabel: 'Buka Armada',
+      'Klik Pakai Rakit pada pesanan kontrak. Periksa checklist dan total sebelum membeli.',
+    primaryCtaLabel: 'Buka Armada / Rakit',
+    consequence: 'Rangkaian yang memenuhi pesanan membuka tahap penugasan kedua.',
     openPanel: 'fleet',
     agreeReply: {
       id: 's9_agree',
@@ -454,7 +465,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     },
     helpReply: {
       id: 's9_help',
-      text: 'Masih bingung—bagaimana cara cek checklist pesanan kontraknya?',
+      text: 'Masih bingung. Bagaimana cara cek checklist pesanan kontraknya?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act6_DeepDive_RakitKontrak',
@@ -466,7 +477,8 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     objective: '10/10 · Tugaskan Armada Kedua',
     guidedChecklist:
       '10/10 · Tugaskan Armada Kedua: Pilih Relasi → Pilih Slot Jadwal Kosong → Klik Setujui',
-    primaryCtaLabel: 'Buka Armada',
+    primaryCtaLabel: 'Buka Armada / Penugasan',
+    consequence: 'Setujui menyimpan penugasan KA kedua dan menyelesaikan onboarding.',
     openPanel: 'fleet',
     agreeReply: {
       id: 's10_agree',
@@ -476,7 +488,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     },
     helpReply: {
       id: 's10_help',
-      text: 'Masih bingung—lebih baik taruh di relasi sama atau relasi baru?',
+      text: 'Masih bingung. Lebih baik taruh di relasi sama atau relasi baru?',
       hint: 'Tanya detail',
       kind: 'question',
       nextSceneId: 'Act6_DeepDive_ArmadaKedua',
@@ -516,6 +528,17 @@ export const DEEPDIVE_RETURN_VARIANTS: ChatReplyOption[] = [
 ];
 
 export const POST_TUTORIAL_PRO_HUB_SCENE_ID = 'Act7_01_Briefing_Lanjutan';
+
+export const FIRST_PSO_CONTRACT_ID = 'PSO_EKSPANSI_PERDANA';
+const FIRST_PSO_RESEARCH = ['rd_loco_aero', 'rd_exec_gen1', 'rd_dining_m1'];
+
+export function getTutorialResearchRequirements(game: GameState) {
+  if (game.tutorialStep !== 9 || game.company.gameMode !== 'career' ||
+      !game.psoContracts[FIRST_PSO_CONTRACT_ID]?.active) return [];
+
+  const { unlockedNodeIds } = getResearchState(game);
+  return FIRST_PSO_RESEARCH.filter((id) => !unlockedNodeIds.includes(id)).map((id) => RESEARCH_NODE_MAP[id]);
+}
 
 export function getTutorialStepBinding(
   step: TutorialStep

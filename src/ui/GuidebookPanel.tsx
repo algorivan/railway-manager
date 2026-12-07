@@ -12,8 +12,8 @@ interface GuideSection {
 export const GUIDEBOOK_SECTIONS: GuideSection[] = [
   {
     id: 'maintenance',
-    tabLabel: 'Perawatan KAI',
-    title: 'Sistem Perawatan Sarana 3 Tingkat',
+    tabLabel: 'Maintenance KAI',
+    title: 'Sistem Maintenance Sarana 3 Tingkat',
     items: [
       {
         heading: '1. Pemeriksaan Habis Dinas (Harian)',
@@ -24,16 +24,16 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         ],
       },
       {
-        heading: '2. Perawatan Berkala (P1, P3, P6, P12) — Depo',
+        heading: '2. Maintenance Berkala (P1, P3, P6, P12) / Depo',
         points: [
           'Mengikuti siklus 12 langkah KAI: P1 → P1 → P3 → P1 → P1 → P6 → P1 → P1 → P3 → P1 → P1 → P12.',
           'Dihitung mana yang tercapai lebih dulu: 30 hari kalender atau batas jarak seri lokomotif (CC 201 & BB 304: 15.000 km; CC 203: 17.500 km; CC 206: 20.000 km).',
-          'Petak pegunungan (mountain) menghitung akumulasi jarak perawatan 1,25× lebih cepat.',
+          'Petak pegunungan (mountain) menghitung akumulasi jarak Maintenance 1,25× lebih cepat.',
           'Durasi & biaya di Bengkel Depo: P1 (3j · Rp 45 jt), P3 (6j · Rp 110 jt), P6 (12j · Rp 220 jt), P12 (24j · Rp 420 jt).',
         ],
       },
       {
-        heading: '3. Overhaul / Perawatan Akhir (PA) — Balai Yasa',
+        heading: '3. Overhaul / Maintenance Akhir (PA) / Balai Yasa',
         points: [
           'Dilakukan di Balai Yasa setiap 2 tahun (720 hari) untuk CC 201/BB 304 (350k km) & CC 203 (400k km), atau 4 tahun (1.440 hari) untuk CC 206 (450k km).',
           'Memakai bay khusus Balai Yasa (terpisah dari Bengkel Depo), durasi 72 jam sim, biaya 15% harga beli lokomotif, dan mereset seluruh siklus.',
@@ -55,12 +55,12 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
     title: 'Peran Depo Singgah vs 6 Balai Yasa',
     items: [
       {
-        heading: 'Depo Sarana (Perawatan Rutin & Singgah)',
+        heading: 'Depo Sarana (Maintenance Rutin & Singgah)',
         points: [
           'Tersedia di jalur cabang khusus pada stasiun besar dan stasiun menengah berdepo.',
           'Kereta yang idle atau menunggu keberangkatan >1 jam di stasiun besar/menengah otomatis disimpan di Depo.',
           'Saat jadwal berangkat masuk ≤1 jam ke depan, kereta otomatis dilangsir dari Depo ke jalur peron kosong.',
-          'Depo menangani perawatan rutin (Habis Dinas, P1–P12), pengisian solar, dan stok lokomotif cadangan.',
+          'Depo menangani Maintenance rutin (Habis Dinas, P1–P12), pengisian solar, dan stok lokomotif cadangan.',
         ],
       },
       {
@@ -101,7 +101,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
     title: 'Kereta Penolong (NR), Hambatan & Insiden',
     items: [
       {
-        heading: 'Kereta Penolong (NR) — Prioritas Utama #1',
+        heading: 'Kereta Penolong (NR) / Prioritas Utama #1',
         points: [
           'Ditempatkan di Depo Stasiun Besar dan dikerahkan langsung ke titik kereta BLB atau hambatan jalur.',
           'NR memiliki prioritas tertinggi: melaju tanpa silang atau disusul (kereta reguler otomatis mengalah di stasiun).',

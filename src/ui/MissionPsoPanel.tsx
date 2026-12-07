@@ -609,11 +609,13 @@ export function MissionPsoPanel({
                         }`}
                         onClick={() => {
                           acceptPsoContract(c.id);
-                          if (isHighlightTutorial) setActivePanel('fleet');
+                          if (isHighlightTutorial && useGameStore.getState().game?.tutorialStep === 9) {
+                            setActivePanel(null);
+                          }
                         }}
                       >
                         {c.upfrontGrant > 0
-                          ? `Terima (+${formatRupiahCompact(c.upfrontGrant)})`
+                          ? `Terima Kontrak (+${formatRupiahCompact(c.upfrontGrant)})`
                           : 'Terima Kontrak'}
                       </button>
                     )}

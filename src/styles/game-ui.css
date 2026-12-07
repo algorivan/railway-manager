@@ -816,12 +816,6 @@ body,
   color: inherit;
 }
 
-.oneui-bat-pct {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
 /* Samsung One UI Quick Panel & Notification Shade Overlay */
 .oneui-quick-shade {
   position: absolute;
@@ -1489,7 +1483,7 @@ body,
   background: #123b70;
 }
 
-/* Authentic Samsung One UI 3-Button Navigation Bar (|||  □  <) */
+/* SepurOS navigation */
 .oneui-nav-bar {
   flex-shrink: 0;
   height: 34px;
@@ -1532,28 +1526,6 @@ body,
 .phone-screen.is-oneui-dark .oneui-nav-btn:hover {
   background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
-}
-
-.oneui-nav-recents {
-  display: inline-flex;
-  align-items: center;
-  gap: 2.5px;
-}
-
-.oneui-nav-recents i {
-  display: block;
-  width: 1.6px;
-  height: 11px;
-  border-radius: 2px;
-  background: currentColor;
-}
-
-.oneui-nav-home {
-  display: block;
-  width: 11.5px;
-  height: 11.5px;
-  border-radius: 3.5px;
-  border: 1.8px solid currentColor;
 }
 
 .phone-mini-badge.neutral {
@@ -1604,17 +1576,6 @@ body,
   justify-content: flex-end;
   min-height: 82px;
   overflow: hidden;
-}
-
-.oneui-clock-sun {
-  position: absolute;
-  top: 9px;
-  right: 10px;
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  background: radial-gradient(circle at 35% 35%, #fef08a 0%, #f59e0b 100%);
-  box-shadow: 0 0 12px rgba(251, 191, 36, 0.6);
 }
 
 .oneui-clock-card strong {
@@ -1742,65 +1703,6 @@ body,
   color: #f8fafc;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
   text-align: center;
-}
-
-.oneui-search-pill {
-  flex-shrink: 0;
-  width: 100%;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.88);
-  color: #475569;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
-}
-
-.oneui-search-pill:hover {
-  background: #ffffff;
-}
-
-.phone-home-dock {
-  flex-shrink: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  padding: 4px 2px 2px;
-  background: transparent;
-}
-
-.phone-dock-icon-btn {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: transform 120ms ease;
-}
-
-.phone-dock-icon-btn:hover {
-  transform: scale(1.08);
-}
-
-.phone-dock-squircle {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 34%;
-  display: grid;
-  place-items: center;
-  color: #ffffff;
-  box-shadow:
-    0 6px 14px rgba(8, 12, 24, 0.34),
-    0 1px 0 rgba(255, 255, 255, 0.32) inset;
 }
 
 .phone-app-header {
@@ -4914,8 +4816,7 @@ body,
   border-radius: 999px;
 }
 
-.phone-app-icon.custom-svg,
-.phone-dock-squircle.custom-svg {
+.phone-app-icon.custom-svg {
   background: transparent !important;
   box-shadow: 0 8px 16px rgba(8, 12, 24, 0.34);
   overflow: visible;
@@ -4924,12 +4825,6 @@ body,
 .phone-app-icon.custom-svg svg {
   width: 48px;
   height: 48px;
-  display: block;
-}
-
-.phone-dock-squircle.custom-svg svg {
-  width: 40px;
-  height: 40px;
   display: block;
 }
 
@@ -5584,17 +5479,6 @@ body,
 
   .phone-app-tile strong {
     font-size: 9.5px;
-  }
-
-  .oneui-search-pill {
-    height: 26px;
-    font-size: 10px;
-  }
-
-  .phone-dock-squircle,
-  .phone-dock-squircle.custom-svg svg {
-    width: 34px;
-    height: 34px;
   }
 
   .oneui-nav-bar {
@@ -8292,4 +8176,231 @@ body,
 
 .spin-icon {
   animation: spinIcon 0.9s linear infinite;
+}
+
+.phone-screen {
+  touch-action: pan-y;
+}
+
+.phone-status-bar,
+.oneui-shade-head {
+  touch-action: none;
+}
+
+.phone-app-viewport {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  animation: phone-rise-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.phone-app-viewport[data-app='chat'],
+.phone-app-viewport[data-app='travelin'] {
+  animation-name: phone-slide-in;
+}
+
+.phone-app-viewport[data-app='home'],
+.phone-app-grid,
+.oneui-quick-shade {
+  animation: phone-fade-in 160ms ease-out both;
+}
+
+@keyframes phone-rise-in {
+  from { opacity: 0; transform: translateY(9px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes phone-slide-in {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes phone-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.phone-home-view {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.oneui-widget-row {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+}
+
+.oneui-clock-card {
+  justify-content: center;
+  padding-block: 12px;
+  background: linear-gradient(155deg, #1176ba, #084279);
+}
+
+.oneui-clock-card.night {
+  background: linear-gradient(155deg, #334780, #20254e);
+}
+
+.oneui-clock-card strong {
+  font-size: clamp(19px, 3vw, 27px);
+}
+
+.phone-clock-icon {
+  display: inline-flex;
+  color: #ffd594;
+  margin-bottom: 5px;
+}
+
+.oneui-brief-pill {
+  min-height: 39px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.oneui-brief-pill.warm strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.phone-home-pages {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(8, 24, 48, 0.5);
+}
+
+.phone-home-pages button {
+  min-height: 30px;
+  border: 0;
+  border-radius: 999px;
+  color: #f1f5f9;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.phone-home-pages button[aria-pressed='true'] {
+  color: #143354;
+  background: #e6f3ff;
+}
+
+.phone-app-grid {
+  flex: 1 0 auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: visible;
+  gap: 5px;
+}
+
+.phone-app-tile {
+  min-height: 44px;
+}
+
+.phone-app-tile strong {
+  overflow-wrap: anywhere;
+}
+
+.phone-screen :focus-visible {
+  outline: 2px solid #2784bd;
+  outline-offset: -2px;
+}
+
+.phone-action-label {
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.phone-action-impact,
+.phone-operations-options small {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #34445a;
+  font-weight: 500;
+}
+
+.phone-reply-chip.main:hover small {
+  color: inherit;
+}
+
+.phone-operations-list,
+.phone-operations-card,
+.phone-operations-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.phone-operations-list {
+  padding: 10px;
+}
+
+.phone-operations-card {
+  padding: 12px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid #dbe7f2;
+}
+
+.phone-operations-card.priority {
+  border-color: #f1b6b8;
+  background: #fff7f7;
+}
+
+.phone-operations-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #255a81;
+}
+
+.phone-operations-card.priority .phone-operations-tag {
+  color: #a2212b;
+}
+
+.phone-operations-card h3,
+.phone-operations-card p,
+.phone-operations-result {
+  margin: 0;
+}
+
+.phone-operations-card p,
+.phone-operations-result {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.phone-operations-list .game-btn {
+  min-height: 38px;
+}
+
+.phone-operations-result:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-chat-shell,
+  .phone-app-viewport,
+  .phone-app-viewport[data-app],
+  .phone-app-grid,
+  .oneui-quick-shade {
+    animation: none;
+    transition: none;
+  }
+}
+
+.rd-tutorial-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }

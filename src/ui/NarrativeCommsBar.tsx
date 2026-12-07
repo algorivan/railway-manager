@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import {
-  BatteryFull,
   Bell,
   Check,
   CheckCheck,
@@ -9,15 +8,14 @@ import {
   FastForward,
   Gauge,
   HelpCircle,
+  House,
   MessageCircle,
   Radio,
   Search,
   SendHorizontal,
-  Signal,
   Sparkles,
   Volume2,
   VolumeX,
-  Wifi,
   X,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
@@ -29,6 +27,7 @@ import {
   STORY_BEAT_DIALOGUES,
   TUTORIAL_DIALOGUE_SCENES,
   getTutorialStepBinding,
+  getTutorialResearchRequirements,
   parseDialogueRichSpans,
   type ChatReplyOption,
   type ChatThreadMessage,
@@ -38,7 +37,9 @@ import {
 import {
   DYNAMIC_SCENARIOS_BY_ID,
   DYNAMIC_SCENARIO_SCENES,
+  type ScenarioChoiceEffect,
 } from '../sim/scenarioEvents';
+import type { GameState } from '../sim/types';
 import { useGameStore, type PhoneAppId } from '../store/useGameStore';
 import { ADVISOR_META, AdvisorPortrait } from './AdvisorPortrait';
 import {
@@ -50,6 +51,50 @@ import {
   TrainRadarApp,
 } from './PhoneAppsView';
 import { TravelinApp } from './TravelinApp';
+import { formatRupiahCompact } from './format';
+import { PhoneOperationsGuide } from './PhoneOperationsGuide';
+
+const PANEL_LABELS = {
+  fleet: 'Armada', routes: 'Rute', timetable: 'Jadwal', depot: 'Depo / Maintenance',
+  staff: 'Keuangan', missions: 'Misi',
+};
+
+export function getPhoneSwipeAction({
+  dx, dy, fromEdge, fromShade, shadeOpen, home,
+}: {
+  dx: number;
+  dy: number;
+  fromEdge: boolean;
+  fromShade: boolean;
+  shadeOpen: boolean;
+  home: boolean;
+}): 'open-shade' | 'close-shade' | 'main-page' | 'tools-page' | 'back' | null {
+  if (fromShade && Math.abs(dy) > 38 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+    return dy > 0 ? 'open-shade' : 'close-shade';
+  }
+  if (shadeOpen || Math.abs(dx) <= 44 || Math.abs(dx) <= Math.abs(dy) * 1.4) return null;
+  if (home) return dx < 0 ? 'tools-page' : 'main-page';
+  return fromEdge && dx > 0 ? 'back' : null;
+}
+
+function getScenarioConsequence(game: GameState, effect: ScenarioChoiceEffect): string {
+  const changes: string[] = [];
+  const signed = (value: number) => `${value > 0 ? '+' : ''}${Number(value.toFixed(1)).toLocaleString('id-ID')}`;
+  const rep = Math.min(100, Math.max(0, game.reputation + (effect.reputationDelta ?? 0))) - game.reputation;
+  const otp = Math.min(100, Math.max(40, game.otpPercent + (effect.otpDelta ?? 0))) - game.otpPercent;
+  const fuel = Math.min(game.fuel.maxCapacityLiters, Math.max(0,
+    game.fuel.currentLiters + (effect.fuelDeltaLiters ?? 0))) - game.fuel.currentLiters;
+
+  if (effect.cashDelta) changes.push(`${effect.cashDelta > 0 ? '+' : ''}${formatRupiahCompact(effect.cashDelta)}`);
+  if (rep) changes.push(`${signed(rep)} reputasi`);
+  if (otp) changes.push(`${signed(otp)} pp OTP`);
+  if (fuel) changes.push(`${signed(fuel)} L solar`);
+  if (effect.repairAllLowTrains) changes.push('Pulihkan KA mogok / Maintenance jatuh tempo');
+  if (effect.outcomeSceneId === 'SC40_B') changes.push('TASPAT 40 km/j / 6 jam');
+  if (effect.outcomeSceneId === 'SC41_B') changes.push('TASPAT 45 km/j / 6 jam');
+  if (effect.openPanel) changes.push(`Lanjut ke ${PANEL_LABELS[effect.openPanel]}`);
+  return changes.join(' / ') || 'Status operasi tetap';
+}
 
 function RichDialogueText({ spans }: { spans: DialogueTextSpan[] }) {
   return (
@@ -116,6 +161,9 @@ export function NarrativeCommsBar({
   const scenarioOutcomeOpenTarget = useGameStore((s) => s.scenarioOutcomeOpenTarget);
 
   const openPanelWithRouteTab = useGameStore((s) => s.openPanelWithRouteTab);
+  const openFleetAssembly = useGameStore((s) => s.openFleetAssembly);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
   const advanceTutorialIntro = useGameStore((s) => s.advanceTutorialIntro);
   const skipTutorial = useGameStore((s) => s.skipTutorial);
   const dismissStoryBeat = useGameStore((s) => s.dismissStoryBeat);
@@ -133,18 +181,23 @@ export function NarrativeCommsBar({
   const toggleMute = useGameStore((s) => s.toggleMute);
 
   const [quickShadeOpen, setQuickShadeOpen] = useState(false);
+  const [skipPrompt, setSkipPrompt] = useState(false);
+  const [homePage, setHomePage] = useState(0);
   const [chatView, setChatView] = useState<'list' | 'group'>(initialChatView);
   const [chatSearch, setChatSearch] = useState('');
   const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'groups'>('all');
   const firstNewTurnRef = useRef<HTMLDivElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const lastPositionedSceneRef = useRef<string>('');
+  const gestureRef = useRef<{ id: number; x: number; y: number; edge: boolean; shade: boolean; target: EventTarget } | null>(null);
+  const swipeClickRef = useRef<{ target: EventTarget; time: number } | null>(null);
   const tutorialStep = game?.tutorialStep ?? 'done';
   const activeStoryBeat = game?.activeStoryBeat ?? null;
   const activeScenarioId = game?.activeScenarioId ?? null;
 
   // Reset sub-scene / turn index whenever the engine advances to a new tutorial step
   useEffect(() => {
+    setSkipPrompt(false);
     if (tutorialStep === 'done') {
       const cur = useGameStore.getState();
       if (!cur.postTutorialDialogueSceneId && !cur.game?.activeScenarioId && !cur.game?.activeStoryBeat) {
@@ -165,19 +218,15 @@ export function NarrativeCommsBar({
     });
   }, [tutorialStep]);
 
-  // Reset turn index whenever a new post-tutorial story beat or dynamic scenario pops up
   useEffect(() => {
     if (activeStoryBeat || activeScenarioId) {
-      useGameStore.setState({
-        dialogueTurnIndex: 0,
-        dialogueMinimized: false,
-        phoneApp: 'chat',
-      });
+      useGameStore.setState({ dialogueTurnIndex: 0 });
     }
   }, [activeStoryBeat, activeScenarioId]);
 
   const isTutorial = Boolean(game && game.tutorialStep !== 'done');
   const stepBinding = game && isTutorial ? getTutorialStepBinding(game.tutorialStep) : null;
+  const missingResearch = game ? getTutorialResearchRequirements(game) : [];
 
   const activeTutorialScene =
     stepBinding != null
@@ -271,7 +320,10 @@ export function NarrativeCommsBar({
 
   // Position scroll cleanly at the FIRST message of a newly arrived chat scene (NEVER auto-scroll to bottom!)
   useEffect(() => {
-    if (!isChatVisible || !activeSceneKey) return;
+    if (!isChatVisible || !activeSceneKey) {
+      lastPositionedSceneRef.current = '';
+      return;
+    }
     if (lastPositionedSceneRef.current === activeSceneKey) return;
     lastPositionedSceneRef.current = activeSceneKey;
     if (chatHistory.length === 0) {
@@ -282,6 +334,65 @@ export function NarrativeCommsBar({
   }, [isChatVisible, activeSceneKey, chatHistory.length]);
 
   if (!game) return null;
+
+  const goHome = () => {
+    setQuickShadeOpen(false);
+    setChatView('list');
+    setPhoneApp('home');
+  };
+
+  const goBack = () => {
+    if (quickShadeOpen) setQuickShadeOpen(false);
+    else if (effectivePhoneApp === 'chat' && chatView === 'group') setChatView('list');
+    else if (effectivePhoneApp !== 'home') goHome();
+    else setDialogueMinimized(true);
+  };
+
+  const openGuide = () => {
+    setQuickShadeOpen(false);
+    setPhoneApp('guide');
+  };
+
+  const resumeChat = () => {
+    setQuickShadeOpen(false);
+    setChatView('group');
+    setPhoneApp('chat');
+  };
+
+  const tutorialActionLabel = missingResearch.length ? 'Buka R&D' : stepBinding?.primaryCtaLabel;
+
+  const startSwipe = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' || !event.isPrimary || !(event.target instanceof Element) ||
+        event.target.closest('input, select, textarea, [contenteditable]')) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    gestureRef.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      edge: event.clientX - bounds.left < 26,
+      shade: Boolean(event.target.closest('.phone-status-bar, .oneui-shade-head')),
+      target: event.target.closest('button') ?? event.target,
+    };
+  };
+
+  const finishSwipe = (event: PointerEvent<HTMLDivElement>) => {
+    const start = gestureRef.current;
+    gestureRef.current = null;
+    if (!start || start.id !== event.pointerId) return;
+    const action = getPhoneSwipeAction({
+      dx: event.clientX - start.x,
+      dy: event.clientY - start.y,
+      fromEdge: start.edge,
+      fromShade: start.shade,
+      shadeOpen: quickShadeOpen,
+      home: effectivePhoneApp === 'home',
+    });
+    if (!action) return;
+    if (action === 'back') goBack();
+    else if (action === 'tools-page' || action === 'main-page') setHomePage(action === 'tools-page' ? 1 : 0);
+    else setQuickShadeOpen(action === 'open-shade');
+    swipeClickRef.current = { target: start.target, time: performance.now() };
+  };
 
   const clock = formatSimClock(game.simTimeSec);
   const timeLabel = clock.hhmm;
@@ -345,13 +456,21 @@ export function NarrativeCommsBar({
     }
 
     if (stepBinding.minimizeOnPrimary) {
+      const assigned = Object.values(game.trainsets).find((train) => train.routeId);
+      setActivePanel(null);
+      if (assigned) setSelectedTrainId(assigned.id);
       setDialogueMinimized(true);
       return;
     }
 
-    if (stepBinding.openPanel) {
+    if (missingResearch.length) {
+      setActivePanel('research');
+    } else if (stepBinding.step === 2 || stepBinding.step === 9) {
+      openFleetAssembly();
+    } else if (stepBinding.openPanel) {
       openPanelWithRouteTab(stepBinding.openPanel, stepBinding.routeTab ?? null);
     }
+    setDialogueMinimized(true);
   };
 
   const handleProChoiceClick = (label: string, targetSceneId: string) => {
@@ -388,7 +507,7 @@ export function NarrativeCommsBar({
     <aside
       className={`phone-chat-shell${isCollapsed ? ' collapsed' : ''}`}
       role="region"
-      aria-label="SepurOS — Ponsel Direksi"
+      aria-label="SepurOS / Ponsel Direksi"
     >
       {/* Side-edge slide toggle handle: right arrow '>' to expand when slid off left, left arrow '<' to collapse */}
       <button
@@ -414,35 +533,49 @@ export function NarrativeCommsBar({
         )}
       </button>
 
-      <div className="phone-bezel">
-        {/* Samsung Galaxy Side Volume & Power Keys */}
+      <div className="phone-bezel" inert={isCollapsed}>
         <span className="phone-side-key vol" aria-hidden="true" />
         <span className="phone-side-key pwr" aria-hidden="true" />
 
-        {/* Slim Samsung-Style Punch-Hole Front Camera */}
         <div className="phone-punch-hole" aria-hidden="true" />
 
-        <div className={`phone-screen${effectivePhoneApp === 'home' || quickShadeOpen ? ' is-oneui-dark' : ''}`}>
-          {/* Samsung One UI Status Bar (tap to pull down Quick Panel & Notifications) */}
+        <div
+          className={`phone-screen${effectivePhoneApp === 'home' || quickShadeOpen ? ' is-oneui-dark' : ''}`}
+          onPointerDown={startSwipe}
+          onPointerUp={finishSwipe}
+          onPointerCancel={() => { gestureRef.current = null; }}
+          onClickCapture={(event) => {
+            const handled = swipeClickRef.current;
+            swipeClickRef.current = null;
+            if (handled && event.detail > 0 && event.target instanceof Element &&
+                event.target.closest('button') === handled.target && performance.now() - handled.time < 350) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              goBack();
+            }
+          }}
+        >
           <button
             type="button"
             className="phone-status-bar mono"
-            aria-label="Panel Cepat One UI"
-            title="Panel Cepat & Notifikasi One UI"
+            aria-label="Buka Panel Cepat"
+            title="Panel Cepat / Notifikasi"
+            aria-expanded={quickShadeOpen}
             onClick={() => setQuickShadeOpen((prev) => !prev)}
           >
             <span>{timeLabel}</span>
             <span className="phone-status-icons">
-              <Wifi size={10.5} />
-              <Signal size={10.5} />
-              <span className="oneui-bat-pct">100%</span>
-              <BatteryFull size={12} />
+              <Bell size={12} aria-hidden="true" />
             </span>
           </button>
 
-          {/* Samsung One UI Quick Panel & Notification Shade Overlay */}
           {quickShadeOpen && (
-            <div className="oneui-quick-shade" role="dialog" aria-label="Panel Cepat One UI">
+            <div className="oneui-quick-shade" role="region" aria-label="Panel Cepat">
               <div className="oneui-shade-head">
                 <strong className="mono">{timeLabel}</strong>
                 <span>Hari {clock.day} · WIB</span>
@@ -483,11 +616,7 @@ export function NarrativeCommsBar({
                 <button
                   type="button"
                   className="oneui-qtile"
-                  onClick={() => {
-                    setQuickShadeOpen(false);
-                    openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
-                    setChatView('group');
-                  }}
+                  onClick={openGuide}
                 >
                   <span className="oneui-qtile-circle">
                     <Sparkles size={15} />
@@ -560,7 +689,12 @@ export function NarrativeCommsBar({
             </div>
           )}
 
-          {/* Active App Router inside Smartphone Screen */}
+          <div
+            className="phone-app-viewport"
+            data-app={effectivePhoneApp}
+            key={effectivePhoneApp === 'chat' ? `chat-${chatView}` : effectivePhoneApp}
+            inert={quickShadeOpen}
+          >
           {effectivePhoneApp === 'home' ? (
             <PhoneHomeScreen
               game={game}
@@ -570,11 +704,21 @@ export function NarrativeCommsBar({
                 if (app === 'chat') setChatView('list');
                 setPhoneApp?.(app);
               }}
-              onOpenGuide={() => {
+              page={homePage}
+              onChangePage={setHomePage}
+              onOpenGuide={openGuide}
+              onResumeChat={resumeChat}
+              onMinimize={() => setDialogueMinimized(true)}
+            />
+          ) : effectivePhoneApp === 'guide' ? (
+            <PhoneOperationsGuide
+              game={game}
+              onBack={goHome}
+              onResumeGuide={resumeChat}
+              onOpenLessons={() => {
                 openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
                 setChatView('group');
               }}
-              onMinimize={() => setDialogueMinimized(true)}
             />
           ) : effectivePhoneApp === 'travelin' ? (
             <TravelinApp
@@ -615,6 +759,7 @@ export function NarrativeCommsBar({
           ) : chatView === 'list' ? (
             (() => {
               const latestGroupPreview =
+                stepBinding?.objective ??
                 turns[0]?.text ??
                 chatHistory[chatHistory.length - 1]?.text ??
                 'Siap menerima laporan operasional rel Jawa.';
@@ -657,7 +802,7 @@ export function NarrativeCommsBar({
                   isGroup: false,
                   onOpen: () => {
                     sfx.click();
-                    setPhoneApp?.('taspat');
+                    setPhoneApp('taspat');
                   },
                 },
               ].filter((t) => {
@@ -792,8 +937,9 @@ export function NarrativeCommsBar({
                       className="phone-skip-btn"
                       onClick={() => {
                         sfx.click();
-                        skipTutorial();
+                        setSkipPrompt((open) => !open);
                       }}
+                      aria-expanded={skipPrompt}
                     >
                       <FastForward size={11} /> Lewati
                     </button>
@@ -930,9 +1076,14 @@ export function NarrativeCommsBar({
             )}
           </div>
 
-          {/* WhatsApp-Style Reply Composer — Clean Text Only (NO blue hint descriptions!) */}
           <div className="phone-reply-composer wa-composer">
-            {!isLastTurn ? (
+            {skipPrompt && stepBinding ? (
+              <div className="phone-reply-list">
+                <p className="phone-action-impact">Lewati sisa onboarding. Progres perusahaan yang sudah tercatat tetap tersimpan.</p>
+                <button type="button" className="game-btn danger" onClick={skipTutorial}>Lewati Onboarding</button>
+                <button type="button" className="game-btn" onClick={() => setSkipPrompt(false)}>Lanjutkan Panduan</button>
+              </div>
+            ) : !isLastTurn ? (
               <button
                 type="button"
                 className="phone-fast-next-btn"
@@ -950,7 +1101,21 @@ export function NarrativeCommsBar({
                     onClick={() => handleTutorialReplyClick(reply)}
                   >
                     <span className="phone-reply-body">
-                      <span className="phone-reply-text">{reply.text}</span>
+                      {reply.kind === 'main' && (
+                        <>
+                          <strong className="phone-action-label">
+                            {reply.nextSceneId ? 'Baca Mandat' : tutorialActionLabel}
+                          </strong>
+                          <small className="phone-action-impact">
+                            {missingResearch.length
+                              ? `Penuhi komponen dan buka ${missingResearch.map((node) => node.title).join(' / ')}. Setelah itu, kembali ke Armada.`
+                              : reply.nextSceneId
+                                ? 'Buka arahan berikutnya di SepurChat.'
+                                : stepBinding.consequence}
+                          </small>
+                        </>
+                      )}
+                      {reply.kind === 'question' && <span className="phone-reply-text">{reply.hint ?? 'Tanya Detail'}</span>}
                     </span>
                     <span className="phone-reply-icon">
                       {reply.kind === 'question' ? (
@@ -977,7 +1142,9 @@ export function NarrativeCommsBar({
                     }}
                   >
                     <span className="phone-reply-body">
-                      <span className="phone-reply-text">Siap, saya langsung buka menunya sekarang!</span>
+                      <span className="phone-reply-text">
+                        Buka {PANEL_LABELS[scenarioOutcomeOpenTarget.panel as keyof typeof PANEL_LABELS] ?? 'Panel Operasi'}
+                      </span>
                     </span>
                     <span className="phone-reply-icon">
                       <SendHorizontal size={14} />
@@ -1005,6 +1172,9 @@ export function NarrativeCommsBar({
               </div>
             ) : activeDynamicScene && activeDynamicDef ? (
               <div className="phone-reply-list">
+                {activeDynamicDef.id === 'SC11_Overheat' && Object.values(game.trainsets).some((train) => train.status === 'breakdown') && (
+                  <button type="button" className="game-btn" onClick={openGuide}>Buka Penanganan KA</button>
+                )}
                 {activeDynamicScene.choices.map((ch, idx) => {
                   const eff =
                     activeDynamicDef.choiceEffects.find(
@@ -1030,6 +1200,7 @@ export function NarrativeCommsBar({
                     >
                       <span className="phone-reply-body">
                         <span className="phone-reply-text">{ch.label}</span>
+                        {eff && <small className="phone-action-impact">{getScenarioConsequence(game, eff)}</small>}
                       </span>
                       <span className="phone-reply-icon">
                         <SendHorizontal size={14} />
@@ -1161,51 +1332,33 @@ export function NarrativeCommsBar({
           </div>
             </>
           )}
+          </div>
 
-          {/* Authentic Samsung One UI 3-Button Navigation Bar (|||  □  <) */}
-          <nav className="oneui-nav-bar" aria-label="Navigasi Ponsel One UI">
+          <nav className="oneui-nav-bar" aria-label="Navigasi SepurOS">
             <button
               type="button"
               className="oneui-nav-btn"
-              aria-label="Panel Cepat One UI"
+              aria-label="Panel Cepat"
               title="Panel Cepat"
               onClick={() => setQuickShadeOpen((prev) => !prev)}
             >
-              <span className="oneui-nav-recents" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
+              <Bell size={15} aria-hidden="true" />
             </button>
             <button
               type="button"
               className="oneui-nav-btn"
               aria-label="Kembali ke Menu Utama Ponsel"
               title="Menu Utama Ponsel"
-              onClick={() => {
-                setQuickShadeOpen(false);
-                setChatView('list');
-                setPhoneApp?.('home');
-              }}
+              onClick={goHome}
             >
-              <span className="oneui-nav-home" aria-hidden="true" />
+              <House size={16} aria-hidden="true" />
             </button>
             <button
               type="button"
               className="oneui-nav-btn"
               aria-label="Kembali"
               title="Kembali"
-              onClick={() => {
-                if (quickShadeOpen) {
-                  setQuickShadeOpen(false);
-                } else if (effectivePhoneApp === 'chat' && chatView === 'group') {
-                  setChatView('list');
-                } else if (effectivePhoneApp !== 'home') {
-                  setPhoneApp?.('home');
-                } else {
-                  setDialogueMinimized(true);
-                }
-              }}
+              onClick={goBack}
             >
               <ChevronLeft size={15} strokeWidth={2.2} />
             </button>

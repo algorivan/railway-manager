@@ -88,7 +88,7 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 
 :: SC11_C [outcome wibowo] {"position":"840,60","size":"120,90"}
 ## Hasil #11C · Keberangkatan Ditahan
-<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Keputusan aman secara teknis, namun banyak penumpang kecewa di peron. Pastikan perawatan berkala lebih disiplin ke depannya."</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Keputusan aman secara teknis, namun banyak penumpang kecewa di peron. Pastikan Maintenance berkala lebih disiplin ke depannya."</div></div>
 * [[Kembali ke Katalog->Hub_Ops_Finance]]
 
 
@@ -224,7 +224,7 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 
 :: SC16_A [outcome rania] {"position":"560,900","size":"120,90"}
 ## Hasil #16A · Menuju Alokasi Dinas Idle
-<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Pilih rangkaian yang idle lalu klik <strong>+ Dinas Idle</strong>—slot yang cocok atau pembuat relasi auto-fit langsung tersedia!"</div></div>
+<div class="dialogue-stack"><div class="dlg-bubble dlg-rania"><div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>"Pilih rangkaian yang idle lalu klik <strong>+ Dinas Idle</strong> / slot yang cocok atau pembuat relasi auto-fit langsung tersedia!"</div></div>
 * [[Kembali ke Katalog->Hub_Ops_Finance]]
 
 
@@ -450,7 +450,7 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Semangat</span></div>
-"Riset pasar kami menemukan beberapa koridor terbuka yang mengalami <strong>defisit kapasitas</strong>—penumpang berebut tiket tapi jadwal kereta masih minim!"
+"Riset pasar kami menemukan beberapa koridor terbuka yang mengalami <strong>defisit kapasitas</strong> / penumpang berebut tiket tapi jadwal kereta masih minim!"
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
