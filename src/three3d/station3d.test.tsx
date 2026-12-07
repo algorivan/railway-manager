@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { getRecommendedFares } from '../sim/economy';
@@ -259,5 +261,22 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(desktopNative.shadowMapSize).toBe(2048);
     expect(desktopNative.enableDieselExhaust).toBe(true);
     expect(desktopNative.maxTrees).toBeGreaterThan(mobile.maxTrees);
+  });
+
+  it('ships valid lightweight Blender-exported glTF 2.0 (.glb) binaries for Gambir and all 14 rolling stock specs', () => {
+    const modelsRoot = resolve(process.cwd(), 'public/models');
+    const gambirPath = resolve(modelsRoot, 'gambir_station.glb');
+    expect(existsSync(gambirPath)).toBe(true);
+    const gambirBuf = readFileSync(gambirPath);
+    expect(gambirBuf.subarray(0, 4).toString('ascii')).toBe('glTF');
+    expect(gambirBuf.byteLength).toBeLessThan(1024 * 1024);
+
+    for (const id of [...Object.keys(LOCO_CATALOG), ...Object.keys(CARRIAGE_CATALOG)]) {
+      const p = resolve(modelsRoot, 'rolling_stock', `${id}.glb`);
+      expect(existsSync(p), `Missing Blender GLB for ${id}`).toBe(true);
+      const buf = readFileSync(p);
+      expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
+      expect(buf.byteLength).toBeLessThan(256 * 1024);
+    }
   });
 });

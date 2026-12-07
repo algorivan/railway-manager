@@ -758,7 +758,7 @@ export function buildStationScene3D(
   game: GameState,
   station: Station,
   registry: AssetRegistry3D,
-  options?: { maxTrees?: number }
+  options?: { maxTrees?: number; blenderShell?: THREE.Group | null }
 ): StationScene3DHandle {
   // Dedicated authentic elevated viaduct diorama for Stasiun Jakarta Gambir (GMR)
   if (station.id === 'GMR') {

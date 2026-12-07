@@ -68,9 +68,20 @@ export default defineConfig({
             },
             workbox: {
               maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-              globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}', 'assets/research/*.webp'],
+              globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}', 'assets/research/*.webp', 'assets/dining/*.webp'],
               cleanupOutdatedCaches: true,
               runtimeCaching: [
+                {
+                  urlPattern: ({ url }) => url.pathname.includes('/models/'),
+                  handler: 'CacheFirst',
+                  options: {
+                    cacheName: 'sepur-models-3d-v1',
+                    expiration: {
+                      maxEntries: 32,
+                      maxAgeSeconds: 60 * 60 * 24 * 30,
+                    },
+                  },
+                },
                 {
                   urlPattern: ({ url }) => url.pathname.includes('/audio/'),
                   handler: 'CacheFirst',

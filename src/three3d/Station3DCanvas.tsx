@@ -5,6 +5,7 @@ import type { LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { isDesktopNativeApp } from '../utils/nativePlatform';
 import { AssetRegistry3D } from './assetRegistry';
+import { preloadRollingStockGlbs, tryLoadBlenderGlb } from './glbLoader';
 import { resolveGraphicsProfile, type GraphicsQualityMode } from './graphicsProfile';
 import { computeStationLiveTrains, STATION_3D_CORRIDOR_HALF_M } from './liveTrainSync';
 import {
@@ -285,28 +286,30 @@ export default function Station3DCanvas({
         controls.maxDistance = 195;
         controls.panSpeed = 0.85;
 
-        // Stage 2: Pre-warm shared rolling stock asset registry
+        // Stage 2: Preload Blender-exported rolling stock .glb assets
         onLoadProgressRef.current({
           stage: 'rolling_stock',
           percent: 48,
-          label: 'Menyiapkan Aset 3D Sarana',
+          label: 'Memuat Aset 3D Sarana (Blender GLB)',
           detail: `${ALL_3D_LOCO_IDS.length} Lokomotif & ${ALL_3D_CARRIAGE_IDS.length} tipe gerbong siap dirakit`,
         });
-        await waitFrame();
+        await preloadRollingStockGlbs([...ALL_3D_LOCO_IDS, ...ALL_3D_CARRIAGE_IDS]);
         if (disposed) return;
 
-        // Stage 3: Build procedural 3D station, multi-tracks, signals & terrain
+        // Stage 3: Load Blender Gambir GLB (if Gambir) & assemble station + live PIDS + terrain
         onLoadProgressRef.current({
           stage: 'station_env',
           percent: 76,
           label: `Merakit ${station.name}`,
-          detail: 'Membangun peron, jalur rel 1067 mm, kanopi, sinyal & lingkungan...',
+          detail: 'Memuat arsitektur stasiun, rel Vignoles 1067 mm, sinyal & lingkungan...',
         });
-        await waitFrame();
+        const blenderShell =
+          station.id === 'GMR' ? await tryLoadBlenderGlb('models/gambir_station.glb') : null;
         if (disposed) return;
 
         const stationHandle = buildStationScene3D(game, station, registry, {
           maxTrees: profile.maxTrees,
+          blenderShell,
         });
         scene.add(stationHandle.root);
 

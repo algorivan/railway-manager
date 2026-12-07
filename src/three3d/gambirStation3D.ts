@@ -96,10 +96,11 @@ export function buildGambirStation3D(
   game: GameState,
   station: Station,
   registry: AssetRegistry3D,
-  options?: { maxTrees?: number }
+  options?: { maxTrees?: number; blenderShell?: THREE.Group | null }
 ): StationScene3DHandle {
   const root = new THREE.Group();
   root.name = 'station:GMR:elevated';
+  const hasBlenderShell = Boolean(options?.blenderShell);
 
   const elevY = GAMBIR_VIADUCT_ELEVATION_Y;
   const layout = computeGambirElevatedLayout(station);
@@ -163,9 +164,19 @@ export function buildGambirStation3D(
   const lampMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
   lampLightMaterials.push(lampMat);
 
+  const hallLen = 112;
+  const hallWidth = viaductWidth + 14;
+
+  // If Blender CLI-exported gambir_station.glb is available, mount it as the sculpted architectural + rail core!
+  if (options?.blenderShell) {
+    options.blenderShell.name = 'gambir:blender-glb';
+    root.add(options.blenderShell);
+  }
+
   // ============================================================================
   // 1. ELEVATED VIADUCT STRUCTURE (BOX GIRDER DECK + DOUBLE PIERS + PARAPETS)
   // ============================================================================
+  if (!hasBlenderShell) {
   // Main station wide viaduct deck (inside station zone)
   const stationDeck = new THREE.Mesh(
     registry.getBox(viaductWidth, 1.35, platformLengthM + 26),
@@ -243,8 +254,6 @@ export function buildGambirStation3D(
   // ============================================================================
   // 2. GROUND-LEVEL HALL (LANTAI 1) + MEZZANINE CONCOURSE (LANTAI 2)
   // ============================================================================
-  const hallLen = 112;
-  const hallWidth = viaductWidth + 14;
   // Main 2-story enclosed station building tucked beneath the elevated viaduct
   const lowerHall = new THREE.Mesh(registry.getBox(hallWidth, elevY - 1.25, hallLen), creamFacadeMat);
   lowerHall.position.set(viaductCenterX, (elevY - 1.25) / 2, 0);
@@ -302,7 +311,7 @@ export function buildGambirStation3D(
   }
 
   // ============================================================================
-  // 3. ACCURATE ELEVATED 1067MM TRACKS (VIGNOLES RAILS + SLEEPERS + PANDROL + GUARD RAIL)
+  // 3. ACCURATE ELEVATED 1067MM TRACKS (VIGNOLES RAILS + SLEEPERS + PANDROL + GUARD RAILS)
   // ============================================================================
   const allTrackXs = Array.from(layout.trackSlots.values()).map((s) => s.x);
   addAccurateTrackAssembly(root, registry, allTrackXs, {
@@ -310,6 +319,23 @@ export function buildGambirStation3D(
     elevationY: elevY,
     isElevatedViaduct: true,
   });
+  } else {
+    // Even with Blender GLB architecture, always mount dynamic illuminated KAI facade signboards
+    const facadeTex = createGambirSignboardTexture(
+      registry,
+      station.code,
+      station.name,
+      'STASIUN LAYANG · ELEVASI +8.4M · DAOP 1'
+    );
+    if (facadeTex) {
+      const boardMat = registry.getBasicMaterial(`gmr:facade-board`, { map: facadeTex });
+      for (const side of [-1, 1]) {
+        const board = new THREE.Mesh(registry.getBox(0.28, 3.4, 16.5), boardMat);
+        board.position.set(viaductCenterX + side * ((viaductWidth + 13.0) / 2 + 6.1), 5.6, 0);
+        root.add(board);
+      }
+    }
+  }
 
   // ============================================================================
   // 4. DETAILED ELEVATED ISLAND PLATFORMS, MARKINGS, ESCALATORS & LIVE PIDS BOARDS
@@ -382,6 +408,7 @@ export function buildGambirStation3D(
   const canopyH = 7.4;
 
   for (const plat of layout.platforms) {
+    if (!hasBlenderShell) {
     // Raised tiled island platform deck
     const deck = new THREE.Mesh(registry.getBox(plat.width, platH, platformLengthM), platDeckMat);
     deck.position.set(plat.x, elevY + platH / 2, 0);
@@ -433,6 +460,7 @@ export function buildGambirStation3D(
       escPortal.position.set(plat.x, elevY + platH + 1.38, ez);
       root.add(escPortal);
     }
+    }
 
     // Rounded-Square Hanging Track Number Markers (PERON LAYANG · JALUR 1..4)
     plat.tracks.forEach((trackNo, tIdx) => {
@@ -482,6 +510,7 @@ export function buildGambirStation3D(
   // ============================================================================
   // 5. GRAND ARCHED TRAIN SHED CANOPY & SKYLIGHT OVER ELEVATED GAMBIR PLATFORMS
   // ============================================================================
+  if (!hasBlenderShell) {
   const canopyLen = 166;
   const roofLeft = new THREE.Mesh(
     registry.getBox(viaductWidth * 0.54, 0.28, canopyLen),
@@ -518,6 +547,7 @@ export function buildGambirStation3D(
     const truss = new THREE.Mesh(registry.getBox(viaductWidth - 0.6, 0.46, 0.42), steelArchMat);
     truss.position.set(viaductCenterX, elevY + canopyH + 0.1, z);
     root.add(truss);
+  }
   }
 
   // ============================================================================
@@ -614,6 +644,7 @@ export function buildGambirStation3D(
   }
 
   // Iconic Tugu Monas monument rising across Medan Merdeka Park (-X horizon)
+  if (!hasBlenderShell) {
   const monasGroup = new THREE.Group();
   monasGroup.position.set(viaductCenterX - 165, 0, -24);
   const marbleMat = registry.getStdMaterial('gmr:monas-marble', {
@@ -646,6 +677,7 @@ export function buildGambirStation3D(
   monasFlame.position.y = 76.2;
   monasGroup.add(monasFlame);
   root.add(monasGroup);
+  }
 
   // Central Jakarta skyline towers along East side (Jl. Medan Merdeka Timur / Kementerian)
   const towerWinMat = new THREE.MeshStandardMaterial({
