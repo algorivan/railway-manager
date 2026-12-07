@@ -24,7 +24,19 @@ function formatHours(seconds: number) {
  * - 3 metric tiles with a highlighted remaining km / hours number + colored percentage ring
  * - Segmented tier picker (Habis Dinas / Berkala / PA) with one primary action
  */
-export function FleetMaintenanceDetail({ game, train, showActions = true }: { game: GameState; train: Trainset; showActions?: boolean }) {
+export function FleetMaintenanceDetail({
+  game,
+  train,
+  showActions = true,
+  layout = 'grid',
+  showCleanliness = false,
+}: {
+  game: GameState;
+  train: Trainset;
+  showActions?: boolean;
+  layout?: 'grid' | 'rows';
+  showCleanliness?: boolean;
+}) {
   const sendToMaintenance = useGameStore((store) => store.sendToMaintenance);
   const repairBreakdown = useGameStore((store) => store.repairBreakdown);
   const cancelPendingTransition = useGameStore((store) => store.cancelPendingTransition);
@@ -55,8 +67,13 @@ export function FleetMaintenanceDetail({ game, train, showActions = true }: { ga
     game.cash < spec.costRp
       ? 'Kas kurang'
       : !terminusId && activeAtFacility >= facilityCapacity
-        ? `Slot penuh (${activeAtFacility}/${facilityCapacity})`
+        ? `Slot penuh (${activeAtFacility} dari ${facilityCapacity})`
         : '';
+
+  const cleanPct = Math.round(train.cleanlinessPct ?? 96);
+  const cleanUrgency = cleanPct < 75 ? 'due' : cleanPct < 88 ? 'upcoming' : 'ok';
+  const restHours = Number(((train.dailyRestMin ?? 0) / 60).toFixed(1));
+  const restUrgency = restHours >= 3 ? 'ok' : 'due';
 
   const metrics = [
     {
@@ -89,9 +106,10 @@ export function FleetMaintenanceDetail({ game, train, showActions = true }: { ga
         </span>
       </div>
 
-      <div className="fleet-maintenance-metrics">
+      <div className={`fleet-maintenance-metrics${layout === 'rows' ? ' is-rows' : ''}`}>
         {metrics.map(({ title, info, remaining, unit }) => {
           const pct = Math.max(0, Math.round(info.ratio * 100));
+          const subText = remaining < 0 ? 'lewat batas' : remaining === 0 ? 'saatnya cek' : 'sisa';
           return (
             <div className="fleet-maintenance-metric" key={title} data-urgency={info.urgency}>
               <span
@@ -101,21 +119,49 @@ export function FleetMaintenanceDetail({ game, train, showActions = true }: { ga
               >
                 {pct}%
               </span>
-              <div className="fleet-maintenance-metric-body">
-                <span className="fleet-maintenance-metric-title">{title}</span>
-                <strong className="fleet-maintenance-number mono">
-                  {remaining < 0 ? '-' : ''}
-                  {numberFormat.format(Math.abs(remaining))}
-                  <small>{unit}</small>
-                </strong>
-                <span className="fleet-maintenance-metric-sub">
-                  {remaining < 0 ? 'lewat batas' : remaining === 0 ? 'saatnya cek' : 'sisa'}
-                </span>
-              </div>
+              {layout === 'rows' ? (
+                <>
+                  <div className="fleet-maintenance-metric-body">
+                    <span className="fleet-maintenance-metric-title">{title}</span>
+                    <span className="fleet-maintenance-metric-sub">{subText}</span>
+                  </div>
+                  <strong className="fleet-maintenance-number mono">
+                    {remaining < 0 ? '-' : ''}
+                    {numberFormat.format(Math.abs(remaining))}
+                    <small>{unit}</small>
+                  </strong>
+                </>
+              ) : (
+                <div className="fleet-maintenance-metric-body">
+                  <span className="fleet-maintenance-metric-title">{title}</span>
+                  <strong className="fleet-maintenance-number mono">
+                    {remaining < 0 ? '-' : ''}
+                    {numberFormat.format(Math.abs(remaining))}
+                    <small>{unit}</small>
+                  </strong>
+                  <span className="fleet-maintenance-metric-sub">{subText}</span>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
+
+      {showCleanliness && (
+        <div className="fleet-maintenance-hygiene" aria-label="Kebersihan dan jeda langsir">
+          <div className="fleet-maintenance-hygiene-tile" data-urgency={cleanUrgency}>
+            <span className="fleet-maintenance-metric-title">Kebersihan</span>
+            <strong className="fleet-maintenance-hygiene-val mono">{cleanPct}%</strong>
+          </div>
+          <div className="fleet-maintenance-hygiene-tile" data-urgency={restUrgency}>
+            <span className="fleet-maintenance-metric-title">Langsir Harian</span>
+            <strong className="fleet-maintenance-hygiene-val mono">
+              {restHours} <small>jam</small>
+            </strong>
+            <span className="fleet-maintenance-metric-sub">Target 3 jam</span>
+          </div>
+        </div>
+      )}
 
       {!showActions && train.status !== 'maintenance' ? null : train.status === 'breakdown' ? (
         <div className="fleet-maintenance-action">

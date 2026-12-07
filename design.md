@@ -12,6 +12,9 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
 - **Seluruh deskripsi detail & panduan wajib dimuat dalam ikon representasi `Info`**:
   - Setiap mekanik, tahap riset, atau segmen yang memerlukan penjelasan detail wajib diakses lewat **ikon/tombol kecil `Info`** (`<InfoGuideButton />` menuju **Guidebook Utama**) atau **kartu detail mengambang on-demand saat hover/klik** (khusus elemen interaktif seperti node pohon riset R&D).
   - Jangan pernah menampilkan blok teks penjelasan permanen di atas/bawah layar atau di dalam kartu default.
+- **Hindari Tanda Pisah Garis Miring (`/` atau ` / `) di UI**:
+  - Jangan gunakan tanda garis miring (`/`) sebagai pemisah antara label, posisi stasiun/peron, atau beberapa data berbeda (mis. hindari `Posisi / GMR / PERON JALUR 1` atau `Biaya / Durasi`).
+  - Pisahkan elemen secara visual menggunakan **rounded-square badge**, **chip metrik kecil terpisah**, atau tata letak **baris/grid terstruktur**.
 
 ---
 
@@ -55,6 +58,10 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
   - Saat *collapsed*, kartu trainset hanya menampilkan **nama trainset** + **posisi saat ini** (`Depo` / `Balai Yasa` / `Peron` / `Lintas`), beserta 2 tombol aksi kanan: **`Tugaskan Relasi`** dan **`Detail`**.
   - **`Tugaskan Relasi`** membuka daftar pilihan relasi aktif, opsi **`+ Relasi Baru`**, serta opsi manual **`Parkir di Depo`** dan **`Parkir di Balai Yasa`** untuk perawatan.
   - **`Detail`** membuka ringkasan teknis & **Status Maintenance** visual (angka menonjol sisa `km`/`jam` + cincin persentase berwarna sesuai urgensi + selector tier perawatan 1-klik).
+- **Detail Kereta (`TrainSideDrawer`)**:
+  - **Status Maintenance 3 Baris + Kebersihan Terpadu**: pada side drawer, 3 tingkat perawatan (`Habis Dinas`, `Berkala`, `Overhaul PA`) disajikan dalam **3 baris vertikal penuh** agar tidak pernah overflow, dengan indikator **Kebersihan** & **Langsir** terintegrasi di dalam kontainer yang sama.
+  - **Posisi Stasiun & Peron Berbentuk Rounded Square**: posisi stasiun, Depo/Balai Yasa, dan tombol pindah jalur (`J1`, `J2`, ...) wajib menggunakan penyajian visual **rounded square** (tanpa tanda pisah garis miring).
+  - **Edit Susunan Visual Langsung + Lokasi Modifikasi**: saat pemain klik **Edit**, drawer melebar (*extended*) dan carousel rangkaian langsung menjadi editor visual menggunakan gambar asli sarana (`RealTrainUnitSvg`) — bukan sekadar teks dan panah. Pilihan lokomotif & tambah gerbong wajib menyertakan ilustrasi sarana, menampilkan lokasi fasilitas modifikasi (**Balai Yasa** atau **Depo**), serta menyediakan pintasan langsung ke menu yang bertanggung jawab (**Armada** / **Balai Yasa** / **Depo**).
 - **Menu Rute (`RoutePanel`) Split Relasi & Perancang 3-Placeholder**:
   - Tab **Tarif** & **Jadwal** disatukan menjadi tab **Relasi** (`50%` kiri daftar relasi ringkas: nama, kode stasiun, trainset, penumpang, laba/rugi · `50%` kanan detail sub-tab `Jadwal GAPEKA` & `Tarif Relasi`), tanpa deskripsi BEP atau pesaing.
   - Halaman **`Tambah Relasi`** memakai layout 3-placeholder: kiri atas **Rancang Skema Relasi**, kanan atas **Supply & Demand** beserta tabel stasiun utama, dan bawah penuh **Preview Lintasan** (`RoutePreviewMap`) dinamis mengikuti Asal, Tujuan, dan Via.

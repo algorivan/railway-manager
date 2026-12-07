@@ -229,6 +229,7 @@ interface GameStore {
   /** Optional initial tab/selection when opening Fleet or Depot & Balai Yasa hub */
   fleetInitialTab: 'list' | 'inventory' | 'builder' | null;
   fleetInitialBalaiYasaId: string | null;
+  fleetInitialTrainId: string | null;
   depotInitialTab: DepotHubTab | null;
   depotInitialTargetId: string | null;
 
@@ -250,6 +251,7 @@ interface GameStore {
   openGuidebook: (topic?: GuidebookTopic) => void;
   setGuidebookTopic: (topic: GuidebookTopic) => void;
   openFleetAssembly: (balaiYasaId?: string | null) => void;
+  openFleetTrainDetail: (trainId: string) => void;
   clearFleetInitialState: () => void;
   openDepotHub: (tab?: DepotHubTab, targetId?: string | null) => void;
   clearDepotInitialState: () => void;
@@ -621,6 +623,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   guidebookTopic: 'maintenance',
   fleetInitialTab: null,
   fleetInitialBalaiYasaId: null,
+  fleetInitialTrainId: null,
   depotInitialTab: null,
   depotInitialTargetId: null,
   followTrainId: null,
@@ -928,12 +931,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activePanel: 'fleet',
       fleetInitialTab: 'builder',
       fleetInitialBalaiYasaId: balaiYasaId,
+      fleetInitialTrainId: null,
       selectedTrainId: null,
       selectedStationId: null,
       selectedSegmentId: null,
     });
   },
-  clearFleetInitialState: () => set({ fleetInitialTab: null, fleetInitialBalaiYasaId: null }),
+  openFleetTrainDetail: (trainId) => {
+    set({
+      activePanel: 'fleet',
+      fleetInitialTab: 'list',
+      fleetInitialBalaiYasaId: null,
+      fleetInitialTrainId: trainId,
+      selectedTrainId: null,
+      selectedStationId: null,
+      selectedSegmentId: null,
+    });
+  },
+  clearFleetInitialState: () =>
+    set({ fleetInitialTab: null, fleetInitialBalaiYasaId: null, fleetInitialTrainId: null }),
   openDepotHub: (tab = 'maintenance', targetId = null) => {
     set({
       activePanel: 'depot',

@@ -90,6 +90,7 @@ export function FleetPanel() {
   const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
   const fleetInitialTab = useGameStore((s) => s.fleetInitialTab);
   const fleetInitialBalaiYasaId = useGameStore((s) => s.fleetInitialBalaiYasaId);
+  const fleetInitialTrainId = useGameStore((s) => s.fleetInitialTrainId);
   const clearFleetInitialState = useGameStore((s) => s.clearFleetInitialState);
   const fleetAssignmentTarget = useGameStore((s) => s.fleetAssignmentTarget);
   const clearFleetAssignmentTarget = useGameStore((s) => s.clearFleetAssignmentTarget);
@@ -107,8 +108,13 @@ export function FleetPanel() {
   useEffect(() => {
     if (fleetInitialTab) setTab(fleetInitialTab);
     if (fleetInitialBalaiYasaId) setSelectedBalaiYasaId(fleetInitialBalaiYasaId);
-    if (fleetInitialTab || fleetInitialBalaiYasaId) clearFleetInitialState();
-  }, [fleetInitialTab, fleetInitialBalaiYasaId, clearFleetInitialState]);
+    if (fleetInitialTrainId) {
+      setTab('list');
+      setExpandedTrainId(fleetInitialTrainId);
+      setExpandedMode('detail');
+    }
+    if (fleetInitialTab || fleetInitialBalaiYasaId || fleetInitialTrainId) clearFleetInitialState();
+  }, [fleetInitialTab, fleetInitialBalaiYasaId, fleetInitialTrainId, clearFleetInitialState]);
   const [newName, setNewName] = useState(() => {
     const nextIdx = (game ? Object.keys(game.trainsets).length : 0) + 1;
     return `Trainset ${String(nextIdx).padStart(2, '0')}`;

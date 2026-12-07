@@ -66,6 +66,14 @@ it('shows the route and trainset, with return-direction endpoints and only sched
   expect(markup).toContain('Keterlambatan');
   expect(markup).toContain('+7 mnt');
   expect(markup).toContain('fleet-maintenance-ring');
+  expect(markup).toContain('fleet-maintenance-metrics is-rows');
+  expect(markup).toContain('fleet-maintenance-hygiene');
+  expect(markup).toContain('Kebersihan');
+  expect(markup).toContain('Langsir Harian');
+  expect(markup).toContain('tsd-position-card');
+  expect(markup).toContain('tsd-pos-square');
+  expect(markup).toContain('tsd-track-tile');
+  expect(markup).not.toContain('Posisi /');
   expect(markup).not.toContain('Batas Kecepatan');
   expect(markup).not.toContain('Akselerasi');
   expect(markup).toContain('Idle 12 j 0 mnt');
@@ -141,10 +149,14 @@ it('edits trainset name, livery, locomotive, and consist formation with fair dep
   });
   expect(rejected).toBe(edited);
 
-  // 4. TrainsetEditor renders inline controls cleanly
-  const store = { game: edited, updateTrainset: vi.fn() } as unknown as ReturnType<
-    typeof useGameStore.getState
-  >;
+  // 4. TrainsetEditor renders extended visual consist editor, loco/coach illustrations, and modification facility shortcuts
+  const store = {
+    game: edited,
+    updateTrainset: vi.fn(),
+    openDepotHub: vi.fn(),
+    openFleetTrainDetail: vi.fn(),
+    setActivePanel: vi.fn(),
+  } as unknown as ReturnType<typeof useGameStore.getState>;
   vi.mocked(useGameStore).mockImplementation((select) => select(store));
   const editorMarkup = renderToStaticMarkup(
     <TrainsetEditor
@@ -165,4 +177,9 @@ it('edits trainset name, livery, locomotive, and consist formation with fair dep
   expect(editorMarkup).toContain('Tambah gerbong');
   expect(editorMarkup).toContain('CC 203');
   expect(editorMarkup).toContain('Simpan');
+  expect(editorMarkup).toContain('tsd-visual-unit-card');
+  expect(editorMarkup).toContain('tsd-editor-visual-card');
+  expect(editorMarkup).toContain('tsd-mod-facility');
+  expect(editorMarkup).toContain('Menu Armada');
+  expect(editorMarkup).not.toContain('tsd-editor-car-chip');
 });
