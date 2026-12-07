@@ -38,9 +38,9 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
-      - name: Build PWA for GitHub Pages
+      - name: Build PWA for GitHub Pages (calanita.tech)
         env:
-          VITE_BASE_PATH: /railway-manager/
+          VITE_BASE_PATH: /
         run: pnpm build
 
       - name: Setup Pages
