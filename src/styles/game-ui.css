@@ -11850,3 +11850,204 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ============================================================================
+   ICONIC PRICE TAG SYSTEM (.ui-price-tag) & DINING VISUAL ASSET CARDS
+   ============================================================================ */
+.ui-price-tag {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 7px 2.5px 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(236, 125, 0, 0.34);
+  background: linear-gradient(135deg, #fffaf2 0%, #fff2df 100%);
+  color: #9a4700;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.ui-price-tag.size-xs {
+  padding: 2px 6px 2px 5px;
+  border-radius: 6px;
+  gap: 3px;
+  font-size: 9.5px;
+}
+
+.ui-price-tag.size-sm {
+  padding: 3px 8px 3px 6px;
+  border-radius: 7px;
+  font-size: 10.5px;
+}
+
+.ui-price-tag.size-md {
+  padding: 4.5px 10px 4.5px 8px;
+  border-radius: 9px;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.ui-price-tag-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.ui-price-tag-prefix {
+  font-size: 0.86em;
+  font-weight: 700;
+  opacity: 0.82;
+}
+
+.ui-price-tag-value {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.ui-price-tag-suffix {
+  padding: 0.5px 4px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.07);
+  font-size: 0.84em;
+  font-weight: 800;
+}
+
+.ui-price-tag.tone-cost {
+  border-color: rgba(0, 90, 156, 0.3);
+  background: linear-gradient(135deg, #f3f9ff 0%, #e5f1fc 100%);
+  color: var(--cobalt-dark);
+}
+
+.ui-price-tag.tone-profit {
+  border-color: rgba(46, 164, 79, 0.34);
+  background: linear-gradient(135deg, #f1fcf4 0%, #e1f7e7 100%);
+  color: #166534;
+}
+
+.ui-price-tag.tone-fee {
+  border-color: rgba(217, 119, 6, 0.34);
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  color: #92400e;
+}
+
+.ui-price-tag.tone-free {
+  border-color: rgba(22, 163, 74, 0.34);
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+  color: #065f46;
+}
+
+.rd-price-pair {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.rd-rp-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #f3e8ff;
+  border: 1px solid rgba(109, 40, 217, 0.28);
+  color: #6d28d9;
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+/* Generated Vendor Logos & Culinary Menu Illustrations */
+.dining-vendor-logo-frame {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid var(--rule-soft);
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.dining-vendor-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 9px;
+  display: block;
+}
+
+.dining-preview-chip {
+  gap: 6px;
+  padding: 3px 6px 3px 4px;
+}
+
+.dining-preview-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: contain;
+  background: #ffffff;
+  border: 1px solid var(--rule-soft);
+  flex-shrink: 0;
+}
+
+.dining-preview-name {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.dining-menu-photo-frame {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid var(--rule-soft);
+  padding: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.dining-menu-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.dining-menu-vendor-logo {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+  object-fit: contain;
+}
+
+.dining-menu-grid {
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  max-height: 330px;
+}
+
+.dining-menu-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--rule-soft);
+}

@@ -53,6 +53,7 @@ import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { InfoGuideButton } from './GuidebookPanel';
 import { DepartureSlotTile, IdleRouteSlotSelector } from './IdleDutyPicker';
 import { PanelSideGuide } from './PanelSideGuide';
+import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 import { SearchableSelect } from './SearchableSelect';
 import { StandaloneStockCatalog } from './StandaloneStockCatalog';
@@ -2045,13 +2046,15 @@ export function FleetPanel() {
                               </span>
                             )}
                           </span>
-                          <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: !unlocked ? '#7c3aed' : locoId === l.id ? '#fff' : 'var(--emerald)' }}>
-                            {!unlocked
-                              ? 'Buka di R&D'
-                              : invQty > 0
-                                ? 'GRATIS (Gudang)'
-                                : formatRupiahCompact(l.purchasePrice)}
-                          </span>
+                          {!unlocked ? (
+                            <span className="mono" style={{ fontSize: 10.5, fontWeight: 800, color: '#7c3aed' }}>
+                              Buka di R&amp;D
+                            </span>
+                          ) : invQty > 0 ? (
+                            <PriceTag label="Gratis" suffix="Gudang" tone="free" size="xs" />
+                          ) : (
+                            <PriceTag amount={l.purchasePrice} tone="price" size="xs" />
+                          )}
                         </div>
                         <div style={{ fontSize: 10, opacity: 0.85, marginTop: 1 }}>
                           {unlocked
@@ -2143,13 +2146,15 @@ export function FleetPanel() {
                           <span>
                             {unlocked ? <Plus size={11} style={{ verticalAlign: 'middle' }} /> : <Lock size={10} style={{ verticalAlign: 'middle' }} />} {c.code}
                           </span>
-                          <span className="mono" style={{ fontSize: 10, color: unlocked ? 'var(--emerald)' : '#7c3aed' }}>
-                            {!unlocked
-                              ? 'Riset R&D'
-                              : invQty > 0
-                                ? `Gudang ×${invQty}`
-                                : formatRupiahCompact(c.purchasePrice)}
-                          </span>
+                          {!unlocked ? (
+                            <span className="mono" style={{ fontSize: 10, color: '#7c3aed', fontWeight: 800 }}>
+                              Riset R&amp;D
+                            </span>
+                          ) : invQty > 0 ? (
+                            <PriceTag label={`Gudang ×${invQty}`} tone="free" size="xs" />
+                          ) : (
+                            <PriceTag amount={c.purchasePrice} tone="price" size="xs" />
+                          )}
                         </div>
                         <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink)', textAlign: 'left', lineHeight: 1.2 }}>
                           {c.name.replace('Kereta ', '')}
@@ -2226,8 +2231,13 @@ export function FleetPanel() {
                   <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 800 }}>
                     {costInfo.savedFromInventory > 0 ? 'BIAYA TUNAI' : 'TOTAL'}
                   </div>
-                  <div className="mono" style={{ fontSize: 16, fontWeight: 800, color: buildCost === 0 ? 'var(--emerald)' : 'var(--ink)' }}>
-                    {buildCost === 0 ? 'Rp 0' : formatRupiahCompact(buildCost)}
+                  <div style={{ marginTop: 3 }}>
+                    <PriceTag
+                      amount={buildCost}
+                      label={buildCost === 0 ? 'Rp 0' : undefined}
+                      tone={buildCost === 0 ? 'free' : 'price'}
+                      size="md"
+                    />
                   </div>
                   {costInfo.savedFromInventory > 0 && (
                     <div className="mono" style={{ fontSize: 9.5, color: 'var(--emerald)', fontWeight: 700 }}>

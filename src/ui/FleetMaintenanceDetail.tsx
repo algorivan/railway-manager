@@ -10,6 +10,7 @@ import {
 import type { GameState, MaintenanceKind, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
+import { PriceTag } from './PriceTag';
 import { InfoGuideButton } from './GuidebookPanel';
 
 const numberFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
@@ -229,7 +230,9 @@ export function FleetMaintenanceDetail({
           <dl className="maintenance-quote" aria-label="Biaya dan durasi Maintenance">
             <div className="ops-inset">
               <dt>Biaya</dt>
-              <dd className="mono">{formatRupiahExact(spec.costRp)}</dd>
+              <dd>
+                <PriceTag label={formatRupiahExact(spec.costRp)} tone="fee" size="xs" />
+              </dd>
             </div>
             <div className="ops-inset">
               <dt>Durasi</dt>

@@ -25,13 +25,9 @@ import {
 import { computeConsistMetrics } from '../sim/economy';
 import type { DiningCategory, GameState, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { assetUrl } from '../utils/assetUrl';
 import { formatRupiahCompact } from './format';
-
-function formatMenuPrice(rp: number): string {
-  if (rp >= 1_000_000) return formatRupiahCompact(rp);
-  const k = rp / 1_000;
-  return `Rp ${Number.isInteger(k) ? k : k.toFixed(1).replace('.', ',')} rb`;
-}
+import { PriceTag, formatMenuRupiah } from './PriceTag';
 
 function CategoryIcon({ category }: { category: DiningCategory }) {
   if (category === 'heavy') return <UtensilsCrossed size={11} aria-hidden="true" />;
@@ -188,29 +184,44 @@ export function TrainDiningMenuEditor({
               onClick={() => toggleTrainsetDiningItem(train.id, item.id)}
             >
               <div className="dining-menu-card-head">
-                <span
-                  className="dining-vendor-sq mono"
-                  style={{ background: vendor?.accentColor ?? '#005a9c' }}
-                >
-                  {vendor?.badgeText ?? 'FNB'}
-                </span>
+                <div className="dining-menu-photo-frame">
+                  <img
+                    className="dining-menu-photo"
+                    src={assetUrl(item.imagePath)}
+                    alt={item.name}
+                    loading="lazy"
+                  />
+                  {vendor && (
+                    <img
+                      className="dining-menu-vendor-logo"
+                      src={assetUrl(vendor.logoPath)}
+                      alt={vendor.name}
+                      loading="lazy"
+                    />
+                  )}
+                </div>
                 <div className="dining-menu-card-meta">
                   <strong>{item.name}</strong>
                   <span className="dining-menu-vendor-sub">
                     {vendor?.name ?? item.vendorId} · {item.tag}
+                  </span>
+                  <span className="dining-cat-chip">
+                    <CategoryIcon category={item.category} />
+                    {DINING_CATEGORY_LABEL[item.category]}
                   </span>
                 </div>
                 <span className={`dining-check-sq${isSelected ? ' checked' : ''}`} aria-hidden="true">
                   {isSelected && <Check size={11} />}
                 </span>
               </div>
-              <div className="dining-menu-card-foot mono">
-                <span className="dining-cat-chip">
-                  <CategoryIcon category={item.category} />
-                  {DINING_CATEGORY_LABEL[item.category]}
-                </span>
-                <span className="dining-price-chip">{formatMenuPrice(item.sellPrice)}</span>
-                <span className="dining-profit-chip">+{formatMenuPrice(profitPerUnit)} ({marginPct}%)</span>
+              <div className="dining-menu-card-foot">
+                <PriceTag amount={item.sellPrice} compactMenu tone="price" size="xs" />
+                <PriceTag
+                  label={`+${formatMenuRupiah(profitPerUnit)}`}
+                  suffix={`${marginPct}%`}
+                  tone="profit"
+                  size="xs"
+                />
               </div>
             </button>
           );
@@ -287,12 +298,14 @@ export function DiningVendorHub() {
                 className={`dining-vendor-card${isPartnered ? ' is-partnered' : ''}`}
               >
                 <div className="dining-vendor-card-head">
-                  <span
-                    className="dining-vendor-badge-lg mono"
-                    style={{ background: vendor.accentColor }}
-                  >
-                    {vendor.badgeText}
-                  </span>
+                  <div className="dining-vendor-logo-frame">
+                    <img
+                      className="dining-vendor-logo"
+                      src={assetUrl(vendor.logoPath)}
+                      alt={`Logo ${vendor.name}`}
+                      loading="lazy"
+                    />
+                  </div>
                   <div className="dining-vendor-identity">
                     <strong>{vendor.name}</strong>
                     <span className="dining-vendor-tagline">
@@ -307,24 +320,40 @@ export function DiningVendorHub() {
                 <div className="dining-vendor-menu-preview">
                   {items.map((item) => (
                     <span key={item.id} className="dining-preview-chip">
-                      {item.name}
-                      <strong className="mono">{formatMenuPrice(item.sellPrice)}</strong>
+                      <img
+                        className="dining-preview-thumb"
+                        src={assetUrl(item.imagePath)}
+                        alt={item.name}
+                        loading="lazy"
+                      />
+                      <span className="dining-preview-name">{item.name}</span>
+                      <PriceTag amount={item.sellPrice} compactMenu tone="price" size="xs" />
                     </span>
                   ))}
                 </div>
 
                 <div className="dining-vendor-card-foot">
-                  <div className="dining-vendor-cost-chips mono">
-                    <span className="dining-fee-chip">
-                      Kontrak {vendor.partnershipFee === 0 ? 'Gratis' : formatRupiahCompact(vendor.partnershipFee)}
-                    </span>
-                    <span className="dining-fee-chip">
-                      Lisensi {vendor.dailyLicenseFee === 0 ? 'Gratis' : `${formatRupiahCompact(vendor.dailyLicenseFee)} hr`}
-                    </span>
+                  <div className="dining-vendor-cost-chips">
+                    <PriceTag
+                      amount={vendor.partnershipFee}
+                      prefix="Kontrak"
+                      tone={vendor.partnershipFee === 0 ? 'free' : 'cost'}
+                      size="xs"
+                    />
+                    <PriceTag
+                      amount={vendor.dailyLicenseFee}
+                      prefix="Lisensi"
+                      suffix={vendor.dailyLicenseFee > 0 ? 'hr' : undefined}
+                      tone={vendor.dailyLicenseFee === 0 ? 'free' : 'fee'}
+                      size="xs"
+                    />
                     {isPartnered && todayStat && todayStat.units > 0 && (
-                      <span className="dining-fee-chip is-good">
-                        {todayStat.units} porsi · +{formatRupiahCompact(todayStat.profit)}
-                      </span>
+                      <PriceTag
+                        label={`+${formatRupiahCompact(todayStat.profit)}`}
+                        suffix={`${todayStat.units} porsi`}
+                        tone="profit"
+                        size="xs"
+                      />
                     )}
                   </div>
 

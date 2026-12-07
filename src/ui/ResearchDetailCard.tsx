@@ -12,6 +12,7 @@ import {
 import type { GameState } from '../sim/types';
 import { assetUrl } from '../utils/assetUrl';
 import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 
 const ROLLING_ART: ResearchComponentArt[] = ['cab', 'bogie', 'body', 'seats', 'hvac', 'brake', 'galley', 'traction', 'glass'];
@@ -194,7 +195,12 @@ export function ResearchDetailCard({
                   <div className="rd-component-description">
                     <span>{def.code}</span>
                     <strong>{def.name}</strong>
-                    {!fulfilled && <small>{def.rpCost} RP / {formatRupiahCompact(def.cashCost)}</small>}
+                    {!fulfilled && (
+                      <div className="rd-price-pair">
+                        <span className="rd-rp-pill mono">{def.rpCost} RP</span>
+                        <PriceTag amount={def.cashCost} tone="cost" size="xs" />
+                      </div>
+                    )}
                   </div>
                   {fulfilled ? <CheckCircle2 size={18} aria-label="Siap" /> : (
                     <button
@@ -234,7 +240,10 @@ export function ResearchDetailCard({
         {active ? <strong className="rd-detail-active"><CheckCircle2 size={15} /> Riset Aktif</strong> : (
           <>
             <div>
-              <strong>{node.rpCost} RP / {formatRupiahCompact(node.cashCost)}</strong>
+              <div className="rd-price-pair">
+                <span className="rd-rp-pill mono">{node.rpCost} RP</span>
+                <PriceTag amount={node.cashCost} tone="cost" size="sm" />
+              </div>
               {unlock.reason && <small>{unlock.reason}</small>}
             </div>
             <button type="button" className="game-btn primary" disabled={!unlock.ok} onClick={() => onUnlock(node.id)}>

@@ -8,7 +8,7 @@ import {
 } from '../sim/researchTree';
 import type { GameState, LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 
 export type StockCategoryFilter =
@@ -127,9 +127,11 @@ export function StandaloneStockCatalog({
                   {unlocked ? <Plus size={10} /> : <Lock size={10} />}
                   {unlocked ? 'Beli Unit' : 'Riset R&D'}
                 </span>
-                <strong className="mono" style={{ color: unlocked ? 'var(--emerald)' : '#7c3aed' }}>
-                  {unlocked ? formatRupiahCompact(l.purchasePrice) : 'Terkunci'}
-                </strong>
+                {unlocked ? (
+                  <PriceTag amount={l.purchasePrice} tone="price" size="xs" />
+                ) : (
+                  <strong className="mono" style={{ color: '#7c3aed' }}>Terkunci</strong>
+                )}
               </button>
             </div>
           );
@@ -187,9 +189,11 @@ export function StandaloneStockCatalog({
                   {unlocked ? <Plus size={10} /> : <Lock size={10} />}
                   {unlocked ? 'Beli Unit' : 'Riset R&D'}
                 </span>
-                <strong className="mono" style={{ color: unlocked ? 'var(--emerald)' : '#7c3aed' }}>
-                  {unlocked ? formatRupiahCompact(c.purchasePrice) : 'Terkunci'}
-                </strong>
+                {unlocked ? (
+                  <PriceTag amount={c.purchasePrice} tone="price" size="xs" />
+                ) : (
+                  <strong className="mono" style={{ color: '#7c3aed' }}>Terkunci</strong>
+                )}
               </button>
             </div>
           );

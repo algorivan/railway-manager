@@ -742,6 +742,7 @@ export interface DiningVendorSpec {
   originCity: string;
   accentColor: string;
   badgeText: string;
+  logoPath: string;
   partnershipFee: number; // One-time contract signing fee (Rp)
   dailyLicenseFee: number; // Daily supply & brand partnership fee (Rp/day)
   isStarter?: boolean;
@@ -753,6 +754,7 @@ export interface DiningMenuItemSpec {
   vendorId: string;
   name: string;
   category: DiningCategory;
+  imagePath: string;
   sellPrice: number; // Harga jual ke penumpang (Rp)
   unitCost: number; // HPP / modal dari vendor (Rp)
   baseAttachRate: number; // Base purchase probability per eligible pax per full leg

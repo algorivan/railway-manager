@@ -47,6 +47,9 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
   - **Oranye KAI (`var(--kai-orange)` / `#f37021`)**: tab aktif, Balai Yasa, dan peringatan jatuh tempo.
   - **Hijau (`var(--emerald)`)**: kondisi prima, komponen terpenuhi, teknologi aktif, keuntungan.
   - **Merah (`var(--vermilion)`)**: gangguan aktif, overdue kritis, insiden/korban jiwa.
+- **Iconic Price Tag (`<PriceTag />` / `.ui-price-tag`)**:
+  - Seluruh tampilan harga (menu restorasi, biaya kontrak/lisensi vendor, harga lokomotif & gerbong, biaya perawatan, biaya riset R&D, dll.) **dilarang ditulis secara polosan**.
+  - Wajib dikemas menggunakan komponen **Price Tag ikonik** (`.ui-price-tag` dengan ikon `Tag`, kapsul berbingkai, angka `tabular-nums` monospace, serta varian warna semantik `price`, `cost`, `fee`, `profit`, `free`).
 
 ---
 

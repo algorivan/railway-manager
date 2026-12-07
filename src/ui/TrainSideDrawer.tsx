@@ -41,6 +41,7 @@ import {
 import type { GameState, LiveryStyle, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { IdleDutyPicker } from './IdleDutyPicker';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
@@ -481,13 +482,6 @@ export function TrainsetEditor({
             const isOwn = train.locoSpecId === loco.id;
             const depotQty = inv.locomotives[loco.id] ?? 0;
             const unlocked = isLocoUnlockedByResearch(game, loco.id);
-            const subLabel = !unlocked
-              ? 'R&D'
-              : isOwn
-                ? 'Aktif'
-                : depotQty > 0
-                  ? `Gudang ×${depotQty}`
-                  : formatRupiahCompact(loco.purchasePrice);
             return (
               <button
                 key={loco.id}
@@ -519,7 +513,15 @@ export function TrainsetEditor({
                   </strong>
                   <span className="mono">{loco.maxSpeedKmh} km/j · {loco.maxCarriages} grb</span>
                 </div>
-                <span className="tsd-editor-visual-price mono">{subLabel}</span>
+                {!unlocked ? (
+                  <span className="tsd-editor-visual-price mono">R&amp;D</span>
+                ) : isOwn ? (
+                  <span className="tsd-editor-visual-price mono">Aktif</span>
+                ) : depotQty > 0 ? (
+                  <PriceTag label={`Gudang ×${depotQty}`} tone="free" size="xs" />
+                ) : (
+                  <PriceTag amount={loco.purchasePrice} tone="price" size="xs" />
+                )}
               </button>
             );
           })}
@@ -600,9 +602,13 @@ export function TrainsetEditor({
                   </strong>
                   <span className="mono">{roleMeta} · {spec.weightTons} t</span>
                 </div>
-                <span className="tsd-editor-visual-price mono">
-                  {!unlocked ? 'R&D' : freeQty > 0 ? `Stok ×${freeQty}` : formatRupiahCompact(spec.purchasePrice)}
-                </span>
+                {!unlocked ? (
+                  <span className="tsd-editor-visual-price mono">R&amp;D</span>
+                ) : freeQty > 0 ? (
+                  <PriceTag label={`Stok ×${freeQty}`} tone="free" size="xs" />
+                ) : (
+                  <PriceTag amount={spec.purchasePrice} tone="price" size="xs" />
+                )}
               </button>
             );
           })}

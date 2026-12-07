@@ -1,6 +1,9 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DINING_MENU_ITEMS,
   DINING_VENDORS,
   DINING_VENDOR_BY_ID,
   STARTER_DINING_VENDOR_ID,
@@ -228,12 +231,20 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
     const hubHtml = renderToStaticMarkup(<DiningVendorHub />);
     for (const vendor of DINING_VENDORS) {
       expect(hubHtml).toContain(vendor.name);
+      expect(hubHtml).toContain(vendor.logoPath);
+      expect(existsSync(resolve(process.cwd(), 'public', vendor.logoPath.slice(1)))).toBe(true);
+    }
+    for (const item of DINING_MENU_ITEMS) {
+      expect(existsSync(resolve(process.cwd(), 'public', item.imagePath.slice(1)))).toBe(true);
     }
     expect(hubHtml).toContain('Atur Menu per Trainset Restorasi');
     expect(hubHtml).toContain('KA Argo Parahyangan');
     expect(hubHtml).toContain('KA Cikuray Hybrid');
     expect(hubHtml).toContain('Kopi Kenangan Mantan');
     expect(hubHtml).toContain('Paket Komplit +12%');
+    expect(hubHtml).toContain('dining-vendor-logo');
+    expect(hubHtml).toContain('dining-menu-photo');
+    expect(hubHtml).toContain('ui-price-tag');
 
     const editorHtml = renderToStaticMarkup(
       <TrainDiningMenuEditor game={g} train={fullDiningTrain} compact />
@@ -242,5 +253,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
     expect(editorHtml).toContain('3 dari 6 slot');
     expect(editorHtml).toContain('Mitra Vendor');
     expect(editorHtml).toContain('Nasi Goreng Parahyangan');
+    expect(editorHtml).toContain('/assets/dining/menu-nasi-goreng-parahyangan.webp');
+    expect(editorHtml).toContain('ui-price-tag');
   });
 });
