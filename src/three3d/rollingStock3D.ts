@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
+import { createCoachSideLiveryTexture } from './proceduralTextures';
 
 export const ALL_3D_LOCO_IDS = ['CC201', 'CC203', 'CC206', 'BB304'] as const;
 export const ALL_3D_CARRIAGE_IDS = [
@@ -99,7 +100,7 @@ export interface TrainConsist3DHandle {
   setNightFactor: (nightFactor: number, enableBeams?: boolean) => void;
 }
 
-const RAIL_TOP_Y = 0.24;
+const RAIL_TOP_Y = 0.31;
 const WHEEL_RADIUS = 0.44;
 const CAR_WIDTH = 2.94;
 const CAR_COUPLER_GAP = 0.72;
@@ -117,9 +118,14 @@ function addBogie(
     metalness: 0.35,
   });
   const wheelMat = registry.getStdMaterial('rs:wheel', {
-    color: '#334155',
-    roughness: 0.45,
-    metalness: 0.72,
+    color: '#475569',
+    roughness: 0.38,
+    metalness: 0.78,
+  });
+  const springMat = registry.getStdMaterial('rs:coil-spring', {
+    color: '#64748b',
+    roughness: 0.52,
+    metalness: 0.65,
   });
 
   const bogieLen = axleCount === 3 ? 3.55 : 2.35;
@@ -128,11 +134,18 @@ function addBogie(
   frame.castShadow = false;
   parent.add(frame);
 
-  // Side bolster beams
+  // Side bolster beams + secondary coil springs + brake cylinders
+  const springGeo = registry.getCylinder(0.14, 0.14, 0.38, 8);
   for (const side of [-1, 1]) {
     const beam = new THREE.Mesh(registry.getBox(0.18, 0.38, bogieLen + 0.16), bogieMat);
     beam.position.set(side * 1.02, RAIL_TOP_Y + WHEEL_RADIUS + 0.02, zOffset);
     parent.add(beam);
+
+    for (const sz of [-0.32, 0.32]) {
+      const spring = new THREE.Mesh(springGeo, springMat);
+      spring.position.set(side * 1.04, RAIL_TOP_Y + WHEEL_RADIUS + 0.22, zOffset + sz);
+      parent.add(spring);
+    }
   }
 
   const wheelGeo = registry.getCylinder(WHEEL_RADIUS, WHEEL_RADIUS, 0.14, 12);
@@ -522,6 +535,30 @@ export function buildLocomotive3D(
     }
   }
 
+  // Rooftop twin air horn trumpets & cab side yellow grab handrails
+  const hornMat = registry.getStdMaterial('rs:horn', {
+    color: '#cbd5e1',
+    metalness: 0.75,
+    roughness: 0.28,
+  });
+  const railHandMat = registry.getStdMaterial('rs:handrail-yellow', {
+    color: '#f59e0b',
+    metalness: 0.3,
+    roughness: 0.42,
+  });
+  for (const hx of [-0.26, 0.26]) {
+    const horn = new THREE.Mesh(registry.getCylinder(0.05, 0.09, 0.44, 8), hornMat);
+    horn.rotation.x = Math.PI / 2;
+    horn.position.set(hx, baseY + 2.48, spec.id === 'CC206' ? halfLen - 2.6 : halfLen - 3.2);
+    group.add(horn);
+  }
+  const cabHandZ = spec.id === 'CC206' ? halfLen - 1.95 : halfLen - 2.65;
+  for (const side of [-1, 1]) {
+    const handrail = new THREE.Mesh(registry.getBox(0.05, 1.15, 0.05), railHandMat);
+    handrail.position.set(side * (CAR_WIDTH / 2 + 0.03), baseY + 0.95, cabHandZ);
+    group.add(handrail);
+  }
+
   return { group, lengthM };
 }
 
@@ -568,8 +605,19 @@ export function buildCarriage3D(
       ? 0.28
       : palette.roughness;
 
+  const sideLiveryTex = createCoachSideLiveryTexture(registry, {
+    specId: spec.id,
+    code: spec.code,
+    livery,
+    isStainless: isStainlessFinish,
+    isLuxury,
+    isDining: isDining || isDiningPower,
+    isPower,
+  });
+
   const bodyMat = registry.getStdMaterial(`rs:car-body:${spec.id}:${livery}`, {
-    color: bodyColor,
+    color: sideLiveryTex ? '#ffffff' : bodyColor,
+    ...(sideLiveryTex ? { map: sideLiveryTex } : {}),
     metalness: bodyMetalness,
     roughness: bodyRoughness,
   });
@@ -694,17 +742,26 @@ export function buildCarriage3D(
     }
   }
 
-  // Vestibule Doors at both ends of passenger coaches
+  // Vestibule Doors + vertical boarding grab handrails at both ends of passenger coaches
   const doorMat = registry.getStdMaterial('rs:door', {
     color: isLuxury ? '#334155' : '#475569',
     roughness: 0.45,
     metalness: 0.35,
+  });
+  const doorRailMat = registry.getStdMaterial('rs:door-handrail', {
+    color: isLuxury ? '#e5be67' : '#f59e0b',
+    roughness: 0.35,
+    metalness: 0.5,
   });
   for (const side of [-1, 1]) {
     for (const dz of [-halfLen + 1.25, halfLen - 1.25]) {
       const door = new THREE.Mesh(registry.getBox(0.06, 1.88, 0.88), doorMat);
       door.position.set(side * (CAR_WIDTH / 2 + 0.01), baseY + 1.0, dz);
       group.add(door);
+
+      const handle = new THREE.Mesh(registry.getBox(0.05, 1.05, 0.05), doorRailMat);
+      handle.position.set(side * (CAR_WIDTH / 2 + 0.045), baseY + 0.92, dz + (dz > 0 ? -0.52 : 0.52));
+      group.add(handle);
     }
   }
 
@@ -880,6 +937,14 @@ export function buildTrainConsist3D(
     u.group.position.z = centerZ;
     root.add(u.group);
     cursorZ -= u.lengthM + CAR_COUPLER_GAP;
+  }
+
+  // Semboyan 21: Glowing red rear tail marker lights on the trailing end of the consist
+  const tailLightMat = registry.getBasicMaterial('rs:tail-semboyan21', { color: '#ef4444' });
+  for (const tx of [-0.95, 0.95]) {
+    const tailLamp = new THREE.Mesh(registry.getBox(0.22, 0.22, 0.08), tailLightMat);
+    tailLamp.position.set(tx, RAIL_TOP_Y + 1.95, -totalLengthM / 2 - 0.02);
+    root.add(tailLamp);
   }
 
   // Volumetric-style soft headlight beam cone at front of leading locomotive (Desktop High/Ultra)

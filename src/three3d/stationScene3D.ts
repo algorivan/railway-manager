@@ -6,6 +6,8 @@ import {
   createStationNameboardTexture,
   createTrackBadgeTexture,
 } from './assetRegistry';
+import { buildGambirStation3D } from './gambirStation3D';
+import { addAccurateTrackAssembly } from './proceduralTextures';
 import type { TrackLayoutSlot } from './types';
 
 export interface StationScene3DHandle {
@@ -14,15 +16,17 @@ export interface StationScene3DHandle {
   depotTrackX: number | null;
   trackSpanWidth: number;
   platformLengthM: number;
+  /** Rail base elevation in meters (0 for ground stations, +8.4m for elevated Stasiun Gambir) */
+  trackElevationY: number;
   signalBulbsByTrack: Map<number, { greenMat: THREE.MeshBasicMaterial; redMat: THREE.MeshBasicMaterial }>;
   nightGlowMaterials: THREE.MeshStandardMaterial[];
   lampLightMaterials: THREE.MeshBasicMaterial[];
   updateSignalOccupancy: (occupiedTracks: Set<number>) => void;
   setNightFactor: (nightFactor: number) => void;
+  updateScheduleBoards?: (game: GameState) => void;
 }
 
 const CORRIDOR_LEN = 520; // -260m .. +260m
-const RAIL_GAUGE = 1.067; // Authentic Indonesian 1067 mm Cape Gauge
 
 function seededRand(seedStr: string): () => number {
   let h = 2166136261;
@@ -92,66 +96,6 @@ export function computeStationTrackLayout(
   }
 
   return { platformCount, trackSlots, platforms, depotTrackX, lastTrackX };
-}
-
-function addTrackRailsAndBallast(
-  root: THREE.Group,
-  registry: AssetRegistry3D,
-  trackXPositions: number[]
-): void {
-  const ballastMat = registry.getStdMaterial('st:ballast', {
-    color: '#6b7280',
-    roughness: 0.94,
-    metalness: 0.04,
-  });
-  const sleeperMat = registry.getStdMaterial('st:sleeper', {
-    color: '#9ca3af',
-    roughness: 0.88,
-    metalness: 0.06,
-  });
-  const railMat = registry.getStdMaterial('st:rail', {
-    color: '#cbd5e1',
-    roughness: 0.32,
-    metalness: 0.82,
-  });
-
-  // Ballast bed + dual steel rails per track
-  const ballastGeo = registry.getBox(3.4, 0.16, CORRIDOR_LEN);
-  const railGeo = registry.getBox(0.085, 0.14, CORRIDOR_LEN);
-
-  for (const tx of trackXPositions) {
-    const ballast = new THREE.Mesh(ballastGeo, ballastMat);
-    ballast.position.set(tx, 0.06, 0);
-    ballast.receiveShadow = true;
-    root.add(ballast);
-
-    for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(railGeo, railMat);
-      rail.position.set(tx + side * (RAIL_GAUGE / 2), 0.19, 0);
-      root.add(rail);
-    }
-  }
-
-  // Instanced concrete sleepers across ALL tracks (1 single draw call!)
-  const sleeperSpacing = 1.15;
-  const sleeperCountPerTrack = Math.floor(CORRIDOR_LEN / sleeperSpacing);
-  const totalSleepers = sleeperCountPerTrack * trackXPositions.length;
-  const sleeperGeo = registry.getBox(2.25, 0.09, 0.24);
-  const instancedSleepers = new THREE.InstancedMesh(sleeperGeo, sleeperMat, totalSleepers);
-  instancedSleepers.receiveShadow = true;
-
-  const dummy = new THREE.Object3D();
-  let idx = 0;
-  for (const tx of trackXPositions) {
-    for (let i = 0; i < sleeperCountPerTrack; i++) {
-      const z = -CORRIDOR_LEN / 2 + i * sleeperSpacing + 0.5;
-      dummy.position.set(tx, 0.135, z);
-      dummy.updateMatrix();
-      instancedSleepers.setMatrixAt(idx++, dummy.matrix);
-    }
-  }
-  instancedSleepers.instanceMatrix.needsUpdate = true;
-  root.add(instancedSleepers);
 }
 
 function addMainStationBuilding(
@@ -816,6 +760,11 @@ export function buildStationScene3D(
   registry: AssetRegistry3D,
   options?: { maxTrees?: number }
 ): StationScene3DHandle {
+  // Dedicated authentic elevated viaduct diorama for Stasiun Jakarta Gambir (GMR)
+  if (station.id === 'GMR') {
+    return buildGambirStation3D(game, station, registry, options);
+  }
+
   const root = new THREE.Group();
   root.name = `station:${station.id}`;
 
@@ -826,9 +775,13 @@ export function buildStationScene3D(
   const nightGlowMaterials: THREE.MeshStandardMaterial[] = [];
   const lampLightMaterials: THREE.MeshBasicMaterial[] = [];
 
-  // 1. Tracks, ballast & instanced concrete sleepers
+  // 1. Accurate 1067mm Vignoles steel rails, trapezoidal sleepers, Pandrol clips & gravel ballast
   const allTrackXs = Array.from(layout.trackSlots.values()).map((s) => s.x);
-  addTrackRailsAndBallast(root, registry, allTrackXs);
+  addAccurateTrackAssembly(root, registry, allTrackXs, {
+    corridorLen: CORRIDOR_LEN,
+    elevationY: 0,
+    isElevatedViaduct: false,
+  });
 
   // 2. Main station building (scaled to stationClass) + KAI station nameboard
   addMainStationBuilding(root, registry, station, nightGlowMaterials);
@@ -897,6 +850,7 @@ export function buildStationScene3D(
     depotTrackX: layout.depotTrackX,
     trackSpanWidth: Math.max(18, layout.lastTrackX + 18),
     platformLengthM,
+    trackElevationY: 0,
     signalBulbsByTrack,
     nightGlowMaterials,
     lampLightMaterials,

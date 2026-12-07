@@ -126,30 +126,31 @@ function computeSkyLighting(simTimeSec: number): {
 
 function getCameraPresetVectors(
   preset: CameraPresetId,
-  trackSpanWidth: number
+  trackSpanWidth: number,
+  elevationY = 0
 ): { pos: THREE.Vector3; target: THREE.Vector3 } {
-  const midX = Math.max(2, trackSpanWidth * 0.35);
+  const midX = elevationY > 0 ? 0 : Math.max(2, trackSpanWidth * 0.35);
   switch (preset) {
     case 'platform':
       return {
-        pos: new THREE.Vector3(-4.2, 3.3, 38),
-        target: new THREE.Vector3(3.5, 2.2, -14),
+        pos: new THREE.Vector3(elevationY > 0 ? -9.2 : -4.2, elevationY + 3.4, 38),
+        target: new THREE.Vector3(elevationY > 0 ? -3.2 : 3.5, elevationY + 2.2, -14),
       };
     case 'signal':
       return {
-        pos: new THREE.Vector3(midX + 18, 9.5, 118),
-        target: new THREE.Vector3(midX - 2, 2.8, 0),
+        pos: new THREE.Vector3(midX + 18, elevationY + 9.5, 118),
+        target: new THREE.Vector3(midX - 2, elevationY + 2.8, 0),
       };
     case 'aerial':
       return {
-        pos: new THREE.Vector3(midX + 44, 68, 76),
-        target: new THREE.Vector3(midX - 4, 1.5, 0),
+        pos: new THREE.Vector3(midX + 46, elevationY + 66, 78),
+        target: new THREE.Vector3(midX - 4, elevationY + 1.5, 0),
       };
     case 'overview':
     default:
       return {
-        pos: new THREE.Vector3(midX + 34, 24, 58),
-        target: new THREE.Vector3(midX - 4, 2.8, -4),
+        pos: new THREE.Vector3(midX + 38, elevationY + 18, 62),
+        target: new THREE.Vector3(midX - 2, elevationY + 1.2, -4),
       };
   }
 }
@@ -325,7 +326,11 @@ export default function Station3DCanvas({
         sunLight.shadow.bias = -0.0005;
         scene.add(sunLight);
 
-        const initialCam = getCameraPresetVectors('overview', stationHandle.trackSpanWidth);
+        const initialCam = getCameraPresetVectors(
+          'overview',
+          stationHandle.trackSpanWidth,
+          stationHandle.trackElevationY
+        );
         camera.position.copy(initialCam.pos);
         controls.target.copy(initialCam.target);
         controls.update();
@@ -505,7 +510,7 @@ export default function Station3DCanvas({
                 },
                 registry
               );
-              handle.group.position.set(trackX, 0, st.positionZ);
+              handle.group.position.set(trackX, stationHandle.trackElevationY, st.positionZ);
               handle.group.rotation.y = st.directionSign === 1 ? 0 : Math.PI;
               trainsGroup.add(handle.group);
               visual = {
@@ -535,6 +540,7 @@ export default function Station3DCanvas({
             }
 
             visual.handle.group.position.x = trackX;
+            visual.handle.group.position.y = stationHandle.trackElevationY;
             visual.handle.group.position.z = visual.currentZ;
             visual.handle.group.rotation.y = visual.directionSign === 1 ? 0 : Math.PI;
 
@@ -623,7 +629,8 @@ export default function Station3DCanvas({
             if (cameraPresetRef.current.preset !== 'follow') {
               camLerpGoal = getCameraPresetVectors(
                 cameraPresetRef.current.preset,
-                stationHandle.trackSpanWidth
+                stationHandle.trackSpanWidth,
+                stationHandle.trackElevationY
               );
             }
           }
@@ -631,7 +638,11 @@ export default function Station3DCanvas({
           const followId = followTrainIdRef.current;
           if (followId && activeVisuals.has(followId)) {
             const targetVis = activeVisuals.get(followId)!;
-            const desiredTarget = new THREE.Vector3(targetVis.trackX, 2.4, targetVis.currentZ);
+            const desiredTarget = new THREE.Vector3(
+              targetVis.trackX,
+              stationHandle.trackElevationY + 2.4,
+              targetVis.currentZ
+            );
             controls.target.lerp(desiredTarget, 1 - Math.exp(-5.5 * dtSec));
             camLerpGoal = null;
           } else if (camLerpGoal) {
@@ -649,9 +660,10 @@ export default function Station3DCanvas({
           controls.update();
           renderer.render(scene, camera);
 
-          // Throttle React HUD state updates to ~4 Hz so React never causes frame stutter
+          // Throttle React HUD & 3D PIDS departure board refreshes to ~4 Hz
           if (nowMs - lastHudPushMs > 250) {
             lastHudPushMs = nowMs;
+            stationHandle.updateScheduleBoards?.(curGame);
             onLiveTrainsUpdateRef.current(liveList);
           }
         };

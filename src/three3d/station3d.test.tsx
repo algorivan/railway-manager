@@ -13,6 +13,7 @@ import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { Station3DLoadingOverlay } from '../ui/Station3DModal';
 import { AssetRegistry3D } from './assetRegistry';
+import { GAMBIR_VIADUCT_ELEVATION_Y } from './gambirStation3D';
 import { resolveGraphicsProfile } from './graphicsProfile';
 import { computeStationLiveTrains } from './liveTrainSync';
 import {
@@ -111,7 +112,16 @@ describe('3D Station & Rolling Stock Pipeline', () => {
 
       const handle = buildStationScene3D(g, st, registry);
       expect(handle.root.children.length).toBeGreaterThan(5);
-      expect(handle.signalBulbsByTrack.size).toBe(layout.platformCount);
+      if (id === 'GMR') {
+        expect(handle.root.name).toBe('station:GMR:elevated');
+        expect(handle.trackElevationY).toBe(GAMBIR_VIADUCT_ELEVATION_Y);
+        expect(handle.signalBulbsByTrack.size).toBeGreaterThanOrEqual(4);
+        expect(typeof handle.updateScheduleBoards).toBe('function');
+        handle.updateScheduleBoards?.(g);
+      } else {
+        expect(handle.trackElevationY).toBe(0);
+        expect(handle.signalBulbsByTrack.size).toBe(layout.platformCount);
+      }
 
       // Signal aspect switches red when track 1 is occupied
       handle.updateSignalOccupancy(new Set([1]));
