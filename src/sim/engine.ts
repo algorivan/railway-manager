@@ -119,6 +119,8 @@ import type {
   MaintenanceKind,
   NewsLogItem,
   OfflineCatchupReport,
+  OtpTripOutcome,
+  OtpTripRecord,
   ReputationEvent,
   RescueUnit,
   Route,
@@ -4126,6 +4128,99 @@ export interface ReputationScorecard {
  * Evaluates all live positive & negative factors driving company reputation (0..100 / 0..5.0 ★),
  * surfaced transparently when clicking the Star/OTP pill in TopBar.
  */
+export const OTP_ROLLING_WINDOW_SIZE = 20;
+
+/**
+ * Scores a completed trip's punctuality (real KAI-style arrival thresholds):
+ * - < 8 min late (with adequate crew & turnaround >= 15m): 100 (Tepat Waktu)
+ * - < 8 min late but understaffed / tight turnaround: 80 (Tepat Waktu bersyarat)
+ * - 8..19 min late: 60 (Telat Ringan)
+ * - 20..44 min late: 25 (Telat Sedang)
+ * - >= 45 min late: 0 (Telat Berat)
+ */
+export function scoreTripOtp(
+  delayMin: number,
+  crewAdequate: boolean,
+  turnaroundMin: number
+): { score: number; outcome: OtpTripOutcome; reason: string } {
+  const safeDelay = Math.max(0, Math.round(delayMin));
+  if (safeDelay < 8) {
+    if (crewAdequate && turnaroundMin >= 15) {
+      return { score: 100, outcome: 'ontime', reason: 'Tiba tepat waktu' };
+    }
+    return {
+      score: 80,
+      outcome: 'minor_delay',
+      reason: !crewAdequate ? 'Kru operasional kurang' : 'Jeda langsir terlalu sempit (<15m)',
+    };
+  }
+  if (safeDelay < 20) {
+    return { score: 60, outcome: 'minor_delay', reason: `Terlambat +${safeDelay} mnt` };
+  }
+  if (safeDelay < 45) {
+    return { score: 25, outcome: 'major_delay', reason: `Terlambat +${safeDelay} mnt` };
+  }
+  return { score: 0, outcome: 'major_delay', reason: `Terlambat berat +${safeDelay} mnt` };
+}
+
+/**
+ * Computes transparent Rolling-Window OTP% across the last 20 completed trips & incidents.
+ * Blends smoothly with a light 4-trip baseline prior while <20 trips are recorded so early
+ * single incidents don't crash OTP to 0% AND legacy stuck-at-40% saves recover cleanly in ~4-10 trips!
+ */
+export function computeRollingOtpPercent(
+  history: OtpTripRecord[],
+  baselineOtp = 92
+): number {
+  const recent = history.slice(-OTP_ROLLING_WINDOW_SIZE);
+  if (recent.length === 0) {
+    return Math.max(15, Math.min(99, Number(baselineOtp.toFixed(1))));
+  }
+  const priorWeight =
+    recent.length >= OTP_ROLLING_WINDOW_SIZE
+      ? 0
+      : Math.min(4, OTP_ROLLING_WINDOW_SIZE - recent.length);
+  const clampedBase = Math.max(15, Math.min(99, baselineOtp));
+  const sum = recent.reduce((acc, item) => acc + item.score, 0) + priorWeight * clampedBase;
+  const avg = sum / (recent.length + priorWeight);
+  return Math.max(15, Math.min(99, Number(avg.toFixed(1))));
+}
+
+export interface OtpBreakdownSummary {
+  otpPercent: number;
+  windowSize: number;
+  totalSamples: number;
+  ontimeCount: number;
+  minorDelayCount: number;
+  majorDelayCount: number;
+  incidentCount: number;
+  recentRecords: OtpTripRecord[];
+}
+
+export function getOtpBreakdownSummary(state: GameState): OtpBreakdownSummary {
+  const recent = (state.otpHistory ?? []).slice(-OTP_ROLLING_WINDOW_SIZE);
+  let ontimeCount = 0;
+  let minorDelayCount = 0;
+  let majorDelayCount = 0;
+  let incidentCount = 0;
+  for (const r of recent) {
+    if (r.outcome === 'ontime') ontimeCount++;
+    else if (r.outcome === 'minor_delay') minorDelayCount++;
+    else if (r.outcome === 'major_delay') majorDelayCount++;
+    else incidentCount++;
+  }
+  return {
+    otpPercent: Math.round(state.otpPercent),
+    windowSize: OTP_ROLLING_WINDOW_SIZE,
+    totalSamples: recent.length,
+    ontimeCount,
+    minorDelayCount,
+    majorDelayCount,
+    incidentCount,
+    recentRecords: [...recent].reverse(),
+  };
+}
+
 export function evaluateReputationFactors(state: GameState): ReputationScorecard {
   const score = Math.max(0, Math.min(100, Number(state.reputation.toFixed(1))));
   const stars = Number((score / 20).toFixed(1));
@@ -4449,6 +4544,7 @@ export function createNewGame(
     cash: isSandbox ? 500_000_000_000 : 48_000_000_000,
     reputation: isSandbox ? 80 : 58, // ~2.9 stars in Career, 4.0 in Sandbox
     otpPercent: 92,
+    otpHistory: [],
     stations,
     segments,
     trainsets: {}, // Mulai dari 0 armada — pemain merakit & memberangkatkan sendiri lewat skenario!
@@ -5441,10 +5537,41 @@ export function tickSimulation(
   let cash = prevState.cash;
   let reputation = prevState.reputation;
   let otpPercent = prevState.otpPercent;
+  let otpHistory = [...(prevState.otpHistory ?? [])];
+  // Legacy saves with empty otpHistory blend smoothly from their saved otpPercent; fresh/populated histories use 92% baseline
+  const otpBaseline = (prevState.otpHistory?.length ?? 0) > 0 ? 92 : prevState.otpPercent;
+  let otpEventSeq = 0;
   let totalTripsCompleted = prevState.totalTripsCompleted;
   let newsLog = prevState.newsLog;
   let reputationLog = prevState.reputationLog ?? [];
   let lastDailySettlementDay = prevState.lastDailySettlementDay;
+
+  const recordOtpEvent = (
+    trainsetId: string,
+    trainName: string,
+    routeName: string,
+    delayMin: number,
+    score: number,
+    outcome: OtpTripOutcome,
+    reason: string
+  ) => {
+    otpEventSeq += 1;
+    otpHistory = [
+      ...otpHistory,
+      {
+        id: `otp_${Math.floor(nextSimSec)}_${trainsetId}_${otpEventSeq}`,
+        simTimeSec: nextSimSec,
+        trainsetId,
+        trainName,
+        routeName,
+        delayMin: Math.max(0, Math.round(delayMin)),
+        score,
+        outcome,
+        reason,
+      },
+    ].slice(-OTP_ROLLING_WINDOW_SIZE);
+    otpPercent = computeRollingOtpPercent(otpHistory, otpBaseline);
+  };
 
   const applyRepDelta = (
     delta: number,
@@ -6083,13 +6210,21 @@ export function tickSimulation(
       const rescueActive = Boolean(
         train.assignedRescueUnitId && rescueUnits[train.assignedRescueUnitId]?.status !== 'standby'
       );
-      const otpDrainPerMin = rescueActive ? 0.015 : 0.035;
-      otpPercent = Math.max(30, Number((otpPercent - (dtSimSec / 60) * otpDrainPerMin).toFixed(2)));
 
       const prevBucket = Math.floor(prevBrokenHours / 6);
       const nextBucket = Math.floor(nextBrokenHours / 6);
       if (nextBucket > prevBucket && !rescueActive && train.blbReason !== 'earthquake') {
         const hrs = nextBucket * 6;
+        const tRouteName = (train.routeId ? routes[train.routeId]?.name : null) ?? 'Lintas';
+        recordOtpEvent(
+          train.id,
+          train.name,
+          tRouteName,
+          train.delayMin ?? hrs * 60,
+          0,
+          'incident',
+          `BLB tanpa penanganan ${hrs} jam`
+        );
         applyRepDelta(-1.5, `${train.name} BLB tanpa penanganan selama ${hrs} jam`, 'incident');
         newsLog = addNews(
           newsLog,
@@ -6297,8 +6432,7 @@ export function tickSimulation(
         train.signalBlockedByTrain = sigHold.blockedBy;
         train.signalBlockedSegId = currentSegId;
         train.delayMin = (train.delayMin ?? 0) + dtSimSec / 60;
-        // Gentle OTP penalty when held by single-track crossing or overtake (incentivizes Double Track / GAPEKA!)
-        otpPercent = Math.max(40, Number((otpPercent - (dtSimSec / 60) * 0.025).toFixed(2)));
+        // Signal hold delay accumulates in train.delayMin and is scored cleanly ONCE upon terminus arrival (no double-penalty!)
         continue;
       }
 
@@ -6436,7 +6570,15 @@ export function tickSimulation(
 
         if (!tryRefuelFromDepot(neededLiters, isTerminusOrDepot)) {
           train.status = 'waiting_fuel';
-          otpPercent = Math.max(40, otpPercent - 2);
+          recordOtpEvent(
+            train.id,
+            train.name,
+            route.name,
+            train.delayMin ?? 30,
+            15,
+            'incident',
+            'Tertahan kehabisan BBM solar'
+          );
           applyRepDelta(-1.5, `${train.name} tertahan kehabisan BBM solar`, 'incident');
           newsLog = addNews(
             newsLog,
@@ -6521,12 +6663,9 @@ export function tickSimulation(
         route.todayPassengers = (route.todayPassengers ?? 0) + totalBoarded;
         route.lastLoadFactorPct = Math.round(boarding.loadFactorRatio * 100);
 
-        // Overcrowding (>100% LF) nudges OTP & Reputation down (passenger discomfort!)
-        if (boarding.overcrowdingPenalty > 0) {
-          otpPercent = Math.max(40, Number((otpPercent - boarding.overcrowdingPenalty * 1.4).toFixed(1)));
-          if (boarding.overcrowdingPenalty > 0.08) {
-            applyRepDelta(-0.35, `Kabin ${train.name} terlalu sesak (overcrowding)`, 'fare');
-          }
+        // Overcrowding (>100% LF) affects station dwell time & passenger comfort/reputation — NOT fake per-stop OTP drain!
+        if (boarding.overcrowdingPenalty > 0.08) {
+          applyRepDelta(-0.35, `Kabin ${train.name} terlalu sesak (overcrowding)`, 'fare');
         }
 
         // Check PPKA Block Signal BEFORE entering the track segment (Persilangan / Penyusulan)!
@@ -6834,7 +6973,15 @@ export function tickSimulation(
       train.passengerManifest = [];
       train.passengersOnboard = { economy: 0, executive: 0, luxury: 0 };
 
-      otpPercent = Math.max(35, otpPercent - 4);
+      recordOtpEvent(
+        train.id,
+        train.name,
+        route.name,
+        train.delayMin ?? 60,
+        0,
+        'incident',
+        `BLB: ${headline}`
+      );
       applyRepDelta(repPenalty, `${train.name}: ${headline}`, 'incident');
       newsLog = addNews(
         newsLog,
@@ -7227,18 +7374,16 @@ export function tickSimulation(
             ? 6
             : 4;
 
-        // OTP & reputation adjustment based on punctuality (delayMin), crew readiness, & cabin quality!
-        const gapekaOtpDelta =
-          tripDelayMin >= 8
-            ? -1.1
-            : route.turnaroundMin < 20
-              ? -0.6
-              : route.schedule?.configured && route.turnaroundMin >= 25
-                ? 0.55
-                : 0.35;
-        otpPercent = Math.max(
-          40,
-          Math.min(99, Number((otpPercent + (crewAdequate ? gapekaOtpDelta : -0.45)).toFixed(1)))
+        // Rolling-Window OTP & reputation adjustment based on real arrival punctuality (delayMin), crew readiness, & turnaround!
+        const tripOtp = scoreTripOtp(tripDelayMin, crewAdequate, route.turnaroundMin);
+        recordOtpEvent(
+          train.id,
+          train.name,
+          route.name,
+          tripDelayMin,
+          tripOtp.score,
+          tripOtp.outcome,
+          tripOtp.reason
         );
 
         if (tripDelayMin >= 8) {
@@ -7351,7 +7496,15 @@ export function tickSimulation(
               train.currentSpeedKmh = 0;
               train.targetSpeedKmh = 0;
               train.motionPhase = 'stopped';
-              otpPercent = Math.max(40, otpPercent - 2);
+              recordOtpEvent(
+                train.id,
+                train.name,
+                route.name,
+                train.delayMin ?? 30,
+                15,
+                'incident',
+                'Tertahan kehabisan BBM solar'
+              );
             } else {
               // Collect through-ticket segment revenue & TAC seamlessly for express pass-through
               const passBoarding = estimateSegmentBoarding(
@@ -7839,6 +7992,7 @@ export function tickSimulation(
     finance,
     newsLog,
     reputationLog,
+    otpHistory,
     totalTripsCompleted,
     lastDailySettlementDay,
     rngState: rng,

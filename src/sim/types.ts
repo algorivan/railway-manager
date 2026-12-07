@@ -648,6 +648,21 @@ export interface ReputationEvent {
   category: 'otp' | 'service' | 'incident' | 'fare' | 'crew' | 'expansion';
 }
 
+export type OtpTripOutcome = 'ontime' | 'minor_delay' | 'major_delay' | 'incident';
+
+export interface OtpTripRecord {
+  id: string;
+  simTimeSec: number;
+  trainsetId: string;
+  trainName: string;
+  routeName: string;
+  delayMin: number;
+  /** 100 = tepat waktu (<8 mnt), 80 = kru/turnaround ketat, 60 = telat ringan (8-20m), 25 = telat sedang (20-45m), 0-15 = telat berat/insiden */
+  score: number;
+  outcome: OtpTripOutcome;
+  reason: string;
+}
+
 export interface OfflineCatchupReport {
   elapsedRealSec: number;
   elapsedSimMin: number;
@@ -803,6 +818,8 @@ export interface GameState {
   newsLog: NewsLogItem[];
   /** Recent history of positive & negative reputation changes */
   reputationLog?: ReputationEvent[];
+  /** Rolling 20-trip punctuality & incident history driving transparent OTP% */
+  otpHistory?: OtpTripRecord[];
   totalTripsCompleted: number;
   reactivatedLinesCount: number;
   fuelPurchasesCount: number;

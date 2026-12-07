@@ -1,5 +1,5 @@
-import { AlertTriangle, CheckCircle2, MinusCircle, Star, TrendingDown, TrendingUp, X } from 'lucide-react';
-import { evaluateReputationFactors, formatSimClock } from '../sim/engine';
+import { AlertTriangle, CheckCircle2, Clock, MinusCircle, Star, TrendingDown, TrendingUp, X } from 'lucide-react';
+import { evaluateReputationFactors, formatSimClock, getOtpBreakdownSummary } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
 
 /**
@@ -13,6 +13,7 @@ export function ReputationPanel() {
   if (!game) return null;
 
   const rep = evaluateReputationFactors(game);
+  const otpSummary = getOtpBreakdownSummary(game);
   const trendColor =
     rep.estimatedDailyDelta > 0
       ? 'var(--emerald)'
@@ -118,6 +119,103 @@ export function ReputationPanel() {
                 </strong>
               </div>
             </div>
+          </div>
+
+          {/* Transparent Rolling-Window OTP Breakdown */}
+          <div className="game-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 800, color: 'var(--cobalt)', letterSpacing: 0.3 }}>
+                <Clock size={13} />
+                <span>KETEPATAN WAKTU (OTP · {otpSummary.totalSamples}/{otpSummary.windowSize} TRIP)</span>
+              </div>
+              <span
+                className="mono"
+                style={{
+                  fontSize: 12,
+                  fontWeight: 900,
+                  color:
+                    otpSummary.otpPercent >= 85
+                      ? 'var(--emerald)'
+                      : otpSummary.otpPercent < 70
+                        ? 'var(--vermilion)'
+                        : 'var(--amber)',
+                }}
+              >
+                {otpSummary.otpPercent}%
+              </span>
+            </div>
+
+            <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+              <div className="gapeka-kpi-cell">
+                <span className="gapeka-kpi-label">TEPAT</span>
+                <strong className="mono" style={{ fontSize: 12, color: 'var(--emerald)' }}>
+                  {otpSummary.ontimeCount}
+                </strong>
+              </div>
+              <div className="gapeka-kpi-cell">
+                <span className="gapeka-kpi-label">RINGAN</span>
+                <strong className="mono" style={{ fontSize: 12, color: 'var(--amber)' }}>
+                  {otpSummary.minorDelayCount}
+                </strong>
+              </div>
+              <div className="gapeka-kpi-cell">
+                <span className="gapeka-kpi-label">BERAT</span>
+                <strong className="mono" style={{ fontSize: 12, color: 'var(--vermilion)' }}>
+                  {otpSummary.majorDelayCount}
+                </strong>
+              </div>
+              <div className="gapeka-kpi-cell">
+                <span className="gapeka-kpi-label">INSIDEN</span>
+                <strong className="mono" style={{ fontSize: 12, color: 'var(--vermilion)' }}>
+                  {otpSummary.incidentCount}
+                </strong>
+              </div>
+            </div>
+
+            {otpSummary.recentRecords.length === 0 ? (
+              <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                Belum ada kedatangan tercatat. Selesaikan perjalanan tepat waktu (&lt;8 mnt) untuk menjaga OTP ≥ 90%.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {otpSummary.recentRecords.slice(0, 6).map((rec) => {
+                  const clk = formatSimClock(rec.simTimeSec);
+                  const badgeColor =
+                    rec.outcome === 'ontime'
+                      ? 'var(--emerald)'
+                      : rec.outcome === 'minor_delay'
+                        ? 'var(--amber)'
+                        : 'var(--vermilion)';
+                  return (
+                    <div
+                      key={rec.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '5px 8px',
+                        background: 'var(--paper)',
+                        border: '1px solid var(--rule-soft)',
+                        fontSize: 10.5,
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, color: 'var(--ink)' }}>
+                          {rec.trainName} · <span style={{ color: 'var(--muted)' }}>{rec.routeName}</span>
+                        </div>
+                        <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+                          H{clk.day} {clk.hhmm} · {rec.reason}
+                        </div>
+                      </div>
+                      <span className="mono" style={{ fontWeight: 800, color: badgeColor, whiteSpace: 'nowrap' }}>
+                        {rec.score}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Active Positive & Negative Factors */}
