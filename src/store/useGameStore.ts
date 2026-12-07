@@ -12,6 +12,7 @@ import {
   addRouteToTrainsetRosterAction,
   adjustStaffAction,
   advanceTutorialIntroAction,
+  applyDiningPresetToTrainsetAction,
   applyOfflineCatchup,
   assignTrainsetToRouteAction,
   attachCarriageFromInventoryAction,
@@ -19,6 +20,7 @@ import {
   buyRescueUnitAction,
   buyRollingStockToInventoryAction,
   buyTrainsetAction,
+  cancelDiningVendorAction,
   cancelPendingTransitionAction,
   changeTrainJourneyAction,
   cheatAddCashAction,
@@ -68,14 +70,17 @@ import {
   sendToMaintenanceAction,
   setMaintenanceAutoScheduleAction,
   setSalaryAndTrainingAction,
+  setTrainsetDiningMenuAction,
   setTrainsetDispatchModeAction,
   shuntTrainBetweenDepotAndPlatformAction,
+  signDiningVendorAction,
   skipTutorialAction,
   swapTrainsetLocoAtTerminusAction,
   swapTrainsetLocoFromInventoryAction,
   switchTrainPlatformTrackAction,
   syncStaffQuotaToNeeds,
   tickSimulation,
+  toggleTrainsetDiningItemAction,
   triggerScenarioAction,
   triggerTrackHazardAction,
   unlockBalaiYasaAction,
@@ -192,6 +197,8 @@ interface GameStore {
   selectedTrainId: string | null;
   selectedStationId: string | null;
   selectedSegmentId: string | null;
+  /** Active station ID opened in the full-screen 3D Station Diorama viewer */
+  station3DId: string | null;
   routeDraftFromId: string | null;
   routeDraftIdleTrainId: string | null;
   routeDraftAssignTrainId: string | null;
@@ -232,6 +239,7 @@ interface GameStore {
   fleetInitialTrainId: string | null;
   depotInitialTab: DepotHubTab | null;
   depotInitialTargetId: string | null;
+  staffInitialTab: 'finance' | 'policy' | 'staff' | 'dining' | null;
 
   hydrate: () => Promise<void>;
   refreshSaveSlots: () => Promise<void>;
@@ -255,8 +263,20 @@ interface GameStore {
   clearFleetInitialState: () => void;
   openDepotHub: (tab?: DepotHubTab, targetId?: string | null) => void;
   clearDepotInitialState: () => void;
+  openDiningHub: () => void;
+  clearStaffInitialState: () => void;
+  signDiningVendor: (vendorId: string) => void;
+  cancelDiningVendor: (vendorId: string) => void;
+  setTrainsetDiningMenu: (trainsetId: string, itemIds: string[]) => void;
+  toggleTrainsetDiningItem: (trainsetId: string, itemId: string) => void;
+  applyDiningPresetToTrainset: (
+    trainsetId: string,
+    preset: 'komplit' | 'eksekutif' | 'hemat'
+  ) => void;
   setSelectedTrainId: (id: string | null) => void;
   setSelectedStationId: (id: string | null) => void;
+  openStation3DView: (stationId: string) => void;
+  closeStation3DView: () => void;
   openRouteBuilderFromStation: (stationId: string, idleTrainId?: string | null) => void;
   openNewRouteBuilder: (idleTrainId?: string | null) => void;
   openRouteBuilderForAssignment: (trainId: string) => void;
@@ -615,6 +635,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectedTrainId: null,
   selectedStationId: null,
   selectedSegmentId: null,
+  station3DId: null,
   routeDraftFromId: null,
   routeDraftIdleTrainId: null,
   routeDraftAssignTrainId: null,
@@ -626,6 +647,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   fleetInitialTrainId: null,
   depotInitialTab: null,
   depotInitialTargetId: null,
+  staffInitialTab: null,
   followTrainId: null,
   cameraMode: 'isometric',
   zoomCommand: null,
@@ -961,6 +983,82 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
   clearDepotInitialState: () => set({ depotInitialTab: null, depotInitialTargetId: null }),
+  openDiningHub: () => {
+    set({
+      activePanel: 'staff',
+      staffInitialTab: 'dining',
+      selectedTrainId: null,
+      selectedStationId: null,
+      selectedSegmentId: null,
+    });
+  },
+  clearStaffInitialState: () => set({ staffInitialTab: null }),
+  signDiningVendor: (vendorId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = signDiningVendorAction(game, vendorId);
+    if (next === game) {
+      sfx.alert();
+      get().pushToast({
+        title: 'Kemitraan Belum Bisa Ditandatangani',
+        message: 'Kas tidak mencukupi atau vendor sudah aktif.',
+        tone: 'warning',
+      });
+      return;
+    }
+    sfx.coin();
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title: 'Kemitraan Restorasi Aktif!',
+      message: 'Menu vendor lokal siap dipasang pada gerbong restorasi trainset.',
+      tone: 'success',
+    });
+  },
+  cancelDiningVendor: (vendorId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = cancelDiningVendorAction(game, vendorId);
+    if (next === game) return;
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title: 'Kemitraan Vendor Diakhiri',
+      message: 'Menu terkait telah dilepas dan biaya lisensi harian dihentikan.',
+      tone: 'info',
+    });
+  },
+  setTrainsetDiningMenu: (trainsetId, itemIds) => {
+    const { game } = get();
+    if (!game) return;
+    const next = setTrainsetDiningMenuAction(game, trainsetId, itemIds);
+    if (next === game) return;
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  toggleTrainsetDiningItem: (trainsetId, itemId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = toggleTrainsetDiningItemAction(game, trainsetId, itemId);
+    if (next === game) {
+      sfx.alert();
+      return;
+    }
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  applyDiningPresetToTrainset: (trainsetId, preset) => {
+    const { game } = get();
+    if (!game) return;
+    const next = applyDiningPresetToTrainsetAction(game, trainsetId, preset);
+    if (next === game) return;
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
   setSelectedTrainId: (id) => {
     const { game } = get();
     if (id && game && game.tutorialStep === 7) {
@@ -982,6 +1080,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedStationId: id,
       ...(id ? { selectedTrainId: null, selectedSegmentId: null, followTrainId: null } : {}),
     });
+  },
+  openStation3DView: (stationId) => {
+    set({
+      station3DId: stationId,
+      activePanel: null,
+      selectedTrainId: null,
+      selectedSegmentId: null,
+    });
+  },
+  closeStation3DView: () => {
+    set({ station3DId: null });
   },
   openRouteBuilderFromStation: (stationId, idleTrainId = null) => {
     set({

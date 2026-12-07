@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BarChart3,
   ChevronDown,
@@ -10,6 +10,7 @@ import {
   TrendingDown,
   TrendingUp,
   Users,
+  UtensilsCrossed,
   Wallet,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
 } from '../sim/engine';
 import type { Route } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { DiningVendorHub } from './DiningRestorasiPanel';
 import { formatRupiahCompact } from './format';
 
 type ChartMetricMode = 'pnl' | 'cash' | 'margin';
@@ -459,8 +461,19 @@ export function StaffFinancePanel() {
   const updateFinancialPolicy = useGameStore((s) => s.updateFinancialPolicy);
   const payAccidentCompensation = useGameStore((s) => s.payAccidentCompensation);
   const resetGame = useGameStore((s) => s.resetGame);
+  const staffInitialTab = useGameStore((s) => s.staffInitialTab);
+  const clearStaffInitialState = useGameStore((s) => s.clearStaffInitialState);
 
-  const [tab, setTab] = useState<'finance' | 'policy' | 'staff'>('finance');
+  const [tab, setTab] = useState<'finance' | 'policy' | 'staff' | 'dining'>(
+    () => staffInitialTab ?? 'finance'
+  );
+
+  useEffect(() => {
+    if (staffInitialTab) {
+      setTab(staffInitialTab);
+      clearStaffInitialState();
+    }
+  }, [staffInitialTab, clearStaffInitialState]);
   const [timelineRange, setTimelineRange] = useState<FinanceTimelineRange>('7H');
   const [chartMetric, setChartMetric] = useState<ChartMetricMode>('pnl');
   const [search, setSearch] = useState('');
@@ -566,6 +579,17 @@ export function StaffFinancePanel() {
           >
             <Users size={13} />
             SDM
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'dining' ? 'active' : ''}`}
+            onClick={() => {
+              sfx.click();
+              setTab('dining');
+            }}
+          >
+            <UtensilsCrossed size={13} />
+            Restorasi
           </button>
         </div>
 
@@ -1324,6 +1348,8 @@ export function StaffFinancePanel() {
               </button>
             </div>
           )}
+
+          {tab === 'dining' && <DiningVendorHub />}
         </div>
       </div>
     </div>

@@ -48,6 +48,7 @@ import {
 import type { LiveryStyle, MaintenanceFacility, Route } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+import { TrainDiningMenuEditor } from './DiningRestorasiPanel';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { InfoGuideButton } from './GuidebookPanel';
 import { DepartureSlotTile, IdleRouteSlotSelector } from './IdleDutyPicker';
@@ -1494,6 +1495,7 @@ export function FleetPanel() {
 
                           {expandedMode === 'detail' && (
                             <>
+                          <TrainDiningMenuEditor game={game} train={t} compact />
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {confirmDisbandId === t.id ? (
                               <div style={{ display: 'flex', gap: 4 }}>

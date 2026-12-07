@@ -1,3 +1,4 @@
+import { computeLegDiningSales, computeTrainDiningSummary } from './diningCatalog';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from './javaData';
 import {
   getCleanlinessComfortFactor,
@@ -978,18 +979,27 @@ export function estimateSegmentBoarding(
   luxuryBoarded: number;
   ticketRevenue: number;
   diningRevenue: number;
+  diningGrossRevenue: number;
+  diningCost: number;
+  diningUnitsSold: number;
+  diningSalesByVendor: Record<string, { units: number; revenue: number; profit: number }>;
+  diningSalesByItem: Record<string, { units: number; revenue: number; profit: number }>;
   loadFactorRatio: number;
   overcrowdingPenalty: number;
   dynamicDemandMultiplier: number;
 } {
   const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
+  const diningSummary = metrics.hasDining ? computeTrainDiningSummary(state, train) : null;
   const dyn = evaluateRouteDynamicDemand(state, route, segmentId, state.simTimeSec);
   const moraleBonus = 0.85 + (state.staff.morale / 100) * 0.25;
   const tripsPerDay = route.schedule?.tripsPerDay ?? 3;
   const policy = getFinancialPolicy(state);
   const policyTrustMult = getFinancialPolicyTrustMultiplier(policy);
   const cleanlinessFactor = getCleanlinessComfortFactor(train.cleanlinessPct ?? 96);
-  const effectiveComfort = Math.max(25, Math.min(100, Math.round(metrics.avgComfort * cleanlinessFactor)));
+  const effectiveComfort = Math.max(
+    25,
+    Math.min(100, Math.round((metrics.avgComfort + (diningSummary?.comfortBonus ?? 0)) * cleanlinessFactor))
+  );
 
   // Use local station-to-station fare override if configured, else scaled from route fare!
   const localFare = route.localFares?.[segmentId] ?? getRecommendedFares(segmentDistanceKm);
@@ -1058,13 +1068,24 @@ export function estimateSegmentBoarding(
       luxuryBoarded * localFare.luxury
   );
 
-  // Class-differentiated Dining Ancillary Revenue (ECONOMY_RULES §3.2)
-  const diningRevenue = metrics.hasDining
-    ? Math.round(
-        (economyBoarded * 10_000 + executiveBoarded * 35_000 + luxuryBoarded * 85_000) *
-          Math.min(1, segmentDistanceKm / 80 + 0.35)
+  // Restorasi F&B Sales from configured local vendor menu on M1 / MP1 dining cars
+  const diningSales = metrics.hasDining
+    ? computeLegDiningSales(
+        state,
+        train,
+        { economy: economyBoarded, executive: executiveBoarded, luxury: luxuryBoarded },
+        segmentDistanceKm
       )
-    : 0;
+    : {
+        grossRevenue: 0,
+        cogs: 0,
+        netProfit: 0,
+        unitsSold: 0,
+        comfortBonus: 0,
+        salesByVendor: {},
+        salesByItem: {},
+      };
+  const diningRevenue = diningSales.netProfit;
 
   const totalBoarded = economyBoarded + executiveBoarded + luxuryBoarded;
   const loadFactorRatio = metrics.totalSeats > 0 ? totalBoarded / metrics.totalSeats : 0;
@@ -1076,6 +1097,11 @@ export function estimateSegmentBoarding(
     luxuryBoarded,
     ticketRevenue,
     diningRevenue,
+    diningGrossRevenue: diningSales.grossRevenue,
+    diningCost: diningSales.cogs,
+    diningUnitsSold: diningSales.unitsSold,
+    diningSalesByVendor: diningSales.salesByVendor,
+    diningSalesByItem: diningSales.salesByItem,
     loadFactorRatio,
     overcrowdingPenalty,
     dynamicDemandMultiplier: dyn.totalMultiplier,

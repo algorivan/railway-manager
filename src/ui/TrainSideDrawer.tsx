@@ -15,9 +15,11 @@ import {
   Plus,
   Repeat,
   TrainFront,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { computeTrainDiningSummary } from '../sim/diningCatalog';
 import { computeConsistMetrics } from '../sim/economy';
 import {
   computeTrainLiveTelemetry,
@@ -702,6 +704,8 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
   const swapTrainsetLocoAtTerminus = useGameStore((s) => s.swapTrainsetLocoAtTerminus);
   const dispatchFloodLoco = useGameStore((s) => s.dispatchFloodLoco);
   const dispatchRescueToHazard = useGameStore((s) => s.dispatchRescueToHazard);
+  const openFleetTrainDetail = useGameStore((s) => s.openFleetTrainDetail);
+  const openDiningHub = useGameStore((s) => s.openDiningHub);
   const [editDraft, setEditDraft] = useState<TrainsetEditDraft | null>(null);
   const [showIdleDuty, setShowIdleDuty] = useState(false);
   const telemetry = computeTrainLiveTelemetry(game, train);
@@ -1187,6 +1191,48 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               </div>
             );
           })()}
+
+        {seats.hasDining && (() => {
+          const diningSummary = computeTrainDiningSummary(game, train);
+          return (
+            <div className="tsd-dining-strip">
+              <div className="tsd-dining-strip-head">
+                <span className="tsd-dining-title">
+                  <UtensilsCrossed size={11} aria-hidden="true" /> Restorasi F&amp;B
+                </span>
+                <span className="tsd-dining-meta mono">
+                  {diningSummary.selectedIds.length} dari {diningSummary.capacity} menu ·{' '}
+                  {(train.todayDiningUnitsSold ?? 0).toLocaleString('id-ID')} porsi ·{' '}
+                  +{formatRupiahCompact(train.todayDiningProfit ?? 0)}
+                </span>
+              </div>
+              <div className="tsd-dining-actions">
+                <button
+                  type="button"
+                  className="game-btn"
+                  style={{ fontSize: 9.5, padding: '3px 7px' }}
+                  onClick={() => {
+                    sfx.click();
+                    openFleetTrainDetail(train.id);
+                  }}
+                >
+                  Atur Menu
+                </button>
+                <button
+                  type="button"
+                  className="game-btn"
+                  style={{ fontSize: 9.5, padding: '3px 7px' }}
+                  onClick={() => {
+                    sfx.click();
+                    openDiningHub();
+                  }}
+                >
+                  Mitra Vendor
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {train.routeId && (
           <div className="ops-inset ops-line tsd-idle-cta-row">

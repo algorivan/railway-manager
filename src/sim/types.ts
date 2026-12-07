@@ -426,6 +426,14 @@ export interface Trainset {
   stablingLocation?: TrainStablingLocation;
   /** Balai Yasa facility ID where this trainset was originally assembled */
   assembledAtBalaiYasaId?: string;
+  /** Configured food & beverage item IDs served in this trainset's dining car (M1/MP1). Undefined = starter menu when hasDining. */
+  diningMenuItemIds?: string[];
+  /** Today's cumulative dining gross sales on this trainset (Rp) */
+  todayDiningRevenue?: number;
+  /** Today's cumulative dining net profit after HPP on this trainset (Rp) */
+  todayDiningProfit?: number;
+  /** Today's total food & beverage portions sold on this trainset */
+  todayDiningUnitsSold?: number;
 }
 
 export interface RouteFares {
@@ -725,6 +733,51 @@ export interface RescueUnit {
   rescuesCompleted: number;
 }
 
+export type DiningCategory = 'heavy' | 'drink' | 'snack';
+
+export interface DiningVendorSpec {
+  id: string;
+  name: string;
+  tagline: string;
+  originCity: string;
+  accentColor: string;
+  badgeText: string;
+  partnershipFee: number; // One-time contract signing fee (Rp)
+  dailyLicenseFee: number; // Daily supply & brand partnership fee (Rp/day)
+  isStarter?: boolean;
+  reputationBoost: number; // Reputation gain on signing
+}
+
+export interface DiningMenuItemSpec {
+  id: string;
+  vendorId: string;
+  name: string;
+  category: DiningCategory;
+  sellPrice: number; // Harga jual ke penumpang (Rp)
+  unitCost: number; // HPP / modal dari vendor (Rp)
+  baseAttachRate: number; // Base purchase probability per eligible pax per full leg
+  comfortBonus: number; // Extra comfort point contribution (0..3)
+  classAffinity: {
+    economy: number;
+    executive: number;
+    luxury: number;
+  };
+  tag: string;
+}
+
+export interface DiningState {
+  partneredVendorIds: string[];
+  todayGrossRevenue: number;
+  todayCogs: number;
+  todayNetProfit: number;
+  todayUnitsSold: number;
+  lifetimeGrossRevenue: number;
+  lifetimeNetProfit: number;
+  lifetimeUnitsSold: number;
+  todaySalesByVendor: Record<string, { units: number; revenue: number; profit: number }>;
+  todaySalesByItem: Record<string, { units: number; revenue: number; profit: number }>;
+}
+
 export interface GameState {
   version: number;
   initialized: boolean;
@@ -782,4 +835,6 @@ export interface GameState {
   balaiYasa?: Record<string, BalaiYasaFacility>;
   /** Research & Development (KSP-style tech tree) & Career Expansion unlocks */
   research?: ResearchState;
+  /** Kereta Makan (Restorasi) local F&B vendor partnerships & live sales metrics */
+  dining?: DiningState;
 }

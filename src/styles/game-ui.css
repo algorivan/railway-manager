@@ -10194,6 +10194,531 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 /* ============================================================================
+   3D STATION DIORAMA VIEWER & LOADING TRANSITION SCREEN
+   ============================================================================ */
+.st3d-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 64;
+  background: #0f1c34;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.st3d-canvas-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.st3d-canvas-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.st3d-error-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  background: linear-gradient(160deg, #0f1c34 0%, #162a4a 100%);
+  color: #f8fafc;
+  text-align: center;
+}
+
+.st3d-error-fallback strong {
+  font-size: 16px;
+}
+
+.st3d-error-fallback p {
+  margin: 0;
+  font-size: 12px;
+  color: #cbd5e1;
+  max-width: 360px;
+}
+
+/* Top Floating HUD Bar */
+.st3d-topbar {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(10px + var(--safe-top, 0px)) 14px 10px;
+  pointer-events: none;
+}
+
+.st3d-topbar-left,
+.st3d-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  min-width: 0;
+}
+
+.st3d-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 28, 52, 0.84);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.st3d-back-btn:hover {
+  background: #005a9c;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.st3d-station-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 28, 52, 0.84);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  min-width: 0;
+}
+
+.st3d-picker-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: #ec7d00;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  flex-shrink: 0;
+}
+
+.st3d-picker-select {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding-right: 16px;
+  cursor: pointer;
+  max-width: min(260px, 44vw);
+  outline: none;
+}
+
+.st3d-picker-select option {
+  background: #0f2540;
+  color: #ffffff;
+}
+
+.st3d-clock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 28, 52, 0.82);
+  color: #dbeafe;
+  font-size: 11.5px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+}
+
+.st3d-clock-pill strong {
+  color: #ffffff;
+  font-size: 12.5px;
+}
+
+.st3d-speed-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 28, 52, 0.82);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+}
+
+.st3d-speed-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  min-width: 30px;
+  padding: 0 7px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.st3d-speed-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.st3d-speed-btn.active {
+  background: #ec7d00;
+  color: #ffffff;
+}
+
+/* Bottom Floating HUD */
+.st3d-bottombar {
+  position: relative;
+  z-index: 4;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px calc(12px + var(--safe-bottom, 0px));
+  pointer-events: none;
+}
+
+.st3d-camera-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 28, 52, 0.82);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  pointer-events: auto;
+}
+
+.st3d-cam-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: #93c5fd;
+}
+
+.st3d-cam-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.st3d-cam-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.st3d-cam-btn.active {
+  background: #005a9c;
+  border-color: rgba(147, 197, 253, 0.45);
+  color: #ffffff;
+}
+
+.st3d-cam-btn.is-accent {
+  background: rgba(236, 125, 0, 0.18);
+  border-color: rgba(236, 125, 0, 0.55);
+  color: #fed7aa;
+}
+
+.st3d-cam-btn.is-accent:hover {
+  background: #ec7d00;
+  color: #ffffff;
+}
+
+.st3d-live-rail {
+  display: flex;
+  align-items: stretch;
+  gap: 7px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  pointer-events: auto;
+}
+
+.st3d-live-empty {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(12, 28, 52, 0.78);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.st3d-live-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 28, 52, 0.86);
+  color: #ffffff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.st3d-live-chip:hover {
+  border-color: rgba(147, 197, 253, 0.6);
+}
+
+.st3d-live-chip.active {
+  background: rgba(0, 90, 156, 0.94);
+  border-color: #ec7d00;
+}
+
+.st3d-live-track {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.st3d-live-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.st3d-live-info strong {
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.st3d-live-info small {
+  font-size: 9.5px;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.st3d-live-eye {
+  color: #93c5fd;
+  flex-shrink: 0;
+}
+
+/* Loading Transition Screen */
+.st3d-loading-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(236, 125, 0, 0.22) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(0, 119, 204, 0.32) 0%, transparent 50%),
+    linear-gradient(155deg, #0b1c36 0%, #0e2c54 52%, #0a182d 100%);
+  opacity: 1;
+  transition: opacity 0.32s ease;
+}
+
+.st3d-loading-screen.is-fading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.st3d-loading-card {
+  width: min(460px, 100%);
+  padding: 22px 22px 18px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.5px solid rgba(0, 90, 156, 0.25);
+  border-top: 5px solid var(--kai-orange);
+  box-shadow: 0 24px 60px rgba(0, 14, 34, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.st3d-loading-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.st3d-code-square {
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #0064ad 0%, #004376 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  flex-shrink: 0;
+  box-shadow: 0 8px 18px rgba(0, 67, 118, 0.28);
+}
+
+.st3d-loading-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.st3d-loading-kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  color: var(--kai-orange);
+}
+
+.st3d-loading-title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.st3d-loading-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.st3d-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--surface-alt);
+  border: 1px solid var(--rule-soft);
+  color: var(--cobalt-dark);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.st3d-loading-track-bar {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+}
+
+.st3d-loading-track-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #005a9c 0%, #0284c7 62%, #ec7d00 100%);
+  transition: width 0.22s ease;
+}
+
+.st3d-loading-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.st3d-loading-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.st3d-loading-stage strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.st3d-loading-stage span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.st3d-loading-pct {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--cobalt);
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .st3d-topbar {
+    flex-wrap: wrap;
+    padding: calc(8px + var(--safe-top, 0px)) 10px 8px;
+  }
+
+  .st3d-clock-pill span {
+    display: none;
+  }
+
+  .st3d-bottombar {
+    padding: 8px 10px calc(10px + var(--safe-bottom, 0px));
+  }
+}
+
+/* ============================================================================
    PERSISTENT BOTTOM DOCK CLEARANCE, SMOOTH SCROLL & KAI SCROLLBAR THEME
    ============================================================================ */
 @media (min-width: 900px) {
@@ -10628,5 +11153,632 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   .fleet-assign-table thead th.col-hide-sm,
   .fleet-assign-table tbody td.col-hide-sm {
     display: none;
+  }
+}
+
+/* ============================================================================
+   RESTORASI KERETA MAKAN — KEMITRAAN VENDOR LOKAL & MENU PER TRAINSET
+   ============================================================================ */
+.dining-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dining-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dining-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--rule-soft);
+}
+
+.dining-kpi-card span {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.dining-kpi-card strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.dining-kpi-card strong.is-good,
+.dining-stat-tile strong.is-good {
+  color: var(--emerald);
+}
+
+.dining-kpi-card strong.is-warn {
+  color: var(--kai-orange);
+}
+
+.dining-stat-tile strong.is-cobalt {
+  color: var(--cobalt);
+}
+
+.dining-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--rule-soft);
+}
+
+.dining-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dining-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.dining-section-title h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.dining-slot-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.dining-synergy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.dining-vendor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 9px;
+}
+
+.dining-vendor-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: var(--paper);
+  border: 1.5px solid var(--rule-soft);
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.dining-vendor-card.is-partnered {
+  background: #ffffff;
+  border-color: rgba(0, 90, 156, 0.36);
+}
+
+.dining-vendor-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dining-vendor-badge-lg {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+
+.dining-vendor-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dining-vendor-identity strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dining-vendor-tagline {
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dining-status-pill {
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.dining-status-pill.active {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.dining-vendor-menu-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dining-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--rule-soft);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.dining-preview-chip strong {
+  color: var(--cobalt);
+  font-size: 9.5px;
+}
+
+.dining-vendor-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--rule-soft);
+}
+
+.dining-vendor-cost-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dining-fee-chip {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.dining-fee-chip.is-good {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.dining-starter-note {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--cobalt);
+}
+
+.dining-vendor-cta {
+  padding: 5px 9px;
+  font-size: 10px;
+}
+
+.dining-train-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dining-train-tab {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--rule-soft);
+  background: var(--paper);
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.dining-train-tab:hover {
+  border-color: var(--cobalt);
+}
+
+.dining-train-tab.active {
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+}
+
+.dining-train-tab strong {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.dining-train-tab span {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.dining-train-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: var(--paper);
+  border: 1px solid var(--rule-soft);
+}
+
+.dining-train-editor.is-compact {
+  padding: 9px 10px;
+}
+
+.dining-editor-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dining-editor-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dining-editor-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.dining-editor-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dining-preset-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dining-preset-btn,
+.dining-vendor-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.dining-preset-btn:hover {
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+.dining-vendor-link-btn {
+  border-color: rgba(0, 90, 156, 0.4);
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  font-weight: 800;
+}
+
+.dining-vendor-link-btn:hover {
+  background: #d7e9f8;
+}
+
+.dining-train-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dining-stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--rule-soft);
+}
+
+.dining-stat-tile span {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.dining-stat-tile strong {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.dining-cat-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dining-cat-pill {
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--rule-soft);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dining-cat-pill.active {
+  border-color: var(--cobalt);
+  background: var(--cobalt);
+  color: #ffffff;
+}
+
+.dining-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  gap: 7px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 2px;
+  overscroll-behavior: contain;
+}
+
+.dining-menu-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1.5px solid var(--rule-soft);
+  background: var(--surface);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.dining-menu-card:hover:not(:disabled) {
+  border-color: var(--cobalt);
+}
+
+.dining-menu-card.selected {
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+}
+
+.dining-menu-card:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.dining-menu-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dining-vendor-sq {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.dining-menu-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dining-menu-card-meta strong {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.dining-menu-vendor-sub {
+  font-size: 9px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dining-check-sq {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1.5px solid var(--rule);
+  background: var(--surface);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dining-check-sq.checked {
+  border-color: var(--cobalt);
+  background: var(--cobalt);
+}
+
+.dining-menu-card-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 9.5px;
+}
+
+.dining-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.dining-price-chip {
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.dining-profit-chip {
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  font-weight: 800;
+}
+
+.dining-empty-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--paper);
+  border: 1px dashed var(--rule);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.dining-empty-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 11.5px;
+}
+
+.tsd-dining-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: var(--paper);
+  border: 1px solid var(--rule-soft);
+}
+
+.tsd-dining-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tsd-dining-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.tsd-dining-meta {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--emerald);
+}
+
+.tsd-dining-actions {
+  display: flex;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .dining-kpi-grid,
+  .dining-train-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

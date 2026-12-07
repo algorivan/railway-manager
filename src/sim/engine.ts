@@ -1,5 +1,16 @@
 import { getCorridorDemandWeight } from './demandHistory';
 import {
+  DINING_MENU_BY_ID,
+  DINING_VENDOR_BY_ID,
+  STARTER_DINING_VENDOR_ID,
+  buildDiningPresetMenuIds,
+  createInitialDiningState,
+  ensureDiningState,
+  getDailyDiningVendorFees,
+  getTrainDiningCapacity,
+  getTrainEffectiveDiningMenuIds,
+} from './diningCatalog';
+import {
   CARRIAGE_CATALOG,
   CAREER_MILESTONES,
   INITIAL_PSO_CONTRACTS,
@@ -4523,6 +4534,7 @@ export function createNewGame(
     lastScenarioTriggerSec: 0,
     financialPolicy: { ...DEFAULT_FINANCIAL_POLICY },
     trackHazards: {},
+    dining: createInitialDiningState(),
     accidentIncidents: [],
     stationLocoDepots: {},
     locoRepairQueue: [],
@@ -5383,6 +5395,49 @@ export function tickSimulation(
     dailyHistory: [...(prevState.finance.dailyHistory ?? [])],
     intradayHistory: [...(prevState.finance.intradayHistory ?? [])],
   };
+  const prevDining = ensureDiningState(prevState);
+  const dining = {
+    ...prevDining,
+    partneredVendorIds: [...prevDining.partneredVendorIds],
+    todaySalesByVendor: Object.fromEntries(
+      Object.entries(prevDining.todaySalesByVendor).map(([k, v]) => [k, { ...v }])
+    ),
+    todaySalesByItem: Object.fromEntries(
+      Object.entries(prevDining.todaySalesByItem).map(([k, v]) => [k, { ...v }])
+    ),
+  };
+  const recordLegDiningSales = (
+    ts: Trainset,
+    b: ReturnType<typeof estimateSegmentBoarding>
+  ) => {
+    if (b.diningUnitsSold <= 0 && b.diningGrossRevenue <= 0) return;
+    dining.todayGrossRevenue += b.diningGrossRevenue;
+    dining.todayCogs += b.diningCost;
+    dining.todayNetProfit += b.diningRevenue;
+    dining.todayUnitsSold += b.diningUnitsSold;
+    dining.lifetimeGrossRevenue += b.diningGrossRevenue;
+    dining.lifetimeNetProfit += b.diningRevenue;
+    dining.lifetimeUnitsSold += b.diningUnitsSold;
+    for (const [vid, s] of Object.entries(b.diningSalesByVendor)) {
+      const cur = dining.todaySalesByVendor[vid] ?? { units: 0, revenue: 0, profit: 0 };
+      dining.todaySalesByVendor[vid] = {
+        units: cur.units + s.units,
+        revenue: cur.revenue + s.revenue,
+        profit: cur.profit + s.profit,
+      };
+    }
+    for (const [iid, s] of Object.entries(b.diningSalesByItem)) {
+      const cur = dining.todaySalesByItem[iid] ?? { units: 0, revenue: 0, profit: 0 };
+      dining.todaySalesByItem[iid] = {
+        units: cur.units + s.units,
+        revenue: cur.revenue + s.revenue,
+        profit: cur.profit + s.profit,
+      };
+    }
+    ts.todayDiningRevenue = (ts.todayDiningRevenue ?? 0) + b.diningGrossRevenue;
+    ts.todayDiningProfit = (ts.todayDiningProfit ?? 0) + b.diningRevenue;
+    ts.todayDiningUnitsSold = (ts.todayDiningUnitsSold ?? 0) + b.diningUnitsSold;
+  };
   let cash = prevState.cash;
   let reputation = prevState.reputation;
   let otpPercent = prevState.otpPercent;
@@ -5426,7 +5481,9 @@ export function tickSimulation(
   if (currentDay > lastDailySettlementDay) {
     const daysPassed = currentDay - lastDailySettlementDay;
     const dailyPayroll = getDailyStaffPayroll(prevState);
+    const dailyDiningFees = getDailyDiningVendorFees({ dining });
     const totalPayroll = dailyPayroll * daysPassed;
+    const totalDiningFees = dailyDiningFees * daysPassed;
 
     // Record closing daily financial snapshot(s) BEFORE resetting today's counters
     const closingRevenue =
@@ -5435,6 +5492,7 @@ export function tickSimulation(
     const closingCost =
       finance.todayFuelSpend +
       closingStaff +
+      dailyDiningFees +
       finance.todayTrackAccessCost +
       finance.todayMaintenanceCost + (finance.todayCompensationCost ?? 0);
     const closingNet = closingRevenue - closingCost;
@@ -5445,7 +5503,7 @@ export function tickSimulation(
       revenue: Math.round(closingRevenue),
       cost: Math.round(closingCost),
       netProfit: Math.round(closingNet),
-      cashEnd: Math.round(cash - dailyPayroll),
+      cashEnd: Math.round(cash - dailyPayroll - dailyDiningFees),
       fuelCost: Math.round(finance.todayFuelSpend),
       tacCost: Math.round(finance.todayTrackAccessCost),
       staffCost: Math.round(closingStaff),
@@ -5453,12 +5511,13 @@ export function tickSimulation(
       otpPercent: Math.round(otpPercent),
     });
     for (let d = lastDailySettlementDay + 1; d < currentDay; d++) {
+      const idleDailyCost = dailyPayroll + dailyDiningFees;
       finance.dailyHistory.push({
         day: d,
         revenue: 0,
-        cost: Math.round(dailyPayroll),
-        netProfit: Math.round(-dailyPayroll),
-        cashEnd: Math.round(cash - dailyPayroll * (d - lastDailySettlementDay + 1)),
+        cost: Math.round(idleDailyCost),
+        netProfit: Math.round(-idleDailyCost),
+        cashEnd: Math.round(cash - idleDailyCost * (d - lastDailySettlementDay + 1)),
         fuelCost: 0,
         tacCost: 0,
         staffCost: Math.round(dailyPayroll),
@@ -5471,7 +5530,7 @@ export function tickSimulation(
     }
     finance.intradayHistory = [];
 
-    cash -= totalPayroll;
+    cash -= totalPayroll + totalDiningFees;
     finance.todayStaffCost = dailyPayroll;
     finance.todayTicketRevenue = 0;
     finance.todayDiningRevenue = 0;
@@ -5480,6 +5539,17 @@ export function tickSimulation(
     finance.todayTrackAccessCost = 0;
     finance.todayMaintenanceCost = 0;
     finance.todayCompensationCost = 0;
+    dining.todayGrossRevenue = 0;
+    dining.todayCogs = 0;
+    dining.todayNetProfit = 0;
+    dining.todayUnitsSold = 0;
+    dining.todaySalesByVendor = {};
+    dining.todaySalesByItem = {};
+    for (const ts of Object.values(trainsets)) {
+      ts.todayDiningRevenue = 0;
+      ts.todayDiningProfit = 0;
+      ts.todayDiningUnitsSold = 0;
+    }
     for (const r of Object.values(routes)) {
       const firstServiceDay = Math.floor((r.createdAtSimSec ?? 0) / 86400) + 1;
       if (lastDailySettlementDay >= firstServiceDay) {
@@ -6435,6 +6505,7 @@ export function tickSimulation(
         cash += legNetRevenue - tacCost;
         finance.todayTicketRevenue += boarding.ticketRevenue;
         finance.todayDiningRevenue += boarding.diningRevenue;
+        recordLegDiningSales(train, boarding);
         finance.todayTrackAccessCost += tacCost;
         finance.lifetimeRevenue += legNetRevenue;
         const totalBoarded =
@@ -7296,6 +7367,7 @@ export function tickSimulation(
               cash += legNet - tacCost;
               finance.todayTicketRevenue += passBoarding.ticketRevenue;
               finance.todayDiningRevenue += passBoarding.diningRevenue;
+              recordLegDiningSales(train, passBoarding);
               finance.todayTrackAccessCost += tacCost;
               finance.lifetimeRevenue += legNet;
               route.totalRevenue += legNet;
@@ -7783,6 +7855,7 @@ export function tickSimulation(
     accidentIncidents: accidentIncidents.slice(0, 30),
     stationLocoDepots,
     locoRepairQueue,
+    dining,
   };
 
   if (canCheckScenario) {
@@ -12738,4 +12811,144 @@ export function fundResearchGrantAction(
       'info'
     ),
   };
+}
+
+// ============================================================================
+// RESTORASI KERETA MAKAN — KEMITRAAN VENDOR F&B LOKAL & MENU PER TRAINSET
+// ============================================================================
+
+export function signDiningVendorAction(state: GameState, vendorId: string): GameState {
+  const vendor = DINING_VENDOR_BY_ID[vendorId];
+  if (!vendor) return state;
+  const cur = ensureDiningState(state);
+  if (cur.partneredVendorIds.includes(vendorId)) return state;
+  if (state.cash < vendor.partnershipFee) return state;
+
+  const nextRep = Math.min(100, Number((state.reputation + vendor.reputationBoost).toFixed(2)));
+  return {
+    ...state,
+    cash: state.cash - vendor.partnershipFee,
+    reputation: nextRep,
+    dining: {
+      ...cur,
+      partneredVendorIds: [...cur.partneredVendorIds, vendorId],
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Kemitraan Restorasi: ${vendor.name}`,
+      `Menu resmi ${vendor.name} (${vendor.originCity}) kini tersedia untuk dipasang pada gerbong restorasi M1 & MP1.`,
+      'good'
+    ),
+  };
+}
+
+export function cancelDiningVendorAction(state: GameState, vendorId: string): GameState {
+  if (vendorId === STARTER_DINING_VENDOR_ID) return state;
+  const vendor = DINING_VENDOR_BY_ID[vendorId];
+  if (!vendor) return state;
+  const cur = ensureDiningState(state);
+  if (!cur.partneredVendorIds.includes(vendorId)) return state;
+
+  const nextPartnered = cur.partneredVendorIds.filter((id) => id !== vendorId);
+  const nextTrainsets: Record<string, Trainset> = {};
+  for (const [tsId, ts] of Object.entries(state.trainsets)) {
+    if (!ts.diningMenuItemIds) {
+      nextTrainsets[tsId] = ts;
+      continue;
+    }
+    const filtered = ts.diningMenuItemIds.filter(
+      (itemId) => DINING_MENU_BY_ID[itemId]?.vendorId !== vendorId
+    );
+    nextTrainsets[tsId] = { ...ts, diningMenuItemIds: filtered };
+  }
+
+  return {
+    ...state,
+    trainsets: nextTrainsets,
+    dining: {
+      ...cur,
+      partneredVendorIds: nextPartnered,
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Kontrak Vendor Diakhiri: ${vendor.name}`,
+      `Seluruh menu ${vendor.name} dicabut dari etalase kereta makan dan biaya lisensi harian dihentikan.`,
+      'info'
+    ),
+  };
+}
+
+export function setTrainsetDiningMenuAction(
+  state: GameState,
+  trainsetId: string,
+  itemIds: string[]
+): GameState {
+  const train = state.trainsets[trainsetId];
+  if (!train) return state;
+  const capacity = getTrainDiningCapacity(train.carriageSpecIds);
+  if (capacity <= 0) return state;
+
+  const cur = ensureDiningState(state);
+  const allowedVendors = new Set(cur.partneredVendorIds);
+  const nextIds: string[] = [];
+  const seen = new Set<string>();
+  for (const id of itemIds) {
+    if (seen.has(id)) continue;
+    const item = DINING_MENU_BY_ID[id];
+    if (!item || !allowedVendors.has(item.vendorId)) continue;
+    seen.add(id);
+    nextIds.push(id);
+    if (nextIds.length >= capacity) break;
+  }
+
+  return {
+    ...state,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...train,
+        diningMenuItemIds: nextIds,
+      },
+    },
+  };
+}
+
+export function toggleTrainsetDiningItemAction(
+  state: GameState,
+  trainsetId: string,
+  itemId: string
+): GameState {
+  const train = state.trainsets[trainsetId];
+  if (!train) return state;
+  const capacity = getTrainDiningCapacity(train.carriageSpecIds);
+  if (capacity <= 0) return state;
+
+  const cur = ensureDiningState(state);
+  const item = DINING_MENU_BY_ID[itemId];
+  if (!item || !cur.partneredVendorIds.includes(item.vendorId)) return state;
+
+  const currentIds = getTrainEffectiveDiningMenuIds(state, train);
+  if (currentIds.includes(itemId)) {
+    return setTrainsetDiningMenuAction(
+      state,
+      trainsetId,
+      currentIds.filter((id) => id !== itemId)
+    );
+  }
+  if (currentIds.length >= capacity) return state;
+  return setTrainsetDiningMenuAction(state, trainsetId, [...currentIds, itemId]);
+}
+
+export function applyDiningPresetToTrainsetAction(
+  state: GameState,
+  trainsetId: string,
+  preset: 'komplit' | 'eksekutif' | 'hemat'
+): GameState {
+  const train = state.trainsets[trainsetId];
+  if (!train) return state;
+  const nextIds = buildDiningPresetMenuIds(state, train, preset);
+  if (nextIds.length === 0) return state;
+  return setTrainsetDiningMenuAction(state, trainsetId, nextIds);
 }
