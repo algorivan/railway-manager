@@ -58,6 +58,10 @@ export function App() {
         st.setActivePanel(null);
         return true;
       }
+      if (st.game && !st.showMainMenu && !st.dialogueMinimized) {
+        st.setDialogueMinimized(true);
+        return true;
+      }
       if (st.selectedTrainId) {
         st.setSelectedTrainId(null);
         return true;

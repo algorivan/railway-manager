@@ -534,7 +534,7 @@ export const DYNAMIC_SCENARIOS: DynamicScenarioDef[] = [
   {
     number: 30,
     id: 'SC30_Reputasi_Bintang4',
-    title: 'Pencapaian Bintang 4,0★ — Layanan Priority',
+    title: 'Pencapaian Bintang 4,0★ / Layanan Priority',
     category: 'hr',
     priority: 85,
     cooldownDays: 9999,

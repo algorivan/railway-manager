@@ -94,7 +94,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 
 <div class="choice-list">
 * [["Siap tim! Ayo terima mandat dan mulai tahap pertama."->Act0_02_Mandat]]
-* [["Masih bingung—boleh jelaskan dulu cara kerja game ini?"->Act0_DeepDive_Overview]]
+* [["Masih bingung. Boleh jelaskan dulu cara kerja game ini?"->Act0_DeepDive_Overview]]
 </div>
 
 
@@ -158,7 +158,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 
 <div class="choice-list">
 * [["Paham best practice-nya! Buka menu Armada sekarang."->Act1_02_Armada_Terbeli]]
-* [["Masih bingung—kenapa butuh Pembangkit & gimana kalau nanti mau ubah gerbong?"->Act1_DeepDive_Inventory]]
+* [["Masih bingung. Kenapa butuh Pembangkit & gimana kalau nanti mau ubah gerbong?"->Act1_DeepDive_Inventory]]
 </div>
 
 
@@ -207,9 +207,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Mengajar</span></div>
-"Di menu <strong>Rute → + Relasi</strong>, ayo buka koridor emas perdana <strong>Jakarta – Bandung</strong> mengikuti kotak merah satu per satu:<br>
-1. Pilih <strong>Stasiun Awal: Jakarta Gambir (GMR)</strong>.<br>
-2. Pilih <strong>Stasiun Tujuan: Bandung (BD)</strong> — sistem langsung menghitung jarak, kontur jalur, dan celah <strong>Supply &amp; Demand</strong>."
+"Buka <strong>Rute / + Relasi</strong>. Pilih <strong>Stasiun Awal / Stasiun Tujuan</strong>. Coba Gambir / Bandung untuk hub Barat atau Surabaya Gubeng / Malang untuk hub Timur. Bandingkan jarak dan demand sebelum meresmikan relasi."
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
@@ -217,13 +215,13 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 </div>
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
-"Jika kota incaran masih terkunci, kelak Anda bisa membukanya kapan saja di tab <strong>Koridor</strong>—termasuk lingkar Jabodetabek, Sukabumi, Cilacap, dan jalur Heritage."
+"Jika kota incaran masih terkunci, kelak Anda bisa membukanya kapan saja di tab <strong>Koridor</strong> / termasuk lingkar Jabodetabek, Sukabumi, Cilacap, dan jalur Heritage."
 </div>
 </div>
 
 <div class="choice-list">
 * [["Siap! Buka + Relasi untuk atur stasiun & nama KA."->Act2_02_Relasi_Terbuat]]
-* [["Masih bingung—tips memilih stasiun awal-akhir & baca Supply-Demand?"->Act2_DeepDive_Koridor]]
+* [["Masih bingung. Tips memilih stasiun awal-akhir & baca Supply-Demand?"->Act2_DeepDive_Koridor]]
 </div>
 
 
@@ -234,12 +232,12 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
 "• Cari pasangan stasiun yang jaraknya <strong>80–250 km</strong> dulu agar armada perdana bisa jalan bolak-balik (PP) cepat dalam sehari.<br>
-• Utamakan indikator <strong>Defisit Penumpang</strong> (warna hijau/kuning)—artinya peminat jauh lebih banyak dari kursi tersedia!<br>
+• Utamakan indikator <strong>Defisit Penumpang</strong> (warna hijau/kuning) / artinya peminat jauh lebih banyak dari kursi tersedia!<br>
 • <strong>Nama Perjalanan</strong> yang Anda ketik akan langsung tampil di papan FIDS stasiun, label kereta di peta, dan laporan keuangan."
 </div>
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
-"Kalau salah ketik nama, santai saja—nanti tetap bisa diganti ulang di kartu relasi."
+"Kalau salah ketik nama, santai saja / nanti tetap bisa diganti ulang di kartu relasi."
 </div>
 </div>
 
@@ -253,7 +251,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Waspada</span></div>
-"Relasi perdana resmi tercatat! Tapi lihat dulu—sistem sengaja memberi draft jadwal Subuh <strong>04:30 WIB</strong>, hanya <strong>1× PP</strong>, dan jeda putar balik <strong>15 menit</strong>."
+"Relasi perdana resmi tercatat! Tapi lihat dulu / sistem sengaja memberi draft jadwal Subuh <strong>04:30 WIB</strong>, hanya <strong>1× PP</strong>, dan jeda putar balik <strong>15 menit</strong>."
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
@@ -272,24 +270,24 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial · Ekspresi: Mengajar</span></div>
-"Di tab <strong>Rute → Jadwal (24H)</strong>, susun jadwal <strong>Jakarta – Bandung 2× PP (Pagi &amp; Sore PP)</strong> sendiri mengikuti kotak panduan merah satu per satu sampai meraih <strong>Nilai A</strong>:<br>
+"Di tab <strong>Rute → Jadwal (24H)</strong>, susun jadwal <strong>relasi perdana 2× PP pada pagi dan sore</strong> sendiri mengikuti kotak panduan merah satu per satu sampai meraih <strong>Nilai A</strong>:<br>
 1. <strong>Stasiun Pemberhentian:</strong> pilih pola Ekspres/Antarkota sesuai kebutuhan.<br>
 2. <strong>Berangkat Pagi:</strong> geser slider <em>Berangkat</em> ke jam puncak pagi (<strong>06:00–08:30 WIB</strong>)."
 </div>
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
-"3. <strong>Kembali &amp; Jeda Langsir:</strong> geser slider <em>Kembali</em> agar jeda langsir di Bandung aman minimal <strong>25–40 menit</strong> untuk putar lokomotif &amp; bersih kabin.<br>
+"3. <strong>Kembali &amp; Jeda Langsir:</strong> geser slider <em>Kembali</em> agar jeda langsir di terminus aman minimal <strong>25–40 menit</strong> untuk putar lokomotif &amp; bersih kabin.<br>
 4. <strong>Frekuensi 2× PP:</strong> geser <em>Frekuensi / Hari</em> ke <strong>2× PP</strong> agar melayani perjalanan <strong>Pagi &amp; Sore PP</strong>."
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
-"5. <strong>Headway (Jarak KA):</strong> atur jarak keberangkatan pagi→sore sekitar <strong>7–9 jam</strong> agar bebas bentrok, 1 armada cukup, dan <strong>NILAI GAPEKA = A</strong>! Lalu cek tarif dan klik <strong>Simpan Jadwal</strong> (+Rp 12 M)!"
+"5. <strong>Headway (Jarak KA):</strong> atur jarak keberangkatan pagi→sore sekitar <strong>7–9 jam</strong> agar bebas bentrok, 1 armada cukup, dan <strong>NILAI GAPEKA = A</strong>! Lalu cek tarif dan klik <strong>Simpan GAPEKA</strong> (+Rp 12 M)!"
 </div>
 </div>
 
 <div class="choice-list">
 * [["Paham alur jadwalnya! Buka Jadwal (24H) sekarang."->Act3_02_Gapeka_Lulus]]
-* [["Masih bingung—cara baca grafik garis GAPEKA, Headway & kebutuhan armada?"->Act3_DeepDive_Gapeka]]
+* [["Masih bingung. Cara baca grafik garis GAPEKA, Headway & kebutuhan armada?"->Act3_DeepDive_Gapeka]]
 </div>
 
 
@@ -349,7 +347,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 
 <div class="choice-list">
 * [["Siap! Buka menu Depo dan isi penuh tangki solar."->Act4_02_Tugaskan_Armada]]
-* [["Masih bingung—kapan waktu beli solar murah & pakai Bengkel Servis?"->Act4_DeepDive_Bengkel]]
+* [["Masih bingung. Kapan waktu beli solar murah & pakai Bengkel Servis?"->Act4_DeepDive_Bengkel]]
 </div>
 
 
@@ -381,13 +379,13 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
-"Pilih relasi yang tadi dibuat, klik salah satu <strong>Slot Jam Keberangkatan</strong> (mis. Trip 1 Pergi), cek ringkasannya, lalu tekan <strong>Setujui</strong> agar kereta langsung meluncur!"
+"Pilih relasi yang tadi dibuat, klik salah satu <strong>Slot Jam Keberangkatan</strong> (mis. Trip 1 Pergi), cek ringkasannya, lalu tekan <strong>Setujui</strong> untuk menugaskan KA ke jam berangkat yang dipilih."
 </div>
 </div>
 
 <div class="choice-list">
 * [["Siap! Buka menu Armada untuk pilih slot & klik Setujui."->Act5_01_Inspeksi_Peta]]
-* [["Masih bingung—apa bedanya slot Arah Pergi, Arah Balik, & tombol Setujui?"->Act4_DeepDive_Tugaskan]]
+* [["Masih bingung. Apa bedanya slot Arah Pergi, Arah Balik, & tombol Setujui?"->Act4_DeepDive_Tugaskan]]
 </div>
 
 
@@ -398,7 +396,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
 "• <strong>Slot Pergi / Balik:</strong> menentukan stasiun awal dan jam keberangkatan pertama rangkaian tersebut sesuai jadwal GAPEKA.<br>
-• <strong>Tombol Setujui / Batal:</strong> mencegah salah klik—penugasan baru berlaku setelah Anda klik <strong>Setujui</strong>!"
+• <strong>Tombol Setujui / Batal:</strong> mencegah salah klik / penugasan baru berlaku setelah Anda klik <strong>Setujui</strong>!"
 </div>
 </div>
 
@@ -424,7 +422,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 
 <div class="choice-list">
 * [["Siap! Minimalkan chat dulu lalu saya ketuk keretanya di peta."->Act6_01_Kontrak_PSO]]
-* [["Masih bingung—apa saja informasi di Detail Kereta & Detail Stasiun?"->Act5_DeepDive_Peta]]
+* [["Masih bingung. Apa saja informasi di Detail Kereta & Detail Stasiun?"->Act5_DeepDive_Peta]]
 </div>
 
 
@@ -463,7 +461,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 
 <div class="choice-list">
 * [["Siap! Buka menu Misi untuk terima kontrak +Rp 25 M."->Act6_02_Rakit_Kontrak]]
-* [["Masih bingung—apa bedanya Milestone Karir vs Kontrak PSO?"->Act6_DeepDive_Misi]]
+* [["Masih bingung. Apa bedanya Milestone Karir vs Kontrak PSO?"->Act6_DeepDive_Misi]]
 </div>
 
 
@@ -473,7 +471,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
-"• <strong>Milestone Karir (Bab 1–3):</strong> target permanen otomatis—begitu tercapai, tinggal Anda klik Klaim Hadiah.<br>
+"• <strong>Milestone Karir (Bab 1–3):</strong> target permanen otomatis / begitu tercapai, tinggal Anda klik Klaim Hadiah.<br>
 • <strong>Kontrak PSO:</strong> proyek layanan publik yang memberi <strong>modal di muka</strong>, subsidi per trip, dan bonus tuntas bila syarat tarif maksimal, OTP, &amp; rangkaian terpenuhi."
 </div>
 </div>
@@ -491,17 +489,17 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior · Ekspresi: Teliti</span></div>
-"Dana <strong>+Rp 25 Miliar</strong> sudah cair! Sekarang praktikkan lagi <em>best practice</em> perakitan di menu <strong>Armada → Rakit</strong> sesuai spesifikasi kontrak:"
+"Modal Rp 25 miliar sudah cair. Jika sarana kontrak masih terkunci, buka <strong>R&amp;D</strong> dan lengkapi komponen CC203 / Eksekutif Gen 1 / Kereta Makan M1. Periksa biaya dan RP sebelum membuka tiap node."
 </div>
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
-"Pasang <strong>CC203 atau CC206</strong> + minimal <strong>2 Ekonomi</strong> + <strong>1 Eksekutif</strong> + <strong>1 Kereta Makan</strong> + <strong>1 Pembangkit</strong>. Pantau kotak checklist otomatis sampai semua hijau!"
+"Setelah sarana siap, buka <strong>Armada / Rakit</strong> dan klik <strong>Pakai Rakit</strong> pada pesanan kontrak. Cek checklist dan total. <strong>Beli &amp; Masuk Depo</strong> memakai kas dan menyiapkan KA untuk penugasan."
 </div>
 </div>
 
 <div class="choice-list">
 * [["Siap! Buka Armada dan rakit rangkaian pesanan kontrak."->Act6_03_Tugaskan_Kedua]]
-* [["Masih bingung—boleh ulangi cara cek checklist pesanan kontrak?"->Act6_DeepDive_RakitKontrak]]
+* [["Masih bingung. Boleh ulangi cara cek checklist pesanan kontrak?"->Act6_DeepDive_RakitKontrak]]
 </div>
 
 
@@ -511,7 +509,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
-"Di tab <strong>Rakit</strong> menu Armada, kotak <strong>Checklist Kontrak</strong> tampil otomatis di atas tombol Beli. Begitu lokomotif (CC203/CC206) dan seluruh gerbong wajib terpasang, semua tanda berubah hijau—tinggal klik <strong>Beli &amp; Rakit</strong>!"
+"Di tab <strong>Rakit</strong> menu Armada, kotak <strong>Checklist Kontrak</strong> tampil otomatis di atas tombol Beli. Begitu lokomotif (CC203/CC206) dan seluruh gerbong wajib terpasang, semua tanda berubah hijau / tinggal klik <strong>Beli &amp; Masuk Depo</strong>!"
 </div>
 </div>
 
@@ -539,7 +537,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 
 <div class="choice-list">
 * [["Siap! Buka menu Armada dan tugaskan kereta kedua."->Act7_01_Briefing_Lanjutan]]
-* [["Masih bingung—sebaiknya ditaruh di relasi sama atau relasi baru?"->Act6_DeepDive_ArmadaKedua]]
+* [["Masih bingung. Sebaiknya ditaruh di relasi sama atau relasi baru?"->Act6_DeepDive_ArmadaKedua]]
 </div>
 
 
@@ -591,7 +589,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 </div>
 <div class="dlg-bubble dlg-hendra">
 <div class="dlg-speaker"><span>Pak Hendra</span><span class="dlg-role">Kepala Depo Senior</span></div>
-"Buka <strong>Detail Kereta</strong> lalu klik <strong>+ Dinas Idle</strong>—tersedia pilihan slot jadwal yang cocok dari stasiun asal maupun akhir, atau buat relasi baru dengan jadwal <strong>Auto-Fit</strong> otomatis!"
+"Buka <strong>Detail Kereta</strong> lalu klik <strong>+ Dinas Idle</strong> / tersedia pilihan slot jadwal yang cocok dari stasiun asal maupun akhir, atau buat relasi baru dengan jadwal <strong>Auto-Fit</strong> otomatis!"
 </div>
 </div>
 
@@ -660,7 +658,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 :: Ending_Skip_Sandbox [act-0 wibowo] {"position":"320,80","size":"150,100"}
 (set: $actLabel to "SKIP · Mode Sandbox")\
 (set: $tutStep to "done")\
-## Tutorial Dilewati — Mode Bebas Aktif
+## Tutorial Dilewati / Mode Bebas Aktif
 
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-wibowo">

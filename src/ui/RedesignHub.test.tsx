@@ -41,7 +41,7 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
 
     const html = renderToStaticMarkup(<GuidebookPanel />);
     expect(html).toContain('Guidebook Utama');
-    expect(html).toContain('Perawatan KAI');
+    expect(html).toContain('Maintenance KAI');
     expect(html).toContain('Depo &amp; Balai Yasa');
     expect(html).toContain('Peron &amp; Jalur');
     expect(html).toContain('Darurat &amp; NR');
@@ -84,7 +84,7 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
 
     const html = renderToStaticMarkup(<DepotFuelPanel />);
     expect(html).toContain('Depo &amp; Balai Yasa');
-    expect(html).toContain('Perawatan');
+    expect(html).toContain('Maintenance');
     expect(html).toContain('Depo (');
     expect(html).toContain('Balai Yasa (1/6)');
     expect(html).toContain('Gudang (');

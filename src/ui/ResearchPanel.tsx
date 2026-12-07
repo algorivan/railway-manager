@@ -26,6 +26,7 @@ import {
   type ResearchNodeDef,
 } from '../sim/researchTree';
 import { useGameStore } from '../store/useGameStore';
+import { getTutorialResearchRequirements } from '../sim/tutorialDialogue';
 import { formatRupiahCompact } from './format';
 import { InfoGuideButton } from './GuidebookPanel';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
@@ -111,6 +112,7 @@ export function ResearchPanel() {
   const fulfillResearchComponent = useGameStore((s) => s.fulfillResearchComponent);
   const unlockResearchNode = useGameStore((s) => s.unlockResearchNode);
   const fundResearchGrant = useGameStore((s) => s.fundResearchGrant);
+  const openFleetAssembly = useGameStore((s) => s.openFleetAssembly);
 
   const [tab, setTab] = useState<'tree' | 'expansions'>('tree');
   const [hovered, setHovered] = useState<{ id: string; rect: AnchorRect } | null>(null);
@@ -154,6 +156,8 @@ export function ResearchPanel() {
   }, [pinned, setActivePanel]);
 
   if (!game) return null;
+
+  const tutorialRequirements = getTutorialResearchRequirements(game);
 
   const activeScale = manualZoom ?? fitScale;
   const activePopover = pinned ?? hovered;
@@ -479,6 +483,28 @@ export function ResearchPanel() {
           </div>
         </div>
 
+        {game.tutorialStep === 9 && (
+          <div className="rd-workspace-bar" aria-label="Persiapan Rangkaian Kontrak">
+            {tutorialRequirements.length ? (
+              <>
+                <strong>Sarana Wajib / R&D</strong>
+                <div className="rd-tutorial-actions">
+                  {tutorialRequirements.map((node) => (
+                    <button key={node.id} type="button" className="game-btn" onClick={(event) => {
+                      setTab('tree');
+                      setPinned({ id: node.id, rect: event.currentTarget.getBoundingClientRect() });
+                    }}>{node.title}</button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <button type="button" className="game-btn primary" onClick={() => openFleetAssembly()}>
+                Buka Armada / Rakit
+              </button>
+            )}
+          </div>
+        )}
+
         {tab === 'tree' ? (
           <div
             ref={viewportRef}
@@ -690,7 +716,7 @@ export function ResearchPanel() {
             {renderFloatingPopover()}
           </div>
         ) : (
-          /* 4-Stage Career Expansions — Full Page, Concise Non-Wordy Cards */
+          /* 4-Stage Career Expansions / Full Page, Concise Non-Wordy Cards */
           <div className="panel-body">
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
               {CAREER_EXPANSIONS.map((exp) => {

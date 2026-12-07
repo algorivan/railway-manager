@@ -25,6 +25,7 @@ import {
   computeTrainLiveTelemetry,
   createNewGame,
   createRouteAction,
+  decideConnectionAction,
   deleteRouteAction,
   detachCarriageFromTrainsetAction,
   disbandTrainsetToInventoryAction,
@@ -43,6 +44,7 @@ import {
   formatTrainCodeLabel,
   formatTrainServiceLabel,
   getCorridorBundleForSegment,
+  getConnectionOpportunity,
   getDepotInventory,
   getGapekaTutorialChecks,
   getHeadwayBoundsForTrips,
@@ -117,6 +119,49 @@ function setupActiveTrainGame(seed = 42): GameState {
 }
 
 describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
+  it('holds one live connection departure or keeps its slot without rewriting GAPEKA', () => {
+    let game = setupActiveTrainGame();
+    game = createRouteAction(game, {
+      name: 'KA Penghubung', fromId: 'BD', toId: 'KAC', fares: getRecommendedFares(20),
+    });
+    const [inboundRoute, outboundRoute] = Object.values(game.routes);
+    const inbound = Object.values(game.trainsets)[0];
+    const outbound = {
+      ...inbound, id: 'outbound', routeId: outboundRoute.id, status: 'waiting_schedule' as const,
+      lastStationId: 'BD', currentSegmentIndex: 0, segmentProgress: 0, timerSimSec: 60,
+    };
+    game = {
+      ...game, tutorialStep: 'done',
+      trainsets: {
+        [inbound.id]: {
+          ...inbound, routeId: inboundRoute.id, status: 'running', direction: 1,
+          currentSegmentIndex: inboundRoute.segmentIds.length - 1, segmentProgress: 0.95,
+        },
+        [outbound.id]: outbound,
+      },
+    };
+    const opportunity = getConnectionOpportunity(game);
+    expect(opportunity?.stationId).toBe('BD');
+    if (!opportunity) throw new Error('Expected a connection opportunity at Bandung');
+
+    const held = decideConnectionAction(game, opportunity, 'hold');
+    expect(held.routes).toBe(game.routes);
+    expect(held.trainsets[outbound.id].timerSimSec).toBe(60 + opportunity.holdMinutes * 60);
+    expect(held.trainsets[outbound.id].delayMin).toBe((outbound.delayMin ?? 0) + opportunity.holdMinutes);
+    expect(decideConnectionAction(held, opportunity, 'hold')).toBe(held);
+
+    const kept = decideConnectionAction(game, opportunity, 'keep');
+    expect(kept.trainsets[outbound.id].timerSimSec).toBe(60);
+    expect(getConnectionOpportunity(kept)).toBeNull();
+    expect(kept.newsLog[0].title).toContain('dipertahankan');
+
+    const alreadyDeparted = {
+      ...game,
+      trainsets: { ...game.trainsets, [outbound.id]: { ...outbound, status: 'running' as const } },
+    };
+    expect(decideConnectionAction(alreadyDeparted, opportunity, 'hold')).toBe(alreadyDeparted);
+  });
+
   it('initializes clean onboarding state with 0 trains, 0 routes, low starter fuel, and step 1', () => {
     const state = createNewGame(TEST_COMPANY, 1_700_000_000_000, 42);
     expect(state.stations['GMR'].unlocked).toBe(true);

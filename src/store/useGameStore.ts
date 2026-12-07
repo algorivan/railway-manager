@@ -48,6 +48,8 @@ import {
   getCorridorBundleForSegment,
   getInterCityCorridorBundles,
   getTempoMultiplier,
+  decideConnectionAction,
+  type ConnectionOpportunity,
   payAccidentCompensationAction,
   relocateRescueUnitAction,
   renameRouteAction,
@@ -145,6 +147,7 @@ export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
 
 export type PhoneAppId =
   | 'home'
+  | 'guide'
   | 'chat'
   | 'travelin'
   | 'stations'
@@ -359,6 +362,7 @@ interface GameStore {
   buyRescueUnit: (depotStationId: string) => void;
   relocateRescueUnit: (rescueUnitId: string, targetDepotStationId: string) => void;
   dispatchRescueUnit: (trainsetId: string, preferredRescueUnitId?: string) => void;
+  decideConnection: (opportunity: ConnectionOpportunity, decision: 'hold' | 'keep') => boolean;
   updateFinancialPolicy: (patch: Partial<FinancialPolicySettings>) => void;
   resolveStationBlbPassengers: (
     trainsetId: string,
@@ -1805,6 +1809,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.click();
     set({ phoneApp: app });
   },
+  decideConnection: (opportunity, decision) => {
+    const { game } = get();
+    if (!game) return false;
+    const next = decideConnectionAction(game, opportunity, decision);
+    if (next === game) return false;
+    persistIfNeeded(next, true);
+    set({ game: next });
+    return true;
+  },
   openPhoneApp: (app) => {
     sfx.click();
     set({
@@ -1866,7 +1879,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   resolveScenarioChoice: (scenarioId, outcomeSceneId, openPanel = null, routeTab = null) => {
     const { game } = get();
-    if (!game) return;
+    if (!game || game.activeScenarioId !== scenarioId) return;
     get().flashActionLoading('Menerapkan keputusan direksi...', 340);
     const next = resolveScenarioChoiceAction(game, scenarioId, outcomeSceneId);
     sfx.coin();
