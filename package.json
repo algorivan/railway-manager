@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "build:pwa": "node scripts/build-target.mjs pwa",
     "build:android": "node scripts/build-target.mjs android",
+    "build:android:godot": "node scripts/build-target.mjs android-godot",
     "build:desktop": "node scripts/build-target.mjs desktop",
     "blender:build": "blender --background --python-exit-code 1 --python scripts/blender/build_gambir_station.py && blender --background --python-exit-code 1 --python scripts/blender/build_major_stations.py && blender --background --python-exit-code 1 --python scripts/blender/build_rolling_stock.py",
     "cap:sync": "npx cap sync android",

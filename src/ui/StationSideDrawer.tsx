@@ -17,6 +17,7 @@ import {
 } from '../sim/engine';
 import type { GameState, Station, StationClass } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { canOpenGambirGodot, openGambirGodot } from '../three3d/gambirGodot';
 import { formatRupiahCompact } from './format';
 import { InfoGuideButton } from './GuidebookPanel';
 
@@ -275,6 +276,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
   const shuntTrainBetweenDepotAndPlatform = useGameStore((s) => s.shuntTrainBetweenDepotAndPlatform);
   const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
   const [showDetails, setShowDetails] = useState(false);
+  const [godotError, setGodotError] = useState(false);
   const [switchingTrainId, setSwitchingTrainId] = useState<string | null>(null);
 
   const clock = formatSimClock(game.simTimeSec);
@@ -717,6 +719,19 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             <Box size={13} />
             Lihat Stasiun 3D
           </button>
+          {station.id === 'GMR' && canOpenGambirGodot() && (
+            <button
+              type="button"
+              className="game-btn"
+              onClick={() => {
+                setGodotError(false);
+                void openGambirGodot(game, station).catch(() => setGodotError(true));
+              }}
+            >
+              <Box size={13} />
+              Gambir 3D Godot
+            </button>
+          )}
           <button
             type="button"
             className="game-btn"
@@ -739,6 +754,9 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             Koridor
           </button>
         </section>
+        {godotError && station.id === 'GMR' && (
+          <p role="status">Gambir Godot gagal dibuka. Tampilan stasiun 3D tersedia di menu ini.</p>
+        )}
       </aside>
 
       {showDetails && (

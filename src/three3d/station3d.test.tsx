@@ -17,6 +17,7 @@ import type { LiveryStyle } from '../sim/types';
 import { Station3DLoadingOverlay } from '../ui/Station3DModal';
 import { AssetRegistry3D } from './assetRegistry';
 import { buildGambirStation3D, computeGambirElevatedLayout, GAMBIR_VIADUCT_ELEVATION_Y } from './gambirStation3D';
+import { buildGambirSnapshot } from './gambirGodot';
 import { resolveGraphicsProfile } from './graphicsProfile';
 import { computeStationLiveTrains } from './liveTrainSync';
 import {
@@ -175,6 +176,25 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(monas.position.x).toBe(center - 165);
     expect(handle.signalBulbsByTrack.has(7)).toBe(true);
     registry.dispose();
+  });
+
+  it('captures the same expanded Gambir layout and rolling stock for the Godot pilot', () => {
+    const { g, trainId } = makeTestGame();
+    const station = { ...g.stations.GMR, platformCount: 7, hasDepot: true };
+    g.stations.GMR = station;
+    Object.assign(g.trainsets[trainId], {
+      lastStationId: 'GMR',
+      assignedPlatformTrack: 7,
+      stablingLocation: 'station_platform',
+      status: 'boarding',
+    });
+
+    const snapshot = buildGambirSnapshot(g, station);
+    expect(Object.keys(snapshot.layout.tracks)).toHaveLength(8);
+    expect(snapshot.trains).toHaveLength(1);
+    expect(snapshot.trains[0].track).toBe(7);
+    expect(snapshot.trains[0].units.map((unit) => unit.model))
+      .toEqual(['CC206', 'K1_EXEC', 'M1_DINING', 'K1_LUXURY', 'P_POWER']);
   });
 
   it('synchronizes stopped platform trains, depot stabling, and approaching/passing trains', () => {
