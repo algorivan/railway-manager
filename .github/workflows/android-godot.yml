@@ -1,10 +1,6 @@
 name: Android Godot Gambir
 
 on:
-  pull_request:
-    branches: [master, codex/gambir-rolling-stock-3d]
-  push:
-    branches: [codex/godot-gambir, master]
   workflow_dispatch:
 
 permissions:
@@ -90,34 +86,3 @@ jobs:
           path: Sepur_Simulator_Godot_Gambir_Debug.apk
           if-no-files-found: error
           retention-days: 14
-
-  publish-dev-latest:
-    name: Publish Godot APK to Dev Latest Build
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/codex/godot-gambir')
-    needs: android-debug
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    concurrency:
-      group: publish-godot-dev-latest
-      cancel-in-progress: false
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Download verified APK
-        uses: actions/download-artifact@v4
-        with:
-          name: sepur-simulator-godot-gambir-debug
-
-      - name: Update Dev Latest Build
-        run: |
-          set -euo pipefail
-          apk=Sepur_Simulator_Godot_Gambir_Debug.apk
-          test -s "$apk"
-          if ! gh release view dev-latest >/dev/null; then
-            gh release create dev-latest "$apk" --target "$GITHUB_SHA" --title "Dev Latest Build (Auto)" --notes "Build uji otomatis Sepur Simulator." --latest
-          else
-            gh release upload dev-latest "$apk" --clobber
-            gh release edit dev-latest --prerelease=false --latest
-          fi
