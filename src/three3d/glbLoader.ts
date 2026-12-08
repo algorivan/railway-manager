@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { assetUrl } from '../utils/assetUrl';
 import { bakeSceneSurfaceGradientsAndLighting } from './surfaceGradientAndLighting';
 
-const gltfLoader = new GLTFLoader();
+const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const templateCache = new Map<string, THREE.Group>();
 const inFlightLoads = new Map<string, Promise<THREE.Group | null>>();
 

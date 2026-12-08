@@ -71,12 +71,13 @@ export function computeGambirElevatedLayout(station: Station): {
 
   const xs = Array.from(trackSlots.values()).map((s) => s.x);
   const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
+  const maxTrackX = Math.max(...xs);
+  const platformEdgeX = Math.max(...platforms.map((platform) => platform.x + platform.width / 2));
 
   // Elevated stabling pocket track on far east edge if station has depot
   let depotTrackX: number | null = null;
   if (station.hasDepot) {
-    depotTrackX = maxX + 6.2;
+    depotTrackX = Math.max(maxTrackX + 6.2, platformEdgeX + 3.2);
     trackSlots.set(0, { trackIndex: 0, x: depotTrackX, isDepotSiding: true });
   }
 
@@ -85,7 +86,7 @@ export function computeGambirElevatedLayout(station: Station): {
     trackSlots,
     platforms,
     minX,
-    maxX: depotTrackX ?? maxX,
+    maxX: Math.max(platformEdgeX, depotTrackX ?? maxTrackX),
     depotTrackX,
   };
 }
@@ -108,13 +109,18 @@ export function buildGambirStation3D(
 ): StationScene3DHandle {
   const root = new THREE.Group();
   root.name = 'station:GMR:elevated';
-  const hasBlenderShell = Boolean(options?.blenderShell);
-
   const elevY = GAMBIR_VIADUCT_ELEVATION_Y;
   const layout = computeGambirElevatedLayout(station);
   const platformLengthM = Math.max(210, Math.min(280, station.platformLengthM || 240));
   const viaductCenterX = (layout.minX + layout.maxX) / 2;
   const viaductWidth = layout.maxX - layout.minX + 11.5;
+  const shell = options?.blenderShell;
+  const architecture = shell?.getObjectByName('GambirArchitecture');
+  const monas = shell?.getObjectByName('GambirMonas');
+  const modelDeckWidth = architecture?.userData.deckWidthM;
+  const hasBlenderShell = Boolean(
+    architecture && monas && typeof modelDeckWidth === 'number' && Number.isFinite(modelDeckWidth) && modelDeckWidth > 0
+  );
 
   const nightGlowMaterials: THREE.MeshStandardMaterial[] = [];
   const lampLightMaterials: THREE.MeshBasicMaterial[] = [];
@@ -175,10 +181,14 @@ export function buildGambirStation3D(
   const hallLen = 112;
   const hallWidth = viaductWidth + 14;
 
-  // If Blender CLI-exported gambir_station.glb is available, mount it as the sculpted architectural + rail core!
-  if (options?.blenderShell) {
-    options.blenderShell.name = 'gambir:blender-glb';
-    root.add(options.blenderShell);
+  if (shell && architecture && monas && hasBlenderShell) {
+    architecture.position.x = viaductCenterX;
+    architecture.scale.x = viaductWidth / modelDeckWidth;
+    monas.position.set(viaductCenterX - 165, 0, -24);
+    const skylight = architecture.getObjectByName('GambirSkylight');
+    if (skylight) skylight.castShadow = false;
+    shell.name = 'gambir:blender-glb';
+    root.add(shell);
   }
 
   // ============================================================================
@@ -318,15 +328,6 @@ export function buildGambirStation3D(
     }
   }
 
-  // ============================================================================
-  // 3. ACCURATE ELEVATED 1067MM TRACKS (VIGNOLES RAILS + SLEEPERS + PANDROL + GUARD RAILS)
-  // ============================================================================
-  const allTrackXs = Array.from(layout.trackSlots.values()).map((s) => s.x);
-  addAccurateTrackAssembly(root, registry, allTrackXs, {
-    corridorLen: CORRIDOR_LEN,
-    elevationY: elevY,
-    isElevatedViaduct: true,
-  });
   } else {
     // Even with Blender GLB architecture, always mount dynamic illuminated KAI facade signboards
     const facadeTex = createGambirSignboardTexture(
@@ -344,6 +345,16 @@ export function buildGambirStation3D(
       }
     }
   }
+
+  const trackAssembly = new THREE.Group();
+  trackAssembly.name = 'gambir:tracks';
+  const allTrackXs = Array.from(layout.trackSlots.values(), (slot) => slot.x);
+  addAccurateTrackAssembly(trackAssembly, registry, allTrackXs, {
+    corridorLen: CORRIDOR_LEN,
+    elevationY: elevY,
+    isElevatedViaduct: true,
+  });
+  root.add(trackAssembly);
 
   // ============================================================================
   // 4. DETAILED ELEVATED ISLAND PLATFORMS, MARKINGS, ESCALATORS & LIVE PIDS BOARDS
@@ -368,7 +379,7 @@ export function buildGambirStation3D(
     safetyTex.repeat.set(1, Math.round(platformLengthM / 2.5));
   }
   const safetyMat = registry.getStdMaterial('gmr:safety-line', {
-    color: '#ffffff',
+    color: safetyTex ? '#ffffff' : '#e5b630',
     ...(safetyTex ? { map: safetyTex } : {}),
     roughness: 0.62,
   });
@@ -414,15 +425,30 @@ export function buildGambirStation3D(
 
   const platH = 1.04; // High Indonesian platform deck above viaduct level
   const canopyH = 7.4;
+  const stairWidth = 2.4;
+  const stairLength = 4.0;
+  const stairCenters = [-34, 34];
 
   for (const plat of layout.platforms) {
-    if (!hasBlenderShell) {
-    // Raised tiled island platform deck
-    const deck = new THREE.Mesh(registry.getBox(plat.width, platH, platformLengthM), platDeckMat);
-    deck.position.set(plat.x, elevY + platH / 2, 0);
-    deck.receiveShadow = true;
-    deck.castShadow = true;
-    root.add(deck);
+    const deckSection = (x: number, width: number, start: number, end: number) => {
+      const deck = new THREE.Mesh(registry.getBox(width, platH, end - start), platDeckMat);
+      deck.position.set(x, elevY + platH / 2, (start + end) / 2);
+      deck.receiveShadow = true;
+      deck.castShadow = true;
+      root.add(deck);
+    };
+    let deckStart = -platformLengthM / 2;
+    for (const center of stairCenters) {
+      const openingStart = center - stairLength / 2;
+      const openingEnd = center + stairLength / 2;
+      deckSection(plat.x, plat.width, deckStart, openingStart);
+      const wingWidth = (plat.width - stairWidth) / 2;
+      for (const side of [-1, 1]) {
+        deckSection(plat.x + side * (stairWidth + wingWidth) / 2, wingWidth, openingStart, openingEnd);
+      }
+      deckStart = openingEnd;
+    }
+    deckSection(plat.x, plat.width, deckStart, platformLengthM / 2);
 
     // Side safety curbs + textured yellow tactile warning strips on BOTH edges
     for (const edge of [-1, 1]) {
@@ -458,16 +484,24 @@ export function buildGambirStation3D(
       }
     }
 
-    // Escalator & Staircase Glass Enclosure descending to Lantai 2 Concourse
-    for (const ez of [-34, 34]) {
-      const escFrame = new THREE.Mesh(registry.getBox(2.8, 1.35, 11.5), escalatorGlassMat);
-      escFrame.position.set(plat.x, elevY + platH + 0.68, ez);
-      root.add(escFrame);
-
-      const escPortal = new THREE.Mesh(registry.getBox(3.0, 0.22, 11.7), steelArchMat);
-      escPortal.position.set(plat.x, elevY + platH + 1.38, ez);
-      root.add(escPortal);
-    }
+    for (const center of stairCenters) {
+      for (const side of [-1, 1]) {
+        const x = plat.x + side * (stairWidth / 2 + 0.045);
+        const glass = new THREE.Mesh(registry.getBox(0.055, 0.86, stairLength), escalatorGlassMat);
+        glass.position.set(x, elevY + platH + 0.43, center);
+        root.add(glass);
+        const rail = new THREE.Mesh(registry.getBox(0.09, 0.075, stairLength + 0.1), steelArchMat);
+        rail.position.set(x, elevY + platH + 0.9, center);
+        root.add(rail);
+      }
+      const risers = 7;
+      for (let i = 0; i < risers; i++) {
+        const rise = platH * (risers - i) / risers;
+        const tread = new THREE.Mesh(registry.getBox(stairWidth, rise, stairLength / risers), curbMat);
+        tread.position.set(plat.x, elevY + rise / 2, center + Math.sign(center) * (i + 0.5 - risers / 2) * stairLength / risers);
+        tread.receiveShadow = true;
+        root.add(tread);
+      }
     }
 
     // Rounded-Square Hanging Track Number Markers (PERON LAYANG · JALUR 1..4)
@@ -594,9 +628,12 @@ export function buildGambirStation3D(
     crossBeam.position.set(viaductCenterX, elevY + 6.7, z);
     root.add(crossBeam);
   }
-  const mainWire = new THREE.Mesh(registry.getBox(0.05, 0.05, 420), wireMat);
-  mainWire.position.set(viaductCenterX, elevY + 5.9, 0);
-  root.add(mainWire);
+  const contactWires = new THREE.InstancedMesh(registry.getBox(0.045, 0.045, 420), wireMat, allTrackXs.length);
+  const wireTransform = new THREE.Matrix4();
+  allTrackXs.forEach((x, index) => {
+    contactWires.setMatrixAt(index, wireTransform.makeTranslation(x, elevY + 5.9, 0));
+  });
+  root.add(contactWires);
 
   // ============================================================================
   // 7. JAKARTA MEDAN MERDEKA SURROUNDINGS + DISTANT TUGU MONAS SILHOUETTE

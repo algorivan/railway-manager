@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Group } from 'three';
 import { describe, expect, it } from 'vitest';
 import { getRecommendedFares } from '../sim/economy';
 import {
@@ -15,7 +16,7 @@ import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { Station3DLoadingOverlay } from '../ui/Station3DModal';
 import { AssetRegistry3D } from './assetRegistry';
-import { GAMBIR_VIADUCT_ELEVATION_Y } from './gambirStation3D';
+import { buildGambirStation3D, computeGambirElevatedLayout, GAMBIR_VIADUCT_ELEVATION_Y } from './gambirStation3D';
 import { resolveGraphicsProfile } from './graphicsProfile';
 import { computeStationLiveTrains } from './liveTrainSync';
 import {
@@ -142,6 +143,37 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       handle.setNightFactor(1);
     }
 
+    registry.dispose();
+  });
+
+  it('fits the Gambir shell and rail geometry to the upgraded station layout', () => {
+    const { g } = makeTestGame();
+    const station = { ...g.stations.GMR, platformCount: 7, hasDepot: true };
+    const registry = new AssetRegistry3D();
+    const shell = new Group();
+    const architecture = new Group();
+    const monas = new Group();
+    architecture.name = 'GambirArchitecture';
+    architecture.userData.deckWidthM = 46.4;
+    monas.name = 'GambirMonas';
+    shell.add(architecture, monas);
+
+    const handle = buildGambirStation3D(g, station, registry, { blenderShell: shell });
+    const trackAssembly = handle.root.getObjectByName('gambir:tracks')!;
+    const trackXs = [...handle.trackSlots.values()].map((slot) => slot.x);
+    const { platforms } = computeGambirElevatedLayout(station);
+    const lastPlatform = platforms[platforms.length - 1];
+    expect(handle.depotTrackX).toBeGreaterThan(lastPlatform.x + lastPlatform.width / 2 + 1.925);
+    const center = (Math.min(...trackXs) + Math.max(...trackXs)) / 2;
+    expect(trackXs).toHaveLength(8);
+    for (const x of trackXs) {
+      expect(trackAssembly.children.some((ballast) => ballast.position.x === x &&
+        ballast.position.y === GAMBIR_VIADUCT_ELEVATION_Y + 0.06)).toBe(true);
+    }
+    expect(architecture.position.x).toBe(center);
+    expect(architecture.scale.x * 46.4).toBeCloseTo(handle.trackSpanWidth);
+    expect(monas.position.x).toBe(center - 165);
+    expect(handle.signalBulbsByTrack.has(7)).toBe(true);
     registry.dispose();
   });
 
@@ -311,6 +343,13 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       const buf = readFileSync(p);
       expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
       expect(buf.byteLength).toBeLessThan(512 * 1024);
+      const model = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
+      expect(model.extensionsUsed).toContain('EXT_meshopt_compression');
+      expect(model.nodes.filter((node: { name?: string }) => node.name?.startsWith('WheelSet_')))
+        .toHaveLength(id.startsWith('CC') ? 6 : 4);
+      if (id in CARRIAGE_CATALOG) {
+        expect(model.materials.some((material: { normalTexture?: object }) => material.normalTexture)).toBe(true);
+      }
     }
   });
 });

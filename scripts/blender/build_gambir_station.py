@@ -1,8 +1,8 @@
 """
 Blender CLI Production Pipeline: Stasiun Jakarta Gambir (GMR) Elevated Viaduct (+8.4m)
 =====================================================================================
-Builds an authentic, beveled, lightweight glTF 2.0 Binary (`public/models/gambir_station.glb`)
-aligned millimeter-accurately with Three.js (`trackX = -15.0, -3.4, 2.0, 13.6`, `elevY = 8.4m`).
+Builds the architectural shell and Monas landmark for `public/models/gambir_station.glb`.
+The game places the tracks, island platforms and signage from the current station layout.
 
 Usage:
     blender --background --python scripts/blender/build_gambir_station.py
@@ -10,22 +10,21 @@ Usage:
 
 import math
 import os
+import sys
 import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+from game_glb import export_game_glb
+
 ELEVATION_Z = 8.4  # Maps to Three.js Y = +8.4m
-CORRIDOR_LEN = 360.0  # -180m .. +180m continuous elevated viaduct
-PLAT_LEN = 220.0
-RAIL_GAUGE = 1.067  # Indonesian Cape Gauge (1067 mm)
-TRACK_XS = (-15.0, -3.4, 2.0, 13.6, 19.8)  # Jalur 1..4 + East Depo Pocket
-ISLAND_PLATFORMS = (
-    (-9.2, 7.2),  # Island Platform A (serves Jalur 1 & 2)
-    (7.8, 7.2),   # Island Platform B (serves Jalur 3 & 4)
-)
-VIADUCT_CENTER_X = 2.4
+CORRIDOR_LEN = 520.0
+PLAT_LEN = 254.0
 VIADUCT_WIDTH = 46.4
+VIADUCT_CENTER_X = 0.0
 
 
 def clear_scene():
@@ -80,6 +79,17 @@ def make_beveled_box_mesh(name, sx, sy, sz, mat, bevel_w=0.04, segments=1):
             affect="EDGES",
             clamp_overlap=True,
         )
+    if mat.use_nodes and any(node.type == "TEX_IMAGE" for node in mat.node_tree.nodes):
+        uv = bm.loops.layers.uv.verify()
+        bm.normal_update()
+        for face in bm.faces:
+            n = face.normal
+            for loop in face.loops:
+                x, y, z = loop.vert.co
+                if abs(n.z) > max(abs(n.x), abs(n.y)):
+                    loop[uv].uv = (x * 0.3, y * 0.3)
+                else:
+                    loop[uv].uv = ((y if abs(n.x) > abs(n.y) else x) * 0.3, z * 0.3)
     return create_mesh_from_bmesh(name, bm, mat)
 
 
@@ -102,165 +112,21 @@ def make_textured_mat(name, img_arr, metallic=0.0, roughness=0.88):
     return mat
 
 
-def make_ballast_image(size=256):
-    """Seamless crushed-andesite ballast gravel with cross-track oil/rust weathering gradient."""
+def make_concrete_texture(size=128):
     rng = np.random.default_rng(1337)
-    arr = np.ones((size, size, 4), dtype=np.float32)
-    u = np.linspace(0.0, 1.0, size)[None, :]
-    # Cross-track tonal gradient: darker weathered rail center -> lighter crushed stone shoulders
-    center_darken = 1.0 - 0.24 * np.exp(-((u - 0.5) / 0.28) ** 2)
-    rust_band = 0.06 * (np.exp(-((u - 0.32) / 0.07) ** 2) + np.exp(-((u - 0.68) / 0.07) ** 2))
-    base_g = 0.48 * center_darken
-    arr[:, :, 0] = np.clip(base_g + rust_band, 0.0, 1.0)
-    arr[:, :, 1] = np.clip(base_g + rust_band * 0.25, 0.0, 1.0)
-    arr[:, :, 2] = np.clip(base_g + 0.02 - rust_band * 0.3, 0.0, 1.0)
-
-    # Multi-scale cohesive gravel chips (smooth contrast avoids distance shimmering)
-    for count, rad_lo, rad_hi, delta_lo, delta_hi in (
-        (900, 2, 5, -0.14, -0.04),
-        (1300, 2, 4, -0.05, 0.09),
-        (550, 1, 3, 0.06, 0.14),
-    ):
-        ys = rng.integers(0, size, count)
-        xs = rng.integers(0, size, count)
-        rs = rng.integers(rad_lo, rad_hi + 1, count)
-        ds = rng.uniform(delta_lo, delta_hi, count)
-        for y, x, r, d in zip(ys, xs, rs, ds):
-            y0, y1 = max(0, y - r), min(size, y + r)
-            x0, x1 = max(0, x - r), min(size, x + r)
-            arr[y0:y1, x0:x1, :3] = np.clip(arr[y0:y1, x0:x1, :3] + d, 0.16, 0.78)
-    return arr
+    grain = rng.normal(0.0, 0.018, (size, size))
+    vertical = np.sin(np.linspace(0, math.tau, size, endpoint=False))[None, :]
+    shade = 0.77 + grain + 0.025 * vertical
+    shade[:2, :] *= 0.92
+    image = np.ones((size, size, 4), dtype=np.float32)
+    image[:, :, :3] = shade[:, :, None] * (1.0, 0.99, 0.97)
+    return image
 
 
-def make_sleeper_image(w=256, h=64):
-    """Weathered Indonesian KAI prestressed concrete sleeper with rail-seat iron-oxide staining."""
-    rng = np.random.default_rng(9001)
-    arr = np.ones((h, w, 4), dtype=np.float32)
-    u = np.linspace(0.0, 1.0, w)[None, :]
-    v = np.linspace(0.0, 1.0, h)[:, None]
-    # Subtle bevel edge & lengthwise concrete tone gradient
-    edge_ao = 0.88 + 0.12 * np.sin(v * np.pi)
-    base = (0.71 - 0.05 * np.exp(-((u - 0.5) / 0.22) ** 2)) * edge_ao
-    arr[:, :, 0] = base
-    arr[:, :, 1] = base + 0.01
-    arr[:, :, 2] = base + 0.025
-    # Authentic rust/iron-oxide staining directly under both 1067 mm rails (26.4% & 73.6%)
-    rust = np.exp(-((u - 0.264) / 0.055) ** 2) + np.exp(-((u - 0.736) / 0.055) ** 2)
-    arr[:, :, 0] = np.clip(arr[:, :, 0] - 0.06 * rust, 0.2, 0.92)
-    arr[:, :, 1] = np.clip(arr[:, :, 1] - 0.14 * rust, 0.2, 0.92)
-    arr[:, :, 2] = np.clip(arr[:, :, 2] - 0.19 * rust, 0.2, 0.92)
-    # Fine precast concrete aggregate grain
-    grain = rng.uniform(-0.035, 0.035, (h, w, 1)).astype(np.float32)
-    arr[:, :, :3] = np.clip(arr[:, :, :3] + grain, 0.18, 0.94)
-    return arr
-
-
-def assign_planar_top_uv(bm, scale_x=1.0, scale_y=1.0, offset_x=0.5, offset_y=0.5):
-    uv_layer = bm.loops.layers.uv.verify()
-    for face in bm.faces:
-        for loop in face.loops:
-            co = loop.vert.co
-            loop[uv_layer].uv = (co.x * scale_x + offset_x, co.y * scale_y + offset_y)
-
-
-def make_ballast_prism_mesh(name, length_y, mat):
-    """Beveled trapezoidal crushed-andesite ballast embankment with tiled top-down UVs."""
-    bm = bmesh.new()
-    hy = length_y / 2.0
-    bw = 1.92  # 3.84m bottom width
-    tw = 1.44  # 2.88m top crown width
-    h0, h1 = -0.09, 0.09
-    v = [
-        bm.verts.new((-bw, -hy, h0)),
-        bm.verts.new((bw, -hy, h0)),
-        bm.verts.new((bw, hy, h0)),
-        bm.verts.new((-bw, hy, h0)),
-        bm.verts.new((-tw, -hy, h1)),
-        bm.verts.new((tw, -hy, h1)),
-        bm.verts.new((tw, hy, h1)),
-        bm.verts.new((-tw, hy, h1)),
-    ]
-    bm.faces.new((v[0], v[3], v[2], v[1]))
-    bm.faces.new((v[4], v[5], v[6], v[7]))
-    bm.faces.new((v[0], v[1], v[5], v[4]))
-    bm.faces.new((v[1], v[2], v[6], v[5]))
-    bm.faces.new((v[2], v[3], v[7], v[6]))
-    bm.faces.new((v[3], v[0], v[4], v[7]))
-    assign_planar_top_uv(bm, scale_x=1.0 / (bw * 2.0), scale_y=1.0 / 3.6, offset_x=0.5, offset_y=0.0)
-    return create_mesh_from_bmesh(name, bm, mat)
-
-
-def make_trapezoid_sleeper_mesh(name, mat):
-    """Authentic Indonesian prestressed concrete railway sleeper (bantalan beton) with UVs."""
-    bm = bmesh.new()
-    # Bottom (2.28 x 0.26), Top (2.14 x 0.19), Height 0.15
-    v = [
-        bm.verts.new((-1.14, -0.13, -0.075)),
-        bm.verts.new((1.14, -0.13, -0.075)),
-        bm.verts.new((1.14, 0.13, -0.075)),
-        bm.verts.new((-1.14, 0.13, -0.075)),
-        bm.verts.new((-1.07, -0.095, 0.075)),
-        bm.verts.new((1.07, -0.095, 0.075)),
-        bm.verts.new((1.07, 0.095, 0.075)),
-        bm.verts.new((-1.07, 0.095, 0.075)),
-    ]
-    bm.faces.new((v[0], v[3], v[2], v[1]))
-    bm.faces.new((v[4], v[5], v[6], v[7]))
-    bm.faces.new((v[0], v[1], v[5], v[4]))
-    bm.faces.new((v[1], v[2], v[6], v[5]))
-    bm.faces.new((v[2], v[3], v[7], v[6]))
-    bm.faces.new((v[3], v[0], v[4], v[7]))
-    assign_planar_top_uv(bm, scale_x=1.0 / 2.28, scale_y=1.0 / 0.26, offset_x=0.5, offset_y=0.5)
-    return create_mesh_from_bmesh(name, bm, mat)
-
-
-def make_vignoles_rail_mesh(name, length_y, mat_head, mat_web):
-    """True extruded Vignoles I-beam rail profile (R54 Indonesian mainline standard)."""
-    mesh = bpy.data.meshes.new(name)
-    mesh.materials.append(mat_web)
-    mesh.materials.append(mat_head)
-
-    bm = bmesh.new()
-    # Cross-section profile in XZ plane extruded along Y (-L/2 .. +L/2)
-    profile = [
-        (-0.068, 0.0),    # Foot bottom left
-        (0.068, 0.0),     # Foot bottom right
-        (0.068, 0.016),   # Foot shoulder right
-        (0.016, 0.032),   # Web bottom right
-        (0.016, 0.105),   # Web top right
-        (0.036, 0.118),   # Head bottom right
-        (0.036, 0.152),   # Head top right
-        (0.024, 0.160),   # Crown right
-        (-0.024, 0.160),  # Crown left
-        (-0.036, 0.152),  # Head top left
-        (-0.036, 0.118),  # Head bottom left
-        (-0.016, 0.105),  # Web top left
-        (-0.016, 0.032),  # Web bottom left
-        (-0.068, 0.016),  # Foot shoulder left
-    ]
-    y0 = -length_y / 2.0
-    y1 = length_y / 2.0
-    front = [bm.verts.new((px, y0, pz)) for (px, pz) in profile]
-    back = [bm.verts.new((px, y1, pz)) for (px, pz) in profile]
-    n = len(profile)
-    for i in range(n):
-        j = (i + 1) % n
-        f = bm.faces.new((front[i], front[j], back[j], back[i]))
-        # Top polished running head uses material slot 1 (mat_head)
-        z_avg = 0.5 * (profile[i][1] + profile[j][1])
-        f.material_index = 1 if z_avg >= 0.145 else 0
-    bm.faces.new(front[::-1])
-    bm.faces.new(back)
-    bm.normal_update()
-    bm.to_mesh(mesh)
-    bm.free()
-    return mesh
-
-
-def make_arched_canopy_mesh(name, span_x, length_y, arch_rise, mat):
+def make_arched_canopy_mesh(name, span_x, length_y, arch_rise, mat, edge0=-1.0, edge1=1.0):
     """Curved vaulted steel train-shed roof canopy spanning Gambir's elevated tracks."""
     bm = bmesh.new()
-    segs = 14
+    segs = max(2, round(20 * (edge1 - edge0) / 2))
     half_x = span_x / 2.0
     half_y = length_y / 2.0
     thick = 0.22
@@ -268,8 +134,8 @@ def make_arched_canopy_mesh(name, span_x, length_y, arch_rise, mat):
     top_front, top_back, bot_front, bot_back = [], [], [], []
     for i in range(segs + 1):
         t = i / segs
-        x = -half_x + span_x * t
-        u = (t - 0.5) * 2.0  # -1 .. +1
+        u = edge0 + (edge1 - edge0) * t
+        x = half_x * u
         z = arch_rise * (1.0 - u * u)
         top_front.append(bm.verts.new((x, -half_y, z + thick)))
         top_back.append(bm.verts.new((x, half_y, z + thick)))
@@ -282,6 +148,8 @@ def make_arched_canopy_mesh(name, span_x, length_y, arch_rise, mat):
         bm.faces.new((bot_front[i], bot_front[i + 1], top_front[i + 1], top_front[i]))
         bm.faces.new((bot_back[i + 1], bot_back[i], top_back[i], top_back[i + 1]))
 
+    bm.faces.new((bot_front[0], top_front[0], top_back[0], bot_back[0]))
+    bm.faces.new((bot_front[-1], bot_back[-1], top_back[-1], top_front[-1]))
     return create_mesh_from_bmesh(name, bm, mat)
 
 
@@ -309,30 +177,74 @@ def make_joglo_roof_mesh(name, w_x, l_y, h_z, mat):
     return create_mesh_from_bmesh(name, bm, mat)
 
 
+def batch_meshes(name, parent, meshes):
+    """Joins a station section while retaining separate material primitives."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in meshes:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    joined = bpy.context.object
+    joined.name = name
+    joined.parent = parent
+    return joined
+
+
+def new_meshes(previous):
+    return [obj for obj in bpy.context.scene.objects if obj.type == "MESH" and obj.name not in previous]
+
+
+def add_brace(name, start, finish, width, material):
+    a, b = Vector(start), Vector(finish)
+    span = b - a
+    mesh = make_beveled_box_mesh(name, width, width, span.length, material, 0)
+    link_obj(name, mesh, (a + b) / 2, span.to_track_quat("Z", "Y").to_euler())
+
+
+def make_monas_flame(material):
+    bm = bmesh.new()
+    profile = (
+        (0.0, 2.25, 0.0), (1.25, 2.65, -0.12), (2.9, 2.19, 0.45),
+        (4.5, 1.76, 0.12), (6.3, 1.23, -0.57), (7.7, 0.73, -0.12),
+        (9.2, 0.06, 0.55),
+    )
+    count = 10
+    rings = []
+    for z, radius, shift in profile:
+        rings.append([
+            bm.verts.new((
+                shift + radius * math.cos(angle) * (1 + 0.11 * math.sin(3 * angle + z)),
+                radius * math.sin(angle), z,
+            ))
+            for angle in (math.tau * i / count for i in range(count))
+        ])
+    for lower, upper in zip(rings, rings[1:]):
+        for i in range(count):
+            j = (i + 1) % count
+            bm.faces.new((lower[i], lower[j], upper[j], upper[i])).smooth = True
+    bm.faces.new(rings[0][::-1])
+    bm.faces.new(rings[-1])
+    return create_mesh_from_bmesh("MonasFlameMesh", bm, material)
+
+
 def build_gambir_station_glb():
     clear_scene()
 
     # Materials (PBR calibrated for Three.js ACESFilmicToneMapping)
-    mat_concrete = make_mat("GambirConcrete", (0.81, 0.83, 0.86, 1.0), 0.04, 0.86)
+    mat_concrete = make_textured_mat("GambirWeatheredConcrete", make_concrete_texture(), 0.04, 0.86)
     mat_concrete_dark = make_mat("GambirConcreteDark", (0.58, 0.62, 0.67, 1.0), 0.06, 0.90)
     mat_cream = make_mat("GambirCreamWall", (0.95, 0.92, 0.86, 1.0), 0.03, 0.78)
     mat_green = make_mat("GambirGreen", (0.09, 0.41, 0.30, 1.0), 0.14, 0.52)
-    mat_terracotta = make_mat("GambirTerracotta", (0.63, 0.27, 0.15, 1.0), 0.08, 0.70)
+    mat_roof_green = make_mat("GambirRoofGreen", (0.043, 0.24, 0.17, 1.0), 0.24, 0.54)
     mat_steel = make_mat("SteelTruss", (0.20, 0.25, 0.33, 1.0), 0.62, 0.42)
-    mat_stainless = make_mat("StainlessBench", (0.72, 0.76, 0.80, 1.0), 0.78, 0.26)
-    mat_kai_blue = make_mat("KaiOceanBlue", (0.0, 0.35, 0.61, 1.0), 0.16, 0.42)
-    mat_kai_orange = make_mat("KaiOrange", (0.93, 0.49, 0.0, 1.0), 0.14, 0.40)
     mat_glass = make_mat("FacadeGlass", (0.10, 0.22, 0.35, 1.0), 0.65, 0.14)
     mat_skylight = make_mat("SkylightGlass", (0.72, 0.89, 0.98, 1.0), 0.18, 0.14, alpha=0.52)
-    mat_rail_head = make_mat("RailHeadSteel", (0.88, 0.90, 0.93, 1.0), 0.92, 0.18)
-    mat_rail_web = make_mat("RailWebOxide", (0.34, 0.27, 0.23, 1.0), 0.68, 0.66)
-    mat_sleeper = make_textured_mat("PrestressedSleeper", make_sleeper_image(), 0.05, 0.88)
-    mat_clip = make_mat("PandrolClip", (0.22, 0.20, 0.19, 1.0), 0.65, 0.62)
-    mat_ballast = make_textured_mat("ViaductBallast", make_ballast_image(), 0.03, 0.95)
-    mat_platform = make_mat("PlatformTerrazzo", (0.87, 0.85, 0.81, 1.0), 0.06, 0.70)
-    mat_tactile = make_mat("SafetyYellow", (0.92, 0.70, 0.04, 1.0), 0.05, 0.56)
     mat_marble = make_mat("MonasMarble", (0.96, 0.96, 0.97, 1.0), 0.08, 0.40)
     mat_gold = make_mat("MonasGoldFlame", (0.96, 0.66, 0.08, 1.0), 0.85, 0.22, (0.96, 0.66, 0.08, 1.0), 0.35)
+    architecture = bpy.data.objects.new("GambirArchitecture", None)
+    architecture["deckWidthM"] = VIADUCT_WIDTH
+    bpy.context.scene.collection.objects.link(architecture)
 
     # =========================================================================
     # 1. ELEVATED VIADUCT STRUCTURE (BOX GIRDER DECK + T-PIERS + PARAPETS)
@@ -366,13 +278,19 @@ def build_gambir_station_glb():
     pier_cap_mesh = make_beveled_box_mesh("PierCapMesh", VIADUCT_WIDTH - 2.6, 2.3, 1.15, mat_concrete_dark, 0.14)
     app_cap_mesh = make_beveled_box_mesh("AppCapMesh", approach_w - 2.4, 2.1, 1.1, mat_concrete_dark, 0.14)
 
-    for py in range(-165, 166, 22):
+    for py in range(-251, 252, 22):
         in_st = abs(py) <= (PLAT_LEN / 2.0 + 12.0)
         cap_m = pier_cap_mesh if in_st else app_cap_mesh
         link_obj(f"PierCap_{py}", cap_m, (VIADUCT_CENTER_X, float(py), ELEVATION_Z - 1.86))
         cols = (-16.0, 0.0, 16.0) if in_st else (-12.0, 12.0)
         for cx in cols:
             link_obj(f"PierCol_{py}_{int(cx)}", pier_col_mesh, (VIADUCT_CENTER_X + cx, float(py), (ELEVATION_Z - 1.35) / 2.0))
+    bearing_mesh = make_beveled_box_mesh("PierBearing", 1.45, 1.14, 0.24, mat_steel, 0.04)
+    for py in range(-251, 252, 22):
+        for x in (-15.0, 0.0, 15.0):
+            link_obj("PierBearing", bearing_mesh, (x, py, ELEVATION_Z - 1.27))
+    foundations = batch_meshes("GambirViaduct", architecture, new_meshes(set()))
+    previous = {foundations.name}
 
     # =========================================================================
     # 2. GROUND LOBBY (LT 1) + MEZZANINE CONCOURSE (LT 2) + JOGLO PAVILIONS
@@ -387,118 +305,84 @@ def build_gambir_station_glb():
     drop_canopy = make_beveled_box_mesh("DropCanopy", 6.4, hall_l - 8.0, 0.36, mat_green, 0.06)
     col_pillar = make_beveled_box_mesh("ColonnadePillar", 0.56, 0.56, 4.1, mat_green, 0.06)
     joglo_low = make_joglo_roof_mesh("JogloLower", 7.8, 23.0, 1.5, mat_green)
-    joglo_top = make_joglo_roof_mesh("JogloTop", 4.6, 14.0, 1.25, mat_terracotta)
+    joglo_top = make_joglo_roof_mesh("JogloTop", 4.6, 14.0, 1.25, mat_roof_green)
+    facade_mullion = make_beveled_box_mesh("FacadeMullion", 0.22, 0.14, 2.92, mat_steel, 0.015)
+    facade_spandrel = make_beveled_box_mesh("FacadeSpandrel", 0.34, hall_l - 8, 0.46, mat_green, 0.03)
+    entrance_mesh = make_beveled_box_mesh("EntranceGlass", 0.32, 7.5, 3.46, mat_glass, 0.025)
 
     for side in (-1.0, 1.0):
         fx = VIADUCT_CENTER_X + side * (hall_w / 2.0 + 0.06)
         link_obj(f"GlassLt1_{int(side)}", glass_lt1, (fx, 0.0, 1.8))
         link_obj(f"GlassLt2_{int(side)}", glass_lt2, (fx, 0.0, 5.4))
         link_obj(f"DropCanopy_{int(side)}", drop_canopy, (VIADUCT_CENTER_X + side * (hall_w / 2.0 + 3.2), 0.0, 4.1))
+        link_obj("FacadeSpandrel", facade_spandrel, (fx + side * 0.13, 0, 3.65))
+        link_obj("FacadeSpandrel", facade_spandrel, (fx + side * 0.13, 0, 6.72))
+        for my in range(-45, 46, 5):
+            link_obj("FacadeMullion", facade_mullion, (fx + side * 0.17, my, 5.18))
+            if abs(my) >= 5:
+                link_obj("FacadeMullion", facade_mullion, (fx + side * 0.17, my, 1.8))
+        link_obj("EntranceGlass", entrance_mesh, (fx + side * 0.21, 0, 1.76))
         for cy in range(-46, 47, 12):
             link_obj(f"ColPillar_{int(side)}_{cy}", col_pillar, (VIADUCT_CENTER_X + side * (hall_w / 2.0 + 5.8), float(cy), 2.05))
         for ry in (-36.0, 0.0, 36.0):
             rx = VIADUCT_CENTER_X + side * (hall_w / 2.0 + 1.8)
             link_obj(f"JogloLow_{int(side)}_{int(ry)}", joglo_low, (rx, ry, ELEVATION_Z + 0.05))
             link_obj(f"JogloTop_{int(side)}_{int(ry)}", joglo_top, (rx, ry, ELEVATION_Z + 1.50))
+    lobby = batch_meshes("GambirLobby", architecture, new_meshes(previous))
+    previous.add(lobby.name)
 
-    # =========================================================================
-    # 3. ACCURATE 1067 MM VIGNOLES RAILS, TRAPEZOID SLEEPERS, PANDROL & GUARD RAILS
-    # =========================================================================
-    ballast_mesh = make_ballast_prism_mesh("BallastMesh", CORRIDOR_LEN, mat_ballast)
-    rail_mesh = make_vignoles_rail_mesh("VignolesR54Rail", CORRIDOR_LEN, mat_rail_head, mat_rail_web)
-    guard_mesh = make_beveled_box_mesh("GuardRailMesh", 0.055, CORRIDOR_LEN * 0.88, 0.09, mat_rail_web, 0.01)
-    sleeper_mesh = make_trapezoid_sleeper_mesh("PrestressedSleeperMesh", mat_sleeper)
-    clip_mesh = make_beveled_box_mesh("PandrolClipMesh", 0.24, 0.26, 0.055, mat_clip, 0.01)
-
-    for idx, tx in enumerate(TRACK_XS):
-        link_obj(f"Ballast_T{idx + 1}", ballast_mesh, (tx, 0.0, ELEVATION_Z + 0.05))
-        for side in (-1.0, 1.0):
-            rx = tx + side * (RAIL_GAUGE / 2.0)
-            link_obj(f"Rail_T{idx + 1}_{int(side)}", rail_mesh, (rx, 0.0, ELEVATION_Z + 0.17))
-            link_obj(f"GuardRail_T{idx + 1}_{int(side)}", guard_mesh, (tx + side * (RAIL_GAUGE / 2.0 - 0.17), 0.0, ELEVATION_Z + 0.24))
-
-    # Linked instanced sleepers & Pandrol clips along platform & approach zones (shared meshes = tiny GLB!)
-    sleeper_step = 1.25
-    y_cursor = -165.0
-    s_idx = 0
-    while y_cursor <= 165.0:
-        for tx in TRACK_XS:
-            link_obj(f"Sleeper_{s_idx}", sleeper_mesh, (tx, y_cursor, ELEVATION_Z + 0.125))
-            if abs(y_cursor) <= 95.0:
-                for side in (-1.0, 1.0):
-                    link_obj(f"Clip_{s_idx}_{int(side)}", clip_mesh, (tx + side * (RAIL_GAUGE / 2.0), y_cursor, ELEVATION_Z + 0.205))
-            s_idx += 1
-        y_cursor += sleeper_step
-
-    # =========================================================================
-    # 4. ELEVATED ISLAND PLATFORMS, TACTILE EDGES, ESCALATORS, BENCHES & ARCHED CANOPY
-    # =========================================================================
-    plat_h = 1.04
-    canopy_h = 7.5
-    plat_deck_mesh = make_beveled_box_mesh("IslandPlatMesh", 7.2, PLAT_LEN, plat_h, mat_platform, 0.06)
-    tactile_mesh = make_beveled_box_mesh("TactileStripMesh", 0.46, PLAT_LEN - 2.0, 0.035, mat_tactile, 0.008)
-    curb_mesh = make_beveled_box_mesh("PlatCurbMesh", 0.26, PLAT_LEN, plat_h + 0.02, mat_concrete_dark, 0.03)
-    canopy_col_mesh = make_beveled_box_mesh("CanopyColMesh", 0.46, 0.46, canopy_h - plat_h, mat_green, 0.08)
-    collar_mesh = make_beveled_box_mesh("ColCollarMesh", 0.54, 0.54, 0.26, mat_kai_orange, 0.04)
-    bench_seat_mesh = make_beveled_box_mesh("BenchSeatMesh", 1.15, 3.2, 0.14, mat_stainless, 0.03)
-    bench_back_mesh = make_beveled_box_mesh("BenchBackMesh", 0.14, 3.2, 0.56, mat_kai_blue, 0.03)
-    esc_glass_mesh = make_beveled_box_mesh("EscalatorGlassMesh", 2.8, 11.5, 1.35, mat_skylight, 0.04)
-    esc_frame_mesh = make_beveled_box_mesh("EscalatorFrameMesh", 3.0, 11.7, 0.20, mat_steel, 0.04)
-
-    for p_idx, (px, pw) in enumerate(ISLAND_PLATFORMS):
-        link_obj(f"IslandPlatform_{p_idx + 1}", plat_deck_mesh, (px, 0.0, ELEVATION_Z + plat_h / 2.0))
-        for edge in (-1.0, 1.0):
-            link_obj(f"Curb_{p_idx + 1}_{int(edge)}", curb_mesh, (px + edge * (pw / 2.0 - 0.13), 0.0, ELEVATION_Z + plat_h / 2.0))
-            link_obj(f"Tactile_{p_idx + 1}_{int(edge)}", tactile_mesh, (px + edge * (pw / 2.0 - 0.66), 0.0, ELEVATION_Z + plat_h + 0.02))
-
-        for cy in range(-76, 77, 19):
-            link_obj(f"CanopyCol_{p_idx}_{cy}", canopy_col_mesh, (px, float(cy), ELEVATION_Z + plat_h + (canopy_h - plat_h) / 2.0))
-            link_obj(f"ColCollar_{p_idx}_{cy}", collar_mesh, (px, float(cy), ELEVATION_Z + plat_h + 2.4))
-            if abs(cy) <= 60:
-                link_obj(f"BenchSeat_{p_idx}_{cy}", bench_seat_mesh, (px, float(cy) + 9.5, ELEVATION_Z + plat_h + 0.48))
-                link_obj(f"BenchBack_{p_idx}_{cy}", bench_back_mesh, (px, float(cy) + 9.5, ELEVATION_Z + plat_h + 0.78))
-
-        for ey in (-34.0, 34.0):
-            link_obj(f"EscGlass_{p_idx}_{int(ey)}", esc_glass_mesh, (px, ey, ELEVATION_Z + plat_h + 0.68))
-            link_obj(f"EscFrame_{p_idx}_{int(ey)}", esc_frame_mesh, (px, ey, ELEVATION_Z + plat_h + 1.38))
-
-    # Vaulted Arched Train Shed Roof Canopy + Exposed Steel Arches + Central Skylight
+    # Vaulted train shed with a clear opening for the skylight and exposed steel framing.
     canopy_len = 166.0
-    arched_roof_mesh = make_arched_canopy_mesh("GambirVaultedCanopyMesh", VIADUCT_WIDTH + 1.4, canopy_len, 3.2, mat_green)
-    link_obj("Gambir_VaultedCanopy", arched_roof_mesh, (VIADUCT_CENTER_X, 0.0, ELEVATION_Z + canopy_h - 0.2))
+    canopy_span = VIADUCT_WIDTH + 1.4
+    canopy_z = ELEVATION_Z + 7.3
+    rise = 3.2
+    for first, last in ((-1.0, -0.125), (0.125, 1.0)):
+        roof = make_arched_canopy_mesh("GambirRoofPanel", canopy_span, canopy_len, rise, mat_roof_green, first, last)
+        link_obj("GambirRoofPanel", roof, (0, 0, canopy_z))
 
-    skylight_mesh = make_beveled_box_mesh("SkylightCrownMesh", 5.8, canopy_len - 4.0, 0.24, mat_skylight, 0.03)
-    link_obj("Gambir_SkylightCrown", skylight_mesh, (VIADUCT_CENTER_X, 0.0, ELEVATION_Z + canopy_h + 3.05))
+    purlin = make_beveled_box_mesh("RoofPurlin", 0.13, canopy_len, 0.22, mat_steel, 0)
+    gutter = make_beveled_box_mesh("RoofGutter", 0.38, canopy_len, 0.29, mat_green, 0.015)
+    for u in (-1, -0.76, -0.5, -0.25, -0.125, 0.125, 0.25, 0.5, 0.76, 1):
+        x = canopy_span * u / 2
+        link_obj("RoofPurlin", purlin, (x, 0, canopy_z + rise * (1 - u * u) - 0.12))
+    for side in (-1, 1):
+        link_obj("RoofGutter", gutter, (side * canopy_span / 2, 0, canopy_z + 0.06))
 
-    truss_mesh = make_beveled_box_mesh("SteelTrussMesh", VIADUCT_WIDTH - 0.6, 0.42, 0.48, mat_steel, 0.05)
-    for ty in range(-76, 77, 19):
-        link_obj(f"RoofTruss_{ty}", truss_mesh, (VIADUCT_CENTER_X, float(ty), ELEVATION_Z + canopy_h - 0.1))
+    truss = make_beveled_box_mesh("TieBeam", VIADUCT_WIDTH - 0.25, 0.24, 0.30, mat_steel, 0)
+    rib = make_arched_canopy_mesh("TransverseArch", canopy_span, 0.22, rise, mat_steel)
+    for y in range(-78, 79, 13):
+        link_obj("RoofArch", rib, (0, y, canopy_z - 0.25))
+        link_obj("RoofTieBeam", truss, (0, y, canopy_z - 0.12))
+        for x0, x1 in zip((-17, -10, -3, 4, 11), (-12, -5, 2, 9, 16)):
+            upper_z = canopy_z + rise * (1 - (x1 * 2 / canopy_span) ** 2) - 0.20
+            add_brace("RoofDiagonal", (x0, y, canopy_z - 0.09), (x1, y, upper_z), 0.16, mat_steel)
+    shed = batch_meshes("GambirTrainShed", architecture, new_meshes(previous))
+    previous.add(shed.name)
+    skylight = make_arched_canopy_mesh("SkylightCrown", canopy_span, canopy_len - 1.0, rise, mat_skylight, -0.125, 0.125)
+    skylight_obj = link_obj("GambirSkylight", skylight, (0, 0, canopy_z))
+    skylight_obj.parent = architecture
+    previous.add(skylight_obj.name)
 
     # =========================================================================
-    # 5. ICONIC TUGU MONAS MONUMENT ON WEST MEDAN MERDEKA HORIZON
+    # MONAS LANDMARK AT ITS OWN ORIGIN FOR PLACEMENT ON THE PARK SIDE
     # =========================================================================
-    monas_x = VIADUCT_CENTER_X - 155.0
-    monas_y = 24.0
-    link_obj("Monas_Base", make_beveled_box_mesh("MonasBaseM", 26.0, 26.0, 8.0, mat_marble, 0.3), (monas_x, monas_y, 4.0))
-    link_obj("Monas_Cup", make_joglo_roof_mesh("MonasCupM", 20.0, 20.0, 4.5, mat_marble), (monas_x, monas_y, 8.0))
-    link_obj("Monas_Shaft", make_beveled_box_mesh("MonasShaftM", 5.4, 5.4, 58.0, mat_marble, 0.25), (monas_x, monas_y, 41.0))
-    link_obj("Monas_Crown", make_beveled_box_mesh("MonasCrownM", 7.4, 7.4, 2.4, mat_marble, 0.2), (monas_x, monas_y, 71.0))
-    link_obj("Monas_Flame", make_joglo_roof_mesh("MonasFlameM", 3.8, 3.8, 9.2, mat_gold), (monas_x, monas_y, 72.2))
+    monument = bpy.data.objects.new("GambirMonas", None)
+    bpy.context.scene.collection.objects.link(monument)
+    for footprint, height, base_z in ((34, 0.8, 0.0), (30, 1.2, 0.8), (25, 6, 2.0), (21.5, 0.8, 12.5)):
+        plinth = make_beveled_box_mesh("MonasPlinth", footprint, footprint, height, mat_marble, 0.16)
+        link_obj("MonasPlinth", plinth, (0, 0, base_z + height / 2))
+    cup = make_joglo_roof_mesh("MonasCup", 21.0, 21.0, 4.5, mat_marble)
+    link_obj("MonasCup", cup, (0, 0, 12.5), rot=(math.pi, 0, 0))
+    shaft = make_joglo_roof_mesh("MonasShaft", 7.0, 7.0, 57.0, mat_marble)
+    link_obj("MonasShaft", shaft, (0, 0, 13.3))
+    link_obj("MonasCrown", make_beveled_box_mesh("MonasCrown", 5.6, 5.6, 1.75, mat_marble, 0.15), (0, 0, 70.7))
+    link_obj("MonasFlame", make_monas_flame(mat_gold), (0, 0, 71.55))
+    batch_meshes("MonasLandmark", monument, new_meshes(previous))
 
-    # Export clean glTF 2.0 Binary (.glb) — zero external Draco WASM dependency!
     out_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../public/models"))
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, "gambir_station.glb")
-    bpy.ops.export_scene.gltf(
-        filepath=out_path,
-        export_format="GLB",
-        export_yup=True,
-        export_apply=False,
-        export_materials="EXPORT",
-        export_normals=True,
-        export_image_format="WEBP",
-        export_image_quality=85,
-    )
+    export_game_glb(out_path)
     size_kb = os.path.getsize(out_path) / 1024.0
     print(f"[BLENDER CLI] Exported Stasiun Gambir GLB: {out_path} ({size_kb:.1f} KB)")
 
