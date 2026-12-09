@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
+import { dispatchImportantGameNotifications } from '../utils/androidNotifications';
 import { INITIAL_PSO_CONTRACTS, INITIAL_SEGMENTS, INITIAL_STATIONS } from '../sim/javaData';
 import { createDefaultLocalFares } from '../sim/economy';
 import {
@@ -1189,6 +1190,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     persistIfNeeded(curState, false);
     set({ game: curState, floatingEvents: mergedFloaters });
+
+    // Dispatch native Android / background notifications for important state transitions
+    void dispatchImportantGameNotifications(game, curState);
 
     // Trigger pop-up notifications for newly arrived critical/notable engine events
     const nextTopNews = curState.newsLog[0];

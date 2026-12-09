@@ -1594,12 +1594,109 @@ export function computeSegmentCurveCenter01(
  * Resolves the active speed limit on a track segment considering:
  * 1. Base track limit (`seg.maxSpeedKmh`)
  * 2. Mountain contour gradient (`grade === 'mountain'`):
- *    - 30% curved section (`[curveCenter - 0.15, curveCenter + 0.15]`): 10 km/h (Tikungan Pegunungan)
- *    - 30% flanking slope transition (`0.15` before + `0.15` after curve): 20 km/h (Lereng Pegunungan)
- *    - 40% outer mountain approaches: 40 km/h (Pegunungan)
+ *    - 2.5% sharpest curve core: 10 km/h (Tikungan Pegunungan)
+ *    - 12.5% inner curve flank: 20 km/h (Tikungan Pegunungan)
+ *    - 15% steep slope transition: 30 km/h (Lereng Pegunungan)
+ *    - 30% medium slope approach: 45 km/h (Lereng Pegunungan)
+ *    - 40% outer mountain approach: 60 km/h (Pegunungan)
  * 3. Non-mountain sharp curve zones (`curveSpeedLimitKmh` or polyline bend >= 32° -> 60-75 km/h)
  * 4. Active Temporary Speed Restrictions / TASPAT (`state.speedRestrictions`) from weather/landslide/maintenance events
  */
+const INITIAL_SEGMENTS_BY_ID: Record<string, TrackSegment> = Object.fromEntries(
+  INITIAL_SEGMENTS.map((s) => [s.id, s])
+);
+const INITIAL_STATIONS_BY_ID: Record<string, Station> = Object.fromEntries(
+  INITIAL_STATIONS.map((s) => [s.id, s])
+);
+
+function getPermanentPointSpeedLimit(
+  seg: TrackSegment,
+  fromSt: Station | undefined,
+  toSt: Station | undefined,
+  progress01?: number
+): {
+  effectiveLimitKmh: number;
+  restrictionKind: 'none' | 'curve' | 'mountain';
+  restrictionLabel: string | null;
+  curveMaxDeg: number;
+} {
+  const baseTrackLimitKmh = seg.maxSpeedKmh;
+  let limit = baseTrackLimitKmh;
+  let restrictionKind: 'none' | 'curve' | 'mountain' = 'none';
+  let restrictionLabel: string | null = null;
+
+  const curveMaxDeg = computeSegmentMaxBendDeg(fromSt, toSt, seg.waypoints);
+  const curveCenter = computeSegmentCurveCenter01(fromSt, toSt, seg.waypoints);
+  const p = progress01 ?? curveCenter;
+
+  // 1. Mountain contour speed profile:
+  //    2.5% @ 10 km/h | 12.5% @ 20 km/h | 15% @ 30 km/h | 30% @ 45 km/h | 40% @ 60 km/h
+  if (seg.grade === 'mountain') {
+    const d = Math.abs(p - curveCenter);
+    if (d <= 0.0125) {
+      limit = Math.min(limit, 10);
+      restrictionKind = 'curve';
+      restrictionLabel = 'Tikungan Pegunungan 10 km/j';
+    } else if (d <= 0.075) {
+      limit = Math.min(limit, 20);
+      restrictionKind = 'curve';
+      restrictionLabel = 'Tikungan Pegunungan 20 km/j';
+    } else if (d <= 0.15) {
+      limit = Math.min(limit, 30);
+      restrictionKind = 'mountain';
+      restrictionLabel = 'Lereng Pegunungan 30 km/j';
+    } else if (d <= 0.3) {
+      limit = Math.min(limit, 45);
+      restrictionKind = 'mountain';
+      restrictionLabel = 'Lereng Pegunungan 45 km/j';
+    } else {
+      limit = Math.min(limit, 60);
+      restrictionKind = 'mountain';
+      restrictionLabel = 'Pegunungan 60 km/j';
+    }
+  } else {
+    // 2. Non-mountain curve speed zone (explicit curveSpeedLimitKmh or derived from waypoints bend angle)
+    const inCurveZone =
+      progress01 === undefined || (p >= curveCenter - 0.25 && p <= curveCenter + 0.25);
+    const curveCap =
+      seg.curveSpeedLimitKmh ??
+      (curveMaxDeg >= 48 ? 60 : curveMaxDeg >= 32 ? 75 : undefined);
+    if (inCurveZone && curveCap !== undefined && curveCap < limit) {
+      limit = curveCap;
+      restrictionKind = 'curve';
+      restrictionLabel = `Tikungan ${curveCap} km/j`;
+    }
+  }
+
+  return {
+    effectiveLimitKmh: Math.max(10, Math.round(limit)),
+    restrictionKind,
+    restrictionLabel,
+    curveMaxDeg,
+  };
+}
+
+/**
+ * Exact harmonic-mean permanent traversal speed of a segment (baked into GAPEKA schedules,
+ * so permanent mountain/curve limits NEVER trigger false delays).
+ */
+export function getSegmentPermanentEffectiveSpeedKmh(
+  seg: TrackSegment,
+  fromSt?: Station,
+  toSt?: Station
+): number {
+  const samples = 40;
+  let invSum = 0;
+  for (let i = 0; i < samples; i++) {
+    const p = (i + 0.5) / samples;
+    const info = getPermanentPointSpeedLimit(seg, fromSt, toSt, p);
+    const singleFactor = !seg.isDoubleTrack && info.restrictionKind === 'none' ? 0.9 : 1.0;
+    const eff = Math.max(10, info.effectiveLimitKmh * singleFactor);
+    invSum += 1 / eff;
+  }
+  return Math.max(10, samples / Math.max(0.0001, invSum));
+}
+
 export function getSegmentEffectiveSpeedLimit(
   state: GameState,
   segmentId: string,
@@ -1618,48 +1715,13 @@ export function getSegmentEffectiveSpeedLimit(
   }
 
   const baseTrackLimitKmh = seg.maxSpeedKmh;
-  let limit = baseTrackLimitKmh;
-  let restrictionKind: SegmentSpeedLimitInfo['restrictionKind'] = 'none';
-  let restrictionLabel: string | null = null;
-
   const fromSt = state.stations[seg.fromId];
   const toSt = state.stations[seg.toId];
-  const curveMaxDeg = computeSegmentMaxBendDeg(fromSt, toSt, seg.waypoints);
-  const curveCenter = computeSegmentCurveCenter01(fromSt, toSt, seg.waypoints);
-  const p = progress01 ?? curveCenter;
+  const perm = getPermanentPointSpeedLimit(seg, fromSt, toSt, progress01);
 
-  // 1. Mountain contour speed profile: 30% curve @ 10 km/h, 30% slope @ 20 km/h, 40% outer @ 40 km/h
-  if (seg.grade === 'mountain') {
-    const curveStart = curveCenter - 0.15;
-    const curveEnd = curveCenter + 0.15;
-    const slopeStart = curveStart - 0.15;
-    const slopeEnd = curveEnd + 0.15;
-
-    if (p >= curveStart && p <= curveEnd) {
-      limit = Math.min(limit, 10);
-      restrictionKind = 'curve';
-      restrictionLabel = 'Tikungan Pegunungan 10 km/j';
-    } else if (p >= slopeStart && p <= slopeEnd) {
-      limit = Math.min(limit, 20);
-      restrictionKind = 'mountain';
-      restrictionLabel = 'Lereng Pegunungan 20 km/j';
-    } else {
-      limit = Math.min(limit, 40);
-      restrictionKind = 'mountain';
-      restrictionLabel = 'Pegunungan 40 km/j';
-    }
-  } else {
-    // 2. Non-mountain curve speed zone (explicit curveSpeedLimitKmh or derived from waypoints bend angle)
-    const inCurveZone = progress01 === undefined || (p >= curveCenter - 0.25 && p <= curveCenter + 0.25);
-    const curveCap =
-      seg.curveSpeedLimitKmh ??
-      (curveMaxDeg >= 48 ? 60 : curveMaxDeg >= 32 ? 75 : undefined);
-    if (inCurveZone && curveCap !== undefined && curveCap < limit) {
-      limit = curveCap;
-      restrictionKind = 'curve';
-      restrictionLabel = `Tikungan ${curveCap} km/j`;
-    }
-  }
+  let limit = perm.effectiveLimitKmh;
+  let restrictionKind: SegmentSpeedLimitInfo['restrictionKind'] = perm.restrictionKind;
+  let restrictionLabel: string | null = perm.restrictionLabel;
 
   // 3. Active Temporary Speed Restrictions (TASPAT Event: Longsor, Banjir, Perawatan Rel)
   const activeTsrs = (state.speedRestrictions ?? []).filter(
@@ -1681,21 +1743,26 @@ export function getSegmentEffectiveSpeedLimit(
     isRestricted: restrictionKind !== 'none',
     restrictionKind,
     restrictionLabel,
-    curveMaxDeg,
+    curveMaxDeg: perm.curveMaxDeg,
   };
 }
 
 /**
- * Estimates average effective speed along a segment by integrating 10 evenly spaced spatial samples
- * (captures mountain 30%@10 / 30%@20 / 40%@40, curve speed zones, and active TSRs).
+ * Estimates exact harmonic-mean effective speed along a segment by integrating 40 spatial samples
+ * (exact 2.5% resolution capturing 2.5%@10 / 12.5%@20 / 15%@30 / 30%@45 / 40%@60 mountain profile, curves, & active TSRs).
  */
 export function getSegmentAverageEffectiveSpeedKmh(state: GameState, segmentId: string): number {
-  let sum = 0;
-  for (let i = 0; i < 10; i++) {
-    const p = (i + 0.5) / 10;
-    sum += getSegmentEffectiveSpeedLimit(state, segmentId, p).effectiveLimitKmh;
+  const seg = state.segments[segmentId];
+  const samples = 40;
+  let invSum = 0;
+  for (let i = 0; i < samples; i++) {
+    const p = (i + 0.5) / samples;
+    const info = getSegmentEffectiveSpeedLimit(state, segmentId, p);
+    const singleFactor = seg && !seg.isDoubleTrack && info.restrictionKind === 'none' ? 0.9 : 1.0;
+    const eff = Math.max(10, info.effectiveLimitKmh * singleFactor);
+    invSum += 1 / eff;
   }
-  return Math.max(10, Math.round(sum / 10));
+  return Math.max(10, Math.round((samples / Math.max(0.0001, invSum)) * 10) / 10);
 }
 
 /**
@@ -1725,7 +1792,7 @@ export function estimateRouteOneWayMinutesWithSpeedLimits(
   extraPermanentMin: number;
   activeTsrLabels: string[];
 } {
-  const baseOneWayMin = estimateRouteOneWayMinutes(route, state.stations, stopOverride);
+  const baseOneWayMin = estimateRouteOneWayMinutes(route, state.stations, stopOverride, state.segments);
   if (route.segmentIds.length === 0) {
     return {
       baseOneWayMin,
@@ -1744,7 +1811,7 @@ export function estimateRouteOneWayMinutesWithSpeedLimits(
     stopOverheadMin += getBaseStationDwellMin(cls);
   }
 
-  const stateWithoutTsr: GameState = { ...state, speedRestrictions: [] };
+  let flatNominalRunMin = 0;
   let permRunMin = 0;
   let fullRunMin = 0;
   const tsrLabelSet = new Set<string>();
@@ -1752,10 +1819,13 @@ export function estimateRouteOneWayMinutesWithSpeedLimits(
   for (const segId of route.segmentIds) {
     const seg = state.segments[segId];
     if (!seg) continue;
-    const permSpd = Math.min(100, getSegmentAverageEffectiveSpeedKmh(stateWithoutTsr, segId));
+    const fromSt = state.stations[seg.fromId];
+    const toSt = state.stations[seg.toId];
+    const permSpd = Math.min(100, getSegmentPermanentEffectiveSpeedKmh(seg, fromSt, toSt));
     const fullSpd = Math.min(100, getSegmentAverageEffectiveSpeedKmh(state, segId));
-    permRunMin += (seg.distanceKm / Math.max(25, permSpd)) * 60;
-    fullRunMin += (seg.distanceKm / Math.max(25, fullSpd)) * 60;
+    flatNominalRunMin += (seg.distanceKm / 100) * 60;
+    permRunMin += (seg.distanceKm / Math.max(10, permSpd)) * 60;
+    fullRunMin += (seg.distanceKm / Math.max(10, fullSpd)) * 60;
 
     const info = getSegmentEffectiveSpeedLimit(state, segId, 0.5);
     if (info.restrictionKind === 'event_tsr' && info.restrictionLabel) {
@@ -1763,36 +1833,52 @@ export function estimateRouteOneWayMinutesWithSpeedLimits(
     }
   }
 
-  const permTotalMin = Math.max(baseOneWayMin, Math.round(permRunMin + stopOverheadMin));
+  const flatTotalMin = Math.max(30, Math.round(flatNominalRunMin + stopOverheadMin));
+  const permTotalMin = Math.max(30, Math.round(permRunMin + stopOverheadMin));
   const fullTotalMin = Math.max(permTotalMin, Math.round(fullRunMin + stopOverheadMin));
   return {
     baseOneWayMin,
     speedLimitedOneWayMin: fullTotalMin,
-    extraPermanentMin: Math.max(0, permTotalMin - baseOneWayMin),
+    extraPermanentMin: Math.max(0, permTotalMin - flatTotalMin),
     extraTsrMin: Math.max(0, fullTotalMin - permTotalMin),
     activeTsrLabels: Array.from(tsrLabelSet),
   };
 }
 
 /**
- * Estimates one-way travel time incorporating selected intermediate stop dwell & braking overhead.
- * Skipping intermediate stations makes Express trains noticeably faster on GAPEKA!
+ * Estimates one-way GAPEKA travel time incorporating:
+ * - Every traversed segment's permanent track speed limit (mountain contour 2.5%@10 / 12.5%@20 / 15%@30 / 30%@45 / 40%@60,
+ *   sharp curves, and single-track limits — baked into GAPEKA so obeying track limits is NEVER a delay!)
+ * - Standard intermediate station dwell (8m besar, 6m menengah, 5m lokal)
  */
 export function estimateRouteOneWayMinutes(
   route: Route,
   stations?: Record<string, Station>,
-  stopOverride?: string[]
+  stopOverride?: string[],
+  segments?: Record<string, TrackSegment>
 ): number {
   const activeStops = getRouteStopStationIds(route, stopOverride);
   const intermediateStops = activeStops.slice(1, -1);
-  // Base cruising speed (~100 km/h) when non-stop; each intermediate stop adds standard dwell (8m besar, 6m menengah, 5m lokal)
-  const baseRunMin = (route.totalDistanceKm / 100) * 60;
+  let runMin = 0;
+  if (route.segmentIds.length > 0) {
+    for (const segId of route.segmentIds) {
+      const seg = segments?.[segId] ?? INITIAL_SEGMENTS_BY_ID[segId];
+      if (!seg) continue;
+      const fromSt = stations?.[seg.fromId] ?? INITIAL_STATIONS_BY_ID[seg.fromId];
+      const toSt = stations?.[seg.toId] ?? INITIAL_STATIONS_BY_ID[seg.toId];
+      const permSpd = Math.min(100, getSegmentPermanentEffectiveSpeedKmh(seg, fromSt, toSt));
+      runMin += (seg.distanceKm / Math.max(10, permSpd)) * 60;
+    }
+  }
+  if (runMin <= 0) {
+    runMin = (route.totalDistanceKm / 100) * 60;
+  }
   let stopOverheadMin = 0;
   for (const sid of intermediateStops) {
     const cls = stations?.[sid]?.stationClass;
     stopOverheadMin += getBaseStationDwellMin(cls);
   }
-  return Math.max(30, Math.round(baseRunMin + stopOverheadMin));
+  return Math.max(30, Math.round(runMin + stopOverheadMin));
 }
 
 export function createDefaultSchedule(distanceKm: number, oneWayMinOverride?: number): RouteSchedule {
@@ -2816,6 +2902,19 @@ export function computeRouteGapekaStopTimes(
   }, 0);
   const runBudgetMin = Math.max(15, analysis.oneWayMin - totalBaseIntermediateDwellMin);
 
+  // Weight each segment by its actual permanent speed-limited travel time (so mountain contours & curves
+  // are baked accurately into every single intermediate station's GAPEKA arrival/departure time!).
+  const rawSegRunMins = orderedSegIds.map((segId) => {
+    const seg = state.segments[segId];
+    if (!seg) return (25 / 100) * 60;
+    const fromSt = state.stations[seg.fromId];
+    const toSt = state.stations[seg.toId];
+    const permSpd = Math.min(100, getSegmentPermanentEffectiveSpeedKmh(seg, fromSt, toSt));
+    return (seg.distanceKm / Math.max(10, permSpd)) * 60;
+  });
+  const totalRawSegRunMin = rawSegRunMins.reduce((s, v) => s + v, 0);
+  const runScale = totalRawSegRunMin > 0 ? runBudgetMin / totalRawSegRunMin : 1;
+
   const results: RouteGapekaStopTime[] = [];
   let accKm = 0;
   let curMin = baseDepMin;
@@ -2849,7 +2948,10 @@ export function computeRouteGapekaStopTimes(
     if (idx < orderedSegIds.length) {
       const segDist = state.segments[orderedSegIds[idx]]?.distanceKm ?? 25;
       accKm += segDist;
-      curMin += (segDist / totalDist) * runBudgetMin;
+      curMin +=
+        totalRawSegRunMin > 0
+          ? rawSegRunMins[idx] * runScale
+          : (segDist / totalDist) * runBudgetMin;
     }
   }
 
@@ -2980,13 +3082,10 @@ export function computeTrainLiveTelemetry(
   const segSpeedKmh = (segId: string): number => {
     const seg = state.segments[segId];
     if (!seg) return 75;
-    const singleTrackFactor = seg.isDoubleTrack ? 1.0 : 0.90;
     const avgTrackSpeed = getSegmentAverageEffectiveSpeedKmh(state, segId);
     return Math.max(
-      14,
-      Math.min(metrics.maxSpeedKmh, avgTrackSpeed) *
-        singleTrackFactor *
-        crewSpeedFactor
+      10,
+      Math.min(metrics.maxSpeedKmh, avgTrackSpeed) * crewSpeedFactor
     );
   };
 
@@ -7169,14 +7268,15 @@ export function tickSimulation(
     }
 
     // RUNNING along current segment with real-time Acceleration & Deceleration physics!
-    // Obeys mountain 30%@10 / 30%@20 / 40%@40 limits, curve zones, active Event TSRs, & station approach braking!
+    // Obeys mountain 2.5%@10 / 12.5%@20 / 15%@30 / 30%@45 / 40%@60 limits, curve zones, active Event TSRs, & station approach braking!
     const segLimitInfo = getSegmentEffectiveSpeedLimit(
       prevState,
       currentSegId,
       train.segmentProgress
     );
     const trackSpeed = segLimitInfo.effectiveLimitKmh;
-    const singleTrackFactor = currentSeg.isDoubleTrack ? 1.0 : 0.90;
+    const singleTrackFactor =
+      !currentSeg.isDoubleTrack && segLimitInfo.restrictionKind === 'none' ? 0.90 : 1.0;
     let targetSpeedKmh =
       Math.min(metrics.maxSpeedKmh, trackSpeed) *
       singleTrackFactor *
@@ -7320,41 +7420,41 @@ export function tickSimulation(
     train.segmentProgress += progressDelta;
     train.totalKm += kmTraveled;
 
-    // Record speed-induced time loss relative to the 100 km/h GAPEKA cruising baseline for Delay Diagnostics
-    const idealLegMin = (kmTraveled / 100) * 60;
-    const actualLegMin = activeRunDtSec / 60;
-    if (actualLegMin > idealLegMin + 0.015) {
-      const lostMin = actualLegMin - idealLegMin;
-      if (segLimitInfo.restrictionKind === 'event_tsr') {
-        train.delayCauses = recordDelayCause(
-          train.delayCauses,
-          'tsr',
-          lostMin,
-          segLimitInfo.restrictionLabel
-            ? `TASPAT (${segLimitInfo.restrictionLabel})`
-            : DELAY_CAUSE_DEFAULT_LABELS.tsr,
-          currentSeg.name
-        );
-      } else if (!crewAdequate) {
-        train.delayCauses = recordDelayCause(
-          train.delayCauses,
-          'crew',
-          lostMin,
-          DELAY_CAUSE_DEFAULT_LABELS.crew,
-          'Kecepatan dibatasi -22%'
-        );
-      } else {
-        train.delayCauses = recordDelayCause(
-          train.delayCauses,
-          'speed_limit',
-          lostMin,
-          segLimitInfo.restrictionKind === 'curve' ||
-          segLimitInfo.restrictionKind === 'mountain' ||
-          currentSeg.grade === 'mountain'
-            ? 'Batas kecepatan pegunungan / tikungan'
-            : DELAY_CAUSE_DEFAULT_LABELS.speed_limit,
-          segLimitInfo.restrictionLabel ?? `${Math.round(trackSpeed)} km/j (${currentSeg.name})`
-        );
+    // Permanent track speed limits (mountain contours, curves, single-track) are ALREADY baked into GAPEKA
+    // and NEVER count as delay! Only genuine abnormal slowdowns (Event TSR / TASPAT Darurat or crew shortage)
+    // record a running delay cause relative to the segment's permanent scheduled speed.
+    if (segLimitInfo.restrictionKind === 'event_tsr' || !crewAdequate) {
+      const permSegSpeed = Math.min(
+        100,
+        getSegmentPermanentEffectiveSpeedKmh(
+          currentSeg,
+          prevState.stations[currentSeg.fromId],
+          prevState.stations[currentSeg.toId]
+        )
+      );
+      const scheduledLegMin = (kmTraveled / Math.max(10, permSegSpeed)) * 60;
+      const actualLegMin = activeRunDtSec / 60;
+      if (actualLegMin > scheduledLegMin + 0.015) {
+        const lostMin = actualLegMin - scheduledLegMin;
+        if (segLimitInfo.restrictionKind === 'event_tsr') {
+          train.delayCauses = recordDelayCause(
+            train.delayCauses,
+            'tsr',
+            lostMin,
+            segLimitInfo.restrictionLabel
+              ? `TASPAT (${segLimitInfo.restrictionLabel})`
+              : DELAY_CAUSE_DEFAULT_LABELS.tsr,
+            currentSeg.name
+          );
+        } else if (!crewAdequate) {
+          train.delayCauses = recordDelayCause(
+            train.delayCauses,
+            'crew',
+            lostMin,
+            DELAY_CAUSE_DEFAULT_LABELS.crew,
+            'Kecepatan dibatasi -22%'
+          );
+        }
       }
     }
 

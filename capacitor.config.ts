@@ -27,6 +27,10 @@ const config: CapacitorConfig = {
       backgroundColor: '#005a9c',
       overlaysWebView: false,
     },
+    LocalNotifications: {
+      smallIcon: 'ic_stat_sepur',
+      iconColor: '#005A9C',
+    },
   },
 };
 

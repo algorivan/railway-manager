@@ -26,6 +26,11 @@ import { StationSideDrawer } from './ui/StationSideDrawer';
 import { TimetableBoardPanel } from './ui/TimetableBoardPanel';
 import { TopBar } from './ui/TopBar';
 import { TrainSideDrawer } from './ui/TrainSideDrawer';
+import {
+  initAndroidNotifications,
+  syncScheduledPersuasiveNotifications,
+  type NotificationDeepLink,
+} from './utils/androidNotifications';
 import { initNativeShell } from './utils/nativePlatform';
 
 export function App() {
@@ -43,6 +48,7 @@ export function App() {
       const cur = useGameStore.getState().game;
       if (cur && cur.initialized) {
         void saveGameState(cur, true);
+        void syncScheduledPersuasiveNotifications(cur);
       }
     };
     const onVisibilityChange = () => {
@@ -51,6 +57,30 @@ export function App() {
     window.addEventListener('pagehide', flushSave);
     window.addEventListener('beforeunload', flushSave);
     document.addEventListener('visibilitychange', onVisibilityChange);
+
+    // Native Android Local Notifications (channels, permission, persuasive schedule & deep-link tap actions)
+    const cleanupAndroidNotif = initAndroidNotifications(
+      () => useGameStore.getState().game,
+      (link: NotificationDeepLink) => {
+        const st = useGameStore.getState();
+        if (!st.game || st.showMainMenu) return;
+        if (link.kind === 'panel') {
+          st.setActivePanel(link.panel);
+        } else if (link.kind === 'bank') {
+          st.openFinanceBankTab();
+        } else if (link.kind === 'train') {
+          st.setActivePanel(null);
+          st.setSelectedTrainId(link.trainId);
+          st.setFollowTrainId(link.trainId);
+        } else if (link.kind === 'fleet_train') {
+          st.openFleetTrainDetail(link.trainId);
+        } else if (link.kind === 'phone_chat') {
+          st.setActivePanel(null);
+          st.setPhoneApp('chat');
+          st.setDialogueMinimized(false);
+        }
+      }
+    );
 
     // Native Capacitor Android hardware back button & StatusBar/SplashScreen lifecycle
     const cleanupNative = initNativeShell(() => {
@@ -87,6 +117,7 @@ export function App() {
       window.removeEventListener('pagehide', flushSave);
       window.removeEventListener('beforeunload', flushSave);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      cleanupAndroidNotif();
       cleanupNative();
     };
   }, [hydrate]);

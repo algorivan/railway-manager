@@ -33,28 +33,34 @@ function makeBase() {
 }
 
 describe('Segment Speed Limits (Tikungan, Pegunungan, Event TASPAT) & Anti-Conflict Schedule Reconciliation', () => {
-  it('enforces mountain 30%@10km/h (curve) / 30%@20km/h / 40%@40km/h profile and sharp flat curve speed zones', () => {
+  it('enforces mountain 2.5%@10 / 12.5%@20 / 15%@30 / 30%@45 / 40%@60 km/h profile, bakes limits into GAPEKA (zero false delay), and sharp flat curve zones', () => {
     const g = makeBase();
     const mountainSeg = Object.values(g.segments).find((s) => s.grade === 'mountain');
     expect(mountainSeg).toBeDefined();
 
-    // Sample 100 evenly spaced points along the mountain segment and verify exact 30% / 30% / 40% distribution
+    // Sample 400 evenly spaced points along the mountain segment and verify exact 2.5% / 12.5% / 15% / 30% / 40% distribution
     let count10 = 0;
     let count20 = 0;
-    let count40 = 0;
-    for (let i = 0; i < 100; i++) {
-      const p = (i + 0.5) / 100;
+    let count30 = 0;
+    let count45 = 0;
+    let count60 = 0;
+    for (let i = 0; i < 400; i++) {
+      const p = (i + 0.5) / 400;
       const info = getSegmentEffectiveSpeedLimit(g, mountainSeg!.id, p);
       if (info.effectiveLimitKmh === 10) count10++;
       else if (info.effectiveLimitKmh === 20) count20++;
-      else if (info.effectiveLimitKmh === 40) count40++;
+      else if (info.effectiveLimitKmh === 30) count30++;
+      else if (info.effectiveLimitKmh === 45) count45++;
+      else if (info.effectiveLimitKmh === 60) count60++;
     }
-    expect(count10).toBe(30);
-    expect(count20).toBe(30);
-    expect(count40).toBe(40);
+    expect(count10).toBe(10); // 2.5%
+    expect(count20).toBe(50); // 12.5%
+    expect(count30).toBe(60); // 15%
+    expect(count45).toBe(120); // 30%
+    expect(count60).toBe(160); // 40%
 
-    const mEntry = getSegmentEffectiveSpeedLimit(g, mountainSeg!.id, 0.05);
-    expect(mEntry.effectiveLimitKmh).toBe(40);
+    const mEntry = getSegmentEffectiveSpeedLimit(g, mountainSeg!.id, 0.02);
+    expect(mEntry.effectiveLimitKmh).toBe(60);
     expect(mEntry.restrictionKind).toBe('mountain');
     const mCurve = getSegmentEffectiveSpeedLimit(g, mountainSeg!.id, 0.5);
     expect(mCurve.effectiveLimitKmh).toBe(10);

@@ -120,7 +120,23 @@ export function diagnoseTrainDelay(input: DiagnoseTrainDelayInput): TrainDelayDi
   } = input;
 
   const recordedDelayMin = Math.max(0, Math.round(train.delayMin ?? 0));
-  const varianceLateMin = isActiveOnTrip ? Math.max(0, Math.round(scheduleVarianceMin)) : 0;
+  const hasRecordedGenuineCauses = (train.delayCauses ?? []).some(
+    (rec) => rec.category !== 'speed_limit' && rec.minutes >= 0.4
+  );
+  const rawVarianceLateMin = isActiveOnTrip ? Math.max(0, Math.round(scheduleVarianceMin)) : 0;
+  // Standard 2-minute acceleration/braking tolerance when no abnormal incident or hold occurred
+  const hasAnyDisruption =
+    recordedDelayMin >= 1 ||
+    hasRecordedGenuineCauses ||
+    departedLateMin >= 1 ||
+    passedCrossingExtraMin > 0 ||
+    passedOvertakeExtraMin > 0 ||
+    !crewAdequate ||
+    activeSpeedLimitKind === 'event_tsr' ||
+    train.status === 'breakdown' ||
+    train.status === 'waiting_fuel' ||
+    train.status === 'waiting_signal';
+  const varianceLateMin = !hasAnyDisruption && rawVarianceLateMin <= 2 ? 0 : rawVarianceLateMin;
   const totalDelayMin = Math.max(recordedDelayMin, varianceLateMin);
 
   if (totalDelayMin < 1) {
@@ -135,10 +151,11 @@ export function diagnoseTrainDelay(input: DiagnoseTrainDelayInput): TrainDelayDi
     };
   }
 
-  // Start from recorded causes accumulated during tickSimulation
+  // Start from recorded genuine causes accumulated during tickSimulation
+  // (ignore legacy 'speed_limit' records since permanent track speed limits are baked into GAPEKA!)
   const causeMap = new Map<DelayCauseCategory, DelayCauseRecord>();
   for (const rec of train.delayCauses ?? []) {
-    if (rec.minutes <= 0.15) continue;
+    if (rec.category === 'speed_limit' || rec.minutes <= 0.15) continue;
     const prev = causeMap.get(rec.category);
     if (prev) {
       causeMap.set(rec.category, {
@@ -202,7 +219,7 @@ export function diagnoseTrainDelay(input: DiagnoseTrainDelayInput): TrainDelayDi
     addInferred(meta.category, sigMin, meta.label, train.signalBlockedByTrain, curStationCode);
   }
 
-  // Attribute unaccounted schedule variance to concrete physical/operational causes
+  // Attribute unaccounted schedule variance strictly to genuine operational disruptions (NEVER permanent track speed limits!)
   let residual = totalDelayMin - sumAccounted();
 
   if (residual >= 1 && departedLateMin >= 1) {
@@ -226,11 +243,13 @@ export function diagnoseTrainDelay(input: DiagnoseTrainDelayInput): TrainDelayDi
   if (residual >= 1 && route) {
     const hasRouteTsr =
       activeSpeedLimitKind === 'event_tsr' ||
-      (state.speedRestrictions ?? []).some((sr) =>
-        sr.segmentIds.some((segId) => route.segmentIds.includes(segId))
+      (state.speedRestrictions ?? []).some(
+        (sr) =>
+          sr.expiresAtSimSec > state.simTimeSec &&
+          sr.segmentIds.some((segId) => route.segmentIds.includes(segId))
       );
     if (hasRouteTsr) {
-      const use = Math.max(1, Math.round(residual * 0.6));
+      const use = Math.max(1, Math.round(residual * 0.7));
       addInferred(
         'tsr',
         use,
@@ -241,47 +260,37 @@ export function diagnoseTrainDelay(input: DiagnoseTrainDelayInput): TrainDelayDi
   }
 
   if (residual >= 1 && !crewAdequate) {
-    const use = Math.max(1, Math.round(residual * 0.55));
+    const use = Math.max(1, Math.round(residual * 0.6));
     addInferred('crew', use, DELAY_CAUSE_DEFAULT_LABELS.crew, 'Kecepatan dibatasi -22%');
     residual = totalDelayMin - sumAccounted();
   }
 
   if (residual >= 1) {
-    const hasMountainOrSingle = route
+    const isSlowLoco = locoMaxSpeedKmh < 100 && route
       ? route.segmentIds.some((sid) => {
           const seg = state.segments[sid];
-          return Boolean(seg && (seg.grade === 'mountain' || !seg.isDoubleTrack));
+          return Boolean(seg && seg.grade !== 'mountain' && seg.maxSpeedKmh > locoMaxSpeedKmh);
         })
       : false;
-    const isSlowLoco = locoMaxSpeedKmh < 88;
-    const detail =
-      (activeSpeedLimitKind === 'curve' || activeSpeedLimitKind === 'mountain') && activeSpeedLimitLabel
-        ? activeSpeedLimitLabel
-        : hasMountainOrSingle
-          ? 'Kontur pegunungan, tikungan 10–40 km/j, atau jalur tunggal'
-          : isSlowLoco
-            ? `Batas lokomotif ${locoMaxSpeedKmh} km/j`
-            : 'Akselerasi, pengereman & pembatasan petak lintas';
-    const label = hasMountainOrSingle
-      ? 'Batas kecepatan pegunungan / tikungan'
-      : isSlowLoco
-        ? `Kecepatan maksimum lokomotif (${locoMaxSpeedKmh} km/j)`
-        : DELAY_CAUSE_DEFAULT_LABELS.speed_limit;
+    const fallbackLabel = isSlowLoco
+      ? `Kecepatan maksimum lokomotif (${locoMaxSpeedKmh} km/j)`
+      : 'Antrean lintas & akumulasi perjalanan';
+    const fallbackDetail = isSlowLoco
+      ? 'Lokomotif lebih lambat dari kecepatan rancangan GAPEKA'
+      : 'Akumulasi antrean petak, pengereman stasiun, atau jeda operasional';
 
-    const existingSpd = causeMap.get('speed_limit');
-    if (existingSpd) {
-      causeMap.set('speed_limit', {
-        ...existingSpd,
-        minutes: existingSpd.minutes + residual,
-        label: existingSpd.label || label,
-        detail: existingSpd.detail ?? detail,
+    const existingHeadway = causeMap.get('headway');
+    if (existingHeadway) {
+      causeMap.set('headway', {
+        ...existingHeadway,
+        minutes: existingHeadway.minutes + residual,
       });
     } else {
-      causeMap.set('speed_limit', {
-        category: 'speed_limit',
+      causeMap.set('headway', {
+        category: 'headway',
         minutes: residual,
-        label,
-        detail,
+        label: fallbackLabel,
+        detail: fallbackDetail,
       });
     }
   }

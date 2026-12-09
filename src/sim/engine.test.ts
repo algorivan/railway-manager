@@ -482,8 +482,9 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     expect(draftChecks.allMet).toBe(false);
     expect(draftChecks.completedCount).toBe(0);
 
-    // Applying balanced GAPEKA preset satisfies all 3 certification targets
-    const optimal = getRecommendedGapekaPreset(route.totalDistanceKm, 'balanced');
+    // Applying balanced GAPEKA preset (incorporating route permanent speed limits) satisfies all 3 certification targets
+    const routeOneWayMin = estimateRouteOneWayMinutes(route, state.stations, undefined, state.segments);
+    const optimal = getRecommendedGapekaPreset(route.totalDistanceKm, 'balanced', routeOneWayMin);
     const tunedChecks = getGapekaTutorialChecks(state, route, optimal);
     expect(tunedChecks.allMet).toBe(true);
     expect(tunedChecks.completedCount).toBe(3);

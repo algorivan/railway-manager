@@ -150,7 +150,9 @@ describe('GAPEKA Yielding, 30m Depot Shunt, Minimum Dwells, Delay Diagnostics & 
     const plrDwell = getScheduledStationDwellInfo(g, savedNew, 'PLR', auditNew);
     expect(plrDwell.baseMin).toBeGreaterThanOrEqual(5);
     expect(plrDwell.crossingExtraMin).toBe(6);
-    expect(plrDwell.totalMin).toBe(plrDwell.baseMin + 6);
+    expect(plrDwell.totalMin).toBe(
+      plrDwell.baseMin + plrDwell.crossingExtraMin + plrDwell.overtakeExtraMin
+    );
     expect(plrDwell.reason).toContain('Silang');
   });
 
@@ -240,9 +242,30 @@ describe('GAPEKA Yielding, 30m Depot Shunt, Minimum Dwells, Delay Diagnostics & 
     expect(drawerHtml).toContain('Berangkat terlambat');
     expect(drawerHtml).toContain('Est.');
 
-    // Ticking a running train on a mountain segment records speed_limit delay causes
-    const afterTick = tickSimulation(g, 120, 1_700_000_120_000, false).state;
-    expect(afterTick.trainsets[tid].delayCauses?.length ?? 0).toBeGreaterThan(0);
+    // Permanent track speed limits are baked into GAPEKA and MUST NOT appear as a delay cause!
+    expect(tel.delayDiagnosis.causes.some((c) => c.category === 'speed_limit')).toBe(false);
+
+    // Ticking a healthy train obeying mountain speed limits MUST NOT record any 'speed_limit' delay cause!
+    const mountainSegIdx = route.segmentIds.findIndex((sid) => g.segments[sid]?.grade === 'mountain');
+    const onMountain = {
+      ...g,
+      simTimeSec: 7 * 3600 + 30 * 60,
+      trainsets: {
+        ...g.trainsets,
+        [tid]: {
+          ...g.trainsets[tid],
+          status: 'running' as const,
+          currentSegmentIndex: mountainSegIdx >= 0 ? mountainSegIdx : 0,
+          segmentProgress: 0.45,
+          delayMin: 0,
+          delayCauses: [],
+        },
+      },
+    };
+    const afterMountainTick = tickSimulation(onMountain, 120, 1_700_000_120_000, false).state;
+    expect(
+      (afterMountainTick.trainsets[tid].delayCauses ?? []).some((c) => c.category === 'speed_limit')
+    ).toBe(false);
   });
 
   it('renders single-line Fleet bar (hiding actions until expanded) and clickable Route Trainset count placeholder', () => {

@@ -10047,6 +10047,81 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   .daily-demand-days button { min-height: 44px; }
 }
 
+/* Android Notification Settings Card inside SaveSlotsPanel */
+.game-card.android-notif-card {
+  gap: 8px;
+}
+
+.android-notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.android-notif-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.android-notif-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.android-notif-head-actions .game-btn {
+  padding: 4px 9px;
+  font-size: 10.5px;
+}
+
+.android-notif-toggles {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.android-notif-toggles .game-btn {
+  flex: 1;
+  min-width: 140px;
+  justify-content: center;
+  padding: 6px 9px;
+  font-size: 10.5px;
+}
+
+.android-notif-cadence {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+.android-notif-cadence-btns {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.android-notif-cadence-btns .game-btn {
+  padding: 4px 8px;
+  font-size: 10px;
+}
+
+.android-notif-hint {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.android-notif-feedback {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--cobalt);
+}
+
 
 /* ============================================================================
    DETAIL KERETA: 3-ROW MAINTENANCE + KEBERSIHAN, ROUNDED-SQUARE POSITION,

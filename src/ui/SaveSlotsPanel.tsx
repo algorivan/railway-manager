@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
+  Bell,
+  BellOff,
   Cloud,
   CloudDownload,
   CloudUpload,
@@ -8,12 +10,25 @@ import {
   Home,
   Play,
   Save,
+  Send,
   Trash2,
   X,
 } from 'lucide-react';
 import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { SaveSlotId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import {
+  CADENCE_LABELS,
+  getNotificationPermissionStatus,
+  loadNotificationPreferences,
+  requestNotificationPermission,
+  saveNotificationPreferences,
+  sendTestAndroidNotification,
+  syncScheduledPersuasiveNotifications,
+  type NotificationPermissionState,
+  type NotificationPreferences,
+  type PersuasiveCadence,
+} from '../utils/androidNotifications';
 import { CloudAccountCard } from './CloudAccountCard';
 import { formatRupiahCompact } from './format';
 
@@ -47,10 +62,23 @@ export function SaveSlotsPanel() {
   const downloadSlotFromCloud = useGameStore((s) => s.downloadSlotFromCloud);
 
   const [confirmDelete, setConfirmDelete] = useState<SaveSlotId | null>(null);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
+    loadNotificationPreferences()
+  );
+  const [notifPerm, setNotifPerm] = useState<NotificationPermissionState>('prompt');
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     void refreshSaveSlots();
+    void getNotificationPermissionStatus().then(setNotifPerm);
   }, [refreshSaveSlots]);
+
+  const updateNotifPrefs = (patch: Partial<NotificationPreferences>) => {
+    const next: NotificationPreferences = { ...notifPrefs, ...patch };
+    setNotifPrefs(next);
+    saveNotificationPreferences(next);
+    void syncScheduledPersuasiveNotifications(game, next);
+  };
 
   if (!game) return null;
 
@@ -69,6 +97,117 @@ export function SaveSlotsPanel() {
 
         <div className="panel-body">
           <CloudAccountCard compact />
+
+          {/* Pengaturan Notifikasi Android (Event Penting & Ajakan Persuasif Terjadwal) */}
+          <div className="game-card android-notif-card">
+            <div className="android-notif-head">
+              <div className="android-notif-title">
+                {notifPrefs.enabled ? (
+                  <Bell size={14} color="var(--cobalt)" />
+                ) : (
+                  <BellOff size={14} color="var(--muted)" />
+                )}
+                <strong>Notifikasi Android</strong>
+                <span
+                  className="ops-chip mono"
+                  data-tone={notifPerm === 'granted' ? 'positive' : notifPerm === 'denied' ? 'negative' : 'neutral'}
+                >
+                  {notifPerm === 'granted'
+                    ? 'Aktif'
+                    : notifPerm === 'denied'
+                      ? 'Diblokir'
+                      : notifPerm === 'unsupported'
+                        ? 'Web'
+                        : 'Perlu Izin'}
+                </span>
+              </div>
+              <div className="android-notif-head-actions">
+                {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
+                  <button
+                    type="button"
+                    className="game-btn primary"
+                    onClick={async () => {
+                      const nextPerm = await requestNotificationPermission();
+                      setNotifPerm(nextPerm);
+                      if (nextPerm === 'granted') {
+                        await syncScheduledPersuasiveNotifications(game, notifPrefs);
+                        setNotifFeedback('Izin aktif & jadwal notifikasi tersinkron.');
+                      } else {
+                        setNotifFeedback('Izin belum diberikan. Cek Pengaturan Aplikasi Android.');
+                      }
+                    }}
+                  >
+                    Izinkan
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="game-btn"
+                  onClick={async () => {
+                    const res = await sendTestAndroidNotification(game);
+                    setNotifFeedback(res.detail);
+                    setNotifPerm(await getNotificationPermissionStatus());
+                  }}
+                >
+                  <Send size={11} /> Uji
+                </button>
+              </div>
+            </div>
+
+            <div className="android-notif-toggles">
+              <button
+                type="button"
+                className={`game-btn ${notifPrefs.enabled && notifPrefs.importantEvents ? 'primary' : ''}`}
+                aria-pressed={notifPrefs.enabled && notifPrefs.importantEvents}
+                onClick={() =>
+                  updateNotifPrefs({
+                    enabled: true,
+                    importantEvents: !(notifPrefs.enabled && notifPrefs.importantEvents),
+                  })
+                }
+              >
+                Event Penting (BLB · BBM · MoU)
+              </button>
+              <button
+                type="button"
+                className={`game-btn ${notifPrefs.enabled && notifPrefs.persuasiveReminders ? 'primary' : ''}`}
+                aria-pressed={notifPrefs.enabled && notifPrefs.persuasiveReminders}
+                onClick={() =>
+                  updateNotifPrefs({
+                    enabled: true,
+                    persuasiveReminders: !(notifPrefs.enabled && notifPrefs.persuasiveReminders),
+                  })
+                }
+              >
+                Ajakan Berkala
+              </button>
+            </div>
+
+            {notifPrefs.enabled && notifPrefs.persuasiveReminders && (
+              <div className="android-notif-cadence">
+                <div className="android-notif-cadence-btns" role="group" aria-label="Frekuensi pengingat">
+                  {(['gentle', 'balanced', 'active'] as PersuasiveCadence[]).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`game-btn mono ${notifPrefs.cadence === c ? 'primary' : ''}`}
+                      aria-pressed={notifPrefs.cadence === c}
+                      onClick={() => updateNotifPrefs({ cadence: c })}
+                    >
+                      {CADENCE_LABELS[c].label}
+                    </button>
+                  ))}
+                </div>
+                <span className="android-notif-hint mono">
+                  Jadwal {CADENCE_LABELS[notifPrefs.cadence].scheduleHint} · Hening {String(notifPrefs.quietHoursStart).padStart(2, '0')}:00–{String(notifPrefs.quietHoursEnd).padStart(2, '0')}:00
+                </span>
+              </div>
+            )}
+
+            {notifFeedback && (
+              <div className="android-notif-feedback">{notifFeedback}</div>
+            )}
+          </div>
 
           <div className="game-card highlight" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
