@@ -39,7 +39,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
     badgeText: 'SSR',
     logoPath: '/assets/dining/vendor-sosro.webp',
     partnershipFee: 220_000_000,
-    dailyLicenseFee: 2_200_000,
+    dailyLicenseFee: 12_000_000,
     reputationBoost: 0.4,
   },
   {
@@ -51,7 +51,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
     badgeText: 'HBK',
     logoPath: '/assets/dining/vendor-holland.webp',
     partnershipFee: 300_000_000,
-    dailyLicenseFee: 3_000_000,
+    dailyLicenseFee: 16_000_000,
     reputationBoost: 0.6,
   },
   {
@@ -63,7 +63,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
     badgeText: 'KKN',
     logoPath: '/assets/dining/vendor-kopi-kenangan.webp',
     partnershipFee: 350_000_000,
-    dailyLicenseFee: 3_500_000,
+    dailyLicenseFee: 19_000_000,
     reputationBoost: 0.8,
   },
   {
@@ -75,7 +75,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
     badgeText: 'BGM',
     logoPath: '/assets/dining/vendor-bakmi-gm.webp',
     partnershipFee: 400_000_000,
-    dailyLicenseFee: 4_000_000,
+    dailyLicenseFee: 22_000_000,
     reputationBoost: 0.9,
   },
   {
@@ -87,7 +87,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
     badgeText: 'HBN',
     logoPath: '/assets/dining/vendor-hokben.webp',
     partnershipFee: 450_000_000,
-    dailyLicenseFee: 4_500_000,
+    dailyLicenseFee: 25_000_000,
     reputationBoost: 1.0,
   },
   {
@@ -99,7 +99,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
     badgeText: 'SDH',
     logoPath: '/assets/dining/vendor-sederhana.webp',
     partnershipFee: 550_000_000,
-    dailyLicenseFee: 5_500_000,
+    dailyLicenseFee: 32_000_000,
     reputationBoost: 1.2,
   },
 ];
@@ -552,13 +552,19 @@ export interface LegDiningSalesResult {
 
 /**
  * Computes realistic F&B sales on a leg based on the trainset's selected dining menu,
- * passenger classes onboard, segment distance, and menu variety (Paket Komplit synergy).
+ * passenger classes onboard, segment share of total route distance (eliminating multi-segment 21x inflation!),
+ * and menu variety (Paket Komplit synergy).
+ * When `routeTotalDistanceKm` is provided, scales units proportionally to `segKm / routeTotalDistanceKm`
+ * and books `cycleMultiplier` (default 7 for Weekly Financial Cycle) so summing across all segments equals
+ * exactly 1x realistic trip F&B attach per physical run.
  */
 export function computeLegDiningSales(
   state: Pick<GameState, 'dining'>,
   train: Pick<Trainset, 'carriageSpecIds' | 'diningMenuItemIds'>,
   boarded: { economy: number; executive: number; luxury: number },
-  segmentDistanceKm: number
+  segmentDistanceKm: number,
+  routeTotalDistanceKm?: number,
+  cycleMultiplier = 1
 ): LegDiningSalesResult {
   const summary = computeTrainDiningSummary(state, train);
   if (!summary.hasDining || summary.items.length === 0) {
@@ -573,7 +579,13 @@ export function computeLegDiningSales(
     };
   }
 
-  const distFactor = Math.min(1.15, segmentDistanceKm / 85 + 0.35);
+  const effectiveTripKm =
+    routeTotalDistanceKm && routeTotalDistanceKm > 0 ? routeTotalDistanceKm : segmentDistanceKm;
+  const segShare =
+    routeTotalDistanceKm && routeTotalDistanceKm > 0
+      ? Math.min(1, Math.max(0.015, segmentDistanceKm / Math.max(10, routeTotalDistanceKm)))
+      : 1;
+  const distFactor = Math.min(1.45, effectiveTripKm / 200 + 0.35);
   const trioMult = summary.hasCompleteTrio ? 1.12 : 1.0;
 
   // Count how many items share each category to model mild cannibalization when stacking same category
@@ -597,7 +609,9 @@ export function computeLegDiningSales(
       boarded.executive * item.classAffinity.executive * 1.45 +
       boarded.luxury * item.classAffinity.luxury * 2.1;
 
-    const units = Math.round(weightedPax * item.baseAttachRate * distFactor * trioMult * splitFactor);
+    const rawUnits =
+      weightedPax * item.baseAttachRate * distFactor * trioMult * splitFactor * segShare * cycleMultiplier;
+    const units = Math.round(rawUnits);
     if (units <= 0) continue;
 
     const itemRev = units * item.sellPrice;

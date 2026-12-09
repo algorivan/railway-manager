@@ -10,6 +10,7 @@ export function TopBar() {
   const dialogueMinimized = useGameStore((s) => s.dialogueMinimized);
   const toggleMute = useGameStore((s) => s.toggleMute);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const openFinanceBankTab = useGameStore((s) => s.openFinanceBankTab);
   const setDialogueMinimized = useGameStore((s) => s.setDialogueMinimized);
   const setPhoneApp = useGameStore((s) => s.setPhoneApp);
 
@@ -41,9 +42,9 @@ export function TopBar() {
       <div className="topbar-kpi-strip" role="group" aria-label="Ringkasan Operasi">
         <button
           type="button"
-          className="topbar-kpi-cell"
-          onClick={() => setActivePanel('staff')}
-          title="Kas & Laporan Keuangan"
+          className={`topbar-kpi-cell ${game.cash < 0 ? 'is-alert' : ''}`}
+          onClick={() => (game.cash < 0 ? openFinanceBankTab() : setActivePanel('staff'))}
+          title={game.cash < 0 ? 'Kas Defisit · Buka Kredit Bank & Obligasi' : 'Kas & Laporan Keuangan'}
         >
           <Wallet size={13} color={game.cash < 0 ? 'var(--vermilion)' : 'var(--emerald)'} />
           <span
@@ -52,6 +53,22 @@ export function TopBar() {
           >
             {formatRupiahCompact(game.cash)}
           </span>
+          {game.cash < 0 && (
+            <span
+              className="mono"
+              style={{
+                fontSize: 8.5,
+                fontWeight: 900,
+                padding: '1px 4px',
+                borderRadius: 4,
+                background: 'var(--vermilion)',
+                color: '#fff',
+                letterSpacing: '0.03em',
+              }}
+            >
+              DEFISIT
+            </span>
+          )}
         </button>
 
         <span className="topbar-kpi-sep" aria-hidden="true" />

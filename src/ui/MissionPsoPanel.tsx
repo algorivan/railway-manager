@@ -9,6 +9,7 @@ import {
   Compass,
   FileText,
   Fuel,
+  Landmark,
   Lock,
   MapPin,
   Newspaper,
@@ -24,8 +25,14 @@ import {
   type MilestoneDefinition,
   type MissionCategory,
 } from '../sim/careerMissions';
-import { formatSimClock } from '../sim/engine';
+import {
+  ensureGovCoopState,
+  evaluateGovContractForUi,
+  formatSimClock,
+} from '../sim/engine';
+import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { PriceTag } from './PriceTag';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { PanelSideGuide } from './PanelSideGuide';
 
@@ -71,11 +78,16 @@ export function MissionPsoPanel({
   const focusMapForCorridorUnlock = useGameStore((s) => s.focusMapForCorridorUnlock);
   const claimMilestone = useGameStore((s) => s.claimMilestone);
   const acceptPsoContract = useGameStore((s) => s.acceptPsoContract);
+  const signGovCoopContract = useGameStore((s) => s.signGovCoopContract);
 
   const [tab, setTab] = useState<'career' | 'pso' | 'news'>(() =>
     game?.tutorialStep === 8 ? 'pso' : initialTab
   );
   const [careerView, setCareerView] = useState<'active' | 'done'>('active');
+  const [contractView, setContractView] = useState<'gov' | 'pso'>(() =>
+    game?.tutorialStep === 8 ? 'pso' : 'gov'
+  );
+  const [govSchemes, setGovSchemes] = useState<Record<string, GovContractSchemeId>>({});
 
   const evaluated = useMemo(() => {
     if (!game) return [];
@@ -151,8 +163,8 @@ export function MissionPsoPanel({
         {showPsoGuide && (
           <PanelSideGuide
             tag="KONTRAK PSO"
-            title="Modal Ekspansi +Rp 25 M"
-            instruction="Klik tombol Terima pada Kontrak Ekspansi (kotak merah) untuk mendapatkan modal +Rp 25 M."
+            title="Modal Ekspansi +Rp 10 M"
+            instruction="Klik tombol Terima pada Kontrak Ekspansi (kotak merah) untuk mendapatkan modal +Rp 10 M + subsidi per trip."
           />
         )}
       <div className="game-panel mission-panel-compact" onClick={(e) => e.stopPropagation()}>
@@ -195,7 +207,7 @@ export function MissionPsoPanel({
               setTab('pso');
             }}
           >
-            Kontrak PSO
+            Kerja Sama &amp; PSO
           </button>
           <button
             type="button"
@@ -491,7 +503,230 @@ export function MissionPsoPanel({
             </div>
           )}
 
-          {tab === 'pso' && (
+          {tab === 'pso' && (() => {
+            const govState = ensureGovCoopState(game);
+            const currentDay = Math.floor(game.simTimeSec / 86_400) + 1;
+            const govList = Object.values(govState.contracts)
+              .map((c) => {
+                const scheme = c.selectedScheme ?? govSchemes[c.id] ?? 'high_cofund_strict';
+                const ev = evaluateGovContractForUi(game, c.id, scheme)!;
+                return { c, scheme, ev };
+              })
+              .sort((a, b) => {
+                const rank = (x: typeof a) =>
+                  x.c.status === 'active'
+                    ? 0
+                    : x.ev.canSign
+                      ? 1
+                      : x.ev.geometry.isConnected && x.c.status !== 'completed'
+                        ? 2
+                        : x.c.status === 'completed'
+                          ? 4
+                          : 3;
+                return rank(a) - rank(b);
+              });
+            const activeGovCount = govList.filter((x) => x.c.status === 'active').length;
+            const doneGovCount = govList.filter((x) => x.c.status === 'completed').length;
+
+            return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="mission-view-switch">
+                <button
+                  type="button"
+                  className={`mission-filter-btn ${contractView === 'gov' ? 'active' : ''}`}
+                  onClick={() => {
+                    sfx.click();
+                    setContractView('gov');
+                  }}
+                >
+                  MoU Kementerian &amp; Pemda ({doneGovCount}/{govList.length}
+                  {activeGovCount > 0 ? ` · ${activeGovCount} aktif` : ''})
+                </button>
+                <button
+                  type="button"
+                  className={`mission-filter-btn ${contractView === 'pso' ? 'active' : ''} ${
+                    game.tutorialStep === 8 && contractView !== 'pso' ? 'tutorial-red-box' : ''
+                  }`}
+                  onClick={() => {
+                    sfx.click();
+                    setContractView('pso');
+                  }}
+                >
+                  Mandat PSO ({Object.values(game.psoContracts).filter((x) => x.completed).length}/
+                  {Object.keys(game.psoContracts).length})
+                </button>
+              </div>
+
+              {contractView === 'gov' && (
+                <>
+                  {currentDay < govState.breachCooldownUntilDay && (
+                    <div
+                      className="game-card mono"
+                      style={{
+                        borderColor: 'var(--vermilion)',
+                        background: '#fef2f2',
+                        color: 'var(--vermilion)',
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                      }}
+                    >
+                      Akses MoU Pemerintah dibekukan akibat wanprestasi s/d Hari {govState.breachCooldownUntilDay}
+                    </div>
+                  )}
+                  <div className="card-grid">
+                    {govList.map(({ c, scheme, ev }) => {
+                      const daysLeft =
+                        c.status === 'active' && c.contractEndDay !== undefined
+                          ? Math.max(0, c.contractEndDay - currentDay)
+                          : null;
+                      return (
+                        <div
+                          key={c.id}
+                          className={`game-card ${c.status === 'active' ? 'highlight' : ''}`}
+                          style={{
+                            gap: 7,
+                            borderColor:
+                              c.status === 'breached'
+                                ? 'var(--vermilion)'
+                                : c.status === 'completed'
+                                  ? 'var(--emerald)'
+                                  : undefined,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                              <span
+                                className="badge-tag mono"
+                                style={{
+                                  alignSelf: 'flex-start',
+                                  background: 'var(--cobalt-soft)',
+                                  color: 'var(--cobalt)',
+                                  fontWeight: 800,
+                                }}
+                              >
+                                {c.agencyBadge}
+                              </span>
+                              <strong style={{ fontSize: 12.5 }}>{c.title}</strong>
+                            </div>
+                            <span
+                              className="badge-tag mono"
+                              style={{
+                                background:
+                                  c.status === 'completed'
+                                    ? 'var(--emerald)'
+                                    : c.status === 'active'
+                                      ? 'var(--kai-orange)'
+                                      : c.status === 'breached'
+                                        ? 'var(--vermilion)'
+                                        : 'var(--emerald-soft)',
+                                color:
+                                  c.status === 'available' ? 'var(--emerald)' : '#fff',
+                              }}
+                            >
+                              {c.status === 'completed'
+                                ? 'TUNTAS'
+                                : c.status === 'active'
+                                  ? `SISA ${daysLeft} HR`
+                                  : c.status === 'breached'
+                                    ? 'WANPRESTASI'
+                                    : `CO-FUND ${ev.quote.coFundPct}%`}
+                            </span>
+                          </div>
+
+                          {c.status !== 'active' && c.status !== 'completed' && !ev.geometry.isAlreadyOpen && (
+                            <div style={{ display: 'flex', gap: 5 }}>
+                              {(['high_cofund_strict', 'flexible_ops'] as const).map((sid) => (
+                                <button
+                                  key={sid}
+                                  type="button"
+                                  className={`game-btn ${scheme === sid ? 'primary' : ''}`}
+                                  style={{ flex: 1, padding: '3px 6px', fontSize: 10 }}
+                                  onClick={() => {
+                                    sfx.click();
+                                    setGovSchemes((prev) => ({ ...prev, [c.id]: sid }));
+                                  }}
+                                >
+                                  {sid === 'high_cofund_strict' ? 'Modal Besar · SLA Ketat' : 'Fleksibel'}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                              <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                {c.fromId}↔{c.toId}
+                              </span>
+                              <PriceTag amount={ev.quote.playerPaidUnlockRp} tone="price" size="xs" />
+                            </div>
+                            <span className="mono" style={{ fontSize: 9.5, color: 'var(--emerald)', fontWeight: 700 }}>
+                              TAC -{ev.quote.tacDiscountPct}% · Upkeep -{ev.quote.upkeepSubsidyPct}% · +{ev.quote.demandBoostPct}% Pax
+                            </span>
+                          </div>
+
+                          <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <span>Singgah: <strong>{c.requiredStopStationIds.join(', ')}</strong></span>
+                            <span>Eko ≤{formatRupiahExact(ev.quote.maxEconomyFare)}</span>
+                            <span>≥{ev.quote.minTripsPerDay}×PP</span>
+                            <span>OTP ≥{ev.quote.minOtpPercent}%</span>
+                            <span>+{formatRupiahCompact(ev.quote.subsidyPerTrip)}/trip</span>
+                          </div>
+
+                          {c.status === 'active' ? (
+                            <div>
+                              <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                                <span>
+                                  {c.routeActivated ? 'Relasi Aktif' : `Aktifkan ≤ H${c.activationDeadlineDay}`}
+                                </span>
+                                <strong>
+                                  {c.completedTrips}/{c.targetTrips} trip · Bonus {formatRupiahCompact(c.completionBonus)}
+                                </strong>
+                              </div>
+                              <div className="meter-track" style={{ marginTop: 4 }}>
+                                <div
+                                  className="meter-fill"
+                                  style={{
+                                    width: `${Math.min(100, (c.completedTrips / Math.max(1, c.targetTrips)) * 100)}%`,
+                                    background: 'var(--emerald)',
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          ) : c.status === 'completed' ? (
+                            <div style={{ fontSize: 11.5, color: 'var(--emerald)', fontWeight: 800 }}>
+                              ✓ MoU Tuntas · Koridor Aktif Permanen
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className={`game-btn ${ev.canSign ? 'primary' : ''}`}
+                                style={{ flex: 1 }}
+                                disabled={!ev.canSign}
+                                onClick={() => signGovCoopContract(c.id, scheme)}
+                              >
+                                <Landmark size={13} />
+                                {ev.canSign
+                                  ? `Teken MoU (${formatRupiahCompact(ev.quote.playerPaidUnlockRp)})`
+                                  : ev.reason}
+                              </button>
+                              <button
+                                type="button"
+                                className="game-btn"
+                                onClick={() => focusMapForCorridorUnlock(c.fromId)}
+                              >
+                                <MapPin size={12} /> Peta
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {contractView === 'pso' && (
             <div className="card-grid">
               {Object.values(game.psoContracts).map((c) => {
                 const isHighlightTutorial =
@@ -623,7 +858,10 @@ export function MissionPsoPanel({
                 );
               })}
             </div>
-          )}
+              )}
+            </div>
+            );
+          })()}
 
           {tab === 'news' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>

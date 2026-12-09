@@ -118,7 +118,7 @@ describe('R&D Tech Tree (Gen 1-3), Career Expansions, Jabodetabek Ring Lock & 4 
     const track = getDoubleTrackUpgradeCost(upgraded, single);
     const workshop = getDepotWorkshopUpgradeCost(upgraded);
     expect(platform).toBe(Math.round(getStationPlatformUpgradeCost(station)! * 0.85));
-    expect(track).toBe(Math.round(single.doubleTrackCost * 0.85));
+    expect(track).toBe(Math.round(getDoubleTrackUpgradeCost(game, single) * 0.85));
     expect(workshop).toBe(Math.round(getDepotWorkshopUpgradeCost(game) * 0.85));
     expect(getCorridorBundleForSegment(upgraded, locked.id)?.totalUnlockCost).toBe(
       Math.round(getCorridorBundleForSegment(game, locked.id)!.totalUnlockCost * 0.9)

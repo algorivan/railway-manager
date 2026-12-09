@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/saves/{slotId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create, update, delete: if request.auth != null
+        && request.auth.uid == userId
+        && slotId in ['slot_1', 'slot_2', 'slot_3', 'slot_4'];
+    }
+  }
+}

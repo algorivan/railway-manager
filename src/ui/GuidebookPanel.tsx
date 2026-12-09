@@ -19,7 +19,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         heading: '1. Pemeriksaan Habis Dinas (Harian)',
         points: [
           'Wajib setiap selesai perjalanan atau maksimal setiap 800 km.',
-          'Otomatis dilakukan saat turnaround di stasiun akhir jika jeda ≥20 menit sim (≥15 menit saat tutorial) dan kas ≥Rp 4 juta.',
+          'Otomatis dilakukan saat turnaround di stasiun akhir jika jeda ≥20 menit sim (≥15 menit saat tutorial) dan kas ≥Rp 18 juta.',
           'Melewati 800 km tanpa pemeriksaan memicu status Jatuh Tempo hingga Overdue.',
         ],
       },
@@ -29,7 +29,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
           'Mengikuti siklus 12 langkah KAI: P1 → P1 → P3 → P1 → P1 → P6 → P1 → P1 → P3 → P1 → P1 → P12.',
           'Dihitung mana yang tercapai lebih dulu: 30 hari kalender atau batas jarak seri lokomotif (CC 201 & BB 304: 15.000 km; CC 203: 17.500 km; CC 206: 20.000 km).',
           'Petak pegunungan (mountain) menghitung akumulasi jarak Maintenance 1,25× lebih cepat.',
-          'Durasi & biaya di Bengkel Depo: P1 (3j · Rp 45 jt), P3 (6j · Rp 110 jt), P6 (12j · Rp 220 jt), P12 (24j · Rp 420 jt).',
+          'Durasi & biaya di Bengkel Depo: P1 (3j · Rp 75 jt), P3 (6j · Rp 175 jt), P6 (12j · Rp 340 jt), P12 (24j · Rp 620 jt).',
         ],
       },
       {
@@ -157,10 +157,48 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         ],
       },
       {
-        heading: 'Sarana / Prasarana / Career Expansion',
+        heading: 'Sarana · Prasarana · Career Expansion',
         points: [
           'Sarana mengembangkan lokomotif dan gerbong. Prasarana mengembangkan stasiun, lintas, Depo, terminal, dan kelistrikan.',
           'Buka Career Expansion untuk melihat urutan prasyarat, RP dan kas yang diperlukan, lalu klik Riset Berikutnya.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'economy',
+    tabLabel: 'Ekonomi & Kredit',
+    title: 'Ekonomi Balanced Tycoon, Kredit Bank & MoU Pemerintah',
+    items: [
+      {
+        heading: '1. Siklus Buku Mingguan (7 Hari Operasi) & KPI Eksekutif',
+        points: [
+          'Setiap 1 hari kalender GAPEKA membukukan 7 hari operasi komersial seragam untuk tiket, restorasi F&B, pasokan solar, TAC, gaji kru, dan upkeep prasarana.',
+          'BOPO (OPEX ÷ Pendapatan × 100%): target sehat <60% (hijau), waspada 60–80% (kuning), kritis >80% (merah).',
+          'BELF (Break-Even Load Factor): persentase keterisian kursi minimum agar relasi impas. RASK & CASK mengukur pendapatan vs biaya per Kursi-Km.',
+        ],
+      },
+      {
+        heading: '2. Yield Generasi Gerbong (Gen 1 → Gen 2 → Gen 3)',
+        points: [
+          'K3 106 (Gen 1) berkapasitas besar untuk lokal/PSO; K3 80 Premium (+62% yield) & K3 New Gen 72 (+98% yield) jauh lebih menguntungkan pada lintas antarkota.',
+          'K1 Gen 2 (+18% yield), K1 Gen 3 (+38% yield), dan Suite LX 22 (+36% yield) memaksimalkan laba pada hub besar. Tarif di atas batas wajar (>1,35×) menurunkan permintaan tajam & menggerus reputasi.',
+        ],
+      },
+      {
+        heading: '3. Upkeep Prasarana, Overdraft & Kredit Bank KAI',
+        points: [
+          'Setiap stasiun terbuka, Depo, Balai Yasa, dan jalur ganda/LAA membebankan biaya tetap harian (Upkeep Prasarana) sehingga ekspansi peta harus diimbangi pendapatan.',
+          'Kas negatif (< Rp 0) memicu bunga overdraft 1,5%/hari & penalti reputasi -1,5/hari. Manfaatkan KMK, KIA, atau Obligasi Prasarana di Tab Keuangan → Kredit (pelunasan dini menghapus seluruh bunga sisa tenor).',
+          'Jika defisit bertahan < -Rp 15 M selama 3 hari berturut-turut, Restrukturisasi KemenBUMN otomatis cair agar operasi tetap berlanjut.',
+        ],
+      },
+      {
+        heading: '4. Kontrak Kerja Sama Kementerian & Pemda (MoU Koridor)',
+        points: [
+          'Tersedia 12 kontrak MoU lintas Jawa (Kemenhub DJKA, Kemenparekraf, KemenBUMN, Pemprov & Pemda) yang menanggung 30–70% biaya pembukaan koridor terkunci.',
+          'Pilih Skema Modal Besar (co-funding 50–70%, diskon TAC/upkeep & demand boost tinggi, SLA ketat) atau Skema Fleksibel (tarif & tenggat lebih longgar, clawback ringan).',
+          'Kegagalan mengaktifkan relasi (termasuk stasiun wajib singgah) atau memenuhi kuota trip sebelum tenggat memicu denda clawback & pembekuan MoU baru selama 7 hari.',
         ],
       },
     ],

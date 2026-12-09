@@ -407,9 +407,9 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     sceneId: 'Act5_01_Inspeksi_Peta',
     objective: '7/10 · Ketuk Kereta di Peta',
     guidedChecklist:
-      '7/10 · Inspeksi Peta: Ketuk ikon kereta bergerak di peta (Detail Kereta) · +Rp 10 M & +4 Rep',
+      '7/10 · Inspeksi Peta: Ketuk ikon kereta bergerak di peta (Detail Kereta) · +Rp 3 M & +4 Rep',
     primaryCtaLabel: 'Buka Detail KA',
-    consequence: 'Inspeksi KA menyelesaikan tahap ini. Kas +Rp 10 miliar dan reputasi +4.',
+    consequence: 'Inspeksi KA menyelesaikan tahap ini. Kas +Rp 3 miliar dan reputasi +4.',
     minimizeOnPrimary: true,
     agreeReply: {
       id: 's7_agree',
@@ -428,15 +428,15 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
   8: {
     step: 8,
     sceneId: 'Act6_01_Kontrak_PSO',
-    objective: '8/10 · Terima Kontrak (+Rp 25 M)',
+    objective: '8/10 · Terima Kontrak (+Rp 10 M)',
     guidedChecklist:
-      '8/10 · Kontrak PSO: Misi / Kontrak PSO / Terima Kontrak Ekspansi (+Rp 25 miliar)',
+      '8/10 · Kontrak PSO: Misi / Kontrak PSO / Terima Kontrak Ekspansi (+Rp 10 miliar)',
     primaryCtaLabel: 'Buka Misi / Kontrak PSO',
-    consequence: 'Kontrak ekspansi memberi Rp 25 miliar di muka dengan syarat tarif, OTP, dan rangkaian.',
+    consequence: 'Kontrak ekspansi memberi Rp 10 miliar di muka + subsidi per trip dengan syarat tarif, OTP, dan rangkaian.',
     openPanel: 'missions',
     agreeReply: {
       id: 's8_agree',
-      text: 'Siap! Buka menu Misi dan terima Kontrak Ekspansi +Rp 25 M.',
+      text: 'Siap! Buka menu Misi dan terima Kontrak Ekspansi +Rp 10 M.',
       hint: 'Setuju · Buka Misi',
       kind: 'main',
     },

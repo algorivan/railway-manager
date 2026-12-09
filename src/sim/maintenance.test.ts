@@ -306,6 +306,6 @@ describe('Real-World 3-Tier KAI Maintenance System (Habis Dinas, P1-P12, PA Bala
     const migrated = ensureTrainMaintenanceState(legacyTrain, g.simTimeSec);
     const migEval = evaluateTrainMaintenance({ ...legacyTrain, maintenance: migrated }, g.simTimeSec);
     expect(migEval.overallUrgency).toBe('ok');
-    expect(DAILY_CHECK_COST_RP).toBe(4_000_000);
+    expect(DAILY_CHECK_COST_RP).toBe(18_000_000);
   });
 });

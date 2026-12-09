@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
   Circle,
   Compass,
+  Landmark,
   Lock,
   LockOpen,
   MapPin,
@@ -14,12 +16,16 @@ import {
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
+  evaluateGovContractForUi,
   evaluateSegmentUnlock,
+  findGovContractForSegment,
   getDoubleTrackUpgradeCost,
   getCorridorBundleForSegment,
   getSegmentEffectiveSpeedLimit,
 } from '../sim/engine';
+import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { PriceTag } from './PriceTag';
 import { formatRupiahCompact } from './format';
 
 export function CorridorUnlockDrawer() {
@@ -27,11 +33,13 @@ export function CorridorUnlockDrawer() {
   const selectedSegmentId = useGameStore((s) => s.selectedSegmentId);
   const setSelectedSegmentId = useGameStore((s) => s.setSelectedSegmentId);
   const unlockSegment = useGameStore((s) => s.unlockSegment);
+  const signGovCoopContract = useGameStore((s) => s.signGovCoopContract);
   const upgradeSegmentDoubleTrack = useGameStore((s) => s.upgradeSegmentDoubleTrack);
   const openRouteBuilderFromStation = useGameStore((s) => s.openRouteBuilderFromStation);
   const openCorridorsPanel = useGameStore((s) => s.openCorridorsPanel);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openRoutePanelTab = useGameStore((s) => s.openRoutePanelTab);
+  const [govScheme, setGovScheme] = useState<GovContractSchemeId>('high_cofund_strict');
 
   if (!game || !selectedSegmentId) return null;
 
@@ -55,6 +63,10 @@ export function CorridorUnlockDrawer() {
   const bundleSegments = corridor.segmentIds
     .map((sid) => game.segments[sid])
     .filter((seg): seg is NonNullable<typeof seg> => Boolean(seg));
+  const matchedGov = !corridor.unlocked
+    ? findGovContractForSegment(game, corridor.id, corridor.segmentIds)
+    : null;
+  const govEval = matchedGov ? evaluateGovContractForUi(game, matchedGov.id, govScheme) : null;
   const hasMountainGrade = bundleSegments.some((seg) => seg.grade === 'mountain');
   const maxSpeed = bundleSegments.reduce((mx, seg) => Math.max(mx, seg.maxSpeedKmh), 60);
   const minEffectiveSpeed = bundleSegments.reduce(
@@ -298,6 +310,77 @@ export function CorridorUnlockDrawer() {
               )}
             </div>
           </div>
+
+          {/* Ministry & Regional Government Co-Funding MoU Offer (if available for this corridor) */}
+          {govEval && govEval.contract.status !== 'completed' && govEval.contract.status !== 'active' && (
+            <div
+              className="game-card highlight"
+              style={{
+                padding: '9px 10px',
+                gap: 7,
+                borderColor: 'var(--cobalt)',
+                background: 'var(--cobalt-soft)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 800, color: 'var(--cobalt)' }}>
+                  <Landmark size={13} />
+                  MoU {govEval.contract.agencyBadge}
+                </span>
+                <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
+                  CO-FUND {govEval.quote.coFundPct}%
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', gap: 5 }}>
+                {(['high_cofund_strict', 'flexible_ops'] as const).map((sid) => (
+                  <button
+                    key={sid}
+                    type="button"
+                    className={`game-btn ${govScheme === sid ? 'primary' : ''}`}
+                    style={{ flex: 1, padding: '4px 6px', fontSize: 10 }}
+                    onClick={() => {
+                      sfx.click();
+                      setGovScheme(sid);
+                    }}
+                  >
+                    {sid === 'high_cofund_strict' ? 'Modal Besar · SLA Ketat' : 'Fleksibel'}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className="mono" style={{ fontSize: 10, color: 'var(--muted)', textDecoration: 'line-through' }}>
+                    {formatRupiahCompact(govEval.quote.fullCorridorCostRp)}
+                  </span>
+                  <PriceTag amount={govEval.quote.playerPaidUnlockRp} tone="profit" size="xs" />
+                </div>
+                <span className="mono" style={{ fontSize: 9.5, color: 'var(--ink)', fontWeight: 700 }}>
+                  TAC -{govEval.quote.tacDiscountPct}% · Upkeep -{govEval.quote.upkeepSubsidyPct}% · +{govEval.quote.demandBoostPct}% Pax
+                </span>
+              </div>
+
+              <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span>{govEval.quote.targetTrips} trip · {govEval.quote.contractDurationDays} hr</span>
+                <span>OTP ≥{govEval.quote.minOtpPercent}%</span>
+                <span>Eko ≤{formatRupiahCompact(govEval.quote.maxEconomyFare)}</span>
+                <span style={{ color: 'var(--vermilion)' }}>Clawback {govEval.quote.clawbackPct}%</span>
+              </div>
+
+              <button
+                type="button"
+                className={`game-btn ${govEval.canSign ? 'primary' : ''}`}
+                disabled={!govEval.canSign}
+                onClick={() => signGovCoopContract(govEval.contract.id, govScheme)}
+              >
+                <Landmark size={13} />
+                {govEval.canSign
+                  ? `Teken MoU & Buka (${formatRupiahCompact(govEval.quote.playerPaidUnlockRp)})`
+                  : govEval.reason}
+              </button>
+            </div>
+          )}
 
           <div className="cud-actions">
             <button

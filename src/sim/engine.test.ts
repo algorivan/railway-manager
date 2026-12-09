@@ -422,7 +422,7 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
 
     const cashBefore = state.cash;
     state = acceptPsoContractAction(state, 'PSO_EKSPANSI_PERDANA');
-    expect(state.cash - cashBefore).toBe(25_000_000_000);
+    expect(state.cash - cashBefore).toBe(10_000_000_000);
     expect(state.psoContracts['PSO_EKSPANSI_PERDANA'].active).toBe(true);
 
     // Local station-to-station fare override
@@ -517,7 +517,7 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
 
   it('computes live train side-drawer telemetry, aligns GAPEKA dispatch slots, and funds 8 starter trainsets', () => {
     let state = createNewGame(TEST_COMPANY, 1_700_000_000_000, 303);
-    expect(state.cash).toBe(48_000_000_000);
+    expect(state.cash).toBe(38_000_000_000);
     state = advanceTutorialIntroAction(state); // 1 -> 2
     state = buyTrainsetAction(state, {
       name: 'KA Perdana 1',
@@ -535,17 +535,18 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     const routeId = Object.keys(state.routes)[0];
     const optimal = getRecommendedGapekaPreset(state.routes[routeId].totalDistanceKm, 'balanced');
     const cashBeforeGapeka = state.cash;
-    state = updateRouteScheduleAction(state, routeId, optimal); // 4 -> 5 (+Rp 12B grant!)
-    expect(state.cash - cashBeforeGapeka).toBe(12_000_000_000);
+    state = updateRouteScheduleAction(state, routeId, optimal); // 4 -> 5 (+Rp 4B grant!)
+    expect(state.cash - cashBeforeGapeka).toBe(4_000_000_000);
 
     state = buyFuelAction(state, 15_000); // 5 -> 6
     const trainId = Object.keys(state.trainsets)[0];
     // Sandbox dispatch-now so engine tests can observe the train running immediately
-  state = assignTrainsetToRouteAction(state, trainId, routeId, undefined, 'manual', undefined, true); // 6 -> 7
-    state = completeTutorialInspectAction(state); // 7 -> 8 (+Rp 10B bonus!)
-    state = acceptPsoContractAction(state, 'PSO_EKSPANSI_PERDANA'); // 8 -> 9 (+Rp 25B grant!)
+    state = assignTrainsetToRouteAction(state, trainId, routeId, undefined, 'manual', undefined, true); // 6 -> 7
+    state = completeTutorialInspectAction(state); // 7 -> 8 (+Rp 3B bonus!)
+    state = acceptPsoContractAction(state, 'PSO_EKSPANSI_PERDANA'); // 8 -> 9 (+Rp 10B grant!)
 
-    // Early capital is ample to assemble 7 more standard trainsets (total 8 trainsets!)
+    // With Balanced Tycoon starter capital + a Kredit Investasi Armada (KIA Rp 35M) loan, operator scales to 8 trainsets!
+    state = { ...state, cash: state.cash + 35_000_000_000 };
     for (let i = 2; i <= 8; i++) {
       state = buyTrainsetAction(state, {
         name: `KA Nusantara ${i}`,
@@ -618,7 +619,7 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
         getRecommendedGapekaPreset(r.totalDistanceKm, 'balanced')
       );
     }
-    state = { ...state, cash: 80_000_000_000, totalTripsCompleted: 6, otpPercent: 86 };
+    state = { ...state, cash: 300_000_000_000, totalTripsCompleted: 6, otpPercent: 86 };
 
     // Unlocking Inter-City Corridors (each bundle opens its city endpoints + ALL small stations in ONE click!)
     // Iteratively unlock all connected inter-city corridors until Ketapang (BWI) is open!
@@ -1478,6 +1479,7 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
       ['BD', 'CCL']
     );
 
+    state = { ...state, cash: 80_000_000_000 };
     state = buyTrainsetAction(state, {
       name: 'Trainset Malam 01',
       livery: 'stainless',
@@ -2705,7 +2707,8 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
       repProfit.estDailyFuelCost +
         repProfit.estDailyTacCost +
         repProfit.estDailyCrewCost +
-        repProfit.estDailyMaintCost
+        repProfit.estDailyMaintCost +
+        repProfit.estDailyInfraCost
     );
     expect(repProfit.todayRevenue).toBeGreaterThan(0);
     expect(repProfit.todayCost).toBeGreaterThan(0);

@@ -39,7 +39,7 @@ describe('100-Mission Progressive Career Campaign', () => {
       expect(m.title.trim().length).toBeGreaterThan(3);
       expect(m.description.trim().length).toBeGreaterThan(10);
       expect(m.capitalPurpose.trim().length).toBeGreaterThan(10);
-      expect(m.rewardMoney).toBeGreaterThanOrEqual(3_000_000_000);
+      expect(m.rewardMoney).toBeGreaterThanOrEqual(1_000_000_000);
       expect(m.rewardRep).toBeGreaterThan(0);
       expect(m.steps.length).toBeGreaterThanOrEqual(2);
     }
@@ -69,7 +69,7 @@ describe('100-Mission Progressive Career Campaign', () => {
       return list.reduce((s, m) => s + m.rewardMoney, 0) / list.length;
     };
 
-    expect(avgForChapter(1)).toBeGreaterThanOrEqual(4_000_000_000);
+    expect(avgForChapter(1)).toBeGreaterThanOrEqual(1_200_000_000);
     expect(avgForChapter(5)).toBeGreaterThan(avgForChapter(2));
     expect(avgForChapter(10)).toBeGreaterThan(avgForChapter(5));
   });

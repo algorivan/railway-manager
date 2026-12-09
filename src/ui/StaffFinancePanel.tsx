@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
+  Building2,
   ChevronDown,
   ChevronUp,
+  Landmark,
   Map,
   RotateCcw,
   Search,
@@ -18,16 +21,22 @@ import { sfx } from '../audio/sfx';
 import { getDailyStaffPayroll, getRequiredStaff } from '../sim/economy';
 import { getFinancialPolicy, getFinancialPolicyTrustMultiplier } from '../sim/opsSystems';
 import {
+  LOAN_PRODUCTS,
   buildFinancialPerformanceSeries,
   computeNetworkFinancialAnalysis,
+  ensureBankingState,
+  getEarlyRepaymentCost,
   getRouteFinanceDay,
+  quoteLoanProduct,
   type FinanceTimelineRange,
   type FinancialChartPoint,
   type RouteFinancialReport,
 } from '../sim/engine';
-import type { Route } from '../sim/types';
+import type { LoanProductId, Route } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { DiningVendorHub } from './DiningRestorasiPanel';
+import { InfoGuideButton } from './GuidebookPanel';
+import { PriceTag } from './PriceTag';
 import { formatRupiahCompact } from './format';
 
 type ChartMetricMode = 'pnl' | 'cash' | 'margin';
@@ -460,13 +469,16 @@ export function StaffFinancePanel() {
   const setSalaryAndTraining = useGameStore((s) => s.setSalaryAndTraining);
   const updateFinancialPolicy = useGameStore((s) => s.updateFinancialPolicy);
   const payAccidentCompensation = useGameStore((s) => s.payAccidentCompensation);
+  const takeLoan = useGameStore((s) => s.takeLoan);
+  const repayLoanEarly = useGameStore((s) => s.repayLoanEarly);
   const resetGame = useGameStore((s) => s.resetGame);
   const staffInitialTab = useGameStore((s) => s.staffInitialTab);
   const clearStaffInitialState = useGameStore((s) => s.clearStaffInitialState);
 
-  const [tab, setTab] = useState<'finance' | 'policy' | 'staff' | 'dining'>(
+  const [tab, setTab] = useState<'finance' | 'bank' | 'policy' | 'staff' | 'dining'>(
     () => staffInitialTab ?? 'finance'
   );
+  const [selectedLoanAmt, setSelectedLoanAmt] = useState<Partial<Record<LoanProductId, number>>>({});
 
   useEffect(() => {
     if (staffInitialTab) {
@@ -500,7 +512,10 @@ export function StaffFinancePanel() {
   const netFuelPct = Math.round((analysis.estDailyFuelCost / totalCostDenom) * 100);
   const netTacPct = Math.round((analysis.estDailyTacCost / totalCostDenom) * 100);
   const netCrewPct = Math.round((analysis.estDailyCrewCost / totalCostDenom) * 100);
-  const netMaintPct = Math.max(0, 100 - netFuelPct - netTacPct - netCrewPct);
+  const netInfraPct = Math.round((analysis.estDailyInfraUpkeepCost / totalCostDenom) * 100);
+  const netMaintPct = Math.max(0, 100 - netFuelPct - netTacPct - netCrewPct - netInfraPct);
+  const bankingState = ensureBankingState(game);
+  const credit = analysis.creditProfile;
 
   const q = search.trim().toLowerCase();
   const filteredRoutes = analysis.routes
@@ -539,7 +554,8 @@ export function StaffFinancePanel() {
         <div className="panel-header">
           <div className="panel-title">
             <Wallet size={16} />
-            <span>Keuangan & SDM</span>
+            <span>Keuangan &amp; SDM</span>
+            <InfoGuideButton topic="economy" title="Panduan BOPO, BELF, Kredit Bank & Upkeep" />
           </div>
           <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
             <X size={15} />
@@ -560,6 +576,17 @@ export function StaffFinancePanel() {
           </button>
           <button
             type="button"
+            className={`tab-btn ${tab === 'bank' ? 'active' : ''}`}
+            onClick={() => {
+              sfx.click();
+              setTab('bank');
+            }}
+          >
+            <Landmark size={13} />
+            Kredit{bankingState.loans.length > 0 ? ` (${bankingState.loans.length})` : ''}
+          </button>
+          <button
+            type="button"
             className={`tab-btn ${tab === 'policy' ? 'active' : ''}`}
             onClick={() => {
               sfx.click();
@@ -567,7 +594,7 @@ export function StaffFinancePanel() {
             }}
           >
             <Wallet size={13} />
-            Kebijakan Keuangan
+            Kebijakan
           </button>
           <button
             type="button"
@@ -596,22 +623,22 @@ export function StaffFinancePanel() {
         <div className="panel-body">
           {tab === 'finance' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {/* Executive 4-KPI Bar */}
+              {/* Executive 8-KPI Strip (Row 1: P&L + BOPO | Row 2: BELF + RASK·CASK + Upkeep + Kredit) */}
               <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
                 <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">REV/HR</span>
+                  <span className="gapeka-kpi-label">REV · PEKAN</span>
                   <strong className="mono" style={{ fontSize: 12, color: 'var(--emerald)' }}>
                     {formatRupiahCompact(analysis.estDailyRevenue)}
                   </strong>
                 </div>
                 <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">COST/HR</span>
+                  <span className="gapeka-kpi-label">COST · PEKAN</span>
                   <strong className="mono" style={{ fontSize: 12, color: 'var(--vermilion)' }}>
                     {formatRupiahCompact(analysis.estDailyCost)}
                   </strong>
                 </div>
                 <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">NET/HR</span>
+                  <span className="gapeka-kpi-label">NET · PEKAN</span>
                   <strong
                     className="mono"
                     style={{
@@ -623,23 +650,71 @@ export function StaffFinancePanel() {
                   </strong>
                 </div>
                 <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">MARGIN</span>
+                  <span className="gapeka-kpi-label">BOPO</span>
                   <strong
                     className="mono"
                     style={{
                       fontSize: 12,
                       color:
-                        analysis.estDailyMarginPct >= 15
+                        analysis.networkBopoPct <= 60
                           ? 'var(--emerald)'
-                          : analysis.estDailyMarginPct < 0
-                            ? 'var(--vermilion)'
-                            : 'var(--amber)',
+                          : analysis.networkBopoPct <= 80
+                            ? 'var(--amber)'
+                            : 'var(--vermilion)',
                     }}
                   >
-                    {analysis.estDailyMarginPct >= 0 ? '+' : ''}
-                    {analysis.estDailyMarginPct}%
+                    {analysis.networkBopoPct}%
                   </strong>
                 </div>
+              </div>
+
+              <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                <div className="gapeka-kpi-cell">
+                  <span className="gapeka-kpi-label">BELF</span>
+                  <strong className="mono" style={{ fontSize: 11.5, color: 'var(--cobalt)' }}>
+                    {analysis.networkBelfPct}%
+                  </strong>
+                </div>
+                <div className="gapeka-kpi-cell">
+                  <span className="gapeka-kpi-label">RASK · CASK</span>
+                  <strong className="mono" style={{ fontSize: 10.5, color: 'var(--ink)' }}>
+                    {analysis.networkRaskRp} · {analysis.networkCaskRp}
+                  </strong>
+                </div>
+                <div className="gapeka-kpi-cell">
+                  <span className="gapeka-kpi-label">UPKEEP</span>
+                  <strong className="mono" style={{ fontSize: 11, color: '#7c3aed' }}>
+                    {formatRupiahCompact(analysis.estDailyInfraUpkeepCost)}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  className="gapeka-kpi-cell"
+                  onClick={() => {
+                    sfx.click();
+                    setTab('bank');
+                  }}
+                  style={{
+                    cursor: 'pointer',
+                    border: credit.isInOverdraft ? '1px solid var(--vermilion)' : undefined,
+                    background: credit.isInOverdraft ? '#fef2f2' : undefined,
+                    textAlign: 'left',
+                  }}
+                >
+                  <span className="gapeka-kpi-label">KREDIT · {credit.rating}</span>
+                  <strong
+                    className="mono"
+                    style={{
+                      fontSize: 11,
+                      color:
+                        credit.isInOverdraft || credit.totalDebt > 0
+                          ? 'var(--kai-orange)'
+                          : 'var(--emerald)',
+                    }}
+                  >
+                    {credit.totalDebt > 0 ? formatRupiahCompact(credit.totalDebt) : 'BEBAS'}
+                  </strong>
+                </button>
               </div>
 
               {/* Consulting-Style Timeline Performance Chart */}
@@ -652,7 +727,7 @@ export function StaffFinancePanel() {
                 deltaVsPrevPct={series.deltaVsPrevPct}
               />
 
-              {/* Compact Cost Mix Bar */}
+              {/* Compact 5-Segment Cost Mix Bar (BBM, TAC, KRU, SERVIS, INFRA) */}
               <div className="game-card" style={{ padding: '7px 10px', gap: 5 }}>
                 {analysis.estDailyCost > 0 && (
                   <div
@@ -661,21 +736,23 @@ export function StaffFinancePanel() {
                       display: 'flex',
                       overflow: 'hidden',
                       background: 'var(--paper)',
+                      borderRadius: 4,
                     }}
                   >
                     <div style={{ width: `${netFuelPct}%`, background: '#d97706' }} />
                     <div style={{ width: `${netTacPct}%`, background: '#005a9c' }} />
                     <div style={{ width: `${netCrewPct}%`, background: '#0f766e' }} />
                     <div style={{ width: `${netMaintPct}%`, background: '#64748b' }} />
+                    <div style={{ width: `${netInfraPct}%`, background: '#7c3aed' }} />
                   </div>
                 )}
                 <div
                   className="mono"
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(4, 1fr)',
+                    gridTemplateColumns: 'repeat(5, 1fr)',
                     gap: 4,
-                    fontSize: 9.5,
+                    fontSize: 9.2,
                   }}
                 >
                   <div>
@@ -694,7 +771,18 @@ export function StaffFinancePanel() {
                     <span style={{ color: 'var(--muted)', fontWeight: 700 }}>SERVIS {netMaintPct}%</span>
                     <div style={{ fontWeight: 800 }}>{formatRupiahCompact(analysis.estDailyMaintCost)}</div>
                   </div>
+                  <div>
+                    <span style={{ color: '#7c3aed', fontWeight: 700 }}>INFRA {netInfraPct}%</span>
+                    <div style={{ fontWeight: 800 }}>
+                      {formatRupiahCompact(analysis.estDailyInfraUpkeepCost)}
+                    </div>
+                  </div>
                 </div>
+                {analysis.infraUpkeep.govSubsidySavings > 0 && (
+                  <div className="mono" style={{ fontSize: 9.2, color: 'var(--emerald)', fontWeight: 700 }}>
+                    Subsidi Upkeep MoU Pemerintah hemat {formatRupiahCompact(analysis.infraUpkeep.govSubsidySavings)} · hr
+                  </div>
+                )}
               </div>
 
               {/* Search, Filter & Sort Controls */}
@@ -870,11 +958,23 @@ export function StaffFinancePanel() {
                                 : ''}
                             </span>
                           </div>
-                          <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', marginTop: 2 }}>
-                            {r.assignedTrainCount} KA · {r.tripsPerDay}× PP ·{' '}
-                            <strong style={{ color: 'var(--ink)' }}>{formatRupiahCompact(r.estDailyRevenue)}</strong> /{' '}
-                            <strong style={{ color: 'var(--vermilion)' }}>{formatRupiahCompact(r.estDailyTotalCost)}</strong>
-                            {' · '}
+                          <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', marginTop: 2, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <span>{r.assignedTrainCount} KA · {r.tripsPerDay}× PP</span>
+                            {r.profitStatus !== 'nonaktif' && (
+                              <>
+                                <span style={{ color: r.bopoPct <= 60 ? 'var(--emerald)' : r.bopoPct <= 80 ? 'var(--amber)' : 'var(--vermilion)', fontWeight: 700 }}>
+                                  BOPO {r.bopoPct}%
+                                </span>
+                                <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}>
+                                  BELF {r.belfPct}%
+                                </span>
+                                {r.estPaybackDays !== null && (
+                                  <span style={{ color: 'var(--ink)', fontWeight: 700 }}>
+                                    ROI {r.estPaybackDays}h
+                                  </span>
+                                )}
+                              </>
+                            )}
                             <span style={{ color: r.dynamicDemandMult >= 1.2 ? 'var(--emerald)' : 'var(--cobalt)' }}>
                               ×{r.dynamicDemandMult.toFixed(2)} {r.demandWindowLabel}
                             </span>
@@ -980,10 +1080,8 @@ export function StaffFinancePanel() {
                             }}
                           >
                             <span>
-                              24H:{' '}
-                              <strong style={{ color: 'var(--emerald)' }}>+{formatRupiahCompact(r.todayRevenue)}</strong>
-                              {' / '}
-                              <strong style={{ color: 'var(--vermilion)' }}>-{formatRupiahCompact(r.todayCost)}</strong>
+                              RASK <strong>{r.raskRp}</strong> · CASK <strong>{r.caskRp}</strong> · Yield{' '}
+                              <strong style={{ color: 'var(--cobalt)' }}>×{r.avgYieldMult.toFixed(2)}</strong>
                             </span>
                             <span>
                               Total:{' '}
@@ -1018,6 +1116,217 @@ export function StaffFinancePanel() {
                   );
                 })
               )}
+            </div>
+          )}
+
+          {tab === 'bank' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* Credit Profile Hero */}
+              <div
+                className="game-card highlight"
+                style={{
+                  gap: 8,
+                  borderColor: credit.isInOverdraft ? 'var(--vermilion)' : 'var(--cobalt)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <Landmark size={15} color="var(--cobalt)" />
+                    <strong style={{ fontSize: 12.5 }}>Profil Kredit Korporasi</strong>
+                  </div>
+                  <span
+                    className="badge-tag mono"
+                    style={{
+                      background:
+                        credit.rating === 'AAA' || credit.rating === 'AA'
+                          ? 'var(--emerald)'
+                          : credit.rating === 'A' || credit.rating === 'BBB'
+                            ? 'var(--cobalt)'
+                            : 'var(--vermilion)',
+                      color: '#fff',
+                      fontWeight: 900,
+                    }}
+                  >
+                    RATING {credit.rating} · {credit.score}
+                  </span>
+                </div>
+
+                {credit.isInOverdraft && (
+                  <div
+                    className="mono"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '6px 9px',
+                      borderRadius: 8,
+                      background: '#fef2f2',
+                      border: '1px solid var(--vermilion)',
+                      color: 'var(--vermilion)',
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                    }}
+                  >
+                    <AlertTriangle size={13} />
+                    <span>
+                      OVERDRAFT · Bunga 1,5%/hr · Hari defisit: {bankingState.consecutiveNegativeCashDays}/3
+                    </span>
+                  </div>
+                )}
+
+                <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                  <div className="gapeka-kpi-cell">
+                    <span className="gapeka-kpi-label">LIMIT</span>
+                    <strong className="mono" style={{ fontSize: 11.5 }}>
+                      {formatRupiahCompact(credit.creditLimit)}
+                    </strong>
+                  </div>
+                  <div className="gapeka-kpi-cell">
+                    <span className="gapeka-kpi-label">TERSEDIA</span>
+                    <strong className="mono" style={{ fontSize: 11.5, color: 'var(--emerald)' }}>
+                      {formatRupiahCompact(credit.availableCredit)}
+                    </strong>
+                  </div>
+                  <div className="gapeka-kpi-cell">
+                    <span className="gapeka-kpi-label">UTANG</span>
+                    <strong className="mono" style={{ fontSize: 11.5, color: 'var(--kai-orange)' }}>
+                      {formatRupiahCompact(credit.totalDebt)}
+                    </strong>
+                  </div>
+                  <div className="gapeka-kpi-cell">
+                    <span className="gapeka-kpi-label">CICILAN/HR</span>
+                    <strong className="mono" style={{ fontSize: 11.5, color: 'var(--vermilion)' }}>
+                      {formatRupiahCompact(credit.dailyDebtServiceRp)}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="meter-track">
+                  <div
+                    className="meter-fill"
+                    style={{
+                      width: `${Math.min(100, Math.round((credit.totalDebt / Math.max(1, credit.creditLimit)) * 100))}%`,
+                      background:
+                        credit.debtToAssetPct > 70
+                          ? 'var(--vermilion)'
+                          : credit.debtToAssetPct > 40
+                            ? 'var(--amber)'
+                            : 'var(--cobalt)',
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Active Loans List */}
+              {bankingState.loans.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase' }}>
+                    Fasilitas Aktif ({bankingState.loans.length}/{credit.maxActiveLoans})
+                  </div>
+                  {bankingState.loans.map((loan) => {
+                    const repay = getEarlyRepaymentCost(loan);
+                    const dayInterest = Math.round(loan.principalRemaining * (loan.dailyRatePct / 100));
+                    const dayInstallment = Math.min(loan.principalRemaining, loan.dailyPrincipalRp) + dayInterest;
+                    const canRepay = game.cash >= repay.totalCost;
+                    return (
+                      <div key={loan.id} className="game-card" style={{ gap: 6, padding: '9px 11px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <strong style={{ fontSize: 12 }}>{loan.title}</strong>
+                            <span className="badge-tag mono" style={{ background: 'var(--cobalt-soft)', color: 'var(--cobalt)' }}>
+                              Sisa {loan.remainingDays} hr · {loan.dailyRatePct}%/hr
+                            </span>
+                          </div>
+                          <PriceTag amount={loan.principalRemaining} tone="cost" size="xs" />
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                            Cicilan: <strong>{formatRupiahCompact(dayInstallment)}</strong> · hr (bunga {formatRupiahCompact(dayInterest)})
+                          </span>
+                          <button
+                            type="button"
+                            className={`game-btn ${canRepay ? 'success' : ''}`}
+                            disabled={!canRepay}
+                            style={{ padding: '4px 10px', fontSize: 10.5 }}
+                            onClick={() => repayLoanEarly(loan.id)}
+                          >
+                            Lunasi ({formatRupiahCompact(repay.totalCost)})
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Loan & Bond Products Catalog */}
+              <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase' }}>
+                Produk Kredit Bank &amp; Obligasi KAI
+              </div>
+              <div className="card-grid">
+                {LOAN_PRODUCTS.map((prod) => {
+                  const chosenAmt = selectedLoanAmt[prod.id] ?? prod.principalOptionsRp[0];
+                  const quote = quoteLoanProduct(game, prod.id, chosenAmt);
+                  return (
+                    <div key={prod.id} className="game-card" style={{ gap: 7, padding: '10px 11px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span
+                            className="badge-tag mono"
+                            style={{
+                              background: prod.id === 'talangan_darurat' ? '#fee2e2' : 'var(--cobalt-soft)',
+                              color: prod.id === 'talangan_darurat' ? 'var(--vermilion)' : 'var(--cobalt)',
+                              fontWeight: 900,
+                            }}
+                          >
+                            {prod.code}
+                          </span>
+                          <strong style={{ fontSize: 12 }}>{prod.title}</strong>
+                        </div>
+                        <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
+                          {prod.tenorDays} hr · {quote.effectiveDailyRatePct}%/hr
+                        </span>
+                      </div>
+
+                      {prod.principalOptionsRp.length > 1 && (
+                        <div style={{ display: 'flex', gap: 5 }}>
+                          {prod.principalOptionsRp.map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              className={`game-btn ${chosenAmt === amt ? 'primary' : ''}`}
+                              style={{ padding: '3px 8px', fontSize: 10 }}
+                              onClick={() => {
+                                sfx.click();
+                                setSelectedLoanAmt((prev) => ({ ...prev, [prod.id]: amt }));
+                              }}
+                            >
+                              {formatRupiahCompact(amt)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <PriceTag amount={quote.principalRp} tone="profit" size="xs" />
+                        <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                          Cicilan awal <strong>{formatRupiahCompact(quote.day1InstallmentRp)}</strong> · Bunga ~{quote.estEffectiveTotalPct}%
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        className={`game-btn ${quote.ok ? 'primary' : ''}`}
+                        disabled={!quote.ok}
+                        onClick={() => takeLoan(prod.id, chosenAmt)}
+                      >
+                        <Building2 size={13} />
+                        {quote.ok ? `Ajukan ${formatRupiahCompact(chosenAmt)}` : quote.reason}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

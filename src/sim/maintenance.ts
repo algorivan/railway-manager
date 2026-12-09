@@ -16,7 +16,7 @@ export const SIM_MONTH_SEC = SIM_MONTH_DAYS * SIM_DAY_SEC;
 
 /** Pemeriksaan Habis Dinas (Harian): maksimal setiap 800 km atau selesai perjalanan */
 export const DAILY_CHECK_MAX_KM = 800;
-export const DAILY_CHECK_COST_RP = 4_000_000;
+export const DAILY_CHECK_COST_RP = 18_000_000;
 export const DAILY_CHECK_MANUAL_DURATION_SEC = 25 * 60; // 25 sim min if run manually
 export const DAILY_CHECK_MIN_TURNAROUND_MIN = 20;
 
@@ -52,28 +52,28 @@ export const PERIODIC_SERVICE_SPEC: Record<
   P1: {
     label: 'Perawatan Berkala P1 (1 Bln)',
     shortLabel: 'P1',
-    costRp: 45_000_000,
+    costRp: 75_000_000,
     durationSec: 3 * 3600,
     facility: 'depot',
   },
   P3: {
     label: 'Perawatan Berkala P3 (3 Bln)',
     shortLabel: 'P3',
-    costRp: 110_000_000,
+    costRp: 175_000_000,
     durationSec: 6 * 3600,
     facility: 'depot',
   },
   P6: {
     label: 'Perawatan Berkala P6 (6 Bln)',
     shortLabel: 'P6',
-    costRp: 220_000_000,
+    costRp: 340_000_000,
     durationSec: 12 * 3600,
     facility: 'depot',
   },
   P12: {
     label: 'Perawatan Berkala P12 (12 Bln)',
     shortLabel: 'P12',
-    costRp: 420_000_000,
+    costRp: 620_000_000,
     durationSec: 24 * 3600,
     facility: 'depot',
   },
@@ -498,8 +498,8 @@ export function estimateSegmentMaintenanceCostRp(
 ): number {
   const limits = getLocoMaintenanceLimits(locoSpecId);
   const effKm = segDistanceKm * (isMountain ? MOUNTAIN_MAINT_KM_MULT : 1.0);
-  // 12-step average periodic cost: (8*45 + 2*110 + 1*220 + 1*420) / 12 = 101.67 jt per periodic interval
-  const avgPeriodicStepCost = (8 * 45_000_000 + 2 * 110_000_000 + 220_000_000 + 420_000_000) / 12;
+  // 12-step average periodic cost: (8*75 + 2*175 + 1*340 + 1*620) / 12 = 159.17 jt per periodic interval
+  const avgPeriodicStepCost = (8 * 75_000_000 + 2 * 175_000_000 + 340_000_000 + 620_000_000) / 12;
   const dailyAmortized = (segDistanceKm / DAILY_CHECK_MAX_KM) * DAILY_CHECK_COST_RP;
   const periodicAmortized = (effKm / limits.periodicKmInterval) * avgPeriodicStepCost;
   const paAmortized = (effKm / limits.paIntervalKm) * limits.paCostRp;

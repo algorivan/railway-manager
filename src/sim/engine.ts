@@ -26,20 +26,42 @@ import {
   type ScenarioEvalContext,
 } from './scenarioEvents';
 import {
+  FINANCIAL_CYCLE_DAYS,
   calculateFrequencyMultiplier,
   calculateOvercrowdingPenalty,
   calculateTrackAccessCharge,
   computeConsistMetrics,
+  computeDailyInfrastructureUpkeep,
   createDefaultLocalFares,
   estimateSegmentBoarding,
   evaluateContractConsistOrder,
   evaluateRouteDynamicDemand,
+  getConsistEconomicsProfile,
   getDailyStaffPayroll,
   getReputationDemandMultiplier,
   getRequiredStaff,
   getStationDailyDemandByClass,
   getTimeOfDayMultiplier,
 } from './economy';
+import {
+  EMERGENCY_FUEL_OVERDRAFT_FLOOR_RP,
+  createInitialBankingState,
+  ensureBankingState,
+  evaluateCreditProfile,
+  getEarlyRepaymentCost,
+  quoteLoanProduct,
+  settleDailyBanking,
+  type CreditProfile,
+} from './banking';
+import {
+  GOV_BREACH_COOLDOWN_DAYS,
+  createInitialGovCoopState,
+  doesRouteServeGovContract,
+  doesTrainMeetGovConsist,
+  ensureGovCoopState,
+  evaluateGovContractEligibility,
+  getGovSegmentTacDiscountRatio,
+} from './govContracts';
 import {
   DEFAULT_FINANCIAL_POLICY,
   alightManifestAtStation,
@@ -106,13 +128,18 @@ export {
 } from './researchTree';
 import type {
   AccidentIncident,
+  ActiveLoan,
   BlbReason,
   CompanyProfile,
   DepotInventory,
   FinancialPolicySettings,
   FloatingMapEvent,
   GameState,
+  GovContractSchemeId,
+  GovCoopContract,
+  InfraUpkeepBreakdown,
   LiveryStyle,
+  LoanProductId,
   JourneyChangeKind,
   LocoRepairJob,
   MaintenanceFacility,
@@ -162,6 +189,40 @@ export {
 } from './facilities';
 
 export type SoundCue = 'whistle' | 'horn' | 'coin' | 'alert' | 'fuel' | 'milestone';
+
+/** Macro economy calibration multipliers (Balanced Tycoon: 52 corridors ~Rp 203M, 121 double-tracks ~Rp 188M) */
+export const CORRIDOR_UNLOCK_COST_MULT = 10;
+export const DOUBLE_TRACK_COST_MULT = 5;
+
+export {
+  CARRIAGE_GEN_ECONOMICS,
+  FINANCIAL_CYCLE_DAYS,
+  computeDailyInfrastructureUpkeep,
+  getConsistEconomicsProfile,
+} from './economy';
+export {
+  LOAN_PRODUCTS,
+  LOAN_PRODUCT_BY_ID,
+  createInitialBankingState,
+  ensureBankingState,
+  evaluateCreditProfile,
+  getEarlyRepaymentCost,
+  quoteLoanProduct,
+  type CreditProfile,
+  type LoanQuote,
+} from './banking';
+export {
+  GOV_BREACH_COOLDOWN_DAYS,
+  INITIAL_GOV_COOP_CONTRACTS,
+  computeGovSchemeTerms,
+  createInitialGovCoopState,
+  doesRouteServeGovContract,
+  ensureGovCoopState,
+  findGovContractForSegment,
+  getGovCorridorDemandMultiplier,
+  getGovSegmentTacDiscountRatio,
+  type GovSchemeQuote,
+} from './govContracts';
 
 export {
   DAILY_CHECK_COST_RP,
@@ -4541,7 +4602,7 @@ export function createNewGame(
     company,
     simTimeSec: simStartSec,
     lastSavedRealMs: nowRealMs,
-    cash: isSandbox ? 500_000_000_000 : 48_000_000_000,
+    cash: isSandbox ? 500_000_000_000 : 38_000_000_000,
     reputation: isSandbox ? 80 : 58, // ~2.9 stars in Career, 4.0 in Sandbox
     otpPercent: 92,
     otpHistory: [],
@@ -4579,10 +4640,15 @@ export function createNewGame(
       todayTicketRevenue: 0,
       todayDiningRevenue: 0,
       todayPsoRevenue: 0,
+      todayGovSubsidyRevenue: 0,
       todayFuelSpend: 0,
       todayStaffCost: 0,
       todayTrackAccessCost: 0,
       todayMaintenanceCost: 0,
+      todayCabinOpexCost: 0,
+      todayInfraUpkeepCost: 0,
+      todayLoanInterestCost: 0,
+      todayLoanPrincipalPaid: 0,
       todayCompensationCost: 0,
       lifetimeRevenue: 0,
       lifetimePassengers: 0,
@@ -4636,6 +4702,8 @@ export function createNewGame(
     locoRepairQueue: [],
     balaiYasa: createInitialBalaiYasaMap(company.startingHub),
     research: createInitialResearchState(company.gameMode ?? 'career'),
+    banking: createInitialBankingState(),
+    govCoop: createInitialGovCoopState(),
   };
 
   return {
@@ -5288,7 +5356,9 @@ export function getCorridorBundleForSegment(
   const totalDistanceKm = orderedSegs.reduce((acc, s) => acc + s.distanceKm, 0);
   const costSegments = lockedSegs.length ? lockedSegs : orderedSegs;
   const totalUnlockCost = getInfrastructureProjectCost(
-    state, 'corridor', costSegments.reduce((acc, segment) => acc + segment.unlockCost, 0)
+    state,
+    'corridor',
+    costSegments.reduce((acc, segment) => acc + segment.unlockCost * CORRIDOR_UNLOCK_COST_MULT, 0)
   );
 
   const unlockReq = orderedSegs.find((s) => s.unlockReq)?.unlockReq;
@@ -5348,7 +5418,9 @@ export function evaluateSegmentUnlock(
   const checkStationIds = corridor ? corridor.stationIds : [seg.fromId, seg.toId];
   const isConnected = checkStationIds.some((sid) => Boolean(state.stations[sid]?.unlocked));
   const req = corridor?.unlockReq ?? seg.unlockReq;
-  const unlockCost = corridor?.totalUnlockCost ?? getInfrastructureProjectCost(state, 'corridor', seg.unlockCost);
+  const unlockCost =
+    corridor?.totalUnlockCost ??
+    getInfrastructureProjectCost(state, 'corridor', seg.unlockCost * CORRIDOR_UNLOCK_COST_MULT);
   const alreadyUnlocked = corridor ? corridor.unlocked : seg.unlocked;
 
   const items: SegmentUnlockCheckItem[] = [
@@ -5603,26 +5675,156 @@ export function tickSimulation(
     }
   }
 
-  // 2. Daily settlement (staff payroll + daily financial snapshot + morale drift)
+  // Clone banking & Ministry/Pemda MoU cooperation state for mutable tick settlement
+  let banking = ensureBankingState(prevState);
+  const govCoop = ensureGovCoopState(prevState);
+
+  // 2. Daily settlement (staff payroll + infra upkeep + bank debt/overdraft + Gov MoU SLA + daily snapshot)
   const currentDay = Math.floor(nextSimSec / 86400) + 1;
   if (currentDay > lastDailySettlementDay) {
     const daysPassed = currentDay - lastDailySettlementDay;
     const dailyPayroll = getDailyStaffPayroll(prevState);
     const dailyDiningFees = getDailyDiningVendorFees({ dining });
+    const infraUpkeep = computeDailyInfrastructureUpkeep({
+      stations: prevState.stations,
+      segments: prevState.segments,
+      fuel,
+      balaiYasa: prevState.balaiYasa,
+      company: prevState.company,
+      govCoop,
+    });
+    const dailyInfraUpkeep = infraUpkeep.total;
     const totalPayroll = dailyPayroll * daysPassed;
     const totalDiningFees = dailyDiningFees * daysPassed;
+    const totalInfraUpkeep = dailyInfraUpkeep * daysPassed;
+
+    // Evaluate active Ministry/Pemda MoUs for route activation & deadline breaches
+    let govClawbackToday = 0;
+    for (const c of Object.values(govCoop.contracts)) {
+      if (c.status !== 'active') continue;
+      // Check if an active route with at least 1 assigned non-parked train serves this MoU
+      const hasServingRoute = Object.values(routes).some((r) => {
+        if (!r.active) return false;
+        const evalRoute = doesRouteServeGovContract(r, c);
+        if (!evalRoute.allRouteReqsMet) return false;
+        return Object.values(trainsets).some(
+          (ts) => ts.status !== 'parked' && getTrainAssignedRouteIds(ts).includes(r.id)
+        );
+      });
+      if (hasServingRoute) {
+        c.routeActivated = true;
+      }
+
+      const missedActivation =
+        !c.routeActivated &&
+        c.activationDeadlineDay !== undefined &&
+        currentDay > c.activationDeadlineDay;
+      const missedQuota =
+        c.contractEndDay !== undefined &&
+        currentDay > c.contractEndDay &&
+        c.completedTrips < c.targetTrips;
+
+      if (missedActivation || missedQuota) {
+        const clawback = Math.round((c.coFundAmountRp * c.clawbackPct) / 100);
+        c.status = 'breached';
+        govCoop.totalClawbackPaidRp += clawback;
+        govCoop.breachCooldownUntilDay = Math.max(
+          govCoop.breachCooldownUntilDay,
+          currentDay + GOV_BREACH_COOLDOWN_DAYS
+        );
+        govClawbackToday += clawback;
+        cash -= clawback;
+        finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + clawback;
+        applyRepDelta(
+          -c.breachRepPenalty,
+          `Wanprestasi MoU ${c.agencyName}: ${c.title}`,
+          'expansion'
+        );
+        newsLog = addNews(
+          newsLog,
+          nextSimSec,
+          `Wanprestasi MoU ${c.agencyName}! Denda Rp ${(clawback / 1_000_000_000).toFixed(2)} M`,
+          missedActivation
+            ? `Relasi wajib pada "${c.title}" gagal diaktifkan sebelum batas Hari ${c.activationDeadlineDay}. Akses MoU dibekukan ${GOV_BREACH_COOLDOWN_DAYS} hari.`
+            : `Kuota ${c.completedTrips}/${c.targetTrips} trip pada "${c.title}" tidak tercapai. Denda clawback ${c.clawbackPct}% ditarik & akses MoU dibekukan ${GOV_BREACH_COOLDOWN_DAYS} hari.`,
+          'alert'
+        );
+        if (emitVisualEvents) cues.push('alert');
+      }
+    }
+
+    // Deduct fixed daily payroll + dining licenses + infrastructure upkeep BEFORE banking settlement
+    const fixedBeforeDebt = totalPayroll + totalDiningFees + totalInfraUpkeep;
+    const cashAfterFixed = cash - fixedBeforeDebt;
+    const bankRes = settleDailyBanking(banking, cashAfterFixed, currentDay, daysPassed);
+    banking = bankRes.banking;
+    const totalDebtInterest = bankRes.interestPaid + bankRes.overdraftInterestPaid;
+    const totalDebtOutflow = bankRes.principalPaid + totalDebtInterest;
+
+    if (bankRes.repDelta !== 0) {
+      applyRepDelta(
+        bankRes.repDelta,
+        bankRes.bailoutInjectedRp > 0
+          ? 'Restrukturisasi darurat KemenBUMN akibat defisit kas berkepanjangan'
+          : 'Kas perusahaan negatif (overdraft perbankan)',
+        'incident'
+      );
+    }
+    for (const loanTitle of bankRes.completedLoanTitles) {
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `Kredit Lunas: ${loanTitle}`,
+        'Seluruh pokok dan bunga pinjaman telah terbayar lunas. Limit kredit kembali pulih!',
+        'good'
+      );
+    }
+    if (bankRes.overdraftInterestPaid > 0 && bankRes.bailoutInjectedRp === 0) {
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `Peringatan Defisit Kas · Bunga Overdraft Rp ${(bankRes.overdraftInterestPaid / 1_000_000).toFixed(1)} jt`,
+        `Saldo kas negatif memicu bunga overdraft 1,5%/hari & penalti reputasi. Evaluasi relasi rugi atau ajukan Kredit Modal Kerja di Tab Keuangan.`,
+        'alert'
+      );
+    }
+    if (bankRes.bailoutInjectedRp > 0) {
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `Restrukturisasi KemenBUMN (+Rp ${(bankRes.bailoutInjectedRp / 1_000_000_000).toFixed(1)} M)`,
+        'Kas defisit >3 hari memicu dana talangan wajib KemenBUMN (tenor 20 hari, bunga 1,4%/hari, reputasi -10).',
+        'alert'
+      );
+      if (emitVisualEvents) cues.push('alert');
+    }
 
     // Record closing daily financial snapshot(s) BEFORE resetting today's counters
     const closingRevenue =
-      finance.todayTicketRevenue + finance.todayDiningRevenue + finance.todayPsoRevenue;
+      finance.todayTicketRevenue +
+      finance.todayDiningRevenue +
+      finance.todayPsoRevenue +
+      (finance.todayGovSubsidyRevenue ?? 0);
     const closingStaff = finance.todayStaffCost > 0 ? finance.todayStaffCost : dailyPayroll;
     const closingCost =
       finance.todayFuelSpend +
       closingStaff +
       dailyDiningFees +
+      dailyInfraUpkeep +
       finance.todayTrackAccessCost +
-      finance.todayMaintenanceCost + (finance.todayCompensationCost ?? 0);
+      finance.todayMaintenanceCost +
+      (finance.todayCabinOpexCost ?? 0) +
+      Math.round(totalDebtInterest / Math.max(1, daysPassed)) +
+      (finance.todayCompensationCost ?? 0);
     const closingNet = closingRevenue - closingCost;
+    const closingBopo =
+      closingRevenue > 0
+        ? Math.min(999, Math.round((closingCost / closingRevenue) * 100))
+        : closingCost > 0
+          ? 100
+          : 0;
+
+    cash = cashAfterFixed - totalDebtOutflow + bankRes.bailoutInjectedRp;
 
     finance.dailyHistory.push({
       day: lastDailySettlementDay,
@@ -5630,25 +5832,31 @@ export function tickSimulation(
       revenue: Math.round(closingRevenue),
       cost: Math.round(closingCost),
       netProfit: Math.round(closingNet),
-      cashEnd: Math.round(cash - dailyPayroll - dailyDiningFees),
+      cashEnd: Math.round(cash),
       fuelCost: Math.round(finance.todayFuelSpend),
       tacCost: Math.round(finance.todayTrackAccessCost),
       staffCost: Math.round(closingStaff),
-      maintCost: Math.round(finance.todayMaintenanceCost),
+      maintCost: Math.round(finance.todayMaintenanceCost + (finance.todayCabinOpexCost ?? 0)),
+      infraUpkeepCost: Math.round(dailyInfraUpkeep),
+      loanCost: Math.round(totalDebtInterest / Math.max(1, daysPassed)),
+      bopoPct: closingBopo,
       otpPercent: Math.round(otpPercent),
     });
     for (let d = lastDailySettlementDay + 1; d < currentDay; d++) {
-      const idleDailyCost = dailyPayroll + dailyDiningFees;
+      const idleDailyCost = dailyPayroll + dailyDiningFees + dailyInfraUpkeep;
       finance.dailyHistory.push({
         day: d,
         revenue: 0,
         cost: Math.round(idleDailyCost),
         netProfit: Math.round(-idleDailyCost),
-        cashEnd: Math.round(cash - idleDailyCost * (d - lastDailySettlementDay + 1)),
+        cashEnd: Math.round(cash),
         fuelCost: 0,
         tacCost: 0,
         staffCost: Math.round(dailyPayroll),
         maintCost: 0,
+        infraUpkeepCost: Math.round(dailyInfraUpkeep),
+        loanCost: Math.round(totalDebtInterest / Math.max(1, daysPassed)),
+        bopoPct: 100,
         otpPercent: Math.round(otpPercent),
       });
     }
@@ -5657,15 +5865,19 @@ export function tickSimulation(
     }
     finance.intradayHistory = [];
 
-    cash -= totalPayroll + totalDiningFees;
     finance.todayStaffCost = dailyPayroll;
+    finance.todayInfraUpkeepCost = dailyInfraUpkeep;
+    finance.todayLoanInterestCost = Math.round(totalDebtInterest / Math.max(1, daysPassed));
+    finance.todayLoanPrincipalPaid = Math.round(bankRes.principalPaid / Math.max(1, daysPassed));
     finance.todayTicketRevenue = 0;
     finance.todayDiningRevenue = 0;
     finance.todayPsoRevenue = 0;
+    finance.todayGovSubsidyRevenue = 0;
     finance.todayFuelSpend = 0;
     finance.todayTrackAccessCost = 0;
     finance.todayMaintenanceCost = 0;
-    finance.todayCompensationCost = 0;
+    finance.todayCabinOpexCost = 0;
+    finance.todayCompensationCost = govClawbackToday > 0 ? 0 : 0;
     dining.todayGrossRevenue = 0;
     dining.todayCogs = 0;
     dining.todayNetProfit = 0;
@@ -6641,14 +6853,26 @@ export function tickSimulation(
                 luxury: boarding.luxuryBoarded,
               };
 
-        const tacCost = calculateTrackAccessCharge(currentSeg.distanceKm, metrics.totalWeightTons);
-        const legFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter);
+        const tacDiscount = getGovSegmentTacDiscountRatio({ govCoop }, currentSegId);
+        const tacCost = Math.round(
+          calculateTrackAccessCharge(currentSeg.distanceKm, metrics.totalWeightTons) *
+            FINANCIAL_CYCLE_DAYS *
+            (1 - tacDiscount)
+        );
+        const bulkFuelDiscount = fuel.currentLiters >= fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
+        const recurringWeeklyFuel = Math.round(
+          neededLiters * fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * bulkFuelDiscount
+        );
+        const legFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter) + recurringWeeklyFuel;
+        const cabinOpex = boarding.cabinOpexCost;
         const legNetRevenue = boarding.ticketRevenue + boarding.diningRevenue;
-        cash += legNetRevenue - tacCost;
+        cash += legNetRevenue - tacCost - recurringWeeklyFuel - cabinOpex;
         finance.todayTicketRevenue += boarding.ticketRevenue;
         finance.todayDiningRevenue += boarding.diningRevenue;
         recordLegDiningSales(train, boarding);
         finance.todayTrackAccessCost += tacCost;
+        finance.todayFuelSpend += recurringWeeklyFuel;
+        finance.todayCabinOpexCost = (finance.todayCabinOpexCost ?? 0) + cabinOpex;
         finance.lifetimeRevenue += legNetRevenue;
         const totalBoarded =
           boarding.economyBoarded + boarding.executiveBoarded + boarding.luxuryBoarded;
@@ -6657,15 +6881,25 @@ export function tickSimulation(
         route.totalPassengers += totalBoarded;
         route.totalTrackAccessCost = (route.totalTrackAccessCost ?? 0) + tacCost;
         route.totalFuelCost = (route.totalFuelCost ?? 0) + legFuelCost;
+        route.totalMaintenanceCost = (route.totalMaintenanceCost ?? 0) + cabinOpex;
         route.todayRevenue = (route.todayRevenue ?? 0) + legNetRevenue;
         route.todayTrackAccessCost = (route.todayTrackAccessCost ?? 0) + tacCost;
         route.todayFuelCost = (route.todayFuelCost ?? 0) + legFuelCost;
+        route.todayMaintenanceCost = (route.todayMaintenanceCost ?? 0) + cabinOpex;
         route.todayPassengers = (route.todayPassengers ?? 0) + totalBoarded;
         route.lastLoadFactorPct = Math.round(boarding.loadFactorRatio * 100);
 
         // Overcrowding (>100% LF) affects station dwell time & passenger comfort/reputation — NOT fake per-stop OTP drain!
         if (boarding.overcrowdingPenalty > 0.08) {
           applyRepDelta(-0.35, `Kabin ${train.name} terlalu sesak (overcrowding)`, 'fare');
+        }
+        // Fare-gouging reputation penalty if operator sets tariffs aggressively above fair benchmark
+        if (boarding.fareGougingPenalty > 0 && train.currentSegmentIndex === 0) {
+          applyRepDelta(
+            -Number((boarding.fareGougingPenalty * 0.45).toFixed(2)),
+            `Tarif ${route.name} dinilai terlalu mahal oleh penumpang`,
+            'fare'
+          );
         }
 
         // Check PPKA Block Signal BEFORE entering the track segment (Persilangan / Penyusulan)!
@@ -7447,6 +7681,44 @@ export function tickSimulation(
             }
           }
         }
+
+        // Check active Ministry & Regional Government MoU contracts matching this route & consist SLA
+        for (const govC of Object.values(govCoop.contracts)) {
+          if (govC.status !== 'active') continue;
+          const routeCheck = doesRouteServeGovContract(route, govC);
+          if (
+            routeCheck.allRouteReqsMet &&
+            doesTrainMeetGovConsist(train, govC, metrics) &&
+            otpPercent >= govC.minOtpPercent
+          ) {
+            govC.routeActivated = true;
+            govC.completedTrips += 1;
+            cash += govC.subsidyPerTrip;
+            finance.todayGovSubsidyRevenue = (finance.todayGovSubsidyRevenue ?? 0) + govC.subsidyPerTrip;
+            finance.lifetimeRevenue += govC.subsidyPerTrip;
+            if (govC.completedTrips >= govC.targetTrips) {
+              govC.status = 'completed';
+              cash += govC.completionBonus;
+              finance.todayGovSubsidyRevenue =
+                (finance.todayGovSubsidyRevenue ?? 0) + govC.completionBonus;
+              finance.lifetimeRevenue += govC.completionBonus;
+              researchPointsDelta += govC.rewardRp;
+              applyRepDelta(
+                govC.rewardRep,
+                `MoU ${govC.agencyName} Tuntas: ${govC.title}`,
+                'expansion'
+              );
+              newsLog = addNews(
+                newsLog,
+                nextSimSec,
+                `MoU ${govC.agencyName} Tuntas: ${govC.title}`,
+                `Bonus +Rp ${(govC.completionBonus / 1_000_000_000).toFixed(1)} M, +${govC.rewardRp} RP & +${govC.rewardRep} Reputasi diterima! Koridor tetap aktif permanen.`,
+                'good'
+              );
+              if (emitVisualEvents) cues.push('milestone');
+            }
+          }
+        }
       } else {
         // Intermediate station: STOP if selected in route.stopStationIds, else PASS THROUGH (Langsung / LS)!
         const stopSet = new Set(getRouteStopStationIds(route));
@@ -7506,7 +7778,7 @@ export function tickSimulation(
                 'Tertahan kehabisan BBM solar'
               );
             } else {
-              // Collect through-ticket segment revenue & TAC seamlessly for express pass-through
+              // Collect through-ticket segment revenue, discounted TAC, recurring fuel, & cabin OPEX seamlessly
               const passBoarding = estimateSegmentBoarding(
                 prevState,
                 train,
@@ -7514,21 +7786,37 @@ export function tickSimulation(
                 nextSegId,
                 nextSeg.distanceKm
               );
-              const tacCost = calculateTrackAccessCharge(nextSeg.distanceKm, metrics.totalWeightTons);
-              const passFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter);
+              const passTacDiscount = getGovSegmentTacDiscountRatio({ govCoop }, nextSegId);
+              const tacCost = Math.round(
+                calculateTrackAccessCharge(nextSeg.distanceKm, metrics.totalWeightTons) *
+                  FINANCIAL_CYCLE_DAYS *
+                  (1 - passTacDiscount)
+              );
+              const passBulkDiscount =
+                fuel.currentLiters >= fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
+              const passRecurringFuel = Math.round(
+                neededLiters * fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * passBulkDiscount
+              );
+              const passFuelCost =
+                Math.round(neededLiters * fuel.marketPricePerLiter) + passRecurringFuel;
+              const passCabinOpex = passBoarding.cabinOpexCost;
               const legNet = passBoarding.ticketRevenue + passBoarding.diningRevenue;
-              cash += legNet - tacCost;
+              cash += legNet - tacCost - passRecurringFuel - passCabinOpex;
               finance.todayTicketRevenue += passBoarding.ticketRevenue;
               finance.todayDiningRevenue += passBoarding.diningRevenue;
               recordLegDiningSales(train, passBoarding);
               finance.todayTrackAccessCost += tacCost;
+              finance.todayFuelSpend += passRecurringFuel;
+              finance.todayCabinOpexCost = (finance.todayCabinOpexCost ?? 0) + passCabinOpex;
               finance.lifetimeRevenue += legNet;
               route.totalRevenue += legNet;
               route.totalTrackAccessCost = (route.totalTrackAccessCost ?? 0) + tacCost;
               route.totalFuelCost = (route.totalFuelCost ?? 0) + passFuelCost;
+              route.totalMaintenanceCost = (route.totalMaintenanceCost ?? 0) + passCabinOpex;
               route.todayRevenue = (route.todayRevenue ?? 0) + legNet;
               route.todayTrackAccessCost = (route.todayTrackAccessCost ?? 0) + tacCost;
               route.todayFuelCost = (route.todayFuelCost ?? 0) + passFuelCost;
+              route.todayMaintenanceCost = (route.todayMaintenanceCost ?? 0) + passCabinOpex;
 
               const lsSigHold = checkBlockEntryClearance(
                 train.id,
@@ -8010,6 +8298,8 @@ export function tickSimulation(
     stationLocoDepots,
     locoRepairQueue,
     dining,
+    banking,
+    govCoop,
   };
 
   if (canCheckScenario) {
@@ -8091,7 +8381,8 @@ export function buyFuelAction(state: GameState, liters: number): GameState {
   const actual = Math.min(space, Math.max(0, Math.round(liters)));
   if (actual <= 0) return state;
   const cost = actual * state.fuel.marketPricePerLiter;
-  if (state.cash < cost) return state;
+  // Allow emergency diesel purchase down to -Rp 5M overdraft floor so trains can keep operating to recover
+  if (state.cash - cost < EMERGENCY_FUEL_OVERDRAFT_FLOOR_RP) return state;
 
   return {
     ...state,
@@ -8354,7 +8645,9 @@ export function unlockSegmentAction(state: GameState, segmentId: string): GameSt
   const corridor = evalUnlock.corridor;
   const segIdsToUnlock = corridor ? corridor.segmentIds : [segmentId];
   const stIdsToUnlock = corridor ? corridor.stationIds : [seg.fromId, seg.toId];
-  const unlockCost = corridor?.totalUnlockCost ?? getInfrastructureProjectCost(state, 'corridor', seg.unlockCost);
+  const unlockCost =
+    corridor?.totalUnlockCost ??
+    getInfrastructureProjectCost(state, 'corridor', seg.unlockCost * CORRIDOR_UNLOCK_COST_MULT);
   const corridorTitle = corridor ? corridor.title : seg.name;
   const corridorDistKm = corridor ? corridor.totalDistanceKm : seg.distanceKm;
   const smallCount = corridor ? corridor.smallStationIds.length : 0;
@@ -8416,7 +8709,11 @@ export function unlockSegmentAction(state: GameState, segmentId: string): GameSt
 }
 
 export function getDoubleTrackUpgradeCost(state: GameState, segment: TrackSegment): number {
-  return getInfrastructureProjectCost(state, 'double_track', segment.doubleTrackCost);
+  return getInfrastructureProjectCost(
+    state,
+    'double_track',
+    segment.doubleTrackCost * DOUBLE_TRACK_COST_MULT
+  );
 }
 
 export function upgradeSegmentDoubleTrackAction(state: GameState, segmentId: string): GameState {
@@ -8760,7 +9057,7 @@ export function updateRouteScheduleAction(
   );
 
   const isStep4Grad = state.tutorialStep === 4;
-  const gapekaGrant = isStep4Grad ? 12_000_000_000 : 0; // +Rp 12 M hibah sertifikasi GAPEKA
+  const gapekaGrant = isStep4Grad ? 4_000_000_000 : 0; // +Rp 4 M hibah sertifikasi GAPEKA
 
   const updatedRoute: Route = {
     ...route,
@@ -8869,7 +9166,7 @@ export function updateRouteScheduleAction(
     newsLog: addNews(
       state.newsLog,
       state.simTimeSec,
-      isStep4Grad ? `GAPEKA Tersertifikasi! Hibah +Rp 12 M Cair` : `Jadwal Disahkan: ${route.name}`,
+      isStep4Grad ? `GAPEKA Tersertifikasi! Hibah +Rp 4 M Cair` : `Jadwal Disahkan: ${route.name}`,
       `Berhenti di ${nextStops.length}/${route.stationIds.length} stasiun • Berangkat ${formatMinutesWithDay(schedule.firstDepartureMin)}, kembali ${formatMinutesWithDay(schedule.returnDepartureMin)}, ${schedule.tripsPerDay}× PP/hari.${
         rebalancedCount > 0
           ? ` ${rebalancedCount} armada otomatis mengisi slot frekuensi terbaru.`
@@ -11319,7 +11616,7 @@ export function completeTutorialInspectAction(state: GameState): GameState {
   return {
     ...state,
     tutorialStep: 8,
-    cash: state.cash + 10_000_000_000,
+    cash: state.cash + 3_000_000_000,
     reputation: Math.min(100, state.reputation + 4),
     reputationLog: addReputationEvent(
       state.reputationLog,
@@ -11816,9 +12113,22 @@ export interface RouteFinancialReport {
   estDailyTacCost: number;
   estDailyCrewCost: number;
   estDailyMaintCost: number;
+  estDailyInfraCost: number;
   estDailyTotalCost: number;
   estDailyProfit: number;
   marginPct: number;
+  /** Rasio Operasional (OPEX / Pendapatan × 100%) */
+  bopoPct: number;
+  /** Break-Even Load Factor (%) */
+  belfPct: number;
+  /** Revenue per Available Seat-Km (Rp) */
+  raskRp: number;
+  /** Cost per Available Seat-Km (Rp) */
+  caskRp: number;
+  /** Estimated trainset CapEx payback period in sim days (null if unprofitable) */
+  estPaybackDays: number | null;
+  /** Seat-weighted Generation Yield multiplier across assigned trainsets */
+  avgYieldMult: number;
   profitStatus: 'untung' | 'tipis' | 'rugi' | 'nonaktif';
   todayRevenue: number;
   todayCost: number;
@@ -11838,19 +12148,34 @@ export interface NetworkFinancialAnalysis {
     ticket: number;
     dining: number;
     pso: number;
+    govSubsidy: number;
     fuel: number;
     tac: number;
     staff: number;
     maintenance: number;
+    infraUpkeep: number;
+    loanInterest: number;
   };
   estDailyRevenue: number;
   estDailyFuelCost: number;
   estDailyTacCost: number;
   estDailyCrewCost: number;
   estDailyMaintCost: number;
+  estDailyInfraUpkeepCost: number;
+  estDailyLoanInterestCost: number;
   estDailyCost: number;
   estDailyProfit: number;
   estDailyMarginPct: number;
+  /** Network-wide Operating Ratio (OPEX / Revenue × 100%) */
+  networkBopoPct: number;
+  /** Network-wide Break-Even Load Factor (%) */
+  networkBelfPct: number;
+  /** Network Revenue per Available Seat-Km (Rp) */
+  networkRaskRp: number;
+  /** Network Cost per Available Seat-Km (Rp) */
+  networkCaskRp: number;
+  infraUpkeep: InfraUpkeepBreakdown;
+  creditProfile: CreditProfile;
   profitableCount: number;
   thinMarginCount: number;
   lossCount: number;
@@ -11860,13 +12185,33 @@ export interface NetworkFinancialAnalysis {
 
 /**
  * Evaluates company-wide and per-route profitability (daily projected P&L + actual recorded ledger)
- * including exact cost breakdown: BBM Solar, Akses Rel (TAC), Gaji Kru, and Estimasi Servis.
+ * including exact cost breakdown: BBM Solar, Akses Rel (TAC), Gaji Kru, Perawatan/Kabin,
+ * Upkeep Prasarana Tetap, Beban Bunga Kredit, serta KPI Eksekutif (BOPO, BELF, RASK/CASK, ROI).
  */
 export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinancialAnalysis {
   const f = state.finance;
-  const todayIn = f.todayTicketRevenue + f.todayDiningRevenue + f.todayPsoRevenue;
+  const infraUpkeep = computeDailyInfrastructureUpkeep(state);
+  const creditProfile = evaluateCreditProfile(state);
+  const banking = ensureBankingState(state);
+  const estDailyLoanInterestCost = banking.loans.reduce(
+    (s, l) => s + Math.round(l.principalRemaining * (l.dailyRatePct / 100)),
+    0
+  );
+
+  const todayGovSubsidy = Math.round(f.todayGovSubsidyRevenue ?? 0);
+  const todayIn = f.todayTicketRevenue + f.todayDiningRevenue + f.todayPsoRevenue + todayGovSubsidy;
+  const todayInfra = Math.round(f.todayInfraUpkeepCost ?? 0);
+  const todayCabin = Math.round(f.todayCabinOpexCost ?? 0);
+  const todayLoanInt = Math.round(f.todayLoanInterestCost ?? 0);
   const todayOut =
-    f.todayFuelSpend + f.todayStaffCost + f.todayTrackAccessCost + f.todayMaintenanceCost + (f.todayCompensationCost ?? 0);
+    f.todayFuelSpend +
+    f.todayStaffCost +
+    f.todayTrackAccessCost +
+    f.todayMaintenanceCost +
+    todayCabin +
+    todayInfra +
+    todayLoanInt +
+    (f.todayCompensationCost ?? 0);
   const todayNet = todayIn - todayOut;
 
   const allTrainsets = Object.values(state.trainsets);
@@ -11877,8 +12222,10 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
   );
   const totalActiveTrains = Math.max(1, activeTrainsets.length);
   const dailyPayroll = getDailyStaffPayroll(state);
+  const bulkFuelDiscount = state.fuel.currentLiters >= state.fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
 
   const reports: RouteFinancialReport[] = [];
+  let totalNetworkAsk = 0;
 
   for (const r of Object.values(state.routes)) {
     const origCode = state.stations[r.stationIds[0]]?.code ?? r.stationIds[0] ?? '—';
@@ -11917,9 +12264,16 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
         estDailyTacCost: 0,
         estDailyCrewCost: 0,
         estDailyMaintCost: 0,
+        estDailyInfraCost: 0,
         estDailyTotalCost: 0,
         estDailyProfit: 0,
         marginPct: 0,
+        bopoPct: 0,
+        belfPct: 0,
+        raskRp: 0,
+        caskRp: 0,
+        estPaybackDays: null,
+        avgYieldMult: 1,
         profitStatus: 'nonaktif',
         todayRevenue,
         todayCost,
@@ -11939,9 +12293,21 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
     let avgLegTac = 0;
     let avgLegMaint = 0;
     let avgLfSum = 0;
+    let avgSeatsSum = 0;
+    let avgYieldSum = 0;
+    let assignedCapexSum = 0;
 
     for (const ts of assignedTrains) {
       const metrics = computeConsistMetrics(ts.locoSpecId, ts.carriageSpecIds);
+      const econProf = getConsistEconomicsProfile(ts.carriageSpecIds);
+      avgSeatsSum += metrics.totalSeats;
+      avgYieldSum += econProf.avgYieldMult;
+      const locoPrice = LOCO_CATALOG[ts.locoSpecId]?.purchasePrice ?? 4_800_000_000;
+      const carsPrice = ts.carriageSpecIds.reduce(
+        (s, cid) => s + (CARRIAGE_CATALOG[cid]?.purchasePrice ?? 1_250_000_000),
+        0
+      );
+      assignedCapexSum += locoPrice + carsPrice;
 
       let tsLegRev = 0;
       let tsLegFuel = 0;
@@ -11955,12 +12321,21 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
         if (!seg) continue;
         const boarding = estimateSegmentBoarding(state, ts, r, segId, seg.distanceKm);
         tsLegRev += boarding.ticketRevenue + boarding.diningRevenue;
-        tsLegTac += calculateTrackAccessCharge(seg.distanceKm, metrics.totalWeightTons);
+        const tacDisc = getGovSegmentTacDiscountRatio(state, segId);
+        tsLegTac += Math.round(
+          calculateTrackAccessCharge(seg.distanceKm, metrics.totalWeightTons) *
+            FINANCIAL_CYCLE_DAYS *
+            (1 - tacDisc)
+        );
         const liters = Math.ceil(seg.distanceKm * metrics.fuelPerKmL);
-        tsLegFuel += liters * state.fuel.marketPricePerLiter;
+        tsLegFuel +=
+          liters * state.fuel.marketPricePerLiter +
+          Math.round(liters * state.fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * bulkFuelDiscount);
 
         const isMountain = seg.grade === 'mountain';
-        tsLegMaint += estimateSegmentMaintenanceCostRp(ts.locoSpecId, seg.distanceKm, isMountain);
+        tsLegMaint +=
+          estimateSegmentMaintenanceCostRp(ts.locoSpecId, seg.distanceKm, isMountain) +
+          boarding.cabinOpexCost;
         tsSegLfAcc += boarding.loadFactorRatio;
         segCount++;
       }
@@ -11978,7 +12353,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
     const estDailyTacCost = Math.round((avgLegTac / nTrains) * legsPerDay);
     const estDailyMaintCost = Math.round((avgLegMaint / nTrains) * legsPerDay);
 
-    // Proportional share of daily staff payroll based on assigned trainsets (split across idle-rostered routes)
+    // Proportional share of daily staff payroll & infra upkeep based on assigned trainsets
     let trainShareUnits = 0;
     for (const ts of assignedTrains) {
       const routeCount = Math.max(
@@ -11988,8 +12363,9 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
       trainShareUnits += 1 / routeCount;
     }
     const estDailyCrewCost = Math.round((dailyPayroll / totalActiveTrains) * trainShareUnits);
+    const estRouteInfraShare = Math.round((infraUpkeep.total / totalActiveTrains) * trainShareUnits);
     const estDailyTotalCost =
-      estDailyFuelCost + estDailyTacCost + estDailyCrewCost + estDailyMaintCost;
+      estDailyFuelCost + estDailyTacCost + estDailyCrewCost + estDailyMaintCost + estRouteInfraShare;
     const estDailyProfit = estDailyRevenue - estDailyTotalCost;
     const marginPct =
       estDailyRevenue > 0
@@ -11997,8 +12373,28 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
         : estDailyTotalCost > 0
           ? -100
           : 0;
+    const bopoPct =
+      estDailyRevenue > 0
+        ? Math.min(999, Math.round((estDailyTotalCost / estDailyRevenue) * 100))
+        : estDailyTotalCost > 0
+          ? 100
+          : 0;
+
+    const avgLf = Math.max(0.05, avgLfSum / nTrains);
+    const fullRevAt100 = estDailyRevenue / avgLf;
+    const belfPct =
+      fullRevAt100 > 0 ? Math.min(200, Math.round((estDailyTotalCost / fullRevAt100) * 100)) : 100;
+
+    const avgSeats = avgSeatsSum / nTrains;
+    const routeAsk = Math.max(1, avgSeats * Math.max(10, r.totalDistanceKm) * legsPerDay * FINANCIAL_CYCLE_DAYS);
+    totalNetworkAsk += routeAsk;
+    const raskRp = Math.round(estDailyRevenue / routeAsk);
+    const caskRp = Math.round(estDailyTotalCost / routeAsk);
+    const estPaybackDays =
+      estDailyProfit > 0 ? Number((assignedCapexSum / estDailyProfit).toFixed(1)) : null;
+
     const profitStatus: RouteFinancialReport['profitStatus'] =
-      estDailyProfit < 0 ? 'rugi' : marginPct < 15 ? 'tipis' : 'untung';
+      estDailyProfit < 0 ? 'rugi' : marginPct < 18 ? 'tipis' : 'untung';
 
     reports.push({
       routeId: r.id,
@@ -12017,9 +12413,16 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
       estDailyTacCost,
       estDailyCrewCost,
       estDailyMaintCost,
+      estDailyInfraCost: estRouteInfraShare,
       estDailyTotalCost,
       estDailyProfit,
       marginPct,
+      bopoPct,
+      belfPct,
+      raskRp,
+      caskRp,
+      estPaybackDays,
+      avgYieldMult: Number((avgYieldSum / nTrains).toFixed(2)),
       profitStatus,
       todayRevenue,
       todayCost,
@@ -12042,9 +12445,19 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
   const estDailyRevenue = reports.reduce((s, r) => s + r.estDailyRevenue, 0);
   const estDailyFuelCost = reports.reduce((s, r) => s + r.estDailyFuelCost, 0);
   const estDailyTacCost = reports.reduce((s, r) => s + r.estDailyTacCost, 0);
-  const estDailyCrewCost = reports.reduce((s, r) => s + r.estDailyCrewCost, 0);
+  const estDailyCrewCost =
+    reports.some((r) => r.profitStatus !== 'nonaktif')
+      ? reports.reduce((s, r) => s + r.estDailyCrewCost, 0)
+      : dailyPayroll;
   const estDailyMaintCost = reports.reduce((s, r) => s + r.estDailyMaintCost, 0);
-  const estDailyCost = estDailyFuelCost + estDailyTacCost + estDailyCrewCost + estDailyMaintCost;
+  const estDailyInfraUpkeepCost = infraUpkeep.total;
+  const estDailyCost =
+    estDailyFuelCost +
+    estDailyTacCost +
+    estDailyCrewCost +
+    estDailyMaintCost +
+    estDailyInfraUpkeepCost +
+    estDailyLoanInterestCost;
   const estDailyProfit = estDailyRevenue - estDailyCost;
   const estDailyMarginPct =
     estDailyRevenue > 0
@@ -12052,6 +12465,23 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
       : estDailyCost > 0
         ? -100
         : 0;
+  const networkBopoPct =
+    estDailyRevenue > 0
+      ? Math.min(999, Math.round((estDailyCost / estDailyRevenue) * 100))
+      : estDailyCost > 0
+        ? 100
+        : 0;
+
+  const activeReports = reports.filter((r) => r.profitStatus !== 'nonaktif');
+  const avgNetworkLf =
+    activeReports.length > 0
+      ? Math.max(0.05, activeReports.reduce((s, r) => s + r.loadFactorPct, 0) / activeReports.length / 100)
+      : 0.8;
+  const fullNetRev100 = estDailyRevenue / avgNetworkLf;
+  const networkBelfPct =
+    fullNetRev100 > 0 ? Math.min(200, Math.round((estDailyCost / fullNetRev100) * 100)) : 0;
+  const networkRaskRp = totalNetworkAsk > 0 ? Math.round(estDailyRevenue / totalNetworkAsk) : 0;
+  const networkCaskRp = totalNetworkAsk > 0 ? Math.round(estDailyCost / totalNetworkAsk) : 0;
 
   return {
     todayIn,
@@ -12061,19 +12491,30 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
       ticket: Math.round(f.todayTicketRevenue),
       dining: Math.round(f.todayDiningRevenue),
       pso: Math.round(f.todayPsoRevenue),
+      govSubsidy: todayGovSubsidy,
       fuel: Math.round(f.todayFuelSpend),
       tac: Math.round(f.todayTrackAccessCost),
       staff: Math.round(f.todayStaffCost),
-      maintenance: Math.round(f.todayMaintenanceCost),
+      maintenance: Math.round(f.todayMaintenanceCost + todayCabin),
+      infraUpkeep: todayInfra,
+      loanInterest: todayLoanInt,
     },
     estDailyRevenue,
     estDailyFuelCost,
     estDailyTacCost,
     estDailyCrewCost,
     estDailyMaintCost,
+    estDailyInfraUpkeepCost,
+    estDailyLoanInterestCost,
     estDailyCost,
     estDailyProfit,
     estDailyMarginPct,
+    networkBopoPct,
+    networkBelfPct,
+    networkRaskRp,
+    networkCaskRp,
+    infraUpkeep,
+    creditProfile,
     profitableCount: reports.filter((r) => r.profitStatus === 'untung').length,
     thinMarginCount: reports.filter((r) => r.profitStatus === 'tipis').length,
     lossCount: reports.filter((r) => r.profitStatus === 'rugi').length,
@@ -13105,4 +13546,206 @@ export function applyDiningPresetToTrainsetAction(
   const nextIds = buildDiningPresetMenuIds(state, train, preset);
   if (nextIds.length === 0) return state;
   return setTrainsetDiningMenuAction(state, trainsetId, nextIds);
+}
+
+// ============================================================================
+// BANK CREDIT, KAI BONDS & GOVERNMENT COOPERATION (KEMENTERIAN / PEMDA MoU)
+// ============================================================================
+
+export function takeLoanAction(
+  state: GameState,
+  productId: LoanProductId,
+  principalRp?: number
+): GameState {
+  const quote = quoteLoanProduct(state, productId, principalRp);
+  if (!quote.ok) return state;
+  const banking = ensureBankingState(state);
+  const currentDay = Math.floor(state.simTimeSec / 86_400) + 1;
+  const loan: ActiveLoan = {
+    id: `LOAN_${productId.toUpperCase()}_${currentDay}_${banking.loans.length + 1}_${Date.now() % 1000}`,
+    productId,
+    title: quote.product.title,
+    principalOriginal: quote.principalRp,
+    principalRemaining: quote.principalRp,
+    dailyRatePct: quote.effectiveDailyRatePct,
+    tenorDays: quote.product.tenorDays,
+    remainingDays: quote.product.tenorDays,
+    dailyPrincipalRp: quote.dailyPrincipalRp,
+    takenAtDay: currentDay,
+    totalInterestPaid: 0,
+  };
+
+  const repDelta = quote.product.repDeltaOnTake;
+  const nextRep = Math.max(5, Math.min(100, Number((state.reputation + repDelta).toFixed(2))));
+
+  return {
+    ...state,
+    cash: state.cash + quote.principalRp,
+    reputation: nextRep,
+    reputationLog:
+      repDelta !== 0
+        ? addReputationEvent(
+            state.reputationLog,
+            state.simTimeSec,
+            repDelta,
+            `Pencairan ${quote.product.title}`,
+            'incident'
+          )
+        : state.reputationLog,
+    banking: {
+      ...banking,
+      loans: [...banking.loans, loan],
+      consecutiveNegativeCashDays: state.cash + quote.principalRp >= 0 ? 0 : banking.consecutiveNegativeCashDays,
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `${quote.product.title} Cair +Rp ${(quote.principalRp / 1_000_000_000).toFixed(1)} M`,
+      `Tenor ${quote.product.tenorDays} hr · Bunga ${quote.effectiveDailyRatePct}%/hr menurun · Cicilan awal Rp ${(quote.day1InstallmentRp / 1_000_000).toFixed(0)} jt/hr.`,
+      'info'
+    ),
+  };
+}
+
+export function repayLoanEarlyAction(state: GameState, loanId: string): GameState {
+  const banking = ensureBankingState(state);
+  const loan = banking.loans.find((l) => l.id === loanId);
+  if (!loan) return state;
+  const { totalCost, adminFee } = getEarlyRepaymentCost(loan);
+  if (state.cash < totalCost) return state;
+
+  return {
+    ...state,
+    cash: state.cash - totalCost,
+    finance: {
+      ...state.finance,
+      todayLoanPrincipalPaid: (state.finance.todayLoanPrincipalPaid ?? 0) + loan.principalRemaining,
+      todayLoanInterestCost: (state.finance.todayLoanInterestCost ?? 0) + adminFee,
+    },
+    banking: {
+      ...banking,
+      loans: banking.loans.filter((l) => l.id !== loanId),
+      totalInterestPaidLifetime: banking.totalInterestPaidLifetime + adminFee,
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Pelunasan Dini: ${loan.title}`,
+      `Sisa pokok + admin 1% (Rp ${(totalCost / 1_000_000_000).toFixed(2)} M) dibayar lunas — seluruh bunga sisa tenor dihapus!`,
+      'good'
+    ),
+  };
+}
+
+export function evaluateGovContractForUi(
+  state: GameState,
+  contractId: string,
+  schemeId: GovContractSchemeId = 'high_cofund_strict'
+) {
+  const gov = ensureGovCoopState(state);
+  const contract = gov.contracts[contractId];
+  if (!contract) return null;
+  return {
+    contract,
+    ...evaluateGovContractEligibility(state, contract, schemeId, (st, segId) =>
+      getCorridorBundleForSegment(st, segId)
+    ),
+  };
+}
+
+export function signGovCoopContractAction(
+  state: GameState,
+  contractId: string,
+  schemeId: GovContractSchemeId = 'high_cofund_strict'
+): GameState {
+  const gov = ensureGovCoopState(state);
+  const contract = gov.contracts[contractId];
+  if (!contract) return state;
+  const evalRes = evaluateGovContractEligibility(state, contract, schemeId, (st, segId) =>
+    getCorridorBundleForSegment(st, segId)
+  );
+  if (!evalRes.canSign) return state;
+
+  const { geometry, quote } = evalRes;
+  const currentDay = Math.floor(state.simTimeSec / 86_400) + 1;
+
+  // Unlock all corridor segments & stations immediately under Government Co-Funding!
+  const nextSegments = { ...state.segments };
+  let isHeritage = false;
+  for (const sid of geometry.segmentIds) {
+    if (nextSegments[sid]) {
+      if (nextSegments[sid].isInactive) isHeritage = true;
+      nextSegments[sid] = { ...nextSegments[sid], unlocked: true, isInactive: false };
+    }
+  }
+  const nextStations = { ...state.stations };
+  for (const stId of geometry.stationIds) {
+    if (nextStations[stId]) {
+      nextStations[stId] = { ...nextStations[stId], unlocked: true };
+    }
+  }
+
+  const signedContract: GovCoopContract = {
+    ...contract,
+    corridorSegmentIds: [...geometry.segmentIds],
+    selectedScheme: schemeId,
+    coFundPct: quote.coFundPct,
+    coFundAmountRp: quote.coFundAmountRp,
+    playerPaidUnlockRp: quote.playerPaidUnlockRp,
+    tacDiscountPct: quote.tacDiscountPct,
+    upkeepSubsidyPct: quote.upkeepSubsidyPct,
+    demandBoostPct: quote.demandBoostPct,
+    maxEconomyFare: quote.maxEconomyFare,
+    minOtpPercent: quote.minOtpPercent,
+    minTripsPerDay: quote.minTripsPerDay,
+    targetTrips: quote.targetTrips,
+    completedTrips: 0,
+    activationGraceDays: quote.activationGraceDays,
+    contractDurationDays: quote.contractDurationDays,
+    signedAtDay: currentDay,
+    activationDeadlineDay: currentDay + quote.activationGraceDays,
+    contractEndDay: currentDay + quote.contractDurationDays,
+    routeActivated: false,
+    subsidyPerTrip: quote.subsidyPerTrip,
+    completionBonus: quote.completionBonus,
+    clawbackPct: quote.clawbackPct,
+    breachRepPenalty: quote.breachRepPenalty,
+    status: 'active',
+  };
+
+  const nextState: GameState = {
+    ...state,
+    cash: state.cash - quote.playerPaidUnlockRp,
+    reputation: Math.min(100, state.reputation + (isHeritage ? 4 : 2)),
+    reputationLog: addReputationEvent(
+      state.reputationLog,
+      state.simTimeSec,
+      isHeritage ? 4 : 2,
+      `Teken MoU ${contract.agencyName}: ${contract.title}`,
+      'expansion'
+    ),
+    reactivatedLinesCount: state.reactivatedLinesCount + (isHeritage ? 1 : 0),
+    segments: nextSegments,
+    stations: nextStations,
+    govCoop: {
+      ...gov,
+      contracts: {
+        ...gov.contracts,
+        [contractId]: signedContract,
+      },
+      totalCoFundedCapexRp: gov.totalCoFundedCapexRp + quote.coFundAmountRp,
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `MoU ${contract.agencyName} Diteken! Patungan APBN/APBD ${quote.coFundPct}%`,
+      `Koridor terbuka (porsi Anda Rp ${(quote.playerPaidUnlockRp / 1_000_000_000).toFixed(2)} M · subsidi TAC -${quote.tacDiscountPct}% · upkeep -${quote.upkeepSubsidyPct}%). Wajib aktifkan relasi sebelum Hari ${signedContract.activationDeadlineDay} & tuntas ${quote.targetTrips} trip sebelum Hari ${signedContract.contractEndDay}.`,
+      'good'
+    ),
+  };
+
+  return {
+    ...nextState,
+    staff: syncStaffQuotaToNeeds(nextState),
+  };
 }

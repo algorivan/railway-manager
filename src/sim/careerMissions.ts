@@ -197,13 +197,47 @@ const CHAPTER_TITLES: Record<number, string> = Object.fromEntries(
   CAREER_CHAPTERS.map((c) => [c.chapter, c.title])
 );
 
+/**
+ * Balanced Tycoon chapter reward curve across 100 missions:
+ * Trims hyper-inflation from Rp 5.26 Trillion down to ~Rp 425 M (~35% expansion capital seed),
+ * preserving smooth monotonic progression across Chapters 1..10 (Rp 1.0 M -> Rp 10.0 M).
+ */
+const CHAPTER_REWARD_BANDS: Record<number, readonly [number, number]> = {
+  1: [1_000_000_000, 2_000_000_000],
+  2: [1_500_000_000, 2_600_000_000],
+  3: [2_000_000_000, 3_200_000_000],
+  4: [2_500_000_000, 3_900_000_000],
+  5: [3_000_000_000, 4_600_000_000],
+  6: [3_600_000_000, 5_300_000_000],
+  7: [4_200_000_000, 6_000_000_000],
+  8: [4_800_000_000, 6_800_000_000],
+  9: [5_400_000_000, 7_600_000_000],
+  10: [6_000_000_000, 10_000_000_000],
+};
+
 function buildMissions(specs: RawMissionSpec[]): MilestoneDefinition[] {
-  return specs.map((spec, idx) => ({
-    ...spec,
-    order: idx + 1,
-    chapterTitle: CHAPTER_TITLES[spec.chapter] ?? `Bab ${spec.chapter}`,
-    isComplete: spec.isComplete ?? ((s: GameState) => spec.steps.every((st) => st.isDone(s))),
-  }));
+  const byChapter = new Map<number, number[]>();
+  specs.forEach((spec, idx) => {
+    const arr = byChapter.get(spec.chapter) ?? [];
+    arr.push(idx);
+    byChapter.set(spec.chapter, arr);
+  });
+
+  return specs.map((spec, idx) => {
+    const chapterIndices = byChapter.get(spec.chapter) ?? [idx];
+    const posInChapter = Math.max(0, chapterIndices.indexOf(idx));
+    const t = chapterIndices.length > 1 ? posInChapter / (chapterIndices.length - 1) : 1;
+    const [minRp, maxRp] = CHAPTER_REWARD_BANDS[spec.chapter] ?? [1_000_000_000, 2_000_000_000];
+    const curved = minRp + (maxRp - minRp) * Math.pow(t, spec.chapter === 10 ? 1.25 : 1.0);
+    const calibratedReward = Math.round(curved / 100_000_000) * 100_000_000;
+    return {
+      ...spec,
+      rewardMoney: calibratedReward,
+      order: idx + 1,
+      chapterTitle: CHAPTER_TITLES[spec.chapter] ?? `Bab ${spec.chapter}`,
+      isComplete: spec.isComplete ?? ((s: GameState) => spec.steps.every((st) => st.isDone(s))),
+    };
+  });
 }
 
 const RAW_MISSIONS: RawMissionSpec[] = [
@@ -2647,7 +2681,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'ops',
     title: 'Maharaja Rel Nusantara (Misi #100)',
     description: 'Puncak kejayaan: 35+ rangkaian, 20+ relasi GAPEKA, 1.000+ trip, reputasi 4,9★+, dan OTP ≥ 92%!',
-    capitalPurpose: 'Penghargaan Tertinggi Perkeretaapian Nusantara (+Rp 250 M!)',
+    capitalPurpose: 'Penghargaan Tertinggi Perkeretaapian Nusantara (+Rp 10 M!)',
     rewardMoney: 250_000_000_000,
     rewardRep: 15,
     actionTarget: { kind: 'panel', panel: 'fleet', label: 'Sempurnakan Armada' },

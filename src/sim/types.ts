@@ -593,6 +593,9 @@ export interface DailyFinanceSnapshot {
   tacCost: number;
   staffCost: number;
   maintCost: number;
+  infraUpkeepCost?: number;
+  loanCost?: number;
+  bopoPct?: number;
   otpPercent: number;
 }
 
@@ -605,15 +608,34 @@ export interface IntradayFinanceSnapshot {
   cash: number;
 }
 
+export interface InfraUpkeepBreakdown {
+  stations: number;
+  depots: number;
+  balaiYasa: number;
+  tracks: number;
+  govSubsidySavings: number;
+  total: number;
+}
+
 export interface FinanceLedger {
   todayTicketRevenue: number;
   todayDiningRevenue: number;
   todayPsoRevenue: number;
+  /** Regional/Ministry MoU trip & completion subsidies received today */
+  todayGovSubsidyRevenue?: number;
   todayFuelSpend: number;
   todayStaffCost: number;
   todayTrackAccessCost: number;
   todayMaintenanceCost: number;
-  /** Refunds, bus substitution, delay snacks/meals, & accident compensation paid today */
+  /** Per-km cabin hospitality & cleaning OPEX accrued today */
+  todayCabinOpexCost?: number;
+  /** Daily fixed infrastructure upkeep (stations, depots, Balai Yasa, double-track/LAA) */
+  todayInfraUpkeepCost?: number;
+  /** Daily bank loan interest & overdraft fees paid today */
+  todayLoanInterestCost?: number;
+  /** Daily bank loan principal amortized today */
+  todayLoanPrincipalPaid?: number;
+  /** Refunds, bus substitution, delay snacks/meals, clawbacks, & accident compensation paid today */
   todayCompensationCost?: number;
   lifetimeRevenue: number;
   lifetimePassengers: number;
@@ -621,6 +643,104 @@ export interface FinanceLedger {
   dailyHistory?: DailyFinanceSnapshot[];
   /** Recorded 2-hour intraday cumulative snapshots for the current day */
   intradayHistory?: IntradayFinanceSnapshot[];
+}
+
+export type LoanProductId = 'kmk' | 'kia' | 'obligasi_prasarana' | 'talangan_darurat';
+export type CreditRating = 'AAA' | 'AA' | 'A' | 'BBB' | 'BB' | 'B';
+
+export interface ActiveLoan {
+  id: string;
+  productId: LoanProductId;
+  title: string;
+  principalOriginal: number;
+  principalRemaining: number;
+  /** Daily declining-balance interest rate in percent (e.g. 0.85 = 0.85%/sim-day) */
+  dailyRatePct: number;
+  tenorDays: number;
+  remainingDays: number;
+  dailyPrincipalRp: number;
+  takenAtDay: number;
+  totalInterestPaid: number;
+  isBailout?: boolean;
+}
+
+export interface BankingState {
+  loans: ActiveLoan[];
+  totalInterestPaidLifetime: number;
+  totalOverdraftFeesLifetime: number;
+  consecutiveNegativeCashDays: number;
+  bailoutCount: number;
+}
+
+export type GovPartnerAgency =
+  | 'kemenhub'
+  | 'kemenparekraf'
+  | 'kemenbumn'
+  | 'pemprov_jabar'
+  | 'pemprov_jateng'
+  | 'pemda_diy'
+  | 'pemprov_jatim'
+  | 'pemprov_banten'
+  | 'pemkab_banyuwangi'
+  | 'pemkab_cilacap';
+
+export type GovContractSchemeId = 'high_cofund_strict' | 'flexible_ops';
+export type GovContractStatus = 'available' | 'active' | 'completed' | 'breached';
+
+export interface GovCoopContract {
+  id: string;
+  agency: GovPartnerAgency;
+  agencyName: string;
+  agencyBadge: string;
+  title: string;
+  /** Representative segment IDs (corridor bundle anchors) unlocked upon signing */
+  corridorAnchorSegIds: string[];
+  /** All individual segment IDs covered by this MoU (resolved dynamically if empty) */
+  corridorSegmentIds: string[];
+  /** Required corridor endpoints that active train route must connect or traverse */
+  fromId: string;
+  toId: string;
+  /** Intermediate regional stations that the MoU route MUST stop at */
+  requiredStopStationIds: string[];
+  /** Optional career expansion prerequisite (e.g., commuter_electrification for Soetta) */
+  requiredExpansion?: CareerExpansionId;
+  /** Active chosen scheme once signed */
+  selectedScheme?: GovContractSchemeId;
+  /** Effective financial & SLA terms (base = high_cofund_strict; adjusted on signing flexible_ops) */
+  coFundPct: number;
+  coFundAmountRp: number;
+  playerPaidUnlockRp: number;
+  tacDiscountPct: number;
+  upkeepSubsidyPct: number;
+  demandBoostPct: number;
+  maxEconomyFare: number;
+  minOtpPercent: number;
+  minTripsPerDay: number;
+  requireExecutiveOrHigher?: boolean;
+  requireDiningCar?: boolean;
+  targetTrips: number;
+  completedTrips: number;
+  activationGraceDays: number;
+  contractDurationDays: number;
+  signedAtDay?: number;
+  activationDeadlineDay?: number;
+  contractEndDay?: number;
+  routeActivated?: boolean;
+  subsidyPerTrip: number;
+  completionBonus: number;
+  rewardRep: number;
+  rewardRp: number;
+  clawbackPct: number;
+  breachRepPenalty: number;
+  status: GovContractStatus;
+}
+
+export interface GovCoopState {
+  contracts: Record<string, GovCoopContract>;
+  /** Sim day until which new government MoUs are frozen after a breach */
+  breachCooldownUntilDay: number;
+  totalCoFundedCapexRp: number;
+  totalClawbackPaidRp: number;
 }
 
 export interface FloatingMapEvent {
@@ -856,4 +976,8 @@ export interface GameState {
   research?: ResearchState;
   /** Kereta Makan (Restorasi) local F&B vendor partnerships & live sales metrics */
   dining?: DiningState;
+  /** Bank credit facilities, KAI bonds, & negative-cash solvency tracking */
+  banking?: BankingState;
+  /** Ministry & Regional Government (Pemda/Pemprov) corridor co-funding MoU contracts */
+  govCoop?: GovCoopState;
 }

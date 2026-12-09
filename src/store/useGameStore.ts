@@ -100,7 +100,10 @@ import {
   getMaintenanceTierSpec,
   getStationMaxPlatformCount,
   getStationPlatformCount,
+  repayLoanEarlyAction,
+  signGovCoopContractAction,
   stationSupportsDepotStabling,
+  takeLoanAction,
 } from '../sim/engine';
 import {
   JABODETABEK_RING_LOCKED_STATION_IDS,
@@ -136,7 +139,9 @@ import type {
   FinancialPolicySettings,
   FloatingMapEvent,
   GameState,
+  GovContractSchemeId,
   LiveryStyle,
+  LoanProductId,
   JourneyChangeKind,
   MaintenanceFacility,
   MaintenanceKind,
@@ -163,7 +168,7 @@ export type ActivePanel =
   | 'guidebook'
   | 'cheat';
 
-export type GuidebookTopic = 'maintenance' | 'depo_by' | 'platforms' | 'rescue' | 'ops' | 'rd';
+export type GuidebookTopic = 'maintenance' | 'depo_by' | 'platforms' | 'rescue' | 'ops' | 'rd' | 'economy';
 export type DepotHubTab = 'maintenance' | 'depo' | 'balai_yasa' | 'inventory';
 
 export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
@@ -260,7 +265,7 @@ interface GameStore {
   fleetInitialTrainId: string | null;
   depotInitialTab: DepotHubTab | null;
   depotInitialTargetId: string | null;
-  staffInitialTab: 'finance' | 'policy' | 'staff' | 'dining' | null;
+  staffInitialTab: 'finance' | 'bank' | 'policy' | 'staff' | 'dining' | null;
 
   hydrate: () => Promise<void>;
   refreshSaveSlots: () => Promise<void>;
@@ -294,6 +299,7 @@ interface GameStore {
   openDepotHub: (tab?: DepotHubTab, targetId?: string | null) => void;
   clearDepotInitialState: () => void;
   openDiningHub: () => void;
+  openFinanceBankTab: () => void;
   clearStaffInitialState: () => void;
   signDiningVendor: (vendorId: string) => void;
   cancelDiningVendor: (vendorId: string) => void;
@@ -442,6 +448,9 @@ interface GameStore {
   adjustStaff: (role: 'masinis' | 'kondektur' | 'teknisi' | 'stasiun', delta: number) => void;
   setSalaryAndTraining: (salaryMultiplier: number, trainingLevel: number) => void;
   acceptPsoContract: (contractId: string) => void;
+  signGovCoopContract: (contractId: string, schemeId: GovContractSchemeId) => void;
+  takeLoan: (productId: LoanProductId, principalRp?: number) => void;
+  repayLoanEarly: (loanId: string) => void;
   claimMilestone: (milestoneId: string) => void;
   advanceTutorialIntro: () => void;
   skipTutorial: () => void;
@@ -1275,6 +1284,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       activePanel: 'staff',
       staffInitialTab: 'dining',
+      selectedTrainId: null,
+      selectedStationId: null,
+      selectedSegmentId: null,
+    });
+  },
+  openFinanceBankTab: () => {
+    set({
+      activePanel: 'staff',
+      staffInitialTab: 'bank',
       selectedTrainId: null,
       selectedStationId: null,
       selectedSegmentId: null,
@@ -2664,6 +2682,69 @@ export const useGameStore = create<GameStore>((set, get) => ({
       message: 'Semua koridor & stasiun siap dioperasikan.',
       tone: 'success',
     });
+  },
+  takeLoan: (productId, principalRp) => {
+    const { game } = get();
+    if (!game) return;
+    const next = takeLoanAction(game, productId, principalRp);
+    if (next !== game) {
+      sfx.coin();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: next.newsLog[0]?.title ?? 'Pinjaman Bank Cair',
+        message: next.newsLog[0]?.detail,
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Pengajuan Kredit Ditolak',
+        message: 'Periksa limit kredit, reputasi, atau jumlah pinjaman aktif.',
+        tone: 'warning',
+      });
+    }
+  },
+  repayLoanEarly: (loanId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = repayLoanEarlyAction(game, loanId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: next.newsLog[0]?.title ?? 'Kredit Lunas',
+        message: 'Seluruh bunga sisa tenor dihapus.',
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Kas Belum Cukup',
+        message: 'Saldo kas belum mencukupi pelunasan pokok + admin 1%.',
+        tone: 'warning',
+      });
+    }
+  },
+  signGovCoopContract: (contractId, schemeId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = signGovCoopContractAction(game, contractId, schemeId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: next.newsLog[0]?.title ?? 'MoU Pemerintah Diteken!',
+        message: next.newsLog[0]?.detail,
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'MoU Belum Dapat Diteken',
+        message: 'Pastikan koridor terhubung, kas cukup untuk porsi patungan, & tidak dalam masa beku.',
+        tone: 'warning',
+      });
+    }
   },
   pushToast: ({ title, message, tone = 'info', durationMs }) => {
     const id = `toast_${Date.now()}_${++toastSeq}`;

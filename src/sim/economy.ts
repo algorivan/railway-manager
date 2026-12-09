@@ -1,4 +1,6 @@
 import { computeLegDiningSales, computeTrainDiningSummary } from './diningCatalog';
+import { ensureBalaiYasaMap, getStationPlatformCount, STATION_PLATFORM_CONFIG } from './facilities';
+import { getGovCorridorDemandMultiplier, getGovInfraUpkeepSubsidyRatio } from './govContracts';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from './javaData';
 import {
   getCleanlinessComfortFactor,
@@ -9,11 +11,122 @@ import type {
   ConsistMetrics,
   ContractConsistOrder,
   GameState,
+  InfraUpkeepBreakdown,
   Route,
   RouteFares,
   Station,
   Trainset,
 } from './types';
+
+/**
+ * Balanced Tycoon Weekly Accounting Cycle:
+ * 1 simulated GAPEKA day books 7 commercial operating days (1 pekan buku) uniformly across
+ * all operating revenues & operating costs (tickets, dining, depot fuel, TAC, cabin OPEX,
+ * payroll, & fixed infrastructure upkeep). Keeps authentic Indonesian ticket prices (Rp 95k GMR-BD),
+ * solar prices (Rp 9.6k-16.2k/L), and Miliaran CapEx while delivering 35-50% operating margins
+ * (BOPO 50-65%) and ~12-22 sim-day fleet payback ROI.
+ */
+export const FINANCIAL_CYCLE_DAYS = 7;
+
+export interface CarriageGenEconSpec {
+  /** Passenger willingness-to-pay / sub-class tariff yield multiplier */
+  yieldMult: number;
+  /** Per-km cabin cleaning, hospitality, & AC maintenance OPEX (Rp/km per physical trip) */
+  cabinOpexPerKm: number;
+  /** Demand comfort modifier on long-haul (>250 km) journeys */
+  longHaulMult: number;
+  /** Maximum load factor ratio (1.10 standing for Gen 1 K3; 1.00 strictly seated for Gen 2/3 & K1/LX) */
+  maxLoadFactor: number;
+}
+
+export const CARRIAGE_GEN_ECONOMICS: Record<string, CarriageGenEconSpec> = {
+  K3_STD:          { yieldMult: 1.00, cabinOpexPerKm: 1_800, longHaulMult: 0.86, maxLoadFactor: 1.10 },
+  K3_PREM:         { yieldMult: 1.62, cabinOpexPerKm: 2_400, longHaulMult: 1.00, maxLoadFactor: 1.00 },
+  K3_NEWGEN:       { yieldMult: 1.98, cabinOpexPerKm: 3_000, longHaulMult: 1.06, maxLoadFactor: 1.00 },
+  K1_GEN1:         { yieldMult: 1.00, cabinOpexPerKm: 3_600, longHaulMult: 0.96, maxLoadFactor: 1.00 },
+  K1_GEN2:         { yieldMult: 1.18, cabinOpexPerKm: 4_400, longHaulMult: 1.02, maxLoadFactor: 1.00 },
+  K1_EXEC:         { yieldMult: 1.38, cabinOpexPerKm: 5_200, longHaulMult: 1.08, maxLoadFactor: 1.00 },
+  K1_LUXURY:       { yieldMult: 1.36, cabinOpexPerKm: 7_800, longHaulMult: 1.14, maxLoadFactor: 1.00 },
+  M1_DINING:       { yieldMult: 1.00, cabinOpexPerKm: 3_200, longHaulMult: 1.00, maxLoadFactor: 1.00 },
+  MP_DINING_POWER: { yieldMult: 1.00, cabinOpexPerKm: 3_800, longHaulMult: 1.00, maxLoadFactor: 1.00 },
+  P_POWER:         { yieldMult: 1.00, cabinOpexPerKm: 2_000, longHaulMult: 1.00, maxLoadFactor: 1.00 },
+};
+
+export interface ConsistEconomicsProfile {
+  yieldMult: { economy: number; executive: number; luxury: number };
+  longHaulMult: { economy: number; executive: number; luxury: number };
+  maxEconomyLoadFactor: number;
+  cabinOpexPerKm: number;
+  avgYieldMult: number;
+}
+
+/** Computes seat-weighted generation yield, long-haul comfort factor, standing cap, & cabin OPEX/km */
+export function getConsistEconomicsProfile(carriageSpecIds: string[]): ConsistEconomicsProfile {
+  const acc = {
+    economy: { seats: 0, yieldSum: 0, lhSum: 0, capSum: 0 },
+    executive: { seats: 0, yieldSum: 0, lhSum: 0 },
+    luxury: { seats: 0, yieldSum: 0, lhSum: 0 },
+  };
+  let cabinOpexPerKm = 0;
+
+  for (const cid of carriageSpecIds) {
+    const spec = CARRIAGE_CATALOG[cid];
+    const ge = CARRIAGE_GEN_ECONOMICS[cid] ?? {
+      yieldMult: 1.0,
+      cabinOpexPerKm: 2_200,
+      longHaulMult: 1.0,
+      maxLoadFactor: 1.0,
+    };
+    cabinOpexPerKm += ge.cabinOpexPerKm;
+    if (!spec) continue;
+    if (spec.role === 'economy') {
+      acc.economy.seats += spec.seats;
+      acc.economy.yieldSum += spec.seats * ge.yieldMult;
+      acc.economy.lhSum += spec.seats * ge.longHaulMult;
+      acc.economy.capSum += spec.seats * ge.maxLoadFactor;
+    } else if (spec.role === 'executive') {
+      acc.executive.seats += spec.seats;
+      acc.executive.yieldSum += spec.seats * ge.yieldMult;
+      acc.executive.lhSum += spec.seats * ge.longHaulMult;
+    } else if (spec.role === 'luxury') {
+      acc.luxury.seats += spec.seats;
+      acc.luxury.yieldSum += spec.seats * ge.yieldMult;
+      acc.luxury.lhSum += spec.seats * ge.longHaulMult;
+    }
+  }
+
+  const ecoY = acc.economy.seats > 0 ? acc.economy.yieldSum / acc.economy.seats : 1.0;
+  const execY = acc.executive.seats > 0 ? acc.executive.yieldSum / acc.executive.seats : 1.0;
+  const luxY = acc.luxury.seats > 0 ? acc.luxury.yieldSum / acc.luxury.seats : 1.0;
+  const totalPaxSeats = acc.economy.seats + acc.executive.seats + acc.luxury.seats;
+  const avgYieldMult =
+    totalPaxSeats > 0
+      ? Number(
+          (
+            (acc.economy.yieldSum + acc.executive.yieldSum + acc.luxury.yieldSum) /
+            totalPaxSeats
+          ).toFixed(2)
+        )
+      : 1.0;
+
+  return {
+    yieldMult: {
+      economy: Number(ecoY.toFixed(3)),
+      executive: Number(execY.toFixed(3)),
+      luxury: Number(luxY.toFixed(3)),
+    },
+    longHaulMult: {
+      economy: acc.economy.seats > 0 ? Number((acc.economy.lhSum / acc.economy.seats).toFixed(3)) : 1.0,
+      executive:
+        acc.executive.seats > 0 ? Number((acc.executive.lhSum / acc.executive.seats).toFixed(3)) : 1.0,
+      luxury: acc.luxury.seats > 0 ? Number((acc.luxury.lhSum / acc.luxury.seats).toFixed(3)) : 1.0,
+    },
+    maxEconomyLoadFactor:
+      acc.economy.seats > 0 ? Number((acc.economy.capSum / acc.economy.seats).toFixed(3)) : 1.0,
+    cabinOpexPerKm,
+    avgYieldMult,
+  };
+}
 
 export interface StationClassDemand {
   total: number;
@@ -86,11 +199,14 @@ export interface OrderComplianceResult {
   items: OrderComplianceItem[];
 }
 
-// Authoritative elasticity exponents from railway-manager SIMULATION_RULES.md §5.2.3
-const ELASTICITY_EXPONENTS: Record<'economy' | 'executive' | 'luxury', number> = {
-  economy: 1.6,
-  executive: 0.75,
-  luxury: 0.35,
+// Piecewise convex elasticity config (eliminates 2.45x Executive/Luxury fare-gouging exploit!)
+const CONVEX_ELASTICITY: Record<
+  'economy' | 'executive' | 'luxury',
+  { lowExp: number; knee: number; highExp: number; cliff: number }
+> = {
+  economy:   { lowExp: 1.45, knee: 1.05, highExp: 3.4, cliff: 2.15 },
+  executive: { lowExp: 0.75, knee: 1.15, highExp: 3.0, cliff: 2.3 },
+  luxury:    { lowExp: 0.45, knee: 1.25, highExp: 2.8, cliff: 2.45 },
 };
 
 // Benchmark boarding + per-km rates from railway-manager ECONOMY_RULES.md §3.1.1
@@ -502,7 +618,11 @@ export function createDefaultLocalFares(
   return map;
 }
 
-/** Power-law elasticity E_C = (P_C / P_bar)^(-epsilon_C), cliff at 2.5x (SIMULATION_RULES §5.2.3) */
+/**
+ * Piecewise Convex Elasticity:
+ * - Moderate sensitivity near benchmark fare (allows strategic premium pricing for Exec/Luxury)
+ * - Steep elastic drop above knee threshold (eliminates the 2.45x gouging exploit!)
+ */
 export function calculatePowerLawElasticity(
   fare: number,
   benchmarkFare: number,
@@ -510,9 +630,28 @@ export function calculatePowerLawElasticity(
 ): number {
   if (benchmarkFare <= 0) return 1;
   const ratio = fare / benchmarkFare;
-  if (ratio > 2.5) return 0;
-  const clampedRatio = Math.max(0.25, ratio);
-  return Math.pow(clampedRatio, -ELASTICITY_EXPONENTS[seatClass]);
+  const cfg = CONVEX_ELASTICITY[seatClass];
+  if (ratio >= cfg.cliff) return 0;
+  const clamped = Math.max(0.4, ratio);
+  if (clamped <= cfg.knee) {
+    return Math.pow(clamped, -cfg.lowExp);
+  }
+  const atKnee = Math.pow(cfg.knee, -cfg.lowExp);
+  const excess = clamped / cfg.knee;
+  return atKnee * Math.pow(excess, -cfg.highExp);
+}
+
+/** Reputation erosion per trip when operator prices fares aggressively above fair benchmark */
+export function getFareGougingReputationPenalty(
+  fare: number,
+  effectiveBenchmark: number,
+  seatClass: 'economy' | 'executive' | 'luxury'
+): number {
+  if (effectiveBenchmark <= 0) return 0;
+  const ratio = fare / effectiveBenchmark;
+  const threshold = seatClass === 'luxury' ? 1.45 : seatClass === 'executive' ? 1.38 : 1.3;
+  if (ratio <= threshold) return 0;
+  return Number(Math.min(1.8, (ratio - threshold) * 2.2).toFixed(2));
 }
 
 export function analyzeClassTariff(
@@ -623,7 +762,77 @@ export function getDailyStaffPayroll(state: GameState): number {
   const base =
     masinis * 420_000 + kondektur * 300_000 + teknisi * 360_000 + stasiun * 260_000;
   const trainingCost = (trainingLevel - 1) * 450_000;
-  return Math.round(base * salaryMultiplier + trainingCost);
+  return Math.round((base * salaryMultiplier + trainingCost) * FINANCIAL_CYCLE_DAYS);
+}
+
+/**
+ * Daily Fixed Infrastructure Upkeep (weekly accounting basis per sim-day):
+ * Unlocked stations (by class + extra platforms), Depots (+ workshop bays),
+ * unlocked Balai Yasa (+ PA bays), and Double-Track / Electrified corridor maintenance.
+ * Automatically deducts active Ministry/Pemda MoU upkeep subsidies (25-70%).
+ */
+export function computeDailyInfrastructureUpkeep(
+  state: Pick<GameState, 'stations' | 'segments' | 'fuel' | 'balaiYasa' | 'company' | 'govCoop'>
+): InfraUpkeepBreakdown {
+  let stationsGross = 0;
+  let stationsNet = 0;
+  let depots = 0;
+  let balaiYasa = 0;
+  let tracksGross = 0;
+  let tracksNet = 0;
+
+  for (const st of Object.values(state.stations)) {
+    if (!st.unlocked) continue;
+    const base =
+      st.stationClass === 'besar'
+        ? 9_000_000
+        : st.stationClass === 'menengah'
+          ? 4_500_000
+          : 800_000;
+    const defPlat =
+      STATION_PLATFORM_CONFIG[st.stationClass]?.defaultCount ??
+      STATION_PLATFORM_CONFIG.menengah.defaultCount;
+    const extraPlat = Math.max(0, getStationPlatformCount(st) - defPlat);
+    const stCost = base + extraPlat * 1_500_000;
+    const subRatio = getGovInfraUpkeepSubsidyRatio(state, { stationId: st.id });
+    stationsGross += stCost;
+    stationsNet += Math.round(stCost * (1 - subRatio));
+
+    if (st.hasDepot) {
+      depots += 8_000_000;
+    }
+  }
+
+  depots += Math.max(0, (state.fuel.serviceSlotLevel ?? 1) - 1) * 3_000_000;
+
+  const byMap = ensureBalaiYasaMap(state);
+  for (const by of Object.values(byMap)) {
+    if (by.unlocked) balaiYasa += 16_000_000;
+  }
+  balaiYasa += Math.max(0, (state.fuel.balaiYasaSlotLevel ?? 1) - 1) * 5_000_000;
+
+  for (const seg of Object.values(state.segments)) {
+    if (!seg.unlocked) continue;
+    let segCost = 0;
+    if (seg.isDoubleTrack) segCost += seg.distanceKm * 140_000;
+    if (seg.isElectrified) segCost += seg.distanceKm * 180_000;
+    if (segCost <= 0) continue;
+    const subRatio = getGovInfraUpkeepSubsidyRatio(state, { segmentId: seg.id });
+    tracksGross += segCost;
+    tracksNet += Math.round(segCost * (1 - subRatio));
+  }
+
+  const govSubsidySavings = Math.max(0, Math.round(stationsGross - stationsNet + (tracksGross - tracksNet)));
+  const total = Math.round(stationsNet + depots + balaiYasa + tracksNet);
+
+  return {
+    stations: Math.round(stationsNet),
+    depots: Math.round(depots),
+    balaiYasa: Math.round(balaiYasa),
+    tracks: Math.round(tracksNet),
+    govSubsidySavings,
+    total,
+  };
 }
 
 /** Weight-based Track Access Charge (ECONOMY_RULES §4.1) */
@@ -984,13 +1193,18 @@ export function estimateSegmentBoarding(
   diningUnitsSold: number;
   diningSalesByVendor: Record<string, { units: number; revenue: number; profit: number }>;
   diningSalesByItem: Record<string, { units: number; revenue: number; profit: number }>;
+  cabinOpexCost: number;
+  fareGougingPenalty: number;
+  avgYieldMult: number;
   loadFactorRatio: number;
   overcrowdingPenalty: number;
   dynamicDemandMultiplier: number;
 } {
   const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
+  const econProfile = getConsistEconomicsProfile(train.carriageSpecIds);
   const diningSummary = metrics.hasDining ? computeTrainDiningSummary(state, train) : null;
   const dyn = evaluateRouteDynamicDemand(state, route, segmentId, state.simTimeSec);
+  const govDemandMult = getGovCorridorDemandMultiplier(state, route, segmentId);
   const moraleBonus = 0.85 + (state.staff.morale / 100) * 0.25;
   const tripsPerDay = route.schedule?.tripsPerDay ?? 3;
   const policy = getFinancialPolicy(state);
@@ -1001,13 +1215,35 @@ export function estimateSegmentBoarding(
     Math.min(100, Math.round((metrics.avgComfort + (diningSummary?.comfortBonus ?? 0)) * cleanlinessFactor))
   );
 
-  // Use local station-to-station fare override if configured, else scaled from route fare!
-  const localFare = route.localFares?.[segmentId] ?? getRecommendedFares(segmentDistanceKm);
+  // Distance-proportional corridor revenue accrual (eliminates 6.5x-7.5x per-segment boarding fee inflation!)
+  const routeDistKm = Math.max(10, route.totalDistanceKm || segmentDistanceKm);
+  const segShare = Math.min(1, Math.max(0.015, segmentDistanceKm / routeDistKm));
+  const corridorBenchmark = getRecommendedFares(routeDistKm);
+  const defaultLocal = getRecommendedFares(segmentDistanceKm);
+  const localFare = route.localFares?.[segmentId];
+
+  // Determine effective corridor-equivalent fare ratio:
+  // If player explicitly customized localFares[segmentId], respect that local ratio directly;
+  // otherwise use the route's corridor fare (route.fares) directly.
+  const resolveClassCorridorFare = (cls: 'economy' | 'executive' | 'luxury'): number => {
+    const baseCorridorFare = route.fares?.[cls] ?? corridorBenchmark[cls];
+    if (localFare && defaultLocal[cls] > 0) {
+      const localRatio = localFare[cls] / defaultLocal[cls];
+      if (Math.abs(localRatio - 1) > 0.015) {
+        return Math.round(corridorBenchmark[cls] * Math.max(0.4, Math.min(2.4, localRatio)));
+      }
+    }
+    return baseCorridorFare;
+  };
+
+  const ecoCorridorFare = resolveClassCorridorFare('economy');
+  const execCorridorFare = resolveClassCorridorFare('executive');
+  const luxCorridorFare = resolveClassCorridorFare('luxury');
 
   const ecoAnalysis = analyzeClassTariff(
-    localFare.economy,
+    ecoCorridorFare,
     'economy',
-    segmentDistanceKm,
+    routeDistKm,
     state.fuel.marketPricePerLiter,
     state.reputation,
     state.otpPercent,
@@ -1015,9 +1251,9 @@ export function estimateSegmentBoarding(
     tripsPerDay
   );
   const execAnalysis = analyzeClassTariff(
-    localFare.executive,
+    execCorridorFare,
     'executive',
-    segmentDistanceKm,
+    routeDistKm,
     state.fuel.marketPricePerLiter,
     state.reputation,
     state.otpPercent,
@@ -1025,9 +1261,9 @@ export function estimateSegmentBoarding(
     tripsPerDay
   );
   const luxAnalysis = analyzeClassTariff(
-    localFare.luxury,
+    luxCorridorFare,
     'luxury',
-    segmentDistanceKm,
+    routeDistKm,
     state.fuel.marketPricePerLiter,
     state.reputation,
     state.otpPercent,
@@ -1035,46 +1271,102 @@ export function estimateSegmentBoarding(
     tripsPerDay
   );
 
-  // Multi-factor occupancy: combines overall corridor demand + segment-to-segment station demand,
-  // price elasticity, facilities/comfort, cleanliness (3h daily langsir), reputation, & refund policy trust!
+  // Modest intermediate-stop seat turnover (+0% express non-stop .. +18% all-stop local)
+  const stopCount =
+    route.stopStationIds && route.stopStationIds.length >= 2
+      ? route.stopStationIds.length
+      : route.stationIds.length;
+  const intermediateStops = Math.max(0, stopCount - 2);
+  const stopTurnoverMult =
+    1 + Math.min(0.18, (intermediateStops / Math.max(4, route.segmentIds.length)) * 0.35);
+
+  const isLongHaul = routeDistKm > 250;
+
+  // Multi-factor occupancy: overall corridor demand + segment demand, convex price elasticity,
+  // facilities/comfort, cleanliness (3h daily langsir), reputation, refund trust, & Gov MoU promo boost!
   const classPool = estimateCorridorClassDemandPerTrip(state, route, segmentId);
   const envMult =
     dyn.timeMultiplier *
     dyn.dayOfWeekMultiplier *
     dyn.corridorSynergyMultiplier *
     dyn.saturationMultiplier *
+    govDemandMult *
     moraleBonus *
     policyTrustMult *
     cleanlinessFactor;
 
   const ecoDemand = Math.round(
-    classPool.perTripEconomy * ecoAnalysis.loadFactor * envMult * dyn.reputationByClass.economy
+    classPool.perTripEconomy *
+      ecoAnalysis.loadFactor *
+      envMult *
+      dyn.reputationByClass.economy *
+      (isLongHaul ? econProfile.longHaulMult.economy : 1.0)
   );
   const execDemand = Math.round(
-    classPool.perTripExecutive * execAnalysis.loadFactor * envMult * dyn.reputationByClass.executive
+    classPool.perTripExecutive *
+      execAnalysis.loadFactor *
+      envMult *
+      dyn.reputationByClass.executive *
+      (isLongHaul ? econProfile.longHaulMult.executive : 1.0)
   );
   const luxDemand = Math.round(
-    classPool.perTripLuxury * luxAnalysis.loadFactor * envMult * dyn.reputationByClass.luxury
+    classPool.perTripLuxury *
+      luxAnalysis.loadFactor *
+      envMult *
+      dyn.reputationByClass.luxury *
+      (isLongHaul ? econProfile.longHaulMult.luxury : 1.0)
   );
 
-  // Economy allows up to 125% standing overcrowding; Executive/Luxury capped strictly at 100% seated
-  const economyBoarded = Math.min(Math.round(metrics.economySeats * 1.25), Math.max(0, ecoDemand));
+  // Gen 1 K3 106 allows up to 110% standing overcrowding; Gen 2/3 Economy & Executive/Luxury strictly seated 100%
+  const economyBoarded = Math.min(
+    Math.round(metrics.economySeats * econProfile.maxEconomyLoadFactor),
+    Math.max(0, ecoDemand)
+  );
   const executiveBoarded = Math.min(metrics.executiveSeats, Math.max(0, execDemand));
   const luxuryBoarded = Math.min(metrics.luxurySeats, Math.max(0, luxDemand));
 
-  const ticketRevenue = Math.round(
-    economyBoarded * localFare.economy +
-      executiveBoarded * localFare.executive +
-      luxuryBoarded * localFare.luxury
-  );
+  // Sub-class generation yield (K3 106 1.0x -> K3 80 1.46x -> K3 NG 72 1.78x; K1 G1 1.0x -> G2 1.18x -> G3 1.38x)
+  const physicalLegTicket =
+    (economyBoarded * ecoCorridorFare * econProfile.yieldMult.economy +
+      executiveBoarded * execCorridorFare * econProfile.yieldMult.executive +
+      luxuryBoarded * luxCorridorFare * econProfile.yieldMult.luxury) *
+    segShare *
+    stopTurnoverMult;
+  const ticketRevenue = Math.round(physicalLegTicket * FINANCIAL_CYCLE_DAYS);
 
-  // Restorasi F&B Sales from configured local vendor menu on M1 / MP1 dining cars
+  // Per-km cabin hospitality & cleaning OPEX accrued for this segment (weekly accounting cycle)
+  const cabinOpexCost = Math.round(segmentDistanceKm * econProfile.cabinOpexPerKm * FINANCIAL_CYCLE_DAYS);
+
+  // Fare gouging reputation penalty if any active class is priced excessively above fair benchmark
+  let fareGougingPenalty = 0;
+  if (metrics.economySeats > 0) {
+    fareGougingPenalty = Math.max(
+      fareGougingPenalty,
+      getFareGougingReputationPenalty(ecoCorridorFare, corridorBenchmark.economy, 'economy')
+    );
+  }
+  if (metrics.executiveSeats > 0) {
+    fareGougingPenalty = Math.max(
+      fareGougingPenalty,
+      getFareGougingReputationPenalty(execCorridorFare, corridorBenchmark.executive, 'executive')
+    );
+  }
+  if (metrics.luxurySeats > 0) {
+    fareGougingPenalty = Math.max(
+      fareGougingPenalty,
+      getFareGougingReputationPenalty(luxCorridorFare, corridorBenchmark.luxury, 'luxury')
+    );
+  }
+
+  // Restorasi F&B Sales normalized across total route distance (kills 21x multi-segment inflation!)
   const diningSales = metrics.hasDining
     ? computeLegDiningSales(
         state,
         train,
         { economy: economyBoarded, executive: executiveBoarded, luxury: luxuryBoarded },
-        segmentDistanceKm
+        segmentDistanceKm,
+        routeDistKm,
+        FINANCIAL_CYCLE_DAYS
       )
     : {
         grossRevenue: 0,
@@ -1102,8 +1394,11 @@ export function estimateSegmentBoarding(
     diningUnitsSold: diningSales.unitsSold,
     diningSalesByVendor: diningSales.salesByVendor,
     diningSalesByItem: diningSales.salesByItem,
+    cabinOpexCost,
+    fareGougingPenalty,
+    avgYieldMult: econProfile.avgYieldMult,
     loadFactorRatio,
     overcrowdingPenalty,
-    dynamicDemandMultiplier: dyn.totalMultiplier,
+    dynamicDemandMultiplier: Number((dyn.totalMultiplier * govDemandMult).toFixed(2)),
   };
 }
