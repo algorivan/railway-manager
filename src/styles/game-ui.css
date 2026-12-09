@@ -12726,3 +12726,232 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   font-size: 8.5px;
   font-weight: 800;
 }
+
+
+/* ==========================================================================
+   SepurChat AI Assistant (DeepSeek Direksi AI)
+   ========================================================================== */
+.wa-thread-avatar-ico.ai {
+  background: linear-gradient(135deg, #005a9c 0%, #0ea5e9 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 90, 156, 0.35);
+}
+
+.wa-thread-avatar-ico.ai.compact {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.ai-advisor-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  background: #f1f5f9;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ai-advisor-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.ai-advisor-pill {
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #ffffff;
+  color: #334155;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.ai-advisor-pill.active {
+  background: #005a9c;
+  color: #ffffff;
+  border-color: #005a9c;
+}
+
+.ai-welcome-card {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(0, 90, 156, 0.18);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 4px 0 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #1e293b;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.ai-welcome-card strong {
+  display: block;
+  color: #005a9c;
+  font-size: 11.5px;
+  margin-bottom: 3px;
+}
+
+.ai-welcome-card p {
+  margin: 0;
+}
+
+.ai-multiline {
+  white-space: pre-line;
+}
+
+.ai-source-tag {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+
+.ai-source-tag.offline {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.ai-source-tag.guard {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.ai-action-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.ai-action-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 90, 156, 0.25);
+  background: #eff6ff;
+  color: #0369a1;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.ai-action-chip:hover {
+  background: #dbeafe;
+}
+
+.ai-action-chip:active {
+  transform: scale(0.98);
+}
+
+.ai-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px 8px;
+}
+
+.ai-quick-prompts {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.ai-quick-prompts::-webkit-scrollbar {
+  display: none;
+}
+
+.ai-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 90, 156, 0.22);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ai-quick-chip:hover:not(:disabled) {
+  background: #e0f2fe;
+  border-color: #0284c7;
+}
+
+.ai-quick-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ai-input-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 18px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.ai-text-input:focus {
+  border-color: #005a9c;
+  box-shadow: 0 0 0 2px rgba(0, 90, 156, 0.14);
+}
+
+.ai-send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: #005a9c;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.ai-send-btn:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+.ai-send-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ai-char-counter {
+  text-align: right;
+  font-size: 9.5px;
+  color: #64748b;
+  margin-top: -2px;
+}

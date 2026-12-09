@@ -6,9 +6,11 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  Copy,
   Eye,
   FlaskConical,
   Lock,
+  Minus,
   Package,
   Pencil,
   Plus,
@@ -34,7 +36,7 @@ import {
   getSignalHoldLabel,
   getTrainAssignedRouteIds,
   getTrainParkingPlan,
-  getTrainsetBuildCostBreakdown,
+  getBatchTrainsetBuildCostBreakdown,
   getUnlockedBalaiYasaList,
   resolveNearestUnlockedBalaiYasa,
   requiresInitialGapeka,
@@ -49,7 +51,7 @@ import {
 import type { LiveryStyle, MaintenanceFacility, Route } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
-import { TrainDiningMenuEditor } from './DiningRestorasiPanel';
+import { TrainDiningSummaryStrip } from './DiningRestorasiPanel';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { InfoGuideButton } from './GuidebookPanel';
 import { DepartureSlotTile, IdleRouteSlotSelector } from './IdleDutyPicker';
@@ -128,6 +130,7 @@ export function FleetPanel() {
   const swapTrainsetLocoFromInventory = useGameStore((s) => s.swapTrainsetLocoFromInventory);
   const disbandTrainsetToInventory = useGameStore((s) => s.disbandTrainsetToInventory);
   const buyTrainset = useGameStore((s) => s.buyTrainset);
+  const duplicateTrainset = useGameStore((s) => s.duplicateTrainset);
   const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
   const fleetInitialTab = useGameStore((s) => s.fleetInitialTab);
   const fleetInitialBalaiYasaId = useGameStore((s) => s.fleetInitialBalaiYasaId);
@@ -211,6 +214,9 @@ export function FleetPanel() {
   const [assignSortDir, setAssignSortDir] = useState<AssignRouteSortDir>('desc');
   const [livery, setLivery] = useState<LiveryStyle>('modern');
   const [locoId, setLocoId] = useState(() => (game?.tutorialStep === 9 ? 'CC203' : 'CC201'));
+  const [buyQty, setBuyQty] = useState<number>(1);
+  const [dupTargetId, setDupTargetId] = useState<string | null>(null);
+  const [dupQty, setDupQty] = useState<number>(1);
   // During Tutorial Step 2, start with an EMPTY consist (NO preset!) so the player learns to pick every unit step-by-step
   const [carriages, setCarriages] = useState<string[]>(() =>
     game?.tutorialStep === 2
@@ -265,14 +271,15 @@ export function FleetPanel() {
 
   const loco = LOCO_CATALOG[locoId];
   const metrics = computeConsistMetrics(locoId, carriages, 300);
-  const costInfo = getTrainsetBuildCostBreakdown(game, locoId, carriages);
+  const isStep2Guided = game.tutorialStep === 2;
+  const effectiveBuyQty = isStep2Guided ? 1 : Math.max(1, Math.min(10, buyQty));
+  const costInfo = getBatchTrainsetBuildCostBreakdown(game, locoId, carriages, effectiveBuyQty);
   const buildCost = costInfo.cashCost;
   const hasLockedParts = !isLocoUnlockedByResearch(game, locoId) ||
     carriages.some((id) => !isCarriageUnlockedByResearch(game, id));
   const needsContractOrder = game.tutorialStep === 9 && Boolean(orderCheck) && !orderCheck?.isCompliant;
 
   // Guided Tutorial Step 2 Order (NO preset): Gen 1 Starter -> CC201 + 5× K3 106 + 1× P Pembangkit
-  const isStep2Guided = game.tutorialStep === 2;
   const tut2K3Count = carriages.filter((c) => c === 'K3_STD').length;
   const tut2PCount = carriages.filter((c) => c === 'P_POWER' || c === 'MP_DINING_POWER').length;
   const tut2LocoOk = locoId === 'CC201';
@@ -322,9 +329,11 @@ export function FleetPanel() {
       locoSpecId: locoId,
       carriageSpecIds: carriages,
       balaiYasaId: activeById,
+      quantity: effectiveBuyQty,
     });
     if (useGameStore.getState().game === game) return;
-    setNewName(`Trainset ${String(trains.length + 2).padStart(2, '0')}`);
+    setNewName(`Trainset ${String(trains.length + effectiveBuyQty + 1).padStart(2, '0')}`);
+    setBuyQty(1);
     if (wasStep2) {
       setActivePanel(null);
     } else {
@@ -847,9 +856,141 @@ export function FleetPanel() {
                                 >
                                   <Pencil size={9.5} /> Ubah Nama
                                 </button>
+                                <button
+                                  type="button"
+                                  className={`game-btn${dupTargetId === t.id ? ' primary' : ''}`}
+                                  style={{ padding: '2px 6px', fontSize: 9.5 }}
+                                  aria-expanded={dupTargetId === t.id}
+                                  title="Duplikat susunan rangkaian & livery ini"
+                                  onClick={() => {
+                                    sfx.click();
+                                    if (dupTargetId === t.id) {
+                                      setDupTargetId(null);
+                                    } else {
+                                      setDupTargetId(t.id);
+                                      setDupQty(1);
+                                    }
+                                  }}
+                                >
+                                  <Copy size={9.5} /> Duplikat
+                                </button>
                               </div>
                             )}
                           </div>
+
+                          {dupTargetId === t.id && (() => {
+                            const dupCostInfo = getBatchTrainsetBuildCostBreakdown(
+                              game,
+                              t.locoSpecId,
+                              t.carriageSpecIds,
+                              dupQty
+                            );
+                            const dupHasLocked =
+                              !isLocoUnlockedByResearch(game, t.locoSpecId) ||
+                              t.carriageSpecIds.some((cid) => !isCarriageUnlockedByResearch(game, cid));
+                            const dupCanAfford = game.cash >= dupCostInfo.cashCost;
+                            return (
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  flexWrap: 'wrap',
+                                  padding: '7px 9px',
+                                  background: 'var(--surface-alt)',
+                                  border: '1px solid var(--cobalt)',
+                                  borderRadius: 8,
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--ink)' }}>
+                                    Duplikat {t.code}
+                                  </span>
+                                  <div
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 2,
+                                      background: 'var(--surface)',
+                                      border: '1px solid var(--rule)',
+                                      borderRadius: 6,
+                                      padding: 2,
+                                    }}
+                                    role="group"
+                                    aria-label="Jumlah duplikat"
+                                  >
+                                    <button
+                                      type="button"
+                                      className="game-btn"
+                                      style={{ padding: '2px 5px', minHeight: 22 }}
+                                      aria-label="Kurangi jumlah duplikat"
+                                      disabled={dupQty <= 1}
+                                      onClick={() => {
+                                        sfx.click();
+                                        setDupQty((q) => Math.max(1, q - 1));
+                                      }}
+                                    >
+                                      <Minus size={10} />
+                                    </button>
+                                    <span className="mono" style={{ minWidth: 24, textAlign: 'center', fontSize: 10.5, fontWeight: 800 }}>
+                                      {dupQty}×
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="game-btn"
+                                      style={{ padding: '2px 5px', minHeight: 22 }}
+                                      aria-label="Tambah jumlah duplikat"
+                                      disabled={dupQty >= 10}
+                                      onClick={() => {
+                                        sfx.click();
+                                        setDupQty((q) => Math.min(10, q + 1));
+                                      }}
+                                    >
+                                      <Plus size={10} />
+                                    </button>
+                                  </div>
+                                  <PriceTag
+                                    amount={dupCostInfo.cashCost}
+                                    label={dupCostInfo.cashCost === 0 ? 'Rp 0' : undefined}
+                                    tone={dupCostInfo.cashCost === 0 ? 'free' : 'price'}
+                                    size="xs"
+                                  />
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                  <button
+                                    type="button"
+                                    className="game-btn primary"
+                                    style={{ padding: '4px 9px', fontSize: 10 }}
+                                    disabled={dupHasLocked || !dupCanAfford}
+                                    onClick={() => {
+                                      const created = duplicateTrainset(t.id, dupQty);
+                                      if (created) {
+                                        setDupTargetId(null);
+                                        setDupQty(1);
+                                      }
+                                    }}
+                                  >
+                                    <Copy size={10} />{' '}
+                                    {dupHasLocked
+                                      ? 'Sarana Terkunci'
+                                      : !dupCanAfford
+                                        ? 'Kas Kurang'
+                                        : `Beli Duplikat ${dupQty > 1 ? `${dupQty}×` : ''}`.trim()}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="game-btn"
+                                    style={{ padding: '4px 6px' }}
+                                    aria-label="Tutup duplikat"
+                                    onClick={() => setDupTargetId(null)}
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           <div className="ops-inset fleet-consist">
                             <div className="ops-section-heading">
@@ -1551,7 +1692,7 @@ export function FleetPanel() {
 
                           {expandedMode === 'detail' && (
                             <>
-                          <TrainDiningMenuEditor game={game} train={t} compact />
+                          <TrainDiningSummaryStrip game={game} train={t} />
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {confirmDisbandId === t.id ? (
                               <div style={{ display: 'flex', gap: 4 }}>
@@ -2277,6 +2418,7 @@ export function FleetPanel() {
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   gap: 10,
+                  flexWrap: 'wrap',
                   padding: '10px 12px',
                   background: 'var(--paper)',
                   border: '1px solid var(--rule-soft)',
@@ -2285,6 +2427,7 @@ export function FleetPanel() {
                 <div>
                   <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 800 }}>
                     {costInfo.savedFromInventory > 0 ? 'BIAYA TUNAI' : 'TOTAL'}
+                    {effectiveBuyQty > 1 ? ` (${effectiveBuyQty}× UNIT)` : ''}
                   </div>
                   <div style={{ marginTop: 3 }}>
                     <PriceTag
@@ -2300,29 +2443,88 @@ export function FleetPanel() {
                     </div>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className={`game-btn primary ${
-                    tut2NextTarget === 'buy'
-                      ? 'tutorial-red-box'
-                      : game.tutorialStep === 9 && orderCheck?.isCompliant
-                        ? 'tutorial-highlight'
-                        : ''
-                  }`}
-                  style={{ padding: '10px 16px', fontSize: 12 }}
-                  disabled={!hasLockedParts && (!metrics.isValid || needsContractOrder || game.cash < buildCost || (isStep2Guided && !tut2OrderReady))}
-                  onClick={hasLockedParts ? () => setActivePanel('research') : handleBuy}
-                >
-                  {hasLockedParts
-                    ? 'Buka R&D untuk Sarana'
-                    : needsContractOrder
-                      ? 'Pesanan Belum Lengkap'
-                      : game.cash < buildCost
-                    ? 'Kas Tidak Cukup'
-                    : buildCost === 0
-                      ? 'Rakit dari Gudang'
-                      : 'Beli & Masuk Depo'}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <div
+                    role="group"
+                    aria-label="Jumlah beli trainset"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 2,
+                      padding: 3,
+                      background: 'var(--surface)',
+                      border: '1px solid var(--rule)',
+                      borderRadius: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="game-btn"
+                      style={{ padding: '5px 8px', minHeight: 30 }}
+                      aria-label="Kurangi jumlah trainset"
+                      disabled={isStep2Guided || effectiveBuyQty <= 1}
+                      onClick={() => {
+                        sfx.click();
+                        setBuyQty((q) => Math.max(1, q - 1));
+                      }}
+                    >
+                      <Minus size={12} />
+                    </button>
+                    <span
+                      className="mono"
+                      style={{
+                        minWidth: 28,
+                        textAlign: 'center',
+                        fontSize: 12,
+                        fontWeight: 800,
+                        color: 'var(--ink)',
+                      }}
+                      aria-label={`Jumlah ${effectiveBuyQty} trainset`}
+                    >
+                      {effectiveBuyQty}×
+                    </span>
+                    <button
+                      type="button"
+                      className="game-btn"
+                      style={{ padding: '5px 8px', minHeight: 30 }}
+                      aria-label="Tambah jumlah trainset"
+                      disabled={isStep2Guided || effectiveBuyQty >= 10}
+                      onClick={() => {
+                        sfx.click();
+                        setBuyQty((q) => Math.min(10, q + 1));
+                      }}
+                    >
+                      <Plus size={12} />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className={`game-btn primary ${
+                      tut2NextTarget === 'buy'
+                        ? 'tutorial-red-box'
+                        : game.tutorialStep === 9 && orderCheck?.isCompliant
+                          ? 'tutorial-highlight'
+                          : ''
+                    }`}
+                    style={{ padding: '10px 16px', fontSize: 12 }}
+                    disabled={!hasLockedParts && (!metrics.isValid || needsContractOrder || game.cash < buildCost || (isStep2Guided && !tut2OrderReady))}
+                    onClick={hasLockedParts ? () => setActivePanel('research') : handleBuy}
+                  >
+                    {hasLockedParts
+                      ? 'Buka R&D untuk Sarana'
+                      : needsContractOrder
+                        ? 'Pesanan Belum Lengkap'
+                        : game.cash < buildCost
+                          ? 'Kas Tidak Cukup'
+                          : buildCost === 0
+                            ? effectiveBuyQty > 1
+                              ? `Rakit ${effectiveBuyQty}× dari Gudang`
+                              : 'Rakit dari Gudang'
+                            : effectiveBuyQty > 1
+                              ? `Beli ${effectiveBuyQty}× & Masuk Depo`
+                              : 'Beli & Masuk Depo'}
+                  </button>
+                </div>
               </div>
             </>
           )}

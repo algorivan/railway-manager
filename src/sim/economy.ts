@@ -1,7 +1,44 @@
 import { computeLegDiningSales, computeTrainDiningSummary } from './diningCatalog';
 import { ensureBalaiYasaMap, getStationPlatformCount, STATION_PLATFORM_CONFIG } from './facilities';
+import {
+  computeDeDupedSubtripFares,
+  createMarketLocalFares,
+  evaluateCorridorFareMarket,
+  evaluateIntraNetworkCompetition,
+  evaluateModalCompetition,
+  getMarketRecommendedFares,
+  getStationMarketProfile,
+  type CompetingRouteSnapshot,
+  type CompetitionLevel,
+  type CorridorFareMarketResult,
+  type IntraNetworkClassCompetition,
+  type IntraNetworkCompetitionProfile,
+  type ModalCompetitionProfile,
+  type ModalRegimeId,
+  type SeatClassKey,
+  type StationMarketProfile,
+} from './fareMarket';
 import { getGovCorridorDemandMultiplier, getGovInfraUpkeepSubsidyRatio } from './govContracts';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from './javaData';
+
+export {
+  computeDeDupedSubtripFares,
+  createMarketLocalFares,
+  evaluateCorridorFareMarket,
+  evaluateIntraNetworkCompetition,
+  evaluateModalCompetition,
+  getMarketRecommendedFares,
+  getStationMarketProfile,
+  type CompetingRouteSnapshot,
+  type CompetitionLevel,
+  type CorridorFareMarketResult,
+  type IntraNetworkClassCompetition,
+  type IntraNetworkCompetitionProfile,
+  type ModalCompetitionProfile,
+  type ModalRegimeId,
+  type SeatClassKey,
+  type StationMarketProfile,
+};
 import {
   getCleanlinessComfortFactor,
   getFinancialPolicy,
@@ -180,6 +217,14 @@ export interface CorridorClassPool {
 export interface TariffAnalysis {
   breakEvenPerSeat: number;
   idealFare: number;
+  /** Market-calibrated benchmark fare (distance + station WTP + demand + competition) */
+  marketBenchmarkFare?: number;
+  /** Deviation of current fare from market benchmark in percent (+ = pricier, - = cheaper) */
+  marketDeviationPct?: number;
+  /** Demand share multiplier from intra-network overlapping route competition (0.70 .. 1.12) */
+  intraDemandMult?: number;
+  intraStatusLabel?: string;
+  modalLevel?: CompetitionLevel;
   /** Raw demand-to-capacity ratio (can exceed 1.0 when underpriced -> overcrowding!) */
   rawLoadRatio: number;
   loadFactor: number; // capped 0..1.35 for display (100%+ = overcrowded)
@@ -604,29 +649,26 @@ export function getRecommendedFares(distanceKm: number): RouteFares {
   };
 }
 
-/** Builds default local station-to-station fares for every segment in a route */
+/** Builds default local station-to-station fares calibrated by each segment's station demand & competition */
 export function createDefaultLocalFares(
   state: GameState,
-  segmentIds: string[]
+  segmentIds: string[],
+  routeId?: string
 ): Record<string, RouteFares> {
-  const map: Record<string, RouteFares> = {};
-  for (const segId of segmentIds) {
-    const seg = state.segments[segId];
-    if (!seg) continue;
-    map[segId] = getRecommendedFares(seg.distanceKm);
-  }
-  return map;
+  return createMarketLocalFares(state, segmentIds, routeId);
 }
 
 /**
  * Piecewise Convex Elasticity:
  * - Moderate sensitivity near benchmark fare (allows strategic premium pricing for Exec/Luxury)
  * - Steep elastic drop above knee threshold (eliminates the 2.45x gouging exploit!)
+ * - Scales steepness above knee by modalElasticityMult (>1 in hyper-competitive Whoosh/Flight/KRL corridors, <1 in captive rail)
  */
 export function calculatePowerLawElasticity(
   fare: number,
   benchmarkFare: number,
-  seatClass: 'economy' | 'executive' | 'luxury'
+  seatClass: 'economy' | 'executive' | 'luxury',
+  modalElasticityMult = 1.0
 ): number {
   if (benchmarkFare <= 0) return 1;
   const ratio = fare / benchmarkFare;
@@ -638,7 +680,8 @@ export function calculatePowerLawElasticity(
   }
   const atKnee = Math.pow(cfg.knee, -cfg.lowExp);
   const excess = clamped / cfg.knee;
-  return atKnee * Math.pow(excess, -cfg.highExp);
+  const effHighExp = cfg.highExp * Math.max(0.82, Math.min(1.25, modalElasticityMult));
+  return atKnee * Math.pow(excess, -effHighExp);
 }
 
 /** Reputation erosion per trip when operator prices fares aggressively above fair benchmark */
@@ -662,10 +705,14 @@ export function analyzeClassTariff(
   reputation: number,
   otpPercent: number,
   avgComfort: number,
-  tripsPerDay = 3
+  tripsPerDay = 3,
+  marketContext?: CorridorFareMarketResult
 ): TariffAnalysis {
-  const idealFares = getRecommendedFares(distanceKm);
+  const idealFares = marketContext ? marketContext.fares : getRecommendedFares(distanceKm);
   const baseIdeal = idealFares[seatClass];
+  const modalElasticityMult = marketContext ? marketContext.modal.elasticityMult : 1.0;
+  const intraClass = marketContext?.intra.byClass[seatClass];
+  const intraDemandMult = intraClass ? intraClass.demandShareMult : 1.0;
 
   // Quality Q(q) & Reputation R(rep) & Frequency F(f) from SIMULATION_RULES §5.2
   const qualityIndex = 0.7 + 0.3 * (avgComfort / 100);
@@ -679,10 +726,19 @@ export function analyzeClassTariff(
       5_000
   );
 
-  // Power-law elasticity drives realistic occupancy (including >100% overcrowding when underpriced!)
-  const elasticity = calculatePowerLawElasticity(fare, baseIdeal, seatClass);
+  // Power-law elasticity + modal steepness + intra-network route competition share shift
+  const elasticity = calculatePowerLawElasticity(fare, baseIdeal, seatClass, modalElasticityMult);
   const rawLoadRatio = Number(
-    (0.86 * elasticity * (0.65 + 0.45 * freqFactor) * qualityIndex * repFactor * otpFactor * 1.18).toFixed(3)
+    (
+      0.86 *
+      elasticity *
+      intraDemandMult *
+      (0.65 + 0.45 * freqFactor) *
+      qualityIndex *
+      repFactor *
+      otpFactor *
+      1.18
+    ).toFixed(3)
   );
   const loadFactor = Math.min(1.35, Math.max(0, rawLoadRatio));
   const overcrowdingPenalty = calculateOvercrowdingPenalty(loadFactor);
@@ -716,16 +772,25 @@ export function analyzeClassTariff(
     moodLabel = 'Terlalu Mahal (Ditinggal)';
   }
 
-  const rivalSummary =
-    distanceKm > 300
+  const rivalSummary = marketContext
+    ? `Pesaing: ${marketContext.modal.rivalByClass[seatClass]}`
+    : distanceKm > 300
       ? seatClass === 'economy'
         ? 'Pesaing: Bus AKAP Trans-Jawa'
         : 'Pesaing: Pesawat & Tol'
       : 'Pesaing: Shuttle & Bus Tol';
 
+  const marketDeviationPct =
+    baseIdeal > 0 ? Math.round(((fare - baseIdeal) / baseIdeal) * 100) : 0;
+
   return {
     breakEvenPerSeat,
     idealFare,
+    marketBenchmarkFare: baseIdeal,
+    marketDeviationPct,
+    intraDemandMult,
+    intraStatusLabel: intraClass?.statusLabel,
+    modalLevel: marketContext?.modal.level,
     rawLoadRatio,
     loadFactor,
     overcrowdingPenalty,
@@ -1190,6 +1255,7 @@ export function estimateSegmentBoarding(
   diningRevenue: number;
   diningGrossRevenue: number;
   diningCost: number;
+  diningSpoilageCost: number;
   diningUnitsSold: number;
   diningSalesByVendor: Record<string, { units: number; revenue: number; profit: number }>;
   diningSalesByItem: Record<string, { units: number; revenue: number; profit: number }>;
@@ -1218,8 +1284,31 @@ export function estimateSegmentBoarding(
   // Distance-proportional corridor revenue accrual (eliminates 6.5x-7.5x per-segment boarding fee inflation!)
   const routeDistKm = Math.max(10, route.totalDistanceKm || segmentDistanceKm);
   const segShare = Math.min(1, Math.max(0.015, segmentDistanceKm / routeDistKm));
-  const corridorBenchmark = getRecommendedFares(routeDistKm);
-  const defaultLocal = getRecommendedFares(segmentDistanceKm);
+  const segObj = state.segments[segmentId];
+  const segDefaultMarket = segObj
+    ? evaluateCorridorFareMarket(state, {
+        stationIds: [segObj.fromId, segObj.toId],
+        segmentIds: [segmentId],
+        distanceKm: segmentDistanceKm,
+        routeId: route.id,
+        segmentId,
+      }).fares
+    : getRecommendedFares(segmentDistanceKm);
+  const baseCorridorMarket = evaluateCorridorFareMarket(state, {
+    stationIds: route.stationIds,
+    stopStationIds: route.stopStationIds,
+    segmentIds: route.segmentIds,
+    distanceKm: routeDistKm,
+    routeId: route.id,
+    routeFares: route.fares,
+    segmentId,
+    ourComfortByClass: {
+      economy: effectiveComfort,
+      executive: effectiveComfort,
+      luxury: effectiveComfort,
+    },
+  });
+  const corridorBenchmark = baseCorridorMarket.fares;
   const localFare = route.localFares?.[segmentId];
 
   // Determine effective corridor-equivalent fare ratio:
@@ -1227,10 +1316,10 @@ export function estimateSegmentBoarding(
   // otherwise use the route's corridor fare (route.fares) directly.
   const resolveClassCorridorFare = (cls: 'economy' | 'executive' | 'luxury'): number => {
     const baseCorridorFare = route.fares?.[cls] ?? corridorBenchmark[cls];
-    if (localFare && defaultLocal[cls] > 0) {
-      const localRatio = localFare[cls] / defaultLocal[cls];
-      if (Math.abs(localRatio - 1) > 0.015) {
-        return Math.round(corridorBenchmark[cls] * Math.max(0.4, Math.min(2.4, localRatio)));
+    if (localFare && segDefaultMarket[cls] > 0) {
+      const localRatio = localFare[cls] / segDefaultMarket[cls];
+      if (Math.abs(localRatio - 1) > 0.025) {
+        return Math.round(corridorBenchmark[cls] * Math.max(0.45, Math.min(2.1, localRatio)));
       }
     }
     return baseCorridorFare;
@@ -1240,6 +1329,31 @@ export function estimateSegmentBoarding(
   const execCorridorFare = resolveClassCorridorFare('executive');
   const luxCorridorFare = resolveClassCorridorFare('luxury');
 
+  // Re-evaluate intra-network demand share if effective segment fare differs from corridor base fare
+  const effectiveMarket =
+    ecoCorridorFare !== route.fares.economy ||
+    execCorridorFare !== route.fares.executive ||
+    luxCorridorFare !== route.fares.luxury
+      ? evaluateCorridorFareMarket(state, {
+          stationIds: route.stationIds,
+          stopStationIds: route.stopStationIds,
+          segmentIds: route.segmentIds,
+          distanceKm: routeDistKm,
+          routeId: route.id,
+          routeFares: {
+            economy: ecoCorridorFare,
+            executive: execCorridorFare,
+            luxury: luxCorridorFare,
+          },
+          segmentId,
+          ourComfortByClass: {
+            economy: effectiveComfort,
+            executive: effectiveComfort,
+            luxury: effectiveComfort,
+          },
+        })
+      : baseCorridorMarket;
+
   const ecoAnalysis = analyzeClassTariff(
     ecoCorridorFare,
     'economy',
@@ -1248,7 +1362,8 @@ export function estimateSegmentBoarding(
     state.reputation,
     state.otpPercent,
     effectiveComfort,
-    tripsPerDay
+    tripsPerDay,
+    effectiveMarket
   );
   const execAnalysis = analyzeClassTariff(
     execCorridorFare,
@@ -1258,7 +1373,8 @@ export function estimateSegmentBoarding(
     state.reputation,
     state.otpPercent,
     effectiveComfort,
-    tripsPerDay
+    tripsPerDay,
+    effectiveMarket
   );
   const luxAnalysis = analyzeClassTariff(
     luxCorridorFare,
@@ -1268,7 +1384,8 @@ export function estimateSegmentBoarding(
     state.reputation,
     state.otpPercent,
     effectiveComfort,
-    tripsPerDay
+    tripsPerDay,
+    effectiveMarket
   );
 
   // Modest intermediate-stop seat turnover (+0% express non-stop .. +18% all-stop local)
@@ -1366,11 +1483,13 @@ export function estimateSegmentBoarding(
         { economy: economyBoarded, executive: executiveBoarded, luxury: luxuryBoarded },
         segmentDistanceKm,
         routeDistKm,
-        FINANCIAL_CYCLE_DAYS
+        FINANCIAL_CYCLE_DAYS,
+        { route, simTimeSec: state.simTimeSec }
       )
     : {
         grossRevenue: 0,
         cogs: 0,
+        spoilageCost: 0,
         netProfit: 0,
         unitsSold: 0,
         comfortBonus: 0,
@@ -1391,6 +1510,7 @@ export function estimateSegmentBoarding(
     diningRevenue,
     diningGrossRevenue: diningSales.grossRevenue,
     diningCost: diningSales.cogs,
+    diningSpoilageCost: diningSales.spoilageCost,
     diningUnitsSold: diningSales.unitsSold,
     diningSalesByVendor: diningSales.salesByVendor,
     diningSalesByItem: diningSales.salesByItem,

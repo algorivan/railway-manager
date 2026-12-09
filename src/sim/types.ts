@@ -922,6 +922,17 @@ export interface DiningVendorSpec {
   reputationBoost: number; // Reputation gain on signing
 }
 
+export type DiningPerishability = 'high' | 'medium' | 'low';
+export type DiningServingTemp = 'hot' | 'cold' | 'ambient';
+export type DiningPriceTier = 'budget' | 'mid' | 'premium';
+
+export interface DiningMenuPreset {
+  id: string;
+  name: string;
+  itemIds: string[];
+  isDefault?: boolean;
+}
+
 export interface DiningMenuItemSpec {
   id: string;
   vendorId: string;
@@ -937,13 +948,21 @@ export interface DiningMenuItemSpec {
     executive: number;
     luxury: number;
   };
+  perishability: DiningPerishability;
+  servingTemp: DiningServingTemp;
+  priceTier: DiningPriceTier;
   tag: string;
 }
 
 export interface DiningState {
   partneredVendorIds: string[];
+  /** Custom & default menu preset packages managed centrally in Restorasi */
+  presets?: DiningMenuPreset[];
+  /** Route-to-preset allocation map (routeId -> presetId). Unmapped routes inherit default preset. */
+  routePresetMap?: Record<string, string>;
   todayGrossRevenue: number;
   todayCogs: number;
+  todaySpoilageCost?: number;
   todayNetProfit: number;
   todayUnitsSold: number;
   lifetimeGrossRevenue: number;

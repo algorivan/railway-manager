@@ -7,6 +7,7 @@ import {
 export { diagnoseTrainDelay, recordDelayCause } from './delayDiagnostics';
 import { getCorridorDemandWeight } from './demandHistory';
 import {
+  DEFAULT_DINING_PRESET_ID,
   DINING_MENU_BY_ID,
   DINING_VENDOR_BY_ID,
   STARTER_DINING_VENDOR_ID,
@@ -45,6 +46,7 @@ import {
   evaluateRouteDynamicDemand,
   getConsistEconomicsProfile,
   getDailyStaffPayroll,
+  getMarketRecommendedFares,
   getReputationDemandMultiplier,
   getRequiredStaff,
   getStationDailyDemandByClass,
@@ -5991,9 +5993,10 @@ export function tickSimulation(
     ts: Trainset,
     b: ReturnType<typeof estimateSegmentBoarding>
   ) => {
-    if (b.diningUnitsSold <= 0 && b.diningGrossRevenue <= 0) return;
+    if (b.diningUnitsSold <= 0 && b.diningGrossRevenue <= 0 && b.diningSpoilageCost <= 0) return;
     dining.todayGrossRevenue += b.diningGrossRevenue;
     dining.todayCogs += b.diningCost;
+    dining.todaySpoilageCost = (dining.todaySpoilageCost ?? 0) + b.diningSpoilageCost;
     dining.todayNetProfit += b.diningRevenue;
     dining.todayUnitsSold += b.diningUnitsSold;
     dining.lifetimeGrossRevenue += b.diningGrossRevenue;
@@ -6293,6 +6296,7 @@ export function tickSimulation(
     finance.todayCompensationCost = govClawbackToday > 0 ? 0 : 0;
     dining.todayGrossRevenue = 0;
     dining.todayCogs = 0;
+    dining.todaySpoilageCost = 0;
     dining.todayNetProfit = 0;
     dining.todayUnitsSold = 0;
     dining.todaySalesByVendor = {};
@@ -9440,6 +9444,66 @@ export function getTrainsetBuildCostBreakdown(
   };
 }
 
+export function getBatchTrainsetBuildCostBreakdown(
+  state: GameState,
+  locoSpecId: string,
+  carriageSpecIds: string[],
+  quantity = 1
+): {
+  quantity: number;
+  grossCost: number;
+  cashCost: number;
+  savedFromInventory: number;
+  usedInventoryLocos: number;
+  usedInventoryCarriages: number;
+  remainingInventory: DepotInventory;
+} {
+  const safeQty = Math.max(1, Math.min(20, Math.floor(quantity || 1)));
+  let curInv: DepotInventory = getDepotInventory(state);
+  let grossCost = 0;
+  let cashCost = 0;
+  let usedInventoryLocos = 0;
+  let usedInventoryCarriages = 0;
+
+  for (let i = 0; i < safeQty; i++) {
+    const step = getTrainsetBuildCostBreakdown(
+      { ...state, depotInventory: curInv },
+      locoSpecId,
+      carriageSpecIds
+    );
+    grossCost += step.grossCost;
+    cashCost += step.cashCost;
+    if (step.usedInventoryLoco) usedInventoryLocos += 1;
+    usedInventoryCarriages += step.usedInventoryCarriages;
+    curInv = step.remainingInventory;
+  }
+
+  return {
+    quantity: safeQty,
+    grossCost,
+    cashCost,
+    savedFromInventory: grossCost - cashCost,
+    usedInventoryLocos,
+    usedInventoryCarriages,
+    remainingInventory: curInv,
+  };
+}
+
+function formatBatchTrainsetName(baseName: string, unitOffset: number, totalQty: number, seqIdx: number): string {
+  const trimmed = baseName.trim();
+  if (!trimmed) return `Trainset ${String(seqIdx).padStart(2, '0')}`;
+  if (totalQty <= 1) return trimmed;
+  // If name ends with a number (e.g. "Trainset 02"), increment cleanly ("Trainset 02", "Trainset 03", ...)
+  const numMatch = trimmed.match(/^(.*?)(\d+)$/);
+  if (numMatch) {
+    const prefix = numMatch[1];
+    const width = numMatch[2].length;
+    const nextNum = Number(numMatch[2]) + unitOffset;
+    return `${prefix}${String(nextNum).padStart(width, '0')}`;
+  }
+  return `${trimmed} #${unitOffset + 1}`;
+}
+
 export function buyTrainsetAction(
   state: GameState,
   payload: {
@@ -9448,6 +9512,8 @@ export function buyTrainsetAction(
     locoSpecId: string;
     carriageSpecIds: string[];
     balaiYasaId?: string;
+    quantity?: number;
+    diningMenuItemIds?: string[];
   }
 ): GameState {
   const loco = LOCO_CATALOG[payload.locoSpecId];
@@ -9466,10 +9532,14 @@ export function buyTrainsetAction(
   const chosenBy = payload.balaiYasaId ? byMap[payload.balaiYasaId] : unlockedBys[0];
   if (!chosenBy || !chosenBy.unlocked) return state;
 
-  const costInfo = getTrainsetBuildCostBreakdown(
+  const requestedQty = state.tutorialStep === 2 ? 1 : (payload.quantity ?? 1);
+  const qty = Math.max(1, Math.min(20, Math.floor(requestedQty || 1)));
+
+  const costInfo = getBatchTrainsetBuildCostBreakdown(
     state,
     payload.locoSpecId,
-    payload.carriageSpecIds
+    payload.carriageSpecIds,
+    qty
   );
   if (state.cash < costInfo.cashCost) return state;
 
@@ -9477,45 +9547,58 @@ export function buyTrainsetAction(
     const m = t.code.match(/(\d+)$/) ?? t.id.match(/^TS_(\d+)/);
     return m ? Number(m[1]) : 0;
   });
-  const idx = Math.max(Object.keys(state.trainsets).length, ...existingNums) + 1;
-  let suffix = Date.now() % 10000;
-  let id = `TS_${String(idx).padStart(2, '0')}_${suffix}`;
-  while (state.trainsets[id]) {
-    suffix += 1;
-    id = `TS_${String(idx).padStart(2, '0')}_${suffix}`;
-  }
+  let nextIdx = Math.max(Object.keys(state.trainsets).length, ...existingNums) + 1;
   const fallbackHubId = state.company.startingHub === 'west' ? 'GMR' : 'SGU';
   const homeDepotId = state.stations[chosenBy.stationId]?.unlocked
     ? chosenBy.stationId
     : fallbackHubId;
 
-  const newTrain: Trainset = {
-    id,
-    code: `${state.company.code}-${String(idx).padStart(2, '0')}`,
-    name: payload.name.trim() || `Trainset ${String(idx).padStart(2, '0')}`,
-    livery: payload.livery,
-    locoSpecId: payload.locoSpecId,
-    carriageSpecIds: [...payload.carriageSpecIds],
-    homeDepotId,
-    condition: 100,
-    status: 'parked',
-    routeId: null,
-    direction: 1,
-    currentSegmentIndex: 0,
-    segmentProgress: 0,
-    timerSimSec: 0,
-    totalKm: 0,
-    passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
-    lastStationId: homeDepotId,
-    breakdownFixCost: 0,
-    tripsCompleted: 0,
-    // Delivered from Balai Yasa with ferry reserve; topped up to full tank from depot on first dispatch
-    fuelLiters: 120,
-    maintenance: createInitialTrainMaintenance(state.simTimeSec),
-    assembledAtBalaiYasaId: chosenBy.id,
-    stablingLocation: 'depot',
-    assignedPlatformTrack: null,
-  };
+  const nextTrainsets: Record<string, Trainset> = { ...state.trainsets };
+  const createdTrains: Trainset[] = [];
+  let suffix = Date.now() % 10000;
+
+  for (let u = 0; u < qty; u++) {
+    const idx = nextIdx++;
+    let id = `TS_${String(idx).padStart(2, '0')}_${suffix}`;
+    while (nextTrainsets[id]) {
+      suffix += 1;
+      id = `TS_${String(idx).padStart(2, '0')}_${suffix}`;
+    }
+    suffix += 1;
+
+    const newTrain: Trainset = {
+      id,
+      code: `${state.company.code}-${String(idx).padStart(2, '0')}`,
+      name: formatBatchTrainsetName(payload.name, u, qty, idx),
+      livery: payload.livery,
+      locoSpecId: payload.locoSpecId,
+      carriageSpecIds: [...payload.carriageSpecIds],
+      homeDepotId,
+      condition: 100,
+      status: 'parked',
+      routeId: null,
+      direction: 1,
+      currentSegmentIndex: 0,
+      segmentProgress: 0,
+      timerSimSec: 0,
+      totalKm: 0,
+      passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+      lastStationId: homeDepotId,
+      breakdownFixCost: 0,
+      tripsCompleted: 0,
+      // Delivered from Balai Yasa with ferry reserve; topped up to full tank from depot on first dispatch
+      fuelLiters: 120,
+      maintenance: createInitialTrainMaintenance(state.simTimeSec),
+      assembledAtBalaiYasaId: chosenBy.id,
+      stablingLocation: 'depot',
+      assignedPlatformTrack: null,
+      ...(payload.diningMenuItemIds && payload.diningMenuItemIds.length > 0
+        ? { diningMenuItemIds: [...payload.diningMenuItemIds] }
+        : {}),
+    };
+    nextTrainsets[id] = newTrain;
+    createdTrains.push(newTrain);
+  }
 
   // Check if newly bought trainset satisfies active contract consistOrder for Tutorial Step 9 -> 10
   let nextTutorialStep = state.tutorialStep;
@@ -9539,27 +9622,75 @@ export function buyTrainsetAction(
 
   const reusedPartsNote =
     costInfo.savedFromInventory > 0
-      ? ` (menggunakan ${costInfo.usedInventoryLoco ? '1 loko + ' : ''}${costInfo.usedInventoryCarriages} gerbong dari Gudang Depo)`
+      ? ` (menggunakan ${costInfo.usedInventoryLocos > 0 ? `${costInfo.usedInventoryLocos} loko + ` : ''}${costInfo.usedInventoryCarriages} gerbong dari Gudang Depo)`
       : '';
+
+  const firstCreated = createdTrains[0];
+  const newsTitle =
+    qty > 1
+      ? `${qty} Armada Baru Tiba: ${firstCreated.name}–${createdTrains[qty - 1].code}`
+      : `Armada Baru Tiba: ${firstCreated.name}`;
+  const newsBody =
+    qty > 1
+      ? `${qty}× (${loco.code} + ${payload.carriageSpecIds.length} kereta) siap ditugaskan ke rute${reusedPartsNote}.`
+      : `${loco.code} + ${payload.carriageSpecIds.length} kereta siap ditugaskan ke rute${reusedPartsNote}.`;
 
   const nextState: GameState = {
     ...state,
     cash: state.cash - costInfo.cashCost,
-    trainsets: { ...state.trainsets, [id]: newTrain },
+    trainsets: nextTrainsets,
     depotInventory: costInfo.remainingInventory,
     tutorialStep: nextTutorialStep,
-    newsLog: addNews(
-      state.newsLog,
-      state.simTimeSec,
-      `Armada Baru Tiba: ${newTrain.name}`,
-      `${loco.code} + ${payload.carriageSpecIds.length} kereta siap ditugaskan ke rute${reusedPartsNote}.`,
-      'good'
-    ),
+    newsLog: addNews(state.newsLog, state.simTimeSec, newsTitle, newsBody, 'good'),
   };
   return {
     ...nextState,
     staff: syncStaffQuotaToNeeds(nextState),
   };
+}
+
+/**
+ * Duplicates an existing trainset's exact consist (loco, carriages, livery, dining menu, & Balai Yasa).
+ * Supports duplicating 1..10 copies at once using the same Balai Yasa, research, & inventory rules.
+ */
+export function duplicateTrainsetAction(
+  state: GameState,
+  trainsetId: string,
+  quantity = 1
+): GameState {
+  const source = state.trainsets[trainsetId];
+  if (!source) return state;
+
+  const byMap = ensureBalaiYasaMap(state);
+  const preferredBy =
+    source.assembledAtBalaiYasaId && byMap[source.assembledAtBalaiYasaId]?.unlocked
+      ? source.assembledAtBalaiYasaId
+      : undefined;
+
+  // Build a clean next sequence name (avoiding "Copy Copy")
+  const baseLabel = source.name.replace(/\s+#\d+$/, '').trim() || source.code;
+  const existingSamePrefix = Object.values(state.trainsets).filter((t) => {
+    const normalized = t.name.replace(/\s+#\d+$/, '').trim();
+    return normalized.toLowerCase() === baseLabel.toLowerCase();
+  });
+  let maxCopyNum = existingSamePrefix.length;
+  for (const t of existingSamePrefix) {
+    const m = t.name.match(/\s+#(\d+)$/);
+    if (m) maxCopyNum = Math.max(maxCopyNum, Number(m[1]));
+  }
+  const startCopyNum = maxCopyNum + 1;
+  const safeQty = Math.max(1, Math.min(10, Math.floor(quantity || 1)));
+  const duplicateName = `${baseLabel} #${startCopyNum}`;
+
+  return buyTrainsetAction(state, {
+    name: duplicateName,
+    livery: source.livery,
+    locoSpecId: source.locoSpecId,
+    carriageSpecIds: [...source.carriageSpecIds],
+    balaiYasaId: preferredBy,
+    quantity: safeQty,
+    diningMenuItemIds: source.diningMenuItemIds ? [...source.diningMenuItemIds] : undefined,
+  });
 }
 
 export function getDefaultRouteStops(state: Pick<GameState, 'stations'>, stationIds: string[]): string[] {
@@ -9598,7 +9729,7 @@ export function createRouteAction(
   if (!path) return state;
   const idx = Object.keys(state.routes).length + 1;
   const id = `ROUTE_${String(idx).padStart(2, '0')}_${Date.now() % 1000}`;
-  const localFares = createDefaultLocalFares(state, path.segmentIds);
+  const localFares = createDefaultLocalFares(state, path.segmentIds, id);
   const baseRoute: Route = {
     id,
     name:
@@ -9847,7 +9978,7 @@ export function updateRouteLocalFareAction(
 ): GameState {
   const route = state.routes[routeId];
   if (!route) return state;
-  const baseLocal = route.localFares ?? createDefaultLocalFares(state, route.segmentIds);
+  const baseLocal = route.localFares ?? createDefaultLocalFares(state, route.segmentIds, routeId);
   return {
     ...state,
     routes: {
@@ -9858,6 +9989,36 @@ export function updateRouteLocalFareAction(
           ...baseLocal,
           [segmentId]: { ...localFare },
         },
+      },
+    },
+  };
+}
+
+/**
+ * 1-click Market Calibration: aligns both corridor main fares and every segment's local fares
+ * to the live station-demand & competition-calibrated equilibrium (Tarif Pasar).
+ */
+export function applyMarketFaresToRouteAction(
+  state: GameState,
+  routeId: string
+): GameState {
+  const route = state.routes[routeId];
+  if (!route) return state;
+  const marketFares = getMarketRecommendedFares(state, route.stationIds, {
+    stopStationIds: route.stopStationIds,
+    segmentIds: route.segmentIds,
+    distanceKm: route.totalDistanceKm,
+    routeId,
+  });
+  const marketLocal = createDefaultLocalFares(state, route.segmentIds, routeId);
+  return {
+    ...state,
+    routes: {
+      ...state.routes,
+      [routeId]: {
+        ...route,
+        fares: { ...marketFares },
+        localFares: marketLocal,
       },
     },
   };
@@ -14086,12 +14247,18 @@ export function cancelDiningVendorAction(state: GameState, vendorId: string): Ga
     nextTrainsets[tsId] = { ...ts, diningMenuItemIds: filtered };
   }
 
+  const nextPresets = (cur.presets ?? []).map((p) => ({
+    ...p,
+    itemIds: p.itemIds.filter((itemId) => DINING_MENU_BY_ID[itemId]?.vendorId !== vendorId),
+  }));
+
   return {
     ...state,
     trainsets: nextTrainsets,
     dining: {
       ...cur,
       partneredVendorIds: nextPartnered,
+      presets: nextPresets,
     },
     newsLog: addNews(
       state.newsLog,
@@ -14174,6 +14341,151 @@ export function applyDiningPresetToTrainsetAction(
   const nextIds = buildDiningPresetMenuIds(state, train, preset);
   if (nextIds.length === 0) return state;
   return setTrainsetDiningMenuAction(state, trainsetId, nextIds);
+}
+
+function sanitizePresetItemIds(partneredVendorIds: string[], itemIds: string[]): string[] {
+  const allowed = new Set(partneredVendorIds);
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const id of itemIds) {
+    if (seen.has(id)) continue;
+    const spec = DINING_MENU_BY_ID[id];
+    if (!spec || !allowed.has(spec.vendorId)) continue;
+    seen.add(id);
+    clean.push(id);
+    if (clean.length >= 6) break;
+  }
+  return clean;
+}
+
+export function createDiningPresetAction(
+  state: GameState,
+  payload: { name: string; itemIds: string[] }
+): GameState {
+  const cur = ensureDiningState(state);
+  const existing = cur.presets ?? [];
+  const cleanItems = sanitizePresetItemIds(cur.partneredVendorIds, payload.itemIds);
+  const name = payload.name.trim() || `Paket Menu ${existing.length + 1}`;
+  let seq = existing.length + 1;
+  let id = `PRESET_${seq}_${Date.now() % 10000}`;
+  while (existing.some((p) => p.id === id)) {
+    seq += 1;
+    id = `PRESET_${seq}_${Date.now() % 10000}`;
+  }
+  return {
+    ...state,
+    dining: {
+      ...cur,
+      presets: [...existing, { id, name, itemIds: cleanItems }],
+    },
+  };
+}
+
+export function updateDiningPresetAction(
+  state: GameState,
+  presetId: string,
+  patch: { name?: string; itemIds?: string[] }
+): GameState {
+  const cur = ensureDiningState(state);
+  const existing = cur.presets ?? [];
+  const target = existing.find((p) => p.id === presetId);
+  if (!target) return state;
+
+  const nextName = patch.name !== undefined ? (patch.name.trim() || target.name) : target.name;
+  const nextItems =
+    patch.itemIds !== undefined
+      ? sanitizePresetItemIds(cur.partneredVendorIds, patch.itemIds)
+      : target.itemIds;
+
+  return {
+    ...state,
+    dining: {
+      ...cur,
+      presets: existing.map((p) =>
+        p.id === presetId ? { ...p, name: nextName, itemIds: nextItems } : p
+      ),
+    },
+  };
+}
+
+export function deleteDiningPresetAction(state: GameState, presetId: string): GameState {
+  if (presetId === DEFAULT_DINING_PRESET_ID) return state;
+  const cur = ensureDiningState(state);
+  const existing = cur.presets ?? [];
+  const target = existing.find((p) => p.id === presetId);
+  if (!target || target.isDefault) return state;
+
+  const nextMap: Record<string, string> = {};
+  for (const [rid, pid] of Object.entries(cur.routePresetMap ?? {})) {
+    if (pid !== presetId) nextMap[rid] = pid;
+  }
+
+  return {
+    ...state,
+    dining: {
+      ...cur,
+      presets: existing.filter((p) => p.id !== presetId),
+      routePresetMap: nextMap,
+    },
+  };
+}
+
+/**
+ * Allocates a Restorasi menu preset to a specific route.
+ * All dining-equipped trainsets serving that route inherit this preset automatically.
+ */
+export function assignDiningPresetToRouteAction(
+  state: GameState,
+  presetId: string,
+  routeId: string
+): GameState {
+  const route = state.routes[routeId];
+  if (!route) return state;
+  const cur = ensureDiningState(state);
+  const preset = (cur.presets ?? []).find((p) => p.id === presetId);
+  if (!preset) return state;
+
+  const nextMap = { ...(cur.routePresetMap ?? {}) };
+  if (preset.id === DEFAULT_DINING_PRESET_ID || preset.isDefault) {
+    delete nextMap[routeId];
+  } else {
+    nextMap[routeId] = preset.id;
+  }
+
+  // Clear legacy per-train overrides on this route so trains follow the allocated route preset cleanly
+  const nextTrainsets: Record<string, Trainset> = { ...state.trainsets };
+  for (const [tid, ts] of Object.entries(state.trainsets)) {
+    if (ts.routeId === routeId && ts.diningMenuItemIds !== undefined) {
+      nextTrainsets[tid] = { ...ts, diningMenuItemIds: undefined };
+    }
+  }
+
+  return {
+    ...state,
+    trainsets: nextTrainsets,
+    dining: {
+      ...cur,
+      routePresetMap: nextMap,
+    },
+  };
+}
+
+export function unassignDiningPresetFromRouteAction(
+  state: GameState,
+  routeId: string
+): GameState {
+  const cur = ensureDiningState(state);
+  const prevMap = cur.routePresetMap ?? {};
+  if (!prevMap[routeId]) return state;
+  const nextMap = { ...prevMap };
+  delete nextMap[routeId];
+  return {
+    ...state,
+    dining: {
+      ...cur,
+      routePresetMap: nextMap,
+    },
+  };
 }
 
 // ============================================================================

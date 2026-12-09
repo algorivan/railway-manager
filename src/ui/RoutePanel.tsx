@@ -27,7 +27,8 @@ import { sfx } from '../audio/sfx';
 import {
   analyzeClassTariff,
   estimateCorridorClassDemandPerTrip,
-  getRecommendedFares,
+  evaluateCorridorFareMarket,
+  getMarketRecommendedFares,
 } from '../sim/economy';
 import { getDailyDemandHistory } from '../sim/demandHistory';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
@@ -76,6 +77,7 @@ export function RoutePanel() {
   const game = useGameStore((s) => s.game);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const updateRouteFares = useGameStore((s) => s.updateRouteFares);
+  const applyMarketFaresToRoute = useGameStore((s) => s.applyMarketFaresToRoute);
   const updateRouteLocalFare = useGameStore((s) => s.updateRouteLocalFare);
   const updateRouteSchedule = useGameStore((s) => s.updateRouteSchedule);
   const renameRoute = useGameStore((s) => s.renameRoute);
@@ -214,7 +216,10 @@ export function RoutePanel() {
       fromId: effectiveFrom,
       toId: effectiveTo,
       viaId: effectiveVia,
-      fares: getRecommendedFares(candidatePath.distanceKm),
+      fares: getMarketRecommendedFares(game, candidatePath.stationIds, {
+        segmentIds: candidatePath.segmentIds,
+        distanceKm: candidatePath.distanceKm,
+      }),
       idleTrainId,
     });
     if (!createdId) return;
@@ -742,6 +747,14 @@ export function RoutePanel() {
                                 : 'var(--vermilion)';
 
                         const classPool = estimateCorridorClassDemandPerTrip(game, r);
+                        const corridorMarket = evaluateCorridorFareMarket(game, {
+                          stationIds: r.stationIds,
+                          stopStationIds: r.stopStationIds,
+                          segmentIds: r.segmentIds,
+                          distanceKm: r.totalDistanceKm,
+                          routeId: r.id,
+                          routeFares: r.fares,
+                        });
                         const eco = analyzeClassTariff(
                           r.fares.economy,
                           'economy',
@@ -750,7 +763,8 @@ export function RoutePanel() {
                           game.reputation,
                           game.otpPercent,
                           72,
-                          tripsPerDay
+                          tripsPerDay,
+                          corridorMarket
                         );
                         const exec = analyzeClassTariff(
                           r.fares.executive,
@@ -760,7 +774,8 @@ export function RoutePanel() {
                           game.reputation,
                           game.otpPercent,
                           88,
-                          tripsPerDay
+                          tripsPerDay,
+                          corridorMarket
                         );
                         const lux = analyzeClassTariff(
                           r.fares.luxury,
@@ -770,8 +785,19 @@ export function RoutePanel() {
                           game.reputation,
                           game.otpPercent,
                           96,
-                          tripsPerDay
+                          tripsPerDay,
+                          corridorMarket
                         );
+                        const modalTone =
+                          corridorMarket.modal.level === 'ketat'
+                            ? 'var(--vermilion)'
+                            : corridorMarket.modal.level === 'sedang'
+                              ? 'var(--amber)'
+                              : 'var(--emerald)';
+                        const marketNeedsSync =
+                          Math.abs(eco.marketDeviationPct ?? 0) >= 8 ||
+                          Math.abs(exec.marketDeviationPct ?? 0) >= 8 ||
+                          Math.abs(lux.marketDeviationPct ?? 0) >= 8;
 
                         return (
                           <div className="game-card route-fare-editor">
@@ -896,6 +922,46 @@ export function RoutePanel() {
                               </span>
                             </div>
 
+                            {/* Market & Competition Compact Strip */}
+                            <div
+                              style={{
+                                padding: '5px 8px',
+                                background: 'var(--surface-alt)',
+                                border: '1px solid var(--rule-soft)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
+                                fontSize: 9.5,
+                              }}
+                            >
+                              <span>
+                                Daya Beli{' '}
+                                <strong className="mono" style={{ color: 'var(--cobalt)' }}>
+                                  {corridorMarket.wtpLabel} ×{corridorMarket.wtpIndex.toFixed(2)}
+                                </strong>
+                              </span>
+                              <span>
+                                Moda{' '}
+                                <strong style={{ color: modalTone }}>
+                                  {corridorMarket.modal.label}
+                                </strong>
+                              </span>
+                              <span
+                                className="mono"
+                                style={{
+                                  fontWeight: 700,
+                                  color:
+                                    corridorMarket.intra.overlappingCount > 0
+                                      ? 'var(--amber)'
+                                      : 'var(--emerald)',
+                                }}
+                              >
+                                {corridorMarket.intra.summaryLabel}
+                              </span>
+                            </div>
+
                             {/* Class Fares Header + Tarif Ideal */}
                             <div
                               className={game.tutorialStep === 4 || game.tutorialStep === 10 ? 'tutorial-red-box' : undefined}
@@ -926,65 +992,97 @@ export function RoutePanel() {
                                 </span>
                                 <button
                                   type="button"
-                                  className="game-btn"
+                                  className={`game-btn${marketNeedsSync ? ' primary' : ''}`}
                                   style={{ padding: '3px 8px', fontSize: 10 }}
+                                  title="Sesuaikan tarif utama & lokal dengan demand dan persaingan pasar saat ini"
                                   onClick={() => {
                                     sfx.click();
-                                    updateRouteFares(r.id, getRecommendedFares(r.totalDistanceKm));
+                                    applyMarketFaresToRoute(r.id);
                                   }}
                                 >
-                                  <Wand2 size={11} /> Tarif Ideal
+                                  <Wand2 size={11} /> Tarif Pasar
                                 </button>
                               </div>
 
                               <div className="card-grid">
                                 {(
                                   [
-                                    ['economy', 'Ekonomi', eco, classPool.perTripEconomy, 20_000, Math.max(250_000, eco.idealFare * 2)],
+                                    ['economy', 'Ekonomi', eco, classPool.perTripEconomy, 15_000, Math.max(250_000, eco.idealFare * 2)],
                                     ['executive', 'Eksekutif', exec, classPool.perTripExecutive, 45_000, Math.max(550_000, exec.idealFare * 2)],
                                     ['luxury', 'Luxury', lux, classPool.perTripLuxury, 120_000, Math.max(1_200_000, lux.idealFare * 2)],
                                   ] as const
-                                ).map(([key, label, analysis, poolPax, minF, maxF]) => (
-                                  <div
-                                    key={key}
-                                    style={{
-                                      padding: '8px 10px',
-                                      background: 'var(--surface)',
-                                      border: '1px solid var(--rule-soft)',
-                                    }}
-                                  >
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-                                      <strong>{label}</strong>
-                                      <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
-                                        {formatRupiahExact(r.fares[key])}
-                                      </span>
-                                    </div>
-                                    <input
-                                      type="range"
-                                      className="game-slider"
-                                      min={minF}
-                                      max={maxF}
-                                      step={5_000}
-                                      value={r.fares[key]}
-                                      onChange={(e) => {
-                                        sfx.sliderTick();
-                                        updateRouteFares(r.id, {
-                                          ...r.fares,
-                                          [key]: Number(e.target.value),
-                                        });
+                                ).map(([key, label, analysis, poolPax, minF, maxF]) => {
+                                  const intraCls = corridorMarket.intra.byClass[key];
+                                  const intraTone =
+                                    intraCls.status === 'kalah_saing'
+                                      ? 'var(--vermilion)'
+                                      : intraCls.status === 'unggul'
+                                        ? 'var(--emerald)'
+                                        : 'var(--muted)';
+                                  return (
+                                    <div
+                                      key={key}
+                                      style={{
+                                        padding: '8px 10px',
+                                        background: 'var(--surface)',
+                                        border: '1px solid var(--rule-soft)',
                                       }}
-                                    />
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
-                                      <span style={{ color: moodColor(analysis.mood), fontWeight: 800 }}>
-                                        {analysis.moodLabel}
-                                      </span>
-                                      <span className="mono">
-                                        ~{Math.round(poolPax * analysis.loadFactor)} pax • {Math.round(analysis.loadFactor * 100)}%
-                                      </span>
+                                    >
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                        <strong>{label}</strong>
+                                        <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                                          {formatRupiahExact(r.fares[key])}
+                                        </span>
+                                      </div>
+                                      <input
+                                        type="range"
+                                        className="game-slider"
+                                        min={minF}
+                                        max={maxF}
+                                        step={5_000}
+                                        value={r.fares[key]}
+                                        onChange={(e) => {
+                                          sfx.sliderTick();
+                                          updateRouteFares(r.id, {
+                                            ...r.fares,
+                                            [key]: Number(e.target.value),
+                                          });
+                                        }}
+                                      />
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
+                                        <span style={{ color: moodColor(analysis.mood), fontWeight: 800 }}>
+                                          {analysis.moodLabel}
+                                        </span>
+                                        <span className="mono">
+                                          ~{Math.round(poolPax * analysis.loadFactor)} pax • {Math.round(analysis.loadFactor * 100)}%
+                                        </span>
+                                      </div>
+                                      <div
+                                        style={{
+                                          display: 'flex',
+                                          justifyContent: 'space-between',
+                                          alignItems: 'center',
+                                          gap: 6,
+                                          marginTop: 4,
+                                          paddingTop: 4,
+                                          borderTop: '1px dashed var(--rule-soft)',
+                                          fontSize: 9,
+                                          color: 'var(--muted)',
+                                        }}
+                                      >
+                                        <span className="mono">
+                                          Pasar <strong>{formatRupiahCompact(corridorMarket.fares[key])}</strong>
+                                        </span>
+                                        <span>{corridorMarket.modal.rivalByClass[key]}</span>
+                                        {intraCls.overlappingRouteCount > 0 && (
+                                          <span className="mono" style={{ color: intraTone, fontWeight: 700 }}>
+                                            {intraCls.statusLabel}
+                                          </span>
+                                        )}
+                                      </div>
                                     </div>
-
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             </div>
 
@@ -1011,7 +1109,14 @@ export function RoutePanel() {
                                   {r.segmentIds.map((segId) => {
                                     const seg = game.segments[segId];
                                     if (!seg) return null;
-                                    const lf = r.localFares?.[segId] ?? getRecommendedFares(seg.distanceKm);
+                                    const segMarket = evaluateCorridorFareMarket(game, {
+                                      stationIds: [seg.fromId, seg.toId],
+                                      segmentIds: [segId],
+                                      distanceKm: seg.distanceKm,
+                                      routeId: r.id,
+                                      segmentId: segId,
+                                    });
+                                    const lf = r.localFares?.[segId] ?? segMarket.fares;
                                     const segEco = analyzeClassTariff(
                                       lf.economy,
                                       'economy',
@@ -1020,7 +1125,8 @@ export function RoutePanel() {
                                       game.reputation,
                                       game.otpPercent,
                                       72,
-                                      r.schedule?.tripsPerDay ?? 3
+                                      r.schedule?.tripsPerDay ?? 3,
+                                      segMarket
                                     );
                                     const segExec = analyzeClassTariff(
                                       lf.executive,
@@ -1030,7 +1136,8 @@ export function RoutePanel() {
                                       game.reputation,
                                       game.otpPercent,
                                       88,
-                                      r.schedule?.tripsPerDay ?? 3
+                                      r.schedule?.tripsPerDay ?? 3,
+                                      segMarket
                                     );
                                     return (
                                       <div
@@ -1048,6 +1155,22 @@ export function RoutePanel() {
                                           <span className="mono" style={{ color: moodColor(segEco.mood) }}>
                                             LF {Math.round(segEco.loadFactor * 100)}%
                                             {segEco.overcrowdingPenalty > 0 ? ' (SESAK!)' : ''}
+                                          </span>
+                                        </div>
+                                        <div
+                                          className="mono"
+                                          style={{
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            gap: 6,
+                                            fontSize: 8.5,
+                                            color: 'var(--muted)',
+                                            marginTop: 2,
+                                          }}
+                                        >
+                                          <span>{segMarket.modal.label}</span>
+                                          <span>
+                                            Pasar EKO {formatRupiahCompact(segMarket.fares.economy)} · EKS {formatRupiahCompact(segMarket.fares.executive)}
                                           </span>
                                         </div>
 

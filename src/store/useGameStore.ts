@@ -5,9 +5,19 @@ import { INITIAL_PSO_CONTRACTS, INITIAL_SEGMENTS, INITIAL_STATIONS } from '../si
 import { createDefaultLocalFares } from '../sim/economy';
 import {
   POST_TUTORIAL_PRO_HUB_SCENE_ID,
+  parseDialogueRichSpans,
   type ChatThreadMessage,
+  type DialogueTextSpan,
 } from '../sim/tutorialDialogue';
+import { executeAiAction, type AiAction } from '../sim/aiActions';
 import {
+  readClientQuotaState,
+  type AdvisorPreference,
+  type AiChatHistoryTurn,
+} from '../sim/aiGuardrails';
+import { requestAiAdvisorReply } from '../sim/aiService';
+import {
+  formatSimClock,
   acceptPsoContractAction,
   adaptRouteForIdleTrainAction,
   addRouteToTrainsetRosterAction,
@@ -15,12 +25,14 @@ import {
   advanceTutorialIntroAction,
   applyDiningPresetToTrainsetAction,
   applyOfflineCatchup,
+  assignDiningPresetToRouteAction,
   assignTrainsetToRouteAction,
   attachCarriageFromInventoryAction,
   buyFuelAction,
   buyRescueUnitAction,
   buyRollingStockToInventoryAction,
   buyTrainsetAction,
+  duplicateTrainsetAction,
   cancelDiningVendorAction,
   cancelPendingTransitionAction,
   changeTrainJourneyAction,
@@ -32,8 +44,10 @@ import {
   claimMilestoneAction,
   completeTutorialInspectAction,
   createDefaultSchedule,
+  createDiningPresetAction,
   createNewGame,
   createRouteAction,
+  deleteDiningPresetAction,
   deleteRouteAction,
   deployLocoToStationDepotAction,
   detachCarriageFromTrainsetAction,
@@ -80,13 +94,15 @@ import {
   swapTrainsetLocoFromInventoryAction,
   switchTrainPlatformTrackAction,
   syncStaffQuotaToNeeds,
-  tickSimulation,
   toggleTrainsetDiningItemAction,
   triggerScenarioAction,
   triggerTrackHazardAction,
+  unassignDiningPresetFromRouteAction,
   unlockBalaiYasaAction,
   unlockResearchNodeAction,
   unlockSegmentAction,
+  applyMarketFaresToRouteAction,
+  updateDiningPresetAction,
   updateRouteFaresAction,
   updateRouteLocalFareAction,
   updateRouteScheduleAction,
@@ -125,6 +141,9 @@ import {
   type CloudSlotSummary,
   type CloudUserProfile,
 } from '../sim/firebaseCloud';
+import { captureAppError, setTelemetryUser, trackGameEvent } from '../utils/telemetry';
+import { runSteppedSimulationTick } from '../sim/simWorker';
+import { dispatchSimWorkerTick } from '../sim/simWorkerClient';
 import {
   clearGameState,
   deleteSaveSlot,
@@ -205,6 +224,16 @@ export interface ActionLoadingState {
   label: string;
 }
 
+export interface AiChatMessage {
+  id: string;
+  sender: 'player' | 'wibowo' | 'hendra' | 'rania';
+  text: string;
+  spans: DialogueTextSpan[];
+  timeLabel: string;
+  actions?: AiAction[];
+  source?: 'deepseek' | 'guardrail' | 'offline_fallback';
+}
+
 interface GameStore {
   game: GameState | null;
   loading: boolean;
@@ -254,6 +283,11 @@ interface GameStore {
   postTutorialDialogueSceneId: string | null;
   /** Persistent smartphone group-chat message log across tutorial steps */
   chatHistory: ChatThreadMessage[];
+  /** Dedicated AI Advisor thread messages inside SepurChat */
+  aiMessages: AiChatMessage[];
+  aiLoading: boolean;
+  aiSelectedAdvisor: AdvisorPreference;
+  aiQuotaUsedToday: number;
   /** Twine outcome passage shown right after player picks a dynamic scenario reply */
   scenarioOutcomeSceneId: string | null;
   /** Optional panel/tab to open after reading a scenario outcome */
@@ -310,6 +344,11 @@ interface GameStore {
     trainsetId: string,
     preset: 'komplit' | 'eksekutif' | 'hemat'
   ) => void;
+  createDiningPreset: (payload: { name: string; itemIds: string[] }) => string | null;
+  updateDiningPreset: (presetId: string, patch: { name?: string; itemIds?: string[] }) => void;
+  deleteDiningPreset: (presetId: string) => void;
+  assignDiningPresetToRoute: (presetId: string, routeId: string) => void;
+  unassignDiningPresetFromRoute: (routeId: string) => void;
   setSelectedTrainId: (id: string | null) => void;
   setSelectedStationId: (id: string | null) => void;
   openStation3DView: (stationId: string) => void;
@@ -359,7 +398,9 @@ interface GameStore {
     locoSpecId: string;
     carriageSpecIds: string[];
     balaiYasaId?: string;
+    quantity?: number;
   }) => void;
+  duplicateTrainset: (trainsetId: string, quantity?: number) => string | null;
   createRoute: (payload: {
     name: string;
     fromId: string;
@@ -369,6 +410,7 @@ interface GameStore {
     idleTrainId?: string;
   }) => string | null;
   updateRouteFares: (routeId: string, fares: RouteFares) => void;
+  applyMarketFaresToRoute: (routeId: string) => void;
   updateRouteLocalFare: (routeId: string, segmentId: string, localFare: RouteFares) => void;
   updateRouteSchedule: (
     routeId: string,
@@ -466,6 +508,10 @@ interface GameStore {
   openPostTutorialDialogue: (sceneId?: string) => void;
   closePostTutorialDialogue: () => void;
   appendChatMessages: (messages: ChatThreadMessage[]) => void;
+  sendAiAdvisorMessage: (rawText: string) => Promise<void>;
+  setAiSelectedAdvisor: (advisor: AdvisorPreference) => void;
+  clearAiMessages: () => void;
+  runAiAction: (action: AiAction) => void;
   triggerScenario: (scenarioId: string) => void;
   resolveScenarioChoice: (
     scenarioId: string,
@@ -727,6 +773,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   phoneApp: 'chat',
   postTutorialDialogueSceneId: null,
   chatHistory: [],
+  aiMessages: [],
+  aiLoading: false,
+  aiSelectedAdvisor: 'auto',
+  aiQuotaUsedToday: readClientQuotaState().count,
   scenarioOutcomeSceneId: null,
   scenarioOutcomeOpenTarget: null,
 
@@ -746,6 +796,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (cloudAuthUnsubscribe) return;
     cloudAuthUnsubscribe = subscribeCloudAuth((user) => {
       const prevUid = get().cloudUser?.uid ?? null;
+      setTelemetryUser(user?.uid ?? null, user?.email);
       set({
         cloudUser: user,
         cloudAuthReady: true,
@@ -832,6 +883,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
         cloudSlots: report.cloudSlots,
         cloudSyncStatus: 'synced',
         lastCloudSyncMs: Date.now(),
+      });
+      trackGameEvent('cloud_sync_completed', {
+        uploaded: report.uploaded.length,
+        downloaded: report.downloaded.length,
       });
       if (!silent) {
         const up = report.uploaded.length;
@@ -973,6 +1028,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       message: `Slot ${slotId.replace('slot_', '')} (${state.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'}) berhasil dimuat.`,
       tone: 'success',
     });
+    trackGameEvent('save_loaded', {
+      slot: slotId,
+      mode: state.company.gameMode ?? 'career',
+      day: meta.day,
+      fleet_count: meta.fleetCount,
+      route_count: meta.routeCount,
+    });
   },
 
   saveToSlot: async (slotId) => {
@@ -1102,6 +1164,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       phoneApp: isSandbox ? 'home' : 'chat',
       postTutorialDialogueSceneId: null,
       chatHistory: [],
+      aiMessages: [],
+      aiLoading: false,
       scenarioOutcomeSceneId: null,
       scenarioOutcomeOpenTarget: null,
     }));
@@ -1113,6 +1177,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ? 'Seluruh teknologi R&D Gen 1–3, ekspansi & Lingkar Jabodetabek terbuka.'
         : 'Mulai dari Gen 1 (K3 106) — buka SepurChat untuk mandat perdana.',
       tone: 'success',
+    });
+    trackGameEvent('game_started', {
+      mode: isSandbox ? 'sandbox' : 'career',
+      hub: profile.startingHub,
+      tempo: profile.tempoMode,
     });
   },
 
@@ -1146,88 +1215,124 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   tickRealSeconds: (dtRealSec) => {
-    const { game, floatingEvents, timeSpeedMultiplier } = get();
+    const { game, timeSpeedMultiplier } = get();
     if (!game || !game.initialized || timeSpeedMultiplier <= 0) return;
 
-    const prevTopNewsId = game.newsLog[0]?.id ?? null;
-    const prevTutorialStep = game.tutorialStep;
-    const prevScenarioId = game.activeScenarioId;
+    const baseGame = game;
+    const prevTopNewsId = baseGame.newsLog[0]?.id ?? null;
+    const prevTutorialStep = baseGame.tutorialStep;
+    const prevScenarioId = baseGame.activeScenarioId;
+    const prevSettlementDay = baseGame.lastDailySettlementDay;
 
     const now = Date.now();
     // Apply tempo multiplier (Easy 4x real-time, Realistic 1x real-time) × user fast-forward multiplier
-    const totalDtSimSec = dtRealSec * getTempoMultiplier(game.company.tempoMode) * timeSpeedMultiplier;
-    let curState = game;
-    const allEvents: FloatingMapEvent[] = [];
-    const cueSet = new Set<string>();
-
-    // Sub-step in <= 60s sim chunks at high fast-forward speeds so trains never skip stops
-    let remaining = totalDtSimSec;
-    const maxStep = 60;
+    const totalDtSimSec = dtRealSec * getTempoMultiplier(baseGame.company.tempoMode) * timeSpeedMultiplier;
     const suppressHeavyAudio = timeSpeedMultiplier >= 10;
-    while (remaining > 0.0001) {
-      const step = Math.min(maxStep, remaining);
-      const res = tickSimulation(curState, step, now, !suppressHeavyAudio);
-      curState = res.state;
-      if (res.events.length > 0) allEvents.push(...res.events);
-      for (const c of res.cues) cueSet.add(c);
-      remaining -= step;
-    }
 
-    for (const cue of cueSet) {
-      if (cue === 'coin') sfx.coin();
-      else if (cue === 'whistle') sfx.playDepartureSemboyanSequence(false);
-      else if (cue === 'horn') sfx.horn();
-      else if (cue === 'alert') {
-        const hasBreakdown = Object.values(curState.trainsets).some((t) => t.status === 'breakdown');
-        if (hasBreakdown) sfx.playSemboyan39Danger();
-        else sfx.alert();
-      } else if (cue === 'milestone') sfx.milestone();
-    }
+    const commitTickResult = (
+      curState: GameState,
+      allEvents: FloatingMapEvent[],
+      cues: string[]
+    ) => {
+      // Guard against overwriting concurrent player mutations while a Web Worker tick was in flight
+      if (get().game !== baseGame) return;
 
-    const activeFloaters = floatingEvents.filter((e) => now - e.createdAtMs < 3_600);
-    const mergedFloaters =
-      allEvents.length > 0 ? [...activeFloaters, ...allEvents].slice(-16) : activeFloaters;
+      for (const cue of cues) {
+        if (cue === 'coin') sfx.coin();
+        else if (cue === 'whistle') sfx.playDepartureSemboyanSequence(false);
+        else if (cue === 'horn') sfx.horn();
+        else if (cue === 'alert') {
+          const hasBreakdown = Object.values(curState.trainsets).some((t) => t.status === 'breakdown');
+          if (hasBreakdown) sfx.playSemboyan39Danger();
+          else sfx.alert();
+        } else if (cue === 'milestone') sfx.milestone();
+      }
 
-    persistIfNeeded(curState, false);
-    set({ game: curState, floatingEvents: mergedFloaters });
+      const activeFloaters = get().floatingEvents.filter((e) => now - e.createdAtMs < 3_600);
+      const mergedFloaters =
+        allEvents.length > 0 ? [...activeFloaters, ...allEvents].slice(-16) : activeFloaters;
 
-    // Dispatch native Android / background notifications for important state transitions
-    void dispatchImportantGameNotifications(game, curState);
+      persistIfNeeded(curState, false);
+      set({ game: curState, floatingEvents: mergedFloaters });
 
-    // Trigger pop-up notifications for newly arrived critical/notable engine events
-    const nextTopNews = curState.newsLog[0];
-    if (nextTopNews && nextTopNews.id !== prevTopNewsId && timeSpeedMultiplier <= 30) {
-      if (nextTopNews.severity === 'alert' || nextTopNews.severity === 'warn' || nextTopNews.severity === 'good') {
-        const tone: ToastTone =
-          nextTopNews.severity === 'alert'
-            ? 'danger'
-            : nextTopNews.severity === 'warn'
-              ? 'warning'
-              : 'success';
-        get().pushToast({
-          title: nextTopNews.title,
-          message: nextTopNews.detail,
-          tone,
-          durationMs: tone === 'danger' ? 4800 : 3800,
+      // Track daily economy balancing telemetry on day rollover
+      if (curState.lastDailySettlementDay > prevSettlementDay) {
+        trackGameEvent('daily_economy_snapshot', {
+          day: curState.lastDailySettlementDay,
+          mode: curState.company.gameMode ?? 'career',
+          cash_m: Math.round(curState.cash / 1_000_000),
+          fleet_count: Object.keys(curState.trainsets).length,
+          route_count: Object.keys(curState.routes).length,
+          otp: Math.round(curState.otpPercent),
+          reputation: Math.round(curState.reputation),
         });
       }
-    }
-    if (!prevScenarioId && curState.activeScenarioId) {
-      get().pushToast({
-        title: 'Pesan Penting di SepurChat!',
-        message: 'Direksi mengirim skenario operasional baru di ponsel.',
-        tone: 'warning',
-        durationMs: 4500,
-      });
-    } else if (prevTutorialStep !== curState.tutorialStep) {
-      get().pushToast({
-        title:
-          curState.tutorialStep === 'done'
-            ? 'Tutorial Selesai! Selamat Bertugas'
-            : `Lanjut ke Tahap ${curState.tutorialStep}/10`,
-        message: 'Cek arahan berikutnya di SepurChat atau kotak panduan merah.',
-        tone: 'success',
-      });
+
+      // Dispatch native Android / background notifications for important state transitions
+      void dispatchImportantGameNotifications(baseGame, curState);
+
+      // Trigger pop-up notifications for newly arrived critical/notable engine events
+      const nextTopNews = curState.newsLog[0];
+      if (nextTopNews && nextTopNews.id !== prevTopNewsId && timeSpeedMultiplier <= 30) {
+        if (nextTopNews.severity === 'alert' || nextTopNews.severity === 'warn' || nextTopNews.severity === 'good') {
+          const tone: ToastTone =
+            nextTopNews.severity === 'alert'
+              ? 'danger'
+              : nextTopNews.severity === 'warn'
+                ? 'warning'
+                : 'success';
+          get().pushToast({
+            title: nextTopNews.title,
+            message: nextTopNews.detail,
+            tone,
+            durationMs: tone === 'danger' ? 4800 : 3800,
+          });
+        }
+      }
+      if (!prevScenarioId && curState.activeScenarioId) {
+        get().pushToast({
+          title: 'Pesan Penting di SepurChat!',
+          message: 'Direksi mengirim skenario operasional baru di ponsel.',
+          tone: 'warning',
+          durationMs: 4500,
+        });
+      } else if (prevTutorialStep !== curState.tutorialStep) {
+        get().pushToast({
+          title:
+            curState.tutorialStep === 'done'
+              ? 'Tutorial Selesai! Selamat Bertugas'
+              : `Lanjut ke Tahap ${curState.tutorialStep}/10`,
+          message: 'Cek arahan berikutnya di SepurChat atau kotak panduan merah.',
+          tone: 'success',
+        });
+      }
+    };
+
+    const dispatched = dispatchSimWorkerTick(
+      {
+        revision: 0,
+        state: baseGame,
+        totalDtSimSec,
+        nowRealMs: now,
+        emitVisualEvents: !suppressHeavyAudio,
+      },
+      (res) => {
+        if (res.error) {
+          captureAppError(new Error(res.error), 'simWorker.tick');
+          return;
+        }
+        commitTickResult(res.state, res.events, res.cues);
+      }
+    );
+
+    if (!dispatched) {
+      const syncRes = runSteppedSimulationTick(
+        baseGame,
+        totalDtSimSec,
+        now,
+        !suppressHeavyAudio
+      );
+      commitTickResult(syncRes.state, syncRes.events, syncRes.cues);
     }
   },
 
@@ -1364,6 +1469,72 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game } = get();
     if (!game) return;
     const next = applyDiningPresetToTrainsetAction(game, trainsetId, preset);
+    if (next === game) return;
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  createDiningPreset: (payload) => {
+    const { game } = get();
+    if (!game) return null;
+    const prevIds = new Set((game.dining?.presets ?? []).map((p) => p.id));
+    const next = createDiningPresetAction(game, payload);
+    if (next === game) return null;
+    sfx.milestone();
+    persistIfNeeded(next, true);
+    set({ game: next });
+    const created = (next.dining?.presets ?? []).find((p) => !prevIds.has(p.id));
+    get().pushToast({
+      title: `Paket "${created?.name ?? payload.name}" Dibuat`,
+      message: `${created?.itemIds.length ?? payload.itemIds.length} menu siap dialokasikan ke relasi.`,
+      tone: 'success',
+    });
+    return created?.id ?? null;
+  },
+  updateDiningPreset: (presetId, patch) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateDiningPresetAction(game, presetId, patch);
+    if (next === game) return;
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  deleteDiningPreset: (presetId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = deleteDiningPresetAction(game, presetId);
+    if (next === game) return;
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title: 'Paket Menu Dihapus',
+      message: 'Relasi terkait otomatis kembali ke Paket Default Reska.',
+      tone: 'info',
+    });
+  },
+  assignDiningPresetToRoute: (presetId, routeId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = assignDiningPresetToRouteAction(game, presetId, routeId);
+    if (next === game) return;
+    const presetName =
+      (next.dining?.presets ?? []).find((p) => p.id === presetId)?.name ?? 'Paket Menu';
+    const routeName = game.routes[routeId]?.name ?? routeId;
+    sfx.milestone();
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title: 'Paket Dialokasikan',
+      message: `${presetName} aktif pada ${routeName}.`,
+      tone: 'success',
+    });
+  },
+  unassignDiningPresetFromRoute: (routeId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = unassignDiningPresetFromRouteAction(game, routeId);
     if (next === game) return;
     sfx.click();
     persistIfNeeded(next, true);
@@ -1731,18 +1902,63 @@ export const useGameStore = create<GameStore>((set, get) => ({
   buyTrainset: (payload) => {
     const { game } = get();
     if (!game) return;
+    const prevIds = new Set(Object.keys(game.trainsets));
     const next = buyTrainsetAction(game, payload);
     if (next !== game) {
+      const createdCount = Math.max(1, Object.keys(next.trainsets).length - prevIds.size);
       sfx.horn();
       persistIfNeeded(next, true);
       set({ game: next });
-      get().flashActionLoading(`Merakit ${payload.name} di Balai Yasa...`, 420);
+      get().flashActionLoading(
+        createdCount > 1
+          ? `Merakit ${createdCount} rangkaian di Balai Yasa...`
+          : `Merakit ${payload.name} di Balai Yasa...`,
+        420
+      );
       get().pushToast({
-        title: `Armada ${payload.name} Siap!`,
-        message: `${payload.locoSpecId} + ${payload.carriageSpecIds.length} kereta masuk Depo.`,
+        title: createdCount > 1 ? `${createdCount} Armada Siap!` : `Armada ${payload.name} Siap!`,
+        message:
+          createdCount > 1
+            ? `${createdCount}× (${payload.locoSpecId} + ${payload.carriageSpecIds.length} kereta) masuk Depo.`
+            : `${payload.locoSpecId} + ${payload.carriageSpecIds.length} kereta masuk Depo.`,
         tone: 'success',
       });
     }
+  },
+  duplicateTrainset: (trainsetId, quantity = 1) => {
+    const { game } = get();
+    if (!game) return null;
+    const source = game.trainsets[trainsetId];
+    if (!source) return null;
+    const prevIds = new Set(Object.keys(game.trainsets));
+    const next = duplicateTrainsetAction(game, trainsetId, quantity);
+    if (next === game) {
+      get().pushToast({
+        title: 'Gagal Duplikat Armada',
+        message: 'Pastikan kas cukup, sarana terbuka di R&D, dan Balai Yasa aktif.',
+        tone: 'warning',
+      });
+      return null;
+    }
+    const newIds = Object.keys(next.trainsets).filter((id) => !prevIds.has(id));
+    sfx.horn();
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().flashActionLoading(
+      newIds.length > 1
+        ? `Menduplikat ${newIds.length}× ${source.name}...`
+        : `Menduplikat ${source.name}...`,
+      400
+    );
+    get().pushToast({
+      title:
+        newIds.length > 1
+          ? `${newIds.length} Duplikat Siap!`
+          : `Duplikat ${next.trainsets[newIds[0]]?.name ?? source.name} Siap!`,
+      message: `${source.locoSpecId} + ${source.carriageSpecIds.length} kereta masuk Depo.`,
+      tone: 'success',
+    });
+    return newIds[0] ?? null;
   },
   createRoute: (payload) => {
     const { game } = get();
@@ -1767,6 +1983,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game } = get();
     if (!game) return;
     const next = updateRouteFaresAction(game, routeId, fares);
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
+  applyMarketFaresToRoute: (routeId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = applyMarketFaresToRouteAction(game, routeId);
     persistIfNeeded(next, true);
     set({ game: next });
   },
@@ -2342,6 +2565,89 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set((s) => ({
       chatHistory: [...s.chatHistory, ...messages].slice(-60),
     }));
+  },
+  setAiSelectedAdvisor: (advisor) => set({ aiSelectedAdvisor: advisor }),
+  clearAiMessages: () => set({ aiMessages: [] }),
+  runAiAction: (action) => {
+    const ok = executeAiAction(action, get());
+    if (ok) {
+      sfx.click();
+    } else {
+      get().pushToast({
+        title: 'Objek Tidak Ditemukan',
+        message: 'Kereta atau stasiun tersebut mungkin sudah berubah status.',
+        tone: 'info',
+      });
+    }
+  },
+  sendAiAdvisorMessage: async (rawText) => {
+    const st = get();
+    const game = st.game;
+    if (!game || st.aiLoading) return;
+    const trimmed = rawText.trim();
+    if (!trimmed) return;
+
+    const timeLabel = formatSimClock(game.simTimeSec).hhmm;
+    const playerParsed = parseDialogueRichSpans(trimmed);
+    const playerMsg: AiChatMessage = {
+      id: `ai_u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      sender: 'player',
+      text: playerParsed.plainText,
+      spans: playerParsed.spans,
+      timeLabel,
+    };
+
+    const prevHistory: AiChatHistoryTurn[] = st.aiMessages
+      .filter((m) => m.source !== 'guardrail')
+      .slice(-6)
+      .map((m) => ({
+        role: m.sender === 'player' ? 'user' : 'assistant',
+        content: m.text,
+      }));
+
+    set((s) => ({
+      aiMessages: [...s.aiMessages, playerMsg].slice(-40),
+      aiLoading: true,
+    }));
+
+    try {
+      const result = await requestAiAdvisorReply({
+        game,
+        uiFocus: {
+          activePanel: st.activePanel,
+          selectedTrainId: st.selectedTrainId,
+          selectedStationId: st.selectedStationId,
+          selectedSegmentId: st.selectedSegmentId,
+        },
+        rawMessage: trimmed,
+        advisorPreference: st.aiSelectedAdvisor,
+        history: prevHistory,
+      });
+
+      const curGame = get().game ?? game;
+      const replyTime = formatSimClock(curGame.simTimeSec).hhmm;
+      const replyParsed = parseDialogueRichSpans(result.response.reply);
+      const replyMsg: AiChatMessage = {
+        id: `ai_a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        sender: result.response.advisor,
+        text: replyParsed.plainText,
+        spans: replyParsed.spans,
+        timeLabel: replyTime,
+        actions: result.response.actions,
+        source: result.source,
+      };
+
+      set((s) => ({
+        aiMessages: [...s.aiMessages, replyMsg].slice(-40),
+        aiLoading: false,
+        aiQuotaUsedToday: readClientQuotaState().count,
+      }));
+    } catch {
+      set({
+        aiLoading: false,
+        aiQuotaUsedToday: readClientQuotaState().count,
+      });
+    }
   },
   triggerScenario: (scenarioId) => {
     const { game } = get();

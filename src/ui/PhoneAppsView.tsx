@@ -11,8 +11,8 @@ import {
 import { sfx } from '../audio/sfx';
 import {
   computeConsistMetrics,
+  evaluateCorridorFareMarket,
   evaluateRouteDynamicDemand,
-  getRecommendedFares,
   getReputationDemandMultiplier,
   getSimDayOfWeekInfo,
   getStationDynamicDemand,
@@ -868,7 +868,15 @@ export function FareFuelCalcApp({
     return findShortestUnlockedPath(game, fromId, toId);
   }, [game, fromId, toId]);
 
-  const fares = path ? getRecommendedFares(path.distanceKm) : null;
+  const market = useMemo(() => {
+    if (!path) return null;
+    return evaluateCorridorFareMarket(game, {
+      stationIds: path.stationIds,
+      segmentIds: path.segmentIds,
+      distanceKm: path.distanceKm,
+    });
+  }, [game, path]);
+  const fares = market?.fares ?? null;
   const estMin = path ? Math.round((path.distanceKm / 78) * 60) : 0;
   const fuelPct =
     game.fuel.maxCapacityLiters > 0
@@ -940,6 +948,25 @@ export function FareFuelCalcApp({
                   <strong>{formatRupiahCompact(fares.luxury)}</strong>
                 </div>
               </div>
+              {market && (
+                <div
+                  className="mono"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 9.5,
+                    color: 'var(--muted)',
+                    padding: '4px 6px',
+                    background: 'var(--surface-alt)',
+                    border: '1px solid var(--rule-soft)',
+                  }}
+                >
+                  <span>Daya Beli {market.wtpLabel}</span>
+                  <span>{market.modal.label}</span>
+                </div>
+              )}
               <button
                 type="button"
                 className="game-btn primary"

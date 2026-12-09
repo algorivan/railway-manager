@@ -3,31 +3,46 @@ import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_DINING_PRESET_ID,
   DINING_MENU_ITEMS,
   DINING_VENDORS,
   DINING_VENDOR_BY_ID,
   STARTER_DINING_VENDOR_ID,
+  computeDiningItemContextMultipliers,
   computeLegDiningSales,
   computeTrainDiningSummary,
+  evaluateDiningPresetFit,
   getDailyDiningVendorFees,
+  getDiningPresets,
+  getRouteAllocatedDiningPreset,
   getTrainDiningCapacity,
 } from './diningCatalog';
 import { estimateSegmentBoarding, getRecommendedFares } from './economy';
 import {
   applyDiningPresetToTrainsetAction,
+  assignDiningPresetToRouteAction,
+  assignTrainsetToRouteAction,
   buyFuelAction,
   buyTrainsetAction,
   cancelDiningVendorAction,
+  createDiningPresetAction,
   createNewGame,
   createRouteAction,
+  deleteDiningPresetAction,
   setTrainsetDiningMenuAction,
   signDiningVendorAction,
   tickSimulation,
   toggleTrainsetDiningItemAction,
+  unassignDiningPresetFromRouteAction,
+  updateDiningPresetAction,
 } from './engine';
 import type { GameState } from './types';
 import { useGameStore } from '../store/useGameStore';
-import { DiningVendorHub, TrainDiningMenuEditor } from '../ui/DiningRestorasiPanel';
+import {
+  DiningVendorHub,
+  TrainDiningMenuEditor,
+  TrainDiningSummaryStrip,
+} from '../ui/DiningRestorasiPanel';
 
 vi.mock('../store/useGameStore', () => ({ useGameStore: vi.fn() }));
 
@@ -210,7 +225,123 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
     expect(afterDayRoll.cash).toBeLessThan(beforeDayRoll.cash);
   });
 
-  it('renders DiningVendorHub and TrainDiningMenuEditor with Indonesian local brands and per-trainset controls', () => {
+  it('supports centralized Preset-First flow (create preset -> allocate to route -> inherit on M1/MP1 -> unassign reverts to Default) & contextual demand/spoilage', () => {
+    let g = makeDiningTestGame();
+    g = signDiningVendorAction(g, 'kopi_kenangan');
+    g = signDiningVendorAction(g, 'sosro');
+    g = signDiningVendorAction(g, 'holland_bakery');
+    g = signDiningVendorAction(g, 'rm_sederhana');
+    g = signDiningVendorAction(g, 'hokben');
+
+    const route = Object.values(g.routes)[0]; // GMR -> BD (175 km)
+    const fullDiningTrain = Object.values(g.trainsets).find(
+      (t) => t.name === 'KA Argo Parahyangan'
+    )!;
+    const hybridDiningTrain = Object.values(g.trainsets).find(
+      (t) => t.name === 'KA Cikuray Hybrid'
+    )!;
+
+    // Assign both trains to route -> both default to Paket Default Reska
+    g = assignTrainsetToRouteAction(g, fullDiningTrain.id, route.id);
+    g = assignTrainsetToRouteAction(g, hybridDiningTrain.id, route.id);
+    expect(getRouteAllocatedDiningPreset(g, route.id).id).toBe(DEFAULT_DINING_PRESET_ID);
+    expect(computeTrainDiningSummary(g, g.trainsets[fullDiningTrain.id]).activePresetId).toBe(
+      DEFAULT_DINING_PRESET_ID
+    );
+
+    // 1. Create custom 6-item preset & allocate to route
+    g = createDiningPresetAction(g, {
+      name: 'Paket Argo Eksekutif',
+      itemIds: [
+        'sederhana_rendang',
+        'hokben_bento_special',
+        'kenangan_mantan',
+        'kenangan_croissant',
+        'holland_lemper',
+        'sosro_tehbotol',
+      ],
+    });
+    const customPreset = getDiningPresets(g).find((p) => p.name === 'Paket Argo Eksekutif')!;
+    expect(customPreset.itemIds).toHaveLength(6);
+
+    g = assignDiningPresetToRouteAction(g, customPreset.id, route.id);
+    expect(getRouteAllocatedDiningPreset(g, route.id).id).toBe(customPreset.id);
+
+    // M1 gets all 6 items; MP1 automatically trims to top 4 items!
+    const m1Sum = computeTrainDiningSummary(g, g.trainsets[fullDiningTrain.id]);
+    const mp1Sum = computeTrainDiningSummary(g, g.trainsets[hybridDiningTrain.id]);
+    expect(m1Sum.activePresetName).toBe('Paket Argo Eksekutif');
+    expect(m1Sum.selectedIds).toHaveLength(6);
+    expect(mp1Sum.activePresetName).toBe('Paket Argo Eksekutif');
+    expect(mp1Sum.selectedIds).toHaveLength(4);
+
+    // Updating preset live propagates to trains on allocated route
+    g = updateDiningPresetAction(g, customPreset.id, { name: 'Paket Argo Prima' });
+    expect(computeTrainDiningSummary(g, g.trainsets[fullDiningTrain.id]).activePresetName).toBe(
+      'Paket Argo Prima'
+    );
+
+    // Unassigning route tag reverts cleanly to Paket Default Reska
+    g = unassignDiningPresetFromRouteAction(g, route.id);
+    expect(getRouteAllocatedDiningPreset(g, route.id).id).toBe(DEFAULT_DINING_PRESET_ID);
+
+    // Deleting non-default preset works; default cannot be deleted
+    expect(deleteDiningPresetAction(g, DEFAULT_DINING_PRESET_ID)).toBe(g);
+    g = deleteDiningPresetAction(g, customPreset.id);
+    expect(getDiningPresets(g).some((p) => p.id === customPreset.id)).toBe(false);
+
+    // 2. Strategic Demand & Spoilage Mechanics
+    const rendang = DINING_MENU_ITEMS.find((i) => i.id === 'sederhana_rendang')!;
+    const tehbotol = DINING_MENU_ITEMS.find((i) => i.id === 'sosro_tehbotol')!;
+
+    // Short commuter penalizes heavy meals heavily vs long-haul; M1 > MP1 for heavy meals
+    const shortHeavy = computeDiningItemContextMultipliers(rendang, {
+      tripDistanceKm: 40,
+      simTimeSec: 8 * 3600,
+      corridorArchetype: 'commuter',
+      facilityType: 'hybrid_mp1',
+    });
+    const longHeavy = computeDiningItemContextMultipliers(rendang, {
+      tripDistanceKm: 520,
+      simTimeSec: 12.5 * 3600,
+      corridorArchetype: 'intercity',
+      facilityType: 'full_m1',
+    });
+    expect(longHeavy.totalContextMult).toBeGreaterThan(shortHeavy.totalContextMult * 4);
+
+    // Late night boosts hot meals & drops cold drinks
+    const nightCold = computeDiningItemContextMultipliers(tehbotol, {
+      tripDistanceKm: 200,
+      simTimeSec: 23 * 3600,
+      facilityType: 'full_m1',
+    });
+    const lunchCold = computeDiningItemContextMultipliers(tehbotol, {
+      tripDistanceKm: 200,
+      simTimeSec: 13 * 3600,
+      facilityType: 'full_m1',
+    });
+    expect(lunchCold.timeOfDayMult).toBeGreaterThan(nightCold.timeOfDayMult * 1.6);
+
+    // Spoilage & Fit Grade: heavy premium menu on short K3 commuter scores worse & has higher spoilage than budget drink/snack preset!
+    const shortRoute = { ...route, totalDistanceKm: 40, stationIds: ['GMR', 'BKS'] };
+    const heavyMismatch = evaluateDiningPresetFit(
+      g,
+      ['sederhana_rendang', 'hokben_bento_special'],
+      shortRoute,
+      ['K3_STD', 'K3_STD', 'MP_DINING_POWER']
+    );
+    const commuterMatch = evaluateDiningPresetFit(
+      g,
+      ['sosro_tehbotol', 'holland_lemper', 'teh_manis_hangat'],
+      shortRoute,
+      ['K3_STD', 'K3_STD', 'MP_DINING_POWER']
+    );
+    expect(commuterMatch.score).toBeGreaterThan(heavyMismatch.score + 20);
+    expect(heavyMismatch.warnings.length).toBeGreaterThan(0);
+    expect(heavyMismatch.estSpoilagePerTrip).toBeGreaterThan(commuterMatch.estSpoilagePerTrip);
+  });
+
+  it('renders DiningVendorHub (Preset-First + Route Tags + Vendors) and TrainDiningSummaryStrip cleanly', () => {
     let g = makeDiningTestGame();
     g = signDiningVendorAction(g, 'kopi_kenangan');
     const fullDiningTrain = Object.values(g.trainsets).find(
@@ -221,6 +352,11 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
       game: g,
       signDiningVendor: vi.fn(),
       cancelDiningVendor: vi.fn(),
+      createDiningPreset: vi.fn(),
+      updateDiningPreset: vi.fn(),
+      deleteDiningPreset: vi.fn(),
+      assignDiningPresetToRoute: vi.fn(),
+      unassignDiningPresetFromRoute: vi.fn(),
       toggleTrainsetDiningItem: vi.fn(),
       applyDiningPresetToTrainset: vi.fn(),
       openDiningHub: vi.fn(),
@@ -237,14 +373,22 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
     for (const item of DINING_MENU_ITEMS) {
       expect(existsSync(resolve(process.cwd(), 'public', item.imagePath.slice(1)))).toBe(true);
     }
-    expect(hubHtml).toContain('Atur Menu per Trainset Restorasi');
-    expect(hubHtml).toContain('KA Argo Parahyangan');
-    expect(hubHtml).toContain('KA Cikuray Hybrid');
+    expect(hubHtml).toContain('Paket Menu &amp; Alokasi Relasi');
+    expect(hubHtml).toContain('Paket Default Reska');
+    expect(hubHtml).toContain('Alokasi ke Relasi');
+    expect(hubHtml).toContain('KA Parahyangan');
     expect(hubHtml).toContain('Kopi Kenangan Mantan');
     expect(hubHtml).toContain('Paket Komplit +12%');
+    expect(hubHtml).toContain('Segar · Basi Tinggi');
     expect(hubHtml).toContain('dining-vendor-logo');
     expect(hubHtml).toContain('dining-menu-photo');
     expect(hubHtml).toContain('ui-price-tag');
+
+    const stripHtml = renderToStaticMarkup(
+      <TrainDiningSummaryStrip game={g} train={fullDiningTrain} />
+    );
+    expect(stripHtml).toContain('Paket Default Reska');
+    expect(stripHtml).toContain('Atur di Restorasi');
 
     const editorHtml = renderToStaticMarkup(
       <TrainDiningMenuEditor game={g} train={fullDiningTrain} compact />

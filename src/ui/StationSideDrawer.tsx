@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Box, CalendarClock, Lock, Plus, Route as RouteIcon, TrainFront, Volume2, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { getStationVoiceClip } from '../audio/stationVoiceManifest';
-import { getStationDynamicDemand } from '../sim/economy';
+import { getStationDynamicDemand, getStationMarketProfile } from '../sim/economy';
 import {
   computeStationTimetable,
   formatSimClock,
@@ -307,12 +307,19 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
     game.cash >= (balaiYasaHere?.unlockCost ?? Infinity);
 
   const stationDemand = getStationDynamicDemand(station, game.simTimeSec, game.reputation);
+  const stationMarket = getStationMarketProfile(station);
   const demandTone =
     stationDemand.breakdown.totalMultiplier >= 1.2
       ? 'var(--emerald)'
       : stationDemand.breakdown.totalMultiplier < 0.85
         ? 'var(--amber)'
         : 'var(--cobalt)';
+  const compTone =
+    stationMarket.competitionLevel === 'ketat'
+      ? 'var(--vermilion)'
+      : stationMarket.competitionLevel === 'sedang'
+        ? 'var(--amber)'
+        : 'var(--emerald)';
 
   return (
     <>
@@ -347,6 +354,26 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 </span>
                 <span>·</span>
                 <span>Rep ×{stationDemand.breakdown.reputationMultiplier.toFixed(2)}</span>
+              </div>
+              <div
+                className="mono"
+                style={{
+                  marginTop: 3,
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 5,
+                  fontSize: 9.5,
+                  color: 'var(--muted)',
+                }}
+              >
+                <span>
+                  Daya Beli <strong style={{ color: 'var(--cobalt)' }}>{stationMarket.wtpLabel} ×{stationMarket.wtpIndex.toFixed(2)}</strong>
+                </span>
+                <span>·</span>
+                <span style={{ color: compTone, fontWeight: 700 }}>
+                  {stationMarket.modalRivalLabel}
+                </span>
               </div>
             </div>
             <div className="tsd-actions">

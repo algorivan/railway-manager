@@ -7,8 +7,10 @@ import {
   CalendarClock,
   Check,
   ChevronDown,
+  Copy,
   Eye,
   Lock,
+  Minus,
   Pause,
   Pencil,
   Play,
@@ -30,6 +32,7 @@ import {
   getStationPlatformCount,
   getStationPlatformOccupancy,
   getTrainAssignedRouteIds,
+  getBatchTrainsetBuildCostBreakdown,
   getTrainsetEditCostBreakdown,
   resolveNearestUnlockedBalaiYasa,
 } from '../sim/engine';
@@ -710,9 +713,11 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
   const swapTrainsetLocoAtTerminus = useGameStore((s) => s.swapTrainsetLocoAtTerminus);
   const dispatchFloodLoco = useGameStore((s) => s.dispatchFloodLoco);
   const dispatchRescueToHazard = useGameStore((s) => s.dispatchRescueToHazard);
-  const openFleetTrainDetail = useGameStore((s) => s.openFleetTrainDetail);
   const openDiningHub = useGameStore((s) => s.openDiningHub);
+  const duplicateTrainset = useGameStore((s) => s.duplicateTrainset);
   const [editDraft, setEditDraft] = useState<TrainsetEditDraft | null>(null);
+  const [showDuplicateBar, setShowDuplicateBar] = useState(false);
+  const [dupQty, setDupQty] = useState(1);
   const [showIdleDuty, setShowIdleDuty] = useState(false);
   const telemetry = computeTrainLiveTelemetry(game, train);
   if (!telemetry) return null;
@@ -811,6 +816,20 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               <Pencil size={13} />
             </button>
             <button
+              className={`game-btn${showDuplicateBar ? ' primary' : ''}`}
+              type="button"
+              aria-label="Duplikat trainset"
+              title="Duplikat rangkaian trainset"
+              aria-expanded={showDuplicateBar}
+              onClick={() => {
+                sfx.click();
+                setShowDuplicateBar((v) => !v);
+                setDupQty(1);
+              }}
+            >
+              <Copy size={13} />
+            </button>
+            <button
               className="panel-close light-bg"
               type="button"
               aria-label="Tutup detail kereta"
@@ -823,6 +842,106 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
             </button>
           </div>
         </div>
+        {showDuplicateBar && (() => {
+          const dupCost = getBatchTrainsetBuildCostBreakdown(
+            game,
+            train.locoSpecId,
+            train.carriageSpecIds,
+            dupQty
+          );
+          const dupHasLocked =
+            !isLocoUnlockedByResearch(game, train.locoSpecId) ||
+            train.carriageSpecIds.some((cid) => !isCarriageUnlockedByResearch(game, cid));
+          const canAfford = game.cash >= dupCost.cashCost;
+          return (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap',
+                marginTop: 6,
+                padding: '6px 8px',
+                background: 'var(--surface-alt)',
+                border: '1px solid var(--cobalt)',
+                borderRadius: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                <div
+                  role="group"
+                  aria-label="Jumlah duplikat trainset"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    padding: 2,
+                    background: 'var(--surface)',
+                    border: '1px solid var(--rule)',
+                    borderRadius: 6,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="game-btn"
+                    style={{ padding: '2px 5px', minHeight: 22 }}
+                    aria-label="Kurangi jumlah duplikat"
+                    disabled={dupQty <= 1}
+                    onClick={() => {
+                      sfx.click();
+                      setDupQty((q) => Math.max(1, q - 1));
+                    }}
+                  >
+                    <Minus size={10} />
+                  </button>
+                  <span className="mono" style={{ minWidth: 22, textAlign: 'center', fontSize: 10.5, fontWeight: 800 }}>
+                    {dupQty}×
+                  </span>
+                  <button
+                    type="button"
+                    className="game-btn"
+                    style={{ padding: '2px 5px', minHeight: 22 }}
+                    aria-label="Tambah jumlah duplikat"
+                    disabled={dupQty >= 10}
+                    onClick={() => {
+                      sfx.click();
+                      setDupQty((q) => Math.min(10, q + 1));
+                    }}
+                  >
+                    <Plus size={10} />
+                  </button>
+                </div>
+                <PriceTag
+                  amount={dupCost.cashCost}
+                  label={dupCost.cashCost === 0 ? 'Rp 0' : undefined}
+                  tone={dupCost.cashCost === 0 ? 'free' : 'price'}
+                  size="xs"
+                />
+              </div>
+              <button
+                type="button"
+                className="game-btn primary"
+                style={{ padding: '4px 8px', fontSize: 10 }}
+                disabled={dupHasLocked || !canAfford}
+                onClick={() => {
+                  const created = duplicateTrainset(train.id, dupQty);
+                  if (created) {
+                    setShowDuplicateBar(false);
+                    setDupQty(1);
+                  }
+                }}
+              >
+                <Copy size={10} />{' '}
+                {dupHasLocked
+                  ? 'Sarana Terkunci'
+                  : !canAfford
+                    ? 'Kas Kurang'
+                    : `Duplikat ${dupQty}×`}
+              </button>
+            </div>
+          );
+        })()}
         <ConsistCarousel
           train={previewTrain}
           editMode={showEditor}
@@ -1233,36 +1352,26 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
             <div className="tsd-dining-strip">
               <div className="tsd-dining-strip-head">
                 <span className="tsd-dining-title">
-                  <UtensilsCrossed size={11} aria-hidden="true" /> Restorasi F&amp;B
+                  <UtensilsCrossed size={11} aria-hidden="true" /> {diningSummary.activePresetName}
                 </span>
                 <span className="tsd-dining-meta mono">
                   {diningSummary.selectedIds.length} dari {diningSummary.capacity} menu ·{' '}
                   {(train.todayDiningUnitsSold ?? 0).toLocaleString('id-ID')} porsi ·{' '}
-                  +{formatRupiahCompact(train.todayDiningProfit ?? 0)}
+                  {(train.todayDiningProfit ?? 0) >= 0 ? '+' : ''}
+                  {formatRupiahCompact(train.todayDiningProfit ?? 0)}
                 </span>
               </div>
               <div className="tsd-dining-actions">
                 <button
                   type="button"
-                  className="game-btn"
-                  style={{ fontSize: 9.5, padding: '3px 7px' }}
-                  onClick={() => {
-                    sfx.click();
-                    openFleetTrainDetail(train.id);
-                  }}
-                >
-                  Atur Menu
-                </button>
-                <button
-                  type="button"
-                  className="game-btn"
-                  style={{ fontSize: 9.5, padding: '3px 7px' }}
+                  className="game-btn primary"
+                  style={{ fontSize: 9.5, padding: '3px 8px' }}
                   onClick={() => {
                     sfx.click();
                     openDiningHub();
                   }}
                 >
-                  Mitra Vendor
+                  Atur di Restorasi
                 </button>
               </div>
             </div>

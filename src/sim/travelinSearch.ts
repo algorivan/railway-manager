@@ -1,4 +1,5 @@
 import { computeConsistMetrics } from './economy';
+import { computeDeDupedSubtripFares } from './fareMarket';
 import {
   estimateRouteOneWayMinutes,
   evaluateRouteGapeka,
@@ -53,6 +54,8 @@ export interface TravelinTicketResult {
   hasDining: boolean;
   status: 'available' | 'no_train' | 'inactive';
   bookingCode: string;
+  /** Relative fare position when multiple routes serve this origin-destination pair */
+  pricePosition?: 'kompetitif' | 'standar' | 'premium';
 }
 
 export interface TravelinPopularPair {
@@ -70,10 +73,6 @@ function formatDurationCompact(totalMin: number): string {
   if (h === 0) return `${m}m`;
   if (m === 0) return `${h}j`;
   return `${h}j ${m}m`;
-}
-
-function roundTo5000(val: number): number {
-  return Math.max(10_000, Math.round(val / 5_000) * 5_000);
 }
 
 function makeBookingCode(routeId: string, kaNum: number, originCode: string, destCode: string): string {
@@ -94,49 +93,13 @@ function makeBookingCode(routeId: string, kaNum: number, originCode: string, des
 }
 
 function computeSubtripFares(
+  state: GameState,
   route: Route,
   lowIdx: number,
   highIdx: number,
   legDistKm: number
 ): RouteFares {
-  const isFullRoute = lowIdx === 0 && highIdx === route.stationIds.length - 1;
-  if (isFullRoute) {
-    return { ...route.fares };
-  }
-
-  let localEco = 0;
-  let localExec = 0;
-  let localLux = 0;
-  let hasAllLocal = true;
-  for (let i = lowIdx; i < highIdx && i < route.segmentIds.length; i++) {
-    const segId = route.segmentIds[i];
-    const lf = route.localFares?.[segId];
-    if (lf && lf.economy > 0) {
-      localEco += lf.economy;
-      localExec += lf.executive;
-      localLux += lf.luxury;
-    } else {
-      hasAllLocal = false;
-      break;
-    }
-  }
-
-  const ratio = Math.max(0.18, Math.min(1, legDistKm / Math.max(1, route.totalDistanceKm)));
-  const scaled: RouteFares = {
-    economy: roundTo5000(route.fares.economy * ratio),
-    executive: roundTo5000(route.fares.executive * ratio),
-    luxury: roundTo5000(route.fares.luxury * ratio),
-  };
-
-  if (hasAllLocal && localEco > 0) {
-    return {
-      economy: Math.min(route.fares.economy, roundTo5000(localEco)),
-      executive: Math.min(route.fares.executive, roundTo5000(localExec)),
-      luxury: Math.min(route.fares.luxury, roundTo5000(localLux)),
-    };
-  }
-
-  return scaled;
+  return computeDeDupedSubtripFares(state, route, lowIdx, highIdx, legDistKm);
 }
 
 /**
@@ -201,7 +164,7 @@ export function searchTravelinTickets(
         : (totalRouteKm - cumDist[idxDest]) / totalRouteKm;
 
     const oneWayMin = estimateRouteOneWayMinutes(route, state.stations);
-    const legFares = computeSubtripFares(route, lowIdx, highIdx, legDistKm);
+    const legFares = computeSubtripFares(state, route, lowIdx, highIdx, legDistKm);
 
     // Build ordered stopping stations from origin -> dest
     const legStationIds =
@@ -341,6 +304,18 @@ export function searchTravelinTickets(
   }
 
   results.sort((a, b) => (a.departureMin % 1440) - (b.departureMin % 1440));
+
+  // Tag relative price position when multiple distinct routes compete on the same OD search
+  const distinctRouteIds = new Set(results.map((r) => r.routeId));
+  if (distinctRouteIds.size >= 2) {
+    const avgPrice =
+      results.reduce((sum, r) => sum + r.lowestPrice, 0) / Math.max(1, results.length);
+    for (const item of results) {
+      const ratio = avgPrice > 0 ? item.lowestPrice / avgPrice : 1;
+      item.pricePosition = ratio <= 0.94 ? 'kompetitif' : ratio >= 1.08 ? 'premium' : 'standar';
+    }
+  }
+
   return results;
 }
 

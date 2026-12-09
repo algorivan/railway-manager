@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { defineConfig } from 'vite';
+import { resolve } from 'node:path';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -11,102 +12,235 @@ const basePath = process.env.VITE_BASE_PATH || '/';
 const isNativeBuild =
   process.env.VITE_TARGET === 'android' || process.env.VITE_TARGET === 'desktop';
 
-export default defineConfig({
+/**
+ * Local dev-only server proxy for POST /api/ai-advisor.
+ * Reads DEEPSEEK_API_KEY strictly on the Node.js server side (never bundled to client JS).
+ */
+function sepurAiDevProxyPlugin(mode: string): Plugin {
+  return {
+    name: 'sepur-ai-dev-proxy',
+    configureServer(server) {
+      const env = loadEnv(mode, process.cwd(), '');
+      const apiKey = (env.DEEPSEEK_API_KEY || process.env.DEEPSEEK_API_KEY || '').trim();
+      const model = (env.DEEPSEEK_MODEL || process.env.DEEPSEEK_MODEL || 'deepseek-flash').trim();
+      const handbookPath = resolve(process.cwd(), 'docs/ai/SEPUR_AI_HANDBOOK.md');
+
+      server.middlewares.use('/api/ai-advisor', (req, res, next) => {
+        if (req.method !== 'POST') {
+          next();
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          try {
+            if (!apiKey) {
+              res.statusCode = 503;
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  error: 'DEEPSEEK_API_KEY belum diset di .env.local (server-side).',
+                })
+              );
+              return;
+            }
+
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}') as {
+              advisorPreference?: string;
+              message?: string;
+              history?: Array<{ role: string; content: string }>;
+              snapshot?: unknown;
+            };
+
+            const message = typeof body.message === 'string' ? body.message.trim().slice(0, 400) : '';
+            if (!message) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ ok: false, error: 'Pesan kosong.' }));
+              return;
+            }
+
+            const handbook = readFileSync(handbookPath, 'utf-8').trim();
+            const advisorPreference =
+              body.advisorPreference === 'wibowo' ||
+              body.advisorPreference === 'hendra' ||
+              body.advisorPreference === 'rania'
+                ? body.advisorPreference
+                : 'auto';
+
+            const history = Array.isArray(body.history)
+              ? body.history
+                  .filter(
+                    (h) =>
+                      h &&
+                      (h.role === 'user' || h.role === 'assistant') &&
+                      typeof h.content === 'string'
+                  )
+                  .slice(-6)
+                  .map((h) => ({ role: h.role, content: h.content.slice(0, 500) }))
+              : [];
+
+            let snapshotJson = JSON.stringify(body.snapshot ?? {});
+            if (snapshotJson.length > 18_000) snapshotJson = snapshotJson.slice(0, 18_000);
+
+            const userContent = [
+              `advisorPreference: ${advisorPreference}`,
+              '<GAME_STATE_JSON>',
+              snapshotJson,
+              '</GAME_STATE_JSON>',
+              '<PLAYER_MESSAGE>',
+              message,
+              '</PLAYER_MESSAGE>',
+              'Ingat: kembalikan HANYA JSON valid {status, advisor, reply, actions}.',
+            ].join('\n');
+
+            const dsRes = await fetch('https://api.deepseek.com/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${apiKey}`,
+              },
+              body: JSON.stringify({
+                model,
+                messages: [{ role: 'system', content: handbook }, ...history, { role: 'user', content: userContent }],
+                response_format: { type: 'json_object' },
+                temperature: 0.35,
+                max_tokens: 900,
+                effort: 'low',
+              }),
+            });
+
+            if (!dsRes.ok) {
+              const errText = await dsRes.text().catch(() => '');
+              res.statusCode = 502;
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  error: `DeepSeek error ${dsRes.status}: ${errText.slice(0, 200)}`,
+                })
+              );
+              return;
+            }
+
+            const dsJson = (await dsRes.json()) as {
+              choices?: Array<{ message?: { content?: string } }>;
+            };
+            const rawContent = dsJson.choices?.[0]?.message?.content ?? '{}';
+            res.statusCode = 200;
+            res.end(JSON.stringify({ ok: true, rawContent }));
+          } catch (err) {
+            res.statusCode = 500;
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: err instanceof Error ? err.message : 'Proxy dev AI error',
+              })
+            );
+          }
+        });
+      });
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
   base: basePath,
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version ?? '0.1.0'),
   },
   plugins: [
     react(),
+    sepurAiDevProxyPlugin(mode),
     VitePWA({
       disable: isNativeBuild,
       registerType: 'prompt',
       injectRegister: null, // Managed cleanly by AppUpdatePrompt (skips inside native Capacitor)
-            includeAssets: [
-              'icons/favicon.png',
-              'icons/apple-touch-icon.png',
-              'icons/icon-192.png',
-              'icons/icon-512.png',
-              'icons/icon-maskable-512.png',
-              'assets/trains/*.png',
-              'assets/characters/*.png',
-            ],
-            manifest: {
-              id: basePath,
-              name: 'Sepur Simulator — Nusantara Rail Manager',
-              short_name: 'Sepur Simulator',
-              description:
-                'Simulasi manajemen & dispatch kereta api Pulau Jawa: rakit rangkaian, atur GAPEKA, kelola depo & ekspansi jaringan.',
-              lang: 'id',
-              start_url: basePath,
-              scope: basePath,
-              display: 'standalone',
-              orientation: 'any',
-              theme_color: '#005a9c',
-              background_color: '#005a9c',
-              categories: ['games', 'simulation'],
-              icons: [
-                {
-                  src: 'icons/icon-192.png',
-                  sizes: '192x192',
-                  type: 'image/png',
-                  purpose: 'any',
-                },
-                {
-                  src: 'icons/icon-512.png',
-                  sizes: '512x512',
-                  type: 'image/png',
-                  purpose: 'any',
-                },
-                {
-                  src: 'icons/icon-maskable-512.png',
-                  sizes: '512x512',
-                  type: 'image/png',
-                  purpose: 'maskable',
-                },
-              ],
+      includeAssets: [
+        'icons/favicon.png',
+        'icons/apple-touch-icon.png',
+        'icons/icon-192.png',
+        'icons/icon-512.png',
+        'icons/icon-maskable-512.png',
+        'assets/trains/*.png',
+        'assets/characters/*.png',
+      ],
+      manifest: {
+        id: basePath,
+        name: 'Sepur Simulator — Nusantara Rail Manager',
+        short_name: 'Sepur Simulator',
+        description:
+          'Simulasi manajemen & dispatch kereta api Pulau Jawa: rakit rangkaian, atur GAPEKA, kelola depo & ekspansi jaringan.',
+        lang: 'id',
+        start_url: basePath,
+        scope: basePath,
+        display: 'standalone',
+        orientation: 'any',
+        theme_color: '#005a9c',
+        background_color: '#005a9c',
+        categories: ['games', 'simulation'],
+        icons: [
+          {
+            src: 'icons/icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'icons/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'icons/icon-maskable-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
+      },
+      workbox: {
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}', 'assets/research/*.webp', 'assets/dining/*.webp'],
+        cleanupOutdatedCaches: true,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.includes('/models/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'sepur-models-3d-v1',
+              expiration: {
+                maxEntries: 32,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
             },
-            workbox: {
-              maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-              globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}', 'assets/research/*.webp', 'assets/dining/*.webp'],
-              cleanupOutdatedCaches: true,
-              runtimeCaching: [
-                {
-                  urlPattern: ({ url }) => url.pathname.includes('/models/'),
-                  handler: 'CacheFirst',
-                  options: {
-                    cacheName: 'sepur-models-3d-v1',
-                    expiration: {
-                      maxEntries: 32,
-                      maxAgeSeconds: 60 * 60 * 24 * 30,
-                    },
-                  },
-                },
-                {
-                  urlPattern: ({ url }) => url.pathname.includes('/audio/'),
-                  handler: 'CacheFirst',
-                  options: {
-                    cacheName: 'sepur-audio-v1',
-                    expiration: {
-                      maxEntries: 40,
-                      maxAgeSeconds: 60 * 60 * 24 * 30,
-                    },
-                  },
-                },
-                {
-                  urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
-                  handler: 'StaleWhileRevalidate',
-                  options: {
-                    cacheName: 'sepur-fonts-v1',
-                    expiration: {
-                      maxEntries: 12,
-                      maxAgeSeconds: 60 * 60 * 24 * 365,
-                    },
-                  },
-                },
-              ],
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.includes('/audio/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'sepur-audio-v1',
+              expiration: {
+                maxEntries: 40,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
             },
-          }),
+          },
+          {
+            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'sepur-fonts-v1',
+              expiration: {
+                maxEntries: 12,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+            },
+          },
+        ],
+      },
+    }),
   ],
   clearScreen: false,
   server: {
@@ -114,4 +248,4 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
   },
-});
+}));

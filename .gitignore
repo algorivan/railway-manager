@@ -26,3 +26,10 @@ src-tauri/gen/schemas/
 # Android signing keystores
 *.jks
 *.keystore
+
+# Cloudflare Worker AI Proxy build & local secrets
+cloudflare-worker/node_modules
+cloudflare-worker/.wrangler
+cloudflare-worker/.dev.vars
+cloudflare-worker/src/handbook.ts
+

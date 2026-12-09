@@ -480,6 +480,24 @@ export function TravelinApp({
                             <Utensils size={8} /> M1
                           </span>
                         )}
+                        {ticket.pricePosition === 'kompetitif' && (
+                          <span
+                            className="travelin-cls-badge"
+                            style={{ background: 'var(--emerald-soft)', color: 'var(--emerald)' }}
+                            title="Lebih hemat dibanding relasi pesaing pada rute ini"
+                          >
+                            Hemat
+                          </span>
+                        )}
+                        {ticket.pricePosition === 'premium' && (
+                          <span
+                            className="travelin-cls-badge"
+                            style={{ background: 'var(--amber-soft)', color: 'var(--amber)' }}
+                            title="Tarif premium dibanding relasi lain pada rute ini"
+                          >
+                            Premium
+                          </span>
+                        )}
                       </div>
                       <div className="travelin-tc-price">
                         <small>Mulai</small>

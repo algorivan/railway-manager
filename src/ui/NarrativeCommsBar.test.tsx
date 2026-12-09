@@ -228,4 +228,40 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
     bindMockStore(calcStore);
     expect(renderToStaticMarkup(<NarrativeCommsBar />)).toContain('KALKULATOR TARIF RELASI');
   });
+
+  it('renders Asisten Direksi AI thread in SepurChat list and AI chat view with guardrails & action chips', () => {
+    const aiStore = makeMockStore({
+      dialogueMinimized: false,
+      phoneApp: 'chat',
+      aiMessages: [
+        {
+          id: 'ai_1',
+          sender: 'rania',
+          text: 'BOPO masih terkendali, coba cek panel keuangan.',
+          spans: [{ text: 'BOPO masih terkendali, coba cek panel keuangan.' }],
+          timeLabel: '07:15',
+          actions: [{ type: 'open_panel', panel: 'staff', label: 'Cek Keuangan' }],
+          source: 'deepseek',
+        },
+      ],
+      aiLoading: false,
+      aiSelectedAdvisor: 'auto',
+      aiQuotaUsedToday: 2,
+      sendAiAdvisorMessage: vi.fn(),
+      setAiSelectedAdvisor: vi.fn(),
+      clearAiMessages: vi.fn(),
+      runAiAction: vi.fn(),
+    });
+    bindMockStore(aiStore);
+
+    const listHtml = renderToStaticMarkup(<NarrativeCommsBar initialChatView="list" />);
+    expect(listHtml).toContain('Asisten Direksi AI');
+
+    const aiHtml = renderToStaticMarkup(<NarrativeCommsBar initialChatView="ai" />);
+    expect(aiHtml).toContain('Asisten Direksi AI');
+    expect(aiHtml).toContain('Khusus Koordinasi Sepur Simulator');
+    expect(aiHtml).toContain('Cek Keuangan');
+    expect(aiHtml).toContain('Sisa 28/30');
+    expect(aiHtml).toContain('Tanya GAPEKA, solar, tarif, R&amp;D...');
+  });
 });

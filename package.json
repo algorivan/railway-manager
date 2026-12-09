@@ -26,6 +26,7 @@
     "@capacitor/local-notifications": "^7.0.7",
     "@capacitor/splash-screen": "^7.0.5",
     "@capacitor/status-bar": "^7.0.6",
+    "@sentry/react": "^11.24.0",
     "firebase": "^13.4.0",
     "lucide-react": "^0.475.0",
     "pixi.js": "^8.8.1",

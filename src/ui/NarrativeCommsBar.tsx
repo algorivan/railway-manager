@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import {
   Bell,
+  Bot,
   Check,
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   FastForward,
   Gauge,
   HelpCircle,
   House,
   MessageCircle,
   Radio,
+  RotateCcw,
   Search,
   SendHorizontal,
   Sparkles,
@@ -19,6 +22,8 @@ import {
   X,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { buildQuickPromptSuggestions } from '../sim/aiContext';
+import { AI_LIMITS, type AdvisorPreference } from '../sim/aiGuardrails';
 import { formatSimClock } from '../sim/engine';
 import {
   DEEPDIVE_RETURN_VARIANTS,
@@ -148,7 +153,7 @@ function turnsToHistoryMessages(
 export function NarrativeCommsBar({
   initialChatView = 'list',
 }: {
-  initialChatView?: 'list' | 'group';
+  initialChatView?: 'list' | 'group' | 'ai';
 } = {}) {
   const game = useGameStore((s) => s.game);
   const dialogueSceneOverride = useGameStore((s) => s.dialogueSceneOverride);
@@ -157,6 +162,10 @@ export function NarrativeCommsBar({
   const phoneApp = useGameStore((s) => s.phoneApp);
   const postTutorialDialogueSceneId = useGameStore((s) => s.postTutorialDialogueSceneId);
   const chatHistory = useGameStore((s) => s.chatHistory);
+  const aiMessages = useGameStore((s) => s.aiMessages) ?? [];
+  const aiLoading = useGameStore((s) => s.aiLoading) ?? false;
+  const aiSelectedAdvisor = useGameStore((s) => s.aiSelectedAdvisor) ?? 'auto';
+  const aiQuotaUsedToday = useGameStore((s) => s.aiQuotaUsedToday) ?? 0;
   const scenarioOutcomeSceneId = useGameStore((s) => s.scenarioOutcomeSceneId);
   const scenarioOutcomeOpenTarget = useGameStore((s) => s.scenarioOutcomeOpenTarget);
 
@@ -174,6 +183,10 @@ export function NarrativeCommsBar({
   const openPostTutorialDialogue = useGameStore((s) => s.openPostTutorialDialogue);
   const closePostTutorialDialogue = useGameStore((s) => s.closePostTutorialDialogue);
   const appendChatMessages = useGameStore((s) => s.appendChatMessages);
+  const sendAiAdvisorMessage = useGameStore((s) => s.sendAiAdvisorMessage);
+  const setAiSelectedAdvisor = useGameStore((s) => s.setAiSelectedAdvisor);
+  const clearAiMessages = useGameStore((s) => s.clearAiMessages);
+  const runAiAction = useGameStore((s) => s.runAiAction);
   const resolveScenarioChoice = useGameStore((s) => s.resolveScenarioChoice);
   const dismissScenario = useGameStore((s) => s.dismissScenario);
   const closeScenarioOutcome = useGameStore((s) => s.closeScenarioOutcome);
@@ -183,11 +196,13 @@ export function NarrativeCommsBar({
   const [quickShadeOpen, setQuickShadeOpen] = useState(false);
   const [skipPrompt, setSkipPrompt] = useState(false);
   const [homePage, setHomePage] = useState(0);
-  const [chatView, setChatView] = useState<'list' | 'group'>(initialChatView);
+  const [chatView, setChatView] = useState<'list' | 'group' | 'ai'>(initialChatView);
   const [chatSearch, setChatSearch] = useState('');
   const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'groups'>('all');
+  const [aiDraft, setAiDraft] = useState('');
   const firstNewTurnRef = useRef<HTMLDivElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const aiMessagesScrollRef = useRef<HTMLDivElement | null>(null);
   const lastPositionedSceneRef = useRef<string>('');
   const gestureRef = useRef<{ id: number; x: number; y: number; edge: boolean; shade: boolean; target: EventTarget } | null>(null);
   const swipeClickRef = useRef<{ target: EventTarget; time: number } | null>(null);
@@ -333,6 +348,12 @@ export function NarrativeCommsBar({
     }
   }, [isChatVisible, activeSceneKey, chatHistory.length]);
 
+  useEffect(() => {
+    if (chatView === 'ai' && aiMessagesScrollRef.current) {
+      aiMessagesScrollRef.current.scrollTop = aiMessagesScrollRef.current.scrollHeight;
+    }
+  }, [chatView, aiMessages.length, aiLoading]);
+
   if (!game) return null;
 
   const goHome = () => {
@@ -343,7 +364,7 @@ export function NarrativeCommsBar({
 
   const goBack = () => {
     if (quickShadeOpen) setQuickShadeOpen(false);
-    else if (effectivePhoneApp === 'chat' && chatView === 'group') setChatView('list');
+    else if (effectivePhoneApp === 'chat' && (chatView === 'group' || chatView === 'ai')) setChatView('list');
     else if (effectivePhoneApp !== 'home') goHome();
     else setDialogueMinimized(true);
   };
@@ -778,6 +799,20 @@ export function NarrativeCommsBar({
                   },
                 },
                 {
+                  id: 'ai_assistant',
+                  title: 'Asisten Direksi AI',
+                  preview:
+                    aiMessages[aiMessages.length - 1]?.text ??
+                    'Tanya GAPEKA, keterlambatan, solar, laba & R&D',
+                  time: 'AI',
+                  unreadCount: 0,
+                  isGroup: true,
+                  onOpen: () => {
+                    sfx.click();
+                    setChatView('ai');
+                  },
+                },
+                {
                   id: 'panduan',
                   title: 'Panduan Mekanik Pro',
                   preview: 'Dinas Idle, GAPEKA, Keuangan & Reputasi',
@@ -873,6 +908,10 @@ export function NarrativeCommsBar({
                             <div className="wa-thread-avatar-group" aria-hidden="true">
                               <AdvisorPortrait advisor="wibowo" size={32} />
                             </div>
+                          ) : th.id === 'ai_assistant' ? (
+                            <span className="wa-thread-avatar-ico ai" aria-hidden="true">
+                              <Bot size={16} />
+                            </span>
                           ) : th.id === 'panduan' ? (
                             <span className="wa-thread-avatar-ico indigo" aria-hidden="true">
                               <Sparkles size={16} />
@@ -902,6 +941,237 @@ export function NarrativeCommsBar({
                     )}
                   </div>
                 </div>
+              );
+            })()
+          ) : chatView === 'ai' ? (
+            (() => {
+              const quickPrompts = buildQuickPromptSuggestions(game);
+              const remainingQuota = Math.max(0, AI_LIMITS.dailyQuota - aiQuotaUsedToday);
+              const submitAiDraft = (customText?: string) => {
+                const payload = (customText ?? aiDraft).trim();
+                if (!payload || aiLoading || !sendAiAdvisorMessage) return;
+                sfx.click();
+                if (!customText) setAiDraft('');
+                void sendAiAdvisorMessage(payload);
+              };
+
+              return (
+                <>
+                  <div className="phone-chat-header wa-header">
+                    <button
+                      type="button"
+                      className="phone-wa-back"
+                      title="Kembali ke Daftar Chat"
+                      aria-label="Kembali ke Daftar Chat"
+                      onClick={() => setChatView('list')}
+                    >
+                      <ChevronLeft size={18} />
+                    </button>
+                    <span className="wa-thread-avatar-ico ai compact" aria-hidden="true">
+                      <Bot size={15} />
+                    </span>
+                    <div className="phone-chat-title">
+                      <strong>Asisten Direksi AI</strong>
+                      <span className={aiLoading ? 'typing' : ''}>
+                        {aiLoading
+                          ? 'Menganalisis data operasi...'
+                          : `Operasi Live · Sisa ${remainingQuota}/${AI_LIMITS.dailyQuota}`}
+                      </span>
+                    </div>
+                    <div className="phone-header-actions">
+                      {aiMessages.length > 0 && (
+                        <button
+                          type="button"
+                          className="phone-head-btn"
+                          title="Bersihkan percakapan AI"
+                          aria-label="Bersihkan percakapan AI"
+                          onClick={() => {
+                            sfx.click();
+                            clearAiMessages?.();
+                          }}
+                        >
+                          <RotateCcw size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="ai-advisor-strip" role="tablist" aria-label="Pilih Advisor AI">
+                    {(
+                      [
+                        ['auto', 'Auto'],
+                        ['wibowo', 'Wibowo'],
+                        ['hendra', 'Hendra'],
+                        ['rania', 'Rania'],
+                      ] as Array<[AdvisorPreference, string]>
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={aiSelectedAdvisor === id}
+                        className={`ai-advisor-pill${aiSelectedAdvisor === id ? ' active' : ''}`}
+                        onClick={() => {
+                          sfx.click();
+                          setAiSelectedAdvisor?.(id);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="phone-chat-messages wa-wallpaper" ref={aiMessagesScrollRef}>
+                    <div className="chat-day-divider">
+                      <span>Khusus Koordinasi Sepur Simulator</span>
+                    </div>
+
+                    {aiMessages.length === 0 && (
+                      <div className="ai-welcome-card">
+                        <strong>Tim Direksi AI Siap Membantu</strong>
+                        <p>
+                          Tanyakan penyebab keterlambatan KA, efisiensi BOPO &amp; tarif, stok
+                          solar, jadwal Maintenance P1–PA, atau prioritas R&amp;D berdasarkan data
+                          live perusahaan Anda.
+                        </p>
+                      </div>
+                    )}
+
+                    {aiMessages.map((msg) => {
+                      if (msg.sender === 'player') {
+                        return (
+                          <div key={msg.id} className="chat-row outgoing">
+                            <div className="chat-bubble outgoing">
+                              <p className="chat-bubble-text">
+                                <RichDialogueText spans={msg.spans} />
+                              </p>
+                              <div className="chat-bubble-meta outgoing mono">
+                                <span>{msg.timeLabel}</span>
+                                <CheckCheck size={12} />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      const advMeta = ADVISOR_META[msg.sender];
+                      const nameColor =
+                        msg.sender === 'wibowo'
+                          ? '#0369a1'
+                          : msg.sender === 'hendra'
+                            ? '#b45309'
+                            : '#15803d';
+
+                      return (
+                        <div key={msg.id} className="chat-row incoming">
+                          <div className="chat-avatar">
+                            <AdvisorPortrait advisor={msg.sender} size={30} />
+                          </div>
+                          <div className="chat-bubble incoming">
+                            <div className="chat-sender-row">
+                              <strong style={{ color: nameColor }}>{advMeta.name}</strong>
+                              {msg.source === 'offline_fallback' && (
+                                <span className="ai-source-tag offline">Lokal</span>
+                              )}
+                              {msg.source === 'guardrail' && (
+                                <span className="ai-source-tag guard">Protokol</span>
+                              )}
+                            </div>
+                            <p className="chat-bubble-text ai-multiline">
+                              <RichDialogueText spans={msg.spans} />
+                            </p>
+                            {msg.actions && msg.actions.length > 0 && (
+                              <div className="ai-action-chip-row">
+                                {msg.actions.map((act, idx) => (
+                                  <button
+                                    key={`${msg.id}_act_${idx}`}
+                                    type="button"
+                                    className="ai-action-chip"
+                                    onClick={() => runAiAction?.(act)}
+                                  >
+                                    <span>{act.label}</span>
+                                    <ExternalLink size={11} />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <div className="chat-bubble-meta mono">
+                              <span>{msg.timeLabel}</span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {aiLoading && (
+                      <div className="chat-row incoming">
+                        <div className="chat-avatar">
+                          <AdvisorPortrait
+                            advisor={aiSelectedAdvisor === 'auto' ? 'wibowo' : aiSelectedAdvisor}
+                            size={30}
+                          />
+                        </div>
+                        <div className="chat-bubble typing-bubble">
+                          <span className="typing-label">Direksi AI menganalisis</span>
+                          <span className="typing-dots" aria-hidden="true">
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="phone-reply-composer wa-composer ai-composer">
+                    <div className="ai-quick-prompts" aria-label="Pertanyaan cepat">
+                      {quickPrompts.map((qp) => (
+                        <button
+                          key={qp.id}
+                          type="button"
+                          className="ai-quick-chip"
+                          disabled={aiLoading}
+                          onClick={() => submitAiDraft(qp.prompt)}
+                        >
+                          <Sparkles size={11} />
+                          <span>{qp.label}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <form
+                      className="ai-input-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        submitAiDraft();
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="ai-text-input"
+                        value={aiDraft}
+                        maxLength={AI_LIMITS.maxInputChars}
+                        disabled={aiLoading}
+                        onChange={(e) => setAiDraft(e.target.value)}
+                        placeholder="Tanya GAPEKA, solar, tarif, R&D..."
+                        aria-label="Tanya Asisten Direksi AI"
+                      />
+                      <button
+                        type="submit"
+                        className="ai-send-btn"
+                        disabled={aiLoading || !aiDraft.trim()}
+                        aria-label="Kirim ke Asisten Direksi AI"
+                      >
+                        <SendHorizontal size={15} />
+                      </button>
+                    </form>
+                    {aiDraft.length > 260 && (
+                      <div className="ai-char-counter mono">
+                        {aiDraft.length}/{AI_LIMITS.maxInputChars}
+                      </div>
+                    )}
+                  </div>
+                </>
               );
             })()
           ) : (

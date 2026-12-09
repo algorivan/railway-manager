@@ -1,4 +1,5 @@
 import { computeConsistMetrics, getStationDynamicDemand } from './economy';
+import { computeDeDupedSubtripFares } from './fareMarket';
 import type {
   AccidentIncident,
   FinancialPolicySettings,
@@ -92,24 +93,11 @@ export function buildLegPassengerManifest(
   }> = [];
 
   let cumDistKm = 0;
-  let cumLocalEco = 0;
-  let cumLocalExec = 0;
-  let cumLocalLux = 0;
-  let allLocalValid = true;
-  const totalDist = Math.max(1, route.totalDistanceKm);
 
   for (let i = origIdx + 1; i < orderedStations.length; i++) {
     const segId = orderedSegments[i - 1];
     const seg = state.segments[segId];
     cumDistKm += seg?.distanceKm ?? 20;
-    const lf = route.localFares?.[segId];
-    if (lf && lf.economy > 0) {
-      cumLocalEco += lf.economy;
-      cumLocalExec += lf.executive;
-      cumLocalLux += lf.luxury;
-    } else {
-      allLocalValid = false;
-    }
 
     const stId = orderedStations[i];
     const isTerminus = i === orderedStations.length - 1;
@@ -121,21 +109,16 @@ export function buildLegPassengerManifest(
     // Terminus naturally attracts a stronger share of intercity travelers
     const weight = Math.max(50, baseWeight * (isTerminus ? 1.85 : 1.0));
 
-    const ratio = Math.max(0.18, Math.min(1, cumDistKm / totalDist));
+    const canonicalOrigIdx = route.stationIds.indexOf(originStationId);
+    const canonicalDestIdx = route.stationIds.indexOf(stId);
+    const lowIdx = Math.min(canonicalOrigIdx, canonicalDestIdx);
+    const highIdx = Math.max(canonicalOrigIdx, canonicalDestIdx);
     const fares =
       isTerminus && origIdx === 0
         ? { ...route.fares }
-        : allLocalValid && cumLocalEco > 0
-          ? {
-              economy: Math.min(route.fares.economy, Math.round(cumLocalEco / 1000) * 1000),
-              executive: Math.min(route.fares.executive, Math.round(cumLocalExec / 1000) * 1000),
-              luxury: Math.min(route.fares.luxury, Math.round(cumLocalLux / 1000) * 1000),
-            }
-          : {
-              economy: Math.max(15_000, Math.round((route.fares.economy * ratio) / 5000) * 5000),
-              executive: Math.max(40_000, Math.round((route.fares.executive * ratio) / 5000) * 5000),
-              luxury: Math.max(120_000, Math.round((route.fares.luxury * ratio) / 5000) * 5000),
-            };
+        : lowIdx >= 0 && highIdx > lowIdx
+          ? computeDeDupedSubtripFares(state, route, lowIdx, highIdx, cumDistKm)
+          : { ...route.fares };
 
     downstreamStops.push({ stationId: stId, idx: i, weight, fares });
   }
