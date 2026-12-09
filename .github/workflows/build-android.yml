@@ -73,8 +73,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_VERSION_CODE: ${{ 10000 + github.run_number }}
         run: |
+          export ANDROID_VERSION_CODE=$((10000 + GITHUB_RUN_NUMBER))
           chmod +x gradlew
           if [[ "${{ steps.signing.outputs.signed }}" == "true" ]]; then
             ./gradlew assembleRelease --no-daemon
