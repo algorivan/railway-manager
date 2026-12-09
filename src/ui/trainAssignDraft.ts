@@ -1,4 +1,9 @@
-import type { AssignSlotSelection, RouteDepartureTimeSlotOption } from '../sim/engine';
+import {
+  expandSlotIdsWithPairs,
+  getPairedSlotId,
+  type AssignSlotSelection,
+  type RouteDepartureTimeSlotOption,
+} from '../sim/engine';
 import type { TrainDispatchMode, Trainset } from '../sim/types';
 
 export interface TrainAssignDraft {
@@ -106,9 +111,9 @@ export function draftSelectDispatchMode(
   }
   const seededPinned =
     base.pinnedSlotIds.length > 0
-      ? base.pinnedSlotIds
+      ? expandSlotIdsWithPairs(base.pinnedSlotIds)
       : base.selectedSlotId
-        ? [base.selectedSlotId]
+        ? expandSlotIdsWithPairs([base.selectedSlotId])
         : [];
   return {
     ...base,
@@ -124,9 +129,12 @@ export function draftSelectSlot(
 ): TrainAssignDraft {
   const base = baseDraftFrom(train, prevDraft);
   if (base.dispatchMode === 'pinned_slot') {
-    const nextPinned = base.pinnedSlotIds.includes(slotId)
-      ? base.pinnedSlotIds.filter((id) => id !== slotId)
-      : [...base.pinnedSlotIds, slotId];
+    const pairId = getPairedSlotId(slotId);
+    const pairIds = pairId ? [slotId, pairId] : [slotId];
+    const isAlreadyPinned = base.pinnedSlotIds.includes(slotId);
+    const nextPinned = isAlreadyPinned
+      ? base.pinnedSlotIds.filter((id) => !pairIds.includes(id))
+      : expandSlotIdsWithPairs([...base.pinnedSlotIds, ...pairIds]);
     const nextSelected =
       base.selectedSlotId && nextPinned.includes(base.selectedSlotId)
         ? base.selectedSlotId

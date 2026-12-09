@@ -2440,7 +2440,7 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     const compat = evaluateTrainMultiRouteAssignment(state, trainId, idleRoute.id);
     expect(compat.compatible).toBe(true);
     state = addRouteToTrainsetRosterAction(state, trainId, idleRoute.id, ['out_1']);
-    expect(state.trainsets[trainId].idleRouteSlotIds?.[idleRoute.id]).toEqual(['out_1']);
+    expect(state.trainsets[trainId].idleRouteSlotIds?.[idleRoute.id]).toEqual(['out_1', 'ret_1']);
 
     // 2. Station timetable at GMR: EVERY Narayana Express slot (even return leg ret_1 while train is on out_1,
     //    AND even if train is temporarily operating KA Purwakarta Idle!) MUST have trainsetId populated so it's clickable!

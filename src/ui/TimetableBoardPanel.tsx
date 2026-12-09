@@ -462,7 +462,7 @@ export function TimetableBoardPanel() {
                 <table className="tt-table" style={{ textAlign: 'left', fontSize: 10.5 }}>
                   <thead>
                     <tr>
-                      <th style={{ textAlign: 'left', width: '20%' }}>KA / Layanan & Kelas</th>
+                      <th className="tt-sticky-col" style={{ textAlign: 'left', width: '20%' }}>KA / Layanan & Kelas</th>
                       <th style={{ textAlign: 'left', width: '31%' }}>Relasi, Arah & Lintasan (Via)</th>
                       <th style={{ textAlign: 'left', width: '14%' }}>Stop Berikut</th>
                       <th style={{ width: '10%' }}>Est. Tiba</th>
@@ -489,7 +489,7 @@ export function TimetableBoardPanel() {
                           title="Klik untuk membuka Detail KA & jadwalkan pindah slot atau servis"
                           onClick={openTrainDetail}
                         >
-                          <td style={{ textAlign: 'left' }}>
+                          <td className="tt-sticky-col" style={{ textAlign: 'left' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                               <span
                                 style={{
@@ -760,8 +760,8 @@ export function TimetableBoardPanel() {
               <table className="tt-table" style={{ textAlign: 'left', fontSize: 10.5 }}>
                 <thead>
                   <tr>
+                    <th className="tt-sticky-col" style={{ textAlign: 'left', width: '18%' }}>Nama Layanan & Kelas</th>
                     <th style={{ width: '10%' }}>No. KA</th>
-                    <th style={{ textAlign: 'left', width: '18%' }}>Nama Layanan & Kelas</th>
                     <th style={{ textAlign: 'left', width: '32%' }}>Relasi Tujuan & Lintasan (Via)</th>
                     <th style={{ width: '9%' }}>Berangkat</th>
                     <th style={{ width: '9%' }}>Tiba</th>
@@ -783,36 +783,7 @@ export function TimetableBoardPanel() {
                         setActivePanel(null);
                       }}
                     >
-                      <td className="mono">
-                        <div style={{ fontWeight: 800, color: 'var(--ink)' }}>
-                          {row.trainNumberLabel}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 8.5,
-                            fontWeight: 700,
-                            color: row.direction === 1 ? 'var(--cobalt)' : 'var(--vermilion)',
-                          }}
-                        >
-                          {row.direction === 1 ? '▲ Ganjil' : '▼ Genap'}
-                        </div>
-                        {row.isExtraIdleFreq && (
-                          <span
-                            className="badge-tag"
-                            style={{
-                              marginTop: 2,
-                              background: 'rgba(15,118,110,0.12)',
-                              color: '#0f766e',
-                              border: '1px solid #0f766e',
-                              fontSize: 7,
-                              padding: '0 3px',
-                            }}
-                          >
-                            +FREK IDLE
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ textAlign: 'left' }}>
+                      <td className="tt-sticky-col" style={{ textAlign: 'left' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                           <span
                             style={{
@@ -847,6 +818,35 @@ export function TimetableBoardPanel() {
                             </div>
                           </div>
                         </div>
+                      </td>
+                      <td className="mono">
+                        <div style={{ fontWeight: 800, color: 'var(--ink)' }}>
+                          {row.trainNumberLabel}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 8.5,
+                            fontWeight: 700,
+                            color: row.direction === 1 ? 'var(--cobalt)' : 'var(--vermilion)',
+                          }}
+                        >
+                          {row.direction === 1 ? '▲ Ganjil' : '▼ Genap'}
+                        </div>
+                        {row.isExtraIdleFreq && (
+                          <span
+                            className="badge-tag"
+                            style={{
+                              marginTop: 2,
+                              background: 'rgba(15,118,110,0.12)',
+                              color: '#0f766e',
+                              border: '1px solid #0f766e',
+                              fontSize: 7,
+                              padding: '0 3px',
+                            }}
+                          >
+                            +FREK IDLE
+                          </span>
+                        )}
                       </td>
                       <td style={{ textAlign: 'left' }}>
                         <div style={{ fontWeight: 800, color: 'var(--ink)', fontSize: 10.5 }}>

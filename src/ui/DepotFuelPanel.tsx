@@ -25,6 +25,7 @@ import {
   getDepotWorkshopUpgradeCost,
   getEligibleRescueDepotStations,
   getMaintenanceTierSpec,
+  getNextFuelTankUpgrade,
 } from '../sim/engine';
 import {
   getBalaiYasaGeoPosition,
@@ -124,7 +125,8 @@ export function DepotFuelPanel() {
         ? { label: 'MAHAL', color: 'var(--vermilion)' }
         : { label: 'NORMAL', color: 'var(--cobalt)' };
 
-  const tankUpgradeCost = fuel.tankLevel * 650_000_000;
+  const tankUpgrade = getNextFuelTankUpgrade(game);
+  const tankUpgradeCost = tankUpgrade.cost;
   const slotUpgradeCost = getDepotWorkshopUpgradeCost(game);
   const balaiYasaSlots = getBalaiYasaSlots(game);
   const balaiYasaLevel = getBalaiYasaSlotLevel(game);
@@ -344,12 +346,16 @@ export function DepotFuelPanel() {
                       {fuel.maxCapacityLiters.toLocaleString('id-ID')} L
                     </span>
                     <span style={{ color: 'var(--muted)', fontSize: 11 }}>
-                      Tangki Lv.{fuel.tankLevel}/6
+                      Tangki Lv.{tankUpgrade.currentLevel}/{tankUpgrade.maxLevel}
                     </span>
                   </div>
 
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {[2_000, 5_000, spaceLeft].map((amt, idx) => {
+                    {(() => {
+                      const smallStep = fuel.maxCapacityLiters >= 300_000 ? 50_000 : fuel.maxCapacityLiters >= 120_000 ? 15_000 : 2_000;
+                      const medStep = fuel.maxCapacityLiters >= 300_000 ? 150_000 : fuel.maxCapacityLiters >= 120_000 ? 50_000 : 5_000;
+                      return [smallStep, medStep, spaceLeft];
+                    })().map((amt, idx) => {
                       const buyAmt = Math.min(amt, spaceLeft);
                       const cost = buyAmt * fuel.marketPricePerLiter;
                       const label = idx === 2 ? 'Penuhkan' : `+${(amt / 1000).toFixed(0)}k L`;
@@ -425,13 +431,13 @@ export function DepotFuelPanel() {
                   <button
                     type="button"
                     className="game-btn success"
-                    disabled={fuel.tankLevel >= 6 || game.cash < tankUpgradeCost}
+                    disabled={tankUpgrade.isMax || game.cash < tankUpgradeCost}
                     onClick={upgradeFuelTank}
                   >
                     <ArrowUpCircle size={13} />
-                    {fuel.tankLevel >= 6
-                      ? 'Tangki Maksimal'
-                      : `Upgrade +15k L Tangki (${formatRupiahCompact(tankUpgradeCost)})`}
+                    {tankUpgrade.isMax
+                      ? 'Tangki Maksimal (1.000.000 L)'
+                      : `Upgrade +${Math.round(tankUpgrade.addLiters / 1000)}k L → ${(tankUpgrade.nextCapacityLiters / 1000).toLocaleString('id-ID')}k L (${formatRupiahCompact(tankUpgradeCost)})`}
                   </button>
                 </div>
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   Check,
@@ -29,6 +29,7 @@ import {
   getDepotInventory,
   getDepotInventoryCount,
   getIdleRotationRecommendations,
+  getPairedSlotId,
   getRouteDepartureTimeSlots,
   getSignalHoldLabel,
   getTrainAssignedRouteIds,
@@ -174,13 +175,21 @@ export function FleetPanel() {
     }
     return null;
   });
-  const [expandedMode, setExpandedMode] = useState<'assign' | 'detail'>(() =>
+  const [expandedMode, setExpandedMode] = useState<'menu' | 'assign' | 'detail'>(() =>
     fleetInitialTrainId
       ? 'detail'
       : game?.tutorialStep === 6 || game?.tutorialStep === 10
         ? 'assign'
-        : 'detail'
+        : 'menu'
   );
+  const slotSectionRef = useRef<HTMLDivElement | null>(null);
+  const scrollToSlotSection = () => {
+    if (typeof window === 'undefined') return;
+    window.requestAnimationFrame(() => {
+      slotSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      slotSectionRef.current?.focus({ preventScroll: true });
+    });
+  };
 
   // Route builder -> GAPEKA saved -> return here with the new route pre-selected for this trainset
   useEffect(() => {
@@ -646,7 +655,7 @@ export function FleetPanel() {
                     sfx.click();
                     setParkingTarget(null);
                     if (isExpanded && expandedMode === mode) {
-                      setExpandedTrainId(null);
+                      setExpandedMode('menu');
                       if (editingTrainId === t.id) setEditingTrainId(null);
                       return;
                     }
@@ -714,11 +723,7 @@ export function FleetPanel() {
                             return;
                           }
                           setExpandedTrainId(t.id);
-                          setExpandedMode(
-                            (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId
-                              ? 'assign'
-                              : 'detail'
-                          );
+                          setExpandedMode('menu');
                         }}
                       >
                         <strong className="fleet-card-name">
@@ -1088,6 +1093,7 @@ export function FleetPanel() {
                                                 if (isDisabled) return;
                                                 sfx.click();
                                                 setAssignDraft(draftSelectRoute(t, r.id));
+                                                scrollToSlotSection();
                                               };
                                               return (
                                                 <tr
@@ -1255,7 +1261,12 @@ export function FleetPanel() {
                                     const dispatchMode = evalDraft.effectiveDispatchMode;
                                     const pinnedSet = new Set(evalDraft.effectivePinnedSlotIds);
                                     return (
-                                    <div className={`ops-inset ${isTutAssignTarget && evalDraft.hasChanges ? 'tutorial-red-box' : ''}`}>
+                                    <div
+                                      ref={slotSectionRef}
+                                      tabIndex={-1}
+                                      className={`ops-inset ${isTutAssignTarget && evalDraft.hasChanges ? 'tutorial-red-box' : ''}`}
+                                      style={{ outline: 'none' }}
+                                    >
                                       {isTutAssignTarget && evalDraft.hasChanges && (
                                         <span className="tutorial-red-tag">2. Cek Slot Jam Berangkat</span>
                                       )}
@@ -1280,17 +1291,42 @@ export function FleetPanel() {
                                       </div>
                                       <div className="ops-slot-grid">
                                         {timeSlots.map((slot) => {
-                                          const live = evalDraft.live.routeId === evalDraft.effectiveRouteId && evalDraft.live.slotId === slot.slotId;
+                                          const live =
+                                            evalDraft.live.routeId === evalDraft.effectiveRouteId &&
+                                            (evalDraft.live.slotId === slot.slotId ||
+                                              Boolean(
+                                                evalDraft.live.slotId &&
+                                                  getPairedSlotId(evalDraft.live.slotId) === slot.slotId
+                                              ));
                                           const pinned = dispatchMode === 'pinned_slot' && pinnedSet.has(slot.slotId);
-                                          const selected = dispatchMode === 'pinned_slot' ? pinned : evalDraft.effectiveSlotId === slot.slotId;
-                                          const status = pinned ? 'Pinned' : live ? 'Aktif' : selected ? 'Dipilih' : slot.isAvailable ? 'Kosong' : 'Terisi';
+                                          const pairedWithSelected =
+                                            dispatchMode !== 'pinned_slot' &&
+                                            Boolean(
+                                              evalDraft.effectiveSlotId &&
+                                                getPairedSlotId(evalDraft.effectiveSlotId) === slot.slotId
+                                            );
+                                          const selected =
+                                            dispatchMode === 'pinned_slot'
+                                              ? pinned
+                                              : evalDraft.effectiveSlotId === slot.slotId || pairedWithSelected;
+                                          const status = pinned
+                                            ? 'Terkunci'
+                                            : pairedWithSelected
+                                              ? 'Pasangan'
+                                              : live
+                                                ? 'Aktif'
+                                                : selected
+                                                  ? 'Dipilih'
+                                                  : slot.isAvailable
+                                                    ? 'Kosong'
+                                                    : 'Terisi';
                                           return (
                                             <DepartureSlotTile
                                               key={slot.slotId}
                                               slot={slot}
                                               selected={selected}
                                               status={status}
-                                              disabled={!canAssign}
+                                              disabled={!canAssign || (!slot.isAvailable && !live && !selected)}
                                               onClick={() => {
                                                 sfx.click();
                                                 setAssignDraft((prev) => draftSelectSlot(t, prev, slot.slotId));

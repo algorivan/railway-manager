@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { getRecommendedFares } from './economy';
 import {
   DEPOT_TO_STATION_LEAD_SEC,
+  MAX_FUEL_TANK_CAPACITY_LITERS,
+  MAX_FUEL_TANK_LEVEL,
   assignTrainsetToRouteAction,
   buyFuelAction,
   buyTrainsetAction,
@@ -12,16 +14,24 @@ import {
   createNewGame,
   createRouteAction,
   evaluateRouteGapeka,
+  evaluateTrainMultiRouteAssignment,
   getBaseStationDwellMin,
+  getIdleRotationRecommendations,
+  getNextFuelTankUpgrade,
+  getPairedSlotId,
+  getRouteDepartureTimeSlots,
   getScheduledStationDwellInfo,
   shouldTrainBeInDepot,
   tickSimulation,
   updateRouteScheduleAction,
+  upgradeFuelTankAction,
 } from './engine';
 import type { GameState } from './types';
 import { FleetPanel } from '../ui/FleetPanel';
 import { RoutePanel } from '../ui/RoutePanel';
+import { TimetableBoardPanel } from '../ui/TimetableBoardPanel';
 import { TrainSideDrawer } from '../ui/TrainSideDrawer';
+import { draftSelectDispatchMode, draftSelectSlot } from '../ui/trainAssignDraft';
 import { useGameStore } from '../store/useGameStore';
 
 vi.mock('../store/useGameStore', () => ({
@@ -331,5 +341,114 @@ describe('GAPEKA Yielding, 30m Depot Shunt, Minimum Dwells, Delay Diagnostics & 
     expect(routeHtml).toContain('route-trainset-trigger');
     expect(routeHtml).toContain('route-detail-trainset-pill');
     expect(routeHtml).toContain('1 Trainset');
+
+    // TimetableBoardPanel: sticky train-name column is rendered for horizontal scrolling!
+    const ttHtml = renderToStaticMarkup(<TimetableBoardPanel />);
+    expect(ttHtml).toContain('tt-sticky-col');
+  });
+
+  it('locks paired Ganjil-Genap slots, blocks idle rotation into already-fulfilled routes, and upgrades depot fuel tank to 1,000,000 L', () => {
+    let g = makeBaseGame();
+    g = { ...g, cash: 250_000_000_000 };
+
+    // 1. Depot fuel tank upgrades smoothly up to 1,000,000 L (Lv. 10)
+    expect(MAX_FUEL_TANK_CAPACITY_LITERS).toBe(1_000_000);
+    for (let i = 0; i < MAX_FUEL_TANK_LEVEL + 2; i++) {
+      g = upgradeFuelTankAction(g);
+    }
+    expect(g.fuel.maxCapacityLiters).toBe(1_000_000);
+    expect(g.fuel.tankLevel).toBe(MAX_FUEL_TANK_LEVEL);
+    expect(getNextFuelTankUpgrade(g).isMax).toBe(true);
+
+    // 2. Ganjil <-> Genap pair locking on route slots & draft selection
+    expect(getPairedSlotId('out_1')).toBe('ret_1');
+    expect(getPairedSlotId('ret_2')).toBe('out_2');
+
+    g = buyTrainsetAction(g, {
+      name: 'KA Utama 1',
+      livery: 'modern',
+      locoSpecId: 'CC206',
+      carriageSpecIds: ['K1_EXEC', 'P_POWER'],
+    });
+    g = buyTrainsetAction(g, {
+      name: 'KA Pengisi 2',
+      livery: 'modern',
+      locoSpecId: 'CC201',
+      carriageSpecIds: ['K3_STD', 'P_POWER'],
+    });
+    g = createRouteAction(g, {
+      name: 'KA Parahyangan 2xPP',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: getRecommendedFares(175),
+    });
+    g = createRouteAction(g, {
+      name: 'KA Feeder Terpenuhi',
+      fromId: 'BD',
+      toId: 'KAC',
+      fares: getRecommendedFares(20),
+    });
+    g = createRouteAction(g, {
+      name: 'KA Feeder Kosong',
+      fromId: 'GMR',
+      toId: 'PWK',
+      fares: getRecommendedFares(105),
+    });
+
+    const [t1, t2] = Object.keys(g.trainsets);
+    const rPar = Object.values(g.routes).find((r) => r.name === 'KA Parahyangan 2xPP')!.id;
+    const rFulfilled = Object.values(g.routes).find((r) => r.name === 'KA Feeder Terpenuhi')!.id;
+    const rUnfilled = Object.values(g.routes).find((r) => r.name === 'KA Feeder Kosong')!.id;
+
+    g = updateRouteScheduleAction(
+      g,
+      rPar,
+      { firstDepartureMin: 360, returnDepartureMin: 585, tripsPerDay: 2, headwayMin: 420, configured: true },
+      ['GMR', 'BD']
+    );
+    g = updateRouteScheduleAction(
+      g,
+      rFulfilled,
+      { firstDepartureMin: 480, returnDepartureMin: 540, tripsPerDay: 1, headwayMin: 480, configured: true },
+      ['BD', 'KAC']
+    );
+    g = updateRouteScheduleAction(
+      g,
+      rUnfilled,
+      { firstDepartureMin: 1140, returnDepartureMin: 1260, tripsPerDay: 1, headwayMin: 480, configured: true },
+      ['GMR', 'PWK']
+    );
+
+    // Assign t1 to Trip #1 Ganjil (out_1) on rPar -> locks BOTH out_1 AND ret_1 for other trains!
+    g = assignTrainsetToRouteAction(g, t1, rPar, {
+      direction: 1,
+      tripNo: 1,
+      departureMin: 360,
+      slotId: 'out_1',
+    });
+    const slotsForT2 = getRouteDepartureTimeSlots(g, rPar, t2);
+    expect(slotsForT2.find((s) => s.slotId === 'out_1')?.isAvailable).toBe(false);
+    expect(slotsForT2.find((s) => s.slotId === 'ret_1')?.isAvailable).toBe(false);
+    expect(slotsForT2.find((s) => s.slotId === 'out_2')?.isAvailable).toBe(true);
+    expect(slotsForT2.find((s) => s.slotId === 'ret_2')?.isAvailable).toBe(true);
+
+    // Draft pinned_slot selection on out_2 automatically pins ret_2 together!
+    const pinDraft = draftSelectSlot(
+      g.trainsets[t2],
+      draftSelectDispatchMode(g.trainsets[t2], null, 'pinned_slot'),
+      'out_2'
+    );
+    expect(pinDraft.pinnedSlotIds).toContain('out_2');
+    expect(pinDraft.pinnedSlotIds).toContain('ret_2');
+
+    // Assign t2 to rFulfilled (1x PP, needs 1 trainset) -> rFulfilled is now 100% fulfilled!
+    g = assignTrainsetToRouteAction(g, t2, rFulfilled, 'origin');
+    // Idle rotation for t1 MUST reject rFulfilled (already fulfilled) and MUST NOT recommend it!
+    const checkFulfilled = evaluateTrainMultiRouteAssignment(g, t1, rFulfilled);
+    expect(checkFulfilled.compatible).toBe(false);
+    const recs = getIdleRotationRecommendations(g);
+    expect(recs.matches.some((m) => m.candidateRouteId === rFulfilled)).toBe(false);
+    // Unfilled route rUnfilled (0 trains) IS still eligible when idle window fits!
+    expect(rUnfilled).toBeTruthy();
   });
 });

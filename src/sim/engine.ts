@@ -386,6 +386,82 @@ export function requiresInitialGapeka(route: Route): boolean {
 }
 
 /**
+ * Returns the paired counterpart slot ID for a Ganjil/Genap PP trip:
+ * - Selecting Ganjil (`out_k`) locks its paired Genap (`ret_k`), and vice-versa!
+ */
+export function getPairedSlotId(slotId: string): string | null {
+  const m = slotId.match(/^(out|ret)_(\d+)$/);
+  if (!m) return null;
+  const dir = m[1] === 'out' ? 'ret' : 'out';
+  return `${dir}_${m[2]}`;
+}
+
+/** Expands a list of slot IDs to always include each slot's Ganjil <-> Genap paired counterpart. */
+export function expandSlotIdsWithPairs(slotIds: string[]): string[] {
+  const result = new Set<string>();
+  for (const id of slotIds) {
+    if (!id) continue;
+    result.add(id);
+    const pair = getPairedSlotId(id);
+    if (pair) result.add(pair);
+  }
+  return Array.from(result);
+}
+
+/**
+ * Computes whether a route still has unfulfilled trainset/slot demand so idle rotation
+ * only recommends routes that genuinely need additional rolling stock!
+ */
+export function getRouteUnfulfilledSlotInfo(
+  state: GameState,
+  routeId: string,
+  excludeTrainsetId?: string
+): {
+  requiredTrainsets: number;
+  assignedTrainsets: number;
+  freeTripNos: number[];
+  hasUnfulfilledNeed: boolean;
+} {
+  const route = state.routes[routeId];
+  if (!route) {
+    return { requiredTrainsets: 0, assignedTrainsets: 0, freeTripNos: [], hasUnfulfilledNeed: false };
+  }
+  const audit = evaluateRouteGapeka(state, route);
+  const blocks = computeScheduleBlocks(route, state.stations);
+  const slots = getRouteDepartureTimeSlots(state, routeId, excludeTrainsetId);
+  const assignedOthers = Object.values(state.trainsets).filter(
+    (t) => t.id !== excludeTrainsetId && getTrainAssignedRouteIds(t).includes(routeId)
+  );
+  const freeTripNos = blocks
+    .filter((b) => {
+      const outFree = slots.some((s) => s.slotId === `out_${b.tripNo}` && s.isAvailable);
+      const retFree = slots.some((s) => s.slotId === `ret_${b.tripNo}` && s.isAvailable);
+      return outFree && retFree;
+    })
+    .map((b) => b.tripNo);
+
+  const extraTripNos = new Set((route.schedule?.extraIdleSlots ?? []).map((e) => e.tripNo));
+  const hasFreeExtraIdleSlot = freeTripNos.some((tn) => extraTripNos.has(tn));
+
+  const hasAutoPoolFullCoverage =
+    assignedOthers.length >= audit.minRequiredTrainsets &&
+    assignedOthers.some((t) => t.routeId === routeId && (t.dispatchMode ?? 'auto_pool') === 'auto_pool');
+
+  const hasUnfulfilledNeed =
+    assignedOthers.length === 0 ||
+    assignedOthers.length < audit.minRequiredTrainsets ||
+    hasFreeExtraIdleSlot ||
+    (!hasAutoPoolFullCoverage && freeTripNos.length > 0);
+
+  return {
+    requiredTrainsets: audit.minRequiredTrainsets,
+    assignedTrainsets: assignedOthers.length,
+    freeTripNos,
+    hasUnfulfilledNeed,
+  };
+}
+
+/**
  * Evaluates whether a candidate route can be added to a trainset's multi-route roster
  * (using the trainset's idle window at a shared endpoint station without schedule overlap).
  */
@@ -454,6 +530,9 @@ export function evaluateTrainMultiRouteAssignment(
       candidateWindowSummary,
     };
   }
+
+  const needInfo = getRouteUnfulfilledSlotInfo(state, candidateRouteId, trainsetId);
+  const freeTripSet = new Set(needInfo.freeTripNos);
 
   // 1. Check shared endpoint station continuity (origin or terminus must connect!)
   const candOrig = cand.stationIds[0];
@@ -524,6 +603,13 @@ export function evaluateTrainMultiRouteAssignment(
   let firstConflictNote = '';
 
   for (const b of candBlocks) {
+    if (!freeTripSet.has(b.tripNo)) {
+      conflictingTripNos.push(b.tripNo);
+      if (!firstConflictNote) {
+        firstConflictNote = `Pasangan slot Trip #${b.tripNo} sudah terisi rangkaian lain`;
+      }
+      continue;
+    }
     const outLabel = `${formatMinutesHHMM(b.outboundStartMin)}–${formatMinutesHHMM(b.outboundEndMin)}`;
     const retLabel = `${formatMinutesHHMM(b.returnStartMin)}–${formatMinutesHHMM(b.returnEndMin)}`;
     if (sharedTerminusWindow && fitsInsideTerminusWindow(b, sharedTerminusWindow)) {
@@ -561,6 +647,24 @@ export function evaluateTrainMultiRouteAssignment(
 
   const sharedSt = state.stations[sharedStationId];
   const sharedLabel = `${sharedSt?.name ?? sharedStationId} (${sharedStationId})`;
+
+  // Fleet-Need Gate for Idle Rotation:
+  // Do NOT recommend idle rotation into a route whose fleet requirement & paired Ganjil-Genap slots are already fulfilled!
+  // (Manual +1 Extra Idle Frequency adaptation remains available via `canAdaptFrequency` when idle window permits.)
+  if (!needInfo.hasUnfulfilledNeed || needInfo.freeTripNos.length === 0) {
+    return {
+      compatible: false,
+      partialSlotFit: false,
+      compatibleTripNos: [],
+      conflictingTripNos: candBlocks.map((b) => b.tripNo),
+      canAdaptFrequency,
+      suggestedOutboundStartMin,
+      suggestedReturnStartMin,
+      sharedStationId,
+      reason: 'Kebutuhan rangkaian & pasangan slot Ganjil–Genap relasi ini sudah terpenuhi.',
+      candidateWindowSummary,
+    };
+  }
 
   if (conflictingTripNos.length === 0 && compatibleTripNos.length > 0) {
     return {
@@ -1372,7 +1476,8 @@ export interface RouteDepartureTimeSlotOption {
 
 /**
  * Lists every GAPEKA departure time slot (both Outbound/Ganjil and Return/Genap) for a route,
- * along with live occupancy status so players pick available departure slots in multiple-choice form.
+ * with Ganjil <-> Genap pair locking: selecting `out_k` automatically locks its paired `ret_k`
+ * (and vice-versa) so two trainsets never collide on the same PP trip pair!
  */
 export function getRouteDepartureTimeSlots(
   state: GameState,
@@ -1388,19 +1493,55 @@ export function getRouteDepartureTimeSlots(
   const destCode = state.stations[destId]?.code ?? destId;
 
   const trainsOnRoute = Object.values(state.trainsets).filter(
-    (t) => t.id !== excludeTrainsetId && t.routeId === routeId
+    (t) => t.id !== excludeTrainsetId && getTrainAssignedRouteIds(t).includes(routeId)
   );
+
+  // Build map of locked tripNos per trainset (selecting either Ganjil out_k or Genap ret_k locks BOTH!)
+  const lockedTrainNamesByTripNo = new Map<number, string[]>();
+  const addTripLock = (tripNo: number, label: string) => {
+    const list = lockedTrainNamesByTripNo.get(tripNo) ?? [];
+    if (!list.includes(label)) list.push(label);
+    lockedTrainNamesByTripNo.set(tripNo, list);
+  };
+  const extractTripNo = (slotId: string): number | null => {
+    const m = slotId.match(/^(?:out|ret)_(\d+)$/);
+    return m ? Number.parseInt(m[1], 10) : null;
+  };
+
+  for (const t of trainsOnRoute) {
+    const label = formatTrainServiceLabel(state, t);
+    if (t.routeId === routeId) {
+      if (t.dispatchMode === 'pinned_slot' && t.pinnedSlotIds && t.pinnedSlotIds.length > 0) {
+        for (const sid of t.pinnedSlotIds) {
+          const tn = extractTripNo(sid);
+          if (tn !== null) addTripLock(tn, label);
+        }
+      } else {
+        const activeSid =
+          t.assignedSlotId ?? `${t.direction === 1 ? 'out' : 'ret'}_${t.currentTripNo ?? 1}`;
+        const tn = extractTripNo(activeSid) ?? (t.currentTripNo ?? 1);
+        addTripLock(tn, label);
+      }
+    } else {
+      // Secondary idle-rotation trainset serving this route
+      const idleSids = t.idleRouteSlotIds?.[routeId];
+      if (idleSids && idleSids.length > 0) {
+        for (const sid of idleSids) {
+          const tn = extractTripNo(sid);
+          if (tn !== null) addTripLock(tn, label);
+        }
+      } else {
+        // Unpinned secondary coverage locks every trip block cleanly
+        for (const b of blocks) addTripLock(b.tripNo, label);
+      }
+    }
+  }
 
   const slots: RouteDepartureTimeSlotOption[] = [];
   for (const b of blocks) {
     const outSlotId = `out_${b.tripNo}`;
-    const outOcc = trainsOnRoute
-      .filter(
-        (t) =>
-          t.assignedSlotId === outSlotId ||
-          (!t.assignedSlotId && t.direction === 1 && (t.currentTripNo ?? 1) === b.tripNo)
-      )
-      .map((t) => formatTrainServiceLabel(state, t));
+    const retSlotId = `ret_${b.tripNo}`;
+    const pairOcc = lockedTrainNamesByTripNo.get(b.tripNo) ?? [];
 
     slots.push({
       slotId: outSlotId,
@@ -1414,18 +1555,9 @@ export function getRouteDepartureTimeSlots(
       destId,
       destCode,
       directionLabel: 'Ganjil',
-      occupiedByTrainNames: outOcc,
-      isAvailable: outOcc.length === 0,
+      occupiedByTrainNames: [...pairOcc],
+      isAvailable: pairOcc.length === 0,
     });
-
-    const retSlotId = `ret_${b.tripNo}`;
-    const retOcc = trainsOnRoute
-      .filter(
-        (t) =>
-          t.assignedSlotId === retSlotId ||
-          (!t.assignedSlotId && t.direction === -1 && (t.currentTripNo ?? 1) === b.tripNo)
-      )
-      .map((t) => formatTrainServiceLabel(state, t));
 
     slots.push({
       slotId: retSlotId,
@@ -1439,8 +1571,8 @@ export function getRouteDepartureTimeSlots(
       destId: origId,
       destCode: origCode,
       directionLabel: 'Genap',
-      occupiedByTrainNames: retOcc,
-      isAvailable: retOcc.length === 0,
+      occupiedByTrainNames: [...pairOcc],
+      isAvailable: pairOcc.length === 0,
     });
   }
 
@@ -8829,16 +8961,77 @@ export function buyFuelAction(state: GameState, liters: number): GameState {
   };
 }
 
+export const MAX_FUEL_TANK_LEVEL = 10;
+export const MAX_FUEL_TANK_CAPACITY_LITERS = 1_000_000;
+
+export const FUEL_TANK_UPGRADE_TIERS: Array<{
+  level: number;
+  targetCapacityLiters: number;
+  cost: number;
+}> = [
+  { level: 1, targetCapacityLiters: 60_000, cost: 0 },
+  { level: 2, targetCapacityLiters: 100_000, cost: 650_000_000 },
+  { level: 3, targetCapacityLiters: 150_000, cost: 1_100_000_000 },
+  { level: 4, targetCapacityLiters: 225_000, cost: 1_800_000_000 },
+  { level: 5, targetCapacityLiters: 325_000, cost: 2_800_000_000 },
+  { level: 6, targetCapacityLiters: 450_000, cost: 4_200_000_000 },
+  { level: 7, targetCapacityLiters: 600_000, cost: 6_000_000_000 },
+  { level: 8, targetCapacityLiters: 750_000, cost: 8_200_000_000 },
+  { level: 9, targetCapacityLiters: 900_000, cost: 10_800_000_000 },
+  { level: 10, targetCapacityLiters: MAX_FUEL_TANK_CAPACITY_LITERS, cost: 13_500_000_000 },
+];
+
+export function getNextFuelTankUpgrade(state: GameState): {
+  isMax: boolean;
+  currentLevel: number;
+  maxLevel: number;
+  nextLevel: number;
+  addLiters: number;
+  nextCapacityLiters: number;
+  cost: number;
+} {
+  const curCap = state.fuel.maxCapacityLiters;
+  const curLv = state.fuel.tankLevel;
+  if (curCap >= MAX_FUEL_TANK_CAPACITY_LITERS || curLv >= MAX_FUEL_TANK_LEVEL) {
+    return {
+      isMax: true,
+      currentLevel: Math.min(MAX_FUEL_TANK_LEVEL, curLv),
+      maxLevel: MAX_FUEL_TANK_LEVEL,
+      nextLevel: MAX_FUEL_TANK_LEVEL,
+      addLiters: 0,
+      nextCapacityLiters: Math.max(curCap, MAX_FUEL_TANK_CAPACITY_LITERS),
+      cost: 0,
+    };
+  }
+  const nextLv = Math.min(MAX_FUEL_TANK_LEVEL, curLv + 1);
+  const tier =
+    FUEL_TANK_UPGRADE_TIERS.find((t) => t.level === nextLv) ??
+    FUEL_TANK_UPGRADE_TIERS[FUEL_TANK_UPGRADE_TIERS.length - 1];
+  const nextCap = Math.min(
+    MAX_FUEL_TANK_CAPACITY_LITERS,
+    Math.max(tier.targetCapacityLiters, curCap + 40_000)
+  );
+  return {
+    isMax: false,
+    currentLevel: curLv,
+    maxLevel: MAX_FUEL_TANK_LEVEL,
+    nextLevel: nextLv,
+    addLiters: Math.max(0, nextCap - curCap),
+    nextCapacityLiters: nextCap,
+    cost: tier.cost,
+  };
+}
+
 export function upgradeFuelTankAction(state: GameState): GameState {
-  const cost = state.fuel.tankLevel * 650_000_000;
-  if (state.cash < cost || state.fuel.tankLevel >= 6) return state;
+  const info = getNextFuelTankUpgrade(state);
+  if (info.isMax || state.cash < info.cost) return state;
   return {
     ...state,
-    cash: state.cash - cost,
+    cash: state.cash - info.cost,
     fuel: {
       ...state.fuel,
-      tankLevel: state.fuel.tankLevel + 1,
-      maxCapacityLiters: state.fuel.maxCapacityLiters + 15_000,
+      tankLevel: info.nextLevel,
+      maxCapacityLiters: info.nextCapacityLiters,
     },
   };
 }
@@ -9521,15 +9714,11 @@ export function updateRouteScheduleAction(
   let rebalancedCount = 0;
 
   if (assignedTrainsOnRoute.length > 0 && newSlots.length > 0) {
-    // Prefer alternating outbound/return or chronological distinct slots for each trainset
+    // Spread trainsets across DISTINCT Ganjil–Genap trip pairs first (out_1, out_2, out_3...)
+    // so two trainsets never collide on the same PP trip pair!
     const outboundSlots = newSlots.filter((s) => s.direction === 1);
     const returnSlots = newSlots.filter((s) => s.direction === -1);
-    const orderedSlots: RouteDepartureTimeSlotOption[] = [];
-    const maxLen = Math.max(outboundSlots.length, returnSlots.length);
-    for (let i = 0; i < maxLen; i++) {
-      if (outboundSlots[i]) orderedSlots.push(outboundSlots[i]);
-      if (returnSlots[i]) orderedSlots.push(returnSlots[i]);
-    }
+    const orderedSlots: RouteDepartureTimeSlotOption[] = [...outboundSlots, ...returnSlots];
 
     assignedTrainsOnRoute.forEach((tr, idx) => {
       const slot = orderedSlots[idx % orderedSlots.length];
@@ -10219,7 +10408,7 @@ export function setTrainsetDispatchModeAction(
   if (!ts) return state;
   const cleanedPinned =
     dispatchMode === 'pinned_slot'
-      ? Array.from(new Set((pinnedSlotIds ?? ts.pinnedSlotIds ?? []).filter(Boolean)))
+      ? expandSlotIdsWithPairs((pinnedSlotIds ?? ts.pinnedSlotIds ?? []).filter(Boolean))
       : [];
   return {
     ...state,
@@ -10609,7 +10798,7 @@ export function addRouteToTrainsetRosterAction(
   const nextAssigned = [...existing, routeId];
   const cleanedIdleSlots =
     selectedSlotIds && selectedSlotIds.length > 0
-      ? Array.from(new Set(selectedSlotIds.filter(Boolean)))
+      ? expandSlotIdsWithPairs(selectedSlotIds.filter(Boolean))
       : undefined;
   const nextIdleRouteSlotIds = cleanedIdleSlots
     ? { ...(ts.idleRouteSlotIds ?? {}), [routeId]: cleanedIdleSlots }

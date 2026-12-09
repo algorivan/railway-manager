@@ -121,20 +121,16 @@ describe('trainAssignDraft', () => {
     let evaluated = evaluateTrainAssignDraft(train, draft, MOCK_SLOTS, 'Parahyangan');
     expect(evaluated.hasChanges).toBe(true);
     expect(evaluated.canApprove).toBe(true);
-    expect(evaluated.effectivePinnedSlotIds).toEqual(['out_1']);
+    // Selecting Ganjil (out_1) automatically locks its paired Genap (ret_1)!
+    expect(evaluated.effectivePinnedSlotIds).toEqual(['out_1', 'ret_1']);
+    expect(evaluated.summaryLabel).toBe('Parahyangan · Pin 2 slot');
     expect(evaluated.applyPlan.shouldSetDispatchMode).toBe(true);
     expect(evaluated.applyPlan.shouldAssignRoute).toBe(false);
 
-    // Pin a second slot
-    draft = draftSelectSlot(train, draft, 'ret_1');
-    evaluated = evaluateTrainAssignDraft(train, draft, MOCK_SLOTS, 'Parahyangan');
-    expect(evaluated.effectivePinnedSlotIds).toEqual(['out_1', 'ret_1']);
-    expect(evaluated.summaryLabel).toBe('Parahyangan · Pin 2 slot');
-
-    // Unpin both slots -> blocks approval until a slot is picked
+    // Clicking either slot of the locked pair unpins BOTH -> blocks approval until a slot pair is picked
     draft = draftSelectSlot(train, draft, 'out_1');
-    draft = draftSelectSlot(train, draft, 'ret_1');
     evaluated = evaluateTrainAssignDraft(train, draft, MOCK_SLOTS, 'Parahyangan');
+    expect(evaluated.effectivePinnedSlotIds).toEqual([]);
     expect(evaluated.needsPinSelection).toBe(true);
     expect(evaluated.canApprove).toBe(false);
   });
