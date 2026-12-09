@@ -22,3 +22,7 @@ pnpm-debug.log*
 # Tauri Desktop Native build artifacts
 src-tauri/target/
 src-tauri/gen/schemas/
+
+# Android signing keystores
+*.jks
+*.keystore

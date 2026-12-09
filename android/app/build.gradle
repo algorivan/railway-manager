@@ -6,6 +6,15 @@ def pkgJson = pkgJsonFile.exists() ? new JsonSlurper().parseText(pkgJsonFile.tex
 def appVerName = (pkgJson.version ?: '0.1.0').toString()
 def verParts = appVerName.tokenize('.').collect { it.isInteger() ? it.toInteger() : 0 }
 def computedVerCode = ((verParts[0] ?: 0) * 10000) + ((verParts[1] ?: 1) * 100) + (verParts[2] ?: 0)
+def envVerCode = System.getenv('ANDROID_VERSION_CODE')
+def finalVerCode = (envVerCode && envVerCode.isInteger()) ? envVerCode.toInteger() : Math.max(1, computedVerCode)
+
+def keystorePath = System.getenv('ANDROID_KEYSTORE_PATH') ?: 'release-keystore.jks'
+def keystoreFile = file(keystorePath)
+def keystorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def keyAliasVal = System.getenv('ANDROID_KEY_ALIAS')
+def keyPasswordVal = System.getenv('ANDROID_KEY_PASSWORD')
+def hasPersistentSigning = keystoreFile.exists() && keystorePassword && keyAliasVal && keyPasswordVal
 
 android {
     namespace "id.sepur.simulator"
@@ -14,7 +23,7 @@ android {
         applicationId "id.sepur.simulator"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode Math.max(1, computedVerCode)
+        versionCode Math.max(1, finalVerCode)
         versionName appVerName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -23,8 +32,26 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasPersistentSigning) {
+            persistent {
+                storeFile keystoreFile
+                storePassword keystorePassword
+                keyAlias keyAliasVal
+                keyPassword keyPasswordVal
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (hasPersistentSigning) {
+                signingConfig signingConfigs.persistent
+            }
+        }
         release {
+            if (hasPersistentSigning) {
+                signingConfig signingConfigs.persistent
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
