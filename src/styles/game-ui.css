@@ -3885,6 +3885,50 @@ body,
   font-size: 11px;
 }
 
+.tsd-schedule-delay-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--vermilion-soft);
+  color: var(--vermilion);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.tsd-stop-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.tsd-stop-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tsd-stop-dwell {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.tsd-stop-times {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.tsd-stop-eta-late {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--vermilion);
+}
+
 .tsd-schedule li.current {
   background: var(--cobalt-soft);
 }
@@ -8663,15 +8707,15 @@ body,
 }
 
 /* ============================================================================
-   ARMADA: COLLAPSED TRAINSET CARD (Nama + Posisi | Tugaskan Relasi + Detail)
+   ARMADA: SINGLE-LINE TRAINSET BAR (Aksi Tugaskan Relasi & Detail di Dropdown)
    ============================================================================ */
 .game-card.fleet-card {
-  padding: 9px 11px;
+  padding: 8px 11px;
   gap: 0;
 }
 
 .game-card.fleet-card.is-open {
-  gap: 10px;
+  gap: 8px;
   border-color: rgba(0, 90, 156, 0.32);
 }
 
@@ -8679,16 +8723,13 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: 8px;
 }
 
-.fleet-card-identity {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
+.fleet-card-bar {
+  width: 100%;
+  min-height: 30px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -8697,9 +8738,27 @@ body,
   cursor: pointer;
 }
 
+.fleet-card-bar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 56%;
+  flex-shrink: 1;
+}
+
+.fleet-card-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
 .fleet-card-name {
-  max-width: 100%;
-  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
   font-weight: 800;
   color: var(--ink);
   overflow: hidden;
@@ -8712,6 +8771,7 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   max-width: 100%;
   padding: 2px 8px 2px 6px;
   border-radius: 999px;
@@ -8719,6 +8779,11 @@ body,
   color: var(--loc);
   font-size: 10.5px;
   font-weight: 700;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.fleet-card-location-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -8748,11 +8813,30 @@ body,
   50% { box-shadow: 0 0 0 4px transparent; }
 }
 
+.fleet-card-dropdown {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .fleet-card-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.fleet-card-dropdown-actions {
+  width: 100%;
+}
+
+.fleet-card-dropdown-actions .game-btn {
+  flex: 1;
+  justify-content: center;
+  padding: 6px 10px;
+  font-size: 11px;
 }
 
 .fleet-card-actions .game-btn {
@@ -9066,17 +9150,21 @@ body,
 }
 
 @media (max-width: 640px) {
-  .fleet-card-head {
-    flex-wrap: wrap;
+  .fleet-card-bar {
+    gap: 6px;
   }
 
-  .fleet-card-actions {
-    width: 100%;
+  .fleet-card-name {
+    font-size: 12px;
   }
 
-  .fleet-card-actions .game-btn {
-    flex: 1;
-    justify-content: center;
+  .fleet-card-bar-right {
+    max-width: 52%;
+  }
+
+  .fleet-card-location {
+    font-size: 10px;
+    padding: 2px 6px 2px 5px;
   }
 
   .fleet-maintenance-metrics {
@@ -9211,28 +9299,173 @@ body,
   gap: 6px;
 }
 
-.route-data-values > span {
+.route-data-values > span,
+.route-data-values > button.route-trainset-trigger {
   --tone: var(--ink);
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 1px;
   padding: 5px 8px;
   border-radius: 8px;
   background: #ffffff;
   border: 1px solid var(--rule-soft);
+  font-family: inherit;
   font-size: 9px;
   font-weight: 700;
   color: var(--muted);
+  text-align: left;
   min-width: 0;
 }
 
-.route-data-values > span strong {
+.route-data-values > button.route-trainset-trigger {
+  cursor: pointer;
+  border-color: rgba(0, 90, 156, 0.24);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.route-data-values > button.route-trainset-trigger:hover,
+.route-data-values > button.route-trainset-trigger.is-open {
+  background: var(--cobalt-soft);
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+.route-trainset-trigger-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.route-data-values > span strong,
+.route-data-values > button.route-trainset-trigger strong {
   font-size: 14px;
   font-weight: 900;
   color: var(--tone);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.route-data-values > button.route-trainset-trigger strong {
+  color: var(--cobalt);
+}
+
+.route-assigned-trainsets {
+  margin-top: 2px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 90, 156, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.route-assigned-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.route-assigned-empty .game-btn {
+  padding: 4px 8px;
+  font-size: 10px;
+}
+
+.route-assigned-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.route-assigned-row-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--rule-soft);
+  background: var(--surface-alt, #f6f9fc);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.route-assigned-row-btn:hover {
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+}
+
+.route-assigned-code {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--cobalt);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.route-assigned-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.route-assigned-name strong {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-assigned-name small {
+  font-size: 9.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-detail-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.route-detail-trainset-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 90, 156, 0.28);
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.route-detail-trainset-pill.is-open,
+.route-detail-trainset-pill:hover {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: #ffffff;
 }
 
 .route-data-values > span[data-tone='positive'] {
@@ -9699,9 +9932,93 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 .tsd-gauge[data-warning='true'] .tsd-gauge-fill { stroke: var(--kai-orange); }
 .tsd-pax-classes dt { font-size: 10px; font-weight: 800; }
 .tsd-pax-classes dd { margin: 0; font-size: 13px; font-weight: 800; }
-.tsd-times > .tsd-delay { grid-column: 1 / -1; text-align: left; }
-.tsd-delay dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 10px; color: var(--vermilion); }
-.tsd-delay dd span { font-size: 11px; color: var(--muted); }
+.tsd-sched-ref {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+.tsd-times > .tsd-delay {
+  grid-column: 1 / -1;
+  text-align: left;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(220, 38, 38, 0.22);
+}
+
+.tsd-delay dt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tsd-delay-mins {
+  color: var(--vermilion);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.tsd-delay dd {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--vermilion);
+}
+
+.tsd-delay-causes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tsd-delay-cause-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: var(--vermilion-soft);
+  font-size: 10px;
+  color: var(--ink);
+}
+
+.tsd-delay-cause-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+}
+
+.tsd-delay-cause-item strong {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--vermilion);
+}
+
+.tsd-times > .tsd-ontime-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+  border-top: 1px solid var(--rule-soft);
+  text-align: left;
+}
+
+.tsd-ontime-row dd {
+  font-size: 11px;
+  font-weight: 800;
+  color: #15803d;
+}
 
 .journey-diversions { display: grid; gap: 5px; max-height: 210px; overflow-y: auto; }
 .journey-diversions .game-btn { justify-content: start; text-align: left; }
@@ -9723,8 +10040,10 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 @media (max-width: 440px) {
   .route-data-values { gap: 4px; }
-  .route-data-values > span { padding-inline: 4px; }
-  .route-data-values > span strong { font-size: 12px; }
+  .route-data-values > span,
+  .route-data-values > button.route-trainset-trigger { padding-inline: 4px; }
+  .route-data-values > span strong,
+  .route-data-values > button.route-trainset-trigger strong { font-size: 12px; }
   .daily-demand-days button { min-height: 44px; }
 }
 

@@ -40,6 +40,7 @@ import {
   evaluateRouteGapeka,
   evaluateTrainMultiRouteAssignment,
   evaluateSegmentUnlock,
+  formatTrainServiceLabel,
   getDoubleTrackUpgradeCost,
   findPathViaStation,
   formatMinutesHHMM,
@@ -60,7 +61,8 @@ import {
   type GapekaPresetId,
   type StopPresetId,
 } from '../sim/engine';
-import type { RouteSchedule } from '../sim/types';
+import { LOCO_CATALOG } from '../sim/javaData';
+import type { RouteSchedule, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { DailyDemandChart } from './DailyDemandChart';
@@ -85,6 +87,9 @@ export function RoutePanel() {
   const addRouteToTrainsetRoster = useGameStore((s) => s.addRouteToTrainsetRoster);
 
   const openFleetForRouteAssignment = useGameStore((s) => s.openFleetForRouteAssignment);
+  const openFleetTrainDetail = useGameStore((s) => s.openFleetTrainDetail);
+  const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
+  const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
   const routeDraftAssignTrainId = useGameStore((s) => s.routeDraftAssignTrainId);
   const routeDraftFromId = useGameStore((s) => s.routeDraftFromId);
   const routeDraftIdleTrainId = useGameStore((s) => s.routeDraftIdleTrainId);
@@ -95,6 +100,8 @@ export function RoutePanel() {
   const [expandedLocalRouteId, setExpandedLocalRouteId] = useState<string | null>(() =>
     game?.tutorialStep === 10 ? Object.keys(game.routes)[0] ?? null : null
   );
+  const [expandedTrainsetsRouteId, setExpandedTrainsetsRouteId] = useState<string | null>(null);
+  const [showDetailTrainsets, setShowDetailTrainsets] = useState(false);
   // Step-by-step Red Box spotlight walkthrough inside Route & Timetable tabs during tutorial
   const [newRouteRedStep, setNewRouteRedStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [schedRedStep, setSchedRedStep] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
@@ -384,14 +391,47 @@ export function RoutePanel() {
         <div className="panel-body">
           {(tab === 'routes' || tab === 'timetable') && (() => {
             const trainList = Object.values(game.trainsets);
+            const describeTrainStatus = (tr: Trainset): string => {
+              const stCode = game.stations[tr.lastStationId]?.code ?? tr.lastStationId;
+              if (tr.status === 'running') {
+                const r = tr.routeId ? game.routes[tr.routeId] : null;
+                const destId = r
+                  ? r.stationIds[tr.direction === 1 ? r.stationIds.length - 1 : 0]
+                  : null;
+                return `Melaju → ${destId ? (game.stations[destId]?.code ?? destId) : stCode}`;
+              }
+              if (tr.status === 'boarding') return `Boarding · ${stCode}`;
+              if (tr.status === 'waiting_signal') return `Sinyal · ${stCode}`;
+              if (tr.status === 'waiting_schedule') return `Siap Slot · ${stCode}`;
+              if (tr.status === 'turnaround') return `Langsir · ${stCode}`;
+              if (tr.status === 'waiting_fuel') return `BBM Habis · ${stCode}`;
+              if (tr.status === 'breakdown') return `BLB · ${stCode}`;
+              if (tr.status === 'maintenance') return `Perawatan · ${stCode}`;
+              return `Depo · ${stCode}`;
+            };
+            const inspectAssignedTrain = (tr: Trainset) => {
+              sfx.click();
+              const isOnLine =
+                tr.routeId !== null &&
+                tr.status !== 'parked' &&
+                tr.status !== 'maintenance';
+              if (isOnLine) {
+                setSelectedTrainId(tr.id);
+                setFollowTrainId(tr.id);
+                setActivePanel(null);
+              } else {
+                openFleetTrainDetail(tr.id);
+              }
+            };
             const routeMeta = routes.map((route) => {
-              const assignedCount = trainList.filter((train) =>
+              const assignedTrains = trainList.filter((train) =>
                 getTrainAssignedRouteIds(train).includes(route.id)
-              ).length;
+              );
+              const assignedCount = assignedTrains.length;
               const sd = evaluateCorridorSupplyDemand(game, route.stationIds, route.stopStationIds);
               const isConfigured = Boolean(route.schedule?.configured);
               const isDeficit = sd.demandStatus === 'deficit' || sd.demandStatus === 'potential';
-              return { route, assignedCount, isConfigured, isDeficit };
+              return { route, assignedTrains, assignedCount, isConfigured, isDeficit };
             });
             const query = routeSearch.trim().toLowerCase();
             const filteredMeta = routeMeta.filter(({ route, assignedCount, isConfigured, isDeficit }) => {
@@ -452,30 +492,40 @@ export function RoutePanel() {
                   {filteredMeta.length === 0 && (
                     <div className="game-card">{routes.length ? 'Tidak ada relasi yang cocok.' : 'Belum ada relasi.'}</div>
                   )}
-                  {filteredMeta.map(({ route, assignedCount }) => {
+                  {filteredMeta.map(({ route, assignedTrains, assignedCount }) => {
                     const firstId = route.stationIds[0];
                     const lastId = route.stationIds[route.stationIds.length - 1];
                     const today = getRouteFinanceDay(route, game.lastDailySettlementDay);
                     const todayNet = today.revenue - today.cost;
+                    const isTrainsetsOpen = expandedTrainsetsRouteId === route.id;
+                    const selectRouteCard = () => {
+                      sfx.click();
+                      if (route.id !== activeSchedRoute?.id) {
+                        setSelectedScheduleRouteId(route.id);
+                        setDraftSched(null);
+                        setDraftStops(null);
+                        setEditingRouteId(null);
+                        setConfirmDeleteRouteId(null);
+                        setShowDetailTrainsets(false);
+                      }
+                      if (window.matchMedia('(max-width: 760px)').matches) {
+                        routeDetailRef.current?.focus({ preventScroll: true });
+                        routeDetailRef.current?.scrollIntoView({ block: 'start' });
+                      }
+                    };
                     return (
-                      <button
+                      <div
                         key={route.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         className="game-card route-list-card"
                         aria-pressed={activeSchedRoute?.id === route.id}
                         aria-controls="route-selected-detail"
-                        onClick={() => {
-                          sfx.click();
-                          if (route.id !== activeSchedRoute?.id) {
-                            setSelectedScheduleRouteId(route.id);
-                            setDraftSched(null);
-                            setDraftStops(null);
-                            setEditingRouteId(null);
-                            setConfirmDeleteRouteId(null);
-                          }
-                          if (window.matchMedia('(max-width: 760px)').matches) {
-                            routeDetailRef.current?.focus({ preventScroll: true });
-                            routeDetailRef.current?.scrollIntoView({ block: 'start' });
+                        onClick={selectRouteCard}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            selectRouteCard();
                           }
                         }}
                       >
@@ -496,7 +546,22 @@ export function RoutePanel() {
                           ))}
                         </span>
                         <span className="route-data-values">
-                          <span><strong className="mono">{assignedCount}</strong>Trainset</span>
+                          <button
+                            type="button"
+                            className={`route-trainset-trigger${isTrainsetsOpen ? ' is-open' : ''}`}
+                            aria-expanded={isTrainsetsOpen}
+                            title="Lihat daftar trainset yang bertugas di relasi ini"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              sfx.click();
+                              setExpandedTrainsetsRouteId((prev) => (prev === route.id ? null : route.id));
+                            }}
+                          >
+                            <strong className="mono">{assignedCount}</strong>
+                            <span className="route-trainset-trigger-lbl">
+                              Trainset {isTrainsetsOpen ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
+                            </span>
+                          </button>
                           <span><strong className="mono">{route.totalPassengers.toLocaleString('id-ID')}</strong>Penumpang terlayani</span>
                           <span title="Okupansi terakhir yang tercatat saat boarding">
                             <strong className="mono">{route.lastLoadFactorPct === undefined ? '–' : `${route.lastLoadFactorPct}%`}</strong>
@@ -507,15 +572,136 @@ export function RoutePanel() {
                             {todayNet < 0 ? 'Rugi hari ini' : todayNet > 0 ? 'Laba hari ini' : 'Laba / rugi hari ini'}
                           </span>
                         </span>
-                      </button>
+                        {isTrainsetsOpen && (
+                          <div
+                            className="route-assigned-trainsets"
+                            aria-label={`Trainset bertugas di ${route.name}`}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {assignedTrains.length === 0 ? (
+                              <div className="route-assigned-empty">
+                                <span>Belum ada trainset ditugaskan</span>
+                                <button
+                                  type="button"
+                                  className="game-btn primary"
+                                  onClick={() => {
+                                    sfx.click();
+                                    const freeTrain = trainList.find((tr) => !tr.routeId);
+                                    if (freeTrain) {
+                                      openFleetForRouteAssignment(freeTrain.id, route.id);
+                                    } else {
+                                      setActivePanel('fleet');
+                                    }
+                                  }}
+                                >
+                                  <TrainFront size={11} /> Tugaskan Armada
+                                </button>
+                              </div>
+                            ) : (
+                              <ul className="route-assigned-list">
+                                {assignedTrains.map((tr) => {
+                                  const locoCode = LOCO_CATALOG[tr.locoSpecId]?.code ?? tr.locoSpecId;
+                                  const isSecondary = tr.routeId !== route.id;
+                                  return (
+                                    <li key={tr.id} className="route-assigned-item">
+                                      <button
+                                        type="button"
+                                        className="route-assigned-row-btn"
+                                        onClick={() => inspectAssignedTrain(tr)}
+                                      >
+                                        <span className="route-assigned-code mono">{tr.code}</span>
+                                        <span className="route-assigned-name">
+                                          <strong>{formatTrainServiceLabel(game, tr)}</strong>
+                                          <small className="mono">
+                                            {locoCode} · {describeTrainStatus(tr)}
+                                            {isSecondary ? ' · Rotasi Idle' : ''}
+                                          </small>
+                                        </span>
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
                 <div className="route-management-detail" id="route-selected-detail" ref={routeDetailRef} tabIndex={-1}>
-                  {activeSchedRoute && currentSched ? (
+                  {activeSchedRoute && currentSched ? (() => {
+                    const activeAssignedTrains = trainList.filter((tr) =>
+                      getTrainAssignedRouteIds(tr).includes(activeSchedRoute.id)
+                    );
+                    return (
                     <>
                       <div className="game-card route-detail-header">
-                        <h2>{activeSchedRoute.name}</h2>
+                        <div className="route-detail-title-row">
+                          <h2>{activeSchedRoute.name}</h2>
+                          <button
+                            type="button"
+                            className={`route-detail-trainset-pill mono${showDetailTrainsets ? ' is-open' : ''}`}
+                            aria-expanded={showDetailTrainsets}
+                            onClick={() => {
+                              sfx.click();
+                              setShowDetailTrainsets((v) => !v);
+                            }}
+                          >
+                            <TrainFront size={12} aria-hidden="true" />
+                            <span>{activeAssignedTrains.length} Trainset</span>
+                            {showDetailTrainsets ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                          </button>
+                        </div>
+                        {showDetailTrainsets && (
+                          <div className="route-assigned-trainsets" aria-label={`Armada pada ${activeSchedRoute.name}`}>
+                            {activeAssignedTrains.length === 0 ? (
+                              <div className="route-assigned-empty">
+                                <span>Belum ada trainset ditugaskan</span>
+                                <button
+                                  type="button"
+                                  className="game-btn primary"
+                                  onClick={() => {
+                                    sfx.click();
+                                    const freeTrain = trainList.find((tr) => !tr.routeId);
+                                    if (freeTrain) {
+                                      openFleetForRouteAssignment(freeTrain.id, activeSchedRoute.id);
+                                    } else {
+                                      setActivePanel('fleet');
+                                    }
+                                  }}
+                                >
+                                  <TrainFront size={11} /> Tugaskan Armada
+                                </button>
+                              </div>
+                            ) : (
+                              <ul className="route-assigned-list">
+                                {activeAssignedTrains.map((tr) => {
+                                  const locoCode = LOCO_CATALOG[tr.locoSpecId]?.code ?? tr.locoSpecId;
+                                  const isSecondary = tr.routeId !== activeSchedRoute.id;
+                                  return (
+                                    <li key={tr.id} className="route-assigned-item">
+                                      <button
+                                        type="button"
+                                        className="route-assigned-row-btn"
+                                        onClick={() => inspectAssignedTrain(tr)}
+                                      >
+                                        <span className="route-assigned-code mono">{tr.code}</span>
+                                        <span className="route-assigned-name">
+                                          <strong>{formatTrainServiceLabel(game, tr)}</strong>
+                                          <small className="mono">
+                                            {locoCode} · {describeTrainStatus(tr)}
+                                            {isSecondary ? ' · Rotasi Idle' : ''}
+                                          </small>
+                                        </span>
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </div>
+                        )}
                         <div className="panel-tabs" aria-label="Detail relasi">
                           <button type="button" className={`tab-btn ${tab === 'timetable' ? 'active' : ''}`} aria-pressed={tab === 'timetable'} onClick={() => setTab('timetable')}>
                             <CalendarClock size={15} /> Jadwal GAPEKA
@@ -1089,18 +1275,21 @@ export function RoutePanel() {
                               {yieldPlan && (
                                 <div className="ops-inset">
                                   <div className="ops-section-heading">
-                                    <h3>Prioritas Relasi Lama</h3>
-                                    {yieldPlan.shiftMin === 0 && <span className="ops-chip" data-tone="positive">Slot sesuai</span>}
+                                    <h3>Prioritas Relasi Eksisting</h3>
+                                    {yieldPlan.shiftMin === 0 ? (
+                                      <span className="ops-chip" data-tone="positive">Bebas silang</span>
+                                    ) : (
+                                      <span className="ops-chip" data-tone="warning">Mengalah · Silang/Susul</span>
+                                    )}
                                   </div>
                                   {hasPriorityConflict && (
                                     <div className="ops-line">
                                       <span className="ops-meta">
-                                        Bentrok dengan {yieldPlan.conflictingRoutes.join(' / ')}.
-                                        {yieldPlan.shiftMin === null ? ' Ubah jam atau frekuensi perjalanan.' : ''}
+                                        Berpotongan dengan {yieldPlan.conflictingRoutes.join(', ')}. Tetap bisa disimpan (relasi ini akan mengalah saat persilangan/penyusulan).
                                       </span>
                                       {yieldPlan.shiftMin !== null && (
-                                        <button type="button" className="game-btn primary" onClick={() => setDraftSched(yieldPlan.schedule)}>
-                                          Geser +{yieldPlan.shiftMin} mnt / {formatMinutesHHMM(yieldPlan.schedule.firstDepartureMin)}
+                                        <button type="button" className="game-btn" onClick={() => setDraftSched(yieldPlan.schedule)}>
+                                          Opsi Geser +{yieldPlan.shiftMin} mnt ({formatMinutesHHMM(yieldPlan.schedule.firstDepartureMin)})
                                         </button>
                                       )}
                                     </div>
@@ -1883,7 +2072,7 @@ export function RoutePanel() {
                                     ? 'tutorial-red-box'
                                     : ''
                                 }`}
-                                disabled={hasPriorityConflict || idlePreview?.compatible === false || (isStep4 && !tutChecks.allMet)}
+                                disabled={idlePreview?.compatible === false || (isStep4 && !tutChecks.allMet)}
                                 onClick={handleSaveSchedule}
                               >
                                 <Save size={14} />{' '}
@@ -1898,7 +2087,8 @@ export function RoutePanel() {
                         );
                       })()}
                     </>
-                  ) : (
+                    );
+                  })() : (
                     <div className="game-card" style={{ gap: 8 }}>
                       <strong style={{ fontSize: 12.5 }}>Belum ada relasi dipilih</strong>
                       <span style={{ fontSize: 11, color: 'var(--muted)' }}>

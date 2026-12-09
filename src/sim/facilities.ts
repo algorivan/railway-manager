@@ -8,8 +8,8 @@ import type {
   Trainset,
 } from './types';
 
-/** Lead time before scheduled departure when an idle train in Depo is shunted to a Station Platform (1 hour = 3600s) */
-export const DEPOT_TO_STATION_LEAD_SEC = 3600;
+/** Lead time before scheduled departure when an idle train in Depo is shunted to a Station Platform (30 min = 1800s) */
+export const DEPOT_TO_STATION_LEAD_SEC = 1800;
 
 /** Default & maximum platform track counts (Jalur / Peron) by station class */
 export const STATION_PLATFORM_CONFIG: Record<

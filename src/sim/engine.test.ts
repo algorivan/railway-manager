@@ -223,7 +223,7 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     expect(liveEvents.find((event) => event.trainsetId === trainId)?.statusReason).toBe('Hambatan jalur');
   });
 
-  it('reserves existing services and saves only the shifted timetable for a new relation', () => {
+  it('allows saving overlapping GAPEKA schedules with yielding priority while still proposing an optional zero-conflict shift', () => {
     let state: GameState = { ...createNewGame(TEST_COMPANY, 1_700_000_000_000, 42), tutorialStep: 'done' };
     const fares = getRecommendedFares(56);
     state = createRouteAction(state, { name: 'KA Lama', fromId: 'PWK', toId: 'PDL', fares });
@@ -240,9 +240,18 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     const proposal = planGapekaYield(state, newRoute, schedule);
     expect(proposal.conflictingRoutes).toEqual(['KA Lama']);
     expect(proposal.shiftMin).toBeGreaterThan(0);
-    expect(updateRouteScheduleAction(state, newRoute.id, schedule)).toBe(state);
+
+    // Unconfigured route stays unconfigured on resync until explicitly saved
     expect(resyncFleetToGapekaScheduleAction(state, newRoute.id).routes[newRoute.id].schedule.configured).toBe(false);
 
+    // Saving the overlapping schedule is ALLOWED: new route yields (persilangan/penyusulan) while KA Lama stays intact!
+    const savedWithYield = updateRouteScheduleAction(state, newRoute.id, schedule);
+    expect(savedWithYield.routes[oldId]).toBe(oldRoute);
+    expect(savedWithYield.routes[newRoute.id].schedule.configured).toBe(true);
+    expect(savedWithYield.routes[newRoute.id].schedule.firstDepartureMin).toBe(schedule.firstDepartureMin);
+    expect(savedWithYield.routes[newRoute.id].prioritizeExistingGapeka).toBe(true);
+
+    // Optional conflict-free shifted schedule also saves cleanly
     state = updateRouteScheduleAction(state, newRoute.id, proposal.schedule);
     expect(state.routes[oldId]).toBe(oldRoute);
     expect(state.routes[newRoute.id].schedule.configured).toBe(true);

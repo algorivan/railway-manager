@@ -1,3 +1,10 @@
+import {
+  DELAY_CAUSE_DEFAULT_LABELS,
+  diagnoseTrainDelay,
+  recordDelayCause,
+  signalHoldReasonToDelayMeta,
+} from './delayDiagnostics';
+export { diagnoseTrainDelay, recordDelayCause } from './delayDiagnostics';
 import { getCorridorDemandWeight } from './demandHistory';
 import {
   DINING_MENU_BY_ID,
@@ -159,6 +166,7 @@ import type {
   TrackHazardKind,
   TemporarySpeedRestriction,
   TrackSegment,
+  TrainDelayDiagnosis,
   TrainDispatchMode,
   TrainMotionPhase,
   TrainPendingTransition,
@@ -1472,7 +1480,7 @@ export function formatTrainServiceLabel(state: GameState, train: Trainset): stri
 }
 
 export function estimateOneWayMinutes(distanceKm: number): number {
-  return Math.max(35, Math.round((distanceKm / 78) * 60));
+  return Math.max(35, Math.round((distanceKm / 72) * 60));
 }
 
 /** Returns ordered stop station IDs for a route (always includes origin & terminus). */
@@ -1694,6 +1702,18 @@ export function getSegmentAverageEffectiveSpeedKmh(state: GameState, segmentId: 
  * Estimates one-way travel time incorporating segment-level speed restrictions
  * (mountain contours, sharp curves, and active event TSRs).
  */
+/**
+ * Standard minimum station stop dwell duration (minutes):
+ * - Stasiun Besar (antarkota): 8 menit
+ * - Stasiun Menengah: 6 menit
+ * - Stasiun Kecil (lokal): 5 menit
+ */
+export function getBaseStationDwellMin(stationClass?: Station['stationClass']): number {
+  if (stationClass === 'besar') return 8;
+  if (stationClass === 'menengah') return 6;
+  return 5;
+}
+
 export function estimateRouteOneWayMinutesWithSpeedLimits(
   state: GameState,
   route: Route,
@@ -1721,7 +1741,7 @@ export function estimateRouteOneWayMinutesWithSpeedLimits(
   let stopOverheadMin = 0;
   for (const sid of intermediateStops) {
     const cls = state.stations[sid]?.stationClass;
-    stopOverheadMin += cls === 'besar' ? 3 : cls === 'menengah' ? 2 : 0.75;
+    stopOverheadMin += getBaseStationDwellMin(cls);
   }
 
   const stateWithoutTsr: GameState = { ...state, speedRestrictions: [] };
@@ -1732,8 +1752,8 @@ export function estimateRouteOneWayMinutesWithSpeedLimits(
   for (const segId of route.segmentIds) {
     const seg = state.segments[segId];
     if (!seg) continue;
-    const permSpd = Math.min(88, getSegmentAverageEffectiveSpeedKmh(stateWithoutTsr, segId));
-    const fullSpd = Math.min(88, getSegmentAverageEffectiveSpeedKmh(state, segId));
+    const permSpd = Math.min(100, getSegmentAverageEffectiveSpeedKmh(stateWithoutTsr, segId));
+    const fullSpd = Math.min(100, getSegmentAverageEffectiveSpeedKmh(state, segId));
     permRunMin += (seg.distanceKm / Math.max(25, permSpd)) * 60;
     fullRunMin += (seg.distanceKm / Math.max(25, fullSpd)) * 60;
 
@@ -1765,22 +1785,22 @@ export function estimateRouteOneWayMinutes(
 ): number {
   const activeStops = getRouteStopStationIds(route, stopOverride);
   const intermediateStops = activeStops.slice(1, -1);
-  // Base cruising speed (~88 km/h) when non-stop; each intermediate stop adds realistic dwell + braking
-  const baseRunMin = (route.totalDistanceKm / 88) * 60;
+  // Base cruising speed (~100 km/h) when non-stop; each intermediate stop adds standard dwell (8m besar, 6m menengah, 5m lokal)
+  const baseRunMin = (route.totalDistanceKm / 100) * 60;
   let stopOverheadMin = 0;
   for (const sid of intermediateStops) {
     const cls = stations?.[sid]?.stationClass;
-    stopOverheadMin += cls === 'besar' ? 3 : cls === 'menengah' ? 2 : 0.75;
+    stopOverheadMin += getBaseStationDwellMin(cls);
   }
   return Math.max(30, Math.round(baseRunMin + stopOverheadMin));
 }
 
-export function createDefaultSchedule(distanceKm: number): RouteSchedule {
-  const oneWayMin = estimateOneWayMinutes(distanceKm);
+export function createDefaultSchedule(distanceKm: number, oneWayMinOverride?: number): RouteSchedule {
+  const oneWayMin = oneWayMinOverride ?? estimateOneWayMinutes(distanceKm);
   const firstDepartureMin = 360; // 06:00
   const returnDepartureMin = Math.round((firstDepartureMin + oneWayMin + 30) / 15) * 15;
   const cycleMin = oneWayMin * 2 + 60;
-  const tripsPerDay = Math.max(1, Math.min(4, Math.floor(960 / Math.max(90, cycleMin))));
+  const tripsPerDay = Math.max(1, Math.min(4, Math.round(960 / Math.max(90, cycleMin))));
   const headwayMin = Math.max(cycleMin, Math.round(900 / Math.max(1, tripsPerDay)));
   return {
     firstDepartureMin,
@@ -2670,6 +2690,12 @@ export interface TrainStopScheduleItem {
   stationClass: Station['stationClass'];
   distanceFromOriginKm: number;
   scheduledHHMM: string;
+  /** Synchronized GAPEKA departure time at intermediate stopping stations */
+  scheduledDepartureHHMM?: string;
+  /** Projected live time at this station when train is behind GAPEKA */
+  estimatedHHMM?: string;
+  /** Live delay in minutes relative to GAPEKA at this station */
+  delayMin?: number;
   dwellMin: number;
   /** Extra dwell minutes added dynamically by scheduled crossing (Silang) or overtake (Susul) */
   dwellExtraMin?: number;
@@ -2678,6 +2704,20 @@ export interface TrainStopScheduleItem {
   /** True if train stops here to board/alight; false if pass-through (Langsung / LS) */
   isStop: boolean;
   state: 'passed' | 'current' | 'upcoming';
+}
+
+export interface RouteGapekaStopTime {
+  stationId: string;
+  distanceFromOriginKm: number;
+  arrivalMin: number;
+  departureMin: number;
+  dwellMin: number;
+  baseDwellMin: number;
+  crossingExtraMin: number;
+  overtakeExtraMin: number;
+  dwellExtraMin: number;
+  dwellReason: string | null;
+  isStop: boolean;
 }
 
 export interface StationDynamicDwellInfo {
@@ -2690,7 +2730,7 @@ export interface StationDynamicDwellInfo {
 
 /**
  * Computes dynamic station dwell time for a station on a route:
- * - Base dwell by station class (Besar 6m, Menengah 4m, Kecil 2m)
+ * - Base dwell by station class (Besar >= 8m, Menengah 6m, Kecil/Lokal >= 5m)
  * - Automatically adds +6m when a scheduled Single-Track Crossing (Persilangan) falls on an adjacent segment
  * - Automatically adds +5m when a scheduled Overtake (Penyusulan) slows this route at an adjacent segment
  */
@@ -2710,11 +2750,7 @@ export function getScheduledStationDwellInfo(
     ? 0
     : isEndpoint
       ? route.turnaroundMin
-      : st?.stationClass === 'besar'
-        ? 6
-        : st?.stationClass === 'menengah'
-          ? 4
-          : 2;
+      : getBaseStationDwellMin(st?.stationClass);
 
   if (isEndpoint || idx === -1) {
     return { baseMin, crossingExtraMin: 0, overtakeExtraMin: 0, totalMin: baseMin, reason: null };
@@ -2725,15 +2761,13 @@ export function getScheduledStationDwellInfo(
   const segAfter = idx < route.segmentIds.length ? route.segmentIds[idx] : null;
   const adjacentSegs = new Set([segBefore, segAfter].filter(Boolean) as string[]);
 
-  // Cross-route estimates are advisory for services with planned priority slots.
-  // Actual block occupancy still controls signals when trains run off their plan.
-  const usesDynamicDwell = (otherRouteId?: string) =>
-    !otherRouteId || (!route.prioritizeExistingGapeka && !state.routes[otherRouteId]?.prioritizeExistingGapeka);
+  // Yielding schedules (including newly saved GAPEKA routes that overlap existing ones)
+  // dynamically extend station dwell on crossings (Silang) and overtakes (Susul)!
   const hasCrossingHere = analysis.crossings.some(
-    (c) => c.isSingleTrack && adjacentSegs.has(c.segmentId) && usesDynamicDwell(c.otherRouteId)
+    (c) => c.isSingleTrack && adjacentSegs.has(c.segmentId)
   );
   const hasOvertakeHere = analysis.overtakes.some(
-    (ov) => ov.slowRouteName === route.name && adjacentSegs.has(ov.segmentId) && usesDynamicDwell(ov.otherRouteId)
+    (ov) => ov.slowRouteName === route.name && adjacentSegs.has(ov.segmentId)
   );
 
   const crossingExtraMin = hasCrossingHere ? 6 : 0;
@@ -2751,6 +2785,75 @@ export function getScheduledStationDwellInfo(
     totalMin,
     reason: reasonParts.length > 0 ? reasonParts.join(' • ') : null,
   };
+}
+
+/**
+ * Single authoritative GAPEKA stop-by-stop timeline for a route in a given direction.
+ * Shared by Train Details (TrainSideDrawer) and Station Timetable Boards so stop times,
+ * minimum dwells (8m besar / 6m menengah / 5m lokal), and Silang/Susul extensions match 100%.
+ */
+export function computeRouteGapekaStopTimes(
+  state: GameState,
+  route: Route,
+  baseDepMin: number,
+  direction: 1 | -1,
+  analysisOverride?: GapekaAnalysis
+): RouteGapekaStopTime[] {
+  const orderedStations =
+    direction === 1 ? [...route.stationIds] : [...route.stationIds].reverse();
+  const orderedSegIds =
+    direction === 1 ? [...route.segmentIds] : [...route.segmentIds].reverse();
+  const stopSet = new Set(getRouteStopStationIds(route));
+  const analysis = analysisOverride ?? evaluateRouteGapeka(state, route);
+  const totalDist = Math.max(1, route.totalDistanceKm);
+
+  const dwellInfos = orderedStations.map((sid) =>
+    getScheduledStationDwellInfo(state, route, sid, analysis)
+  );
+  const totalBaseIntermediateDwellMin = dwellInfos.reduce((sum, info, idx) => {
+    if (idx === 0 || idx === orderedStations.length - 1) return sum;
+    return sum + info.baseMin;
+  }, 0);
+  const runBudgetMin = Math.max(15, analysis.oneWayMin - totalBaseIntermediateDwellMin);
+
+  const results: RouteGapekaStopTime[] = [];
+  let accKm = 0;
+  let curMin = baseDepMin;
+
+  for (let idx = 0; idx < orderedStations.length; idx++) {
+    const sid = orderedStations[idx];
+    const isEndpoint = idx === 0 || idx === orderedStations.length - 1;
+    const isStop = isEndpoint || stopSet.has(sid);
+    const dwellInfo = dwellInfos[idx];
+    const dwellExtraMin = dwellInfo.crossingExtraMin + dwellInfo.overtakeExtraMin;
+
+    const arrivalMin = curMin;
+    const stopDwellMin = idx === 0 || idx === orderedStations.length - 1 ? 0 : isStop ? dwellInfo.totalMin : 0;
+    const departureMin = arrivalMin + stopDwellMin;
+
+    results.push({
+      stationId: sid,
+      distanceFromOriginKm: Math.round(accKm),
+      arrivalMin,
+      departureMin,
+      dwellMin: dwellInfo.totalMin,
+      baseDwellMin: dwellInfo.baseMin,
+      crossingExtraMin: dwellInfo.crossingExtraMin,
+      overtakeExtraMin: dwellInfo.overtakeExtraMin,
+      dwellExtraMin,
+      dwellReason: dwellInfo.reason,
+      isStop,
+    });
+
+    curMin = departureMin;
+    if (idx < orderedSegIds.length) {
+      const segDist = state.segments[orderedSegIds[idx]]?.distanceKm ?? 25;
+      accKm += segDist;
+      curMin += (segDist / totalDist) * runBudgetMin;
+    }
+  }
+
+  return results;
 }
 
 export interface TrainLiveTelemetry {
@@ -2773,6 +2876,12 @@ export interface TrainLiveTelemetry {
   etaNextStopMin: number;
   etaTerminusMin: number;
   etaTerminusHHMM: string;
+  /** Synchronized GAPEKA scheduled arrival at terminus */
+  scheduledTerminusHHMM: string;
+  /** Authoritative live delay in minutes (synchronized with GAPEKA schedule variance + holds) */
+  liveDelayMin: number;
+  /** Structured root-cause diagnosis of any current delay */
+  delayDiagnosis: TrainDelayDiagnosis;
   fuelNeededRemainingL: number;
   fuelNeededFullTripL: number;
   /** Onboard diesel fuel currently carried in this locomotive's own tank */
@@ -2826,6 +2935,16 @@ export function computeTrainLiveTelemetry(
       etaNextStopMin: 0,
       etaTerminusMin: 0,
       etaTerminusHHMM: '--:--',
+      scheduledTerminusHHMM: '--:--',
+      liveDelayMin: 0,
+      delayDiagnosis: {
+        totalDelayMin: 0,
+        scheduleVarianceMin: 0,
+        isDelayed: false,
+        statusLabel: 'Siaga Depo',
+        primaryCause: null,
+        causes: [],
+      },
       fuelNeededRemainingL: 0,
       fuelNeededFullTripL: 0,
       onboardFuelL,
@@ -2861,13 +2980,12 @@ export function computeTrainLiveTelemetry(
   const segSpeedKmh = (segId: string): number => {
     const seg = state.segments[segId];
     if (!seg) return 75;
-    const singleTrackFactor = seg.isDoubleTrack ? 1.0 : 0.86;
-    const gradeFactor = seg.grade === 'mountain' ? 0.88 : 1.0;
+    const singleTrackFactor = seg.isDoubleTrack ? 1.0 : 0.90;
+    const avgTrackSpeed = getSegmentAverageEffectiveSpeedKmh(state, segId);
     return Math.max(
-      30,
-      Math.min(metrics.maxSpeedKmh, seg.maxSpeedKmh) *
+      14,
+      Math.min(metrics.maxSpeedKmh, avgTrackSpeed) *
         singleTrackFactor *
-        gradeFactor *
         crewSpeedFactor
     );
   };
@@ -2906,8 +3024,9 @@ export function computeTrainLiveTelemetry(
     train.status === 'running' ? (train.motionPhase ?? 'cruising') : 'stopped';
 
   const stopSet = new Set(getRouteStopStationIds(route));
+  const gapekaAudit = evaluateRouteGapeka(state, route);
 
-  // Distance traveled & remaining along the current direction (skipping dwell on pass-through stations!)
+  // Distance traveled & remaining along the current direction (using synchronized dynamic dwells!)
   let traveledKm = 0;
   let estimatedElapsedMin = 0;
   let remainingKm = 0;
@@ -2922,10 +3041,10 @@ export function computeTrainLiveTelemetry(
     const spd = segSpeedKmh(segId);
     const nextStationId = orderedStations[idx + 1];
     const stopsAtNext = idx + 1 === orderedStations.length - 1 || stopSet.has(nextStationId);
-    const station = state.stations[orderedStations[idx]];
-    const dwell = stopSet.has(orderedStations[idx])
-      ? station?.stationClass === 'besar' ? 6 : station?.stationClass === 'menengah' ? 4 : 2
-      : 0;
+    const dwell =
+      idx > 0 && stopSet.has(orderedStations[idx])
+        ? getScheduledStationDwellInfo(state, route, orderedStations[idx], gapekaAudit).totalMin
+        : 0;
 
     if (idx < orderedSegIdx) {
       traveledKm += dist;
@@ -2977,49 +3096,105 @@ export function computeTrainLiveTelemetry(
   const estimatedTripsLeft =
     fuelNeededFullTripL > 0 ? Math.floor(onboardFuelL / fuelNeededFullTripL) : 0;
 
-  // Build scheduled stop times aligned to active GAPEKA block (with dynamic crossing/overtake dwell!)
-  const gapekaAudit = evaluateRouteGapeka(state, route);
+  // Build synchronized GAPEKA stop times aligned to active block (with 8m/6m/5m + crossing/overtake dwell!)
   const blocks = gapekaAudit.blocks;
   const activeTripNo = Math.max(1, Math.min(blocks.length, train.currentTripNo ?? 1));
   const activeBlock = blocks[activeTripNo - 1] ?? blocks[0];
   const baseDepMin =
     train.scheduledDepartureMin ??
     (train.direction === 1 ? activeBlock.outboundStartMin : activeBlock.returnStartMin);
-  const oneWayMin = estimateRouteOneWayMinutes(route, state.stations);
+  const gapekaStops = computeRouteGapekaStopTimes(
+    state,
+    route,
+    baseDepMin,
+    train.direction,
+    gapekaAudit
+  );
   const firstRemainingStationIdx = orderedSegIdx + (train.status === 'running' ? 1 : 0);
-  const nextStopIdx = orderedStations.findIndex((id, idx) => idx >= firstRemainingStationIdx && stopSet.has(id));
+  const nextStopIdx = orderedStations.findIndex(
+    (id, idx) => idx >= firstRemainingStationIdx && stopSet.has(id)
+  );
 
-  let accKm = 0;
-  const stops: TrainStopScheduleItem[] = orderedStations.map((sid, idx) => {
-    const st = state.stations[sid];
-    const isEndpoint = idx === 0 || idx === orderedStations.length - 1;
-    const isStop = isEndpoint || stopSet.has(sid);
-    const frac = idx === 0 ? 0 : idx === orderedStations.length - 1 ? 1 : accKm / totalDist;
-    const schedMin = baseDepMin + frac * oneWayMin;
-    const dwellInfo = getScheduledStationDwellInfo(state, route, sid, gapekaAudit);
-    const dwellMin = dwellInfo.totalMin;
-    const dwellExtraMin = dwellInfo.crossingExtraMin + dwellInfo.overtakeExtraMin;
+  const scheduledTerminusMin =
+    gapekaStops[gapekaStops.length - 1]?.arrivalMin ?? baseDepMin + gapekaAudit.oneWayMin;
+  const scheduledTerminusHHMM = formatMinutesWithDay(scheduledTerminusMin);
 
-    const currentIdx = isStop ? nextStopIdx : firstRemainingStationIdx;
-    const stopState = idx < firstRemainingStationIdx ? 'passed' : idx === currentIdx ? 'current' : 'upcoming';
+  const originLateDelta = circularMinuteDelta(simMinOfDay, baseDepMin);
+  const isActiveOnTrip =
+    train.status === 'running' ||
+    train.status === 'waiting_signal' ||
+    train.status === 'waiting_fuel' ||
+    train.status === 'breakdown' ||
+    (train.status === 'boarding' && (!waitingAtOrigin || (originLateDelta > 1 && originLateDelta <= 360)));
 
-    const item: TrainStopScheduleItem = {
-      stationId: sid,
-      code: st?.code ?? sid,
-      name: st?.name ?? sid,
+  const terminusVarianceMin = circularMinuteDelta(simMinOfDay + etaTerminusMin, scheduledTerminusMin);
+  const nextTargetStop =
+    gapekaStops[nextStopIdx >= 0 ? nextStopIdx : Math.min(firstRemainingStationIdx, gapekaStops.length - 1)];
+  const nextStopVarianceMin = nextTargetStop
+    ? circularMinuteDelta(simMinOfDay + Math.max(0, Math.round(etaNextStopMin)), nextTargetStop.arrivalMin)
+    : terminusVarianceMin;
+  const rawScheduleVarianceMin = isActiveOnTrip
+    ? Math.max(terminusVarianceMin, nextStopVarianceMin)
+    : 0;
+  const scheduleVarianceMin =
+    rawScheduleVarianceMin >= -120 && rawScheduleVarianceMin <= 720 ? rawScheduleVarianceMin : 0;
+
+  let departedLateMin = 0;
+  if (typeof train.tripDepartureSimSec === 'number') {
+    const depMod = (((train.tripDepartureSimSec / 60) % 1440) + 1440) % 1440;
+    const depDelta = circularMinuteDelta(depMod, baseDepMin);
+    if (depDelta > 1 && depDelta <= 360) departedLateMin = depDelta;
+  }
+
+  let passedCrossingExtraMin = 0;
+  let passedOvertakeExtraMin = 0;
+  for (let i = 0; i < gapekaStops.length && i <= firstRemainingStationIdx; i++) {
+    passedCrossingExtraMin += gapekaStops[i].crossingExtraMin;
+    passedOvertakeExtraMin += gapekaStops[i].overtakeExtraMin;
+  }
+
+  const delayDiagnosis = diagnoseTrainDelay({
+    state,
+    train,
+    route,
+    scheduleVarianceMin,
+    isActiveOnTrip,
+    activeSpeedLimitKind: activeLimitInfo?.restrictionKind ?? 'none',
+    activeSpeedLimitLabel: activeLimitInfo?.restrictionLabel ?? null,
+    crewAdequate,
+    locoMaxSpeedKmh: metrics.maxSpeedKmh,
+    passedCrossingExtraMin,
+    passedOvertakeExtraMin,
+    departedLateMin,
+  });
+  const liveDelayMin = delayDiagnosis.totalDelayMin;
+
+  const stops: TrainStopScheduleItem[] = gapekaStops.map((gs, idx) => {
+    const st = state.stations[gs.stationId];
+    const isIntermediateStop = gs.isStop && idx > 0 && idx < orderedStations.length - 1;
+    const currentIdx = gs.isStop ? nextStopIdx : firstRemainingStationIdx;
+    const stopState =
+      idx < firstRemainingStationIdx ? 'passed' : idx === currentIdx ? 'current' : 'upcoming';
+
+    return {
+      stationId: gs.stationId,
+      code: st?.code ?? gs.stationId,
+      name: st?.name ?? gs.stationId,
       stationClass: st?.stationClass ?? 'menengah',
-      distanceFromOriginKm: Math.round(accKm),
-      scheduledHHMM: formatMinutesWithDay(schedMin),
-      dwellMin,
-      dwellExtraMin: dwellExtraMin > 0 ? dwellExtraMin : undefined,
-      dwellReason: dwellInfo.reason ?? undefined,
-      isStop,
+      distanceFromOriginKm: gs.distanceFromOriginKm,
+      scheduledHHMM: formatMinutesWithDay(gs.arrivalMin),
+      scheduledDepartureHHMM: isIntermediateStop ? formatMinutesWithDay(gs.departureMin) : undefined,
+      estimatedHHMM:
+        stopState !== 'passed' && liveDelayMin >= 1
+          ? formatMinutesWithDay(gs.arrivalMin + liveDelayMin)
+          : undefined,
+      delayMin: stopState !== 'passed' && liveDelayMin >= 1 ? liveDelayMin : 0,
+      dwellMin: gs.dwellMin,
+      dwellExtraMin: gs.dwellExtraMin > 0 ? gs.dwellExtraMin : undefined,
+      dwellReason: gs.dwellReason ?? undefined,
+      isStop: gs.isStop,
       state: stopState,
     };
-    if (idx < orderedSegIds.length) {
-      accKm += state.segments[orderedSegIds[idx]]?.distanceKm ?? 25;
-    }
-    return item;
   });
 
   return {
@@ -3042,6 +3217,9 @@ export function computeTrainLiveTelemetry(
     etaNextStopMin: Math.max(0, Math.round(etaNextStopMin)),
     etaTerminusMin,
     etaTerminusHHMM,
+    scheduledTerminusHHMM,
+    liveDelayMin,
+    delayDiagnosis,
     fuelNeededRemainingL,
     fuelNeededFullTripL,
     onboardFuelL,
@@ -3312,7 +3490,7 @@ export function computeNetworkTimetableBoard(state: GameState): {
       activeTripNo: tel.activeTripNo,
       scheduledDepartureHHMM: tel.scheduledDepartureHHMM,
       onboardFuelPct: tel.onboardFuelPct,
-      delayMin: Math.round(train.delayMin ?? 0),
+      delayMin: tel.liveDelayMin,
       isIdleRotation: getTrainAssignedRouteIds(train).length > 1,
     });
   }
@@ -3902,14 +4080,19 @@ export function computeStationTimetable(
       const kaEven = nextSeqKaOdd + 1;
       nextSeqKaOdd += 2;
 
+      const outTimeline = computeRouteGapekaStopTimes(state, route, b.outboundStartMin, 1, routeAudit);
+      const outStop = outTimeline[idxOut];
+      const retIdx = route.stationIds.length - 1 - idxOut;
+      const retTimeline = computeRouteGapekaStopTimes(state, route, b.returnStartMin, -1, routeAudit);
+      const retStop = retTimeline[retIdx];
+
       // Outbound (direction = 1)
       const isOutOrig = idxOut === 0;
       const isOutTerm = idxOut === route.stationIds.length - 1;
       const isOutStop = isOutOrig || isOutTerm || stopSet.has(stationId);
-      const outTime = b.outboundStartMin + fracOut * oneWayMin;
-      const outDwell = isOutOrig || isOutTerm ? 0 : dynamicDwellMin;
-      const outArrMin = Math.round(outTime);
-      const outDepMin = Math.round(outTime + outDwell);
+      const outDwell = isOutOrig || isOutTerm ? 0 : (outStop?.dwellMin ?? dynamicDwellMin);
+      const outArrMin = Math.round(outStop ? outStop.arrivalMin : b.outboundStartMin + fracOut * oneWayMin);
+      const outDepMin = Math.round(outStop ? outStop.departureMin : outArrMin + outDwell);
       const outRole: StationScheduledEvent['role'] = isOutOrig
         ? 'origin'
         : isOutTerm
@@ -3963,10 +4146,9 @@ export function computeStationTimetable(
       const isRetOrig = isOutTerm;
       const isRetTerm = isOutOrig;
       const isRetStop = isRetOrig || isRetTerm || stopSet.has(stationId);
-      const retTime = b.returnStartMin + fracRet * oneWayMin;
-      const retDwell = isRetOrig || isRetTerm ? 0 : dynamicDwellMin;
-      const retArrMin = Math.round(retTime);
-      const retDepMin = Math.round(retTime + retDwell);
+      const retDwell = isRetOrig || isRetTerm ? 0 : (retStop?.dwellMin ?? dynamicDwellMin);
+      const retArrMin = Math.round(retStop ? retStop.arrivalMin : b.returnStartMin + fracRet * oneWayMin);
+      const retDepMin = Math.round(retStop ? retStop.departureMin : retArrMin + retDwell);
       const retRole: StationScheduledEvent['role'] = isRetOrig
         ? 'origin'
         : isRetTerm
@@ -6084,6 +6266,7 @@ export function tickSimulation(
   }
 
   // Priority: Luxury (1) > Executive (2) > Economy (3) + express/speed tiebreaker!
+  // Newly saved GAPEKA routes that overlap existing schedules (`prioritizeExistingGapeka`) yield cleanly on ties!
   const getTrainPriority = (t: Trainset): number => {
     const m = computeConsistMetrics(t.locoSpecId, t.carriageSpecIds);
     const r = t.routeId ? routes[t.routeId] : null;
@@ -6092,7 +6275,8 @@ export function tickSimulation(
       : 1;
     const expressBonus = (1 - stopRatio) * 18;
     const tierBase = m.luxurySeats > 0 ? 120 : m.executiveSeats > 0 ? 85 : 45;
-    return tierBase + m.maxSpeedKmh * 0.25 + expressBonus;
+    const yieldPenalty = r?.prioritizeExistingGapeka ? 6 : 0;
+    return tierBase + m.maxSpeedKmh * 0.25 + expressBonus - yieldPenalty;
   };
 
   const getSegEndpoints = (
@@ -6172,10 +6356,13 @@ export function tickSimulation(
         return { reason: 'crossing', blockedBy: other.name };
       }
 
-      // 2. PENYUSULAN (Station Siding Yield): A faster/higher-priority Express is imminently arriving
-      //    at THIS station (fromStId) and will immediately continue onto the SAME next segment (segId)!
+      // 2. PENYUSULAN (Station Siding Yield): A faster/higher-priority Express OR an existing-priority GAPEKA
+      //    service is imminently arriving at THIS station (fromStId) and will continue onto the SAME next segment!
+      const selfRoute = selfTrain?.routeId ? routes[selfTrain.routeId] : null;
+      const yieldsToExisting =
+        Boolean(selfRoute?.prioritizeExistingGapeka) && !oRoute.prioritizeExistingGapeka;
       if (
-        otherPriority > myPriority + 4 &&
+        (otherPriority > myPriority + 4 || (yieldsToExisting && otherPriority >= myPriority - 2)) &&
         oMove.toStId === fromStId &&
         other.segmentProgress >= 0.45
       ) {
@@ -6419,6 +6606,14 @@ export function tickSimulation(
       const prevBrokenHours = Math.max(0, (prevSimSec - startedAt) / 3600);
       const nextBrokenHours = Math.max(0, (nextSimSec - startedAt) / 3600);
       train.delayMin = (train.delayMin ?? 0) + dtSimSec / 60;
+      train.delayCauses = recordDelayCause(
+        train.delayCauses,
+        'hazard_blb',
+        dtSimSec / 60,
+        'Berhenti Luar Biasa (BLB)',
+        train.blbSummary,
+        prevState.stations[train.lastStationId]?.code
+      );
       const rescueActive = Boolean(
         train.assignedRescueUnitId && rescueUnits[train.assignedRescueUnitId]?.status !== 'standby'
       );
@@ -6495,6 +6690,21 @@ export function tickSimulation(
         train.tripDepartureSimSec = nextSimSec;
         train.delayCompTierPaid = 0;
         train.delayRefundPaidAtSimSec = undefined;
+        train.delayCauses = [];
+        if (typeof train.scheduledDepartureMin === 'number') {
+          const simMinNow = (((nextSimSec / 60) % 1440) + 1440) % 1440;
+          const lateStartMin = circularMinuteDelta(simMinNow, train.scheduledDepartureMin);
+          if (lateStartMin > 1 && lateStartMin <= 360) {
+            train.delayCauses = recordDelayCause(
+              train.delayCauses,
+              'late_departure',
+              lateStartMin,
+              DELAY_CAUSE_DEFAULT_LABELS.late_departure,
+              undefined,
+              prevState.stations[originId]?.code ?? originId
+            );
+          }
+        }
       }
       train.status = 'running';
       train.segmentProgress = 0;
@@ -6621,6 +6831,14 @@ export function tickSimulation(
         }
       } else {
         train.delayMin = (train.delayMin ?? 0) + dtSimSec / 60;
+        train.delayCauses = recordDelayCause(
+          train.delayCauses,
+          'fuel',
+          dtSimSec / 60,
+          DELAY_CAUSE_DEFAULT_LABELS.fuel,
+          'Tangki lokomotif / depo kosong',
+          prevState.stations[train.lastStationId]?.code
+        );
       }
       continue;
     }
@@ -6644,6 +6862,15 @@ export function tickSimulation(
         train.signalBlockedByTrain = sigHold.blockedBy;
         train.signalBlockedSegId = currentSegId;
         train.delayMin = (train.delayMin ?? 0) + dtSimSec / 60;
+        const holdMeta = signalHoldReasonToDelayMeta(sigHold.reason);
+        train.delayCauses = recordDelayCause(
+          train.delayCauses,
+          holdMeta.category,
+          dtSimSec / 60,
+          holdMeta.label,
+          sigHold.blockedBy,
+          holdSt?.code
+        );
         // Signal hold delay accumulates in train.delayMin and is scored cleanly ONCE upon terminus arrival (no double-penalty!)
         continue;
       }
@@ -6691,7 +6918,7 @@ export function tickSimulation(
                 newsLog,
                 nextSimSec,
                 `Langsir Depo → Jalur ${train.assignedPlatformTrack}: ${formatTrainServiceLabel(prevState, train)}`,
-                `Kereta dipindah dari Depo ke Peron Jalur ${train.assignedPlatformTrack} Stasiun ${curSt.name} (≤1 jam sebelum berangkat).`,
+                `Kereta dipindah dari Depo ke Peron Jalur ${train.assignedPlatformTrack} Stasiun ${curSt.name} (≤30 menit sebelum berangkat).`,
                 'info'
               );
             }
@@ -6977,7 +7204,15 @@ export function tickSimulation(
             : Math.min(oMetrics.maxSpeedKmh, trackSpeed) * singleTrackFactor * crewSpeedFactor;
         if (oSpd < targetSpeedKmh) {
           targetSpeedKmh = Math.max(8, oSpd * 0.96);
-          train.delayMin = (train.delayMin ?? 0) + (dtSimSec / 60) * 0.25;
+          const headwayDelayDelta = (dtSimSec / 60) * 0.25;
+          train.delayMin = (train.delayMin ?? 0) + headwayDelayDelta;
+          train.delayCauses = recordDelayCause(
+            train.delayCauses,
+            'headway',
+            headwayDelayDelta,
+            DELAY_CAUSE_DEFAULT_LABELS.headway,
+            `Mengikuti ${other.name} di petak sama`
+          );
         }
       }
     }
@@ -7084,6 +7319,44 @@ export function tickSimulation(
     const progressDelta = kmTraveled / segDistKm;
     train.segmentProgress += progressDelta;
     train.totalKm += kmTraveled;
+
+    // Record speed-induced time loss relative to the 100 km/h GAPEKA cruising baseline for Delay Diagnostics
+    const idealLegMin = (kmTraveled / 100) * 60;
+    const actualLegMin = activeRunDtSec / 60;
+    if (actualLegMin > idealLegMin + 0.015) {
+      const lostMin = actualLegMin - idealLegMin;
+      if (segLimitInfo.restrictionKind === 'event_tsr') {
+        train.delayCauses = recordDelayCause(
+          train.delayCauses,
+          'tsr',
+          lostMin,
+          segLimitInfo.restrictionLabel
+            ? `TASPAT (${segLimitInfo.restrictionLabel})`
+            : DELAY_CAUSE_DEFAULT_LABELS.tsr,
+          currentSeg.name
+        );
+      } else if (!crewAdequate) {
+        train.delayCauses = recordDelayCause(
+          train.delayCauses,
+          'crew',
+          lostMin,
+          DELAY_CAUSE_DEFAULT_LABELS.crew,
+          'Kecepatan dibatasi -22%'
+        );
+      } else {
+        train.delayCauses = recordDelayCause(
+          train.delayCauses,
+          'speed_limit',
+          lostMin,
+          segLimitInfo.restrictionKind === 'curve' ||
+          segLimitInfo.restrictionKind === 'mountain' ||
+          currentSeg.grade === 'mountain'
+            ? 'Batas kecepatan pegunungan / tikungan'
+            : DELAY_CAUSE_DEFAULT_LABELS.speed_limit,
+          segLimitInfo.restrictionLabel ?? `${Math.round(trackSpeed)} km/j (${currentSeg.name})`
+        );
+      }
+    }
 
     // Continuous real-time fuel burn from the locomotive's own onboard diesel tank!
     const burnedL = kmTraveled * metrics.fuelPerKmL;
@@ -7531,6 +7804,7 @@ export function tickSimulation(
           train.claimedDepartureSimSec = nextSimSec + nextSlot.waitSimSec;
         }
         train.delayMin = 0;
+        train.delayCauses = [];
         train.signalHoldReason = undefined;
         train.signalBlockedByTrain = undefined;
         train.signalBlockedSegId = undefined;
@@ -7734,6 +8008,8 @@ export function tickSimulation(
           // Live check: if next single-track segment is occupied OR a faster Express is closing in behind,
           // automatically add dynamic dwell buffer at this station's side platform!
           const upcomingMove = getSegEndpoints(route, train.currentSegmentIndex, train.direction);
+          let liveHoldReason: Trainset['signalHoldReason'] | undefined;
+          let liveHoldBy: string | undefined;
           if (upcomingMove && extraSec === 0) {
             const liveHold = checkBlockEntryClearance(
               train.id,
@@ -7744,10 +8020,56 @@ export function tickSimulation(
             );
             if (liveHold) {
               extraSec = liveHold.reason === 'crossing' ? 360 : 300;
+              liveHoldReason = liveHold.reason;
+              liveHoldBy = liveHold.blockedBy;
             }
           }
 
+          const arrStCode = prevState.stations[arrivedStationId]?.code ?? arrivedStationId;
           const crowdPenalty = calculateOvercrowdingPenalty(currentLf);
+          const crowdExtraMin = (dynamicDwellSec * crowdPenalty) / 60;
+          if (dwellInfo.crossingExtraMin > 0) {
+            train.delayCauses = recordDelayCause(
+              train.delayCauses,
+              'crossing',
+              dwellInfo.crossingExtraMin,
+              DELAY_CAUSE_DEFAULT_LABELS.crossing,
+              `Tambahan silang di ${arrStCode}`,
+              arrStCode
+            );
+          }
+          if (dwellInfo.overtakeExtraMin > 0) {
+            train.delayCauses = recordDelayCause(
+              train.delayCauses,
+              'overtake',
+              dwellInfo.overtakeExtraMin,
+              DELAY_CAUSE_DEFAULT_LABELS.overtake,
+              `Menepi jalur belok di ${arrStCode}`,
+              arrStCode
+            );
+          }
+          if (liveHoldReason) {
+            const lm = signalHoldReasonToDelayMeta(liveHoldReason);
+            train.delayCauses = recordDelayCause(
+              train.delayCauses,
+              lm.category,
+              extraSec / 60,
+              lm.label,
+              liveHoldBy,
+              arrStCode
+            );
+          }
+          if (crowdExtraMin >= 0.4) {
+            train.delayCauses = recordDelayCause(
+              train.delayCauses,
+              'dwell_overcrowd',
+              crowdExtraMin,
+              DELAY_CAUSE_DEFAULT_LABELS.dwell_overcrowd,
+              `Okupansi padat di ${arrStCode}`,
+              arrStCode
+            );
+          }
+
           dynamicDwellSec = Math.ceil(dynamicDwellSec * (1 + crowdPenalty)) + extraSec;
           train.status = 'boarding';
           train.currentSpeedKmh = 0;
@@ -8948,9 +9270,23 @@ export function buyTrainsetAction(
 }
 
 export function getDefaultRouteStops(state: Pick<GameState, 'stations'>, stationIds: string[]): string[] {
-  return stationIds.filter(
+  if (stationIds.length <= 2) return [...stationIds];
+  const unlockedAll = stationIds.filter(
     (id, index) => index === 0 || index === stationIds.length - 1 || Boolean(state.stations[id]?.unlocked)
   );
+  // On long intercity corridors (>8 stations), omit tiny rural passing halts (dailyDemand < 7500) by default
+  // while keeping all major/medium/urban stops (e.g. GMR, JNG, BKS, CKR, CKP, PWK, PDL, CMI, BD) so real 8m/6m/5m
+  // dwells stay realistic; players can still enable "Semua Stasiun (Lokal)" anytime in GAPEKA!
+  if (stationIds.length > 8) {
+    const commercialStops = unlockedAll.filter((id, index) => {
+      if (index === 0 || index === unlockedAll.length - 1) return true;
+      const st = state.stations[id];
+      if (!st) return false;
+      return st.stationClass === 'besar' || st.stationClass === 'menengah' || st.dailyDemand >= 7500;
+    });
+    if (commercialStops.length >= 3) return commercialStops;
+  }
+  return unlockedAll;
 }
 
 export function createRouteAction(
@@ -9016,7 +9352,7 @@ export function createRouteAction(
         }
       : idleFit
         ? idleFit.schedule
-        : createDefaultSchedule(path.distanceKm);
+        : createDefaultSchedule(path.distanceKm, oneWayMin);
   const route: Route = {
     ...baseRoute,
     schedule: baseRoute.prioritizeExistingGapeka && !idleFit
@@ -9046,10 +9382,12 @@ export function updateRouteScheduleAction(
   const route = state.routes[routeId];
   if (!route) return state;
   const nextStops = getRouteStopStationIds(route, stopStationIds);
-  if (requiresInitialGapeka(route) &&
-      planGapekaYield(state, route, schedule, nextStops).shiftMin !== 0) {
-    return state;
-  }
+  // Players are ALWAYS allowed to save a GAPEKA schedule even when overlapping existing services:
+  // conflicting newly saved schedules yield to existing GAPEKA routes via live crossings (persilangan)
+  // and station overtakes (penyusulan) rather than blocking schedule confirmation!
+  const yieldCheck = planGapekaYield(state, route, schedule, nextStops);
+  const yieldsToExisting =
+    Boolean(route.prioritizeExistingGapeka) || yieldCheck.conflictingRoutes.length > 0;
   const oneWayMin = estimateRouteOneWayMinutes(route, state.stations, nextStops);
   const turnaroundMin = Math.max(
     15,
@@ -9063,6 +9401,7 @@ export function updateRouteScheduleAction(
     ...route,
     stopStationIds: nextStops,
     turnaroundMin,
+    prioritizeExistingGapeka: yieldsToExisting,
     schedule: { ...schedule, configured: true },
   };
   const tempState: GameState = {

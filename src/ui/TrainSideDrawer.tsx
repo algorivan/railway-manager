@@ -858,20 +858,49 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
       <section className="tsd-journey" aria-label="Informasi perjalanan">
         <dl className="tsd-times">
           <div>
-            <dt title="Jadwal keberangkatan">Keberangkatan</dt>
+            <dt title="Jadwal keberangkatan GAPEKA">Keberangkatan</dt>
             <dd className="mono">{origin ? telemetry.scheduledDepartureHHMM : '-'}</dd>
           </div>
           <div>
-            <dt title="Perkiraan kedatangan">Kedatangan</dt>
-            <dd className="mono">{origin ? telemetry.etaTerminusHHMM : '-'}</dd>
+            <dt title="Perkiraan tiba di tujuan (dan jadwal GAPEKA)">Kedatangan</dt>
+            <dd className="mono">
+              {origin ? telemetry.etaTerminusHHMM : '-'}
+              {origin && telemetry.liveDelayMin >= 1 && (
+                <small className="tsd-sched-ref">GAPEKA {telemetry.scheduledTerminusHHMM}</small>
+              )}
+            </dd>
           </div>
-          {(train.delayMin ?? 0) > 0 && (
+          {origin && telemetry.liveDelayMin >= 1 && (
             <div className="tsd-delay">
-              <dt>Keterlambatan</dt>
+              <dt>
+                Keterlambatan
+                <strong className="mono tsd-delay-mins">
+                  +{telemetry.liveDelayMin} mnt
+                </strong>
+              </dt>
               <dd>
-                <strong className="mono">+{formatElapsed(Math.ceil(train.delayMin ?? 0))}</strong>
-                {train.signalHoldReason && <span>{getSignalHoldLabel(train.signalHoldReason)}</span>}
+                {telemetry.delayDiagnosis.causes.length > 0 ? (
+                  <div role="list" className="tsd-delay-causes" aria-label="Penyebab keterlambatan">
+                    {telemetry.delayDiagnosis.causes.slice(0, 3).map((cause) => (
+                      <div key={cause.category} role="listitem" className="tsd-delay-cause-item">
+                        <span className="tsd-delay-cause-label">
+                          {cause.label}
+                          {cause.detail ? ` · ${cause.detail}` : ''}
+                        </span>
+                        <strong className="mono">+{cause.minutes} mnt</strong>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  train.signalHoldReason && <span>{getSignalHoldLabel(train.signalHoldReason)}</span>
+                )}
               </dd>
+            </div>
+          )}
+          {origin && telemetry.liveDelayMin === 0 && train.status === 'running' && (
+            <div className="tsd-ontime-row">
+              <dt>Ketepatan GAPEKA</dt>
+              <dd className="mono">{telemetry.delayDiagnosis.statusLabel}</dd>
             </div>
           )}
         </dl>
@@ -1277,16 +1306,40 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
             <summary>
               <CalendarClock size={14} aria-hidden="true" />
               Jadwal pemberhentian
+              {telemetry.liveDelayMin >= 1 && (
+                <span className="tsd-schedule-delay-pill mono">+{telemetry.liveDelayMin}m</span>
+              )}
               <ChevronDown size={14} aria-hidden="true" />
             </summary>
             <ol>
-              {stops.map((stop, idx) => (
-                <li key={`${stop.stationId}_${idx}`} className={stop.state}>
-                  <strong className="mono">{stop.code}</strong>
-                  <span>{stop.name}</span>
-                  <span className="mono">{stop.scheduledHHMM}</span>
-                </li>
-              ))}
+              {stops.map((stop, idx) => {
+                const isIntermediate = idx > 0 && idx < stops.length - 1;
+                return (
+                  <li key={`${stop.stationId}_${idx}`} className={stop.state}>
+                    <strong className="mono">{stop.code}</strong>
+                    <div className="tsd-stop-info">
+                      <span className="tsd-stop-name">{stop.name}</span>
+                      {isIntermediate && (
+                        <span className="tsd-stop-dwell mono">
+                          Berhenti {stop.dwellMin}m
+                          {stop.dwellReason ? ` · ${stop.dwellReason}` : ''}
+                        </span>
+                      )}
+                    </div>
+                    <div className="tsd-stop-times mono">
+                      <span>
+                        {stop.scheduledHHMM}
+                        {stop.scheduledDepartureHHMM ? `→${stop.scheduledDepartureHHMM}` : ''}
+                      </span>
+                      {stop.estimatedHHMM && (stop.delayMin ?? 0) >= 1 && (
+                        <small className="tsd-stop-eta-late">
+                          Est. {stop.estimatedHHMM} (+{stop.delayMin}m)
+                        </small>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
           </details>
         )}

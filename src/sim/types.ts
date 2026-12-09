@@ -252,6 +252,42 @@ export interface PassengerManifestGroup {
   boardedAtSimSec: number;
 }
 
+export type DelayCauseCategory =
+  | 'crossing'
+  | 'overtake'
+  | 'headway'
+  | 'speed_limit'
+  | 'tsr'
+  | 'dwell_overcrowd'
+  | 'late_departure'
+  | 'fuel'
+  | 'hazard_blb'
+  | 'crew'
+  | 'rescue_priority';
+
+export interface DelayCauseRecord {
+  category: DelayCauseCategory;
+  minutes: number;
+  label: string;
+  detail?: string;
+  stationCode?: string;
+}
+
+export interface TrainDelayDiagnosis {
+  /** Authoritative delay in minutes (max of accumulated hold/incident delay & live GAPEKA schedule variance) */
+  totalDelayMin: number;
+  /** Live schedule variance in minutes vs synchronized GAPEKA timetable (positive = behind, negative = ahead) */
+  scheduleVarianceMin: number;
+  /** True when totalDelayMin >= 1 */
+  isDelayed: boolean;
+  /** Concise Indonesian status badge text */
+  statusLabel: string;
+  /** Dominant root cause if delayed */
+  primaryCause: DelayCauseRecord | null;
+  /** Sorted contributing causes (largest delay contribution first) */
+  causes: DelayCauseRecord[];
+}
+
 export type BlbReason =
   | 'mechanical'
   | 'brake_failure_derailment'
@@ -364,6 +400,8 @@ export interface Trainset {
   signalBlockedSegId?: string;
   /** Cumulative minutes delayed by signal holds during the current trip */
   delayMin?: number;
+  /** Recorded root-cause breakdown of delays accumulated during the current trip */
+  delayCauses?: DelayCauseRecord[];
   /** Scheduled GAPEKA departure minute-of-day (0..1439) for the current/next leg */
   scheduledDepartureMin?: number;
   /** Simulation clock in seconds when the current one-way trip departed */

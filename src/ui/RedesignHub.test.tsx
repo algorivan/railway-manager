@@ -140,12 +140,12 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     expect(html).toContain('fleet-toolbar-search');
     expect(html).toContain('fleet-rakit-btn');
     expect(html).toContain('Cari armada...');
-    // Collapsed trainset header shows name, current Depo/Balai Yasa position, Tugaskan Relasi & Detail
-    expect(html).toContain('fleet-card-head');
+    // Collapsed trainset bar is a strict single-line bar hiding Tugaskan Relasi & Detail until expanded
+    expect(html).toContain('fleet-card-head fleet-card-bar');
     expect(html).toContain('KA Uji');
     expect(html).toContain('Depo Jakarta Gambir');
-    expect(html).toContain('Tugaskan Relasi');
-    expect(html).toContain('Detail');
+    expect(html).not.toContain('Tugaskan Relasi');
+    expect(html).not.toContain('>Detail<');
 
     // Visual maintenance status panel shows ring percentage, remaining km/hours, and tier controls
     const maintHtml = renderToStaticMarkup(

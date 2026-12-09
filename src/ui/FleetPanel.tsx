@@ -166,6 +166,7 @@ export function FleetPanel() {
   const [parkingTarget, setParkingTarget] = useState<{ trainId: string; facility: MaintenanceFacility } | null>(null);
   const [idleSlotPickTarget, setIdleSlotPickTarget] = useState<{ trainId: string; routeId: string } | null>(null);
   const [expandedTrainId, setExpandedTrainId] = useState<string | null>(() => {
+    if (fleetInitialTrainId) return fleetInitialTrainId;
     if (!game) return null;
     if (game.tutorialStep === 6 || game.tutorialStep === 10) {
       const unassigned = Object.values(game.trainsets).find((t) => !t.routeId);
@@ -174,7 +175,11 @@ export function FleetPanel() {
     return null;
   });
   const [expandedMode, setExpandedMode] = useState<'assign' | 'detail'>(() =>
-    game?.tutorialStep === 6 || game?.tutorialStep === 10 ? 'assign' : 'detail'
+    fleetInitialTrainId
+      ? 'detail'
+      : game?.tutorialStep === 6 || game?.tutorialStep === 10
+        ? 'assign'
+        : 'detail'
   );
 
   // Route builder -> GAPEKA saved -> return here with the new route pre-selected for this trainset
@@ -691,56 +696,70 @@ export function FleetPanel() {
                       key={t.id}
                       className={`game-card fleet-card${isAlert ? ' highlight' : ''}${isExpanded ? ' is-open' : ''}`}
                     >
-                      {/* Collapsed Header: Nama + Posisi | Tugaskan Relasi + Detail */}
-                      <div className="fleet-card-head">
-                        <button
-                          type="button"
-                          className="fleet-card-identity"
-                          aria-expanded={isDetailOpen}
-                          onClick={() => toggleCard('detail')}
-                        >
-                          <strong className="fleet-card-name">{assignedRoute ? formatTrainServiceLabel(game, t) : t.name}</strong>
+                      {/* Single-line Bar Header: Nama + Posisi + Chevron (Tugaskan Relasi & Detail muncul di dropdown) */}
+                      <button
+                        type="button"
+                        className={`fleet-card-head fleet-card-bar${
+                          (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId && !isExpanded
+                            ? ' tutorial-red-box'
+                            : ''
+                        }`}
+                        aria-expanded={isExpanded}
+                        onClick={() => {
+                          sfx.click();
+                          setParkingTarget(null);
+                          if (isExpanded) {
+                            setExpandedTrainId(null);
+                            if (editingTrainId === t.id) setEditingTrainId(null);
+                            return;
+                          }
+                          setExpandedTrainId(t.id);
+                          setExpandedMode(
+                            (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId
+                              ? 'assign'
+                              : 'detail'
+                          );
+                        }}
+                      >
+                        <strong className="fleet-card-name">
+                          {assignedRoute ? formatTrainServiceLabel(game, t) : t.name}
+                        </strong>
+                        <span className="fleet-card-bar-right">
                           <span className="fleet-card-location" data-kind={location.kind} title={statusLabel}>
                             <span className="fleet-card-dot" aria-hidden="true" />
-                            {location.label}
+                            <span className="fleet-card-location-text">{location.label}</span>
                           </span>
-                        </button>
-                        <div className="fleet-card-actions">
-                          <button
-                            type="button"
-                            className={`game-btn primary fleet-card-assign${isAssignOpen ? ' is-open' : ''}${
-                              (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId && !isAssignOpen
-                                ? ' tutorial-red-box'
-                                : ''
-                            }`}
-                            aria-expanded={isAssignOpen}
-                            onClick={() => toggleCard('assign')}
-                          >
-                            <RouteIcon size={13} /> Tugaskan Relasi
-                            {isAssignOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                          </button>
-                          <button
-                            type="button"
-                            className={`game-btn${isDetailOpen ? ' primary' : ''}`}
-                            aria-expanded={isDetailOpen}
-                            onClick={() => toggleCard('detail')}
-                          >
-                            Detail
-                          </button>
-                        </div>
-                      </div>
+                          <span className="fleet-card-chevron" aria-hidden="true">
+                            {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                          </span>
+                        </span>
+                      </button>
 
                       {/* Expanded Dropdown Details */}
                       {isExpanded && (
-                        <div
-                          style={{
-                            borderTop: '1px solid var(--rule-soft)',
-                            paddingTop: 8,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 8,
-                          }}
-                        >
+                        <div className="fleet-card-dropdown">
+                          <div className="fleet-card-actions fleet-card-dropdown-actions">
+                            <button
+                              type="button"
+                              className={`game-btn primary fleet-card-assign${isAssignOpen ? ' is-open' : ''}${
+                                (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId && !isAssignOpen
+                                  ? ' tutorial-red-box'
+                                  : ''
+                              }`}
+                              aria-pressed={isAssignOpen}
+                              onClick={() => toggleCard('assign')}
+                            >
+                              <RouteIcon size={13} /> Tugaskan Relasi
+                            </button>
+                            <button
+                              type="button"
+                              className={`game-btn${isDetailOpen ? ' primary' : ''}`}
+                              aria-pressed={isDetailOpen}
+                              onClick={() => toggleCard('detail')}
+                            >
+                              Detail
+                            </button>
+                          </div>
                           {expandedMode === 'detail' && (
                             <>
                           <FleetMaintenanceDetail game={game} train={t} />

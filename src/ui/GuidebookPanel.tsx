@@ -58,8 +58,8 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         heading: 'Depo Sarana (Maintenance Rutin & Singgah)',
         points: [
           'Tersedia di jalur cabang khusus pada stasiun besar dan stasiun menengah berdepo.',
-          'Kereta yang idle atau menunggu keberangkatan >1 jam di stasiun besar/menengah otomatis disimpan di Depo.',
-          'Saat jadwal berangkat masuk ≤1 jam ke depan, kereta otomatis dilangsir dari Depo ke jalur peron kosong.',
+          'Kereta yang idle atau menunggu keberangkatan >30 menit di stasiun besar/menengah otomatis disimpan di Depo.',
+          'Saat jadwal berangkat masuk ≤30 menit ke depan, kereta otomatis dilangsir dari Depo ke jalur peron kosong.',
           'Depo menangani Maintenance rutin (Habis Dinas, P1–P12), pengisian solar, dan stok lokomotif cadangan.',
         ],
       },
