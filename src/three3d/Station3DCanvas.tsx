@@ -71,7 +71,7 @@ function getCameraPresetVectors(
   switch (preset) {
     case 'platform':
       return {
-        pos: new THREE.Vector3(elevationY > 0 ? -9.2 : -4.2, elevationY + 3.4, 38),
+        pos: new THREE.Vector3(elevationY > 0 ? -7.4 : -4.2, elevationY + 3.4, elevationY > 0 ? 43 : 38),
         target: new THREE.Vector3(elevationY > 0 ? -3.2 : 3.5, elevationY + 2.2, -14),
       };
     case 'signal':
@@ -80,12 +80,24 @@ function getCameraPresetVectors(
         target: new THREE.Vector3(midX - 2, elevationY + 2.8, 0),
       };
     case 'aerial':
+      if (elevationY > 0) {
+        return {
+          pos: new THREE.Vector3(trackSpanWidth * 1.45, elevationY + 123, 168),
+          target: new THREE.Vector3(-21, elevationY + 1.5, -16),
+        };
+      }
       return {
         pos: new THREE.Vector3(midX + 46, elevationY + 66, 78),
         target: new THREE.Vector3(midX - 4, elevationY + 1.5, 0),
       };
     case 'overview':
     default:
+      if (elevationY > 0) {
+        return {
+          pos: new THREE.Vector3(trackSpanWidth * 1.3, elevationY + 38, 140),
+          target: new THREE.Vector3(0, elevationY + 1.8, 8),
+        };
+      }
       return {
         pos: new THREE.Vector3(midX + 38, elevationY + 18, 62),
         target: new THREE.Vector3(midX - 2, elevationY + 1.2, -4),

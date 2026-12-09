@@ -1,5 +1,5 @@
 """
-Blender CLI Production Pipeline (v2 — el4cteo/blender-skills PBR & Hard-Surface Edition)
+Blender CLI production pipeline for Sepur Simulator rolling stock
 ========================================================================================
 Remodels ALL 4 Indonesian locomotives (CC201, CC203, CC206, BB304) and ALL 10 carriages
 (K3_STD .. P_POWER) into high-detail, draw-call-merged glTF 2.0 Binary (.glb) assets:
@@ -12,8 +12,7 @@ Remodels ALL 4 Indonesian locomotives (CC201, CC203, CC206, BB304) and ALL 10 ca
   - Detailed locomotive cabs (brow visor, recessed windshields, 3D wipers, mirrors, number boards,
     walkway safety railings) + 3D side slatted engine louvers + rooftop recessed cooling fan shrouds
     with fan blades, dynamic-brake grilles & diesel exhaust stacks
-  - Static parts joined into one multi-material mesh (UnitBody) for minimal GPU draw calls,
-    while WheelSet_* empties remain separate for live 60 FPS wheel rotation!
+  - Static parts share one multi-material body with individually animated WheelSet_* meshes.
 
 Usage:
     blender --background --python scripts/blender/build_rolling_stock.py
@@ -21,10 +20,15 @@ Usage:
 
 import math
 import os
+import sys
 import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+from game_glb import export_game_glb
 
 RAIL_TOP_Z = 0.31
 WHEEL_R = 0.44
@@ -52,6 +56,11 @@ def make_packed_steel_grain_image(name, width=512, height=128, base_rgb=(0.82, 0
     col_var = rng.normal(0.0, 0.008, size=(height, width, 1)).astype(np.float32)
     grain = row_var + col_var
     arr[:, :, :3] = np.clip(arr[:, :, :3] + grain, 0.04, 0.98)
+
+    height_fraction = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
+    end_distance = np.abs(np.linspace(-1.0, 1.0, width, dtype=np.float32))[None, :]
+    dust = np.maximum(0.0, 0.24 - height_fraction) * (0.24 + 0.40 * end_distance ** 4)
+    arr[:, :, :3] *= 1.0 - dust[:, :, None]
 
     # Subtle vertical panel seam lines
     for sx in (36, width - 36, width // 2):
@@ -98,6 +107,40 @@ def make_packed_steel_grain_image(name, width=512, height=128, base_rgb=(0.82, 0
     img.pixels.foreach_set(arr.ravel())
     img.pack()
     return img
+
+
+def make_panel_normal_image(name, corrugated=False):
+    """Packs tangent-space panel relief aligned to the livery's side projection."""
+    width, height = 256, 64
+    relief = np.zeros((height, width), dtype=np.float32)
+    for x in (17, 45, 128, 210, 238):
+        relief[:, x] = -0.24
+    relief[7, :] -= 0.15
+    relief[56, :] -= 0.12
+    if corrugated:
+        for y in range(7, 27, 4):
+            relief[y, :] += 0.23
+
+    dy, dx = np.gradient(relief)
+    normals = np.stack((-dx, -dy, np.ones_like(relief)), axis=-1)
+    normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
+    rgba = np.ones((height, width, 4), dtype=np.float32)
+    rgba[:, :, :3] = normals * 0.5 + 0.5
+    image = bpy.data.images.new(name, width=width, height=height, alpha=False)
+    image.colorspace_settings.name = "Non-Color"
+    image.pixels.foreach_set(rgba.ravel())
+    image.pack()
+    return image
+
+
+def set_panel_normal(material, image):
+    tree = material.node_tree
+    texture = tree.nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    normal_map = tree.nodes.new("ShaderNodeNormalMap")
+    normal_map.inputs["Strength"].default_value = 0.8
+    tree.links.new(texture.outputs["Color"], normal_map.inputs["Color"])
+    tree.links.new(normal_map.outputs["Normal"], tree.nodes["Principled BSDF"].inputs["Normal"])
 
 
 def make_pbr_mat(
@@ -192,10 +235,13 @@ def coach_shell_mesh(name, sx, sy, sz, mat):
     uv_layer = bm.loops.layers.uv.verify()
     bm.normal_update()
     for face in bm.faces:
+        ax, ay, az = map(abs, face.normal)
         for loop in face.loops:
-            co = loop.vert.co
-            u = (co.y / max(0.01, sy)) + 0.5
-            v = (co.z / max(0.01, sz)) + 0.5
+            x, y, z = loop.vert.co
+            if az > max(ax, ay):
+                u, v = x / sx + 0.5, y / sy + 0.5
+            else:
+                u, v = (y / sy if ax >= ay else x / sx) + 0.5, z / sz + 0.5
             loop[uv_layer].uv = (max(0.0, min(1.0, u)), max(0.0, min(1.0, v)))
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -225,7 +271,7 @@ def cyl_mesh(name, r, depth, mat, segs=12, axis="Z"):
 
 
 def curved_roof_mesh(name, width_x, length_y, height_z, mat):
-    """Smooth 8-segment arched Indonesian railcar roof."""
+    """Closed roof shell with a smooth crown and crisp end caps."""
     bm = bmesh.new()
     segs = 8
     hx = width_x / 2.0
@@ -238,14 +284,13 @@ def curved_roof_mesh(name, width_x, length_y, height_z, mat):
         z = height_z * (1.0 - u * u)
         front.append(bm.verts.new((x, -hy, z)))
         back.append(bm.verts.new((x, hy, z)))
-    bf_l = bm.verts.new((-hx, -hy, 0.0))
-    bf_r = bm.verts.new((hx, -hy, 0.0))
-    bb_l = bm.verts.new((-hx, hy, 0.0))
-    bb_r = bm.verts.new((hx, hy, 0.0))
     for i in range(segs):
-        bm.faces.new((front[i], front[i + 1], back[i + 1], back[i]))
-    bm.faces.new(front + [bf_r, bf_l])
-    bm.faces.new(back[::-1] + [bb_l, bb_r])
+        bm.faces.new((front[i], front[i + 1], back[i + 1], back[i])).smooth = True
+    bm.faces.new(front[::-1])
+    bm.faces.new(back)
+    bm.faces.new((front[0], back[0], back[-1], front[-1]))
+    for edge in bm.edges:
+        edge.smooth = len(edge.link_faces) == 2 and all(face.smooth for face in edge.link_faces)
     return create_mesh_with_box_uv(name, bm, mat)
 
 
@@ -285,6 +330,8 @@ def make_common_mats():
         "alu_frame": make_pbr_mat("WindowAluFrame", (0.74, 0.77, 0.80, 1.0), metallic=0.85, roughness=0.28),
         "rubber": make_pbr_mat("WindowRubberGasket", (0.09, 0.10, 0.11, 1.0), metallic=0.0, roughness=0.88),
         "roof": make_pbr_mat("RoofSlate", (0.28, 0.32, 0.38, 1.0), metallic=0.24, roughness=0.58),
+        "roof_equipment": make_pbr_mat("RoofEquipment", (0.43, 0.46, 0.49, 1.0), metallic=0.32, roughness=0.58),
+        "panel_edge": make_pbr_mat("PaintedPanelEdge", (0.57, 0.59, 0.61, 1.0), metallic=0.12, roughness=0.55),
         "blue": make_pbr_mat("KaiOceanBlue", (0.0, 0.28, 0.56, 1.0), metallic=0.10, roughness=0.34, coat=0.9, coat_roughness=0.06),
         "orange": make_pbr_mat("KaiOrange", (0.91, 0.42, 0.02, 1.0), metallic=0.08, roughness=0.32, coat=0.9, coat_roughness=0.06),
         "gold": make_pbr_mat("LuxuryGold", (0.94, 0.72, 0.26, 1.0), metallic=0.96, roughness=0.20),
@@ -303,37 +350,61 @@ def make_common_mats():
     }
 
 
-def add_bogie(name_prefix, y_center, axle_count, mats, static_objs):
+def make_wheelset_mesh(material):
+    # One shared lathed mesh per axle, with a tapered tread, inner flange and raised hub.
+    half_profile = (
+        (0.43, 0.09), (0.46, 0.30), (0.47, WHEEL_R + 0.045),
+        (0.50, WHEEL_R + 0.045), (0.51, WHEEL_R), (0.65, WHEEL_R),
+        (0.69, 0.39), (0.70, 0.28), (0.71, 0.16), (0.79, 0.16),
+    )
+    profile = [(-x, radius) for x, radius in reversed(half_profile)] + list(half_profile)
+    bm = bmesh.new()
+    segments = 16
+    angles = [math.tau * i / segments for i in range(segments)]
+    rings = [
+        [bm.verts.new((x, radius * math.cos(a), radius * math.sin(a))) for a in angles]
+        for x, radius in profile
+    ]
+    for inner, outer in zip(rings, rings[1:]):
+        for i in range(segments):
+            nxt = (i + 1) % segments
+            bm.faces.new((inner[i], inner[nxt], outer[nxt], outer[i])).smooth = True
+    bm.faces.new(rings[0][::-1])
+    bm.faces.new(rings[-1])
+    return create_mesh_with_box_uv("WheelsetProfile", bm, material)
+
+
+def add_bogie(name_prefix, y_center, axle_count, wheelset_mesh, mats, static_objs):
     bogie_len = 3.60 if axle_count == 3 else 2.40
+    axle_z = RAIL_TOP_Z + WHEEL_R
     link(
         f"{name_prefix}_Frame",
         box_mesh(f"{name_prefix}_FrameM", 1.92, bogie_len, 0.34, mats["bogie"], 0.04),
         (0.0, y_center, RAIL_TOP_Z + WHEEL_R + 0.08),
         static_list=static_objs,
     )
-    spring_m = cyl_mesh(f"{name_prefix}_SpringM", 0.14, 0.36, mats["spring"], 8, "Z")
-    beam_m = box_mesh(f"{name_prefix}_BeamM", 0.20, bogie_len + 0.18, 0.38, mats["bogie"], 0.035)
-    brake_m = cyl_mesh(f"{name_prefix}_BrakeM", 0.12, 0.28, mats["chassis"], 8, "Y")
+    spring_m = cyl_mesh(f"{name_prefix}_SpringM", 0.105, 0.29, mats["bogie"], 8, "Z")
+    coil_m = cyl_mesh(f"{name_prefix}_CoilM", 0.15, 0.033, mats["spring"], 8, "Z")
+    beam_m = box_mesh(f"{name_prefix}_BeamM", 0.19, bogie_len + 0.18, 0.31, mats["bogie"], 0.052)
+    brake_m = cyl_mesh(f"{name_prefix}_BrakeM", 0.12, 0.34, mats["chassis"], 8, "Y")
+    axlebox_m = box_mesh(f"{name_prefix}_AxleboxM", 0.18, 0.31, 0.28, mats["bogie"], 0.045)
+    cap_m = cyl_mesh(f"{name_prefix}_CapM", 0.095, 0.035, mats["spring"], 8, "X")
+    offsets = (-1.22, 0.0, 1.22) if axle_count == 3 else (-0.78, 0.78)
 
     for side in (-1.0, 1.0):
-        link(f"{name_prefix}_Beam_{int(side)}", beam_m, (side * 1.02, y_center, RAIL_TOP_Z + WHEEL_R + 0.02), static_list=static_objs)
+        link(f"{name_prefix}_Beam", beam_m, (side * 0.92, y_center, axle_z + 0.13), static_list=static_objs)
         for sy in (-0.34, 0.34):
-            link(f"{name_prefix}_Spr_{int(side)}_{int(sy * 10)}", spring_m, (side * 1.04, y_center + sy, RAIL_TOP_Z + WHEEL_R + 0.22), static_list=static_objs)
-        link(f"{name_prefix}_Brake_{int(side)}", brake_m, (side * 0.96, y_center + bogie_len * 0.34, RAIL_TOP_Z + WHEEL_R + 0.12), static_list=static_objs)
+            link(f"{name_prefix}_Spring", spring_m, (side * 0.96, y_center + sy, axle_z + 0.31), static_list=static_objs)
+            for coil_z in (0.21, 0.28, 0.35, 0.42):
+                link(f"{name_prefix}_Coil", coil_m, (side * 0.96, y_center + sy, axle_z + coil_z), static_list=static_objs)
+        link(f"{name_prefix}_Brake", brake_m, (side * 0.9, y_center + bogie_len * 0.34, axle_z + 0.36), static_list=static_objs)
+        for offset in offsets:
+            link(f"{name_prefix}_Axlebox", axlebox_m, (side * 0.92, y_center + offset, axle_z - 0.01), static_list=static_objs)
+            link(f"{name_prefix}_Axlecap", cap_m, (side * 1.02, y_center + offset, axle_z - 0.01), static_list=static_objs)
 
-    # Keep WheelSet_* un-joined so Three.js rotates them live!
-    wheel_m = cyl_mesh(f"{name_prefix}_WheelM", WHEEL_R, 0.15, mats["wheel"], 16, "X")
-    flange_m = cyl_mesh(f"{name_prefix}_FlangeM", WHEEL_R + 0.045, 0.035, mats["wheel"], 16, "X")
-    axle_m = cyl_mesh(f"{name_prefix}_AxleM", 0.085, 1.56, mats["bogie"], 8, "X")
-    offsets = (-1.22, 0.0, 1.22) if axle_count == 3 else (-0.78, 0.78)
+    # X stays the axle axis under glTF's Y-up transform.
     for i, oy in enumerate(offsets):
-        ws = bpy.data.objects.new(f"WheelSet_{name_prefix}_{i}", None)
-        ws.location = (0.0, y_center + oy, RAIL_TOP_Z + WHEEL_R)
-        bpy.context.scene.collection.objects.link(ws)
-        link(f"{name_prefix}_Ax_{i}", axle_m, (0.0, 0.0, 0.0), parent=ws)
-        for sx in (-1.0, 1.0):
-            link(f"{name_prefix}_W_{i}_{int(sx)}", wheel_m, (sx * 0.60, 0.0, 0.0), parent=ws)
-            link(f"{name_prefix}_F_{i}_{int(sx)}", flange_m, (sx * 0.51, 0.0, 0.0), parent=ws)
+        link(f"WheelSet_{name_prefix}_{i}", wheelset_mesh, (0.0, y_center + oy, axle_z))
 
 
 def add_detailed_louver_bay(prefix, x_pos, y_center, z_center, length_y, height_z, side_sign, mats, static_objs):
@@ -409,16 +480,61 @@ def add_recessed_window_unit(prefix, side_sign, side_x, y_pos, z_pos, win_len, w
     )
 
 
-def export_glb(out_path):
-    bpy.ops.export_scene.gltf(
-        filepath=out_path,
-        export_format="GLB",
-        export_yup=True,
-        export_materials="EXPORT",
-        export_normals=True,
-        export_image_format="WEBP",
-        export_image_quality=85,
-    )
+def add_couplers(half_length, mats, static_objs, include_buffers=False):
+    shank = box_mesh("CouplerShank", 0.23, 0.57, 0.18, mats["bogie"], 0.025)
+    knuckle = box_mesh("CouplerKnuckle", 0.37, 0.28, 0.25, mats["chassis"], 0.04)
+    hose = cyl_mesh("BrakeHose", 0.045, 0.42, mats["rubber"], 6, "Z")
+    buffer = box_mesh("EndSill", 2.48, 0.22, 0.30, mats["chassis"], 0.035) if include_buffers else None
+    for end in (-1, 1):
+        z = RAIL_TOP_Z + 0.86
+        if buffer:
+            link("EndSill", buffer, (0, end * (half_length - 0.16), z), static_list=static_objs)
+        link("CouplerShank", shank, (0, end * (half_length + 0.05), z), static_list=static_objs)
+        link("CouplerKnuckle", knuckle, (0.035, end * (half_length + 0.31), z), static_list=static_objs)
+        for side in (-1, 1):
+            link("BrakeHose", hose, (side * 0.67, end * (half_length + 0.09), z - 0.10),
+                 rot=(end * 0.38, side * 0.23, 0.0), static_list=static_objs)
+
+
+def add_locomotive_side_details(spec_id, half_l, base_z, mats, static_objs):
+    # The different hood widths and free panels keep the details clear of each class's side vents.
+    side_x, access_y, plate_y = {
+        "CC201": (1.01, 4.75, -2.37),
+        "CC203": (1.02, 5.15, -2.42),
+        "CC206": (1.44, 5.25, -4.96),
+        "BB304": (1.025, 1.08, 0.2),
+    }[spec_id]
+    access = box_mesh("ServiceHatch", 0.032, 0.82, 0.83, mats["panel_edge"], 0.012)
+    inset = box_mesh("ServiceHatchPaint", 0.036, 0.76, 0.77, mats["body_solid"], 0.01)
+    handle = box_mesh("ServiceHandle", 0.052, 0.042, 0.17, mats["louver_dark"], 0.005)
+    step = box_mesh("AccessTread", 0.36, 0.39, 0.066, mats["bogie"], 0.01)
+    for side in (-1, 1):
+        link("ServiceHatch", access, (side * side_x, access_y, base_z + 1.15), static_list=static_objs)
+        link("ServiceHatchPaint", inset, (side * (side_x + 0.008), access_y, base_z + 1.15), static_list=static_objs)
+        link("ServiceHandle", handle, (side * (side_x + 0.027), access_y + 0.26, base_z + 1.12), static_list=static_objs)
+        for end in (-1, 1):
+            for i in range(3):
+                link("AccessTread", step,
+                     (side * (CAR_W / 2 - 0.14), end * (half_l - 0.31 - i * 0.055), base_z - 0.77 + i * 0.24),
+                     static_list=static_objs)
+        # Class plate has its own surface so it remains legible in the platform camera.
+        plate_x = CAR_W / 2 - 0.006 if spec_id in ("CC201", "CC203") else side_x
+        plate = box_mesh("ClassPlate", 0.045, 1.00, 0.24, mats["louver_dark"], 0.012)
+        link("ClassPlate", plate, (side * plate_x, plate_y, base_z + 0.91), static_list=static_objs)
+        lettering = bpy.data.curves.new("ClassLettering", type="FONT")
+        lettering.body = f"{spec_id[:2]} {spec_id[2:]}"
+        lettering.align_x = "CENTER"
+        lettering.align_y = "CENTER"
+        lettering.size = 0.24
+        lettering.resolution_u = 2
+        lettering.materials.append(mats["alu_frame"])
+        text_obj = link("ClassLettering", lettering, (side * (plate_x + 0.028), plate_y, base_z + 0.91),
+                        rot=(math.pi / 2, 0, side * math.pi / 2))
+        bpy.ops.object.select_all(action="DESELECT")
+        text_obj.select_set(True)
+        bpy.context.view_layer.objects.active = text_obj
+        bpy.ops.object.convert(target="MESH")
+        static_objs.append(bpy.context.object)
 
 
 def build_locomotive_glb(spec_id, length_m, out_dir):
@@ -436,14 +552,13 @@ def build_locomotive_glb(spec_id, length_m, out_dir):
     for end in (-1.0, 1.0):
         link(f"Cowcatcher_{int(end)}", box_mesh(f"PlowM_{int(end)}", 2.62, 0.44, 0.60, mats["chassis"], 0.05), (0.0, end * (half_l - 0.08), RAIL_TOP_Z + 0.48), rot=(end * 0.24, 0.0, 0.0), static_list=static_objs)
         link(f"WarnStripe_{int(end)}", box_mesh(f"WarnM_{int(end)}", 2.48, 0.48, 0.12, mats["handrail"], 0.02), (0.0, end * (half_l - 0.06), RAIL_TOP_Z + 0.52), static_list=static_objs)
-        link(f"Coupler_{int(end)}", box_mesh(f"CoupM_{int(end)}", 0.36, 0.56, 0.24, mats["chassis"], 0.03), (0.0, end * (half_l + 0.24), RAIL_TOP_Z + 0.86), static_list=static_objs)
-        for bx in (-0.82, 0.82):
-            link(f"AirHose_{int(end)}_{int(bx * 10)}", cyl_mesh(f"HoseM_{int(end)}_{int(bx * 10)}", 0.045, 0.46, mats["rubber"], 6, "Z"), (bx, end * (half_l + 0.06), RAIL_TOP_Z + 0.66), static_list=static_objs)
+    add_couplers(half_l, mats, static_objs)
 
     axles = 2 if spec_id == "BB304" else 3
     bogie_y = length_m * 0.285
-    add_bogie("FrontBogie", -bogie_y, axles, mats, static_objs)
-    add_bogie("RearBogie", bogie_y, axles, mats, static_objs)
+    wheelset = make_wheelset_mesh(mats["wheel"])
+    add_bogie("FrontBogie", -bogie_y, axles, wheelset, mats, static_objs)
+    add_bogie("RearBogie", bogie_y, axles, wheelset, mats, static_objs)
 
     wiper_m = box_mesh("WiperM", 0.035, 0.04, 0.42, mats["rubber"], 0.005)
     mirror_m = box_mesh("SideMirrorM", 0.18, 0.08, 0.34, mats["chassis"], 0.01)
@@ -583,9 +698,10 @@ def build_locomotive_glb(spec_id, length_m, out_dir):
     for side in (-1.0, 1.0):
         link(f"Handrail_{int(side)}", rail_m, (side * (CAR_W / 2.0 + 0.03), -(half_l - 2.4), base_z + 0.95), static_list=static_objs)
 
+    add_locomotive_side_details(spec_id, half_l, base_z, mats, static_objs)
     join_static_meshes(static_objs, f"Loco_{spec_id}")
     out_path = os.path.join(out_dir, f"{spec_id}.glb")
-    export_glb(out_path)
+    export_game_glb(out_path)
     return os.path.getsize(out_path) / 1024.0
 
 
@@ -618,14 +734,26 @@ def build_carriage_glb(spec_id, out_dir):
     else:
         body_mat = mats["body_paint"]
 
+    set_panel_normal(body_mat, make_panel_normal_image("CoachPanelNormal", corrugated=is_gen2_corr))
     frame_mat = mats["gold"] if is_luxury else mats["alu_frame"]
 
     # Underframe, battery/inverter cabinet, air reservoirs & Bo-Bo bogies
     link("Underframe", box_mesh("UnderM", CAR_W - 0.14, length_m - 0.2, 0.42, mats["chassis"], 0.04), (0.0, 0.0, RAIL_TOP_Z + 0.96), static_list=static_objs)
     link("UnderBox", box_mesh("UnderBoxM", 1.92, 5.4, 0.48, mats["chassis"], 0.05), (0.0, 0.0, RAIL_TOP_Z + 0.62), static_list=static_objs)
     link("AirTank", cyl_mesh("AirTankM", 0.22, 1.8, mats["bogie"], 10, "Y"), (0.75, -3.5, RAIL_TOP_Z + 0.64), static_list=static_objs)
-    add_bogie("FrontBogie", -6.8, 2, mats, static_objs)
-    add_bogie("RearBogie", 6.8, 2, mats, static_objs)
+    wheelset = make_wheelset_mesh(mats["wheel"])
+    add_bogie("FrontBogie", -6.8, 2, wheelset, mats, static_objs)
+    add_bogie("RearBogie", 6.8, 2, wheelset, mats, static_objs)
+    add_couplers(half_l, mats, static_objs, include_buffers=True)
+
+    cabinet_span = 2.8 if is_power or is_dining_power else 1.45
+    cabinet = box_mesh("EquipmentCabinet", 0.30, cabinet_span, 0.48, mats["bogie"], 0.04)
+    cabinet_latch = box_mesh("EquipmentLatch", 0.045, 0.20, 0.065, mats["spring"], 0.008)
+    for side in (-1, 1):
+        for cabinet_y in (-2.2, 2.1):
+            link("EquipmentCabinet", cabinet, (side * 1.02, cabinet_y, RAIL_TOP_Z + 0.69), static_list=static_objs)
+            link("EquipmentLatch", cabinet_latch,
+                 (side * 1.18, cabinet_y + cabinet_span * 0.28, RAIL_TOP_Z + 0.72), static_list=static_objs)
 
     # Main textured beveled coach shell + smooth 8-segment arched roof + end gangway bellows
     link("CoachBody", coach_shell_mesh("CoachBodyM", CAR_W, length_m - 0.45, body_h, body_mat), (0.0, 0.0, base_z + body_h / 2.0), static_list=static_objs)
@@ -637,20 +765,30 @@ def build_carriage_glb(spec_id, out_dir):
         for rz in (0.14, 0.28, 0.44, 0.62, 0.80):
             link(f"Flute_{int(rz * 100)}", rib_m, (0.0, 0.0, base_z + rz), static_list=static_objs)
 
-    bellows_m = box_mesh("BellowsM", 1.46, 0.58, 2.08, mats["gangway"], 0.06)
+    bellows_m = box_mesh("BellowsM", 1.44, 0.55, 2.08, mats["gangway"], 0.065)
+    fold = box_mesh("BellowsFold", 1.52, 0.046, 2.14, mats["rubber"], 0.01)
     for end in (-1.0, 1.0):
         link(f"Bellows_{int(end)}", bellows_m, (0.0, end * (half_l - 0.08), base_z + 1.08), static_list=static_objs)
+        for offset in (-0.14, -0.04, 0.06, 0.16):
+            link("BellowsFold", fold, (0, end * (half_l + offset), base_z + 1.08), static_list=static_objs)
 
     # Vestibule recessed doors + door window + boarding grab rails
-    door_m = box_mesh("DoorM", 0.055, 0.90, 1.92, mats["alu_frame"] if not is_luxury else mats["chassis"], 0.015)
+    door_width = 1.08 if is_gen3_newest else 0.90
+    door_surround = box_mesh("DoorSurround", 0.044, door_width + 0.09, 1.99, mats["rubber"], 0.02)
+    door_surface = mats["chassis"] if is_luxury else mats["roof_equipment"] if is_gen3_newest else mats["alu_frame"]
+    door_m = box_mesh("DoorM", 0.055, door_width, 1.92, door_surface, 0.015)
     door_win_m = box_mesh("DoorWinM", 0.068, 0.46, 0.72, mats["glass"], 0.01)
     rail_m = box_mesh("DoorRailM", 0.045, 0.045, 1.08, mats["gold"] if is_luxury else mats["handrail"], 0.01)
+    tread = box_mesh("DoorTread", 0.19, door_width, 0.07, mats["bogie"], 0.014)
     side_x = CAR_W / 2.0 + 0.015
     for side in (-1.0, 1.0):
         for dy in (-half_l + 1.25, half_l - 1.25):
+            link("DoorSurround", door_surround, (side * (CAR_W / 2.0), dy, base_z + 1.00), static_list=static_objs)
             link(f"Door_{int(side)}_{int(dy)}", door_m, (side * (CAR_W / 2.0), dy, base_z + 1.00), static_list=static_objs)
             link(f"DoorWin_{int(side)}_{int(dy)}", door_win_m, (side * (CAR_W / 2.0 + 0.01), dy, base_z + 1.46), static_list=static_objs)
-            link(f"DoorRail_{int(side)}_{int(dy)}", rail_m, (side * (CAR_W / 2.0 + 0.05), dy + (0.54 if dy < 0 else -0.54), base_z + 0.92), static_list=static_objs)
+            link("DoorRail", rail_m, (side * (side_x + 0.035), dy - math.copysign(door_width / 2 + 0.085, dy), base_z + 0.92), static_list=static_objs)
+            for level in (0, 1):
+                link("DoorTread", tread, (side * (side_x - 0.035 - level * 0.07), dy, base_z - 0.13 - level * 0.19), static_list=static_objs)
 
     # Distinct Window Frame Architecture & Equipment per Carriage Spec
     win_z = base_z + 1.46
@@ -678,11 +816,12 @@ def build_carriage_glb(spec_id, out_dir):
         link("KitchenHood", box_mesh("KitchenHoodM", 1.54, 3.6, 0.30, mats["louver_slat"], 0.04), (0.0, 4.4, base_z + body_h + 0.48), static_list=static_objs)
     elif spec_id in ("K3_NEWGEN", "K1_EXEC"):
         # Gen 3 New Gen: Continuous flush dark panoramic glass ribbon with crisp black/chrome frame + pillar mullions
-        ribbon_l = length_m - 4.2
+        ribbon_l = length_m - (4.7 if spec_id == "K1_EXEC" else 4.2)
+        mullions = (-5.7, -3.4, -1.1, 1.1, 3.4, 5.7) if spec_id == "K1_EXEC" else (-6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0)
+        mullion_m = box_mesh("NGMulM", 0.075, 0.10, 0.90, mats["rubber"], 0.01)
         for side in (-1.0, 1.0):
             add_recessed_window_unit(f"NG_Rib_{int(side)}", side, side_x, 0.0, win_z, ribbon_l, 0.88, mats["rubber"], mats, static_objs)
-            mullion_m = box_mesh("NGMulM", 0.075, 0.10, 0.90, mats["rubber"], 0.01)
-            for my in (-6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0):
+            for my in mullions:
                 link(f"NGMul_{int(side)}_{int(my)}", mullion_m, (side * (side_x + 0.01), my, win_z), static_list=static_objs)
     elif spec_id == "K1_GEN2":
         # Signature 10 beveled small "jendela pesawat" airplane windows
@@ -720,15 +859,20 @@ def build_carriage_glb(spec_id, out_dir):
 
     # Roof AC units with top vent grilles
     if not is_power:
-        ac_m = box_mesh("ACPodM", 1.84, 2.50, 0.28, mats["alu_frame"], 0.06)
-        ac_vent_m = box_mesh("ACVentM", 1.38, 1.90, 0.06, mats["louver_dark"], 0.01)
+        ac_length = 2.82 if is_gen3_newest else 2.24
+        ac_m = box_mesh("ACPodM", 1.84, ac_length, 0.28, mats["roof_equipment"], 0.06)
+        ac_filter = box_mesh("ACFilterM", 1.35, 0.44, 0.045, mats["louver_dark"], 0.009)
+        ac_slat = box_mesh("ACSlatM", 1.29, 0.032, 0.022, mats["roof_equipment"], 0.004)
         for ay in (-4.6, 4.6):
-            link(f"AC_{int(ay)}", ac_m, (0.0, ay, base_z + body_h + 0.46), static_list=static_objs)
-            link(f"ACV_{int(ay)}", ac_vent_m, (0.0, ay, base_z + body_h + 0.61), static_list=static_objs)
+            link("ACPod", ac_m, (0.0, ay, base_z + body_h + 0.47), static_list=static_objs)
+            for filter_offset in (-ac_length * 0.29, ac_length * 0.29):
+                link("ACFilter", ac_filter, (0.0, ay + filter_offset, base_z + body_h + 0.61), static_list=static_objs)
+                for slat_offset in (-0.14, -0.07, 0, 0.07, 0.14):
+                    link("ACSlat", ac_slat, (0.0, ay + filter_offset + slat_offset, base_z + body_h + 0.64), static_list=static_objs)
 
     join_static_meshes(static_objs, f"Carriage_{spec_id}")
     out_path = os.path.join(out_dir, f"{spec_id}.glb")
-    export_glb(out_path)
+    export_game_glb(out_path)
     return os.path.getsize(out_path) / 1024.0
 
 
@@ -754,14 +898,14 @@ def main():
     for spec_id, length_m in locos:
         kb = build_locomotive_glb(spec_id, length_m, out_dir)
         total_kb += kb
-        print(f"[BLENDER v2] Loco {spec_id}.glb -> {kb:.1f} KB")
+        print(f"[BLENDER] Loco {spec_id}.glb -> {kb:.1f} KB")
 
     for spec_id in carriages:
         kb = build_carriage_glb(spec_id, out_dir)
         total_kb += kb
-        print(f"[BLENDER v2] Carriage {spec_id}.glb -> {kb:.1f} KB")
+        print(f"[BLENDER] Carriage {spec_id}.glb -> {kb:.1f} KB")
 
-    print(f"[BLENDER v2] Exported {len(locos) + len(carriages)} detailed GLBs ({total_kb:.1f} KB total).")
+    print(f"[BLENDER] Exported {len(locos) + len(carriages)} detailed GLBs ({total_kb:.1f} KB total).")
 
 
 if __name__ == "__main__":
