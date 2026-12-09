@@ -108,6 +108,20 @@ import {
   isExpansionUnlocked,
 } from '../sim/researchTree';
 import {
+  deleteCloudSaveSlot,
+  downloadSaveSlotFromCloud,
+  formatFirebaseAuthError,
+  registerCloudWithEmail,
+  signInCloudWithEmail,
+  signInCloudWithGoogle,
+  signOutCloud,
+  subscribeCloudAuth,
+  syncAllLocalAndCloudSlots,
+  uploadSaveSlotToCloud,
+  type CloudSlotSummary,
+  type CloudUserProfile,
+} from '../sim/firebaseCloud';
+import {
   clearGameState,
   deleteSaveSlot,
   getActiveSaveSlotId,
@@ -191,6 +205,13 @@ interface GameStore {
   showMainMenu: boolean;
   activeSaveSlotId: SaveSlotId;
   saveSlots: Record<SaveSlotId, SaveSlotMeta | null>;
+  /** Firebase Cloud Auth & Multi-Device 4-Slot Cloud Save state */
+  cloudUser: CloudUserProfile | null;
+  cloudAuthReady: boolean;
+  cloudSlots: Partial<Record<SaveSlotId, CloudSlotSummary>>;
+  cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  cloudError: string | null;
+  lastCloudSyncMs: number | null;
   actionLoading: ActionLoadingState | null;
   toasts: ToastNotification[];
   activePanel: ActivePanel;
@@ -250,6 +271,15 @@ interface GameStore {
   startNewCompanyInSlot: (slotId: SaveSlotId, profile: CompanyProfile) => Promise<void>;
   startNewCompany: (profile: CompanyProfile) => void;
   resetGame: () => Promise<void>;
+  initCloudAuth: () => void;
+  loginWithGoogle: () => Promise<boolean>;
+  loginWithEmail: (email: string, password: string) => Promise<boolean>;
+  registerWithEmail: (email: string, password: string, displayName?: string) => Promise<boolean>;
+  logoutCloud: () => Promise<void>;
+  syncCloudNow: (silent?: boolean) => Promise<void>;
+  uploadSlotToCloud: (slotId: SaveSlotId) => Promise<void>;
+  downloadSlotFromCloud: (slotId: SaveSlotId) => Promise<void>;
+  clearCloudError: () => void;
   fulfillResearchComponent: (nodeId: string, componentId: string) => void;
   unlockResearchNode: (nodeId: string) => void;
   fundResearchGrant: () => void;
@@ -451,15 +481,32 @@ interface GameStore {
 }
 
 let lastAutoSaveMs = 0;
+let lastCloudAutoUploadMs = 0;
+let cloudAuthUnsubscribe: (() => void) | null = null;
 let toastSeq = 0;
 let actionLoadingTimer: ReturnType<typeof setTimeout> | null = null;
 const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function persistIfNeeded(state: GameState, force = false): void {
   const now = Date.now();
+  const slotId = getActiveSaveSlotId();
   if (force || now - lastAutoSaveMs >= 18_000) {
     lastAutoSaveMs = now;
-    void saveGameToSlot(getActiveSaveSlotId(), state, force);
+    void saveGameToSlot(slotId, state, force);
+  }
+  // Debounced background cloud upload when signed in (every 45s)
+  const cloudUid = useGameStore.getState().cloudUser?.uid;
+  if (cloudUid && state.initialized && now - lastCloudAutoUploadMs >= 45_000) {
+    lastCloudAutoUploadMs = now;
+    void uploadSaveSlotToCloud(cloudUid, slotId, { ...state, lastSavedRealMs: now })
+      .then((summary) => {
+        useGameStore.setState((s) => ({
+          cloudSlots: { ...s.cloudSlots, [slotId]: summary },
+          cloudSyncStatus: 'synced',
+          lastCloudSyncMs: Date.now(),
+        }));
+      })
+      .catch(() => undefined);
   }
 }
 
@@ -629,6 +676,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   showMainMenu: true,
   activeSaveSlotId: getActiveSaveSlotId(),
   saveSlots: { slot_1: null, slot_2: null, slot_3: null, slot_4: null },
+  cloudUser: null,
+  cloudAuthReady: false,
+  cloudSlots: {},
+  cloudSyncStatus: 'idle',
+  cloudError: null,
+  lastCloudSyncMs: null,
   actionLoading: null,
   toasts: [],
   activePanel: null,
@@ -676,7 +729,190 @@ export const useGameStore = create<GameStore>((set, get) => ({
       loading: false,
       showMainMenu: true,
     });
+    get().initCloudAuth();
   },
+
+  initCloudAuth: () => {
+    if (cloudAuthUnsubscribe) return;
+    cloudAuthUnsubscribe = subscribeCloudAuth((user) => {
+      const prevUid = get().cloudUser?.uid ?? null;
+      set({
+        cloudUser: user,
+        cloudAuthReady: true,
+        cloudError: null,
+        ...(user ? {} : { cloudSlots: {}, cloudSyncStatus: 'idle', lastCloudSyncMs: null }),
+      });
+      if (user && user.uid !== prevUid) {
+        void get().syncCloudNow(true);
+      }
+    });
+  },
+
+  loginWithGoogle: async () => {
+    set({ cloudError: null, cloudSyncStatus: 'syncing' });
+    try {
+      const user = await signInCloudWithGoogle();
+      set({ cloudUser: user, cloudAuthReady: true });
+      await get().syncCloudNow(false);
+      return true;
+    } catch (err) {
+      const msg = formatFirebaseAuthError(err);
+      set({ cloudError: msg, cloudSyncStatus: 'error' });
+      get().pushToast({ title: 'Login Google Gagal', message: msg, tone: 'warning' });
+      return false;
+    }
+  },
+
+  loginWithEmail: async (email, password) => {
+    set({ cloudError: null, cloudSyncStatus: 'syncing' });
+    try {
+      const user = await signInCloudWithEmail(email, password);
+      set({ cloudUser: user, cloudAuthReady: true });
+      await get().syncCloudNow(false);
+      return true;
+    } catch (err) {
+      const msg = formatFirebaseAuthError(err);
+      set({ cloudError: msg, cloudSyncStatus: 'error' });
+      get().pushToast({ title: 'Login Gagal', message: msg, tone: 'warning' });
+      return false;
+    }
+  },
+
+  registerWithEmail: async (email, password, displayName) => {
+    set({ cloudError: null, cloudSyncStatus: 'syncing' });
+    try {
+      const user = await registerCloudWithEmail(email, password, displayName);
+      set({ cloudUser: user, cloudAuthReady: true });
+      await get().syncCloudNow(false);
+      return true;
+    } catch (err) {
+      const msg = formatFirebaseAuthError(err);
+      set({ cloudError: msg, cloudSyncStatus: 'error' });
+      get().pushToast({ title: 'Pendaftaran Gagal', message: msg, tone: 'warning' });
+      return false;
+    }
+  },
+
+  logoutCloud: async () => {
+    await signOutCloud();
+    set({
+      cloudUser: null,
+      cloudSlots: {},
+      cloudSyncStatus: 'idle',
+      cloudError: null,
+      lastCloudSyncMs: null,
+    });
+    get().pushToast({
+      title: 'Keluar dari Akun Cloud',
+      message: 'Save lokal perangkat ini tetap tersimpan aman.',
+      tone: 'info',
+    });
+  },
+
+  syncCloudNow: async (silent = false) => {
+    const uid = get().cloudUser?.uid;
+    if (!uid) return;
+    set({ cloudSyncStatus: 'syncing', cloudError: null });
+    try {
+      const report = await syncAllLocalAndCloudSlots(uid);
+      const localSlots = await listAllSaveSlots();
+      lastCloudAutoUploadMs = Date.now();
+      set({
+        saveSlots: localSlots,
+        cloudSlots: report.cloudSlots,
+        cloudSyncStatus: 'synced',
+        lastCloudSyncMs: Date.now(),
+      });
+      if (!silent) {
+        const up = report.uploaded.length;
+        const dn = report.downloaded.length;
+        const msg =
+          up > 0 || dn > 0
+            ? `${dn} slot diunduh dari cloud · ${up} slot diunggah ke cloud.`
+            : 'Semua 4 slot penyimpanan sudah sinkron dengan akun Anda.';
+        get().pushToast({
+          title: 'Cloud Save Tersinkron',
+          message: msg,
+          tone: 'success',
+        });
+      }
+    } catch (err) {
+      const msg = formatFirebaseAuthError(err);
+      set({ cloudSyncStatus: 'error', cloudError: msg });
+      if (!silent) {
+        get().pushToast({ title: 'Sinkronisasi Cloud Gagal', message: msg, tone: 'warning' });
+      }
+    }
+  },
+
+  uploadSlotToCloud: async (slotId) => {
+    const uid = get().cloudUser?.uid;
+    if (!uid) return;
+    set({ cloudSyncStatus: 'syncing', cloudError: null });
+    try {
+      const state =
+        get().activeSaveSlotId === slotId && get().game
+          ? get().game!
+          : await loadGameFromSlot(slotId);
+      if (!state || !state.initialized) {
+        set({ cloudSyncStatus: 'idle' });
+        return;
+      }
+      const summary = await uploadSaveSlotToCloud(uid, slotId, state);
+      lastCloudAutoUploadMs = Date.now();
+      set((s) => ({
+        cloudSlots: { ...s.cloudSlots, [slotId]: summary },
+        cloudSyncStatus: 'synced',
+        lastCloudSyncMs: Date.now(),
+      }));
+      get().pushToast({
+        title: `Slot ${slotId.replace('slot_', '')} Diunggah ke Cloud`,
+        message: `${summary.meta.companyName} · Hari ${summary.meta.day} siap dimainkan di perangkat lain.`,
+        tone: 'success',
+      });
+    } catch (err) {
+      const msg = formatFirebaseAuthError(err);
+      set({ cloudSyncStatus: 'error', cloudError: msg });
+      get().pushToast({ title: 'Gagal Mengunggah Cloud', message: msg, tone: 'warning' });
+    }
+  },
+
+  downloadSlotFromCloud: async (slotId) => {
+    const uid = get().cloudUser?.uid;
+    if (!uid) return;
+    set({ cloudSyncStatus: 'syncing', cloudError: null });
+    try {
+      const pulled = await downloadSaveSlotFromCloud(uid, slotId);
+      if (!pulled) {
+        set({ cloudSyncStatus: 'idle' });
+        get().pushToast({
+          title: 'Slot Cloud Kosong',
+          message: `Belum ada data cloud pada Slot ${slotId.replace('slot_', '')}.`,
+          tone: 'info',
+        });
+        return;
+      }
+      await saveGameToSlot(slotId, pulled.state, true);
+      const localSlots = await listAllSaveSlots();
+      set((s) => ({
+        saveSlots: localSlots,
+        cloudSlots: { ...s.cloudSlots, [slotId]: pulled.summary },
+        cloudSyncStatus: 'synced',
+        lastCloudSyncMs: Date.now(),
+      }));
+      get().pushToast({
+        title: `Slot ${slotId.replace('slot_', '')} Diunduh dari Cloud`,
+        message: `${pulled.summary.meta.companyName} · Hari ${pulled.summary.meta.day} siap dimuat.`,
+        tone: 'success',
+      });
+    } catch (err) {
+      const msg = formatFirebaseAuthError(err);
+      set({ cloudSyncStatus: 'error', cloudError: msg });
+      get().pushToast({ title: 'Gagal Mengunduh Cloud', message: msg, tone: 'warning' });
+    }
+  },
+
+  clearCloudError: () => set({ cloudError: null }),
 
   refreshSaveSlots: async () => {
     const slots = await listAllSaveSlots();
@@ -739,21 +975,43 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeSaveSlotId: slotId,
       saveSlots: { ...s.saveSlots, [slotId]: meta },
     }));
+    const uid = get().cloudUser?.uid;
+    if (uid) {
+      void uploadSaveSlotToCloud(uid, slotId, { ...game, lastSavedRealMs: meta.savedAtMs }, meta)
+        .then((summary) => {
+          lastCloudAutoUploadMs = Date.now();
+          set((s) => ({
+            cloudSlots: { ...s.cloudSlots, [slotId]: summary },
+            cloudSyncStatus: 'synced',
+            lastCloudSyncMs: Date.now(),
+          }));
+        })
+        .catch(() => undefined);
+    }
     get().pushToast({
       title: `Tersimpan di Slot ${slotId.replace('slot_', '')}`,
-      message: `${meta.companyName} · Hari ${meta.day} (${meta.gameMode === 'sandbox' ? 'Sandbox' : 'Career'})`,
+      message: `${meta.companyName} · Hari ${meta.day}${uid ? ' · Cloud tersinkron' : ''}`,
       tone: 'success',
     });
   },
 
   deleteSlot: async (slotId) => {
     await deleteSaveSlot(slotId);
+    const uid = get().cloudUser?.uid;
+    if (uid) {
+      void deleteCloudSaveSlot(uid, slotId).catch(() => undefined);
+    }
     const slots = await listAllSaveSlots();
     const isDeletingCurrent = get().activeSaveSlotId === slotId;
-    set((s) => ({
-      saveSlots: slots,
-      game: isDeletingCurrent && s.showMainMenu ? null : s.game,
-    }));
+    set((s) => {
+      const nextCloud = { ...s.cloudSlots };
+      delete nextCloud[slotId];
+      return {
+        saveSlots: slots,
+        cloudSlots: nextCloud,
+        game: isDeletingCurrent && s.showMainMenu ? null : s.game,
+      };
+    });
     get().pushToast({
       title: `Slot ${slotId.replace('slot_', '')} Dihapus`,
       message: 'Slot penyimpanan kini kosong dan siap digunakan.',
@@ -762,10 +1020,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   returnToMainMenu: async () => {
-    const { game, activeSaveSlotId } = get();
+    const { game, activeSaveSlotId, cloudUser } = get();
     if (game && game.initialized) {
       const meta = await saveGameToSlot(activeSaveSlotId, game, true);
       set((s) => ({ saveSlots: { ...s.saveSlots, [activeSaveSlotId]: meta } }));
+      if (cloudUser?.uid) {
+        void uploadSaveSlotToCloud(
+          cloudUser.uid,
+          activeSaveSlotId,
+          { ...game, lastSavedRealMs: meta.savedAtMs },
+          meta
+        )
+          .then((summary) => {
+            lastCloudAutoUploadMs = Date.now();
+            set((s) => ({
+              cloudSlots: { ...s.cloudSlots, [activeSaveSlotId]: summary },
+              cloudSyncStatus: 'synced',
+              lastCloudSyncMs: Date.now(),
+            }));
+          })
+          .catch(() => undefined);
+      }
     }
     const slots = await listAllSaveSlots();
     sfx.click();
@@ -784,6 +1059,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
     setActiveSaveSlotId(slotId);
     const fresh = createNewGame(profile, Date.now());
     const meta = await saveGameToSlot(slotId, fresh, true);
+    const uid = get().cloudUser?.uid;
+    if (uid) {
+      void uploadSaveSlotToCloud(uid, slotId, fresh, meta)
+        .then((summary) => {
+          lastCloudAutoUploadMs = Date.now();
+          set((s) => ({
+            cloudSlots: { ...s.cloudSlots, [slotId]: summary },
+            cloudSyncStatus: 'synced',
+            lastCloudSyncMs: Date.now(),
+          }));
+        })
+        .catch(() => undefined);
+    }
     sfx.click();
     const isSandbox = profile.gameMode === 'sandbox';
     set((s) => ({

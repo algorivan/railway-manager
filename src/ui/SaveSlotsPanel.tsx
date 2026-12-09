@@ -1,8 +1,20 @@
 import { useEffect, useState } from 'react';
-import { FolderOpen, HardDrive, Home, Play, Save, Trash2, X } from 'lucide-react';
+import {
+  Cloud,
+  CloudDownload,
+  CloudUpload,
+  FolderOpen,
+  HardDrive,
+  Home,
+  Play,
+  Save,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { SaveSlotId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { CloudAccountCard } from './CloudAccountCard';
 import { formatRupiahCompact } from './format';
 
 function formatDateTime(ts: number): string {
@@ -28,6 +40,11 @@ export function SaveSlotsPanel() {
   const loadSaveSlot = useGameStore((s) => s.loadSaveSlot);
   const deleteSlot = useGameStore((s) => s.deleteSlot);
   const returnToMainMenu = useGameStore((s) => s.returnToMainMenu);
+  const cloudUser = useGameStore((s) => s.cloudUser);
+  const cloudSlots = useGameStore((s) => s.cloudSlots);
+  const cloudSyncStatus = useGameStore((s) => s.cloudSyncStatus);
+  const uploadSlotToCloud = useGameStore((s) => s.uploadSlotToCloud);
+  const downloadSlotFromCloud = useGameStore((s) => s.downloadSlotFromCloud);
 
   const [confirmDelete, setConfirmDelete] = useState<SaveSlotId | null>(null);
 
@@ -51,6 +68,8 @@ export function SaveSlotsPanel() {
         </div>
 
         <div className="panel-body">
+          <CloudAccountCard compact />
+
           <div className="game-card highlight" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
               <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--cobalt)' }}>
@@ -73,7 +92,9 @@ export function SaveSlotsPanel() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {SAVE_SLOT_IDS.map((sid, idx) => {
               const meta = saveSlots[sid];
+              const cloudMeta = cloudSlots[sid];
               const isActive = sid === activeSaveSlotId;
+              const cloudBusy = cloudSyncStatus === 'syncing';
               return (
                 <div
                   key={sid}
@@ -121,6 +142,11 @@ export function SaveSlotsPanel() {
                               {meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'}
                             </span>
                           )}
+                          {cloudUser && cloudMeta && (
+                            <span className="cloud-slot-badge mono">
+                              <Cloud size={9} /> Cloud H{cloudMeta.meta.day}
+                            </span>
+                          )}
                         </div>
                         {meta ? (
                           <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
@@ -143,6 +169,30 @@ export function SaveSlotsPanel() {
                       >
                         <Save size={12} /> Simpan
                       </button>
+                      {cloudUser && meta && (
+                        <button
+                          type="button"
+                          className="game-btn"
+                          style={{ padding: '6px 9px', fontSize: 10.5 }}
+                          disabled={cloudBusy}
+                          title="Unggah slot lokal ini ke Cloud"
+                          onClick={() => void uploadSlotToCloud(sid)}
+                        >
+                          <CloudUpload size={12} /> Unggah
+                        </button>
+                      )}
+                      {cloudUser && cloudMeta && (
+                        <button
+                          type="button"
+                          className="game-btn"
+                          style={{ padding: '6px 9px', fontSize: 10.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                          disabled={cloudBusy}
+                          title="Unduh versi Cloud ke perangkat ini"
+                          onClick={() => void downloadSlotFromCloud(sid)}
+                        >
+                          <CloudDownload size={12} /> Unduh
+                        </button>
+                      )}
                       {meta && (
                         <>
                           <button

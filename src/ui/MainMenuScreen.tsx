@@ -18,6 +18,7 @@ import { CAREER_EXPANSIONS } from '../sim/researchTree';
 import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { GameMode, SaveSlotId, StartingHub, TempoMode } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { CloudAccountCard } from './CloudAccountCard';
 import { formatRupiahCompact } from './format';
 
 const EMBLEM_COLORS = ['#ec7d00', '#005a9c', '#2ea44f', '#c81e2b', '#004376', '#6d28d9'];
@@ -162,6 +163,9 @@ export function MainMenuScreen() {
                   </button>
                 )}
               </div>
+
+              {/* Cloud Save Account & Multi-Device Sync */}
+              <CloudAccountCard />
 
               {/* Primary Mode Selector Cards */}
               <div className="main-menu-mode-grid">
@@ -308,6 +312,8 @@ export function MainMenuScreen() {
                   4 Slot Penyimpanan (Career &amp; Sandbox)
                 </div>
               </div>
+
+              <CloudAccountCard compact />
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {SAVE_SLOT_IDS.map((sid, idx) => {

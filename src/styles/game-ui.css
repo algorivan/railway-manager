@@ -12051,3 +12051,204 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   padding-top: 5px;
   border-top: 1px dashed var(--rule-soft);
 }
+
+/* ============================================================================
+   FIREBASE CLOUD ACCOUNT & MULTI-DEVICE SAVE SYNC CARD
+   ============================================================================ */
+.cloud-account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #f3f8ff 0%, #ffffff 100%);
+  border: 1.5px solid rgba(0, 90, 156, 0.22);
+}
+
+.cloud-account-card.is-signed-in {
+  background: linear-gradient(135deg, #eefaf2 0%, #ffffff 100%);
+  border-color: rgba(46, 164, 79, 0.34);
+}
+
+.cloud-account-card.is-compact {
+  padding: 8px 10px;
+}
+
+.cloud-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloud-account-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 190px;
+}
+
+.cloud-avatar-sq {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--cobalt);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.cloud-avatar-sq.is-guest {
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  border: 1px solid rgba(0, 90, 156, 0.26);
+}
+
+.cloud-avatar-sq img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cloud-account-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cloud-account-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cloud-account-name-row strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.cloud-account-email {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cloud-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.cloud-sync-pill.is-idle {
+  background: var(--surface-alt);
+  color: var(--muted);
+}
+
+.cloud-sync-pill.is-syncing {
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+}
+
+.cloud-sync-pill.is-synced {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.cloud-sync-pill.is-error {
+  background: var(--vermilion-soft);
+  color: var(--vermilion);
+}
+
+.cloud-account-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.cloud-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--rule-soft);
+}
+
+.cloud-auth-mode-tabs {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.cloud-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--rule-soft);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cloud-mode-tab.active {
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  font-weight: 800;
+}
+
+.cloud-auth-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+.cloud-auth-submit-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.cloud-error-banner {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--vermilion-soft);
+  border: 1px solid rgba(200, 30, 43, 0.25);
+  color: var(--vermilion);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.cloud-slot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  font-size: 8.5px;
+  font-weight: 800;
+}
