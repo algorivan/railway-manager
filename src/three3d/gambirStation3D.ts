@@ -131,19 +131,19 @@ export function buildGambirStation3D(
     metalness: 0.05,
   });
   const creamFacadeMat = registry.getStdMaterial('gmr:cream', {
-    color: '#f5efe2',
+    color: '#ece6cc', // Authentic Gambir warm cream elevated viaduct fascia
     roughness: 0.78,
     metalness: 0.04,
   });
   const gambirGreenMat = registry.getStdMaterial('gmr:green-trim', {
-    color: '#1b6b4f', // Iconic Jakarta Gambir green roof/column accent
+    color: '#84a832', // Iconic Jakarta Gambir sunlit lime-green structural piers & trim
     roughness: 0.56,
-    metalness: 0.14,
+    metalness: 0.1,
   });
   const terracottaMat = registry.getStdMaterial('gmr:terracotta', {
-    color: '#a34828',
-    roughness: 0.72,
-    metalness: 0.1,
+    color: '#c45b37', // Authentic Gambir 3-tiered terracotta Joglo clay roof tiles
+    roughness: 0.74,
+    metalness: 0.06,
   });
   const steelArchMat = registry.getStdMaterial('gmr:steel-arch', {
     color: '#334155',

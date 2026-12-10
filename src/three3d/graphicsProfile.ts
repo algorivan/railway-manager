@@ -15,6 +15,12 @@ export interface ResolvedGraphicsProfile {
   anisotropy: 4 | 8 | 16;
   shadowMapSize: 512 | 1024 | 2048;
   shadowRadius: number;
+  /** Shadow-map refresh cadence in frames (2 = 30 Hz shadow updates on low/mobile tier) */
+  shadowUpdateIntervalFrames: 1 | 2;
+  /** Skip wheel rotation transforms beyond this distance from camera (meters) */
+  wheelLodDistanceM: number;
+  /** Fixed pre-allocated diesel exhaust mesh pool capacity (0 = disabled) */
+  maxExhaustPuffs: number;
   cameraFar: number;
   fogNear: number;
   fogFar: number;
@@ -51,6 +57,9 @@ export function resolveGraphicsProfile(
       anisotropy: 16,
       shadowMapSize: 2048,
       shadowRadius: 3.0,
+      shadowUpdateIntervalFrames: 1,
+      wheelLodDistanceM: 240,
+      maxExhaustPuffs: 26,
       cameraFar: 1350,
       fogNear: 210,
       fogFar: 760,
@@ -69,6 +78,9 @@ export function resolveGraphicsProfile(
       anisotropy: 8,
       shadowMapSize: 1024,
       shadowRadius: 2.4,
+      shadowUpdateIntervalFrames: 1,
+      wheelLodDistanceM: 180,
+      maxExhaustPuffs: 16,
       cameraFar: 1050,
       fogNear: 170,
       fogFar: 620,
@@ -86,6 +98,9 @@ export function resolveGraphicsProfile(
     anisotropy: 4,
     shadowMapSize: 512,
     shadowRadius: 1.6,
+    shadowUpdateIntervalFrames: 2,
+    wheelLodDistanceM: 115,
+    maxExhaustPuffs: 0,
     cameraFar: 820,
     fogNear: 135,
     fogFar: 480,

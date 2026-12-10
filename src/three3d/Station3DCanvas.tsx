@@ -202,6 +202,8 @@ export default function Station3DCanvas({
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.autoUpdate = profile.shadowUpdateIntervalFrames <= 1;
+        renderer.shadowMap.needsUpdate = true;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.06;
         const effectiveAnisotropy = Math.min(
@@ -281,7 +283,7 @@ export default function Station3DCanvas({
         controls.dampingFactor = 0.08;
         controls.maxPolarAngle = Math.PI * 0.475;
         controls.minPolarAngle = 0.14;
-        controls.minDistance = 12;
+        controls.minDistance = 7.5;
         controls.maxDistance = 195;
         controls.panSpeed = 0.85;
 
@@ -366,15 +368,16 @@ export default function Station3DCanvas({
         trainsGroup.name = 'live-trains';
         scene.add(trainsGroup);
 
-        // Lightweight pooled diesel exhaust puffs (Desktop High / Ultra only)
+        // Fixed pre-allocated diesel exhaust mesh pool (zero per-frame allocations / GC spikes!)
         interface ExhaustPuff {
           mesh: THREE.Mesh;
+          active: boolean;
           age: number;
           life: number;
           vy: number;
           vz: number;
         }
-        const exhaustPuffs: ExhaustPuff[] = [];
+        const exhaustPool: ExhaustPuff[] = [];
         const exhaustGeo = registry.getGeometry(
           'rs:exhaust-puff',
           () => new THREE.DodecahedronGeometry(0.42, 0)
@@ -386,7 +389,25 @@ export default function Station3DCanvas({
           roughness: 1,
           depthWrite: false,
         });
+        if (profile.enableDieselExhaust && profile.maxExhaustPuffs > 0) {
+          for (let i = 0; i < profile.maxExhaustPuffs; i++) {
+            const puffMesh = new THREE.Mesh(exhaustGeo, exhaustMat);
+            puffMesh.visible = false;
+            puffMesh.castShadow = false;
+            puffMesh.receiveShadow = false;
+            trainsGroup.add(puffMesh);
+            exhaustPool.push({
+              mesh: puffMesh,
+              active: false,
+              age: 0,
+              life: 1.45,
+              vy: 2.4,
+              vz: 0,
+            });
+          }
+        }
         let exhaustEmitAccum = 0;
+        let frameCount = 0;
 
         // Desktop Native WASD / Arrow / Q / E keyboard camera movement
         const heldKeys = new Set<string>();
@@ -557,6 +578,7 @@ export default function Station3DCanvas({
             if (!visual || visual.consistSig !== consistSig) {
               if (visual) {
                 trainsGroup.remove(visual.handle.group);
+                visual.handle.dispose();
               }
               const handle = buildTrainConsist3D(
                 {
@@ -603,40 +625,42 @@ export default function Station3DCanvas({
             visual.handle.group.rotation.y = visual.directionSign === 1 ? 0 : Math.PI;
 
             const deltaZ = (visual.currentZ - prevZ) * visual.directionSign;
-            visual.handle.updateWheels(deltaZ);
+            const distSq = camera.position.distanceToSquared(visual.handle.group.position);
+            if (distSq <= profile.wheelLodDistanceM * profile.wheelLodDistanceM) {
+              visual.handle.updateWheels(deltaZ);
+            }
             visual.handle.updateRunningText(dtSec);
             visual.handle.setNightFactor(sky.nightFactor, profile.enableHeadlightBeams);
           }
 
-          // Diesel exhaust particles on Desktop High/Ultra
-          if (profile.enableDieselExhaust) {
+          // Zero-allocation pooled diesel exhaust puffs (Desktop High/Ultra)
+          if (profile.enableDieselExhaust && exhaustPool.length > 0) {
             exhaustEmitAccum += dtSec;
-            if (exhaustEmitAccum >= 0.24 && exhaustPuffs.length < 28) {
+            if (exhaustEmitAccum >= 0.24) {
               exhaustEmitAccum = 0;
               for (const vis of activeVisuals.values()) {
-                if (exhaustPuffs.length >= 28) break;
+                const slotPuff = exhaustPool.find((p) => !p.active);
+                if (!slotPuff) break;
                 tmpWorldExhaust
                   .copy(vis.handle.exhaustAnchorLocal)
                   .applyMatrix4(vis.handle.group.matrixWorld);
-                const puffMesh = new THREE.Mesh(exhaustGeo, exhaustMat);
-                puffMesh.position.copy(tmpWorldExhaust);
-                puffMesh.scale.setScalar(0.55);
-                trainsGroup.add(puffMesh);
-                exhaustPuffs.push({
-                  mesh: puffMesh,
-                  age: 0,
-                  life: 1.45,
-                  vy: 2.4,
-                  vz: -vis.directionSign * 2.2,
-                });
+                slotPuff.mesh.position.copy(tmpWorldExhaust);
+                slotPuff.mesh.scale.setScalar(0.55);
+                slotPuff.mesh.visible = true;
+                slotPuff.active = true;
+                slotPuff.age = 0;
+                slotPuff.life = 1.45;
+                slotPuff.vy = 2.4;
+                slotPuff.vz = -vis.directionSign * 2.2;
               }
             }
-            for (let i = exhaustPuffs.length - 1; i >= 0; i--) {
-              const p = exhaustPuffs[i];
+            for (let i = 0; i < exhaustPool.length; i++) {
+              const p = exhaustPool[i];
+              if (!p.active) continue;
               p.age += dtSec;
               if (p.age >= p.life) {
-                trainsGroup.remove(p.mesh);
-                exhaustPuffs.splice(i, 1);
+                p.active = false;
+                p.mesh.visible = false;
                 continue;
               }
               const t = p.age / p.life;
@@ -672,10 +696,11 @@ export default function Station3DCanvas({
             }
           }
 
-          // Remove trains that left the visible corridor
+          // Remove trains that left the visible corridor & dispose dynamic per-consist materials
           for (const [id, vis] of activeVisuals.entries()) {
             if (!seenIds.has(id)) {
               trainsGroup.remove(vis.handle.group);
+              vis.handle.dispose();
               activeVisuals.delete(id);
             }
           }
@@ -717,6 +742,13 @@ export default function Station3DCanvas({
           }
 
           controls.update();
+          frameCount++;
+          if (
+            profile.shadowUpdateIntervalFrames > 1 &&
+            frameCount % profile.shadowUpdateIntervalFrames === 0
+          ) {
+            renderer.shadowMap.needsUpdate = true;
+          }
           renderer.render(scene, camera);
 
           // Throttle React HUD & 3D PIDS departure board refreshes to ~4 Hz
@@ -735,6 +767,10 @@ export default function Station3DCanvas({
           window.removeEventListener('blur', onWindowBlur);
           renderer?.domElement.removeEventListener('webglcontextlost', onContextLost);
           renderer?.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+          for (const vis of activeVisuals.values()) {
+            vis.handle.dispose();
+          }
+          activeVisuals.clear();
           envRenderTarget.dispose();
           skyDomeMat.dispose();
         };

@@ -101,6 +101,8 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       expect(consist.headlightBeamMaterials[0].opacity).toBeGreaterThan(0.1);
       consist.setNightFactor(0.9, false);
       expect(consist.headlightBeamMaterials[0].opacity).toBe(0);
+      expect(typeof consist.dispose).toBe('function');
+      consist.dispose();
     }
 
     registry.dispose();
@@ -248,6 +250,9 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(mobile.pixelRatio).toBe(1.5);
     expect(mobile.anisotropy).toBe(4);
     expect(mobile.enableHeadlightBeams).toBe(false);
+    expect(mobile.shadowUpdateIntervalFrames).toBe(2);
+    expect(mobile.wheelLodDistanceM).toBeLessThan(150);
+    expect(mobile.maxExhaustPuffs).toBe(0);
 
     const desktopWeb = resolveGraphicsProfile('auto', {
       isMobileViewport: false,
@@ -259,6 +264,8 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(desktopWeb.antialias).toBe(true);
     expect(desktopWeb.anisotropy).toBe(8);
     expect(desktopWeb.enableHeadlightBeams).toBe(true);
+    expect(desktopWeb.shadowUpdateIntervalFrames).toBe(1);
+    expect(desktopWeb.maxExhaustPuffs).toBeGreaterThan(0);
 
     const desktopNative = resolveGraphicsProfile('auto', {
       isMobileViewport: false,
@@ -270,6 +277,7 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(desktopNative.anisotropy).toBe(16);
     expect(desktopNative.enableDieselExhaust).toBe(true);
     expect(desktopNative.maxTrees).toBeGreaterThan(mobile.maxTrees);
+    expect(desktopNative.maxExhaustPuffs).toBeGreaterThan(desktopWeb.maxExhaustPuffs);
 
     // Tropical 3-point lighting & exposure transitions cleanly from noon to night
     const noonLight = computeTropicalSkyLighting(12 * 3600);
@@ -311,6 +319,29 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       const buf = readFileSync(p);
       expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
       expect(buf.byteLength).toBeLessThan(512 * 1024);
+    }
+
+    // Verify all 14 Blender-rendered uncropped 2D side-elevation PNG sprites exist for UI parity
+    const spriteRoot = resolve(process.cwd(), 'public/assets/trains');
+    const expectedSprites = [
+      'loco-cc201-side.png',
+      'loco-cc203-side.png',
+      'loco-cc206-side.png',
+      'loco-bb304-side.png',
+      'coach-k3-std-side.png',
+      'coach-k3-prem-side.png',
+      'coach-k3-newgen-side.png',
+      'coach-k1-gen1-side.png',
+      'coach-k1-gen2-side.png',
+      'coach-k1-exec-side.png',
+      'coach-k1-luxury-side.png',
+      'coach-m1-dining-side.png',
+      'coach-mp-hybrid-side.png',
+      'coach-p-power-side.png',
+    ];
+    for (const file of expectedSprites) {
+      const sp = resolve(spriteRoot, file);
+      expect(existsSync(sp), `Missing 2D side sprite: ${file}`).toBe(true);
     }
   });
 });

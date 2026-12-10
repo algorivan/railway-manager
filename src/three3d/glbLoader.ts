@@ -17,19 +17,36 @@ function loadTemplate(relativeModelPath: string): Promise<THREE.Group | null> {
   const pending = inFlightLoads.get(relativeModelPath);
   if (pending) return pending;
 
+  const isRollingStock = relativeModelPath.includes('rolling_stock');
   const url = assetUrl(relativeModelPath);
   const promise = gltfLoader
     .loadAsync(url)
     .then((gltf) => {
       gltf.scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
-          obj.castShadow = true;
+          const n = obj.name || '';
+          if (isRollingStock) {
+            // Only locomotive/coach bodies cast shadows; spinning wheelsets skip shadow pass (~50% cheaper!)
+            obj.castShadow = !n.startsWith('WheelSet_');
+          } else {
+            // Skip shadow-map casting on flat ground/track/glass meshes to save GPU vertex passes on mobile
+            const skipShadowCast =
+              n.includes('Sleepers') ||
+              n.includes('Clips') ||
+              n.includes('Rail') ||
+              n.includes('Ballast') ||
+              n.includes('Tactile') ||
+              n.includes('Skylight') ||
+              n.includes('Glass');
+            obj.castShadow = !skipShadowCast;
+          }
           obj.receiveShadow = true;
         }
       });
       bakeSceneSurfaceGradientsAndLighting(gltf.scene, {
-        isRollingStock: relativeModelPath.includes('rolling_stock'),
+        isRollingStock,
       });
+      gltf.scene.userData.__surfaceGradientsBaked = true;
       templateCache.set(relativeModelPath, gltf.scene);
       return gltf.scene;
     })

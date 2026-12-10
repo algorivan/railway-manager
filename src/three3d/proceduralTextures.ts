@@ -439,8 +439,8 @@ export function drawPidsBoardCanvas(
 }
 
 /**
- * Generates high-detail KAI exterior side livery CanvasTexture for locomotives & carriages
- * including authentic stripes, brushed stainless grain, and serial number plates.
+ * Generates reference-accurate Indonesian railway exterior side livery CanvasTexture
+ * for procedural fallback coaches (ZERO "KAI" trademarked text!).
  */
 export function createCoachSideLiveryTexture(
   registry: AssetRegistry3D,
@@ -456,89 +456,124 @@ export function createCoachSideLiveryTexture(
 ): THREE.CanvasTexture | null {
   const key = `tex:coach:${params.specId}:${params.livery}`;
   return registry.getSignTexture(key, 512, 128, (ctx, w, h) => {
-    // Base metallic or painted body
+    const isNewGenExec = params.specId === 'K1_EXEC';
+    const isNewGenEcon = params.specId === 'K3_NEWGEN';
+    const isGen2SS = params.specId === 'K1_GEN2' || params.specId === 'K3_PREM';
+    const isK3Std = params.specId === 'K3_STD';
+
+    // Base metallic or painted body matched to exact generation references
     if (params.isLuxury) {
       const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, '#1e293b');
-      g.addColorStop(0.5, '#334155');
-      g.addColorStop(1, '#0f172a');
+      g.addColorStop(0, '#cfd6df');
+      g.addColorStop(0.5, '#bfc7d1');
+      g.addColorStop(1, '#9ca6b3');
       ctx.fillStyle = g;
-    } else if (params.isStainless || params.livery === 'stainless') {
+    } else if (isGen2SS) {
       const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, '#e2e8f0');
-      g.addColorStop(0.45, '#cbd5e1');
-      g.addColorStop(0.75, '#dce3eb');
-      g.addColorStop(1, '#94a3b8');
+      g.addColorStop(0, '#808790');
+      g.addColorStop(0.5, '#6d737c');
+      g.addColorStop(1, '#585e67');
       ctx.fillStyle = g;
-    } else if (params.livery === 'vintage') {
-      ctx.fillStyle = '#f5eedc';
+    } else if (isNewGenExec || isNewGenEcon || params.isStainless || params.livery === 'stainless') {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#d9dfe6');
+      g.addColorStop(0.45, '#c6cdd6');
+      g.addColorStop(0.75, '#d1d8e0');
+      g.addColorStop(1, '#a9b3be');
+      ctx.fillStyle = g;
+    } else if (isK3Std || params.livery === 'vintage') {
+      ctx.fillStyle = '#f2efe6';
     } else if (params.isPower) {
-      ctx.fillStyle = '#cbd5e1';
+      ctx.fillStyle = '#e5e9ef';
     } else {
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = '#f5f2ea';
     }
     ctx.fillRect(0, 0, w, h);
 
     // Subtle brushed stainless horizontal fluting lines
-    if (params.isStainless || params.livery === 'stainless') {
-      ctx.fillStyle = 'rgba(71, 85, 105, 0.14)';
-      for (let y = 78; y < h - 8; y += 6) {
-        ctx.fillRect(0, y, w, 2);
+    if (isGen2SS || isNewGenExec || isNewGenEcon || params.isLuxury || params.isStainless || params.livery === 'stainless') {
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.12)';
+      for (let y = 84; y < h - 6; y += 6) {
+        ctx.fillRect(0, y, w, 1.5);
       }
     }
 
-    // Authentic KAI swooshes & livery bands
-    if (params.isLuxury) {
-      ctx.fillStyle = '#d4a13c';
-      ctx.fillRect(0, 82, w, 12);
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(0, 96, w, 4);
+    // Reference-matched livery bands & doors
+    if (isNewGenExec || isNewGenEcon) {
+      const accent = isNewGenExec ? '#4a86d8' : '#9b1c63';
+      const doorDark = isNewGenExec ? '#2d66b8' : '#731148';
+      ctx.fillStyle = accent;
+      ctx.fillRect(42, 22, w - 84, 8);
+      ctx.fillRect(42, 74, w - 84, 12);
+      ctx.fillStyle = doorDark;
+      ctx.fillRect(10, 12, 28, h - 22);
+      ctx.fillRect(w - 38, 12, 28, h - 22);
+    } else if (isGen2SS) {
+      // Sweeping twin silver + orange wave ribbons
+      ctx.strokeStyle = '#b4bcc6';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(40, 96);
+      ctx.bezierCurveTo(180, 74, 340, 108, w - 30, 78);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f37021';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(44, 106);
+      ctx.bezierCurveTo(210, 114, 340, 82, w - 26, 88);
+      ctx.stroke();
+    } else if (params.isLuxury) {
+      ctx.strokeStyle = '#c8a23c';
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(42, 98);
+      ctx.bezierCurveTo(170, 78, 320, 110, w - 42, 86);
+      ctx.stroke();
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(120, 94);
+      ctx.bezierCurveTo(240, 108, 350, 78, w - 50, 90);
+      ctx.stroke();
+    } else if (isK3Std || params.isPower) {
+      ctx.fillStyle = '#e86420';
+      ctx.fillRect(52, 92, w - 104, 12);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(36, 92, 16, 12);
+      ctx.fillRect(w - 52, 92, 16, 12);
+      // Bright orange end boarding door(s)
+      ctx.fillStyle = '#e86420';
+      ctx.fillRect(10, 14, 24, h - 24);
+      if (isK3Std) ctx.fillRect(w - 34, 14, 24, h - 24);
     } else if (params.isDining) {
       ctx.fillStyle = '#ec7d00';
-      ctx.fillRect(0, 80, w, 18);
-      ctx.fillStyle = '#005a9c';
-      ctx.fillRect(0, 100, w, 10);
+      ctx.fillRect(42, 84, w - 84, 15);
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(42, 78, w - 84, 4);
     } else if (params.livery === 'vintage') {
       ctx.fillStyle = '#1e3a8a';
-      ctx.fillRect(0, 80, w, 16);
+      ctx.fillRect(42, 82, w - 84, 14);
       ctx.fillStyle = '#dc2626';
-      ctx.fillRect(0, 98, w, 10);
+      ctx.fillRect(42, 98, w - 84, 10);
     } else {
-      // Modern KAI Ocean Blue + Orange dynamic band
       ctx.fillStyle = '#005a9c';
-      ctx.fillRect(0, 82, w, 16);
+      ctx.fillRect(42, 82, w - 84, 15);
       ctx.fillStyle = '#ec7d00';
-      ctx.fillRect(0, 100, w, 9);
-      // Angled KAI swoosh accent near vestibule ends
-      ctx.fillStyle = '#ec7d00';
-      ctx.beginPath();
-      ctx.moveTo(26, 82);
-      ctx.lineTo(54, 82);
-      ctx.lineTo(42, 109);
-      ctx.lineTo(14, 109);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(w - 54, 82);
-      ctx.lineTo(w - 26, 82);
-      ctx.lineTo(w - 14, 109);
-      ctx.lineTo(w - 42, 109);
-      ctx.closePath();
-      ctx.fill();
+      ctx.fillRect(42, 99, w - 84, 9);
     }
 
-    // Crisp KAI serial number stencil (e.g. "K1 0 24 01" / "K3 0 18 04")
-    ctx.fillStyle = params.isLuxury ? '#fde68a' : '#0f172a';
-    ctx.font = '800 13px "JetBrains Mono", monospace';
+    // Crisp technical serial number stencil (NO KAI brand text!)
+    ctx.fillStyle = isGen2SS ? '#f8fafc' : '#0f172a';
+    ctx.font = '800 12px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(`${params.code} · 0 24 01`, 64, 118);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = params.isLuxury ? '#e5be67' : '#005a9c';
-    ctx.font = '900 13px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('KAI NUSANTARA', w - 64, 118);
+    ctx.fillStyle = isGen2SS ? '#e2e8f0' : isNewGenEcon ? '#9b1c63' : '#334155';
+    ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('SEPUR NUSANTARA', w - 64, 118);
 
     // Subtle panel seam lines
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';

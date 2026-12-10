@@ -15,20 +15,27 @@ interface RealTrainUnitSvgProps {
 }
 
 const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
-  CC201: { label: 'CC201', bg: '#0284c7' },
-  CC203: { label: 'CC203', bg: '#0ea5e9' },
-  CC206: { label: 'CC206', bg: '#f97316' },
+  CC201: { label: 'CC201', bg: '#b91c1c' },
+  CC203: { label: 'CC203', bg: '#0284c7' },
+  CC206: { label: 'CC206', bg: '#ea580c' },
   BB304: { label: 'BB304', bg: '#0d9488' },
-  K3_STD: { label: 'K3 106', bg: '#005a9c' },
-  K3_PREM: { label: 'K3 80', bg: '#0284c7' },
-  K3_NEWGEN: { label: 'K3 NG', bg: '#ea580c' },
+  K3_STD: { label: 'K3 106', bg: '#ea580c' },
+  K3_PREM: { label: 'K3 80', bg: '#475569' },
+  K3_NEWGEN: { label: 'K3 NG', bg: '#9b1c63' },
   K1_GEN1: { label: 'K1 G1', bg: '#1d4ed8' },
-  K1_GEN2: { label: 'K1 G2', bg: '#0369a1' },
-  K1_EXEC: { label: 'K1 G3', bg: '#1e3a8a' },
-  K1_LUXURY: { label: 'LUX 22', bg: '#92400e' },
-  M1_DINING: { label: 'M1', bg: '#b91c1c' },
+  K1_GEN2: { label: 'K1 G2', bg: '#334155' },
+  K1_EXEC: { label: 'K1 NG', bg: '#2563eb' },
+  K1_LUXURY: { label: 'LUX 22', bg: '#b45309' },
+  M1_DINING: { label: 'M1', bg: '#c2410c' },
   MP_DINING_POWER: { label: 'MP1', bg: '#d97706' },
   P_POWER: { label: 'PWR', bg: '#334155' },
+};
+
+const LOCO_SPRITE_MAP: Record<string, string> = {
+  CC201: '/assets/trains/loco-cc201-side.png',
+  CC203: '/assets/trains/loco-cc203-side.png',
+  CC206: '/assets/trains/loco-cc206-side.png',
+  BB304: '/assets/trains/loco-bb304-side.png',
 };
 
 const COACH_SPRITE_MAP: Record<string, string> = {
@@ -59,28 +66,22 @@ export function RealTrainUnitSvg({
 }: RealTrainUnitSvgProps) {
   const rawSrc =
     kind === 'loco'
-      ? specId === 'CC206'
-        ? '/assets/trains/loco-cc206-side.png'
-        : '/assets/trains/loco-cc201-side.png'
-      : COACH_SPRITE_MAP[specId] ?? '/assets/trains/coach-modern-side.png';
+      ? LOCO_SPRITE_MAP[specId] ?? '/assets/trains/loco-cc201-side.png'
+      : COACH_SPRITE_MAP[specId] ?? '/assets/trains/coach-k1-exec-side.png';
   const src = assetUrl(rawSrc);
 
   const badge = BADGE_LABELS[specId] ?? { label: specId, bg: '#334155' };
 
-  // Livery metallic finish grading while preserving each coach's bespoke studio livery
+  // Livery metallic finish grading while preserving each unit's authentic Blender PBR studio sprite
   let filter = compact
     ? 'drop-shadow(0 2px 3px rgba(15,23,42,0.32))'
     : 'drop-shadow(0 3px 5px rgba(15,23,42,0.52))';
   if (livery === 'vintage') {
     filter += ' sepia(0.24) saturate(1.12) contrast(1.03)';
   } else if (livery === 'stainless') {
-    filter += ' saturate(0.86) brightness(1.06) contrast(1.1)';
+    filter += ' saturate(0.92) brightness(1.04) contrast(1.08)';
   } else {
-    filter += ' contrast(1.03) saturate(1.04)';
-  }
-
-  if (kind === 'loco' && specId === 'CC203') {
-    filter += ' brightness(1.06) contrast(1.05)';
+    filter += ' contrast(1.02) saturate(1.03)';
   }
 
   const imgHeight = compact ? (kind === 'loco' ? 36 : 34) : kind === 'loco' ? 40 : 36;

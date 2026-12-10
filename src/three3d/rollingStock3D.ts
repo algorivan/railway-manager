@@ -102,6 +102,8 @@ export interface TrainConsist3DHandle {
   updateWheels: (distanceDeltaM: number) => void;
   updateRunningText: (dtSec: number) => void;
   setNightFactor: (nightFactor: number, enableBeams?: boolean) => void;
+  /** Disposes per-consist cloned dynamic materials (glass glow, headlight beam, livery tints) */
+  dispose: () => void;
 }
 
 const RAIL_TOP_Y = 0.31;
@@ -187,10 +189,10 @@ function addCouplersAndCowcatcher(
     roughness: 0.65,
     metalness: 0.45,
   });
-  const hazardMat = registry.getStdMaterial('rs:cowcatcher-warn', {
-    color: '#f59e0b',
-    roughness: 0.5,
-    metalness: 0.15,
+  const redPilotMat = registry.getStdMaterial('rs:cowcatcher-red', {
+    color: '#b8121b', // Iconic crimson-red Indonesian locomotive cowcatcher skirt
+    roughness: 0.34,
+    metalness: 0.14,
   });
 
   for (const end of [-1, 1]) {
@@ -199,14 +201,10 @@ function addCouplersAndCowcatcher(
     parent.add(coupler);
 
     if (isLoco) {
-      const plow = new THREE.Mesh(registry.getBox(2.58, 0.58, 0.42), darkMat);
-      plow.position.set(0, RAIL_TOP_Y + 0.48, end * (halfLen - 0.1));
-      plow.rotation.x = end * 0.24;
+      const plow = new THREE.Mesh(registry.getBox(2.68, 0.62, 0.46), redPilotMat);
+      plow.position.set(0, RAIL_TOP_Y + 0.46, end * (halfLen - 0.08));
+      plow.rotation.x = end * 0.28;
       parent.add(plow);
-
-      const stripe = new THREE.Mesh(registry.getBox(2.44, 0.12, 0.45), hazardMat);
-      stripe.position.set(0, RAIL_TOP_Y + 0.52, end * (halfLen - 0.08));
-      parent.add(stripe);
     }
   }
 }
@@ -969,18 +967,22 @@ export function buildTrainConsist3D(
   const runningTextTextures: THREE.CanvasTexture[] = [];
   const displayName = (params.trainLabel || 'KA NUSANTARA EKSPRES').trim();
 
-  const units: Array<{ group: THREE.Group; lengthM: number }> = [];
+  const units: Array<{ group: THREE.Group; lengthM: number; preBaked?: boolean }> = [];
+  const disposableMaterials: THREE.Material[] = [];
+  let sharedBlenderGlassMat: THREE.MeshStandardMaterial | null = null;
+  let allUnitsPreBaked = true;
 
   const adoptBlenderUnit = (
     specId: string,
     lengthM: number,
     isLoco: boolean
-  ): { group: THREE.Group; lengthM: number } | null => {
+  ): { group: THREE.Group; lengthM: number; preBaked: boolean } | null => {
     const glb = getCachedRollingStockGlb(specId);
     if (!glb) return null;
     glb.name = `${isLoco ? 'loco' : 'carriage'}:glb:${specId}`;
 
-    // Clone dynamic materials (windows / headlights / livery tint) & collect Blender WheelSet_* nodes
+    // Share ONE single cloned window-glow material across the whole trainset (cuts shader state swaps!)
+    // and preserve each unit's authentic v3 Blender PBR BaseColor + ORM livery maps.
     glb.traverse((obj) => {
       if (obj.name.startsWith('WheelSet_')) {
         wheelSets.push(obj);
@@ -990,28 +992,35 @@ export function buildTrainConsist3D(
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const nextMats = mats.map((m) => {
         if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-        if (m.name.includes('CabinGlass')) {
-          const cloned = m.clone();
-          cloned.emissive = new THREE.Color('#fef08a');
-          cloned.emissiveIntensity = 0.08;
-          windowGlowMaterials.push(cloned);
-          return cloned;
+        const mName = m.name || '';
+        if (mName.includes('CabinGlass') || mName.endsWith('_Glass')) {
+          if (!sharedBlenderGlassMat) {
+            sharedBlenderGlassMat = m.clone();
+            sharedBlenderGlassMat.emissive = new THREE.Color('#fef08a');
+            sharedBlenderGlassMat.emissiveIntensity = 0.08;
+            windowGlowMaterials.push(sharedBlenderGlassMat);
+            disposableMaterials.push(sharedBlenderGlassMat);
+          }
+          return sharedBlenderGlassMat;
         }
-        if (params.livery === 'vintage' && m.name.includes('KaiBodyWhite')) {
+        if (params.livery === 'vintage' && (mName.endsWith('_Livery') || mName.includes('KaiBodyWhite'))) {
           const cloned = m.clone();
           cloned.color.set('#f4ecd8');
+          disposableMaterials.push(cloned);
           return cloned;
         }
-        if (params.livery === 'vintage' && m.name.includes('KaiOrange')) {
+        if (params.livery === 'vintage' && mName.includes('KaiOrange')) {
           const cloned = m.clone();
           cloned.color.set('#dc2626');
+          disposableMaterials.push(cloned);
           return cloned;
         }
-        if (params.livery === 'stainless' && m.name.includes('KaiBodyWhite')) {
+        if (params.livery === 'stainless' && mName.includes('KaiBodyWhite')) {
           const cloned = m.clone();
           cloned.color.set('#d8dee6');
           cloned.metalness = 0.65;
           cloned.roughness = 0.28;
+          disposableMaterials.push(cloned);
           return cloned;
         }
         return m;
@@ -1019,11 +1028,12 @@ export function buildTrainConsist3D(
       mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
     });
 
-    return { group: glb, lengthM };
+    return { group: glb, lengthM, preBaked: Boolean(glb.userData.__surfaceGradientsBaked) };
   };
 
   const locoSpec = LOCO_CATALOG[params.locoSpecId] ?? LOCO_CATALOG.CC201;
   const blenderLoco = adoptBlenderUnit(locoSpec.id, locoSpec.lengthM, true);
+  if (!blenderLoco || !blenderLoco.preBaked) allUnitsPreBaked = false;
   units.push(
     blenderLoco ??
       buildLocomotive3D(
@@ -1038,6 +1048,7 @@ export function buildTrainConsist3D(
   for (const carId of params.carriageSpecIds) {
     const carSpec = CARRIAGE_CATALOG[carId] ?? CARRIAGE_CATALOG.K3_STD;
     const blenderCar = adoptBlenderUnit(carSpec.id, carSpec.lengthM, false);
+    if (!blenderCar || !blenderCar.preBaked) allUnitsPreBaked = false;
     const unit =
       blenderCar ??
       buildCarriage3D(carId, params.livery, registry, wheelSets, windowGlowMaterials);
@@ -1052,7 +1063,12 @@ export function buildTrainConsist3D(
           : carSpec.id === 'K1_EXEC'
             ? `${displayName} · EKSEKUTIF NEW GEN`
             : `${displayName} · EKONOMI NEW GEN`;
-      const ledAccent = carSpec.id === 'K1_LUXURY' ? '#fde68a' : '#fb923c';
+      const ledAccent =
+        carSpec.id === 'K1_LUXURY'
+          ? '#fde68a'
+          : carSpec.id === 'K1_EXEC'
+            ? '#60a5fa'
+            : '#f472b6';
       const ledTex = createLedRunningTextTexture(registry, seriesLabel, ledAccent);
       if (ledTex) {
         if (!runningTextTextures.includes(ledTex)) {
@@ -1124,6 +1140,7 @@ export function buildTrainConsist3D(
     blending: THREE.AdditiveBlending,
   });
   headlightBeamMaterials.push(beamMat);
+  disposableMaterials.push(beamMat);
   const beamMesh = new THREE.Mesh(beamGeo, beamMat);
   beamMesh.rotation.x = -Math.PI / 2;
   beamMesh.position.set(0, RAIL_TOP_Y + 1.85, totalLengthM / 2 + 7.8);
@@ -1163,8 +1180,27 @@ export function buildTrainConsist3D(
     }
   };
 
-  // Apply smooth vertical gradient coloring & calibrated metallic PBR lighting across the consist
-  bakeSceneSurfaceGradientsAndLighting(root, { isRollingStock: true });
+  // Skip redundant vertex-gradient baking when all units were already baked at GLB template load time!
+  if (!allUnitsPreBaked) {
+    bakeSceneSurfaceGradientsAndLighting(root, { isRollingStock: true });
+  }
+
+  const dispose = () => {
+    for (let i = 0; i < disposableMaterials.length; i++) {
+      disposableMaterials[i].dispose();
+    }
+    // Dispose per-consist procedural window/headlight materials (not owned by AssetRegistry3D)
+    for (let i = 0; i < windowGlowMaterials.length; i++) {
+      if (!disposableMaterials.includes(windowGlowMaterials[i])) {
+        windowGlowMaterials[i].dispose();
+      }
+    }
+    for (let i = 0; i < headlightMaterials.length; i++) {
+      if (!disposableMaterials.includes(headlightMaterials[i])) {
+        headlightMaterials[i].dispose();
+      }
+    }
+  };
 
   return {
     group: root,
@@ -1178,5 +1214,6 @@ export function buildTrainConsist3D(
     updateWheels,
     updateRunningText,
     setNightFactor,
+    dispose,
   };
 }
