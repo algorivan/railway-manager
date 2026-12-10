@@ -29,8 +29,8 @@ import { PriceTag } from './PriceTag';
 import { formatRupiahCompact } from './format';
 
 export function CorridorUnlockDrawer() {
-  const game = useGameStore((s) => s.game);
   const selectedSegmentId = useGameStore((s) => s.selectedSegmentId);
+  const game = useGameStore((s) => (s.selectedSegmentId && !s.activePanel ? s.game : null));
   const setSelectedSegmentId = useGameStore((s) => s.setSelectedSegmentId);
   const unlockSegment = useGameStore((s) => s.unlockSegment);
   const signGovCoopContract = useGameStore((s) => s.signGovCoopContract);

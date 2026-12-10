@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Lock, Maximize2, Minus, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Lock, Maximize2, Minus, Move, Plus, Sparkles, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
   CAREER_EXPANSIONS,
@@ -129,8 +129,18 @@ export function ResearchPanel() {
   const [detail, setDetail] = useState<DetailSelection | null>(null);
   const [manualZoom, setManualZoom] = useState<number | null>(null);
   const [fitScale, setFitScale] = useState(1);
+  const [isPanning, setIsPanning] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const panStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickUntilRef = useRef(0);
 
   const research = getResearchState(game);
   const unlockedNodes = new Set(research.unlockedNodeIds);
@@ -227,6 +237,67 @@ export function ResearchPanel() {
     setTab(next);
   };
 
+  const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    // Allow smooth click-and-drag panning with mouse/pen (touch already supports native 2D scroll)
+    if (event.pointerType === 'touch') return;
+    if (event.button !== 0) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    panStateRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: viewport.scrollLeft,
+      startScrollTop: viewport.scrollTop,
+      moved: false,
+    };
+  };
+
+  const handleStagePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panStateRef.current;
+    const viewport = viewportRef.current;
+    if (!pan || !viewport || pan.pointerId !== event.pointerId) return;
+    const dx = event.clientX - pan.startX;
+    const dy = event.clientY - pan.startY;
+    if (!pan.moved && Math.hypot(dx, dy) >= 5) {
+      pan.moved = true;
+      setIsPanning(true);
+      try {
+        viewport.setPointerCapture(event.pointerId);
+      } catch {
+        // ignore if pointer capture is unsupported
+      }
+    }
+    if (pan.moved) {
+      event.preventDefault();
+      viewport.scrollLeft = pan.startScrollLeft - dx;
+      viewport.scrollTop = pan.startScrollTop - dy;
+    }
+  };
+
+  const endStagePan = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panStateRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    const wasDrag = pan.moved;
+    panStateRef.current = null;
+    if (wasDrag) {
+      suppressClickUntilRef.current = performance.now() + 120;
+      setIsPanning(false);
+      try {
+        viewportRef.current?.releasePointerCapture(event.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleStageWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const delta = event.deltaY < 0 ? 0.1 : -0.1;
+    setManualZoom(Math.round(Math.max(0.5, Math.min(1.4, zoom + delta)) * 100) / 100);
+  };
+
   return (
     <div className="fullpage-workspace rd-workspace" role="region" aria-label="Halaman Research and Development">
       <div className="fullpage-panel">
@@ -265,16 +336,16 @@ export function ResearchPanel() {
           </div>
           {tab !== 'expansions' && (
             <div className="rd-zoom-controls" aria-label="Ukuran pohon riset">
+              <span className="rd-pan-hint" aria-hidden="true">
+                <Move size={12} /> Geser kanvas
+              </span>
               <button type="button" className="game-btn" aria-label="Perkecil pohon" disabled={zoom <= 0.5} onClick={() => {
-                closeDetail();
                 setManualZoom(Math.max(0.5, zoom - 0.12));
               }}><Minus size={14} /></button>
               <button type="button" className="game-btn" onClick={() => {
-                closeDetail();
                 setManualZoom(null);
               }}><Maximize2 size={13} /> Fit {Math.round(zoom * 100)}%</button>
               <button type="button" className="game-btn" aria-label="Perbesar pohon" disabled={zoom >= 1.4} onClick={() => {
-                closeDetail();
                 setManualZoom(Math.min(1.4, zoom + 0.12));
               }}><Plus size={14} /></button>
             </div>
@@ -299,7 +370,20 @@ export function ResearchPanel() {
         )}
 
         {tab === 'expansions' ? <CareerExpansionCards game={game} unlockedNodes={unlockedNodes} onOpenNode={jumpToNode} /> : (
-          <div key={tab} ref={viewportRef} className="rd-stage-viewport" onClick={closeDetail}>
+          <div
+            key={tab}
+            ref={viewportRef}
+            className={`rd-stage-viewport${isPanning ? ' is-panning' : ''}`}
+            onPointerDown={handleStagePointerDown}
+            onPointerMove={handleStagePointerMove}
+            onPointerUp={endStagePan}
+            onPointerCancel={endStagePan}
+            onWheel={handleStageWheel}
+            onClick={() => {
+              if (performance.now() < suppressClickUntilRef.current) return;
+              closeDetail();
+            }}
+          >
             <div className="rd-stage-inner">
               <div className="rd-scaled-canvas" style={{ width: canvasWidth * zoom, height: canvasHeight * zoom }}>
                 <div className="rd-tree-canvas" style={{ width: canvasWidth, height: canvasHeight, transform: `scale(${zoom})` }}>
@@ -339,7 +423,7 @@ export function ResearchPanel() {
                         className={`rd-node-card ${active ? 'unlocked' : ready ? 'available' : 'locked'}${selected ? ' selected' : ''}`}
                         style={{ left: x, top: y, width: NODE_WIDTH, height: NODE_HEIGHT, borderTopColor: BRANCH_COLORS[node.branch] }}
                         onPointerEnter={(event) => {
-                          if (event.pointerType !== 'mouse') return;
+                          if (event.pointerType !== 'mouse' || isPanning || panStateRef.current?.moved) return;
                           cancelHoverExit();
                           const anchor = event.currentTarget;
                           setDetail((current) => current?.pinned ? current : { id: node.id, anchor, pinned: false, focus: false });
@@ -347,9 +431,22 @@ export function ResearchPanel() {
                         onPointerLeave={scheduleHoverExit}
                         onClick={(event) => {
                           event.stopPropagation();
+                          if (performance.now() < suppressClickUntilRef.current) return;
                           sfx.click();
                           cancelHoverExit();
-                          setDetail(selected && detail.pinned ? null : { id: node.id, anchor: event.currentTarget, pinned: true, focus: event.detail === 0 });
+                          const nextSelected = selected && detail.pinned ? null : { id: node.id, anchor: event.currentTarget, pinned: true, focus: event.detail === 0 };
+                          setDetail(nextSelected);
+                          if (nextSelected && viewportRef.current) {
+                            const vp = viewportRef.current;
+                            const vpRect = vp.getBoundingClientRect();
+                            const btnRect = event.currentTarget.getBoundingClientRect();
+                            // Gently nudge viewport if node sits too close to right/bottom edge so detail card has room
+                            const roomRight = vpRect.right - btnRect.right;
+                            const roomLeft = btnRect.left - vpRect.left;
+                            if (roomRight < 440 && roomLeft < 440 && vpRect.width >= 600) {
+                              vp.scrollBy({ left: Math.max(0, 220 - roomRight), behavior: 'smooth' });
+                            }
+                          }
                         }}
                       >
                         <span className="rd-node-meta">{node.eraLabel}{active ? <CheckCircle2 size={14} /> : ready ? null : <Lock size={13} />}</span>

@@ -2,7 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createNewGame } from '../sim/engine';
 import { runSteppedSimulationTick } from '../sim/simWorker';
-import { dispatchSimWorkerTick, isSimWorkerSupported } from '../sim/simWorkerClient';
+import {
+  SIM_WORKER_OFFLOAD_MIN_DT_SEC,
+  dispatchSimWorkerTick,
+  isSimWorkerSupported,
+  shouldUseSimWorker,
+} from '../sim/simWorkerClient';
 import { AppErrorBoundary } from '../ui/AppErrorBoundary';
 import {
   captureAppError,
@@ -58,13 +63,17 @@ describe('Telemetry (Sentry + Firebase Analytics), ErrorBoundary & Sim Web Worke
       1_700_000_000_000
     );
 
+    // Normal ticks <= SIM_WORKER_OFFLOAD_MIN_DT_SEC never pay structuredClone worker overhead
+    expect(shouldUseSimWorker(1)).toBe(false);
+    expect(shouldUseSimWorker(SIM_WORKER_OFFLOAD_MIN_DT_SEC)).toBe(false);
+
     // In Node/Vitest, Worker is unavailable so dispatchSimWorkerTick returns false (sync fallback)
     expect(isSimWorkerSupported()).toBe(false);
     const dispatched = dispatchSimWorkerTick(
       {
         revision: 1,
         state: g,
-        totalDtSimSec: 180,
+        totalDtSimSec: 720,
         nowRealMs: 1_700_000_180_000,
         emitVisualEvents: true,
       },

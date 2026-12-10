@@ -8054,6 +8054,19 @@ body,
   min-height: 34px;
 }
 
+.rd-pan-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #f1f6fb;
+  color: #4b657c;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .rd-stage-viewport {
   flex: 1;
   min-height: 0;
@@ -8061,10 +8074,21 @@ body,
   position: relative;
   overflow: auto;
   overscroll-behavior: contain;
+  cursor: grab;
+  touch-action: pan-x pan-y;
   background:
     linear-gradient(rgba(0, 90, 156, 0.045) 1px, transparent 1px) 0 0 / 24px 24px,
     linear-gradient(90deg, rgba(0, 90, 156, 0.045) 1px, transparent 1px) 0 0 / 24px 24px,
     #f6f9fc;
+}
+
+.rd-stage-viewport.is-panning {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.rd-stage-viewport.is-panning .rd-node-card {
+  cursor: grabbing;
 }
 
 .rd-stage-inner {
@@ -8073,7 +8097,7 @@ body,
   min-height: 100%;
   display: grid;
   place-items: center;
-  padding: 10px 10px 14px;
+  padding: 48px 260px 180px 64px;
   box-sizing: border-box;
 }
 
@@ -8189,7 +8213,7 @@ body,
   display: flex;
   flex-direction: column;
   width: min(426px, calc(100vw - 24px));
-  max-height: min(620px, calc(100dvh - 24px));
+  max-height: min(600px, calc(100dvh - var(--hud-dock-clearance, 76px) - 24px));
   overflow: hidden;
   border: 1px solid #9cbed5;
   border-radius: 15px;
@@ -8233,10 +8257,13 @@ body,
 }
 
 .rd-detail-body {
+  flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   padding: 12px 13px;
 }
@@ -8270,15 +8297,26 @@ body,
 
 .rd-prereq-list .game-btn {
   justify-content: flex-start;
+  align-items: center;
+  gap: 7px;
   min-height: 34px;
   text-align: left;
   white-space: normal;
 }
 
-.rd-prereq-list span {
+.rd-prereq-pill {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #e9f1f7;
   font-size: 10px;
-  font-weight: 750;
+  font-weight: 800;
   color: #365978;
+}
+
+.rd-prereq-pill.is-done {
+  background: #dcf5e6;
+  color: #19563a;
 }
 
 .rd-comp-row, .rd-unlock-preview-chip {
@@ -8398,14 +8436,22 @@ body,
     padding: 6px 9px;
   }
 
+  .rd-pan-hint {
+    display: none;
+  }
+
+  .rd-stage-inner {
+    padding: 24px 96px 140px 24px;
+  }
+
   .rd-floating-popover {
     left: calc(8px + var(--safe-left)) !important;
     right: calc(8px + var(--safe-right)) !important;
     top: auto !important;
-    bottom: calc(8px + var(--safe-bottom)) !important;
+    bottom: calc(var(--hud-dock-clearance, 64px) + 8px) !important;
     width: auto !important;
     max-width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)) !important;
-    max-height: calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom)) !important;
+    max-height: calc(100dvh - var(--hud-dock-clearance, 64px) - var(--safe-top, 0px) - 24px) !important;
     border-radius: 14px;
     box-sizing: border-box;
   }
@@ -11351,7 +11397,6 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 .phone-app-grid,
 .phone-subapp-scroll,
 .am4-ops-list,
-.rd-detail-body,
 .fleet-assign-table-wrap {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;

@@ -537,32 +537,90 @@ interface GameStore {
 }
 
 let lastAutoSaveMs = 0;
+let lastSyncLsSaveMs = 0;
 let lastCloudAutoUploadMs = 0;
+let pendingPersistState: GameState | null = null;
+let pendingPersistTimer: ReturnType<typeof setTimeout> | null = null;
 let cloudAuthUnsubscribe: (() => void) | null = null;
 let toastSeq = 0;
 let actionLoadingTimer: ReturnType<typeof setTimeout> | null = null;
 const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+function runIdleOrNextTick(fn: () => void): void {
+  if (typeof window !== 'undefined' && typeof (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback === 'function') {
+    (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(fn, { timeout: 1200 });
+  } else {
+    setTimeout(fn, 0);
+  }
+}
+
+/**
+ * Flush any debounced save immediately (used on pagehide / beforeunload / visibilitychange).
+ */
+export function flushPendingPersist(): void {
+  if (pendingPersistTimer !== null) {
+    clearTimeout(pendingPersistTimer);
+    pendingPersistTimer = null;
+  }
+  const latest = pendingPersistState ?? useGameStore.getState().game;
+  pendingPersistState = null;
+  if (latest && latest.initialized) {
+    lastAutoSaveMs = Date.now();
+    lastSyncLsSaveMs = lastAutoSaveMs;
+    void saveGameToSlot(getActiveSaveSlotId(), latest, true);
+  }
+}
+
+/**
+ * Non-blocking, debounced save scheduler.
+ * Prevents synchronous JSON.stringify + localStorage.setItem from stalling click handlers
+ * on the main thread while still coalescing interactive actions to IndexedDB within ~650ms.
+ */
 function persistIfNeeded(state: GameState, force = false): void {
   const now = Date.now();
   const slotId = getActiveSaveSlotId();
-  if (force || now - lastAutoSaveMs >= 18_000) {
+
+  if (force) {
+    pendingPersistState = state;
+    if (pendingPersistTimer === null) {
+      pendingPersistTimer = setTimeout(() => {
+        pendingPersistTimer = null;
+        const latest = pendingPersistState;
+        pendingPersistState = null;
+        if (!latest || !latest.initialized) return;
+        const flushNow = Date.now();
+        lastAutoSaveMs = flushNow;
+        const writeLs = flushNow - lastSyncLsSaveMs >= 15_000;
+        if (writeLs) lastSyncLsSaveMs = flushNow;
+        runIdleOrNextTick(() => {
+          void saveGameToSlot(getActiveSaveSlotId(), latest, writeLs);
+        });
+      }, 650);
+    }
+  } else if (now - lastAutoSaveMs >= 20_000 && pendingPersistTimer === null) {
     lastAutoSaveMs = now;
-    void saveGameToSlot(slotId, state, force);
+    const snapshot = state;
+    runIdleOrNextTick(() => {
+      void saveGameToSlot(slotId, snapshot, false);
+    });
   }
+
   // Debounced background cloud upload when signed in (every 45s)
   const cloudUid = useGameStore.getState().cloudUser?.uid;
   if (cloudUid && state.initialized && now - lastCloudAutoUploadMs >= 45_000) {
     lastCloudAutoUploadMs = now;
-    void uploadSaveSlotToCloud(cloudUid, slotId, { ...state, lastSavedRealMs: now })
-      .then((summary) => {
-        useGameStore.setState((s) => ({
-          cloudSlots: { ...s.cloudSlots, [slotId]: summary },
-          cloudSyncStatus: 'synced',
-          lastCloudSyncMs: Date.now(),
-        }));
-      })
-      .catch(() => undefined);
+    const snapshot = state;
+    runIdleOrNextTick(() => {
+      void uploadSaveSlotToCloud(cloudUid, slotId, { ...snapshot, lastSavedRealMs: now })
+        .then((summary) => {
+          useGameStore.setState((s) => ({
+            cloudSlots: { ...s.cloudSlots, [slotId]: summary },
+            cloudSyncStatus: 'synced',
+            lastCloudSyncMs: Date.now(),
+          }));
+        })
+        .catch(() => undefined);
+    });
   }
 }
 

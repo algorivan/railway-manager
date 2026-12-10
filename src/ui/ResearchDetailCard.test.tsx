@@ -19,6 +19,11 @@ describe('Research detail layout', () => {
       .toEqual({ left: 12, top: 68 });
   });
 
+  it('centers the detail cleanly inside safe dock bounds when anchor is panned off-screen', () => {
+    const safeDesktop = { width: 1200, height: 640 };
+    expect(getResearchDetailPosition(null, card, safeDesktop)).toEqual({ left: 390, top: 80 });
+  });
+
   it('maps components to the correct sprite atlas and cell', () => {
     const rolling = renderToStaticMarkup(<ResearchComponentThumbnail art="bogie" />);
     const infrastructure = renderToStaticMarkup(<ResearchComponentThumbnail art="catenary" />);

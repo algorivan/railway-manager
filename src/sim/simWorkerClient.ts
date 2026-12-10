@@ -9,6 +9,18 @@ let inFlightId: number | null = null;
 let nextRequestId = 1;
 const pendingCallbacks = new Map<number, WorkerCallback>();
 
+/**
+ * Only offload simulation ticks to the Web Worker for heavy multi-step bursts
+ * (> 6 sub-steps of 60s = > 360s sim-time). For normal 1x-10x ticks, inline
+ * execution takes < 1ms whereas structuredClone(GameState) across postMessage
+ * costs 15-80ms round-trip on the main thread and causes noticeable click lag.
+ */
+export const SIM_WORKER_OFFLOAD_MIN_DT_SEC = 360;
+
+export function shouldUseSimWorker(totalDtSimSec: number): boolean {
+  return totalDtSimSec > SIM_WORKER_OFFLOAD_MIN_DT_SEC && isSimWorkerSupported();
+}
+
 export function isSimWorkerSupported(): boolean {
   return typeof window !== 'undefined' && typeof Worker !== 'undefined' && !workerFailed;
 }
@@ -66,6 +78,7 @@ export function dispatchSimWorkerTick(
   },
   onComplete: WorkerCallback
 ): boolean {
+  if (!shouldUseSimWorker(params.totalDtSimSec)) return false;
   if (inFlightId !== null) return true; // Drop overlapping tick cleanly; next frame will pick up
   const w = getOrCreateWorker();
   if (!w) return false;

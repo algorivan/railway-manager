@@ -26,7 +26,7 @@ const STATUS_SHORT: Record<TrainStatus, string> = {
  * Displays network-wide operations summary & real-time status of all trains in a smooth FIDS marquee.
  */
 export function OpsTickerBar() {
-  const game = useGameStore((s) => s.game);
+  const game = useGameStore((s) => (!s.activePanel ? s.game : null));
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);

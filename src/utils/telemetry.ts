@@ -71,7 +71,8 @@ export function initTelemetry(): void {
         dsn,
         release: `sepur-simulator@${APP_VERSION}`,
         environment: readEnv('MODE') ?? 'production',
-        tracesSampleRate: 0.15,
+        tracesSampleRate: 0,
+        maxBreadcrumbs: 10,
         replaysSessionSampleRate: 0,
         replaysOnErrorSampleRate: 0,
         initialScope: {

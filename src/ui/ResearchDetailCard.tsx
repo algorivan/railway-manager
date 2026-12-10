@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, FlaskConical, X } from 'lucide-react';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import {
@@ -97,16 +98,33 @@ export function ResearchDetailCard({
     const place = () => {
       const anchorRect = anchor?.getBoundingClientRect() ?? null;
       const cardRect = card.getBoundingClientRect();
-      const next: CardPlacement = getResearchDetailPosition(anchorRect, cardRect, {
+      const dockEl = document.querySelector<HTMLElement>('.hud-bottom-dock');
+      const dockRect = dockEl?.getBoundingClientRect();
+      const viewportHeight =
+        dockRect && dockRect.top > 240
+          ? Math.min(document.documentElement.clientHeight, Math.floor(dockRect.top))
+          : document.documentElement.clientHeight;
+      const stageEl = anchor?.closest<HTMLElement>('.rd-stage-viewport');
+      const stageRect = stageEl?.getBoundingClientRect() ?? null;
+      const effectiveAnchor =
+        anchorRect && stageRect
+          ? anchorRect.right < stageRect.left ||
+            anchorRect.left > stageRect.right ||
+            anchorRect.bottom < stageRect.top ||
+            anchorRect.top > stageRect.bottom
+            ? null
+            : anchorRect
+          : anchorRect;
+      const next: CardPlacement = getResearchDetailPosition(effectiveAnchor, cardRect, {
         width: document.documentElement.clientWidth,
-        height: document.documentElement.clientHeight,
+        height: viewportHeight,
       });
-      if (anchorRect && !pinned) {
+      if (effectiveAnchor && !pinned) {
         const cardRight = next.left + cardRect.width;
-        const bridgeLeft = cardRight <= anchorRect.left ? cardRight : anchorRect.right;
-        const bridgeRight = cardRight <= anchorRect.left ? anchorRect.left : next.left;
-        const top = Math.max(anchorRect.top, next.top);
-        const bottom = Math.min(anchorRect.bottom, next.top + cardRect.height);
+        const bridgeLeft = cardRight <= effectiveAnchor.left ? cardRight : effectiveAnchor.right;
+        const bridgeRight = cardRight <= effectiveAnchor.left ? effectiveAnchor.left : next.left;
+        const top = Math.max(effectiveAnchor.top, next.top);
+        const bottom = Math.min(effectiveAnchor.bottom, next.top + cardRect.height);
         const width = bridgeRight - bridgeLeft;
         if (width > 0 && width <= 10 && bottom > top) {
           next.bridge = { left: bridgeLeft, top, width, height: bottom - top };
@@ -139,7 +157,7 @@ export function ResearchDetailCard({
     if (focusOnOpen && positioned) cardRef.current?.focus({ preventScroll: true });
   }, [focusOnOpen, positioned]);
 
-  return (
+  const content = (
     <>
     {position?.bridge && (
       <span className="rd-hover-bridge" style={position.bridge} aria-hidden="true" onPointerEnter={onEnter} onPointerLeave={onLeave} />
@@ -157,7 +175,7 @@ export function ResearchDetailCard({
     >
       <header className="rd-detail-header">
         <div>
-          <div className="rd-detail-eyebrow">Tier {node.tier} / {node.eraLabel}</div>
+          <div className="rd-detail-eyebrow">Tier {node.tier} · {node.eraLabel}</div>
           <h2 id="research-detail-title">{node.title}</h2>
         </div>
         <button type="button" className="panel-close" aria-label="Tutup detail riset" onClick={onClose}><X size={17} /></button>
@@ -177,7 +195,10 @@ export function ResearchDetailCard({
             <div className="rd-prereq-list">
               {node.prereqIds.map((id) => (
                 <button key={id} type="button" className="game-btn" onClick={() => onOpenNode(id)}>
-                  <span>{unlockedNodes.has(id) ? 'Aktif' : 'Terkunci'}</span> / {RESEARCH_NODE_MAP[id].title}
+                  <span className={`rd-prereq-pill${unlockedNodes.has(id) ? ' is-done' : ''}`}>
+                    {unlockedNodes.has(id) ? 'Aktif' : 'Terkunci'}
+                  </span>
+                  {RESEARCH_NODE_MAP[id].title}
                 </button>
               ))}
             </div>
@@ -255,4 +276,6 @@ export function ResearchDetailCard({
     </section>
     </>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

@@ -1,30 +1,56 @@
 import { Award, CalendarClock, FlaskConical, Fuel, Map, TrainFront, Wallet } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { CAREER_MILESTONES } from '../sim/javaData';
 import { RESEARCH_TREE_NODES, canUnlockResearchNode } from '../sim/researchTree';
 import { useGameStore, type ActivePanel } from '../store/useGameStore';
 
 export function BottomDock() {
-  const game = useGameStore((s) => s.game);
+  const badges = useGameStore(
+    useShallow((s) => {
+      const game = s.game;
+      if (!game) {
+        return {
+          hasGame: false,
+          brokenOrFuelAlert: 0,
+          lowFuel: false,
+          claimableMilestones: 0,
+          readyResearchCount: 0,
+          tut: 'done' as const,
+        };
+      }
+      let brokenOrFuelAlert = 0;
+      for (const t of Object.values(game.trainsets)) {
+        if (t.status === 'breakdown' || t.status === 'waiting_fuel') brokenOrFuelAlert++;
+      }
+      const lowFuel = game.fuel.currentLiters / Math.max(1, game.fuel.maxCapacityLiters) < 0.2;
+      let claimableMilestones = 0;
+      for (const m of CAREER_MILESTONES) {
+        if (!game.claimedMilestones[m.id] && m.isComplete(game)) claimableMilestones++;
+      }
+      let readyResearchCount = 0;
+      for (const n of RESEARCH_TREE_NODES) {
+        if (canUnlockResearchNode(game, n.id).ok) readyResearchCount++;
+      }
+      return {
+        hasGame: true,
+        brokenOrFuelAlert,
+        lowFuel,
+        claimableMilestones,
+        readyResearchCount,
+        tut: game.tutorialStep,
+      };
+    })
+  );
   const activePanel = useGameStore((s) => s.activePanel);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
 
-  if (!game) return null;
+  if (!badges.hasGame) return null;
+
+  const { brokenOrFuelAlert, lowFuel, claimableMilestones, readyResearchCount, tut } = badges;
 
   const toggle = (panel: ActivePanel) => {
     setActivePanel(activePanel === panel ? null : panel);
   };
-
-  const brokenOrFuelAlert = Object.values(game.trainsets).filter(
-    (t) => t.status === 'breakdown' || t.status === 'waiting_fuel'
-  ).length;
-  const lowFuel = game.fuel.currentLiters / Math.max(1, game.fuel.maxCapacityLiters) < 0.2;
-  const claimableMilestones = CAREER_MILESTONES.filter(
-    (m) => !game.claimedMilestones[m.id] && m.isComplete(game)
-  ).length;
-  const readyResearchCount = RESEARCH_TREE_NODES.filter(
-    (n) => canUnlockResearchNode(game, n.id).ok
-  ).length;
-  const tut = game.tutorialStep;
 
   return (
     <nav className="hud-bottom-dock" aria-label="Menu Utama Permainan">

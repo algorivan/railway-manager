@@ -15,7 +15,7 @@ import { formatTrainCodeLabel, getTrainAssignedRouteIds } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
 
 export function ActiveTrainsRail() {
-  const game = useGameStore((s) => s.game);
+  const game = useGameStore((s) => (!s.activePanel ? s.game : null));
   const cameraMode = useGameStore((s) => s.cameraMode);
   const setCameraMode = useGameStore((s) => s.setCameraMode);
   const mapTheme = useGameStore((s) => s.mapTheme);

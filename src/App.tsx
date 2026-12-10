@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { IsoWorldCanvas } from './game/IsoWorldCanvas';
-import { saveGameState } from './sim/storage';
-import { useGameStore } from './store/useGameStore';
+import { flushPendingPersist, useGameStore } from './store/useGameStore';
 import { ActiveTrainsRail } from './ui/ActiveTrainsRail';
 import { AppUpdatePrompt } from './ui/AppUpdatePrompt';
 import { BottomDock } from './ui/BottomDock';
@@ -45,9 +44,9 @@ export function App() {
     void hydrate();
 
     const flushSave = () => {
+      flushPendingPersist();
       const cur = useGameStore.getState().game;
       if (cur && cur.initialized) {
-        void saveGameState(cur, true);
         void syncScheduledPersuasiveNotifications(cur);
       }
     };

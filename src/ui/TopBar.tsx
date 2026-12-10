@@ -4,7 +4,7 @@ import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 
 export function TopBar() {
-  const game = useGameStore((s) => s.game);
+  const game = useGameStore((s) => (!s.activePanel ? s.game : null));
   const muted = useGameStore((s) => s.muted);
   const timeSpeedMultiplier = useGameStore((s) => s.timeSpeedMultiplier);
   const dialogueMinimized = useGameStore((s) => s.dialogueMinimized);
