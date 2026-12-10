@@ -20,6 +20,7 @@ export interface AiRequestResult {
   errorNotice?: string;
 }
 
+const DEFAULT_PRODUCTION_PROXY_URL = 'https://sepur-ai-advisor.sepursim.workers.dev';
 const REQUEST_TIMEOUT_MS = 22_000;
 
 export function resolveAiProxyUrl(): string | null {
@@ -28,6 +29,7 @@ export function resolveAiProxyUrl(): string | null {
     const explicit = typeof env?.VITE_AI_PROXY_URL === 'string' ? env.VITE_AI_PROXY_URL.trim() : '';
     if (explicit) return explicit;
     if (env?.DEV) return '/api/ai-advisor';
+    return DEFAULT_PRODUCTION_PROXY_URL;
   } catch {
     // ignore in non-Vite test environments
   }
