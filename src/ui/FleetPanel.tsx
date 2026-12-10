@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   Check,
@@ -226,6 +226,14 @@ export function FleetPanel() {
         : ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']
   );
 
+  const idleRecs = useMemo(
+    () =>
+      game && tab === 'list' && Object.keys(game.trainsets).length > 0
+        ? getIdleRotationRecommendations(game)
+        : null,
+    [game, tab]
+  );
+
   if (!game) return null;
 
   const trains = Object.values(game.trainsets);
@@ -412,8 +420,8 @@ export function FleetPanel() {
         <div className="panel-body">
           {tab === 'list' ? (
             <div className="card-grid">
-              {trains.length > 0 && (() => {
-                const { matches, idleTrainHints } = getIdleRotationRecommendations(game);
+              {trains.length > 0 && idleRecs && (() => {
+                const { matches, idleTrainHints } = idleRecs;
                 return (
                   <section className="game-card ops-idle-card">
                     <div className="ops-section-heading">
@@ -521,40 +529,49 @@ export function FleetPanel() {
                 </div>
 
                 <div className="fleet-toolbar-filters">
-                  {(
-                    [
-                      ['all', `Semua (${trains.length})`],
+                  {(() => {
+                    let operatingCount = 0;
+                    let depotCount = 0;
+                    let rotasiCount = 0;
+                    let alertCount = 0;
+                    for (let i = 0; i < trains.length; i++) {
+                      const tr = trains[i];
+                      const isOperating =
+                        tr.routeId !== null && tr.status !== 'parked' && tr.status !== 'maintenance';
+                      if (isOperating) operatingCount++;
+                      else depotCount++;
+                      if (getTrainAssignedRouteIds(tr).length > 1) rotasiCount++;
+                      if (
+                        tr.status === 'breakdown' ||
+                        tr.status === 'waiting_fuel' ||
+                        evaluateTrainMaintenance(tr, game.simTimeSec).isDueOrOverdue
+                      ) {
+                        alertCount++;
+                      }
+                    }
+                    return (
                       [
-                        'operating',
-                        `Operasi (${trains.filter((tr) => tr.routeId !== null && tr.status !== 'parked' && tr.status !== 'maintenance').length})`,
-                      ],
-                      [
-                        'depot',
-                        `Depo (${trains.filter((tr) => !tr.routeId || tr.status === 'parked' || tr.status === 'maintenance').length})`,
-                      ],
-                      [
-                        'idle_rotation',
-                        `Rotasi (${trains.filter((tr) => getTrainAssignedRouteIds(tr).length > 1).length})`,
-                      ],
-                      [
-                        'alert',
-                        `Gangguan (${trains.filter((tr) => tr.status === 'breakdown' || tr.status === 'waiting_fuel' || evaluateTrainMaintenance(tr, game.simTimeSec).isDueOrOverdue).length})`,
-                      ],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`game-btn ${fleetFilter === id ? 'primary' : ''}`}
-                      style={{ padding: '4px 7px', fontSize: 9.5 }}
-                      onClick={() => {
-                        sfx.click();
-                        setFleetFilter(id);
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                        ['all', `Semua (${trains.length})`],
+                        ['operating', `Operasi (${operatingCount})`],
+                        ['depot', `Depo (${depotCount})`],
+                        ['idle_rotation', `Rotasi (${rotasiCount})`],
+                        ['alert', `Gangguan (${alertCount})`],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`game-btn ${fleetFilter === id ? 'primary' : ''}`}
+                        style={{ padding: '4px 7px', fontSize: 9.5 }}
+                        onClick={() => {
+                          sfx.click();
+                          setFleetFilter(id);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ));
+                  })()}
                 </div>
 
                 <button

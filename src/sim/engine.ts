@@ -414,6 +414,40 @@ export function expandSlotIdsWithPairs(slotIds: string[]): string[] {
  * Computes whether a route still has unfulfilled trainset/slot demand so idle rotation
  * only recommends routes that genuinely need additional rolling stock!
  */
+function computeMinRequiredTrainsetsFromBlocks(blocks: TimetableTripBlock[]): number {
+  const sweepEvents: Array<{ t: number; delta: number }> = [];
+  for (const b of blocks) {
+    const start = b.outboundStartMin;
+    const end = b.returnEndMin + 15;
+    const span = Math.max(1, end - start);
+    const fullDays = Math.floor(span / 1440);
+    const rem = span % 1440;
+    if (fullDays > 0) {
+      sweepEvents.push({ t: 0, delta: fullDays }, { t: 1440, delta: -fullDays });
+    }
+    if (rem > 0) {
+      const sMod = ((start % 1440) + 1440) % 1440;
+      const eMod = (sMod + rem) % 1440;
+      if (sMod + rem <= 1440) {
+        sweepEvents.push({ t: sMod, delta: 1 }, { t: sMod + rem, delta: -1 });
+      } else {
+        sweepEvents.push({ t: sMod, delta: 1 }, { t: 1440, delta: -1 });
+        if (eMod > 0) {
+          sweepEvents.push({ t: 0, delta: 1 }, { t: eMod, delta: -1 });
+        }
+      }
+    }
+  }
+  sweepEvents.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.delta - b.delta));
+  let curActive = 0;
+  let minRequiredTrainsets = 1;
+  for (const ev of sweepEvents) {
+    curActive += ev.delta;
+    if (curActive > minRequiredTrainsets) minRequiredTrainsets = curActive;
+  }
+  return minRequiredTrainsets;
+}
+
 export function getRouteUnfulfilledSlotInfo(
   state: GameState,
   routeId: string,
@@ -428,8 +462,8 @@ export function getRouteUnfulfilledSlotInfo(
   if (!route) {
     return { requiredTrainsets: 0, assignedTrainsets: 0, freeTripNos: [], hasUnfulfilledNeed: false };
   }
-  const audit = evaluateRouteGapeka(state, route);
   const blocks = computeScheduleBlocks(route, state.stations);
+  const requiredTrainsets = computeMinRequiredTrainsetsFromBlocks(blocks);
   const slots = getRouteDepartureTimeSlots(state, routeId, excludeTrainsetId);
   const assignedOthers = Object.values(state.trainsets).filter(
     (t) => t.id !== excludeTrainsetId && getTrainAssignedRouteIds(t).includes(routeId)
@@ -446,17 +480,17 @@ export function getRouteUnfulfilledSlotInfo(
   const hasFreeExtraIdleSlot = freeTripNos.some((tn) => extraTripNos.has(tn));
 
   const hasAutoPoolFullCoverage =
-    assignedOthers.length >= audit.minRequiredTrainsets &&
+    assignedOthers.length >= requiredTrainsets &&
     assignedOthers.some((t) => t.routeId === routeId && (t.dispatchMode ?? 'auto_pool') === 'auto_pool');
 
   const hasUnfulfilledNeed =
     assignedOthers.length === 0 ||
-    assignedOthers.length < audit.minRequiredTrainsets ||
+    assignedOthers.length < requiredTrainsets ||
     hasFreeExtraIdleSlot ||
     (!hasAutoPoolFullCoverage && freeTripNos.length > 0);
 
   return {
-    requiredTrainsets: audit.minRequiredTrainsets,
+    requiredTrainsets,
     assignedTrainsets: assignedOthers.length,
     freeTripNos,
     hasUnfulfilledNeed,
@@ -1075,13 +1109,28 @@ export interface IdleRotationRecommendationSummary {
  * 1. Ready-to-assign non-conflicting idle rotation pairs (trainset + secondary route)
  * 2. Trainsets with significant daily idle windows (>= 4h/day) that can take on a new secondary route!
  */
+const idleRotationRecCache = new WeakMap<GameState, IdleRotationRecommendationSummary>();
+
 export function getIdleRotationRecommendations(
   state: GameState
 ): IdleRotationRecommendationSummary {
+  const cached = idleRotationRecCache.get(state);
+  if (cached) return cached;
   const trainsets = Object.values(state.trainsets);
   const routes = Object.values(state.routes).filter((r) => r.active);
   const matches: IdleRotationMatch[] = [];
   const idleTrainHints: IdleCandidateTrainHint[] = [];
+
+  // Pre-compute routes that have at least one assigned trainset and filter to routes with unfulfilled fleet/slot need ONCE (O(R) instead of O(T*R))
+  const assignedRouteSet = new Set<string>();
+  for (const ts of trainsets) {
+    for (const rid of getTrainAssignedRouteIds(ts)) assignedRouteSet.add(rid);
+  }
+  const candidateRoutes = routes.filter((cand) => {
+    if (requiresInitialGapeka(cand)) return false;
+    const need = getRouteUnfulfilledSlotInfo(state, cand.id);
+    return need.hasUnfulfilledNeed && need.freeTripNos.length > 0;
+  });
 
   for (const ts of trainsets) {
     const rosteredIds = getTrainAssignedRouteIds(ts).filter((id) => Boolean(state.routes[id]));
@@ -1109,23 +1158,31 @@ export function getIdleRotationRecommendations(
       });
     }
 
-    // Check every non-rostered route for ready idle compatibility
-    for (const cand of routes) {
+    // Fast pre-check: collect endpoint station IDs for this trainset's active roster
+    const rosteredEndpoints = new Set<string>();
+    for (const eid of rosteredIds) {
+      const er = state.routes[eid];
+      if (!er || er.stationIds.length < 2) continue;
+      rosteredEndpoints.add(er.stationIds[0]);
+      rosteredEndpoints.add(er.stationIds[er.stationIds.length - 1]);
+    }
+
+    // Check every non-rostered route with unfulfilled need sharing an endpoint for ready idle compatibility
+    for (const cand of candidateRoutes) {
       if (rosteredIds.includes(cand.id)) continue;
+      const candOrig = cand.stationIds[0];
+      const candDest = cand.stationIds[cand.stationIds.length - 1];
+      if (!rosteredEndpoints.has(candOrig) && !rosteredEndpoints.has(candDest)) continue;
       const check = evaluateTrainMultiRouteAssignment(state, ts.id, cand.id);
       if (!check.compatible || !check.sharedStationId) continue;
 
-      const routeHasNoTrains = !trainsets.some((other) =>
-        getTrainAssignedRouteIds(other).includes(cand.id)
-      );
-      const orig = cand.stationIds[0];
-      const dest = cand.stationIds[cand.stationIds.length - 1];
+      const routeHasNoTrains = !assignedRouteSet.has(cand.id);
       matches.push({
         trainsetId: ts.id,
         trainLabel,
         candidateRouteId: cand.id,
         candidateRouteName: cand.name,
-        candidateCorridor: `${orig}↔${dest}`,
+        candidateCorridor: `${candOrig}↔${candDest}`,
         sharedStationId: check.sharedStationId,
         sharedStationName: state.stations[check.sharedStationId]?.name ?? check.sharedStationId,
         routeHasNoTrains,
@@ -1144,7 +1201,9 @@ export function getIdleRotationRecommendations(
   // Sort idle trainset candidates by longest available daily idle hours first
   idleTrainHints.sort((a, b) => b.idleHoursPerDay - a.idleHoursPerDay);
 
-  return { matches, idleTrainHints };
+  const result = { matches, idleTrainHints };
+  idleRotationRecCache.set(state, result);
+  return result;
 }
 
 export interface StationIdleWindow {
@@ -1814,11 +1873,18 @@ function getPermanentPointSpeedLimit(
  * Exact harmonic-mean permanent traversal speed of a segment (baked into GAPEKA schedules,
  * so permanent mountain/curve limits NEVER trigger false delays).
  */
+const segmentPermSpeedCache = new Map<string, number>();
+const segmentAvgSpeedStateCache = new WeakMap<GameState, Map<string, number>>();
+
 export function getSegmentPermanentEffectiveSpeedKmh(
   seg: TrackSegment,
   fromSt?: Station,
   toSt?: Station
 ): number {
+  const cacheKey = `${seg.id}|${seg.maxSpeedKmh}|${seg.isDoubleTrack ? 1 : 0}|${seg.grade}|${seg.waypoints?.length ?? 0}|${fromSt?.id ?? ''}|${toSt?.id ?? ''}`;
+  const cached = segmentPermSpeedCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
   const samples = 40;
   let invSum = 0;
   for (let i = 0; i < samples; i++) {
@@ -1828,7 +1894,11 @@ export function getSegmentPermanentEffectiveSpeedKmh(
     const eff = Math.max(10, info.effectiveLimitKmh * singleFactor);
     invSum += 1 / eff;
   }
-  return Math.max(10, samples / Math.max(0.0001, invSum));
+  const result = Math.max(10, samples / Math.max(0.0001, invSum));
+  if (segmentPermSpeedCache.size < 4000) {
+    segmentPermSpeedCache.set(cacheKey, result);
+  }
+  return result;
 }
 
 export function getSegmentEffectiveSpeedLimit(
@@ -1886,17 +1956,63 @@ export function getSegmentEffectiveSpeedLimit(
  * (exact 2.5% resolution capturing 2.5%@10 / 12.5%@20 / 15%@30 / 30%@45 / 40%@60 mountain profile, curves, & active TSRs).
  */
 export function getSegmentAverageEffectiveSpeedKmh(state: GameState, segmentId: string): number {
+  let stateMap = segmentAvgSpeedStateCache.get(state);
+  if (stateMap) {
+    const cached = stateMap.get(segmentId);
+    if (cached !== undefined) return cached;
+  } else {
+    stateMap = new Map<string, number>();
+    segmentAvgSpeedStateCache.set(state, stateMap);
+  }
+
   const seg = state.segments[segmentId];
+  if (!seg) {
+    stateMap.set(segmentId, 100);
+    return 100;
+  }
+
+  // Fast path: when no active TSR touches this segment, average speed equals cached permanent speed!
+  let minActiveTsrKmh = Infinity;
+  const tsrs = state.speedRestrictions;
+  if (tsrs && tsrs.length > 0) {
+    for (let i = 0; i < tsrs.length; i++) {
+      const t = tsrs[i];
+      if (
+        t.expiresAtSimSec > state.simTimeSec &&
+        (t.segmentIds.length === 0 || t.segmentIds.includes(segmentId))
+      ) {
+        if (t.maxSpeedKmh < minActiveTsrKmh) minActiveTsrKmh = t.maxSpeedKmh;
+      }
+    }
+  }
+
+  const fromSt = state.stations[seg.fromId];
+  const toSt = state.stations[seg.toId];
+  if (minActiveTsrKmh === Infinity) {
+    const perm = getSegmentPermanentEffectiveSpeedKmh(seg, fromSt, toSt);
+    const rounded = Math.max(10, Math.round(perm * 10) / 10);
+    stateMap.set(segmentId, rounded);
+    return rounded;
+  }
+
   const samples = 40;
   let invSum = 0;
   for (let i = 0; i < samples; i++) {
     const p = (i + 0.5) / samples;
-    const info = getSegmentEffectiveSpeedLimit(state, segmentId, p);
-    const singleFactor = seg && !seg.isDoubleTrack && info.restrictionKind === 'none' ? 0.9 : 1.0;
-    const eff = Math.max(10, info.effectiveLimitKmh * singleFactor);
+    const perm = getPermanentPointSpeedLimit(seg, fromSt, toSt, p);
+    let limit = perm.effectiveLimitKmh;
+    let isRestricted = perm.restrictionKind !== 'none';
+    if (minActiveTsrKmh < limit) {
+      limit = minActiveTsrKmh;
+      isRestricted = true;
+    }
+    const singleFactor = !seg.isDoubleTrack && !isRestricted ? 0.9 : 1.0;
+    const eff = Math.max(10, Math.round(limit) * singleFactor);
     invSum += 1 / eff;
   }
-  return Math.max(10, Math.round((samples / Math.max(0.0001, invSum)) * 10) / 10);
+  const res = Math.max(10, Math.round((samples / Math.max(0.0001, invSum)) * 10) / 10);
+  stateMap.set(segmentId, res);
+  return res;
 }
 
 /**
@@ -1950,20 +2066,29 @@ export function estimateRouteOneWayMinutesWithSpeedLimits(
   let fullRunMin = 0;
   const tsrLabelSet = new Set<string>();
 
+  const activeTsrs = (state.speedRestrictions ?? []).filter(
+    (t) => t.expiresAtSimSec > state.simTimeSec
+  );
+  const hasAnyActiveTsr = activeTsrs.length > 0;
+
   for (const segId of route.segmentIds) {
     const seg = state.segments[segId];
     if (!seg) continue;
     const fromSt = state.stations[seg.fromId];
     const toSt = state.stations[seg.toId];
     const permSpd = Math.min(100, getSegmentPermanentEffectiveSpeedKmh(seg, fromSt, toSt));
-    const fullSpd = Math.min(100, getSegmentAverageEffectiveSpeedKmh(state, segId));
+    const fullSpd = hasAnyActiveTsr
+      ? Math.min(100, getSegmentAverageEffectiveSpeedKmh(state, segId))
+      : permSpd;
     flatNominalRunMin += (seg.distanceKm / 100) * 60;
     permRunMin += (seg.distanceKm / Math.max(10, permSpd)) * 60;
     fullRunMin += (seg.distanceKm / Math.max(10, fullSpd)) * 60;
 
-    const info = getSegmentEffectiveSpeedLimit(state, segId, 0.5);
-    if (info.restrictionKind === 'event_tsr' && info.restrictionLabel) {
-      tsrLabelSet.add(info.restrictionLabel);
+    if (hasAnyActiveTsr) {
+      const info = getSegmentEffectiveSpeedLimit(state, segId, 0.5);
+      if (info.restrictionKind === 'event_tsr' && info.restrictionLabel) {
+        tsrLabelSet.add(info.restrictionLabel);
+      }
     }
   }
 
@@ -1985,12 +2110,19 @@ export function estimateRouteOneWayMinutesWithSpeedLimits(
  *   sharp curves, and single-track limits — baked into GAPEKA so obeying track limits is NEVER a delay!)
  * - Standard intermediate station dwell (8m besar, 6m menengah, 5m lokal)
  */
+const routeOneWayMinCache = new WeakMap<Route, number>();
+
 export function estimateRouteOneWayMinutes(
   route: Route,
   stations?: Record<string, Station>,
   stopOverride?: string[],
   segments?: Record<string, TrackSegment>
 ): number {
+  const canCache = !stopOverride && !segments;
+  if (canCache) {
+    const cached = routeOneWayMinCache.get(route);
+    if (cached !== undefined) return cached;
+  }
   const activeStops = getRouteStopStationIds(route, stopOverride);
   const intermediateStops = activeStops.slice(1, -1);
   let runMin = 0;
@@ -2012,7 +2144,9 @@ export function estimateRouteOneWayMinutes(
     const cls = stations?.[sid]?.stationClass;
     stopOverheadMin += getBaseStationDwellMin(cls);
   }
-  return Math.max(30, Math.round(runMin + stopOverheadMin));
+  const result = Math.max(30, Math.round(runMin + stopOverheadMin));
+  if (canCache) routeOneWayMinCache.set(route, result);
+  return result;
 }
 
 export function createDefaultSchedule(distanceKm: number, oneWayMinOverride?: number): RouteSchedule {
@@ -2391,7 +2525,78 @@ export function planGapekaYield(
  * - Time-of-Day Peak Hour capture & Frequency Multiplier
  * - Turnaround safety, headway overlap & midnight overflow audit
  */
+const routeGapekaStateCache = new WeakMap<GameState, Map<string, GapekaAnalysis>>();
+const routeGapekaStructCache = new Map<string, GapekaAnalysis>();
+const gapekaNetworkSigByState = new WeakMap<GameState, string>();
+
+function getGapekaNetworkSignature(state: GameState): string {
+  const cached = gapekaNetworkSigByState.get(state);
+  if (cached !== undefined) return cached;
+  let routeSig = '';
+  for (const r of Object.values(state.routes)) {
+    if (!r.active) continue;
+    const sc = r.schedule;
+    routeSig += `${r.id}:${sc ? `${sc.firstDepartureMin},${sc.returnDepartureMin},${sc.tripsPerDay},${sc.headwayMin},${sc.customTripBlocks?.length ?? 0},${sc.extraIdleSlots?.length ?? 0}` : 'd'}:${r.stopStationIds?.length ?? 0}|`;
+  }
+  let doubleHash = 0;
+  let bit = 1;
+  for (const s of Object.values(state.segments)) {
+    if (s.isDoubleTrack) doubleHash = (doubleHash * 31 + bit) | 0;
+    bit++;
+  }
+  let tsrSig = '';
+  for (const t of state.speedRestrictions ?? []) {
+    if (t.expiresAtSimSec > state.simTimeSec) {
+      tsrSig += `${t.id}:${t.maxSpeedKmh}:${t.segmentIds.length};`;
+    }
+  }
+  const sig = `${routeSig}#${doubleHash}#${tsrSig}`;
+  gapekaNetworkSigByState.set(state, sig);
+  return sig;
+}
+
 export function evaluateRouteGapeka(
+  state: GameState,
+  route: Route,
+  scheduleOverride?: RouteSchedule,
+  stopOverride?: string[]
+): GapekaAnalysis {
+  const canCache = !scheduleOverride && !stopOverride && state.routes[route.id] === route;
+  if (canCache) {
+    const stateHit = routeGapekaStateCache.get(state)?.get(route.id);
+    if (stateHit) return stateHit;
+
+    let assignedCount = 0;
+    for (const t of Object.values(state.trainsets)) {
+      if (t.routeId === route.id) assignedCount++;
+    }
+    const structKey = `${route.id}|${assignedCount}|${getGapekaNetworkSignature(state)}`;
+    const structHit = routeGapekaStructCache.get(structKey);
+    if (structHit) {
+      let map = routeGapekaStateCache.get(state);
+      if (!map) {
+        map = new Map<string, GapekaAnalysis>();
+        routeGapekaStateCache.set(state, map);
+      }
+      map.set(route.id, structHit);
+      return structHit;
+    }
+
+    const result = evaluateRouteGapekaUncached(state, route, scheduleOverride, stopOverride);
+    if (routeGapekaStructCache.size > 256) routeGapekaStructCache.clear();
+    routeGapekaStructCache.set(structKey, result);
+    let map = routeGapekaStateCache.get(state);
+    if (!map) {
+      map = new Map<string, GapekaAnalysis>();
+      routeGapekaStateCache.set(state, map);
+    }
+    map.set(route.id, result);
+    return result;
+  }
+  return evaluateRouteGapekaUncached(state, route, scheduleOverride, stopOverride);
+}
+
+function evaluateRouteGapekaUncached(
   state: GameState,
   route: Route,
   scheduleOverride?: RouteSchedule,
@@ -3651,7 +3856,23 @@ export interface NetworkDailyScheduleRow {
 }
 
 /** Computes the full network Live Operations Table + Daily GAPEKA Timetable Board */
+const networkTimetableBoardCache = new WeakMap<
+  GameState,
+  { liveRows: NetworkLiveTrainRow[]; dailyScheduleRows: NetworkDailyScheduleRow[] }
+>();
+
 export function computeNetworkTimetableBoard(state: GameState): {
+  liveRows: NetworkLiveTrainRow[];
+  dailyScheduleRows: NetworkDailyScheduleRow[];
+} {
+  const cached = networkTimetableBoardCache.get(state);
+  if (cached) return cached;
+  const result = computeNetworkTimetableBoardUncached(state);
+  networkTimetableBoardCache.set(state, result);
+  return result;
+}
+
+function computeNetworkTimetableBoardUncached(state: GameState): {
   liveRows: NetworkLiveTrainRow[];
   dailyScheduleRows: NetworkDailyScheduleRow[];
 } {
@@ -5142,6 +5363,125 @@ export function syncStaffQuotaToNeeds(state: GameState): GameState['staff'] {
   };
 }
 
+type UnlockedAdjMap = Map<string, Array<{ next: string; segId: string; dist: number }>>;
+const unlockedAdjCache = new WeakMap<GameState['segments'], UnlockedAdjMap>();
+
+function getUnlockedAdjacency(segments: GameState['segments']): UnlockedAdjMap {
+  const cached = unlockedAdjCache.get(segments);
+  if (cached) return cached;
+  const adj: UnlockedAdjMap = new Map();
+  for (const seg of Object.values(segments)) {
+    if (!seg.unlocked) continue;
+    let a = adj.get(seg.fromId);
+    if (!a) {
+      a = [];
+      adj.set(seg.fromId, a);
+    }
+    a.push({ next: seg.toId, segId: seg.id, dist: seg.distanceKm });
+    let b = adj.get(seg.toId);
+    if (!b) {
+      b = [];
+      adj.set(seg.toId, b);
+    }
+    b.push({ next: seg.fromId, segId: seg.id, dist: seg.distanceKm });
+  }
+  unlockedAdjCache.set(segments, adj);
+  return adj;
+}
+
+function runFastDijkstra(
+  adj: UnlockedAdjMap,
+  fromId: string,
+  toId: string,
+  skipSegId?: string
+): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
+  const distMap = new Map<string, number>();
+  const prev = new Map<string, { station: string; segId: string }>();
+  const visited = new Set<string>();
+  distMap.set(fromId, 0);
+
+  // Binary min-heap of [distance, nodeId]
+  const heapDist: number[] = [0];
+  const heapNode: string[] = [fromId];
+  const pushHeap = (d: number, node: string) => {
+    let i = heapDist.length;
+    heapDist.push(d);
+    heapNode.push(node);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heapDist[p] <= d) break;
+      heapDist[i] = heapDist[p];
+      heapNode[i] = heapNode[p];
+      i = p;
+    }
+    heapDist[i] = d;
+    heapNode[i] = node;
+  };
+  const popHeap = (): [number, string] => {
+    const topD = heapDist[0];
+    const topN = heapNode[0];
+    const lastD = heapDist.pop()!;
+    const lastN = heapNode.pop()!;
+    if (heapDist.length > 0) {
+      let i = 0;
+      const len = heapDist.length;
+      while (true) {
+        const l = (i << 1) + 1;
+        const r = l + 1;
+        let smallest = i;
+        if (l < len && heapDist[l] < (smallest === i ? lastD : heapDist[smallest])) smallest = l;
+        if (r < len && heapDist[r] < (smallest === i ? lastD : heapDist[smallest])) smallest = r;
+        if (smallest === i) break;
+        heapDist[i] = heapDist[smallest];
+        heapNode[i] = heapNode[smallest];
+        i = smallest;
+      }
+      heapDist[i] = lastD;
+      heapNode[i] = lastN;
+    }
+    return [topD, topN];
+  };
+
+  while (heapDist.length > 0) {
+    const [best, curr] = popHeap();
+    if (visited.has(curr)) continue;
+    if (curr === toId) break;
+    visited.add(curr);
+
+    const edges = adj.get(curr);
+    if (!edges) continue;
+    for (let i = 0; i < edges.length; i++) {
+      const edge = edges[i];
+      if (skipSegId && edge.segId === skipSegId) continue;
+      if (visited.has(edge.next)) continue;
+      const nd = best + edge.dist;
+      const prevDist = distMap.get(edge.next);
+      if (prevDist === undefined || nd < prevDist) {
+        distMap.set(edge.next, nd);
+        prev.set(edge.next, { station: curr, segId: edge.segId });
+        pushHeap(nd, edge.next);
+      }
+    }
+  }
+
+  const finalDist = distMap.get(toId);
+  if (finalDist === undefined) return null;
+
+  const stationIds: string[] = [toId];
+  const segmentIds: string[] = [];
+  let walk = toId;
+  while (walk !== fromId) {
+    const p = prev.get(walk);
+    if (!p) return null;
+    segmentIds.push(p.segId);
+    stationIds.push(p.station);
+    walk = p.station;
+  }
+  stationIds.reverse();
+  segmentIds.reverse();
+  return { stationIds, segmentIds, distanceKm: finalDist };
+}
+
 export function findShortestUnlockedPath(
   state: GameState,
   fromId: string,
@@ -5149,56 +5489,8 @@ export function findShortestUnlockedPath(
 ): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
   if (fromId === toId) return null;
   if (!state.stations[fromId]?.unlocked || !state.stations[toId]?.unlocked) return null;
-
-  const adj: Record<string, Array<{ next: string; segId: string; dist: number }>> = {};
-  for (const seg of Object.values(state.segments)) {
-    if (!seg.unlocked) continue;
-    (adj[seg.fromId] ??= []).push({ next: seg.toId, segId: seg.id, dist: seg.distanceKm });
-    (adj[seg.toId] ??= []).push({ next: seg.fromId, segId: seg.id, dist: seg.distanceKm });
-  }
-
-  const distMap: Record<string, number> = { [fromId]: 0 };
-  const prev: Record<string, { station: string; segId: string }> = {};
-  const visited = new Set<string>();
-
-  while (true) {
-    let curr: string | null = null;
-    let best = Infinity;
-    for (const [node, d] of Object.entries(distMap)) {
-      if (!visited.has(node) && d < best) {
-        best = d;
-        curr = node;
-      }
-    }
-    if (!curr) break;
-    if (curr === toId) break;
-    visited.add(curr);
-
-    for (const edge of adj[curr] ?? []) {
-      const nd = best + edge.dist;
-      if (nd < (distMap[edge.next] ?? Infinity)) {
-        distMap[edge.next] = nd;
-        prev[edge.next] = { station: curr, segId: edge.segId };
-      }
-    }
-  }
-
-  if (distMap[toId] === undefined) return null;
-
-  const stationIds: string[] = [toId];
-  const segmentIds: string[] = [];
-  let walk = toId;
-  while (walk !== fromId) {
-    const p = prev[walk];
-    if (!p) return null;
-    segmentIds.push(p.segId);
-    stationIds.push(p.station);
-    walk = p.station;
-  }
-
-  stationIds.reverse();
-  segmentIds.reverse();
-  return { stationIds, segmentIds, distanceKm: distMap[toId] };
+  const adj = getUnlockedAdjacency(state.segments);
+  return runFastDijkstra(adj, fromId, toId);
 }
 
 /**
@@ -5217,56 +5509,9 @@ export function findShortestRescuePath(
   if (fromId === toId) {
     return { stationIds: [fromId], segmentIds: [], distanceKm: 0 };
   }
-
-  const runDijkstra = (skipSegId?: string) => {
-    const adj: Record<string, Array<{ next: string; segId: string; dist: number }>> = {};
-    for (const seg of Object.values(state.segments)) {
-      if (!seg.unlocked) continue;
-      if (skipSegId && seg.id === skipSegId) continue;
-      (adj[seg.fromId] ??= []).push({ next: seg.toId, segId: seg.id, dist: seg.distanceKm });
-      (adj[seg.toId] ??= []).push({ next: seg.fromId, segId: seg.id, dist: seg.distanceKm });
-    }
-
-    const distMap: Record<string, number> = { [fromId]: 0 };
-    const prev: Record<string, { station: string; segId: string }> = {};
-    const visited = new Set<string>();
-
-    while (true) {
-      let curr: string | null = null;
-      let best = Infinity;
-      for (const [node, d] of Object.entries(distMap)) {
-        if (!visited.has(node) && d < best) {
-          best = d;
-          curr = node;
-        }
-      }
-      if (!curr || curr === toId) break;
-      visited.add(curr);
-
-      for (const edge of adj[curr] ?? []) {
-        const nd = best + edge.dist;
-        if (nd < (distMap[edge.next] ?? Infinity)) {
-          distMap[edge.next] = nd;
-          prev[edge.next] = { station: curr, segId: edge.segId };
-        }
-      }
-    }
-
-    if (distMap[toId] === undefined) return null;
-    const stationIds: string[] = [toId];
-    const segmentIds: string[] = [];
-    let walk = toId;
-    while (walk !== fromId) {
-      const step = prev[walk];
-      if (!step) return null;
-      segmentIds.unshift(step.segId);
-      stationIds.unshift(step.station);
-      walk = step.station;
-    }
-    return { stationIds, segmentIds, distanceKm: distMap[toId] };
-  };
-
-  return (avoidSegmentId ? runDijkstra(avoidSegmentId) : null) ?? runDijkstra();
+  const adj = getUnlockedAdjacency(state.segments);
+  return (avoidSegmentId ? runFastDijkstra(adj, fromId, toId, avoidSegmentId) : null) ??
+    runFastDijkstra(adj, fromId, toId);
 }
 
 /**
@@ -5356,6 +5601,96 @@ export interface RouteEfficiencyAnalysis {
  * - Supply: sums live daily seat capacity supplied by all existing active routes & trainsets
  *   stopping at overlapping stations along this corridor, broken down by Economy / Executive / Luxury.
  */
+interface CachedRouteSupplyProfile {
+  rStops: string[];
+  weights: Map<string, number>;
+  totalWeight: number;
+  totalRouteEco: number;
+  totalRouteExec: number;
+  totalRouteLux: number;
+}
+
+const activeRouteSupplyProfileCache = new WeakMap<GameState, CachedRouteSupplyProfile[]>();
+
+function getActiveRouteSupplyProfiles(state: GameState): CachedRouteSupplyProfile[] {
+  const cached = activeRouteSupplyProfileCache.get(state);
+  if (cached) return cached;
+
+  const trainsByRoute = new Map<string, Trainset[]>();
+  for (const t of Object.values(state.trainsets)) {
+    if (t.status === 'parked') continue;
+    for (const rid of getTrainAssignedRouteIds(t)) {
+      let arr = trainsByRoute.get(rid);
+      if (!arr) {
+        arr = [];
+        trainsByRoute.set(rid, arr);
+      }
+      arr.push(t);
+    }
+  }
+
+  const profiles: CachedRouteSupplyProfile[] = [];
+  for (const existingRoute of Object.values(state.routes)) {
+    if (!existingRoute.active) continue;
+    const assignedTrains = trainsByRoute.get(existingRoute.id);
+    if (!assignedTrains || assignedTrains.length === 0) continue;
+
+    const rStops = getRouteStopStationIds(existingRoute);
+    if (rStops.length === 0) continue;
+
+    let ecoSeatsSum = 0;
+    let execSeatsSum = 0;
+    let luxSeatsSum = 0;
+    for (const tr of assignedTrains) {
+      const m = computeConsistMetrics(tr.locoSpecId, tr.carriageSpecIds);
+      ecoSeatsSum += m.economySeats;
+      execSeatsSum += m.executiveSeats;
+      luxSeatsSum += m.luxurySeats;
+    }
+    const avgEco = ecoSeatsSum / assignedTrains.length;
+    const avgExec = execSeatsSum / assignedTrains.length;
+    const avgLux = luxSeatsSum / assignedTrains.length;
+
+    const scheduledDepartures = computeScheduleBlocks(existingRoute, state.stations).length * 2;
+    const rOneWayMin = estimateRouteOneWayMinutes(existingRoute, state.stations);
+    const maxDepsPerTrain = Math.max(2, Math.floor(1260 / Math.max(45, rOneWayMin + 25)));
+    const effectiveDepartures = Math.min(
+      scheduledDepartures,
+      assignedTrains.length * maxDepsPerTrain
+    );
+
+    const turnoverFactor = rStops.length <= 2 ? 1.0 : Math.min(1.45, 1.0 + (rStops.length - 2) * 0.06);
+    const totalRouteEco = effectiveDepartures * avgEco * turnoverFactor;
+    const totalRouteExec = effectiveDepartures * avgExec * turnoverFactor;
+    const totalRouteLux = effectiveDepartures * avgLux * turnoverFactor;
+
+    const rOrig = rStops[0];
+    const rDest = rStops[rStops.length - 1];
+    let totalWeight = 0;
+    const weights = new Map<string, number>();
+    for (const sid of rStops) {
+      const st = state.stations[sid];
+      const base = st?.dailyDemand ?? 3000;
+      const w = base * (sid === rOrig || sid === rDest ? 1.35 : 0.75);
+      weights.set(sid, w);
+      totalWeight += w;
+    }
+    if (totalWeight <= 0) continue;
+
+    profiles.push({
+      rStops,
+      weights,
+      totalWeight,
+      totalRouteEco,
+      totalRouteExec,
+      totalRouteLux,
+    });
+  }
+
+  activeRouteSupplyProfileCache.set(state, profiles);
+  return profiles;
+}
+
 export function evaluateCorridorSupplyDemand(
   state: GameState,
   stationIds: string[],
@@ -5403,75 +5738,31 @@ export function evaluateCorridorSupplyDemand(
     });
   }
 
-  // 2. Accumulate existing daily seat supply at each traversed station from all active routes & trainsets
+  // 2. Accumulate existing daily seat supply at each traversed station using precomputed per-state route profiles
   const supplyByStation = new Map<string, { eco: number; exec: number; lux: number }>();
   for (const sid of activeIds) {
     supplyByStation.set(sid, { eco: 0, exec: 0, lux: 0 });
   }
 
-  for (const existingRoute of Object.values(state.routes)) {
-    if (!existingRoute.active) continue;
-    const rStops = getRouteStopStationIds(existingRoute);
-    const overlappingStops = rStops.filter((sid) => activeSet.has(sid));
+  const routeProfiles = getActiveRouteSupplyProfiles(state);
+  for (let p = 0; p < routeProfiles.length; p++) {
+    const prof = routeProfiles[p];
+    const overlappingStops: string[] = [];
+    for (let i = 0; i < prof.rStops.length; i++) {
+      const sid = prof.rStops[i];
+      if (activeSet.has(sid)) overlappingStops.push(sid);
+    }
     if (overlappingStops.length === 0) continue;
-
-    const assignedTrains = Object.values(state.trainsets).filter(
-      (t) =>
-        getTrainAssignedRouteIds(t).includes(existingRoute.id) &&
-        t.status !== 'parked'
-    );
-    if (assignedTrains.length === 0) continue;
-
-    // Average consist seats per departure by class
-    let ecoSeatsSum = 0;
-    let execSeatsSum = 0;
-    let luxSeatsSum = 0;
-    for (const tr of assignedTrains) {
-      const m = computeConsistMetrics(tr.locoSpecId, tr.carriageSpecIds);
-      ecoSeatsSum += m.economySeats;
-      execSeatsSum += m.executiveSeats;
-      luxSeatsSum += m.luxurySeats;
-    }
-    const avgEco = ecoSeatsSum / assignedTrains.length;
-    const avgExec = execSeatsSum / assignedTrains.length;
-    const avgLux = luxSeatsSum / assignedTrains.length;
-
-    const scheduledDepartures = computeScheduleBlocks(existingRoute, state.stations).length * 2;
-    const rOneWayMin = estimateRouteOneWayMinutes(existingRoute, state.stations);
-    const maxDepsPerTrain = Math.max(2, Math.floor(1260 / Math.max(45, rOneWayMin + 25)));
-    const effectiveDepartures = Math.min(
-      scheduledDepartures,
-      assignedTrains.length * maxDepsPerTrain
-    );
-
-    // Seat turnover factor along intermediate stops (1.0 for 2-stop express, up to 1.45 for multi-stop)
-    const turnoverFactor = rStops.length <= 2 ? 1.0 : Math.min(1.45, 1.0 + (rStops.length - 2) * 0.06);
-    const totalRouteEco = effectiveDepartures * avgEco * turnoverFactor;
-    const totalRouteExec = effectiveDepartures * avgExec * turnoverFactor;
-    const totalRouteLux = effectiveDepartures * avgLux * turnoverFactor;
-
-    // Apportion route supply across its stopping stations weighted by station demand & endpoint status
-    const rOrig = rStops[0];
-    const rDest = rStops[rStops.length - 1];
-    let totalWeight = 0;
-    const weights = new Map<string, number>();
-    for (const sid of rStops) {
-      const st = state.stations[sid];
-      const base = st?.dailyDemand ?? 3000;
-      const w = base * (sid === rOrig || sid === rDest ? 1.35 : 0.75);
-      weights.set(sid, w);
-      totalWeight += w;
-    }
-    if (totalWeight <= 0) continue;
 
     // Weight overlapping stations stronger when route serves >= 2 overlapping stations (same corridor flow)
     const corridorRelevance = overlappingStops.length >= 2 ? 1.0 : 0.45;
-    for (const sid of overlappingStops) {
-      const share = ((weights.get(sid) ?? 0) / totalWeight) * corridorRelevance;
+    for (let i = 0; i < overlappingStops.length; i++) {
+      const sid = overlappingStops[i];
+      const share = ((prof.weights.get(sid) ?? 0) / prof.totalWeight) * corridorRelevance;
       const cur = supplyByStation.get(sid)!;
-      cur.eco += totalRouteEco * share;
-      cur.exec += totalRouteExec * share;
-      cur.lux += totalRouteLux * share;
+      cur.eco += prof.totalRouteEco * share;
+      cur.exec += prof.totalRouteExec * share;
+      cur.lux += prof.totalRouteLux * share;
     }
   }
 

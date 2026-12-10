@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -177,21 +177,33 @@ export function RoutePanel() {
   const [assignmentTarget, setAssignmentTarget] = useState<{ routeId: string; trainId: string } | null>(null);
   const [idleTargetForRoute, setIdleTargetForRoute] = useState<{ routeId: string; trainId: string } | null>(null);
 
-  if (!game) return null;
-
-  const unlockedStations = Object.values(game.stations).filter((s) => s.unlocked);
+  const unlockedStations = useMemo(
+    () => (game ? Object.values(game.stations).filter((s) => s.unlocked) : []),
+    [game?.stations]
+  );
   const effectiveFrom = fromId || unlockedStations[0]?.id || '';
   const effectiveTo = toId || unlockedStations[unlockedStations.length - 1]?.id || '';
   const effectiveVia =
     viaId && viaId !== effectiveFrom && viaId !== effectiveTo ? viaId : undefined;
-  const candidatePath =
-    effectiveFrom && effectiveTo && effectiveFrom !== effectiveTo
-      ? findPathViaStation(game, effectiveFrom, effectiveVia, effectiveTo)
-      : null;
-  const candidateStops = candidatePath ? getDefaultRouteStops(game, candidatePath.stationIds) : [];
-  const candidateEfficiency = candidatePath
-    ? evaluateCandidateRouteEfficiency(game, candidatePath)
-    : null;
+
+  // Lazy-gate pathfinding & corridor efficiency strictly to the "Tambah Relasi" tab
+  const candidatePath = useMemo(() => {
+    if (!game || tab !== 'new') return null;
+    if (!effectiveFrom || !effectiveTo || effectiveFrom === effectiveTo) return null;
+    return findPathViaStation(game, effectiveFrom, effectiveVia, effectiveTo);
+  }, [game?.segments, game?.stations, tab, effectiveFrom, effectiveVia, effectiveTo]);
+
+  const candidateStops = useMemo(
+    () => (game && candidatePath ? getDefaultRouteStops(game, candidatePath.stationIds) : []),
+    [game?.stations, candidatePath]
+  );
+
+  const candidateEfficiency = useMemo(
+    () => (game && tab === 'new' && candidatePath ? evaluateCandidateRouteEfficiency(game, candidatePath) : null),
+    [game, tab, candidatePath]
+  );
+
+  if (!game) return null;
 
   const routes = sortRoutesNewestFirst(game.routes);
   const allStationsCount = Object.keys(game.stations).length;
