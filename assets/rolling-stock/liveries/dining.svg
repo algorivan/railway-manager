@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: M1_DINING (Dining & Restaurant Coach) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#D4D8DB" />
+    <path d="M 86.0 176.64 C 350.0 162.87, 680.0 187.53, 914.0 178.56 L 914.0 195.84 C 680.0 206.07, 350.0 182.73, 86.0 197.76 Z" fill="#E77A29" />
+    <path d="M 86.0 195.84 C 350.0 181.44, 680.0 205.44, 914.0 195.84 L 914.0 207.36 C 680.0 216.96, 350.0 192.96, 86.0 207.36 Z" fill="#82909B" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#D4D8DB" />
+    <path d="M 86.0 436.64 C 350.0 422.87, 680.0 447.53, 914.0 438.56 L 914.0 455.84 C 680.0 466.07, 350.0 442.73, 86.0 457.76 Z" fill="#E77A29" />
+    <path d="M 86.0 455.84 C 350.0 441.44, 680.0 465.44, 914.0 455.84 L 914.0 467.36 C 680.0 476.96, 350.0 452.96, 86.0 467.36 Z" fill="#82909B" />
+  </g>
+</svg>

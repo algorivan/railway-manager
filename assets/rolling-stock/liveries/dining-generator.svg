@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: MP_DINING_POWER (Combined Dining & Generator Coach) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#D5D9DA" />
+    <path d="M 85.0 179.04 C 240.0 164.96, 400.0 172.48, 530.0 182.4 L 530.0 201.6 C 400.0 192.32, 240.0 185.44, 85.0 200.16 Z" fill="#EF7924" />
+    <rect x="530" y="38" width="380" height="168" fill="#6F7B84" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#D5D9DA" />
+    <path d="M 85.0 439.04 C 240.0 424.96, 400.0 432.48, 530.0 442.4 L 530.0 461.6 C 400.0 452.32, 240.0 445.44, 85.0 460.16 Z" fill="#EF7924" />
+    <rect x="550" y="298" width="360" height="168" fill="#6F7B84" />
+  </g>
+</svg>

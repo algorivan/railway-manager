@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
-import { getCachedRollingStockGlb } from './glbLoader';
+import { getCachedRollingStockLodBundle } from './glbLoader';
 import { createCoachSideLiveryTexture } from './proceduralTextures';
 import { bakeSceneSurfaceGradientsAndLighting } from './surfaceGradientAndLighting';
 
@@ -977,58 +977,80 @@ export function buildTrainConsist3D(
     lengthM: number,
     isLoco: boolean
   ): { group: THREE.Group; lengthM: number; preBaked: boolean } | null => {
-    const glb = getCachedRollingStockGlb(specId);
-    if (!glb) return null;
-    glb.name = `${isLoco ? 'loco' : 'carriage'}:glb:${specId}`;
+    const bundle = getCachedRollingStockLodBundle(specId);
+    if (!bundle) return null;
 
-    // Share ONE single cloned window-glow material across the whole trainset (cuts shader state swaps!)
-    // and preserve each unit's authentic v3 Blender PBR BaseColor + ORM livery maps.
-    glb.traverse((obj) => {
-      if (obj.name.startsWith('WheelSet_')) {
-        wheelSets.push(obj);
-      }
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh || !mesh.material) return;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      const nextMats = mats.map((m) => {
-        if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-        const mName = m.name || '';
-        if (mName.includes('CabinGlass') || mName.endsWith('_Glass')) {
-          if (!sharedBlenderGlassMat) {
-            sharedBlenderGlassMat = m.clone();
-            sharedBlenderGlassMat.emissive = new THREE.Color('#fef08a');
-            sharedBlenderGlassMat.emissiveIntensity = 0.08;
-            windowGlowMaterials.push(sharedBlenderGlassMat);
-            disposableMaterials.push(sharedBlenderGlassMat);
+    const prepareBranch = (branch: THREE.Group, branchTag: string) => {
+      branch.name = `${isLoco ? 'loco' : 'carriage'}:glb:${specId}:${branchTag}`;
+      // Share ONE single cloned window-glow material across the whole trainset (cuts shader state swaps!)
+      // and preserve each unit's authentic V2 Blender PBR BaseColor + ORM + Normal maps.
+      branch.traverse((obj) => {
+        if (obj.name.startsWith('WheelSet_')) {
+          wheelSets.push(obj);
+        }
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const nextMats = mats.map((m) => {
+          if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+          const mName = m.name || '';
+          if (mName.includes('CabinGlass') || mName.endsWith('_Glass')) {
+            if (!sharedBlenderGlassMat) {
+              sharedBlenderGlassMat = m.clone();
+              sharedBlenderGlassMat.emissive = new THREE.Color('#fef08a');
+              sharedBlenderGlassMat.emissiveIntensity = 0.08;
+              windowGlowMaterials.push(sharedBlenderGlassMat);
+              disposableMaterials.push(sharedBlenderGlassMat);
+            }
+            return sharedBlenderGlassMat;
           }
-          return sharedBlenderGlassMat;
-        }
-        if (params.livery === 'vintage' && (mName.endsWith('_Livery') || mName.includes('KaiBodyWhite'))) {
-          const cloned = m.clone();
-          cloned.color.set('#f4ecd8');
-          disposableMaterials.push(cloned);
-          return cloned;
-        }
-        if (params.livery === 'vintage' && mName.includes('KaiOrange')) {
-          const cloned = m.clone();
-          cloned.color.set('#dc2626');
-          disposableMaterials.push(cloned);
-          return cloned;
-        }
-        if (params.livery === 'stainless' && mName.includes('KaiBodyWhite')) {
-          const cloned = m.clone();
-          cloned.color.set('#d8dee6');
-          cloned.metalness = 0.65;
-          cloned.roughness = 0.28;
-          disposableMaterials.push(cloned);
-          return cloned;
-        }
-        return m;
+          if (params.livery === 'vintage' && (mName.endsWith('_Livery') || mName.includes('KaiBodyWhite'))) {
+            const cloned = m.clone();
+            cloned.color.set('#f4ecd8');
+            disposableMaterials.push(cloned);
+            return cloned;
+          }
+          if (params.livery === 'vintage' && mName.includes('KaiOrange')) {
+            const cloned = m.clone();
+            cloned.color.set('#dc2626');
+            disposableMaterials.push(cloned);
+            return cloned;
+          }
+          if (params.livery === 'stainless' && mName.includes('KaiBodyWhite')) {
+            const cloned = m.clone();
+            cloned.color.set('#d8dee6');
+            cloned.metalness = 0.65;
+            cloned.roughness = 0.28;
+            disposableMaterials.push(cloned);
+            return cloned;
+          }
+          return m;
+        });
+        mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
       });
-      mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
-    });
+    };
 
-    return { group: glb, lengthM, preBaked: Boolean(glb.userData.__surfaceGradientsBaked) };
+    prepareBranch(bundle.lod0, 'lod0');
+    const preBaked = Boolean(bundle.lod0.userData.__surfaceGradientsBaked);
+
+    if (bundle.lod1 || bundle.lod2) {
+      const container = new THREE.Group();
+      container.name = `${isLoco ? 'loco' : 'carriage'}:lod:${specId}`;
+      const lod = new THREE.LOD();
+      lod.addLevel(bundle.lod0, 0);
+      if (bundle.lod1) {
+        prepareBranch(bundle.lod1, 'lod1');
+        lod.addLevel(bundle.lod1, 55);
+      }
+      if (bundle.lod2) {
+        prepareBranch(bundle.lod2, 'lod2');
+        lod.addLevel(bundle.lod2, 125);
+      }
+      container.add(lod);
+      return { group: container, lengthM, preBaked };
+    }
+
+    return { group: bundle.lod0, lengthM, preBaked };
   };
 
   const locoSpec = LOCO_CATALOG[params.locoSpecId] ?? LOCO_CATALOG.CC201;
@@ -1065,10 +1087,10 @@ export function buildTrainConsist3D(
             : `${displayName} · EKONOMI NEW GEN`;
       const ledAccent =
         carSpec.id === 'K1_LUXURY'
-          ? '#fde68a'
+          ? '#e5d2a3'
           : carSpec.id === 'K1_EXEC'
-            ? '#60a5fa'
-            : '#f472b6';
+            ? '#38bdf8'
+            : '#fb923c';
       const ledTex = createLedRunningTextTexture(registry, seriesLabel, ledAccent);
       if (ledTex) {
         if (!runningTextTextures.includes(ledTex)) {

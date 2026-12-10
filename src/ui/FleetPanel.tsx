@@ -1026,13 +1026,13 @@ export function FleetPanel() {
                                     title={`Lepas ${carriageName} ke Gudang Depo`}
                                     onClick={() => detachCarriageFromTrainset(t.id, index)}
                                   >
-                                    <RealTrainUnitSvg kind="coach" specId={specId} livery={t.livery} title={carriageName} hideBadge />
+                                    <RealTrainUnitSvg kind="coach" specId={specId} livery={t.livery} title={carriageName} hideBadge view="consist" />
                                     <X className="fleet-consist-remove" size={15} aria-hidden="true" />
                                   </button>
                                 );
                               })}
                               <div className="fleet-consist-loco">
-                                <RealTrainUnitSvg kind="loco" specId={t.locoSpecId} livery={t.livery} title={LOCO_CATALOG[t.locoSpecId]?.name ?? t.locoSpecId} hideBadge />
+                                <RealTrainUnitSvg kind="loco" specId={t.locoSpecId} livery={t.livery} title={LOCO_CATALOG[t.locoSpecId]?.name ?? t.locoSpecId} hideBadge view="consist" />
                               </div>
                               {!t.carriageSpecIds.length && <span className="ops-meta">Belum ada gerbong.</span>}
                             </div>
@@ -2111,6 +2111,7 @@ export function FleetPanel() {
                         kind="coach"
                         specId={cid}
                         livery={livery}
+                        view="consist"
                         title={`Klik untuk lepas ${c.name}`}
                         onClick={() => {
                           sfx.click();
@@ -2123,6 +2124,7 @@ export function FleetPanel() {
                     kind="loco"
                     specId={locoId}
                     livery={livery}
+                    view="consist"
                     accentColor={game.company.accentColor}
                     title={loco.name}
                   />

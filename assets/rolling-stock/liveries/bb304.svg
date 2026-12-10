@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: BB304 (Diesel-Hydraulic Flood-Capable) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#ECEDE5" />
+    <rect x="0" y="0" width="1000" height="26" fill="#596467" />
+    <rect x="60" y="144" width="880" height="79" fill="#E87824" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#ECEDE5" />
+    <rect x="0" y="260" width="1000" height="26" fill="#596467" />
+    <rect x="60" y="404" width="880" height="79" fill="#E87824" />
+  </g>
+</svg>

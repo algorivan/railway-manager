@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: CC206 (Diesel-Electric CM20EMP Dual-Cab) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#ECEDE5" />
+    <rect x="0" y="0" width="1000" height="26" fill="#596467" />
+    <rect x="150" y="137" width="700" height="86" fill="#E87824" />
+    <polygon points="150,137 340,223 150,223" fill="#263B59" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#ECEDE5" />
+    <rect x="0" y="260" width="1000" height="26" fill="#596467" />
+    <rect x="150" y="397" width="700" height="86" fill="#E87824" />
+    <polygon points="150,397 340,483 150,483" fill="#263B59" />
+  </g>
+</svg>

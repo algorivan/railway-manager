@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: CC201 (Diesel-Electric U18C Classic) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#ECEDE5" />
+    <rect x="0" y="0" width="1000" height="26" fill="#596467" />
+    <rect x="330" y="134" width="620" height="89" fill="#E87824" />
+    <rect x="40" y="197" width="290" height="26" fill="#E87824" />
+    <polygon points="810,223 950,134 950,223" fill="#304863" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#ECEDE5" />
+    <rect x="0" y="260" width="1000" height="26" fill="#596467" />
+    <rect x="330" y="394" width="620" height="89" fill="#E87824" />
+    <rect x="40" y="457" width="290" height="26" fill="#E87824" />
+    <polygon points="810,483 950,394 950,483" fill="#304863" />
+  </g>
+</svg>

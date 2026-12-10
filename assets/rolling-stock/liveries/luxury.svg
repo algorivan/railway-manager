@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: K1_LUXURY (Luxury Sleeper Suite (22)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#D5D8DB" />
+    <path d="M 84.0 171.36 C 360.0 152.48, 640.0 186.4, 916.0 167.52 L 916.0 192.48 C 640.0 212.0, 360.0 178.72, 84.0 198.24 Z" fill="#C6A35D" />
+    <path d="M 84.0 167.28 C 360.0 150.64, 640.0 182.0, 916.0 165.36 L 916.0 173.04 C 640.0 190.0, 360.0 158.96, 84.0 175.92 Z" fill="#E5D2A3" />
+    <rect x="90" y="41" width="820" height="7" fill="#8A7247" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#D5D8DB" />
+    <path d="M 84.0 431.36 C 360.0 412.48, 640.0 446.4, 916.0 427.52 L 916.0 452.48 C 640.0 472.0, 360.0 438.72, 84.0 458.24 Z" fill="#C6A35D" />
+    <path d="M 84.0 427.28 C 360.0 410.64, 640.0 442.0, 916.0 425.36 L 916.0 433.04 C 640.0 450.0, 360.0 418.96, 84.0 435.92 Z" fill="#E5D2A3" />
+    <rect x="90" y="301" width="820" height="7" fill="#8A7247" />
+  </g>
+</svg>

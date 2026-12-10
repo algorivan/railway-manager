@@ -1,0 +1,114 @@
+{
+  "presets": {
+    "painted_mild_steel": {
+      "metalness": 0.05,
+      "roughness": 0.38,
+      "coatWeight": 0.3,
+      "coatRoughness": 0.14
+    },
+    "brushed_stainless_steel": {
+      "metalness": 0.92,
+      "roughness": 0.31,
+      "coatWeight": 0.18,
+      "coatRoughness": 0.18,
+      "anisotropy": 0.35
+    },
+    "satin_stainless_steel": {
+      "metalness": 0.88,
+      "roughness": 0.39,
+      "coatWeight": 0.15,
+      "coatRoughness": 0.22,
+      "anisotropy": 0.25
+    },
+    "painted_orange_panel": {
+      "metalness": 0.05,
+      "roughness": 0.36,
+      "coatWeight": 0.28,
+      "coatRoughness": 0.14
+    },
+    "dark_window_glass": {
+      "baseColor": "#1C2733",
+      "metalness": 0.12,
+      "roughness": 0.14,
+      "coatWeight": 0.85,
+      "coatRoughness": 0.06,
+      "emissionColor": "#FCE7A8",
+      "emissionStrength": 0.03
+    },
+    "rubber_window_seal": {
+      "baseColor": "#1E2328",
+      "metalness": 0.0,
+      "roughness": 0.85,
+      "coatWeight": 0.0
+    },
+    "bogie_painted_steel": {
+      "baseColor": "#2A3036",
+      "metalness": 0.24,
+      "roughness": 0.68,
+      "coatWeight": 0.0
+    },
+    "exposed_mechanical_steel": {
+      "baseColor": "#7B858F",
+      "metalness": 0.78,
+      "roughness": 0.42,
+      "coatWeight": 0.0
+    },
+    "wheel_tread": {
+      "baseColor": "#3C444D",
+      "metalness": 0.88,
+      "roughness": 0.32,
+      "coatWeight": 0.0
+    },
+    "ventilation_grille": {
+      "baseColor": "#252B31",
+      "metalness": 0.35,
+      "roughness": 0.6,
+      "coatWeight": 0.0
+    },
+    "roof_hvac_housing": {
+      "baseColor": "#9EA7AE",
+      "metalness": 0.42,
+      "roughness": 0.5,
+      "coatWeight": 0.1
+    },
+    "pilot_red": {
+      "baseColor": "#BC2926",
+      "metalness": 0.08,
+      "roughness": 0.34,
+      "coatWeight": 0.38,
+      "coatRoughness": 0.12
+    },
+    "gangway_classic": {
+      "baseColor": "#272C31",
+      "metalness": 0.02,
+      "roughness": 0.84,
+      "coatWeight": 0.0
+    },
+    "gangway_modern": {
+      "baseColor": "#CFD5DA",
+      "metalness": 0.06,
+      "roughness": 0.66,
+      "coatWeight": 0.0
+    },
+    "headlight_led": {
+      "baseColor": "#FFFDF2",
+      "metalness": 0.0,
+      "roughness": 0.08,
+      "emissionColor": "#FFF7DC",
+      "emissionStrength": 2.4
+    },
+    "marker_red": {
+      "baseColor": "#D92626",
+      "metalness": 0.05,
+      "roughness": 0.2,
+      "emissionColor": "#EF4444",
+      "emissionStrength": 1.1
+    },
+    "interior_proxy": {
+      "baseColor": "#141A21",
+      "metalness": 0.0,
+      "roughness": 0.9,
+      "coatWeight": 0.0
+    }
+  }
+}

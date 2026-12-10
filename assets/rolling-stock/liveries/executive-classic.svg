@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: K1_GEN1 (Classic Mild Steel Executive (52)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#ECEEEB" />
+    <path d="M 86.0 169.92 C 320.0 155.52, 680.0 184.32, 914.0 167.52 L 914.0 192.48 C 680.0 209.28, 320.0 180.48, 86.0 194.88 Z" fill="#566D83" />
+    <path d="M 86.0 195.84 C 320.0 181.44, 680.0 207.84, 914.0 193.44 L 914.0 204.96 C 680.0 219.36, 320.0 192.96, 86.0 207.36 Z" fill="#EB7A28" />
+    <rect x="22" y="31" width="54" height="194" fill="#566D83" />
+    <rect x="924" y="31" width="53" height="194" fill="#566D83" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#ECEEEB" />
+    <path d="M 86.0 429.92 C 320.0 415.52, 680.0 444.32, 914.0 427.52 L 914.0 452.48 C 680.0 469.28, 320.0 440.48, 86.0 454.88 Z" fill="#566D83" />
+    <path d="M 86.0 455.84 C 320.0 441.44, 680.0 467.84, 914.0 453.44 L 914.0 464.96 C 680.0 479.36, 320.0 452.96, 86.0 467.36 Z" fill="#EB7A28" />
+    <rect x="22" y="291" width="54" height="194" fill="#566D83" />
+    <rect x="924" y="291" width="53" height="194" fill="#566D83" />
+  </g>
+</svg>

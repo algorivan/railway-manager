@@ -1,0 +1,144 @@
+"""
+Physically Based Material Library (glTF 2.0 Metallic-Roughness + Packed ORM + Normal Map).
+Converts sRGB hex presets accurately to linear RGB for Blender Principled BSDF.
+"""
+
+import json
+import os
+import bpy
+import numpy as np
+
+
+def _srgb_to_linear_channel(c):
+    if c <= 0.04045:
+        return c / 12.92
+    return ((c + 0.055) / 1.055) ** 2.4
+
+
+def hex_to_linear_rgba(hex_str, alpha=1.0):
+    s = hex_str.lstrip("#")
+    r = _srgb_to_linear_channel(int(s[0:2], 16) / 255.0)
+    g = _srgb_to_linear_channel(int(s[2:4], 16) / 255.0)
+    b = _srgb_to_linear_channel(int(s[4:6], 16) / 255.0)
+    return (r, g, b, alpha)
+
+
+def load_material_presets(config_dir):
+    with open(os.path.join(config_dir, "materials.json"), "r", encoding="utf-8") as f:
+        return json.load(f)["presets"]
+
+
+def _pack_image_from_rgb(name, rgb_arr, colorspace="sRGB"):
+    h, w, _ = rgb_arr.shape
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = rgb_arr
+    img = bpy.data.images.new(name=name, width=w, height=h, alpha=False)
+    img.colorspace_settings.name = colorspace
+    img.pixels.foreach_set(rgba.ravel())
+    img.pack()
+    return img
+
+
+def make_solid_material(name, preset, base_hex_override=None):
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf:
+        hex_col = base_hex_override or preset.get("baseColor", "#808080")
+        bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba(hex_col)
+        bsdf.inputs["Metallic"].default_value = float(preset.get("metalness", 0.0))
+        bsdf.inputs["Roughness"].default_value = float(preset.get("roughness", 0.5))
+        coat = float(preset.get("coatWeight", 0.0))
+        if "Coat Weight" in bsdf.inputs and coat > 0.0:
+            bsdf.inputs["Coat Weight"].default_value = coat
+            bsdf.inputs["Coat Roughness"].default_value = float(preset.get("coatRoughness", 0.12))
+        aniso = float(preset.get("anisotropy", 0.0))
+        if "Anisotropic" in bsdf.inputs and aniso > 0.0:
+            bsdf.inputs["Anisotropic"].default_value = aniso
+        if preset.get("emissionColor") and "Emission Color" in bsdf.inputs:
+            bsdf.inputs["Emission Color"].default_value = hex_to_linear_rgba(preset["emissionColor"])
+            bsdf.inputs["Emission Strength"].default_value = float(preset.get("emissionStrength", 1.0))
+    return mat
+
+
+def make_pbr_livery_material(spec, livery_maps, preset, include_normal=True):
+    """
+    Constructs a glTF-2.0-standard PBR material with:
+      - BaseColor (sRGB)
+      - Packed ORM (Non-Color -> SeparateColor -> G:Roughness, B:Metallic)
+      - Optional Normal Map (Non-Color -> NormalMap -> Normal)
+    """
+    vid = spec["id"]
+    img_col = _pack_image_from_rgb(f"T_{vid}_BaseColor", livery_maps["base_color"], "sRGB")
+    img_orm = _pack_image_from_rgb(f"T_{vid}_ORM", livery_maps["orm"], "Non-Color")
+
+    mat = bpy.data.materials.new(name=f"M_{vid}_Livery")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf:
+        tex_col = nt.nodes.new("ShaderNodeTexImage")
+        tex_col.image = img_col
+        nt.links.new(tex_col.outputs["Color"], bsdf.inputs["Base Color"])
+
+        tex_orm = nt.nodes.new("ShaderNodeTexImage")
+        tex_orm.image = img_orm
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(tex_orm.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+
+        if include_normal and livery_maps.get("normal") is not None:
+            img_norm = _pack_image_from_rgb(f"T_{vid}_Normal", livery_maps["normal"], "Non-Color")
+            tex_norm = nt.nodes.new("ShaderNodeTexImage")
+            tex_norm.image = img_norm
+            nmap = nt.nodes.new("ShaderNodeNormalMap")
+            nmap.inputs["Strength"].default_value = 0.55
+            nt.links.new(tex_norm.outputs["Color"], nmap.inputs["Color"])
+            nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+
+        coat = float(preset.get("coatWeight", 0.2))
+        if "Coat Weight" in bsdf.inputs and coat > 0.0:
+            bsdf.inputs["Coat Weight"].default_value = coat
+            bsdf.inputs["Coat Roughness"].default_value = float(preset.get("coatRoughness", 0.16))
+        aniso = float(preset.get("anisotropy", 0.0))
+        if "Anisotropic" in bsdf.inputs and aniso > 0.0:
+            bsdf.inputs["Anisotropic"].default_value = aniso
+
+    return mat
+
+
+def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
+    """
+    Returns a clean draw-call-budgeted material palette (6-7 materials max)
+    tuned per vehicle generation and LOD level!
+    """
+    pal = spec["palette"]
+    body_preset = presets[spec.get("materialPreset", "painted_mild_steel")]
+    mats = {
+        "livery": make_pbr_livery_material(spec, livery_maps, body_preset, include_normal=(lod_level <= 1)),
+        "roof": make_solid_material(f"M_{spec['id']}_Roof", presets["roof_hvac_housing"], pal.get("roof")),
+        "underframe": make_solid_material("M_Underframe", presets["bogie_painted_steel"], pal.get("underframe")),
+        "mech_steel": make_solid_material("M_MechSteel", presets["exposed_mechanical_steel"]),
+        "wheel": make_solid_material("M_WheelSteel", presets["wheel_tread"]),
+        "rubber": make_solid_material("M_RubberSeal", presets["rubber_window_seal"]),
+        "grille": make_solid_material("M_VentGrille", presets["ventilation_grille"], pal.get("grille")),
+        "glass": make_solid_material("CabinGlass", presets["dark_window_glass"], pal.get("glass")),
+        "headlight": make_solid_material("HeadlightLED", presets["headlight_led"]),
+        "marker_red": make_solid_material("MarkerRed", presets["marker_red"]),
+        "gangway": make_solid_material(
+            "M_Gangway",
+            presets["gangway_modern"] if spec.get("gangwayStyle") == "modern_pleated" else presets["gangway_classic"],
+        ),
+    }
+    if spec["kind"] == "loco":
+        mats["pilot_red"] = make_solid_material("M_PilotRed", presets["pilot_red"], pal.get("pilot"))
+    if pal.get("bronze"):
+        mats["accent_metal"] = make_solid_material(
+            "M_LuxuryBronze",
+            {"metalness": 0.72, "roughness": 0.30, "coatWeight": 0.25},
+            pal["bronze"],
+        )
+    else:
+        mats["accent_metal"] = mats["mech_steel"]
+    return mats

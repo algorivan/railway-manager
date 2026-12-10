@@ -1,0 +1,50 @@
+{
+  "vehicleId": "CC206",
+  "slug": "cc206",
+  "kind": "loco",
+  "code": "CC 206",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/CC206.glb",
+    "lod1": "models/rolling_stock/lod1/CC206.glb",
+    "lod2": "models/rolling_stock/lod2/CC206.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/cc206-side-left.webp",
+    "right": "/assets/trains/v2/cc206-side-right.webp",
+    "preview": "/assets/trains/v2/cc206-preview.webp",
+    "legacyPng": "/assets/trains/loco-cc206-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 15.8,
+    "carbodyLengthMeters": 15.4,
+    "widthMeters": 2.96,
+    "heightMeters": 3.94,
+    "bogiePivotOffsetMeters": 4.5
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 688,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 667.2
+    },
+    "right": {
+      "widthPx": 688,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 667.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 496.6,
+    "lod1_kb": 201.3,
+    "lod2_kb": 131.9
+  }
+}

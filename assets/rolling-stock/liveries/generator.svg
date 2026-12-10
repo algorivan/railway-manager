@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: P_POWER (Generator & Power Car) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#D8DADB" />
+    <rect x="80" y="185" width="840" height="22" fill="#E67B25" />
+    <rect x="270" y="38" width="169" height="173" fill="#7E858A" />
+    <rect x="460" y="38" width="169" height="173" fill="#7E858A" />
+    <rect x="650" y="38" width="169" height="173" fill="#7E858A" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#D8DADB" />
+    <rect x="80" y="445" width="840" height="22" fill="#E67B25" />
+    <rect x="240" y="298" width="169" height="173" fill="#7E858A" />
+    <rect x="430" y="298" width="169" height="173" fill="#7E858A" />
+    <rect x="620" y="298" width="170" height="173" fill="#7E858A" />
+  </g>
+</svg>

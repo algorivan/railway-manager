@@ -163,6 +163,8 @@ export default defineConfig(({ mode }) => ({
         'icons/icon-512.png',
         'icons/icon-maskable-512.png',
         'assets/trains/*.png',
+        'assets/trains/v2/*.webp',
+        'assets/trains/v2/manifest.json',
         'assets/characters/*.png',
       ],
       manifest: {

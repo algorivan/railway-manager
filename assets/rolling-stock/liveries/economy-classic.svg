@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: K3_STD (Classic Mild Steel Economy (106)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#EDEDE7" />
+    <path d="M 88.0 179.52 C 340.0 162.72, 660.0 193.92, 912.0 177.12 L 912.0 197.28 C 660.0 214.08, 340.0 182.88, 88.0 199.68 Z" fill="#F1842B" />
+    <path d="M 88.0 197.76 C 340.0 180.96, 660.0 212.16, 912.0 195.36 L 912.0 207.84 C 660.0 224.64, 340.0 193.44, 88.0 210.24 Z" fill="#526F88" />
+    <rect x="22" y="31" width="54" height="194" fill="#ED7923" />
+    <rect x="924" y="31" width="53" height="194" fill="#ED7923" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#EDEDE7" />
+    <path d="M 88.0 439.52 C 340.0 422.72, 660.0 453.92, 912.0 437.12 L 912.0 457.28 C 660.0 474.08, 340.0 442.88, 88.0 459.68 Z" fill="#F1842B" />
+    <path d="M 88.0 457.76 C 340.0 440.96, 660.0 472.16, 912.0 455.36 L 912.0 467.84 C 660.0 484.64, 340.0 453.44, 88.0 470.24 Z" fill="#526F88" />
+    <rect x="22" y="291" width="54" height="194" fill="#ED7923" />
+    <rect x="924" y="291" width="53" height="194" fill="#ED7923" />
+  </g>
+</svg>

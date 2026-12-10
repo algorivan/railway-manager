@@ -53,29 +53,43 @@ describe('Carriage Variants, Steel Finishes & Hybrid Dining+Power (MP1)', () => 
     expect(orderCheck.isCompliant).toBe(true);
   });
 
-  it('renders a unique image-generated side-elevation sprite asset for every carriage variant', () => {
-    const expectedSprites: Record<string, string> = {
-      K3_STD: '/assets/trains/coach-k3-std-side.png',
-      K3_PREM: '/assets/trains/coach-k3-prem-side.png',
-      K3_NEWGEN: '/assets/trains/coach-k3-newgen-side.png',
-      K1_GEN1: '/assets/trains/coach-k1-gen1-side.png',
-      K1_GEN2: '/assets/trains/coach-k1-gen2-side.png',
-      K1_EXEC: '/assets/trains/coach-k1-exec-side.png',
-      K1_LUXURY: '/assets/trains/coach-k1-luxury-side.png',
-      M1_DINING: '/assets/trains/coach-m1-dining-side.png',
-      MP_DINING_POWER: '/assets/trains/coach-mp-hybrid-side.png',
-      P_POWER: '/assets/trains/coach-p-power-side.png',
+  it('renders V2 Blender-derived 3/4 preview and uniform-scale orthographic side WebP sprites for every carriage variant', () => {
+    const expectedSlugs: Record<string, string> = {
+      K3_STD: 'k3-106',
+      K3_PREM: 'k3-80',
+      K3_NEWGEN: 'k3-ng-72',
+      K1_GEN1: 'k1-gen-1',
+      K1_GEN2: 'k1-gen-2',
+      K1_EXEC: 'k1-gen-3',
+      K1_LUXURY: 'lx-22',
+      M1_DINING: 'm1',
+      MP_DINING_POWER: 'mp1',
+      P_POWER: 'power-car',
     };
 
-    const seenSrcs = new Set<string>();
-    for (const [specId, expectedPath] of Object.entries(expectedSprites)) {
-      const html = renderToStaticMarkup(
+    const seenPreviewSrcs = new Set<string>();
+    const seenConsistSrcs = new Set<string>();
+    for (const [specId, slug] of Object.entries(expectedSlugs)) {
+      const expectedPreview = `/assets/trains/v2/${slug}-preview.webp`;
+      const expectedConsist = `/assets/trains/v2/${slug}-side-right.webp`;
+
+      const previewHtml = renderToStaticMarkup(
         <RealTrainUnitSvg kind="coach" specId={specId} livery="stainless" compact />
       );
-      expect(html).toContain(expectedPath);
-      expect(html).toContain('object-fit:contain');
-      expect(seenSrcs.has(expectedPath)).toBe(false);
-      seenSrcs.add(expectedPath);
+      expect(previewHtml).toContain(expectedPreview);
+      expect(previewHtml).toContain('data-view="preview"');
+      expect(previewHtml).toContain('object-fit:contain');
+      expect(seenPreviewSrcs.has(expectedPreview)).toBe(false);
+      seenPreviewSrcs.add(expectedPreview);
+
+      const consistHtml = renderToStaticMarkup(
+        <RealTrainUnitSvg kind="coach" specId={specId} livery="stainless" view="consist" />
+      );
+      expect(consistHtml).toContain(expectedConsist);
+      expect(consistHtml).toContain('data-view="consist"');
+      expect(consistHtml).toContain('data-ppm="40"');
+      expect(seenConsistSrcs.has(expectedConsist)).toBe(false);
+      seenConsistSrcs.add(expectedConsist);
     }
     // Confirm no motifLabel remains on any carriage spec
     for (const c of Object.values(CARRIAGE_CATALOG)) {

@@ -1241,6 +1241,11 @@ export function evaluateRouteDynamicDemand(
   };
 }
 
+const segmentBoardingCorridorMarketCache = new WeakMap<
+  GameState,
+  Map<string, ReturnType<typeof evaluateCorridorFareMarket>>
+>();
+
 export function estimateSegmentBoarding(
   state: GameState,
   train: Trainset,
@@ -1284,39 +1289,75 @@ export function estimateSegmentBoarding(
   // Distance-proportional corridor revenue accrual (eliminates 6.5x-7.5x per-segment boarding fee inflation!)
   const routeDistKm = Math.max(10, route.totalDistanceKm || segmentDistanceKm);
   const segShare = Math.min(1, Math.max(0.015, segmentDistanceKm / routeDistKm));
-  const segObj = state.segments[segmentId];
-  const segDefaultMarket = segObj
-    ? evaluateCorridorFareMarket(state, {
-        stationIds: [segObj.fromId, segObj.toId],
-        segmentIds: [segmentId],
-        distanceKm: segmentDistanceKm,
-        routeId: route.id,
-        segmentId,
-      }).fares
-    : getRecommendedFares(segmentDistanceKm);
-  const baseCorridorMarket = evaluateCorridorFareMarket(state, {
-    stationIds: route.stationIds,
-    stopStationIds: route.stopStationIds,
-    segmentIds: route.segmentIds,
-    distanceKm: routeDistKm,
-    routeId: route.id,
-    routeFares: route.fares,
-    segmentId,
-    ourComfortByClass: {
-      economy: effectiveComfort,
-      executive: effectiveComfort,
-      luxury: effectiveComfort,
-    },
-  });
-  const corridorBenchmark = baseCorridorMarket.fares;
   const localFare = route.localFares?.[segmentId];
+
+  // Reuse corridor market evaluation across all segments of the same multi-segment route & comfort level
+  let baseCorridorMarket: ReturnType<typeof evaluateCorridorFareMarket> | undefined;
+  const isMultiSegRoute = route.segmentIds.length > 1;
+  if (isMultiSegRoute) {
+    let stateCache = segmentBoardingCorridorMarketCache.get(state);
+    const cacheKey = `${route.id}|${effectiveComfort}|${route.fares.economy}|${route.fares.executive}|${route.fares.luxury}`;
+    baseCorridorMarket = stateCache?.get(cacheKey);
+    if (!baseCorridorMarket) {
+      baseCorridorMarket = evaluateCorridorFareMarket(state, {
+        stationIds: route.stationIds,
+        stopStationIds: route.stopStationIds,
+        segmentIds: route.segmentIds,
+        distanceKm: routeDistKm,
+        routeId: route.id,
+        routeFares: route.fares,
+        segmentId,
+        ourComfortByClass: {
+          economy: effectiveComfort,
+          executive: effectiveComfort,
+          luxury: effectiveComfort,
+        },
+      });
+      if (!stateCache) {
+        stateCache = new Map();
+        segmentBoardingCorridorMarketCache.set(state, stateCache);
+      }
+      stateCache.set(cacheKey, baseCorridorMarket);
+    }
+  } else {
+    baseCorridorMarket = evaluateCorridorFareMarket(state, {
+      stationIds: route.stationIds,
+      stopStationIds: route.stopStationIds,
+      segmentIds: route.segmentIds,
+      distanceKm: routeDistKm,
+      routeId: route.id,
+      routeFares: route.fares,
+      segmentId,
+      ourComfortByClass: {
+        economy: effectiveComfort,
+        executive: effectiveComfort,
+        luxury: effectiveComfort,
+      },
+    });
+  }
+  const corridorBenchmark = baseCorridorMarket.fares;
+
+  // Compute segment default market ONLY when localFares[segmentId] is actually present!
+  let segDefaultMarket: RouteFares | null = null;
+  if (localFare) {
+    const segObj = state.segments[segmentId];
+    segDefaultMarket = segObj
+      ? evaluateCorridorFareMarket(state, {
+          stationIds: [segObj.fromId, segObj.toId],
+          segmentIds: [segmentId],
+          distanceKm: segmentDistanceKm,
+          routeId: route.id,
+          segmentId,
+        }).fares
+      : getRecommendedFares(segmentDistanceKm);
+  }
 
   // Determine effective corridor-equivalent fare ratio:
   // If player explicitly customized localFares[segmentId], respect that local ratio directly;
   // otherwise use the route's corridor fare (route.fares) directly.
   const resolveClassCorridorFare = (cls: 'economy' | 'executive' | 'luxury'): number => {
     const baseCorridorFare = route.fares?.[cls] ?? corridorBenchmark[cls];
-    if (localFare && segDefaultMarket[cls] > 0) {
+    if (localFare && segDefaultMarket && segDefaultMarket[cls] > 0) {
       const localRatio = localFare[cls] / segDefaultMarket[cls];
       if (Math.abs(localRatio - 1) > 0.025) {
         return Math.round(corridorBenchmark[cls] * Math.max(0.45, Math.min(2.1, localRatio)));

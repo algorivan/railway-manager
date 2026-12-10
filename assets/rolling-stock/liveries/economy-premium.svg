@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: K3_PREM (Premium Economy Stainless (80)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#C8CDD0" />
+    <path d="M 82.0 160.32 C 350.0 148.64, 650.0 175.36, 918.0 163.68 L 918.0 177.12 C 650.0 189.44, 350.0 163.36, 82.0 175.68 Z" fill="#81919D" />
+    <path d="M 85.0 183.36 C 380.0 159.99, 680.0 191.85, 915.0 175.68 L 915.0 193.92 C 680.0 211.35, 380.0 180.81, 85.0 205.44 Z" fill="#F47C20" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#C8CDD0" />
+    <path d="M 82.0 420.32 C 350.0 408.64, 650.0 435.36, 918.0 423.68 L 918.0 437.12 C 650.0 449.44, 350.0 423.36, 82.0 435.68 Z" fill="#81919D" />
+    <path d="M 85.0 443.36 C 380.0 419.99, 680.0 451.85, 915.0 435.68 L 915.0 453.92 C 680.0 471.35, 380.0 440.81, 85.0 465.44 Z" fill="#F47C20" />
+  </g>
+</svg>

@@ -33,3 +33,8 @@ cloudflare-worker/.wrangler
 cloudflare-worker/.dev.vars
 cloudflare-worker/src/handbook.ts
 
+# Python bytecode
+__pycache__/
+*.pyc
+
+

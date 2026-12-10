@@ -1,0 +1,50 @@
+{
+  "vehicleId": "MP_DINING_POWER",
+  "slug": "mp1",
+  "kind": "coach",
+  "code": "MP1",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/MP_DINING_POWER.glb",
+    "lod1": "models/rolling_stock/lod1/MP_DINING_POWER.glb",
+    "lod2": "models/rolling_stock/lod2/MP_DINING_POWER.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/mp1-side-left.webp",
+    "right": "/assets/trains/v2/mp1-side-right.webp",
+    "preview": "/assets/trains/v2/mp1-preview.webp",
+    "legacyPng": "/assets/trains/coach-mp-hybrid-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.94,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 420.1,
+    "lod1_kb": 183.4,
+    "lod2_kb": 140.2
+  }
+}

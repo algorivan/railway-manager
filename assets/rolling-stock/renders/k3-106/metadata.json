@@ -1,0 +1,50 @@
+{
+  "vehicleId": "K3_STD",
+  "slug": "k3-106",
+  "kind": "coach",
+  "code": "K3 106",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/K3_STD.glb",
+    "lod1": "models/rolling_stock/lod1/K3_STD.glb",
+    "lod2": "models/rolling_stock/lod2/K3_STD.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/k3-106-side-left.webp",
+    "right": "/assets/trains/v2/k3-106-side-right.webp",
+    "preview": "/assets/trains/v2/k3-106-preview.webp",
+    "legacyPng": "/assets/trains/coach-k3-std-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.94,
+    "heightMeters": 3.88,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 541.2,
+    "lod1_kb": 251.3,
+    "lod2_kb": 133.3
+  }
+}

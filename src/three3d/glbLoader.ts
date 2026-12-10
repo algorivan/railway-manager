@@ -69,20 +69,54 @@ export async function tryLoadBlenderGlb(relativeModelPath: string): Promise<THRE
 }
 
 /**
- * Preloads Blender-exported rolling stock .glb templates in parallel during the 3D loading screen.
+ * Preloads Blender-exported rolling stock .glb templates (LOD0 + optional LOD1 & LOD2)
+ * in parallel during the 3D loading screen for smooth distance-based level-of-detail transitions.
  */
-export async function preloadRollingStockGlbs(specIds: readonly string[]): Promise<number> {
+export async function preloadRollingStockGlbs(
+  specIds: readonly string[],
+  includeLods = true
+): Promise<number> {
   const unique = Array.from(new Set(specIds));
-  const results = await Promise.all(
+  const lod0Promise = Promise.all(
     unique.map((id) => loadTemplate(`models/rolling_stock/${id}.glb`))
   );
+  if (includeLods) {
+    // Load LOD1 & LOD2 in background in parallel without blocking LOD0 availability if missing
+    void Promise.all(
+      unique.flatMap((id) => [
+        loadTemplate(`models/rolling_stock/lod1/${id}.glb`),
+        loadTemplate(`models/rolling_stock/lod2/${id}.glb`),
+      ])
+    );
+  }
+  const results = await lod0Promise;
   return results.filter(Boolean).length;
 }
 
 /**
- * Synchronously clones a previously preloaded Blender rolling-stock .glb model.
+ * Synchronously clones a previously preloaded Blender rolling-stock LOD0 .glb model.
  */
 export function getCachedRollingStockGlb(specId: string): THREE.Group | null {
   const tpl = templateCache.get(`models/rolling_stock/${specId}.glb`);
   return tpl ? tpl.clone(true) : null;
+}
+
+/**
+ * Returns cloned LOD0, LOD1, and LOD2 groups when cached so Three.js can wrap
+ * each vehicle in a native distance-switched THREE.LOD hierarchy.
+ */
+export function getCachedRollingStockLodBundle(specId: string): {
+  lod0: THREE.Group;
+  lod1: THREE.Group | null;
+  lod2: THREE.Group | null;
+} | null {
+  const tpl0 = templateCache.get(`models/rolling_stock/${specId}.glb`);
+  if (!tpl0) return null;
+  const tpl1 = templateCache.get(`models/rolling_stock/lod1/${specId}.glb`);
+  const tpl2 = templateCache.get(`models/rolling_stock/lod2/${specId}.glb`);
+  return {
+    lod0: tpl0.clone(true),
+    lod1: tpl1 ? tpl1.clone(true) : null,
+    lod2: tpl2 ? tpl2.clone(true) : null,
+  };
 }

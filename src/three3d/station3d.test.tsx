@@ -14,6 +14,10 @@ import {
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { Station3DLoadingOverlay } from '../ui/Station3DModal';
+import {
+  ROLLING_STOCK_MANIFEST_PPM,
+  ROLLING_STOCK_V2_MANIFEST,
+} from '../ui/rollingStockManifest';
 import { AssetRegistry3D } from './assetRegistry';
 import { GAMBIR_VIADUCT_ELEVATION_Y } from './gambirStation3D';
 import { resolveGraphicsProfile } from './graphicsProfile';
@@ -314,14 +318,67 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     }
 
     for (const id of [...Object.keys(LOCO_CATALOG), ...Object.keys(CARRIAGE_CATALOG)]) {
-      const p = resolve(modelsRoot, 'rolling_stock', `${id}.glb`);
-      expect(existsSync(p), `Missing Blender GLB for ${id}`).toBe(true);
-      const buf = readFileSync(p);
-      expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
-      expect(buf.byteLength).toBeLessThan(512 * 1024);
+      const p0 = resolve(modelsRoot, 'rolling_stock', `${id}.glb`);
+      const p1 = resolve(modelsRoot, 'rolling_stock/lod1', `${id}.glb`);
+      const p2 = resolve(modelsRoot, 'rolling_stock/lod2', `${id}.glb`);
+      for (const [p, maxBytes, label] of [
+        [p0, 512 * 1024, 'LOD0'],
+        [p1, 300 * 1024, 'LOD1'],
+        [p2, 200 * 1024, 'LOD2'],
+      ] as const) {
+        expect(existsSync(p), `Missing Blender ${label} GLB for ${id}`).toBe(true);
+        const buf = readFileSync(p);
+        expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
+        expect(buf.byteLength).toBeLessThan(maxBytes);
+      }
     }
 
-    // Verify all 14 Blender-rendered uncropped 2D side-elevation PNG sprites exist for UI parity
+    // Verify V2 manifest, all 42 WebP sprites (left, right, 3/4 preview), uniform scale, and zero KAI branding in SVGs
+    const v2ManifestPath = resolve(process.cwd(), 'public/assets/trains/v2/manifest.json');
+    expect(existsSync(v2ManifestPath)).toBe(true);
+    const v2Manifest = JSON.parse(readFileSync(v2ManifestPath, 'utf-8')) as {
+      assetVersion: number;
+      pixelsPerMeter: number;
+      vehicles: Record<string, unknown>;
+    };
+    expect(v2Manifest.assetVersion).toBe(2);
+    expect(v2Manifest.pixelsPerMeter).toBe(ROLLING_STOCK_MANIFEST_PPM);
+    expect(ROLLING_STOCK_MANIFEST_PPM).toBe(40);
+
+    const railBaselines = new Set<number>();
+    const allIds = [...Object.keys(LOCO_CATALOG), ...Object.keys(CARRIAGE_CATALOG)];
+    const vehicleCfg = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'tools/rolling-stock/config/vehicles.json'), 'utf-8')
+    ) as { vehicles: Array<{ id: string; liveryId: string }> };
+    const svgByVehicleId = new Map(vehicleCfg.vehicles.map((v) => [v.id, `${v.liveryId}.svg`]));
+
+    for (const id of allIds) {
+      const entry = ROLLING_STOCK_V2_MANIFEST[id];
+      expect(entry, `Missing V2 manifest entry for ${id}`).toBeDefined();
+      expect(entry.spriteMetadata.right.pixelsPerMeter).toBe(40);
+      railBaselines.add(entry.spriteMetadata.right.railBaselinePx);
+      for (const rel of [entry.sprites.left, entry.sprites.right, entry.sprites.preview]) {
+        const sp = resolve(process.cwd(), 'public', rel.replace(/^\//, ''));
+        expect(existsSync(sp), `Missing V2 WebP sprite: ${rel}`).toBe(true);
+        const buf = readFileSync(sp);
+        expect(buf.subarray(0, 4).toString('ascii')).toBe('RIFF');
+        expect(buf.subarray(8, 12).toString('ascii')).toBe('WEBP');
+      }
+      const svgFile = svgByVehicleId.get(id);
+      expect(svgFile, `Missing liverySvg config for ${id}`).toBeTruthy();
+      const svgPath = resolve(process.cwd(), 'assets/rolling-stock/liveries', svgFile!);
+      expect(existsSync(svgPath), `Missing editable SVG livery: ${svgFile}`).toBe(true);
+      const svgText = readFileSync(svgPath, 'utf-8');
+      expect(svgText).not.toMatch(/\bKAI\b/i);
+    }
+    // Every vehicle shares the exact same railhead vertical baseline in consist sprites
+    expect(railBaselines.size).toBe(1);
+    // Physical proportion check: short CC201 (14.2m) is strictly narrower than 20m K3 106
+    expect(ROLLING_STOCK_V2_MANIFEST.CC201.spriteMetadata.right.widthPx).toBeLessThan(
+      ROLLING_STOCK_V2_MANIFEST.K3_STD.spriteMetadata.right.widthPx
+    );
+
+    // Verify backward-compatible legacy 2D side-elevation PNG sprites still exist
     const spriteRoot = resolve(process.cwd(), 'public/assets/trains');
     const expectedSprites = [
       'loco-cc201-side.png',

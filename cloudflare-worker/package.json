@@ -1,0 +1,16 @@
+{
+  "name": "sepur-ai-advisor-worker",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "sync:handbook": "node scripts/sync-handbook.mjs",
+    "dev": "npm run sync:handbook && wrangler dev",
+    "typecheck": "npm run sync:handbook && tsc --noEmit",
+    "deploy": "npm run sync:handbook && wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250401.0",
+    "typescript": "^5.7.3",
+    "wrangler": "^4.14.0"
+  }
+}

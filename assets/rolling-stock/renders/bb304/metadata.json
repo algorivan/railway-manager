@@ -1,0 +1,50 @@
+{
+  "vehicleId": "BB304",
+  "slug": "bb304",
+  "kind": "loco",
+  "code": "BB 304",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/BB304.glb",
+    "lod1": "models/rolling_stock/lod1/BB304.glb",
+    "lod2": "models/rolling_stock/lod2/BB304.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/bb304-side-left.webp",
+    "right": "/assets/trains/v2/bb304-side-right.webp",
+    "preview": "/assets/trains/v2/bb304-preview.webp",
+    "legacyPng": "/assets/trains/loco-bb304-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 13.4,
+    "carbodyLengthMeters": 13.0,
+    "widthMeters": 2.9,
+    "heightMeters": 3.74,
+    "bogiePivotOffsetMeters": 3.8
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 592,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 571.2
+    },
+    "right": {
+      "widthPx": 592,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 571.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 382.9,
+    "lod1_kb": 167.3,
+    "lod2_kb": 92.8
+  }
+}

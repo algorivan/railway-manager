@@ -1,0 +1,50 @@
+{
+  "vehicleId": "CC203",
+  "slug": "cc203",
+  "kind": "loco",
+  "code": "CC 203",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/CC203.glb",
+    "lod1": "models/rolling_stock/lod1/CC203.glb",
+    "lod2": "models/rolling_stock/lod2/CC203.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/cc203-side-left.webp",
+    "right": "/assets/trains/v2/cc203-side-right.webp",
+    "preview": "/assets/trains/v2/cc203-preview.webp",
+    "legacyPng": "/assets/trains/loco-cc203-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 15.2,
+    "carbodyLengthMeters": 14.8,
+    "widthMeters": 2.94,
+    "heightMeters": 3.88,
+    "bogiePivotOffsetMeters": 4.35
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 664,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 643.2
+    },
+    "right": {
+      "widthPx": 664,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 643.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 473.9,
+    "lod1_kb": 194.3,
+    "lod2_kb": 114.1
+  }
+}

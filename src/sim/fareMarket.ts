@@ -191,7 +191,17 @@ export function computeDistanceTaperedBaseFares(distanceKm: number): RouteFares 
 /**
  * Deterministic market & competition profile for EVERY station across all 337 stations in Java.
  */
+const stationMarketProfileCache = new WeakMap<Station, StationMarketProfile>();
+
 export function getStationMarketProfile(station: Station): StationMarketProfile {
+  const cached = stationMarketProfileCache.get(station);
+  if (cached) return cached;
+  const profile = computeStationMarketProfile(station);
+  stationMarketProfileCache.set(station, profile);
+  return profile;
+}
+
+function computeStationMarketProfile(station: Station): StationMarketProfile {
   const archetype = classifyArchetypeInternal(station);
   const classBase =
     station.stationClass === 'besar' ? 1.07 : station.stationClass === 'menengah' ? 0.98 : 0.88;
@@ -415,69 +425,133 @@ export function evaluateModalCompetition(
   };
 }
 
-function getRouteClassComposition(
-  state: GameState,
-  route: Route
-): {
+interface RouteClassCompResult {
   seats: Record<SeatClassKey, number>;
   avgComfort: Record<SeatClassKey, number>;
   hasAssignedTrains: boolean;
-} {
-  const trains = Object.values(state.trainsets).filter(
-    (t) =>
-      t.status !== 'parked' &&
-      (t.routeId === route.id || (t.assignedRouteIds?.includes(route.id) ?? false))
-  );
-  if (trains.length === 0) {
-    return {
-      seats: { economy: 0, executive: 0, luxury: 0 },
-      avgComfort: { economy: 68, executive: 86, luxury: 95 },
-      hasAssignedTrains: false,
-    };
-  }
+}
 
-  let ecoSeats = 0;
-  let execSeats = 0;
-  let luxSeats = 0;
-  let ecoComfortSum = 0;
-  let execComfortSum = 0;
-  let luxComfortSum = 0;
-  let ecoCars = 0;
-  let execCars = 0;
-  let luxCars = 0;
+interface FareMarketStateIndex {
+  classCompByRoute: Map<string, RouteClassCompResult>;
+  supplyEntries: Array<{
+    routeId: string;
+    rStops: string[];
+    dailySeatsCapacity: number;
+  }>;
+}
 
-  for (const tr of trains) {
-    for (const cid of tr.carriageSpecIds) {
-      const spec = CARRIAGE_CATALOG[cid];
-      if (!spec) continue;
-      if (spec.role === 'economy') {
-        ecoSeats += spec.seats;
-        ecoComfortSum += spec.comfort;
-        ecoCars++;
-      } else if (spec.role === 'executive') {
-        execSeats += spec.seats;
-        execComfortSum += spec.comfort;
-        execCars++;
-      } else if (spec.role === 'luxury') {
-        luxSeats += spec.seats;
-        luxComfortSum += spec.comfort;
-        luxCars++;
+const fareMarketStateIndexCache = new WeakMap<GameState, FareMarketStateIndex>();
+
+function getFareMarketStateIndex(state: GameState): FareMarketStateIndex {
+  const cached = fareMarketStateIndexCache.get(state);
+  if (cached) return cached;
+
+  const trainsByRoute = new Map<string, GameState['trainsets'][string][]>();
+  for (const t of Object.values(state.trainsets)) {
+    if (t.status === 'parked') continue;
+    const seen = new Set<string>();
+    if (t.routeId) seen.add(t.routeId);
+    if (t.assignedRouteIds) {
+      for (const rid of t.assignedRouteIds) seen.add(rid);
+    }
+    for (const rid of seen) {
+      let arr = trainsByRoute.get(rid);
+      if (!arr) {
+        arr = [];
+        trainsByRoute.set(rid, arr);
       }
+      arr.push(t);
     }
   }
 
+  const classCompByRoute = new Map<string, RouteClassCompResult>();
+  const supplyEntries: FareMarketStateIndex['supplyEntries'] = [];
+
+  for (const r of Object.values(state.routes)) {
+    const trains = trainsByRoute.get(r.id) ?? [];
+    if (trains.length === 0) {
+      classCompByRoute.set(r.id, {
+        seats: { economy: 0, executive: 0, luxury: 0 },
+        avgComfort: { economy: 68, executive: 86, luxury: 95 },
+        hasAssignedTrains: false,
+      });
+      continue;
+    }
+
+    let ecoSeats = 0;
+    let execSeats = 0;
+    let luxSeats = 0;
+    let ecoComfortSum = 0;
+    let execComfortSum = 0;
+    let luxComfortSum = 0;
+    let ecoCars = 0;
+    let execCars = 0;
+    let luxCars = 0;
+    let totalSeatsSum = 0;
+
+    for (const tr of trains) {
+      for (const cid of tr.carriageSpecIds) {
+        const spec = CARRIAGE_CATALOG[cid];
+        if (!spec) continue;
+        totalSeatsSum += spec.seats;
+        if (spec.role === 'economy') {
+          ecoSeats += spec.seats;
+          ecoComfortSum += spec.comfort;
+          ecoCars++;
+        } else if (spec.role === 'executive') {
+          execSeats += spec.seats;
+          execComfortSum += spec.comfort;
+          execCars++;
+        } else if (spec.role === 'luxury') {
+          luxSeats += spec.seats;
+          luxComfortSum += spec.comfort;
+          luxCars++;
+        }
+      }
+    }
+
+    classCompByRoute.set(r.id, {
+      seats: {
+        economy: Math.round(ecoSeats / trains.length),
+        executive: Math.round(execSeats / trains.length),
+        luxury: Math.round(luxSeats / trains.length),
+      },
+      avgComfort: {
+        economy: ecoCars > 0 ? Math.round(ecoComfortSum / ecoCars) : 68,
+        executive: execCars > 0 ? Math.round(execComfortSum / execCars) : 86,
+        luxury: luxCars > 0 ? Math.round(luxComfortSum / luxCars) : 95,
+      },
+      hasAssignedTrains: true,
+    });
+
+    if (r.active) {
+      const rStops =
+        r.stopStationIds && r.stopStationIds.length >= 2 ? r.stopStationIds : r.stationIds;
+      const avgSeats = totalSeatsSum / trains.length;
+      const tripsPerDay = Math.max(1, r.schedule?.tripsPerDay ?? 2);
+      supplyEntries.push({
+        routeId: r.id,
+        rStops,
+        dailySeatsCapacity: tripsPerDay * 2 * avgSeats,
+      });
+    }
+  }
+
+  const idx: FareMarketStateIndex = { classCompByRoute, supplyEntries };
+  fareMarketStateIndexCache.set(state, idx);
+  return idx;
+}
+
+function getRouteClassComposition(
+  state: GameState,
+  route: Route
+): RouteClassCompResult {
+  const hit = getFareMarketStateIndex(state).classCompByRoute.get(route.id);
+  if (hit) return hit;
   return {
-    seats: {
-      economy: Math.round(ecoSeats / trains.length),
-      executive: Math.round(execSeats / trains.length),
-      luxury: Math.round(luxSeats / trains.length),
-    },
-    avgComfort: {
-      economy: ecoCars > 0 ? Math.round(ecoComfortSum / ecoCars) : 68,
-      executive: execCars > 0 ? Math.round(execComfortSum / execCars) : 86,
-      luxury: luxCars > 0 ? Math.round(luxComfortSum / luxCars) : 95,
-    },
-    hasAssignedTrains: true,
+    seats: { economy: 0, executive: 0, luxury: 0 },
+    avgComfort: { economy: 68, executive: 86, luxury: 95 },
+    hasAssignedTrains: false,
   };
 }
 
@@ -690,30 +764,16 @@ function estimateCorridorSupplyCoveragePct(
   totalDailyDemand = Math.max(200, totalDailyDemand);
 
   let totalDailySupply = 0;
-  for (const r of Object.values(state.routes)) {
-    if (!r.active) continue;
-    const rStops =
-      r.stopStationIds && r.stopStationIds.length >= 2 ? r.stopStationIds : r.stationIds;
-    const overlapCount = rStops.filter((sid) => stopSet.has(sid)).length;
-    if (overlapCount === 0) continue;
-
-    const assigned = Object.values(state.trainsets).filter(
-      (t) =>
-        t.status !== 'parked' &&
-        (t.routeId === r.id || (t.assignedRouteIds?.includes(r.id) ?? false))
-    );
-    if (assigned.length === 0) continue;
-
-    let seatsSum = 0;
-    for (const tr of assigned) {
-      for (const cid of tr.carriageSpecIds) {
-        seatsSum += CARRIAGE_CATALOG[cid]?.seats ?? 0;
-      }
+  const supplyEntries = getFareMarketStateIndex(state).supplyEntries;
+  for (let i = 0; i < supplyEntries.length; i++) {
+    const entry = supplyEntries[i];
+    let overlapCount = 0;
+    for (let j = 0; j < entry.rStops.length; j++) {
+      if (stopSet.has(entry.rStops[j])) overlapCount++;
     }
-    const avgSeats = seatsSum / assigned.length;
-    const tripsPerDay = Math.max(1, r.schedule?.tripsPerDay ?? 2);
-    const overlapShare = overlapCount / Math.max(1, rStops.length);
-    totalDailySupply += tripsPerDay * 2 * avgSeats * overlapShare;
+    if (overlapCount === 0) continue;
+    const overlapShare = overlapCount / Math.max(1, entry.rStops.length);
+    totalDailySupply += entry.dailySeatsCapacity * overlapShare;
   }
 
   return Math.round((totalDailySupply / totalDailyDemand) * 100);

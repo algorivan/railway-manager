@@ -1,5 +1,8 @@
 import type { LiveryStyle } from '../sim/types';
 import { assetUrl } from '../utils/assetUrl';
+import { ROLLING_STOCK_V2_MANIFEST } from './rollingStockManifest';
+
+export type TrainSpriteView = 'consist' | 'preview' | 'side-left' | 'side-right';
 
 interface RealTrainUnitSvgProps {
   kind: 'loco' | 'coach';
@@ -12,48 +15,38 @@ interface RealTrainUnitSvgProps {
   compact?: boolean;
   /** Hide floating top badge when card already prints the code */
   hideBadge?: boolean;
+  /**
+   * Explicit sprite projection:
+   * - 'preview': 3/4 Blender Cycles perspective WebP (default when compact=true)
+   * - 'consist': uniform 40 px/m orthographic side-right WebP with coupler trimming (default when compact=false)
+   * - 'side-left' / 'side-right': explicit orthographic elevation WebP
+   */
+  view?: TrainSpriteView;
 }
 
 const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
-  CC201: { label: 'CC201', bg: '#b91c1c' },
-  CC203: { label: 'CC203', bg: '#0284c7' },
-  CC206: { label: 'CC206', bg: '#ea580c' },
-  BB304: { label: 'BB304', bg: '#0d9488' },
-  K3_STD: { label: 'K3 106', bg: '#ea580c' },
-  K3_PREM: { label: 'K3 80', bg: '#475569' },
-  K3_NEWGEN: { label: 'K3 NG', bg: '#9b1c63' },
-  K1_GEN1: { label: 'K1 G1', bg: '#1d4ed8' },
-  K1_GEN2: { label: 'K1 G2', bg: '#334155' },
-  K1_EXEC: { label: 'K1 NG', bg: '#2563eb' },
-  K1_LUXURY: { label: 'LUX 22', bg: '#b45309' },
-  M1_DINING: { label: 'M1', bg: '#c2410c' },
-  MP_DINING_POWER: { label: 'MP1', bg: '#d97706' },
-  P_POWER: { label: 'PWR', bg: '#334155' },
-};
-
-const LOCO_SPRITE_MAP: Record<string, string> = {
-  CC201: '/assets/trains/loco-cc201-side.png',
-  CC203: '/assets/trains/loco-cc203-side.png',
-  CC206: '/assets/trains/loco-cc206-side.png',
-  BB304: '/assets/trains/loco-bb304-side.png',
-};
-
-const COACH_SPRITE_MAP: Record<string, string> = {
-  K3_STD: '/assets/trains/coach-k3-std-side.png',
-  K3_PREM: '/assets/trains/coach-k3-prem-side.png',
-  K3_NEWGEN: '/assets/trains/coach-k3-newgen-side.png',
-  K1_GEN1: '/assets/trains/coach-k1-gen1-side.png',
-  K1_GEN2: '/assets/trains/coach-k1-gen2-side.png',
-  K1_EXEC: '/assets/trains/coach-k1-exec-side.png',
-  K1_LUXURY: '/assets/trains/coach-k1-luxury-side.png',
-  M1_DINING: '/assets/trains/coach-m1-dining-side.png',
-  MP_DINING_POWER: '/assets/trains/coach-mp-hybrid-side.png',
-  P_POWER: '/assets/trains/coach-p-power-side.png',
+  CC201: { label: 'CC201', bg: '#bc2926' },
+  CC203: { label: 'CC203', bg: '#2f4558' },
+  CC206: { label: 'CC206', bg: '#e87824' },
+  BB304: { label: 'BB304', bg: '#2d6869' },
+  K3_STD: { label: 'K3 106', bg: '#f1842b' },
+  K3_PREM: { label: 'K3 80', bg: '#81919d' },
+  K3_NEWGEN: { label: 'K3 NG', bg: '#f47d25' },
+  K1_GEN1: { label: 'K1 G1', bg: '#566d83' },
+  K1_GEN2: { label: 'K1 G2', bg: '#ff7922' },
+  K1_EXEC: { label: 'K1 NG', bg: '#3199c5' },
+  K1_LUXURY: { label: 'LUX 22', bg: '#c6a35d' },
+  M1_DINING: { label: 'M1', bg: '#e77a29' },
+  MP_DINING_POWER: { label: 'MP1', bg: '#ef7924' },
+  P_POWER: { label: 'PWR', bg: '#6f7b84' },
 };
 
 /**
- * Displays image-generated studio side-elevation Indonesian railway livery sprites
- * with distinct metallic steel finishes & color motifs for every carriage variant.
+ * Renders V2 Blender Cycles rolling stock sprites derived directly from the 3D master models:
+ * - Shop / catalog / inspector cards use 3/4 perspective WebP previews (`view="preview"`).
+ * - Consist builders & live train carousels use uniform 40 px/m orthographic side WebP sprites
+ *   (`view="consist"`) with identical railhead baselines and programmatic coupler trimming so
+ *   locomotive vs. coach lengths remain physically accurate and coupled units join seamlessly.
  */
 export function RealTrainUnitSvg({
   kind,
@@ -63,68 +56,144 @@ export function RealTrainUnitSvg({
   title,
   compact = false,
   hideBadge = false,
+  view,
 }: RealTrainUnitSvgProps) {
+  const resolvedView: TrainSpriteView = view ?? (compact ? 'preview' : 'consist');
+  const fallbackId = kind === 'loco' ? 'CC201' : 'K1_EXEC';
+  const entry = ROLLING_STOCK_V2_MANIFEST[specId] ?? ROLLING_STOCK_V2_MANIFEST[fallbackId];
+
   const rawSrc =
-    kind === 'loco'
-      ? LOCO_SPRITE_MAP[specId] ?? '/assets/trains/loco-cc201-side.png'
-      : COACH_SPRITE_MAP[specId] ?? '/assets/trains/coach-k1-exec-side.png';
+    resolvedView === 'preview'
+      ? entry.sprites.preview
+      : resolvedView === 'side-left'
+        ? entry.sprites.left
+        : entry.sprites.right;
   const src = assetUrl(rawSrc);
 
   const badge = BADGE_LABELS[specId] ?? { label: specId, bg: '#334155' };
 
-  // Livery metallic finish grading while preserving each unit's authentic Blender PBR studio sprite
-  let filter = compact
-    ? 'drop-shadow(0 2px 3px rgba(15,23,42,0.32))'
-    : 'drop-shadow(0 3px 5px rgba(15,23,42,0.52))';
+  // Subtle livery finish grading while preserving each unit's authentic Blender PBR studio render
+  let filter =
+    resolvedView === 'preview'
+      ? 'drop-shadow(0 2px 4px rgba(15,23,42,0.26))'
+      : 'drop-shadow(0 2px 4px rgba(15,23,42,0.38))';
   if (livery === 'vintage') {
-    filter += ' sepia(0.24) saturate(1.12) contrast(1.03)';
+    filter += ' sepia(0.22) saturate(1.10) contrast(1.03)';
   } else if (livery === 'stainless') {
-    filter += ' saturate(0.92) brightness(1.04) contrast(1.08)';
-  } else {
-    filter += ' contrast(1.02) saturate(1.03)';
+    filter += ' saturate(0.94) brightness(1.03) contrast(1.05)';
   }
 
-  const imgHeight = compact ? (kind === 'loco' ? 36 : 34) : kind === 'loco' ? 40 : 36;
+  // Uniform CSS height for orthographic consist views guarantees identical pixels-per-meter
+  // and exact railhead baseline alignment across locomotives (13.4-15.8m) and coaches (20.0m).
+  const isOrthoConsist = resolvedView !== 'preview';
+  const sideMeta =
+    resolvedView === 'side-left' ? entry.spriteMetadata.left : entry.spriteMetadata.right;
+
+  if (isOrthoConsist) {
+    const imgHeight = compact ? 36 : 44;
+    const scale = imgHeight / sideMeta.heightPx;
+    const naturalWidth = Math.round(sideMeta.widthPx * scale);
+    const leftGapPx =
+      resolvedView === 'side-left'
+        ? sideMeta.frontCouplerPx * scale
+        : sideMeta.rearCouplerPx * scale;
+    const rightGapPx =
+      resolvedView === 'side-left'
+        ? (sideMeta.widthPx - sideMeta.rearCouplerPx) * scale
+        : (sideMeta.widthPx - sideMeta.frontCouplerPx) * scale;
+    // Trim transparent margin outside coupler tips so adjacent coupled vehicles lock cleanly
+    const trimLeft = Math.max(0, Number((leftGapPx - 0.5).toFixed(1)));
+    const trimRight = Math.max(0, Number((rightGapPx - 0.5).toFixed(1)));
+
+    return (
+      <div
+        onClick={onClick}
+        title={title ?? specId}
+        data-asset-version="2"
+        data-view={resolvedView}
+        data-length-m={entry.dimensions.lengthMeters}
+        data-ppm={sideMeta.pixelsPerMeter}
+        style={{
+          position: 'relative',
+          flex: '0 0 auto',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          cursor: onClick ? 'pointer' : 'default',
+          marginLeft: -trimLeft,
+          marginRight: -trimRight,
+        }}
+      >
+        {!hideBadge && (
+          <span
+            className="mono"
+            style={{
+              fontSize: compact ? 7.5 : 8.5,
+              fontWeight: 800,
+              color: '#fff',
+              background: badge.bg,
+              padding: compact ? '0px 4px' : '1px 5px',
+              borderRadius: 4,
+              marginBottom: 2,
+              letterSpacing: 0.3,
+            }}
+          >
+            {badge.label}
+          </span>
+        )}
+        <img
+          src={src}
+          alt={title ?? specId}
+          width={naturalWidth}
+          height={imgHeight}
+          loading="lazy"
+          decoding="async"
+          style={{
+            height: imgHeight,
+            width: 'auto',
+            objectFit: 'contain',
+            display: 'block',
+            filter,
+            pointerEvents: 'none',
+          }}
+        />
+      </div>
+    );
+  }
+
+  // 3/4 Perspective catalog & inspector preview card
+  const previewMaxHeight = compact ? 44 : 64;
 
   return (
     <div
       onClick={onClick}
       title={title ?? specId}
-      style={
-        compact
-          ? {
-              position: 'relative',
-              width: '100%',
-              height: '100%',
-              maxWidth: '100%',
-              minWidth: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: onClick ? 'pointer' : 'default',
-            }
-          : {
-              position: 'relative',
-              flex: '0 0 auto',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              cursor: onClick ? 'pointer' : 'default',
-              marginRight: -1,
-            }
-      }
+      data-asset-version="2"
+      data-view="preview"
+      data-length-m={entry.dimensions.lengthMeters}
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        maxWidth: '100%',
+        minWidth: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: onClick ? 'pointer' : 'default',
+      }}
     >
       {!hideBadge && (
         <span
           className="mono"
           style={{
-            fontSize: compact ? 7.5 : 8.5,
+            fontSize: 7.5,
             fontWeight: 800,
             color: '#fff',
             background: badge.bg,
-            padding: compact ? '0px 4px' : '1px 5px',
+            padding: '0px 4px',
             borderRadius: 4,
             marginBottom: 2,
             letterSpacing: 0.3,
@@ -136,28 +205,19 @@ export function RealTrainUnitSvg({
       <img
         src={src}
         alt={title ?? specId}
-        style={
-          compact
-            ? {
-                width: '100%',
-                height: '100%',
-                maxWidth: '100%',
-                maxHeight: imgHeight,
-                objectFit: 'contain',
-                objectPosition: 'center',
-                display: 'block',
-                filter,
-                pointerEvents: 'none',
-              }
-            : {
-                height: imgHeight,
-                width: 'auto',
-                objectFit: 'contain',
-                display: 'block',
-                filter,
-                pointerEvents: 'none',
-              }
-        }
+        loading="lazy"
+        decoding="async"
+        style={{
+          width: '100%',
+          height: '100%',
+          maxWidth: '100%',
+          maxHeight: previewMaxHeight,
+          objectFit: 'contain',
+          objectPosition: 'center',
+          display: 'block',
+          filter,
+          pointerEvents: 'none',
+        }}
       />
     </div>
   );

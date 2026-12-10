@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: K1_GEN2 (Stainless Executive Airplane-Window (50)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#C8CED2" />
+    <rect x="100" y="55" width="800" height="77" rx="10" fill="#242E38" />
+    <path d="M 80.0 161.76 C 340.0 145.44, 660.0 181.92, 920.0 160.8 L 920.0 175.2 C 660.0 197.28, 340.0 161.76, 80.0 179.04 Z" fill="#75828C" />
+    <path d="M 82.0 184.8 C 360.0 156.63, 680.0 195.69, 918.0 177.12 L 918.0 197.28 C 680.0 217.11, 360.0 179.37, 82.0 208.8 Z" fill="#FF7922" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#C8CED2" />
+    <rect x="100" y="315" width="800" height="77" rx="10" fill="#242E38" />
+    <path d="M 80.0 421.76 C 340.0 405.44, 660.0 441.92, 920.0 420.8 L 920.0 435.2 C 660.0 457.28, 340.0 421.76, 80.0 439.04 Z" fill="#75828C" />
+    <path d="M 82.0 444.8 C 360.0 416.63, 680.0 455.69, 918.0 437.12 L 918.0 457.28 C 680.0 477.11, 360.0 439.37, 82.0 468.8 Z" fill="#FF7922" />
+  </g>
+</svg>

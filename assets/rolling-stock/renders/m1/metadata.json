@@ -1,0 +1,50 @@
+{
+  "vehicleId": "M1_DINING",
+  "slug": "m1",
+  "kind": "coach",
+  "code": "M1",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/M1_DINING.glb",
+    "lod1": "models/rolling_stock/lod1/M1_DINING.glb",
+    "lod2": "models/rolling_stock/lod2/M1_DINING.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/m1-side-left.webp",
+    "right": "/assets/trains/v2/m1-side-right.webp",
+    "preview": "/assets/trains/v2/m1-preview.webp",
+    "legacyPng": "/assets/trains/coach-m1-dining-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.94,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 416.6,
+    "lod1_kb": 165.1,
+    "lod2_kb": 134.3
+  }
+}

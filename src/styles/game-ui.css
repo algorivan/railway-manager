@@ -2784,19 +2784,18 @@ body,
   transition: width 0.25s linear;
 }
 
-/* Technical Engineering Hangar Stage */
+/* Technical Engineering Hangar Stage — uniform railhead baseline */
 .consist-stage {
-  padding: 12px 12px 9px;
+  padding: 12px 14px 10px;
   border-radius: 12px;
   background:
-    linear-gradient(rgba(0, 90, 156, 0.055) 1px, transparent 1px) 0 0 / 16px 16px,
-    linear-gradient(90deg, rgba(0, 90, 156, 0.055) 1px, transparent 1px) 0 0 / 16px 16px,
-    #f3f7fb;
+    linear-gradient(180deg, transparent calc(100% - 15px), rgba(71, 85, 105, 0.34) calc(100% - 15px), rgba(71, 85, 105, 0.34) calc(100% - 13px), transparent calc(100% - 13px)),
+    linear-gradient(180deg, #f8fafd 0%, #eef3f8 100%);
   border: 1px solid #d5e2ef;
   overflow-x: auto;
   display: flex;
   align-items: flex-end;
-  min-height: 78px;
+  min-height: 80px;
 }
 
 .game-input,
@@ -3380,17 +3379,15 @@ body,
 
 .catalog-unit-thumb {
   width: 112px;
-  height: 42px;
+  height: 48px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 6px;
+  padding: 2px 4px;
   border-radius: 8px;
-  background:
-    linear-gradient(rgba(0, 90, 156, 0.05) 1px, transparent 1px) 0 0 / 10px 10px,
-    #f3f7fb;
-  border: 1px solid #d5e2ef;
+  background: linear-gradient(180deg, #f9fbfd 0%, #edf2f7 100%);
+  border: 1px solid #dbe4ef;
   overflow: hidden;
 }
 
@@ -9898,9 +9895,9 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 .fleet-consist-track {
   display: flex;
   align-items: end;
-  gap: 2px;
+  gap: 0;
   overflow-x: auto;
-  padding: 7px 4px 9px;
+  padding: 7px 8px 9px;
 }
 .fleet-consist-loco,
 .fleet-consist-coach {
@@ -9911,7 +9908,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   min-height: 47px;
   border: 1px solid transparent;
   border-radius: 8px;
-  padding: 2px;
+  padding: 2px 0;
   background: transparent;
 }
 .fleet-consist-coach { cursor: pointer; }

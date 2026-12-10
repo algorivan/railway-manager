@@ -1,0 +1,50 @@
+{
+  "vehicleId": "K1_LUXURY",
+  "slug": "lx-22",
+  "kind": "coach",
+  "code": "LX 22",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/K1_LUXURY.glb",
+    "lod1": "models/rolling_stock/lod1/K1_LUXURY.glb",
+    "lod2": "models/rolling_stock/lod2/K1_LUXURY.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/lx-22-side-left.webp",
+    "right": "/assets/trains/v2/lx-22-side-right.webp",
+    "preview": "/assets/trains/v2/lx-22-preview.webp",
+    "legacyPng": "/assets/trains/coach-k1-luxury-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.65,
+    "widthMeters": 2.98,
+    "heightMeters": 3.96,
+    "bogiePivotOffsetMeters": 6.9
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 410.1,
+    "lod1_kb": 146.1,
+    "lod2_kb": 111.0
+  }
+}

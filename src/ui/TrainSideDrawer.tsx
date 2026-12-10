@@ -183,6 +183,7 @@ function ConsistCarousel({
           title={CARRIAGE_CATALOG[specId]?.name ?? specId}
           compact
           hideBadge
+          view="consist"
         />
       ))}
       <RealTrainUnitSvg
@@ -192,6 +193,7 @@ function ConsistCarousel({
         title={LOCO_CATALOG[train.locoSpecId]?.name ?? train.locoSpecId}
         compact
         hideBadge
+        view="consist"
       />
     </>
   );

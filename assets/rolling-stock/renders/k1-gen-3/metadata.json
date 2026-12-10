@@ -1,0 +1,50 @@
+{
+  "vehicleId": "K1_EXEC",
+  "slug": "k1-gen-3",
+  "kind": "coach",
+  "code": "K1 Gen 3",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/K1_EXEC.glb",
+    "lod1": "models/rolling_stock/lod1/K1_EXEC.glb",
+    "lod2": "models/rolling_stock/lod2/K1_EXEC.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/k1-gen-3-side-left.webp",
+    "right": "/assets/trains/v2/k1-gen-3-side-right.webp",
+    "preview": "/assets/trains/v2/k1-gen-3-preview.webp",
+    "legacyPng": "/assets/trains/coach-k1-exec-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.65,
+    "widthMeters": 2.98,
+    "heightMeters": 3.96,
+    "bogiePivotOffsetMeters": 6.9
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 393.9,
+    "lod1_kb": 145.2,
+    "lod2_kb": 94.0
+  }
+}
