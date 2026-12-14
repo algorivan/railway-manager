@@ -117,7 +117,7 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     const { g } = makeTestGame();
     const registry = new AssetRegistry3D();
 
-    const sampleIds = ['GMR', 'BKS', 'JNG', 'BD'];
+    const sampleIds = ['GMR', 'PSE', 'BKS', 'JNG', 'BD'];
     for (const id of sampleIds) {
       const st = g.stations[id];
       if (!st) continue;
@@ -133,6 +133,58 @@ describe('3D Station & Rolling Stock Pipeline', () => {
         expect(handle.signalBulbsByTrack.size).toBeGreaterThanOrEqual(4);
         expect(typeof handle.updateScheduleBoards).toBe('function');
         handle.updateScheduleBoards?.(g);
+      } else if (id === 'PSE') {
+        expect(handle.root.name).toBe('station:PSE:redesigned');
+        expect(handle.trackElevationY).toBe(0);
+        expect(handle.trackSlots.size).toBeGreaterThanOrEqual(6);
+        expect(handle.signalBulbsByTrack.size).toBeGreaterThanOrEqual(6);
+        expect(typeof handle.updateScheduleBoards).toBe('function');
+        expect(typeof handle.sampleTrackX).toBe('function');
+        expect(handle.cameraPresets?.overview).toBeDefined();
+        expect(handle.cameraPresets?.signal).toBeDefined();
+        handle.updateScheduleBoards?.(g);
+
+        // Verify main-line <-> platform track switches (percabangan rel):
+        // Jalur 3 & 4 remain straight main lines end-to-end
+        const mainA = handle.trackSlots.get(3)!.x;
+        const mainB = handle.trackSlots.get(4)!.x;
+        expect(handle.sampleTrackX!(3, -220)).toBeCloseTo(mainA, 4);
+        expect(handle.sampleTrackX!(3, 0)).toBeCloseTo(mainA, 4);
+        expect(handle.sampleTrackX!(3, 220)).toBeCloseTo(mainA, 4);
+        expect(handle.sampleTrackX!(4, -220)).toBeCloseTo(mainB, 4);
+        expect(handle.sampleTrackX!(4, 220)).toBeCloseTo(mainB, 4);
+
+        // Branch tracks Jalur 1 & 2 diverge from Main Line A on BOTH North (-Z) and South (+Z) throats
+        expect(handle.sampleTrackX!(1, 0)).toBeCloseTo(0, 4);
+        expect(handle.sampleTrackX!(1, -210)).toBeCloseTo(mainA, 4);
+        expect(handle.sampleTrackX!(1, 210)).toBeCloseTo(mainA, 4);
+        expect(handle.sampleTrackX!(1, 144)).toBeCloseTo(handle.sampleTrackX!(2, 144), 4);
+        expect(handle.sampleTrackX!(2, 0)).toBeCloseTo(4.4, 4);
+        expect(handle.sampleTrackX!(2, 210)).toBeCloseTo(mainA, 4);
+
+        // Branch tracks Jalur 5 & 6 diverge from Main Line B on BOTH throats
+        expect(handle.sampleTrackX!(5, 0)).toBeCloseTo(28.8, 4);
+        expect(handle.sampleTrackX!(5, -210)).toBeCloseTo(mainB, 4);
+        expect(handle.sampleTrackX!(6, 0)).toBeCloseTo(33.2, 4);
+        expect(handle.sampleTrackX!(6, 210)).toBeCloseTo(mainB, 4);
+        expect(handle.sampleTrackX!(6, -144)).toBeCloseTo(handle.sampleTrackX!(5, -144), 4);
+
+        // Verify train consist articulates smoothly through a Pasar Senen turnout curve
+        const consist = buildTrainConsist3D(
+          {
+            locoSpecId: 'CC206',
+            carriageSpecIds: ['K3_NEWGEN', 'K1_EXEC', 'P_POWER'],
+            livery: 'modern',
+          },
+          registry
+        );
+        const centerZ = 116;
+        const centerX = handle.sampleTrackX!(1, centerZ);
+        consist.alignUnitsToTrackCurve(centerX, centerZ, 1, (wz) => handle.sampleTrackX!(1, wz));
+        // Lead locomotive (~z=147m) curves through the yard-throat turnout while trailing power car (~z=85m) stays straight at platform!
+        expect(Math.abs(consist.group.children[0].rotation.y)).toBeGreaterThan(0.12);
+        expect(Math.abs(consist.group.children[3].rotation.y)).toBeLessThan(0.001);
+        consist.dispose();
       } else {
         expect(handle.trackElevationY).toBe(0);
         expect(handle.signalBulbsByTrack.size).toBe(layout.platformCount);
@@ -296,6 +348,7 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     const modelsRoot = resolve(process.cwd(), 'public/models');
     const stationFiles = [
       'gambir_station.glb',
+      'pasar_senen_station.glb',
       'stations/bandung_artdeco.glb',
       'stations/yogya_heritage.glb',
       'stations/gubeng_colonial.glb',
@@ -310,6 +363,7 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     }
 
     const { g } = makeTestGame();
+    expect(resolveMajorStationGlbPath(g.stations.PSE)).toBe('models/pasar_senen_station.glb');
     for (const st of Object.values(g.stations)) {
       if (st.stationClass === 'besar') {
         const mapped = resolveMajorStationGlbPath(st);

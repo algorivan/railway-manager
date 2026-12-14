@@ -65,8 +65,15 @@ interface PreviewPassState {
 function getCameraPresetVectors(
   preset: CameraPresetId,
   trackSpanWidth: number,
-  elevationY = 0
+  elevationY = 0,
+  customPresets?: Partial<
+    Record<Exclude<CameraPresetId, 'follow'>, { pos: THREE.Vector3; target: THREE.Vector3 }>
+  >
 ): { pos: THREE.Vector3; target: THREE.Vector3 } {
+  if (preset !== 'follow' && customPresets?.[preset]) {
+    const c = customPresets[preset]!;
+    return { pos: c.pos.clone(), target: c.target.clone() };
+  }
   const midX = elevationY > 0 ? 0 : Math.max(2, trackSpanWidth * 0.35);
   switch (preset) {
     case 'platform':
@@ -350,7 +357,8 @@ export default function Station3DCanvas({
         const initialCam = getCameraPresetVectors(
           'overview',
           stationHandle.trackSpanWidth,
-          stationHandle.trackElevationY
+          stationHandle.trackElevationY,
+          stationHandle.cameraPresets
         );
         camera.position.copy(initialCam.pos);
         controls.target.copy(initialCam.target);
@@ -572,7 +580,11 @@ export default function Station3DCanvas({
               : st.isFreightSiding
                 ? stationHandle.trackSlots.get(-1) ?? stationHandle.trackSlots.get(1)
                 : stationHandle.trackSlots.get(st.trackIndex) ?? stationHandle.trackSlots.get(1);
-            const trackX = slot?.x ?? 0;
+            const baseTrackX = slot?.x ?? 0;
+            const sampleTrackXForThis = st.isFreightSiding ? undefined : stationHandle.sampleTrackX;
+            const initialTrackX = sampleTrackXForThis
+              ? sampleTrackXForThis(st.trackIndex, st.positionZ, st.isDepotSiding)
+              : baseTrackX;
 
             const consistSig = `${st.livery}|${st.locoSpecId}|${st.secondaryLocoSpecId ?? ''}|${st.carriageSpecIds.join(',')}|${st.routeName}`;
             let visual = activeVisuals.get(st.trainsetId);
@@ -593,8 +605,16 @@ export default function Station3DCanvas({
                 registry
               );
               applyTextureAntialiasing(handle.group, effectiveAnisotropy);
-              handle.group.position.set(trackX, stationHandle.trackElevationY, st.positionZ);
+              handle.group.position.set(initialTrackX, stationHandle.trackElevationY, st.positionZ);
               handle.group.rotation.y = st.directionSign === 1 ? 0 : Math.PI;
+              if (sampleTrackXForThis) {
+                handle.alignUnitsToTrackCurve(
+                  initialTrackX,
+                  st.positionZ,
+                  st.directionSign,
+                  (wz) => sampleTrackXForThis(st.trackIndex, wz, st.isDepotSiding)
+                );
+              }
               trainsGroup.add(handle.group);
               visual = {
                 key: st.trainsetId,
@@ -602,14 +622,13 @@ export default function Station3DCanvas({
                 handle,
                 currentZ: st.positionZ,
                 targetZ: st.positionZ,
-                trackX,
+                trackX: initialTrackX,
                 directionSign: st.directionSign,
               };
               activeVisuals.set(st.trainsetId, visual);
             }
 
             visual.targetZ = st.positionZ;
-            visual.trackX = trackX;
             visual.directionSign = st.directionSign;
 
             // Smooth interpolation so movement is buttery 60 FPS across simulation ticks
@@ -622,10 +641,23 @@ export default function Station3DCanvas({
               visual.currentZ += (visual.targetZ - visual.currentZ) * alpha;
             }
 
+            const trackX = sampleTrackXForThis
+              ? sampleTrackXForThis(st.trackIndex, visual.currentZ, st.isDepotSiding)
+              : baseTrackX;
+            visual.trackX = trackX;
+
             visual.handle.group.position.x = trackX;
             visual.handle.group.position.y = stationHandle.trackElevationY;
             visual.handle.group.position.z = visual.currentZ;
             visual.handle.group.rotation.y = visual.directionSign === 1 ? 0 : Math.PI;
+            if (sampleTrackXForThis) {
+              visual.handle.alignUnitsToTrackCurve(
+                trackX,
+                visual.currentZ,
+                visual.directionSign,
+                (wz) => sampleTrackXForThis(st.trackIndex, wz, st.isDepotSiding)
+              );
+            }
 
             const deltaZ = (visual.currentZ - prevZ) * visual.directionSign;
             const distSq = camera.position.distanceToSquared(visual.handle.group.position);
@@ -717,7 +749,8 @@ export default function Station3DCanvas({
               camLerpGoal = getCameraPresetVectors(
                 cameraPresetRef.current.preset,
                 stationHandle.trackSpanWidth,
-                stationHandle.trackElevationY
+                stationHandle.trackElevationY,
+                stationHandle.cameraPresets
               );
             }
           }

@@ -16,6 +16,7 @@ import { addDetailedCityAndKampung } from './cityEnvironment3D';
 import { addFreightYardProps3D } from './freightYardProps3D';
 import { buildGambirStation3D } from './gambirStation3D';
 import { addIndonesianFlora } from './indonesianTrees3D';
+import { buildPasarSenenStation3D } from './pasarSenenStation3D';
 import { addAccurateTrackAssembly, drawPidsBoardCanvas } from './proceduralTextures';
 import { addStationForecourtAndRoadside } from './stationForecourt3D';
 import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
@@ -23,7 +24,7 @@ import {
   bakeSceneSurfaceGradientsAndLighting,
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
-import type { TrackLayoutSlot } from './types';
+import type { CameraPresetId, TrackLayoutSlot } from './types';
 
 /**
  * Maps every Stasiun Besar (14 major Indonesian stations) to its authentic Blender-sculpted
@@ -31,6 +32,7 @@ import type { TrackLayoutSlot } from './types';
  */
 export function resolveMajorStationGlbPath(station: Station): string | null {
   if (station.id === 'GMR') return 'models/gambir_station.glb';
+  if (station.id === 'PSE') return 'models/pasar_senen_station.glb';
   if (station.stationClass !== 'besar') return null;
   if (station.id === 'BD' || station.id === 'BOO') return 'models/stations/bandung_artdeco.glb';
   if (station.id === 'YK' || station.id === 'SLO' || station.id === 'SI') {
@@ -57,6 +59,12 @@ export interface StationScene3DHandle {
   updateSignalOccupancy: (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => void;
   setNightFactor: (nightFactor: number) => void;
   updateScheduleBoards?: (game: GameState) => void;
+  /** Optional station-specific camera presets (e.g. Pasar Senen hero plaza + yard throat views) */
+  cameraPresets?: Partial<
+    Record<Exclude<CameraPresetId, 'follow'>, { pos: THREE.Vector3; target: THREE.Vector3 }>
+  >;
+  /** Optional curved turnout centerline X(z) sampler so trains articulate smoothly across switches */
+  sampleTrackX?: (trackIndex: number, worldZ: number, isDepotSiding?: boolean) => number;
 }
 
 const CORRIDOR_LEN = 520; // -260m .. +260m
@@ -677,6 +685,10 @@ export function buildStationScene3D(
   // Dedicated authentic elevated viaduct diorama for Stasiun Jakarta Gambir (GMR)
   if (station.id === 'GMR') {
     return buildGambirStation3D(game, station, registry, options);
+  }
+  // Dedicated authentic heritage + modern skybridge + Pasar Senen district diorama for Stasiun Pasar Senen (PSE)
+  if (station.id === 'PSE') {
+    return buildPasarSenenStation3D(game, station, registry, options);
   }
 
   const root = new THREE.Group();

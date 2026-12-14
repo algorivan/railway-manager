@@ -134,6 +134,13 @@ export interface TrainConsist3DHandle {
   updateWheels: (distanceDeltaM: number) => void;
   updateRunningText: (dtSec: number) => void;
   setNightFactor: (nightFactor: number, enableBeams?: boolean) => void;
+  /** Articulates individual locomotive and carriages smoothly along curved yard-throat turnouts */
+  alignUnitsToTrackCurve: (
+    consistCenterX: number,
+    consistCenterZ: number,
+    directionSign: 1 | -1,
+    sampleX: (worldZ: number) => number
+  ) => void;
   /** Disposes per-consist cloned dynamic materials (glass glow, headlight beam, livery tints) */
   dispose: () => void;
 }
@@ -1380,23 +1387,31 @@ export function buildTrainConsist3D(
     units.reduce((sum, u) => sum + u.lengthM, 0) + Math.max(0, units.length - 1) * CAR_COUPLER_GAP;
 
   // Place locomotive at front (+Z) and trail carriages behind (-Z), centered at local Z = 0
+  const unitPlacements: Array<{ group: THREE.Group; centerZ: number; lengthM: number }> = [];
   let cursorZ = totalLengthM / 2;
   for (const u of units) {
     const centerZ = cursorZ - u.lengthM / 2;
     u.group.position.z = centerZ;
     root.add(u.group);
+    unitPlacements.push({ group: u.group, centerZ, lengthM: u.lengthM });
     cursorZ -= u.lengthM + CAR_COUPLER_GAP;
   }
 
-  // Semboyan 21: Glowing red rear tail marker lights on the trailing end of the consist
+  // Semboyan 21: Glowing red rear tail marker lights attached to trailing unit so they curve through switches
   const tailLightMat = registry.getBasicMaterial('rs:tail-semboyan21', { color: '#ef4444' });
+  const rearUnit = unitPlacements[unitPlacements.length - 1];
   for (const tx of [-0.95, 0.95]) {
     const tailLamp = new THREE.Mesh(registry.getBox(0.22, 0.22, 0.08), tailLightMat);
-    tailLamp.position.set(tx, RAIL_TOP_Y + 1.95, -totalLengthM / 2 - 0.02);
-    root.add(tailLamp);
+    if (rearUnit) {
+      tailLamp.position.set(tx, RAIL_TOP_Y + 1.95, -rearUnit.lengthM / 2 - 0.02);
+      rearUnit.group.add(tailLamp);
+    } else {
+      tailLamp.position.set(tx, RAIL_TOP_Y + 1.95, -totalLengthM / 2 - 0.02);
+      root.add(tailLamp);
+    }
   }
 
-  // Volumetric-style soft headlight beam cone at front of leading locomotive (Desktop High/Ultra)
+  // Volumetric-style soft headlight beam cone attached to leading locomotive so it aims along switches
   const beamGeo = registry.getGeometry(
     'rs:headlight-beam',
     () => new THREE.ConeGeometry(2.65, 16, 12, 1, true)
@@ -1413,10 +1428,39 @@ export function buildTrainConsist3D(
   disposableMaterials.push(beamMat);
   const beamMesh = new THREE.Mesh(beamGeo, beamMat);
   beamMesh.rotation.x = -Math.PI / 2;
-  beamMesh.position.set(0, RAIL_TOP_Y + 1.85, totalLengthM / 2 + 7.8);
-  root.add(beamMesh);
+  const leadUnit = unitPlacements[0];
+  if (leadUnit) {
+    beamMesh.position.set(0, RAIL_TOP_Y + 1.85, leadUnit.lengthM / 2 + 7.8);
+    leadUnit.group.add(beamMesh);
+  } else {
+    beamMesh.position.set(0, RAIL_TOP_Y + 1.85, totalLengthM / 2 + 7.8);
+    root.add(beamMesh);
+  }
 
   const exhaustAnchorLocal = new THREE.Vector3(0, RAIL_TOP_Y + 3.65, totalLengthM / 2 - 5.2);
+
+  const alignUnitsToTrackCurve = (
+    consistCenterX: number,
+    consistCenterZ: number,
+    directionSign: 1 | -1,
+    sampleX: (worldZ: number) => number
+  ) => {
+    for (let i = 0; i < unitPlacements.length; i++) {
+      const up = unitPlacements[i];
+      const worldZ = consistCenterZ + directionSign * up.centerZ;
+      const halfBogieSpan = up.lengthM * 0.34;
+      const zFront = worldZ + directionSign * halfBogieSpan;
+      const zRear = worldZ - directionSign * halfBogieSpan;
+      const xFront = sampleX(zFront);
+      const xRear = sampleX(zRear);
+      const unitWorldX = (xFront + xRear) * 0.5;
+
+      up.group.position.x = directionSign * (unitWorldX - consistCenterX);
+      const localFwdX = directionSign * (xFront - xRear);
+      const localFwdZ = directionSign * (zFront - zRear); // always positive (= 2 * halfBogieSpan)
+      up.group.rotation.y = Math.atan2(localFwdX, localFwdZ);
+    }
+  };
 
   const updateWheels = (distanceDeltaM: number) => {
     if (Math.abs(distanceDeltaM) < 1e-5) return;
@@ -1485,6 +1529,7 @@ export function buildTrainConsist3D(
     updateWheels,
     updateRunningText,
     setNightFactor,
+    alignUnitsToTrackCurve,
     dispose,
   };
 }

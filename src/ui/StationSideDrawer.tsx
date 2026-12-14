@@ -903,7 +903,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
           )}
         </section>
 
-        {/* Placeholder 3: Aksi Cepat (Lihat Stasiun 3D, Details Jadwal & Koridor) */}
+        {/* Placeholder 3: Aksi Cepat (Lihat Stasiun, Details Jadwal & Koridor) */}
         <section className="ssd-actions-bar" aria-label="Navigasi stasiun">
           <button
             type="button"
@@ -914,7 +914,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             }}
           >
             <Box size={13} />
-            Lihat Stasiun 3D
+            Lihat Stasiun
           </button>
           <button
             type="button"

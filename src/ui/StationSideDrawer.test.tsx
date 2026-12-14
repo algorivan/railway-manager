@@ -107,7 +107,8 @@ it('renders station identity, peron/jalur controls, Depo singgah, KAI departure 
   expect(markup).toContain('+12m');
   expect(markup).toContain('BATAL');
   expect(markup).toContain('TEPAT');
-  expect(markup).toContain('Lihat Stasiun 3D');
+  expect(markup).toContain('Lihat Stasiun');
+  expect(markup).not.toContain('Lihat Stasiun 3D');
   expect(markup).toContain('Details');
   expect(markup).toContain('Koridor');
 
