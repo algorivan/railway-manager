@@ -1,3 +1,4 @@
+import { resolveEffectiveCarriageStats } from './carriageCustomization';
 import { computeLegDiningSales, computeTrainDiningSummary } from './diningCatalog';
 import { ensureBalaiYasaMap, getStationPlatformCount, STATION_PLATFORM_CONFIG } from './facilities';
 import {
@@ -331,7 +332,8 @@ export function evaluateContractConsistOrder(
 export function computeConsistMetrics(
   locoSpecId: string,
   carriageSpecIds: string[],
-  minPlatformLengthM = 300
+  minPlatformLengthM = 300,
+  carriageConfigs?: Array<import('./types').CarriageCustomConfig | null>
 ): ConsistMetrics {
   const loco = LOCO_CATALOG[locoSpecId] ?? LOCO_CATALOG.CC201;
   let totalLengthM = loco.lengthM;
@@ -345,25 +347,37 @@ export function computeConsistMetrics(
   let netPowerKw = 110;
   let comfortSum = 0;
   let passengerCoachCount = 0;
+  let bogieSpeedCap = Infinity;
 
-  for (const cid of carriageSpecIds) {
+  for (let i = 0; i < carriageSpecIds.length; i++) {
+    const cid = carriageSpecIds[i];
     const spec = CARRIAGE_CATALOG[cid];
     if (!spec) continue;
+    const customCfg = carriageConfigs?.[i] ?? null;
+    const eff = customCfg ? resolveEffectiveCarriageStats(spec, customCfg) : null;
+    const seats = eff ? eff.seats : spec.seats;
+    const comfort = eff ? eff.comfort : spec.comfort;
+    const weightTons = eff ? eff.weightTons : spec.weightTons;
+    const powerKw = eff ? eff.powerKw : spec.powerKw;
+    if (eff && customCfg?.bogieId) {
+      bogieSpeedCap = Math.min(bogieSpeedCap, eff.maxSpeedKmh);
+    }
+
     totalLengthM += spec.lengthM;
-    totalWeightTons += spec.weightTons;
+    totalWeightTons += weightTons;
     fuelPerKmL += spec.extraFuelPerKmL;
-    netPowerKw += spec.powerKw;
+    netPowerKw += powerKw;
     if (spec.role === 'economy') {
-      economySeats += spec.seats;
-      comfortSum += spec.comfort;
+      economySeats += seats;
+      comfortSum += comfort;
       passengerCoachCount++;
     } else if (spec.role === 'executive') {
-      executiveSeats += spec.seats;
-      comfortSum += spec.comfort;
+      executiveSeats += seats;
+      comfortSum += comfort;
       passengerCoachCount++;
     } else if (spec.role === 'luxury') {
-      luxurySeats += spec.seats;
-      comfortSum += spec.comfort;
+      luxurySeats += seats;
+      comfortSum += comfort;
       passengerCoachCount++;
     } else if (spec.role === 'dining') {
       hasDining = true;
@@ -400,11 +414,15 @@ export function computeConsistMetrics(
 
   const weightRatio = totalWeightTons / Math.max(1, loco.maxWeightTons);
   const speedPenalty = weightRatio > 0.85 ? 10 : 0;
+  const rawMaxSpeed = Math.max(60, loco.maxSpeedKmh - speedPenalty);
+  const effectiveMaxSpeed = Number.isFinite(bogieSpeedCap)
+    ? Math.min(rawMaxSpeed, bogieSpeedCap)
+    : rawMaxSpeed;
 
   return {
     totalLengthM: Math.round(totalLengthM),
-    totalWeightTons,
-    maxSpeedKmh: Math.max(60, loco.maxSpeedKmh - speedPenalty),
+    totalWeightTons: Math.round(totalWeightTons * 10) / 10,
+    maxSpeedKmh: effectiveMaxSpeed,
     fuelPerKmL: Number(fuelPerKmL.toFixed(2)),
     economySeats,
     executiveSeats,

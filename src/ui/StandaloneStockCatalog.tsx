@@ -30,7 +30,7 @@ const CATEGORY_TABS: Array<{ id: StockCategoryFilter; label: string }> = [
 
 export function StandaloneStockCatalog({
   game,
-  livery = 'modern',
+  livery = 'plain',
 }: {
   game: GameState;
   livery?: LiveryStyle;

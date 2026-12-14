@@ -120,6 +120,11 @@ import {
   repayLoanEarlyAction,
   signGovCoopContractAction,
   stationSupportsDepotStabling,
+  applyTrainsetLiveryAction,
+  deleteCoachBlueprintAction,
+  deleteCustomLiveryAction,
+  saveCoachBlueprintAction,
+  saveCustomLiveryAction,
   takeLoanAction,
 } from '../sim/engine';
 import {
@@ -155,7 +160,10 @@ import {
   type SaveSlotMeta,
 } from '../sim/storage';
 import type {
+  CarriageCustomConfig,
+  CoachBlueprint,
   CompanyProfile,
+  CustomLivery,
   FinancialPolicySettings,
   FloatingMapEvent,
   GameState,
@@ -394,9 +402,11 @@ interface GameStore {
   upgradeSegmentDoubleTrack: (segmentId: string) => void;
   buyTrainset: (payload: {
     name: string;
-    livery: LiveryStyle;
+    livery?: LiveryStyle;
+    customLiveryId?: string | null;
     locoSpecId: string;
     carriageSpecIds: string[];
+    carriageConfigs?: Array<CarriageCustomConfig | null>;
     balaiYasaId?: string;
     quantity?: number;
   }) => void;
@@ -445,10 +455,21 @@ interface GameStore {
     payload: {
       name?: string;
       livery?: LiveryStyle;
+      customLiveryId?: string | null;
       locoSpecId?: string;
       carriageSpecIds?: string[];
+      carriageConfigs?: Array<CarriageCustomConfig | null>;
     }
   ) => void;
+  saveCustomLivery: (livery: CustomLivery) => void;
+  deleteCustomLivery: (liveryId: string) => void;
+  applyTrainsetLivery: (
+    trainsetId: string,
+    livery: LiveryStyle,
+    customLiveryId?: string | null
+  ) => void;
+  saveCoachBlueprint: (blueprint: CoachBlueprint) => void;
+  deleteCoachBlueprint: (blueprintId: string) => void;
   renameRoute: (routeId: string, newName: string) => void;
   deleteRoute: (routeId: string) => void;
   detachCarriageFromTrainset: (trainsetId: string, carriageIndex: number) => void;
@@ -2244,6 +2265,61 @@ export const useGameStore = create<GameStore>((set, get) => ({
         message: `${next.trainsets[trainsetId]?.name ?? 'Trainset'} berhasil dimodifikasi.`,
         tone: 'success',
       });
+    }
+  },
+  saveCustomLivery: (livery) => {
+    const { game } = get();
+    if (!game) return;
+    const next = saveCustomLiveryAction(game, livery);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: `Livery "${livery.name}" disimpan`, tone: 'success' });
+    }
+  },
+  deleteCustomLivery: (liveryId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = deleteCustomLiveryAction(game, liveryId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: 'Livery kustom dihapus', tone: 'info' });
+    }
+  },
+  applyTrainsetLivery: (trainsetId, livery, customLiveryId = null) => {
+    const { game } = get();
+    if (!game) return;
+    const next = applyTrainsetLiveryAction(game, trainsetId, livery, customLiveryId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: 'Livery rangkaian diterapkan', tone: 'success' });
+    }
+  },
+  saveCoachBlueprint: (blueprint) => {
+    const { game } = get();
+    if (!game) return;
+    const next = saveCoachBlueprintAction(game, blueprint);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: `Blueprint "${blueprint.name}" disimpan`, tone: 'success' });
+    }
+  },
+  deleteCoachBlueprint: (blueprintId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = deleteCoachBlueprintAction(game, blueprintId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: 'Blueprint dihapus', tone: 'info' });
     }
   },
   renameRoute: (routeId, newName) => {

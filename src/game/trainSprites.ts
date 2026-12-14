@@ -70,6 +70,7 @@ export function getUnitTint(specId: string, livery: LiveryStyle, isNight: boolea
   if (specId === 'K1_EXEC') return isNight ? 0xcbd5e1 : 0xe2ecfa;
   if (specId === 'K3_NEWGEN') return isNight ? 0xbae6fd : 0xf1f5f9;
   if (specId === 'K3_PREM') return isNight ? 0x99f6e4 : 0xe6f4f1;
+  if (livery === 'plain') return isNight ? 0xcbd5e1 : 0xe2e8f0;
   if (livery === 'vintage') return isNight ? 0xe7d8b1 : 0xfef3c7;
   if (livery === 'stainless') return isNight ? 0xcbd5e1 : 0xf1f5f9;
   return isNight ? 0xe2e8f0 : 0xffffff;

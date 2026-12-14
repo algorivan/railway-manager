@@ -195,7 +195,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     cashCost: 2_500_000_000,
     components: [
       { id: 'cmp_aero_cab', code: 'KABIN-A', name: 'Desain Kabin Aerodinamis', rpCost: 6, cashCost: 450_000_000, art: 'cab' },
-      { id: 'cmp_hs_bogie', code: 'BOGIE-K5', name: 'Bogie Kecepatan Tinggi', rpCost: 8, cashCost: 500_000_000, art: 'bogie' },
+      { id: 'cmp_hs_bogie', code: 'BOGIE-K8', name: 'Bogie K8 Kecepatan Tinggi', rpCost: 8, cashCost: 500_000_000, art: 'bogie' },
     ],
     unlocksLocos: ['CC203'],
   },
@@ -266,6 +266,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     components: [
       { id: 'cmp_ss_body_k1', code: 'BODI-SS', name: 'Panel Bodi Stainless Steel', rpCost: 12, cashCost: 800_000_000, art: 'body' },
       { id: 'cmp_aero_win', code: 'KACA-PSW', name: 'Jendela Kabin Pesawat', rpCost: 10, cashCost: 600_000_000, art: 'glass' },
+      { id: 'cmp_seat_k1_50', code: 'SEAT-50', name: 'Kursi Eksekutif 50-Seat', rpCost: 9, cashCost: 550_000_000, art: 'seats' },
       { id: 'cmp_overhead_bin', code: 'BAGASI-K1', name: 'Kompartemen Bagasi Tertutup', rpCost: 8, cashCost: 500_000_000, art: 'body' },
     ],
     unlocksCarriages: ['K1_GEN2'],
@@ -283,6 +284,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     cashCost: 4_000_000_000,
     components: [
       { id: 'cmp_ss_k3', code: 'RANGKA-SS', name: 'Rangka Stainless K3', rpCost: 10, cashCost: 700_000_000, art: 'body' },
+      { id: 'cmp_bogie_k9', code: 'BOGIE-K9', name: 'Bogie K9 Bolsterless', rpCost: 9, cashCost: 600_000_000, art: 'bogie' },
       { id: 'cmp_recline_80', code: 'SEAT-80', name: 'Kursi Reclining 80-Seat', rpCost: 9, cashCost: 550_000_000, art: 'seats' },
     ],
     unlocksCarriages: ['K3_PREM'],

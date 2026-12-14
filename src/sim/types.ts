@@ -1,5 +1,62 @@
 export type TempoMode = 'easy' | 'realistic';
-export type LiveryStyle = 'modern' | 'stainless' | 'vintage';
+export type LiveryStyle = 'plain' | 'modern' | 'stainless' | 'vintage';
+export type LiveryPattern = 'none' | 'classic' | 'double' | 'diagonal' | 'wave';
+
+export interface CustomLivery {
+  id: string;
+  name: string;
+  bodyColor: string;
+  roofColor: string;
+  primaryStripe: string;
+  accentStripe: string;
+  pattern: LiveryPattern;
+  finish: 'painted' | 'stainless';
+  operatorText?: string;
+  trainmarkColor?: string;
+}
+
+export type BogieTypeId = 'bogie_k5' | 'bogie_k8' | 'bogie_k9' | 'bogie_k10';
+
+export type SeatLayoutId =
+  | 'seat_k3_106'
+  | 'seat_k3_80'
+  | 'seat_k3_72'
+  | 'seat_k1_52'
+  | 'seat_k1_50'
+  | 'seat_k1_46'
+  | 'seat_lx_26'
+  | 'seat_lx_22'
+  | 'seat_lx_16';
+
+export type CarriageFacilityId =
+  | 'fac_ac_central'
+  | 'fac_power_socket'
+  | 'fac_overhead_bin'
+  | 'fac_pids'
+  | 'fac_wifi_ife'
+  | 'fac_vacuum_toilet';
+
+export interface CarriageCustomConfig {
+  bogieId?: BogieTypeId;
+  seatLayoutId?: SeatLayoutId;
+  facilityIds?: CarriageFacilityId[];
+  trainmark?: string;
+  livery?: LiveryStyle;
+  customLiveryId?: string | null;
+}
+
+export interface CoachBlueprint {
+  id: string;
+  name: string;
+  baseSpecId: string;
+  bogieId: BogieTypeId;
+  seatLayoutId?: SeatLayoutId;
+  facilityIds: CarriageFacilityId[];
+  livery: LiveryStyle;
+  customLiveryId?: string | null;
+  depotCode?: string;
+}
+
 export type StartingHub = 'west' | 'east';
 export type TerrainType = 'urban' | 'coastal' | 'highland' | 'valley';
 export type StationClass = 'besar' | 'menengah' | 'kecil';
@@ -367,8 +424,12 @@ export interface Trainset {
   code: string;
   name: string;
   livery: LiveryStyle;
+  /** Optional ID referencing a player-created CustomLivery in GameState.customLiveries */
+  customLiveryId?: string | null;
   locoSpecId: string;
   carriageSpecIds: string[];
+  /** Optional per-carriage customization (bogie, seat layout, facilities, trainmark, livery override) */
+  carriageConfigs?: Array<CarriageCustomConfig | null>;
   homeDepotId: string;
   condition: number; // 0 - 100
   status: TrainStatus;
@@ -1037,4 +1098,10 @@ export interface GameState {
   banking?: BankingState;
   /** Ministry & Regional Government (Pemda/Pemprov) corridor co-funding MoU contracts */
   govCoop?: GovCoopState;
+  /** Player-designed custom liveries created in the built-in Livery Editor */
+  customLiveries?: CustomLivery[];
+  /** Saved custom carriage blueprints (bogie + seat layout + facilities + livery) for 1-click ordering */
+  coachBlueprints?: CoachBlueprint[];
+  /** Running serial numbers per rolling-stock class prefix for auto-generated authentic trainmarks */
+  trainmarkSeq?: Record<string, number>;
 }

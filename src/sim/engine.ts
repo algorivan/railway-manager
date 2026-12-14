@@ -135,11 +135,20 @@ export {
   getResearchComponentProgress,
   getResearchNodeComponents,
 } from './researchTree';
+import {
+  formatTrainmark,
+  getTrainmarkPrefix,
+  resolveDepotTrainmarkCode,
+  resolveEffectiveCarriageStats,
+} from './carriageCustomization';
 import type {
   AccidentIncident,
   ActiveLoan,
   BlbReason,
+  CarriageCustomConfig,
+  CoachBlueprint,
   CompanyProfile,
+  CustomLivery,
   DepotInventory,
   FinancialPolicySettings,
   FloatingMapEvent,
@@ -9799,9 +9808,11 @@ export function buyTrainsetAction(
   state: GameState,
   payload: {
     name: string;
-    livery: LiveryStyle;
+    livery?: LiveryStyle;
+    customLiveryId?: string | null;
     locoSpecId: string;
     carriageSpecIds: string[];
+    carriageConfigs?: Array<CarriageCustomConfig | null>;
     balaiYasaId?: string;
     quantity?: number;
     diningMenuItemIds?: string[];
@@ -9813,7 +9824,12 @@ export function buyTrainsetAction(
   if (payload.carriageSpecIds.some((cid) => !isCarriageUnlockedByResearch(state, cid))) {
     return state;
   }
-  const metrics = computeConsistMetrics(payload.locoSpecId, payload.carriageSpecIds);
+  const metrics = computeConsistMetrics(
+    payload.locoSpecId,
+    payload.carriageSpecIds,
+    300,
+    payload.carriageConfigs
+  );
   if (!metrics.isValid) return state;
 
   // Trainset assembly MUST take place at an unlocked Balai Yasa!
@@ -9832,7 +9848,19 @@ export function buyTrainsetAction(
     payload.carriageSpecIds,
     qty
   );
-  if (state.cash < costInfo.cashCost) return state;
+  // Add per-carriage customization upgrade delta (bogie / seat layout / facilities)
+  let perUnitCustomDelta = 0;
+  if (payload.carriageConfigs && payload.carriageConfigs.length > 0) {
+    for (let i = 0; i < payload.carriageSpecIds.length; i++) {
+      const spec = CARRIAGE_CATALOG[payload.carriageSpecIds[i]];
+      const cfg = payload.carriageConfigs[i];
+      if (!spec || !cfg) continue;
+      const eff = resolveEffectiveCarriageStats(spec, cfg);
+      perUnitCustomDelta += Math.max(0, eff.purchasePrice - spec.purchasePrice);
+    }
+  }
+  const totalCashCost = costInfo.cashCost + perUnitCustomDelta * qty;
+  if (state.cash < totalCashCost) return state;
 
   const existingNums = Object.values(state.trainsets).map((t) => {
     const m = t.code.match(/(\d+)$/) ?? t.id.match(/^TS_(\d+)/);
@@ -9843,6 +9871,8 @@ export function buyTrainsetAction(
   const homeDepotId = state.stations[chosenBy.stationId]?.unlocked
     ? chosenBy.stationId
     : fallbackHubId;
+  const depotMark = resolveDepotTrainmarkCode(homeDepotId);
+  const nextSeq: Record<string, number> = { ...(state.trainmarkSeq ?? {}) };
 
   const nextTrainsets: Record<string, Trainset> = { ...state.trainsets };
   const createdTrains: Trainset[] = [];
@@ -9857,13 +9887,31 @@ export function buyTrainsetAction(
     }
     suffix += 1;
 
+    const unitCarriageConfigs: Array<CarriageCustomConfig | null> = payload.carriageSpecIds.map(
+      (cid, ci) => {
+        const prefix = getTrainmarkPrefix(cid);
+        const seqNum = (nextSeq[prefix] ?? 0) + 1;
+        nextSeq[prefix] = seqNum;
+        const baseCfg = payload.carriageConfigs?.[ci];
+        const autoMark = formatTrainmark(cid, seqNum, depotMark);
+        const chosenMark =
+          u === 0 && baseCfg?.trainmark?.trim() ? baseCfg.trainmark.trim() : autoMark;
+        return {
+          ...(baseCfg ?? {}),
+          trainmark: chosenMark,
+        };
+      }
+    );
+
     const newTrain: Trainset = {
       id,
       code: `${state.company.code}-${String(idx).padStart(2, '0')}`,
       name: formatBatchTrainsetName(payload.name, u, qty, idx),
-      livery: payload.livery,
+      livery: payload.livery ?? 'plain',
+      ...(payload.customLiveryId ? { customLiveryId: payload.customLiveryId } : {}),
       locoSpecId: payload.locoSpecId,
       carriageSpecIds: [...payload.carriageSpecIds],
+      carriageConfigs: unitCarriageConfigs,
       homeDepotId,
       condition: 100,
       status: 'parked',
@@ -9928,9 +9976,10 @@ export function buyTrainsetAction(
 
   const nextState: GameState = {
     ...state,
-    cash: state.cash - costInfo.cashCost,
+    cash: state.cash - totalCashCost,
     trainsets: nextTrainsets,
     depotInventory: costInfo.remainingInventory,
+    trainmarkSeq: nextSeq,
     tutorialStep: nextTutorialStep,
     newsLog: addNews(state.newsLog, state.simTimeSec, newsTitle, newsBody, 'good'),
   };
@@ -11578,8 +11627,10 @@ export function updateTrainsetAction(
   payload: {
     name?: string;
     livery?: LiveryStyle;
+    customLiveryId?: string | null;
     locoSpecId?: string;
     carriageSpecIds?: string[];
+    carriageConfigs?: Array<CarriageCustomConfig | null>;
   }
 ): GameState {
   const ts = state.trainsets[trainsetId];
@@ -11588,10 +11639,14 @@ export function updateTrainsetAction(
   const nextName =
     payload.name !== undefined ? payload.name.trim().slice(0, 42) || ts.name : ts.name;
   const nextLivery = payload.livery ?? ts.livery;
+  const nextCustomLiveryId =
+    payload.customLiveryId !== undefined ? payload.customLiveryId : (ts.customLiveryId ?? null);
   const nextLocoSpecId = payload.locoSpecId ?? ts.locoSpecId;
   const nextCarriages = payload.carriageSpecIds
     ? [...payload.carriageSpecIds]
     : [...ts.carriageSpecIds];
+  const nextCarriageConfigs =
+    payload.carriageConfigs !== undefined ? payload.carriageConfigs : ts.carriageConfigs;
 
   const newLoco = LOCO_CATALOG[nextLocoSpecId];
   if (!newLoco) return state;
@@ -11600,16 +11655,20 @@ export function updateTrainsetAction(
   const sameCarriages =
     nextCarriages.length === ts.carriageSpecIds.length &&
     nextCarriages.every((cid, idx) => cid === ts.carriageSpecIds[idx]);
+  const configsChanged = payload.carriageConfigs !== undefined;
+  const customLiveryChanged = nextCustomLiveryId !== (ts.customLiveryId ?? null);
   if (
     nextName === ts.name &&
     nextLivery === ts.livery &&
+    !customLiveryChanged &&
     nextLocoSpecId === ts.locoSpecId &&
-    sameCarriages
+    sameCarriages &&
+    !configsChanged
   ) {
     return state;
   }
 
-  const nextMetrics = computeConsistMetrics(nextLocoSpecId, nextCarriages);
+  const nextMetrics = computeConsistMetrics(nextLocoSpecId, nextCarriages, 300, nextCarriageConfigs);
   if (!nextMetrics.isValid) return state;
 
   const costInfo = getTrainsetEditCostBreakdown(
@@ -11657,6 +11716,7 @@ export function updateTrainsetAction(
         ...ts,
         name: nextName,
         livery: nextLivery,
+        customLiveryId: nextCustomLiveryId,
         locoSpecId: nextLocoSpecId,
         ...(nextLocoSpecId !== ts.locoSpecId
           ? {
@@ -11667,6 +11727,7 @@ export function updateTrainsetAction(
             }
           : {}),
         carriageSpecIds: nextCarriages,
+        ...(nextCarriageConfigs ? { carriageConfigs: nextCarriageConfigs } : {}),
         passengersOnboard: clampedPax,
         fuelLiters: nextFuelLiters,
       },
@@ -11680,6 +11741,98 @@ export function updateTrainsetAction(
         : `Identitas/corak ${nextName} telah diperbarui.`,
       'good'
     ),
+  };
+}
+
+/** Creates or updates a player-designed custom livery in GameState.customLiveries */
+export function saveCustomLiveryAction(state: GameState, livery: CustomLivery): GameState {
+  const cleanName = livery.name.trim().slice(0, 32) || 'Livery Kustom';
+  const normalized: CustomLivery = {
+    ...livery,
+    id: livery.id || `liv_${Date.now().toString(36)}`,
+    name: cleanName,
+    operatorText: livery.operatorText?.trim().slice(0, 24) || undefined,
+  };
+  const existing = state.customLiveries ?? [];
+  const idx = existing.findIndex((item) => item.id === normalized.id);
+  const nextList =
+    idx >= 0
+      ? existing.map((item, i) => (i === idx ? normalized : item))
+      : [...existing, normalized];
+  return {
+    ...state,
+    customLiveries: nextList,
+  };
+}
+
+/** Deletes a custom livery and resets any trainset referencing it back to plain livery */
+export function deleteCustomLiveryAction(state: GameState, liveryId: string): GameState {
+  const existing = state.customLiveries ?? [];
+  if (!existing.some((item) => item.id === liveryId)) return state;
+  const nextLiveries = existing.filter((item) => item.id !== liveryId);
+  const nextTrainsets: Record<string, Trainset> = {};
+  for (const [tid, ts] of Object.entries(state.trainsets)) {
+    nextTrainsets[tid] =
+      ts.customLiveryId === liveryId
+        ? { ...ts, customLiveryId: null, livery: 'plain' }
+        : ts;
+  }
+  return {
+    ...state,
+    customLiveries: nextLiveries,
+    trainsets: nextTrainsets,
+  };
+}
+
+/** Applies a default or custom livery directly to a trainset */
+export function applyTrainsetLiveryAction(
+  state: GameState,
+  trainsetId: string,
+  livery: LiveryStyle,
+  customLiveryId: string | null = null
+): GameState {
+  const ts = state.trainsets[trainsetId];
+  if (!ts) return state;
+  return {
+    ...state,
+    trainsets: {
+      ...state.trainsets,
+      [trainsetId]: {
+        ...ts,
+        livery,
+        customLiveryId,
+      },
+    },
+  };
+}
+
+/** Saves or updates a reusable custom coach blueprint (bogie + seat layout + facilities + livery) */
+export function saveCoachBlueprintAction(state: GameState, blueprint: CoachBlueprint): GameState {
+  const cleanName = blueprint.name.trim().slice(0, 36) || 'Blueprint Gerbong';
+  const normalized: CoachBlueprint = {
+    ...blueprint,
+    id: blueprint.id || `bp_${Date.now().toString(36)}`,
+    name: cleanName,
+  };
+  const existing = state.coachBlueprints ?? [];
+  const idx = existing.findIndex((b) => b.id === normalized.id);
+  const nextList =
+    idx >= 0
+      ? existing.map((b, i) => (i === idx ? normalized : b))
+      : [...existing, normalized];
+  return {
+    ...state,
+    coachBlueprints: nextList,
+  };
+}
+
+/** Deletes a saved coach blueprint */
+export function deleteCoachBlueprintAction(state: GameState, blueprintId: string): GameState {
+  const existing = state.coachBlueprints ?? [];
+  if (!existing.some((b) => b.id === blueprintId)) return state;
+  return {
+    ...state,
+    coachBlueprints: existing.filter((b) => b.id !== blueprintId),
   };
 }
 

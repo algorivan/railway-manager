@@ -56,7 +56,34 @@ interface LiveryPalette {
   roughness: number;
 }
 
-function resolveLiveryPalette(livery: LiveryStyle, isStainlessCar = false): LiveryPalette {
+function resolveLiveryPalette(
+  livery: LiveryStyle,
+  isStainlessCar = false,
+  customLivery?: import('../sim/types').CustomLivery | null
+): LiveryPalette {
+  if (customLivery) {
+    const isMetal = customLivery.finish === 'stainless' || isStainlessCar;
+    return {
+      body: customLivery.bodyColor,
+      roof: customLivery.roofColor,
+      primaryStripe: customLivery.pattern === 'none' ? customLivery.bodyColor : customLivery.primaryStripe,
+      accentStripe: customLivery.pattern === 'none' ? customLivery.bodyColor : customLivery.accentStripe,
+      underframe: '#1e293b',
+      metalness: isMetal ? 0.56 : 0.16,
+      roughness: isMetal ? 0.32 : 0.46,
+    };
+  }
+  if (livery === 'plain') {
+    return {
+      body: isStainlessCar ? '#dce2ea' : '#e2e8f0',
+      roof: '#64748b',
+      primaryStripe: isStainlessCar ? '#cbd5e1' : '#d5dde6',
+      accentStripe: isStainlessCar ? '#cbd5e1' : '#d5dde6',
+      underframe: '#1e293b',
+      metalness: isStainlessCar ? 0.52 : 0.14,
+      roughness: isStainlessCar ? 0.34 : 0.52,
+    };
+  }
   if (livery === 'vintage') {
     return {
       body: '#f4ecd8',

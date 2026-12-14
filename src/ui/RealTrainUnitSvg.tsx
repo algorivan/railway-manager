@@ -1,4 +1,4 @@
-import type { LiveryStyle } from '../sim/types';
+import type { CustomLivery, LiveryStyle } from '../sim/types';
 import { assetUrl } from '../utils/assetUrl';
 import { ROLLING_STOCK_V2_MANIFEST } from './rollingStockManifest';
 
@@ -8,6 +8,8 @@ interface RealTrainUnitSvgProps {
   kind: 'loco' | 'coach';
   specId: string;
   livery: LiveryStyle;
+  customLivery?: CustomLivery | null;
+  trainmark?: string;
   accentColor?: string;
   onClick?: () => void;
   title?: string;
@@ -52,6 +54,8 @@ export function RealTrainUnitSvg({
   kind,
   specId,
   livery,
+  customLivery,
+  trainmark,
   onClick,
   title,
   compact = false,
@@ -77,11 +81,14 @@ export function RealTrainUnitSvg({
     resolvedView === 'preview'
       ? 'drop-shadow(0 2px 4px rgba(15,23,42,0.26))'
       : 'drop-shadow(0 2px 4px rgba(15,23,42,0.38))';
-  if (livery === 'vintage') {
+  if (!customLivery && livery === 'plain') {
+    filter += ' saturate(0.16) brightness(1.06) contrast(0.95)';
+  } else if (!customLivery && livery === 'vintage') {
     filter += ' sepia(0.22) saturate(1.10) contrast(1.03)';
-  } else if (livery === 'stainless') {
+  } else if (customLivery?.finish === 'stainless' || livery === 'stainless') {
     filter += ' saturate(0.94) brightness(1.03) contrast(1.05)';
   }
+  const effectiveTitle = trainmark ? `${title ?? specId} · ${trainmark}` : (title ?? specId);
 
   // Uniform CSS height for orthographic consist views guarantees identical pixels-per-meter
   // and exact railhead baseline alignment across locomotives (13.4-15.8m) and coaches (20.0m).
@@ -108,7 +115,7 @@ export function RealTrainUnitSvg({
     return (
       <div
         onClick={onClick}
-        title={title ?? specId}
+        title={effectiveTitle}
         data-asset-version="2"
         data-view={resolvedView}
         data-length-m={entry.dimensions.lengthMeters}
@@ -144,7 +151,7 @@ export function RealTrainUnitSvg({
         )}
         <img
           src={src}
-          alt={title ?? specId}
+          alt={effectiveTitle}
           width={naturalWidth}
           height={imgHeight}
           loading="lazy"
@@ -158,6 +165,18 @@ export function RealTrainUnitSvg({
             pointerEvents: 'none',
           }}
         />
+        {customLivery && (
+          <span
+            aria-hidden="true"
+            style={{
+              width: '72%',
+              height: 2.5,
+              borderRadius: 2,
+              background: `linear-gradient(90deg, ${customLivery.primaryStripe} 0%, ${customLivery.accentStripe} 100%)`,
+              marginTop: 1,
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -168,7 +187,7 @@ export function RealTrainUnitSvg({
   return (
     <div
       onClick={onClick}
-      title={title ?? specId}
+      title={effectiveTitle}
       data-asset-version="2"
       data-view="preview"
       data-length-m={entry.dimensions.lengthMeters}

@@ -12,6 +12,12 @@ import {
 } from '../sim/researchTree';
 import type { GameState } from '../sim/types';
 import { assetUrl } from '../utils/assetUrl';
+import { getCustomPartForResearchComponent } from '../sim/carriageCustomization';
+import {
+  BogieIllustrationSvg,
+  FacilityIllustrationSvg,
+  SeatFloorplanSvg,
+} from './CoachPartIllustrations';
 import { formatRupiahCompact } from './format';
 import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
@@ -210,11 +216,39 @@ export function ResearchDetailCard({
             <h3>Komponen <span>{progress.done}/{progress.total}</span></h3>
             {progress.items.map(({ def, fulfilled }) => {
               const check = canFulfillResearchComponent(game, node.id, def.id);
+              const customPart = getCustomPartForResearchComponent(def.id);
               return (
                 <div key={def.id} className={`rd-comp-row${fulfilled ? ' done' : ''}`}>
-                  {def.art && <ResearchComponentThumbnail art={def.art} />}
+                  {customPart?.kind === 'bogie' ? (
+                    <BogieIllustrationSvg bogieId={customPart.spec.id} width={64} height={34} />
+                  ) : customPart?.kind === 'seat' ? (
+                    <SeatFloorplanSvg seatLayoutId={customPart.spec.id} width={72} height={34} />
+                  ) : customPart?.kind === 'facility' ? (
+                    <FacilityIllustrationSvg facilityId={customPart.spec.id} size={36} />
+                  ) : (
+                    def.art && <ResearchComponentThumbnail art={def.art} />
+                  )}
                   <div className="rd-component-description">
-                    <span>{def.code}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      {def.code}
+                      {customPart && (
+                        <span
+                          className="badge-tag mono"
+                          style={{
+                            background: 'var(--cobalt-soft)',
+                            color: 'var(--cobalt)',
+                            fontSize: 8,
+                            padding: '1px 4px',
+                          }}
+                        >
+                          {customPart.kind === 'bogie'
+                            ? 'Kustom Bogie'
+                            : customPart.kind === 'seat'
+                              ? 'Kustom Kursi'
+                              : 'Kustom Fasilitas'}
+                        </span>
+                      )}
+                    </span>
                     <strong>{def.name}</strong>
                     {!fulfilled && (
                       <div className="rd-price-pair">
