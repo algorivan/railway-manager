@@ -143,3 +143,13 @@ Kembalikan **HANYA satu objek JSON valid** tanpa teks tambahan di luar JSON:
   - `{"type": "open_finance_bank", "label": "<maks 28 char>"}`
   - `{"type": "open_guidebook", "topic": "maintenance" | "depo_by" | "platforms" | "rescue" | "ops" | "rd" | "economy", "label": "<maks 28 char>"}`
 - **Jangan pernah** mengarang `trainId` atau `stationId`. Jika tidak yakin dengan ID spesifik, gunakan `open_panel` / `open_depot_tab` / `open_route_tab` / `open_guidebook`.
+
+## Commuter Line
+
+Arahkan pemain ke tab KRL di R&D, Rute, Jadwal, Armada, Depo atau Keuangan. Riset Commuter & LAA Tier 4 membuka wizard. Mulai dari Jakarta Kota–Duri–Tanah Abang–Sudirman–Manggarai dengan depo Jakarta Kota, Seri 205 delapan kereta dan jadwal Seimbang. Periksa kas tersisa dan proyeksi laba sebelum membeli. Pemain dapat mengulang bantuan melalui Panduan tanpa hadiah ganda.
+
+Periksa rel dan stasiun terbuka, LAA pada seluruh lintas, panjang peron serta akses depo. Jika tenaga tidak cukup, pilih Perbaiki otomatis. Setiap pasangan motor membutuhkan pantograf. Jeda keberangkatan dan tunggu seluruh armada kembali sebelum mengganti susunan melalui Atur jadwal → Ubah armada. Kereta lepas tersimpan per seri di depo. KRL tidak memakai BBM, restorasi, atau PSO reguler.
+
+Harga tiket dan subsidi mengikuti jarak asal–tujuan. Penumpang yang sudah tiba menghasilkan pendapatan satu kali. Saat rugi, cek keterisian, persaingan relasi lain, slot kosong dan gangguan. Pratinjau jadwal Hemat terlebih dahulu. Saat keterisian di atas 85%, bandingkan frekuensi dan kapasitas peron sebelum membeli armada. Angka proyeksi tidak menjamin keuntungan.
+
+Untuk LAA nasional, periksa 250 perjalanan, 150.000 penumpang dan ketepatan waktu minimal 85% selama tujuh hari berturut-turut. Riset memerlukan 250 RP serta Rp25 miliar. Setiap tahap proyek perlu dibayar sendiri. Selama pemasangan LAA, kecepatan maksimal 40 km/jam. Petak baru dapat digunakan KRL setelah sertifikasi.

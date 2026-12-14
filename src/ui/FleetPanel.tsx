@@ -504,6 +504,7 @@ export function FleetPanel() {
         </div>
 
         <div className="panel-tabs">
+          <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           <button
             type="button"
             className={`tab-btn ${tab === 'list' ? 'active' : ''}`}

@@ -755,6 +755,7 @@ export interface CareerMilestone {
 }
 
 export interface DailyFinanceSnapshot {
+  electricityCost?: number;
   day: number;
   demandReputation?: number;
   revenue: number;
@@ -791,6 +792,7 @@ export interface InfraUpkeepBreakdown {
 }
 
 export interface FinanceLedger {
+  todayElectricityCost?: number;
   todayTicketRevenue: number;
   todayDiningRevenue: number;
   todayPsoRevenue: number;
@@ -1145,6 +1147,7 @@ export interface FreightContract {
 }
 
 export interface GameState {
+  commuter?: import('./commuter').CommuterState;
   version: number;
   initialized: boolean;
   company: CompanyProfile;

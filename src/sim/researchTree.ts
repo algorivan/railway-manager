@@ -161,7 +161,7 @@ export const CAREER_EXPANSIONS: CareerExpansionDef[] = [
     requiredResearchNodeId: 'rd_jabodetabek_electrification',
     highlights: [
       'Membuka seluruh stasiun Lingkar Jabodetabek (Jakarta Kota, Manggarai, Tanah Abang, Sudirman, Duri, Kampung Bandan, dll.)',
-      'Lintas yang terbuka dapat dipilih dalam Rute / + Relasi',
+      'Buka tab KRL untuk memilih depo pertama, menyusun rangkaian dan mengelola jadwal komuter.',
     ],
   },
 ];
@@ -466,7 +466,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     ],
     unlocksExpansion: 'commuter_electrification',
     unlocksJabodetabekRing: true,
-    bonusLabel: 'Buka rel & stasiun Lingkar Jabodetabek',
+    bonusLabel: 'Buka KRL, depo pertama & Lingkar Jabodetabek',
   },
 
   // TIER 5 — Pinnacle Suite Class

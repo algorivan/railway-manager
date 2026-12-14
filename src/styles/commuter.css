@@ -1,0 +1,188 @@
+.kl .kl-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #f1f4f6;
+  color: #142e3e;
+  overscroll-behavior: contain;
+}
+.kl main {
+  max-width: 790px;
+  margin: auto;
+  padding: 14px 12px 36px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.kl-card {
+  background: white;
+  border-radius: 16px;
+  padding: 18px;
+  margin-bottom: 12px;
+  border: 1px solid #d8e2e8;
+  box-shadow: 0 3px 6px #142e3e08;
+  overflow-wrap: anywhere;
+}
+.kl-card h2,
+.kl-card h3 {
+  margin: 6px 0 10px;
+  line-height: 1.2;
+  color: inherit;
+}
+.kl-card h2 {
+  font-size: 21px;
+  letter-spacing: -0.45px;
+}
+.kl-card p {
+  margin: 10px 0;
+}
+.kl-card small {
+  font-size: 12px;
+  display: block;
+  opacity: 0.85;
+}
+.kl-card details {
+  border-top: 1px solid #e1e9ee;
+  margin-top: 14px;
+  padding: 12px 0 4px;
+}
+.kl-card summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.kl-card label {
+  font-weight: 600;
+  font-size: 13px;
+  min-width: 0;
+  display: block;
+  margin: 8px 0;
+}
+.kl-card button,
+.kl-card select,
+.kl-card input[type='time'] {
+  font: inherit;
+  background: #eff4f8;
+  border: 1px solid #ccdbe4;
+  color: #19394e;
+  border-radius: 9px;
+  min-height: 40px;
+  padding: 8px 11px;
+  cursor: pointer;
+}
+.kl-card button {
+  font-weight: 650;
+  font-size: 13px;
+}
+.kl-card button:hover {
+  border-color: #116c8b;
+}
+.kl-card button[aria-pressed='true'] {
+  background: #def5fa;
+  color: #005276;
+  border-color: #00789c;
+}
+.kl-card button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.kl-card button.kl-main {
+  color: white;
+  background: #bc1938;
+  border-color: #bc1938;
+}
+.kl-card select {
+  width: 100%;
+  display: block;
+  margin-top: 4px;
+}
+.kl-row,
+.kl-cars,
+.kl-times,
+.kl-steps {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.kl-row {
+  justify-content: space-between;
+}
+.kl-steps {
+  gap: 3px;
+  font-size: 12px;
+  margin: 18px 0;
+}
+.kl-steps span {
+  flex: 1;
+  padding: 5px 0;
+  border-top: 4px solid #dce7ec;
+  text-align: center;
+}
+.kl-steps span[aria-current] {
+  border-color: #bc1938;
+  color: #a0142c;
+  font-weight: 800;
+}
+.kl-hero {
+  background: linear-gradient(140deg, #102f45, #174866);
+  color: white;
+}
+.kl-hero > small {
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+.kl-art {
+  display: block;
+  width: 100%;
+  max-width: 400px;
+  margin: 14px auto;
+  background: #193f58;
+  padding: 9px;
+  border-radius: 12px;
+}
+.kl-option {
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin: 8px 0;
+}
+.kl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.kl-grid > div {
+  padding: 10px;
+  background: #f2f6f8;
+  border-radius: 9px;
+}
+.kl-grid strong {
+  font-size: 16px;
+}
+.kl .kl-warn,
+.kl .kl-ok {
+  padding: 10px 12px;
+  background: #fff1d5;
+  color: #814208;
+  border-radius: 8px;
+}
+.kl .kl-ok {
+  background: #e0f6ec;
+  color: #0a5d4d;
+}
+.kl .kl-actions {
+  margin: 16px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid #dce7ec;
+}
+.kl-cars select {
+  padding: 6px;
+}
+.kl-card progress {
+  width: 100%;
+  accent-color: #00789c;
+}
+.kl-times input {
+  max-width: 108px;
+}

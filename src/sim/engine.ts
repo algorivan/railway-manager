@@ -1,3 +1,4 @@
+import { advanceCommuter, block as commuterBlock, construction, upkeep as commuterUpkeep } from './commuter';
 import {
   DELAY_CAUSE_DEFAULT_LABELS,
   diagnoseTrainDelay,
@@ -1972,6 +1973,12 @@ export function getSegmentEffectiveSpeedLimit(
   let limit = perm.effectiveLimitKmh;
   let restrictionKind: SegmentSpeedLimitInfo['restrictionKind'] = perm.restrictionKind;
   let restrictionLabel: string | null = perm.restrictionLabel;
+
+  if (construction(state.commuter, segmentId) && limit > 40) {
+    limit = 40;
+    restrictionKind = 'event_tsr';
+    restrictionLabel = 'Pemasangan LAA (40 km/j)';
+  }
 
   // 3. Active Temporary Speed Restrictions (TASPAT Event: Longsor, Banjir, Perawatan Rel)
   const activeTsrs = (state.speedRestrictions ?? []).filter(
@@ -6286,6 +6293,7 @@ export function tickSimulation(
 
   const prevSimSec = prevState.simTimeSec;
   const nextSimSec = prevSimSec + dtSimSec;
+  prevState = advanceCommuter(prevState, nextSimSec);
 
   const trainsets: Record<string, Trainset> = {};
   for (const [id, ts] of Object.entries(prevState.trainsets)) {
@@ -6456,7 +6464,7 @@ export function tickSimulation(
       govCoop,
       freightTerminals,
     });
-    const dailyInfraUpkeep = infraUpkeep.total;
+    const dailyInfraUpkeep = infraUpkeep.total + (prevState.commuter ? commuterUpkeep(prevState.commuter) : 0);
     const totalPayroll = dailyPayroll * daysPassed;
     const totalDiningFees = dailyDiningFees * daysPassed;
     const totalInfraUpkeep = dailyInfraUpkeep * daysPassed;
@@ -6590,9 +6598,10 @@ export function tickSimulation(
       finance.todayPsoRevenue +
       (finance.todayFreightRevenue ?? 0) +
       (finance.todayGovSubsidyRevenue ?? 0);
-    const closingStaff = finance.todayStaffCost > 0 ? finance.todayStaffCost : dailyPayroll;
+    const commuterCrew = prevState.commuter?.lines.reduce((sum, line) => sum + line.last.crew, 0) ?? 0;
+    const closingStaff = commuterCrew ? dailyPayroll + commuterCrew : (finance.todayStaffCost > 0 ? finance.todayStaffCost : dailyPayroll);
     const closingCost =
-      finance.todayFuelSpend +
+      (finance.todayElectricityCost ?? 0) + finance.todayFuelSpend +
       closingStaff +
       dailyDiningFees +
       dailyInfraUpkeep +
@@ -6622,6 +6631,7 @@ export function tickSimulation(
       tacCost: Math.round(finance.todayTrackAccessCost),
       staffCost: Math.round(closingStaff),
       maintCost: Math.round(finance.todayMaintenanceCost + (finance.todayCabinOpexCost ?? 0)),
+      electricityCost: finance.todayElectricityCost ?? 0,
       infraUpkeepCost: Math.round(dailyInfraUpkeep),
       loanCost: Math.round(totalDebtInterest / Math.max(1, daysPassed)),
       bopoPct: closingBopo,
@@ -6659,6 +6669,7 @@ export function tickSimulation(
     finance.todayPsoRevenue = 0;
     finance.todayFreightRevenue = 0;
     finance.todayGovSubsidyRevenue = 0;
+    finance.todayElectricityCost = 0;
     finance.todayFuelSpend = 0;
     finance.todayTrackAccessCost = 0;
     finance.todayMaintenanceCost = 0;
@@ -6945,6 +6956,8 @@ export function tickSimulation(
       }
     }
 
+    const krl = commuterBlock(prevState.commuter, seg, fromStId);
+    if (krl) return { reason: 'crossing', blockedBy: krl };
     const sameDirClearance = seg.isDoubleTrack ? 0.12 : 0.28;
 
     for (const other of Object.values(trainsets)) {
@@ -9290,9 +9303,9 @@ export function tickSimulation(
       finance.todayTicketRevenue +
       finance.todayDiningRevenue +
       finance.todayPsoRevenue +
-      (finance.todayFreightRevenue ?? 0);
+      (finance.todayFreightRevenue ?? 0) + (finance.todayGovSubsidyRevenue ?? 0);
     const curCost =
-      finance.todayFuelSpend +
+      (finance.todayElectricityCost ?? 0) + finance.todayFuelSpend +
       finance.todayStaffCost +
       finance.todayTrackAccessCost +
       finance.todayMaintenanceCost;
@@ -9894,7 +9907,7 @@ export function getDoubleTrackUpgradeCost(state: GameState, segment: TrackSegmen
 
 export function upgradeSegmentDoubleTrackAction(state: GameState, segmentId: string): GameState {
   const seg = state.segments[segmentId];
-  if (!seg || !seg.unlocked || seg.isDoubleTrack) return state;
+  if (!seg || !seg.unlocked || seg.isDoubleTrack || state.commuter?.projects.some(p => p.stage < 5 && p.segments.includes(segmentId))) return state;
   const cost = getDoubleTrackUpgradeCost(state, seg);
   if (state.cash < cost) return state;
   return {
@@ -13729,6 +13742,7 @@ export interface NetworkFinancialAnalysis {
     pso: number;
     freight: number;
     govSubsidy: number;
+    electricity: number;
     fuel: number;
     tac: number;
     staff: number;
@@ -13786,7 +13800,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
   const todayCabin = Math.round(f.todayCabinOpexCost ?? 0);
   const todayLoanInt = Math.round(f.todayLoanInterestCost ?? 0);
   const todayOut =
-    f.todayFuelSpend +
+    (f.todayElectricityCost ?? 0) + f.todayFuelSpend +
     f.todayStaffCost +
     f.todayTrackAccessCost +
     f.todayMaintenanceCost +
@@ -14075,6 +14089,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
       pso: Math.round(f.todayPsoRevenue),
       freight: todayFreight,
       govSubsidy: todayGovSubsidy,
+      electricity: f.todayElectricityCost ?? 0,
       fuel: Math.round(f.todayFuelSpend),
       tac: Math.round(f.todayTrackAccessCost),
       staff: Math.round(f.todayStaffCost),

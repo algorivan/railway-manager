@@ -289,6 +289,11 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
   const [switchingTrainId, setSwitchingTrainId] = useState<string | null>(null);
 
   const clock = formatSimClock(game.simTimeSec);
+  const commuterLines = game.commuter?.lines.filter(line => line.stations.includes(station.id)) ?? [];
+  const waiting = Object.entries(game.commuter?.queues ?? {})
+    .filter(([pair]) => pair.startsWith(station.id + '>'))
+    .flatMap(([, queue]) => queue.groups)
+    .reduce((sum, group) => sum + (game.simTimeSec - group.since < 3600 ? group.count : 0), 0);
   const stationBoard = computeStationTimetable(game, station.id);
   const upcomingRows = stationBoard.currentDepartures.slice(0, MAX_CURRENT_ROWS);
   const classLabel = CLASS_LABEL[station.stationClass] ?? CLASS_LABEL.menengah;
@@ -387,6 +392,16 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 </span>
               </div>
             </div>
+            {commuterLines.length > 0 && (
+              <div className="game-card">
+                <strong>Commuter Line · {waiting.toLocaleString('id-ID')} menunggu</strong>
+                {commuterLines.map(line => (
+                  <button key={line.id} className="game-btn" onClick={() => setActivePanel('commuter')}>
+                    {line.id} · {line.config.from}–{line.config.to} · {line.paused ? 'Dijeda' : line.departures.length + ' PP'}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="tsd-actions">
               <button
                 className="game-btn"

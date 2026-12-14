@@ -1599,9 +1599,10 @@ export function estimateSegmentBoarding(
   );
 
   // Gen 1 K3 106 allows up to 110% standing overcrowding; Gen 2/3 Economy & Executive/Luxury strictly seated 100%
+  const sharedWithKrl = state.commuter?.lines.some(line => !line.paused && line.segments.includes(segmentId));
   const economyBoarded = Math.min(
     Math.round(metrics.economySeats * econProfile.maxEconomyLoadFactor),
-    Math.max(0, ecoDemand)
+    Math.max(0, sharedWithKrl ? Math.round(ecoDemand * 0.85) : ecoDemand)
   );
   const executiveBoarded = Math.min(metrics.executiveSeats, Math.max(0, execDemand));
   const luxuryBoarded = Math.min(metrics.luxurySeats, Math.max(0, luxDemand));

@@ -1,3 +1,4 @@
+import { CommuterPanel } from './ui/CommuterPanel';
 import { useEffect } from 'react';
 import { IsoWorldCanvas } from './game/IsoWorldCanvas';
 import { flushPendingPersist, useGameStore } from './store/useGameStore';
@@ -145,6 +146,7 @@ export function App() {
             <NarrativeCommsBar />
             <BottomDock />
 
+            {activePanel === 'commuter' && <CommuterPanel />}
             {activePanel === 'fleet' && <FleetPanel />}
             {activePanel === 'routes' && <RoutePanel />}
             {activePanel === 'timetable' && <TimetableBoardPanel />}

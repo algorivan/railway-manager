@@ -980,7 +980,9 @@ export function IsoWorldCanvas() {
           .map((r) => `${r.id}:${r.active ? 1 : 0}`)
           .join(',');
         const selectedSegId = store.selectedSegmentId;
-        const trackDirtyKey = `${Math.round(railWorldScale * 18)}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${routeSig}_${selectedSegId ?? ''}`;
+        const electric = curGame.commuter?.showElectric;
+        const works = electric ? curGame.commuter?.projects.filter(p => p.stage < 5).flatMap(p => p.segments) : undefined;
+        const trackDirtyKey = `${works?.join(',') ?? 'off'}_${Math.round(railWorldScale * 18)}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${routeSig}_${selectedSegId ?? ''}`;
 
         if (trackDirtyKey !== lastTrackDirtyKey) {
           lastTrackDirtyKey = trackDirtyKey;
@@ -1048,6 +1050,11 @@ export function IsoWorldCanvas() {
               continue;
             }
 
+            if (electric && (seg.isElectrified || works?.includes(seg.id))) {
+              tracksLayer.moveTo(pts[0].x, pts[0].y);
+              for (const pt of pts.slice(1)) tracksLayer.lineTo(pt.x, pt.y);
+              tracksLayer.stroke({ color: seg.isElectrified ? 0x13ba8c : 0xf28c24, width: doubleGaugeW + 5 * invScale, alpha: 0.8 });
+            }
             tracksLayer.moveTo(pts[0].x, pts[0].y);
             for (let i = 1; i < pts.length; i++) tracksLayer.lineTo(pts[i].x, pts[i].y);
             tracksLayer.stroke({
@@ -1794,6 +1801,21 @@ export function IsoWorldCanvas() {
 
         // Resolve overlapping train badges so stacked/passing trains remain readable and clickable
         badgeLeadersLayer.clear();
+        for (const line of curGame.commuter?.lines ?? []) {
+          for (const unit of line.fleet) {
+            const run = unit.run;
+            if (!run?.moving) continue;
+            const seg = curGame.segments[line.segments[Math.min(run.index, run.index + run.dir)]];
+            const poly = getSegmentPolyline(curGame, seg);
+            const reversed = isSegmentReversed(seg, line.stations[run.index]);
+            const fraction = Math.max(0, Math.min(1, (curGame.simTimeSec - run.start) / (run.at - run.start)));
+            for (let i = line.config.cars.length - 1; i >= 0; i--) {
+              const pt = samplePolylineAtDistance(poly, Math.max(0, fraction * poly.totalLen - i * 4 * invScale), reversed);
+              badgeLeadersLayer.circle(pt.x, pt.y, (i ? 2.6 : 4) * invScale)
+                .fill(i ? 0xd82442 : 0xffffff).stroke({color: 0x92182d, width: invScale});
+            }
+          }
+        }
         if (labelInputs.length > 0) {
           const placements = resolveTrainLabelPositions(labelInputs, invScale);
           const leaderColor = isNight ? 0xe2e8f0 : 0x1e293b;

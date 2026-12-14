@@ -563,6 +563,7 @@ export function StaffFinancePanel() {
         </div>
 
         <div className="panel-tabs">
+          <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           <button
             type="button"
             className={`tab-btn ${tab === 'finance' ? 'active' : ''}`}
@@ -838,6 +839,7 @@ export function StaffFinancePanel() {
                 </div>
               </div>
 
+              {analysis.todayBreakdown.electricity > 0 && <div className="game-card">Listrik KRL · {formatRupiahCompact(analysis.todayBreakdown.electricity)}</div>}
               {/* Search, Filter & Sort Controls */}
               {analysis.routes.length > 0 && (
                 <div className="game-card" style={{ padding: '7px 9px', gap: 6, background: 'var(--paper)' }}>

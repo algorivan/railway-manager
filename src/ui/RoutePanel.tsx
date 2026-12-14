@@ -411,6 +411,7 @@ export function RoutePanel() {
         </div>
 
         <div className="panel-tabs">
+          <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           {tab === 'new' ? (
             <button type="button" className="tab-btn" onClick={() => { clearRouteDraftFromId(); setTab('routes'); }}>
               <ArrowLeft size={15} /> Kembali ke Relasi

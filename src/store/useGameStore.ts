@@ -1,3 +1,4 @@
+import { command, type Command } from '../sim/commuter';
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
 import { dispatchImportantGameNotifications } from '../utils/androidNotifications';
@@ -196,6 +197,7 @@ export type ActivePanel =
   | 'missions'
   | 'news'
   | 'reputation'
+  | 'commuter'
   | 'research'
   | 'saves'
   | 'guidebook'
@@ -334,6 +336,7 @@ interface GameStore {
   downloadSlotFromCloud: (slotId: SaveSlotId) => Promise<void>;
   clearCloudError: () => void;
   fulfillResearchComponent: (nodeId: string, componentId: string) => void;
+  commuterAction: (action: Command) => boolean;
   unlockResearchNode: (nodeId: string) => void;
   fundResearchGrant: () => void;
   tickRealSeconds: (dtRealSec: number) => void;
@@ -3081,6 +3084,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     }
   },
+  commuterAction: (action) => {
+    const { game } = get();
+    if (!game) return false;
+    const next = command(game, action);
+    if (next === game) return false;
+    set({ game: next });
+    persistIfNeeded(next, true);
+    return true;
+  },
   unlockResearchNode: (nodeId) => {
     const { game } = get();
     if (!game) return;
@@ -3089,7 +3101,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const node = RESEARCH_NODE_MAP[nodeId];
       sfx.milestone();
       persistIfNeeded(next, true);
-      set({ game: next });
+      set({ game: next, ...(node?.unlocksJabodetabekRing ? { activePanel: 'commuter' as const } : {}) });
       get().pushToast({
         title: `Riset Selesai: ${node?.title ?? nodeId}`,
         message: node?.unlocksJabodetabekRing
