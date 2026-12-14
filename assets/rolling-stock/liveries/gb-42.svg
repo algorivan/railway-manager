@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: GB_BOX (Closed Boxcar & Parcel Express (42t)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#C7CFD6" />
+    <rect x="30" y="144" width="940" height="43" fill="#EA7220" />
+    <rect x="30" y="187" width="940" height="19" fill="#374F66" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#C7CFD6" />
+    <rect x="30" y="404" width="940" height="43" fill="#EA7220" />
+    <rect x="30" y="447" width="940" height="19" fill="#374F66" />
+  </g>
+</svg>

@@ -12,7 +12,7 @@ export interface RollingStockSideSpriteMeta {
 export interface RollingStockAssetManifestEntry {
   vehicleId: string;
   slug: string;
-  kind: 'loco' | 'coach';
+  kind: 'loco' | 'coach' | 'wagon';
   code: string;
   assetVersion: number;
   modelPaths: { lod0: string; lod1: string; lod2: string };
@@ -142,7 +142,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "spriteSizesKb": {
       "leftWebp": 12.4,
       "rightWebp": 12.7,
-      "previewWebp": 15.2
+      "previewWebp": 15.1
     }
   },
   "CC206": {
@@ -252,7 +252,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "spriteSizesKb": {
       "leftWebp": 10.9,
       "rightWebp": 11.3,
-      "previewWebp": 15.2
+      "previewWebp": 15.1
     }
   },
   "K3_STD": {
@@ -307,7 +307,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "spriteSizesKb": {
       "leftWebp": 15.4,
       "rightWebp": 15.1,
-      "previewWebp": 13.6
+      "previewWebp": 13.5
     }
   },
   "K3_PREM": {
@@ -472,7 +472,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "spriteSizesKb": {
       "leftWebp": 13.1,
       "rightWebp": 13.3,
-      "previewWebp": 12.7
+      "previewWebp": 12.6
     }
   },
   "K1_GEN2": {
@@ -692,7 +692,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "spriteSizesKb": {
       "leftWebp": 13.4,
       "rightWebp": 13.0,
-      "previewWebp": 13.3
+      "previewWebp": 13.2
     }
   },
   "MP_DINING_POWER": {
@@ -803,6 +803,281 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       "leftWebp": 15.9,
       "rightWebp": 15.7,
       "previewWebp": 14.3
+    }
+  },
+  "CC205": {
+    "vehicleId": "CC205",
+    "slug": "cc205",
+    "kind": "loco",
+    "code": "CC 205",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/CC205.glb",
+      "lod1": "models/rolling_stock/lod1/CC205.glb",
+      "lod2": "models/rolling_stock/lod2/CC205.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/cc205-side-left.webp",
+      "right": "/assets/trains/v2/cc205-side-right.webp",
+      "preview": "/assets/trains/v2/cc205-preview.webp",
+      "legacyPng": "/assets/trains/loco-cc205-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 18.8,
+      "carbodyLengthMeters": 18.4,
+      "widthMeters": 2.96,
+      "heightMeters": 4.02,
+      "bogiePivotOffsetMeters": 5.55
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 808,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 787.2
+      },
+      "right": {
+        "widthPx": 808,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 787.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 367.3,
+      "lod1_kb": 172.1,
+      "lod2_kb": 97.3
+    },
+    "spriteSizesKb": {
+      "leftWebp": 23.3,
+      "rightWebp": 23.4,
+      "previewWebp": 18.6
+    }
+  },
+  "GD_FLAT": {
+    "vehicleId": "GD_FLAT",
+    "slug": "gd-50",
+    "kind": "wagon",
+    "code": "GD 50",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/GD_FLAT.glb",
+      "lod1": "models/rolling_stock/lod1/GD_FLAT.glb",
+      "lod2": "models/rolling_stock/lod2/GD_FLAT.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/gd-50-side-left.webp",
+      "right": "/assets/trains/v2/gd-50-side-right.webp",
+      "preview": "/assets/trains/v2/gd-50-preview.webp",
+      "legacyPng": "/assets/trains/wagon-gd-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 15.0,
+      "carbodyLengthMeters": 14.6,
+      "widthMeters": 2.86,
+      "heightMeters": 3.84,
+      "bogiePivotOffsetMeters": 5.05
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 656,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 635.2
+      },
+      "right": {
+        "widthPx": 656,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 635.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 312.2,
+      "lod1_kb": 100.4,
+      "lod2_kb": 40.9
+    },
+    "spriteSizesKb": {
+      "leftWebp": 16.5,
+      "rightWebp": 16.7,
+      "previewWebp": 17.2
+    }
+  },
+  "GB_BOX": {
+    "vehicleId": "GB_BOX",
+    "slug": "gb-42",
+    "kind": "wagon",
+    "code": "GB 42",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/GB_BOX.glb",
+      "lod1": "models/rolling_stock/lod1/GB_BOX.glb",
+      "lod2": "models/rolling_stock/lod2/GB_BOX.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/gb-42-side-left.webp",
+      "right": "/assets/trains/v2/gb-42-side-right.webp",
+      "preview": "/assets/trains/v2/gb-42-preview.webp",
+      "legacyPng": "/assets/trains/wagon-gb-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 14.2,
+      "carbodyLengthMeters": 13.8,
+      "widthMeters": 2.88,
+      "heightMeters": 3.86,
+      "bogiePivotOffsetMeters": 4.75
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 624,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 603.2
+      },
+      "right": {
+        "widthPx": 624,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 603.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 193.1,
+      "lod1_kb": 90.7,
+      "lod2_kb": 47.8
+    },
+    "spriteSizesKb": {
+      "leftWebp": 15.1,
+      "rightWebp": 14.2,
+      "previewWebp": 15.6
+    }
+  },
+  "KKW_TANK": {
+    "vehicleId": "KKW_TANK",
+    "slug": "kkw-45",
+    "kind": "wagon",
+    "code": "KKW 45",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/KKW_TANK.glb",
+      "lod1": "models/rolling_stock/lod1/KKW_TANK.glb",
+      "lod2": "models/rolling_stock/lod2/KKW_TANK.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/kkw-45-side-left.webp",
+      "right": "/assets/trains/v2/kkw-45-side-right.webp",
+      "preview": "/assets/trains/v2/kkw-45-preview.webp",
+      "legacyPng": "/assets/trains/wagon-kkw-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 14.5,
+      "carbodyLengthMeters": 14.0,
+      "widthMeters": 2.84,
+      "heightMeters": 3.92,
+      "bogiePivotOffsetMeters": 4.85
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 636,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 615.2
+      },
+      "right": {
+        "widthPx": 636,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 615.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 217.3,
+      "lod1_kb": 95.7,
+      "lod2_kb": 49.3
+    },
+    "spriteSizesKb": {
+      "leftWebp": 20.2,
+      "rightWebp": 19.6,
+      "previewWebp": 18.2
+    }
+  },
+  "KKBW_OPEN": {
+    "vehicleId": "KKBW_OPEN",
+    "slug": "kkbw-50",
+    "kind": "wagon",
+    "code": "KKBW 50",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/KKBW_OPEN.glb",
+      "lod1": "models/rolling_stock/lod1/KKBW_OPEN.glb",
+      "lod2": "models/rolling_stock/lod2/KKBW_OPEN.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/kkbw-50-side-left.webp",
+      "right": "/assets/trains/v2/kkbw-50-side-right.webp",
+      "preview": "/assets/trains/v2/kkbw-50-preview.webp",
+      "legacyPng": "/assets/trains/wagon-kkbw-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 14.8,
+      "carbodyLengthMeters": 14.3,
+      "widthMeters": 2.9,
+      "heightMeters": 3.58,
+      "bogiePivotOffsetMeters": 4.95
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 648,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 627.2
+      },
+      "right": {
+        "widthPx": 648,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 627.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 202.3,
+      "lod1_kb": 90.8,
+      "lod2_kb": 47.9
+    },
+    "spriteSizesKb": {
+      "leftWebp": 13.7,
+      "rightWebp": 11.8,
+      "previewWebp": 13.9
     }
   }
 };

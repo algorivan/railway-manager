@@ -2,6 +2,7 @@ import {
   getRouteStopStationIds,
   getStationPlatformCount,
 } from '../sim/engine';
+import { getStationFreightTerminal, isFreightRoute, isFreightTrainset } from '../sim/freight';
 import type { GameState, Route, Trainset } from '../sim/types';
 import type { StationLiveTrainTrackState, StationTrainPhase } from './types';
 
@@ -41,17 +42,17 @@ function getActiveStationSequence(train: Trainset, route: Route | null): string[
   return route?.stationIds ?? [];
 }
 
-function statusToLabel(train: Trainset, phase: StationTrainPhase): string {
+function statusToLabel(train: Trainset, phase: StationTrainPhase, isFreight = false): string {
   if (phase === 'preview') return 'Pratinjau Melintas';
   if (phase === 'depot') return train.status === 'maintenance' ? 'Perawatan Depo' : 'Stabling Depo';
-  if (phase === 'approaching') return 'Mendekati Peron';
+  if (phase === 'approaching') return isFreight ? 'KA Barang Masuk' : 'Mendekati Peron';
   if (phase === 'passing') return 'Melintas Langsung';
   if (phase === 'departing') return 'Berangkat';
   switch (train.status) {
     case 'boarding':
-      return 'Naik Turun Penumpang';
+      return isFreight ? 'Bongkar Muat Kargo' : 'Naik Turun Penumpang';
     case 'turnaround':
-      return 'Langsir & Putar Arah';
+      return isFreight ? 'Langsir Siding Barang' : 'Langsir & Putar Arah';
     case 'waiting_schedule':
       return 'Menunggu Jadwal';
     case 'waiting_signal':
@@ -61,9 +62,9 @@ function statusToLabel(train: Trainset, phase: StationTrainPhase): string {
     case 'breakdown':
       return 'Gangguan Teknis';
     case 'parked':
-      return 'Parkir Peron';
+      return isFreight ? 'Parkir Siding Barang' : 'Parkir Peron';
     default:
-      return 'Berhenti di Peron';
+      return isFreight ? 'Berhenti di Siding' : 'Berhenti di Peron';
   }
 }
 
@@ -80,9 +81,11 @@ export function computeStationLiveTrains(
   if (!station) return [];
 
   const platformCount = Math.max(1, getStationPlatformCount(station));
+  const hasFreightSiding = getStationFreightTerminal(game, stationId).level >= 1;
   const results: StationLiveTrainTrackState[] = [];
   const usedTracks = new Set<number>();
   let depotCounter = 0;
+  let freightSidingCounter = 0;
 
   const allocTrack = (preferred: number | null | undefined, seed: string): number => {
     if (preferred && preferred >= 1 && preferred <= platformCount) {
@@ -105,6 +108,7 @@ export function computeStationLiveTrains(
   for (const train of trains) {
     const route = resolveTrainRoute(game, train);
     const routeName = route?.name ?? 'Tanpa Relasi';
+    const trainIsFreight = isFreightTrainset(train) || isFreightRoute(route);
 
     // 1. Stopped / dwelling / stabled directly at this station
     if (train.status !== 'running' && train.lastStationId === stationId) {
@@ -122,17 +126,47 @@ export function computeStationLiveTrains(
           routeName,
           livery: train.livery,
           locoSpecId: train.locoSpecId,
+          secondaryLocoSpecId: train.secondaryLocoSpecId ?? null,
           carriageSpecIds: [...train.carriageSpecIds],
           status: train.status,
           trackIndex: 0,
           isDepotSiding: true,
+          isFreightSiding: false,
           phase: 'depot',
           positionZ: Math.max(-130, Math.min(130, slotOffset)),
           directionSign: 1,
           speedKmh: 0,
           distanceM: 0,
           isStopping: true,
-          statusLabel: statusToLabel(train, 'depot'),
+          statusLabel: statusToLabel(train, 'depot', trainIsFreight),
+        });
+        continue;
+      }
+
+      if (trainIsFreight && hasFreightSiding) {
+        const slotOffset = freightSidingCounter === 0 ? 0 : freightSidingCounter * 75 - 35;
+        freightSidingCounter += 1;
+        const directionSign: 1 | -1 = train.direction === -1 ? -1 : 1;
+        results.push({
+          trainsetId: train.id,
+          code: train.code,
+          name: train.name,
+          routeName,
+          livery: train.livery,
+          locoSpecId: train.locoSpecId,
+          secondaryLocoSpecId: train.secondaryLocoSpecId ?? null,
+          carriageSpecIds: [...train.carriageSpecIds],
+          status: train.status,
+          trackIndex: -1,
+          isDepotSiding: false,
+          isFreightSiding: true,
+          phase: 'stopped',
+          positionZ: Math.max(-120, Math.min(120, slotOffset)),
+          directionSign,
+          speedKmh: 0,
+          distanceM: 0,
+          isStopping: true,
+          statusLabel: statusToLabel(train, 'stopped', true),
         });
         continue;
       }
@@ -146,17 +180,19 @@ export function computeStationLiveTrains(
         routeName,
         livery: train.livery,
         locoSpecId: train.locoSpecId,
+        secondaryLocoSpecId: train.secondaryLocoSpecId ?? null,
         carriageSpecIds: [...train.carriageSpecIds],
         status: train.status,
         trackIndex,
         isDepotSiding: false,
+        isFreightSiding: false,
         phase: 'stopped',
         positionZ: 0,
         directionSign,
         speedKmh: 0,
         distanceM: 0,
         isStopping: true,
-        statusLabel: statusToLabel(train, 'stopped'),
+        statusLabel: statusToLabel(train, 'stopped', trainIsFreight),
       });
       continue;
     }
@@ -204,17 +240,19 @@ export function computeStationLiveTrains(
           routeName,
           livery: train.livery,
           locoSpecId: train.locoSpecId,
+          secondaryLocoSpecId: train.secondaryLocoSpecId ?? null,
           carriageSpecIds: [...train.carriageSpecIds],
           status: train.status,
           trackIndex,
           isDepotSiding: false,
+          isFreightSiding: false,
           phase,
           positionZ,
           directionSign,
           speedKmh: Math.round(train.currentSpeedKmh ?? 60),
           distanceM: Math.round(remainingKm * 1000),
           isStopping: isStoppingHere,
-          statusLabel: statusToLabel(train, phase),
+          statusLabel: statusToLabel(train, phase, trainIsFreight),
         });
       } else if (departureStId === stationId) {
         // Departing (or just passed through) this station (progressAlongTravel 0 -> 1)
@@ -234,17 +272,19 @@ export function computeStationLiveTrains(
           routeName,
           livery: train.livery,
           locoSpecId: train.locoSpecId,
+          secondaryLocoSpecId: train.secondaryLocoSpecId ?? null,
           carriageSpecIds: [...train.carriageSpecIds],
           status: train.status,
           trackIndex,
           isDepotSiding: false,
+          isFreightSiding: false,
           phase,
           positionZ,
           directionSign,
           speedKmh: Math.round(train.currentSpeedKmh ?? 55),
           distanceM: Math.round(traveledKm * 1000),
           isStopping: isStoppingHere,
-          statusLabel: statusToLabel(train, phase),
+          statusLabel: statusToLabel(train, phase, trainIsFreight),
         });
       }
     }

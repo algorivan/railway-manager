@@ -126,6 +126,9 @@ import {
   saveCoachBlueprintAction,
   saveCustomLiveryAction,
   takeLoanAction,
+  acceptFreightContractAction,
+  buildOrUpgradeFreightTerminalAction,
+  updateRouteFreightTariffAction,
 } from '../sim/engine';
 import {
   JABODETABEK_RING_LOCKED_STATION_IDS,
@@ -166,6 +169,7 @@ import type {
   CustomLivery,
   FinancialPolicySettings,
   FloatingMapEvent,
+  FreightCommodityId,
   GameState,
   GovContractSchemeId,
   LiveryStyle,
@@ -177,6 +181,7 @@ import type {
   RouteFares,
   RouteSchedule,
   SaveSlotId,
+  ServiceType,
   TrackHazardKind,
   TrainDispatchMode,
 } from '../sim/types';
@@ -405,6 +410,7 @@ interface GameStore {
     livery?: LiveryStyle;
     customLiveryId?: string | null;
     locoSpecId: string;
+    secondaryLocoSpecId?: string | null;
     carriageSpecIds: string[];
     carriageConfigs?: Array<CarriageCustomConfig | null>;
     balaiYasaId?: string;
@@ -418,7 +424,14 @@ interface GameStore {
     viaId?: string;
     fares: RouteFares;
     idleTrainId?: string;
+    serviceType?: ServiceType;
+    commodityId?: FreightCommodityId;
+    freightTariffPerTonKm?: number;
+    freightContractId?: string | null;
   }) => string | null;
+  updateRouteFreightTariff: (routeId: string, ratePerTonKm: number) => void;
+  buildOrUpgradeFreightTerminal: (stationId: string) => void;
+  acceptFreightContract: (contractId: string) => void;
   updateRouteFares: (routeId: string, fares: RouteFares) => void;
   applyMarketFaresToRoute: (routeId: string) => void;
   updateRouteLocalFare: (routeId: string, segmentId: string, localFare: RouteFares) => void;
@@ -3188,6 +3201,57 @@ export const useGameStore = create<GameStore>((set, get) => ({
         message: 'Pastikan koridor terhubung, kas cukup untuk porsi patungan, & tidak dalam masa beku.',
         tone: 'warning',
       });
+    }
+  },
+  buildOrUpgradeFreightTerminal: (stationId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = buildOrUpgradeFreightTerminalAction(game, stationId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: next.newsLog[0]?.title ?? 'Terminal Barang Diperbarui',
+        message: next.newsLog[0]?.detail,
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Terminal Barang Belum Dapat Dibangun',
+        message: 'Periksa syarat R&D Terminal Barang, status koridor stasiun, dan saldo kas.',
+        tone: 'warning',
+      });
+    }
+  },
+  acceptFreightContract: (contractId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = acceptFreightContractAction(game, contractId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: next.newsLog[0]?.title ?? 'Kontrak Kargo Aktif',
+        message: next.newsLog[0]?.detail,
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Kontrak Kargo Belum Tersedia',
+        message: 'Buka Ekspansi KA Barang di R&D terlebih dahulu.',
+        tone: 'warning',
+      });
+    }
+  },
+  updateRouteFreightTariff: (routeId, ratePerTonKm) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateRouteFreightTariffAction(game, routeId, ratePerTonKm);
+    if (next !== game) {
+      persistIfNeeded(next, true);
+      set({ game: next });
     }
   },
   pushToast: ({ title, message, tone = 'info', durationMs }) => {

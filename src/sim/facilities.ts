@@ -328,3 +328,44 @@ export function shouldTrainBeInDepot(
   }
   return false;
 }
+
+/**
+ * Returns distinct map geographic coordinates for a station's Freight Terminal & Siding yard
+ * (offset on the opposite quadrant from the Depo spur so map badges never collide).
+ */
+export function getFreightTerminalGeoPosition(
+  station: Pick<Station, 'id' | 'lat' | 'lng' | 'terrain'>
+): { lat: number; lng: number } {
+  const coastalNorth = station.terrain === 'coastal';
+  const latDelta = coastalNorth ? 0.026 : -0.026;
+  const lngDelta = station.id === 'YK' ? 0.032 : -0.032;
+  return {
+    lat: Number((station.lat + latDelta).toFixed(5)),
+    lng: Number((station.lng + lngDelta).toFixed(5)),
+  };
+}
+
+/** Finds an unoccupied 1-based freight siding slot at a station's Freight Terminal, or null if full */
+export function findAvailableFreightSidingSlot(
+  slotCount: number,
+  trainsets: Record<string, Trainset>,
+  stationId: string,
+  excludeTrainId?: string
+): number | null {
+  if (slotCount <= 0) return null;
+  const occupied = new Set<number>();
+  for (const ts of Object.values(trainsets)) {
+    if (ts.id === excludeTrainId) continue;
+    if (ts.lastStationId !== stationId) continue;
+    if (ts.status === 'running' || ts.status === 'maintenance') continue;
+    if (ts.stablingLocation === 'depot' || ts.stablingLocation === 'balai_yasa') continue;
+    if (ts.assignedFreightSidingSlot && ts.assignedFreightSidingSlot >= 1) {
+      occupied.add(ts.assignedFreightSidingSlot);
+    }
+  }
+  for (let slot = 1; slot <= slotCount; slot++) {
+    if (!occupied.has(slot)) return slot;
+  }
+  return null;
+}
+

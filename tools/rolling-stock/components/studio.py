@@ -26,8 +26,24 @@ def setup_studio_environment(quality="production"):
     scene.cycles.glossy_bounces = 2
     scene.cycles.transmission_bounces = 1
     scene.cycles.transparent_max_bounces = 2
+    has_oidn = False
     try:
-        scene.cycles.use_denoising = True
+        denoiser_prop = scene.cycles.bl_rna.properties.get("denoiser")
+        if denoiser_prop:
+            has_oidn = any(it.identifier == "OPENIMAGEDENOISE" for it in denoiser_prop.enum_items)
+        if has_oidn and hasattr(bpy.app, "build_options") and hasattr(bpy.app.build_options, "openimagedenoise"):
+            has_oidn = bool(bpy.app.build_options.openimagedenoise)
+        elif has_oidn:
+            # Ubuntu apt Blender 4.0 reports enum item even when compiled without OIDN; probe safely
+            import _cycles
+            has_oidn = bool(getattr(_cycles, "with_openimagedenoise", False))
+    except Exception:
+        has_oidn = False
+    try:
+        scene.cycles.use_denoising = has_oidn
+        if not has_oidn:
+            scene.cycles.samples = 32 if quality == "production" else 16
+            scene.cycles.adaptive_threshold = 0.025 if quality == "production" else 0.04
     except Exception:
         pass
 
@@ -204,3 +220,40 @@ def render_three_quarter_preview(spec, sprite_cfg, out_png_path):
 
     bpy.data.objects.remove(cam_o, do_unlink=True)
     bpy.data.cameras.remove(cam_d, do_unlink=True)
+
+
+def render_top_down_sprite(spec, out_png_path):
+    """
+    Renders a crisp top-down orthographic sprite (front -Y facing RIGHT along +X in image)
+    matching PixiJS map sprite orientation (`loco-cc206-top.png` / `coach-modern-top.png`).
+    """
+    scene = bpy.context.scene
+    len_m = float(spec["lengthMeters"])
+    w_m = max(3.3, float(spec["widthMeters"]) + 0.5)
+    span_len = len_m + 0.8
+    ppm = 20.0
+    res_x = int(round(span_len * ppm))
+    res_y = int(round(w_m * ppm))
+    res_x += res_x % 2
+    res_y += res_y % 2
+
+    scene.render.resolution_x = res_x
+    scene.render.resolution_y = res_y
+
+    cam_d = bpy.data.cameras.new("TopDownCam")
+    cam_d.type = "ORTHO"
+    cam_d.sensor_fit = "HORIZONTAL"
+    cam_d.ortho_scale = span_len
+    cam_o = bpy.data.objects.new("TopDownCam", cam_d)
+    # Camera overhead at +Z looking down -Z, rotated -90 deg around Z so -Y (front) maps to image RIGHT (+X)!
+    cam_o.location = (0.0, 0.0, 22.0)
+    cam_o.rotation_euler = (0.0, 0.0, math.radians(-90.0))
+
+    scene.collection.objects.link(cam_o)
+    scene.camera = cam_o
+    scene.render.filepath = out_png_path
+    bpy.ops.render.render(write_still=True)
+
+    bpy.data.objects.remove(cam_o, do_unlink=True)
+    bpy.data.cameras.remove(cam_d, do_unlink=True)
+

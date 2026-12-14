@@ -209,6 +209,16 @@ def _render_side_band(spec, side_name, W, H, rng):
             # Cab technical serial stencils
             _paint_stencil_plate(rgb, orm, height, u, v, 0.04, 0.125, 0.36, 0.43, dark_bg=True)
             _paint_stencil_plate(rgb, orm, height, u, v, 0.875, 0.96, 0.36, 0.43, dark_bg=True)
+        elif vid == "CC205":
+            # Heavy Freight GT38ACe: Bold navy lower flank + high-visibility safety-orange waist + diagonal power chevron!
+            _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.06, 0.28, pal["secondary"], 0.08, 0.38)
+            _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.28, 0.46, pal["primary"], 0.06, 0.34)
+            svg_elems.append(f'    <rect x="40" y="{y_off + 173}" width="920" height="53" fill="{pal["secondary"]}" />')
+            svg_elems.append(f'    <rect x="40" y="{y_off + 130}" width="920" height="43" fill="{pal["primary"]}" />')
+            chev = (v >= 0.28) & (v <= 0.62) & (u >= 0.72) & (v < 0.28 + (u - 0.72) * 2.2)
+            rgb[chev] = hex_to_srgb(pal["secondary"])
+            svg_elems.append(f'    <polygon points="720,{y_off + 173} 960,{y_off + 92} 960,{y_off + 173}" fill="{pal["secondary"]}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.16, 0.27, 0.50, 0.58, dark_bg=True)
         elif vid == "BB304":
             # Compact Diesel-Hydraulic: clean orange waist across both hoods + teal-navy rear slash
             _paint_rect(rgb, orm, u, v, 0.06, 0.94, 0.07, 0.40, pal["primary"], 0.06, 0.36)
@@ -247,7 +257,6 @@ def _render_side_band(spec, side_name, W, H, rng):
         _paint_ribbon(rgb, orm, u, v, *p_b, 0.026, 0.026, pal["secondary"], 0.06, 0.38)
         svg_elems.append(_svg_bezier_ribbon(*p_o, 0.042, 0.042, pal["primary"], y_off=y_off))
         svg_elems.append(_svg_bezier_ribbon(*p_b, 0.026, 0.026, pal["secondary"], y_off=y_off))
-
         # Bright orange manual end boarding doors
         for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
             _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.06, 0.36)
@@ -420,6 +429,43 @@ def _render_side_band(spec, side_name, W, H, rng):
         _paint_rect(rgb, orm, u, v, 0.022, 0.076, 0.06, 0.87, pal["primary"], 0.06, 0.36)
         _paint_rect(rgb, orm, u, v, 0.924, 0.978, 0.06, 0.87, pal["mechanical"], 0.38, 0.52)
         _paint_stencil_plate(rgb, orm, height, u, v, 0.13, 0.24, 0.06, 0.11, dark_bg=True)
+
+    elif vid == "GD_FLAT":
+        # Flatcar Freight Chassis + Container Color Swatch SVG (zero real brand marks)
+        _paint_rect(rgb, orm, u, v, 0.03, 0.49, 0.12, 0.88, pal["primary"], 0.14, 0.48)
+        _paint_rect(rgb, orm, u, v, 0.51, 0.97, 0.12, 0.88, pal["secondary"], 0.14, 0.48)
+        svg_elems.append(f'    <rect x="30" y="{y_off + 29}" width="460" height="182" fill="{pal["primary"]}" />')
+        svg_elems.append(f'    <rect x="510" y="{y_off + 29}" width="460" height="182" fill="{pal["secondary"]}" />')
+        _paint_stencil_plate(rgb, orm, height, u, v, 0.06, 0.18, 0.72, 0.82, dark_bg=True)
+
+    elif vid == "GB_BOX":
+        # Corrugated Boxcar / Parcel Express: Clean steel flanks + bold logistics safety-orange & slate waist band
+        corr = 0.022 * np.sin(u * 260.0)
+        rgb[:, :] = np.clip(rgb + corr[:, :, None], 0.08, 0.96)
+        height += corr * 2.1
+        _paint_rect(rgb, orm, u, v, 0.03, 0.97, 0.22, 0.40, pal["primary"], 0.08, 0.38)
+        _paint_rect(rgb, orm, u, v, 0.03, 0.97, 0.14, 0.22, pal["secondary"], 0.20, 0.44)
+        svg_elems.append(f'    <rect x="30" y="{y_off + 144}" width="940" height="43" fill="{pal["primary"]}" />')
+        svg_elems.append(f'    <rect x="30" y="{y_off + 187}" width="940" height="19" fill="{pal["secondary"]}" />')
+        _paint_stencil_plate(rgb, orm, height, u, v, 0.08, 0.22, 0.58, 0.68, dark_bg=True)
+
+    elif vid == "KKW_TANK":
+        # Pressurized Fuel Tanker: White reflective barrel with red & safety-orange hazard bands
+        _paint_rect(rgb, orm, u, v, 0.42, 0.58, 0.06, 0.94, pal["primary"], 0.08, 0.32)
+        _paint_rect(rgb, orm, u, v, 0.12, 0.17, 0.06, 0.94, pal["secondary"], 0.08, 0.34)
+        _paint_rect(rgb, orm, u, v, 0.83, 0.88, 0.06, 0.94, pal["secondary"], 0.08, 0.34)
+        svg_elems.append(f'    <rect x="420" y="{y_off + 14}" width="160" height="212" fill="{pal["primary"]}" />')
+        svg_elems.append(f'    <rect x="120" y="{y_off + 14}" width="50" height="212" fill="{pal["secondary"]}" />')
+        svg_elems.append(f'    <rect x="830" y="{y_off + 14}" width="50" height="212" fill="{pal["secondary"]}" />')
+        _paint_stencil_plate(rgb, orm, height, u, v, 0.20, 0.33, 0.44, 0.56, dark_bg=True)
+
+    elif vid == "KKBW_OPEN":
+        # High-Side Ribbed Coal & Bulk Gondola: Matte industrial charcoal steel + high-visibility safety-orange stripe
+        _paint_rect(rgb, orm, u, v, 0.02, 0.98, 0.16, 0.28, pal["primary"], 0.12, 0.46)
+        _paint_rect(rgb, orm, u, v, 0.02, 0.98, 0.84, 0.96, pal["secondary"], 0.35, 0.58)
+        svg_elems.append(f'    <rect x="20" y="{y_off + 172}" width="960" height="29" fill="{pal["primary"]}" />')
+        svg_elems.append(f'    <rect x="20" y="{y_off + 10}" width="960" height="29" fill="{pal["secondary"]}" />')
+        _paint_stencil_plate(rgb, orm, height, u, v, 0.12, 0.26, 0.48, 0.60, dark_bg=True)
 
     return rgb, orm, height, svg_elems
 

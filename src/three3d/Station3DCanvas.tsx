@@ -559,7 +559,7 @@ export default function Station3DCanvas({
 
           for (const st of liveList) {
             seenIds.add(st.trainsetId);
-            if (!st.isDepotSiding) {
+            if (!st.isDepotSiding && !st.isFreightSiding) {
               if (st.phase === 'approaching' && st.distanceM > 70) {
                 approachingTracks.add(st.trackIndex);
               } else {
@@ -569,10 +569,12 @@ export default function Station3DCanvas({
 
             const slot = st.isDepotSiding
               ? stationHandle.trackSlots.get(0) ?? stationHandle.trackSlots.get(1)
-              : stationHandle.trackSlots.get(st.trackIndex) ?? stationHandle.trackSlots.get(1);
+              : st.isFreightSiding
+                ? stationHandle.trackSlots.get(-1) ?? stationHandle.trackSlots.get(1)
+                : stationHandle.trackSlots.get(st.trackIndex) ?? stationHandle.trackSlots.get(1);
             const trackX = slot?.x ?? 0;
 
-            const consistSig = `${st.livery}|${st.locoSpecId}|${st.carriageSpecIds.join(',')}|${st.routeName}`;
+            const consistSig = `${st.livery}|${st.locoSpecId}|${st.secondaryLocoSpecId ?? ''}|${st.carriageSpecIds.join(',')}|${st.routeName}`;
             let visual = activeVisuals.get(st.trainsetId);
 
             if (!visual || visual.consistSig !== consistSig) {
@@ -583,6 +585,7 @@ export default function Station3DCanvas({
               const handle = buildTrainConsist3D(
                 {
                   locoSpecId: st.locoSpecId,
+                  secondaryLocoSpecId: st.secondaryLocoSpecId ?? null,
                   carriageSpecIds: st.carriageSpecIds,
                   livery: st.livery,
                   trainLabel: st.routeName !== 'Tanpa Relasi' ? st.routeName : st.name,

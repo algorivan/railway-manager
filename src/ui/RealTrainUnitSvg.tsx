@@ -5,7 +5,7 @@ import { ROLLING_STOCK_V2_MANIFEST } from './rollingStockManifest';
 export type TrainSpriteView = 'consist' | 'preview' | 'side-left' | 'side-right';
 
 interface RealTrainUnitSvgProps {
-  kind: 'loco' | 'coach';
+  kind: 'loco' | 'coach' | 'wagon';
   specId: string;
   livery: LiveryStyle;
   customLivery?: CustomLivery | null;
@@ -30,6 +30,7 @@ const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
   CC201: { label: 'CC201', bg: '#bc2926' },
   CC203: { label: 'CC203', bg: '#2f4558' },
   CC206: { label: 'CC206', bg: '#e87824' },
+  CC205: { label: 'CC205', bg: '#b45309' },
   BB304: { label: 'BB304', bg: '#2d6869' },
   K3_STD: { label: 'K3 106', bg: '#f1842b' },
   K3_PREM: { label: 'K3 80', bg: '#81919d' },
@@ -41,6 +42,10 @@ const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
   M1_DINING: { label: 'M1', bg: '#e77a29' },
   MP_DINING_POWER: { label: 'MP1', bg: '#ef7924' },
   P_POWER: { label: 'PWR', bg: '#6f7b84' },
+  GD_FLAT: { label: 'GD 50', bg: '#1d4ed8' },
+  GB_BOX: { label: 'GB 42', bg: '#ea580c' },
+  KKW_TANK: { label: 'KKW 45', bg: '#dc2626' },
+  KKBW_OPEN: { label: 'KKBW 50', bg: '#334155' },
 };
 
 /**

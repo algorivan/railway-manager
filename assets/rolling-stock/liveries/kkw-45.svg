@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: KKW_TANK (Pressurized Fuel Tanker Wagon (45t)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#ECEFF2" />
+    <rect x="420" y="14" width="160" height="212" fill="#D4382C" />
+    <rect x="120" y="14" width="50" height="212" fill="#E57A1F" />
+    <rect x="830" y="14" width="50" height="212" fill="#E57A1F" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#ECEFF2" />
+    <rect x="420" y="274" width="160" height="212" fill="#D4382C" />
+    <rect x="120" y="274" width="50" height="212" fill="#E57A1F" />
+    <rect x="830" y="274" width="50" height="212" fill="#E57A1F" />
+  </g>
+</svg>

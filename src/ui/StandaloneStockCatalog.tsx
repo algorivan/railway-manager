@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Lock, Plus } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { isFreightCarriageSpec } from '../sim/freight';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import {
   isCarriageUnlockedByResearch,
@@ -17,7 +18,8 @@ export type StockCategoryFilter =
   | 'economy'
   | 'executive'
   | 'luxury'
-  | 'support';
+  | 'support'
+  | 'freight';
 
 const CATEGORY_TABS: Array<{ id: StockCategoryFilter; label: string }> = [
   { id: 'all', label: 'Semua' },
@@ -26,6 +28,7 @@ const CATEGORY_TABS: Array<{ id: StockCategoryFilter; label: string }> = [
   { id: 'executive', label: 'Eksekutif' },
   { id: 'luxury', label: 'Luxury' },
   { id: 'support', label: 'Makan & Pembangkit' },
+  { id: 'freight', label: 'Gerbong Barang' },
 ];
 
 export function StandaloneStockCatalog({
@@ -46,6 +49,7 @@ export function StandaloneStockCatalog({
   const visibleCarriages = carriages.filter((c) => {
     if (category === 'all') return true;
     if (category === 'loco') return false;
+    if (category === 'freight') return isFreightCarriageSpec(c);
     if (category === 'economy') return c.role === 'economy';
     if (category === 'executive') return c.role === 'executive';
     if (category === 'luxury') return c.role === 'luxury';
@@ -108,7 +112,8 @@ export function StandaloneStockCatalog({
                     {l.code}
                   </div>
                   <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                    {l.maxSpeedKmh} km/j · maks {l.maxCarriages} kr{l.floodCapable ? ' · banjir' : ''}
+                    {l.maxSpeedKmh} km/j · {l.maxWeightTons}t · maks {l.maxCarriages} {l.freightSpecialized ? 'gb' : 'kr'}
+                    {l.floodCapable ? ' · banjir' : ''}
                   </div>
                 </div>
               </div>
@@ -139,8 +144,10 @@ export function StandaloneStockCatalog({
 
         {visibleCarriages.map((c) => {
           const unlocked = isCarriageUnlockedByResearch(game, c.id);
-          const specMeta =
-            c.seats > 0
+          const isFreight = isFreightCarriageSpec(c);
+          const specMeta = isFreight
+            ? `${c.cargoCapacityTons ?? 0}t${c.cargoVolumeTeu ? ` · ${c.cargoVolumeTeu} TEU` : ''} · maks ${c.maxSpeedKmh ?? 80} km/j`
+            : c.seats > 0
               ? `${c.seats} kursi · ${c.weightTons}t`
               : c.role === 'dining_power'
                 ? `+${c.powerKw} kW · Resto`
@@ -163,7 +170,7 @@ export function StandaloneStockCatalog({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <div className="catalog-unit-thumb" style={{ width: 62, flexShrink: 0 }}>
-                  <RealTrainUnitSvg kind="coach" specId={c.id} livery={livery} compact hideBadge />
+                  <RealTrainUnitSvg kind={isFreight ? 'wagon' : 'coach'} specId={c.id} livery={livery} compact hideBadge />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

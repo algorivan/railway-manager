@@ -494,6 +494,10 @@ export function getCustomPartForResearchComponent(componentId: string):
 
 /** Authentic Indonesian railway trainmark prefix per carriage spec */
 export function getTrainmarkPrefix(specId: string): string {
+  if (specId === 'GD_FLAT') return 'GD';
+  if (specId === 'GB_BOX') return 'GB';
+  if (specId === 'KKW_TANK') return 'KKW';
+  if (specId === 'KKBW_OPEN') return 'KKBW';
   if (specId.startsWith('K3')) return 'K3';
   if (specId === 'K1_LUXURY') return 'K1';
   if (specId.startsWith('K1')) return 'K1';

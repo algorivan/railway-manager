@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: GD_FLAT (Flatcar Container Wagon (50t / 2 TEU)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#36414B" />
+    <rect x="30" y="29" width="460" height="182" fill="#1D5E96" />
+    <rect x="510" y="29" width="460" height="182" fill="#D86A22" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#36414B" />
+    <rect x="30" y="289" width="460" height="182" fill="#1D5E96" />
+    <rect x="510" y="289" width="460" height="182" fill="#D86A22" />
+  </g>
+</svg>

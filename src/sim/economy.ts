@@ -19,6 +19,12 @@ import {
   type SeatClassKey,
   type StationMarketProfile,
 } from './fareMarket';
+import {
+  ensureFreightTerminals,
+  FREIGHT_TERMINAL_LEVELS,
+  isFreightCarriageSpec,
+  isFreightTrainset,
+} from './freight';
 import { getGovCorridorDemandMultiplier, getGovInfraUpkeepSubsidyRatio } from './govContracts';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from './javaData';
 
@@ -48,10 +54,12 @@ import {
 import type {
   ConsistMetrics,
   ContractConsistOrder,
+  FreightCommodityId,
   GameState,
   InfraUpkeepBreakdown,
   Route,
   RouteFares,
+  ServiceType,
   Station,
   Trainset,
 } from './types';
@@ -88,6 +96,10 @@ export const CARRIAGE_GEN_ECONOMICS: Record<string, CarriageGenEconSpec> = {
   M1_DINING:       { yieldMult: 1.00, cabinOpexPerKm: 3_200, longHaulMult: 1.00, maxLoadFactor: 1.00 },
   MP_DINING_POWER: { yieldMult: 1.00, cabinOpexPerKm: 3_800, longHaulMult: 1.00, maxLoadFactor: 1.00 },
   P_POWER:         { yieldMult: 1.00, cabinOpexPerKm: 2_000, longHaulMult: 1.00, maxLoadFactor: 1.00 },
+  GD_FLAT:         { yieldMult: 1.00, cabinOpexPerKm: 1_100, longHaulMult: 1.00, maxLoadFactor: 1.00 },
+  GB_BOX:          { yieldMult: 1.00, cabinOpexPerKm: 1_150, longHaulMult: 1.00, maxLoadFactor: 1.00 },
+  KKW_TANK:        { yieldMult: 1.00, cabinOpexPerKm: 1_300, longHaulMult: 1.00, maxLoadFactor: 1.00 },
+  KKBW_OPEN:       { yieldMult: 1.00, cabinOpexPerKm: 1_050, longHaulMult: 1.00, maxLoadFactor: 1.00 },
 };
 
 export interface ConsistEconomicsProfile {
@@ -333,12 +345,29 @@ export function computeConsistMetrics(
   locoSpecId: string,
   carriageSpecIds: string[],
   minPlatformLengthM = 300,
-  carriageConfigs?: Array<import('./types').CarriageCustomConfig | null>
+  carriageConfigs?: Array<import('./types').CarriageCustomConfig | null>,
+  secondaryLocoSpecId?: string | null
 ): ConsistMetrics {
   const loco = LOCO_CATALOG[locoSpecId] ?? LOCO_CATALOG.CC201;
-  let totalLengthM = loco.lengthM;
+  const secondaryLoco =
+    secondaryLocoSpecId && LOCO_CATALOG[secondaryLocoSpecId]
+      ? LOCO_CATALOG[secondaryLocoSpecId]
+      : null;
+  const isDoubleTraction = Boolean(secondaryLoco);
+
+  let totalLengthM = loco.lengthM + (secondaryLoco ? secondaryLoco.lengthM : 0);
   let totalWeightTons = 0;
-  let fuelPerKmL = loco.fuelPerKmL;
+  let fuelPerKmL = loco.fuelPerKmL + (secondaryLoco ? secondaryLoco.fuelPerKmL * 0.85 : 0);
+  const maxCarriages = secondaryLoco
+    ? Math.min(30, Math.round((loco.maxCarriages + secondaryLoco.maxCarriages) * 0.9))
+    : loco.maxCarriages;
+  const maxWeightTons = secondaryLoco
+    ? Math.round((loco.maxWeightTons + secondaryLoco.maxWeightTons) * 0.95)
+    : loco.maxWeightTons;
+  const locoMaxSpeedKmh = secondaryLoco
+    ? Math.min(loco.maxSpeedKmh, secondaryLoco.maxSpeedKmh)
+    : loco.maxSpeedKmh;
+
   let economySeats = 0;
   let executiveSeats = 0;
   let luxurySeats = 0;
@@ -347,13 +376,20 @@ export function computeConsistMetrics(
   let netPowerKw = 110;
   let comfortSum = 0;
   let passengerCoachCount = 0;
+  let freightWagonCount = 0;
+  let cargoCapacityTons = 0;
+  let cargoVolumeTeu = 0;
+  let loadingMinutesBase = 0;
+  const supportedCommoditySet = new Set<FreightCommodityId>();
   let bogieSpeedCap = Infinity;
+  let freightSpeedCap = Infinity;
 
   for (let i = 0; i < carriageSpecIds.length; i++) {
     const cid = carriageSpecIds[i];
     const spec = CARRIAGE_CATALOG[cid];
     if (!spec) continue;
-    const customCfg = carriageConfigs?.[i] ?? null;
+    const isFreightWagon = isFreightCarriageSpec(spec);
+    const customCfg = !isFreightWagon ? (carriageConfigs?.[i] ?? null) : null;
     const eff = customCfg ? resolveEffectiveCarriageStats(spec, customCfg) : null;
     const seats = eff ? eff.seats : spec.seats;
     const comfort = eff ? eff.comfort : spec.comfort;
@@ -367,7 +403,19 @@ export function computeConsistMetrics(
     totalWeightTons += weightTons;
     fuelPerKmL += spec.extraFuelPerKmL;
     netPowerKw += powerKw;
-    if (spec.role === 'economy') {
+
+    if (isFreightWagon) {
+      freightWagonCount++;
+      cargoCapacityTons += spec.cargoCapacityTons ?? 0;
+      cargoVolumeTeu += spec.cargoVolumeTeu ?? 0;
+      loadingMinutesBase += spec.loadingMinutesPerCar ?? 2.5;
+      if (spec.maxSpeedKmh) {
+        freightSpeedCap = Math.min(freightSpeedCap, spec.maxSpeedKmh);
+      }
+      for (const comm of spec.supportedCommodities ?? []) {
+        supportedCommoditySet.add(comm);
+      }
+    } else if (spec.role === 'economy') {
       economySeats += seats;
       comfortSum += comfort;
       passengerCoachCount++;
@@ -390,34 +438,58 @@ export function computeConsistMetrics(
   }
 
   const totalSeats = economySeats + executiveSeats + luxurySeats;
+  const hasPassengerUnits = passengerCoachCount > 0 || hasDining || hasPowerCar;
+  const hasMixed = freightWagonCount > 0 && hasPassengerUnits;
+  const isFreightConsist = freightWagonCount > 0 && !hasPassengerUnits;
+  const serviceType: ServiceType = isFreightConsist ? 'freight' : 'passenger';
+  const grossLoadedWeightTons = totalWeightTons + cargoCapacityTons;
+
   const avgComfort =
     passengerCoachCount > 0
       ? Math.min(100, Math.round(comfortSum / passengerCoachCount + (hasDining ? 7 : 0)))
       : 50;
 
   const warnings: string[] = [];
-  if (carriageSpecIds.length > loco.maxCarriages) {
-    warnings.push(`Melebihi batas tarik loko (${carriageSpecIds.length}/${loco.maxCarriages} gerbong).`);
+  if (hasMixed) {
+    warnings.push('Tidak dapat mencampur kereta penumpang/layanan dengan gerbong barang dalam satu rangkaian.');
   }
-  if (totalWeightTons > loco.maxWeightTons) {
-    warnings.push(`Beban rangkaian (${totalWeightTons}t) melebihi daya tarik (${loco.maxWeightTons}t).`);
+  if (carriageSpecIds.length > maxCarriages) {
+    warnings.push(`Melebihi batas tarik loko (${carriageSpecIds.length}/${maxCarriages} gerbong).`);
+  }
+  const effectiveCheckWeight = isFreightConsist ? grossLoadedWeightTons : totalWeightTons;
+  if (effectiveCheckWeight > maxWeightTons) {
+    warnings.push(
+      isFreightConsist
+        ? `Beban kotor bermuatan (${Math.round(effectiveCheckWeight)}t) melebihi daya tarik (${maxWeightTons}t). Gunakan CC 205 atau Traksi Ganda.`
+        : `Beban rangkaian (${totalWeightTons}t) melebihi daya tarik (${maxWeightTons}t).`
+    );
   }
   if (totalLengthM > minPlatformLengthM) {
-    warnings.push(`Panjang rangkaian (${Math.round(totalLengthM)}m) melebihi peron (${minPlatformLengthM}m).`);
+    warnings.push(
+      isFreightConsist
+        ? `Panjang rangkaian (${Math.round(totalLengthM)}m) melebihi panjang jalur siding (${minPlatformLengthM}m).`
+        : `Panjang rangkaian (${Math.round(totalLengthM)}m) melebihi peron (${minPlatformLengthM}m).`
+    );
   }
-  if (netPowerKw < 0) {
+  if (!isFreightConsist && netPowerKw < 0) {
     warnings.push('Daya listrik AC kurang! Tambahkan Kereta Pembangkit (P) atau Campuran (MP1).');
   }
-  if (totalSeats === 0) {
+  if (!isFreightConsist && !hasMixed && totalSeats === 0) {
     warnings.push('Tambahkan minimal 1 kereta penumpang.');
   }
+  if (isFreightConsist && cargoCapacityTons <= 0) {
+    warnings.push('Tambahkan minimal 1 gerbong barang.');
+  }
 
-  const weightRatio = totalWeightTons / Math.max(1, loco.maxWeightTons);
+  const weightRatio = effectiveCheckWeight / Math.max(1, maxWeightTons);
   const speedPenalty = weightRatio > 0.85 ? 10 : 0;
-  const rawMaxSpeed = Math.max(60, loco.maxSpeedKmh - speedPenalty);
-  const effectiveMaxSpeed = Number.isFinite(bogieSpeedCap)
+  const rawMaxSpeed = Math.max(55, locoMaxSpeedKmh - speedPenalty);
+  let effectiveMaxSpeed = Number.isFinite(bogieSpeedCap)
     ? Math.min(rawMaxSpeed, bogieSpeedCap)
     : rawMaxSpeed;
+  if (Number.isFinite(freightSpeedCap)) {
+    effectiveMaxSpeed = Math.min(effectiveMaxSpeed, freightSpeedCap);
+  }
 
   return {
     totalLengthM: Math.round(totalLengthM),
@@ -430,11 +502,19 @@ export function computeConsistMetrics(
     totalSeats,
     hasDining,
     hasPowerCar,
-    netPowerKw,
+    netPowerKw: isFreightConsist ? 0 : netPowerKw,
     avgComfort,
     carriageCount: carriageSpecIds.length,
-    maxCarriages: loco.maxCarriages,
-    maxWeightTons: loco.maxWeightTons,
+    maxCarriages,
+    maxWeightTons,
+    serviceType,
+    isDoubleTraction,
+    cargoCapacityTons: Math.round(cargoCapacityTons),
+    cargoVolumeTeu,
+    grossLoadedWeightTons: Math.round(grossLoadedWeightTons * 10) / 10,
+    supportedCommodities: Array.from(supportedCommoditySet),
+    freightWagonCount,
+    loadingMinutesBase: Math.round(loadingMinutesBase * 10) / 10,
     isValid: warnings.length === 0,
     warnings,
   };
@@ -824,7 +904,15 @@ export function getRequiredStaff(state: GameState): {
   teknisi: number;
   stasiun: number;
 } {
-  const trainCount = Math.max(1, Object.keys(state.trainsets).length);
+  const trainList = Object.values(state.trainsets);
+  const trainCount = Math.max(1, trainList.length);
+  let passengerTrains = 0;
+  let doubleTractionCount = 0;
+  for (const t of trainList) {
+    if (!isFreightTrainset(t)) passengerTrains++;
+    if (t.secondaryLocoSpecId) doubleTractionCount++;
+  }
+  const effectivePassengerCount = trainList.length === 0 ? 1 : passengerTrains;
   let weightedStations = 0;
   for (const s of Object.values(state.stations)) {
     if (!s.unlocked) continue;
@@ -832,11 +920,16 @@ export function getRequiredStaff(state: GameState): {
     else if (s.stationClass === 'menengah') weightedStations += 1;
     else weightedStations += 0.25;
   }
+  const freightTerminals = ensureFreightTerminals(state);
+  let terminalStaffWeight = 0;
+  for (const term of Object.values(freightTerminals)) {
+    if (term.level > 0) terminalStaffWeight += term.level * 0.5;
+  }
   return {
-    masinis: trainCount * 2,
-    kondektur: trainCount * 2,
+    masinis: trainCount * 2 + doubleTractionCount,
+    kondektur: effectivePassengerCount * 2,
     teknisi: Math.max(2, trainCount + state.fuel.serviceSlots),
-    stasiun: Math.max(3, Math.ceil(weightedStations)),
+    stasiun: Math.max(3, Math.ceil(weightedStations + terminalStaffWeight)),
   };
 }
 
@@ -851,11 +944,14 @@ export function getDailyStaffPayroll(state: GameState): number {
 /**
  * Daily Fixed Infrastructure Upkeep (weekly accounting basis per sim-day):
  * Unlocked stations (by class + extra platforms), Depots (+ workshop bays),
- * unlocked Balai Yasa (+ PA bays), and Double-Track / Electrified corridor maintenance.
+ * unlocked Balai Yasa (+ PA bays), Double-Track / Electrified corridors, and Freight Terminals.
  * Automatically deducts active Ministry/Pemda MoU upkeep subsidies (25-70%).
  */
 export function computeDailyInfrastructureUpkeep(
-  state: Pick<GameState, 'stations' | 'segments' | 'fuel' | 'balaiYasa' | 'company' | 'govCoop'>
+  state: Pick<
+    GameState,
+    'stations' | 'segments' | 'fuel' | 'balaiYasa' | 'company' | 'govCoop' | 'freightTerminals'
+  >
 ): InfraUpkeepBreakdown {
   let stationsGross = 0;
   let stationsNet = 0;
@@ -863,6 +959,7 @@ export function computeDailyInfrastructureUpkeep(
   let balaiYasa = 0;
   let tracksGross = 0;
   let tracksNet = 0;
+  let freightTerminalsCost = 0;
 
   for (const st of Object.values(state.stations)) {
     if (!st.unlocked) continue;
@@ -905,14 +1002,22 @@ export function computeDailyInfrastructureUpkeep(
     tracksNet += Math.round(segCost * (1 - subRatio));
   }
 
+  const fTerminals = state.freightTerminals ?? {};
+  for (const term of Object.values(fTerminals)) {
+    if (term.level > 0) {
+      freightTerminalsCost += FREIGHT_TERMINAL_LEVELS[term.level]?.dailyUpkeepRp ?? 0;
+    }
+  }
+
   const govSubsidySavings = Math.max(0, Math.round(stationsGross - stationsNet + (tracksGross - tracksNet)));
-  const total = Math.round(stationsNet + depots + balaiYasa + tracksNet);
+  const total = Math.round(stationsNet + depots + balaiYasa + tracksNet + freightTerminalsCost);
 
   return {
     stations: Math.round(stationsNet),
     depots: Math.round(depots),
     balaiYasa: Math.round(balaiYasa),
     tracks: Math.round(tracksNet),
+    freightTerminals: Math.round(freightTerminalsCost),
     govSubsidySavings,
     total,
   };

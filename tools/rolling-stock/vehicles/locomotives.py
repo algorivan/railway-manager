@@ -200,6 +200,63 @@ def build_locomotive(spec, mats, lod_level=0):
         _add_walkway_handrails(0.2, half_l - 0.4, car_w / 2.0 - 0.05, base_z, mats, static_objs, lod_level=lod_level)
         _add_walkway_handrails(-half_l + 0.4, -2.8, car_w / 2.0 - 0.05, base_z, mats, static_objs, lod_level=lod_level)
 
+    elif vid == "CC205":
+        # EMD GT38ACe Heavy Freight: Wide safety cab + sloped short nose + tall long hood + flared rear radiator wings!
+        nose_y = -(half_l - 1.55)
+        cab_y = -(half_l - 3.95)
+        link_obj(
+            "WideNose",
+            chamfered_body_shell("CC205NoseM", car_w - 0.14, 2.35, 1.48, 0.24, 0.24, 0.16, mats["livery"], (-half_l, half_l), (0.0, body_h), y_offset=nose_y),
+            (0.0, nose_y, base_z),
+            static_list=static_objs,
+        )
+        link_obj(
+            "SafetyCab",
+            chamfered_body_shell("CC205CabM", car_w - 0.04, 2.85, body_h + 0.10, 0.30, 0.34, 0.0, mats["livery"], (-half_l, half_l), (0.0, body_h), y_offset=cab_y),
+            (0.0, cab_y, base_z),
+            static_list=static_objs,
+        )
+        ws_y = -(half_l - 2.52)
+        for wx in (-0.54, 0.54):
+            link_obj(f"Wind_{int(wx * 10)}", bevel_box(f"CC205Gls_{int(wx * 10)}", 0.88, 0.14, 0.60, mats["glass"], 0.01), (wx, ws_y, base_z + 1.80), static_list=static_objs)
+            if lod_level == 0:
+                link_obj(f"Wiper_{int(wx * 10)}", wiper_m, (wx, ws_y - 0.08, base_z + 1.70), rot=(0.0, 0.18, 0.0), static_list=static_objs)
+        # Signature center nose headlight pod + cab brow number lights
+        link_obj("NoseHLPod", bevel_box("CC205HLPodM", 0.62, 0.20, 0.28, mats["roof"], 0.03), (0.0, nose_y - 1.12, base_z + 1.06), static_list=static_objs)
+        for hx in (-0.16, 0.16):
+            link_obj(f"NoseHL_{int(hx * 100)}", roof_hl_m, (hx, nose_y - 1.22, base_z + 1.06), static_list=static_objs)
+
+        # Long prime-mover hood + signature flared EMD radiator wings at rear!
+        hood_l = length_m - 6.0
+        hood_y = half_l - hood_l / 2.0 - 0.55
+        link_obj(
+            "LongHood",
+            chamfered_body_shell("CC205LHM", 2.18, hood_l, 2.24, 0.22, 0.24, 0.0, mats["livery"], (-half_l, half_l), (0.0, body_h), y_offset=hood_y),
+            (0.0, hood_y, base_z),
+            static_list=static_objs,
+        )
+        # Flared EMD radiator overhang wings on upper rear hood
+        rad_y = half_l - 2.55
+        link_obj(
+            "RadiatorWings",
+            bevel_box("CC205RadWingM", car_w - 0.18, 3.85, 0.82, mats["roof"], 0.05 if lod_level == 0 else 0.0),
+            (0.0, rad_y, base_z + 1.84),
+            static_list=static_objs,
+        )
+        # Dynamic brake blister + 3 heavy rooftop cooling fans
+        link_obj("DynBrakeBlister", bevel_box("CC205DynM", 2.48, 2.65, 0.36, mats["roof"], 0.04 if lod_level == 0 else 0.0), (0.0, hood_y - 2.6, base_z + 2.18), static_list=static_objs)
+        for idx, fy in enumerate((rad_y - 1.25, rad_y, rad_y + 1.25)):
+            _add_rooftop_fan(f"CC205Fan_{idx}", fy, base_z + 2.26, 0.68, mats, static_objs, lod_level=lod_level)
+        link_obj("Exhaust", bevel_box("CC205ExhM", 0.62, 1.05, 0.28, mats["underframe"], 0.03), (0.0, hood_y - 0.45, base_z + 2.34), static_list=static_objs)
+
+        for side in (-1.0, 1.0):
+            add_recessed_window(f"CC205CabW_{int(side)}", side, car_w / 2.0 - 0.02, cab_y, base_z + 1.80, 1.62, 0.60, mats, static_objs, lod_level=lod_level, rounded_r=0.04)
+            if lod_level == 0:
+                link_obj(f"Mirror_{int(side)}", mirror_m, (side * (car_w / 2.0 + 0.11), cab_y - 1.02, base_z + 1.72), static_list=static_objs)
+            add_recessed_louver_bay(f"CC205Rad_{int(side)}", side, (car_w - 0.18) / 2.0, rad_y, base_z + 1.82, 3.3, 0.62, mats, static_objs, lod_level=lod_level, vertical_dividers=False)
+            add_recessed_louver_bay(f"CC205Eng_{int(side)}", side, 1.09, hood_y - 1.8, base_z + 1.48, 3.2, 0.72, mats, static_objs, lod_level=lod_level, vertical_dividers=False)
+        _add_walkway_handrails(-half_l + 5.65, half_l - 0.42, car_w / 2.0 - 0.05, base_z, mats, static_objs, lod_level=lod_level)
+
     else:
         # CC201: Iconic Indonesian GE U18C Asymmetric Short-Hood + Raised Chamfered Cab + Long Engine Hood!
         cab_y = -(half_l - 3.65)
@@ -251,8 +308,8 @@ def build_locomotive(spec, mats, lod_level=0):
     # Rooftop twin chrome air-horn trumpets seated firmly onto cab roof (zero floating!)
     if lod_level <= 1:
         horn_m = cyl_mesh("HornM", 0.048, 0.42, mats["mech_steel"], 8, "Y")
-        horn_y = -1.30 if vid == "BB304" else (-(half_l - 2.1) if vid == "CC206" else -(half_l - 2.95))
-        horn_z = base_z + body_h + (0.01 if vid == "BB304" else 0.06)
+        horn_y = -1.30 if vid == "BB304" else (-(half_l - 2.1) if vid == "CC206" else (-(half_l - 3.6) if vid == "CC205" else -(half_l - 2.95)))
+        horn_z = base_z + body_h + (0.01 if vid == "BB304" else (0.14 if vid == "CC205" else 0.06))
         for hx in (-0.22, 0.22):
             link_obj(f"Horn_{int(hx * 100)}", horn_m, (hx, horn_y, horn_z), static_list=static_objs)
 

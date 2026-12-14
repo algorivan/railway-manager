@@ -26,6 +26,7 @@ from components.materials import build_vehicle_materials, load_material_presets
 from components.mesh_utils import clear_scene
 from components.studio import (
     render_three_quarter_preview,
+    render_top_down_sprite,
     render_uniform_ortho_side,
     setup_studio_environment,
 )
@@ -35,7 +36,7 @@ from vehicles import build_vehicle
 
 def export_glb(out_path, image_quality=84):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    bpy.ops.export_scene.gltf(
+    kwargs = dict(
         filepath=out_path,
         export_format="GLB",
         export_yup=True,
@@ -45,8 +46,10 @@ def export_glb(out_path, image_quality=84):
         export_cameras=False,
         export_lights=False,
         export_image_format="WEBP",
-        export_image_quality=image_quality,
     )
+    if "export_image_quality" in bpy.ops.export_scene.gltf.get_rna_type().properties:
+        kwargs["export_image_quality"] = image_quality
+    bpy.ops.export_scene.gltf(**kwargs)
     return os.path.getsize(out_path) / 1024.0
 
 
@@ -151,6 +154,9 @@ def main():
             meta_left = render_uniform_ortho_side(spec, sprite_cfg, "left", left_png)
             meta_right = render_uniform_ortho_side(spec, sprite_cfg, "right", right_png)
             render_three_quarter_preview(spec, sprite_cfg, prev_png)
+            if spec.get("topSpritePng"):
+                top_png = os.path.join(v_render_dir, "top.png")
+                render_top_down_sprite(spec, top_png)
 
             record = {
                 "vehicleId": vid,

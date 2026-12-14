@@ -31,11 +31,13 @@ export interface StationLiveTrainTrackState {
   routeName: string;
   livery: LiveryStyle;
   locoSpecId: string;
+  secondaryLocoSpecId?: string | null;
   carriageSpecIds: string[];
   status: TrainStatus;
-  /** 1-based platform track index (1..platformCount), or 0 when stabled in Depo/Balai Yasa siding */
+  /** 1-based platform track index (1..platformCount), 0 for Depo/Balai Yasa siding, or -1 for Freight Terminal siding */
   trackIndex: number;
   isDepotSiding: boolean;
+  isFreightSiding?: boolean;
   phase: StationTrainPhase;
   /** Longitudinal center position along the station track axis in meters (0 = platform center) */
   positionZ: number;
@@ -54,4 +56,5 @@ export interface TrackLayoutSlot {
   trackIndex: number;
   x: number;
   isDepotSiding: boolean;
+  isFreightSiding?: boolean;
 }

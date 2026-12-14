@@ -88,6 +88,7 @@ import {
   DEPOT_TO_STATION_LEAD_SEC,
   createInitialBalaiYasaMap,
   ensureBalaiYasaMap,
+  findAvailableFreightSidingSlot,
   findAvailablePlatformTrack,
   getBalaiYasaAtStation,
   getStationMaxPlatformCount,
@@ -98,6 +99,34 @@ import {
   shouldTrainBeInDepot,
   stationSupportsDepotStabling,
 } from './facilities';
+import {
+  FREIGHT_COMMODITY_CATALOG,
+  FREIGHT_TERMINAL_LEVELS,
+  computeFreightHandlingDurationSec,
+  createInitialFreightContracts,
+  createInitialFreightTerminals,
+  createTerminalState,
+  ensureFreightContracts,
+  ensureFreightTerminals,
+  estimateFreightLegLoadAndRevenue,
+  findMatchingActiveFreightContract,
+  getCompatibleCargoTonsForCommodity,
+  getFreightMarketBenchmarkRate,
+  getFreightTerminalUpgradeInfo,
+  getMinFreightSidingLengthM,
+  getStationFreightTerminal,
+  isFreightRoute,
+  isFreightTrainset,
+} from './freight';
+export {
+  ensureFreightContracts,
+  ensureFreightTerminals,
+  getFreightMarketBenchmarkRate,
+  getFreightTerminalUpgradeInfo,
+  getStationFreightTerminal,
+  isFreightRoute,
+  isFreightTrainset,
+} from './freight';
 import {
   DAILY_CHECK_COST_RP,
   DAILY_CHECK_MIN_TURNAROUND_MIN,
@@ -127,6 +156,7 @@ import {
   getInfrastructureProjectCost,
   getResearchState,
   isCarriageUnlockedByResearch,
+  isDoubleTractionUnlocked,
   isExpansionUnlocked,
   isLocoUnlockedByResearch,
 } from './researchTree';
@@ -152,12 +182,14 @@ import type {
   DepotInventory,
   FinancialPolicySettings,
   FloatingMapEvent,
+  FreightCommodityId,
   GameState,
   GovContractSchemeId,
   GovCoopContract,
   InfraUpkeepBreakdown,
   LiveryStyle,
   LoanProductId,
+  ServiceType,
   JourneyChangeKind,
   LocoRepairJob,
   MaintenanceFacility,
@@ -304,14 +336,19 @@ export function formatMinutesWithDay(totalMinutes: number): string {
   return dayOffset > 0 ? `${base} (+${dayOffset})` : base;
 }
 
-/** Returns the locomotive's onboard fuel tank capacity in liters */
-export function getLocoFuelCapacityL(locoSpecId: string): number {
-  return LOCO_CATALOG[locoSpecId]?.fuelTankCapacityL ?? 3_000;
+/** Returns the locomotive(s) onboard fuel tank capacity in liters (supports Traksi Ganda) */
+export function getLocoFuelCapacityL(
+  locoSpecId: string,
+  secondaryLocoSpecId?: string | null
+): number {
+  const primary = LOCO_CATALOG[locoSpecId]?.fuelTankCapacityL ?? 3_000;
+  const secondary = secondaryLocoSpecId ? (LOCO_CATALOG[secondaryLocoSpecId]?.fuelTankCapacityL ?? 0) : 0;
+  return primary + secondary;
 }
 
-/** Returns current fuel carried onboard the train's locomotive (safe fallback for older saves) */
+/** Returns current fuel carried onboard the train's locomotive(s) (safe fallback for older saves) */
 export function getTrainOnboardFuelL(train: Trainset): number {
-  const cap = getLocoFuelCapacityL(train.locoSpecId);
+  const cap = getLocoFuelCapacityL(train.locoSpecId, train.secondaryLocoSpecId);
   if (typeof train.fuelLiters === 'number' && Number.isFinite(train.fuelLiters)) {
     return Math.max(0, Math.min(cap, train.fuelLiters));
   }
@@ -5285,6 +5322,7 @@ export function createNewGame(
       todayTicketRevenue: 0,
       todayDiningRevenue: 0,
       todayPsoRevenue: 0,
+      todayFreightRevenue: 0,
       todayGovSubsidyRevenue: 0,
       todayFuelSpend: 0,
       todayStaffCost: 0,
@@ -5297,6 +5335,7 @@ export function createNewGame(
       todayCompensationCost: 0,
       lifetimeRevenue: 0,
       lifetimePassengers: 0,
+      lifetimeCargoTons: 0,
       dailyHistory: [],
       intradayHistory: [],
     },
@@ -5349,6 +5388,8 @@ export function createNewGame(
     research: createInitialResearchState(company.gameMode ?? 'career'),
     banking: createInitialBankingState(),
     govCoop: createInitialGovCoopState(),
+    freightTerminals: createInitialFreightTerminals(company.gameMode ?? 'career'),
+    freightContracts: createInitialFreightContracts(),
   };
 
   return {
@@ -6394,8 +6435,13 @@ export function tickSimulation(
   // Clone banking & Ministry/Pemda MoU cooperation state for mutable tick settlement
   let banking = ensureBankingState(prevState);
   const govCoop = ensureGovCoopState(prevState);
+  const freightTerminals = ensureFreightTerminals(prevState);
+  const freightContracts: Record<string, import('./types').FreightContract> = {};
+  for (const [k, v] of Object.entries(ensureFreightContracts(prevState))) {
+    freightContracts[k] = { ...v };
+  }
 
-  // 2. Daily settlement (staff payroll + infra upkeep + bank debt/overdraft + Gov MoU SLA + daily snapshot)
+  // 2. Daily settlement (staff payroll + infra upkeep + bank debt/overdraft + Gov MoU & Freight SLA + daily snapshot)
   const currentDay = Math.floor(nextSimSec / 86400) + 1;
   if (currentDay > lastDailySettlementDay) {
     const daysPassed = currentDay - lastDailySettlementDay;
@@ -6408,14 +6454,36 @@ export function tickSimulation(
       balaiYasa: prevState.balaiYasa,
       company: prevState.company,
       govCoop,
+      freightTerminals,
     });
     const dailyInfraUpkeep = infraUpkeep.total;
     const totalPayroll = dailyPayroll * daysPassed;
     const totalDiningFees = dailyDiningFees * daysPassed;
     const totalInfraUpkeep = dailyInfraUpkeep * daysPassed;
 
+    // Evaluate active B2B Freight Contracts for deadline breaches
+    let freightPenaltyToday = 0;
+    for (const fc of Object.values(freightContracts)) {
+      if (fc.status !== 'active') continue;
+      if (fc.deadlineDay !== undefined && currentDay > fc.deadlineDay && fc.deliveredTons < fc.targetTons) {
+        fc.status = 'breached';
+        freightPenaltyToday += fc.breachPenaltyRp;
+        cash -= fc.breachPenaltyRp;
+        finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + fc.breachPenaltyRp;
+        applyRepDelta(-6, `Wanprestasi Kontrak Kargo: ${fc.title}`, 'service');
+        newsLog = addNews(
+          newsLog,
+          nextSimSec,
+          `Kontrak Kargo Gagal Tenggat: ${fc.title}`,
+          `Pengiriman hanya ${fc.deliveredTons.toLocaleString('id-ID')}/${fc.targetTons.toLocaleString('id-ID')} ton saat tenggat H${fc.deadlineDay}. Denda Rp ${(fc.breachPenaltyRp / 1_000_000).toFixed(0)} jt & reputasi -6.`,
+          'alert'
+        );
+        if (emitVisualEvents) cues.push('alert');
+      }
+    }
+
     // Evaluate active Ministry/Pemda MoUs for route activation & deadline breaches
-    let govClawbackToday = 0;
+    let govClawbackToday = freightPenaltyToday;
     for (const c of Object.values(govCoop.contracts)) {
       if (c.status !== 'active') continue;
       // Check if an active route with at least 1 assigned non-parked train serves this MoU
@@ -6520,6 +6588,7 @@ export function tickSimulation(
       finance.todayTicketRevenue +
       finance.todayDiningRevenue +
       finance.todayPsoRevenue +
+      (finance.todayFreightRevenue ?? 0) +
       (finance.todayGovSubsidyRevenue ?? 0);
     const closingStaff = finance.todayStaffCost > 0 ? finance.todayStaffCost : dailyPayroll;
     const closingCost =
@@ -6588,6 +6657,7 @@ export function tickSimulation(
     finance.todayTicketRevenue = 0;
     finance.todayDiningRevenue = 0;
     finance.todayPsoRevenue = 0;
+    finance.todayFreightRevenue = 0;
     finance.todayGovSubsidyRevenue = 0;
     finance.todayFuelSpend = 0;
     finance.todayTrackAccessCost = 0;
@@ -6617,6 +6687,7 @@ export function tickSimulation(
       r.todayFuelCost = 0;
       r.todayMaintenanceCost = 0;
       r.todayPassengers = 0;
+      r.todayCargoTons = 0;
     }
 
     // Morale trends toward salary + training target
@@ -6800,11 +6871,24 @@ export function tickSimulation(
     }
   }
 
-  // Priority: Luxury (1) > Executive (2) > Economy (3) + express/speed tiebreaker!
+  // Priority: Luxury (120) > Executive (85) > Economy (45) > Parcel Express (35) > Heavy Freight (20-28) + express/speed tiebreaker!
   // Newly saved GAPEKA routes that overlap existing schedules (`prioritizeExistingGapeka`) yield cleanly on ties!
   const getTrainPriority = (t: Trainset): number => {
-    const m = computeConsistMetrics(t.locoSpecId, t.carriageSpecIds);
+    const m = computeConsistMetrics(
+      t.locoSpecId,
+      t.carriageSpecIds,
+      540,
+      t.carriageConfigs,
+      t.secondaryLocoSpecId
+    );
     const r = t.routeId ? routes[t.routeId] : null;
+    if (m.serviceType === 'freight' || isFreightRoute(r)) {
+      const freightBase = r?.commodityId
+        ? (FREIGHT_COMMODITY_CATALOG[r.commodityId]?.signalPriorityBase ?? 22)
+        : 22;
+      const yieldPenalty = r?.prioritizeExistingGapeka ? 4 : 0;
+      return freightBase + m.maxSpeedKmh * 0.12 - yieldPenalty;
+    }
     const stopRatio = r
       ? getRouteStopStationIds(r).length / Math.max(2, r.stationIds.length)
       : 1;
@@ -6997,7 +7081,14 @@ export function tickSimulation(
 
   // 3. Advance every trainset
   for (const train of orderedTrains) {
-    const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
+    const metrics = computeConsistMetrics(
+      train.locoSpecId,
+      train.carriageSpecIds,
+      540,
+      train.carriageConfigs,
+      train.secondaryLocoSpecId
+    );
+    const trainIsFreight = metrics.serviceType === 'freight';
     train.maintenance = { ...ensureTrainMaintenanceState(train, prevSimSec) };
 
     if (train.status === 'maintenance') {
@@ -7427,16 +7518,27 @@ export function tickSimulation(
       train.targetSpeedKmh = 0;
       train.motionPhase = 'stopped';
 
-      // Depo Stabling & Automatic 1-Hour Pre-Departure Shunt (Langsir Depo -> Peron) on Besar & Menengah Stations!
+      // Depo Stabling & Automatic 1-Hour Pre-Departure Shunt (Langsir Depo -> Peron / Siding Barang) on Besar & Menengah Stations!
       const curSt = prevState.stations[train.lastStationId];
       if (curSt) {
-        if (train.status === 'boarding') {
+        const curTerm = getStationFreightTerminal({ freightTerminals, company: prevState.company }, curSt.id);
+        const useFreightSiding = (trainIsFreight || isFreightRoute(route)) && curTerm.level > 0;
+        if (useFreightSiding) {
           train.stablingLocation = 'station_platform';
+          train.assignedPlatformTrack = null;
+          if (!train.assignedFreightSidingSlot) {
+            train.assignedFreightSidingSlot =
+              findAvailableFreightSidingSlot(curTerm.slots, trainsets, curSt.id, train.id) ?? 1;
+          }
+        } else if (train.status === 'boarding') {
+          train.stablingLocation = 'station_platform';
+          train.assignedFreightSidingSlot = null;
           if (!train.assignedPlatformTrack) {
             train.assignedPlatformTrack =
               findAvailablePlatformTrack(curSt, trainsets, train.id) ?? 1;
           }
         } else {
+          train.assignedFreightSidingSlot = null;
           const wantDepot = shouldTrainBeInDepot(train, curSt, nextSimSec);
           if (wantDepot) {
             train.stablingLocation = 'depot';
@@ -7578,6 +7680,53 @@ export function tickSimulation(
           continue;
         }
 
+        let legNetRevenue = 0;
+        if (isFreightRoute(route) || trainIsFreight) {
+          train.passengerManifest = [];
+          train.passengersOnboard = { economy: 0, executive: 0, luxury: 0 };
+          if (!train.cargoOnboard) {
+            const fEst = estimateFreightLegLoadAndRevenue(
+              { ...prevState, freightTerminals, freightContracts },
+              train,
+              route,
+              train.direction,
+              Math.max(10, route.totalDistanceKm),
+              FINANCIAL_CYCLE_DAYS
+            );
+            train.cargoOnboard = {
+              commodityId: fEst.commodityId,
+              tons: fEst.loadedTons,
+              contractId: fEst.matchedContractId,
+              ratePerTonKm: fEst.effectiveRatePerTonKm,
+            };
+            route.lastLoadFactorPct = Math.round(fEst.loadFactorRatio * 100);
+          }
+          const loadedGrossTons = metrics.totalWeightTons + (train.cargoOnboard?.tons ?? 0);
+          const tacDiscount = getGovSegmentTacDiscountRatio({ govCoop }, currentSegId);
+          const tacCost = Math.round(
+            calculateTrackAccessCharge(currentSeg.distanceKm, loadedGrossTons) *
+              FINANCIAL_CYCLE_DAYS *
+              (1 - tacDiscount)
+          );
+          const bulkFuelDiscount = fuel.currentLiters >= fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
+          const recurringWeeklyFuel = Math.round(
+            neededLiters * fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * bulkFuelDiscount
+          );
+          const legFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter) + recurringWeeklyFuel;
+          const wagonOpex = Math.round(
+            train.carriageSpecIds.length * 1_150 * currentSeg.distanceKm * FINANCIAL_CYCLE_DAYS
+          );
+          cash -= tacCost + recurringWeeklyFuel + wagonOpex;
+          finance.todayTrackAccessCost += tacCost;
+          finance.todayFuelSpend += recurringWeeklyFuel;
+          finance.todayCabinOpexCost = (finance.todayCabinOpexCost ?? 0) + wagonOpex;
+          route.totalTrackAccessCost = (route.totalTrackAccessCost ?? 0) + tacCost;
+          route.totalFuelCost = (route.totalFuelCost ?? 0) + legFuelCost;
+          route.totalMaintenanceCost = (route.totalMaintenanceCost ?? 0) + wagonOpex;
+          route.todayTrackAccessCost = (route.todayTrackAccessCost ?? 0) + tacCost;
+          route.todayFuelCost = (route.todayFuelCost ?? 0) + legFuelCost;
+          route.todayMaintenanceCost = (route.todayMaintenanceCost ?? 0) + wagonOpex;
+        } else {
         // Board passengers for this leg with per-OD unique origin->destination manifest!
         const boarding = estimateSegmentBoarding(
           prevState,
@@ -7627,7 +7776,7 @@ export function tickSimulation(
         );
         const legFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter) + recurringWeeklyFuel;
         const cabinOpex = boarding.cabinOpexCost;
-        const legNetRevenue = boarding.ticketRevenue + boarding.diningRevenue;
+        legNetRevenue = boarding.ticketRevenue + boarding.diningRevenue;
         cash += legNetRevenue - tacCost - recurringWeeklyFuel - cabinOpex;
         finance.todayTicketRevenue += boarding.ticketRevenue;
         finance.todayDiningRevenue += boarding.diningRevenue;
@@ -7662,6 +7811,7 @@ export function tickSimulation(
             `Tarif ${route.name} dinilai terlalu mahal oleh penumpang`,
             'fare'
           );
+        }
         }
 
         // Check PPKA Block Signal BEFORE entering the track segment (Persilangan / Penyusulan)!
@@ -8348,6 +8498,78 @@ export function tickSimulation(
         totalTripsCompleted += 1;
         train.maintenance.tripsSinceDailyCheck += 1;
 
+        // Freight cargo delivery, revenue booking, B2B contract crediting & terminal handling dwell!
+        if (isFreightRoute(route) || trainIsFreight) {
+          const delivered = train.cargoOnboard;
+          const destTerm = getStationFreightTerminal(
+            { freightTerminals, company: prevState.company },
+            arrivedStationId
+          );
+          const handlingSec = computeFreightHandlingDurationSec(metrics, destTerm.level);
+          if (train.timerSimSec < handlingSec) {
+            train.timerSimSec = handlingSec;
+          }
+
+          if (delivered && delivered.tons > 0) {
+            const distKm = Math.max(10, route.totalDistanceKm);
+            const freightRev = Math.round(
+              delivered.tons * distKm * delivered.ratePerTonKm * FINANCIAL_CYCLE_DAYS
+            );
+            cash += freightRev;
+            finance.todayFreightRevenue = (finance.todayFreightRevenue ?? 0) + freightRev;
+            finance.lifetimeRevenue += freightRev;
+            finance.lifetimeCargoTons = (finance.lifetimeCargoTons ?? 0) + delivered.tons;
+            route.totalRevenue += freightRev;
+            route.todayRevenue = (route.todayRevenue ?? 0) + freightRev;
+            route.totalCargoTons = (route.totalCargoTons ?? 0) + delivered.tons;
+            route.todayCargoTons = (route.todayCargoTons ?? 0) + delivered.tons;
+            train.totalTonsDelivered = (train.totalTonsDelivered ?? 0) + delivered.tons;
+
+            if (emitVisualEvents) {
+              const st = prevState.stations[arrivedStationId];
+              if (st) {
+                events.push({
+                  id: `evt_freight_${train.id}_${Math.floor(nextSimSec)}`,
+                  lat: st.lat,
+                  lng: st.lng,
+                  text: `+${delivered.tons}t · Rp ${(freightRev / 1_000_000).toFixed(0)}jt`,
+                  kind: 'income',
+                  createdAtMs: nowRealMs,
+                });
+              }
+            }
+
+            // Credit matching active B2B FreightContract!
+            const matchedContract = findMatchingActiveFreightContract(
+              { freightContracts },
+              route,
+              train
+            );
+            if (matchedContract && freightContracts[matchedContract.id]) {
+              const fc = freightContracts[matchedContract.id];
+              fc.deliveredTons = Math.min(fc.targetTons, fc.deliveredTons + delivered.tons);
+              if (fc.deliveredTons >= fc.targetTons && fc.status === 'active') {
+                fc.status = 'completed';
+                cash += fc.completionBonusRp;
+                finance.todayFreightRevenue =
+                  (finance.todayFreightRevenue ?? 0) + fc.completionBonusRp;
+                finance.lifetimeRevenue += fc.completionBonusRp;
+                researchPointsDelta += fc.rewardRp;
+                applyRepDelta(fc.rewardRep, `Kontrak Kargo Tuntas: ${fc.title}`, 'expansion');
+                newsLog = addNews(
+                  newsLog,
+                  nextSimSec,
+                  `Kontrak Kargo Tuntas: ${fc.title}`,
+                  `Target ${fc.targetTons.toLocaleString('id-ID')} ton tercapai! Bonus Rp ${(fc.completionBonusRp / 1_000_000_000).toFixed(2)} M, +${fc.rewardRep} Rep & +${fc.rewardRp} RP.`,
+                  'good'
+                );
+                if (emitVisualEvents) cues.push('milestone');
+              }
+            }
+          }
+          train.cargoOnboard = null;
+        }
+
         // Automatic Pemeriksaan Habis Dinas (Harian) at Terminus Turnaround:
         // Runs automatically without manual clicking if turnaround rest >= 20 min (15 min during tutorial) & cash >= Rp 4 jt!
         const minRestForDaily =
@@ -8636,6 +8858,35 @@ export function tickSimulation(
                 'Tertahan kehabisan BBM solar'
               );
             } else {
+              if (isFreightRoute(route) || trainIsFreight) {
+                const loadedGrossTons = metrics.totalWeightTons + (train.cargoOnboard?.tons ?? 0);
+                const passTacDiscount = getGovSegmentTacDiscountRatio({ govCoop }, nextSegId);
+                const tacCost = Math.round(
+                  calculateTrackAccessCharge(nextSeg.distanceKm, loadedGrossTons) *
+                    FINANCIAL_CYCLE_DAYS *
+                    (1 - passTacDiscount)
+                );
+                const passBulkDiscount =
+                  fuel.currentLiters >= fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
+                const passRecurringFuel = Math.round(
+                  neededLiters * fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * passBulkDiscount
+                );
+                const passFuelCost =
+                  Math.round(neededLiters * fuel.marketPricePerLiter) + passRecurringFuel;
+                const passWagonOpex = Math.round(
+                  train.carriageSpecIds.length * 1_150 * nextSeg.distanceKm * FINANCIAL_CYCLE_DAYS
+                );
+                cash -= tacCost + passRecurringFuel + passWagonOpex;
+                finance.todayTrackAccessCost += tacCost;
+                finance.todayFuelSpend += passRecurringFuel;
+                finance.todayCabinOpexCost = (finance.todayCabinOpexCost ?? 0) + passWagonOpex;
+                route.totalTrackAccessCost = (route.totalTrackAccessCost ?? 0) + tacCost;
+                route.totalFuelCost = (route.totalFuelCost ?? 0) + passFuelCost;
+                route.totalMaintenanceCost = (route.totalMaintenanceCost ?? 0) + passWagonOpex;
+                route.todayTrackAccessCost = (route.todayTrackAccessCost ?? 0) + tacCost;
+                route.todayFuelCost = (route.todayFuelCost ?? 0) + passFuelCost;
+                route.todayMaintenanceCost = (route.todayMaintenanceCost ?? 0) + passWagonOpex;
+              } else {
               // Collect through-ticket segment revenue, discounted TAC, recurring fuel, & cabin OPEX seamlessly
               const passBoarding = estimateSegmentBoarding(
                 prevState,
@@ -8675,6 +8926,7 @@ export function tickSimulation(
               route.todayTrackAccessCost = (route.todayTrackAccessCost ?? 0) + tacCost;
               route.todayFuelCost = (route.todayFuelCost ?? 0) + passFuelCost;
               route.todayMaintenanceCost = (route.todayMaintenanceCost ?? 0) + passCabinOpex;
+              }
 
               const lsSigHold = checkBlockEntryClearance(
                 train.id,
@@ -9035,7 +9287,10 @@ export function tickSimulation(
   if (Math.floor(nextSimSec / 7200) > Math.floor(prevState.simTimeSec / 7200)) {
     const clkNow = formatSimClock(nextSimSec);
     const curRev =
-      finance.todayTicketRevenue + finance.todayDiningRevenue + finance.todayPsoRevenue;
+      finance.todayTicketRevenue +
+      finance.todayDiningRevenue +
+      finance.todayPsoRevenue +
+      (finance.todayFreightRevenue ?? 0);
     const curCost =
       finance.todayFuelSpend +
       finance.todayStaffCost +
@@ -9158,6 +9413,8 @@ export function tickSimulation(
     dining,
     banking,
     govCoop,
+    freightTerminals,
+    freightContracts,
   };
 
   if (canCheckScenario) {
@@ -9696,12 +9953,14 @@ export function getDepotInventoryCount(state: GameState): {
 export function getTrainsetBuildCostBreakdown(
   state: GameState,
   locoSpecId: string,
-  carriageSpecIds: string[]
+  carriageSpecIds: string[],
+  secondaryLocoSpecId?: string | null
 ): {
   grossCost: number;
   cashCost: number;
   savedFromInventory: number;
   usedInventoryLoco: boolean;
+  usedInventoryLocos: number;
   usedInventoryCarriages: number;
   remainingInventory: DepotInventory;
 } {
@@ -9710,6 +9969,7 @@ export function getTrainsetBuildCostBreakdown(
   const locoPrice = loco?.purchasePrice ?? 0;
 
   let usedInventoryLoco = false;
+  let usedInventoryLocos = 0;
   let cashCost = 0;
   let grossCost = locoPrice;
 
@@ -9717,8 +9977,22 @@ export function getTrainsetBuildCostBreakdown(
     inv.locomotives[locoSpecId] -= 1;
     if (inv.locomotives[locoSpecId] <= 0) delete inv.locomotives[locoSpecId];
     usedInventoryLoco = true;
+    usedInventoryLocos += 1;
   } else {
     cashCost += locoPrice;
+  }
+
+  if (secondaryLocoSpecId && LOCO_CATALOG[secondaryLocoSpecId]) {
+    const secPrice = LOCO_CATALOG[secondaryLocoSpecId].purchasePrice;
+    grossCost += secPrice;
+    if ((inv.locomotives[secondaryLocoSpecId] ?? 0) > 0) {
+      inv.locomotives[secondaryLocoSpecId] -= 1;
+      if (inv.locomotives[secondaryLocoSpecId] <= 0) delete inv.locomotives[secondaryLocoSpecId];
+      usedInventoryLoco = true;
+      usedInventoryLocos += 1;
+    } else {
+      cashCost += secPrice;
+    }
   }
 
   let usedInventoryCarriages = 0;
@@ -9739,6 +10013,7 @@ export function getTrainsetBuildCostBreakdown(
     cashCost,
     savedFromInventory: grossCost - cashCost,
     usedInventoryLoco,
+    usedInventoryLocos,
     usedInventoryCarriages,
     remainingInventory: inv,
   };
@@ -9748,7 +10023,8 @@ export function getBatchTrainsetBuildCostBreakdown(
   state: GameState,
   locoSpecId: string,
   carriageSpecIds: string[],
-  quantity = 1
+  quantity = 1,
+  secondaryLocoSpecId?: string | null
 ): {
   quantity: number;
   grossCost: number;
@@ -9769,11 +10045,12 @@ export function getBatchTrainsetBuildCostBreakdown(
     const step = getTrainsetBuildCostBreakdown(
       { ...state, depotInventory: curInv },
       locoSpecId,
-      carriageSpecIds
+      carriageSpecIds,
+      secondaryLocoSpecId
     );
     grossCost += step.grossCost;
     cashCost += step.cashCost;
-    if (step.usedInventoryLoco) usedInventoryLocos += 1;
+    usedInventoryLocos += step.usedInventoryLocos;
     usedInventoryCarriages += step.usedInventoryCarriages;
     curInv = step.remainingInventory;
   }
@@ -9811,6 +10088,7 @@ export function buyTrainsetAction(
     livery?: LiveryStyle;
     customLiveryId?: string | null;
     locoSpecId: string;
+    secondaryLocoSpecId?: string | null;
     carriageSpecIds: string[];
     carriageConfigs?: Array<CarriageCustomConfig | null>;
     balaiYasaId?: string;
@@ -9821,14 +10099,25 @@ export function buyTrainsetAction(
   const loco = LOCO_CATALOG[payload.locoSpecId];
   if (!loco) return state;
   if (!isLocoUnlockedByResearch(state, payload.locoSpecId)) return state;
+  const secondaryLocoId = payload.secondaryLocoSpecId || null;
+  if (secondaryLocoId) {
+    if (!LOCO_CATALOG[secondaryLocoId]) return state;
+    if (!isDoubleTractionUnlocked(state)) return state;
+    if (!isLocoUnlockedByResearch(state, secondaryLocoId)) return state;
+  }
   if (payload.carriageSpecIds.some((cid) => !isCarriageUnlockedByResearch(state, cid))) {
     return state;
   }
+  const hasFreightWagon = payload.carriageSpecIds.some((cid) => {
+    const c = CARRIAGE_CATALOG[cid];
+    return c?.serviceKind === 'freight' || c?.role.startsWith('freight_');
+  });
   const metrics = computeConsistMetrics(
     payload.locoSpecId,
     payload.carriageSpecIds,
-    300,
-    payload.carriageConfigs
+    hasFreightWagon ? 540 : 300,
+    payload.carriageConfigs,
+    secondaryLocoId
   );
   if (!metrics.isValid) return state;
 
@@ -9846,7 +10135,8 @@ export function buyTrainsetAction(
     state,
     payload.locoSpecId,
     payload.carriageSpecIds,
-    qty
+    qty,
+    secondaryLocoId
   );
   // Add per-carriage customization upgrade delta (bogie / seat layout / facilities)
   let perUnitCustomDelta = 0;
@@ -9910,6 +10200,7 @@ export function buyTrainsetAction(
       livery: payload.livery ?? 'plain',
       ...(payload.customLiveryId ? { customLiveryId: payload.customLiveryId } : {}),
       locoSpecId: payload.locoSpecId,
+      ...(secondaryLocoId ? { secondaryLocoSpecId: secondaryLocoId } : {}),
       carriageSpecIds: [...payload.carriageSpecIds],
       carriageConfigs: unitCarriageConfigs,
       homeDepotId,
@@ -9926,7 +10217,7 @@ export function buyTrainsetAction(
       breakdownFixCost: 0,
       tripsCompleted: 0,
       // Delivered from Balai Yasa with ferry reserve; topped up to full tank from depot on first dispatch
-      fuelLiters: 120,
+      fuelLiters: secondaryLocoId ? 240 : 120,
       maintenance: createInitialTrainMaintenance(state.simTimeSec),
       assembledAtBalaiYasaId: chosenBy.id,
       stablingLocation: 'depot',
@@ -9963,6 +10254,10 @@ export function buyTrainsetAction(
     costInfo.savedFromInventory > 0
       ? ` (menggunakan ${costInfo.usedInventoryLocos > 0 ? `${costInfo.usedInventoryLocos} loko + ` : ''}${costInfo.usedInventoryCarriages} gerbong dari Gudang Depo)`
       : '';
+  const locoLabel = secondaryLocoId
+    ? `${loco.code} + ${LOCO_CATALOG[secondaryLocoId]?.code ?? secondaryLocoId} (Traksi Ganda)`
+    : loco.code;
+  const unitNoun = metrics.serviceType === 'freight' ? 'gerbong barang' : 'kereta';
 
   const firstCreated = createdTrains[0];
   const newsTitle =
@@ -9971,8 +10266,8 @@ export function buyTrainsetAction(
       : `Armada Baru Tiba: ${firstCreated.name}`;
   const newsBody =
     qty > 1
-      ? `${qty}× (${loco.code} + ${payload.carriageSpecIds.length} kereta) siap ditugaskan ke rute${reusedPartsNote}.`
-      : `${loco.code} + ${payload.carriageSpecIds.length} kereta siap ditugaskan ke rute${reusedPartsNote}.`;
+      ? `${qty}× (${locoLabel} + ${payload.carriageSpecIds.length} ${unitNoun}) siap ditugaskan ke rute${reusedPartsNote}.`
+      : `${locoLabel} + ${payload.carriageSpecIds.length} ${unitNoun} siap ditugaskan ke rute${reusedPartsNote}.`;
 
   const nextState: GameState = {
     ...state,
@@ -10063,27 +10358,54 @@ export function createRouteAction(
     fares: RouteFares;
     idleTrainId?: string;
     prioritizeExistingGapeka?: boolean;
+    serviceType?: ServiceType;
+    commodityId?: FreightCommodityId;
+    freightTariffPerTonKm?: number;
+    freightContractId?: string | null;
   }
 ): GameState {
+  const isFreight = payload.serviceType === 'freight';
+  if (isFreight && !isExpansionUnlocked(state, 'freight')) return state;
   const path = findPathViaStation(state, payload.fromId, payload.viaId, payload.toId);
   if (!path) return state;
   const idx = Object.keys(state.routes).length + 1;
   const id = `ROUTE_${String(idx).padStart(2, '0')}_${Date.now() % 1000}`;
   const localFares = createDefaultLocalFares(state, path.segmentIds, id);
+  const commodityId: FreightCommodityId | undefined = isFreight
+    ? (payload.commodityId ?? 'container')
+    : undefined;
+  const benchmarkFreightRate = commodityId
+    ? getFreightMarketBenchmarkRate(commodityId, path.distanceKm)
+    : undefined;
+  const defaultRouteName = isFreight
+    ? `KA Barang ${FREIGHT_COMMODITY_CATALOG[commodityId ?? 'container'].shortName} ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`
+    : `KA ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`;
   const baseRoute: Route = {
     id,
-    name:
-      payload.name.trim() ||
-      `KA ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`,
-    color: ROUTE_COLORS[(idx - 1) % ROUTE_COLORS.length],
+    name: payload.name.trim() || defaultRouteName,
+    color: isFreight
+      ? (FREIGHT_COMMODITY_CATALOG[commodityId ?? 'container']?.color ?? '#d97706')
+      : ROUTE_COLORS[(idx - 1) % ROUTE_COLORS.length],
+    ...(isFreight
+      ? {
+          serviceType: 'freight' as const,
+          commodityId,
+          freightTariffPerTonKm: payload.freightTariffPerTonKm ?? benchmarkFreightRate,
+          freightContractId: payload.freightContractId ?? null,
+          totalCargoTons: 0,
+          todayCargoTons: 0,
+        }
+      : { serviceType: 'passenger' as const }),
     stationIds: path.stationIds,
-    stopStationIds: getDefaultRouteStops(state, path.stationIds),
+    stopStationIds: isFreight
+      ? [payload.fromId, payload.toId]
+      : getDefaultRouteStops(state, path.stationIds),
     segmentIds: path.segmentIds,
     totalDistanceKm: path.distanceKm,
     fares: { ...payload.fares },
     localFares,
     schedule: createDefaultSchedule(path.distanceKm),
-    turnaroundMin: state.tutorialStep === 3 ? 15 : 25,
+    turnaroundMin: isFreight ? 30 : state.tutorialStep === 3 ? 15 : 25,
     active: true,
     psoContractId: null,
     createdAtSimSec: state.simTimeSec,
@@ -10710,6 +11032,24 @@ export function assignTrainsetToRouteAction(
 
   const route = state.routes[routeId];
   if (!route || requiresInitialGapeka(route)) return state;
+
+  // Enforce strict Passenger vs Freight service compatibility
+  const trainFreight = isFreightTrainset(ts);
+  const routeFreight = isFreightRoute(route);
+  if (trainFreight !== routeFreight) return state;
+  if (routeFreight && route.commodityId) {
+    const compat = getCompatibleCargoTonsForCommodity(ts.carriageSpecIds, route.commodityId);
+    if (compat.compatibleWagons <= 0) return state;
+    const minSidingLen = getMinFreightSidingLengthM(state, route.stationIds);
+    const consistLen = computeConsistMetrics(
+      ts.locoSpecId,
+      ts.carriageSpecIds,
+      minSidingLen,
+      ts.carriageConfigs,
+      ts.secondaryLocoSpecId
+    ).totalLengthM;
+    if (consistLen > minSidingLen) return state;
+  }
 
   let nextTutorial = state.tutorialStep;
   if (state.tutorialStep === 6) nextTutorial = 7;
@@ -12095,6 +12435,9 @@ export function disbandTrainsetToInventoryAction(state: GameState, trainsetId: s
 
   const inv = getDepotInventory(state);
   inv.locomotives[ts.locoSpecId] = (inv.locomotives[ts.locoSpecId] ?? 0) + 1;
+  if (ts.secondaryLocoSpecId) {
+    inv.locomotives[ts.secondaryLocoSpecId] = (inv.locomotives[ts.secondaryLocoSpecId] ?? 0) + 1;
+  }
   for (const cid of ts.carriageSpecIds) {
     inv.carriages[cid] = (inv.carriages[cid] ?? 0) + 1;
   }
@@ -12103,6 +12446,9 @@ export function disbandTrainsetToInventoryAction(state: GameState, trainsetId: s
   delete nextTrainsets[trainsetId];
 
   const locoCode = LOCO_CATALOG[ts.locoSpecId]?.code ?? ts.locoSpecId;
+  const secLocoCode = ts.secondaryLocoSpecId
+    ? (LOCO_CATALOG[ts.secondaryLocoSpecId]?.code ?? ts.secondaryLocoSpecId)
+    : null;
 
   return {
     ...state,
@@ -12112,7 +12458,7 @@ export function disbandTrainsetToInventoryAction(state: GameState, trainsetId: s
       state.newsLog,
       state.simTimeSec,
       `Rangkaian Dibongkar ke Depo: ${ts.name}`,
-      `1× ${locoCode} dan ${ts.carriageSpecIds.length} gerbong kini tersimpan di Inventory Depo.`,
+      `${secLocoCode ? `1× ${locoCode} + 1× ${secLocoCode}` : `1× ${locoCode}`} dan ${ts.carriageSpecIds.length} gerbong kini tersimpan di Inventory Depo.`,
       'info'
     ),
   };
@@ -13381,6 +13727,7 @@ export interface NetworkFinancialAnalysis {
     ticket: number;
     dining: number;
     pso: number;
+    freight: number;
     govSubsidy: number;
     fuel: number;
     tac: number;
@@ -13432,7 +13779,9 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
   );
 
   const todayGovSubsidy = Math.round(f.todayGovSubsidyRevenue ?? 0);
-  const todayIn = f.todayTicketRevenue + f.todayDiningRevenue + f.todayPsoRevenue + todayGovSubsidy;
+  const todayFreight = Math.round(f.todayFreightRevenue ?? 0);
+  const todayIn =
+    f.todayTicketRevenue + f.todayDiningRevenue + f.todayPsoRevenue + todayFreight + todayGovSubsidy;
   const todayInfra = Math.round(f.todayInfraUpkeepCost ?? 0);
   const todayCabin = Math.round(f.todayCabinOpexCost ?? 0);
   const todayLoanInt = Math.round(f.todayLoanInterestCost ?? 0);
@@ -13724,6 +14073,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
       ticket: Math.round(f.todayTicketRevenue),
       dining: Math.round(f.todayDiningRevenue),
       pso: Math.round(f.todayPsoRevenue),
+      freight: todayFreight,
       govSubsidy: todayGovSubsidy,
       fuel: Math.round(f.todayFuelSpend),
       tac: Math.round(f.todayTrackAccessCost),
@@ -14592,11 +14942,24 @@ export function unlockResearchNodeAction(state: GameState, nodeId: string): Game
     }
   }
 
+  let nextFreightTerminals = state.freightTerminals;
+  if (nodeId === 'rd_freight_ops') {
+    const curTerms = ensureFreightTerminals(state);
+    const starterStId = state.company.startingHub === 'west' ? 'CKR' : 'SBI';
+    if (!curTerms[starterStId] || curTerms[starterStId].level === 0) {
+      nextFreightTerminals = {
+        ...curTerms,
+        [starterStId]: createTerminalState(starterStId, 1),
+      };
+    }
+  }
+
   return {
     ...state,
     cash: state.cash - node.cashCost,
     stations: nextStations,
     segments: nextSegments,
+    ...(nextFreightTerminals ? { freightTerminals: nextFreightTerminals } : {}),
     research: {
       ...prevResearch,
       researchPoints: Math.max(0, Number((prevResearch.researchPoints - node.rpCost).toFixed(1))),
@@ -14609,7 +14972,9 @@ export function unlockResearchNodeAction(state: GameState, nodeId: string): Game
       `Riset R&D Selesai: ${node.title}`,
       node.unlocksJabodetabekRing
         ? `Program Elektrifikasi & Lingkar Jabodetabek resmi terbuka! Seluruh stasiun lingkar Jakarta kini aktif.`
-        : `${node.shortDesc}`,
+        : nodeId === 'rd_freight_ops'
+          ? `Lisensi KA Barang resmi aktif! Gerbong GD 50 & GB 42 terbuka + 1 Terminal Barang Lv 1 diaktifkan di ${state.company.startingHub === 'west' ? 'Cikarang (CKR)' : 'Surabaya Pasarturi (SBI)'}.`
+          : `${node.shortDesc}`,
       'good'
     ),
   };
@@ -15133,3 +15498,99 @@ export function signGovCoopContractAction(
     staff: syncStaffQuotaToNeeds(nextState),
   };
 }
+
+/** Builds or upgrades a Freight Terminal & Siding (Lv 1 -> Lv 3) at an unlocked station */
+export function buildOrUpgradeFreightTerminalAction(
+  state: GameState,
+  stationId: string
+): GameState {
+  const info = getFreightTerminalUpgradeInfo(state, stationId);
+  if (!info.canUpgrade || !info.nextLevel) return state;
+  const station = state.stations[stationId];
+  if (!station) return state;
+
+  const curMap = ensureFreightTerminals(state);
+  const nextTerminal = createTerminalState(stationId, info.nextLevel);
+  const lvlSpec = FREIGHT_TERMINAL_LEVELS[info.nextLevel];
+
+  const nextState: GameState = {
+    ...state,
+    cash: state.cash - info.costRp,
+    freightTerminals: {
+      ...curMap,
+      [stationId]: nextTerminal,
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `${info.currentLevel === 0 ? 'Terminal Barang Dibangun' : 'Upgrade Terminal Barang'}: ${station.name} (${lvlSpec.shortLabel})`,
+      `${lvlSpec.equipmentLabel} · ${lvlSpec.slots} slot bongkar-muat · panjang siding ${lvlSpec.sidingLengthM} m (${lvlSpec.handlingSpeedMult}× kecepatan).`,
+      'good'
+    ),
+  };
+  return {
+    ...nextState,
+    staff: syncStaffQuotaToNeeds(nextState),
+  };
+}
+
+/** Accepts an available B2B/BUMN Freight Contract, paying upfront mobilization grant */
+export function acceptFreightContractAction(
+  state: GameState,
+  contractId: string
+): GameState {
+  if (!isExpansionUnlocked(state, 'freight')) return state;
+  const contracts = ensureFreightContracts(state);
+  const target = contracts[contractId];
+  if (!target || target.status !== 'available') return state;
+
+  const currentDay = Math.floor(Math.max(0, state.simTimeSec) / 86400) + 1;
+  const signed = {
+    ...target,
+    status: 'active' as const,
+    signedAtDay: currentDay,
+    deadlineDay: currentDay + target.durationDays,
+  };
+
+  return {
+    ...state,
+    cash: state.cash + signed.upfrontGrantRp,
+    freightContracts: {
+      ...contracts,
+      [contractId]: signed,
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Kontrak Kargo Diteken: ${signed.title}`,
+      `${signed.partnerName} menyalurkan uang muka Rp ${(signed.upfrontGrantRp / 1_000_000_000).toFixed(2)} M. Target ${signed.targetTons.toLocaleString('id-ID')} ton (+${signed.rateBonusPct}% tarif) sebelum Hari ${signed.deadlineDay}.`,
+      'good'
+    ),
+  };
+}
+
+/** Updates freight tariff per ton-km on an existing freight route */
+export function updateRouteFreightTariffAction(
+  state: GameState,
+  routeId: string,
+  ratePerTonKm: number
+): GameState {
+  const route = state.routes[routeId];
+  if (!route || !isFreightRoute(route)) return state;
+  const comm = FREIGHT_COMMODITY_CATALOG[route.commodityId ?? 'container'];
+  const clamped = Math.max(
+    comm.minRatePerTonKm,
+    Math.min(comm.maxRatePerTonKm, Math.round(ratePerTonKm / 50) * 50)
+  );
+  return {
+    ...state,
+    routes: {
+      ...state.routes,
+      [routeId]: {
+        ...route,
+        freightTariffPerTonKm: clamped,
+      },
+    },
+  };
+}
+

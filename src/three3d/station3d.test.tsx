@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { getRecommendedFares } from '../sim/economy';
+import { createTerminalState } from '../sim/freight';
 import {
   assignTrainsetToRouteAction,
   buyFuelAction,
@@ -378,12 +379,13 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       ROLLING_STOCK_V2_MANIFEST.K3_STD.spriteMetadata.right.widthPx
     );
 
-    // Verify backward-compatible legacy 2D side-elevation PNG sprites still exist
+    // Verify backward-compatible legacy 2D side-elevation & top-down PNG sprites exist
     const spriteRoot = resolve(process.cwd(), 'public/assets/trains');
     const expectedSprites = [
       'loco-cc201-side.png',
       'loco-cc203-side.png',
       'loco-cc206-side.png',
+      'loco-cc205-side.png',
       'loco-bb304-side.png',
       'coach-k3-std-side.png',
       'coach-k3-prem-side.png',
@@ -395,10 +397,60 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       'coach-m1-dining-side.png',
       'coach-mp-hybrid-side.png',
       'coach-p-power-side.png',
+      'wagon-gd-side.png',
+      'wagon-gb-side.png',
+      'wagon-kkw-side.png',
+      'wagon-kkbw-side.png',
+      'loco-cc205-top.png',
+      'wagon-gd-top.png',
+      'wagon-gb-top.png',
+      'wagon-kkw-top.png',
+      'wagon-kkbw-top.png',
     ];
     for (const file of expectedSprites) {
       const sp = resolve(spriteRoot, file);
-      expect(existsSync(sp), `Missing 2D side sprite: ${file}`).toBe(true);
+      expect(existsSync(sp), `Missing 2D sprite: ${file}`).toBe(true);
     }
+  });
+
+  it('builds 3D double-traction freight consists and Lv 1/Lv 3 Freight Terminal yards with RMG Gantry', () => {
+    const { g } = makeTestGame();
+    const registry = new AssetRegistry3D();
+
+    // 1. Double-traction CC205 + 4 freight wagons consist
+    const freightConsist = buildTrainConsist3D(
+      {
+        locoSpecId: 'CC205',
+        secondaryLocoSpecId: 'CC205',
+        carriageSpecIds: ['GD_FLAT', 'GB_BOX', 'KKW_TANK', 'KKBW_OPEN'],
+        livery: 'modern',
+        trainLabel: 'KA Kargo Uji',
+      },
+      registry
+    );
+    expect(freightConsist.wheelSets.length).toBeGreaterThanOrEqual(6 + 6 + 4 * 4);
+    expect(freightConsist.totalLengthM).toBeGreaterThan(95);
+    freightConsist.updateWheels(4);
+    freightConsist.dispose();
+
+    // 2. Station 3D scene with Lv 3 Freight Terminal (RMG Gantry + freight siding track -1)
+    const bd = g.stations.BD;
+    const gWithFreightTerm = {
+      ...g,
+      freightTerminals: {
+        BD: createTerminalState('BD', 3),
+      },
+    };
+    const sceneLv3 = buildStationScene3D(gWithFreightTerm, bd, registry);
+    expect(sceneLv3.freightTrackX).not.toBeNull();
+    expect(sceneLv3.trackSlots.has(-1)).toBe(true);
+    expect(sceneLv3.trackSlots.get(-1)?.isFreightSiding).toBe(true);
+    let foundRmg = false;
+    sceneLv3.root.traverse((obj) => {
+      if (obj.name === 'freight-rmg-gantry') foundRmg = true;
+    });
+    expect(foundRmg).toBe(true);
+
+    registry.dispose();
   });
 });

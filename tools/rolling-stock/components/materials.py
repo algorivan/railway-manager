@@ -133,6 +133,12 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
     }
     if spec["kind"] == "loco":
         mats["pilot_red"] = make_solid_material("M_PilotRed", presets["pilot_red"], pal.get("pilot"))
+    if spec["kind"] == "wagon":
+        mats["container_blue"] = make_solid_material("M_ContainerBlue", presets["container_blue"], pal.get("primary"))
+        mats["container_orange"] = make_solid_material("M_ContainerOrange", presets["container_orange"], pal.get("secondary"))
+        mats["tanker_white"] = make_solid_material("M_TankerWhite", presets["tanker_white"], pal.get("body"))
+        mats["coal_bulk"] = make_solid_material("M_CoalBulk", presets["coal_bulk"])
+        mats["hazard_red"] = make_solid_material("M_HazardRed", presets["hazard_red"], pal.get("primary"))
     if pal.get("bronze"):
         mats["accent_metal"] = make_solid_material(
             "M_LuxuryBronze",
