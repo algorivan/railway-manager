@@ -24,6 +24,41 @@ def _add_hollow_door_frame(prefix, side, side_x, dy, cz, width_y, height_z, thic
 def add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_level=0):
     door_style = spec.get("doorStyle", "classic_manual")
     side_x = car_w / 2.0
+
+    # KRL Commuter 4-Pair Bi-Parting Double Sliding Doors per side!
+    if door_style in ("commuter_4door_classic", "commuter_4door_modern"):
+        is_cab = bool(spec.get("emuStyle", "").endswith("_cab"))
+        door_ys = (-5.75, -1.65, 2.45, 6.55) if is_cab else (-6.90, -2.30, 2.30, 6.90)
+        is_modern = door_style == "commuter_4door_modern"
+        door_w = 1.38
+        door_h = 1.88
+        cz = base_z + 1.05
+        for side in (-1.0, 1.0):
+            for idx, dy in enumerate(door_ys):
+                # Clean zero-micro-bevel 4-bar rubber perimeter keeps LOD0 GLB well under 512 KB budget
+                _add_hollow_door_frame(
+                    f"KrlDoorFrm_{int(side)}_{idx}", side, side_x, dy, cz, door_w, door_h, 0.036, mats["rubber"], static_objs, lod_level=1
+                )
+                # Center bi-parting vertical rubber seal between left/right door leaves
+                seam_m = bevel_box(f"KrlDoorSeam_{idx}", 0.044, 0.042, door_h - 0.04, mats["rubber"], 0.0)
+                link_obj(f"KrlSeam_{int(side)}_{idx}", seam_m, (side * (side_x + 0.005), dy, cz), static_list=static_objs)
+                # Twin door leaf windows (crisp flush glazing; rounded on modern LOD0 with 1 corner seg)
+                leaf_w = 0.44 if is_modern else 0.40
+                leaf_h = 0.86 if is_modern else 0.78
+                for leaf_sign in (-1.0, 1.0):
+                    ly = dy + leaf_sign * 0.32
+                    if is_modern and lod_level == 0:
+                        wf = rounded_rect_frame_mesh(
+                            f"KrlDWF_{idx}_{int(leaf_sign)}", 0.048, leaf_w + 0.06, leaf_h + 0.06, 0.05, mats["rubber"], segs_corner=1
+                        )
+                        wg = bevel_box(f"KrlDWG_{idx}_{int(leaf_sign)}", 0.060, leaf_w, leaf_h, mats["glass"], 0.0)
+                    else:
+                        wf = bevel_box(f"KrlDWF_{idx}_{int(leaf_sign)}", 0.048, leaf_w + 0.06, leaf_h + 0.06, mats["rubber"], 0.0)
+                        wg = bevel_box(f"KrlDWG_{idx}_{int(leaf_sign)}", 0.060, leaf_w, leaf_h, mats["glass"], 0.0)
+                    link_obj(f"KrlWF_{int(side)}_{idx}_{int(leaf_sign)}", wf, (side * (side_x - 0.002), ly, base_z + 1.44), static_list=static_objs)
+                    link_obj(f"KrlWG_{int(side)}_{idx}_{int(leaf_sign)}", wg, (side * (side_x + 0.005), ly, base_z + 1.44), static_list=static_objs)
+        return
+
     door_ys = (-body_half_l + 1.00, body_half_l - 1.00)
 
     # Hollow 4-bar rubber door perimeter frame + door window + grab handles + step wells

@@ -133,6 +133,21 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
     }
     if spec["kind"] == "loco":
         mats["pilot_red"] = make_solid_material("M_PilotRed", presets["pilot_red"], pal.get("pilot"))
+    if spec.get("emuStyle"):
+        mats["cab_accent"] = make_solid_material(
+            f"M_{spec['id']}_CabAccent",
+            {"metalness": 0.10, "roughness": 0.30, "coatWeight": 0.25},
+            pal.get("primary", "#C82333"),
+        )
+        mats["cab_mask"] = make_solid_material(
+            f"M_{spec['id']}_CabMask",
+            {"metalness": 0.14, "roughness": 0.26, "coatWeight": 0.20},
+            pal.get("cabMask", "#1A222C"),
+        )
+        mats["led_amber"] = make_solid_material(
+            "M_KrlLedAmber",
+            {"baseColor": "#F59E0B", "metalness": 0.0, "roughness": 0.25, "emissionColor": "#FB923C", "emissionStrength": 2.4},
+        )
     if pal.get("bronze"):
         mats["accent_metal"] = make_solid_material(
             "M_LuxuryBronze",

@@ -639,6 +639,7 @@ export default function Station3DCanvas({
             if (exhaustEmitAccum >= 0.24) {
               exhaustEmitAccum = 0;
               for (const vis of activeVisuals.values()) {
+                if (vis.handle.isElectric) continue;
                 const slotPuff = exhaustPool.find((p) => !p.active);
                 if (!slotPuff) break;
                 tmpWorldExhaust

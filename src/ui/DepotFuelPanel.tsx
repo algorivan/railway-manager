@@ -8,10 +8,13 @@ import {
   Search,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
+  ELECTRICITY_PRICE_PER_KWH,
   RESCUE_UNIT_PURCHASE_COST,
+  isElectricEmuTrain,
   ensureBalaiYasaMap,
   estimateRescueDispatch,
   evaluateTrainMaintenance,
@@ -41,6 +44,7 @@ import { useGameStore, type DepotHubTab } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { InfoGuideButton } from './GuidebookPanel';
 import { PanelSideGuide } from './PanelSideGuide';
+import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 import { SearchableSelect } from './SearchableSelect';
 import { StandaloneStockCatalog } from './StandaloneStockCatalog';
@@ -380,6 +384,53 @@ export function DepotFuelPanel() {
                     })}
                   </div>
                 </div>
+
+                {/* Suplai Listrik Traksi LAA 1500V DC (KRL Commuter Line) */}
+                {(() => {
+                  const krlCount = Object.values(game.trainsets).filter((t) => isElectricEmuTrain(t)).length;
+                  const electrifiedUnlocked = Object.values(game.segments).filter(
+                    (s) => s.unlocked && s.isElectrified
+                  ).length;
+                  const todayElecRp = Math.round(game.finance.todayElectricityCost ?? 0);
+                  const estTodayKwh = Math.round(todayElecRp / (ELECTRICITY_PRICE_PER_KWH * 7));
+                  return (
+                    <div
+                      className="game-card"
+                      style={{
+                        borderColor: 'rgba(2, 132, 199, 0.35)',
+                        background: 'rgba(2, 132, 199, 0.05)',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 800, color: '#0369a1' }}>
+                          <Zap size={14} /> SUPLAI LISTRIK LAA 1500V DC
+                        </span>
+                        <InfoGuideButton topic="krl" />
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, fontSize: 11 }}>
+                        <div className="ops-inset" style={{ padding: '6px 8px' }}>
+                          <div style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700 }}>Armada KRL</div>
+                          <strong className="mono">{krlCount} unit</strong>
+                        </div>
+                        <div className="ops-inset" style={{ padding: '6px 8px' }}>
+                          <div style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700 }}>Petak LAA</div>
+                          <strong className="mono">{electrifiedUnlocked} aktif</strong>
+                        </div>
+                        <div className="ops-inset" style={{ padding: '6px 8px' }}>
+                          <div style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700 }}>Energi Hari Ini</div>
+                          <strong className="mono">{estTodayKwh.toLocaleString('id-ID')} kWh</strong>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 10.5 }}>
+                        <span style={{ color: 'var(--muted)' }}>
+                          Overhaul PA KRL dipusatkan di <strong>BY Manggarai</strong>
+                        </span>
+                        <PriceTag amount={todayElecRp} suffix="hari ini" tone="cost" size="xs" />
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div
                   className={`game-card${

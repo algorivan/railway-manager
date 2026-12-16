@@ -39,6 +39,12 @@ const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
   M1_DINING: { label: 'M1', bg: '#e77a29' },
   MP_DINING_POWER: { label: 'MP1', bg: '#ef7924' },
   P_POWER: { label: 'PWR', bg: '#6f7b84' },
+  KRL_205_TC: { label: '205 TC', bg: '#c82333' },
+  KRL_205_M: { label: '205 M', bg: '#b91c1c' },
+  KRL_I9000_TC: { label: 'i9000 TC', bg: '#1d4ed8' },
+  KRL_I9000_M: { label: 'i9000 M', bg: '#2563eb' },
+  KRL_CLI_TC: { label: 'CLI TC', bg: '#d9381e' },
+  KRL_CLI_M: { label: 'CLI M', bg: '#ea580c' },
 };
 
 /**

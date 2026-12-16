@@ -203,6 +203,37 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
       },
     ],
   },
+  {
+    id: 'krl',
+    tabLabel: 'KRL & LAA 1500V',
+    title: 'Ekspansi KRL Commuter Line & Listrik Aliran Atas (LAA 1500V DC)',
+    items: [
+      {
+        heading: '1. Membuka Ekspansi & Elektrifikasi Koridor Jawa',
+        points: [
+          'Selesaikan riset Commuter Line & Elektrifikasi Jabodetabek di menu R&D Prasarana untuk membuka Lingkar Jabodetabek, armada KRL Seri 205 (Gen 1), dan pemasangan LAA 1500V DC.',
+          '66 petak awal (Jabodetabek & Yogyakarta–Solo) sudah pra-elektrifikasi; koridor Jawa lainnya dapat dipasang LAA 1500V DC lewat klik jalur di peta atau Tab Jaringan (diskon 15% dari riset Engineering LAA).',
+          'Petak yang sudah ber-LAA ditandai aksen garis biru-cyan di peta 2D dan dilengkapi portal serta kawat kontak LAA di Stasiun 3D.',
+        ],
+      },
+      {
+        heading: '2. Armada KRL EMU (Gen 1 → Gen 3) & Stamformasi SF4–SF12',
+        points: [
+          'Rakit armada KRL di menu Armada → + Rakit → mode KRL Commuter: pilih KRL 205 (Gen 1), KRL i9000 (Gen 2, hemat listrik 10%), atau KRL CLI (Gen 3 aerodinamis, hemat listrik 18% dengan rem regeneratif).',
+          'Gunakan preset stamformasi SF4, SF6, SF8, SF10, atau SF12 (kabin ganda depan-belakang otomatis, tanpa lokomotif diesel & tanpa Kereta Pembangkit P).',
+          'KRL bebas konsumsi solar (0 L), tidak pernah tertahan BBM habis, dan mengangkut penumpang duduk + berdiri (crush load aman hingga 110%).',
+        ],
+      },
+      {
+        heading: '3. Relasi Komuter, Headway Rapat & Subsidi PSO Kemenhub',
+        points: [
+          'Buat relasi di menu Rute → + Relasi → mode KRL Commuter pada koridor yang 100% ber-LAA. Relasi KRL memakai dwell singkat (1–2 menit), turnaround 6–10 menit, dan jadwal hingga 24× PP per hari.',
+          'Tarif KRL menggunakan 1 kelas tunggal (Rp 3.000–Rp 25.000). Jika tarif ≤ Rp 8.000 dan OTP ≥ 85%, Subsidi PSO Komuter Kemenhub aktif otomatis per penumpang.',
+          'Perawatan rutin P1–P12 berlangsung di Depo KRL, sedangkan Overhaul PA KRL dipusatkan di Balai Yasa Manggarai.',
+        ],
+      },
+    ],
+  },
 ];
 
 /** Compact Info button that opens the main Guidebook directly to the relevant topic */

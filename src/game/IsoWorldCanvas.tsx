@@ -3,6 +3,7 @@ import { Application, Container, Graphics, Sprite, Text, TextStyle } from 'pixi.
 import { sfx } from '../audio/sfx';
 import { spatialAudio } from '../audio/spatialAmbient';
 import {
+  computeNetworkSignalSnapshot,
   ensureBalaiYasaMap,
   evaluateSegmentUnlock,
   evaluateTrainMaintenance,
@@ -14,14 +15,21 @@ import {
   getDepotGeoPosition,
   getRescueUnitGeoPosition,
   getRouteStopStationIds,
+  getStationPlatformCount,
   getTempoMultiplier,
   stationHasMapDepot,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { GameState, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import {
+  drawDetailedSegmentTrack,
+  renderDynamicSignalingLayer,
+  renderVisibleEmplasemens,
+} from './emplasemenRenderer';
 import { WORLD_HEIGHT, WORLD_WIDTH, geoToIso } from './isoProjection';
-import { getSegmentPolyline, isSegmentReversed, samplePolylineAtDistance } from './trackSpline';
+import { sampleTrainUnitWithTrackSwitch } from './stationEmplasemen2D';
+import { getSegmentPolyline } from './trackSpline';
 import { resolveTrainLabelPositions, type TrainLabelInput } from './trainLabelLayout';
 import {
   COUPLER_GAP_WORLD_PX,
@@ -51,125 +59,22 @@ interface PooledTrainVisual {
   lastLocoSpecId: string;
 }
 
-/**
- * Samples a train's exact isometric world position & tangent along the full stitched curved route spline.
- * - Guarantees EVERY carriage strictly follows the curved multi-segment railway path (even across short segments).
- * - When stopped or starting near a terminus/station, slides the consist inward onto the actual curved rail
- *   so trailing carriages NEVER stick out off the track or overlap each other!
- */
-/** Right-hand running lateral offset for Double Track parallel lanes (world px; train width ~0.60 px -> 0.50 px passing gap!) */
-const DOUBLE_TRACK_LANE_OFFSET = 0.55;
-
-interface StitchedRouteSegment {
-  poly: ReturnType<typeof getSegmentPolyline>;
-  reversed: boolean;
-  isDoubleTrack: boolean;
-  startArc: number;
-  endArc: number;
-}
-
-function buildOrderedRouteArc(
-  game: GameState,
-  route: NonNullable<GameState['routes'][string]>,
-  direction: 1 | -1
-): { items: StitchedRouteSegment[]; totalLen: number } {
-  const items: StitchedRouteSegment[] = [];
-  let acc = 0;
-  const n = route.segmentIds.length;
-  for (let step = 0; step < n; step++) {
-    const segIdx = direction === 1 ? step : n - 1 - step;
-    const seg = game.segments[route.segmentIds[segIdx]];
-    if (!seg) continue;
-    const startStId = direction === 1 ? route.stationIds[segIdx] : route.stationIds[segIdx + 1];
-    const poly = getSegmentPolyline(game, seg);
-    const reversed = isSegmentReversed(seg, startStId);
-    items.push({
-      poly,
-      reversed,
-      isDoubleTrack: seg.isDoubleTrack,
-      startArc: acc,
-      endArc: acc + poly.totalLen,
-    });
-    acc += poly.totalLen;
-  }
-  return { items, totalLen: acc };
-}
-
-function sampleOrderedRouteArc(
-  arc: { items: StitchedRouteSegment[]; totalLen: number },
-  dist: number
-): { x: number; y: number; angle: number } {
-  const clamped = Math.max(0, Math.min(arc.totalLen, dist));
-  for (let i = 0; i < arc.items.length; i++) {
-    const it = arc.items[i];
-    if (clamped <= it.endArc || i === arc.items.length - 1) {
-      const pt = samplePolylineAtDistance(it.poly, clamped - it.startArc, it.reversed);
-      if (it.isDoubleTrack) {
-        // Indonesian Right-Hand Running (Jalur Kanan):
-        // Forward tangent is (cos a, sin a), so right-hand normal in screen coords (+y down) is (-sin a, cos a).
-        // Opposing trains automatically ride on separate parallel lanes and never overlap when passing!
-        return {
-          x: pt.x - Math.sin(pt.angle) * DOUBLE_TRACK_LANE_OFFSET,
-          y: pt.y + Math.cos(pt.angle) * DOUBLE_TRACK_LANE_OFFSET,
-          angle: pt.angle,
-        };
-      }
-      return pt;
-    }
-  }
-  return { x: 0, y: 0, angle: 0 };
-}
-
 function sampleTrainAlongSpline(
   game: GameState,
   train: Trainset,
   offsetBehindWorld = 0,
   overrideProgress?: number,
-  totalConsistWorldLen = 0
+  totalConsistWorldLen = 0,
+  depoSlotIndex = 0
 ): { x: number; y: number; angle: number; fitScale: number } {
-  const route = train.routeId ? game.routes[train.routeId] : null;
-  if (!route || route.segmentIds.length === 0) {
-    const st = game.stations[train.lastStationId] ?? Object.values(game.stations)[0];
-    const p = geoToIso(st.lat, st.lng);
-    return { x: p.x, y: p.y, angle: 0, fitScale: 1 };
-  }
-
-  const arc = buildOrderedRouteArc(game, route, train.direction);
-  if (arc.items.length === 0 || arc.totalLen <= 0.001) {
-    const st = game.stations[train.lastStationId] ?? Object.values(game.stations)[0];
-    const p = geoToIso(st.lat, st.lng);
-    return { x: p.x, y: p.y, angle: 0, fitScale: 1 };
-  }
-
-  const n = route.segmentIds.length;
-  const stepIdx =
-    train.direction === 1
-      ? Math.max(0, Math.min(n - 1, train.currentSegmentIndex))
-      : Math.max(0, Math.min(n - 1, n - 1 - train.currentSegmentIndex));
-  const activeItem = arc.items[Math.min(stepIdx, arc.items.length - 1)];
-  const prog = Math.max(0, Math.min(1, overrideProgress !== undefined ? overrideProgress : train.segmentProgress));
-  const rawHeadArc = activeItem.startArc + prog * (activeItem.endArc - activeItem.startArc);
-
-  // Ensure the entire consist fits strictly within 1 petak ruas and inside [0, arc.totalLen] along the actual curved rail!
-  let minPetakLen = arc.totalLen;
-  for (const it of arc.items) {
-    const segLen = it.endArc - it.startArc;
-    if (segLen > 0.1 && segLen < minPetakLen) minPetakLen = segLen;
-  }
-  const maxAllowedLen = Math.min(arc.totalLen * 0.94, Math.max(6.5, minPetakLen * 0.9));
-  const fitScale =
-    totalConsistWorldLen > 0 && totalConsistWorldLen > maxAllowedLen
-      ? maxAllowedLen / totalConsistWorldLen
-      : 1;
-  const effectiveConsistLen = totalConsistWorldLen * fitScale;
-
-  // When parked/boarding at origin or terminus (rawHeadArc < effectiveConsistLen),
-  // place the tail cleanly at 0 and extend locomotive + carriages strictly along the curved track!
-  const minHeadArc = Math.min(arc.totalLen, effectiveConsistLen);
-  const clampedHeadArc = Math.max(minHeadArc, Math.min(arc.totalLen, rawHeadArc));
-  const sampleDist = Math.max(0, Math.min(arc.totalLen, clampedHeadArc - offsetBehindWorld * fitScale));
-  const pt = sampleOrderedRouteArc(arc, sampleDist);
-  return { ...pt, fitScale };
+  return sampleTrainUnitWithTrackSwitch(
+    game,
+    train,
+    offsetBehindWorld,
+    overrideProgress,
+    totalConsistWorldLen,
+    depoSlotIndex
+  );
 }
 
 function distPointToSegment(
@@ -277,6 +182,9 @@ export function IsoWorldCanvas() {
       terrainHost.addChild(buildJavaTerrainLayer(currentTheme));
 
       const tracksLayer = new Graphics();
+      const emplasemenLayer = new Graphics();
+      const emplasemenLabelsLayer = new Container();
+      const signalDynamicLayer = new Graphics();
       const facilitiesLayer = new Graphics();
       const stationHighlightLayer = new Graphics();
       const stationsLayer = new Container();
@@ -293,6 +201,9 @@ export function IsoWorldCanvas() {
         terrainHost,
         tracksLayer,
         facilitiesLayer,
+        emplasemenLayer,
+        emplasemenLabelsLayer,
+        signalDynamicLayer,
         stationHighlightLayer,
         stationsLayer,
         smokeLayer,
@@ -313,7 +224,7 @@ export function IsoWorldCanvas() {
       });
 
       const MIN_ZOOM = 0.35;
-      const MAX_ZOOM = 18.0;
+      const MAX_ZOOM = 28.0;
 
       let prevCameraMode = useGameStore.getState().cameraMode;
       let prevZoomNonce = useGameStore.getState().zoomCommand?.nonce ?? 0;
@@ -816,6 +727,32 @@ export function IsoWorldCanvas() {
         fill: 0xd9381e,
         stroke: { color: 0xffffff, width: 3.5 },
       });
+      const emplasemenTrackStyleLight = new TextStyle({
+        fontFamily: 'JetBrains Mono, monospace',
+        fontSize: 10,
+        fontWeight: '800',
+        fill: 0x0f172a,
+        stroke: { color: 0xf8fafc, width: 2.5 },
+      });
+      const emplasemenTrackStyleDark = new TextStyle({
+        fontFamily: 'JetBrains Mono, monospace',
+        fontSize: 10,
+        fontWeight: '800',
+        fill: 0xf8fafc,
+        stroke: { color: 0x0f172a, width: 2.5 },
+      });
+      const emplasemenPeronStyleLight = new TextStyle({
+        fontFamily: 'Outfit, sans-serif',
+        fontSize: 9.5,
+        fontWeight: '800',
+        fill: 0x3f3a32,
+      });
+      const emplasemenPeronStyleDark = new TextStyle({
+        fontFamily: 'Outfit, sans-serif',
+        fontSize: 9.5,
+        fontWeight: '800',
+        fill: 0xe2e8f0,
+      });
 
       // ======================================================================
       // PERSISTENT OBJECT POOLS & DIRTY KEYS (ZERO ALLOCATIONS / LEAKS AT 60FPS!)
@@ -823,6 +760,7 @@ export function IsoWorldCanvas() {
       const stationGraphicsMap = new Map<string, Graphics>();
       const stationLabelMap = new Map<string, Text>();
       const facilityLabelMap = new Map<string, Text>();
+      const emplasemenLabelMap = new Map<string, Text>();
       const floaterPool = new Map<string, Text>();
       const stationIsoCache = new Map<string, { x: number; y: number }>();
       const getCachedStationIso = (st: { id: string; lat: number; lng: number }) => {
@@ -835,6 +773,7 @@ export function IsoWorldCanvas() {
       };
 
       let lastTrackDirtyKey = '';
+      let lastEmplasemenDirtyKey = '';
       let lastStationDirtyKey = '';
       let lastFacilityDirtyKey = '';
       let lastHighlightDirtyKey = '';
@@ -891,11 +830,17 @@ export function IsoWorldCanvas() {
         const tempoMult =
           getTempoMultiplier(curGame.company.tempoMode) * store.timeSpeedMultiplier;
         const getVisualProgress = (train: Trainset): number => {
+          if (train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number') {
+            return train.signalStopProgress;
+          }
           if (train.status !== 'running' || !train.routeId) return train.segmentProgress;
           const r = curGame.routes[train.routeId];
           const seg = r ? curGame.segments[r.segmentIds[train.currentSegmentIndex]] : null;
           if (!seg) return train.segmentProgress;
-          const approxSpeedKmh = Math.min(100, seg.maxSpeedKmh) * (seg.isDoubleTrack ? 1 : 0.86);
+          const approxSpeedKmh =
+            typeof train.currentSpeedKmh === 'number' && train.currentSpeedKmh > 0
+              ? train.currentSpeedKmh
+              : Math.min(100, seg.maxSpeedKmh) * (seg.isDoubleTrack ? 1 : 0.86);
           const extraKm = (approxSpeedKmh * (simAccumRealSec * tempoMult)) / 3600;
           return Math.min(1, train.segmentProgress + extraKm / Math.max(1, seg.distanceKm));
         };
@@ -936,6 +881,7 @@ export function IsoWorldCanvas() {
         // 2. Redraw Curved Tracks ONLY when zoom bucket, unlocked segments, or routes change!
         let unlockedSegHash = 0;
         let doubleTrackHash = 0;
+        let electrifiedHash = 0;
         let unlockedSegCount = 0;
         let idxBit = 1;
         for (const seg of Object.values(curGame.segments)) {
@@ -946,19 +892,21 @@ export function IsoWorldCanvas() {
           if (seg.isDoubleTrack) {
             doubleTrackHash = (doubleTrackHash * 31 + idxBit) | 0;
           }
+          if (seg.isElectrified) {
+            electrifiedHash = (electrifiedHash * 31 + idxBit) | 0;
+          }
           idxBit++;
         }
         const routeSig = Object.values(curGame.routes)
           .map((r) => `${r.id}:${r.active ? 1 : 0}`)
           .join(',');
         const selectedSegId = store.selectedSegmentId;
-        const trackDirtyKey = `${Math.round(railWorldScale * 18)}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${routeSig}_${selectedSegId ?? ''}`;
+        const sleeperZoomBucket = camera.scale >= 2.6 ? Math.round(camera.scale * 2) : 0;
+        const trackDirtyKey = `${Math.round(railWorldScale * 18)}_${sleeperZoomBucket}_${currentTheme}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${electrifiedHash}_${routeSig}_${selectedSegId ?? ''}`;
 
         if (trackDirtyKey !== lastTrackDirtyKey) {
           lastTrackDirtyKey = trackDirtyKey;
           tracksLayer.clear();
-          const doubleGaugeW = 4.4 * railWorldScale;
-          const singleGaugeW = 3.2 * railWorldScale;
           const lockedDashW = 2.0 * railWorldScale;
 
           // Resolve frontier locked corridors (connected to an unlocked station) so players spot clickable expansion lines!
@@ -1020,46 +968,23 @@ export function IsoWorldCanvas() {
               continue;
             }
 
-            tracksLayer.moveTo(pts[0].x, pts[0].y);
-            for (let i = 1; i < pts.length; i++) tracksLayer.lineTo(pts[i].x, pts[i].y);
-            tracksLayer.stroke({
-              color: 0x334155,
-              width: seg.isDoubleTrack ? Math.max(2.15, doubleGaugeW) : singleGaugeW,
-              cap: 'round',
-              join: 'round',
-            });
+            drawDetailedSegmentTrack(
+              tracksLayer,
+              curGame,
+              seg.id,
+              railWorldScale,
+              camera.scale,
+              currentTheme === 'dark'
+            );
 
-            if (seg.isDoubleTrack) {
-              // Draw TWO physical parallel rails (±DOUBLE_TRACK_LANE_OFFSET) matching opposing trains' exact lanes!
-              const railStrokeW = Math.max(0.36, 0.78 * railWorldScale);
-              for (const sign of [-1, 1] as const) {
-                const off = DOUBLE_TRACK_LANE_OFFSET * sign;
-                for (let i = 0; i < pts.length; i++) {
-                  const prev = pts[Math.max(0, i - 1)];
-                  const next = pts[Math.min(pts.length - 1, i + 1)];
-                  const dx = next.x - prev.x;
-                  const dy = next.y - prev.y;
-                  const len = Math.hypot(dx, dy) || 1;
-                  const nx = (-dy / len) * off;
-                  const ny = (dx / len) * off;
-                  if (i === 0) tracksLayer.moveTo(pts[i].x + nx, pts[i].y + ny);
-                  else tracksLayer.lineTo(pts[i].x + nx, pts[i].y + ny);
-                }
-                tracksLayer.stroke({
-                  color: 0xf8fafc,
-                  width: railStrokeW,
-                  alpha: 0.9,
-                  cap: 'round',
-                  join: 'round',
-                });
-              }
-            } else {
+            // Crisp electric-cyan LAA 1500V DC overhead catenary indicator along electrified segments!
+            if (seg.isElectrified) {
               tracksLayer.moveTo(pts[0].x, pts[0].y);
               for (let i = 1; i < pts.length; i++) tracksLayer.lineTo(pts[i].x, pts[i].y);
               tracksLayer.stroke({
-                color: 0xfde68a,
-                width: Math.max(0.55, 1.55 * railWorldScale),
-                alpha: 0.9,
+                color: currentTheme === 'dark' ? 0x38bdf8 : 0x0284c7,
+                width: Math.max(1.15, 1.55 * railWorldScale),
+                alpha: isStrategic ? 0.85 : 0.72,
                 cap: 'round',
                 join: 'round',
               });
@@ -1122,6 +1047,57 @@ export function IsoWorldCanvas() {
           }
         }
 
+        // 2b. Auto-Zoom PPKA Station Emplasemens (PERON, I..VI tracks, wesel, scissor crossovers & Depo stabling fans)
+        //     + 60fps Live Block Occupancy, 3-Aspect Signals (SK/SM/BA) & Animated Directional Route Arrows!
+        const halfViewW = (app.screen.width * 0.5) * invScale;
+        const halfViewH = (app.screen.height * 0.5) * invScale;
+        const viewBounds = {
+          minX: camera.x - halfViewW,
+          maxX: camera.x + halfViewW,
+          minY: camera.y - halfViewH,
+          maxY: camera.y + halfViewH,
+        };
+        let platCountHash = 0;
+        for (const st of Object.values(curGame.stations)) {
+          if (st.unlocked) {
+            platCountHash = (platCountHash * 31 + getStationPlatformCount(st)) | 0;
+          }
+        }
+        const empZoomBucket = camera.scale >= 2.2 ? Math.round(camera.scale * 4) : 0;
+        const empPanBucketX = camera.scale >= 2.2 ? Math.round(camera.x / Math.max(4, halfViewW * 0.25)) : 0;
+        const empPanBucketY = camera.scale >= 2.2 ? Math.round(camera.y / Math.max(4, halfViewH * 0.25)) : 0;
+        const emplasemenDirtyKey = `${empZoomBucket}_${empPanBucketX}_${empPanBucketY}_${currentTheme}_${unlockedSegCount}_${doubleTrackHash}_${platCountHash}`;
+        if (emplasemenDirtyKey !== lastEmplasemenDirtyKey) {
+          lastEmplasemenDirtyKey = emplasemenDirtyKey;
+          const isDark = currentTheme === 'dark';
+          renderVisibleEmplasemens(
+            emplasemenLayer,
+            emplasemenLabelsLayer,
+            emplasemenLabelMap,
+            isDark ? emplasemenTrackStyleDark : emplasemenTrackStyleLight,
+            isDark ? emplasemenPeronStyleDark : emplasemenPeronStyleLight,
+            curGame,
+            camera.scale,
+            isDark,
+            viewBounds
+          );
+        }
+
+        // Smoothly fade cartographic station dots as detailed zoom-in emplasemens take over (station hitbox stays active!)
+        stationsLayer.alpha =
+          camera.scale <= 2.4 ? 1 : Math.max(0, 1 - (camera.scale - 2.4) / 1.1);
+
+        // Live PPKA signaling snapshot (WeakMap-cached per GameState ref -> O(1) at 60fps!)
+        const signalSnapshot = computeNetworkSignalSnapshot(curGame);
+        renderDynamicSignalingLayer(
+          signalDynamicLayer,
+          curGame,
+          signalSnapshot,
+          camera.scale,
+          now,
+          viewBounds
+        );
+
         // 3. Draw/Update Pooled Stations as crisp cartographic class marker dots at ALL zoom levels!
         //    (Besar = vermilion double-ring, Menengah = cobalt diamond, Kecil = emerald dot, Heritage = amber)
         let unlockedStHash = 0;
@@ -1137,7 +1113,8 @@ export function IsoWorldCanvas() {
         const dotScaleBucket = Math.round(invScale * 24);
         const stationDirtyKey = `${unlockedStCount}_${unlockedStHash}_${isNight ? 1 : 0}_${dotScaleBucket}`;
         const showSmallLabels = camera.scale >= 1.6;
-        const labelStyleKey = `${currentTheme}_${isStrategic ? 1 : 0}_${showSmallLabels ? 1 : 0}_${unlockedStCount}_${unlockedStHash}`;
+        const hideCartoLabelsForEmplasemen = camera.scale >= 5.2;
+        const labelStyleKey = `${currentTheme}_${isStrategic ? 1 : 0}_${showSmallLabels ? 1 : 0}_${hideCartoLabelsForEmplasemen ? 1 : 0}_${unlockedStCount}_${unlockedStHash}`;
 
         if (stationDirtyKey !== lastStationDirtyKey) {
           lastStationDirtyKey = stationDirtyKey;
@@ -1390,9 +1367,10 @@ export function IsoWorldCanvas() {
 
             const isSelectedSt = store.selectedStationId === st.id;
             const showLabel =
-              isSelectedSt ||
-              st.stationClass === 'besar' ||
-              (!isStrategic && (st.stationClass === 'menengah' || showSmallLabels));
+              !(hideCartoLabelsForEmplasemen && st.unlocked) &&
+              (isSelectedSt ||
+                st.stationClass === 'besar' ||
+                (!isStrategic && (st.stationClass === 'menengah' || showSmallLabels)));
             label.visible = showLabel;
             if (showLabel) {
               const labelOffset =
@@ -1431,6 +1409,7 @@ export function IsoWorldCanvas() {
         const labelInputs: TrainLabelInput[] = [];
         const activeSelectedTrainId = store.selectedTrainId;
         const activeFollowTrainId = store.followTrainId;
+        const depoSlotCounterByStation = new Map<string, number>();
 
         for (const train of Object.values(curGame.trainsets)) {
           if (train.status === 'parked' || train.status === 'maintenance') {
@@ -1487,6 +1466,13 @@ export function IsoWorldCanvas() {
 
           const visualProg = getVisualProgress(train);
 
+          // Assign distinct Depo stabling siding index (D1..D4) when train is staged at Depo so trains never stack
+          let depoSlotIdx = 0;
+          if (train.status !== 'running' && train.stablingLocation === 'depot') {
+            depoSlotIdx = depoSlotCounterByStation.get(train.lastStationId) ?? 0;
+            depoSlotCounterByStation.set(train.lastStationId, depoSlotIdx + 1);
+          }
+
           // Fixed map-relative miniature sizing (<= 1 petak ruas, strictly independent of player zoom in / zoom out!)
           const FIXED_TRAIN_LEN_SCALE = 0.14;
           const FIXED_TRAIN_WIDTH_SCALE = 0.24;
@@ -1496,7 +1482,7 @@ export function IsoWorldCanvas() {
           const locoH = locoDims.h * FIXED_TRAIN_WIDTH_SCALE;
           const gapW = COUPLER_GAP_WORLD_PX * FIXED_TRAIN_LEN_SCALE;
 
-          // Pre-compute exact consist length & per-carriage center offsets so the full train hugs curved tracks without overlap or overhang!
+          // Pre-compute exact consist length & per-carriage center offsets so the full train snakes carriage-by-carriage across wesel blades!
           const carLayouts: Array<{ specId: string; w: number; h: number; centerOffset: number }> = [];
           let totalConsistWorldLen = locoW;
           for (let i = 0; i < totalCarriages; i++) {
@@ -1515,31 +1501,10 @@ export function IsoWorldCanvas() {
             train,
             locoW * 0.5,
             visualProg,
-            totalConsistWorldLen
+            totalConsistWorldLen,
+            depoSlotIdx
           );
           const fitScale = headSample.fitScale;
-
-          // Visual offset:
-          // - When stabled in Depo (>1h before departure), position the consist at the station's distinct Depo geo-site!
-          // - When staged at a Station Platform (Jalur 1..N), offset laterally by platform track so parallel tracks are distinct!
-          let posOffsetX = 0;
-          let posOffsetY = 0;
-          if (train.status !== 'running') {
-            if (train.stablingLocation === 'depot') {
-              const hostSt = curGame.stations[train.lastStationId];
-              if (hostSt) {
-                const depGeo = getDepotGeoPosition(hostSt);
-                const dp = geoToIso(depGeo.lat, depGeo.lng);
-                posOffsetX = dp.x - headSample.x;
-                posOffsetY = dp.y - headSample.y;
-              }
-            } else if (train.assignedPlatformTrack && train.assignedPlatformTrack > 1) {
-              const perpAngle = headSample.angle + Math.PI * 0.5;
-              const laneShift = (train.assignedPlatformTrack - 1) * 1.9 * FIXED_TRAIN_WIDTH_SCALE;
-              posOffsetX = Math.cos(perpAngle) * laneShift;
-              posOffsetY = Math.sin(perpAngle) * laneShift;
-            }
-          }
 
           for (let i = 0; i < totalCarriages; i++) {
             const layout = carLayouts[i];
@@ -1548,14 +1513,15 @@ export function IsoWorldCanvas() {
               train,
               layout.centerOffset,
               visualProg,
-              totalConsistWorldLen
+              totalConsistWorldLen,
+              depoSlotIdx
             );
             const cSprite = visual.carriages[i];
             cSprite.visible = true;
             cSprite.width = layout.w * fitScale;
             cSprite.height = layout.h * fitScale;
             cSprite.tint = getUnitTint(layout.specId, train.livery, isNight);
-            cSprite.position.set(cSample.x + posOffsetX, cSample.y + posOffsetY);
+            cSprite.position.set(cSample.x, cSample.y);
             cSprite.rotation = cSample.angle;
           }
 
@@ -1563,10 +1529,15 @@ export function IsoWorldCanvas() {
           visual.loco.width = locoW * fitScale;
           visual.loco.height = locoH * fitScale;
           visual.loco.tint = getUnitTint(train.locoSpecId, train.livery, isNight);
-          visual.loco.position.set(headSample.x + posOffsetX, headSample.y + posOffsetY);
+          visual.loco.position.set(headSample.x, headSample.y);
           visual.loco.rotation = headSample.angle;
 
-          if (spawnSmoke && smokeParticles.length < 36 && (train.status === 'running' || train.status === 'breakdown')) {
+          if (
+            spawnSmoke &&
+            locoSpec.tractionType !== 'electric_emu' &&
+            smokeParticles.length < 36 &&
+            (train.status === 'running' || train.status === 'breakdown')
+          ) {
             smokeParticles.push({
               x: headSample.x,
               y: headSample.y - 3.5 * FIXED_TRAIN_WIDTH_SCALE,
@@ -1604,18 +1575,29 @@ export function IsoWorldCanvas() {
                     : train.assignedPlatformTrack
                       ? ` • J${train.assignedPlatformTrack}`
                       : ''
+                  : train.approachingPlatformTrack
+                    ? ` → J${train.approachingPlatformTrack}`
+                    : '';
+              const qSuffix =
+                train.signalQueuePosition && train.signalQueuePosition >= 1
+                  ? ` #${train.signalQueuePosition}`
                   : '';
               const statusText =
                 train.status === 'breakdown'
-                  ? `${serviceLabel} • ⚠ MOGOK`
+                  ? `${serviceLabel} • ⚠ BLB`
                   : train.status === 'waiting_fuel'
                     ? `${serviceLabel} • ⛽ BBM HABIS`
                     : isOverdueMaint
                       ? `${serviceLabel} • ⚠ ${maintEval.summaryLabel}`
                       : train.status === 'waiting_signal'
                         ? train.signalHoldReason === 'overtake'
-                          ? `${serviceLabel}${locSuffix} • » SUSUL`
-                          : `${serviceLabel}${locSuffix} • ⊗ SILANG`
+                          ? `${serviceLabel}${locSuffix} • » SUSUL${qSuffix}`
+                          : train.signalHoldReason === 'platform_queue'
+                            ? `${serviceLabel} • 🚦 ANTRE PERON${qSuffix}`
+                            : train.signalHoldReason === 'block_occupied' ||
+                                train.signalHoldReason === 'headway'
+                              ? `${serviceLabel}${locSuffix} • 🚦 ANTRE BLOK${qSuffix}`
+                              : `${serviceLabel}${locSuffix} • ⊗ SILANG${qSuffix}`
                         : train.status === 'waiting_schedule' && train.scheduledDepartureMin !== undefined
                           ? `${serviceLabel}${locSuffix} • ⏱${formatMinutesHHMM(train.scheduledDepartureMin)}`
                           : `${serviceLabel}${locSuffix}`;
@@ -1640,8 +1622,8 @@ export function IsoWorldCanvas() {
                   : 2;
             labelInputs.push({
               id: train.id,
-              anchorX: headSample.x + posOffsetX,
-              anchorY: headSample.y + posOffsetY,
+              anchorX: headSample.x,
+              anchorY: headSample.y,
               width: visual.badge.width,
               height: visual.badge.height,
               priority,

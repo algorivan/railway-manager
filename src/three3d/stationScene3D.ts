@@ -503,31 +503,64 @@ function addDepotWorkshopShed(
 function addElectrifiedCatenary(
   root: THREE.Group,
   registry: AssetRegistry3D,
-  minTrackX: number,
-  maxTrackX: number
+  passengerXs: number[]
 ): void {
+  if (passengerXs.length === 0) return;
+  const minTrackX = Math.min(...passengerXs);
+  const maxTrackX = Math.max(...passengerXs);
   const mastMat = registry.getStdMaterial('st:catenary-mast', {
     color: '#64748b',
     roughness: 0.52,
-    metalness: 0.55,
+    metalness: 0.58,
+  });
+  const insulatorMat = registry.getStdMaterial('st:catenary-insulator', {
+    color: '#991b1b',
+    roughness: 0.35,
+    metalness: 0.15,
   });
   const wireMat = registry.getBasicMaterial('st:catenary-wire', { color: '#334155' });
+  const contactWireMat = registry.getBasicMaterial('st:catenary-contact', { color: '#1e293b' });
+
   const spanW = maxTrackX - minTrackX + 6;
   const midX = (minTrackX + maxTrackX) / 2;
+  const CONTACT_WIRE_Y = 4.82; // Exact match with Blender V2 KRL pantograph collector shoe (Z = 4.82 m)!
+  const MESSENGER_WIRE_Y = 5.65;
+  const CROSS_BEAM_Y = 6.35;
 
   for (let z = -180; z <= 180; z += 45) {
     for (const mx of [minTrackX - 2.8, maxTrackX + 2.8]) {
-      const mast = new THREE.Mesh(registry.getBox(0.32, 7.6, 0.32), mastMat);
-      mast.position.set(mx, 3.8, z);
+      const mast = new THREE.Mesh(registry.getBox(0.32, 7.0, 0.32), mastMat);
+      mast.position.set(mx, 3.5, z);
       root.add(mast);
     }
-    const crossBeam = new THREE.Mesh(registry.getBox(spanW, 0.26, 0.28), mastMat);
-    crossBeam.position.set(midX, 7.2, z);
+    const crossBeam = new THREE.Mesh(registry.getBox(spanW, 0.24, 0.26), mastMat);
+    crossBeam.position.set(midX, CROSS_BEAM_Y, z);
     root.add(crossBeam);
+
+    // Per-track insulator + cantilever dropper hanging down to messenger & contact wire!
+    for (const tx of passengerXs) {
+      const ins = new THREE.Mesh(registry.getCylinder(0.08, 0.08, 0.28, 6), insulatorMat);
+      ins.position.set(tx, CROSS_BEAM_Y - 0.32, z);
+      root.add(ins);
+      const dropper = new THREE.Mesh(
+        registry.getBox(0.035, MESSENGER_WIRE_Y - CONTACT_WIRE_Y, 0.035),
+        mastMat
+      );
+      dropper.position.set(tx, (MESSENGER_WIRE_Y + CONTACT_WIRE_Y) / 2, z);
+      root.add(dropper);
+    }
   }
-  const contactWire = new THREE.Mesh(registry.getBox(0.04, 0.04, 380), wireMat);
-  contactWire.position.set(midX, 6.2, 0);
-  root.add(contactWire);
+
+  // Per-track 1500V DC contact wire (Y = 4.82m) + messenger wire (Y = 5.65m) over EVERY passenger track!
+  for (const tx of passengerXs) {
+    const contactWire = new THREE.Mesh(registry.getBox(0.032, 0.032, 380), contactWireMat);
+    contactWire.position.set(tx, CONTACT_WIRE_Y, 0);
+    root.add(contactWire);
+
+    const messengerWire = new THREE.Mesh(registry.getBox(0.026, 0.026, 380), wireMat);
+    messengerWire.position.set(tx, MESSENGER_WIRE_Y, 0);
+    root.add(messengerWire);
+  }
 }
 
 function addSurroundingEnvironment(
@@ -764,7 +797,7 @@ export function buildStationScene3D(
     const passengerXs = Array.from(layout.trackSlots.values())
       .filter((s) => !s.isDepotSiding)
       .map((s) => s.x);
-    addElectrifiedCatenary(root, registry, Math.min(...passengerXs), Math.max(...passengerXs));
+    addElectrifiedCatenary(root, registry, passengerXs);
   }
 
   // 6. Vivid 3-aspect KAI color-light signals (Semboyan 5/6/7 + glow halos + dwarf shunt signal)

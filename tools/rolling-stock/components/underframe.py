@@ -60,6 +60,25 @@ def add_coach_underframe(spec, body_len, car_w, mats, static_objs, lod_level=0):
             (0.0, -3.2, RAIL_TOP_Z + 0.63),
             static_list=static_objs,
         )
+    elif spec.get("emuStyle"):
+        # KRL EMU Electric Traction Underframe: VVVF Inverter + Cooling Fins + HV Filter + Air Compressor!
+        is_motor = spec["emuStyle"].endswith("_motor")
+        link_obj(
+            "KRL_VVVFBox",
+            bevel_box("KrlVvvfM", 2.02, 4.4 if is_motor else 3.2, 0.52, mats["underframe"], 0.025),
+            (0.0, -0.6, RAIL_TOP_Z + 0.60),
+            static_list=static_objs,
+        )
+        link_obj(
+            "KRL_SIVComp",
+            bevel_box("KrlSivM", 1.88, 2.6, 0.46, mats["mech_steel"], 0.02),
+            (0.0, 3.2, RAIL_TOP_Z + 0.62),
+            static_list=static_objs,
+        )
+        if lod_level == 0:
+            tank_m = cyl_mesh("KrlAirTankM", 0.18, 1.75, mats["mech_steel"], 10, "Y")
+            for sx in (-0.72, 0.72):
+                link_obj(f"KrlAirRes_{int(sx * 100)}", tank_m, (sx, -3.9, RAIL_TOP_Z + 0.64), static_list=static_objs)
     else:
         # Standard passenger inverter rack + battery cabinet + twin cylindrical air brake reservoirs!
         link_obj(

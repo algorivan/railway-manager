@@ -49,6 +49,9 @@ export function preloadTrainSpriteTextures(): Promise<void> {
 }
 
 export function getLocomotiveTexture(locoSpecId: string): Texture {
+  if (locoSpecId.startsWith('KRL_') && loadedTextures.coachTop) {
+    return loadedTextures.coachTop;
+  }
   if (locoSpecId === 'CC206' && loadedTextures.cc206Top) {
     return loadedTextures.cc206Top;
   }
@@ -63,6 +66,9 @@ export function getCarriageTexture(): Texture {
 }
 
 export function getUnitTint(specId: string, livery: LiveryStyle, isNight: boolean): number {
+  if (specId.startsWith('KRL_CLI')) return isNight ? 0xfb923c : 0xffedd5;
+  if (specId.startsWith('KRL_I9000')) return isNight ? 0xf87171 : 0xfee2e2;
+  if (specId.startsWith('KRL_205')) return isNight ? 0xfca5a5 : 0xfef2f2;
   if (specId === 'P_POWER') return isNight ? 0x64748b : 0x94a3b8;
   if (specId === 'MP_DINING_POWER') return isNight ? 0xd97706 : 0xfed7aa;
   if (specId === 'K1_LUXURY') return isNight ? 0xb45309 : 0xd6c3a5;

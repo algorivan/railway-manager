@@ -22,13 +22,21 @@ import {
   Users,
   Wand2,
   X,
+  Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
+  KRL_PSO_MAX_FARE,
+  KRL_PSO_MIN_OTP,
   analyzeClassTariff,
+  computeCommuterPsoSubsidyPerPax,
   estimateCorridorClassDemandPerTrip,
   evaluateCorridorFareMarket,
   getMarketRecommendedFares,
+  getRecommendedCommuterFare,
+  getRecommendedCommuterFares,
+  isCommuterRoute,
+  isRouteFullyElectrified,
 } from '../sim/economy';
 import { getDailyDemandHistory } from '../sim/demandHistory';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
@@ -42,6 +50,7 @@ import {
   evaluateTrainMultiRouteAssignment,
   evaluateSegmentUnlock,
   formatTrainServiceLabel,
+  getCorridorElectrificationQuote,
   getDoubleTrackUpgradeCost,
   findPathViaStation,
   formatMinutesHHMM,
@@ -63,13 +72,15 @@ import {
   type StopPresetId,
 } from '../sim/engine';
 import { LOCO_CATALOG } from '../sim/javaData';
-import type { RouteSchedule, Trainset } from '../sim/types';
+import { isExpansionUnlocked } from '../sim/researchTree';
+import type { RouteSchedule, RouteServiceType, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { DailyDemandChart } from './DailyDemandChart';
 import { GapekaChart } from './GapekaChart';
 import { InfoGuideButton } from './GuidebookPanel';
 import { PanelSideGuide } from './PanelSideGuide';
+import { PriceTag } from './PriceTag';
 import { RoutePreviewMap } from './RoutePreviewMap';
 import { StationSearchSelect } from './StationSearchSelect';
 
@@ -85,6 +96,7 @@ export function RoutePanel() {
   const createRoute = useGameStore((s) => s.createRoute);
   const unlockSegment = useGameStore((s) => s.unlockSegment);
   const upgradeSegmentDoubleTrack = useGameStore((s) => s.upgradeSegmentDoubleTrack);
+  const electrifyCorridor = useGameStore((s) => s.electrifyCorridor);
   const resyncFleetToGapekaSchedule = useGameStore((s) => s.resyncFleetToGapekaSchedule);
   const addRouteToTrainsetRoster = useGameStore((s) => s.addRouteToTrainsetRoster);
 
@@ -104,6 +116,7 @@ export function RoutePanel() {
   );
   const [expandedTrainsetsRouteId, setExpandedTrainsetsRouteId] = useState<string | null>(null);
   const [showDetailTrainsets, setShowDetailTrainsets] = useState(false);
+  const [newRouteServiceType, setNewRouteServiceType] = useState<RouteServiceType>('intercity');
   // Step-by-step Red Box spotlight walkthrough inside Route & Timetable tabs during tutorial
   const [newRouteRedStep, setNewRouteRedStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [schedRedStep, setSchedRedStep] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
@@ -222,16 +235,21 @@ export function RoutePanel() {
 
   const handleCreateRoute = () => {
     if (!candidatePath) return;
+    const isCommuter = newRouteServiceType === 'commuter';
+    if (isCommuter && !isRouteFullyElectrified(game, candidatePath.segmentIds)) return;
     const idleTrainId = routeDraftIdleTrainId ?? undefined;
     const createdId = createRoute({
       name: routeName,
       fromId: effectiveFrom,
       toId: effectiveTo,
       viaId: effectiveVia,
-      fares: getMarketRecommendedFares(game, candidatePath.stationIds, {
-        segmentIds: candidatePath.segmentIds,
-        distanceKm: candidatePath.distanceKm,
-      }),
+      serviceType: newRouteServiceType,
+      fares: isCommuter
+        ? getRecommendedCommuterFares(candidatePath.distanceKm)
+        : getMarketRecommendedFares(game, candidatePath.stationIds, {
+            segmentIds: candidatePath.segmentIds,
+            distanceKm: candidatePath.distanceKm,
+          }),
       idleTrainId,
     });
     if (!createdId) return;
@@ -1000,22 +1018,87 @@ export function RoutePanel() {
                               )}
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                                 <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                  <Tag size={11} /> TARIF UTAMA ({originCode} ↔ {destCode})
+                                  {isCommuterRoute(r) ? <Zap size={11} color="#0284c7" /> : <Tag size={11} />}
+                                  {isCommuterRoute(r)
+                                    ? `TARIF KOMUTER KRL (${originCode} ↔ ${destCode})`
+                                    : `TARIF UTAMA (${originCode} ↔ ${destCode})`}
                                 </span>
                                 <button
                                   type="button"
                                   className={`game-btn${marketNeedsSync ? ' primary' : ''}`}
                                   style={{ padding: '3px 8px', fontSize: 10 }}
-                                  title="Sesuaikan tarif utama & lokal dengan demand dan persaingan pasar saat ini"
+                                  title="Sesuaikan tarif dengan acuan pasar"
                                   onClick={() => {
                                     sfx.click();
-                                    applyMarketFaresToRoute(r.id);
+                                    if (isCommuterRoute(r)) {
+                                      updateRouteFares(r.id, getRecommendedCommuterFares(r.totalDistanceKm));
+                                    } else {
+                                      applyMarketFaresToRoute(r.id);
+                                    }
                                   }}
                                 >
-                                  <Wand2 size={11} /> Tarif Pasar
+                                  <Wand2 size={11} /> {isCommuterRoute(r) ? 'Tarif Ideal KRL' : 'Tarif Pasar'}
                                 </button>
                               </div>
 
+                              {isCommuterRoute(r) ? (() => {
+                                const krlFare = Math.max(3_000, Math.min(25_000, r.fares.economy));
+                                const krlBenchmark = getRecommendedCommuterFare(r.totalDistanceKm);
+                                const psoPerPax = computeCommuterPsoSubsidyPerPax(krlFare, game.otpPercent);
+                                const psoActive = psoPerPax > 0;
+                                return (
+                                  <div
+                                    style={{
+                                      padding: '10px 12px',
+                                      background: 'var(--surface)',
+                                      border: '1px solid rgba(2, 132, 199, 0.35)',
+                                      borderRadius: 10,
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                      <strong style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                        <Zap size={12} color="#0284c7" /> Tarif Tunggal KRL Commuter
+                                      </strong>
+                                      <PriceTag amount={krlFare} tone="price" size="xs" />
+                                    </div>
+                                    <input
+                                      type="range"
+                                      className="game-slider"
+                                      min={3_000}
+                                      max={25_000}
+                                      step={500}
+                                      value={krlFare}
+                                      onChange={(e) => {
+                                        sfx.sliderTick();
+                                        const val = Number(e.target.value);
+                                        updateRouteFares(r.id, { economy: val, executive: val, luxury: val });
+                                      }}
+                                    />
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 10 }}>
+                                      <span className="mono" style={{ color: 'var(--muted)' }}>
+                                        Acuan pasar: <strong>{formatRupiahExact(krlBenchmark)}</strong>
+                                      </span>
+                                      <span
+                                        className="badge-tag mono"
+                                        style={{
+                                          background: psoActive ? 'var(--emerald-soft)' : 'var(--paper)',
+                                          color: psoActive ? 'var(--emerald)' : 'var(--muted)',
+                                          border: `1px solid ${psoActive ? 'var(--emerald)' : 'var(--rule-soft)'}`,
+                                          fontSize: 9.5,
+                                          padding: '2px 7px',
+                                        }}
+                                      >
+                                        {psoActive
+                                          ? `PSO Kemenhub Aktif (+${formatRupiahExact(psoPerPax)} per pax)`
+                                          : `PSO Nonaktif (syarat ≤ ${formatRupiahExact(KRL_PSO_MAX_FARE)} · OTP ≥ ${KRL_PSO_MIN_OTP}%)`}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })() : (
                               <div className="card-grid">
                                 {(
                                   [
@@ -1096,6 +1179,7 @@ export function RoutePanel() {
                                   );
                                 })}
                               </div>
+                              )}
                             </div>
 
                             {/* Local Station-to-Station Segment Tariff Sub-Dropdown */}
@@ -1639,30 +1723,61 @@ export function RoutePanel() {
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                 {/* Quick GAPEKA Presets */}
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
-                                  <button
-                                    type="button"
-                                    className="game-btn"
-                                    style={{ padding: '5px 6px', fontSize: 10 }}
-                                    onClick={() => applyPreset('peak_commuter')}
-                                  >
-                                    Komuter Puncak
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="game-btn"
-                                    style={{ padding: '5px 6px', fontSize: 10 }}
-                                    onClick={() => applyPreset('balanced')}
-                                  >
-                                    Seimbang
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="game-btn"
-                                    style={{ padding: '5px 6px', fontSize: 10 }}
-                                    onClick={() => applyPreset('night_express')}
-                                  >
-                                    Ekspres Malam
-                                  </button>
+                                  {isCommuterRoute(activeSchedRoute) ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="game-btn primary"
+                                        style={{ padding: '5px 6px', fontSize: 10 }}
+                                        onClick={() => applyPreset('commuter_dense')}
+                                      >
+                                        Komuter 12× PP
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="game-btn"
+                                        style={{ padding: '5px 6px', fontSize: 10, borderColor: '#0284c7', color: '#0369a1' }}
+                                        onClick={() => applyPreset('commuter_rush')}
+                                      >
+                                        Rush Hour 18× PP
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="game-btn"
+                                        style={{ padding: '5px 6px', fontSize: 10 }}
+                                        onClick={() => applyPreset('balanced')}
+                                      >
+                                        Seimbang
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="game-btn"
+                                        style={{ padding: '5px 6px', fontSize: 10 }}
+                                        onClick={() => applyPreset('peak_commuter')}
+                                      >
+                                        Komuter Puncak
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="game-btn"
+                                        style={{ padding: '5px 6px', fontSize: 10 }}
+                                        onClick={() => applyPreset('balanced')}
+                                      >
+                                        Seimbang
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="game-btn"
+                                        style={{ padding: '5px 6px', fontSize: 10 }}
+                                        onClick={() => applyPreset('night_express')}
+                                      >
+                                        Ekspres Malam
+                                      </button>
+                                    </>
+                                  )}
                                 </div>
 
                                 {/* Controls: Outbound Departure, Return Departure (supports crossing 24:00 -> H+1!), Frequency, Headway */}
@@ -1776,16 +1891,20 @@ export function RoutePanel() {
                                       type="range"
                                       className="game-slider"
                                       min={1}
-                                      max={6}
+                                      max={isCommuterRoute(activeSchedRoute) ? 24 : 6}
                                       step={1}
                                       value={currentSched.tripsPerDay}
                                       onChange={(e) => {
                                         sfx.sliderTick();
                                         const freq = Number(e.target.value);
-                                        const bounds = getHeadwayBoundsForTrips(freq);
-                                        const curTurn = Math.max(25, analysis.turnaroundMin);
-                                        const minCycle = oneWayMin * 2 + curTurn + 20;
-                                        const roundedCycle = Math.ceil(minCycle / 15) * 15;
+                                        const isComm = isCommuterRoute(activeSchedRoute);
+                                        const bounds = getHeadwayBoundsForTrips(freq, activeSchedRoute.serviceType);
+                                        const curTurn = Math.max(isComm ? 6 : 25, analysis.turnaroundMin);
+                                        const minCycle = isComm
+                                          ? Math.max(15, Math.floor(1080 / Math.max(1, freq) / 5) * 5)
+                                          : oneWayMin * 2 + curTurn + 20;
+                                        const stepRound = isComm ? 5 : 15;
+                                        const roundedCycle = Math.ceil(minCycle / stepRound) * stepRound;
                                         setDraftSched({
                                           ...currentSched,
                                           customTripBlocks: undefined,
@@ -1803,7 +1922,8 @@ export function RoutePanel() {
                                   </div>
 
                                   {(() => {
-                                    const hwBounds = getHeadwayBoundsForTrips(currentSched.tripsPerDay);
+                                    const isComm = isCommuterRoute(activeSchedRoute);
+                                    const hwBounds = getHeadwayBoundsForTrips(currentSched.tripsPerDay, activeSchedRoute.serviceType);
                                     const clampedHw = Math.max(
                                       hwBounds.min,
                                       Math.min(hwBounds.max, currentSched.headwayMin)
@@ -1850,7 +1970,7 @@ export function RoutePanel() {
                                       className="game-slider"
                                       min={hwBounds.min}
                                       max={hwBounds.max}
-                                      step={15}
+                                      step={isComm ? 5 : 15}
                                       disabled={currentSched.tripsPerDay <= 1}
                                       value={clampedHw}
                                       onChange={(e) => {
@@ -2252,6 +2372,44 @@ export function RoutePanel() {
                   <span className="ops-chip mono">{unlockedStations.length} stasiun aktif</span>
                 </div>
                 <div className="route-builder-scroll">
+                  {/* Service Type Selector: KA Antarkota vs KRL Commuter */}
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`game-btn ${newRouteServiceType === 'intercity' ? 'primary' : ''}`}
+                      style={{ flex: 1, justifyContent: 'center', fontSize: 10.5, fontWeight: 800, padding: '5px 8px' }}
+                      onClick={() => {
+                        sfx.click();
+                        setNewRouteServiceType('intercity');
+                      }}
+                    >
+                      <TrainFront size={12} /> KA Antarkota
+                    </button>
+                    <button
+                      type="button"
+                      className={`game-btn ${newRouteServiceType === 'commuter' ? 'primary' : ''}`}
+                      style={{
+                        flex: 1,
+                        justifyContent: 'center',
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        padding: '5px 8px',
+                        borderColor: newRouteServiceType === 'commuter' ? '#0284c7' : undefined,
+                        background: newRouteServiceType === 'commuter' ? '#0284c7' : undefined,
+                      }}
+                      onClick={() => {
+                        sfx.click();
+                        setNewRouteServiceType('commuter');
+                      }}
+                    >
+                      <Zap size={12} /> KRL Commuter
+                      {!isExpansionUnlocked(game, 'commuter_electrification') && (
+                        <span className="badge-tag mono" style={{ background: '#ede9fe', color: '#6d28d9', fontSize: 8.5, padding: '0 4px' }}>
+                          R&amp;D
+                        </span>
+                      )}
+                    </button>
+                  </div>
                   {routeDraftAssignTrainId && game.trainsets[routeDraftAssignTrainId] && (
                     <span className="ops-meta">{game.trainsets[routeDraftAssignTrainId].name} / Tugaskan setelah simpan GAPEKA</span>
                   )}
@@ -2332,6 +2490,50 @@ export function RoutePanel() {
                         <div><dt>Jalur ganda</dt><dd className="mono">{candidateEfficiency.doubleTrackPct}%</dd></div>
                       </dl>
 
+                      {newRouteServiceType === 'commuter' && (() => {
+                        const laaReady = isRouteFullyElectrified(game, candidatePath.segmentIds);
+                        const elecQuote = getCorridorElectrificationQuote(game, candidatePath.segmentIds);
+                        return (
+                          <div
+                            style={{
+                              marginTop: 6,
+                              padding: '7px 9px',
+                              borderRadius: 8,
+                              border: `1px solid ${laaReady ? 'rgba(2, 132, 199, 0.35)' : 'rgba(217, 119, 6, 0.45)'}`,
+                              background: laaReady ? 'rgba(2, 132, 199, 0.08)' : 'rgba(217, 119, 6, 0.08)',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 8,
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: laaReady ? '#0369a1' : '#b45309' }}>
+                              <Zap size={12} />
+                              {laaReady
+                                ? `LAA 1500V Siap · Tarif Ideal ${formatRupiahExact(getRecommendedCommuterFare(candidatePath.distanceKm))}`
+                                : `${elecQuote.count} Petak Belum Ber-LAA 1500V DC`}
+                            </span>
+                            {!laaReady && (
+                              <button
+                                type="button"
+                                className="game-btn primary"
+                                style={{ padding: '4px 8px', fontSize: 10 }}
+                                disabled={!elecQuote.canElectrify}
+                                title={elecQuote.reason}
+                                onClick={() => {
+                                  sfx.click();
+                                  electrifyCorridor(elecQuote.segmentIds);
+                                }}
+                              >
+                                <Zap size={11} /> Pasang LAA
+                                <PriceTag amount={elecQuote.totalCost} tone="price" size="xs" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {/* Live Idle-Train PP Rest Window Check when creating a route from an idle trainset! */}
                       {routeDraftIdleTrainId &&
                         (() => {
@@ -2400,10 +2602,18 @@ export function RoutePanel() {
                   className={`game-btn primary ${
                     game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : ''
                   }`}
-                  disabled={!candidatePath}
+                  disabled={
+                    !candidatePath ||
+                    (newRouteServiceType === 'commuter' && !isRouteFullyElectrified(game, candidatePath.segmentIds))
+                  }
                   onClick={handleCreateRoute}
                 >
-                  <Plus size={14} /> Resmikan Relasi Baru
+                  {newRouteServiceType === 'commuter' ? <Zap size={14} /> : <Plus size={14} />}
+                  {newRouteServiceType === 'commuter'
+                    ? candidatePath && !isRouteFullyElectrified(game, candidatePath.segmentIds)
+                      ? 'Pasang LAA Koridor Dulu'
+                      : 'Resmikan Relasi KRL'
+                    : 'Resmikan Relasi Baru'}
                 </button>
               </section>
               <section className="game-card route-builder-demand">
@@ -2782,19 +2992,57 @@ export function RoutePanel() {
                                           ? `Kas Kurang (${formatRupiahCompact(corridor.totalUnlockCost)})`
                                           : `${corridor.isInactive ? 'Reaktivasi' : 'Buka Koridor'} (${formatRupiahCompact(corridor.totalUnlockCost)})`}
                                   </button>
-                                ) : firstSingleSeg ? (
-                                  <button
-                                    type="button"
-                                    className="game-btn success"
-                                    disabled={game.cash < getDoubleTrackUpgradeCost(game, firstSingleSeg)}
-                                    onClick={() => upgradeSegmentDoubleTrack(firstSingleSeg.id)}
-                                  >
-                                    <TrendingUp size={13} /> Jalur Ganda {firstSingleSeg.fromId}–{firstSingleSeg.toId} (
-                                    {formatRupiahCompact(getDoubleTrackUpgradeCost(game, firstSingleSeg))})
-                                  </button>
                                 ) : (
-                                  <div style={{ fontSize: 10.5, color: 'var(--emerald)', fontWeight: 800 }}>
-                                    ✓ Jalur Ganda Aktif
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                                    {firstSingleSeg ? (
+                                      <button
+                                        type="button"
+                                        className="game-btn success"
+                                        disabled={game.cash < getDoubleTrackUpgradeCost(game, firstSingleSeg)}
+                                        onClick={() => upgradeSegmentDoubleTrack(firstSingleSeg.id)}
+                                      >
+                                        <TrendingUp size={13} /> Jalur Ganda {firstSingleSeg.fromId}–{firstSingleSeg.toId} (
+                                        {formatRupiahCompact(getDoubleTrackUpgradeCost(game, firstSingleSeg))})
+                                      </button>
+                                    ) : (
+                                      <span style={{ fontSize: 10.5, color: 'var(--emerald)', fontWeight: 800 }}>
+                                        ✓ Jalur Ganda Aktif
+                                      </span>
+                                    )}
+                                    {(() => {
+                                      const laaAll = isRouteFullyElectrified(game, corridor.segmentIds);
+                                      if (laaAll) {
+                                        return (
+                                          <span
+                                            className="badge-tag mono"
+                                            style={{
+                                              background: 'rgba(2, 132, 199, 0.14)',
+                                              color: '#0369a1',
+                                              fontSize: 9.5,
+                                              padding: '2px 7px',
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              gap: 3,
+                                            }}
+                                          >
+                                            <Zap size={10} /> LAA 1500V Aktif
+                                          </span>
+                                        );
+                                      }
+                                      const elecQ = getCorridorElectrificationQuote(game, corridor.segmentIds);
+                                      return (
+                                        <button
+                                          type="button"
+                                          className="game-btn primary"
+                                          style={{ fontSize: 10, padding: '4px 8px' }}
+                                          disabled={!elecQ.canElectrify}
+                                          title={elecQ.reason}
+                                          onClick={() => electrifyCorridor(elecQ.segmentIds)}
+                                        >
+                                          <Zap size={11} /> Pasang LAA ({elecQ.count} petak · {formatRupiahCompact(elecQ.totalCost)})
+                                        </button>
+                                      );
+                                    })()}
                                   </div>
                                 )}
                               </div>

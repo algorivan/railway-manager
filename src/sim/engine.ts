@@ -33,6 +33,20 @@ import {
   evaluateDynamicScenarioTrigger,
   type ScenarioEvalContext,
 } from './scenarioEvents';
+export {
+  ELECTRICITY_PRICE_PER_KWH,
+  KRL_PSO_MAX_FARE,
+  KRL_PSO_MIN_OTP,
+  computeCommuterPsoSubsidyPerPax,
+  computeEmuSegmentElectricityCost,
+  getRecommendedCommuterFare,
+  getRecommendedCommuterFares,
+  isCommuterRoute,
+  isElectricEmuCarriage,
+  isElectricEmuLoco,
+  isElectricEmuTrain,
+  isRouteFullyElectrified,
+} from './economy';
 import {
   FINANCIAL_CYCLE_DAYS,
   calculateFrequencyMultiplier,
@@ -40,6 +54,7 @@ import {
   calculateTrackAccessCharge,
   computeConsistMetrics,
   computeDailyInfrastructureUpkeep,
+  computeEmuSegmentElectricityCost,
   createDefaultLocalFares,
   estimateSegmentBoarding,
   evaluateContractConsistOrder,
@@ -47,10 +62,15 @@ import {
   getConsistEconomicsProfile,
   getDailyStaffPayroll,
   getMarketRecommendedFares,
+  getRecommendedCommuterFares,
   getReputationDemandMultiplier,
   getRequiredStaff,
   getStationDailyDemandByClass,
   getTimeOfDayMultiplier,
+  isCommuterRoute,
+  isElectricEmuLoco,
+  isElectricEmuTrain,
+  isRouteFullyElectrified,
 } from './economy';
 import {
   EMERGENCY_FUEL_OVERDRAFT_FLOOR_RP,
@@ -85,11 +105,38 @@ import {
   summarizeManifestCounts,
 } from './opsSystems';
 import {
+  buildLiveBlockOccupancy,
+  computeSignalQueuePositions,
+  getBlockDirectionKey,
+  getBlockKey,
+  getProgressBlockIndex,
+  getReservedApproachingPlatformsByStation,
+  getSegmentBlockCount,
+  isDoubleTrackStation,
+  isPlatformTrackDiverging,
+  wouldCauseSingleTrackDeadlock,
+} from './blockSignaling';
+export {
+  computeNetworkSignalSnapshot,
+  getBlockDirectionKey,
+  getBlockKey,
+  getBlockProgressBounds,
+  getProgressBlockIndex,
+  getSegmentBlockCount,
+  isDoubleTrackStation,
+  isPlatformTrackDiverging,
+  type ActiveRouteLock,
+  type BlockDirectionKey,
+  type BlockOccupant,
+  type NetworkSignalSnapshot,
+} from './blockSignaling';
+import {
   DEPOT_TO_STATION_LEAD_SEC,
   createInitialBalaiYasaMap,
   ensureBalaiYasaMap,
   findAvailablePlatformTrack,
   getBalaiYasaAtStation,
+  getPreferredPlatformOrder,
   getStationMaxPlatformCount,
   getStationPlatformCount,
   getStationPlatformOccupancy,
@@ -2025,7 +2072,13 @@ export function getSegmentAverageEffectiveSpeedKmh(state: GameState, segmentId: 
  * - Stasiun Menengah: 6 menit
  * - Stasiun Kecil (lokal): 5 menit
  */
-export function getBaseStationDwellMin(stationClass?: Station['stationClass']): number {
+export function getBaseStationDwellMin(
+  stationClass?: Station['stationClass'],
+  serviceType?: Route['serviceType']
+): number {
+  if (serviceType === 'commuter') {
+    return stationClass === 'besar' ? 2 : 1;
+  }
   if (stationClass === 'besar') return 8;
   if (stationClass === 'menengah') return 6;
   return 5;
@@ -2058,7 +2111,7 @@ export function estimateRouteOneWayMinutesWithSpeedLimits(
   let stopOverheadMin = 0;
   for (const sid of intermediateStops) {
     const cls = state.stations[sid]?.stationClass;
-    stopOverheadMin += getBaseStationDwellMin(cls);
+    stopOverheadMin += getBaseStationDwellMin(cls, route.serviceType);
   }
 
   let flatNominalRunMin = 0;
@@ -2142,15 +2195,34 @@ export function estimateRouteOneWayMinutes(
   let stopOverheadMin = 0;
   for (const sid of intermediateStops) {
     const cls = stations?.[sid]?.stationClass;
-    stopOverheadMin += getBaseStationDwellMin(cls);
+    stopOverheadMin += getBaseStationDwellMin(cls, route.serviceType);
   }
-  const result = Math.max(30, Math.round(runMin + stopOverheadMin));
+  const minFloor = route.serviceType === 'commuter' ? 12 : 30;
+  const result = Math.max(minFloor, Math.round(runMin + stopOverheadMin));
   if (canCache) routeOneWayMinCache.set(route, result);
   return result;
 }
 
-export function createDefaultSchedule(distanceKm: number, oneWayMinOverride?: number): RouteSchedule {
+export function createDefaultSchedule(
+  distanceKm: number,
+  oneWayMinOverride?: number,
+  serviceType?: Route['serviceType']
+): RouteSchedule {
   const oneWayMin = oneWayMinOverride ?? estimateOneWayMinutes(distanceKm);
+  if (serviceType === 'commuter') {
+    const firstDepartureMin = 300; // 05:00 WIB first KRL commuter train
+    const turnaround = 8;
+    const returnDepartureMin = Math.round((firstDepartureMin + oneWayMin + turnaround) / 5) * 5;
+    const tripsPerDay = 12;
+    const headwayMin = 60;
+    return {
+      firstDepartureMin,
+      returnDepartureMin,
+      tripsPerDay,
+      headwayMin,
+      configured: false,
+    };
+  }
   const firstDepartureMin = 360; // 06:00
   const returnDepartureMin = Math.round((firstDepartureMin + oneWayMin + 30) / 15) * 15;
   const cycleMin = oneWayMin * 2 + 60;
@@ -2175,7 +2247,7 @@ export interface TimetableTripBlock {
   hasConflict: boolean;
 }
 
-export type GapekaPresetId = 'peak_commuter' | 'balanced' | 'night_express';
+export type GapekaPresetId = 'peak_commuter' | 'balanced' | 'night_express' | 'commuter_dense' | 'commuter_rush';
 
 export interface GapekaCrossingPoint {
   timeMin: number;
@@ -2258,8 +2330,17 @@ export interface GapekaTutorialChecks {
   completedCount: number;
 }
 
-/** Dynamic flexible headway bounds (30m min; up to 16h for 2x PP, scaled cleanly for 3x-6x PP) */
-export function getHeadwayBoundsForTrips(tripsPerDay: number): { min: number; max: number } {
+/** Dynamic flexible headway bounds (30m min for intercity; 10m min & up to 24x PP for KRL commuter) */
+export function getHeadwayBoundsForTrips(
+  tripsPerDay: number,
+  serviceType?: Route['serviceType']
+): { min: number; max: number } {
+  if (serviceType === 'commuter') {
+    const min = 10;
+    if (tripsPerDay <= 1) return { min, max: 1440 };
+    const max = Math.max(min, Math.floor(1440 / tripsPerDay / 5) * 5);
+    return { min, max };
+  }
   const min = 30;
   if (tripsPerDay <= 1) return { min, max: 1440 };
   if (tripsPerDay === 2) return { min, max: 960 };
@@ -2274,6 +2355,23 @@ export function getRecommendedGapekaPreset(
 ): RouteSchedule {
   const oneWayMin = oneWayMinOverride ?? estimateOneWayMinutes(distanceKm);
   const roundTo15 = (m: number) => Math.round(m / 15) * 15;
+  const roundTo5 = (m: number) => Math.round(m / 5) * 5;
+
+  if (preset === 'commuter_dense' || preset === 'commuter_rush') {
+    const isRush = preset === 'commuter_rush';
+    const firstDepartureMin = 300; // 05:00 WIB
+    const turnaround = isRush ? 6 : 8;
+    const returnDepartureMin = roundTo5(firstDepartureMin + oneWayMin + turnaround);
+    const tripsPerDay = isRush ? 18 : 12;
+    const headwayMin = isRush ? 40 : 60;
+    return {
+      firstDepartureMin,
+      returnDepartureMin,
+      tripsPerDay,
+      headwayMin,
+      configured: true,
+    };
+  }
 
   if (preset === 'peak_commuter') {
     const firstDepartureMin = 390; // 06:30 WIB (Puncak Pagi 1.40x)
@@ -2329,10 +2427,14 @@ export function computeScheduleBlocks(
   stations?: Record<string, Station>,
   stopOverride?: string[]
 ): TimetableTripBlock[] {
-  const sched = route.schedule ?? createDefaultSchedule(route.totalDistanceKm);
+  const isCommuter = isCommuterRoute(route);
+  const minTurn = isCommuter ? 6 : 15;
+  const maxTrips = isCommuter ? 24 : 6;
+  const minHeadway = isCommuter ? 10 : 30;
+  const sched = route.schedule ?? createDefaultSchedule(route.totalDistanceKm, undefined, route.serviceType);
   const oneWayMin = estimateRouteOneWayMinutes(route, stations, stopOverride);
   const baseTurnaround = sched.returnDepartureMin - (sched.firstDepartureMin + oneWayMin);
-  const effectiveTurnaround = Math.max(15, baseTurnaround);
+  const effectiveTurnaround = Math.max(minTurn, baseTurnaround);
   const blocks: TimetableTripBlock[] = [];
 
   if (sched.customTripBlocks && sched.customTripBlocks.length > 0) {
@@ -2343,7 +2445,7 @@ export function computeScheduleBlocks(
       const outEnd = outStart + oneWayMin;
       // Support next-day return times cleanly (e.g. ML 15:00->04:00 (+1), GMR 16:00 (+1))
       const retStart =
-        cb.returnStartMin < outEnd && cb.returnStartMin + 1440 - outEnd >= 15
+        cb.returnStartMin < outEnd && cb.returnStartMin + 1440 - outEnd >= minTurn
           ? cb.returnStartMin + 1440
           : cb.returnStartMin;
       const retEnd = retStart + oneWayMin;
@@ -2354,20 +2456,20 @@ export function computeScheduleBlocks(
         outboundEndMin: outEnd,
         returnStartMin: retStart,
         returnEndMin: retEnd,
-        turnaroundMin: Math.max(15, rawTurn),
-        hasConflict: rawTurn < 15,
+        turnaroundMin: Math.max(minTurn, rawTurn),
+        hasConflict: rawTurn < minTurn,
       });
     }
   } else {
-    for (let i = 0; i < Math.max(1, Math.min(6, sched.tripsPerDay)); i++) {
-      const shift = i * Math.max(30, sched.headwayMin);
+    for (let i = 0; i < Math.max(1, Math.min(maxTrips, sched.tripsPerDay)); i++) {
+      const shift = i * Math.max(minHeadway, sched.headwayMin);
       const outStart = sched.firstDepartureMin + shift;
       const outEnd = outStart + oneWayMin;
       const retStart = sched.returnDepartureMin + shift;
       const retEnd = retStart + oneWayMin;
       const hasConflict =
-        baseTurnaround < 15 ||
-        (i > 0 && outStart < blocks[i - 1].returnEndMin + 15);
+        baseTurnaround < minTurn ||
+        (!isCommuter && i > 0 && outStart < blocks[i - 1].returnEndMin + minTurn);
       blocks.push({
         tripNo: i + 1,
         outboundStartMin: outStart,
@@ -3175,7 +3277,7 @@ export function getScheduledStationDwellInfo(
     ? 0
     : isEndpoint
       ? route.turnaroundMin
-      : getBaseStationDwellMin(st?.stationClass);
+      : getBaseStationDwellMin(st?.stationClass, route.serviceType);
 
   if (isEndpoint || idx === -1) {
     return { baseMin, crossingExtraMin: 0, overtakeExtraMin: 0, totalMin: baseMin, reason: null };
@@ -3351,11 +3453,14 @@ export function computeTrainLiveTelemetry(
   const depotFuelMaxL = Math.max(1, Math.round(state.fuel.maxCapacityLiters));
   const depotFuelPct = Math.round((depotFuelL / depotFuelMaxL) * 100);
 
-  const onboardFuelMaxL = getLocoFuelCapacityL(train.locoSpecId);
-  const onboardFuelL = Math.round(getTrainOnboardFuelL(train));
-  const onboardFuelPct = Math.max(0, Math.min(100, Math.round((onboardFuelL / Math.max(1, onboardFuelMaxL)) * 100)));
+  const isEmu = Boolean(metrics.isElectricEmu);
+  const onboardFuelMaxL = isEmu ? 0 : getLocoFuelCapacityL(train.locoSpecId);
+  const onboardFuelL = isEmu ? 0 : Math.round(getTrainOnboardFuelL(train));
+  const onboardFuelPct = isEmu
+    ? 100
+    : Math.max(0, Math.min(100, Math.round((onboardFuelL / Math.max(1, onboardFuelMaxL)) * 100)));
   const onboardRangeKm =
-    metrics.fuelPerKmL > 0 ? Math.round(onboardFuelL / metrics.fuelPerKmL) : 0;
+    !isEmu && metrics.fuelPerKmL > 0 ? Math.round(onboardFuelL / metrics.fuelPerKmL) : 0;
 
   if (!route || route.segmentIds.length === 0) {
     return {
@@ -3937,9 +4042,17 @@ function computeNetworkTimetableBoardUncached(state: GameState): {
       etaTerminusHHMM: tel.etaTerminusHHMM,
       effectiveSpeedKmh: tel.effectiveSpeedKmh,
       paxOnboard,
-      totalSeats: metrics.totalSeats,
+      totalSeats: metrics.isElectricEmu
+        ? (metrics.totalCommuterCapacity ?? metrics.totalSeats)
+        : metrics.totalSeats,
       loadFactorPct:
-        metrics.totalSeats > 0 ? Math.round((paxOnboard / metrics.totalSeats) * 100) : 0,
+        (metrics.isElectricEmu ? (metrics.totalCommuterCapacity ?? metrics.totalSeats) : metrics.totalSeats) > 0
+          ? Math.round(
+              (paxOnboard /
+                (metrics.isElectricEmu ? (metrics.totalCommuterCapacity ?? metrics.totalSeats) : metrics.totalSeats)) *
+                100
+            )
+          : 0,
       overallProgressPct: tel.overallProgressPct,
       activeTripNo: tel.activeTripNo,
       scheduledDepartureHHMM: tel.scheduledDepartureHHMM,
@@ -4155,7 +4268,9 @@ const STATION_FUEL_CANCEL_THRESHOLD_MIN = 60;
 const SIGNAL_HOLD_LABELS: Record<NonNullable<Trainset['signalHoldReason']>, string> = {
   crossing: 'Tunggu persilangan',
   overtake: 'Tunggu penyusulan',
-  headway: 'Tunggu jarak aman',
+  headway: 'Antrean blok sinyal',
+  block_occupied: 'Antrean blok sinyal',
+  platform_queue: 'Antrean peron stasiun',
   blb_block: 'Antrean BLB',
   hazard: 'Hambatan jalur',
   rescue_priority: 'Prioritas Kereta Penolong',
@@ -6515,6 +6630,7 @@ export function tickSimulation(
     const closingStaff = finance.todayStaffCost > 0 ? finance.todayStaffCost : dailyPayroll;
     const closingCost =
       finance.todayFuelSpend +
+      (finance.todayElectricityCost ?? 0) +
       closingStaff +
       dailyDiningFees +
       dailyInfraUpkeep +
@@ -6541,6 +6657,7 @@ export function tickSimulation(
       netProfit: Math.round(closingNet),
       cashEnd: Math.round(cash),
       fuelCost: Math.round(finance.todayFuelSpend),
+      electricityCost: Math.round(finance.todayElectricityCost ?? 0),
       tacCost: Math.round(finance.todayTrackAccessCost),
       staffCost: Math.round(closingStaff),
       maintCost: Math.round(finance.todayMaintenanceCost + (finance.todayCabinOpexCost ?? 0)),
@@ -6581,6 +6698,7 @@ export function tickSimulation(
     finance.todayPsoRevenue = 0;
     finance.todayGovSubsidyRevenue = 0;
     finance.todayFuelSpend = 0;
+    finance.todayElectricityCost = 0;
     finance.todayTrackAccessCost = 0;
     finance.todayMaintenanceCost = 0;
     finance.todayCabinOpexCost = 0;
@@ -6817,6 +6935,77 @@ export function tickSimulation(
     return { segId, fromStId, toStId };
   };
 
+  // Authoritative tick-scoped directional block occupancy, signal queues & reserved destination platforms
+  // Enforces strict 1-train-per-directional-block mutual exclusion even when multiple trains depart on the same tick!
+  const tickOccupiedBlocks = buildLiveBlockOccupancy({
+    segments: prevState.segments,
+    routes,
+    trainsets,
+    rescueUnits,
+  });
+  const tickSignalQueues = computeSignalQueuePositions(
+    { segments: prevState.segments, routes, trainsets },
+    nextSimSec,
+    getTrainPriority
+  );
+  const tickReservedPlatforms = getReservedApproachingPlatformsByStation({ routes, trainsets });
+
+  const claimTickBlock = (
+    trainObj: Trainset,
+    segId: string,
+    fromStId: string,
+    toStId: string,
+    blockIndex: number,
+    progress: number
+  ) => {
+    const seg = prevState.segments[segId];
+    if (!seg) return;
+    const dirKey = getBlockDirectionKey(seg, fromStId);
+    const key = getBlockKey(segId, dirKey, blockIndex);
+    tickOccupiedBlocks.set(key, {
+      trainId: trainObj.id,
+      trainName: trainObj.name,
+      segId,
+      dirKey,
+      fromStId,
+      toStId,
+      blockIndex,
+      progress,
+      isBlb: trainObj.status === 'breakdown',
+      isRescue: false,
+      isHeldAtSignal: trainObj.status === 'waiting_signal',
+    });
+  };
+
+  const releaseTickBlock = (
+    trainId: string,
+    segId: string,
+    fromStId: string,
+    blockIndex: number
+  ) => {
+    const seg = prevState.segments[segId];
+    if (!seg) return;
+    const dirKey = getBlockDirectionKey(seg, fromStId);
+    const key = getBlockKey(segId, dirKey, blockIndex);
+    if (tickOccupiedBlocks.get(key)?.trainId === trainId) {
+      tickOccupiedBlocks.delete(key);
+    }
+  };
+
+  const reserveStationPlatform = (stationId: string, trackNo: number) => {
+    let set = tickReservedPlatforms.get(stationId);
+    if (!set) {
+      set = new Set<number>();
+      tickReservedPlatforms.set(stationId, set);
+    }
+    set.add(trackNo);
+  };
+
+  const unreserveStationPlatform = (stationId: string, trackNo: number | null | undefined) => {
+    if (!trackNo) return;
+    tickReservedPlatforms.get(stationId)?.delete(trackNo);
+  };
+
   const checkBlockEntryClearance = (
     selfId: string,
     segId: string,
@@ -6852,7 +7041,37 @@ export function tickSimulation(
       }
     }
 
-    const sameDirClearance = seg.isDoubleTrack ? 0.12 : 0.28;
+    // 0b & 1 & 3. STRICT 1-TRAIN-PER-DIRECTIONAL-BLOCK MUTUAL EXCLUSION:
+    // - Single Track: dirKey = 'SINGLE', blockCount = 1 -> ONLY 1 trainset in EITHER direction on the entire petak!
+    // - Double Track: dirKey = 'AB' | 'BA' -> ONLY 1 trainset inside directional block 0 (opposing lane runs freely!)
+    const dirKey = getBlockDirectionKey(seg, fromStId);
+    const entryBlockKey = getBlockKey(segId, dirKey, 0);
+    const entryOcc = tickOccupiedBlocks.get(entryBlockKey);
+    if (entryOcc && entryOcc.trainId !== selfId) {
+      if (entryOcc.isRescue) {
+        return { reason: 'rescue_priority', blockedBy: entryOcc.trainName };
+      }
+      if (entryOcc.isBlb) {
+        return { reason: 'blb_block', blockedBy: `${entryOcc.trainName} (BLB)` };
+      }
+      if (!seg.isDoubleTrack && entryOcc.fromStId === toStId && entryOcc.toStId === fromStId) {
+        return { reason: 'crossing', blockedBy: entryOcc.trainName };
+      }
+      return { reason: 'block_occupied', blockedBy: entryOcc.trainName };
+    }
+
+    // 1b. Single-Track Deadlock Prevention Interlock:
+    // Do not enter a single-track petak if destination platforms are 100% full AND an opposing train there is queued for this petak!
+    const deadlockRisk = wouldCauseSingleTrackDeadlock(
+      { stations: prevState.stations, segments: prevState.segments, routes, trainsets },
+      segId,
+      fromStId,
+      toStId,
+      selfId
+    );
+    if (deadlockRisk) {
+      return { reason: 'crossing', blockedBy: deadlockRisk.blockedBy };
+    }
 
     for (const other of Object.values(trainsets)) {
       if (other.id === selfId || !other.routeId || !routes[other.routeId]) continue;
@@ -6861,26 +7080,17 @@ export function tickSimulation(
       const oMove = getSegEndpoints(oRoute, other.currentSegmentIndex, other.direction);
       if (!oMove) continue;
 
-      // 0b. BLB Blockage: a train in BLB on this track blocks trains behind (and opposing on single track)!
+      // BLB Blockage fallback (only blocks entry when BLB is in entry block 0 or on single track)
       if (other.status === 'breakdown' && oMove.segId === segId) {
         const sameDir = oMove.fromStId === fromStId && oMove.toStId === toStId;
-        if (sameDir || !seg.isDoubleTrack) {
+        const otherBlkIdx = getProgressBlockIndex(other.segmentProgress, getSegmentBlockCount(seg));
+        if ((sameDir && otherBlkIdx === 0) || !seg.isDoubleTrack) {
           return { reason: 'blb_block', blockedBy: `${other.name} (BLB)` };
         }
       }
 
       if (other.status !== 'running') continue;
       const otherPriority = getTrainPriority(other);
-
-      // 1. PERSILANGAN JALUR TUNGGAL: Opposing train physically occupies this single-track block!
-      if (
-        !seg.isDoubleTrack &&
-        oMove.segId === segId &&
-        oMove.fromStId === toStId &&
-        oMove.toStId === fromStId
-      ) {
-        return { reason: 'crossing', blockedBy: other.name };
-      }
 
       // 2. PENYUSULAN (Station Siding Yield): A faster/higher-priority Express OR an existing-priority GAPEKA
       //    service is imminently arriving at THIS station (fromStId) and will continue onto the SAME next segment!
@@ -6902,19 +7112,6 @@ export function tickSimulation(
         ) {
           return { reason: 'overtake', blockedBy: other.name };
         }
-      }
-
-      // 3. Same-direction block headway safety (Double Track allows tighter spacing than Single Track)
-      if (
-        oMove.segId === segId &&
-        oMove.fromStId === fromStId &&
-        oMove.toStId === toStId &&
-        other.segmentProgress < sameDirClearance
-      ) {
-        return {
-          reason: 'headway',
-          blockedBy: other.name,
-        };
       }
     }
     return null;
@@ -6947,7 +7144,9 @@ export function tickSimulation(
     }
     const baseMaint = ensureTrainMaintenanceState(train, nextSimSec);
     const byName = isBalaiYasa
-      ? resolveNearestUnlockedBalaiYasa(prevState, train.lastStationId).name
+      ? isElectricEmuTrain(train)
+        ? 'Balai Yasa Manggarai'
+        : resolveNearestUnlockedBalaiYasa(prevState, train.lastStationId).name
       : null;
     train.maintenance = {
       ...baseMaint,
@@ -6981,10 +7180,23 @@ export function tickSimulation(
     return true;
   };
 
-  // Process higher-priority Express trains BEFORE slower Local trains for clean deterministic dispatch!
-  const orderedTrains = Object.values(trainsets).sort(
-    (a, b) => getTrainPriority(b) - getTrainPriority(a)
-  );
+  // Deterministic dispatch ordering:
+  // 1) Running trains advance FIRST (releasing blocks & platforms they exit this tick),
+  // 2) Signal-queued trains evaluate in strict FIFO + priority anti-starvation queue order (pos 1 -> 2 -> 3...),
+  // 3) Ready-to-depart & idle trains process next by priority.
+  const getPhaseOrder = (t: Trainset): number =>
+    t.status === 'running' ? 0 : t.status === 'waiting_signal' ? 1 : 2;
+  const orderedTrains = Object.values(trainsets).sort((a, b) => {
+    const pa = getPhaseOrder(a);
+    const pb = getPhaseOrder(b);
+    if (pa !== pb) return pa - pb;
+    if (pa === 1) {
+      const qa = tickSignalQueues.get(a.id)?.position ?? 999;
+      const qb = tickSignalQueues.get(b.id)?.position ?? 999;
+      if (qa !== qb) return qa - qb;
+    }
+    return getTrainPriority(b) - getTrainPriority(a);
+  });
 
   // 3. Advance every trainset
   for (const train of orderedTrains) {
@@ -7193,11 +7405,13 @@ export function tickSimulation(
     if (!currentSeg) continue;
     const myPriority = getTrainPriority(train);
 
+    const isEmu = Boolean(metrics.isElectricEmu);
     const locoTankCap = getLocoFuelCapacityL(train.locoSpecId);
-    let onboardFuel = getTrainOnboardFuelL(train);
-    train.fuelLiters = Number(onboardFuel.toFixed(1));
+    let onboardFuel = isEmu ? 0 : getTrainOnboardFuelL(train);
+    train.fuelLiters = isEmu ? 0 : Number(onboardFuel.toFixed(1));
 
     const tryRefuelFromDepot = (minRequiredL: number, forceFullTopUp: boolean): boolean => {
+      if (isEmu) return true;
       if (forceFullTopUp || onboardFuel < minRequiredL || onboardFuel < locoTankCap * 0.35) {
         const spaceL = Math.max(0, locoTankCap - onboardFuel);
         const drawL = Math.min(spaceL, fuel.currentLiters);
@@ -7232,11 +7446,20 @@ export function tickSimulation(
           }
         }
       }
+      train.departingPlatformTrack = train.assignedPlatformTrack ?? train.departingPlatformTrack ?? 1;
+      train.assignedPlatformTrack = null;
+      train.approachingPlatformTrack = null;
       train.status = 'running';
       train.segmentProgress = 0;
+      train.currentBlockIndex = 0;
+      train.signalStopProgress = null;
       train.signalHoldReason = undefined;
       train.signalBlockedByTrain = undefined;
       train.signalBlockedSegId = undefined;
+      train.signalQueueEnteredSimSec = undefined;
+      train.signalQueuePosition = undefined;
+      train.activeSignalAspect = 'green';
+      claimTickBlock(train, currentSegId, currentMove.fromStId, currentMove.toStId, 0, 0);
       if (!preserveMomentum) {
         train.currentSpeedKmh = 0;
         train.motionPhase = 'accelerating';
@@ -7246,7 +7469,8 @@ export function tickSimulation(
     const enterSignalHold = (
       segId: string,
       stationId: string,
-      hold: { reason: NonNullable<Trainset['signalHoldReason']>; blockedBy: string }
+      hold: { reason: NonNullable<Trainset['signalHoldReason']>; blockedBy: string },
+      midTrackStopProgress?: number | null
     ) => {
       const wasAlreadyHolding =
         train.status === 'waiting_signal' &&
@@ -7259,6 +7483,17 @@ export function tickSimulation(
       train.signalHoldReason = hold.reason;
       train.signalBlockedByTrain = hold.blockedBy;
       train.signalBlockedSegId = segId;
+      train.activeSignalAspect = 'red';
+      if (typeof midTrackStopProgress === 'number' && midTrackStopProgress > 0.02) {
+        train.signalStopProgress = midTrackStopProgress;
+        train.segmentProgress = midTrackStopProgress;
+        train.stablingLocation = 'on_track';
+      } else {
+        train.signalStopProgress = null;
+      }
+      if (!wasAlreadyHolding || train.signalQueueEnteredSimSec === undefined) {
+        train.signalQueueEnteredSimSec = nextSimSec;
+      }
       train.timerSimSec = 0;
       if (!wasAlreadyHolding) {
         const st = prevState.stations[stationId];
@@ -7369,12 +7604,132 @@ export function tickSimulation(
       continue;
     }
 
-    // WAITING AT STATION SIDE PLATFORM (PERON SAMPING) FOR CROSSING OR OVERTAKE CLEARANCE
+    // WAITING AT STATION SIDE PLATFORM OR MID-TRACK SIGNAL (HOME / INTERMEDIATE BLOCK) FOR CLEARANCE
     if (train.status === 'waiting_signal') {
+      const qEntry = tickSignalQueues.get(train.id);
+      train.signalQueuePosition = qEntry?.position ?? 1;
+      train.activeSignalAspect = 'red';
+
+      const isHeldMidTrack =
+        typeof train.signalStopProgress === 'number' && train.signalStopProgress > 0.02;
+
+      if (isHeldMidTrack) {
+        train.stablingLocation = 'on_track';
+        train.currentSpeedKmh = 0;
+        train.targetSpeedKmh = 0;
+        train.motionPhase = 'stopped';
+        const stopProg = train.signalStopProgress!;
+        const segBlockCount = getSegmentBlockCount(currentSeg);
+        const curBlockIdx = getProgressBlockIndex(stopProg, segBlockCount);
+        train.currentBlockIndex = curBlockIdx;
+
+        // Case A: Held outside Destination Home Signal (Sinyal Masuk) waiting for a free platform track
+        if (train.signalHoldReason === 'platform_queue') {
+          const destSt = prevState.stations[currentMove.toStId];
+          const destDouble = destSt ? isDoubleTrackStation(prevState, destSt.id) : false;
+          const prefOrder = destSt
+            ? getPreferredPlatformOrder(
+                getStationPlatformCount(destSt),
+                destDouble,
+                train.direction,
+                getTrainPriority(train) >= 85
+              )
+            : undefined;
+          const freePlat = destSt
+            ? findAvailablePlatformTrack(
+                destSt,
+                trainsets,
+                train.id,
+                train.approachingPlatformTrack,
+                tickReservedPlatforms.get(destSt.id),
+                prefOrder
+              )
+            : 1;
+          if (freePlat !== null && destSt) {
+            train.approachingPlatformTrack = freePlat;
+            reserveStationPlatform(destSt.id, freePlat);
+            train.status = 'running';
+            train.signalHoldReason = undefined;
+            train.signalBlockedByTrain = undefined;
+            train.signalBlockedSegId = undefined;
+            train.signalStopProgress = null;
+            train.signalQueueEnteredSimSec = undefined;
+            train.signalQueuePosition = undefined;
+            train.activeSignalAspect = isPlatformTrackDiverging(
+              freePlat,
+              destDouble,
+              getStationPlatformCount(destSt)
+            )
+              ? 'yellow'
+              : 'green';
+            train.motionPhase = 'accelerating';
+            claimTickBlock(train, currentSegId, currentMove.fromStId, currentMove.toStId, curBlockIdx, train.segmentProgress);
+            if (emitVisualEvents) cues.push('whistle');
+            continue;
+          }
+          train.delayMin = (train.delayMin ?? 0) + dtSimSec / 60;
+          const holdMeta = signalHoldReasonToDelayMeta('platform_queue');
+          train.delayCauses = recordDelayCause(
+            train.delayCauses,
+            holdMeta.category,
+            dtSimSec / 60,
+            holdMeta.label,
+            train.signalBlockedByTrain,
+            destSt?.code
+          );
+          continue;
+        }
+
+        // Case B: Held before Intermediate Automatic Block Signal (ABS) waiting for next directional sub-block
+        const nextBlockIdx = Math.min(segBlockCount - 1, curBlockIdx + 1);
+        const dirKey = getBlockDirectionKey(currentSeg, currentMove.fromStId);
+        const nextBlockKey = getBlockKey(currentSegId, dirKey, nextBlockIdx);
+        const nextOcc = tickOccupiedBlocks.get(nextBlockKey);
+        const hzNow = activeHazardBySeg.get(currentSegId);
+        const hzBlocks = Boolean(hzNow && !hzNow.resolved && !(hzNow.kind === 'flood' && LOCO_CATALOG[train.locoSpecId]?.floodCapable));
+        if (!nextOcc && !hzBlocks) {
+          releaseTickBlock(train.id, currentSegId, currentMove.fromStId, curBlockIdx);
+          const nudgeProg = Math.min(0.99, (nextBlockIdx / segBlockCount) + 0.005);
+          train.segmentProgress = Math.max(train.segmentProgress, nudgeProg);
+          train.currentBlockIndex = nextBlockIdx;
+          train.status = 'running';
+          train.signalHoldReason = undefined;
+          train.signalBlockedByTrain = undefined;
+          train.signalBlockedSegId = undefined;
+          train.signalStopProgress = null;
+          train.signalQueueEnteredSimSec = undefined;
+          train.signalQueuePosition = undefined;
+          train.activeSignalAspect = 'green';
+          train.motionPhase = 'accelerating';
+          claimTickBlock(train, currentSegId, currentMove.fromStId, currentMove.toStId, nextBlockIdx, train.segmentProgress);
+          continue;
+        }
+        train.signalBlockedByTrain = nextOcc ? nextOcc.trainName : hzNow?.title ?? train.signalBlockedByTrain;
+        train.delayMin = (train.delayMin ?? 0) + dtSimSec / 60;
+        const holdMeta = signalHoldReasonToDelayMeta(train.signalHoldReason);
+        train.delayCauses = recordDelayCause(
+          train.delayCauses,
+          holdMeta.category,
+          dtSimSec / 60,
+          holdMeta.label,
+          train.signalBlockedByTrain,
+          prevState.stations[currentMove.toStId]?.code
+        );
+        continue;
+      }
+
       const holdSt = prevState.stations[train.lastStationId];
       train.stablingLocation = 'station_platform';
       if (holdSt && !train.assignedPlatformTrack) {
-        train.assignedPlatformTrack = findAvailablePlatformTrack(holdSt, trainsets, train.id) ?? 1;
+        const holdDouble = isDoubleTrackStation(prevState, holdSt.id);
+        const prefOrder = getPreferredPlatformOrder(
+          getStationPlatformCount(holdSt),
+          holdDouble,
+          train.direction,
+          false
+        );
+        train.assignedPlatformTrack =
+          findAvailablePlatformTrack(holdSt, trainsets, train.id, null, tickReservedPlatforms.get(holdSt.id), prefOrder) ?? 1;
       }
       const sigHold = checkBlockEntryClearance(
         train.id,
@@ -7593,10 +7948,13 @@ export function tickSimulation(
         const mergedManifest = [...afterAlight.remaining, ...newGroups];
         train.passengerManifest = mergedManifest;
         const manifestSummary = summarizeManifestCounts(mergedManifest);
+        const maxEcoCap = isEmu
+          ? Math.round((metrics.totalCommuterCapacity ?? metrics.economySeats) * 1.2)
+          : Math.round(metrics.economySeats * 1.25);
         train.passengersOnboard =
           manifestSummary.total > 0
             ? {
-                economy: Math.min(Math.round(metrics.economySeats * 1.25), manifestSummary.economy),
+                economy: Math.min(maxEcoCap, manifestSummary.economy),
                 executive: Math.min(metrics.executiveSeats, manifestSummary.executive),
                 luxury: Math.min(metrics.luxurySeats, manifestSummary.luxury),
               }
@@ -7608,23 +7966,38 @@ export function tickSimulation(
 
         const tacDiscount = getGovSegmentTacDiscountRatio({ govCoop }, currentSegId);
         const tacCost = Math.round(
-          calculateTrackAccessCharge(currentSeg.distanceKm, metrics.totalWeightTons) *
+          calculateTrackAccessCharge(currentSeg.distanceKm, metrics.totalWeightTons, isEmu) *
             FINANCIAL_CYCLE_DAYS *
             (1 - tacDiscount)
         );
-        const bulkFuelDiscount = fuel.currentLiters >= fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
-        const recurringWeeklyFuel = Math.round(
-          neededLiters * fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * bulkFuelDiscount
-        );
-        const legFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter) + recurringWeeklyFuel;
+        let recurringWeeklyFuel = 0;
+        let legFuelCost = 0;
+        let legElectricityCost = 0;
+        if (isEmu) {
+          const elec = computeEmuSegmentElectricityCost(
+            currentSeg.distanceKm,
+            metrics.electricityKwhPerKm ?? 8.5
+          );
+          legElectricityCost = elec.costRp;
+          legFuelCost = legElectricityCost;
+        } else {
+          const bulkFuelDiscount = fuel.currentLiters >= fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
+          recurringWeeklyFuel = Math.round(
+            neededLiters * fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * bulkFuelDiscount
+          );
+          legFuelCost = Math.round(neededLiters * fuel.marketPricePerLiter) + recurringWeeklyFuel;
+        }
         const cabinOpex = boarding.cabinOpexCost;
-        const legNetRevenue = boarding.ticketRevenue + boarding.diningRevenue;
-        cash += legNetRevenue - tacCost - recurringWeeklyFuel - cabinOpex;
+        const psoRev = boarding.commuterPsoRevenue ?? 0;
+        const legNetRevenue = boarding.ticketRevenue + boarding.diningRevenue + psoRev;
+        cash += legNetRevenue - tacCost - recurringWeeklyFuel - legElectricityCost - cabinOpex;
         finance.todayTicketRevenue += boarding.ticketRevenue;
         finance.todayDiningRevenue += boarding.diningRevenue;
+        finance.todayPsoRevenue += psoRev;
         recordLegDiningSales(train, boarding);
         finance.todayTrackAccessCost += tacCost;
         finance.todayFuelSpend += recurringWeeklyFuel;
+        finance.todayElectricityCost = (finance.todayElectricityCost ?? 0) + legElectricityCost;
         finance.todayCabinOpexCost = (finance.todayCabinOpexCost ?? 0) + cabinOpex;
         finance.lifetimeRevenue += legNetRevenue;
         const totalBoarded =
@@ -7744,9 +8117,9 @@ export function tickSimulation(
       }
     }
 
-    // Traction & Service Braking physics rates (km/h per sim-second)
+    // Traction & Service Braking physics rates (km/h per sim-second; KRL EMU accelerates 1.45x faster!)
     const consistWeightRatio = metrics.totalWeightTons / Math.max(1, metrics.maxWeightTons);
-    const accelKmhPerSec = Math.max(
+    const baseAccel = Math.max(
       1.0,
       Math.min(
         3.4,
@@ -7754,7 +8127,8 @@ export function tickSimulation(
           (1.25 - 0.45 * Math.min(1.1, consistWeightRatio))
       )
     );
-    const decelKmhPerSec = currentSeg.grade === 'mountain' ? 2.6 : 3.2;
+    const accelKmhPerSec = isEmu ? Math.min(4.6, baseAccel * 1.45) : baseAccel;
+    const decelKmhPerSec = (currentSeg.grade === 'mountain' ? 2.6 : 3.2) * (isEmu ? 1.2 : 1.0);
 
     // 1. Forward Speed-Limit Lookahead (anticipate upcoming curve / mountain / TASPAT drops!)
     const segDistKm = Math.max(1, currentSeg.distanceKm);
@@ -7779,7 +8153,42 @@ export function tickSimulation(
       }
     }
 
-    // 2. Station Arrival Deceleration Lookahead (brake smoothly to platform stop when stopping at next station!)
+    // Block Signaling & Station Approach Platform Reservation (Strict 1-Train-Per-Directional-Block + Home Signal)
+    const runBlockCount = getSegmentBlockCount(currentSeg);
+    const runDirKey = getBlockDirectionKey(currentSeg, currentMove.fromStId);
+    const prevBlockIdx = getProgressBlockIndex(train.segmentProgress, runBlockCount);
+    train.currentBlockIndex = prevBlockIdx;
+    let activeAspect: Trainset['activeSignalAspect'] = 'green';
+    let midBlockStopCapProg: number | null = null;
+    let midBlockStopHold: { reason: NonNullable<Trainset['signalHoldReason']>; blockedBy: string } | null = null;
+
+    // 2a. Intermediate Block Signal (ABS) lookahead on multi-block double-track segments
+    if (runBlockCount >= 2 && prevBlockIdx < runBlockCount - 1) {
+      const nextBlockIdx = prevBlockIdx + 1;
+      const nextBoundary = nextBlockIdx / runBlockCount;
+      const nextBlockOcc = tickOccupiedBlocks.get(getBlockKey(currentSegId, runDirKey, nextBlockIdx));
+      if (nextBlockOcc && nextBlockOcc.trainId !== train.id) {
+        activeAspect = 'red';
+        const stopProg = Math.max(train.segmentProgress, nextBoundary - 0.012);
+        midBlockStopCapProg = stopProg;
+        midBlockStopHold = {
+          reason: nextBlockOcc.isBlb ? 'blb_block' : nextBlockOcc.isRescue ? 'rescue_priority' : 'block_occupied',
+          blockedBy: nextBlockOcc.trainName,
+        };
+        const distToRedKm = Math.max(0, (stopProg - train.segmentProgress) * segDistKm);
+        const vRedBrake = Math.sqrt(2 * decelKmhPerSec * 3600 * distToRedKm * 0.65);
+        targetSpeedKmh = Math.min(targetSpeedKmh, Math.max(6, vRedBrake));
+      } else if (
+        nextBlockIdx + 1 < runBlockCount &&
+        tickOccupiedBlocks.has(getBlockKey(currentSegId, runDirKey, nextBlockIdx + 1))
+      ) {
+        // Semboyan 6 (Yellow Caution) — prepare to stop at next block signal!
+        activeAspect = 'yellow';
+        targetSpeedKmh = Math.min(targetSpeedKmh, 55);
+      }
+    }
+
+    // 2. Station Arrival Deceleration Lookahead & Home Signal (Sinyal Masuk) Platform Reservation
     const stopSetNow = new Set(getRouteStopStationIds(route));
     const isNextTerminus =
       (train.direction === 1 && train.currentSegmentIndex >= route.segmentIds.length - 1) ||
@@ -7789,6 +8198,58 @@ export function tickSimulation(
       isNextTerminus ||
       stopSetNow.has(currentMove.toStId) ||
       Boolean(ptNow && ptNow.targetStationId === currentMove.toStId);
+
+    // Reserve destination platform track early (progress >= 0.65) so wesel & animated route arrows lock smoothly!
+    const destStApproach = prevState.stations[currentMove.toStId];
+    if (destStApproach && train.segmentProgress >= 0.65) {
+      const destDouble = isDoubleTrackStation(prevState, destStApproach.id);
+      const destTotalPlats = getStationPlatformCount(destStApproach);
+      const prefOrder = getPreferredPlatformOrder(
+        destTotalPlats,
+        destDouble,
+        train.direction,
+        !willStopAtNext || myPriority >= 85
+      );
+      // Temporarily release our own prior reservation before verifying it's still free
+      const prevApproachTrack = train.approachingPlatformTrack;
+      if (prevApproachTrack) unreserveStationPlatform(destStApproach.id, prevApproachTrack);
+      const chosenTrack = findAvailablePlatformTrack(
+        destStApproach,
+        trainsets,
+        train.id,
+        prevApproachTrack,
+        tickReservedPlatforms.get(destStApproach.id),
+        prefOrder
+      );
+      if (chosenTrack !== null) {
+        train.approachingPlatformTrack = chosenTrack;
+        reserveStationPlatform(destStApproach.id, chosenTrack);
+        if (
+          activeAspect === 'green' &&
+          isPlatformTrackDiverging(chosenTrack, destDouble, destTotalPlats)
+        ) {
+          // Diverging turnout approach speed (Semboyan 6 / wesel belok)
+          activeAspect = 'yellow';
+          if (train.segmentProgress >= 0.84) {
+            targetSpeedKmh = Math.min(targetSpeedKmh, 45);
+          }
+        }
+      } else {
+        train.approachingPlatformTrack = null;
+        // ALL tracks at destination are physically occupied -> Home Signal (Sinyal Masuk) RED for BOTH stopping and LS trains!
+        activeAspect = 'red';
+        const homeStopProg = 0.93;
+        midBlockStopCapProg = homeStopProg;
+        midBlockStopHold = {
+          reason: 'platform_queue',
+          blockedBy: `Peron ${destStApproach.code} penuh`,
+        };
+        const distToHomeKm = Math.max(0, (homeStopProg - train.segmentProgress) * segDistKm);
+        const vHomeBrake = Math.sqrt(2 * decelKmhPerSec * 3600 * distToHomeKm * 0.65);
+        targetSpeedKmh = Math.min(targetSpeedKmh, Math.max(6, vHomeBrake));
+      }
+    }
+    train.activeSignalAspect = activeAspect;
 
     const remSegKm = Math.max(0, (1 - train.segmentProgress) * segDistKm);
     if (willStopAtNext) {
@@ -7813,7 +8274,7 @@ export function tickSimulation(
       }
     }
 
-    targetSpeedKmh = Math.max(8, targetSpeedKmh);
+    targetSpeedKmh = Math.max(6, targetSpeedKmh);
     const prevSpeedKmh =
       typeof train.currentSpeedKmh === 'number'
         ? train.currentSpeedKmh
@@ -7844,8 +8305,29 @@ export function tickSimulation(
     const effectiveSpeedKmh = Math.max(5, (prevSpeedKmh + nextSpeedKmh) / 2);
     const kmTraveled = (effectiveSpeedKmh * activeRunDtSec) / 3600;
     const progressDelta = kmTraveled / segDistKm;
+
+    // Enforce Mid-Block ABS / Home Signal Stop BEFORE crossing into an occupied block or full station!
+    if (midBlockStopCapProg !== null && midBlockStopHold && train.segmentProgress + progressDelta >= midBlockStopCapProg) {
+      const clampedDelta = Math.max(0, midBlockStopCapProg - train.segmentProgress);
+      train.totalKm += clampedDelta * segDistKm;
+      enterSignalHold(currentSegId, currentMove.toStId, midBlockStopHold, midBlockStopCapProg);
+      claimTickBlock(train, currentSegId, currentMove.fromStId, currentMove.toStId, prevBlockIdx, midBlockStopCapProg);
+      continue;
+    }
+
     train.segmentProgress += progressDelta;
     train.totalKm += kmTraveled;
+
+    // Update directional sub-block occupancy immediately when crossing a mid-petak block boundary (or leaving segment)
+    const nextBlockIdxNow =
+      train.segmentProgress >= 1 ? -1 : getProgressBlockIndex(train.segmentProgress, runBlockCount);
+    if (nextBlockIdxNow !== prevBlockIdx) {
+      releaseTickBlock(train.id, currentSegId, currentMove.fromStId, prevBlockIdx);
+      if (nextBlockIdxNow >= 0) {
+        train.currentBlockIndex = nextBlockIdxNow;
+        claimTickBlock(train, currentSegId, currentMove.fromStId, currentMove.toStId, nextBlockIdxNow, train.segmentProgress);
+      }
+    }
 
     // Permanent track speed limits (mountain contours, curves, single-track) are ALREADY baked into GAPEKA
     // and NEVER count as delay! Only genuine abnormal slowdowns (Event TSR / TASPAT Darurat or crew shortage)
@@ -7885,10 +8367,14 @@ export function tickSimulation(
       }
     }
 
-    // Continuous real-time fuel burn from the locomotive's own onboard diesel tank!
-    const burnedL = kmTraveled * metrics.fuelPerKmL;
-    onboardFuel = Math.max(0, onboardFuel - burnedL);
-    train.fuelLiters = Number(onboardFuel.toFixed(1));
+    // Continuous real-time fuel burn from the locomotive's own onboard diesel tank (skipped for electric KRL!)
+    if (!isEmu) {
+      const burnedL = kmTraveled * metrics.fuelPerKmL;
+      onboardFuel = Math.max(0, onboardFuel - burnedL);
+      train.fuelLiters = Number(onboardFuel.toFixed(1));
+    } else {
+      train.fuelLiters = 0;
+    }
 
     // Real-World 3-Tier KAI Maintenance Accumulation (NO daily wear % decay):
     // 1. Pemeriksaan Habis Dinas: tracks actual km since last check (max 800 km, auto-checked at terminus turnaround)
@@ -7898,7 +8384,8 @@ export function tickSimulation(
       train.passengersOnboard.economy +
       train.passengersOnboard.executive +
       train.passengersOnboard.luxury;
-    const currentLf = metrics.totalSeats > 0 ? onboardCount / metrics.totalSeats : 0;
+    const lfCap = isEmu ? (metrics.totalCommuterCapacity ?? metrics.totalSeats) : metrics.totalSeats;
+    const currentLf = lfCap > 0 ? onboardCount / lfCap : 0;
     const isSteepMountain = currentSeg.grade === 'mountain';
     const effectiveMaintKm = kmTraveled * (isSteepMountain ? MOUNTAIN_MAINT_KM_MULT : 1.0);
     train.maintenance.dailyKmSinceCheck = Number(
@@ -8166,11 +8653,21 @@ export function tickSimulation(
     // Arrived at end of current segment
     if (train.segmentProgress >= 1) {
       train.segmentProgress = 0;
+      train.currentBlockIndex = 0;
+      train.signalStopProgress = null;
       const arrivedStationId =
         train.direction === 1
           ? route.stationIds[train.currentSegmentIndex + 1]
           : route.stationIds[train.currentSegmentIndex];
       train.lastStationId = arrivedStationId;
+      // Inherit the locked approaching platform track seamlessly (no teleport!) and release approach lock
+      const lockedArrivalTrack = train.approachingPlatformTrack;
+      if (lockedArrivalTrack) {
+        unreserveStationPlatform(arrivedStationId, lockedArrivalTrack);
+        train.assignedPlatformTrack = lockedArrivalTrack;
+      }
+      train.approachingPlatformTrack = null;
+      train.departingPlatformTrack = null;
 
       const atEndForward =
         train.direction === 1 && train.currentSegmentIndex >= route.segmentIds.length - 1;
@@ -8387,7 +8884,7 @@ export function tickSimulation(
                 mode: 'auto',
                 targetStationId: arrivedStationId,
                 maintenanceKind: 'PA',
-                summary: `Auto-Jadwal Overhaul PA (${resolveBalaiYasaName(arrivedStationId, prevState.stations)}) di ${stName}`,
+                summary: `Auto-Jadwal Overhaul PA (${resolveBalaiYasaName(arrivedStationId, prevState.stations, train.locoSpecId)}) di ${stName}`,
               };
             }
           } else if (fuel.autoSchedulePeriodic && termMaintEval.periodic.ratio >= 1.0) {
@@ -8637,25 +9134,40 @@ export function tickSimulation(
               );
               const passTacDiscount = getGovSegmentTacDiscountRatio({ govCoop }, nextSegId);
               const tacCost = Math.round(
-                calculateTrackAccessCharge(nextSeg.distanceKm, metrics.totalWeightTons) *
+                calculateTrackAccessCharge(nextSeg.distanceKm, metrics.totalWeightTons, isEmu) *
                   FINANCIAL_CYCLE_DAYS *
                   (1 - passTacDiscount)
               );
-              const passBulkDiscount =
-                fuel.currentLiters >= fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
-              const passRecurringFuel = Math.round(
-                neededLiters * fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * passBulkDiscount
-              );
-              const passFuelCost =
-                Math.round(neededLiters * fuel.marketPricePerLiter) + passRecurringFuel;
+              let passRecurringFuel = 0;
+              let passFuelCost = 0;
+              let passElectricityCost = 0;
+              if (isEmu) {
+                const elec = computeEmuSegmentElectricityCost(
+                  nextSeg.distanceKm,
+                  metrics.electricityKwhPerKm ?? 8.5
+                );
+                passElectricityCost = elec.costRp;
+                passFuelCost = passElectricityCost;
+              } else {
+                const passBulkDiscount =
+                  fuel.currentLiters >= fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
+                passRecurringFuel = Math.round(
+                  neededLiters * fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * passBulkDiscount
+                );
+                passFuelCost =
+                  Math.round(neededLiters * fuel.marketPricePerLiter) + passRecurringFuel;
+              }
               const passCabinOpex = passBoarding.cabinOpexCost;
-              const legNet = passBoarding.ticketRevenue + passBoarding.diningRevenue;
-              cash += legNet - tacCost - passRecurringFuel - passCabinOpex;
+              const passPsoRev = passBoarding.commuterPsoRevenue ?? 0;
+              const legNet = passBoarding.ticketRevenue + passBoarding.diningRevenue + passPsoRev;
+              cash += legNet - tacCost - passRecurringFuel - passElectricityCost - passCabinOpex;
               finance.todayTicketRevenue += passBoarding.ticketRevenue;
               finance.todayDiningRevenue += passBoarding.diningRevenue;
+              finance.todayPsoRevenue += passPsoRev;
               recordLegDiningSales(train, passBoarding);
               finance.todayTrackAccessCost += tacCost;
               finance.todayFuelSpend += passRecurringFuel;
+              finance.todayElectricityCost = (finance.todayElectricityCost ?? 0) + passElectricityCost;
               finance.todayCabinOpexCost = (finance.todayCabinOpexCost ?? 0) + passCabinOpex;
               finance.lifetimeRevenue += legNet;
               route.totalRevenue += legNet;
@@ -8677,8 +9189,14 @@ export function tickSimulation(
               if (lsSigHold) {
                 enterSignalHold(nextSegId, arrivedStationId, lsSigHold);
               } else {
+                train.departingPlatformTrack =
+                  train.assignedPlatformTrack ??
+                  (nextSeg.isDoubleTrack ? (train.direction === 1 ? 2 : 3) : 1);
+                train.assignedPlatformTrack = null;
                 train.status = 'running';
                 train.timerSimSec = 0;
+                train.activeSignalAspect = 'green';
+                claimTickBlock(train, nextSegId, nextMove.fromStId, nextMove.toStId, 0, 0);
               }
             }
           }
@@ -9029,6 +9547,7 @@ export function tickSimulation(
       finance.todayTicketRevenue + finance.todayDiningRevenue + finance.todayPsoRevenue;
     const curCost =
       finance.todayFuelSpend +
+      (finance.todayElectricityCost ?? 0) +
       finance.todayStaffCost +
       finance.todayTrackAccessCost +
       finance.todayMaintenanceCost;
@@ -9062,7 +9581,7 @@ export function tickSimulation(
     } else if (Object.values(psoContracts).some((p) => p.completed)) {
       triggerBeat('first_pso_done');
     } else if (
-      Object.keys(trainsets).length > 0 &&
+      Object.values(trainsets).some((t) => !isElectricEmuTrain(t)) &&
       fuel.currentLiters / Math.max(1, fuel.maxCapacityLiters) < 0.2
     ) {
       triggerBeat('low_fuel_warning');
@@ -9660,6 +10179,131 @@ export function upgradeSegmentDoubleTrackAction(state: GameState, segmentId: str
   };
 }
 
+/**
+ * Calculates discounted 1500V DC Overhead Catenary (LAA) installation cost for a single track segment
+ * (applies 15% discount when `rd_catenary_engineering` is researched).
+ */
+export function getSegmentElectrificationCost(state: GameState, segment: TrackSegment): number {
+  const baseCost = Math.max(80_000_000, Math.round(segment.electrificationCost || segment.distanceKm * 18_000_000));
+  return getInfrastructureProjectCost(state, 'electrification', baseCost);
+}
+
+/**
+ * Quotes total LAA 1500V DC electrification cost & eligibility for a list of unlocked segments.
+ */
+export function getCorridorElectrificationQuote(
+  state: GameState,
+  segmentIds: string[]
+): {
+  segmentIds: string[];
+  totalCost: number;
+  count: number;
+  canElectrify: boolean;
+  reason?: string;
+} {
+  const expansionReady = isExpansionUnlocked(state, 'commuter_electrification');
+  const pending = segmentIds.filter((sid) => {
+    const seg = state.segments[sid];
+    return Boolean(seg && seg.unlocked && !seg.isElectrified);
+  });
+  const totalCost = pending.reduce((sum, sid) => {
+    const seg = state.segments[sid];
+    return sum + (seg ? getSegmentElectrificationCost(state, seg) : 0);
+  }, 0);
+  if (pending.length === 0) {
+    return { segmentIds: [], totalCost: 0, count: 0, canElectrify: false, reason: 'Seluruh petak sudah ber-LAA 1500V DC' };
+  }
+  if (!expansionReady) {
+    return {
+      segmentIds: pending,
+      totalCost,
+      count: pending.length,
+      canElectrify: false,
+      reason: 'Buka Ekspansi Commuter & LAA di menu R&D terlebih dahulu',
+    };
+  }
+  if (state.cash < totalCost) {
+    return {
+      segmentIds: pending,
+      totalCost,
+      count: pending.length,
+      canElectrify: false,
+      reason: 'Kas belum mencukupi biaya pemasangan LAA 1500V DC',
+    };
+  }
+  return { segmentIds: pending, totalCost, count: pending.length, canElectrify: true };
+}
+
+/** Installs 1500V DC LAA overhead catenary on a single unlocked track segment. */
+export function electrifySegmentAction(state: GameState, segmentId: string): GameState {
+  if (!isExpansionUnlocked(state, 'commuter_electrification')) return state;
+  const seg = state.segments[segmentId];
+  if (!seg || !seg.unlocked || seg.isElectrified) return state;
+  const cost = getSegmentElectrificationCost(state, seg);
+  if (state.cash < cost) return state;
+  return {
+    ...state,
+    cash: state.cash - cost,
+    reputation: Math.min(100, Number((state.reputation + 1.2).toFixed(1))),
+    reputationLog: addReputationEvent(
+      state.reputationLog,
+      state.simTimeSec,
+      1.2,
+      `Elektrifikasi LAA 1500V ${seg.name}`,
+      'expansion'
+    ),
+    segments: {
+      ...state.segments,
+      [segmentId]: {
+        ...seg,
+        isElectrified: true,
+      },
+    },
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `LAA 1500V DC Aktif: ${seg.name}`,
+      'Petak kini siap dilayani armada KRL Commuter Line tanpa konsumsi solar.',
+      'good'
+    ),
+  };
+}
+
+/** Installs 1500V DC LAA overhead catenary across an entire unlocked corridor bundle in 1 transaction. */
+export function electrifyCorridorAction(state: GameState, segmentIds: string[]): GameState {
+  const quote = getCorridorElectrificationQuote(state, segmentIds);
+  if (!quote.canElectrify || quote.segmentIds.length === 0) return state;
+  const nextSegments: Record<string, TrackSegment> = { ...state.segments };
+  for (const sid of quote.segmentIds) {
+    const seg = nextSegments[sid];
+    if (seg) {
+      nextSegments[sid] = { ...seg, isElectrified: true };
+    }
+  }
+  const repGain = Number(Math.min(4.0, quote.count * 0.6).toFixed(1));
+  const firstName = state.segments[quote.segmentIds[0]]?.name ?? 'Koridor';
+  return {
+    ...state,
+    cash: state.cash - quote.totalCost,
+    reputation: Math.min(100, Number((state.reputation + repGain).toFixed(1))),
+    reputationLog: addReputationEvent(
+      state.reputationLog,
+      state.simTimeSec,
+      repGain,
+      `Elektrifikasi LAA ${quote.count} petak (${firstName})`,
+      'expansion'
+    ),
+    segments: nextSegments,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Elektrifikasi LAA Rampung (${quote.count} Petak)`,
+      `${firstName} dan petak terkait kini tersambung LAA 1500V DC untuk operasional KRL Commuter.`,
+      'good'
+    ),
+  };
+}
+
 /** Returns a clean cloned DepotInventory (safe migration fallback for older saves) */
 export function getDepotInventory(state: GameState): DepotInventory {
   return {
@@ -9877,8 +10521,8 @@ export function buyTrainsetAction(
       lastStationId: homeDepotId,
       breakdownFixCost: 0,
       tripsCompleted: 0,
-      // Delivered from Balai Yasa with ferry reserve; topped up to full tank from depot on first dispatch
-      fuelLiters: 120,
+      // Delivered from Balai Yasa with ferry reserve (0 L for electric 1500V DC KRL EMU!)
+      fuelLiters: isElectricEmuLoco(payload.locoSpecId) ? 0 : 120,
       maintenance: createInitialTrainMaintenance(state.simTimeSec),
       assembledAtBalaiYasaId: chosenBy.id,
       stablingLocation: 'depot',
@@ -10012,29 +10656,49 @@ export function createRouteAction(
     toId: string;
     viaId?: string;
     fares: RouteFares;
+    serviceType?: Route['serviceType'];
     idleTrainId?: string;
     prioritizeExistingGapeka?: boolean;
   }
 ): GameState {
   const path = findPathViaStation(state, payload.fromId, payload.viaId, payload.toId);
   if (!path) return state;
+  const serviceType: Route['serviceType'] = payload.serviceType === 'commuter' ? 'commuter' : 'intercity';
+  const isCommuter = serviceType === 'commuter';
+  // Commuter KRL routes strictly require 100% electrified 1500V DC LAA segments!
+  if (isCommuter && !isRouteFullyElectrified(state, path.segmentIds)) {
+    return state;
+  }
   const idx = Object.keys(state.routes).length + 1;
   const id = `ROUTE_${String(idx).padStart(2, '0')}_${Date.now() % 1000}`;
   const localFares = createDefaultLocalFares(state, path.segmentIds, id);
+  const commuterFares = isCommuter
+    ? {
+        economy: Math.max(3_000, Math.min(25_000, payload.fares?.economy || getRecommendedCommuterFares(path.distanceKm).economy)),
+        executive: Math.max(3_000, Math.min(25_000, payload.fares?.economy || getRecommendedCommuterFares(path.distanceKm).economy)),
+        luxury: Math.max(3_000, Math.min(25_000, payload.fares?.economy || getRecommendedCommuterFares(path.distanceKm).economy)),
+      }
+    : { ...payload.fares };
+  const stopStationIds = isCommuter
+    ? path.stationIds.filter(
+        (sid, index) => index === 0 || index === path.stationIds.length - 1 || Boolean(state.stations[sid]?.unlocked)
+      )
+    : getDefaultRouteStops(state, path.stationIds);
   const baseRoute: Route = {
     id,
     name:
       payload.name.trim() ||
-      `KA ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`,
+      `${isCommuter ? 'KRL' : 'KA'} ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`,
     color: ROUTE_COLORS[(idx - 1) % ROUTE_COLORS.length],
+    serviceType,
     stationIds: path.stationIds,
-    stopStationIds: getDefaultRouteStops(state, path.stationIds),
+    stopStationIds,
     segmentIds: path.segmentIds,
     totalDistanceKm: path.distanceKm,
-    fares: { ...payload.fares },
+    fares: commuterFares,
     localFares,
-    schedule: createDefaultSchedule(path.distanceKm),
-    turnaroundMin: state.tutorialStep === 3 ? 15 : 25,
+    schedule: createDefaultSchedule(path.distanceKm, undefined, serviceType),
+    turnaroundMin: isCommuter ? 8 : state.tutorialStep === 3 ? 15 : 25,
     active: true,
     psoContractId: null,
     createdAtSimSec: state.simTimeSec,
@@ -10067,7 +10731,7 @@ export function createRouteAction(
         }
       : idleFit
         ? idleFit.schedule
-        : createDefaultSchedule(path.distanceKm, oneWayMin);
+        : createDefaultSchedule(path.distanceKm, oneWayMin, serviceType);
   const route: Route = {
     ...baseRoute,
     schedule: baseRoute.prioritizeExistingGapeka && !idleFit
@@ -10104,8 +10768,9 @@ export function updateRouteScheduleAction(
   const yieldsToExisting =
     Boolean(route.prioritizeExistingGapeka) || yieldCheck.conflictingRoutes.length > 0;
   const oneWayMin = estimateRouteOneWayMinutes(route, state.stations, nextStops);
+  const minTurn = isCommuterRoute(route) ? 6 : 15;
   const turnaroundMin = Math.max(
-    15,
+    minTurn,
     Math.min(360, schedule.returnDepartureMin - (schedule.firstDepartureMin + oneWayMin))
   );
 
@@ -10661,6 +11326,16 @@ export function assignTrainsetToRouteAction(
 
   const route = state.routes[routeId];
   if (!route || requiresInitialGapeka(route)) return state;
+
+  // Enforce strict KRL EMU <-> LAA 1500V DC & Commuter vs Intercity compatibility!
+  const isEmu = isElectricEmuTrain(ts);
+  const isCommuter = isCommuterRoute(route);
+  if (isEmu && !isRouteFullyElectrified(state, route.segmentIds)) {
+    return state;
+  }
+  if (!isEmu && isCommuter) {
+    return state;
+  }
 
   let nextTutorial = state.tutorialStep;
   if (state.tutorialStep === 6) nextTutorial = 7;
@@ -12086,7 +12761,11 @@ export function sendToMaintenanceAction(
   if (state.cash < cost) return state;
 
   const baseMaint = ensureTrainMaintenanceState(ts, state.simTimeSec);
-  const byName = isBalaiYasa ? resolveNearestUnlockedBalaiYasa(state, ts.lastStationId).name : null;
+  const byName = isBalaiYasa
+    ? isElectricEmuTrain(ts)
+      ? 'Balai Yasa Manggarai'
+      : resolveNearestUnlockedBalaiYasa(state, ts.lastStationId).name
+    : null;
 
   return {
     ...state,
@@ -13230,6 +13909,7 @@ export interface NetworkFinancialAnalysis {
     pso: number;
     govSubsidy: number;
     fuel: number;
+    electricity: number;
     tac: number;
     staff: number;
     maintenance: number;
@@ -13238,6 +13918,7 @@ export interface NetworkFinancialAnalysis {
   };
   estDailyRevenue: number;
   estDailyFuelCost: number;
+  estDailyElectricityCost: number;
   estDailyTacCost: number;
   estDailyCrewCost: number;
   estDailyMaintCost: number;
@@ -13283,8 +13964,10 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
   const todayInfra = Math.round(f.todayInfraUpkeepCost ?? 0);
   const todayCabin = Math.round(f.todayCabinOpexCost ?? 0);
   const todayLoanInt = Math.round(f.todayLoanInterestCost ?? 0);
+  const todayElectricity = Math.round(f.todayElectricityCost ?? 0);
   const todayOut =
     f.todayFuelSpend +
+    todayElectricity +
     f.todayStaffCost +
     f.todayTrackAccessCost +
     f.todayMaintenanceCost +
@@ -13400,17 +14083,25 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
         const seg = state.segments[segId];
         if (!seg) continue;
         const boarding = estimateSegmentBoarding(state, ts, r, segId, seg.distanceKm);
-        tsLegRev += boarding.ticketRevenue + boarding.diningRevenue;
+        tsLegRev += boarding.ticketRevenue + boarding.diningRevenue + (boarding.commuterPsoRevenue ?? 0);
         const tacDisc = getGovSegmentTacDiscountRatio(state, segId);
+        const isEmuTs = Boolean(metrics.isElectricEmu);
         tsLegTac += Math.round(
-          calculateTrackAccessCharge(seg.distanceKm, metrics.totalWeightTons) *
+          calculateTrackAccessCharge(seg.distanceKm, metrics.totalWeightTons, isEmuTs) *
             FINANCIAL_CYCLE_DAYS *
             (1 - tacDisc)
         );
-        const liters = Math.ceil(seg.distanceKm * metrics.fuelPerKmL);
-        tsLegFuel +=
-          liters * state.fuel.marketPricePerLiter +
-          Math.round(liters * state.fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * bulkFuelDiscount);
+        if (isEmuTs) {
+          tsLegFuel += computeEmuSegmentElectricityCost(
+            seg.distanceKm,
+            metrics.electricityKwhPerKm ?? 8.5
+          ).costRp;
+        } else {
+          const liters = Math.ceil(seg.distanceKm * metrics.fuelPerKmL);
+          tsLegFuel +=
+            liters * state.fuel.marketPricePerLiter +
+            Math.round(liters * state.fuel.marketPricePerLiter * (FINANCIAL_CYCLE_DAYS - 1) * bulkFuelDiscount);
+        }
 
         const isMountain = seg.grade === 'mountain';
         tsLegMaint +=
@@ -13523,7 +14214,14 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
   });
 
   const estDailyRevenue = reports.reduce((s, r) => s + r.estDailyRevenue, 0);
-  const estDailyFuelCost = reports.reduce((s, r) => s + r.estDailyFuelCost, 0);
+  const estDailyElectricityCost = reports.reduce((s, r) => {
+    const route = state.routes[r.routeId];
+    return isCommuterRoute(route) ? s + r.estDailyFuelCost : s;
+  }, 0);
+  const estDailyFuelCost = reports.reduce((s, r) => {
+    const route = state.routes[r.routeId];
+    return isCommuterRoute(route) ? s : s + r.estDailyFuelCost;
+  }, 0);
   const estDailyTacCost = reports.reduce((s, r) => s + r.estDailyTacCost, 0);
   const estDailyCrewCost =
     reports.some((r) => r.profitStatus !== 'nonaktif')
@@ -13533,6 +14231,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
   const estDailyInfraUpkeepCost = infraUpkeep.total;
   const estDailyCost =
     estDailyFuelCost +
+    estDailyElectricityCost +
     estDailyTacCost +
     estDailyCrewCost +
     estDailyMaintCost +
@@ -13573,6 +14272,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
       pso: Math.round(f.todayPsoRevenue),
       govSubsidy: todayGovSubsidy,
       fuel: Math.round(f.todayFuelSpend),
+      electricity: todayElectricity,
       tac: Math.round(f.todayTrackAccessCost),
       staff: Math.round(f.todayStaffCost),
       maintenance: Math.round(f.todayMaintenanceCost + todayCabin),
@@ -13581,6 +14281,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
     },
     estDailyRevenue,
     estDailyFuelCost,
+    estDailyElectricityCost,
     estDailyTacCost,
     estDailyCrewCost,
     estDailyMaintCost,
@@ -13934,6 +14635,7 @@ export function triggerTrackHazardAction(
     earthquake: `Gempa Bumi — Inspeksi Jalur 1 Jam`,
     derailment: `Anjlokan Sarana ${seg.name}`,
     collision: `Tabrakan Sarana ${seg.name}`,
+    laa_power_outage: `Gangguan Gardu Traksi LAA 1500V (${seg.name})`,
   };
   const summaries: Record<TrackHazardKind, string> = {
     flood: `Genangan banjir merendam ${seg.name}. Alihkan rute atau kerahkan Lokomotif BB (tahan banjir)!`,
@@ -13942,6 +14644,7 @@ export function triggerTrackHazardAction(
     earthquake: `Seluruh kereta di petak terdampak berhenti luar biasa 1 jam untuk pemeriksaan jalur petugas stasiun.`,
     derailment: `Rangkaian anjlok di ${seg.name}. Kirim 1 atau lebih Kereta Penolong (NR).`,
     collision: `Tabrakan kereta di ${seg.name}. Evakuasi segera dengan Kereta Penolong (NR).`,
+    laa_power_outage: `Suplai LAA 1500V DC padam sementara di ${seg.name} (pemulihan gardu ~45 menit). Rangkaian KRL berhenti aman; kereta diesel tetap melintas.`,
   };
 
   const hazard: TrackHazard = {
@@ -13951,10 +14654,14 @@ export function triggerTrackHazardAction(
     title: titles[kind],
     summary: summaries[kind],
     createdAtSimSec: state.simTimeSec,
-    totalWorkSimSec: workHours * 3600,
-    remainingWorkSimSec: workHours * 3600,
+    totalWorkSimSec: kind === 'laa_power_outage' ? 45 * 60 : workHours * 3600,
+    remainingWorkSimSec: kind === 'laa_power_outage' ? 45 * 60 : workHours * 3600,
     assignedRescueIds: [],
-    autoClearAtSimSec: isEarthquake ? state.simTimeSec + 3600 : undefined,
+    autoClearAtSimSec: isEarthquake
+      ? state.simTimeSec + 3600
+      : kind === 'laa_power_outage'
+        ? state.simTimeSec + 45 * 60
+        : undefined,
     resolved: false,
   };
 
@@ -13965,6 +14672,7 @@ export function triggerTrackHazardAction(
     const curSeg = r?.segmentIds[ts.currentSegmentIndex];
     if (curSeg && hazard.segmentIds.includes(curSeg)) {
       if (kind === 'flood' && LOCO_CATALOG[ts.locoSpecId]?.floodCapable) continue;
+      if (kind === 'laa_power_outage' && !isElectricEmuTrain(ts)) continue;
       nextTrainsets[tid] = {
         ...ts,
         status: 'breakdown',
@@ -13972,7 +14680,12 @@ export function triggerTrackHazardAction(
         targetSpeedKmh: 0,
         motionPhase: 'stopped',
         breakdownSinceSimSec: state.simTimeSec,
-        blbReason: kind === 'derailment' ? 'brake_failure_derailment' : kind,
+        blbReason:
+          kind === 'derailment'
+            ? 'brake_failure_derailment'
+            : kind === 'laa_power_outage'
+              ? 'laa_outage'
+              : kind,
         blbSummary: hazard.summary,
         blbAtStation: ts.segmentProgress <= 0.05 || ts.segmentProgress >= 0.95,
         blbPendingPaxResolution: ts.segmentProgress <= 0.05 || ts.segmentProgress >= 0.95,

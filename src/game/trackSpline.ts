@@ -7,6 +7,12 @@ export interface SplineSample {
   angle: number;
 }
 
+export interface SplineSampleWithNormal extends SplineSample {
+  /** Unit normal pointing to the RIGHT of the travel tangent (in screen coords +y down) */
+  nx: number;
+  ny: number;
+}
+
 export interface PolylineCache {
   points: IsoPoint[];
   cumLen: number[];
@@ -127,6 +133,69 @@ export function samplePolylineAtDistance(
   const angle = Math.atan2(dy, dx);
 
   return { x, y, angle };
+}
+
+/**
+ * Samples position, tangent angle, and right-hand unit normal (+90° in screen space where +y is down).
+ */
+export function samplePolylineWithNormal(
+  poly: PolylineCache,
+  distFromTravelStart: number,
+  reversed: boolean
+): SplineSampleWithNormal {
+  const s = samplePolylineAtDistance(poly, distFromTravelStart, reversed);
+  return {
+    ...s,
+    nx: -Math.sin(s.angle),
+    ny: Math.cos(s.angle),
+  };
+}
+
+/**
+ * Smooth C1 cubic Hermite S-curve ease (value & derivative) for realistic turnout / wesel transitions.
+ * Returns { value in [0..1], deriv = d(value)/dt }.
+ */
+export function sampleSmoothTurnoutEase(t: number): { value: number; deriv: number } {
+  const u = Math.max(0, Math.min(1, t));
+  return {
+    value: u * u * (3 - 2 * u),
+    deriv: 6 * u * (1 - u),
+  };
+}
+
+/**
+ * Extracts a sampled sub-polyline between [startFrac, endFrac] along `poly` (in travel direction),
+ * shifted laterally by `rightOffset` pixels along the right-hand normal.
+ */
+export function extractPolylineSubRange(
+  poly: PolylineCache,
+  startFrac: number,
+  endFrac: number,
+  reversed: boolean,
+  rightOffset = 0,
+  stepWorldPx = 2.0
+): SplineSampleWithNormal[] {
+  const f0 = Math.max(0, Math.min(1, startFrac));
+  const f1 = Math.max(f0, Math.min(1, endFrac));
+  const s0 = f0 * poly.totalLen;
+  const s1 = f1 * poly.totalLen;
+  const span = s1 - s0;
+  if (span <= 0.01) return [];
+
+  const steps = Math.max(2, Math.min(48, Math.ceil(span / Math.max(0.4, stepWorldPx))));
+  const out: SplineSampleWithNormal[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const dist = s0 + (span * i) / steps;
+    const sample = samplePolylineWithNormal(poly, dist, reversed);
+    out.push({
+      x: sample.x + sample.nx * rightOffset,
+      y: sample.y + sample.ny * rightOffset,
+      angle: sample.angle,
+      nx: sample.nx,
+      ny: sample.ny,
+    });
+  }
+  return out;
 }
 
 /**

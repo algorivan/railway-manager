@@ -30,7 +30,10 @@ export function signalHoldReasonToDelayMeta(
     case 'overtake':
       return { category: 'overtake', label: DELAY_CAUSE_DEFAULT_LABELS.overtake };
     case 'headway':
-      return { category: 'headway', label: DELAY_CAUSE_DEFAULT_LABELS.headway };
+    case 'block_occupied':
+      return { category: 'headway', label: 'Antrean blok sinyal' };
+    case 'platform_queue':
+      return { category: 'headway', label: 'Antrean peron stasiun' };
     case 'blb_block':
       return { category: 'hazard_blb', label: 'Terhalang KA BLB di depan' };
     case 'hazard':

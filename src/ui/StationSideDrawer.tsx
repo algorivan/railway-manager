@@ -459,6 +459,18 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
               {Array.from({ length: platformCount }, (_, i) => i + 1).map((trackNo) => {
                 const occTrain = platformOcc.get(trackNo);
+                const incomingTrain = !occTrain
+                  ? Object.values(game.trainsets).find((ts) => {
+                      if (ts.status !== 'running' || ts.approachingPlatformTrack !== trackNo || !ts.routeId) return false;
+                      const r = game.routes[ts.routeId];
+                      if (!r) return false;
+                      const destId =
+                        ts.direction === 1
+                          ? r.stationIds[ts.currentSegmentIndex + 1]
+                          : r.stationIds[ts.currentSegmentIndex];
+                      return destId === station.id;
+                    })
+                  : undefined;
                 const isPickingTarget = Boolean(switchingTrainId);
                 const isSource = Boolean(occTrain && occTrain.id === switchingTrainId);
                 return (
@@ -473,32 +485,40 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                         ? 'var(--kai-orange)'
                         : occTrain
                           ? 'var(--cobalt-soft)'
-                          : isPickingTarget
-                            ? 'var(--emerald-soft)'
-                            : 'var(--surface-alt)',
+                          : incomingTrain
+                            ? 'rgba(245, 158, 11, 0.14)'
+                            : isPickingTarget
+                              ? 'var(--emerald-soft)'
+                              : 'var(--surface-alt)',
                       color: isSource
                         ? '#fff'
                         : occTrain
                           ? 'var(--cobalt)'
-                          : isPickingTarget
-                            ? 'var(--emerald)'
-                            : 'var(--muted)',
+                          : incomingTrain
+                            ? '#b45309'
+                            : isPickingTarget
+                              ? 'var(--emerald)'
+                              : 'var(--muted)',
                       border: `1px solid ${
                         isSource
                           ? 'var(--kai-orange)'
                           : occTrain
                             ? 'var(--cobalt)'
-                            : isPickingTarget
-                              ? 'var(--emerald)'
-                              : 'var(--rule-soft)'
+                            : incomingTrain
+                              ? '#f59e0b'
+                              : isPickingTarget
+                                ? 'var(--emerald)'
+                                : 'var(--rule-soft)'
                       }`,
                     }}
                     title={
                       occTrain
                         ? `${formatTrainServiceLabel(game, occTrain)} di Jalur ${trackNo} — klik untuk Pindah Jalur`
-                        : isPickingTarget
-                          ? `Pindahkan rangkaian ke Jalur ${trackNo}`
-                          : `Jalur ${trackNo} kosong`
+                        : incomingTrain
+                          ? `${formatTrainServiceLabel(game, incomingTrain)} dikunci masuk ke Jalur ${trackNo}`
+                          : isPickingTarget
+                            ? `Pindahkan rangkaian ke Jalur ${trackNo}`
+                            : `Jalur ${trackNo} kosong`
                     }
                     onClick={() => {
                       if (isPickingTarget && !occTrain && switchingTrainId) {
@@ -511,11 +531,54 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                     }}
                   >
                     <strong className="mono">J{trackNo}</strong>
-                    {occTrain ? ` · ${occTrain.code}` : isPickingTarget ? ' · Pindah Sini' : ''}
+                    {occTrain
+                      ? ` · ${occTrain.code}`
+                      : incomingTrain
+                        ? ` → ${incomingTrain.code}`
+                        : isPickingTarget
+                          ? ' · Pindah Sini'
+                          : ''}
                   </button>
                 );
               })}
             </div>
+            {(() => {
+              const queuedOutside = Object.values(game.trainsets)
+                .filter((ts) => {
+                  if (ts.status !== 'waiting_signal' || ts.signalHoldReason !== 'platform_queue' || !ts.routeId) {
+                    return false;
+                  }
+                  const r = game.routes[ts.routeId];
+                  if (!r) return false;
+                  const destId =
+                    ts.direction === 1
+                      ? r.stationIds[ts.currentSegmentIndex + 1]
+                      : r.stationIds[ts.currentSegmentIndex];
+                  return destId === station.id;
+                })
+                .sort((a, b) => (a.signalQueuePosition ?? 99) - (b.signalQueuePosition ?? 99));
+              if (queuedOutside.length === 0) return null;
+              return (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 4,
+                    alignItems: 'center',
+                    fontSize: 9.5,
+                    color: 'var(--vermilion)',
+                    fontWeight: 700,
+                  }}
+                >
+                  <span>🚦 Antrean Masuk:</span>
+                  {queuedOutside.map((qt) => (
+                    <span key={qt.id} className="mono">
+                      #{qt.signalQueuePosition ?? 1} {qt.code}
+                    </span>
+                  ))}
+                </div>
+              );
+            })()}
 
             {switchingTrainId && game.trainsets[switchingTrainId] && (
               <div

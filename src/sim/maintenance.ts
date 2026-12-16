@@ -231,8 +231,13 @@ export function getBalaiYasaUpgradeCost(state: GameState): number {
 
 export function resolveBalaiYasaName(
   stationId: string,
-  stations: Record<string, Station>
+  stations: Record<string, Station>,
+  locoSpecId?: string
 ): string {
+  // KRL EMU overhauls (PA) default to Balai Yasa Manggarai (authentic Indonesian KRL workshop!)
+  if (locoSpecId && LOCO_CATALOG[locoSpecId]?.tractionType === 'electric_emu') {
+    return 'Balai Yasa Manggarai';
+  }
   const st = stations[stationId];
   if (!st) return 'Balai Yasa Yogyakarta';
   if (st.lng >= 111.3) return 'Balai Yasa Surabaya Gubeng';

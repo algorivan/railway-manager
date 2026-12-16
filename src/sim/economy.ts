@@ -65,6 +65,63 @@ import type {
  */
 export const FINANCIAL_CYCLE_DAYS = 7;
 
+/** Real-world PLN 1500V DC LAA traction electricity tariff (Rp/kWh; ~40-60% cheaper than diesel per seat-km) */
+export const ELECTRICITY_PRICE_PER_KWH = 1_650;
+/** Kemenhub Commuter Line PSO eligibility: commuter fare <= Rp 8.000 & network OTP >= 85% */
+export const KRL_PSO_MAX_FARE = 8_000;
+export const KRL_PSO_MIN_OTP = 85;
+
+export function isElectricEmuLoco(locoSpecId: string): boolean {
+  return LOCO_CATALOG[locoSpecId]?.tractionType === 'electric_emu';
+}
+
+export function isElectricEmuCarriage(carriageSpecId: string): boolean {
+  return CARRIAGE_CATALOG[carriageSpecId]?.tractionType === 'electric_emu';
+}
+
+export function isElectricEmuTrain(train: Pick<Trainset, 'locoSpecId'>): boolean {
+  return isElectricEmuLoco(train.locoSpecId);
+}
+
+export function isCommuterRoute(route?: Pick<Route, 'serviceType'> | null): boolean {
+  return route?.serviceType === 'commuter';
+}
+
+export function isRouteFullyElectrified(
+  state: Pick<GameState, 'segments'>,
+  segmentIds: string[]
+): boolean {
+  if (segmentIds.length === 0) return false;
+  return segmentIds.every((sid) => Boolean(state.segments[sid]?.isElectrified));
+}
+
+export function getRecommendedCommuterFare(distanceKm: number): number {
+  const d = Math.max(5, distanceKm);
+  const raw = 3_000 + d * 80;
+  return Math.max(3_000, Math.min(12_000, Math.round(raw / 500) * 500));
+}
+
+export function getRecommendedCommuterFares(distanceKm: number): RouteFares {
+  const f = getRecommendedCommuterFare(distanceKm);
+  return { economy: f, executive: f, luxury: f };
+}
+
+export function computeCommuterPsoSubsidyPerPax(fare: number, otpPercent: number): number {
+  if (fare > KRL_PSO_MAX_FARE || otpPercent < KRL_PSO_MIN_OTP) return 0;
+  if (fare <= 5_000) return 3_200;
+  const ratio = Math.max(0, Math.min(1, (KRL_PSO_MAX_FARE - fare) / (KRL_PSO_MAX_FARE - 5_000)));
+  return Math.round(2_000 + 1_200 * ratio);
+}
+
+export function computeEmuSegmentElectricityCost(
+  distanceKm: number,
+  electricityKwhPerKm: number
+): { kwh: number; costRp: number } {
+  const kwh = Number(Math.max(0, distanceKm * electricityKwhPerKm).toFixed(2));
+  const costRp = Math.round(kwh * ELECTRICITY_PRICE_PER_KWH * FINANCIAL_CYCLE_DAYS);
+  return { kwh, costRp };
+}
+
 export interface CarriageGenEconSpec {
   /** Passenger willingness-to-pay / sub-class tariff yield multiplier */
   yieldMult: number;
@@ -87,6 +144,9 @@ export const CARRIAGE_GEN_ECONOMICS: Record<string, CarriageGenEconSpec> = {
   M1_DINING:       { yieldMult: 1.00, cabinOpexPerKm: 3_200, longHaulMult: 1.00, maxLoadFactor: 1.00 },
   MP_DINING_POWER: { yieldMult: 1.00, cabinOpexPerKm: 3_800, longHaulMult: 1.00, maxLoadFactor: 1.00 },
   P_POWER:         { yieldMult: 1.00, cabinOpexPerKm: 2_000, longHaulMult: 1.00, maxLoadFactor: 1.00 },
+  KRL_205_M:       { yieldMult: 1.00, cabinOpexPerKm: 750,   longHaulMult: 0.72, maxLoadFactor: 1.20 },
+  KRL_I9000_M:     { yieldMult: 1.08, cabinOpexPerKm: 820,   longHaulMult: 0.78, maxLoadFactor: 1.20 },
+  KRL_CLI_M:       { yieldMult: 1.18, cabinOpexPerKm: 900,   longHaulMult: 0.85, maxLoadFactor: 1.20 },
 };
 
 export interface ConsistEconomicsProfile {
@@ -116,7 +176,7 @@ export function getConsistEconomicsProfile(carriageSpecIds: string[]): ConsistEc
     };
     cabinOpexPerKm += ge.cabinOpexPerKm;
     if (!spec) continue;
-    if (spec.role === 'economy') {
+    if (spec.role === 'economy' || spec.role === 'commuter') {
       acc.economy.seats += spec.seats;
       acc.economy.yieldSum += spec.seats * ge.yieldMult;
       acc.economy.lhSum += spec.seats * ge.longHaulMult;
@@ -334,26 +394,43 @@ export function computeConsistMetrics(
   minPlatformLengthM = 300
 ): ConsistMetrics {
   const loco = LOCO_CATALOG[locoSpecId] ?? LOCO_CATALOG.CC201;
+  const isElectricEmu = loco.tractionType === 'electric_emu';
   let totalLengthM = loco.lengthM;
-  let totalWeightTons = 0;
-  let fuelPerKmL = loco.fuelPerKmL;
-  let economySeats = 0;
+  let totalWeightTons = isElectricEmu ? 35 : 0;
+  let fuelPerKmL = isElectricEmu ? 0 : loco.fuelPerKmL;
+  let rawElectricityKwhPerKm = isElectricEmu ? (loco.electricityKwhPerKm ?? 2.0) : 0;
+  let economySeats = isElectricEmu ? (loco.seats ?? 54) : 0;
+  let standingCapacity = isElectricEmu ? (loco.standingCapacity ?? 106) : 0;
   let executiveSeats = 0;
   let luxurySeats = 0;
   let hasDining = false;
-  let hasPowerCar = false;
-  let netPowerKw = 110;
-  let comfortSum = 0;
-  let passengerCoachCount = 0;
+  let hasPowerCar = isElectricEmu;
+  let netPowerKw = isElectricEmu ? 0 : 110;
+  let comfortSum = isElectricEmu ? (loco.comfort ?? 70) : 0;
+  let passengerCoachCount = isElectricEmu ? 1 : 0;
+  let hasMixedIncompatibleCar = false;
+  let hasMixedEmuSeries = false;
 
   for (const cid of carriageSpecIds) {
     const spec = CARRIAGE_CATALOG[cid];
     if (!spec) continue;
+    const isEmuCar = spec.tractionType === 'electric_emu' || spec.role === 'commuter';
+    if (isElectricEmu && !isEmuCar) hasMixedIncompatibleCar = true;
+    if (!isElectricEmu && isEmuCar) hasMixedIncompatibleCar = true;
+    if (isElectricEmu && isEmuCar && loco.emuSeriesId && spec.emuSeriesId && loco.emuSeriesId !== spec.emuSeriesId) {
+      hasMixedEmuSeries = true;
+    }
+
     totalLengthM += spec.lengthM;
     totalWeightTons += spec.weightTons;
-    fuelPerKmL += spec.extraFuelPerKmL;
-    netPowerKw += spec.powerKw;
-    if (spec.role === 'economy') {
+    if (isElectricEmu) {
+      rawElectricityKwhPerKm += spec.electricityKwhPerKm ?? 1.25;
+      standingCapacity += spec.standingCapacity ?? 0;
+    } else {
+      fuelPerKmL += spec.extraFuelPerKmL;
+      netPowerKw += spec.powerKw;
+    }
+    if (spec.role === 'economy' || spec.role === 'commuter') {
       economySeats += spec.seats;
       comfortSum += spec.comfort;
       passengerCoachCount++;
@@ -375,13 +452,31 @@ export function computeConsistMetrics(
     }
   }
 
+  const regenDiscount = isElectricEmu ? 1 - Math.max(0, Math.min(25, loco.regenBrakingPct ?? 0)) / 100 : 1;
+  const electricityKwhPerKm = isElectricEmu
+    ? Number((rawElectricityKwhPerKm * regenDiscount).toFixed(2))
+    : 0;
   const totalSeats = economySeats + executiveSeats + luxurySeats;
+  const totalCommuterCapacity = isElectricEmu ? totalSeats + standingCapacity : totalSeats;
   const avgComfort =
     passengerCoachCount > 0
       ? Math.min(100, Math.round(comfortSum / passengerCoachCount + (hasDining ? 7 : 0)))
       : 50;
 
   const warnings: string[] = [];
+  if (hasMixedIncompatibleCar) {
+    warnings.push(
+      isElectricEmu
+        ? 'Rangkaian KRL hanya dapat dirangkai dengan kereta motor KRL (tidak boleh campur gerbong antarkota).'
+        : 'Kereta motor KRL tidak kompatibel dengan lokomotif diesel.'
+    );
+  }
+  if (hasMixedEmuSeries) {
+    warnings.push('Gunakan seri KRL yang seragam dalam satu rangkaian stamformasi.');
+  }
+  if (isElectricEmu && 1 + carriageSpecIds.length < 4) {
+    warnings.push('Stamformasi KRL minimal SF4 (1 kabin + 3 kereta motor).');
+  }
   if (carriageSpecIds.length > loco.maxCarriages) {
     warnings.push(`Melebihi batas tarik loko (${carriageSpecIds.length}/${loco.maxCarriages} gerbong).`);
   }
@@ -391,7 +486,7 @@ export function computeConsistMetrics(
   if (totalLengthM > minPlatformLengthM) {
     warnings.push(`Panjang rangkaian (${Math.round(totalLengthM)}m) melebihi peron (${minPlatformLengthM}m).`);
   }
-  if (netPowerKw < 0) {
+  if (!isElectricEmu && netPowerKw < 0) {
     warnings.push('Daya listrik AC kurang! Tambahkan Kereta Pembangkit (P) atau Campuran (MP1).');
   }
   if (totalSeats === 0) {
@@ -399,18 +494,22 @@ export function computeConsistMetrics(
   }
 
   const weightRatio = totalWeightTons / Math.max(1, loco.maxWeightTons);
-  const speedPenalty = weightRatio > 0.85 ? 10 : 0;
+  const speedPenalty = !isElectricEmu && weightRatio > 0.85 ? 10 : 0;
 
   return {
     totalLengthM: Math.round(totalLengthM),
     totalWeightTons,
     maxSpeedKmh: Math.max(60, loco.maxSpeedKmh - speedPenalty),
-    fuelPerKmL: Number(fuelPerKmL.toFixed(2)),
+    fuelPerKmL: isElectricEmu ? 0 : Number(fuelPerKmL.toFixed(2)),
+    isElectricEmu,
+    electricityKwhPerKm,
+    standingCapacity,
+    totalCommuterCapacity,
     economySeats,
     executiveSeats,
     luxurySeats,
     totalSeats,
-    hasDining,
+    hasDining: isElectricEmu ? false : hasDining,
     hasPowerCar,
     netPowerKw,
     avgComfort,
@@ -528,10 +627,10 @@ export function getContextualTimeDemand(
     }
   } else if (archetype === 'commuter' || isShortCommuter) {
     if (hour >= 6 && hour < 9) {
-      timeMultiplier = isWeekend ? 1.1 : 1.56;
+      timeMultiplier = isWeekend ? 1.12 : 1.85;
       windowLabel = isWeekend ? 'Pagi Santai' : 'Rush Pagi';
     } else if (hour >= 16 && hour < 20) {
-      timeMultiplier = isWeekend ? 1.18 : 1.52;
+      timeMultiplier = isWeekend ? 1.18 : 1.82;
       windowLabel = isWeekend ? 'Sore Libur' : 'Rush Sore';
     } else if (hour >= 9 && hour < 16) {
       timeMultiplier = 0.88;
@@ -900,10 +999,15 @@ export function computeDailyInfrastructureUpkeep(
   };
 }
 
-/** Weight-based Track Access Charge (ECONOMY_RULES §4.1) */
-export function calculateTrackAccessCharge(distanceKm: number, totalConsistWeightTons: number): number {
+/** Weight-based Track Access Charge (ECONOMY_RULES §4.1; 0.45x commuter urban EMU LAA tariff) */
+export function calculateTrackAccessCharge(
+  distanceKm: number,
+  totalConsistWeightTons: number,
+  isElectricEmu = false
+): number {
   const ratePerKm = 25_000 + 5_000 * (totalConsistWeightTons / 100);
-  return Math.round(distanceKm * ratePerKm);
+  const commuterFactor = isElectricEmu ? 0.45 : 1.0;
+  return Math.round(distanceKm * ratePerKm * commuterFactor);
 }
 
 export function computeRouteDistance(state: GameState, segmentIds: string[]): number {
@@ -1153,9 +1257,11 @@ export function evaluateRouteDynamicDemand(
   const origSt = state.stations[origId];
   const destSt = state.stations[destId];
 
-  // Determine route archetype from endpoints & distance
+  // Determine route archetype from serviceType, endpoints & distance
   let archetype: StationDemandArchetype = 'intercity';
-  if (route.stationIds.some((sid) => AIRPORT_STATION_IDS.has(sid))) {
+  if (route.serviceType === 'commuter') {
+    archetype = 'commuter';
+  } else if (route.stationIds.some((sid) => AIRPORT_STATION_IDS.has(sid))) {
     archetype = 'airport';
   } else if (
     route.totalDistanceKm <= 95 &&
@@ -1257,6 +1363,7 @@ export function estimateSegmentBoarding(
   executiveBoarded: number;
   luxuryBoarded: number;
   ticketRevenue: number;
+  commuterPsoRevenue: number;
   diningRevenue: number;
   diningGrossRevenue: number;
   diningCost: number;
@@ -1273,11 +1380,12 @@ export function estimateSegmentBoarding(
 } {
   const metrics = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
   const econProfile = getConsistEconomicsProfile(train.carriageSpecIds);
-  const diningSummary = metrics.hasDining ? computeTrainDiningSummary(state, train) : null;
+  const isCommuterOps = isCommuterRoute(route) || Boolean(metrics.isElectricEmu);
+  const diningSummary = !isCommuterOps && metrics.hasDining ? computeTrainDiningSummary(state, train) : null;
   const dyn = evaluateRouteDynamicDemand(state, route, segmentId, state.simTimeSec);
   const govDemandMult = getGovCorridorDemandMultiplier(state, route, segmentId);
   const moraleBonus = 0.85 + (state.staff.morale / 100) * 0.25;
-  const tripsPerDay = route.schedule?.tripsPerDay ?? 3;
+  const tripsPerDay = route.schedule?.tripsPerDay ?? (isCommuterOps ? 12 : 3);
   const policy = getFinancialPolicy(state);
   const policyTrustMult = getFinancialPolicyTrustMultiplier(policy);
   const cleanlinessFactor = getCleanlinessComfortFactor(train.cleanlinessPct ?? 96);
@@ -1289,6 +1397,80 @@ export function estimateSegmentBoarding(
   // Distance-proportional corridor revenue accrual (eliminates 6.5x-7.5x per-segment boarding fee inflation!)
   const routeDistKm = Math.max(10, route.totalDistanceKm || segmentDistanceKm);
   const segShare = Math.min(1, Math.max(0.015, segmentDistanceKm / routeDistKm));
+
+  // Dedicated high-volume KRL Commuter boarding & Kemenhub PSO calculation!
+  if (isCommuterOps) {
+    const commuterFare = Math.max(3_000, Math.min(25_000, route.fares?.economy ?? getRecommendedCommuterFare(routeDistKm)));
+    const commuterBenchmark = getRecommendedCommuterFare(routeDistKm);
+    const fareElasticity = calculatePowerLawElasticity(commuterFare, commuterBenchmark, 'economy', 1.18);
+    const freqFactor = calculateFrequencyMultiplier(tripsPerDay);
+    const classPool = estimateCorridorClassDemandPerTrip(state, route, segmentId);
+    const stopCount =
+      route.stopStationIds && route.stopStationIds.length >= 2
+        ? route.stopStationIds.length
+        : route.stationIds.length;
+    const intermediateStops = Math.max(0, stopCount - 2);
+    // Commuter lines enjoy high hop-on/hop-off passenger turnover across dense urban halts!
+    const commuterTurnoverMult = 1 + Math.min(0.65, intermediateStops * 0.065);
+    const envMult =
+      dyn.timeMultiplier *
+      dyn.dayOfWeekMultiplier *
+      dyn.corridorSynergyMultiplier *
+      dyn.saturationMultiplier *
+      govDemandMult *
+      moraleBonus *
+      policyTrustMult *
+      cleanlinessFactor;
+    const commuterTotalPool = classPool.perTripEconomy + classPool.perTripExecutive * 0.65;
+    const rawCommuterDemand = Math.round(
+      commuterTotalPool *
+        1.55 *
+        fareElasticity *
+        (0.75 + 0.45 * freqFactor) *
+        envMult *
+        dyn.reputationByClass.economy
+    );
+    const totalCap = Math.max(120, metrics.totalCommuterCapacity ?? metrics.totalSeats);
+    const maxCrushCap = Math.round(totalCap * 1.18);
+    const economyBoarded = Math.min(maxCrushCap, Math.max(0, rawCommuterDemand));
+
+    const physicalTicket = economyBoarded * commuterFare * econProfile.yieldMult.economy * segShare * commuterTurnoverMult;
+    const ticketRevenue = Math.round(physicalTicket * FINANCIAL_CYCLE_DAYS);
+
+    const psoPerPax = computeCommuterPsoSubsidyPerPax(commuterFare, state.otpPercent);
+    const commuterPsoRevenue = Math.round(
+      economyBoarded * psoPerPax * segShare * commuterTurnoverMult * FINANCIAL_CYCLE_DAYS
+    );
+    const cabinOpexCost = Math.round(
+      segmentDistanceKm * (econProfile.cabinOpexPerKm + 750) * FINANCIAL_CYCLE_DAYS
+    );
+    const fareGougingPenalty = getFareGougingReputationPenalty(commuterFare, commuterBenchmark, 'economy');
+    const loadFactorRatio = totalCap > 0 ? economyBoarded / totalCap : 0;
+    // Standing commuters are normal up to 100% total commuter capacity; dwell penalty only above 110% crush load
+    const overcrowdingPenalty = loadFactorRatio > 1.10 ? calculateOvercrowdingPenalty(loadFactorRatio - 0.10) : 0;
+
+    return {
+      economyBoarded,
+      executiveBoarded: 0,
+      luxuryBoarded: 0,
+      ticketRevenue,
+      commuterPsoRevenue,
+      diningRevenue: 0,
+      diningGrossRevenue: 0,
+      diningCost: 0,
+      diningSpoilageCost: 0,
+      diningUnitsSold: 0,
+      diningSalesByVendor: {},
+      diningSalesByItem: {},
+      cabinOpexCost,
+      fareGougingPenalty,
+      avgYieldMult: econProfile.avgYieldMult,
+      loadFactorRatio,
+      overcrowdingPenalty,
+      dynamicDemandMultiplier: Number((dyn.totalMultiplier * govDemandMult).toFixed(2)),
+    };
+  }
+
   const localFare = route.localFares?.[segmentId];
 
   // Reuse corridor market evaluation across all segments of the same multi-segment route & comfort level
@@ -1548,6 +1730,7 @@ export function estimateSegmentBoarding(
     executiveBoarded,
     luxuryBoarded,
     ticketRevenue,
+    commuterPsoRevenue: 0,
     diningRevenue,
     diningGrossRevenue: diningSales.grossRevenue,
     diningCost: diningSales.cogs,

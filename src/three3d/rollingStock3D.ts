@@ -6,7 +6,15 @@ import { getCachedRollingStockLodBundle } from './glbLoader';
 import { createCoachSideLiveryTexture } from './proceduralTextures';
 import { bakeSceneSurfaceGradientsAndLighting } from './surfaceGradientAndLighting';
 
-export const ALL_3D_LOCO_IDS = ['CC201', 'CC203', 'CC206', 'BB304'] as const;
+export const ALL_3D_LOCO_IDS = [
+  'CC201',
+  'CC203',
+  'CC206',
+  'BB304',
+  'KRL_205_TC',
+  'KRL_I9000_TC',
+  'KRL_CLI_TC',
+] as const;
 export const ALL_3D_CARRIAGE_IDS = [
   'K3_STD',
   'K3_PREM',
@@ -18,6 +26,9 @@ export const ALL_3D_CARRIAGE_IDS = [
   'M1_DINING',
   'MP_DINING_POWER',
   'P_POWER',
+  'KRL_205_M',
+  'KRL_I9000_M',
+  'KRL_CLI_M',
 ] as const;
 
 export interface RollingStock3DCoverageReport {
@@ -93,6 +104,7 @@ function resolveLiveryPalette(livery: LiveryStyle, isStainlessCar = false): Live
 export interface TrainConsist3DHandle {
   group: THREE.Group;
   totalLengthM: number;
+  isElectric: boolean;
   wheelSets: THREE.Object3D[];
   headlightMaterials: THREE.MeshBasicMaterial[];
   headlightBeamMaterials: THREE.MeshBasicMaterial[];
@@ -222,6 +234,9 @@ export function buildLocomotive3D(
   windowGlowMaterials: THREE.MeshStandardMaterial[]
 ): { group: THREE.Group; lengthM: number } {
   const spec = LOCO_CATALOG[locoSpecId] ?? LOCO_CATALOG.CC201;
+  if (spec.tractionType === 'electric_emu') {
+    return buildKrlEmuProcedural3D(spec.id, true, registry, wheelSets, headlightMaterials, windowGlowMaterials);
+  }
   const lengthM = spec.lengthM;
   const halfLen = lengthM / 2;
   const palette = resolveLiveryPalette(livery, false);
@@ -576,6 +591,9 @@ export function buildCarriage3D(
   windowGlowMaterials: THREE.MeshStandardMaterial[]
 ): { group: THREE.Group; lengthM: number } {
   const spec = CARRIAGE_CATALOG[carriageSpecId] ?? CARRIAGE_CATALOG.K3_STD;
+  if (spec.tractionType === 'electric_emu') {
+    return buildKrlEmuProcedural3D(spec.id, false, registry, wheelSets, [], windowGlowMaterials);
+  }
   const lengthM = spec.lengthM;
   const halfLen = lengthM / 2;
   const isStainlessFinish =
@@ -1054,6 +1072,7 @@ export function buildTrainConsist3D(
   };
 
   const locoSpec = LOCO_CATALOG[params.locoSpecId] ?? LOCO_CATALOG.CC201;
+  const isElectric = locoSpec.tractionType === 'electric_emu';
   const blenderLoco = adoptBlenderUnit(locoSpec.id, locoSpec.lengthM, true);
   if (!blenderLoco || !blenderLoco.preBaked) allUnitsPreBaked = false;
   units.push(
@@ -1067,26 +1086,58 @@ export function buildTrainConsist3D(
         windowGlowMaterials
       )
   );
-  for (const carId of params.carriageSpecIds) {
+  for (let idx = 0; idx < params.carriageSpecIds.length; idx++) {
+    const carId = params.carriageSpecIds[idx];
+    const isRearEmuCab = isElectric && idx === params.carriageSpecIds.length - 1;
     const carSpec = CARRIAGE_CATALOG[carId] ?? CARRIAGE_CATALOG.K3_STD;
-    const blenderCar = adoptBlenderUnit(carSpec.id, carSpec.lengthM, false);
-    if (!blenderCar || !blenderCar.preBaked) allUnitsPreBaked = false;
-    const unit =
-      blenderCar ??
-      buildCarriage3D(carId, params.livery, registry, wheelSets, windowGlowMaterials);
+    let unit: { group: THREE.Group; lengthM: number; preBaked?: boolean };
 
-    // Mount animated LED Running-Text displays (center above windows + center mid-body) on newest Gen 3 series!
+    if (isRearEmuCab) {
+      // Authentic Push-Pull 2-Cab KRL: trailing unit renders the matching TC cab rotated 180° around Y!
+      const rearBlender = adoptBlenderUnit(locoSpec.id, locoSpec.lengthM, true);
+      if (!rearBlender || !rearBlender.preBaked) allUnitsPreBaked = false;
+      const rearInner =
+        rearBlender ??
+        buildLocomotive3D(
+          params.locoSpecId,
+          params.livery,
+          registry,
+          wheelSets,
+          headlightMaterials,
+          windowGlowMaterials
+        );
+      const flipped = new THREE.Group();
+      flipped.name = `carriage:krl-rear-cab:${locoSpec.id}`;
+      rearInner.group.rotation.y = Math.PI;
+      flipped.add(rearInner.group);
+      unit = { group: flipped, lengthM: locoSpec.lengthM, preBaked: rearBlender?.preBaked };
+    } else {
+      const blenderCar = adoptBlenderUnit(carSpec.id, carSpec.lengthM, false);
+      if (!blenderCar || !blenderCar.preBaked) allUnitsPreBaked = false;
+      unit =
+        blenderCar ??
+        buildCarriage3D(carId, params.livery, registry, wheelSets, windowGlowMaterials);
+    }
+
+    // Mount animated LED Running-Text displays on Gen 3 Intercity & Gen 3 KRL CLI!
     const isNewestSeries =
-      carSpec.id === 'K3_NEWGEN' || carSpec.id === 'K1_EXEC' || carSpec.id === 'K1_LUXURY';
+      carSpec.id === 'K3_NEWGEN' ||
+      carSpec.id === 'K1_EXEC' ||
+      carSpec.id === 'K1_LUXURY' ||
+      carSpec.id === 'KRL_CLI_M' ||
+      (isRearEmuCab && locoSpec.id === 'KRL_CLI_TC');
     if (isNewestSeries) {
-      const seriesLabel =
-        carSpec.id === 'K1_LUXURY'
+      const isKrlCli = carSpec.id === 'KRL_CLI_M' || (isRearEmuCab && locoSpec.id === 'KRL_CLI_TC');
+      const seriesLabel = isKrlCli
+        ? `COMMUTER LINE · ${displayName}`
+        : carSpec.id === 'K1_LUXURY'
           ? `${displayName} · SUITE LUXURY`
           : carSpec.id === 'K1_EXEC'
             ? `${displayName} · EKSEKUTIF NEW GEN`
             : `${displayName} · EKONOMI NEW GEN`;
-      const ledAccent =
-        carSpec.id === 'K1_LUXURY'
+      const ledAccent = isKrlCli
+        ? '#fb923c'
+        : carSpec.id === 'K1_LUXURY'
           ? '#e5d2a3'
           : carSpec.id === 'K1_EXEC'
             ? '#38bdf8'
@@ -1097,21 +1148,23 @@ export function buildTrainConsist3D(
           runningTextTextures.push(ledTex);
         }
         const ledMat = registry.getBasicMaterial(`rs:led-mat:${seriesLabel}`, { map: ledTex });
-        const topPanelGeo = registry.getBox(0.025, 0.21, 3.55);
+        const topPanelGeo = registry.getBox(0.025, 0.21, isKrlCli ? 1.55 : 3.55);
         const midPanelGeo = registry.getBox(0.025, 0.23, 2.38);
         for (const side of [-1, 1]) {
           // Center above windows (cant-rail LED board)
           const topStrip = new THREE.Mesh(topPanelGeo, ledMat);
-          topStrip.position.set(side * (CAR_WIDTH / 2 + 0.058), RAIL_TOP_Y + 3.24, 0);
+          topStrip.position.set(side * (CAR_WIDTH / 2 + 0.058), RAIL_TOP_Y + 3.22, 0);
           unit.group.add(topStrip);
 
-          // Center mid-body LED destination board
-          const midStrip = new THREE.Mesh(midPanelGeo, ledMat);
-          midStrip.position.set(side * (CAR_WIDTH / 2 + 0.058), RAIL_TOP_Y + 2.04, 0);
-          unit.group.add(midStrip);
+          if (!isKrlCli) {
+            // Center mid-body LED destination board (intercity only; KRL uses top side LED)
+            const midStrip = new THREE.Mesh(midPanelGeo, ledMat);
+            midStrip.position.set(side * (CAR_WIDTH / 2 + 0.058), RAIL_TOP_Y + 2.04, 0);
+            unit.group.add(midStrip);
+          }
         }
       }
-    } else if (carSpec.id !== 'P_POWER') {
+    } else if (carSpec.id !== 'P_POWER' && !isElectric) {
       // Static KAI train nameboard plate on classic Gen 1 / Gen 2 / Dining coaches
       const plateTex = createStaticNameplateTexture(registry, displayName);
       if (plateTex) {
@@ -1227,6 +1280,7 @@ export function buildTrainConsist3D(
   return {
     group: root,
     totalLengthM,
+    isElectric,
     wheelSets,
     headlightMaterials,
     headlightBeamMaterials,
@@ -1238,4 +1292,108 @@ export function buildTrainConsist3D(
     setNightFactor,
     dispose,
   };
+}
+
+/** Procedural fallback KRL EMU 3D car (used in tests or before Blender GLB finishes loading) */
+function buildKrlEmuProcedural3D(
+  specId: string,
+  isCab: boolean,
+  registry: AssetRegistry3D,
+  wheelSets: THREE.Object3D[],
+  headlightMaterials: THREE.MeshBasicMaterial[],
+  windowGlowMaterials: THREE.MeshStandardMaterial[]
+): { group: THREE.Group; lengthM: number } {
+  const lengthM = 20.0;
+  const halfLen = lengthM / 2;
+  const group = new THREE.Group();
+  group.name = `${isCab ? 'loco' : 'carriage'}:krl:${specId}`;
+
+  const primaryHex = specId.includes('CLI') ? '#d9381e' : '#c81e2b';
+  const accentHex = specId.includes('I9000') ? '#1d4ed8' : specId.includes('CLI') ? '#f37021' : '#f59e0b';
+  const bodyMat = registry.getStdMaterial(`rs:krl-body:${specId}`, {
+    color: '#d4dae0',
+    metalness: 0.72,
+    roughness: 0.30,
+  });
+  const stripeMat = registry.getStdMaterial(`rs:krl-stripe:${specId}`, {
+    color: primaryHex,
+    metalness: 0.14,
+    roughness: 0.34,
+  });
+  const accentMat = registry.getStdMaterial(`rs:krl-accent:${specId}`, {
+    color: accentHex,
+    metalness: 0.12,
+    roughness: 0.34,
+  });
+  const roofMat = registry.getStdMaterial('rs:krl-roof', {
+    color: '#9aa4ac',
+    metalness: 0.35,
+    roughness: 0.55,
+  });
+  const frameMat = registry.getStdMaterial('rs:krl-uf', {
+    color: '#262c33',
+    metalness: 0.42,
+    roughness: 0.72,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: '#192430',
+    roughness: 0.14,
+    metalness: 0.25,
+    emissive: new THREE.Color('#fef08a'),
+    emissiveIntensity: 0.08,
+  });
+  windowGlowMaterials.push(glassMat);
+
+  addBogie(group, registry, -6.9, 2, wheelSets);
+  addBogie(group, registry, 6.9, 2, wheelSets);
+  addCouplersAndCowcatcher(group, registry, halfLen - 0.15, false);
+
+  const uf = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.12, 0.32, lengthM - 0.3), frameMat);
+  uf.position.set(0, RAIL_TOP_Y + 0.98, 0);
+  group.add(uf);
+
+  const body = new THREE.Mesh(registry.getBox(CAR_WIDTH, 2.28, lengthM - 0.35), bodyMat);
+  body.position.set(0, RAIL_TOP_Y + 2.28, 0);
+  body.castShadow = true;
+  group.add(body);
+
+  const stripe = new THREE.Mesh(registry.getBox(CAR_WIDTH + 0.02, 0.28, lengthM - 0.34), stripeMat);
+  stripe.position.set(0, RAIL_TOP_Y + 1.88, 0);
+  group.add(stripe);
+
+  const lowerAccent = new THREE.Mesh(registry.getBox(CAR_WIDTH + 0.02, 0.10, lengthM - 0.34), accentMat);
+  lowerAccent.position.set(0, RAIL_TOP_Y + 1.68, 0);
+  group.add(lowerAccent);
+
+  const winBand = new THREE.Mesh(registry.getBox(CAR_WIDTH + 0.03, 0.86, lengthM - 1.4), glassMat);
+  winBand.position.set(0, RAIL_TOP_Y + 2.58, 0);
+  group.add(winBand);
+
+  const roof = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.14, 0.36, lengthM - 0.3), roofMat);
+  roof.position.set(0, RAIL_TOP_Y + 3.56, 0);
+  group.add(roof);
+
+  if (isCab) {
+    const mask = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.18, 1.04, 0.10), frameMat);
+    mask.position.set(0, RAIL_TOP_Y + 2.72, halfLen - 0.14);
+    group.add(mask);
+    const hlMat = new THREE.MeshBasicMaterial({ color: '#fffbeb' });
+    headlightMaterials.push(hlMat);
+    for (const hx of [-0.92, 0.92]) {
+      const hl = new THREE.Mesh(registry.getBox(0.36, 0.16, 0.08), hlMat);
+      hl.position.set(hx, RAIL_TOP_Y + 1.88, halfLen - 0.12);
+      group.add(hl);
+    }
+  } else {
+    // 3D Pantograph reaching exact LAA 1500V DC contact wire height Y = 4.82 m!
+    const pantoY = -6.2;
+    const pantoArm = new THREE.Mesh(registry.getBox(0.12, 0.72, 1.15), frameMat);
+    pantoArm.position.set(0, 4.44, pantoY);
+    group.add(pantoArm);
+    const pantoShoe = new THREE.Mesh(registry.getBox(1.36, 0.05, 0.24), frameMat);
+    pantoShoe.position.set(0, 4.80, pantoY);
+    group.add(pantoShoe);
+  }
+
+  return { group, lengthM };
 }

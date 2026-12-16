@@ -13,16 +13,20 @@ import {
   Sparkles,
   TrendingUp,
   X,
+  Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
   evaluateGovContractForUi,
   evaluateSegmentUnlock,
   findGovContractForSegment,
+  getCorridorElectrificationQuote,
   getDoubleTrackUpgradeCost,
   getCorridorBundleForSegment,
   getSegmentEffectiveSpeedLimit,
+  getSegmentElectrificationCost,
 } from '../sim/engine';
+import { isExpansionUnlocked } from '../sim/researchTree';
 import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { PriceTag } from './PriceTag';
@@ -35,6 +39,8 @@ export function CorridorUnlockDrawer() {
   const unlockSegment = useGameStore((s) => s.unlockSegment);
   const signGovCoopContract = useGameStore((s) => s.signGovCoopContract);
   const upgradeSegmentDoubleTrack = useGameStore((s) => s.upgradeSegmentDoubleTrack);
+  const electrifySegment = useGameStore((s) => s.electrifySegment);
+  const electrifyCorridor = useGameStore((s) => s.electrifyCorridor);
   const openRouteBuilderFromStation = useGameStore((s) => s.openRouteBuilderFromStation);
   const openCorridorsPanel = useGameStore((s) => s.openCorridorsPanel);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -88,6 +94,21 @@ export function CorridorUnlockDrawer() {
     : [];
   const nextUpgradeSeg = upgradableSingleSegs[0];
   const singleTrackCount = bundleSegments.filter((seg) => !seg.isDoubleTrack).length;
+
+  // Electrification (LAA 1500V DC) status & actionable segments for unlocked corridors
+  const electrifiedCount = bundleSegments.filter((seg) => seg.isElectrified).length;
+  const isAllElectrified = bundleSegments.length > 0 && electrifiedCount === bundleSegments.length;
+  const nonElectrifiedSegs = corridor.unlocked
+    ? [
+        ...(clickedSeg && !clickedSeg.isElectrified ? [clickedSeg] : []),
+        ...bundleSegments.filter((seg) => seg.id !== clickedSeg.id && !seg.isElectrified),
+      ]
+    : [];
+  const nextElecSeg = nonElectrifiedSegs[0];
+  const corridorElecQuote = corridor.unlocked
+    ? getCorridorElectrificationQuote(game, corridor.segmentIds)
+    : null;
+  const hasCommuterExpansion = isExpansionUnlocked(game, 'commuter_electrification');
 
   const headerTone = !corridor.unlocked
     ? corridor.isInactive
@@ -199,6 +220,20 @@ export function CorridorUnlockDrawer() {
           <span className="cud-meta-pill mono">
             {corridor.segmentIds.length} petak · {corridor.stationIds.length} stasiun
           </span>
+          {electrifiedCount > 0 && (
+            <span
+              className="cud-meta-pill mono"
+              style={{
+                background: 'rgba(2, 132, 199, 0.14)',
+                color: '#0369a1',
+                borderColor: 'rgba(2, 132, 199, 0.35)',
+                fontWeight: 700,
+              }}
+            >
+              <Zap size={10} />
+              {isAllElectrified ? 'LAA 1500V Siap' : `LAA ${electrifiedCount} dari ${bundleSegments.length}`}
+            </span>
+          )}
         </div>
 
         <div className="cud-perforation" aria-hidden="true" />
@@ -440,6 +475,75 @@ export function CorridorUnlockDrawer() {
               <span>Seluruh petak koridor ini sudah Jalur Ganda (2T) dan siap operasi ekspres!</span>
             </div>
           )}
+
+          {/* Elektrifikasi LAA 1500V DC Card (KRL Commuter Line) */}
+          {isAllElectrified ? (
+            <div
+              className="cud-active-ok"
+              style={{
+                borderColor: 'rgba(2, 132, 199, 0.35)',
+                background: 'rgba(2, 132, 199, 0.08)',
+                color: '#0369a1',
+              }}
+            >
+              <Zap size={15} color="#0284c7" />
+              <span>LAA 1500V DC aktif penuh · siap relasi KRL Commuter</span>
+            </div>
+          ) : nextElecSeg && corridorElecQuote ? (
+            <div
+              className="cud-upgrade-box"
+              style={{
+                borderColor: 'rgba(2, 132, 199, 0.32)',
+                background: 'rgba(2, 132, 199, 0.05)',
+              }}
+            >
+              <div className="cud-upgrade-head">
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#0369a1' }}>
+                  <Zap size={13} /> Pasang LAA 1500V DC
+                </strong>
+                <PriceTag amount={getSegmentElectrificationCost(game, nextElecSeg)} tone="price" size="xs" />
+              </div>
+              <p>
+                Petak <strong>{nextElecSeg.name}</strong> · sisa {corridorElecQuote.count} petak belum berlistrik.
+              </p>
+              {!hasCommuterExpansion ? (
+                <button
+                  type="button"
+                  className="game-btn"
+                  onClick={() => {
+                    sfx.click();
+                    setSelectedSegmentId(null);
+                    setActivePanel('research');
+                  }}
+                >
+                  <Lock size={13} /> Buka Ekspansi Commuter & LAA di R&D
+                </button>
+              ) : (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="game-btn primary"
+                    style={{ flex: 1, minWidth: 130 }}
+                    disabled={game.cash < getSegmentElectrificationCost(game, nextElecSeg)}
+                    onClick={() => electrifySegment(nextElecSeg.id)}
+                  >
+                    <Zap size={13} /> Petak Ini ({formatRupiahCompact(getSegmentElectrificationCost(game, nextElecSeg))})
+                  </button>
+                  {corridorElecQuote.count > 1 && (
+                    <button
+                      type="button"
+                      className="game-btn success"
+                      style={{ flex: 1, minWidth: 145 }}
+                      disabled={!corridorElecQuote.canElectrify}
+                      onClick={() => electrifyCorridor(corridorElecQuote.segmentIds)}
+                    >
+                      <Zap size={13} /> Semua {corridorElecQuote.count} Petak ({formatRupiahCompact(corridorElecQuote.totalCost)})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : null}
 
           <div className="cud-actions">
             <button

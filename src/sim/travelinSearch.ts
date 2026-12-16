@@ -1,4 +1,4 @@
-import { computeConsistMetrics } from './economy';
+import { computeConsistMetrics, isCommuterRoute } from './economy';
 import { computeDeDupedSubtripFares } from './fareMarket';
 import {
   estimateRouteOneWayMinutes,
@@ -16,7 +16,7 @@ export type TravelinClassFilter = 'all' | TravelinClassKey;
 export interface TravelinFareOption {
   classKey: TravelinClassKey;
   classLabel: string;
-  shortCode: 'EKO' | 'EKS' | 'LUX';
+  shortCode: 'EKO' | 'EKS' | 'LUX' | 'KRL';
   price: number;
   seatsTotal: number;
   available: boolean;
@@ -209,9 +209,11 @@ export function searchTravelinTickets(
         ) ?? assignedTrains[0];
 
       // Determine seat availability per class from actual consist (or route defaults if unassigned)
+      const isCommuter = isCommuterRoute(route);
       let ecoSeats = 0;
       let execSeats = 0;
       let luxSeats = 0;
+      let commuterCap = 0;
       let hasDining = false;
 
       if (matchedTrain) {
@@ -219,35 +221,47 @@ export function searchTravelinTickets(
         ecoSeats = m.economySeats;
         execSeats = m.executiveSeats;
         luxSeats = m.luxurySeats;
+        commuterCap = m.totalCommuterCapacity ?? m.economySeats;
         hasDining = m.hasDining;
       }
 
-      const rawOptions: TravelinFareOption[] = [
-        {
-          classKey: 'economy',
-          classLabel: 'Ekonomi',
-          shortCode: 'EKO',
-          price: legFares.economy,
-          seatsTotal: ecoSeats,
-          available: matchedTrain ? ecoSeats > 0 : true,
-        },
-        {
-          classKey: 'executive',
-          classLabel: 'Eksekutif',
-          shortCode: 'EKS',
-          price: legFares.executive,
-          seatsTotal: execSeats,
-          available: matchedTrain ? execSeats > 0 : true,
-        },
-        {
-          classKey: 'luxury',
-          classLabel: 'Luxury',
-          shortCode: 'LUX',
-          price: legFares.luxury,
-          seatsTotal: luxSeats,
-          available: matchedTrain ? luxSeats > 0 : false,
-        },
-      ];
+      const rawOptions: TravelinFareOption[] = isCommuter
+        ? [
+            {
+              classKey: 'economy',
+              classLabel: 'Komuter KRL',
+              shortCode: 'KRL',
+              price: Math.max(3_000, Math.round(route.fares.economy / 500) * 500),
+              seatsTotal: commuterCap,
+              available: true,
+            },
+          ]
+        : [
+            {
+              classKey: 'economy',
+              classLabel: 'Ekonomi',
+              shortCode: 'EKO',
+              price: legFares.economy,
+              seatsTotal: ecoSeats,
+              available: matchedTrain ? ecoSeats > 0 : true,
+            },
+            {
+              classKey: 'executive',
+              classLabel: 'Eksekutif',
+              shortCode: 'EKS',
+              price: legFares.executive,
+              seatsTotal: execSeats,
+              available: matchedTrain ? execSeats > 0 : true,
+            },
+            {
+              classKey: 'luxury',
+              classLabel: 'Luxury',
+              shortCode: 'LUX',
+              price: legFares.luxury,
+              seatsTotal: luxSeats,
+              available: matchedTrain ? luxSeats > 0 : false,
+            },
+          ];
 
       const activeOptions = rawOptions.filter((opt) => opt.available);
       const finalOptions = activeOptions.length > 0 ? activeOptions : rawOptions.slice(0, 2);
@@ -272,7 +286,7 @@ export function searchTravelinTickets(
         routeId: route.id,
         routeName: route.name,
         routeColor: route.color,
-        trainNumberLabel: `KA ${kaNum}`,
+        trainNumberLabel: isCommuter ? `KRL ${kaNum}` : `KA ${kaNum}`,
         direction,
         tripNo: block.tripNo,
         originId,

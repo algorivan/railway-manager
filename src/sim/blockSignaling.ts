@@ -1,0 +1,666 @@
+import { getStationPlatformCount, getStationPlatformOccupancy } from './facilities';
+import type {
+  GameState,
+  Route,
+  SignalAspect,
+  TrackSegment,
+  Trainset,
+} from './types';
+
+export type BlockDirectionKey = 'SINGLE' | 'AB' | 'BA';
+
+export interface BlockOccupant {
+  trainId: string;
+  trainName: string;
+  segId: string;
+  dirKey: BlockDirectionKey;
+  fromStId: string;
+  toStId: string;
+  blockIndex: number;
+  progress: number;
+  isBlb: boolean;
+  isRescue: boolean;
+  isHeldAtSignal: boolean;
+}
+
+export interface SignalQueueEntry {
+  trainId: string;
+  queueKey: string;
+  position: number;
+  totalInQueue: number;
+  effectivePriority: number;
+  enteredSimSec: number;
+}
+
+export interface ActiveRouteLock {
+  trainId: string;
+  trainName: string;
+  stationId: string;
+  segmentId: string;
+  fromStId: string;
+  toStId: string;
+  dirKey: BlockDirectionKey;
+  /** Platform track reserved/occupied at stationId (1-based) */
+  platformTrack: number;
+  /** Whether the route transitions through a diverging wesel (reverse) or straight mainline (normal) */
+  weselState: 'normal' | 'reverse';
+  phase: 'approaching' | 'departing' | 'passthrough' | 'running_block' | 'queued';
+  aspect: SignalAspect;
+  blockIndex: number;
+  blockCount: number;
+  progress: number;
+  queuePosition?: number;
+}
+
+export interface NetworkSignalSnapshot {
+  occupiedBlocks: Map<string, BlockOccupant>;
+  /** Starter signal aspect leaving stationId onto segId in dirKey: key = `${stationId}:${segId}:${dirKey}` */
+  starterSignals: Map<string, SignalAspect>;
+  /** Home signal aspect entering stationId from segId in dirKey: key = `${stationId}:${segId}:${dirKey}` */
+  homeSignals: Map<string, SignalAspect>;
+  /** Intermediate block signal (ABS) aspect on double-track multi-block segments: key = `${segId}:${dirKey}:${boundaryIndex}` */
+  intermediateSignals: Map<string, SignalAspect>;
+  /** Queue size waiting at or outside each station */
+  stationQueueCounts: Map<string, number>;
+  /** Active reserved route locks driving animated arrows & live wesel blade switches */
+  activeRouteLocks: ActiveRouteLock[];
+}
+
+/**
+ * Returns the number of sequential directional blocks on a segment.
+ * - Single Track: ALWAYS 1 absolute token block (mutual exclusion across both directions).
+ * - Double Track: 1 block per direction for standard petak (<18 km), or 2..4 ABS blocks (~12 km each) on long corridors.
+ */
+export function getSegmentBlockCount(seg: Pick<TrackSegment, 'isDoubleTrack' | 'distanceKm'>): number {
+  if (!seg.isDoubleTrack) return 1;
+  if (seg.distanceKm < 18) return 1;
+  return Math.max(2, Math.min(4, Math.ceil(seg.distanceKm / 12)));
+}
+
+/**
+ * Canonical directional corridor key for a track segment:
+ * - Single track: 'SINGLE' (shared mutually exclusive corridor for both directions)
+ * - Double track: 'AB' (fromId -> toId) or 'BA' (toId -> fromId)
+ */
+export function getBlockDirectionKey(
+  seg: Pick<TrackSegment, 'fromId' | 'toId' | 'isDoubleTrack'>,
+  fromStId: string
+): BlockDirectionKey {
+  if (!seg.isDoubleTrack) return 'SINGLE';
+  return fromStId === seg.fromId ? 'AB' : 'BA';
+}
+
+export function getBlockKey(
+  segId: string,
+  dirKey: BlockDirectionKey,
+  blockIndex: number
+): string {
+  return `${segId}:${dirKey}:${blockIndex}`;
+}
+
+export function getProgressBlockIndex(progress: number, blockCount: number): number {
+  const n = Math.max(1, blockCount);
+  const clamped = Math.max(0, Math.min(0.999999, progress));
+  return Math.max(0, Math.min(n - 1, Math.floor(clamped * n)));
+}
+
+export function getBlockProgressBounds(
+  blockIndex: number,
+  blockCount: number
+): { start: number; end: number } {
+  const n = Math.max(1, blockCount);
+  const idx = Math.max(0, Math.min(n - 1, blockIndex));
+  return { start: idx / n, end: (idx + 1) / n };
+}
+
+export function resolveTrainSegEndpoints(
+  route: Route | undefined,
+  segIndex: number,
+  dir: 1 | -1
+): { segId: string; fromStId: string; toStId: string } | null {
+  if (!route) return null;
+  const segId = route.segmentIds[segIndex];
+  if (!segId) return null;
+  const fromStId = dir === 1 ? route.stationIds[segIndex] : route.stationIds[segIndex + 1];
+  const toStId = dir === 1 ? route.stationIds[segIndex + 1] : route.stationIds[segIndex];
+  if (!fromStId || !toStId) return null;
+  return { segId, fromStId, toStId };
+}
+
+/**
+ * Determines if a train is physically located out on an open-line track block (as opposed to inside a station platform/depo).
+ */
+export function isTrainPhysicallyOnBlock(train: Trainset): boolean {
+  if (train.status === 'running') return true;
+  if (train.status === 'breakdown' && !train.blbAtStation) return true;
+  if (
+    train.status === 'waiting_signal' &&
+    typeof train.signalStopProgress === 'number' &&
+    train.signalStopProgress > 0.02
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Builds the authoritative strict 1-train-per-directional-block occupancy map from current state.
+ */
+export function buildLiveBlockOccupancy(
+  state: Pick<GameState, 'segments' | 'routes' | 'trainsets' | 'rescueUnits'>
+): Map<string, BlockOccupant> {
+  const occupied = new Map<string, BlockOccupant>();
+
+  // 1. Active Kereta Penolong (NR) claims its current and immediate next block with #1 priority
+  for (const ru of Object.values(state.rescueUnits ?? {})) {
+    if (ru.status !== 'en_route') continue;
+    const segIds = [
+      ru.pathSegmentIds[ru.currentPathIndex],
+      ru.pathSegmentIds[ru.currentPathIndex + 1],
+    ].filter(Boolean);
+    for (const segId of segIds) {
+      const seg = state.segments[segId];
+      if (!seg) continue;
+      const count = getSegmentBlockCount(seg);
+      const dirs: BlockDirectionKey[] = seg.isDoubleTrack ? ['AB', 'BA'] : ['SINGLE'];
+      for (const dirKey of dirs) {
+        for (let b = 0; b < count; b++) {
+          const key = getBlockKey(segId, dirKey, b);
+          if (!occupied.has(key)) {
+            occupied.set(key, {
+              trainId: ru.id,
+              trainName: `${ru.code} (Prioritas Utama)`,
+              segId,
+              dirKey,
+              fromStId: seg.fromId,
+              toStId: seg.toId,
+              blockIndex: b,
+              progress: 0.5,
+              isBlb: false,
+              isRescue: true,
+              isHeldAtSignal: false,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Active physical trainsets occupying track blocks
+  for (const train of Object.values(state.trainsets)) {
+    if (!isTrainPhysicallyOnBlock(train)) continue;
+    if (!train.routeId) continue;
+    const route = state.routes[train.routeId];
+    const mv = resolveTrainSegEndpoints(route, train.currentSegmentIndex, train.direction);
+    if (!mv) continue;
+    const seg = state.segments[mv.segId];
+    if (!seg) continue;
+
+    const blockCount = getSegmentBlockCount(seg);
+    const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+    const prog =
+      train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number'
+        ? train.signalStopProgress
+        : train.segmentProgress;
+    const blockIdx = getProgressBlockIndex(prog, blockCount);
+    const key = getBlockKey(mv.segId, dirKey, blockIdx);
+
+    if (!occupied.has(key)) {
+      occupied.set(key, {
+        trainId: train.id,
+        trainName: train.name,
+        segId: mv.segId,
+        dirKey,
+        fromStId: mv.fromStId,
+        toStId: mv.toStId,
+        blockIndex: blockIdx,
+        progress: prog,
+        isBlb: train.status === 'breakdown',
+        isRescue: false,
+        isHeldAtSignal: train.status === 'waiting_signal',
+      });
+    }
+  }
+
+  return occupied;
+}
+
+/**
+ * Computes reserved approaching platform tracks per station so two incoming trains never lock the same platform.
+ */
+export function getReservedApproachingPlatformsByStation(
+  state: Pick<GameState, 'routes' | 'trainsets'>
+): Map<string, Set<number>> {
+  const byStation = new Map<string, Set<number>>();
+  for (const train of Object.values(state.trainsets)) {
+    if (!train.approachingPlatformTrack || train.approachingPlatformTrack < 1) continue;
+    if (train.status !== 'running' && train.status !== 'waiting_signal') continue;
+    if (!train.routeId) continue;
+    const mv = resolveTrainSegEndpoints(
+      state.routes[train.routeId],
+      train.currentSegmentIndex,
+      train.direction
+    );
+    if (!mv) continue;
+    let set = byStation.get(mv.toStId);
+    if (!set) {
+      set = new Set<number>();
+      byStation.set(mv.toStId, set);
+    }
+    set.add(train.approachingPlatformTrack);
+  }
+  return byStation;
+}
+
+/**
+ * Resolves deterministic queue key for any train waiting at a signal (or ready to depart).
+ */
+export function getTrainSignalQueueKey(
+  state: Pick<GameState, 'segments' | 'routes'>,
+  train: Trainset
+): string | null {
+  if (!train.routeId) return null;
+  const route = state.routes[train.routeId];
+  const mv = resolveTrainSegEndpoints(route, train.currentSegmentIndex, train.direction);
+  if (!mv) return null;
+  const seg = state.segments[mv.segId];
+  if (!seg) return null;
+
+  if (train.signalHoldReason === 'platform_queue') {
+    return `PLAT:${mv.toStId}`;
+  }
+  const blockCount = getSegmentBlockCount(seg);
+  const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+  const targetBlock =
+    typeof train.signalStopProgress === 'number' && train.signalStopProgress > 0.02
+      ? Math.min(blockCount - 1, getProgressBlockIndex(train.signalStopProgress, blockCount) + 1)
+      : 0;
+  return `BLK:${getBlockKey(mv.segId, dirKey, targetBlock)}`;
+}
+
+/**
+ * Computes deterministic FIFO + Priority anti-starvation queue rankings for all trains currently in `waiting_signal`.
+ * Anti-starvation aging adds +4 effective priority per 10 sim-minutes waited so local trains are never starved indefinitely.
+ */
+export function computeSignalQueuePositions(
+  state: Pick<GameState, 'segments' | 'routes' | 'trainsets'>,
+  simTimeSec: number,
+  getPriority: (train: Trainset) => number
+): Map<string, SignalQueueEntry> {
+  const buckets = new Map<
+    string,
+    Array<{ trainId: string; effectivePriority: number; enteredSimSec: number }>
+  >();
+
+  for (const train of Object.values(state.trainsets)) {
+    if (train.status !== 'waiting_signal') continue;
+    const qKey = getTrainSignalQueueKey(state, train);
+    if (!qKey) continue;
+    const entered = train.signalQueueEnteredSimSec ?? simTimeSec;
+    const waitMin = Math.max(0, (simTimeSec - entered) / 60);
+    const agingBonus = Math.floor(waitMin / 10) * 4;
+    const effectivePriority = getPriority(train) + agingBonus;
+
+    let list = buckets.get(qKey);
+    if (!list) {
+      list = [];
+      buckets.set(qKey, list);
+    }
+    list.push({ trainId: train.id, effectivePriority, enteredSimSec: entered });
+  }
+
+  const result = new Map<string, SignalQueueEntry>();
+  for (const [qKey, list] of buckets.entries()) {
+    list.sort((a, b) => {
+      if (b.effectivePriority !== a.effectivePriority) {
+        return b.effectivePriority - a.effectivePriority;
+      }
+      if (a.enteredSimSec !== b.enteredSimSec) {
+        return a.enteredSimSec - b.enteredSimSec;
+      }
+      return a.trainId.localeCompare(b.trainId);
+    });
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      result.set(item.trainId, {
+        trainId: item.trainId,
+        queueKey: qKey,
+        position: i + 1,
+        totalInQueue: list.length,
+        effectivePriority: item.effectivePriority,
+        enteredSimSec: item.enteredSimSec,
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * Single-track deadlock prevention interlock:
+ * Prevents sending a train into a single-track petak toward `toStId` when ALL platforms at `toStId`
+ * are full AND an opposing train at `toStId` is already queued to exit onto the exact same single-track petak.
+ */
+export function wouldCauseSingleTrackDeadlock(
+  state: Pick<GameState, 'stations' | 'segments' | 'routes' | 'trainsets'>,
+  segId: string,
+  fromStId: string,
+  toStId: string,
+  selfId: string
+): { blockedBy: string } | null {
+  const seg = state.segments[segId];
+  if (!seg || seg.isDoubleTrack) return null;
+  const destSt = state.stations[toStId];
+  if (!destSt) return null;
+
+  const totalPlatforms = getStationPlatformCount(destSt);
+  const occ = getStationPlatformOccupancy(state.trainsets, toStId, selfId);
+  if (occ.size < totalPlatforms) return null;
+
+  // Destination station is 100% full — check if any train sitting there wants to enter this exact single-track segment back toward fromStId
+  for (const ts of occ.values()) {
+    if (ts.status !== 'waiting_signal' || !ts.routeId) continue;
+    const mv = resolveTrainSegEndpoints(state.routes[ts.routeId], ts.currentSegmentIndex, ts.direction);
+    if (mv && mv.segId === segId && mv.fromStId === toStId && mv.toStId === fromStId) {
+      return { blockedBy: `${ts.name} (Anti-Deadlock ${destSt.code})` };
+    }
+  }
+  return null;
+}
+
+const doubleTrackStationSetCache = new WeakMap<
+  Record<string, TrackSegment>,
+  Set<string>
+>();
+
+/**
+ * Checks whether a station's emplasemen is a double-track layout (connected to >= 1 double-track segment).
+ * Cached per `segments` reference via WeakMap for O(1) lookup inside simulation ticks & 60fps rendering!
+ */
+export function isDoubleTrackStation(
+  state: Pick<GameState, 'segments'>,
+  stationId: string
+): boolean {
+  let set = doubleTrackStationSetCache.get(state.segments);
+  if (!set) {
+    set = new Set<string>();
+    for (const seg of Object.values(state.segments)) {
+      if (seg.isDoubleTrack) {
+        set.add(seg.fromId);
+        set.add(seg.toId);
+      }
+    }
+    doubleTrackStationSetCache.set(state.segments, set);
+  }
+  return set.has(stationId);
+}
+
+/**
+ * Determines whether a platform track number requires a diverging (reverse) wesel route.
+ * - Double-track station (>= 4 tracks): Tracks II & III are straight through-lines (normal); I, IV+ diverge (reverse).
+ * - Single-track station (2..3 tracks): Track I is straight mainline (normal); II, III diverge (reverse).
+ */
+export function isPlatformTrackDiverging(
+  platformTrack: number,
+  doubleTrackStation: boolean,
+  platformCount: number
+): boolean {
+  if (doubleTrackStation && platformCount >= 4) {
+    return platformTrack !== 2 && platformTrack !== 3;
+  }
+  return platformTrack > 1;
+}
+
+const snapshotCache = new WeakMap<GameState, NetworkSignalSnapshot>();
+
+/**
+ * Computes a complete live PPKA signaling, block-occupancy, and active-route-lock snapshot
+ * cached per immutable GameState reference (O(1) lookup inside 60 FPS PixiJS ticker!).
+ */
+export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSnapshot {
+  const cached = snapshotCache.get(state);
+  if (cached) return cached;
+
+  const occupiedBlocks = buildLiveBlockOccupancy(state);
+  const starterSignals = new Map<string, SignalAspect>();
+  const homeSignals = new Map<string, SignalAspect>();
+  const intermediateSignals = new Map<string, SignalAspect>();
+  const stationQueueCounts = new Map<string, number>();
+  const activeRouteLocks: ActiveRouteLock[] = [];
+
+  const activeHazardSegIds = new Set<string>();
+  for (const hz of Object.values(state.trackHazards ?? {})) {
+    if (!hz.resolved) {
+      for (const sid of hz.segmentIds) activeHazardSegIds.add(sid);
+    }
+  }
+
+  // Precompute free-platform counts per unlocked station
+  const stationFreePlatforms = new Map<string, number>();
+  const stationDoubleMap = new Map<string, boolean>();
+  for (const st of Object.values(state.stations)) {
+    if (!st.unlocked) continue;
+    const total = getStationPlatformCount(st);
+    const occ = getStationPlatformOccupancy(state.trainsets, st.id);
+    stationFreePlatforms.set(st.id, Math.max(0, total - occ.size));
+    stationDoubleMap.set(st.id, isDoubleTrackStation(state, st.id));
+  }
+
+  // 1. Compute Starter, Intermediate, and Home signal aspects for every unlocked track segment
+  for (const seg of Object.values(state.segments)) {
+    if (!seg.unlocked) continue;
+    const blockCount = getSegmentBlockCount(seg);
+    const isHazard = activeHazardSegIds.has(seg.id);
+
+    const endpoints: Array<{ from: string; to: string; dirKey: BlockDirectionKey }> = seg.isDoubleTrack
+      ? [
+          { from: seg.fromId, to: seg.toId, dirKey: 'AB' },
+          { from: seg.toId, to: seg.fromId, dirKey: 'BA' },
+        ]
+      : [
+          { from: seg.fromId, to: seg.toId, dirKey: 'SINGLE' },
+          { from: seg.toId, to: seg.fromId, dirKey: 'SINGLE' },
+        ];
+
+    for (const ep of endpoints) {
+      const b0Key = getBlockKey(seg.id, ep.dirKey, 0);
+      const b0Occ = occupiedBlocks.get(b0Key);
+      const b1Occ =
+        blockCount >= 2 ? occupiedBlocks.get(getBlockKey(seg.id, ep.dirKey, 1)) : undefined;
+
+      // Starter Signal (leaving ep.from onto seg.id)
+      let starterAspect: SignalAspect = 'green';
+      if (isHazard || b0Occ) {
+        starterAspect = 'red';
+      } else if (b1Occ) {
+        starterAspect = 'yellow';
+      }
+      starterSignals.set(`${ep.from}:${seg.id}:${ep.dirKey}`, starterAspect);
+
+      // Home Signal (entering ep.to from seg.id)
+      const freePlats = stationFreePlatforms.get(ep.to) ?? 1;
+      let homeAspect: SignalAspect = freePlats <= 0 ? 'red' : 'green';
+      // Check if an approaching train on this segment is routed to a diverging siding -> yellow aspect
+      if (homeAspect === 'green') {
+        const lastBlockOcc = occupiedBlocks.get(getBlockKey(seg.id, ep.dirKey, blockCount - 1));
+        if (lastBlockOcc && lastBlockOcc.toStId === ep.to) {
+          const t = state.trainsets[lastBlockOcc.trainId];
+          if (t && t.approachingPlatformTrack) {
+            const dst = state.stations[ep.to];
+            const pCount = dst ? getStationPlatformCount(dst) : 2;
+            if (isPlatformTrackDiverging(t.approachingPlatformTrack, Boolean(stationDoubleMap.get(ep.to)), pCount)) {
+              homeAspect = 'yellow';
+            }
+          }
+        }
+      }
+      homeSignals.set(`${ep.to}:${seg.id}:${ep.dirKey}`, homeAspect);
+
+      // Intermediate Automatic Block Signals (ABS) on multi-block double-track segments
+      if (seg.isDoubleTrack && blockCount >= 2) {
+        for (let b = 1; b < blockCount; b++) {
+          const nextOcc = occupiedBlocks.get(getBlockKey(seg.id, ep.dirKey, b));
+          const aheadOcc =
+            b + 1 < blockCount
+              ? occupiedBlocks.get(getBlockKey(seg.id, ep.dirKey, b + 1))
+              : undefined;
+          let absAspect: SignalAspect = 'green';
+          if (isHazard || nextOcc) {
+            absAspect = 'red';
+          } else if (aheadOcc || (b === blockCount - 1 && homeAspect === 'red')) {
+            absAspect = 'yellow';
+          }
+          intermediateSignals.set(`${seg.id}:${ep.dirKey}:${b}`, absAspect);
+        }
+      }
+    }
+  }
+
+  // 2. Build Active Route Locks & Station Queue Counts for live canvas rendering
+  for (const train of Object.values(state.trainsets)) {
+    if (
+      train.status === 'parked' ||
+      train.status === 'maintenance' ||
+      !train.routeId
+    ) {
+      continue;
+    }
+    const route = state.routes[train.routeId];
+    const mv = resolveTrainSegEndpoints(route, train.currentSegmentIndex, train.direction);
+    if (!mv) continue;
+    const seg = state.segments[mv.segId];
+    if (!seg || !seg.unlocked) continue;
+
+    const blockCount = getSegmentBlockCount(seg);
+    const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+    const prog =
+      train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number'
+        ? train.signalStopProgress
+        : train.segmentProgress;
+    const blockIndex = getProgressBlockIndex(prog, blockCount);
+
+    if (train.status === 'waiting_signal') {
+      const qStationId =
+        train.signalHoldReason === 'platform_queue' ? mv.toStId : train.lastStationId;
+      stationQueueCounts.set(qStationId, (stationQueueCounts.get(qStationId) ?? 0) + 1);
+
+      const platTrack =
+        train.signalHoldReason === 'platform_queue'
+          ? train.approachingPlatformTrack ?? 1
+          : train.assignedPlatformTrack ?? 1;
+      const st = state.stations[qStationId];
+      const pCount = st ? getStationPlatformCount(st) : 2;
+      const diverging = isPlatformTrackDiverging(
+        platTrack,
+        Boolean(stationDoubleMap.get(qStationId)),
+        pCount
+      );
+
+      activeRouteLocks.push({
+        trainId: train.id,
+        trainName: train.name,
+        stationId: qStationId,
+        segmentId: mv.segId,
+        fromStId: mv.fromStId,
+        toStId: mv.toStId,
+        dirKey,
+        platformTrack: platTrack,
+        weselState: diverging ? 'reverse' : 'normal',
+        phase: 'queued',
+        aspect: 'red',
+        blockIndex,
+        blockCount,
+        progress: prog,
+        queuePosition: train.signalQueuePosition ?? 1,
+      });
+      continue;
+    }
+
+    if (train.status === 'running') {
+      // Departing throat lock (first 28% of segment)
+      if (prog < 0.28) {
+        const depTrack = train.departingPlatformTrack ?? 1;
+        const fromSt = state.stations[mv.fromStId];
+        const pCount = fromSt ? getStationPlatformCount(fromSt) : 2;
+        const diverging = isPlatformTrackDiverging(
+          depTrack,
+          Boolean(stationDoubleMap.get(mv.fromStId)),
+          pCount
+        );
+        activeRouteLocks.push({
+          trainId: train.id,
+          trainName: train.name,
+          stationId: mv.fromStId,
+          segmentId: mv.segId,
+          fromStId: mv.fromStId,
+          toStId: mv.toStId,
+          dirKey,
+          platformTrack: depTrack,
+          weselState: diverging ? 'reverse' : 'normal',
+          phase: 'departing',
+          aspect: train.activeSignalAspect ?? (diverging ? 'yellow' : 'green'),
+          blockIndex,
+          blockCount,
+          progress: prog,
+        });
+      }
+
+      // Approaching destination throat lock (last 35% of segment)
+      if (prog >= 0.65) {
+        const appTrack = train.approachingPlatformTrack ?? (seg.isDoubleTrack ? (train.direction === 1 ? 2 : 3) : 1);
+        const toSt = state.stations[mv.toStId];
+        const pCount = toSt ? getStationPlatformCount(toSt) : 2;
+        const diverging = isPlatformTrackDiverging(
+          appTrack,
+          Boolean(stationDoubleMap.get(mv.toStId)),
+          pCount
+        );
+        const hAspect = homeSignals.get(`${mv.toStId}:${mv.segId}:${dirKey}`) ?? 'green';
+        activeRouteLocks.push({
+          trainId: train.id,
+          trainName: train.name,
+          stationId: mv.toStId,
+          segmentId: mv.segId,
+          fromStId: mv.fromStId,
+          toStId: mv.toStId,
+          dirKey,
+          platformTrack: appTrack,
+          weselState: diverging ? 'reverse' : 'normal',
+          phase: 'approaching',
+          aspect: hAspect === 'red' ? 'red' : diverging ? 'yellow' : 'green',
+          blockIndex,
+          blockCount,
+          progress: prog,
+        });
+      }
+
+      // Open-line running block directional arrow lock
+      activeRouteLocks.push({
+        trainId: train.id,
+        trainName: train.name,
+        stationId: mv.toStId,
+        segmentId: mv.segId,
+        fromStId: mv.fromStId,
+        toStId: mv.toStId,
+        dirKey,
+        platformTrack: train.approachingPlatformTrack ?? 1,
+        weselState: 'normal',
+        phase: 'running_block',
+        aspect: train.activeSignalAspect ?? 'green',
+        blockIndex,
+        blockCount,
+        progress: prog,
+      });
+    }
+  }
+
+  const snap: NetworkSignalSnapshot = {
+    occupiedBlocks,
+    starterSignals,
+    homeSignals,
+    intermediateSignals,
+    stationQueueCounts,
+    activeRouteLocks,
+  };
+  snapshotCache.set(state, snap);
+  return snap;
+}

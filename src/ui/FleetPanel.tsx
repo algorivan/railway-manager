@@ -20,9 +20,18 @@ import {
   TrainFront,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import { computeConsistMetrics, evaluateContractConsistOrder } from '../sim/economy';
+import {
+  computeConsistMetrics,
+  evaluateContractConsistOrder,
+  isCommuterRoute,
+  isElectricEmuCarriage,
+  isElectricEmuLoco,
+  isElectricEmuTrain,
+  isRouteFullyElectrified,
+} from '../sim/economy';
 import {
   ensureBalaiYasaMap,
   evaluateTrainMaintenance,
@@ -46,6 +55,7 @@ import { sortRoutesNewestFirst } from '../sim/opsSystems';
 import {
   getResearchNodeRequirementForSpec,
   isCarriageUnlockedByResearch,
+  isExpansionUnlocked,
   isLocoUnlockedByResearch,
 } from '../sim/researchTree';
 import type { LiveryStyle, MaintenanceFacility, Route } from '../sim/types';
@@ -209,7 +219,8 @@ export function FleetPanel() {
   }, [fleetAssignmentTarget, clearFleetAssignmentTarget]);
   const [attachTargetBySpec, setAttachTargetBySpec] = useState<Record<string, string>>({});
   const [fleetSearch, setFleetSearch] = useState('');
-  const [fleetFilter, setFleetFilter] = useState<'all' | 'operating' | 'depot' | 'idle_rotation' | 'alert'>('all');
+  const [fleetFilter, setFleetFilter] = useState<'all' | 'operating' | 'depot' | 'krl' | 'idle_rotation' | 'alert'>('all');
+  const [builderMode, setBuilderMode] = useState<'intercity' | 'krl'>('intercity');
   const [assignSortBy, setAssignSortBy] = useState<AssignRouteSortKey>('newest');
   const [assignSortDir, setAssignSortDir] = useState<AssignRouteSortDir>('desc');
   const [livery, setLivery] = useState<LiveryStyle>('modern');
@@ -532,6 +543,7 @@ export function FleetPanel() {
                   {(() => {
                     let operatingCount = 0;
                     let depotCount = 0;
+                    let krlCount = 0;
                     let rotasiCount = 0;
                     let alertCount = 0;
                     for (let i = 0; i < trains.length; i++) {
@@ -540,6 +552,7 @@ export function FleetPanel() {
                         tr.routeId !== null && tr.status !== 'parked' && tr.status !== 'maintenance';
                       if (isOperating) operatingCount++;
                       else depotCount++;
+                      if (isElectricEmuTrain(tr)) krlCount++;
                       if (getTrainAssignedRouteIds(tr).length > 1) rotasiCount++;
                       if (
                         tr.status === 'breakdown' ||
@@ -554,6 +567,7 @@ export function FleetPanel() {
                         ['all', `Semua (${trains.length})`],
                         ['operating', `Operasi (${operatingCount})`],
                         ['depot', `Depo (${depotCount})`],
+                        ['krl', `KRL (${krlCount})`],
                         ['idle_rotation', `Rotasi (${rotasiCount})`],
                         ['alert', `Gangguan (${alertCount})`],
                       ] as const
@@ -603,6 +617,8 @@ export function FleetPanel() {
                       if (!tr.routeId || tr.status === 'parked' || tr.status === 'maintenance') return false;
                     } else if (fleetFilter === 'depot') {
                       if (tr.routeId && tr.status !== 'parked' && tr.status !== 'maintenance') return false;
+                    } else if (fleetFilter === 'krl') {
+                      if (!isElectricEmuTrain(tr)) return false;
                     } else if (fleetFilter === 'idle_rotation') {
                       if (rIds.length <= 1) return false;
                     } else if (fleetFilter === 'alert') {
@@ -1026,7 +1042,14 @@ export function FleetPanel() {
                                     title={`Lepas ${carriageName} ke Gudang Depo`}
                                     onClick={() => detachCarriageFromTrainset(t.id, index)}
                                   >
-                                    <RealTrainUnitSvg kind="coach" specId={specId} livery={t.livery} title={carriageName} hideBadge view="consist" />
+                                    <RealTrainUnitSvg
+                                      kind={m.isElectricEmu && index === 0 ? 'loco' : 'coach'}
+                                      specId={m.isElectricEmu && index === 0 ? t.locoSpecId : specId}
+                                      livery={t.livery}
+                                      title={carriageName}
+                                      hideBadge
+                                      view={m.isElectricEmu && index === 0 ? 'side-left' : 'consist'}
+                                    />
                                     <X className="fleet-consist-remove" size={15} aria-hidden="true" />
                                   </button>
                                 );
@@ -1048,7 +1071,9 @@ export function FleetPanel() {
                                 <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--emerald)' }}>
                                   + Sambung dari Gudang:
                                 </span>
-                                {storedCarriageEntries.map(([specId, qty]) => {
+                                {storedCarriageEntries
+                                  .filter(([specId]) => Boolean(m.isElectricEmu) === isElectricEmuCarriage(specId))
+                                  .map(([specId, qty]) => {
                                   const spec = CARRIAGE_CATALOG[specId];
                                   if (!spec) return null;
                                   const canFit =
@@ -1241,7 +1266,12 @@ export function FleetPanel() {
                                               const selected = evalDraft.effectiveRouteId === r.id;
                                               const isCurrent = t.routeId === r.id;
                                               const needsGapeka = requiresInitialGapeka(r);
-                                              const isDisabled = !canAssign || needsGapeka;
+                                              const trainIsEmu = isElectricEmuTrain(t);
+                                              const routeIsCommuter = isCommuterRoute(r);
+                                              const routeIsLaa = isRouteFullyElectrified(game, r.segmentIds);
+                                              const tractionBlocked =
+                                                (trainIsEmu && !routeIsLaa) || (!trainIsEmu && routeIsCommuter);
+                                              const isDisabled = !canAssign || needsGapeka || tractionBlocked;
                                               const codeA = game.stations[r.stationIds[0]]?.code ?? r.stationIds[0];
                                               const codeB =
                                                 game.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
@@ -1270,6 +1300,22 @@ export function FleetPanel() {
                                                       <div className="fleet-assign-route-name">
                                                         <strong>{r.name}</strong>
                                                         <div className="fleet-assign-route-badges">
+                                                          {routeIsCommuter && (
+                                                            <span
+                                                              className="fleet-assign-tag"
+                                                              style={{ background: 'rgba(2, 132, 199, 0.14)', color: '#0369a1' }}
+                                                            >
+                                                              KRL
+                                                            </span>
+                                                          )}
+                                                          {routeIsLaa && !routeIsCommuter && (
+                                                            <span
+                                                              className="fleet-assign-tag"
+                                                              style={{ background: 'rgba(14, 165, 233, 0.12)', color: '#0284c7' }}
+                                                            >
+                                                              LAA
+                                                            </span>
+                                                          )}
                                                           {r.id === newestRouteId && sortedAssignableRoutes.length > 1 && (
                                                             <span className="fleet-assign-tag is-new">Terbaru</span>
                                                           )}
@@ -1278,6 +1324,12 @@ export function FleetPanel() {
                                                           )}
                                                           {needsGapeka && (
                                                             <span className="fleet-assign-tag is-warn">Simpan GAPEKA</span>
+                                                          )}
+                                                          {trainIsEmu && !routeIsLaa && (
+                                                            <span className="fleet-assign-tag is-warn">Butuh LAA</span>
+                                                          )}
+                                                          {!trainIsEmu && routeIsCommuter && (
+                                                            <span className="fleet-assign-tag is-warn">Khusus KRL</span>
                                                           )}
                                                         </div>
                                                       </div>
@@ -2092,27 +2144,116 @@ export function FleetPanel() {
                 </div>
               )}
 
+              {/* Builder Service Mode Toggle: KA Antarkota (Diesel) vs KRL Commuter (LAA 1500V DC) */}
+              {!isStep2Guided && (
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`game-btn ${builderMode === 'intercity' ? 'primary' : ''}`}
+                    style={{ flex: 1, justifyContent: 'center', fontSize: 11, fontWeight: 800 }}
+                    onClick={() => {
+                      sfx.click();
+                      setBuilderMode('intercity');
+                      if (isElectricEmuLoco(locoId)) {
+                        setLocoId('CC201');
+                        setCarriages(['K3_STD', 'K3_STD', 'K1_GEN1', 'P_POWER']);
+                      }
+                    }}
+                  >
+                    <TrainFront size={13} /> KA Antarkota
+                  </button>
+                  <button
+                    type="button"
+                    className={`game-btn ${builderMode === 'krl' ? 'primary' : ''}`}
+                    style={{
+                      flex: 1,
+                      justifyContent: 'center',
+                      fontSize: 11,
+                      fontWeight: 800,
+                      borderColor: builderMode === 'krl' ? '#0284c7' : undefined,
+                      background: builderMode === 'krl' ? '#0284c7' : undefined,
+                    }}
+                    onClick={() => {
+                      sfx.click();
+                      setBuilderMode('krl');
+                      if (!isElectricEmuLoco(locoId)) {
+                        const firstUnlockedKrl =
+                          (['KRL_CLI_TC', 'KRL_I9000_TC', 'KRL_205_TC'] as const).find((id) =>
+                            isLocoUnlockedByResearch(game, id)
+                          ) ?? 'KRL_205_TC';
+                        const motorId = LOCO_CATALOG[firstUnlockedKrl]?.pairedMotorCarId ?? 'KRL_205_M';
+                        setLocoId(firstUnlockedKrl);
+                        setCarriages(Array(7).fill(motorId));
+                        if (newName.startsWith('Trainset')) {
+                          const nextIdx = trains.filter((tr) => isElectricEmuTrain(tr)).length + 1;
+                          setNewName(`KRL ${String(nextIdx).padStart(2, '0')}`);
+                        }
+                      }
+                    }}
+                  >
+                    <Zap size={13} /> KRL Commuter
+                    {!isExpansionUnlocked(game, 'commuter_electrification') && (
+                      <span
+                        className="badge-tag mono"
+                        style={{ background: '#ede9fe', color: '#6d28d9', fontSize: 8.5, padding: '1px 5px', marginLeft: 3 }}
+                      >
+                        R&amp;D
+                      </span>
+                    )}
+                  </button>
+                </div>
+              )}
+
               <div className="game-card highlight">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
-                    RANGKAIAN
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
+                    <span>{metrics.isElectricEmu ? `STAMFORMASI SF${1 + carriages.length}` : 'RANGKAIAN'}</span>
+                    {metrics.isElectricEmu && <InfoGuideButton topic="krl" />}
                   </div>
                   <div className="mono" style={{ fontSize: 10.5, fontWeight: 700 }}>
-                    {metrics.totalSeats} Kursi • {metrics.totalLengthM}m
+                    {metrics.isElectricEmu
+                      ? `${metrics.totalCommuterCapacity ?? metrics.totalSeats} Pax (${metrics.totalSeats} ddk + ${metrics.standingCapacity ?? 0} bdr) · ${metrics.totalLengthM}m`
+                      : `${metrics.totalSeats} Kursi · ${metrics.totalLengthM}m`}
                   </div>
                 </div>
+
+                {/* 1-Click KRL Stamformasi Presets (SF4, SF6, SF8, SF10, SF12) */}
+                {metrics.isElectricEmu && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 9.5, fontWeight: 800, color: '#0369a1' }}>Preset SF:</span>
+                    {([4, 6, 8, 10, 12] as const).map((sf) => {
+                      const activeSf = 1 + carriages.length === sf;
+                      const motorId = loco.pairedMotorCarId ?? 'KRL_205_M';
+                      return (
+                        <button
+                          key={sf}
+                          type="button"
+                          className={`game-btn ${activeSf ? 'primary' : ''}`}
+                          style={{ padding: '2px 8px', fontSize: 10, fontWeight: 800 }}
+                          onClick={() => {
+                            sfx.click();
+                            setCarriages(Array(sf - 1).fill(motorId));
+                          }}
+                        >
+                          SF{sf}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <div className="consist-stage" style={{ gap: 0 }}>
                   {carriages.map((cid, idx) => {
                     const c = CARRIAGE_CATALOG[cid];
+                    const isKrlRearCab = Boolean(metrics.isElectricEmu && idx === 0);
                     return (
                       <RealTrainUnitSvg
                         key={`${cid}_${idx}`}
-                        kind="coach"
-                        specId={cid}
+                        kind={isKrlRearCab ? 'loco' : 'coach'}
+                        specId={isKrlRearCab ? locoId : cid}
                         livery={livery}
-                        view="consist"
-                        title={`Klik untuk lepas ${c.name}`}
+                        view={isKrlRearCab ? 'side-left' : 'consist'}
+                        title={`Klik untuk lepas ${c?.name ?? cid}`}
                         onClick={() => {
                           sfx.click();
                           setCarriages((prev) => prev.filter((_, i) => i !== idx));
@@ -2133,7 +2274,9 @@ export function FleetPanel() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
                   <div>
                     <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
-                      Beban ({metrics.totalWeightTons}/{metrics.maxWeightTons}t)
+                      {metrics.isElectricEmu
+                        ? `Kapasitas (${metrics.totalCommuterCapacity ?? metrics.totalSeats} pax)`
+                        : `Beban (${metrics.totalWeightTons} dari ${metrics.maxWeightTons}t)`}
                     </div>
                     <div className="meter-track">
                       <div
@@ -2148,7 +2291,7 @@ export function FleetPanel() {
                   </div>
                   <div>
                     <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
-                      Peron ({metrics.totalLengthM}/300m)
+                      Peron ({metrics.totalLengthM} dari 300m)
                     </div>
                     <div className="meter-track">
                       <div
@@ -2162,14 +2305,20 @@ export function FleetPanel() {
                   </div>
                   <div>
                     <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
-                      Listrik ({metrics.netPowerKw >= 0 ? `+${metrics.netPowerKw}` : metrics.netPowerKw} kW)
+                      {metrics.isElectricEmu
+                        ? `LAA 1500V (${metrics.electricityKwhPerKm ?? 0} kWh)`
+                        : `Listrik (${metrics.netPowerKw >= 0 ? `+${metrics.netPowerKw}` : metrics.netPowerKw} kW)`}
                     </div>
                     <div className="meter-track">
                       <div
                         className="meter-fill"
                         style={{
-                          width: metrics.netPowerKw >= 0 ? '100%' : '25%',
-                          background: metrics.netPowerKw < 0 ? 'var(--vermilion)' : 'var(--amber)',
+                          width: metrics.isElectricEmu ? '100%' : metrics.netPowerKw >= 0 ? '100%' : '25%',
+                          background: metrics.isElectricEmu
+                            ? '#0284c7'
+                            : metrics.netPowerKw < 0
+                              ? 'var(--vermilion)'
+                              : 'var(--amber)',
                         }}
                       />
                     </div>
@@ -2206,10 +2355,12 @@ export function FleetPanel() {
                 />
 
                 <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', marginTop: 4 }}>
-                  PILIH LOKOMOTIF
+                  {builderMode === 'krl' ? 'PILIH SERI KRL COMMUTER (GEN 1 → GEN 3)' : 'PILIH LOKOMOTIF'}
                 </label>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {Object.values(LOCO_CATALOG).map((l) => {
+                  {Object.values(LOCO_CATALOG)
+                    .filter((l) => (builderMode === 'krl' ? l.tractionType === 'electric_emu' : l.tractionType !== 'electric_emu'))
+                    .map((l) => {
                     const invQty = inv.locomotives[l.id] ?? 0;
                     const unlocked = isLocoUnlockedByResearch(game, l.id);
                     const reqNode = unlocked ? null : getResearchNodeRequirementForSpec('loco', l.id);
@@ -2228,6 +2379,10 @@ export function FleetPanel() {
                           return;
                         }
                         setLocoId(l.id);
+                        if (l.tractionType === 'electric_emu' && l.pairedMotorCarId) {
+                          const targetCount = Math.max(3, Math.min(11, carriages.length || 7));
+                          setCarriages(Array(targetCount).fill(l.pairedMotorCarId));
+                        }
                       }}
                     >
                       <div className="catalog-unit-thumb">
@@ -2273,8 +2428,10 @@ export function FleetPanel() {
                         </div>
                         <div style={{ fontSize: 10, opacity: 0.85, marginTop: 1 }}>
                           {unlocked
-                            ? `Maks ${l.maxSpeedKmh} km/j • Tarik ${l.maxCarriages} kereta • ${l.fuelPerKmL} L/km • Tangki ${l.fuelTankCapacityL.toLocaleString('id-ID')} L`
-                            : `Terkunci · Riset "${reqNode?.title ?? 'R&D'}" untuk membuka lokomotif ini.`}
+                            ? l.tractionType === 'electric_emu'
+                              ? `Maks ${l.maxSpeedKmh} kmj · SF4–SF12 · ${(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax · LAA 1500V${l.regenBrakingPct ? ` · Regen -${l.regenBrakingPct}%` : ''}`
+                              : `Maks ${l.maxSpeedKmh} kmj · Tarik ${l.maxCarriages} kereta · ${l.fuelPerKmL} L · Tangki ${l.fuelTankCapacityL.toLocaleString('id-ID')} L`
+                            : `Terkunci · Riset "${reqNode?.title ?? 'R&D'}" untuk membuka sarana ini.`}
                         </div>
                       </div>
                     </button>
@@ -2286,7 +2443,7 @@ export function FleetPanel() {
               <div className="game-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                    KATALOG GERBONG (GEN 1 → GEN 3)
+                    {builderMode === 'krl' ? 'KERETA MOTOR KRL (PANTOGRAF)' : 'KATALOG GERBONG (GEN 1 → GEN 3)'}
                   </span>
                   <div style={{ display: 'flex', gap: 5 }}>
                     <button
@@ -2308,7 +2465,14 @@ export function FleetPanel() {
                   </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
-                  {Object.values(CARRIAGE_CATALOG).map((c) => {
+                  {Object.values(CARRIAGE_CATALOG)
+                    .filter((c) => {
+                      if (builderMode === 'krl') {
+                        return c.role === 'commuter' && (!loco.emuSeriesId || c.emuSeriesId === loco.emuSeriesId);
+                      }
+                      return c.role !== 'commuter';
+                    })
+                    .map((c) => {
                     const countInConsist = carriages.filter((id) => id === c.id).length;
                     const invQty = inv.carriages[c.id] ?? 0;
                     const unlocked = isCarriageUnlockedByResearch(game, c.id);
@@ -2377,13 +2541,15 @@ export function FleetPanel() {
                         <div style={{ fontSize: 9.5, fontWeight: 600, color: 'var(--muted)', textAlign: 'left' }}>
                           {!unlocked
                             ? `Buka via: ${reqNode?.title ?? 'R&D'}`
-                            : c.seats > 0
-                              ? `${c.seats} kursi • Nyaman ${c.comfort}`
-                              : c.role === 'dining_power'
-                                ? `+${c.powerKw} kW AC • Restorasi F&B`
-                                : c.role === 'power'
-                                  ? `+${c.powerKw} kW AC • ${c.weightTons}t`
-                                  : 'Restorasi F&B +Nyaman'}
+                            : c.role === 'commuter'
+                              ? `${c.seats + (c.standingCapacity ?? 0)} pax (${c.seats} ddk + ${c.standingCapacity ?? 0} bdr) · Nyaman ${c.comfort}`
+                              : c.seats > 0
+                                ? `${c.seats} kursi · Nyaman ${c.comfort}`
+                                : c.role === 'dining_power'
+                                  ? `+${c.powerKw} kW AC · Restorasi F&B`
+                                  : c.role === 'power'
+                                    ? `+${c.powerKw} kW AC · ${c.weightTons}t`
+                                    : 'Restorasi F&B +Nyaman'}
                         </div>
                         {c.materialLabel && (
                           <div

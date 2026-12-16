@@ -41,7 +41,7 @@ export interface ResearchNodeDef {
   projectDiscount?: { project: InfrastructureProject; percent: number };
 }
 
-export type InfrastructureProject = 'platform' | 'corridor' | 'double_track' | 'workshop';
+export type InfrastructureProject = 'platform' | 'corridor' | 'double_track' | 'workshop' | 'electrification';
 
 export interface CareerExpansionDef {
   id: CareerExpansionId;
@@ -150,11 +150,11 @@ export const CAREER_EXPANSIONS: CareerExpansionDef[] = [
     order: 4,
     title: 'Ekspansi Commuter Line & Program Elektrifikasi',
     shortTitle: 'Commuter & LAA',
-    subtitle: 'Siapkan persinyalan, stasiun transit, dan LAA 1500V DC untuk membuka Lingkar Jabodetabek.',
+    subtitle: 'Siapkan persinyalan, stasiun transit, dan LAA 1500V DC untuk membuka Lingkar Jabodetabek & armada KRL.',
     requiredResearchNodeId: 'rd_jabodetabek_electrification',
     highlights: [
-      'Membuka seluruh stasiun Lingkar Jabodetabek (Jakarta Kota, Manggarai, Tanah Abang, Sudirman, Duri, Kampung Bandan, dll.)',
-      'Lintas yang terbuka dapat dipilih dalam Rute / + Relasi',
+      'Membuka seluruh stasiun Lingkar Jabodetabek serta armada KRL Seri 205 (Gen 1)',
+      'Memungkinkan pemasangan LAA 1500V DC di seluruh koridor Pulau Jawa & layanan KRL Commuter hingga 24× PP',
     ],
   },
 ];
@@ -407,7 +407,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     branch: 'expansion',
     title: 'Commuter Line & Elektrifikasi Jabodetabek',
     eraLabel: 'Ekspansi Tahap 4 · LAA 1500V',
-    shortDesc: 'Program elektrifikasi jalur & pembukaan penuh Lingkar Jabodetabek (Jakarta Kota, Manggarai, Tanah Abang, Sudirman, Duri, dll.).',
+    shortDesc: 'Program elektrifikasi jalur & pembukaan penuh Lingkar Jabodetabek sekaligus membuka armada KRL 205 (Gen 1) & pemasangan LAA di koridor Jawa.',
     prereqIds: ['rd_interchange_operations', 'rd_catenary_engineering'],
     rpCost: 180,
     cashCost: 14_000_000_000,
@@ -416,12 +416,32 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
       { id: 'cmp_substation', code: 'GARDU-TR', name: 'Gardu Traksi Jabodetabek', rpCost: 20, cashCost: 2_000_000_000, art: 'traction' },
       { id: 'cmp_elec_sig', code: 'SINYAL-EL', name: 'Persinyalan Blok Elektrik Padat', rpCost: 18, cashCost: 1_800_000_000, art: 'signal' },
     ],
+    unlocksLocos: ['KRL_205_TC'],
+    unlocksCarriages: ['KRL_205_M'],
     unlocksExpansion: 'commuter_electrification',
     unlocksJabodetabekRing: true,
-    bonusLabel: 'Buka rel & stasiun Lingkar Jabodetabek',
+    bonusLabel: 'Buka Lingkar Jabodetabek, KRL 205 & LAA Jawa',
+  },
+  {
+    id: 'rd_krl_i9000',
+    tier: 4,
+    row: 3,
+    branch: 'traction',
+    title: 'KRL Komuter Modern (Seri i9000)',
+    eraLabel: '2011+ · VVVF-IGBT Gen 2',
+    shortDesc: 'KRL stainless modern berinverter VVVF-IGBT hemat listrik 10%, kapasitas 175 pax per kereta & pantograf single-arm.',
+    prereqIds: ['rd_catenary_engineering', 'rd_stainless_k3'],
+    rpCost: 145,
+    cashCost: 9_500_000_000,
+    components: [
+      { id: 'cmp_vvvf_igbt', code: 'VVVF-IGBT', name: 'Inverter Traksi VVVF-IGBT', rpCost: 16, cashCost: 1_300_000_000, art: 'traction' },
+      { id: 'cmp_emu_ss_body', code: 'BODI-EMU', name: 'Bodi Aluminium-Stainless 4 Pintu', rpCost: 14, cashCost: 1_100_000_000, art: 'body' },
+    ],
+    unlocksLocos: ['KRL_I9000_TC'],
+    unlocksCarriages: ['KRL_I9000_M'],
   },
 
-  // TIER 5 — Pinnacle Suite Class
+  // TIER 5 — Pinnacle Suite Class & New Gen KRL CLI
   {
     id: 'rd_luxury_suite',
     tier: 5,
@@ -439,6 +459,24 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
       { id: 'cmp_first_ife', code: 'IFE-LX', name: 'Sistem Hiburan First Class', rpCost: 18, cashCost: 1_800_000_000, art: 'dispatch' },
     ],
     unlocksCarriages: ['K1_LUXURY'],
+  },
+  {
+    id: 'rd_krl_newgen',
+    tier: 5,
+    row: 2,
+    branch: 'traction',
+    title: 'KRL New Generation (Seri CLI)',
+    eraLabel: '2025+ · Rem Regeneratif',
+    shortDesc: 'KRL aerodinamis 110 km/j dengan PIDS LED dinamis, kapasitas 190 pax per kereta & rem regeneratif hemat listrik 18%.',
+    prereqIds: ['rd_jabodetabek_electrification', 'rd_krl_i9000', 'rd_k3_newgen'],
+    rpCost: 200,
+    cashCost: 14_500_000_000,
+    components: [
+      { id: 'cmp_z_panto', code: 'PANTO-Z', name: 'Pantograf Z-Arm & Rem Regeneratif', rpCost: 20, cashCost: 2_100_000_000, art: 'catenary' },
+      { id: 'cmp_krl_pids', code: 'PIDS-KRL', name: 'PIDS Dinamis & Pintu Otomatis', rpCost: 18, cashCost: 1_750_000_000, art: 'dispatch' },
+    ],
+    unlocksLocos: ['KRL_CLI_TC'],
+    unlocksCarriages: ['KRL_CLI_M'],
   },
   {
     id: 'rd_infra_foundation', tier: 0, row: 1, branch: 'infrastructure',
@@ -537,9 +575,10 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
   {
     id: 'rd_catenary_engineering', tier: 3, row: 1, branch: 'infrastructure',
     title: 'Engineering Listrik Aliran Atas', eraLabel: 'Elektrifikasi',
-    shortDesc: 'Desain portal LAA dan perlindungan suplai menjadi prasyarat kelistrikan Lingkar Jabodetabek.',
+    shortDesc: 'Desain portal LAA dan perlindungan suplai mengurangi biaya pemasangan LAA 1500V DC sebesar 15% serta menjadi prasyarat Lingkar Jabodetabek.',
     prereqIds: ['rd_signalling_interlocking'], rpCost: 60, cashCost: 4_000_000_000,
-    bonusLabel: 'Prasyarat Commuter & LAA',
+    projectDiscount: { project: 'electrification', percent: 15 },
+    bonusLabel: 'Diskon 15% LAA & prasyarat KRL',
     components: [
       { id: 'cmp_catenary_portal', code: 'PORTAL', name: 'Portal LAA & Kawat Kontak', rpCost: 11, cashCost: 960_000_000, art: 'catenary' },
       { id: 'cmp_traction_protection', code: 'PROTEKSI', name: 'Proteksi Suplai Traksi', rpCost: 10, cashCost: 820_000_000, art: 'traction' },

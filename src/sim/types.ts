@@ -3,7 +3,10 @@ export type LiveryStyle = 'modern' | 'stainless' | 'vintage';
 export type StartingHub = 'west' | 'east';
 export type TerrainType = 'urban' | 'coastal' | 'highland' | 'valley';
 export type StationClass = 'besar' | 'menengah' | 'kecil';
-export type CarriageRole = 'economy' | 'executive' | 'luxury' | 'dining' | 'power' | 'dining_power';
+export type CarriageRole = 'economy' | 'executive' | 'luxury' | 'dining' | 'power' | 'dining_power' | 'commuter';
+export type TractionType = 'diesel' | 'electric_emu';
+export type EmuSeriesId = 'krl_205' | 'krl_i9000' | 'krl_cli';
+export type RouteServiceType = 'intercity' | 'commuter';
 export type SteelFinishKind =
   | 'painted_steel'
   | 'brushed_stainless'
@@ -43,6 +46,18 @@ export type TrainStatus =
   | 'breakdown';
 
 export type TrainMotionPhase = 'stopped' | 'accelerating' | 'cruising' | 'decelerating';
+
+export type SignalAspect = 'green' | 'yellow' | 'red';
+
+export type SignalHoldReason =
+  | 'crossing'
+  | 'overtake'
+  | 'headway'
+  | 'block_occupied'
+  | 'platform_queue'
+  | 'blb_block'
+  | 'hazard'
+  | 'rescue_priority';
 
 export type TrainStablingLocation = 'on_track' | 'station_platform' | 'depot' | 'balai_yasa';
 
@@ -144,6 +159,26 @@ export interface LocoSpec {
   paIntervalKm: number;
   /** True for diesel-hydraulic BB locomotives capable of traversing flooded rail segments */
   floodCapable?: boolean;
+  /** Traction propulsion type (default 'diesel'; 'electric_emu' for 1500V DC KRL units) */
+  tractionType?: TractionType;
+  /** Electricity draw in kWh/km for electric EMU lead cab unit (2-cab TC pair baseline) */
+  electricityKwhPerKm?: number;
+  /** Seated passenger capacity inside the KRL cab car (TC) */
+  seats?: number;
+  /** Standing commuter capacity inside the KRL cab car (TC) */
+  standingCapacity?: number;
+  /** Passenger interior comfort score (1-100) for KRL cab car */
+  comfort?: number;
+  /** EMU series family identifier for matching cab + motor cars */
+  emuSeriesId?: EmuSeriesId;
+  /** Paired intermediate motor car spec ID for 1-click SF4-SF12 builder */
+  pairedMotorCarId?: string;
+  /** Regenerative braking energy savings percentage (0..25) */
+  regenBrakingPct?: number;
+  /** Engineering generation (Gen 1, Gen 2, Gen 3) */
+  generation?: 1 | 2 | 3;
+  /** Short material finish label for UI */
+  materialLabel?: string;
   description: string;
 }
 
@@ -166,6 +201,14 @@ export interface CarriageSpec {
   materialLabel?: string;
   /** Coach engineering generation (Gen 1, Gen 2, Gen 3) for R&D progression */
   generation?: 1 | 2 | 3;
+  /** Traction compatibility ('electric_emu' for KRL motor/intermediate cars) */
+  tractionType?: TractionType;
+  /** Standing commuter passenger capacity for KRL cars */
+  standingCapacity?: number;
+  /** Incremental electricity draw in kWh/km per KRL motor car */
+  electricityKwhPerKm?: number;
+  /** EMU series family identifier */
+  emuSeriesId?: EmuSeriesId;
 }
 
 export interface ConsistMetrics {
@@ -177,6 +220,14 @@ export interface ConsistMetrics {
   executiveSeats: number;
   luxurySeats: number;
   totalSeats: number;
+  /** True when the consist is an electric 1500V DC KRL EMU trainset */
+  isElectricEmu?: boolean;
+  /** Total net electricity consumption (kWh/km after regenerative braking savings) */
+  electricityKwhPerKm?: number;
+  /** Total standing commuter capacity across all KRL cars */
+  standingCapacity?: number;
+  /** Combined seated + standing commuter capacity */
+  totalCommuterCapacity?: number;
   hasDining: boolean;
   hasPowerCar: boolean;
   netPowerKw: number;
@@ -296,7 +347,9 @@ export type BlbReason =
   | 'landslide'
   | 'crossing_vehicle'
   | 'earthquake'
-  | 'human_error';
+  | 'human_error'
+  | 'laa_outage'
+  | 'krl_door_fault';
 
 export type TrackHazardKind =
   | 'flood'
@@ -304,7 +357,8 @@ export type TrackHazardKind =
   | 'crossing_vehicle'
   | 'earthquake'
   | 'derailment'
-  | 'collision';
+  | 'collision'
+  | 'laa_power_outage';
 
 export interface TrackHazard {
   id: string;
@@ -392,12 +446,26 @@ export interface Trainset {
   tripsCompleted: number;
   /** Current diesel fuel remaining inside this locomotive's onboard tank (liters) */
   fuelLiters?: number;
-  /** Signal hold reason when waiting at a station siding (single-track crossing, overtake, BLB block, or track hazard) */
-  signalHoldReason?: 'crossing' | 'overtake' | 'headway' | 'blb_block' | 'hazard' | 'rescue_priority';
+  /** Signal hold reason when waiting at a station siding or block signal */
+  signalHoldReason?: SignalHoldReason;
   /** Display name of the opposing or faster train causing the signal hold */
   signalBlockedByTrain?: string;
-  /** Segment ID currently causing the single-track / overtake signal hold */
+  /** Segment ID currently causing the single-track / block / overtake signal hold */
   signalBlockedSegId?: string;
+  /** Reserved destination platform track (1..N) locked during station approach for smooth wesel routing */
+  approachingPlatformTrack?: number | null;
+  /** Current directional sub-block index (0..N-1) within currentSegmentIndex */
+  currentBlockIndex?: number;
+  /** Sim timestamp when train entered current signal queue (FIFO tie-breaker & anti-starvation aging) */
+  signalQueueEnteredSimSec?: number;
+  /** Live 1-based position in the signal queue for the blocked track/platform (1 = next to clear) */
+  signalQueuePosition?: number;
+  /** Active signal aspect currently governing this train (green=Semboyan 5, yellow=Semboyan 6, red=Semboyan 7) */
+  activeSignalAspect?: SignalAspect;
+  /** Segment progress (0..1) where a train is physically halted before a mid-block or home red signal */
+  signalStopProgress?: number | null;
+  /** Departing platform track (1..N) remembered while exiting station throat wesel onto mainline */
+  departingPlatformTrack?: number | null;
   /** Cumulative minutes delayed by signal holds during the current trip */
   delayMin?: number;
   /** Recorded root-cause breakdown of delays accumulated during the current trip */
@@ -514,6 +582,8 @@ export interface Route {
   id: string;
   name: string;
   color: string;
+  /** Service class: 'intercity' (default KA Antarkota) or 'commuter' (KRL LAA 1500V DC) */
+  serviceType?: RouteServiceType;
   stationIds: string[];
   /** Subset of stationIds where trains actually stop to board/alight (always includes origin & terminus). Defaults to all stationIds. */
   stopStationIds?: string[];
@@ -628,6 +698,7 @@ export interface DailyFinanceSnapshot {
   netProfit: number;
   cashEnd: number;
   fuelCost: number;
+  electricityCost?: number;
   tacCost: number;
   staffCost: number;
   maintCost: number;
@@ -662,6 +733,8 @@ export interface FinanceLedger {
   /** Regional/Ministry MoU trip & completion subsidies received today */
   todayGovSubsidyRevenue?: number;
   todayFuelSpend: number;
+  /** Daily 1500V DC overhead catenary (LAA) traction electricity spend (Rp) */
+  todayElectricityCost?: number;
   todayStaffCost: number;
   todayTrackAccessCost: number;
   todayMaintenanceCost: number;

@@ -109,6 +109,11 @@ import {
   upgradeBalaiYasaSlotsAction,
   upgradeFuelTankAction,
   upgradeSegmentDoubleTrackAction,
+  electrifySegmentAction,
+  electrifyCorridorAction,
+  isCommuterRoute,
+  isElectricEmuTrain,
+  isRouteFullyElectrified,
   upgradeServiceSlotsAction,
   upgradeStationPlatformsAction,
   ensureBalaiYasaMap,
@@ -168,6 +173,7 @@ import type {
   OfflineCatchupReport,
   RouteFares,
   RouteSchedule,
+  RouteServiceType,
   SaveSlotId,
   TrackHazardKind,
   TrainDispatchMode,
@@ -188,7 +194,7 @@ export type ActivePanel =
   | 'guidebook'
   | 'cheat';
 
-export type GuidebookTopic = 'maintenance' | 'depo_by' | 'platforms' | 'rescue' | 'ops' | 'rd' | 'economy';
+export type GuidebookTopic = 'maintenance' | 'depo_by' | 'platforms' | 'rescue' | 'ops' | 'rd' | 'economy' | 'krl';
 export type DepotHubTab = 'maintenance' | 'depo' | 'balai_yasa' | 'inventory';
 
 export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
@@ -392,6 +398,8 @@ interface GameStore {
   }) => void;
   unlockSegment: (segmentId: string) => void;
   upgradeSegmentDoubleTrack: (segmentId: string) => void;
+  electrifySegment: (segmentId: string) => void;
+  electrifyCorridor: (segmentIds: string[]) => void;
   buyTrainset: (payload: {
     name: string;
     livery: LiveryStyle;
@@ -407,6 +415,7 @@ interface GameStore {
     toId: string;
     viaId?: string;
     fares: RouteFares;
+    serviceType?: RouteServiceType;
     idleTrainId?: string;
   }) => string | null;
   updateRouteFares: (routeId: string, fares: RouteFares) => void;
@@ -1957,6 +1966,39 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     }
   },
+  electrifySegment: (segmentId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = electrifySegmentAction(game, segmentId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      const segName = next.segments[segmentId]?.name ?? segmentId;
+      get().flashActionLoading(`Memasang LAA 1500V DC ${segName}...`, 420);
+      get().pushToast({
+        title: 'LAA 1500V DC Aktif',
+        message: `${segName} kini siap dilayani KRL Commuter.`,
+        tone: 'success',
+      });
+    }
+  },
+  electrifyCorridor: (segmentIds) => {
+    const { game } = get();
+    if (!game) return;
+    const next = electrifyCorridorAction(game, segmentIds);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().flashActionLoading('Memasang LAA 1500V DC koridor...', 420);
+      get().pushToast({
+        title: 'Elektrifikasi Koridor Rampung',
+        message: 'Jalur siap untuk relasi dan armada KRL Commuter.',
+        tone: 'success',
+      });
+    }
+  },
   buyTrainset: (payload) => {
     const { game } = get();
     if (!game) return;
@@ -2097,6 +2139,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
       transitionMode,
       manualStopStationId
     );
+    if (next === game && routeId) {
+      const ts = game.trainsets[trainsetId];
+      const rt = game.routes[routeId];
+      if (ts && rt) {
+        if (isElectricEmuTrain(ts) && !isRouteFullyElectrified(game, rt.segmentIds)) {
+          sfx.alert();
+          get().pushToast({
+            title: 'Jalur Belum Ber-LAA 1500V DC',
+            message: `${rt.name} masih memiliki petak non-listrik. Pasang LAA terlebih dahulu di menu Koridor.`,
+            tone: 'warning',
+          });
+        } else if (!isElectricEmuTrain(ts) && isCommuterRoute(rt)) {
+          sfx.alert();
+          get().pushToast({
+            title: 'Relasi Khusus Armada KRL',
+            message: `${rt.name} adalah layanan KRL Commuter. Gunakan rangkaian KRL listrik.`,
+            tone: 'warning',
+          });
+        }
+      }
+    }
     if (next !== game) {
       if (routeId) {
         sfx.playDepartureSemboyanSequence(true);

@@ -401,4 +401,43 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       expect(existsSync(sp), `Missing 2D side sprite: ${file}`).toBe(true);
     }
   });
+
+  it('builds symmetrical 2-cab electric KRL consists and per-track 1500V DC LAA catenary at Y = 4.82m', () => {
+    const registry = new AssetRegistry3D();
+    const krlConsist = buildTrainConsist3D(
+      {
+        locoSpecId: 'KRL_CLI_TC',
+        carriageSpecIds: ['KRL_CLI_M', 'KRL_CLI_M', 'KRL_CLI_M'],
+        livery: 'modern',
+        trainLabel: 'KRL Commuter Line Bogor',
+      },
+      registry
+    );
+    expect(krlConsist.isElectric).toBe(true);
+    expect(krlConsist.totalLengthM).toBeGreaterThan(78);
+    const childNames = krlConsist.group.children.map((c) => c.name);
+    expect(childNames.some((n) => n.startsWith('carriage:krl-rear-cab:KRL_CLI_TC'))).toBe(true);
+    krlConsist.dispose();
+
+    // Electrified station (e.g. Manggarai / Yogyakarta when segments electrified) renders LAA contact wire at Y=4.82m
+    const { g } = makeTestGame();
+    const elecStation = Object.values(g.stations).find(
+      (st) =>
+        st.id !== 'GMR' &&
+        Object.values(g.segments).some(
+          (seg) => seg.isElectrified && (seg.fromId === st.id || seg.toId === st.id)
+        )
+    );
+    expect(elecStation).toBeDefined();
+    const sceneHandle = buildStationScene3D(g, elecStation!, registry);
+    const contactWires: number[] = [];
+    sceneHandle.root.traverse((obj) => {
+      if (Math.abs(obj.position.y - 4.82) < 0.015) {
+        contactWires.push(obj.position.x);
+      }
+    });
+    const layout = computeStationTrackLayout(elecStation!, false);
+    expect(contactWires.length).toBeGreaterThanOrEqual(layout.platformCount);
+    registry.dispose();
+  });
 });

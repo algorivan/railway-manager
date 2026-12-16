@@ -239,3 +239,62 @@ def add_coach_windows(spec, body_len, car_w, base_z, mats, static_objs, lod_leve
         add_recessed_louver_bay("P_R_Bay2", 1.0, side_x, 0.5, base_z + 1.20, 3.0, 1.52, mats, static_objs, lod_level=lod_level)
         add_recessed_louver_bay("P_R_Bay3", 1.0, side_x, 4.2, base_z + 1.20, 2.8, 1.52, mats, static_objs, lod_level=lod_level)
         add_recessed_window("P_R_CrewR", 1.0, side_x, 6.8, win_z, 0.98, 0.62, mats, static_objs, lod_level=lod_level, rounded_r=0.03)
+
+    elif win_style in ("krl_commuter_classic", "krl_commuter_modern", "krl_commuter_newgen"):
+        # KRL Commuter wide passenger window bays between the 4 bi-parting double doors!
+        is_cab = bool(spec.get("emuStyle", "").endswith("_cab"))
+        is_classic = win_style == "krl_commuter_classic"
+        is_newgen = win_style == "krl_commuter_newgen"
+        win_h = 0.88 if is_classic else 0.92
+        wz = base_z + 1.44
+        if is_cab:
+            # 3 main wide bays between doors (-5.75, -1.65, 2.45, 6.55) + rear small bay + cab crew window
+            main_bays = [(-3.70, 2.28), (0.40, 2.28), (4.50, 2.28), (8.38, 1.56)]
+        else:
+            # Symmetrical motor car bays between doors (-6.90, -2.30, 2.30, 6.90) + end bays
+            main_bays = [(-8.62, 1.32), (-4.60, 2.54), (0.00, 2.54), (4.60, 2.54), (8.62, 1.32)]
+
+        mullion_m = bevel_box("KrlWinMulM", 0.072, 0.065, win_h, mats["rubber"], 0.006 if lod_level == 0 else 0.0)
+        for side in (-1.0, 1.0):
+            for idx, (wy, wlen) in enumerate(main_bays):
+                add_recessed_window(
+                    f"KrlW_{int(side)}_{idx}",
+                    side,
+                    side_x,
+                    wy,
+                    wz,
+                    wlen,
+                    win_h,
+                    mats,
+                    static_objs,
+                    lod_level=lod_level,
+                    rounded_r=0.03 if is_classic else 0.05,
+                    split_transom=is_classic,
+                    frame_mat=mats["mech_steel"] if is_classic else mats["rubber"],
+                )
+                # Center mullion divider on wide commuter windows
+                if wlen > 1.9 and lod_level <= 1:
+                    link_obj(f"KrlWMul_{int(side)}_{idx}", mullion_m, (side * (side_x + 0.009), wy, wz), static_list=static_objs)
+            if is_cab:
+                # Driver cab side sliding window + crew access door glazing
+                add_recessed_window(
+                    f"KrlCabSideW_{int(side)}",
+                    side,
+                    side_x,
+                    -8.08,
+                    wz + 0.02,
+                    1.08,
+                    0.78,
+                    mats,
+                    static_objs,
+                    lod_level=lod_level,
+                    rounded_r=0.04,
+                    frame_mat=mats["rubber"],
+                )
+            # Side LED destination display on modern / newgen KRL
+            if (is_newgen or win_style == "krl_commuter_modern") and lod_level <= 1:
+                led_housing = bevel_box(f"KrlSideLedH_{int(side)}", 0.048, 1.48, 0.22, mats["rubber"], 0.008)
+                link_obj(f"KrlSideLed_{int(side)}", led_housing, (side * (side_x + 0.020), 0.40 if is_cab else 0.0, base_z + 2.06), static_list=static_objs)
+                if is_newgen and "led_amber" in mats:
+                    led_strip = bevel_box(f"KrlSideLedS_{int(side)}", 0.056, 1.24, 0.11, mats["led_amber"], 0.0)
+                    link_obj(f"KrlSideLedGlow_{int(side)}", led_strip, (side * (side_x + 0.024), 0.40 if is_cab else 0.0, base_z + 2.06), static_list=static_objs)

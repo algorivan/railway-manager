@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, Plus } from 'lucide-react';
+import { Lock, Plus, Zap } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import {
@@ -14,6 +14,7 @@ import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 export type StockCategoryFilter =
   | 'all'
   | 'loco'
+  | 'krl'
   | 'economy'
   | 'executive'
   | 'luxury'
@@ -22,6 +23,7 @@ export type StockCategoryFilter =
 const CATEGORY_TABS: Array<{ id: StockCategoryFilter; label: string }> = [
   { id: 'all', label: 'Semua' },
   { id: 'loco', label: 'Lokomotif' },
+  { id: 'krl', label: 'KRL EMU' },
   { id: 'economy', label: 'Ekonomi' },
   { id: 'executive', label: 'Eksekutif' },
   { id: 'luxury', label: 'Luxury' },
@@ -42,9 +44,17 @@ export function StandaloneStockCatalog({
   const locos = Object.values(LOCO_CATALOG);
   const carriages = Object.values(CARRIAGE_CATALOG);
 
-  const visibleLocos = category === 'all' || category === 'loco' ? locos : [];
-  const visibleCarriages = carriages.filter((c) => {
+  const visibleLocos = locos.filter((l) => {
+    const isKrl = l.tractionType === 'electric_emu';
     if (category === 'all') return true;
+    if (category === 'krl') return isKrl;
+    if (category === 'loco') return !isKrl;
+    return false;
+  });
+  const visibleCarriages = carriages.filter((c) => {
+    const isKrl = c.tractionType === 'electric_emu' || c.role === 'commuter';
+    if (category === 'all') return true;
+    if (category === 'krl') return isKrl;
     if (category === 'loco') return false;
     if (category === 'economy') return c.role === 'economy';
     if (category === 'executive') return c.role === 'executive';
@@ -108,7 +118,15 @@ export function StandaloneStockCatalog({
                     {l.code}
                   </div>
                   <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                    {l.maxSpeedKmh} km/j · maks {l.maxCarriages} kr{l.floodCapable ? ' · banjir' : ''}
+                    {l.tractionType === 'electric_emu' ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#0284c7', fontWeight: 700 }}>
+                        <Zap size={9} /> {l.maxSpeedKmh} kmj · {(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax · LAA
+                      </span>
+                    ) : (
+                      <>
+                        {l.maxSpeedKmh} kmj · maks {l.maxCarriages} kr{l.floodCapable ? ' · banjir' : ''}
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -140,13 +158,15 @@ export function StandaloneStockCatalog({
         {visibleCarriages.map((c) => {
           const unlocked = isCarriageUnlockedByResearch(game, c.id);
           const specMeta =
-            c.seats > 0
-              ? `${c.seats} kursi · ${c.weightTons}t`
-              : c.role === 'dining_power'
-                ? `+${c.powerKw} kW · Resto`
-                : c.role === 'power'
-                  ? `+${c.powerKw} kW AC`
-                  : `Restorasi · ${c.weightTons}t`;
+            c.role === 'commuter'
+              ? `${c.seats + (c.standingCapacity ?? 0)} pax · LAA · ${c.weightTons}t`
+              : c.seats > 0
+                ? `${c.seats} kursi · ${c.weightTons}t`
+                : c.role === 'dining_power'
+                  ? `+${c.powerKw} kW · Resto`
+                  : c.role === 'power'
+                    ? `+${c.powerKw} kW AC`
+                    : `Restorasi · ${c.weightTons}t`;
           return (
             <div
               key={c.id}

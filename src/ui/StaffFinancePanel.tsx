@@ -510,10 +510,12 @@ export function StaffFinancePanel() {
 
   const totalCostDenom = Math.max(1, analysis.estDailyCost);
   const netFuelPct = Math.round((analysis.estDailyFuelCost / totalCostDenom) * 100);
+  const netElecPct = Math.round((analysis.estDailyElectricityCost / totalCostDenom) * 100);
   const netTacPct = Math.round((analysis.estDailyTacCost / totalCostDenom) * 100);
   const netCrewPct = Math.round((analysis.estDailyCrewCost / totalCostDenom) * 100);
   const netInfraPct = Math.round((analysis.estDailyInfraUpkeepCost / totalCostDenom) * 100);
-  const netMaintPct = Math.max(0, 100 - netFuelPct - netTacPct - netCrewPct - netInfraPct);
+  const netMaintPct = Math.max(0, 100 - netFuelPct - netElecPct - netTacPct - netCrewPct - netInfraPct);
+  const hasLaaCost = analysis.estDailyElectricityCost > 0 || analysis.todayBreakdown.electricity > 0;
   const bankingState = ensureBankingState(game);
   const credit = analysis.creditProfile;
 
@@ -740,6 +742,7 @@ export function StaffFinancePanel() {
                     }}
                   >
                     <div style={{ width: `${netFuelPct}%`, background: '#d97706' }} />
+                    {hasLaaCost && <div style={{ width: `${netElecPct}%`, background: '#0284c7' }} />}
                     <div style={{ width: `${netTacPct}%`, background: '#005a9c' }} />
                     <div style={{ width: `${netCrewPct}%`, background: '#0f766e' }} />
                     <div style={{ width: `${netMaintPct}%`, background: '#64748b' }} />
@@ -750,7 +753,7 @@ export function StaffFinancePanel() {
                   className="mono"
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(5, 1fr)',
+                    gridTemplateColumns: hasLaaCost ? 'repeat(6, 1fr)' : 'repeat(5, 1fr)',
                     gap: 4,
                     fontSize: 9.2,
                   }}
@@ -759,6 +762,12 @@ export function StaffFinancePanel() {
                     <span style={{ color: '#b45309', fontWeight: 700 }}>BBM {netFuelPct}%</span>
                     <div style={{ fontWeight: 800 }}>{formatRupiahCompact(analysis.estDailyFuelCost)}</div>
                   </div>
+                  {hasLaaCost && (
+                    <div>
+                      <span style={{ color: '#0284c7', fontWeight: 700 }}>LAA {netElecPct}%</span>
+                      <div style={{ fontWeight: 800 }}>{formatRupiahCompact(analysis.estDailyElectricityCost)}</div>
+                    </div>
+                  )}
                   <div>
                     <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}>TAC {netTacPct}%</span>
                     <div style={{ fontWeight: 800 }}>{formatRupiahCompact(analysis.estDailyTacCost)}</div>

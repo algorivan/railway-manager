@@ -804,5 +804,335 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       "rightWebp": 15.7,
       "previewWebp": 14.3
     }
+  },
+  "KRL_205_TC": {
+    "vehicleId": "KRL_205_TC",
+    "slug": "krl-205-tc",
+    "kind": "loco",
+    "code": "KRL 205 TC",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/KRL_205_TC.glb",
+      "lod1": "models/rolling_stock/lod1/KRL_205_TC.glb",
+      "lod2": "models/rolling_stock/lod2/KRL_205_TC.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/krl-205-tc-side-left.webp",
+      "right": "/assets/trains/v2/krl-205-tc-side-right.webp",
+      "preview": "/assets/trains/v2/krl-205-tc-preview.webp",
+      "legacyPng": "/assets/trains/krl-205-tc-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.65,
+      "widthMeters": 2.94,
+      "heightMeters": 3.96,
+      "bogiePivotOffsetMeters": 6.9
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 421.9,
+      "lod1_kb": 191.6,
+      "lod2_kb": 147.6
+    },
+    "spriteSizesKb": {
+      "leftWebp": 15.7,
+      "rightWebp": 15.3,
+      "previewWebp": 15.3
+    }
+  },
+  "KRL_205_M": {
+    "vehicleId": "KRL_205_M",
+    "slug": "krl-205-m",
+    "kind": "coach",
+    "code": "KRL 205 M",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/KRL_205_M.glb",
+      "lod1": "models/rolling_stock/lod1/KRL_205_M.glb",
+      "lod2": "models/rolling_stock/lod2/KRL_205_M.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/krl-205-m-side-left.webp",
+      "right": "/assets/trains/v2/krl-205-m-side-right.webp",
+      "preview": "/assets/trains/v2/krl-205-m-preview.webp",
+      "legacyPng": "/assets/trains/krl-205-m-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.65,
+      "widthMeters": 2.94,
+      "heightMeters": 4.82,
+      "bogiePivotOffsetMeters": 6.9
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 423.2,
+      "lod1_kb": 202.2,
+      "lod2_kb": 149.1
+    },
+    "spriteSizesKb": {
+      "leftWebp": 16.7,
+      "rightWebp": 16.8,
+      "previewWebp": 16.9
+    }
+  },
+  "KRL_I9000_TC": {
+    "vehicleId": "KRL_I9000_TC",
+    "slug": "krl-i9000-tc",
+    "kind": "loco",
+    "code": "KRL i9000 TC",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/KRL_I9000_TC.glb",
+      "lod1": "models/rolling_stock/lod1/KRL_I9000_TC.glb",
+      "lod2": "models/rolling_stock/lod2/KRL_I9000_TC.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/krl-i9000-tc-side-left.webp",
+      "right": "/assets/trains/v2/krl-i9000-tc-side-right.webp",
+      "preview": "/assets/trains/v2/krl-i9000-tc-preview.webp",
+      "legacyPng": "/assets/trains/krl-i9000-tc-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.65,
+      "widthMeters": 2.96,
+      "heightMeters": 3.96,
+      "bogiePivotOffsetMeters": 6.9
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 432.0,
+      "lod1_kb": 190.5,
+      "lod2_kb": 145.7
+    },
+    "spriteSizesKb": {
+      "leftWebp": 16.1,
+      "rightWebp": 16.0,
+      "previewWebp": 15.2
+    }
+  },
+  "KRL_I9000_M": {
+    "vehicleId": "KRL_I9000_M",
+    "slug": "krl-i9000-m",
+    "kind": "coach",
+    "code": "KRL i9000 M",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/KRL_I9000_M.glb",
+      "lod1": "models/rolling_stock/lod1/KRL_I9000_M.glb",
+      "lod2": "models/rolling_stock/lod2/KRL_I9000_M.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/krl-i9000-m-side-left.webp",
+      "right": "/assets/trains/v2/krl-i9000-m-side-right.webp",
+      "preview": "/assets/trains/v2/krl-i9000-m-preview.webp",
+      "legacyPng": "/assets/trains/krl-i9000-m-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.65,
+      "widthMeters": 2.96,
+      "heightMeters": 4.82,
+      "bogiePivotOffsetMeters": 6.9
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 426.1,
+      "lod1_kb": 195.2,
+      "lod2_kb": 143.9
+    },
+    "spriteSizesKb": {
+      "leftWebp": 17.1,
+      "rightWebp": 16.9,
+      "previewWebp": 16.4
+    }
+  },
+  "KRL_CLI_TC": {
+    "vehicleId": "KRL_CLI_TC",
+    "slug": "krl-cli-tc",
+    "kind": "loco",
+    "code": "KRL CLI TC",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/KRL_CLI_TC.glb",
+      "lod1": "models/rolling_stock/lod1/KRL_CLI_TC.glb",
+      "lod2": "models/rolling_stock/lod2/KRL_CLI_TC.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/krl-cli-tc-side-left.webp",
+      "right": "/assets/trains/v2/krl-cli-tc-side-right.webp",
+      "preview": "/assets/trains/v2/krl-cli-tc-preview.webp",
+      "legacyPng": "/assets/trains/krl-cli-tc-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.65,
+      "widthMeters": 2.98,
+      "heightMeters": 3.98,
+      "bogiePivotOffsetMeters": 6.9
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 436.6,
+      "lod1_kb": 195.1,
+      "lod2_kb": 147.0
+    },
+    "spriteSizesKb": {
+      "leftWebp": 16.6,
+      "rightWebp": 16.2,
+      "previewWebp": 15.7
+    }
+  },
+  "KRL_CLI_M": {
+    "vehicleId": "KRL_CLI_M",
+    "slug": "krl-cli-m",
+    "kind": "coach",
+    "code": "KRL CLI M",
+    "assetVersion": 2,
+    "modelPaths": {
+      "lod0": "models/rolling_stock/KRL_CLI_M.glb",
+      "lod1": "models/rolling_stock/lod1/KRL_CLI_M.glb",
+      "lod2": "models/rolling_stock/lod2/KRL_CLI_M.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/krl-cli-m-side-left.webp",
+      "right": "/assets/trains/v2/krl-cli-m-side-right.webp",
+      "preview": "/assets/trains/v2/krl-cli-m-preview.webp",
+      "legacyPng": "/assets/trains/krl-cli-m-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.65,
+      "widthMeters": 2.98,
+      "heightMeters": 4.82,
+      "bogiePivotOffsetMeters": 6.9
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 434.7,
+      "lod1_kb": 200.2,
+      "lod2_kb": 145.4
+    },
+    "spriteSizesKb": {
+      "leftWebp": 17.6,
+      "rightWebp": 17.7,
+      "previewWebp": 16.7
+    }
   }
 };

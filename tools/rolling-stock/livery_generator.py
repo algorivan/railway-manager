@@ -150,11 +150,11 @@ def _render_side_band(spec, side_name, W, H, rng):
         orm[:, :, 2] = base_metal
         # Micro brushed normal height
         height += row_grain[:, :, 0] * 0.45
-        # Subtle lower stainless fluting on Gen 2 stainless coaches
-        if spec.get("generation") == 2 and spec["kind"] == "coach":
-            flute = 0.018 * np.sin(v * 230.0) * (v < 0.34)
+        # Subtle lower stainless fluting on Gen 2 stainless coaches & Gen 1 KRL 205 commuter stainless body!
+        if (spec.get("generation") == 2 and spec["kind"] == "coach") or vid in ("KRL_205_TC", "KRL_205_M"):
+            flute = 0.020 * np.sin(v * 230.0) * ((v < 0.34) | ((v > 0.80) & (v < 0.94)))
             rgb[:, :] = np.clip(rgb + flute[:, :, None], 0.15, 0.98)
-            height += flute * 1.8
+            height += flute * 1.9
     else:
         # Classic painted mild steel (smooth satin-gloss enamel with gentle ambient grounding)
         fine_grain = rng.normal(0.0, 0.004, size=(H, W, 1)).astype(np.float32)
@@ -183,7 +183,72 @@ def _render_side_band(spec, side_name, W, H, rng):
     # -------------------------------------------------------------------------
     # VEHICLE-SPECIFIC ORIGINAL INDONESIAN-INSPIRED LIVERIES (SECTION 8)
     # -------------------------------------------------------------------------
-    if spec["kind"] == "loco":
+    if spec.get("emuStyle"):
+        # Unbranded Indonesian Commuter EMU Liveries (ZERO KAI/KCI logos or real operator text!)
+        emu_style = spec["emuStyle"]
+        is_cab = emu_style.endswith("_cab")
+        if vid in ("KRL_205_TC", "KRL_205_M"):
+            # Gen 1 KRL 205: Brushed fluted stainless + iconic crimson & amber commuter waist bands!
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.29, 0.39, pal["primary"], 0.08, 0.34)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.24, 0.29, pal["secondary"], 0.06, 0.34)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.84, 0.90, pal["primary"], 0.08, 0.34)
+            svg_elems.append(f'    <rect x="0" y="{y_off + 146}" width="1000" height="24" fill="{pal["primary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 170}" width="1000" height="12" fill="{pal["secondary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 24}" width="1000" height="14" fill="{pal["primary"]}" />')
+            if is_cab:
+                # Iconic bold crimson front cab side wrap + warm amber chevron corner
+                _paint_rect(rgb, orm, u, v, 0.0, 0.095, 0.05, 0.92, pal["primary"], 0.08, 0.33)
+                _paint_rect(rgb, orm, u, v, 0.0, 0.095, 0.05, 0.26, pal["secondary"], 0.06, 0.34)
+                svg_elems.append(f'    <rect x="0" y="{y_off + 19}" width="95" height="209" fill="{pal["primary"]}" />')
+                svg_elems.append(f'    <rect x="0" y="{y_off + 178}" width="95" height="50" fill="{pal["secondary"]}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
+
+        elif vid in ("KRL_I9000_TC", "KRL_I9000_M"):
+            # Gen 2 KRL i9000: Clean satin silver + modern crimson & royal-blue commuter ribbon + dark window surround!
+            _paint_rect(rgb, orm, u, v, 0.03, 0.97, 0.44, 0.80, "#232D38", 0.16, 0.28)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.32, 0.40, pal["primary"], 0.08, 0.32)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.28, 0.32, pal["secondary"], 0.10, 0.32)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.85, 0.91, pal["primary"], 0.08, 0.32)
+            svg_elems.append(f'    <rect x="30" y="{y_off + 48}" width="940" height="86" fill="#232D38" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 144}" width="1000" height="19" fill="{pal["primary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 163}" width="1000" height="10" fill="{pal["secondary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 22}" width="1000" height="14" fill="{pal["primary"]}" />')
+            if is_cab:
+                # Diagonal modern crimson cab wrap
+                wrap_m = (u <= 0.125) & (v >= 0.05) & (v <= 0.92) & (u < 0.085 + (1.0 - v) * 0.045)
+                rgb[wrap_m] = hex_to_srgb(pal["primary"])
+                orm[:, :, 1][wrap_m] = 0.32
+                orm[:, :, 2][wrap_m] = 0.08
+                svg_elems.append(f'    <polygon points="0,{y_off + 19} 88,{y_off + 19} 125,{y_off + 228} 0,{y_off + 228}" fill="{pal["primary"]}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
+
+        else:
+            # Gen 3 KRL CLI New Gen: Sleek satin stainless + dynamic vermilion-orange speed wave + dark continuous glass belt!
+            _paint_rect(rgb, orm, u, v, 0.03, 0.97, 0.43, 0.81, "#18212B", 0.18, 0.26)
+            svg_elems.append(f'    <rect x="30" y="{y_off + 46}" width="940" height="91" fill="#18212B" />')
+            p_v1 = ((0.0, 0.34), (0.30, 0.39), (0.70, 0.31), (1.0, 0.36))
+            p_v2 = ((0.0, 0.27), (0.32, 0.32), (0.68, 0.25), (1.0, 0.29))
+            _paint_ribbon(rgb, orm, u, v, *p_v1, 0.042, 0.038, pal["primary"], 0.08, 0.30)
+            _paint_ribbon(rgb, orm, u, v, *p_v2, 0.022, 0.022, pal["secondary"], 0.08, 0.32)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.85, 0.90, pal["primary"], 0.10, 0.30)
+            svg_elems.append(_svg_bezier_ribbon(*p_v1, 0.042, 0.038, pal["primary"], y_off=y_off))
+            svg_elems.append(_svg_bezier_ribbon(*p_v2, 0.022, 0.022, pal["secondary"], y_off=y_off))
+            svg_elems.append(f'    <rect x="0" y="{y_off + 24}" width="1000" height="12" fill="{pal["primary"]}" />')
+            if is_cab:
+                # Aerodynamic dark visor cheek + vermilion lower slash
+                visor_m = (u <= 0.115) & (v >= 0.42) & (v <= 0.92) & (u < 0.095 + (v - 0.42) * 0.04)
+                rgb[visor_m] = hex_to_srgb(pal.get("cabMask", "#161E27"))
+                orm[:, :, 1][visor_m] = 0.24
+                orm[:, :, 2][visor_m] = 0.14
+                slash_m = (u <= 0.14) & (v >= 0.06) & (v <= 0.42) & (u < 0.09 + (0.42 - v) * 0.14)
+                rgb[slash_m] = hex_to_srgb(pal["primary"])
+                orm[:, :, 1][slash_m] = 0.30
+                orm[:, :, 2][slash_m] = 0.08
+                svg_elems.append(f'    <polygon points="0,{y_off + 19} 112,{y_off + 19} 95,{y_off + 139} 0,{y_off + 139}" fill="{pal.get("cabMask", "#161E27")}" />')
+                svg_elems.append(f'    <polygon points="0,{y_off + 139} 95,{y_off + 139} 140,{y_off + 225} 0,{y_off + 225}" fill="{pal["primary"]}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
+
+    elif spec["kind"] == "loco":
         # CC201 / CC203 / CC206 / BB304 — Section 8.1
         # Off-white body (#ECEDE5), bold orange panel (#E87824), dark gray roof border (#596467),
         # clean original diagonal geometric accent (NO KAI text/logo!)

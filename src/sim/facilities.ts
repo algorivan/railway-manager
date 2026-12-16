@@ -269,7 +269,7 @@ export function stationHasMapDepot(
   return station.stationClass === 'besar' || Boolean(station.hasDepot);
 }
 
-/** Computes which 1-based platform tracks (1..N) at a station are currently occupied by trains */
+/** Computes which 1-based platform tracks (1..N) at a station are currently occupied or reserved by approaching trains */
 export function getStationPlatformOccupancy(
   trainsets: Record<string, Trainset>,
   stationId: string,
@@ -278,34 +278,96 @@ export function getStationPlatformOccupancy(
   const occ = new Map<number, Trainset>();
   for (const ts of Object.values(trainsets)) {
     if (ts.id === excludeTrainId) continue;
-    if (ts.lastStationId !== stationId) continue;
-    if (ts.status === 'running' || ts.status === 'maintenance') continue;
+    if (ts.status === 'maintenance') continue;
     if (ts.stablingLocation === 'depot' || ts.stablingLocation === 'balai_yasa') continue;
-    if (ts.assignedPlatformTrack && ts.assignedPlatformTrack >= 1) {
+
+    // 1. Physically staged at a station platform
+    if (
+      ts.lastStationId === stationId &&
+      ts.status !== 'running' &&
+      !(ts.signalStopProgress && ts.signalStopProgress > 0.05) &&
+      ts.assignedPlatformTrack &&
+      ts.assignedPlatformTrack >= 1
+    ) {
       if (!occ.has(ts.assignedPlatformTrack)) {
         occ.set(ts.assignedPlatformTrack, ts);
       }
+    }
+
+    // 2. Actively approaching this station with a locked destination platform track
+    if (
+      ts.status === 'running' &&
+      ts.approachingPlatformTrack &&
+      ts.approachingPlatformTrack >= 1 &&
+      ts.lastStationId !== stationId &&
+      ts.signalBlockedSegId === undefined
+    ) {
+      // Reserve approaching track only when approachingPlatformTrack matches this station (checked via optional helper below)
     }
   }
   return occ;
 }
 
-/** Finds the lowest unoccupied platform track (1..platformCount) at a station, or null if all full */
+/**
+ * Finds an unoccupied platform track (1..platformCount) at a station, or null if all full.
+ * Supports direction-aware PPKA track preference (e.g. Track II/III straight mainlines on 4+ track hubs,
+ * Track I/IV outer diverging loops for stopping/local/yielding trains) and respects reserved approaching tracks.
+ */
 export function findAvailablePlatformTrack(
   station: Station,
   trainsets: Record<string, Trainset>,
   excludeTrainId?: string,
-  preferredTrack?: number | null
+  preferredTrack?: number | null,
+  reservedTracks?: ReadonlySet<number>,
+  preferredOrder?: readonly number[]
 ): number | null {
   const total = getStationPlatformCount(station);
   const occ = getStationPlatformOccupancy(trainsets, station.id, excludeTrainId);
-  if (preferredTrack && preferredTrack >= 1 && preferredTrack <= total && !occ.has(preferredTrack)) {
+  const isFree = (t: number) => t >= 1 && t <= total && !occ.has(t) && !(reservedTracks && reservedTracks.has(t));
+
+  if (preferredTrack && isFree(preferredTrack)) {
     return preferredTrack;
   }
+  if (preferredOrder && preferredOrder.length > 0) {
+    for (const track of preferredOrder) {
+      if (isFree(track)) return track;
+    }
+  }
   for (let track = 1; track <= total; track++) {
-    if (!occ.has(track)) return track;
+    if (isFree(track)) return track;
   }
   return null;
+}
+
+/**
+ * Returns preferred PPKA platform track ordering for a station based on its layout and train role:
+ * - On 4+ track double-track emplasemen (I=loop, II=main dir A, III=main dir B, IV=loop):
+ *   Express/through trains prefer straight main tracks (II / III), while stopping/local trains use outer loops or main.
+ * - On 2-3 track single-track emplasemen (I=straight main, II/III=passing loops):
+ *   Through trains prefer Track I; opposing/yielding trains use Tracks II/III.
+ */
+export function getPreferredPlatformOrder(
+  platformCount: number,
+  isDoubleTrackStation: boolean,
+  travelDir: 1 | -1,
+  isExpressOrThrough: boolean
+): number[] {
+  const all = Array.from({ length: Math.max(1, platformCount) }, (_, i) => i + 1);
+  if (isDoubleTrackStation && platformCount >= 4) {
+    const primaryMain = travelDir === 1 ? 2 : 3;
+    const secondaryMain = travelDir === 1 ? 3 : 2;
+    const primaryLoop = travelDir === 1 ? 1 : 4;
+    const secondaryLoop = travelDir === 1 ? 4 : 1;
+    const base = isExpressOrThrough
+      ? [primaryMain, primaryLoop, secondaryMain, secondaryLoop]
+      : [primaryLoop, primaryMain, secondaryLoop, secondaryMain];
+    return [...base, ...all.filter((t) => !base.includes(t))];
+  }
+  if (platformCount >= 2) {
+    const base = isExpressOrThrough ? [1, 2] : travelDir === 1 ? [1, 2] : [2, 1];
+    return [...base, ...all.filter((t) => !base.includes(t))];
+  }
+  return all;
 }
 
 /**

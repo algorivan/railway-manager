@@ -19,15 +19,17 @@ import {
   TrainFront,
   UtensilsCrossed,
   X,
+  Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { computeTrainDiningSummary } from '../sim/diningCatalog';
-import { computeConsistMetrics } from '../sim/economy';
+import { computeConsistMetrics, isElectricEmuLoco, isElectricEmuTrain } from '../sim/economy';
 import {
   computeTrainLiveTelemetry,
   estimateRescueDispatch,
   evaluateTrainMaintenance,
   getDepotInventory,
+  getSegmentBlockCount,
   getSignalHoldLabel,
   getStationPlatformCount,
   getStationPlatformOccupancy,
@@ -172,20 +174,24 @@ function ConsistCarousel({
     );
   }
 
+  const isEmuCarousel = isElectricEmuTrain(train);
   const cars = (
     <>
-      {train.carriageSpecIds.map((specId, idx) => (
-        <RealTrainUnitSvg
-          key={idx}
-          kind="coach"
-          specId={specId}
-          livery={train.livery}
-          title={CARRIAGE_CATALOG[specId]?.name ?? specId}
-          compact
-          hideBadge
-          view="consist"
-        />
-      ))}
+      {train.carriageSpecIds.map((specId, idx) => {
+        const isRearCab = isEmuCarousel && idx === 0;
+        return (
+          <RealTrainUnitSvg
+            key={idx}
+            kind={isRearCab ? 'loco' : 'coach'}
+            specId={isRearCab ? train.locoSpecId : specId}
+            livery={train.livery}
+            title={CARRIAGE_CATALOG[specId]?.name ?? specId}
+            compact
+            hideBadge
+            view={isRearCab ? 'side-left' : 'consist'}
+          />
+        );
+      })}
       <RealTrainUnitSvg
         kind="loco"
         specId={train.locoSpecId}
@@ -271,8 +277,16 @@ export function TrainsetEditor({
   const [coachCategory, setCoachCategory] = useState<CoachCategoryFilter>('all');
 
   const inv = getDepotInventory(game);
-  const locoList = Object.values(LOCO_CATALOG);
+  const isEmuEdit = isElectricEmuLoco(draft.locoSpecId) || isElectricEmuTrain(train);
+  const draftLocoSpec = LOCO_CATALOG[draft.locoSpecId];
+  const locoList = Object.values(LOCO_CATALOG).filter((l) =>
+    isEmuEdit ? l.tractionType === 'electric_emu' : l.tractionType !== 'electric_emu'
+  );
   const carriageList = Object.values(CARRIAGE_CATALOG).filter((c) => {
+    if (isEmuEdit) {
+      return c.role === 'commuter' && (!draftLocoSpec?.emuSeriesId || c.emuSeriesId === draftLocoSpec.emuSeriesId);
+    }
+    if (c.role === 'commuter') return false;
     if (coachCategory === 'all') return true;
     if (coachCategory === 'economy') return c.role === 'economy';
     if (coachCategory === 'executive') return c.role === 'executive';
@@ -1024,6 +1038,57 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               <dd className="mono">{telemetry.delayDiagnosis.statusLabel}</dd>
             </div>
           )}
+          {(train.status === 'running' || train.status === 'waiting_signal') && train.routeId && game.routes[train.routeId] && (() => {
+            const activeRt = game.routes[train.routeId!];
+            const curSeg = game.segments[activeRt.segmentIds[train.currentSegmentIndex]];
+            const blkCount = curSeg ? getSegmentBlockCount(curSeg) : 1;
+            const blkIdx = Math.min(blkCount, (train.currentBlockIndex ?? 0) + 1);
+            const asp =
+              train.status === 'waiting_signal'
+                ? 'red'
+                : train.activeSignalAspect ?? 'green';
+            const aspColor =
+              asp === 'red' ? '#ef4444' : asp === 'yellow' ? '#f59e0b' : '#22c55e';
+            const aspText =
+              asp === 'red'
+                ? 'Semboyan 7 (Berhenti)'
+                : asp === 'yellow'
+                  ? 'Semboyan 6 (Hati-hati)'
+                  : 'Semboyan 5 (Aman)';
+            return (
+              <div className="tsd-ontime-row">
+                <dt>Aspek Jalur</dt>
+                <dd className="mono" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: aspColor,
+                      boxShadow: `0 0 6px ${aspColor}`,
+                    }}
+                  />
+                  <span>{aspText}</span>
+                  {curSeg && (
+                    <span style={{ color: 'var(--muted)' }}>
+                      · {curSeg.isDoubleTrack ? 'Ganda' : 'Tunggal'} ({blkIdx}/{blkCount})
+                    </span>
+                  )}
+                  {train.approachingPlatformTrack ? (
+                    <span style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                      · Masuk J{train.approachingPlatformTrack}
+                    </span>
+                  ) : null}
+                  {train.status === 'waiting_signal' && train.signalQueuePosition ? (
+                    <span style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
+                      · Antrean #{train.signalQueuePosition}
+                    </span>
+                  ) : null}
+                </dd>
+              </div>
+            );
+          })()}
         </dl>
 
         <div className="tsd-progress">
@@ -1039,40 +1104,92 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
             label="Speed"
             value={telemetry.effectiveSpeedKmh}
             max={telemetry.locoMaxSpeedKmh}
-            unit="km/jam"
+            unit="kmj"
           />
-          <TrainGauge
-            label="Fuel"
-            value={telemetry.onboardFuelL}
-            max={telemetry.onboardFuelMaxL}
-            unit="L"
-            warning={onboardFuelPct < 25}
-          />
+          {seats.isElectricEmu ? (
+            <div
+              className="ops-inset"
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: 4,
+                padding: '8px 10px',
+                borderColor: 'rgba(2, 132, 199, 0.35)',
+                background: 'rgba(2, 132, 199, 0.08)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: '#0369a1' }}>
+                <Zap size={13} /> Traksi LAA 1500V DC
+              </div>
+              <div className="mono" style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink)' }}>
+                {seats.electricityKwhPerKm ?? 0} kWh · km
+              </div>
+              <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                Bebas Solar{(LOCO_CATALOG[train.locoSpecId]?.regenBrakingPct ?? 0) > 0 ? ` · Regen -${LOCO_CATALOG[train.locoSpecId]?.regenBrakingPct}%` : ''}
+              </div>
+            </div>
+          ) : (
+            <TrainGauge
+              label="Fuel"
+              value={telemetry.onboardFuelL}
+              max={telemetry.onboardFuelMaxL}
+              unit="L"
+              warning={onboardFuelPct < 25}
+            />
+          )}
         </div>
 
         <div className="ops-inset tsd-passengers">
           <div className="ops-section-heading">
             <h3>Pax onboard</h3>
             <span className="ops-chip mono">
-              {passengers} <small>dari {seats.totalSeats}</small>
+              {passengers}{' '}
+              <small>
+                dari {seats.isElectricEmu ? (seats.totalCommuterCapacity ?? seats.totalSeats) : seats.totalSeats}
+              </small>
             </span>
           </div>
-          <dl className="tsd-pax-classes">
-            {(
-              [
-                ['EKO', economy, seats.economySeats, 'economy'],
-                ['EKS', executive, seats.executiveSeats, 'executive'],
-                ['LUX', luxury, seats.luxurySeats, 'luxury'],
-              ] as const
-            ).map(([label, onboard, capacity, seatClass]) => (
-              <div key={label} data-class={seatClass}>
-                <dt>{label}</dt>
+          {seats.isElectricEmu ? (
+            <dl className="tsd-pax-classes">
+              <div data-class="economy">
+                <dt>DUDUK</dt>
                 <dd className="mono">
-                  {onboard} <small>dari {capacity}</small>
+                  {Math.min(passengers, seats.totalSeats)} <small>dari {seats.totalSeats}</small>
                 </dd>
               </div>
-            ))}
-          </dl>
+              <div data-class="executive">
+                <dt>BERDIRI</dt>
+                <dd className="mono">
+                  {Math.max(0, passengers - seats.totalSeats)} <small>dari {seats.standingCapacity ?? 0}</small>
+                </dd>
+              </div>
+              <div data-class="luxury">
+                <dt>SF</dt>
+                <dd className="mono">
+                  SF{1 + train.carriageSpecIds.length} <small>EMU</small>
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <dl className="tsd-pax-classes">
+              {(
+                [
+                  ['EKO', economy, seats.economySeats, 'economy'],
+                  ['EKS', executive, seats.executiveSeats, 'executive'],
+                  ['LUX', luxury, seats.luxurySeats, 'luxury'],
+                ] as const
+              ).map(([label, onboard, capacity, seatClass]) => (
+                <div key={label} data-class={seatClass}>
+                  <dt>{label}</dt>
+                  <dd className="mono">
+                    {onboard} <small>dari {capacity}</small>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </div>
 
         <TrainJourneyPlan game={game} train={train} />

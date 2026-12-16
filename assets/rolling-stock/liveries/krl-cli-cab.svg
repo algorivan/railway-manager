@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: KRL_CLI_TC (Commuter EMU New Gen CLI Cab) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#D8DFE5" />
+    <rect x="30" y="46" width="940" height="91" fill="#18212B" />
+    <path d="M 0.0 148.32 C 300.0 136.64, 700.0 156.16, 1000.0 144.48 L 1000.0 162.72 C 700.0 175.04, 300.0 156.16, 0.0 168.48 Z" fill="#D9381E" />
+    <path d="M 0.0 169.92 C 320.0 157.92, 680.0 174.72, 1000.0 165.12 L 1000.0 175.68 C 680.0 185.28, 320.0 168.48, 0.0 180.48 Z" fill="#F37021" />
+    <rect x="0" y="24" width="1000" height="12" fill="#D9381E" />
+    <polygon points="0,19 112,19 95,139 0,139" fill="#161E27" />
+    <polygon points="0,139 95,139 140,225 0,225" fill="#D9381E" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#D8DFE5" />
+    <rect x="30" y="306" width="940" height="91" fill="#18212B" />
+    <path d="M 0.0 408.32 C 300.0 396.64, 700.0 416.16, 1000.0 404.48 L 1000.0 422.72 C 700.0 435.04, 300.0 416.16, 0.0 428.48 Z" fill="#D9381E" />
+    <path d="M 0.0 429.92 C 320.0 417.92, 680.0 434.72, 1000.0 425.12 L 1000.0 435.68 C 680.0 445.28, 320.0 428.48, 0.0 440.48 Z" fill="#F37021" />
+    <rect x="0" y="284" width="1000" height="12" fill="#D9381E" />
+    <polygon points="0,279 112,279 95,399 0,399" fill="#161E27" />
+    <polygon points="0,399 95,399 140,485 0,485" fill="#D9381E" />
+  </g>
+</svg>

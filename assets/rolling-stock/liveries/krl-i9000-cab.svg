@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: KRL_I9000_TC (Commuter EMU Modern i9000 Cab) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#D4DAE0" />
+    <rect x="30" y="48" width="940" height="86" fill="#232D38" />
+    <rect x="0" y="144" width="1000" height="19" fill="#C81E2B" />
+    <rect x="0" y="163" width="1000" height="10" fill="#1D4ED8" />
+    <rect x="0" y="22" width="1000" height="14" fill="#C81E2B" />
+    <polygon points="0,19 88,19 125,228 0,228" fill="#C81E2B" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#D4DAE0" />
+    <rect x="30" y="308" width="940" height="86" fill="#232D38" />
+    <rect x="0" y="404" width="1000" height="19" fill="#C81E2B" />
+    <rect x="0" y="423" width="1000" height="10" fill="#1D4ED8" />
+    <rect x="0" y="282" width="1000" height="14" fill="#C81E2B" />
+    <polygon points="0,279 88,279 125,488 0,488" fill="#C81E2B" />
+  </g>
+</svg>
