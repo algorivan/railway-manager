@@ -39,6 +39,7 @@ __pycache__/
 
 # Reproducible offline Blender catalog outputs (keep metadata.json, liveries, GLBs & WebP sprites)
 assets/rolling-stock/catalog/*/*.blend
+assets/rolling-stock/catalog/*/*.blend1
 assets/rolling-stock/catalog/*/views/
 assets/rolling-stock/catalog/*/views_labeled/
 assets/rolling-stock/catalog/*/contact_sheet.png
