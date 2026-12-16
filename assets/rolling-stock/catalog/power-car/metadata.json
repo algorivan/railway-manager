@@ -1,0 +1,105 @@
+{
+  "vehicleId": "P_POWER",
+  "slug": "power-car",
+  "plateNo": 20,
+  "catalogGroup": "kereta_layanan",
+  "workingLabel": null,
+  "code": "P \u00b7 Pembangkit",
+  "displayName": "P Kereta Pembangkit Mild Steel",
+  "referenceUnitCode": "P 0 16 07",
+  "era": "2016\u20132023 \u00b7 Mild Steel Pembangkit",
+  "liveryDescription": "Putih mild steel, pita gelombang oranye-abu, 4 bay kisi radiator horizontal masif mengapit pintu servis ganda + 2 bank 3-kipas atap & knalpot ganda",
+  "referencePlateFile": "KAI Pembangkit Power Car Study-23.png",
+  "rdNodeId": "rd_base_ops",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "overallLengthM": 20.92,
+    "widthM": 2.99,
+    "heightM": 3.84,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.94,
+    "heightMeters": 3.92,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.85,
+    "bogieRearPivotY": 6.85
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/power-car/power-car.blend",
+    "glbLod0": "public/models/rolling_stock/P_POWER.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/P_POWER.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/P_POWER.glb",
+    "liverySvg": "assets/rolling-stock/liveries/generator.svg",
+    "contactSheet": "assets/rolling-stock/catalog/power-car/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/power-car/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/power-car/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/power-car/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/power-car/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/power-car/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/power-car/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/power-car/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/power-car/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/power-car/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/power-car/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/power-car/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Blok mesin generator internal & saluran tangki solar"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 467.5,
+    "triangles": 7010,
+    "drawCalls": 36,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.05,
+      20.6,
+      4.25
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_P_POWER",
+      "Bogie_Front_P_POWER",
+      "Bogie_Rear_P_POWER",
+      "Coupler_Front_P_POWER",
+      "Coupler_Rear_P_POWER",
+      "Decal_P_POWER",
+      "Doors_P_POWER",
+      "Glass_P_POWER",
+      "Interior_P_POWER",
+      "Roof_P_POWER",
+      "Underframe_P_POWER",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 467.5,
+    "lod1_kb": 244.2,
+    "lod2_kb": 156.7
+  }
+}

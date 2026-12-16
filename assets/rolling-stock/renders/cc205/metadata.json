@@ -4,6 +4,11 @@
   "kind": "loco",
   "code": "CC 205",
   "assetVersion": 2,
+  "plateNo": 13,
+  "catalogGroup": "lokomotif",
+  "era": "2011\u2013sekarang \u00b7 Putih-Oranye Heavy Coal",
+  "serialCode": "CC 205 13 08",
+  "rdNodeId": "rd_heavy_cc205",
   "modelPaths": {
     "lod0": "models/rolling_stock/CC205.glb",
     "lod1": "models/rolling_stock/lod1/CC205.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 367.3,
-    "lod1_kb": 172.1,
-    "lod2_kb": 97.3
+    "lod0_kb": 468.3,
+    "lod1_kb": 223.0,
+    "lod2_kb": 125.2
   }
 }

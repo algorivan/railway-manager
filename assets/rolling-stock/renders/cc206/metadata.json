@@ -4,6 +4,11 @@
   "kind": "loco",
   "code": "CC 206",
   "assetVersion": 2,
+  "plateNo": 14,
+  "catalogGroup": "lokomotif",
+  "era": "2013\u2013sekarang \u00b7 Putih-Oranye Dual-Cab",
+  "serialCode": "CC 206 13 42",
+  "rdNodeId": "rd_heavy_cc206",
   "modelPaths": {
     "lod0": "models/rolling_stock/CC206.glb",
     "lod1": "models/rolling_stock/lod1/CC206.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 496.6,
-    "lod1_kb": 201.3,
-    "lod2_kb": 131.9
+    "lod0_kb": 483.2,
+    "lod1_kb": 237.0,
+    "lod2_kb": 147.9
   }
 }

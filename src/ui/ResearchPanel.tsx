@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Lock, Maximize2, Minus, Move, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Box, CheckCircle2, Lock, Maximize2, Minus, Move, Plus, Sparkles, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { RollingStockPreviewModal } from '../three3d/RollingStockPreviewModal';
 import {
   CAREER_EXPANSIONS,
   RESEARCH_NODE_MAP,
@@ -127,6 +128,7 @@ export function ResearchPanel() {
 
   const [tab, setTab] = useState<ResearchTab>('rolling_stock');
   const [detail, setDetail] = useState<DetailSelection | null>(null);
+  const [previewVariantId, setPreviewVariantId] = useState<string | null>(null);
   const [manualZoom, setManualZoom] = useState<number | null>(null);
   const [fitScale, setFitScale] = useState(1);
   const [isPanning, setIsPanning] = useState(false);
@@ -334,6 +336,16 @@ export function ResearchPanel() {
             <button type="button" className="game-btn primary" disabled={game.cash < 2_000_000_000} onClick={fundResearchGrant}>
               <Sparkles size={13} /> +20 RP / Rp 2 M
             </button>
+            <button
+              type="button"
+              className="game-btn"
+              onClick={() => {
+                sfx.click();
+                setPreviewVariantId('K3_STD');
+              }}
+            >
+              <Box size={13} /> Inspeksi 3D (25 Varian)
+            </button>
           </div>
           {tab !== 'expansions' && (
             <div className="rd-zoom-controls" aria-label="Ukuran pohon riset">
@@ -484,6 +496,16 @@ export function ResearchPanel() {
           onOpenNode={jumpToNode}
           onFulfill={fulfillResearchComponent}
           onUnlock={unlockResearchNode}
+          onInspect3D={(variantId) => setPreviewVariantId(variantId)}
+        />
+      )}
+
+      {previewVariantId && (
+        <RollingStockPreviewModal
+          initialVariantId={previewVariantId}
+          game={game}
+          onClose={() => setPreviewVariantId(null)}
+          onJumpToResearchNode={jumpToNode}
         />
       )}
     </div>

@@ -1,0 +1,105 @@
+{
+  "vehicleId": "K1_EXEC",
+  "slug": "k1-gen-3",
+  "plateNo": 9,
+  "catalogGroup": "penumpang_newgen",
+  "workingLabel": "New Generation Versi 2 (INKA SSNG)",
+  "code": "K1 \u00b7 SS New Generation",
+  "displayName": "K1 Eksekutif SS New Generation (Versi 2 \u00b7 50 Seat)",
+  "referenceUnitCode": "K1 0 24 01",
+  "era": "2023\u20132025 \u00b7 INKA SSNG (Versi 2)",
+  "liveryDescription": "Satin stainless bergelombang, pintu geser elektrik stainless flush, pita kaca panoramik gelap, pita gelombang oranye-abu modern",
+  "referencePlateFile": "Indonesian K1 SS New Generation Car-6.png",
+  "rdNodeId": "rd_k1_newgen",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "overallLengthM": 20.92,
+    "widthM": 2.99,
+    "heightM": 3.85,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.65,
+    "widthMeters": 2.98,
+    "heightMeters": 3.96,
+    "bogiePivotOffsetMeters": 6.9
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.9,
+    "bogieRearPivotY": 6.9
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/k1-gen-3/k1-gen-3.blend",
+    "glbLod0": "public/models/rolling_stock/K1_EXEC.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/K1_EXEC.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/K1_EXEC.glb",
+    "liverySvg": "assets/rolling-stock/liveries/executive-new-generation.svg",
+    "contactSheet": "assets/rolling-stock/catalog/k1-gen-3/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/k1-gen-3/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/k1-gen-3/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/k1-gen-3/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/k1-gen-3/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/k1-gen-3/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/k1-gen-3/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/k1-gen-3/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/k1-gen-3/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/k1-gen-3/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/k1-gen-3/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/k1-gen-3/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Saluran udara atap & susunan baterai bawah lantai"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 359.5,
+    "triangles": 5534,
+    "drawCalls": 35,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.08,
+      20.6,
+      3.99
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_K1_EXEC",
+      "Bogie_Front_K1_EXEC",
+      "Bogie_Rear_K1_EXEC",
+      "Coupler_Front_K1_EXEC",
+      "Coupler_Rear_K1_EXEC",
+      "Decal_K1_EXEC",
+      "Doors_K1_EXEC",
+      "Glass_K1_EXEC",
+      "Interior_K1_EXEC",
+      "Roof_K1_EXEC",
+      "Underframe_K1_EXEC",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 359.5,
+    "lod1_kb": 166.9,
+    "lod2_kb": 94.5
+  }
+}

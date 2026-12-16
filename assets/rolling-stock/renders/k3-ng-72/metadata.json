@@ -2,8 +2,13 @@
   "vehicleId": "K3_NEWGEN",
   "slug": "k3-ng-72",
   "kind": "coach",
-  "code": "K3 NG 72",
+  "code": "K3 \u00b7 SS New Generation",
   "assetVersion": 2,
+  "plateNo": 10,
+  "catalogGroup": "penumpang_newgen",
+  "era": "2024\u20132025 \u00b7 INKA SSNG (Versi 2)",
+  "serialCode": "K3 0 24 08",
+  "rdNodeId": "rd_k3_newgen",
   "modelPaths": {
     "lod0": "models/rolling_stock/K3_NEWGEN.glb",
     "lod1": "models/rolling_stock/lod1/K3_NEWGEN.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 393.1,
-    "lod1_kb": 144.6,
-    "lod2_kb": 94.0
+    "lod0_kb": 371.5,
+    "lod1_kb": 174.6,
+    "lod2_kb": 93.1
   }
 }

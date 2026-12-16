@@ -2,8 +2,13 @@
   "vehicleId": "K3_PREM",
   "slug": "k3-80",
   "kind": "coach",
-  "code": "K3 80",
+  "code": "K3 \u00b7 Stainless 2018",
   "assetVersion": 2,
+  "plateNo": 7,
+  "catalogGroup": "penumpang_lama",
+  "era": "2018\u20132024 \u00b7 Brushed Stainless Bergelombang",
+  "serialCode": "K3 0 18 14",
+  "rdNodeId": "rd_stainless_k3",
   "modelPaths": {
     "lod0": "models/rolling_stock/K3_PREM.glb",
     "lod1": "models/rolling_stock/lod1/K3_PREM.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 444.3,
-    "lod1_kb": 161.5,
-    "lod2_kb": 133.4
+    "lod0_kb": 362.9,
+    "lod1_kb": 181.5,
+    "lod2_kb": 107.0
   }
 }

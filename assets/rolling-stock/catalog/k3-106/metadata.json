@@ -1,0 +1,106 @@
+{
+  "vehicleId": "K3_STD",
+  "slug": "k3-106",
+  "plateNo": 3,
+  "catalogGroup": "penumpang_lama",
+  "workingLabel": null,
+  "code": "K3 \u00b7 Ekonomi 106",
+  "displayName": "K3 Ekonomi 106 (Unit Percontohan)",
+  "referenceUnitCode": "K3 0 09 19",
+  "era": "2009\u20132023 \u00b7 Mild Steel Ekonomi 106",
+  "liveryDescription": "Putih gading mild steel, pintu oranye terang, pita horizontal oranye + garis abu bawah, 12 jendela kotak terpisah",
+  "referencePlateFile": "Indonesian K3 Economy Coach Technical Plate-4.png",
+  "rdNodeId": "rd_base_ops",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "overallLengthM": 20.92,
+    "widthM": 2.99,
+    "heightM": 3.78,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.94,
+    "heightMeters": 3.88,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.85,
+    "bogieRearPivotY": 6.85
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/k3-106/k3-106.blend",
+    "glbLod0": "public/models/rolling_stock/K3_STD.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/K3_STD.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/K3_STD.glb",
+    "liverySvg": "assets/rolling-stock/liveries/economy-classic.svg",
+    "contactSheet": "assets/rolling-stock/catalog/k3-106/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/k3-106/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/k3-106/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/k3-106/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/k3-106/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/k3-106/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/k3-106/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/k3-106/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/k3-106/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/k3-106/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/k3-106/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/k3-106/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Interior lorong & rangka kursi 3-2",
+    "Pipa bawah lantai"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 480.6,
+    "triangles": 7330,
+    "drawCalls": 34,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.05,
+      20.6,
+      4.06
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_K3_STD",
+      "Bogie_Front_K3_STD",
+      "Bogie_Rear_K3_STD",
+      "Coupler_Front_K3_STD",
+      "Coupler_Rear_K3_STD",
+      "Decal_K3_STD",
+      "Doors_K3_STD",
+      "Glass_K3_STD",
+      "Interior_K3_STD",
+      "Roof_K3_STD",
+      "Underframe_K3_STD",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 480.6,
+    "lod1_kb": 169.1,
+    "lod2_kb": 107.1
+  }
+}

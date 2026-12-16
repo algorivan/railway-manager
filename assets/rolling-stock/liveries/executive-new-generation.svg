@@ -1,20 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Sepur Simulator V2 Original Unbranded Livery: K1_EXEC (New Generation Executive (50)) -->
+<!-- Sepur Simulator V2 Original Unbranded Livery: K1_EXEC (K1 Eksekutif SS New Generation (Versi 2 · 50 Seat)) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
   <g id="left-side">
-    <rect x="0" y="0" width="1000" height="240" fill="#D7DDE1" />
-    <rect x="88" y="37" width="824" height="14" fill="#3199C5" />
-    <rect x="88" y="140" width="824" height="19" fill="#3199C5" />
-    <rect x="88" y="159" width="824" height="6" fill="#E88132" />
-    <rect x="20" y="29" width="57" height="194" fill="#3199C5" />
-    <rect x="922" y="29" width="57" height="194" fill="#3199C5" />
+    <rect x="0" y="0" width="1000" height="240" fill="#D3D8DC" />
+    <path d="M 84.0 171.36 C 360.0 157.28, 660.0 188.8, 916.0 174.72 L 916.0 190.08 C 660.0 204.8, 360.0 173.92, 84.0 188.64 Z" fill="#ED7B25" />
+    <path d="M 84.0 188.64 C 360.0 174.4, 660.0 205.76, 916.0 191.52 L 916.0 202.08 C 660.0 216.64, 360.0 185.6, 84.0 200.16 Z" fill="#768491" />
+    <rect x="20" y="29" width="57" height="194" fill="#CDD3D8" />
+    <rect x="922" y="29" width="57" height="194" fill="#CDD3D8" />
   </g>
   <g id="right-side">
-    <rect x="0" y="260" width="1000" height="240" fill="#D7DDE1" />
-    <rect x="88" y="297" width="824" height="14" fill="#3199C5" />
-    <rect x="88" y="400" width="824" height="19" fill="#3199C5" />
-    <rect x="88" y="419" width="824" height="6" fill="#E88132" />
-    <rect x="20" y="289" width="57" height="194" fill="#3199C5" />
-    <rect x="922" y="289" width="57" height="194" fill="#3199C5" />
+    <rect x="0" y="260" width="1000" height="240" fill="#D3D8DC" />
+    <path d="M 84.0 431.36 C 360.0 417.28, 660.0 448.8, 916.0 434.72 L 916.0 450.08 C 660.0 464.8, 360.0 433.92, 84.0 448.64 Z" fill="#ED7B25" />
+    <path d="M 84.0 448.64 C 360.0 434.4, 660.0 465.76, 916.0 451.52 L 916.0 462.08 C 660.0 476.64, 360.0 445.6, 84.0 460.16 Z" fill="#768491" />
+    <rect x="20" y="289" width="57" height="194" fill="#CDD3D8" />
+    <rect x="922" y="289" width="57" height="194" fill="#CDD3D8" />
   </g>
 </svg>

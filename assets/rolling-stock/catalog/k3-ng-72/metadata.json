@@ -1,0 +1,105 @@
+{
+  "vehicleId": "K3_NEWGEN",
+  "slug": "k3-ng-72",
+  "plateNo": 10,
+  "catalogGroup": "penumpang_newgen",
+  "workingLabel": "New Generation Versi 2 (INKA SSNG)",
+  "code": "K3 \u00b7 SS New Generation",
+  "displayName": "K3 Ekonomi SS New Generation (Versi 2 \u00b7 72 Seat)",
+  "referenceUnitCode": "K3 0 24 08",
+  "era": "2024\u20132025 \u00b7 INKA SSNG (Versi 2)",
+  "liveryDescription": "Satin stainless bergelombang, pintu geser oranye terang, pita kaca gelap menerus, garis bawah oranye-grafit, kursi captain-seat abu-oranye",
+  "referencePlateFile": "K3 \u00b7 SS New Generation railcar plate-13.png",
+  "rdNodeId": "rd_k3_newgen",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "overallLengthM": 20.92,
+    "widthM": 2.99,
+    "heightM": 3.85,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.65,
+    "widthMeters": 2.98,
+    "heightMeters": 3.96,
+    "bogiePivotOffsetMeters": 6.9
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.9,
+    "bogieRearPivotY": 6.9
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/k3-ng-72/k3-ng-72.blend",
+    "glbLod0": "public/models/rolling_stock/K3_NEWGEN.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/K3_NEWGEN.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/K3_NEWGEN.glb",
+    "liverySvg": "assets/rolling-stock/liveries/economy-new-generation.svg",
+    "contactSheet": "assets/rolling-stock/catalog/k3-ng-72/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/k3-ng-72/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/k3-ng-72/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/k3-ng-72/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/k3-ng-72/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/k3-ng-72/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/k3-ng-72/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/k3-ng-72/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/k3-ng-72/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/k3-ng-72/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/k3-ng-72/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/k3-ng-72/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Modul inverter & tangki air bawah lantai"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 371.5,
+    "triangles": 5670,
+    "drawCalls": 35,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.08,
+      20.6,
+      4.01
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_K3_NEWGEN",
+      "Bogie_Front_K3_NEWGEN",
+      "Bogie_Rear_K3_NEWGEN",
+      "Coupler_Front_K3_NEWGEN",
+      "Coupler_Rear_K3_NEWGEN",
+      "Decal_K3_NEWGEN",
+      "Doors_K3_NEWGEN",
+      "Glass_K3_NEWGEN",
+      "Interior_K3_NEWGEN",
+      "Roof_K3_NEWGEN",
+      "Underframe_K3_NEWGEN",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 371.5,
+    "lod1_kb": 174.6,
+    "lod2_kb": 93.1
+  }
+}

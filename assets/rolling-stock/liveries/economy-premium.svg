@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Sepur Simulator V2 Original Unbranded Livery: K3_PREM (Premium Economy Stainless (80)) -->
+<!-- Sepur Simulator V2 Original Unbranded Livery: K3_PREM (K3 Ekonomi Premium Stainless 2018 (80 Seat)) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
   <g id="left-side">
-    <rect x="0" y="0" width="1000" height="240" fill="#C8CDD0" />
-    <path d="M 82.0 160.32 C 350.0 148.64, 650.0 175.36, 918.0 163.68 L 918.0 177.12 C 650.0 189.44, 350.0 163.36, 82.0 175.68 Z" fill="#81919D" />
-    <path d="M 85.0 183.36 C 380.0 159.99, 680.0 191.85, 915.0 175.68 L 915.0 193.92 C 680.0 211.35, 380.0 180.81, 85.0 205.44 Z" fill="#F47C20" />
+    <rect x="0" y="0" width="1000" height="240" fill="#C7CDD1" />
+    <path d="M 82.0 175.68 C 340.0 194.88, 660.0 194.88, 918.0 175.68 L 918.0 198.72 C 660.0 217.92, 340.0 217.92, 82.0 198.72 Z" fill="#842632" />
+    <path d="M 82.0 169.2 C 340.0 188.4, 660.0 188.4, 918.0 169.2 L 918.0 178.8 C 660.0 198.0, 340.0 198.0, 82.0 178.8 Z" fill="#D5A852" />
+    <rect x="22" y="31" width="54" height="194" fill="#EF7621" />
+    <rect x="924" y="31" width="53" height="194" fill="#EF7621" />
   </g>
   <g id="right-side">
-    <rect x="0" y="260" width="1000" height="240" fill="#C8CDD0" />
-    <path d="M 82.0 420.32 C 350.0 408.64, 650.0 435.36, 918.0 423.68 L 918.0 437.12 C 650.0 449.44, 350.0 423.36, 82.0 435.68 Z" fill="#81919D" />
-    <path d="M 85.0 443.36 C 380.0 419.99, 680.0 451.85, 915.0 435.68 L 915.0 453.92 C 680.0 471.35, 380.0 440.81, 85.0 465.44 Z" fill="#F47C20" />
+    <rect x="0" y="260" width="1000" height="240" fill="#C7CDD1" />
+    <path d="M 82.0 435.68 C 340.0 454.88, 660.0 454.88, 918.0 435.68 L 918.0 458.72 C 660.0 477.92, 340.0 477.92, 82.0 458.72 Z" fill="#842632" />
+    <path d="M 82.0 429.2 C 340.0 448.4, 660.0 448.4, 918.0 429.2 L 918.0 438.8 C 660.0 458.0, 340.0 458.0, 82.0 438.8 Z" fill="#D5A852" />
+    <rect x="22" y="291" width="54" height="194" fill="#EF7621" />
+    <rect x="924" y="291" width="53" height="194" fill="#EF7621" />
   </g>
 </svg>

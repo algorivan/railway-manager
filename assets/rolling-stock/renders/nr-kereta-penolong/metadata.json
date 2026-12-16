@@ -1,0 +1,55 @@
+{
+  "vehicleId": "NR_RESCUE",
+  "slug": "nr-kereta-penolong",
+  "kind": "special",
+  "code": "NR \u00b7 Penolong",
+  "assetVersion": 2,
+  "plateNo": 22,
+  "catalogGroup": "penolong_maintenance",
+  "era": "2015+ \u00b7 Kuning Keselamatan / Navy",
+  "serialCode": "NR 0 15 01",
+  "rdNodeId": "rd_rescue_fleet",
+  "modelPaths": {
+    "lod0": "models/rolling_stock/NR_RESCUE.glb",
+    "lod1": "models/rolling_stock/lod1/NR_RESCUE.glb",
+    "lod2": "models/rolling_stock/lod2/NR_RESCUE.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/nr-kereta-penolong-side-left.webp",
+    "right": "/assets/trains/v2/nr-kereta-penolong-side-right.webp",
+    "preview": "/assets/trains/v2/nr-kereta-penolong-preview.webp",
+    "legacyPng": "/assets/trains/special-nr-rescue-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.94,
+    "heightMeters": 3.94,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 378.7,
+    "lod1_kb": 204.1,
+    "lod2_kb": 138.0
+  }
+}

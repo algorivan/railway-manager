@@ -1,0 +1,105 @@
+{
+  "vehicleId": "KRD_PENOLONG",
+  "slug": "krd-penolong",
+  "plateNo": 23,
+  "catalogGroup": "penolong_maintenance",
+  "workingLabel": null,
+  "code": "KRD \u00b7 Penolong",
+  "displayName": "KRD Penolong & Railclinic Medis",
+  "referenceUnitCode": "SI 3 16 01",
+  "era": "2016+ \u00b7 Railcar Evakuasi & Medis Mandiri",
+  "liveryDescription": "Kabin depan miring kuning-oranye-navy berpilot belang kuning-hitam + rotator amber, pintu peralatan ganda tengah, 3 jendela klinik medis (ranjang & tiang infus)",
+  "referencePlateFile": "KRD Penolong Rescue Railcar Study-14.png",
+  "rdNodeId": "rd_rescue_fleet",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "widthM": 2.99,
+    "heightM": 3.84,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.96,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.85,
+    "bogieRearPivotY": 6.85
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/krd-penolong/krd-penolong.blend",
+    "glbLod0": "public/models/rolling_stock/KRD_PENOLONG.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/KRD_PENOLONG.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/KRD_PENOLONG.glb",
+    "liverySvg": "assets/rolling-stock/liveries/krd-penolong.svg",
+    "contactSheet": "assets/rolling-stock/catalog/krd-penolong/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/krd-penolong/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/krd-penolong/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/krd-penolong/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/krd-penolong/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/krd-penolong/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/krd-penolong/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/krd-penolong/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/krd-penolong/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/krd-penolong/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/krd-penolong/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/krd-penolong/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Konfigurasi jendela sisi kanan & mesin diesel penggerak bawah lantai"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 361.4,
+    "triangles": 5270,
+    "drawCalls": 42,
+    "meshCount": 16,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.05,
+      20.6,
+      4.18
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_KRD_PENOLONG",
+      "Bogie_Front_KRD_PENOLONG",
+      "Bogie_Rear_KRD_PENOLONG",
+      "Coupler_Front_KRD_PENOLONG",
+      "Coupler_Rear_KRD_PENOLONG",
+      "Decal_KRD_PENOLONG",
+      "Doors_KRD_PENOLONG",
+      "Glass_KRD_PENOLONG",
+      "Interior_KRD_PENOLONG",
+      "Roof_KRD_PENOLONG",
+      "Underframe_KRD_PENOLONG",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1",
+      "WorkEquipment_KRD_PENOLONG"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 361.4,
+    "lod1_kb": 179.1,
+    "lod2_kb": 127.8
+  }
+}

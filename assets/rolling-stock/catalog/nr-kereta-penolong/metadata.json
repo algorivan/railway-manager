@@ -1,0 +1,104 @@
+{
+  "vehicleId": "NR_RESCUE",
+  "slug": "nr-kereta-penolong",
+  "plateNo": 22,
+  "catalogGroup": "penolong_maintenance",
+  "workingLabel": null,
+  "code": "NR \u00b7 Penolong",
+  "displayName": "NR Kereta Penolong & Bengkel Evakuasi",
+  "referenceUnitCode": "NR 0 15 01",
+  "era": "2015+ \u00b7 Kuning Keselamatan / Navy",
+  "liveryDescription": "Kuning keselamatan atas, biru tua (navy) bawah + pemisah oranye & chevron bahaya sudut, pintu kargo ganda tengah, 3 pod lampu sorot atap",
+  "referencePlateFile": "Indonesian NR Rescue Coach Plate-15.png",
+  "rdNodeId": "rd_rescue_fleet",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "widthM": 2.99,
+    "heightM": 3.82,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.94,
+    "heightMeters": 3.94,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.85,
+    "bogieRearPivotY": 6.85
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/nr-kereta-penolong/nr-kereta-penolong.blend",
+    "glbLod0": "public/models/rolling_stock/NR_RESCUE.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/NR_RESCUE.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/NR_RESCUE.glb",
+    "liverySvg": "assets/rolling-stock/liveries/nr-kereta-penolong.svg",
+    "contactSheet": "assets/rolling-stock/catalog/nr-kereta-penolong/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/nr-kereta-penolong/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/nr-kereta-penolong/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/nr-kereta-penolong/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/nr-kereta-penolong/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/nr-kereta-penolong/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/nr-kereta-penolong/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/nr-kereta-penolong/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/nr-kereta-penolong/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/nr-kereta-penolong/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/nr-kereta-penolong/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/nr-kereta-penolong/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Susunan rak dongkrak sisi kanan & kait derek bawah sasis"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 378.7,
+    "triangles": 5554,
+    "drawCalls": 41,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.05,
+      20.6,
+      4.03
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_NR_RESCUE",
+      "Bogie_Front_NR_RESCUE",
+      "Bogie_Rear_NR_RESCUE",
+      "Coupler_Front_NR_RESCUE",
+      "Coupler_Rear_NR_RESCUE",
+      "Doors_NR_RESCUE",
+      "Glass_NR_RESCUE",
+      "Interior_NR_RESCUE",
+      "Roof_NR_RESCUE",
+      "Underframe_NR_RESCUE",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1",
+      "WorkEquipment_NR_RESCUE"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 378.7,
+    "lod1_kb": 204.1,
+    "lod2_kb": 138.0
+  }
+}

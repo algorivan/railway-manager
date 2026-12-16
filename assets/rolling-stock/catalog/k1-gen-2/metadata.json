@@ -1,0 +1,106 @@
+{
+  "vehicleId": "K1_GEN2",
+  "slug": "k1-gen-2",
+  "plateNo": 1,
+  "catalogGroup": "penumpang_lama",
+  "workingLabel": null,
+  "code": "K1 \u00b7 Kaca Pesawat",
+  "displayName": "K1 Eksekutif Kaca Pesawat (Argo Jati 2010)",
+  "referenceUnitCode": "K1 0 10 01",
+  "era": "2010\u20132018 \u00b7 Mild Steel Kaca Pesawat",
+  "liveryDescription": "Putih gading mild steel, pintu biru, pita gelombang oranye-abu, 14 jendela oval-vertikal individual",
+  "referencePlateFile": "Indonesian K1 Passenger Car Technical Plate-3.png",
+  "rdNodeId": "rd_airplane_window_k1",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "overallLengthM": 20.92,
+    "widthM": 2.99,
+    "heightM": 3.78,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.92,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.85,
+    "bogieRearPivotY": 6.85
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/k1-gen-2/k1-gen-2.blend",
+    "glbLod0": "public/models/rolling_stock/K1_GEN2.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/K1_GEN2.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/K1_GEN2.glb",
+    "liverySvg": "assets/rolling-stock/liveries/k1-kaca-pesawat.svg",
+    "contactSheet": "assets/rolling-stock/catalog/k1-gen-2/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/k1-gen-2/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/k1-gen-2/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/k1-gen-2/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/k1-gen-2/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/k1-gen-2/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/k1-gen-2/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/k1-gen-2/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/k1-gen-2/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/k1-gen-2/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/k1-gen-2/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/k1-gen-2/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Kotak baterai & reservoir rem bawah lantai",
+    "Detail interior lorong belakang"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 476.1,
+    "triangles": 7266,
+    "drawCalls": 33,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.07,
+      20.6,
+      4.06
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_K1_GEN2",
+      "Bogie_Front_K1_GEN2",
+      "Bogie_Rear_K1_GEN2",
+      "Coupler_Front_K1_GEN2",
+      "Coupler_Rear_K1_GEN2",
+      "Decal_K1_GEN2",
+      "Doors_K1_GEN2",
+      "Glass_K1_GEN2",
+      "Interior_K1_GEN2",
+      "Roof_K1_GEN2",
+      "Underframe_K1_GEN2",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 476.1,
+    "lod1_kb": 173.3,
+    "lod2_kb": 108.5
+  }
+}

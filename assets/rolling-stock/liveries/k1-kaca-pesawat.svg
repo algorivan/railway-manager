@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: K1_GEN2 (K1 Eksekutif Kaca Pesawat (Argo Jati 2010)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#EDEDE8" />
+    <path d="M 84.0 171.84 C 340.0 152.8, 660.0 188.96, 916.0 169.92 L 916.0 190.08 C 660.0 209.44, 340.0 173.6, 84.0 192.96 Z" fill="#ED7B25" />
+    <path d="M 84.0 192.0 C 340.0 172.96, 660.0 209.12, 916.0 190.08 L 916.0 203.52 C 660.0 222.88, 340.0 187.04, 84.0 206.4 Z" fill="#7A8996" />
+    <rect x="22" y="31" width="54" height="194" fill="#2E6EA6" />
+    <rect x="924" y="31" width="53" height="194" fill="#2E6EA6" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#EDEDE8" />
+    <path d="M 84.0 431.84 C 340.0 412.8, 660.0 448.96, 916.0 429.92 L 916.0 450.08 C 660.0 469.44, 340.0 433.6, 84.0 452.96 Z" fill="#ED7B25" />
+    <path d="M 84.0 452.0 C 340.0 432.96, 660.0 469.12, 916.0 450.08 L 916.0 463.52 C 660.0 482.88, 340.0 447.04, 84.0 466.4 Z" fill="#7A8996" />
+    <rect x="22" y="291" width="54" height="194" fill="#2E6EA6" />
+    <rect x="924" y="291" width="53" height="194" fill="#2E6EA6" />
+  </g>
+</svg>

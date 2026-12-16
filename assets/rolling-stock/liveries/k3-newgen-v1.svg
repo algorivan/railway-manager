@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: K3_NG_V1 (K3 Ekonomi New Generation Versi 1 Modifikasi (72 Seat)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#EDEEEB" />
+    <path d="M 84.0 174.24 C 340.0 157.44, 660.0 188.64, 916.0 171.84 L 916.0 192.96 C 660.0 209.76, 340.0 178.56, 84.0 195.36 Z" fill="#ED7B25" />
+    <path d="M 84.0 194.88 C 340.0 178.08, 660.0 209.28, 916.0 192.48 L 916.0 205.92 C 660.0 222.72, 340.0 191.52, 84.0 208.32 Z" fill="#7A8996" />
+    <rect x="22" y="31" width="54" height="194" fill="#EF7721" />
+    <rect x="924" y="31" width="53" height="194" fill="#EF7721" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#EDEEEB" />
+    <path d="M 84.0 434.24 C 340.0 417.44, 660.0 448.64, 916.0 431.84 L 916.0 452.96 C 660.0 469.76, 340.0 438.56, 84.0 455.36 Z" fill="#ED7B25" />
+    <path d="M 84.0 454.88 C 340.0 438.08, 660.0 469.28, 916.0 452.48 L 916.0 465.92 C 660.0 482.72, 340.0 451.52, 84.0 468.32 Z" fill="#7A8996" />
+    <rect x="22" y="291" width="54" height="194" fill="#EF7721" />
+    <rect x="924" y="291" width="53" height="194" fill="#EF7721" />
+  </g>
+</svg>

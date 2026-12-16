@@ -1,0 +1,55 @@
+{
+  "vehicleId": "MTT_TAMPER",
+  "slug": "mtt-perawatan-rel",
+  "kind": "special",
+  "code": "MTT \u00b7 Tamper",
+  "assetVersion": 2,
+  "plateNo": 24,
+  "catalogGroup": "penolong_maintenance",
+  "era": "2010+ \u00b7 Alat Berat Perawatan Jalan Rel",
+  "serialCode": "MPJR 08-16",
+  "rdNodeId": "rd_track_maintenance",
+  "modelPaths": {
+    "lod0": "models/rolling_stock/MTT_TAMPER.glb",
+    "lod1": "models/rolling_stock/lod1/MTT_TAMPER.glb",
+    "lod2": "models/rolling_stock/lod2/MTT_TAMPER.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/mtt-perawatan-rel-side-left.webp",
+    "right": "/assets/trains/v2/mtt-perawatan-rel-side-right.webp",
+    "preview": "/assets/trains/v2/mtt-perawatan-rel-preview.webp",
+    "legacyPng": "/assets/trains/special-mtt-tamper-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 17.6,
+    "carbodyLengthMeters": 17.0,
+    "widthMeters": 2.86,
+    "heightMeters": 3.88,
+    "bogiePivotOffsetMeters": 5.6
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 760,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 739.2
+    },
+    "right": {
+      "widthPx": 760,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 739.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 317.5,
+    "lod1_kb": 221.4,
+    "lod2_kb": 139.4
+  }
+}

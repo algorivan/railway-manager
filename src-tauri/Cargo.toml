@@ -1,6 +1,6 @@
 [package]
 name = "sepur-simulator"
-version = "0.2.0"
+version = "0.3.0"
 description = "Sepur Simulator — Nusantara Rail Manager (Desktop Native)"
 authors = ["Sepur Simulator Team"]
 edition = "2021"

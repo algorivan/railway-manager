@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, Plus, Zap } from 'lucide-react';
+import { Box, Lock, Plus, Zap } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { isFreightCarriageSpec } from '../sim/freight';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
@@ -9,6 +9,8 @@ import {
 } from '../sim/researchTree';
 import type { GameState, LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { NON_KRL_VARIANT_BY_ID } from '../three3d/rollingStockCatalog';
+import { RollingStockPreviewModal } from '../three3d/RollingStockPreviewModal';
 import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 
@@ -43,6 +45,7 @@ export function StandaloneStockCatalog({
   const buyRollingStockToInventory = useGameStore((s) => s.buyRollingStockToInventory);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const [category, setCategory] = useState<StockCategoryFilter>('all');
+  const [previewId, setPreviewId] = useState<string | null>(null);
 
   const locos = Object.values(LOCO_CATALOG);
   const carriages = Object.values(CARRIAGE_CATALOG);
@@ -118,8 +121,24 @@ export function StandaloneStockCatalog({
                   <RealTrainUnitSvg kind="loco" specId={l.id} livery={livery} compact hideBadge />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {l.code}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                    <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {l.code}
+                    </div>
+                    {NON_KRL_VARIANT_BY_ID[l.id] && (
+                      <button
+                        type="button"
+                        className="game-btn"
+                        style={{ fontSize: 9, padding: '1px 5px', flexShrink: 0 }}
+                        title={`Inspeksi 3D ${l.code}`}
+                        onClick={() => {
+                          sfx.click();
+                          setPreviewId(l.id);
+                        }}
+                      >
+                        <Box size={10} /> 3D
+                      </button>
+                    )}
                   </div>
                   <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
                     {l.tractionType === 'electric_emu' ? (
@@ -193,8 +212,24 @@ export function StandaloneStockCatalog({
                   <RealTrainUnitSvg kind={isFreight ? 'wagon' : 'coach'} specId={c.id} livery={livery} compact hideBadge />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {c.code}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                    <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {c.code}
+                    </div>
+                    {NON_KRL_VARIANT_BY_ID[c.id] && (
+                      <button
+                        type="button"
+                        className="game-btn"
+                        style={{ fontSize: 9, padding: '1px 5px', flexShrink: 0 }}
+                        title={`Inspeksi 3D ${c.code}`}
+                        onClick={() => {
+                          sfx.click();
+                          setPreviewId(c.id);
+                        }}
+                      >
+                        <Box size={10} /> 3D
+                      </button>
+                    )}
                   </div>
                   <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
                     {specMeta}
@@ -226,6 +261,13 @@ export function StandaloneStockCatalog({
           );
         })}
       </div>
+      {previewId && (
+        <RollingStockPreviewModal
+          initialVariantId={previewId}
+          game={game}
+          onClose={() => setPreviewId(null)}
+        />
+      )}
     </div>
   );
 }

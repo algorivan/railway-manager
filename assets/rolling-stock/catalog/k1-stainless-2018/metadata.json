@@ -1,0 +1,105 @@
+{
+  "vehicleId": "K1_SS18",
+  "slug": "k1-stainless-2018",
+  "plateNo": 6,
+  "catalogGroup": "penumpang_lama",
+  "workingLabel": null,
+  "code": "K1 \u00b7 Stainless 2018",
+  "displayName": "K1 Eksekutif Stainless 2018 (50 Seat)",
+  "referenceUnitCode": "K1 0 18 12",
+  "era": "2018\u20132024 \u00b7 Brushed Stainless Bergelombang",
+  "liveryDescription": "Baja nirkarat beralur horizontal pada bodi & atap, pintu biru, pita kaca gelap 10 bidang, pita gelombang oranye-abu",
+  "referencePlateFile": "Indonesian K1 Stainless 2018 Railcar Study-8.png",
+  "rdNodeId": "rd_k1_ss18",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "overallLengthM": 20.92,
+    "widthM": 2.99,
+    "heightM": 3.84,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.92,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.85,
+    "bogieRearPivotY": 6.85
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/k1-stainless-2018/k1-stainless-2018.blend",
+    "glbLod0": "public/models/rolling_stock/K1_SS18.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/K1_SS18.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/K1_SS18.glb",
+    "liverySvg": "assets/rolling-stock/liveries/k1-stainless-2018.svg",
+    "contactSheet": "assets/rolling-stock/catalog/k1-stainless-2018/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/k1-stainless-2018/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/k1-stainless-2018/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/k1-stainless-2018/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/k1-stainless-2018/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/k1-stainless-2018/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/k1-stainless-2018/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/k1-stainless-2018/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/k1-stainless-2018/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/k1-stainless-2018/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/k1-stainless-2018/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/k1-stainless-2018/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Saluran pipa atap & modul bawah lantai"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 370.8,
+    "triangles": 5462,
+    "drawCalls": 35,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.07,
+      20.6,
+      4.01
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_K1_SS18",
+      "Bogie_Front_K1_SS18",
+      "Bogie_Rear_K1_SS18",
+      "Coupler_Front_K1_SS18",
+      "Coupler_Rear_K1_SS18",
+      "Decal_K1_SS18",
+      "Doors_K1_SS18",
+      "Glass_K1_SS18",
+      "Interior_K1_SS18",
+      "Roof_K1_SS18",
+      "Underframe_K1_SS18",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 370.8,
+    "lod1_kb": 179.4,
+    "lod2_kb": 106.5
+  }
+}

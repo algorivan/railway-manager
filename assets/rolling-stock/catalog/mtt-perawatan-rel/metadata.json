@@ -1,0 +1,105 @@
+{
+  "vehicleId": "MTT_TAMPER",
+  "slug": "mtt-perawatan-rel",
+  "plateNo": 24,
+  "catalogGroup": "penolong_maintenance",
+  "workingLabel": null,
+  "code": "MTT \u00b7 Tamper",
+  "displayName": "MTT Multi Tie Tamper (Perawatan Rel)",
+  "referenceUnitCode": "MPJR 08-16",
+  "era": "2010+ \u00b7 Alat Berat Perawatan Jalan Rel",
+  "liveryDescription": "Kuning alat berat dengan kabin kaca miring di kedua ujung + rotator amber, jembatan sasis terbuka tengah dengan unit tamping tines hidrolik posisi stowage",
+  "referencePlateFile": "Indonesian MTT Rail Maintenance Plate-20.png",
+  "rdNodeId": "rd_track_maintenance",
+  "sourcedDimensionsMeters": {
+    "overallLengthM": 17.6,
+    "widthM": 2.86,
+    "heightM": 3.8,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 17.6,
+    "carbodyLengthMeters": 17.0,
+    "widthMeters": 2.86,
+    "heightMeters": 3.88,
+    "bogiePivotOffsetMeters": 5.6
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -8.98,
+    "couplerRearY": 8.98,
+    "bogieFrontPivotY": -5.6,
+    "bogieRearPivotY": 5.6
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/mtt-perawatan-rel/mtt-perawatan-rel.blend",
+    "glbLod0": "public/models/rolling_stock/MTT_TAMPER.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/MTT_TAMPER.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/MTT_TAMPER.glb",
+    "liverySvg": "assets/rolling-stock/liveries/mtt-perawatan-rel.svg",
+    "contactSheet": "assets/rolling-stock/catalog/mtt-perawatan-rel/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/mtt-perawatan-rel/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Detail silinder internal tamping tines, selang hidrolik & konsol kabin belakang (posisi stowage perjalanan)"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 317.5,
+    "triangles": 4688,
+    "drawCalls": 29,
+    "meshCount": 16,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      2.85,
+      18.2,
+      3.71
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_MTT_TAMPER",
+      "Bogie_Front_MTT_TAMPER",
+      "Bogie_Rear_MTT_TAMPER",
+      "Coupler_Front_MTT_TAMPER",
+      "Coupler_Rear_MTT_TAMPER",
+      "Decal_MTT_TAMPER",
+      "Doors_MTT_TAMPER",
+      "Glass_MTT_TAMPER",
+      "Interior_MTT_TAMPER",
+      "Roof_MTT_TAMPER",
+      "Underframe_MTT_TAMPER",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1",
+      "WorkEquipment_MTT_TAMPER"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 317.5,
+    "lod1_kb": 221.4,
+    "lod2_kb": 139.4
+  }
+}

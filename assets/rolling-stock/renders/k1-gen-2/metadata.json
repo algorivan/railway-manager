@@ -2,8 +2,13 @@
   "vehicleId": "K1_GEN2",
   "slug": "k1-gen-2",
   "kind": "coach",
-  "code": "K1 Gen 2",
+  "code": "K1 \u00b7 Kaca Pesawat",
   "assetVersion": 2,
+  "plateNo": 1,
+  "catalogGroup": "penumpang_lama",
+  "era": "2010\u20132018 \u00b7 Mild Steel Kaca Pesawat",
+  "serialCode": "K1 0 10 01",
+  "rdNodeId": "rd_airplane_window_k1",
   "modelPaths": {
     "lod0": "models/rolling_stock/K1_GEN2.glb",
     "lod1": "models/rolling_stock/lod1/K1_GEN2.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 456.1,
-    "lod1_kb": 213.2,
-    "lod2_kb": 171.4
+    "lod0_kb": 476.1,
+    "lod1_kb": 173.3,
+    "lod2_kb": 108.5
   }
 }

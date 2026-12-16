@@ -1,0 +1,103 @@
+{
+  "vehicleId": "PBR_BALLAST",
+  "slug": "pbr-perawatan-balas",
+  "plateNo": 25,
+  "catalogGroup": "penolong_maintenance",
+  "workingLabel": null,
+  "code": "PBR \u00b7 Ballast",
+  "displayName": "PBR Ballast Regulator (Perawatan Balas)",
+  "referenceUnitCode": "PBR 400-02",
+  "era": "2012+ \u00b7 Alat Berat Pengatur Balas",
+  "liveryDescription": "Kuning alat berat 2-gandar berkabin panoramik atap putih + rotator, bajak V-plow depan belang bahaya, sayap samping terlipat & unit sapu putar balas belakang",
+  "referencePlateFile": "Indonesian ballast regulator technical plate-18.png",
+  "rdNodeId": "rd_track_maintenance",
+  "sourcedDimensionsMeters": {
+    "overallLengthM": 11.8,
+    "widthM": 2.84,
+    "heightM": 3.75,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 11.8,
+    "carbodyLengthMeters": 11.2,
+    "widthMeters": 2.84,
+    "heightMeters": 3.82,
+    "bogiePivotOffsetMeters": 2.65
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -6.08,
+    "couplerRearY": 6.08,
+    "bogieFrontPivotY": -2.65,
+    "bogieRearPivotY": 2.65
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/pbr-perawatan-balas/pbr-perawatan-balas.blend",
+    "glbLod0": "public/models/rolling_stock/PBR_BALLAST.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/PBR_BALLAST.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/PBR_BALLAST.glb",
+    "liverySvg": "assets/rolling-stock/liveries/pbr-perawatan-balas.svg",
+    "contactSheet": "assets/rolling-stock/catalog/pbr-perawatan-balas/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/pbr-perawatan-balas/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Mekanisme rantai sapu belakang & silinder lipat sayap samping (posisi stowage perjalanan)"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 215.3,
+    "triangles": 2844,
+    "drawCalls": 29,
+    "meshCount": 14,
+    "wheelsetCount": 2,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      2.94,
+      12.4,
+      3.7
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_PBR_BALLAST",
+      "Bogie_Front_PBR_BALLAST",
+      "Bogie_Rear_PBR_BALLAST",
+      "Coupler_Front_PBR_BALLAST",
+      "Coupler_Rear_PBR_BALLAST",
+      "Decal_PBR_BALLAST",
+      "Doors_PBR_BALLAST",
+      "Glass_PBR_BALLAST",
+      "Interior_PBR_BALLAST",
+      "Roof_PBR_BALLAST",
+      "Underframe_PBR_BALLAST",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_RearBogie_0",
+      "WorkEquipment_PBR_BALLAST"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 215.3,
+    "lod1_kb": 154.0,
+    "lod2_kb": 112.5
+  }
+}

@@ -4,6 +4,11 @@
   "kind": "loco",
   "code": "CC 201",
   "assetVersion": 2,
+  "plateNo": 11,
+  "catalogGroup": "lokomotif",
+  "era": "1978\u2013sekarang \u00b7 Putih-Oranye Pilot Merah",
+  "serialCode": "CC 201 83 04",
+  "rdNodeId": "rd_base_ops",
   "modelPaths": {
     "lod0": "models/rolling_stock/CC201.glb",
     "lod1": "models/rolling_stock/lod1/CC201.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 484.3,
-    "lod1_kb": 200.9,
-    "lod2_kb": 120.5
+    "lod0_kb": 462.5,
+    "lod1_kb": 226.6,
+    "lod2_kb": 133.3
   }
 }

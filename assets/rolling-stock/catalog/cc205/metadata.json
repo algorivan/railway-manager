@@ -1,0 +1,106 @@
+{
+  "vehicleId": "CC205",
+  "slug": "cc205",
+  "plateNo": 13,
+  "catalogGroup": "lokomotif",
+  "workingLabel": null,
+  "code": "CC 205",
+  "displayName": "CC 205 (EMD GT38ACe Heavy Haul)",
+  "referenceUnitCode": "CC 205 13 08",
+  "era": "2011\u2013sekarang \u00b7 Putih-Oranye Heavy Coal",
+  "liveryDescription": "Kabin lebar EMD, sayap radiator belakang dengan 3 kipas atap besar, putih-oranye pilot merah, Co-Co radial",
+  "referencePlateFile": "CC 205 Indonesian Coal Locomotive Plate-24.png",
+  "rdNodeId": "rd_heavy_cc205",
+  "sourcedDimensionsMeters": {
+    "overallLengthM": 18.88,
+    "widthM": 2.74,
+    "heightM": 3.88,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 18.8,
+    "carbodyLengthMeters": 18.4,
+    "widthMeters": 2.96,
+    "heightMeters": 4.02,
+    "bogiePivotOffsetMeters": 5.55
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -9.58,
+    "couplerRearY": 9.58,
+    "bogieFrontPivotY": -5.55,
+    "bogieRearPivotY": 5.55
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/cc205/cc205.blend",
+    "glbLod0": "public/models/rolling_stock/CC205.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/CC205.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/CC205.glb",
+    "liverySvg": "assets/rolling-stock/liveries/cc205.svg",
+    "contactSheet": "assets/rolling-stock/catalog/cc205/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/cc205/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/cc205/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/cc205/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/cc205/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/cc205/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/cc205/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/cc205/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/cc205/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/cc205/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/cc205/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/cc205/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Interior kabin lebar & komponen inverter AC internal"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 468.3,
+    "triangles": 7356,
+    "drawCalls": 39,
+    "meshCount": 17,
+    "wheelsetCount": 6,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.32,
+      19.4,
+      3.78
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_CC205",
+      "Bogie_Front_CC205",
+      "Bogie_Rear_CC205",
+      "Coupler_Front_CC205",
+      "Coupler_Rear_CC205",
+      "Decal_CC205",
+      "Doors_CC205",
+      "Glass_CC205",
+      "Interior_CC205",
+      "Roof_CC205",
+      "Underframe_CC205",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_FrontBogie_2",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1",
+      "WheelSet_RearBogie_2"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 468.3,
+    "lod1_kb": 223.0,
+    "lod2_kb": 125.2
+  }
+}

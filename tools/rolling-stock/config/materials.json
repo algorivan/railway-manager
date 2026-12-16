@@ -149,6 +149,118 @@
       "roughness": 0.34,
       "coatWeight": 0.32,
       "coatRoughness": 0.16
+    },
+    "cabin_glass_translucent": {
+      "baseColor": "#162635",
+      "metalness": 0.12,
+      "roughness": 0.08,
+      "coatWeight": 0.9,
+      "coatRoughness": 0.05,
+      "alpha": 0.48
+    },
+    "interior_floor": {
+      "baseColor": "#B8BEC4",
+      "metalness": 0.0,
+      "roughness": 0.82,
+      "coatWeight": 0.0
+    },
+    "interior_wall": {
+      "baseColor": "#E5E7E3",
+      "metalness": 0.0,
+      "roughness": 0.72,
+      "coatWeight": 0.0
+    },
+    "interior_seat_blue": {
+      "baseColor": "#275D9C",
+      "metalness": 0.0,
+      "roughness": 0.76,
+      "coatWeight": 0.0
+    },
+    "interior_seat_maroon": {
+      "baseColor": "#8C2634",
+      "metalness": 0.0,
+      "roughness": 0.74,
+      "coatWeight": 0.0
+    },
+    "interior_seat_tan": {
+      "baseColor": "#B58E64",
+      "metalness": 0.0,
+      "roughness": 0.74,
+      "coatWeight": 0.0
+    },
+    "interior_seat_charcoal": {
+      "baseColor": "#333A42",
+      "metalness": 0.0,
+      "roughness": 0.72,
+      "coatWeight": 0.0
+    },
+    "interior_headrest_cream": {
+      "baseColor": "#EDE7D5",
+      "metalness": 0.0,
+      "roughness": 0.68,
+      "coatWeight": 0.0
+    },
+    "interior_headrest_orange": {
+      "baseColor": "#EB7B26",
+      "metalness": 0.0,
+      "roughness": 0.66,
+      "coatWeight": 0.0
+    },
+    "interior_wood": {
+      "baseColor": "#8C5A34",
+      "metalness": 0.02,
+      "roughness": 0.48,
+      "coatWeight": 0.18
+    },
+    "interior_warm_lamp": {
+      "baseColor": "#FFF4D0",
+      "metalness": 0.0,
+      "roughness": 0.15,
+      "emissionColor": "#FFCC66",
+      "emissionStrength": 3.4
+    },
+    "interior_tool_red": {
+      "baseColor": "#CC2B24",
+      "metalness": 0.15,
+      "roughness": 0.36,
+      "coatWeight": 0.2
+    },
+    "interior_medical_white": {
+      "baseColor": "#F2F6FA",
+      "metalness": 0.02,
+      "roughness": 0.42,
+      "coatWeight": 0.12
+    },
+    "safety_yellow": {
+      "baseColor": "#EAB308",
+      "metalness": 0.08,
+      "roughness": 0.34,
+      "coatWeight": 0.3
+    },
+    "safety_navy": {
+      "baseColor": "#1A325A",
+      "metalness": 0.06,
+      "roughness": 0.38,
+      "coatWeight": 0.25
+    },
+    "amber_beacon": {
+      "baseColor": "#FF9900",
+      "metalness": 0.0,
+      "roughness": 0.12,
+      "emissionColor": "#FF8C00",
+      "emissionStrength": 3.2
+    },
+    "work_hydraulic_gray": {
+      "baseColor": "#454D56",
+      "metalness": 0.55,
+      "roughness": 0.46,
+      "coatWeight": 0.05
+    },
+    "heritage_green": {
+      "baseColor": "#1C5A38",
+      "metalness": 0.06,
+      "roughness": 0.36,
+      "coatWeight": 0.32
     }
   }
 }

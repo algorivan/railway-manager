@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, FlaskConical, X } from 'lucide-react';
-import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import { Box, CheckCircle2, FlaskConical, X } from 'lucide-react';
+import { CARRIAGE_CATALOG, LOCO_CATALOG, MAINTENANCE_RESCUE_CATALOG } from '../sim/javaData';
+import { NON_KRL_VARIANT_BY_ID } from '../three3d/rollingStockCatalog';
 import {
   canFulfillResearchComponent,
   canUnlockResearchNode,
@@ -77,7 +78,7 @@ export function getResearchDetailPosition(
 
 export function ResearchDetailCard({
   game, node, unlockedNodes, anchor, pinned, focusOnOpen,
-  onEnter, onLeave, onClose, onOpenNode, onFulfill, onUnlock,
+  onEnter, onLeave, onClose, onOpenNode, onFulfill, onUnlock, onInspect3D,
 }: {
   game: GameState;
   node: ResearchNodeDef;
@@ -91,6 +92,7 @@ export function ResearchDetailCard({
   onOpenNode: (id: string) => void;
   onFulfill: (id: string, componentId: string) => void;
   onUnlock: (id: string) => void;
+  onInspect3D?: (variantId: string) => void;
 }) {
   const cardRef = useRef<HTMLElement>(null);
   const [position, setPosition] = useState<CardPlacement | null>(null);
@@ -273,16 +275,40 @@ export function ResearchDetailCard({
           </div>
         )}
 
-        {(node.unlocksLocos?.length || node.unlocksCarriages?.length) ? (
+        {(node.unlocksLocos?.length || node.unlocksCarriages?.length || node.unlocksSpecialUnits?.length) ? (
           <div className="rd-detail-section">
             <h3>Membuka Sarana</h3>
-            {(['loco', 'coach'] as const).flatMap((kind) => (
-              ((kind === 'loco' ? node.unlocksLocos : node.unlocksCarriages) ?? []).map((id) => {
-                const spec = kind === 'loco' ? LOCO_CATALOG[id] : CARRIAGE_CATALOG[id];
+            {(['loco', 'coach', 'special'] as const).flatMap((kind) => (
+              ((kind === 'loco'
+                ? node.unlocksLocos
+                : kind === 'coach'
+                  ? node.unlocksCarriages
+                  : node.unlocksSpecialUnits) ?? []
+              ).map((id) => {
+                const spec =
+                  kind === 'loco'
+                    ? LOCO_CATALOG[id]
+                    : kind === 'coach'
+                      ? CARRIAGE_CATALOG[id]
+                      : MAINTENANCE_RESCUE_CATALOG[id];
+                const canInspect = Boolean(onInspect3D && NON_KRL_VARIANT_BY_ID[id]);
                 return spec ? (
-                  <div key={id} className="rd-unlock-preview-chip">
-                    <div><RealTrainUnitSvg kind={kind} specId={id} livery="modern" compact hideBadge /></div>
-                    <strong>{spec.code}</strong>
+                  <div key={id} className="rd-unlock-preview-chip" style={{ justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div><RealTrainUnitSvg kind={kind} specId={id} livery="modern" compact hideBadge /></div>
+                      <strong>{spec.code}</strong>
+                    </div>
+                    {canInspect && (
+                      <button
+                        type="button"
+                        className="game-btn"
+                        style={{ fontSize: 10, padding: '3px 7px' }}
+                        title={`Inspeksi 3D ${spec.code}`}
+                        onClick={() => onInspect3D?.(id)}
+                      >
+                        <Box size={11} /> 3D
+                      </button>
+                    )}
                   </div>
                 ) : null;
               })

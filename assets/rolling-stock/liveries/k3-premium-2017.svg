@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: K3_PREM17 (K3 Ekonomi Premium 2017 Mild Steel (80 Seat)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#EEE9DC" />
+    <rect x="82" y="163" width="836" height="67" fill="#80222E" />
+    <path d="M 82.0 154.56 C 340.0 147.52, 660.0 166.88, 918.0 155.04 L 918.0 166.56 C 660.0 178.72, 340.0 159.68, 82.0 167.04 Z" fill="#D8B46A" />
+    <rect x="22" y="31" width="54" height="194" fill="#EF7620" />
+    <rect x="924" y="31" width="53" height="194" fill="#EF7620" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#EEE9DC" />
+    <rect x="82" y="423" width="836" height="67" fill="#80222E" />
+    <path d="M 82.0 414.56 C 340.0 407.52, 660.0 426.88, 918.0 415.04 L 918.0 426.56 C 660.0 438.72, 340.0 419.68, 82.0 427.04 Z" fill="#D8B46A" />
+    <rect x="22" y="291" width="54" height="194" fill="#EF7620" />
+    <rect x="924" y="291" width="53" height="194" fill="#EF7620" />
+  </g>
+</svg>

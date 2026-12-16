@@ -37,4 +37,11 @@ cloudflare-worker/src/handbook.ts
 __pycache__/
 *.pyc
 
+# Reproducible offline Blender catalog outputs (keep metadata.json, liveries, GLBs & WebP sprites)
+assets/rolling-stock/catalog/*/*.blend
+assets/rolling-stock/catalog/*/views/
+assets/rolling-stock/catalog/*/views_labeled/
+assets/rolling-stock/catalog/*/contact_sheet.png
+
+
 

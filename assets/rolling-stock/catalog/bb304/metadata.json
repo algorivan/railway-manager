@@ -1,0 +1,104 @@
+{
+  "vehicleId": "BB304",
+  "slug": "bb304",
+  "plateNo": 16,
+  "catalogGroup": "lokomotif",
+  "workingLabel": null,
+  "code": "BB 304",
+  "displayName": "BB 304 (Krupp M1500BB Heritage)",
+  "referenceUnitCode": "BB 304 84 07",
+  "era": "1976\u2013sekarang \u00b7 Heritage Krem-Hijau Tua V-Chevron",
+  "liveryDescription": "Livery klasik krem atas + hijau tua bawah dengan chevron V krem di muka & pilot merah, bogie Bo-Bo pegas daun",
+  "referencePlateFile": "BB 304 Indonesian locomotive reference plate-16.png",
+  "rdNodeId": "rd_hydraulic_flood",
+  "sourcedDimensionsMeters": {
+    "overallLengthM": 13.38,
+    "widthM": 2.72,
+    "heightM": 3.65,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 13.4,
+    "carbodyLengthMeters": 13.0,
+    "widthMeters": 2.9,
+    "heightMeters": 3.74,
+    "bogiePivotOffsetMeters": 3.8
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -6.88,
+    "couplerRearY": 6.88,
+    "bogieFrontPivotY": -3.8,
+    "bogieRearPivotY": 3.8
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/bb304/bb304.blend",
+    "glbLod0": "public/models/rolling_stock/BB304.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/BB304.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/BB304.glb",
+    "liverySvg": "assets/rolling-stock/liveries/bb304.svg",
+    "contactSheet": "assets/rolling-stock/catalog/bb304/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/bb304/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/bb304/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/bb304/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/bb304/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/bb304/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/bb304/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/bb304/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/bb304/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/bb304/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/bb304/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/bb304/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Detail gardan hidrolik bawah sasis & interior kabin tengah"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 428.7,
+    "triangles": 6328,
+    "drawCalls": 37,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      2.96,
+      14.0,
+      3.64
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_BB304",
+      "Bogie_Front_BB304",
+      "Bogie_Rear_BB304",
+      "Coupler_Front_BB304",
+      "Coupler_Rear_BB304",
+      "Decal_BB304",
+      "Doors_BB304",
+      "Glass_BB304",
+      "Interior_BB304",
+      "Roof_BB304",
+      "Underframe_BB304",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 428.7,
+    "lod1_kb": 216.4,
+    "lod2_kb": 121.4
+  }
+}

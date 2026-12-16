@@ -5,7 +5,7 @@ import { ROLLING_STOCK_V2_MANIFEST } from './rollingStockManifest';
 export type TrainSpriteView = 'consist' | 'preview' | 'side-left' | 'side-right';
 
 interface RealTrainUnitSvgProps {
-  kind: 'loco' | 'coach' | 'wagon';
+  kind: 'loco' | 'coach' | 'wagon' | 'special';
   specId: string;
   livery: LiveryStyle;
   customLivery?: CustomLivery | null;
@@ -31,17 +31,28 @@ const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
   CC203: { label: 'CC203', bg: '#2f4558' },
   CC206: { label: 'CC206', bg: '#e87824' },
   CC205: { label: 'CC205', bg: '#b45309' },
-  BB304: { label: 'BB304', bg: '#2d6869' },
+  BB303: { label: 'BB303', bg: '#d97706' },
+  BB304: { label: 'BB304', bg: '#1e5b3a' },
   K3_STD: { label: 'K3 106', bg: '#f1842b' },
-  K3_PREM: { label: 'K3 80', bg: '#81919d' },
-  K3_NEWGEN: { label: 'K3 NG', bg: '#f47d25' },
-  K1_GEN1: { label: 'K1 G1', bg: '#566d83' },
-  K1_GEN2: { label: 'K1 G2', bg: '#ff7922' },
-  K1_EXEC: { label: 'K1 NG', bg: '#3199c5' },
+  K3_PREM17: { label: 'K3 P17', bg: '#80222e' },
+  K3_PREM: { label: 'K3 SS18', bg: '#842632' },
+  K3_NG_V1: { label: 'K3 NG V1', bg: '#ea580c' },
+  K3_NEWGEN: { label: 'K3 SSNG', bg: '#f47d25' },
+  K1_GEN1: { label: 'K1 LEBAR', bg: '#2e6ea6' },
+  K1_GEN2: { label: 'K1 PSWT', bg: '#2e6ea6' },
+  K1_NEWIMG: { label: 'K1 NI16', bg: '#2563eb' },
+  K1_SS18: { label: 'K1 SS18', bg: '#475569' },
+  K1_EXEC: { label: 'K1 SSNG', bg: '#3199c5' },
   K1_LUXURY: { label: 'LUX 22', bg: '#c6a35d' },
   M1_DINING: { label: 'M1', bg: '#e77a29' },
-  MP_DINING_POWER: { label: 'MP1', bg: '#ef7924' },
-  P_POWER: { label: 'PWR', bg: '#6f7b84' },
+  M1_SSNG: { label: 'M1 SSNG', bg: '#d97706' },
+  MP_DINING_POWER: { label: 'MP3', bg: '#ef7924' },
+  P_POWER: { label: 'P', bg: '#6f7b84' },
+  P_SSNG: { label: 'P SSNG', bg: '#475569' },
+  NR_RESCUE: { label: 'NR', bg: '#eab308' },
+  KRD_PENOLONG: { label: 'KRD NR', bg: '#ca8a04' },
+  MTT_TAMPER: { label: 'MTT', bg: '#d97706' },
+  PBR_BALLAST: { label: 'PBR', bg: '#b45309' },
   KRL_T8500_TC: { label: '8500 TC', bg: '#b91c1c' },
   KRL_T8500_M: { label: '8500 M', bg: '#ca8a04' },
   KRL_203_TC: { label: '203 TC', bg: '#b91c1c' },

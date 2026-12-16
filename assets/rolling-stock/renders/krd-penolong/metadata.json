@@ -1,0 +1,55 @@
+{
+  "vehicleId": "KRD_PENOLONG",
+  "slug": "krd-penolong",
+  "kind": "special",
+  "code": "KRD \u00b7 Penolong",
+  "assetVersion": 2,
+  "plateNo": 23,
+  "catalogGroup": "penolong_maintenance",
+  "era": "2016+ \u00b7 Railcar Evakuasi & Medis Mandiri",
+  "serialCode": "SI 3 16 01",
+  "rdNodeId": "rd_rescue_fleet",
+  "modelPaths": {
+    "lod0": "models/rolling_stock/KRD_PENOLONG.glb",
+    "lod1": "models/rolling_stock/lod1/KRD_PENOLONG.glb",
+    "lod2": "models/rolling_stock/lod2/KRD_PENOLONG.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/krd-penolong-side-left.webp",
+    "right": "/assets/trains/v2/krd-penolong-side-right.webp",
+    "preview": "/assets/trains/v2/krd-penolong-preview.webp",
+    "legacyPng": "/assets/trains/special-krd-penolong-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.96,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 361.4,
+    "lod1_kb": 179.1,
+    "lod2_kb": 127.8
+  }
+}

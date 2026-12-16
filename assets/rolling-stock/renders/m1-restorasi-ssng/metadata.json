@@ -1,0 +1,55 @@
+{
+  "vehicleId": "M1_SSNG",
+  "slug": "m1-restorasi-ssng",
+  "kind": "coach",
+  "code": "M1 \u00b7 Restorasi SSNG",
+  "assetVersion": 2,
+  "plateNo": 18,
+  "catalogGroup": "kereta_layanan",
+  "era": "2024+ \u00b7 INKA SSNG Restorasi",
+  "serialCode": "M1 0 24 03",
+  "rdNodeId": "rd_ssng_support",
+  "modelPaths": {
+    "lod0": "models/rolling_stock/M1_SSNG.glb",
+    "lod1": "models/rolling_stock/lod1/M1_SSNG.glb",
+    "lod2": "models/rolling_stock/lod2/M1_SSNG.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/m1-restorasi-ssng-side-left.webp",
+    "right": "/assets/trains/v2/m1-restorasi-ssng-side-right.webp",
+    "preview": "/assets/trains/v2/m1-restorasi-ssng-preview.webp",
+    "legacyPng": "/assets/trains/coach-m1-ssng-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.65,
+    "widthMeters": 2.98,
+    "heightMeters": 3.96,
+    "bogiePivotOffsetMeters": 6.9
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 411.7,
+    "lod1_kb": 192.2,
+    "lod2_kb": 125.1
+  }
+}

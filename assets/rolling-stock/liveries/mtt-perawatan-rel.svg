@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: MTT_TAMPER (MTT Multi Tie Tamper (Perawatan Rel)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#E9B210" />
+    <rect x="0" y="197" width="1000" height="36" fill="#383F47" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#E9B210" />
+    <rect x="0" y="457" width="1000" height="36" fill="#383F47" />
+  </g>
+</svg>

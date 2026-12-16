@@ -1,0 +1,106 @@
+{
+  "vehicleId": "CC206",
+  "slug": "cc206",
+  "plateNo": 14,
+  "catalogGroup": "lokomotif",
+  "workingLabel": null,
+  "code": "CC 206",
+  "displayName": "CC 206 (GE CM20EMP Kabin Ganda)",
+  "referenceUnitCode": "CC 206 13 42",
+  "era": "2013\u2013sekarang \u00b7 Putih-Oranye Dual-Cab",
+  "liveryDescription": "Kabin ganda ujung A & B wajah putih + pilot merah, pita oranye bodi tengah, radiator belakang besar, Co-Co 6 gandar",
+  "referencePlateFile": "CC 206 Industrial Catalog Plate-22.png",
+  "rdNodeId": "rd_heavy_cc206",
+  "sourcedDimensionsMeters": {
+    "overallLengthM": 15.85,
+    "widthM": 2.72,
+    "heightM": 3.7,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 15.8,
+    "carbodyLengthMeters": 15.4,
+    "widthMeters": 2.96,
+    "heightMeters": 3.94,
+    "bogiePivotOffsetMeters": 4.5
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -8.08,
+    "couplerRearY": 8.08,
+    "bogieFrontPivotY": -4.5,
+    "bogieRearPivotY": 4.5
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/cc206/cc206.blend",
+    "glbLod0": "public/models/rolling_stock/CC206.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/CC206.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/CC206.glb",
+    "liverySvg": "assets/rolling-stock/liveries/cc206.svg",
+    "contactSheet": "assets/rolling-stock/catalog/cc206/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/cc206/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/cc206/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/cc206/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/cc206/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/cc206/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/cc206/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/cc206/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/cc206/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/cc206/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/cc206/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/cc206/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Interior kabin A/B & kotak rem dinamis internal"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 483.2,
+    "triangles": 7512,
+    "drawCalls": 38,
+    "meshCount": 17,
+    "wheelsetCount": 6,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.32,
+      16.4,
+      3.93
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_CC206",
+      "Bogie_Front_CC206",
+      "Bogie_Rear_CC206",
+      "Coupler_Front_CC206",
+      "Coupler_Rear_CC206",
+      "Decal_CC206",
+      "Doors_CC206",
+      "Glass_CC206",
+      "Interior_CC206",
+      "Roof_CC206",
+      "Underframe_CC206",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_FrontBogie_2",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1",
+      "WheelSet_RearBogie_2"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 483.2,
+    "lod1_kb": 237.0,
+    "lod2_kb": 147.9
+  }
+}

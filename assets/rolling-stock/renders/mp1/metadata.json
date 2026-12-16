@@ -2,8 +2,13 @@
   "vehicleId": "MP_DINING_POWER",
   "slug": "mp1",
   "kind": "coach",
-  "code": "MP1",
+  "code": "MP3 \u00b7 Makan Pembangkit",
   "assetVersion": 2,
+  "plateNo": 19,
+  "catalogGroup": "kereta_layanan",
+  "era": "2012\u20132022 \u00b7 Mild Steel Hibrida 2-in-1",
+  "serialCode": "MP3 0 12 04",
+  "rdNodeId": "rd_hybrid_mp1",
   "modelPaths": {
     "lod0": "models/rolling_stock/MP_DINING_POWER.glb",
     "lod1": "models/rolling_stock/lod1/MP_DINING_POWER.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 420.1,
-    "lod1_kb": 183.4,
-    "lod2_kb": 140.2
+    "lod0_kb": 472.8,
+    "lod1_kb": 231.4,
+    "lod2_kb": 150.0
   }
 }

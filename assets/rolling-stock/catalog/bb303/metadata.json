@@ -1,0 +1,104 @@
+{
+  "vehicleId": "BB303",
+  "slug": "bb303",
+  "plateNo": 15,
+  "catalogGroup": "lokomotif",
+  "workingLabel": null,
+  "code": "BB 303",
+  "displayName": "BB 303 (Henschel DHG 1000 BB)",
+  "referenceUnitCode": "BB 303 78 06",
+  "era": "1973\u2013sekarang \u00b7 Diesel-Hidrolik Langsir & Lintas Cabang",
+  "liveryDescription": "Kabin meninggi asimetris (kap panjang berkisi banyak + kap pendek), putih gading atas + pita oranye bawah + pilot merah, bogie Bo-Bo 2-gandar",
+  "referencePlateFile": "BB 303 Indonesian locomotive technical plate-11.png",
+  "rdNodeId": "rd_hydraulic_flood",
+  "sourcedDimensionsMeters": {
+    "overallLengthM": 12.32,
+    "widthM": 2.7,
+    "heightM": 3.6,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 12.4,
+    "carbodyLengthMeters": 12.0,
+    "widthMeters": 2.86,
+    "heightMeters": 3.74,
+    "bogiePivotOffsetMeters": 3.35
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -6.38,
+    "couplerRearY": 6.38,
+    "bogieFrontPivotY": -3.35,
+    "bogieRearPivotY": 3.35
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/bb303/bb303.blend",
+    "glbLod0": "public/models/rolling_stock/BB303.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/BB303.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/BB303.glb",
+    "liverySvg": "assets/rolling-stock/liveries/bb303.svg",
+    "contactSheet": "assets/rolling-stock/catalog/bb303/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/bb303/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/bb303/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/bb303/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/bb303/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/bb303/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/bb303/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/bb303/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/bb303/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/bb303/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/bb303/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/bb303/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Kotak transmisi hidrolik bawah rangka & konsol kabin"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 420.0,
+    "triangles": 6288,
+    "drawCalls": 35,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      2.92,
+      13.0,
+      3.64
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_BB303",
+      "Bogie_Front_BB303",
+      "Bogie_Rear_BB303",
+      "Coupler_Front_BB303",
+      "Coupler_Rear_BB303",
+      "Decal_BB303",
+      "Doors_BB303",
+      "Glass_BB303",
+      "Interior_BB303",
+      "Roof_BB303",
+      "Underframe_BB303",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 420.0,
+    "lod1_kb": 225.8,
+    "lod2_kb": 122.9
+  }
+}

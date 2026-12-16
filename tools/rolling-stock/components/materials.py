@@ -1,6 +1,7 @@
 """
-Physically Based Material Library (glTF 2.0 Metallic-Roughness + Packed ORM + Normal Map).
-Converts sRGB hex presets accurately to linear RGB for Blender Principled BSDF.
+Physically Based Material Library (glTF 2.0 Metallic-Roughness + Packed ORM + Normal Map +
+Translucent Reflective Tinted Cabin Glass + Variant-Accurate Interior Palettes).
+Converts sRGB hex presets accurately to linear RGB for Blender Principled BSDF (Blender 4.2+ safe).
 """
 
 import json
@@ -39,15 +40,18 @@ def _pack_image_from_rgb(name, rgb_arr, colorspace="sRGB"):
     return img
 
 
-def make_solid_material(name, preset, base_hex_override=None):
+def make_solid_material(name, preset, base_hex_override=None, alpha_override=None):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
     bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    alpha = float(alpha_override if alpha_override is not None else preset.get("alpha", 1.0))
     if bsdf:
         hex_col = base_hex_override or preset.get("baseColor", "#808080")
-        bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba(hex_col)
+        bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba(hex_col, 1.0)
         bsdf.inputs["Metallic"].default_value = float(preset.get("metalness", 0.0))
         bsdf.inputs["Roughness"].default_value = float(preset.get("roughness", 0.5))
+        if "Alpha" in bsdf.inputs:
+            bsdf.inputs["Alpha"].default_value = alpha
         coat = float(preset.get("coatWeight", 0.0))
         if "Coat Weight" in bsdf.inputs and coat > 0.0:
             bsdf.inputs["Coat Weight"].default_value = coat
@@ -58,6 +62,13 @@ def make_solid_material(name, preset, base_hex_override=None):
         if preset.get("emissionColor") and "Emission Color" in bsdf.inputs:
             bsdf.inputs["Emission Color"].default_value = hex_to_linear_rgba(preset["emissionColor"])
             bsdf.inputs["Emission Strength"].default_value = float(preset.get("emissionStrength", 1.0))
+    if alpha < 0.99:
+        # Blender 4.2 glTF 2.0 alpha BLEND compatibility
+        if hasattr(mat, "blend_method"):
+            mat.blend_method = "BLEND"
+        if hasattr(mat, "shadow_method"):
+            mat.shadow_method = "NONE"
+        mat.use_backface_culling = False
     return mat
 
 
@@ -110,11 +121,15 @@ def make_pbr_livery_material(spec, livery_maps, preset, include_normal=True):
 
 def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
     """
-    Returns a clean draw-call-budgeted material palette (6-7 materials max)
-    tuned per vehicle generation and LOD level!
+    Returns a clean draw-call-budgeted PBR material palette tailored per vehicle generation,
+    including semi-transparent reflective tinted glass for LOD0/LOD1 so interior seats,
+    tables, warm lamps, medical beds, or tool chests remain faintly visible in side & 3/4 views!
     """
     pal = spec["palette"]
     body_preset = presets[spec.get("materialPreset", "painted_mild_steel")]
+    use_translucent_glass = bool(spec.get("plateNo")) and lod_level <= 1
+    glass_preset = presets["cabin_glass_translucent"] if use_translucent_glass else presets["dark_window_glass"]
+
     mats = {
         "livery": make_pbr_livery_material(spec, livery_maps, body_preset, include_normal=(lod_level <= 1)),
         "roof": make_solid_material(f"M_{spec['id']}_Roof", presets["roof_hvac_housing"], pal.get("roof")),
@@ -123,16 +138,57 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
         "wheel": make_solid_material("M_WheelSteel", presets["wheel_tread"]),
         "rubber": make_solid_material("M_RubberSeal", presets["rubber_window_seal"]),
         "grille": make_solid_material("M_VentGrille", presets["ventilation_grille"], pal.get("grille")),
-        "glass": make_solid_material("CabinGlass", presets["dark_window_glass"], pal.get("glass")),
+        "glass": make_solid_material("CabinGlass", glass_preset, pal.get("glass")),
+        "glass_opaque": make_solid_material("CabinGlassOpaque", presets["dark_window_glass"], pal.get("glass")),
         "headlight": make_solid_material("HeadlightLED", presets["headlight_led"]),
         "marker_red": make_solid_material("MarkerRed", presets["marker_red"]),
         "gangway": make_solid_material(
             "M_Gangway",
             presets["gangway_modern"] if spec.get("gangwayStyle") == "modern_pleated" else presets["gangway_classic"],
         ),
+        # Interior & special-purpose shared materials
+        "int_floor": make_solid_material("M_IntFloor", presets["interior_floor"]),
+        "int_wall": make_solid_material("M_IntWall", presets["interior_wall"]),
+        "int_wood": make_solid_material("M_IntWood", presets["interior_wood"]),
+        "int_lamp": make_solid_material("M_IntWarmLamp", presets["interior_warm_lamp"]),
+        "int_cabin_light": make_solid_material(
+            "M_IntCabinLight",
+            {"baseColor": "#FFF9EB", "metalness": 0.0, "roughness": 0.2, "emissionColor": "#FFF4DC", "emissionStrength": 4.2},
+        ),
+        "int_headrest_cream": make_solid_material("M_IntHeadrestCream", presets["interior_headrest_cream"]),
+        "int_headrest_orange": make_solid_material("M_IntHeadrestOrange", presets["interior_headrest_orange"]),
+        "safety_yellow": make_solid_material("M_SafetyYellow", presets["safety_yellow"]),
+        "safety_navy": make_solid_material("M_SafetyNavy", presets["safety_navy"]),
+        "amber_beacon": make_solid_material("M_AmberBeacon", presets["amber_beacon"]),
+        "work_gray": make_solid_material("M_WorkGray", presets["work_hydraulic_gray"]),
     }
-    if spec["kind"] == "loco":
-        mats["pilot_red"] = make_solid_material("M_PilotRed", presets["pilot_red"], pal.get("pilot"))
+
+    # Variant-specific seat upholstery material
+    istyle = spec.get("interiorStyle", "")
+    if "maroon" in istyle or istyle in ("dining_classic_lamps", "dining_plus_genset"):
+        mats["int_seat"] = make_solid_material("M_IntSeatMaroon", presets["interior_seat_maroon"])
+    elif "tan" in istyle:
+        mats["int_seat"] = make_solid_material("M_IntSeatTan", presets["interior_seat_tan"])
+    elif "captain" in istyle or "ssng" in istyle or "loco" in istyle or "mtt" in istyle or "pbr" in istyle:
+        mats["int_seat"] = make_solid_material("M_IntSeatCharcoal", presets["interior_seat_charcoal"])
+    else:
+        mats["int_seat"] = make_solid_material("M_IntSeatBlue", presets["interior_seat_blue"])
+
+    # Door paint & rescue/medical accents
+    if pal.get("door"):
+        door_preset = body_preset if spec.get("materialPreset", "").endswith("stainless_steel") and pal["door"].upper() in ("#CDD3D8", "#CCD2D7", "#CBD1D6") else presets["painted_mild_steel"]
+        mats["door_paint"] = make_solid_material(f"M_{spec['id']}_Door", door_preset, pal["door"])
+    else:
+        mats["door_paint"] = mats["mech_steel"]
+
+    if spec["kind"] in ("loco", "special"):
+        mats["pilot_red"] = make_solid_material("M_PilotRed", presets["pilot_red"], pal.get("pilot", "#BC2926"))
+        mats["int_tool_red"] = make_solid_material("M_IntToolRed", presets["interior_tool_red"])
+        mats["int_med_white"] = make_solid_material("M_IntMedWhite", presets["interior_medical_white"])
+
+    if spec["id"] == "BB304":
+        mats["heritage_green"] = make_solid_material("M_HeritageGreen", presets["heritage_green"])
+
     if spec.get("emuStyle"):
         mats["cab_accent"] = make_solid_material(
             f"M_{spec['id']}_CabAccent",

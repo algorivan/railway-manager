@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: P_SSNG (P Kereta Pembangkit SS New Generation) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#D3D8DC" />
+    <rect x="82" y="187" width="836" height="19" fill="#F07822" />
+    <rect x="20" y="29" width="57" height="194" fill="#CBD1D6" />
+    <rect x="922" y="29" width="57" height="194" fill="#CBD1D6" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#D3D8DC" />
+    <rect x="82" y="447" width="836" height="19" fill="#F07822" />
+    <rect x="20" y="289" width="57" height="194" fill="#CBD1D6" />
+    <rect x="922" y="289" width="57" height="194" fill="#CBD1D6" />
+  </g>
+</svg>

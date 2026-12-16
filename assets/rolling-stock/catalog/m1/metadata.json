@@ -1,0 +1,105 @@
+{
+  "vehicleId": "M1_DINING",
+  "slug": "m1",
+  "plateNo": 17,
+  "catalogGroup": "kereta_layanan",
+  "workingLabel": null,
+  "code": "M1 \u00b7 Restorasi",
+  "displayName": "M1 Kereta Makan / Restorasi Mild Steel",
+  "referenceUnitCode": "M1 0 08 02",
+  "era": "2008\u20132022 \u00b7 Mild Steel Restorasi",
+  "liveryDescription": "Putih mild steel, pintu abu-abu, pita gelombang oranye-abu, 4 jendela kafe lebar bertirai & lampu meja hangat + zona dapur",
+  "referencePlateFile": "M1 Restorasi Dining Car-12.png",
+  "rdNodeId": "rd_dining_m1",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "overallLengthM": 20.92,
+    "widthM": 2.99,
+    "heightM": 3.82,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.94,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.85,
+    "bogieRearPivotY": 6.85
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/m1/m1.blend",
+    "glbLod0": "public/models/rolling_stock/M1_DINING.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/M1_DINING.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/M1_DINING.glb",
+    "liverySvg": "assets/rolling-stock/liveries/dining.svg",
+    "contactSheet": "assets/rolling-stock/catalog/m1/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/m1/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/m1/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/m1/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/m1/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/m1/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/m1/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/m1/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/m1/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/m1/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/m1/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/m1/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Tata letak sisi kanan dapur & tangki air bersih bawah lantai"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 432.3,
+    "triangles": 6562,
+    "drawCalls": 37,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.07,
+      20.6,
+      4.17
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_M1_DINING",
+      "Bogie_Front_M1_DINING",
+      "Bogie_Rear_M1_DINING",
+      "Coupler_Front_M1_DINING",
+      "Coupler_Rear_M1_DINING",
+      "Decal_M1_DINING",
+      "Doors_M1_DINING",
+      "Glass_M1_DINING",
+      "Interior_M1_DINING",
+      "Roof_M1_DINING",
+      "Underframe_M1_DINING",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 432.3,
+    "lod1_kb": 177.5,
+    "lod2_kb": 117.3
+  }
+}

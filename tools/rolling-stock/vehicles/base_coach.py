@@ -1,21 +1,31 @@
 """
-Modular Indonesian Passenger & Service Coach Builder (V2):
-Assembles any coach spec (K3 106, K3 80, K3 NG 72, K1 Gen 1/2/3, LX 22, M1, MP1, P)
-at LOD0, LOD1, or LOD2 using generation-distinct bogies, doors, windows, roof equipment,
-underframe hardware, and non-mirrored dual-side PBR liveries.
+Modular Indonesian Passenger & Service Coach Builder (Vol. 02 — V3 Editable Hierarchy):
+Assembles any coach spec (K3 106, K1 Kaca Pesawat, K1 Kaca Lebar, K1 New Image 2016,
+K3 Prem 2017, K1/K3 SS 2018, K3 NG V1, K1/K3 SSNG, LX 22, M1, M1 SSNG, MP3, P, P SSNG)
+with:
+  - True hollow carbody window cutouts (`hollow_coach_shell`) for Vol. 02 models
+  - Modeled 3D interiors (`Interior_<ID>`) visible behind translucent tinted `Glass_<ID>`
+  - Clean Blender collections (`01_Carbody` .. `10_Decals`) & toggleable GLB meshes!
 """
 
 from components.bogies import add_bogie
 from components.couplers import add_coach_gangway, add_coupler_and_hoses
 from components.doors import add_coach_doors
-from components.mesh_utils import chamfered_body_shell, join_static_objects, link_obj
+from components.interior import add_coach_interior
+from components.mesh_utils import (
+    VehicleAssembly,
+    bevel_box,
+    chamfered_body_shell,
+    hollow_coach_shell,
+    link_obj,
+)
 from components.roof_equipment import add_coach_roof_and_equipment
 from components.underframe import add_coach_underframe
 from components.wheelsets import RAIL_TOP_Z
-from components.windows import add_coach_windows
+from components.windows import add_coach_windows, get_coach_window_openings
 
 
-def build_coach(spec, mats, lod_level=0):
+def build_coach(spec, mats, lod_level=0, keep_editable=False):
     vid = spec["id"]
     overall_l = float(spec["lengthMeters"])
     body_l = float(spec["carbodyLengthMeters"])
@@ -26,19 +36,30 @@ def build_coach(spec, mats, lod_level=0):
     body_h = 2.26
     bogie_y = float(spec["bogiePivotOffsetMeters"])
 
-    static_objs = []
+    asm = VehicleAssembly(vid)
 
-    # 1. Underframe chassis + generation-specific equipment (air reservoirs, inverter, K3 AC fans, generator tank)
-    add_coach_underframe(spec, body_l, car_w, mats, static_objs, lod_level=lod_level)
+    # 1. Underframe chassis + generation-specific underbody equipment
+    add_coach_underframe(spec, body_l, car_w, mats, asm.bucket("underframe"), lod_level=lod_level)
 
-    # 2. Generation-distinct 2-axle passenger bogies (K5 classic vs K10 pneumatic modern) + single-mesh WheelSet_*
-    add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, static_objs, lod_level=lod_level)
-    add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, static_objs, lod_level=lod_level)
+    # 2. Generation-distinct 2-axle passenger bogies (K5 classic vs K10 modern) + WheelSet_*
+    add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_front"), lod_level=lod_level)
+    add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_rear"), lod_level=lod_level)
 
-    # 3. Sculpted hard-surface carbody shell with subtle lower tumblehome & upper shoulder bevel
-    link_obj(
-        f"Body_{vid}",
-        chamfered_body_shell(
+    # 3. Sculpted hard-surface carbody shell: TRUE hollow cutouts for Vol. 02 coaches on LOD0!
+    left_open, right_open = get_coach_window_openings(spec, body_l)
+    use_hollow = bool(spec.get("plateNo")) and lod_level == 0 and (len(left_open) > 0 or len(right_open) > 0)
+    if use_hollow:
+        shell_mesh = hollow_coach_shell(
+            f"BodyM_{vid}",
+            car_w,
+            body_l,
+            body_h,
+            left_open,
+            right_open,
+            mat=mats["livery"],
+        )
+    else:
+        shell_mesh = chamfered_body_shell(
             f"BodyM_{vid}",
             car_w,
             body_l,
@@ -51,27 +72,48 @@ def build_coach(spec, mats, lod_level=0):
             uv_z_bounds=(0.0, body_h),
             y_offset=0.0,
             bottom_tuck_x=0.045,
-        ),
-        (0.0, 0.0, base_z),
-        static_list=static_objs,
+        )
+    link_obj(f"BodyShell_{vid}", shell_mesh, (0.0, 0.0, base_z), static_list=asm.bucket("body"))
+
+    # 4. Modeled 3D Interior (seats, aisle, tables/warm lamps, genset blocks) visible through glass & when Roof hidden!
+    if use_hollow:
+        add_coach_interior(spec, body_l, car_w, base_z, mats, asm.bucket("interior"), lod_level=lod_level)
+
+    # 5. Standardized AAR couplers, air hoses, gangways & coupler_front / coupler_rear attachment empties
+    for end_sign, bkey, ep in ((-1.0, "coupler_front", "Front"), (1.0, "coupler_rear", "Rear")):
+        add_coupler_and_hoses(ep, end_sign, half_overall, mats, asm.bucket(bkey), lod_level=lod_level)
+        add_coach_gangway(
+            ep, end_sign, body_half_l, base_z, spec.get("gangwayStyle", "classic_rubber"), mats, asm.bucket(bkey), lod_level=lod_level
+        )
+        # End red tail marker lamps on both ends A & B
+        if lod_level <= 1:
+            for mx in (-0.98, 0.98):
+                link_obj(
+                    f"EndMarker_{ep}_{int(mx * 100)}",
+                    bevel_box(f"EndMkM_{ep}_{int(mx * 100)}", 0.14, 0.06, 0.14, mats["marker_red"], 0.01),
+                    (mx, end_sign * (body_half_l + 0.02), base_z + 0.56),
+                    static_list=asm.bucket("decals"),
+                )
+
+    # 6. Generation-specific doors (classic manual, yellow step, sliding, center double service)
+    add_coach_doors(spec, body_half_l, car_w, base_z, mats, asm.bucket("doors"), lod_level=lod_level, glass_bucket=asm.bucket("glass"))
+
+    # 7. Recessed hollow-frame 3D windows + translucent Glass + industrial louver bays
+    add_coach_windows(
+        spec, body_l, car_w, base_z, mats, asm.bucket("body"),
+        lod_level=lod_level, glass_bucket=asm.bucket("glass"), decal_bucket=asm.bucket("decals"),
     )
 
-    # 4. Standardized AAR couplers, air hoses, gangways & coupler_front / coupler_rear attachment empties
-    for end_sign in (-1.0, 1.0):
-        ep = "Front" if end_sign < 0 else "Rear"
-        add_coupler_and_hoses(ep, end_sign, half_overall, mats, static_objs, lod_level=lod_level)
-        add_coach_gangway(
-            ep, end_sign, body_half_l, base_z, spec.get("gangwayStyle", "classic_rubber"), mats, static_objs, lod_level=lod_level
-        )
+    # 8. Arched Indonesian roof + HVAC / fans / exhausts / roof piping
+    add_coach_roof_and_equipment(spec, body_l, car_w, base_z, body_h, mats, asm.bucket("roof"), lod_level=lod_level)
 
-    # 5. Generation-specific recessed doors (classic manual vs modern automatic sliding vs industrial)
-    add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_level=lod_level)
+    # 9. Clean unbranded side code plate decals (left & right lower sill)
+    if lod_level <= 1:
+        plate_m = bevel_box("SideCodePlateM", 0.024, 1.35, 0.14, mats["underframe"], 0.0)
+        for side in (-1.0, 1.0):
+            link_obj(f"SideCodePlate_{int(side)}", plate_m, (side * (car_w / 2.0 + 0.008), -0.4, base_z + 0.14), static_list=asm.bucket("decals"))
 
-    # 6. Generation-specific recessed 3D windows & asymmetric service/generator louver bays
-    add_coach_windows(spec, body_l, car_w, base_z, mats, static_objs, lod_level=lod_level)
-
-    # 7. Arched Indonesian roof profile + generation-specific HVAC / ventilators / kitchen & generator exhaust
-    add_coach_roof_and_equipment(spec, body_l, car_w, base_z, body_h, mats, static_objs, lod_level=lod_level)
-
-    # Merge static body/frame/hardware into ONE clean draw-call-optimized mesh (WheelSet_* stay separate for rotation!)
-    join_static_objects(static_objs, f"Carriage_{vid}")
+    if keep_editable:
+        asm.move_all_to_collections()
+        return asm
+    return asm.join_by_category(lod_level=lod_level)

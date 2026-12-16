@@ -12,9 +12,14 @@ export interface RollingStockSideSpriteMeta {
 export interface RollingStockAssetManifestEntry {
   vehicleId: string;
   slug: string;
-  kind: 'loco' | 'coach' | 'wagon';
+  kind: 'loco' | 'coach' | 'wagon' | 'special';
   code: string;
   assetVersion: number;
+  plateNo?: number;
+  catalogGroup?: string;
+  era?: string;
+  serialCode?: string;
+  rdNodeId?: string;
   modelPaths: { lod0: string; lod1: string; lod2: string };
   sprites: { left: string; right: string; preview: string; legacyPng: string };
   dimensions: {
@@ -41,6 +46,11 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "kind": "loco",
     "code": "CC 201",
     "assetVersion": 2,
+    "plateNo": 11,
+    "catalogGroup": "lokomotif",
+    "era": "1978\u2013sekarang \u00b7 Putih-Oranye Pilot Merah",
+    "serialCode": "CC 201 83 04",
+    "rdNodeId": "rd_base_ops",
     "modelPaths": {
       "lod0": "models/rolling_stock/CC201.glb",
       "lod1": "models/rolling_stock/lod1/CC201.glb",
@@ -80,14 +90,14 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 484.3,
-      "lod1_kb": 200.9,
-      "lod2_kb": 120.5
+      "lod0_kb": 462.5,
+      "lod1_kb": 226.6,
+      "lod2_kb": 133.3
     },
     "spriteSizesKb": {
-      "leftWebp": 11.8,
-      "rightWebp": 11.9,
-      "previewWebp": 15.7
+      "leftWebp": 28.8,
+      "rightWebp": 29.9,
+      "previewWebp": 37.8
     }
   },
   "CC203": {
@@ -96,6 +106,11 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "kind": "loco",
     "code": "CC 203",
     "assetVersion": 2,
+    "plateNo": 12,
+    "catalogGroup": "lokomotif",
+    "era": "1995\u2013sekarang \u00b7 Putih-Oranye Pilot Merah",
+    "serialCode": "CC 203 98 11",
+    "rdNodeId": "rd_loco_aero",
     "modelPaths": {
       "lod0": "models/rolling_stock/CC203.glb",
       "lod1": "models/rolling_stock/lod1/CC203.glb",
@@ -135,14 +150,14 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 473.9,
-      "lod1_kb": 194.3,
-      "lod2_kb": 114.1
+      "lod0_kb": 451.9,
+      "lod1_kb": 220.2,
+      "lod2_kb": 126.8
     },
     "spriteSizesKb": {
-      "leftWebp": 12.4,
-      "rightWebp": 12.7,
-      "previewWebp": 15.2
+      "leftWebp": 30.2,
+      "rightWebp": 31.7,
+      "previewWebp": 36.0
     }
   },
   "CC206": {
@@ -151,6 +166,11 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "kind": "loco",
     "code": "CC 206",
     "assetVersion": 2,
+    "plateNo": 14,
+    "catalogGroup": "lokomotif",
+    "era": "2013\u2013sekarang \u00b7 Putih-Oranye Dual-Cab",
+    "serialCode": "CC 206 13 42",
+    "rdNodeId": "rd_heavy_cc206",
     "modelPaths": {
       "lod0": "models/rolling_stock/CC206.glb",
       "lod1": "models/rolling_stock/lod1/CC206.glb",
@@ -190,14 +210,14 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 496.6,
-      "lod1_kb": 201.3,
-      "lod2_kb": 131.9
+      "lod0_kb": 483.2,
+      "lod1_kb": 237.0,
+      "lod2_kb": 147.9
     },
     "spriteSizesKb": {
-      "leftWebp": 12.8,
-      "rightWebp": 13.0,
-      "previewWebp": 14.8
+      "leftWebp": 33.9,
+      "rightWebp": 34.6,
+      "previewWebp": 34.2
     }
   },
   "BB304": {
@@ -206,6 +226,11 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "kind": "loco",
     "code": "BB 304",
     "assetVersion": 2,
+    "plateNo": 16,
+    "catalogGroup": "lokomotif",
+    "era": "1976\u2013sekarang \u00b7 Heritage Krem-Hijau Tua V-Chevron",
+    "serialCode": "BB 304 84 07",
+    "rdNodeId": "rd_hydraulic_flood",
     "modelPaths": {
       "lod0": "models/rolling_stock/BB304.glb",
       "lod1": "models/rolling_stock/lod1/BB304.glb",
@@ -245,22 +270,27 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 382.9,
-      "lod1_kb": 167.3,
-      "lod2_kb": 92.8
+      "lod0_kb": 428.7,
+      "lod1_kb": 216.4,
+      "lod2_kb": 121.4
     },
     "spriteSizesKb": {
-      "leftWebp": 10.9,
-      "rightWebp": 11.3,
-      "previewWebp": 15.2
+      "leftWebp": 25.3,
+      "rightWebp": 26.0,
+      "previewWebp": 35.1
     }
   },
   "K3_STD": {
     "vehicleId": "K3_STD",
     "slug": "k3-106",
     "kind": "coach",
-    "code": "K3 106",
+    "code": "K3 \u00b7 Ekonomi 106",
     "assetVersion": 2,
+    "plateNo": 3,
+    "catalogGroup": "penumpang_lama",
+    "era": "2009\u20132023 \u00b7 Mild Steel Ekonomi 106",
+    "serialCode": "K3 0 09 19",
+    "rdNodeId": "rd_base_ops",
     "modelPaths": {
       "lod0": "models/rolling_stock/K3_STD.glb",
       "lod1": "models/rolling_stock/lod1/K3_STD.glb",
@@ -300,22 +330,27 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 492.4,
-      "lod1_kb": 202.6,
-      "lod2_kb": 133.3
+      "lod0_kb": 480.6,
+      "lod1_kb": 169.1,
+      "lod2_kb": 107.1
     },
     "spriteSizesKb": {
-      "leftWebp": 15.4,
-      "rightWebp": 15.1,
-      "previewWebp": 13.6
+      "leftWebp": 49.8,
+      "rightWebp": 50.6,
+      "previewWebp": 33.2
     }
   },
   "K3_PREM": {
     "vehicleId": "K3_PREM",
     "slug": "k3-80",
     "kind": "coach",
-    "code": "K3 80",
+    "code": "K3 \u00b7 Stainless 2018",
     "assetVersion": 2,
+    "plateNo": 7,
+    "catalogGroup": "penumpang_lama",
+    "era": "2018\u20132024 \u00b7 Brushed Stainless Bergelombang",
+    "serialCode": "K3 0 18 14",
+    "rdNodeId": "rd_stainless_k3",
     "modelPaths": {
       "lod0": "models/rolling_stock/K3_PREM.glb",
       "lod1": "models/rolling_stock/lod1/K3_PREM.glb",
@@ -355,22 +390,27 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 444.3,
-      "lod1_kb": 161.5,
-      "lod2_kb": 133.4
+      "lod0_kb": 362.9,
+      "lod1_kb": 181.5,
+      "lod2_kb": 107.0
     },
     "spriteSizesKb": {
-      "leftWebp": 14.5,
-      "rightWebp": 13.6,
-      "previewWebp": 13.4
+      "leftWebp": 48.3,
+      "rightWebp": 50.2,
+      "previewWebp": 31.8
     }
   },
   "K3_NEWGEN": {
     "vehicleId": "K3_NEWGEN",
     "slug": "k3-ng-72",
     "kind": "coach",
-    "code": "K3 NG 72",
+    "code": "K3 \u00b7 SS New Generation",
     "assetVersion": 2,
+    "plateNo": 10,
+    "catalogGroup": "penumpang_newgen",
+    "era": "2024\u20132025 \u00b7 INKA SSNG (Versi 2)",
+    "serialCode": "K3 0 24 08",
+    "rdNodeId": "rd_k3_newgen",
     "modelPaths": {
       "lod0": "models/rolling_stock/K3_NEWGEN.glb",
       "lod1": "models/rolling_stock/lod1/K3_NEWGEN.glb",
@@ -410,22 +450,27 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 393.1,
-      "lod1_kb": 144.6,
-      "lod2_kb": 94.0
+      "lod0_kb": 371.5,
+      "lod1_kb": 174.6,
+      "lod2_kb": 93.1
     },
     "spriteSizesKb": {
-      "leftWebp": 13.1,
-      "rightWebp": 12.8,
-      "previewWebp": 13.4
+      "leftWebp": 50.8,
+      "rightWebp": 53.1,
+      "previewWebp": 33.0
     }
   },
   "K1_GEN1": {
     "vehicleId": "K1_GEN1",
     "slug": "k1-gen-1",
     "kind": "coach",
-    "code": "K1 Gen 1",
+    "code": "K1 \u00b7 Kaca Lebar",
     "assetVersion": 2,
+    "plateNo": 2,
+    "catalogGroup": "penumpang_lama",
+    "era": "1995\u20132016 \u00b7 Mild Steel Kaca Lebar",
+    "serialCode": "K1 0 98 04",
+    "rdNodeId": "rd_exec_gen1",
     "modelPaths": {
       "lod0": "models/rolling_stock/K1_GEN1.glb",
       "lod1": "models/rolling_stock/lod1/K1_GEN1.glb",
@@ -465,22 +510,27 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 419.5,
-      "lod1_kb": 159.3,
-      "lod2_kb": 129.3
+      "lod0_kb": 406.0,
+      "lod1_kb": 171.1,
+      "lod2_kb": 106.3
     },
     "spriteSizesKb": {
-      "leftWebp": 13.1,
-      "rightWebp": 13.3,
-      "previewWebp": 12.7
+      "leftWebp": 50.1,
+      "rightWebp": 50.9,
+      "previewWebp": 33.1
     }
   },
   "K1_GEN2": {
     "vehicleId": "K1_GEN2",
     "slug": "k1-gen-2",
     "kind": "coach",
-    "code": "K1 Gen 2",
+    "code": "K1 \u00b7 Kaca Pesawat",
     "assetVersion": 2,
+    "plateNo": 1,
+    "catalogGroup": "penumpang_lama",
+    "era": "2010\u20132018 \u00b7 Mild Steel Kaca Pesawat",
+    "serialCode": "K1 0 10 01",
+    "rdNodeId": "rd_airplane_window_k1",
     "modelPaths": {
       "lod0": "models/rolling_stock/K1_GEN2.glb",
       "lod1": "models/rolling_stock/lod1/K1_GEN2.glb",
@@ -520,22 +570,27 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 456.1,
-      "lod1_kb": 213.2,
-      "lod2_kb": 171.4
+      "lod0_kb": 476.1,
+      "lod1_kb": 173.3,
+      "lod2_kb": 108.5
     },
     "spriteSizesKb": {
-      "leftWebp": 14.9,
-      "rightWebp": 14.3,
-      "previewWebp": 13.7
+      "leftWebp": 47.4,
+      "rightWebp": 48.4,
+      "previewWebp": 31.5
     }
   },
   "K1_EXEC": {
     "vehicleId": "K1_EXEC",
     "slug": "k1-gen-3",
     "kind": "coach",
-    "code": "K1 Gen 3",
+    "code": "K1 \u00b7 SS New Generation",
     "assetVersion": 2,
+    "plateNo": 9,
+    "catalogGroup": "penumpang_newgen",
+    "era": "2023\u20132025 \u00b7 INKA SSNG (Versi 2)",
+    "serialCode": "K1 0 24 01",
+    "rdNodeId": "rd_k1_newgen",
     "modelPaths": {
       "lod0": "models/rolling_stock/K1_EXEC.glb",
       "lod1": "models/rolling_stock/lod1/K1_EXEC.glb",
@@ -575,14 +630,14 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 393.9,
-      "lod1_kb": 145.2,
-      "lod2_kb": 94.0
+      "lod0_kb": 359.5,
+      "lod1_kb": 166.9,
+      "lod2_kb": 94.5
     },
     "spriteSizesKb": {
-      "leftWebp": 13.3,
-      "rightWebp": 13.4,
-      "previewWebp": 14.1
+      "leftWebp": 48.5,
+      "rightWebp": 51.3,
+      "previewWebp": 30.6
     }
   },
   "K1_LUXURY": {
@@ -644,8 +699,13 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "vehicleId": "M1_DINING",
     "slug": "m1",
     "kind": "coach",
-    "code": "M1",
+    "code": "M1 \u00b7 Restorasi",
     "assetVersion": 2,
+    "plateNo": 17,
+    "catalogGroup": "kereta_layanan",
+    "era": "2008\u20132022 \u00b7 Mild Steel Restorasi",
+    "serialCode": "M1 0 08 02",
+    "rdNodeId": "rd_dining_m1",
     "modelPaths": {
       "lod0": "models/rolling_stock/M1_DINING.glb",
       "lod1": "models/rolling_stock/lod1/M1_DINING.glb",
@@ -685,22 +745,27 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 416.6,
-      "lod1_kb": 165.1,
-      "lod2_kb": 134.3
+      "lod0_kb": 432.3,
+      "lod1_kb": 177.5,
+      "lod2_kb": 117.3
     },
     "spriteSizesKb": {
-      "leftWebp": 13.4,
-      "rightWebp": 13.0,
-      "previewWebp": 13.3
+      "leftWebp": 47.7,
+      "rightWebp": 48.9,
+      "previewWebp": 32.4
     }
   },
   "MP_DINING_POWER": {
     "vehicleId": "MP_DINING_POWER",
     "slug": "mp1",
     "kind": "coach",
-    "code": "MP1",
+    "code": "MP3 \u00b7 Makan Pembangkit",
     "assetVersion": 2,
+    "plateNo": 19,
+    "catalogGroup": "kereta_layanan",
+    "era": "2012\u20132022 \u00b7 Mild Steel Hibrida 2-in-1",
+    "serialCode": "MP3 0 12 04",
+    "rdNodeId": "rd_hybrid_mp1",
     "modelPaths": {
       "lod0": "models/rolling_stock/MP_DINING_POWER.glb",
       "lod1": "models/rolling_stock/lod1/MP_DINING_POWER.glb",
@@ -740,22 +805,27 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 420.1,
-      "lod1_kb": 183.4,
-      "lod2_kb": 140.2
+      "lod0_kb": 472.8,
+      "lod1_kb": 231.4,
+      "lod2_kb": 150.0
     },
     "spriteSizesKb": {
-      "leftWebp": 14.5,
-      "rightWebp": 14.5,
-      "previewWebp": 13.6
+      "leftWebp": 47.2,
+      "rightWebp": 48.3,
+      "previewWebp": 33.5
     }
   },
   "P_POWER": {
     "vehicleId": "P_POWER",
     "slug": "power-car",
     "kind": "coach",
-    "code": "P",
+    "code": "P \u00b7 Pembangkit",
     "assetVersion": 2,
+    "plateNo": 20,
+    "catalogGroup": "kereta_layanan",
+    "era": "2016\u20132023 \u00b7 Mild Steel Pembangkit",
+    "serialCode": "P 0 16 07",
+    "rdNodeId": "rd_base_ops",
     "modelPaths": {
       "lod0": "models/rolling_stock/P_POWER.glb",
       "lod1": "models/rolling_stock/lod1/P_POWER.glb",
@@ -795,14 +865,14 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 434.8,
-      "lod1_kb": 200.3,
-      "lod2_kb": 138.7
+      "lod0_kb": 467.5,
+      "lod1_kb": 244.2,
+      "lod2_kb": 156.7
     },
     "spriteSizesKb": {
-      "leftWebp": 15.9,
-      "rightWebp": 15.7,
-      "previewWebp": 14.3
+      "leftWebp": 43.7,
+      "rightWebp": 46.4,
+      "previewWebp": 31.2
     }
   },
   "CC205": {
@@ -811,6 +881,11 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "kind": "loco",
     "code": "CC 205",
     "assetVersion": 2,
+    "plateNo": 13,
+    "catalogGroup": "lokomotif",
+    "era": "2011\u2013sekarang \u00b7 Putih-Oranye Heavy Coal",
+    "serialCode": "CC 205 13 08",
+    "rdNodeId": "rd_heavy_cc205",
     "modelPaths": {
       "lod0": "models/rolling_stock/CC205.glb",
       "lod1": "models/rolling_stock/lod1/CC205.glb",
@@ -850,14 +925,14 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       }
     },
     "sizesKb": {
-      "lod0_kb": 367.3,
-      "lod1_kb": 172.1,
-      "lod2_kb": 97.3
+      "lod0_kb": 468.3,
+      "lod1_kb": 223.0,
+      "lod2_kb": 125.2
     },
     "spriteSizesKb": {
-      "leftWebp": 23.4,
-      "rightWebp": 23.4,
-      "previewWebp": 18.7
+      "leftWebp": 38.4,
+      "rightWebp": 39.7,
+      "previewWebp": 31.5
     }
   },
   "GD_FLAT": {
@@ -2068,6 +2143,666 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
       "leftWebp": 24.1,
       "rightWebp": 22.3,
       "previewWebp": 19.4
+    }
+  },
+  "K1_NEWIMG": {
+    "vehicleId": "K1_NEWIMG",
+    "slug": "k1-new-image-2016",
+    "kind": "coach",
+    "code": "K1 \u00b7 New Image 2016",
+    "assetVersion": 2,
+    "plateNo": 4,
+    "catalogGroup": "penumpang_lama",
+    "era": "2016\u20132022 \u00b7 Mild Steel New Image",
+    "serialCode": "K1 0 16 05",
+    "rdNodeId": "rd_airplane_window_k1",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/K1_NEWIMG.glb",
+      "lod1": "models/rolling_stock/lod1/K1_NEWIMG.glb",
+      "lod2": "models/rolling_stock/lod2/K1_NEWIMG.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/k1-new-image-2016-side-left.webp",
+      "right": "/assets/trains/v2/k1-new-image-2016-side-right.webp",
+      "preview": "/assets/trains/v2/k1-new-image-2016-preview.webp",
+      "legacyPng": "/assets/trains/coach-k1-newimg-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.6,
+      "widthMeters": 2.96,
+      "heightMeters": 3.92,
+      "bogiePivotOffsetMeters": 6.85
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 367.4,
+      "lod1_kb": 177.5,
+      "lod2_kb": 104.9
+    },
+    "spriteSizesKb": {
+      "leftWebp": 52.0,
+      "rightWebp": 52.6,
+      "previewWebp": 34.1
+    }
+  },
+  "K3_PREM17": {
+    "vehicleId": "K3_PREM17",
+    "slug": "k3-premium-2017",
+    "kind": "coach",
+    "code": "K3 \u00b7 Premium 2017",
+    "assetVersion": 2,
+    "plateNo": 5,
+    "catalogGroup": "penumpang_lama",
+    "era": "2017\u20132021 \u00b7 Mild Steel Krem-Marun",
+    "serialCode": "K3 0 17 08",
+    "rdNodeId": "rd_stainless_k3",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/K3_PREM17.glb",
+      "lod1": "models/rolling_stock/lod1/K3_PREM17.glb",
+      "lod2": "models/rolling_stock/lod2/K3_PREM17.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/k3-premium-2017-side-left.webp",
+      "right": "/assets/trains/v2/k3-premium-2017-side-right.webp",
+      "preview": "/assets/trains/v2/k3-premium-2017-preview.webp",
+      "legacyPng": "/assets/trains/coach-k3-prem17-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.6,
+      "widthMeters": 2.96,
+      "heightMeters": 3.92,
+      "bogiePivotOffsetMeters": 6.85
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 357.1,
+      "lod1_kb": 178.6,
+      "lod2_kb": 104.3
+    },
+    "spriteSizesKb": {
+      "leftWebp": 51.3,
+      "rightWebp": 52.8,
+      "previewWebp": 33.4
+    }
+  },
+  "K1_SS18": {
+    "vehicleId": "K1_SS18",
+    "slug": "k1-stainless-2018",
+    "kind": "coach",
+    "code": "K1 \u00b7 Stainless 2018",
+    "assetVersion": 2,
+    "plateNo": 6,
+    "catalogGroup": "penumpang_lama",
+    "era": "2018\u20132024 \u00b7 Brushed Stainless Bergelombang",
+    "serialCode": "K1 0 18 12",
+    "rdNodeId": "rd_k1_ss18",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/K1_SS18.glb",
+      "lod1": "models/rolling_stock/lod1/K1_SS18.glb",
+      "lod2": "models/rolling_stock/lod2/K1_SS18.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/k1-stainless-2018-side-left.webp",
+      "right": "/assets/trains/v2/k1-stainless-2018-side-right.webp",
+      "preview": "/assets/trains/v2/k1-stainless-2018-preview.webp",
+      "legacyPng": "/assets/trains/coach-k1-ss18-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.6,
+      "widthMeters": 2.96,
+      "heightMeters": 3.92,
+      "bogiePivotOffsetMeters": 6.85
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 370.8,
+      "lod1_kb": 179.4,
+      "lod2_kb": 106.5
+    },
+    "spriteSizesKb": {
+      "leftWebp": 48.3,
+      "rightWebp": 50.1,
+      "previewWebp": 31.2
+    }
+  },
+  "K3_NG_V1": {
+    "vehicleId": "K3_NG_V1",
+    "slug": "k3-newgen-v1",
+    "kind": "coach",
+    "code": "K3 \u00b7 New Gen V1",
+    "assetVersion": 2,
+    "plateNo": 8,
+    "catalogGroup": "penumpang_newgen",
+    "era": "2023+ \u00b7 Mild Steel Modifikasi BY Manggarai (Versi 1)",
+    "serialCode": "K3 0 23 02",
+    "rdNodeId": "rd_k3_ng_v1",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/K3_NG_V1.glb",
+      "lod1": "models/rolling_stock/lod1/K3_NG_V1.glb",
+      "lod2": "models/rolling_stock/lod2/K3_NG_V1.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/k3-newgen-v1-side-left.webp",
+      "right": "/assets/trains/v2/k3-newgen-v1-side-right.webp",
+      "preview": "/assets/trains/v2/k3-newgen-v1-preview.webp",
+      "legacyPng": "/assets/trains/coach-k3-ngv1-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.6,
+      "widthMeters": 2.96,
+      "heightMeters": 3.92,
+      "bogiePivotOffsetMeters": 6.85
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 440.1,
+      "lod1_kb": 164.3,
+      "lod2_kb": 107.3
+    },
+    "spriteSizesKb": {
+      "leftWebp": 49.9,
+      "rightWebp": 51.0,
+      "previewWebp": 32.7
+    }
+  },
+  "M1_SSNG": {
+    "vehicleId": "M1_SSNG",
+    "slug": "m1-restorasi-ssng",
+    "kind": "coach",
+    "code": "M1 \u00b7 Restorasi SSNG",
+    "assetVersion": 2,
+    "plateNo": 18,
+    "catalogGroup": "kereta_layanan",
+    "era": "2024+ \u00b7 INKA SSNG Restorasi",
+    "serialCode": "M1 0 24 03",
+    "rdNodeId": "rd_ssng_support",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/M1_SSNG.glb",
+      "lod1": "models/rolling_stock/lod1/M1_SSNG.glb",
+      "lod2": "models/rolling_stock/lod2/M1_SSNG.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/m1-restorasi-ssng-side-left.webp",
+      "right": "/assets/trains/v2/m1-restorasi-ssng-side-right.webp",
+      "preview": "/assets/trains/v2/m1-restorasi-ssng-preview.webp",
+      "legacyPng": "/assets/trains/coach-m1-ssng-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.65,
+      "widthMeters": 2.98,
+      "heightMeters": 3.96,
+      "bogiePivotOffsetMeters": 6.9
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 411.7,
+      "lod1_kb": 192.2,
+      "lod2_kb": 125.1
+    },
+    "spriteSizesKb": {
+      "leftWebp": 43.9,
+      "rightWebp": 47.7,
+      "previewWebp": 29.8
+    }
+  },
+  "P_SSNG": {
+    "vehicleId": "P_SSNG",
+    "slug": "p-pembangkit-ssng",
+    "kind": "coach",
+    "code": "P \u00b7 Pembangkit SSNG",
+    "assetVersion": 2,
+    "plateNo": 21,
+    "catalogGroup": "kereta_layanan",
+    "era": "2024+ \u00b7 INKA SSNG Pembangkit",
+    "serialCode": "P 0 24 05",
+    "rdNodeId": "rd_ssng_support",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/P_SSNG.glb",
+      "lod1": "models/rolling_stock/lod1/P_SSNG.glb",
+      "lod2": "models/rolling_stock/lod2/P_SSNG.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/p-pembangkit-ssng-side-left.webp",
+      "right": "/assets/trains/v2/p-pembangkit-ssng-side-right.webp",
+      "preview": "/assets/trains/v2/p-pembangkit-ssng-preview.webp",
+      "legacyPng": "/assets/trains/coach-p-ssng-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.65,
+      "widthMeters": 2.98,
+      "heightMeters": 3.96,
+      "bogiePivotOffsetMeters": 6.9
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 483.0,
+      "lod1_kb": 245.2,
+      "lod2_kb": 154.0
+    },
+    "spriteSizesKb": {
+      "leftWebp": 42.3,
+      "rightWebp": 46.1,
+      "previewWebp": 30.0
+    }
+  },
+  "NR_RESCUE": {
+    "vehicleId": "NR_RESCUE",
+    "slug": "nr-kereta-penolong",
+    "kind": "special",
+    "code": "NR \u00b7 Penolong",
+    "assetVersion": 2,
+    "plateNo": 22,
+    "catalogGroup": "penolong_maintenance",
+    "era": "2015+ \u00b7 Kuning Keselamatan / Navy",
+    "serialCode": "NR 0 15 01",
+    "rdNodeId": "rd_rescue_fleet",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/NR_RESCUE.glb",
+      "lod1": "models/rolling_stock/lod1/NR_RESCUE.glb",
+      "lod2": "models/rolling_stock/lod2/NR_RESCUE.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/nr-kereta-penolong-side-left.webp",
+      "right": "/assets/trains/v2/nr-kereta-penolong-side-right.webp",
+      "preview": "/assets/trains/v2/nr-kereta-penolong-preview.webp",
+      "legacyPng": "/assets/trains/special-nr-rescue-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.6,
+      "widthMeters": 2.94,
+      "heightMeters": 3.94,
+      "bogiePivotOffsetMeters": 6.85
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 378.7,
+      "lod1_kb": 204.1,
+      "lod2_kb": 138.0
+    },
+    "spriteSizesKb": {
+      "leftWebp": 42.5,
+      "rightWebp": 44.2,
+      "previewWebp": 30.9
+    }
+  },
+  "KRD_PENOLONG": {
+    "vehicleId": "KRD_PENOLONG",
+    "slug": "krd-penolong",
+    "kind": "special",
+    "code": "KRD \u00b7 Penolong",
+    "assetVersion": 2,
+    "plateNo": 23,
+    "catalogGroup": "penolong_maintenance",
+    "era": "2016+ \u00b7 Railcar Evakuasi & Medis Mandiri",
+    "serialCode": "SI 3 16 01",
+    "rdNodeId": "rd_rescue_fleet",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/KRD_PENOLONG.glb",
+      "lod1": "models/rolling_stock/lod1/KRD_PENOLONG.glb",
+      "lod2": "models/rolling_stock/lod2/KRD_PENOLONG.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/krd-penolong-side-left.webp",
+      "right": "/assets/trains/v2/krd-penolong-side-right.webp",
+      "preview": "/assets/trains/v2/krd-penolong-preview.webp",
+      "legacyPng": "/assets/trains/special-krd-penolong-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 20.0,
+      "carbodyLengthMeters": 19.6,
+      "widthMeters": 2.96,
+      "heightMeters": 3.96,
+      "bogiePivotOffsetMeters": 6.85
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 835.2
+      },
+      "right": {
+        "widthPx": 856,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 835.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 361.4,
+      "lod1_kb": 179.1,
+      "lod2_kb": 127.8
+    },
+    "spriteSizesKb": {
+      "leftWebp": 43.2,
+      "rightWebp": 46.8,
+      "previewWebp": 31.8
+    }
+  },
+  "MTT_TAMPER": {
+    "vehicleId": "MTT_TAMPER",
+    "slug": "mtt-perawatan-rel",
+    "kind": "special",
+    "code": "MTT \u00b7 Tamper",
+    "assetVersion": 2,
+    "plateNo": 24,
+    "catalogGroup": "penolong_maintenance",
+    "era": "2010+ \u00b7 Alat Berat Perawatan Jalan Rel",
+    "serialCode": "MPJR 08-16",
+    "rdNodeId": "rd_track_maintenance",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/MTT_TAMPER.glb",
+      "lod1": "models/rolling_stock/lod1/MTT_TAMPER.glb",
+      "lod2": "models/rolling_stock/lod2/MTT_TAMPER.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/mtt-perawatan-rel-side-left.webp",
+      "right": "/assets/trains/v2/mtt-perawatan-rel-side-right.webp",
+      "preview": "/assets/trains/v2/mtt-perawatan-rel-preview.webp",
+      "legacyPng": "/assets/trains/special-mtt-tamper-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 17.6,
+      "carbodyLengthMeters": 17.0,
+      "widthMeters": 2.86,
+      "heightMeters": 3.88,
+      "bogiePivotOffsetMeters": 5.6
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 760,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 739.2
+      },
+      "right": {
+        "widthPx": 760,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 739.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 317.5,
+      "lod1_kb": 221.4,
+      "lod2_kb": 139.4
+    },
+    "spriteSizesKb": {
+      "leftWebp": 30.5,
+      "rightWebp": 31.0,
+      "previewWebp": 32.7
+    }
+  },
+  "PBR_BALLAST": {
+    "vehicleId": "PBR_BALLAST",
+    "slug": "pbr-perawatan-balas",
+    "kind": "special",
+    "code": "PBR \u00b7 Ballast",
+    "assetVersion": 2,
+    "plateNo": 25,
+    "catalogGroup": "penolong_maintenance",
+    "era": "2012+ \u00b7 Alat Berat Pengatur Balas",
+    "serialCode": "PBR 400-02",
+    "rdNodeId": "rd_track_maintenance",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/PBR_BALLAST.glb",
+      "lod1": "models/rolling_stock/lod1/PBR_BALLAST.glb",
+      "lod2": "models/rolling_stock/lod2/PBR_BALLAST.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/pbr-perawatan-balas-side-left.webp",
+      "right": "/assets/trains/v2/pbr-perawatan-balas-side-right.webp",
+      "preview": "/assets/trains/v2/pbr-perawatan-balas-preview.webp",
+      "legacyPng": "/assets/trains/special-pbr-ballast-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 11.8,
+      "carbodyLengthMeters": 11.2,
+      "widthMeters": 2.84,
+      "heightMeters": 3.82,
+      "bogiePivotOffsetMeters": 2.65
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 528,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 507.2
+      },
+      "right": {
+        "widthPx": 528,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 507.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 215.3,
+      "lod1_kb": 154.0,
+      "lod2_kb": 112.5
+    },
+    "spriteSizesKb": {
+      "leftWebp": 17.2,
+      "rightWebp": 17.4,
+      "previewWebp": 29.7
+    }
+  },
+  "BB303": {
+    "vehicleId": "BB303",
+    "slug": "bb303",
+    "kind": "loco",
+    "code": "BB 303",
+    "assetVersion": 2,
+    "plateNo": 15,
+    "catalogGroup": "lokomotif",
+    "era": "1973\u2013sekarang \u00b7 Diesel-Hidrolik Langsir & Lintas Cabang",
+    "serialCode": "BB 303 78 06",
+    "rdNodeId": "rd_hydraulic_flood",
+    "modelPaths": {
+      "lod0": "models/rolling_stock/BB303.glb",
+      "lod1": "models/rolling_stock/lod1/BB303.glb",
+      "lod2": "models/rolling_stock/lod2/BB303.glb"
+    },
+    "sprites": {
+      "left": "/assets/trains/v2/bb303-side-left.webp",
+      "right": "/assets/trains/v2/bb303-side-right.webp",
+      "preview": "/assets/trains/v2/bb303-preview.webp",
+      "legacyPng": "/assets/trains/loco-bb303-side.png"
+    },
+    "dimensions": {
+      "lengthMeters": 12.4,
+      "carbodyLengthMeters": 12.0,
+      "widthMeters": 2.86,
+      "heightMeters": 3.74,
+      "bogiePivotOffsetMeters": 3.35
+    },
+    "spriteMetadata": {
+      "left": {
+        "widthPx": 552,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 20.8,
+        "rearCouplerPx": 531.2
+      },
+      "right": {
+        "widthPx": 552,
+        "heightPx": 208,
+        "pixelsPerMeter": 40.0,
+        "railBaselinePx": 185.6,
+        "couplerBaselinePx": 154.4,
+        "frontCouplerPx": 531.2,
+        "rearCouplerPx": 20.8
+      }
+    },
+    "sizesKb": {
+      "lod0_kb": 420.0,
+      "lod1_kb": 225.8,
+      "lod2_kb": 122.9
+    },
+    "spriteSizesKb": {
+      "leftWebp": 24.5,
+      "rightWebp": 24.9,
+      "previewWebp": 39.0
     }
   }
 };

@@ -1,0 +1,105 @@
+{
+  "vehicleId": "K3_PREM17",
+  "slug": "k3-premium-2017",
+  "plateNo": 5,
+  "catalogGroup": "penumpang_lama",
+  "workingLabel": null,
+  "code": "K3 \u00b7 Premium 2017",
+  "displayName": "K3 Ekonomi Premium 2017 Mild Steel (80 Seat)",
+  "referenceUnitCode": "K3 0 17 08",
+  "era": "2017\u20132021 \u00b7 Mild Steel Krem-Marun",
+  "liveryDescription": "Krem atas, bodi bawah marun beraksen pita emas-krem, pintu oranye, pita kaca gelap 11 bidang + kursi marun",
+  "referencePlateFile": "K3 Premium 2017 Carriage Technical Plate-1.png",
+  "rdNodeId": "rd_stainless_k3",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "overallLengthM": 20.92,
+    "widthM": 2.99,
+    "heightM": 3.82,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.92,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.85,
+    "bogieRearPivotY": 6.85
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/k3-premium-2017/k3-premium-2017.blend",
+    "glbLod0": "public/models/rolling_stock/K3_PREM17.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/K3_PREM17.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/K3_PREM17.glb",
+    "liverySvg": "assets/rolling-stock/liveries/k3-premium-2017.svg",
+    "contactSheet": "assets/rolling-stock/catalog/k3-premium-2017/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/k3-premium-2017/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/k3-premium-2017/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/k3-premium-2017/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/k3-premium-2017/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/k3-premium-2017/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/k3-premium-2017/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/k3-premium-2017/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/k3-premium-2017/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/k3-premium-2017/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/k3-premium-2017/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/k3-premium-2017/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Detail pipa rem & tangki bawah lantai"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 357.1,
+    "triangles": 5342,
+    "drawCalls": 34,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.07,
+      20.6,
+      4.01
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_K3_PREM17",
+      "Bogie_Front_K3_PREM17",
+      "Bogie_Rear_K3_PREM17",
+      "Coupler_Front_K3_PREM17",
+      "Coupler_Rear_K3_PREM17",
+      "Decal_K3_PREM17",
+      "Doors_K3_PREM17",
+      "Glass_K3_PREM17",
+      "Interior_K3_PREM17",
+      "Roof_K3_PREM17",
+      "Underframe_K3_PREM17",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 357.1,
+    "lod1_kb": 178.6,
+    "lod2_kb": 104.3
+  }
+}

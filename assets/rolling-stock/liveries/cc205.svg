@@ -1,18 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Sepur Simulator V2 Original Unbranded Livery: CC205 (Heavy Freight GT38ACe AC-Traction) -->
+<!-- Sepur Simulator V2 Original Unbranded Livery: CC205 (CC 205 (EMD GT38ACe Heavy Haul)) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
   <g id="left-side">
     <rect x="0" y="0" width="1000" height="240" fill="#E9ECEF" />
     <rect x="0" y="0" width="1000" height="26" fill="#49545C" />
-    <rect x="40" y="173" width="920" height="53" fill="#1E344D" />
-    <rect x="40" y="130" width="920" height="43" fill="#E5701F" />
-    <polygon points="720,173 960,92 960,173" fill="#1E344D" />
+    <rect x="40" y="139" width="920" height="84" fill="#E5701F" />
   </g>
   <g id="right-side">
     <rect x="0" y="260" width="1000" height="240" fill="#E9ECEF" />
     <rect x="0" y="260" width="1000" height="26" fill="#49545C" />
-    <rect x="40" y="433" width="920" height="53" fill="#1E344D" />
-    <rect x="40" y="390" width="920" height="43" fill="#E5701F" />
-    <polygon points="720,433 960,352 960,433" fill="#1E344D" />
+    <rect x="40" y="399" width="920" height="84" fill="#E5701F" />
   </g>
 </svg>

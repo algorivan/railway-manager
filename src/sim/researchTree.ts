@@ -34,6 +34,7 @@ export interface ResearchNodeDef {
   components?: ResearchComponentDef[];
   unlocksLocos?: string[];
   unlocksCarriages?: string[];
+  unlocksSpecialUnits?: string[];
   unlocksExpansion?: CareerExpansionId;
   unlocksJabodetabekRing?: boolean;
   unlocksDoubleTraction?: boolean;
@@ -241,6 +242,24 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     ],
     unlocksCarriages: ['M1_DINING'],
   },
+  {
+    id: 'rd_rescue_fleet',
+    tier: 1,
+    row: 3,
+    branch: 'hospitality',
+    title: 'Armada Penolong & Medis Rel (NR · KRD)',
+    eraLabel: 'Tanggap Darurat BLB',
+    shortDesc: 'Standarisasi Kereta Penolong bengkel (NR) dan railcar evakuasi-medis mandiri (KRD Penolong) untuk percepatan pemulihan lintas.',
+    prereqIds: ['rd_base_ops'],
+    rpCost: 32,
+    cashCost: 2_200_000_000,
+    components: [
+      { id: 'cmp_rescue_rig', code: 'EVAK-NR', name: 'Dongkrak Hidrolik & Lampu Sorot NR', rpCost: 6, cashCost: 420_000_000, art: 'workshop' },
+      { id: 'cmp_railclinic', code: 'MED-KRD', name: 'Modul Klinik Medis & Kabin KRD', rpCost: 6, cashCost: 450_000_000, art: 'cab' },
+    ],
+    unlocksSpecialUnits: ['NR_RESCUE', 'KRD_PENOLONG'],
+    bonusLabel: 'Buka unit inspeksi NR Penolong & KRD Penolong',
+  },
 
   // TIER 2 — Stainless Steel, Airplane Windows, Flood Loco & Freight Expansion
   {
@@ -248,9 +267,9 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     tier: 2,
     row: 0,
     branch: 'traction',
-    title: 'Transmisi Hidrolik Tahan Banjir (BB 304)',
-    eraLabel: '2005 · Mitigasi Banjir',
-    shortDesc: 'Lokomotif diesel-hidrolik BB 304 tahan genangan; siagakan di depo stasiun untuk menembus petak banjir.',
+    title: 'Transmisi Hidrolik Tahan Banjir (BB 303 · BB 304)',
+    eraLabel: '1976–2005 · Mitigasi Banjir',
+    shortDesc: 'Lokomotif diesel-hidrolik BB 303 (Henschel) & BB 304 (Krupp Heritage) tahan genangan untuk langsir, cabang & petak banjir.',
     prereqIds: ['rd_loco_aero'],
     rpCost: 55,
     cashCost: 3_500_000_000,
@@ -258,35 +277,35 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
       { id: 'cmp_hydro_tx', code: 'TX-HIDRO', name: 'Transmisi Diesel-Hidrolik', rpCost: 10, cashCost: 650_000_000, art: 'traction' },
       { id: 'cmp_water_seal', code: 'SEAL-AIR', name: 'Segel Kedap Air Gandar', rpCost: 9, cashCost: 550_000_000, art: 'bogie' },
     ],
-    unlocksLocos: ['BB304'],
+    unlocksLocos: ['BB303', 'BB304'],
   },
   {
     id: 'rd_airplane_window_k1',
     tier: 2,
     row: 1,
     branch: 'coach_exec',
-    title: 'Eksekutif Gen 2 (Jendela Pesawat)',
-    eraLabel: '2014–2018 · New Image',
-    shortDesc: 'Bodi baja nirkarat (stainless steel) dengan jendela kecil individual ala kabin pesawat & bagasi tertutup.',
+    title: 'Eksekutif Gen 2 (Kaca Pesawat · New Image)',
+    eraLabel: '2010–2016 · Mild Steel Modern',
+    shortDesc: 'Evolusi K1 mild steel: jendela individual kecil ala kabin pesawat (Argo Jati) hingga pita kaca gelap New Image 2016.',
     prereqIds: ['rd_exec_gen1'],
     rpCost: 70,
     cashCost: 4_500_000_000,
     components: [
-      { id: 'cmp_ss_body_k1', code: 'BODI-SS', name: 'Panel Bodi Stainless Steel', rpCost: 12, cashCost: 800_000_000, art: 'body' },
-      { id: 'cmp_aero_win', code: 'KACA-PSW', name: 'Jendela Kabin Pesawat', rpCost: 10, cashCost: 600_000_000, art: 'glass' },
+      { id: 'cmp_ss_body_k1', code: 'BODI-SS', name: 'Panel Bodi Presisi K1', rpCost: 12, cashCost: 800_000_000, art: 'body' },
+      { id: 'cmp_aero_win', code: 'KACA-PSW', name: 'Jendela Kabin Pesawat & Pita Gelap', rpCost: 10, cashCost: 600_000_000, art: 'glass' },
       { id: 'cmp_seat_k1_50', code: 'SEAT-50', name: 'Kursi Eksekutif 50-Seat', rpCost: 9, cashCost: 550_000_000, art: 'seats' },
       { id: 'cmp_overhead_bin', code: 'BAGASI-K1', name: 'Kompartemen Bagasi Tertutup', rpCost: 8, cashCost: 500_000_000, art: 'body' },
     ],
-    unlocksCarriages: ['K1_GEN2'],
+    unlocksCarriages: ['K1_GEN2', 'K1_NEWIMG'],
   },
   {
     id: 'rd_stainless_k3',
     tier: 2,
     row: 2,
     branch: 'coach_eco',
-    title: 'Ekonomi Gen 2 Premium (K3 80)',
-    eraLabel: '2016–2018 · Stainless',
-    shortDesc: 'Transformasi Ekonomi dari 106 kursi berhadapan menjadi 80 kursi reclining berbodi stainless steel.',
+    title: 'Ekonomi Gen 2 Premium (2017 · SS 2018)',
+    eraLabel: '2017–2018 · 80-Seat Premium',
+    shortDesc: 'Transformasi Ekonomi 80 kursi reclining: K3 Premium 2017 (mild steel krem-marun) dan K3 Stainless 2018 beralur.',
     prereqIds: ['rd_base_ops', 'rd_dining_m1'],
     rpCost: 60,
     cashCost: 4_000_000_000,
@@ -295,7 +314,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
       { id: 'cmp_bogie_k9', code: 'BOGIE-K9', name: 'Bogie K9 Bolsterless', rpCost: 9, cashCost: 600_000_000, art: 'bogie' },
       { id: 'cmp_recline_80', code: 'SEAT-80', name: 'Kursi Reclining 80-Seat', rpCost: 9, cashCost: 550_000_000, art: 'seats' },
     ],
-    unlocksCarriages: ['K3_PREM'],
+    unlocksCarriages: ['K3_PREM17', 'K3_PREM'],
   },
   {
     id: 'rd_freight_ops',
@@ -317,6 +336,24 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     unlocksExpansion: 'freight',
     bonusLabel: 'Buka KA Barang + GD 50 & GB 42',
   },
+  {
+    id: 'rd_track_maintenance',
+    tier: 2,
+    row: 4,
+    branch: 'hospitality',
+    title: 'Mekanisasi Perawatan Jalan Rel (MTT · PBR)',
+    eraLabel: 'Alat Berat Jalan Rel',
+    shortDesc: 'Armada Multi Tie Tamper (MTT) & Ballast Regulator (PBR) untuk pemadatan rel, pelurusan geometri & perawatan balas.',
+    prereqIds: ['rd_rescue_fleet', 'rd_depot_workshop'],
+    rpCost: 65,
+    cashCost: 4_200_000_000,
+    components: [
+      { id: 'cmp_tamping_unit', code: 'TAMP-08', name: 'Unit Tamping Tines Hidrolik MTT', rpCost: 10, cashCost: 700_000_000, art: 'workshop' },
+      { id: 'cmp_ballast_plow', code: 'BALAS-PBR', name: 'Bajak V-Plow & Sapu Putar PBR', rpCost: 9, cashCost: 650_000_000, art: 'double-track' },
+    ],
+    unlocksSpecialUnits: ['MTT_TAMPER', 'PBR_BALLAST'],
+    bonusLabel: 'Buka unit inspeksi MTT Tamper & PBR Ballast',
+  },
 
   // TIER 3 — Heavy Dual-Cab, Specialized Freight, Hybrid MP1 & Tourism Expansion
   {
@@ -336,6 +373,23 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
       { id: 'cmp_dyn_brake', code: 'REM-DYN', name: 'Rem Dinamis Elektronik', rpCost: 12, cashCost: 950_000_000, art: 'brake' },
     ],
     unlocksLocos: ['CC206'],
+  },
+  {
+    id: 'rd_k1_ss18',
+    tier: 3,
+    row: 1,
+    branch: 'coach_exec',
+    title: 'Eksekutif Stainless Steel 2018 (K1 SS 2018)',
+    eraLabel: '2018 · Fluted Stainless',
+    shortDesc: 'Bodi & atap baja nirkarat bergelombang penuh dengan pita kaca gelap 10 bidang — jembatan menuju generasi SSNG.',
+    prereqIds: ['rd_airplane_window_k1'],
+    rpCost: 92,
+    cashCost: 6_200_000_000,
+    components: [
+      { id: 'cmp_fluted_ss', code: 'FLUTE-SS', name: 'Panel Stainless Bergelombang 2018', rpCost: 14, cashCost: 950_000_000, art: 'body' },
+      { id: 'cmp_k10_air', code: 'BOG-K10A', name: 'Bogie K10 Suspensi Pneumatik', rpCost: 12, cashCost: 850_000_000, art: 'bogie' },
+    ],
+    unlocksCarriages: ['K1_SS18'],
   },
   {
     id: 'rd_freight_specialized',
@@ -392,6 +446,23 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     ],
     unlocksExpansion: 'tourism',
     bonusLabel: 'Buka Ekspansi KA Wisata',
+  },
+  {
+    id: 'rd_k3_ng_v1',
+    tier: 3,
+    row: 5,
+    branch: 'coach_eco',
+    title: 'Ekonomi New Gen Versi 1 (Modifikasi BY)',
+    eraLabel: '2023 · Versi 1 Mild Steel',
+    shortDesc: 'Program modifikasi Balai Yasa Manggarai: 72 kursi captain-seat abu-oranye di bodi mild steel 10 jendela individual.',
+    prereqIds: ['rd_stainless_k3'],
+    rpCost: 88,
+    cashCost: 5_400_000_000,
+    components: [
+      { id: 'cmp_by_mod_body', code: 'MOD-BYM', name: 'Rekondisi Bodi & Tangga Lipat BY', rpCost: 12, cashCost: 820_000_000, art: 'workshop' },
+      { id: 'cmp_cap_v1', code: 'CAP-V1', name: 'Konversi Captain-Seat 72 V1', rpCost: 12, cashCost: 780_000_000, art: 'seats' },
+    ],
+    unlocksCarriages: ['K3_NG_V1'],
   },
 
   // TIER 4 — Gen 3 New Generation, Heavy Freight CC 205 & Jabodetabek Electrification
@@ -489,6 +560,23 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     unlocksLocos: ['KRL_I9000_TC', 'KRL_EA203_TC'],
     unlocksCarriages: ['KRL_I9000_M', 'KRL_EA203_M'],
     bonusLabel: 'Buka KRL KfW i9000 & INKA EA203 Bandara',
+  },
+  {
+    id: 'rd_ssng_support',
+    tier: 4,
+    row: 4,
+    branch: 'hospitality',
+    title: 'Kereta Layanan SSNG (M1 SSNG · P SSNG)',
+    eraLabel: '2024+ · Pendukung SSNG',
+    shortDesc: 'Kereta Makan M1 SSNG berpintu servis ganda tengah & Pembangkit P SSNG 5-bay radiator (+450 kW) berbahan satin stainless.',
+    prereqIds: ['rd_hybrid_mp1', 'rd_k1_ss18'],
+    rpCost: 135,
+    cashCost: 8_800_000_000,
+    components: [
+      { id: 'cmp_m1_ssng_galley', code: 'KAFE-SSNG', name: 'Dapur & Kaca Kafe Panoramik SSNG', rpCost: 16, cashCost: 1_150_000_000, art: 'galley' },
+      { id: 'cmp_p_ssng_gen', code: 'GEN-450', name: 'Genset Ganda 450 kW & Radiator 6-Kipas', rpCost: 16, cashCost: 1_250_000_000, art: 'traction' },
+    ],
+    unlocksCarriages: ['M1_SSNG', 'P_SSNG'],
   },
 
   // TIER 5 — Pinnacle Suite Class & New Gen KRL CLI

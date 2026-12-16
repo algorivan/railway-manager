@@ -1,0 +1,55 @@
+{
+  "vehicleId": "BB303",
+  "slug": "bb303",
+  "kind": "loco",
+  "code": "BB 303",
+  "assetVersion": 2,
+  "plateNo": 15,
+  "catalogGroup": "lokomotif",
+  "era": "1973\u2013sekarang \u00b7 Diesel-Hidrolik Langsir & Lintas Cabang",
+  "serialCode": "BB 303 78 06",
+  "rdNodeId": "rd_hydraulic_flood",
+  "modelPaths": {
+    "lod0": "models/rolling_stock/BB303.glb",
+    "lod1": "models/rolling_stock/lod1/BB303.glb",
+    "lod2": "models/rolling_stock/lod2/BB303.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/bb303-side-left.webp",
+    "right": "/assets/trains/v2/bb303-side-right.webp",
+    "preview": "/assets/trains/v2/bb303-preview.webp",
+    "legacyPng": "/assets/trains/loco-bb303-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 12.4,
+    "carbodyLengthMeters": 12.0,
+    "widthMeters": 2.86,
+    "heightMeters": 3.74,
+    "bogiePivotOffsetMeters": 3.35
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 552,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 531.2
+    },
+    "right": {
+      "widthPx": 552,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 531.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 420.0,
+    "lod1_kb": 225.8,
+    "lod2_kb": 122.9
+  }
+}

@@ -4,6 +4,11 @@
   "kind": "loco",
   "code": "BB 304",
   "assetVersion": 2,
+  "plateNo": 16,
+  "catalogGroup": "lokomotif",
+  "era": "1976\u2013sekarang \u00b7 Heritage Krem-Hijau Tua V-Chevron",
+  "serialCode": "BB 304 84 07",
+  "rdNodeId": "rd_hydraulic_flood",
   "modelPaths": {
     "lod0": "models/rolling_stock/BB304.glb",
     "lod1": "models/rolling_stock/lod1/BB304.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 382.9,
-    "lod1_kb": 167.3,
-    "lod2_kb": 92.8
+    "lod0_kb": 428.7,
+    "lod1_kb": 216.4,
+    "lod2_kb": 121.4
   }
 }

@@ -2,8 +2,13 @@
   "vehicleId": "K1_EXEC",
   "slug": "k1-gen-3",
   "kind": "coach",
-  "code": "K1 Gen 3",
+  "code": "K1 \u00b7 SS New Generation",
   "assetVersion": 2,
+  "plateNo": 9,
+  "catalogGroup": "penumpang_newgen",
+  "era": "2023\u20132025 \u00b7 INKA SSNG (Versi 2)",
+  "serialCode": "K1 0 24 01",
+  "rdNodeId": "rd_k1_newgen",
   "modelPaths": {
     "lod0": "models/rolling_stock/K1_EXEC.glb",
     "lod1": "models/rolling_stock/lod1/K1_EXEC.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 393.9,
-    "lod1_kb": 145.2,
-    "lod2_kb": 94.0
+    "lod0_kb": 359.5,
+    "lod1_kb": 166.9,
+    "lod2_kb": 94.5
   }
 }

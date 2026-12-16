@@ -4,6 +4,11 @@
   "kind": "loco",
   "code": "CC 203",
   "assetVersion": 2,
+  "plateNo": 12,
+  "catalogGroup": "lokomotif",
+  "era": "1995\u2013sekarang \u00b7 Putih-Oranye Pilot Merah",
+  "serialCode": "CC 203 98 11",
+  "rdNodeId": "rd_loco_aero",
   "modelPaths": {
     "lod0": "models/rolling_stock/CC203.glb",
     "lod1": "models/rolling_stock/lod1/CC203.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 473.9,
-    "lod1_kb": 194.3,
-    "lod2_kb": 114.1
+    "lod0_kb": 451.9,
+    "lod1_kb": 220.2,
+    "lod2_kb": 126.8
   }
 }

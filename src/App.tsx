@@ -1,3 +1,4 @@
+import { RollingStockPreviewModal } from './three3d/RollingStockPreviewModal';
 import { CommuterPanel } from './ui/CommuterPanel';
 import { useEffect } from 'react';
 import { IsoWorldCanvas } from './game/IsoWorldCanvas';
@@ -34,6 +35,18 @@ import {
 import { initNativeShell } from './utils/nativePlatform';
 
 export function App() {
+  // Standalone local GLB 3D preview mode (`?preview=rolling-stock&id=K3_STD`) before entering game
+  const previewParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  if (previewParams?.get('preview') === 'rolling-stock') {
+    return (
+      <RollingStockPreviewModal
+        standalone
+        initialVariantId={previewParams.get('id') ?? 'K3_STD'}
+      />
+    );
+  }
+
   // Boolean selector prevents full-tree React re-render on simulation ticks
   const hasGame = useGameStore((s) => Boolean(s.game));
   const showMainMenu = useGameStore((s) => s.showMainMenu);

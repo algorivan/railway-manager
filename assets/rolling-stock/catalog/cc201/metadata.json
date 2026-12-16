@@ -1,0 +1,106 @@
+{
+  "vehicleId": "CC201",
+  "slug": "cc201",
+  "plateNo": 11,
+  "catalogGroup": "lokomotif",
+  "workingLabel": null,
+  "code": "CC 201",
+  "displayName": "CC 201 (GE U18C Diesel-Elektrik)",
+  "referenceUnitCode": "CC 201 83 04",
+  "era": "1978\u2013sekarang \u00b7 Putih-Oranye Pilot Merah",
+  "liveryDescription": "Putih gading atas, pita oranye lebar bawah, pilot merah, atap abu gelap, kisi hitam, Co-Co 6 gandar",
+  "referencePlateFile": "CC 201 Indonesian Locomotive Technical Plate-9.png",
+  "rdNodeId": "rd_base_ops",
+  "sourcedDimensionsMeters": {
+    "overallLengthM": 14.13,
+    "widthM": 2.64,
+    "heightM": 3.64,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 14.2,
+    "carbodyLengthMeters": 13.8,
+    "widthMeters": 2.94,
+    "heightMeters": 3.85,
+    "bogiePivotOffsetMeters": 4.05
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -7.28,
+    "couplerRearY": 7.28,
+    "bogieFrontPivotY": -4.05,
+    "bogieRearPivotY": 4.05
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/cc201/cc201.blend",
+    "glbLod0": "public/models/rolling_stock/CC201.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/CC201.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/CC201.glb",
+    "liverySvg": "assets/rolling-stock/liveries/cc201.svg",
+    "contactSheet": "assets/rolling-stock/catalog/cc201/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/cc201/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/cc201/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/cc201/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/cc201/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/cc201/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/cc201/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/cc201/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/cc201/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/cc201/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/cc201/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/cc201/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Konsol kabin masinis & pipa rem bawah rangka"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 462.5,
+    "triangles": 7176,
+    "drawCalls": 38,
+    "meshCount": 17,
+    "wheelsetCount": 6,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.3,
+      14.8,
+      3.7
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_CC201",
+      "Bogie_Front_CC201",
+      "Bogie_Rear_CC201",
+      "Coupler_Front_CC201",
+      "Coupler_Rear_CC201",
+      "Decal_CC201",
+      "Doors_CC201",
+      "Glass_CC201",
+      "Interior_CC201",
+      "Roof_CC201",
+      "Underframe_CC201",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_FrontBogie_2",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1",
+      "WheelSet_RearBogie_2"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 462.5,
+    "lod1_kb": 226.6,
+    "lod2_kb": 133.3
+  }
+}

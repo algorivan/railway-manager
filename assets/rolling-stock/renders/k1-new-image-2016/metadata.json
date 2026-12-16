@@ -1,0 +1,55 @@
+{
+  "vehicleId": "K1_NEWIMG",
+  "slug": "k1-new-image-2016",
+  "kind": "coach",
+  "code": "K1 \u00b7 New Image 2016",
+  "assetVersion": 2,
+  "plateNo": 4,
+  "catalogGroup": "penumpang_lama",
+  "era": "2016\u20132022 \u00b7 Mild Steel New Image",
+  "serialCode": "K1 0 16 05",
+  "rdNodeId": "rd_airplane_window_k1",
+  "modelPaths": {
+    "lod0": "models/rolling_stock/K1_NEWIMG.glb",
+    "lod1": "models/rolling_stock/lod1/K1_NEWIMG.glb",
+    "lod2": "models/rolling_stock/lod2/K1_NEWIMG.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/k1-new-image-2016-side-left.webp",
+    "right": "/assets/trains/v2/k1-new-image-2016-side-right.webp",
+    "preview": "/assets/trains/v2/k1-new-image-2016-preview.webp",
+    "legacyPng": "/assets/trains/coach-k1-newimg-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.92,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 367.4,
+    "lod1_kb": 177.5,
+    "lod2_kb": 104.9
+  }
+}

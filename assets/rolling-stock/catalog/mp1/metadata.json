@@ -1,0 +1,105 @@
+{
+  "vehicleId": "MP_DINING_POWER",
+  "slug": "mp1",
+  "plateNo": 19,
+  "catalogGroup": "kereta_layanan",
+  "workingLabel": null,
+  "code": "MP3 \u00b7 Makan Pembangkit",
+  "displayName": "MP3 Kereta Makan + Pembangkit Hibrida",
+  "referenceUnitCode": "MP3 0 12 04",
+  "era": "2012\u20132022 \u00b7 Mild Steel Hibrida 2-in-1",
+  "liveryDescription": "Putih mild steel, pintu oranye, pita oranye-abu; zona kiri 3 jendela makan + dapur, zona kanan 4 bay kisi radiator genset besar + knalpot atap",
+  "referencePlateFile": "Indonesian MP3 generator railcar plate-19.png",
+  "rdNodeId": "rd_hybrid_mp1",
+  "sourcedDimensionsMeters": {
+    "carbodyLengthM": 20.0,
+    "overallLengthM": 20.92,
+    "widthM": 2.99,
+    "heightM": 3.84,
+    "gaugeM": 1.067
+  },
+  "gameDimensionsMeters": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.94,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "couplingAndPivots": {
+    "trackGaugeMeters": 1.067,
+    "railTopZMeters": 0.31,
+    "couplerHeightZMeters": 1.09,
+    "couplerFrontY": -10.18,
+    "couplerRearY": 10.18,
+    "bogieFrontPivotY": -6.85,
+    "bogieRearPivotY": 6.85
+  },
+  "files": {
+    "blend": "assets/rolling-stock/catalog/mp1/mp1.blend",
+    "glbLod0": "public/models/rolling_stock/MP_DINING_POWER.glb",
+    "glbLod1": "public/models/rolling_stock/lod1/MP_DINING_POWER.glb",
+    "glbLod2": "public/models/rolling_stock/lod2/MP_DINING_POWER.glb",
+    "liverySvg": "assets/rolling-stock/liveries/dining-generator.svg",
+    "contactSheet": "assets/rolling-stock/catalog/mp1/contact_sheet.png",
+    "views": {
+      "samping_kiri": "assets/rolling-stock/catalog/mp1/views/samping_kiri.png",
+      "samping_kanan": "assets/rolling-stock/catalog/mp1/views/samping_kanan.png",
+      "perspektif_34_atas": "assets/rolling-stock/catalog/mp1/views/perspektif_34_atas.png",
+      "ujung_a": "assets/rolling-stock/catalog/mp1/views/ujung_a.png",
+      "ujung_b": "assets/rolling-stock/catalog/mp1/views/ujung_b.png",
+      "atas": "assets/rolling-stock/catalog/mp1/views/atas.png",
+      "bawah": "assets/rolling-stock/catalog/mp1/views/bawah.png",
+      "perspektif_34_bawah": "assets/rolling-stock/catalog/mp1/views/perspektif_34_bawah.png",
+      "closeup_bogie": "assets/rolling-stock/catalog/mp1/views/closeup_bogie.png",
+      "closeup_pintu": "assets/rolling-stock/catalog/mp1/views/closeup_pintu.png",
+      "closeup_jendela_interior": "assets/rolling-stock/catalog/mp1/views/closeup_jendela_interior.png"
+    }
+  },
+  "estimatedPartsNotes": [
+    "Susunan kisi servis sisi kanan & kompartemen mesin internal"
+  ],
+  "glbValidation": {
+    "pass": true,
+    "errors": [],
+    "sizeKb": 472.8,
+    "triangles": 7026,
+    "drawCalls": 39,
+    "meshCount": 15,
+    "wheelsetCount": 4,
+    "degenerateFaces": 0,
+    "measuredDimsM": [
+      3.07,
+      20.6,
+      4.27
+    ],
+    "minZ": 0.28,
+    "attachments": [
+      "bogie_front_pivot",
+      "bogie_rear_pivot",
+      "coupler_front",
+      "coupler_rear"
+    ],
+    "meshNames": [
+      "Body_MP_DINING_POWER",
+      "Bogie_Front_MP_DINING_POWER",
+      "Bogie_Rear_MP_DINING_POWER",
+      "Coupler_Front_MP_DINING_POWER",
+      "Coupler_Rear_MP_DINING_POWER",
+      "Decal_MP_DINING_POWER",
+      "Doors_MP_DINING_POWER",
+      "Glass_MP_DINING_POWER",
+      "Interior_MP_DINING_POWER",
+      "Roof_MP_DINING_POWER",
+      "Underframe_MP_DINING_POWER",
+      "WheelSet_FrontBogie_0",
+      "WheelSet_FrontBogie_1",
+      "WheelSet_RearBogie_0",
+      "WheelSet_RearBogie_1"
+    ]
+  },
+  "lodSizesKb": {
+    "lod0_kb": 472.8,
+    "lod1_kb": 231.4,
+    "lod2_kb": 150.0
+  }
+}

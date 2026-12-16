@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: BB303 (BB 303 (Henschel DHG 1000 BB)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#ECEDE5" />
+    <rect x="0" y="0" width="1000" height="26" fill="#596467" />
+    <rect x="50" y="139" width="900" height="84" fill="#E87824" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#ECEDE5" />
+    <rect x="0" y="260" width="1000" height="26" fill="#596467" />
+    <rect x="50" y="399" width="900" height="84" fill="#E87824" />
+  </g>
+</svg>

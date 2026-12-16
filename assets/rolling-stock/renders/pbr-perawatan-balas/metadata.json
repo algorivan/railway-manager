@@ -1,0 +1,55 @@
+{
+  "vehicleId": "PBR_BALLAST",
+  "slug": "pbr-perawatan-balas",
+  "kind": "special",
+  "code": "PBR \u00b7 Ballast",
+  "assetVersion": 2,
+  "plateNo": 25,
+  "catalogGroup": "penolong_maintenance",
+  "era": "2012+ \u00b7 Alat Berat Pengatur Balas",
+  "serialCode": "PBR 400-02",
+  "rdNodeId": "rd_track_maintenance",
+  "modelPaths": {
+    "lod0": "models/rolling_stock/PBR_BALLAST.glb",
+    "lod1": "models/rolling_stock/lod1/PBR_BALLAST.glb",
+    "lod2": "models/rolling_stock/lod2/PBR_BALLAST.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/pbr-perawatan-balas-side-left.webp",
+    "right": "/assets/trains/v2/pbr-perawatan-balas-side-right.webp",
+    "preview": "/assets/trains/v2/pbr-perawatan-balas-preview.webp",
+    "legacyPng": "/assets/trains/special-pbr-ballast-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 11.8,
+    "carbodyLengthMeters": 11.2,
+    "widthMeters": 2.84,
+    "heightMeters": 3.82,
+    "bogiePivotOffsetMeters": 2.65
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 528,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 507.2
+    },
+    "right": {
+      "widthPx": 528,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 507.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 215.3,
+    "lod1_kb": 154.0,
+    "lod2_kb": 112.5
+  }
+}

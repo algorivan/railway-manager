@@ -12,6 +12,7 @@ export const ALL_3D_LOCO_IDS = [
   'CC203',
   'CC206',
   'CC205',
+  'BB303',
   'BB304',
   'KRL_T8500_TC',
   'KRL_203_TC',
@@ -25,15 +26,21 @@ export const ALL_3D_LOCO_IDS = [
 ] as const;
 export const ALL_3D_CARRIAGE_IDS = [
   'K3_STD',
+  'K3_PREM17',
   'K3_PREM',
+  'K3_NG_V1',
   'K3_NEWGEN',
   'K1_GEN1',
   'K1_GEN2',
+  'K1_NEWIMG',
+  'K1_SS18',
   'K1_EXEC',
   'K1_LUXURY',
   'M1_DINING',
+  'M1_SSNG',
   'MP_DINING_POWER',
   'P_POWER',
+  'P_SSNG',
   'KRL_T8500_M',
   'KRL_203_M',
   'KRL_205_M',
@@ -47,6 +54,12 @@ export const ALL_3D_CARRIAGE_IDS = [
   'GB_BOX',
   'KKW_TANK',
   'KKBW_OPEN',
+] as const;
+export const ALL_3D_SPECIAL_IDS = [
+  'NR_RESCUE',
+  'KRD_PENOLONG',
+  'MTT_TAMPER',
+  'PBR_BALLAST',
 ] as const;
 
 export interface RollingStock3DCoverageReport {

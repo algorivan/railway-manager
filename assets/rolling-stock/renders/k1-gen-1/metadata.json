@@ -2,8 +2,13 @@
   "vehicleId": "K1_GEN1",
   "slug": "k1-gen-1",
   "kind": "coach",
-  "code": "K1 Gen 1",
+  "code": "K1 \u00b7 Kaca Lebar",
   "assetVersion": 2,
+  "plateNo": 2,
+  "catalogGroup": "penumpang_lama",
+  "era": "1995\u20132016 \u00b7 Mild Steel Kaca Lebar",
+  "serialCode": "K1 0 98 04",
+  "rdNodeId": "rd_exec_gen1",
   "modelPaths": {
     "lod0": "models/rolling_stock/K1_GEN1.glb",
     "lod1": "models/rolling_stock/lod1/K1_GEN1.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 419.5,
-    "lod1_kb": 159.3,
-    "lod2_kb": 129.3
+    "lod0_kb": 406.0,
+    "lod1_kb": 171.1,
+    "lod2_kb": 106.3
   }
 }

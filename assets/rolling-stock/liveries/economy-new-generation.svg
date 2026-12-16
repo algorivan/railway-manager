@@ -1,22 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Sepur Simulator V2 Original Unbranded Livery: K3_NEWGEN (New Generation Economy (72)) -->
+<!-- Sepur Simulator V2 Original Unbranded Livery: K3_NEWGEN (K3 Ekonomi SS New Generation (Versi 2 · 72 Seat)) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
   <g id="left-side">
-    <rect x="0" y="0" width="1000" height="240" fill="#D6DBDE" />
-    <rect x="88" y="142" width="824" height="17" fill="#F47D25" />
-    <rect x="88" y="42" width="824" height="11" fill="#9AA8AF" />
-    <rect x="20" y="29" width="57" height="194" fill="#9AA8AF" />
-    <rect x="24" y="142" width="49" height="77" fill="#F47D25" />
-    <rect x="922" y="29" width="57" height="194" fill="#9AA8AF" />
-    <rect x="926" y="142" width="49" height="77" fill="#F47D25" />
+    <rect x="0" y="0" width="1000" height="240" fill="#D2D7DB" />
+    <path d="M 84.0 173.76 C 360.0 164.32, 660.0 186.08, 916.0 174.24 L 916.0 190.56 C 660.0 202.72, 360.0 181.28, 84.0 191.04 Z" fill="#F07822" />
+    <path d="M 84.0 190.56 C 360.0 180.96, 660.0 202.56, 916.0 190.56 L 916.0 203.04 C 660.0 215.04, 360.0 193.44, 84.0 203.04 Z" fill="#4D565F" />
+    <rect x="20" y="29" width="57" height="194" fill="#F07720" />
+    <rect x="922" y="29" width="57" height="194" fill="#F07720" />
   </g>
   <g id="right-side">
-    <rect x="0" y="260" width="1000" height="240" fill="#D6DBDE" />
-    <rect x="88" y="402" width="824" height="17" fill="#F47D25" />
-    <rect x="88" y="302" width="824" height="11" fill="#9AA8AF" />
-    <rect x="20" y="289" width="57" height="194" fill="#9AA8AF" />
-    <rect x="24" y="402" width="49" height="77" fill="#F47D25" />
-    <rect x="922" y="289" width="57" height="194" fill="#9AA8AF" />
-    <rect x="926" y="402" width="49" height="77" fill="#F47D25" />
+    <rect x="0" y="260" width="1000" height="240" fill="#D2D7DB" />
+    <path d="M 84.0 433.76 C 360.0 424.32, 660.0 446.08, 916.0 434.24 L 916.0 450.56 C 660.0 462.72, 360.0 441.28, 84.0 451.04 Z" fill="#F07822" />
+    <path d="M 84.0 450.56 C 360.0 440.96, 660.0 462.56, 916.0 450.56 L 916.0 463.04 C 660.0 475.04, 360.0 453.44, 84.0 463.04 Z" fill="#4D565F" />
+    <rect x="20" y="289" width="57" height="194" fill="#F07720" />
+    <rect x="922" y="289" width="57" height="194" fill="#F07720" />
   </g>
 </svg>

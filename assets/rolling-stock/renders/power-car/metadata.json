@@ -2,8 +2,13 @@
   "vehicleId": "P_POWER",
   "slug": "power-car",
   "kind": "coach",
-  "code": "P",
+  "code": "P \u00b7 Pembangkit",
   "assetVersion": 2,
+  "plateNo": 20,
+  "catalogGroup": "kereta_layanan",
+  "era": "2016\u20132023 \u00b7 Mild Steel Pembangkit",
+  "serialCode": "P 0 16 07",
+  "rdNodeId": "rd_base_ops",
   "modelPaths": {
     "lod0": "models/rolling_stock/P_POWER.glb",
     "lod1": "models/rolling_stock/lod1/P_POWER.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 434.8,
-    "lod1_kb": 200.3,
-    "lod2_kb": 138.7
+    "lod0_kb": 467.5,
+    "lod1_kb": 244.2,
+    "lod2_kb": 156.7
   }
 }

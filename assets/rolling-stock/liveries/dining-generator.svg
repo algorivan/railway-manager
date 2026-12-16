@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Sepur Simulator V2 Original Unbranded Livery: MP_DINING_POWER (Combined Dining & Generator Coach) -->
+<!-- Sepur Simulator V2 Original Unbranded Livery: MP_DINING_POWER (MP3 Kereta Makan + Pembangkit Hibrida) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
   <g id="left-side">
-    <rect x="0" y="0" width="1000" height="240" fill="#D5D9DA" />
-    <path d="M 85.0 179.04 C 240.0 164.96, 400.0 172.48, 530.0 182.4 L 530.0 201.6 C 400.0 192.32, 240.0 185.44, 85.0 200.16 Z" fill="#EF7924" />
-    <rect x="530" y="38" width="380" height="168" fill="#6F7B84" />
+    <rect x="0" y="0" width="1000" height="240" fill="#EDEDE8" />
+    <path d="M 84.0 177.6 C 340.0 165.92, 680.0 187.84, 916.0 178.56 L 916.0 195.84 C 680.0 205.76, 340.0 184.48, 84.0 196.8 Z" fill="#EF7824" />
+    <path d="M 84.0 195.84 C 340.0 183.84, 680.0 205.44, 916.0 195.84 L 916.0 207.36 C 680.0 216.96, 340.0 195.36, 84.0 207.36 Z" fill="#7A8996" />
+    <rect x="22" y="31" width="54" height="194" fill="#EF7622" />
+    <rect x="924" y="31" width="53" height="194" fill="#EF7622" />
   </g>
   <g id="right-side">
-    <rect x="0" y="260" width="1000" height="240" fill="#D5D9DA" />
-    <path d="M 85.0 439.04 C 240.0 424.96, 400.0 432.48, 530.0 442.4 L 530.0 461.6 C 400.0 452.32, 240.0 445.44, 85.0 460.16 Z" fill="#EF7924" />
-    <rect x="550" y="298" width="360" height="168" fill="#6F7B84" />
+    <rect x="0" y="260" width="1000" height="240" fill="#EDEDE8" />
+    <path d="M 84.0 437.6 C 340.0 425.92, 680.0 447.84, 916.0 438.56 L 916.0 455.84 C 680.0 465.76, 340.0 444.48, 84.0 456.8 Z" fill="#EF7824" />
+    <path d="M 84.0 455.84 C 340.0 443.84, 680.0 465.44, 916.0 455.84 L 916.0 467.36 C 680.0 476.96, 340.0 455.36, 84.0 467.36 Z" fill="#7A8996" />
+    <rect x="22" y="291" width="54" height="194" fill="#EF7622" />
+    <rect x="924" y="291" width="53" height="194" fill="#EF7622" />
   </g>
 </svg>

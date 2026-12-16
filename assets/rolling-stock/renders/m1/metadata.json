@@ -2,8 +2,13 @@
   "vehicleId": "M1_DINING",
   "slug": "m1",
   "kind": "coach",
-  "code": "M1",
+  "code": "M1 \u00b7 Restorasi",
   "assetVersion": 2,
+  "plateNo": 17,
+  "catalogGroup": "kereta_layanan",
+  "era": "2008\u20132022 \u00b7 Mild Steel Restorasi",
+  "serialCode": "M1 0 08 02",
+  "rdNodeId": "rd_dining_m1",
   "modelPaths": {
     "lod0": "models/rolling_stock/M1_DINING.glb",
     "lod1": "models/rolling_stock/lod1/M1_DINING.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 416.6,
-    "lod1_kb": 165.1,
-    "lod2_kb": 134.3
+    "lod0_kb": 432.3,
+    "lod1_kb": 177.5,
+    "lod2_kb": 117.3
   }
 }

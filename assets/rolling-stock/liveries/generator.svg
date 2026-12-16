@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Sepur Simulator V2 Original Unbranded Livery: P_POWER (Generator & Power Car) -->
+<!-- Sepur Simulator V2 Original Unbranded Livery: P_POWER (P Kereta Pembangkit Mild Steel) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
   <g id="left-side">
-    <rect x="0" y="0" width="1000" height="240" fill="#D8DADB" />
-    <rect x="80" y="185" width="840" height="22" fill="#E67B25" />
-    <rect x="270" y="38" width="169" height="173" fill="#7E858A" />
-    <rect x="460" y="38" width="169" height="173" fill="#7E858A" />
-    <rect x="650" y="38" width="169" height="173" fill="#7E858A" />
+    <rect x="0" y="0" width="1000" height="240" fill="#EDEEEB" />
+    <path d="M 84.0 180.0 C 350.0 165.92, 680.0 190.24, 916.0 180.96 L 916.0 198.24 C 680.0 208.16, 350.0 184.48, 84.0 199.2 Z" fill="#ED7A25" />
+    <path d="M 84.0 198.24 C 350.0 183.84, 680.0 207.84, 916.0 198.24 L 916.0 209.76 C 680.0 219.36, 350.0 195.36, 84.0 209.76 Z" fill="#7A8996" />
+    <rect x="22" y="31" width="54" height="194" fill="#D4D9DD" />
+    <rect x="924" y="31" width="53" height="194" fill="#D4D9DD" />
   </g>
   <g id="right-side">
-    <rect x="0" y="260" width="1000" height="240" fill="#D8DADB" />
-    <rect x="80" y="445" width="840" height="22" fill="#E67B25" />
-    <rect x="240" y="298" width="169" height="173" fill="#7E858A" />
-    <rect x="430" y="298" width="169" height="173" fill="#7E858A" />
-    <rect x="620" y="298" width="170" height="173" fill="#7E858A" />
+    <rect x="0" y="260" width="1000" height="240" fill="#EDEEEB" />
+    <path d="M 84.0 440.0 C 350.0 425.92, 680.0 450.24, 916.0 440.96 L 916.0 458.24 C 680.0 468.16, 350.0 444.48, 84.0 459.2 Z" fill="#ED7A25" />
+    <path d="M 84.0 458.24 C 350.0 443.84, 680.0 467.84, 916.0 458.24 L 916.0 469.76 C 680.0 479.36, 350.0 455.36, 84.0 469.76 Z" fill="#7A8996" />
+    <rect x="22" y="291" width="54" height="194" fill="#D4D9DD" />
+    <rect x="924" y="291" width="53" height="194" fill="#D4D9DD" />
   </g>
 </svg>

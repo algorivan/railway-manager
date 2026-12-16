@@ -2,8 +2,13 @@
   "vehicleId": "K3_STD",
   "slug": "k3-106",
   "kind": "coach",
-  "code": "K3 106",
+  "code": "K3 \u00b7 Ekonomi 106",
   "assetVersion": 2,
+  "plateNo": 3,
+  "catalogGroup": "penumpang_lama",
+  "era": "2009\u20132023 \u00b7 Mild Steel Ekonomi 106",
+  "serialCode": "K3 0 09 19",
+  "rdNodeId": "rd_base_ops",
   "modelPaths": {
     "lod0": "models/rolling_stock/K3_STD.glb",
     "lod1": "models/rolling_stock/lod1/K3_STD.glb",
@@ -43,8 +48,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 541.2,
-    "lod1_kb": 251.3,
-    "lod2_kb": 133.3
+    "lod0_kb": 480.6,
+    "lod1_kb": 169.1,
+    "lod2_kb": 107.1
   }
 }

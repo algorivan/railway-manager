@@ -1,0 +1,55 @@
+{
+  "vehicleId": "K3_NG_V1",
+  "slug": "k3-newgen-v1",
+  "kind": "coach",
+  "code": "K3 \u00b7 New Gen V1",
+  "assetVersion": 2,
+  "plateNo": 8,
+  "catalogGroup": "penumpang_newgen",
+  "era": "2023+ \u00b7 Mild Steel Modifikasi BY Manggarai (Versi 1)",
+  "serialCode": "K3 0 23 02",
+  "rdNodeId": "rd_k3_ng_v1",
+  "modelPaths": {
+    "lod0": "models/rolling_stock/K3_NG_V1.glb",
+    "lod1": "models/rolling_stock/lod1/K3_NG_V1.glb",
+    "lod2": "models/rolling_stock/lod2/K3_NG_V1.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/k3-newgen-v1-side-left.webp",
+    "right": "/assets/trains/v2/k3-newgen-v1-side-right.webp",
+    "preview": "/assets/trains/v2/k3-newgen-v1-preview.webp",
+    "legacyPng": "/assets/trains/coach-k3-ngv1-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.6,
+    "widthMeters": 2.96,
+    "heightMeters": 3.92,
+    "bogiePivotOffsetMeters": 6.85
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 440.1,
+    "lod1_kb": 164.3,
+    "lod2_kb": 107.3
+  }
+}
