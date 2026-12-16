@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: KRL_T8500_M (Tokyu 8500 Series (Motor M)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#C7CDD4" />
+    <rect x="0" y="151" width="1000" height="15" fill="#C81E2B" />
+    <rect x="0" y="166" width="1000" height="15" fill="#FACC15" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#C7CDD4" />
+    <rect x="0" y="411" width="1000" height="15" fill="#C81E2B" />
+    <rect x="0" y="426" width="1000" height="15" fill="#FACC15" />
+  </g>
+</svg>

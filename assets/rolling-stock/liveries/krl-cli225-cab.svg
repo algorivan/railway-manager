@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: KRL_CLI225_TC (INKA CLI-225 (Kabin TC)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#D4DAE0" />
+    <rect x="0" y="151" width="1000" height="19" fill="#D8212E" />
+    <rect x="0" y="170" width="1000" height="14" fill="#2A323D" />
+    <polygon points="0,24 95,24 45,206 0,206" fill="#D8212E" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#D4DAE0" />
+    <rect x="0" y="411" width="1000" height="19" fill="#D8212E" />
+    <rect x="0" y="430" width="1000" height="14" fill="#2A323D" />
+    <polygon points="0,284 95,284 45,466 0,466" fill="#D8212E" />
+  </g>
+</svg>

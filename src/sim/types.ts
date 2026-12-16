@@ -1,12 +1,97 @@
 export type TempoMode = 'easy' | 'realistic';
-export type LiveryStyle = 'modern' | 'stainless' | 'vintage';
+export type LiveryStyle = 'plain' | 'modern' | 'stainless' | 'vintage';
+export type LiveryPattern = 'none' | 'classic' | 'double' | 'diagonal' | 'wave';
+
+export interface CustomLivery {
+  id: string;
+  name: string;
+  bodyColor: string;
+  roofColor: string;
+  primaryStripe: string;
+  accentStripe: string;
+  pattern: LiveryPattern;
+  finish: 'painted' | 'stainless';
+  operatorText?: string;
+  trainmarkColor?: string;
+}
+
+export type BogieTypeId = 'bogie_k5' | 'bogie_k8' | 'bogie_k9' | 'bogie_k10';
+
+export type SeatLayoutId =
+  | 'seat_k3_106'
+  | 'seat_k3_80'
+  | 'seat_k3_72'
+  | 'seat_k1_52'
+  | 'seat_k1_50'
+  | 'seat_k1_46'
+  | 'seat_lx_26'
+  | 'seat_lx_22'
+  | 'seat_lx_16';
+
+export type CarriageFacilityId =
+  | 'fac_ac_central'
+  | 'fac_power_socket'
+  | 'fac_overhead_bin'
+  | 'fac_pids'
+  | 'fac_wifi_ife'
+  | 'fac_vacuum_toilet';
+
+export interface CarriageCustomConfig {
+  bogieId?: BogieTypeId;
+  seatLayoutId?: SeatLayoutId;
+  facilityIds?: CarriageFacilityId[];
+  trainmark?: string;
+  livery?: LiveryStyle;
+  customLiveryId?: string | null;
+}
+
+export interface CoachBlueprint {
+  id: string;
+  name: string;
+  baseSpecId: string;
+  bogieId: BogieTypeId;
+  seatLayoutId?: SeatLayoutId;
+  facilityIds: CarriageFacilityId[];
+  livery: LiveryStyle;
+  customLiveryId?: string | null;
+  depotCode?: string;
+}
+
 export type StartingHub = 'west' | 'east';
 export type TerrainType = 'urban' | 'coastal' | 'highland' | 'valley';
 export type StationClass = 'besar' | 'menengah' | 'kecil';
-export type CarriageRole = 'economy' | 'executive' | 'luxury' | 'dining' | 'power' | 'dining_power' | 'commuter';
+export type ServiceType = 'passenger' | 'freight' | 'intercity' | 'commuter';
+export type RouteServiceType = ServiceType;
 export type TractionType = 'diesel' | 'electric_emu';
-export type EmuSeriesId = 'krl_205' | 'krl_i9000' | 'krl_cli';
-export type RouteServiceType = 'intercity' | 'commuter';
+export type EmuSeriesId =
+  | 'krl_t8500'
+  | 'krl_203'
+  | 'krl_205'
+  | 'krl_tm6000'
+  | 'krl_tm7000'
+  | 'krl_i9000'
+  | 'krl_ea203'
+  | 'krl_cli'
+  | 'krl_cli225';
+export type FreightCommodityId =
+  | 'container'
+  | 'parcel'
+  | 'cement_bag'
+  | 'fuel_bbm'
+  | 'coal'
+  | 'steel';
+export type CarriageRole =
+  | 'economy'
+  | 'executive'
+  | 'luxury'
+  | 'dining'
+  | 'power'
+  | 'dining_power'
+  | 'commuter'
+  | 'freight_flat'
+  | 'freight_box'
+  | 'freight_tank'
+  | 'freight_open';
 export type SteelFinishKind =
   | 'painted_steel'
   | 'brushed_stainless'
@@ -179,6 +264,8 @@ export interface LocoSpec {
   generation?: 1 | 2 | 3;
   /** Short material finish label for UI */
   materialLabel?: string;
+  /** True for heavy freight-geared locomotives (e.g. CC 205 GT38ACe) */
+  freightSpecialized?: boolean;
   description: string;
 }
 
@@ -187,6 +274,8 @@ export interface CarriageSpec {
   code: string;
   name: string;
   role: CarriageRole;
+  /** Service kind: defaults to 'passenger' when omitted */
+  serviceKind?: ServiceType;
   seats: number;
   comfort: number; // 1 - 100
   weightTons: number;
@@ -209,6 +298,16 @@ export interface CarriageSpec {
   electricityKwhPerKm?: number;
   /** EMU series family identifier */
   emuSeriesId?: EmuSeriesId;
+  /** Maximum cargo payload in metric tons (freight wagons only) */
+  cargoCapacityTons?: number;
+  /** Container volume in TEU (flatcar GD only) */
+  cargoVolumeTeu?: number;
+  /** Supported freight commodities for this wagon */
+  supportedCommodities?: FreightCommodityId[];
+  /** Maximum permitted operating speed in km/h for freight wagons */
+  maxSpeedKmh?: number;
+  /** Base loading/unloading handling minutes contributed per wagon */
+  loadingMinutesPerCar?: number;
 }
 
 export interface ConsistMetrics {
@@ -235,6 +334,22 @@ export interface ConsistMetrics {
   carriageCount: number;
   maxCarriages: number;
   maxWeightTons: number;
+  /** Service category derived from consist units */
+  serviceType: ServiceType;
+  /** True when consist uses double-headed locomotives (Traksi Ganda) */
+  isDoubleTraction: boolean;
+  /** Total freight payload capacity in metric tons */
+  cargoCapacityTons: number;
+  /** Total container capacity in TEU */
+  cargoVolumeTeu: number;
+  /** Gross consist weight including full cargo payload (tare + payload) */
+  grossLoadedWeightTons: number;
+  /** Distinct commodities loadable by wagons in this consist */
+  supportedCommodities: FreightCommodityId[];
+  /** Count of freight wagons in this consist */
+  freightWagonCount: number;
+  /** Base terminal loading/unloading time in minutes before terminal handling speed multiplier */
+  loadingMinutesBase: number;
   isValid: boolean;
   warnings: string[];
 }
@@ -421,8 +536,14 @@ export interface Trainset {
   code: string;
   name: string;
   livery: LiveryStyle;
+  /** Optional ID referencing a player-created CustomLivery in GameState.customLiveries */
+  customLiveryId?: string | null;
   locoSpecId: string;
+  /** Optional second locomotive for Traksi Ganda (Double Traction) heavy haul consists */
+  secondaryLocoSpecId?: string | null;
   carriageSpecIds: string[];
+  /** Optional per-carriage customization (bogie, seat layout, facilities, trainmark, livery override) */
+  carriageConfigs?: Array<CarriageCustomConfig | null>;
   homeDepotId: string;
   condition: number; // 0 - 100
   status: TrainStatus;
@@ -441,6 +562,15 @@ export interface Trainset {
     executive: number;
     luxury: number;
   };
+  /** Live freight cargo currently loaded aboard a KA Barang trainset */
+  cargoOnboard?: {
+    commodityId: FreightCommodityId;
+    tons: number;
+    contractId?: string | null;
+    ratePerTonKm: number;
+  } | null;
+  /** Cumulative metric tons delivered by this trainset */
+  totalTonsDelivered?: number;
   lastStationId: string;
   breakdownFixCost: number;
   tripsCompleted: number;
@@ -528,6 +658,8 @@ export interface Trainset {
   detourSegmentIds?: string[];
   /** Currently occupied 1-based platform track number (Jalur 1..N) when staged at a station platform */
   assignedPlatformTrack?: number | null;
+  /** Currently occupied 1-based freight siding slot when loading/unloading at a Freight Terminal */
+  assignedFreightSidingSlot?: number | null;
   /** Physical stabling location: on track, station platform (Jalur), Depo yard, or Balai Yasa */
   stablingLocation?: TrainStablingLocation;
   /** Balai Yasa facility ID where this trainset was originally assembled */
@@ -582,8 +714,14 @@ export interface Route {
   id: string;
   name: string;
   color: string;
-  /** Service class: 'intercity' (default KA Antarkota) or 'commuter' (KRL LAA 1500V DC) */
-  serviceType?: RouteServiceType;
+  /** Service category: defaults to 'passenger'/'intercity'; 'freight' for KA Barang; 'commuter' for KRL LAA 1500V DC */
+  serviceType?: ServiceType;
+  /** Primary cargo commodity hauled on a freight route */
+  commodityId?: FreightCommodityId;
+  /** Operator freight tariff in Rp per ton-km */
+  freightTariffPerTonKm?: number;
+  /** Optional active B2B FreightContract ID paired with this freight route */
+  freightContractId?: string | null;
   stationIds: string[];
   /** Subset of stationIds where trains actually stop to board/alight (always includes origin & terminus). Defaults to all stationIds. */
   stopStationIds?: string[];
@@ -602,6 +740,8 @@ export interface Route {
   prioritizeExistingGapeka?: boolean;
   totalRevenue: number;
   totalPassengers: number;
+  /** Cumulative metric tons hauled on this freight route */
+  totalCargoTons?: number;
   lastLoadFactorPct?: number;
   /** Actual accumulated direct operating costs recorded on this route */
   totalTrackAccessCost?: number;
@@ -613,6 +753,8 @@ export interface Route {
   todayFuelCost?: number;
   todayMaintenanceCost?: number;
   todayPassengers?: number;
+  /** Today's rolling metric tons hauled on this freight route */
+  todayCargoTons?: number;
   todayCompensationCost?: number;
   totalCompensationCost?: number;
   dailyFinance?: RouteFinanceDay[];
@@ -722,6 +864,7 @@ export interface InfraUpkeepBreakdown {
   depots: number;
   balaiYasa: number;
   tracks: number;
+  freightTerminals?: number;
   govSubsidySavings: number;
   total: number;
 }
@@ -730,6 +873,8 @@ export interface FinanceLedger {
   todayTicketRevenue: number;
   todayDiningRevenue: number;
   todayPsoRevenue: number;
+  /** Freight cargo & B2B logistics contract revenue booked today */
+  todayFreightRevenue?: number;
   /** Regional/Ministry MoU trip & completion subsidies received today */
   todayGovSubsidyRevenue?: number;
   todayFuelSpend: number;
@@ -740,7 +885,7 @@ export interface FinanceLedger {
   todayMaintenanceCost: number;
   /** Per-km cabin hospitality & cleaning OPEX accrued today */
   todayCabinOpexCost?: number;
-  /** Daily fixed infrastructure upkeep (stations, depots, Balai Yasa, double-track/LAA) */
+  /** Daily fixed infrastructure upkeep (stations, depots, Balai Yasa, double-track/LAA, freight terminals) */
   todayInfraUpkeepCost?: number;
   /** Daily bank loan interest & overdraft fees paid today */
   todayLoanInterestCost?: number;
@@ -750,6 +895,8 @@ export interface FinanceLedger {
   todayCompensationCost?: number;
   lifetimeRevenue: number;
   lifetimePassengers: number;
+  /** Cumulative metric tons of cargo delivered across lifetime */
+  lifetimeCargoTons?: number;
   /** Recorded closing daily financial snapshots (up to 90 sim days) */
   dailyHistory?: DailyFinanceSnapshot[];
   /** Recorded 2-hour intraday cumulative snapshots for the current day */
@@ -901,6 +1048,7 @@ export interface OfflineCatchupReport {
   fuelUsedLiters: number;
   tripsCompleted: number;
   passengersCarried: number;
+  cargoTonsCarried?: number;
   stoppedForFuel: boolean;
   incidents: string[];
 }
@@ -1045,7 +1193,40 @@ export interface DiningState {
   todaySalesByItem: Record<string, { units: number; revenue: number; profit: number }>;
 }
 
+export interface FreightTerminalState {
+  stationId: string;
+  level: 0 | 1 | 2 | 3;
+  slots: number;
+  sidingLengthM: number;
+  handlingSpeedMult: number;
+}
+
+export interface FreightContract {
+  id: string;
+  partnerName: string;
+  partnerBadge: string;
+  title: string;
+  commodityId: FreightCommodityId;
+  fromId: string;
+  toId: string;
+  targetTons: number;
+  deliveredTons: number;
+  rateBonusPct: number;
+  upfrontGrantRp: number;
+  completionBonusRp: number;
+  breachPenaltyRp: number;
+  minOtpPercent: number;
+  durationDays: number;
+  signedAtDay?: number;
+  deadlineDay?: number;
+  rewardRep: number;
+  rewardRp: number;
+  requireDoubleTractionOrCC205?: boolean;
+  status: 'available' | 'active' | 'completed' | 'breached';
+}
+
 export interface GameState {
+  commuter?: import('./commuter').CommuterState;
   version: number;
   initialized: boolean;
   company: CompanyProfile;
@@ -1110,4 +1291,14 @@ export interface GameState {
   banking?: BankingState;
   /** Ministry & Regional Government (Pemda/Pemprov) corridor co-funding MoU contracts */
   govCoop?: GovCoopState;
+  /** Freight terminals & sidings built/upgraded per station (stationId -> FreightTerminalState) */
+  freightTerminals?: Record<string, FreightTerminalState>;
+  /** B2B / BUMN Freight cargo contracts across Java */
+  freightContracts?: Record<string, FreightContract>;
+  /** Player-designed custom liveries created in the built-in Livery Editor */
+  customLiveries?: CustomLivery[];
+  /** Saved custom carriage blueprints (bogie + seat layout + facilities + livery) for 1-click ordering */
+  coachBlueprints?: CoachBlueprint[];
+  /** Running serial numbers per rolling-stock class prefix for auto-generated authentic trainmarks */
+  trainmarkSeq?: Record<string, number>;
 }

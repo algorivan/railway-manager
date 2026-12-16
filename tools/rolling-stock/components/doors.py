@@ -25,12 +25,24 @@ def add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_lev
     door_style = spec.get("doorStyle", "classic_manual")
     side_x = car_w / 2.0
 
-    # KRL Commuter 4-Pair Bi-Parting Double Sliding Doors per side!
-    if door_style in ("commuter_4door_classic", "commuter_4door_modern"):
+    # KRL Commuter Sliding Doors: 4-door (standard), 3-door (KfW i9000), or 2-door (EA203 Airport Express)!
+    if door_style in (
+        "commuter_4door_classic",
+        "commuter_4door_modern",
+        "commuter_3door_modern",
+        "commuter_2door_airport",
+    ):
         is_cab = bool(spec.get("emuStyle", "").endswith("_cab"))
-        door_ys = (-5.75, -1.65, 2.45, 6.55) if is_cab else (-6.90, -2.30, 2.30, 6.90)
-        is_modern = door_style == "commuter_4door_modern"
-        door_w = 1.38
+        if door_style == "commuter_3door_modern":
+            # Authentic 3-door INKA KfW i9000 layout (Sheet 05)
+            door_ys = (-5.15, 0.35, 5.85) if is_cab else (-5.80, 0.00, 5.80)
+        elif door_style == "commuter_2door_airport":
+            # Authentic 2-door end-vestibule INKA EA203 Airport Express layout (Sheet 06)
+            door_ys = (-5.70, 7.35) if is_cab else (-7.45, 7.45)
+        else:
+            door_ys = (-5.75, -1.65, 2.45, 6.55) if is_cab else (-6.90, -2.30, 2.30, 6.90)
+        is_modern = door_style != "commuter_4door_classic"
+        door_w = 1.32 if door_style == "commuter_2door_airport" else 1.38
         door_h = 1.88
         cz = base_z + 1.05
         for side in (-1.0, 1.0):
@@ -43,10 +55,10 @@ def add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_lev
                 seam_m = bevel_box(f"KrlDoorSeam_{idx}", 0.044, 0.042, door_h - 0.04, mats["rubber"], 0.0)
                 link_obj(f"KrlSeam_{int(side)}_{idx}", seam_m, (side * (side_x + 0.005), dy, cz), static_list=static_objs)
                 # Twin door leaf windows (crisp flush glazing; rounded on modern LOD0 with 1 corner seg)
-                leaf_w = 0.44 if is_modern else 0.40
+                leaf_w = 0.42 if is_modern else 0.40
                 leaf_h = 0.86 if is_modern else 0.78
                 for leaf_sign in (-1.0, 1.0):
-                    ly = dy + leaf_sign * 0.32
+                    ly = dy + leaf_sign * (0.30 if door_style == "commuter_2door_airport" else 0.32)
                     if is_modern and lod_level == 0:
                         wf = rounded_rect_frame_mesh(
                             f"KrlDWF_{idx}_{int(leaf_sign)}", 0.048, leaf_w + 0.06, leaf_h + 0.06, 0.05, mats["rubber"], segs_corner=1

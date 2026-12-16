@@ -1,0 +1,50 @@
+{
+  "vehicleId": "KKW_TANK",
+  "slug": "kkw-45",
+  "kind": "wagon",
+  "code": "KKW 45",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/KKW_TANK.glb",
+    "lod1": "models/rolling_stock/lod1/KKW_TANK.glb",
+    "lod2": "models/rolling_stock/lod2/KKW_TANK.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/kkw-45-side-left.webp",
+    "right": "/assets/trains/v2/kkw-45-side-right.webp",
+    "preview": "/assets/trains/v2/kkw-45-preview.webp",
+    "legacyPng": "/assets/trains/wagon-kkw-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 14.5,
+    "carbodyLengthMeters": 14.0,
+    "widthMeters": 2.84,
+    "heightMeters": 3.92,
+    "bogiePivotOffsetMeters": 4.85
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 636,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 615.2
+    },
+    "right": {
+      "widthPx": 636,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 615.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 217.3,
+    "lod1_kb": 95.7,
+    "lod2_kb": 49.3
+  }
+}

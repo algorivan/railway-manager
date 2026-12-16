@@ -2,7 +2,7 @@
   "vehicleId": "KRL_CLI_TC",
   "slug": "krl-cli-tc",
   "kind": "loco",
-  "code": "KRL CLI TC",
+  "code": "CLI-125 TC",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_CLI_TC.glb",
@@ -17,9 +17,9 @@
   },
   "dimensions": {
     "lengthMeters": 20.0,
-    "carbodyLengthMeters": 19.65,
-    "widthMeters": 2.98,
-    "heightMeters": 3.98,
+    "carbodyLengthMeters": 19.3,
+    "widthMeters": 2.95,
+    "heightMeters": 3.85,
     "bogiePivotOffsetMeters": 6.9
   },
   "spriteMetadata": {
@@ -43,8 +43,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 539.0,
-    "lod1_kb": 222.1,
-    "lod2_kb": 174.1
+    "lod0_kb": 426.3,
+    "lod1_kb": 201.0,
+    "lod2_kb": 148.9
   }
 }

@@ -2,7 +2,7 @@
   "vehicleId": "KRL_I9000_M",
   "slug": "krl-i9000-m",
   "kind": "coach",
-  "code": "KRL i9000 M",
+  "code": "KfW i9000 M",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_I9000_M.glb",
@@ -17,9 +17,9 @@
   },
   "dimensions": {
     "lengthMeters": 20.0,
-    "carbodyLengthMeters": 19.65,
-    "widthMeters": 2.96,
-    "heightMeters": 4.82,
+    "carbodyLengthMeters": 19.3,
+    "widthMeters": 2.95,
+    "heightMeters": 3.85,
     "bogiePivotOffsetMeters": 6.9
   },
   "spriteMetadata": {
@@ -43,8 +43,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 528.5,
-    "lod1_kb": 222.1,
-    "lod2_kb": 171.0
+    "lod0_kb": 405.2,
+    "lod1_kb": 181.2,
+    "lod2_kb": 125.3
   }
 }

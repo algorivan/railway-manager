@@ -34,6 +34,7 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 
 :: Hub_Ops_Finance [ops finance] {"position":"100,120","size":"160,120"}
 ## Katalog Skenario 11–25 · Operasional & Keuangan
+* [[Panduan Commuter Line->KRL_Perdana]]
 
 **Operasional Harian & Teknis Armada (11–18):**
 * [[11. Lokomotif Overheat Jam Sibuk->SC11_Overheat]]
@@ -502,3 +503,26 @@ tw-link, .enchantment-link { color: #184a8c; font-weight: 800; text-decoration: 
 ## Hasil #25B · Moril Kru Meningkat
 <div class="dialogue-stack"><div class="dlg-bubble dlg-wibowo"><div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>"Kepedulian Anda pada kru lapangan langsung mendongkrak semangat layanan dan reputasi +3!"</div></div>
 * [[Kembali ke Katalog->Hub_Ops_Finance]]
+
+:: KRL_Perdana [ops wibowo]
+**Pak Wibowo · Operasi**
+
+“Kita mulai dari Jakarta Kota lewat Duri sampai Manggarai. Pilih depo Jakarta Kota, Seri 205 delapan kereta dan jadwal Seimbang. Sebelum membeli, periksa kas dan estimasi biaya harian.”
+
+* [[Periksa formasi->KRL_Formasi]]
+* [[Baca laporan operasi->KRL_Laporan]]
+* [[Pelajari nanti->Hub_Ops_Finance]]
+
+:: KRL_Formasi [ops hendra]
+**Pak Hendra · Depo**
+
+“Dua kabin menghadap keluar. Pasangkan kereta motor dan letakkan pantograf di dekatnya. Pilih Perbaiki otomatis jika susunannya belum sesuai.”
+
+* [[Kembali->KRL_Perdana]]
+
+:: KRL_Laporan [finance rania]
+**Bu Rania · Keuangan**
+
+“Tarif mengikuti jarak. Subsidi masuk saat penumpang tiba. Kalau kereta sering kosong, bandingkan jadwal Hemat dengan Seimbang sebelum menambah armada.”
+
+* [[Kembali->KRL_Perdana]]

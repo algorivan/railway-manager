@@ -150,8 +150,18 @@ def _render_side_band(spec, side_name, W, H, rng):
         orm[:, :, 2] = base_metal
         # Micro brushed normal height
         height += row_grain[:, :, 0] * 0.45
-        # Subtle lower stainless fluting on Gen 2 stainless coaches & Gen 1 KRL 205 commuter stainless body!
-        if (spec.get("generation") == 2 and spec["kind"] == "coach") or vid in ("KRL_205_TC", "KRL_205_M"):
+        # Series-accurate stainless steel corrugation ribs (Sheet 01 JR205, Sheet 07 JR203, Sheet 09 Tokyu 8500)
+        if vid in ("KRL_T8500_TC", "KRL_T8500_M"):
+            # Iconic Tokyu 8500 FULL-HEIGHT heavy stainless corrugation above & below windows!
+            flute = 0.032 * np.sin(v * 280.0) * ((v < 0.34) | ((v > 0.78) & (v < 0.96)))
+            rgb[:, :] = np.clip(rgb + flute[:, :, None], 0.14, 0.98)
+            height += flute * 2.6
+        elif vid in ("KRL_205_TC", "KRL_205_M", "KRL_203_TC", "KRL_203_M"):
+            # JR 205 & JR 203 crisp lower-body horizontal stainless ribs
+            flute = 0.026 * np.sin(v * 250.0) * (v < 0.28)
+            rgb[:, :] = np.clip(rgb + flute[:, :, None], 0.15, 0.98)
+            height += flute * 2.2
+        elif spec.get("generation") == 2 and spec["kind"] == "coach":
             flute = 0.020 * np.sin(v * 230.0) * ((v < 0.34) | ((v > 0.80) & (v < 0.94)))
             rgb[:, :] = np.clip(rgb + flute[:, :, None], 0.15, 0.98)
             height += flute * 1.9
@@ -184,68 +194,135 @@ def _render_side_band(spec, side_name, W, H, rng):
     # VEHICLE-SPECIFIC ORIGINAL INDONESIAN-INSPIRED LIVERIES (SECTION 8)
     # -------------------------------------------------------------------------
     if spec.get("emuStyle"):
-        # Unbranded Indonesian Commuter EMU Liveries (ZERO KAI/KCI logos or real operator text!)
+        # Unbranded Indonesian Commuter & Airport EMU Liveries matched to Sheets 01..09 (ZERO KAI/KCI/Railink text!)
         emu_style = spec["emuStyle"]
         is_cab = emu_style.endswith("_cab")
         if vid in ("KRL_205_TC", "KRL_205_M"):
-            # Gen 1 KRL 205: Brushed fluted stainless + iconic crimson & amber commuter waist bands!
-            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.29, 0.39, pal["primary"], 0.08, 0.34)
-            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.24, 0.29, pal["secondary"], 0.06, 0.34)
-            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.84, 0.90, pal["primary"], 0.08, 0.34)
-            svg_elems.append(f'    <rect x="0" y="{y_off + 146}" width="1000" height="24" fill="{pal["primary"]}" />')
-            svg_elems.append(f'    <rect x="0" y="{y_off + 170}" width="1000" height="12" fill="{pal["secondary"]}" />')
-            svg_elems.append(f'    <rect x="0" y="{y_off + 24}" width="1000" height="14" fill="{pal["primary"]}" />')
+            # Sheet 01 — JR 205: Stainless lower-ribbed + crimson belt + charcoal pinstripe + thin top red stripe!
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.30, 0.38, pal["primary"], 0.08, 0.34)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.26, 0.30, pal["secondary"], 0.08, 0.36)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.87, 0.91, pal["primary"], 0.08, 0.34)
+            svg_elems.append(f'    <rect x="0" y="{y_off + 149}" width="1000" height="19" fill="{pal["primary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 168}" width="1000" height="10" fill="{pal["secondary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 22}" width="1000" height="10" fill="{pal["primary"]}" />')
             if is_cab:
-                # Iconic bold crimson front cab side wrap + warm amber chevron corner
-                _paint_rect(rgb, orm, u, v, 0.0, 0.095, 0.05, 0.92, pal["primary"], 0.08, 0.33)
-                _paint_rect(rgb, orm, u, v, 0.0, 0.095, 0.05, 0.26, pal["secondary"], 0.06, 0.34)
-                svg_elems.append(f'    <rect x="0" y="{y_off + 19}" width="95" height="209" fill="{pal["primary"]}" />')
-                svg_elems.append(f'    <rect x="0" y="{y_off + 178}" width="95" height="50" fill="{pal["secondary"]}" />')
+                _paint_rect(rgb, orm, u, v, 0.0, 0.068, 0.08, 0.88, pal["primary"], 0.08, 0.33)
+                svg_elems.append(f'    <rect x="0" y="{y_off + 28}" width="68" height="192" fill="{pal["primary"]}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
+
+        elif vid in ("KRL_TM6000_TC", "KRL_TM6000_M"):
+            # Sheet 02 — Tokyo Metro 6000: Clean smooth brushed aluminum + bold crimson belt + thin grey pinstripe!
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.29, 0.37, pal["primary"], 0.08, 0.34)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.26, 0.29, pal["secondary"], 0.14, 0.38)
+            svg_elems.append(f'    <rect x="0" y="{y_off + 151}" width="1000" height="19" fill="{pal["primary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 170}" width="1000" height="7" fill="{pal["secondary"]}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
+
+        elif vid in ("KRL_CLI_TC", "KRL_CLI_M"):
+            # Sheet 03 — CRRC CLI-125: Satin stainless + sweeping crimson-over-charcoal wave + thin red top stripe!
+            p_red = ((0.0, 0.30), (0.34, 0.32), (0.68, 0.35), (1.0, 0.33))
+            p_dark = ((0.0, 0.24), (0.34, 0.26), (0.68, 0.28), (1.0, 0.26))
+            _paint_ribbon(rgb, orm, u, v, *p_dark, 0.040, 0.044, pal["secondary"], 0.10, 0.32)
+            _paint_ribbon(rgb, orm, u, v, *p_red, 0.024, 0.024, pal["primary"], 0.08, 0.30)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.87, 0.91, pal["primary"], 0.08, 0.30)
+            svg_elems.append(_svg_bezier_ribbon(*p_dark, 0.040, 0.044, pal["secondary"], y_off=y_off))
+            svg_elems.append(_svg_bezier_ribbon(*p_red, 0.024, 0.024, pal["primary"], y_off=y_off))
+            svg_elems.append(f'    <rect x="0" y="{y_off + 22}" width="1000" height="10" fill="{pal["primary"]}" />')
+            if is_cab:
+                # Aerodynamic teardrop black visor cheek + bold crimson sweeping collar
+                collar_m = (u <= 0.115) & (v >= 0.24) & (v <= 0.92) & (u < 0.055 + (v - 0.24) * 0.09)
+                rgb[collar_m] = hex_to_srgb(pal["primary"])
+                orm[:, :, 1][collar_m] = 0.28
+                orm[:, :, 2][collar_m] = 0.08
+                visor_m = (u <= 0.088) & (v >= 0.36) & (v <= 0.88) & (u < 0.040 + (v - 0.36) * 0.08)
+                rgb[visor_m] = hex_to_srgb(pal.get("cabMask", "#18202A"))
+                orm[:, :, 1][visor_m] = 0.22
+                orm[:, :, 2][visor_m] = 0.14
+                svg_elems.append(f'    <polygon points="0,{y_off + 19} 115,{y_off + 19} 55,{y_off + 182} 0,{y_off + 182}" fill="{pal["primary"]}" />')
+                svg_elems.append(f'    <polygon points="0,{y_off + 28} 88,{y_off + 28} 40,{y_off + 154} 0,{y_off + 154}" fill="{pal.get("cabMask", "#18202A")}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
+
+        elif vid in ("KRL_CLI225_TC", "KRL_CLI225_M"):
+            # Sheet 04 — INKA CLI-225: Satin stainless + bold crimson-over-charcoal horizontal belt + red/black angular cab!
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.29, 0.37, pal["primary"], 0.08, 0.30)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.23, 0.29, pal["secondary"], 0.10, 0.34)
+            svg_elems.append(f'    <rect x="0" y="{y_off + 151}" width="1000" height="19" fill="{pal["primary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 170}" width="1000" height="14" fill="{pal["secondary"]}" />')
+            if is_cab:
+                nose_m = (u <= 0.095) & (v >= 0.14) & (v <= 0.90) & (u < 0.045 + (v - 0.14) * 0.065)
+                rgb[nose_m] = hex_to_srgb(pal["primary"])
+                orm[:, :, 1][nose_m] = 0.30
+                orm[:, :, 2][nose_m] = 0.08
+                svg_elems.append(f'    <polygon points="0,{y_off + 24} 95,{y_off + 24} 45,{y_off + 206} 0,{y_off + 206}" fill="{pal["primary"]}" />')
             _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
 
         elif vid in ("KRL_I9000_TC", "KRL_I9000_M"):
-            # Gen 2 KRL i9000: Clean satin silver + modern crimson & royal-blue commuter ribbon + dark window surround!
-            _paint_rect(rgb, orm, u, v, 0.03, 0.97, 0.44, 0.80, "#232D38", 0.16, 0.28)
-            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.32, 0.40, pal["primary"], 0.08, 0.32)
-            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.28, 0.32, pal["secondary"], 0.10, 0.32)
-            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.85, 0.91, pal["primary"], 0.08, 0.32)
-            svg_elems.append(f'    <rect x="30" y="{y_off + 48}" width="940" height="86" fill="#232D38" />')
-            svg_elems.append(f'    <rect x="0" y="{y_off + 144}" width="1000" height="19" fill="{pal["primary"]}" />')
-            svg_elems.append(f'    <rect x="0" y="{y_off + 163}" width="1000" height="10" fill="{pal["secondary"]}" />')
-            svg_elems.append(f'    <rect x="0" y="{y_off + 22}" width="1000" height="14" fill="{pal["primary"]}" />')
+            # Sheet 05 — INKA KfW i9000: Smooth satin aluminum + wide crimson waist band + slate-grey pinstripe + red cab wedge!
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.27, 0.41, pal["primary"], 0.08, 0.32)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.22, 0.27, pal["secondary"], 0.14, 0.38)
+            svg_elems.append(f'    <rect x="0" y="{y_off + 142}" width="1000" height="33" fill="{pal["primary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 175}" width="1000" height="12" fill="{pal["secondary"]}" />')
             if is_cab:
-                # Diagonal modern crimson cab wrap
-                wrap_m = (u <= 0.125) & (v >= 0.05) & (v <= 0.92) & (u < 0.085 + (1.0 - v) * 0.045)
+                wrap_m = (u <= 0.105) & (v >= 0.14) & (v <= 0.92) & (u < 0.050 + (v - 0.14) * 0.07)
                 rgb[wrap_m] = hex_to_srgb(pal["primary"])
-                orm[:, :, 1][wrap_m] = 0.32
+                orm[:, :, 1][wrap_m] = 0.30
                 orm[:, :, 2][wrap_m] = 0.08
-                svg_elems.append(f'    <polygon points="0,{y_off + 19} 88,{y_off + 19} 125,{y_off + 228} 0,{y_off + 228}" fill="{pal["primary"]}" />')
+                svg_elems.append(f'    <polygon points="0,{y_off + 19} 105,{y_off + 19} 50,{y_off + 206} 0,{y_off + 206}" fill="{pal["primary"]}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
+
+        elif vid in ("KRL_EA203_TC", "KRL_EA203_M"):
+            # Sheet 06 — INKA EA203 Airport Express: Pearl white + dark grey lower skirt + sweeping orange & royal-blue wave!
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.04, 0.20, pal.get("skirt", "#58626E"), 0.12, 0.42)
+            svg_elems.append(f'    <rect x="0" y="{y_off + 192}" width="1000" height="38" fill="{pal.get("skirt", "#58626E")}" />')
+            p_org = ((0.0, 0.26), (0.35, 0.24), (0.65, 0.36), (1.0, 0.34))
+            p_blu = ((0.0, 0.20), (0.38, 0.19), (0.68, 0.29), (1.0, 0.27))
+            _paint_ribbon(rgb, orm, u, v, *p_blu, 0.022, 0.044, pal["secondary"], 0.06, 0.30)
+            _paint_ribbon(rgb, orm, u, v, *p_org, 0.022, 0.042, pal["primary"], 0.06, 0.30)
+            svg_elems.append(_svg_bezier_ribbon(*p_blu, 0.022, 0.044, pal["secondary"], y_off=y_off))
+            svg_elems.append(_svg_bezier_ribbon(*p_org, 0.022, 0.042, pal["primary"], y_off=y_off))
+            if is_cab:
+                # Sleek aerodynamic orange cheek slash along bullet nose
+                nose_org = (u <= 0.13) & (v >= 0.22) & (v <= 0.46) & (np.abs(v - (0.24 + u * 1.45)) < 0.055)
+                rgb[nose_org] = hex_to_srgb(pal["primary"])
+                orm[:, :, 1][nose_org] = 0.28
+                orm[:, :, 2][nose_org] = 0.06
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=False)
+
+        elif vid in ("KRL_203_TC", "KRL_203_M"):
+            # Sheet 07 — JR 203: Ribbed lower aluminum + clean crimson horizontal waist band (no top stripe!)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.30, 0.37, pal["primary"], 0.08, 0.34)
+            svg_elems.append(f'    <rect x="0" y="{y_off + 151}" width="1000" height="17" fill="{pal["primary"]}" />')
+            if is_cab:
+                _paint_rect(rgb, orm, u, v, 0.0, 0.048, 0.22, 0.44, pal["primary"], 0.08, 0.34)
+                svg_elems.append(f'    <rect x="0" y="{y_off + 134}" width="48" height="53" fill="{pal["primary"]}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
+
+        elif vid in ("KRL_TM7000_TC", "KRL_TM7000_M"):
+            # Sheet 08 — Tokyo Metro 7000: Smooth aluminum + crimson-over-yellow belt + thin top red stripe + red/yellow cab!
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.31, 0.37, pal["primary"], 0.08, 0.34)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.25, 0.31, pal["secondary"], 0.06, 0.34)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.87, 0.91, pal["primary"], 0.08, 0.34)
+            svg_elems.append(f'    <rect x="0" y="{y_off + 151}" width="1000" height="15" fill="{pal["primary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 166}" width="1000" height="15" fill="{pal["secondary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 22}" width="1000" height="10" fill="{pal["primary"]}" />')
+            if is_cab:
+                _paint_rect(rgb, orm, u, v, 0.0, 0.072, 0.06, 0.92, pal["primary"], 0.08, 0.33)
+                _paint_rect(rgb, orm, u, v, 0.0, 0.072, 0.24, 0.34, pal["secondary"], 0.06, 0.34)
+                svg_elems.append(f'    <rect x="0" y="{y_off + 19}" width="72" height="206" fill="{pal["primary"]}" />')
+                svg_elems.append(f'    <rect x="0" y="{y_off + 158}" width="72" height="24" fill="{pal["secondary"]}" />')
             _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
 
         else:
-            # Gen 3 KRL CLI New Gen: Sleek satin stainless + dynamic vermilion-orange speed wave + dark continuous glass belt!
-            _paint_rect(rgb, orm, u, v, 0.03, 0.97, 0.43, 0.81, "#18212B", 0.18, 0.26)
-            svg_elems.append(f'    <rect x="30" y="{y_off + 46}" width="940" height="91" fill="#18212B" />')
-            p_v1 = ((0.0, 0.34), (0.30, 0.39), (0.70, 0.31), (1.0, 0.36))
-            p_v2 = ((0.0, 0.27), (0.32, 0.32), (0.68, 0.25), (1.0, 0.29))
-            _paint_ribbon(rgb, orm, u, v, *p_v1, 0.042, 0.038, pal["primary"], 0.08, 0.30)
-            _paint_ribbon(rgb, orm, u, v, *p_v2, 0.022, 0.022, pal["secondary"], 0.08, 0.32)
-            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.85, 0.90, pal["primary"], 0.10, 0.30)
-            svg_elems.append(_svg_bezier_ribbon(*p_v1, 0.042, 0.038, pal["primary"], y_off=y_off))
-            svg_elems.append(_svg_bezier_ribbon(*p_v2, 0.022, 0.022, pal["secondary"], y_off=y_off))
-            svg_elems.append(f'    <rect x="0" y="{y_off + 24}" width="1000" height="12" fill="{pal["primary"]}" />')
+            # Sheet 09 — Tokyu 8500: Full-height corrugated stainless + crimson-over-yellow belt + bold red/yellow flat front!
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.31, 0.37, pal["primary"], 0.08, 0.34)
+            _paint_rect(rgb, orm, u, v, 0.0, 1.0, 0.25, 0.31, pal["secondary"], 0.06, 0.34)
+            svg_elems.append(f'    <rect x="0" y="{y_off + 151}" width="1000" height="15" fill="{pal["primary"]}" />')
+            svg_elems.append(f'    <rect x="0" y="{y_off + 166}" width="1000" height="15" fill="{pal["secondary"]}" />')
             if is_cab:
-                # Aerodynamic dark visor cheek + vermilion lower slash
-                visor_m = (u <= 0.115) & (v >= 0.42) & (v <= 0.92) & (u < 0.095 + (v - 0.42) * 0.04)
-                rgb[visor_m] = hex_to_srgb(pal.get("cabMask", "#161E27"))
-                orm[:, :, 1][visor_m] = 0.24
-                orm[:, :, 2][visor_m] = 0.14
-                slash_m = (u <= 0.14) & (v >= 0.06) & (v <= 0.42) & (u < 0.09 + (0.42 - v) * 0.14)
-                rgb[slash_m] = hex_to_srgb(pal["primary"])
-                orm[:, :, 1][slash_m] = 0.30
-                orm[:, :, 2][slash_m] = 0.08
-                svg_elems.append(f'    <polygon points="0,{y_off + 19} 112,{y_off + 19} 95,{y_off + 139} 0,{y_off + 139}" fill="{pal.get("cabMask", "#161E27")}" />')
-                svg_elems.append(f'    <polygon points="0,{y_off + 139} 95,{y_off + 139} 140,{y_off + 225} 0,{y_off + 225}" fill="{pal["primary"]}" />')
+                _paint_rect(rgb, orm, u, v, 0.0, 0.042, 0.06, 0.92, pal["primary"], 0.08, 0.33)
+                _paint_rect(rgb, orm, u, v, 0.0, 0.042, 0.24, 0.34, pal["secondary"], 0.06, 0.34)
+                svg_elems.append(f'    <rect x="0" y="{y_off + 19}" width="42" height="206" fill="{pal["primary"]}" />')
+                svg_elems.append(f'    <rect x="0" y="{y_off + 158}" width="42" height="24" fill="{pal["secondary"]}" />')
             _paint_stencil_plate(rgb, orm, height, u, v, 0.44, 0.56, 0.08, 0.14, dark_bg=True)
 
     elif spec["kind"] == "loco":
@@ -274,6 +351,16 @@ def _render_side_band(spec, side_name, W, H, rng):
             # Cab technical serial stencils
             _paint_stencil_plate(rgb, orm, height, u, v, 0.04, 0.125, 0.36, 0.43, dark_bg=True)
             _paint_stencil_plate(rgb, orm, height, u, v, 0.875, 0.96, 0.36, 0.43, dark_bg=True)
+        elif vid == "CC205":
+            # Heavy Freight GT38ACe: Bold navy lower flank + high-visibility safety-orange waist + diagonal power chevron!
+            _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.06, 0.28, pal["secondary"], 0.08, 0.38)
+            _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.28, 0.46, pal["primary"], 0.06, 0.34)
+            svg_elems.append(f'    <rect x="40" y="{y_off + 173}" width="920" height="53" fill="{pal["secondary"]}" />')
+            svg_elems.append(f'    <rect x="40" y="{y_off + 130}" width="920" height="43" fill="{pal["primary"]}" />')
+            chev = (v >= 0.28) & (v <= 0.62) & (u >= 0.72) & (v < 0.28 + (u - 0.72) * 2.2)
+            rgb[chev] = hex_to_srgb(pal["secondary"])
+            svg_elems.append(f'    <polygon points="720,{y_off + 173} 960,{y_off + 92} 960,{y_off + 173}" fill="{pal["secondary"]}" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.16, 0.27, 0.50, 0.58, dark_bg=True)
         elif vid == "BB304":
             # Compact Diesel-Hydraulic: clean orange waist across both hoods + teal-navy rear slash
             _paint_rect(rgb, orm, u, v, 0.06, 0.94, 0.07, 0.40, pal["primary"], 0.06, 0.36)
@@ -312,7 +399,6 @@ def _render_side_band(spec, side_name, W, H, rng):
         _paint_ribbon(rgb, orm, u, v, *p_b, 0.026, 0.026, pal["secondary"], 0.06, 0.38)
         svg_elems.append(_svg_bezier_ribbon(*p_o, 0.042, 0.042, pal["primary"], y_off=y_off))
         svg_elems.append(_svg_bezier_ribbon(*p_b, 0.026, 0.026, pal["secondary"], y_off=y_off))
-
         # Bright orange manual end boarding doors
         for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
             _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.06, 0.36)
@@ -485,6 +571,43 @@ def _render_side_band(spec, side_name, W, H, rng):
         _paint_rect(rgb, orm, u, v, 0.022, 0.076, 0.06, 0.87, pal["primary"], 0.06, 0.36)
         _paint_rect(rgb, orm, u, v, 0.924, 0.978, 0.06, 0.87, pal["mechanical"], 0.38, 0.52)
         _paint_stencil_plate(rgb, orm, height, u, v, 0.13, 0.24, 0.06, 0.11, dark_bg=True)
+
+    elif vid == "GD_FLAT":
+        # Flatcar Freight Chassis + Container Color Swatch SVG (zero real brand marks)
+        _paint_rect(rgb, orm, u, v, 0.03, 0.49, 0.12, 0.88, pal["primary"], 0.14, 0.48)
+        _paint_rect(rgb, orm, u, v, 0.51, 0.97, 0.12, 0.88, pal["secondary"], 0.14, 0.48)
+        svg_elems.append(f'    <rect x="30" y="{y_off + 29}" width="460" height="182" fill="{pal["primary"]}" />')
+        svg_elems.append(f'    <rect x="510" y="{y_off + 29}" width="460" height="182" fill="{pal["secondary"]}" />')
+        _paint_stencil_plate(rgb, orm, height, u, v, 0.06, 0.18, 0.72, 0.82, dark_bg=True)
+
+    elif vid == "GB_BOX":
+        # Corrugated Boxcar / Parcel Express: Clean steel flanks + bold logistics safety-orange & slate waist band
+        corr = 0.022 * np.sin(u * 260.0)
+        rgb[:, :] = np.clip(rgb + corr[:, :, None], 0.08, 0.96)
+        height += corr * 2.1
+        _paint_rect(rgb, orm, u, v, 0.03, 0.97, 0.22, 0.40, pal["primary"], 0.08, 0.38)
+        _paint_rect(rgb, orm, u, v, 0.03, 0.97, 0.14, 0.22, pal["secondary"], 0.20, 0.44)
+        svg_elems.append(f'    <rect x="30" y="{y_off + 144}" width="940" height="43" fill="{pal["primary"]}" />')
+        svg_elems.append(f'    <rect x="30" y="{y_off + 187}" width="940" height="19" fill="{pal["secondary"]}" />')
+        _paint_stencil_plate(rgb, orm, height, u, v, 0.08, 0.22, 0.58, 0.68, dark_bg=True)
+
+    elif vid == "KKW_TANK":
+        # Pressurized Fuel Tanker: White reflective barrel with red & safety-orange hazard bands
+        _paint_rect(rgb, orm, u, v, 0.42, 0.58, 0.06, 0.94, pal["primary"], 0.08, 0.32)
+        _paint_rect(rgb, orm, u, v, 0.12, 0.17, 0.06, 0.94, pal["secondary"], 0.08, 0.34)
+        _paint_rect(rgb, orm, u, v, 0.83, 0.88, 0.06, 0.94, pal["secondary"], 0.08, 0.34)
+        svg_elems.append(f'    <rect x="420" y="{y_off + 14}" width="160" height="212" fill="{pal["primary"]}" />')
+        svg_elems.append(f'    <rect x="120" y="{y_off + 14}" width="50" height="212" fill="{pal["secondary"]}" />')
+        svg_elems.append(f'    <rect x="830" y="{y_off + 14}" width="50" height="212" fill="{pal["secondary"]}" />')
+        _paint_stencil_plate(rgb, orm, height, u, v, 0.20, 0.33, 0.44, 0.56, dark_bg=True)
+
+    elif vid == "KKBW_OPEN":
+        # High-Side Ribbed Coal & Bulk Gondola: Matte industrial charcoal steel + high-visibility safety-orange stripe
+        _paint_rect(rgb, orm, u, v, 0.02, 0.98, 0.16, 0.28, pal["primary"], 0.12, 0.46)
+        _paint_rect(rgb, orm, u, v, 0.02, 0.98, 0.84, 0.96, pal["secondary"], 0.35, 0.58)
+        svg_elems.append(f'    <rect x="20" y="{y_off + 172}" width="960" height="29" fill="{pal["primary"]}" />')
+        svg_elems.append(f'    <rect x="20" y="{y_off + 10}" width="960" height="29" fill="{pal["secondary"]}" />')
+        _paint_stencil_plate(rgb, orm, height, u, v, 0.12, 0.26, 0.48, 0.60, dark_bg=True)
 
     return rgb, orm, height, svg_elems
 

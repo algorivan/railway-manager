@@ -2,7 +2,7 @@
   "vehicleId": "KRL_205_TC",
   "slug": "krl-205-tc",
   "kind": "loco",
-  "code": "KRL 205 TC",
+  "code": "JR 205 TC",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_205_TC.glb",
@@ -17,9 +17,9 @@
   },
   "dimensions": {
     "lengthMeters": 20.0,
-    "carbodyLengthMeters": 19.65,
-    "widthMeters": 2.94,
-    "heightMeters": 3.96,
+    "carbodyLengthMeters": 19.3,
+    "widthMeters": 2.95,
+    "heightMeters": 3.85,
     "bogiePivotOffsetMeters": 6.9
   },
   "spriteMetadata": {
@@ -43,8 +43,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 577.9,
-    "lod1_kb": 191.7,
-    "lod2_kb": 147.4
+    "lod0_kb": 402.3,
+    "lod1_kb": 196.4,
+    "lod2_kb": 148.1
   }
 }

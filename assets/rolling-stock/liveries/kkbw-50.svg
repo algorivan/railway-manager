@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: KKBW_OPEN (Open Coal & Bulk Gondola Wagon (50t)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#3D444C" />
+    <rect x="20" y="172" width="960" height="29" fill="#C95E26" />
+    <rect x="20" y="10" width="960" height="29" fill="#2A3036" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#3D444C" />
+    <rect x="20" y="432" width="960" height="29" fill="#C95E26" />
+    <rect x="20" y="270" width="960" height="29" fill="#2A3036" />
+  </g>
+</svg>

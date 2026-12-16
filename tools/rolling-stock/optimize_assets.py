@@ -77,6 +77,12 @@ def main():
             legacy_dst = os.path.join(legacy_dir, spec["legacySpritePng"])
             Image.open(left_png).convert("RGBA").save(legacy_dst, "PNG", optimize=True)
 
+        # Update orthographic 2D map top-down PNG when configured for this vehicle
+        top_png = os.path.join(vdir, "top.png")
+        if spec.get("topSpritePng") and os.path.exists(top_png):
+            top_dst = os.path.join(legacy_dir, spec["topSpritePng"])
+            Image.open(top_png).convert("RGBA").save(top_dst, "PNG", optimize=True)
+
         # Refresh live GLB sizes from disk so manifest always reflects latest export
         lod0_p = os.path.join(repo_root, "public", rec["modelPaths"]["lod0"])
         lod1_p = os.path.join(repo_root, "public", rec["modelPaths"]["lod1"])
@@ -116,7 +122,7 @@ def main():
         "export interface RollingStockAssetManifestEntry {",
         "  vehicleId: string;",
         "  slug: string;",
-        "  kind: 'loco' | 'coach';",
+        "  kind: 'loco' | 'coach' | 'wagon';",
         "  code: string;",
         "  assetVersion: number;",
         "  modelPaths: { lod0: string; lod1: string; lod2: string };",

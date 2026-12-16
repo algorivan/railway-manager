@@ -109,6 +109,46 @@
       "metalness": 0.0,
       "roughness": 0.9,
       "coatWeight": 0.0
+    },
+    "industrial_steel": {
+      "metalness": 0.28,
+      "roughness": 0.56,
+      "coatWeight": 0.08,
+      "coatRoughness": 0.35
+    },
+    "container_blue": {
+      "baseColor": "#1D5E96",
+      "metalness": 0.14,
+      "roughness": 0.48,
+      "coatWeight": 0.12,
+      "coatRoughness": 0.28
+    },
+    "container_orange": {
+      "baseColor": "#D86A22",
+      "metalness": 0.14,
+      "roughness": 0.48,
+      "coatWeight": 0.12,
+      "coatRoughness": 0.28
+    },
+    "tanker_white": {
+      "baseColor": "#ECEFF2",
+      "metalness": 0.16,
+      "roughness": 0.28,
+      "coatWeight": 0.42,
+      "coatRoughness": 0.12
+    },
+    "coal_bulk": {
+      "baseColor": "#1E2226",
+      "metalness": 0.04,
+      "roughness": 0.92,
+      "coatWeight": 0.0
+    },
+    "hazard_red": {
+      "baseColor": "#C92A2A",
+      "metalness": 0.08,
+      "roughness": 0.34,
+      "coatWeight": 0.32,
+      "coatRoughness": 0.16
     }
   }
 }

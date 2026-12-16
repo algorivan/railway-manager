@@ -101,9 +101,29 @@ function makeKrlReadyGame(): GameState {
 }
 
 describe('KRL Commuter Line & LAA 1500V DC Expansion', () => {
-  it('validates all 3 KRL EMU generations, SF4..SF12 limits, regen savings, and strict diesel/KRL anti-mixing', () => {
-    const krlLocos = ['KRL_205_TC', 'KRL_I9000_TC', 'KRL_CLI_TC'] as const;
-    const krlMotors = ['KRL_205_M', 'KRL_I9000_M', 'KRL_CLI_M'] as const;
+  it('validates all 9 KRL EMU series (18 units), SF4..SF12 limits, regen savings, and strict diesel/KRL anti-mixing', () => {
+    const krlLocos = [
+      'KRL_T8500_TC',
+      'KRL_203_TC',
+      'KRL_205_TC',
+      'KRL_TM6000_TC',
+      'KRL_TM7000_TC',
+      'KRL_I9000_TC',
+      'KRL_EA203_TC',
+      'KRL_CLI_TC',
+      'KRL_CLI225_TC',
+    ] as const;
+    const krlMotors = [
+      'KRL_T8500_M',
+      'KRL_203_M',
+      'KRL_205_M',
+      'KRL_TM6000_M',
+      'KRL_TM7000_M',
+      'KRL_I9000_M',
+      'KRL_EA203_M',
+      'KRL_CLI_M',
+      'KRL_CLI225_M',
+    ] as const;
 
     for (const id of krlLocos) {
       expect(LOCO_CATALOG[id]).toBeDefined();
@@ -152,9 +172,15 @@ describe('KRL Commuter Line & LAA 1500V DC Expansion', () => {
   it('wires R&D unlocks, 15% catenary discount, and segment/corridor LAA 1500V electrification actions', () => {
     const byId = new Map(RESEARCH_TREE_NODES.map((n) => [n.id, n]));
     expect(byId.get('rd_jabodetabek_electrification')?.unlocksLocos).toContain('KRL_205_TC');
+    expect(byId.get('rd_jabodetabek_electrification')?.unlocksLocos).toContain('KRL_T8500_TC');
+    expect(byId.get('rd_jabodetabek_electrification')?.unlocksLocos).toContain('KRL_TM6000_TC');
+    expect(byId.get('rd_jabodetabek_electrification')?.unlocksLocos).toContain('KRL_TM7000_TC');
+    expect(byId.get('rd_jabodetabek_electrification')?.unlocksLocos).toContain('KRL_203_TC');
     expect(byId.get('rd_jabodetabek_electrification')?.unlocksCarriages).toContain('KRL_205_M');
     expect(byId.get('rd_krl_i9000')?.unlocksLocos).toContain('KRL_I9000_TC');
+    expect(byId.get('rd_krl_i9000')?.unlocksLocos).toContain('KRL_EA203_TC');
     expect(byId.get('rd_krl_newgen')?.unlocksLocos).toContain('KRL_CLI_TC');
+    expect(byId.get('rd_krl_newgen')?.unlocksLocos).toContain('KRL_CLI225_TC');
     expect(byId.get('rd_catenary_engineering')?.projectDiscount).toEqual({
       project: 'electrification',
       percent: 15,

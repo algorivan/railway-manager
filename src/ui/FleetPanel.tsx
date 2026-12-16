@@ -12,17 +12,24 @@ import {
   Lock,
   Minus,
   Package,
+  Palette,
   Pencil,
   Plus,
   RefreshCw,
   Route as RouteIcon,
   Search,
+  Sliders,
   TrainFront,
   Trash2,
   X,
   Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import {
+  getLiveryDisplayLabel,
+  resolveCustomLivery,
+  resolveEffectiveCarriageStats,
+} from '../sim/carriageCustomization';
 import {
   computeConsistMetrics,
   evaluateContractConsistOrder,
@@ -50,21 +57,37 @@ import {
   resolveNearestUnlockedBalaiYasa,
   requiresInitialGapeka,
 } from '../sim/engine';
+import {
+  FREIGHT_COMMODITY_CATALOG,
+  isFreightCarriageSpec,
+  isFreightRoute,
+  isFreightTrainset,
+} from '../sim/freight';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
 import {
   getResearchNodeRequirementForSpec,
   isCarriageUnlockedByResearch,
+  isDoubleTractionUnlocked,
   isExpansionUnlocked,
   isLocoUnlockedByResearch,
 } from '../sim/researchTree';
-import type { LiveryStyle, MaintenanceFacility, Route } from '../sim/types';
+import type {
+  CarriageCustomConfig,
+  LiveryStyle,
+  MaintenanceFacility,
+  Route,
+} from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+import { CoachConfiguratorModal } from './CoachConfiguratorModal';
+import { LiveryCoachPreviewSvg } from './CoachPartIllustrations';
 import { TrainDiningSummaryStrip } from './DiningRestorasiPanel';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
+import { DoubleTractionIcon, FreightCommodityIcon } from './FreightIcons';
 import { InfoGuideButton } from './GuidebookPanel';
 import { DepartureSlotTile, IdleRouteSlotSelector } from './IdleDutyPicker';
+import { LiveryEditorModal } from './LiveryEditorModal';
 import { PanelSideGuide } from './PanelSideGuide';
 import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
@@ -117,9 +140,10 @@ export function sortAssignableRoutes(
 }
 
 const LIVERY_OPTIONS: Array<{ id: LiveryStyle; label: string }> = [
-  { id: 'modern', label: 'Finishing Standar Pabrik' },
-  { id: 'stainless', label: 'Brushed Stainless Steel' },
-  { id: 'vintage', label: 'Finishing Baja Klasik' },
+  { id: 'plain', label: 'Polosan Pabrik (Default)' },
+  { id: 'modern', label: 'KAI Modern' },
+  { id: 'stainless', label: 'Stainless New Gen' },
+  { id: 'vintage', label: 'Heritage Klasik' },
 ];
 
 export function FleetPanel() {
@@ -140,6 +164,8 @@ export function FleetPanel() {
   const swapTrainsetLocoFromInventory = useGameStore((s) => s.swapTrainsetLocoFromInventory);
   const disbandTrainsetToInventory = useGameStore((s) => s.disbandTrainsetToInventory);
   const buyTrainset = useGameStore((s) => s.buyTrainset);
+  const applyTrainsetLivery = useGameStore((s) => s.applyTrainsetLivery);
+  const deleteCoachBlueprint = useGameStore((s) => s.deleteCoachBlueprint);
   const duplicateTrainset = useGameStore((s) => s.duplicateTrainset);
   const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
   const fleetInitialTab = useGameStore((s) => s.fleetInitialTab);
@@ -220,11 +246,16 @@ export function FleetPanel() {
   const [attachTargetBySpec, setAttachTargetBySpec] = useState<Record<string, string>>({});
   const [fleetSearch, setFleetSearch] = useState('');
   const [fleetFilter, setFleetFilter] = useState<'all' | 'operating' | 'depot' | 'krl' | 'idle_rotation' | 'alert'>('all');
-  const [builderMode, setBuilderMode] = useState<'intercity' | 'krl'>('intercity');
   const [assignSortBy, setAssignSortBy] = useState<AssignRouteSortKey>('newest');
   const [assignSortDir, setAssignSortDir] = useState<AssignRouteSortDir>('desc');
-  const [livery, setLivery] = useState<LiveryStyle>('modern');
+  const [livery, setLivery] = useState<LiveryStyle>('plain');
+  const [customLiveryId, setCustomLiveryId] = useState<string | null>(null);
+  const [showBuilderLiveryEditor, setShowBuilderLiveryEditor] = useState(false);
+  const [liveryEditorTrainId, setLiveryEditorTrainId] = useState<string | null>(null);
+  const [configModalSpecId, setConfigModalSpecId] = useState<string | null>(null);
   const [locoId, setLocoId] = useState(() => (game?.tutorialStep === 9 ? 'CC203' : 'CC201'));
+  const [builderMode, setBuilderMode] = useState<'passenger' | 'krl' | 'freight'>('passenger');
+  const [secondaryLocoId, setSecondaryLocoId] = useState<string | null>(null);
   const [buyQty, setBuyQty] = useState<number>(1);
   const [dupTargetId, setDupTargetId] = useState<string | null>(null);
   const [dupQty, setDupQty] = useState<number>(1);
@@ -236,6 +267,7 @@ export function FleetPanel() {
         ? ['K3_STD', 'K3_STD', 'K1_GEN1', 'M1_DINING', 'P_POWER']
         : ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']
   );
+  const [carriageConfigs, setCarriageConfigs] = useState<Array<CarriageCustomConfig | null>>([]);
 
   const idleRecs = useMemo(
     () =>
@@ -289,12 +321,40 @@ export function FleetPanel() {
     : null;
 
   const loco = LOCO_CATALOG[locoId];
-  const metrics = computeConsistMetrics(locoId, carriages, 300);
+  const freightExpansionUnlocked = isExpansionUnlocked(game, 'freight');
+  const doubleTractionUnlocked = isDoubleTractionUnlocked(game);
+  const activeSecondaryLocoId = builderMode === 'freight' ? secondaryLocoId : null;
+  const maxBuilderLengthM = builderMode === 'freight' ? 540 : 300;
+  const metrics = computeConsistMetrics(
+    locoId,
+    carriages,
+    maxBuilderLengthM,
+    carriageConfigs,
+    activeSecondaryLocoId
+  );
   const isStep2Guided = game.tutorialStep === 2;
   const effectiveBuyQty = isStep2Guided ? 1 : Math.max(1, Math.min(10, buyQty));
-  const costInfo = getBatchTrainsetBuildCostBreakdown(game, locoId, carriages, effectiveBuyQty);
-  const buildCost = costInfo.cashCost;
-  const hasLockedParts = !isLocoUnlockedByResearch(game, locoId) ||
+  const costInfo = getBatchTrainsetBuildCostBreakdown(
+    game,
+    locoId,
+    carriages,
+    effectiveBuyQty,
+    activeSecondaryLocoId
+  );
+  const customPartsCostPerUnit = carriages.reduce((sum, cid, idx) => {
+    const spec = CARRIAGE_CATALOG[cid];
+    const cfg = carriageConfigs[idx];
+    if (!spec || !cfg) return sum;
+    const eff = resolveEffectiveCarriageStats(spec, cfg);
+    return sum + Math.max(0, eff.purchasePrice - spec.purchasePrice);
+  }, 0);
+  const buildCost = costInfo.cashCost + customPartsCostPerUnit * effectiveBuyQty;
+  const hasLockedParts =
+    !isLocoUnlockedByResearch(game, locoId) ||
+    Boolean(
+      activeSecondaryLocoId &&
+        (!doubleTractionUnlocked || !isLocoUnlockedByResearch(game, activeSecondaryLocoId))
+    ) ||
     carriages.some((id) => !isCarriageUnlockedByResearch(game, id));
   const needsContractOrder = game.tutorialStep === 9 && Boolean(orderCheck) && !orderCheck?.isCompliant;
 
@@ -321,9 +381,62 @@ export function FleetPanel() {
           ? `Tambahkan 1 gerbong Pembangkit P untuk suplai AC (${tut2PCount}/1)`
           : 'Rangkaian Gen 1 lengkap! Klik Beli & Masuk Depo di bagian bawah.';
 
+  const switchBuilderMode = (nextMode: 'passenger' | 'krl' | 'freight') => {
+    sfx.click();
+    if (nextMode === 'freight' && !freightExpansionUnlocked) {
+      setActivePanel('research');
+      return;
+    }
+    setBuilderMode(nextMode);
+    setCarriageConfigs([]);
+    if (nextMode === 'freight') {
+      if (isElectricEmuLoco(locoId)) setLocoId('CC201');
+      const hasOnlyFreight = carriages.length > 0 && carriages.every((id) => isFreightCarriageSpec(CARRIAGE_CATALOG[id]));
+      if (!hasOnlyFreight) {
+        setCarriages(
+          isCarriageUnlockedByResearch(game, 'GD_FLAT')
+            ? ['GD_FLAT', 'GD_FLAT', 'GD_FLAT', 'GD_FLAT']
+            : []
+        );
+      }
+      if (newName.startsWith('Trainset ') || newName.startsWith('KRL ')) {
+        setNewName(`KA Barang ${String(trains.length + 1).padStart(2, '0')}`);
+      }
+    } else if (nextMode === 'krl') {
+      setSecondaryLocoId(null);
+      if (!isElectricEmuLoco(locoId)) {
+        const firstUnlockedKrl =
+          Object.values(LOCO_CATALOG).find(
+            (l) => l.tractionType === 'electric_emu' && isLocoUnlockedByResearch(game, l.id)
+          )?.id ?? 'KRL_205_TC';
+        const motorId = LOCO_CATALOG[firstUnlockedKrl]?.pairedMotorCarId ?? 'KRL_205_M';
+        setLocoId(firstUnlockedKrl);
+        setCarriages(Array(7).fill(motorId));
+      }
+      if (newName.startsWith('Trainset ') || newName.startsWith('KA Barang ')) {
+        const nextIdx = trains.filter((tr) => isElectricEmuTrain(tr)).length + 1;
+        setNewName(`KRL ${String(nextIdx).padStart(2, '0')}`);
+      }
+    } else {
+      setSecondaryLocoId(null);
+      if (isElectricEmuLoco(locoId)) setLocoId('CC201');
+      const hasOnlyPax =
+        carriages.length > 0 &&
+        carriages.every((id) => !isFreightCarriageSpec(CARRIAGE_CATALOG[id]) && !isElectricEmuCarriage(id));
+      if (!hasOnlyPax) {
+        setCarriages(game.tutorialStep === 2 ? [] : ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']);
+      }
+      if (newName.startsWith('KA Barang ') || newName.startsWith('KRL ')) {
+        setNewName(`Trainset ${String(trains.length + 1).padStart(2, '0')}`);
+      }
+    }
+  };
+
   const handleLoadOrderPreset = () => {
     if (!activeOrderContract?.consistOrder) return;
     sfx.click();
+    setBuilderMode('passenger');
+    setSecondaryLocoId(null);
     const ord = activeOrderContract.consistOrder;
     if (ord.allowedLocoIds?.[0]) setLocoId(ord.allowedLocoIds[0]);
     const list: string[] = [];
@@ -334,6 +447,7 @@ export function FleetPanel() {
     if (ord.requireDiningCar) list.push('M1_DINING');
     if (ord.requirePowerCar) list.push('P_POWER');
     setCarriages(list);
+    setCarriageConfigs([]);
     setNewName(`Trainset ${String(trains.length + 1).padStart(2, '0')}`);
   };
 
@@ -345,14 +459,20 @@ export function FleetPanel() {
     buyTrainset({
       name: newName,
       livery,
+      customLiveryId,
       locoSpecId: locoId,
+      secondaryLocoSpecId: activeSecondaryLocoId,
       carriageSpecIds: carriages,
+      carriageConfigs: carriageConfigs.length > 0 ? carriageConfigs : undefined,
       balaiYasaId: activeById,
       quantity: effectiveBuyQty,
     });
     if (useGameStore.getState().game === game) return;
-    setNewName(`Trainset ${String(trains.length + effectiveBuyQty + 1).padStart(2, '0')}`);
+    setNewName(
+      `${builderMode === 'freight' ? 'KA Barang' : 'Trainset'} ${String(trains.length + effectiveBuyQty + 1).padStart(2, '0')}`
+    );
     setBuyQty(1);
+    setCarriageConfigs([]);
     if (wasStep2) {
       setActivePanel(null);
     } else {
@@ -412,6 +532,7 @@ export function FleetPanel() {
         </div>
 
         <div className="panel-tabs">
+          <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           <button
             type="button"
             className={`tab-btn ${tab === 'list' ? 'active' : ''}`}
@@ -654,7 +775,14 @@ export function FleetPanel() {
                   }
 
                   return filteredTrains.map((t) => {
-                  const m = computeConsistMetrics(t.locoSpecId, t.carriageSpecIds);
+                  const trainIsFreight = isFreightTrainset(t);
+                  const m = computeConsistMetrics(
+                    t.locoSpecId,
+                    t.carriageSpecIds,
+                    trainIsFreight ? 540 : 300,
+                    t.carriageConfigs,
+                    t.secondaryLocoSpecId
+                  );
                   const assignedRoute = t.routeId ? game.routes[t.routeId] : null;
                   const rosteredIds = getTrainAssignedRouteIds(t).filter((rid) => Boolean(game.routes[rid]));
                   const isExpanded = expandedTrainId === t.id || editingTrainId === t.id;
@@ -679,7 +807,7 @@ export function FleetPanel() {
                             : t.status === 'running'
                               ? 'MELAJU'
                               : t.status === 'boarding'
-                                ? 'BOARDING'
+                                ? trainIsFreight ? 'BONGKAR MUAT' : 'BOARDING'
                                 : t.status === 'turnaround'
                                   ? 'LANGSIR'
                                   : t.status === 'waiting_schedule'
@@ -737,10 +865,15 @@ export function FleetPanel() {
                                     ]?.name ?? ''
                                   }`,
                                 }
-                              : {
-                                  kind: 'platform',
-                                  label: `Peron ${curStName}${t.assignedPlatformTrack ? ` · Jalur ${t.assignedPlatformTrack}` : ''}`,
-                                };
+                              : trainIsFreight && t.assignedFreightSidingSlot
+                                ? {
+                                    kind: 'platform',
+                                    label: `Terminal ${curStName} · Siding ${t.assignedFreightSidingSlot}`,
+                                  }
+                                : {
+                                    kind: 'platform',
+                                    label: `Peron ${curStName}${t.assignedPlatformTrack ? ` · Jalur ${t.assignedPlatformTrack}` : ''}`,
+                                  };
 
                   return (
                     <div
@@ -768,8 +901,24 @@ export function FleetPanel() {
                           setExpandedMode('menu');
                         }}
                       >
-                        <strong className="fleet-card-name">
-                          {assignedRoute ? formatTrainServiceLabel(game, t) : t.name}
+                        <strong className="fleet-card-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                          {trainIsFreight && (
+                            <span
+                              className="badge-tag mono"
+                              style={{ background: '#b45309', color: '#fff', fontSize: 8, padding: '1px 4px' }}
+                            >
+                              BARANG · {m.cargoCapacityTons}t
+                            </span>
+                          )}
+                          {t.secondaryLocoSpecId && (
+                            <span
+                              className="badge-tag mono"
+                              style={{ background: '#334155', color: '#fde68a', fontSize: 8, padding: '1px 4px' }}
+                            >
+                              2× LOKO
+                            </span>
+                          )}
+                          <span>{assignedRoute ? formatTrainServiceLabel(game, t) : t.name}</span>
                         </strong>
                         <span className="fleet-card-bar-right">
                           <span className="fleet-card-location" data-kind={location.kind} title={statusLabel}>
@@ -858,8 +1007,20 @@ export function FleetPanel() {
                                   Jam Dinas: <strong className="mono">{(t.activeDutyHours ?? 0).toFixed(1)}j</strong>
                                 </span>
                                 <span>
-                                  Livery: <strong>{t.livery}</strong>
+                                  Livery: <strong>{getLiveryDisplayLabel(t.livery, resolveCustomLivery(game, t.customLiveryId))}</strong>
                                 </span>
+                                <button
+                                  type="button"
+                                  className="game-btn"
+                                  style={{ padding: '2px 6px', fontSize: 9.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                                  title="Ubah livery rangkaian"
+                                  onClick={() => {
+                                    sfx.click();
+                                    setLiveryEditorTrainId(t.id);
+                                  }}
+                                >
+                                  <Palette size={9.5} /> Livery
+                                </button>
                                 {isTrainOnLine && (
                                   <button
                                     type="button"
@@ -1171,6 +1332,9 @@ export function FleetPanel() {
 
                               const isTutAssignTarget =
                                 (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId;
+                              const trainCompatibleRoutes = sortedAssignableRoutes.filter(
+                                (r) => isFreightRoute(r) === trainIsFreight
+                              );
                               return (
                                 <>
                                   <div className={isTutAssignTarget && !evalDraft.hasChanges ? 'tutorial-red-box' : undefined} style={{ padding: isTutAssignTarget && !evalDraft.hasChanges ? 5 : 0 }}>
@@ -1179,8 +1343,10 @@ export function FleetPanel() {
                                     )}
                                     <div className="fleet-assign-toolbar">
                                       <div className="fleet-assign-toolbar-meta">
-                                        <span className="fleet-assign-toolbar-title">Relasi Tersedia</span>
-                                        <span className="fleet-assign-count-pill mono">{sortedAssignableRoutes.length}</span>
+                                        <span className="fleet-assign-toolbar-title">
+                                          {trainIsFreight ? 'Relasi KA Barang Tersedia' : 'Relasi Tersedia'}
+                                        </span>
+                                        <span className="fleet-assign-count-pill mono">{trainCompatibleRoutes.length}</span>
                                         <div className="fleet-assign-sort-group" role="group" aria-label="Urutkan daftar relasi">
                                           <button
                                             type="button"
@@ -1222,9 +1388,11 @@ export function FleetPanel() {
                                     </div>
 
                                     <div className="fleet-assign-table-wrap" role="region" aria-label="Tabel pilihan relasi dinas">
-                                      {sortedAssignableRoutes.length === 0 ? (
+                                      {trainCompatibleRoutes.length === 0 ? (
                                         <div className="fleet-assign-empty">
-                                          Belum ada relasi aktif. Buat relasi baru untuk menugaskan armada ini.
+                                          {trainIsFreight
+                                            ? 'Belum ada relasi KA Barang aktif. Buat relasi KA Barang baru di menu Rute & Jadwal.'
+                                            : 'Belum ada relasi aktif. Buat relasi baru untuk menugaskan armada ini.'}
                                         </div>
                                       ) : (
                                         <table className="fleet-assign-table">
@@ -1262,7 +1430,7 @@ export function FleetPanel() {
                                             </tr>
                                           </thead>
                                           <tbody>
-                                            {sortedAssignableRoutes.map((r) => {
+                                            {trainCompatibleRoutes.map((r) => {
                                               const selected = evalDraft.effectiveRouteId === r.id;
                                               const isCurrent = t.routeId === r.id;
                                               const needsGapeka = requiresInitialGapeka(r);
@@ -1836,7 +2004,10 @@ export function FleetPanel() {
                           prefillCars.push(cid);
                         }
                       }
-                      if (prefillCars.length > 0) setCarriages(prefillCars);
+                      if (prefillCars.length > 0) {
+                        setCarriages(prefillCars);
+                        setCarriageConfigs([]);
+                      }
                       setTab('builder');
                     }}
                   >
@@ -2144,23 +2315,16 @@ export function FleetPanel() {
                 </div>
               )}
 
-              {/* Builder Service Mode Toggle: KA Antarkota (Diesel) vs KRL Commuter (LAA 1500V DC) */}
+              {/* Builder Service Mode Toggle: KA Penumpang | KRL Commuter | KA Barang */}
               {!isStep2Guided && (
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   <button
                     type="button"
-                    className={`game-btn ${builderMode === 'intercity' ? 'primary' : ''}`}
-                    style={{ flex: 1, justifyContent: 'center', fontSize: 11, fontWeight: 800 }}
-                    onClick={() => {
-                      sfx.click();
-                      setBuilderMode('intercity');
-                      if (isElectricEmuLoco(locoId)) {
-                        setLocoId('CC201');
-                        setCarriages(['K3_STD', 'K3_STD', 'K1_GEN1', 'P_POWER']);
-                      }
-                    }}
+                    className={`game-btn ${builderMode === 'passenger' ? 'primary' : ''}`}
+                    style={{ flex: 1, justifyContent: 'center', padding: '6px 8px', fontSize: 10.5, fontWeight: 800 }}
+                    onClick={() => switchBuilderMode('passenger')}
                   >
-                    <TrainFront size={13} /> KA Antarkota
+                    <TrainFront size={13} /> KA Penumpang
                   </button>
                   <button
                     type="button"
@@ -2168,38 +2332,34 @@ export function FleetPanel() {
                     style={{
                       flex: 1,
                       justifyContent: 'center',
-                      fontSize: 11,
+                      padding: '6px 8px',
+                      fontSize: 10.5,
                       fontWeight: 800,
-                      borderColor: builderMode === 'krl' ? '#0284c7' : undefined,
-                      background: builderMode === 'krl' ? '#0284c7' : undefined,
+                      ...(builderMode === 'krl'
+                        ? { background: '#0284c7', borderColor: '#0284c7', color: '#fff' }
+                        : {}),
                     }}
-                    onClick={() => {
-                      sfx.click();
-                      setBuilderMode('krl');
-                      if (!isElectricEmuLoco(locoId)) {
-                        const firstUnlockedKrl =
-                          (['KRL_CLI_TC', 'KRL_I9000_TC', 'KRL_205_TC'] as const).find((id) =>
-                            isLocoUnlockedByResearch(game, id)
-                          ) ?? 'KRL_205_TC';
-                        const motorId = LOCO_CATALOG[firstUnlockedKrl]?.pairedMotorCarId ?? 'KRL_205_M';
-                        setLocoId(firstUnlockedKrl);
-                        setCarriages(Array(7).fill(motorId));
-                        if (newName.startsWith('Trainset')) {
-                          const nextIdx = trains.filter((tr) => isElectricEmuTrain(tr)).length + 1;
-                          setNewName(`KRL ${String(nextIdx).padStart(2, '0')}`);
-                        }
-                      }
-                    }}
+                    onClick={() => switchBuilderMode('krl')}
                   >
-                    <Zap size={13} /> KRL Commuter
-                    {!isExpansionUnlocked(game, 'commuter_electrification') && (
-                      <span
-                        className="badge-tag mono"
-                        style={{ background: '#ede9fe', color: '#6d28d9', fontSize: 8.5, padding: '1px 5px', marginLeft: 3 }}
-                      >
-                        R&amp;D
-                      </span>
-                    )}
+                    <Zap size={13} /> KRL {!isExpansionUnlocked(game, 'commuter_electrification') && '(R&D)'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`game-btn ${builderMode === 'freight' ? 'primary' : ''}`}
+                    style={{
+                      flex: 1,
+                      justifyContent: 'center',
+                      padding: '6px 8px',
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      ...(builderMode === 'freight'
+                        ? { background: '#b45309', borderColor: '#b45309', color: '#fff' }
+                        : {}),
+                    }}
+                    onClick={() => switchBuilderMode('freight')}
+                  >
+                    {freightExpansionUnlocked ? <Package size={13} /> : <Lock size={12} />}
+                    KA Barang {!freightExpansionUnlocked && '(R&D)'}
                   </button>
                 </div>
               )}
@@ -2207,13 +2367,21 @@ export function FleetPanel() {
               <div className="game-card highlight">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
-                    <span>{metrics.isElectricEmu ? `STAMFORMASI SF${1 + carriages.length}` : 'RANGKAIAN'}</span>
+                    <span>
+                      {metrics.isElectricEmu
+                        ? `STAMFORMASI SF${1 + carriages.length}`
+                        : builderMode === 'freight'
+                          ? 'RANGKAIAN KA BARANG'
+                          : 'RANGKAIAN'}
+                    </span>
                     {metrics.isElectricEmu && <InfoGuideButton topic="krl" />}
                   </div>
                   <div className="mono" style={{ fontSize: 10.5, fontWeight: 700 }}>
                     {metrics.isElectricEmu
                       ? `${metrics.totalCommuterCapacity ?? metrics.totalSeats} Pax (${metrics.totalSeats} ddk + ${metrics.standingCapacity ?? 0} bdr) · ${metrics.totalLengthM}m`
-                      : `${metrics.totalSeats} Kursi · ${metrics.totalLengthM}m`}
+                      : builderMode === 'freight' || metrics.serviceType === 'freight'
+                        ? `${metrics.cargoCapacityTons}t${metrics.cargoVolumeTeu > 0 ? ` · ${metrics.cargoVolumeTeu} TEU` : ''} · ${metrics.totalLengthM}m · ${metrics.maxSpeedKmh} km/j`
+                        : `${metrics.totalSeats} Kursi · ${metrics.totalLengthM}m`}
                   </div>
                 </div>
 
@@ -2249,7 +2417,7 @@ export function FleetPanel() {
                     return (
                       <RealTrainUnitSvg
                         key={`${cid}_${idx}`}
-                        kind={isKrlRearCab ? 'loco' : 'coach'}
+                        kind={isKrlRearCab ? 'loco' : isFreightCarriageSpec(c) ? 'wagon' : 'coach'}
                         specId={isKrlRearCab ? locoId : cid}
                         livery={livery}
                         view={isKrlRearCab ? 'side-left' : 'consist'}
@@ -2257,10 +2425,21 @@ export function FleetPanel() {
                         onClick={() => {
                           sfx.click();
                           setCarriages((prev) => prev.filter((_, i) => i !== idx));
+                          setCarriageConfigs((prev) => prev.filter((_, i) => i !== idx));
                         }}
                       />
                     );
                   })}
+                  {activeSecondaryLocoId && (
+                    <RealTrainUnitSvg
+                      kind="loco"
+                      specId={activeSecondaryLocoId}
+                      livery={livery}
+                      view="side-left"
+                      accentColor={game.company.accentColor}
+                      title={`Traksi Ganda · ${LOCO_CATALOG[activeSecondaryLocoId]?.name ?? activeSecondaryLocoId}`}
+                    />
+                  )}
                   <RealTrainUnitSvg
                     kind="loco"
                     specId={locoId}
@@ -2271,59 +2450,113 @@ export function FleetPanel() {
                   />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                  <div>
-                    <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
-                      {metrics.isElectricEmu
-                        ? `Kapasitas (${metrics.totalCommuterCapacity ?? metrics.totalSeats} pax)`
-                        : `Beban (${metrics.totalWeightTons} dari ${metrics.maxWeightTons}t)`}
+                {builderMode === 'freight' || metrics.serviceType === 'freight' ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                        Beban Penuh ({metrics.grossLoadedWeightTons} dari {metrics.maxWeightTons}t)
+                      </div>
+                      <div className="meter-track">
+                        <div
+                          className="meter-fill"
+                          style={{
+                            width: `${Math.min(100, (metrics.grossLoadedWeightTons / Math.max(1, metrics.maxWeightTons)) * 100)}%`,
+                            background:
+                              metrics.grossLoadedWeightTons > metrics.maxWeightTons ? 'var(--vermilion)' : 'var(--emerald)',
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="meter-track">
-                      <div
-                        className="meter-fill"
-                        style={{
-                          width: `${Math.min(100, (metrics.totalWeightTons / metrics.maxWeightTons) * 100)}%`,
-                          background:
-                            metrics.totalWeightTons > metrics.maxWeightTons ? 'var(--vermilion)' : 'var(--emerald)',
-                        }}
-                      />
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                        Siding ({metrics.totalLengthM} dari {maxBuilderLengthM}m)
+                      </div>
+                      <div className="meter-track">
+                        <div
+                          className="meter-fill"
+                          style={{
+                            width: `${Math.min(100, (metrics.totalLengthM / maxBuilderLengthM) * 100)}%`,
+                            background: metrics.totalLengthM > maxBuilderLengthM ? 'var(--vermilion)' : '#b45309',
+                          }}
+                        />
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
-                      Peron ({metrics.totalLengthM} dari 300m)
-                    </div>
-                    <div className="meter-track">
-                      <div
-                        className="meter-fill"
-                        style={{
-                          width: `${Math.min(100, (metrics.totalLengthM / 300) * 100)}%`,
-                          background: metrics.totalLengthM > 300 ? 'var(--vermilion)' : 'var(--cobalt)',
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
-                      {metrics.isElectricEmu
-                        ? `LAA 1500V (${metrics.electricityKwhPerKm ?? 0} kWh)`
-                        : `Listrik (${metrics.netPowerKw >= 0 ? `+${metrics.netPowerKw}` : metrics.netPowerKw} kW)`}
-                    </div>
-                    <div className="meter-track">
-                      <div
-                        className="meter-fill"
-                        style={{
-                          width: metrics.isElectricEmu ? '100%' : metrics.netPowerKw >= 0 ? '100%' : '25%',
-                          background: metrics.isElectricEmu
-                            ? '#0284c7'
-                            : metrics.netPowerKw < 0
-                              ? 'var(--vermilion)'
-                              : 'var(--amber)',
-                        }}
-                      />
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                        Komoditas ({metrics.supportedCommodities.length})
+                      </div>
+                      <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 2 }}>
+                        {metrics.supportedCommodities.slice(0, 4).map((cid) => (
+                          <span
+                            key={cid}
+                            title={FREIGHT_COMMODITY_CATALOG[cid]?.name}
+                            style={{ display: 'inline-flex', alignItems: 'center' }}
+                          >
+                            <FreightCommodityIcon commodityId={cid} size={13} />
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                        {metrics.isElectricEmu
+                          ? `Kapasitas (${metrics.totalCommuterCapacity ?? metrics.totalSeats} pax)`
+                          : `Beban (${metrics.totalWeightTons} dari ${metrics.maxWeightTons}t)`}
+                      </div>
+                      <div className="meter-track">
+                        <div
+                          className="meter-fill"
+                          style={{
+                            width: metrics.isElectricEmu
+                              ? '100%'
+                              : `${Math.min(100, (metrics.totalWeightTons / Math.max(1, metrics.maxWeightTons)) * 100)}%`,
+                            background:
+                              !metrics.isElectricEmu && metrics.totalWeightTons > metrics.maxWeightTons
+                                ? 'var(--vermilion)'
+                                : 'var(--emerald)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                        Peron ({metrics.totalLengthM} dari 300m)
+                      </div>
+                      <div className="meter-track">
+                        <div
+                          className="meter-fill"
+                          style={{
+                            width: `${Math.min(100, (metrics.totalLengthM / 300) * 100)}%`,
+                            background: metrics.totalLengthM > 300 ? 'var(--vermilion)' : 'var(--cobalt)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                        {metrics.isElectricEmu
+                          ? `LAA 1500V (${metrics.electricityKwhPerKm ?? 0} kWh)`
+                          : `Listrik (${metrics.netPowerKw >= 0 ? `+${metrics.netPowerKw}` : metrics.netPowerKw} kW)`}
+                      </div>
+                      <div className="meter-track">
+                        <div
+                          className="meter-fill"
+                          style={{
+                            width: metrics.isElectricEmu ? '100%' : metrics.netPowerKw >= 0 ? '100%' : '25%',
+                            background: metrics.isElectricEmu
+                              ? '#0284c7'
+                              : metrics.netPowerKw < 0
+                                ? 'var(--vermilion)'
+                                : 'var(--amber)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {metrics.warnings.length > 0 && (
                   <div style={{ fontSize: 11, color: 'var(--vermilion)', fontWeight: 800 }}>
@@ -2336,26 +2569,80 @@ export function FleetPanel() {
 
               <div className="game-card">
                 <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                  NAMA RANGKAIAN & LIVERY
+                  NAMA RANGKAIAN &amp; LIVERY
                 </label>
                 <input
                   className="game-input"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Contoh: Trainset 01 / KA Argo Nusantara"
+                  placeholder={builderMode === 'freight' ? 'Contoh: KA Barang 01' : 'Contoh: Trainset 01'}
                 />
-                <SearchableSelect
-                  value={livery}
-                  searchPlaceholder="Cari gaya livery..."
-                  options={LIVERY_OPTIONS.map((l) => ({
-                    value: l.id,
-                    label: l.label,
-                  }))}
-                  onChange={(val) => setLivery(val as LiveryStyle)}
-                />
+                {builderMode === 'passenger' && (
+                  <>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <div style={{ flex: 1 }}>
+                    <SearchableSelect
+                      value={customLiveryId ? `custom:${customLiveryId}` : livery}
+                      searchPlaceholder="Cari gaya livery..."
+                      options={[
+                        ...LIVERY_OPTIONS.map((l) => ({
+                          value: l.id,
+                          label: l.label,
+                        })),
+                        ...(game.customLiveries ?? []).map((cl) => ({
+                          value: `custom:${cl.id}`,
+                          label: `${cl.name} (Kustom)`,
+                        })),
+                      ]}
+                      onChange={(val) => {
+                        if (val.startsWith('custom:')) {
+                          const cid = val.slice(7);
+                          const found = (game.customLiveries ?? []).find((c) => c.id === cid);
+                          setCustomLiveryId(cid);
+                          setLivery(found?.finish === 'stainless' ? 'stainless' : 'modern');
+                        } else {
+                          setCustomLiveryId(null);
+                          setLivery(val as LiveryStyle);
+                        }
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="game-btn primary"
+                    style={{ padding: '6px 10px', fontSize: 10.5, flexShrink: 0 }}
+                    onClick={() => {
+                      sfx.click();
+                      setShowBuilderLiveryEditor(true);
+                    }}
+                  >
+                    <Palette size={12} /> Editor Livery
+                  </button>
+                </div>
+                <div
+                  style={{
+                    padding: '6px 8px',
+                    borderRadius: 8,
+                    background: 'linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%)',
+                    border: '1px solid var(--rule-soft)',
+                  }}
+                >
+                  <LiveryCoachPreviewSvg
+                    livery={livery}
+                    customLivery={resolveCustomLivery(game, customLiveryId)}
+                    specId={carriages[0] ?? 'K3_STD'}
+                    bogieId={carriageConfigs[0]?.bogieId ?? 'bogie_k5'}
+                    trainmark={carriageConfigs[0]?.trainmark ?? 'K3 0 26 01 JAKK'}
+                    height={66}
+                  />
+                </div>
+                  </>
+                )}
 
                 <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', marginTop: 4 }}>
-                  {builderMode === 'krl' ? 'PILIH SERI KRL COMMUTER (GEN 1 → GEN 3)' : 'PILIH LOKOMOTIF'}
+                  {builderMode === 'krl'
+                    ? 'PILIH SERI KRL COMMUTER (GEN 1 → GEN 3)'
+                    : `PILIH LOKOMOTIF ${builderMode === 'freight' ? '(UTAMA)' : ''}`}
                 </label>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {Object.values(LOCO_CATALOG)
@@ -2399,6 +2686,14 @@ export function FleetPanel() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                             <strong style={{ fontSize: 12 }}>{l.code}</strong>
+                            {l.freightSpecialized && (
+                              <span
+                                className="badge-tag mono"
+                                style={{ background: '#b45309', color: '#fff', fontSize: 8, padding: '1px 4px' }}
+                              >
+                                KARGO BERAT
+                              </span>
+                            )}
                             {!unlocked && (
                               <span
                                 className="badge-tag mono"
@@ -2429,8 +2724,8 @@ export function FleetPanel() {
                         <div style={{ fontSize: 10, opacity: 0.85, marginTop: 1 }}>
                           {unlocked
                             ? l.tractionType === 'electric_emu'
-                              ? `Maks ${l.maxSpeedKmh} kmj · SF4–SF12 · ${(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax · LAA 1500V${l.regenBrakingPct ? ` · Regen -${l.regenBrakingPct}%` : ''}`
-                              : `Maks ${l.maxSpeedKmh} kmj · Tarik ${l.maxCarriages} kereta · ${l.fuelPerKmL} L · Tangki ${l.fuelTankCapacityL.toLocaleString('id-ID')} L`
+                              ? `Maks ${l.maxSpeedKmh} km/j · SF4–SF12 · ${(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax · LAA 1500V${l.regenBrakingPct ? ` · Regen -${l.regenBrakingPct}%` : ''}`
+                              : `Maks ${l.maxSpeedKmh} km/j · Tarik ${l.maxWeightTons}t (${l.maxCarriages} ${l.freightSpecialized ? 'gb' : 'kr'}) · ${l.fuelPerKmL} L/km`
                             : `Terkunci · Riset "${reqNode?.title ?? 'R&D'}" untuk membuka sarana ini.`}
                         </div>
                       </div>
@@ -2438,12 +2733,87 @@ export function FleetPanel() {
                     );
                   })}
                 </div>
+
+                {/* Traksi Ganda (Double Traction) Section for Freight Mode */}
+                {builderMode === 'freight' && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      padding: '7px 9px',
+                      borderRadius: 8,
+                      background: activeSecondaryLocoId ? 'rgba(217,119,6,0.1)' : 'var(--paper)',
+                      border: `1px solid ${activeSecondaryLocoId ? '#d97706' : 'var(--rule-soft)'}`,
+                      display: 'grid',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: '#b45309' }}>
+                        <DoubleTractionIcon size={15} /> Traksi Ganda (2 Lokomotif)
+                      </span>
+                      {!doubleTractionUnlocked ? (
+                        <button
+                          type="button"
+                          className="game-btn"
+                          style={{ padding: '3px 7px', fontSize: 9.5 }}
+                          onClick={() => {
+                            sfx.click();
+                            setActivePanel('research');
+                          }}
+                        >
+                          <Lock size={10} /> Riset di R&amp;D
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`game-btn ${activeSecondaryLocoId ? 'primary' : ''}`}
+                          style={{ padding: '3px 8px', fontSize: 9.5 }}
+                          onClick={() => {
+                            sfx.click();
+                            setSecondaryLocoId((prev) => (prev ? null : locoId));
+                          }}
+                        >
+                          {activeSecondaryLocoId ? 'Nonaktifkan' : '+ Tambah Loko ke-2'}
+                        </button>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                      {doubleTractionUnlocked
+                        ? 'Menambah +90% daya tarik tonase & tangki solar ganda untuk rangkaian kargo panjang.'
+                        : 'Terkunci · Selesaikan riset "Gerbong Khusus & Traksi Ganda" di menu R&D.'}
+                    </div>
+                    {doubleTractionUnlocked && activeSecondaryLocoId && (
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                        {Object.values(LOCO_CATALOG)
+                          .filter((l) => isLocoUnlockedByResearch(game, l.id))
+                          .map((l) => (
+                            <button
+                              key={`sec_${l.id}`}
+                              type="button"
+                              className={`game-btn ${activeSecondaryLocoId === l.id ? 'primary' : ''}`}
+                              style={{ padding: '3px 7px', fontSize: 9.5 }}
+                              onClick={() => {
+                                sfx.click();
+                                setSecondaryLocoId(l.id);
+                              }}
+                            >
+                              {l.code} (+{Math.round(l.maxWeightTons * 0.9)}t)
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="game-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                    {builderMode === 'krl' ? 'KERETA MOTOR KRL (PANTOGRAF)' : 'KATALOG GERBONG (GEN 1 → GEN 3)'}
+                    {builderMode === 'krl'
+                      ? 'KERETA MOTOR KRL (PANTOGRAF)'
+                      : builderMode === 'freight'
+                        ? 'KATALOG GERBONG BARANG (GD · GB · KKW · KKBW)'
+                        : 'KATALOG GERBONG (GEN 1 → GEN 3)'}
                   </span>
                   <div style={{ display: 'flex', gap: 5 }}>
                     <button
@@ -2458,122 +2828,209 @@ export function FleetPanel() {
                       type="button"
                       className="game-btn"
                       style={{ padding: '4px 8px', fontSize: 10 }}
-                      onClick={() => setCarriages([])}
+                      onClick={() => {
+                        setCarriages([]);
+                        setCarriageConfigs([]);
+                      }}
                     >
                       <Trash2 size={11} /> Kosongkan
                     </button>
                   </div>
                 </div>
+                {builderMode === 'passenger' && (game.coachBlueprints ?? []).length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+                    <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--muted)' }}>BLUEPRINT:</span>
+                    {(game.coachBlueprints ?? []).map((bp) => {
+                      const baseSpec = CARRIAGE_CATALOG[bp.baseSpecId];
+                      if (!baseSpec) return null;
+                      return (
+                        <div
+                          key={bp.id}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            padding: '3px 7px',
+                            borderRadius: 7,
+                            border: '1px solid var(--cobalt)',
+                            background: 'var(--cobalt-soft)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            style={{
+                              all: 'unset',
+                              cursor: 'pointer',
+                              fontSize: 10,
+                              fontWeight: 800,
+                              color: 'var(--cobalt)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                            onClick={() => {
+                              sfx.click();
+                              const nextIdx = carriages.length;
+                              setCarriages((prev) => [...prev, bp.baseSpecId]);
+                              setCarriageConfigs((prev) => {
+                                const arr = [...prev];
+                                arr[nextIdx] = {
+                                  bogieId: bp.bogieId,
+                                  seatLayoutId: bp.seatLayoutId,
+                                  facilityIds: [...bp.facilityIds],
+                                  livery: bp.livery,
+                                  customLiveryId: bp.customLiveryId ?? null,
+                                };
+                                return arr;
+                              });
+                            }}
+                          >
+                            <Plus size={10} /> {bp.name}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Hapus blueprint ${bp.name}`}
+                            style={{ all: 'unset', cursor: 'pointer', color: 'var(--vermilion)', display: 'inline-flex' }}
+                            onClick={() => deleteCoachBlueprint(bp.id)}
+                          >
+                            <X size={10} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
                   {Object.values(CARRIAGE_CATALOG)
                     .filter((c) => {
                       if (builderMode === 'krl') {
                         return c.role === 'commuter' && (!loco.emuSeriesId || c.emuSeriesId === loco.emuSeriesId);
                       }
-                      return c.role !== 'commuter';
+                      if (builderMode === 'freight') {
+                        return isFreightCarriageSpec(c);
+                      }
+                      return c.role !== 'commuter' && !isFreightCarriageSpec(c);
                     })
                     .map((c) => {
                     const countInConsist = carriages.filter((id) => id === c.id).length;
                     const invQty = inv.carriages[c.id] ?? 0;
                     const unlocked = isCarriageUnlockedByResearch(game, c.id);
                     const reqNode = unlocked ? null : getResearchNodeRequirementForSpec('carriage', c.id);
+                    const isFreightWagon = isFreightCarriageSpec(c);
                     const isRedBoxCoach =
                       unlocked &&
                       ((tut2NextTarget === 'k3' && c.id === 'K3_STD') ||
                         (tut2NextTarget === 'p' &&
                           (c.id === 'P_POWER' || c.id === 'MP_DINING_POWER')));
                     return (
-                      <button
+                      <div
                         key={c.id}
-                        type="button"
                         className={`catalog-coach-card ${countInConsist > 0 ? 'has-units' : ''} ${
                           isRedBoxCoach ? 'tutorial-red-box' : ''
                         }`}
                         style={!unlocked ? { opacity: 0.66, borderStyle: 'dashed' } : undefined}
-                        onClick={() => {
-                          sfx.click();
-                          if (!unlocked) {
-                            setActivePanel('research');
-                            return;
-                          }
-                          setCarriages((prev) => [...prev, c.id]);
-                        }}
                       >
-                        <div className="catalog-coach-thumb">
-                          <RealTrainUnitSvg
-                            kind="coach"
-                            specId={c.id}
-                            livery={livery}
-                            compact
-                            hideBadge
-                            title={c.name}
-                          />
-                          {!unlocked ? (
-                            <span
-                              className="catalog-count-pill mono"
-                              style={{ background: '#6d28d9', display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                            >
-                              <Lock size={9} /> R&amp;D
+                        <button
+                          type="button"
+                          style={{
+                            all: 'unset',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 4,
+                            width: '100%',
+                          }}
+                          onClick={() => {
+                            sfx.click();
+                            if (!unlocked) {
+                              setActivePanel('research');
+                              return;
+                            }
+                            setCarriages((prev) => [...prev, c.id]);
+                            setCarriageConfigs((prev) => [...prev, null]);
+                          }}
+                        >
+                          <div className="catalog-coach-thumb">
+                            <RealTrainUnitSvg
+                              kind={isFreightWagon ? 'wagon' : 'coach'}
+                              specId={c.id}
+                              livery={livery}
+                              customLivery={resolveCustomLivery(game, customLiveryId)}
+                              compact
+                              hideBadge
+                              title={c.name}
+                            />
+                            {!unlocked ? (
+                              <span
+                                className="catalog-count-pill mono"
+                                style={{ background: '#6d28d9', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                              >
+                                <Lock size={9} /> R&amp;D
+                              </span>
+                            ) : (
+                              countInConsist > 0 && (
+                                <span className="catalog-count-pill mono">×{countInConsist}</span>
+                              )
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: 11.5 }}>
+                            <span>
+                              {unlocked ? <Plus size={11} style={{ verticalAlign: 'middle' }} /> : <Lock size={10} style={{ verticalAlign: 'middle' }} />} {c.code}
                             </span>
-                          ) : (
-                            countInConsist > 0 && (
-                              <span className="catalog-count-pill mono">×{countInConsist}</span>
-                            )
-                          )}
-                        </div>
-                        <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: 11.5 }}>
-                          <span>
-                            {unlocked ? <Plus size={11} style={{ verticalAlign: 'middle' }} /> : <Lock size={10} style={{ verticalAlign: 'middle' }} />} {c.code}
-                          </span>
-                          {!unlocked ? (
-                            <span className="mono" style={{ fontSize: 10, color: '#7c3aed', fontWeight: 800 }}>
-                              Riset R&amp;D
-                            </span>
-                          ) : invQty > 0 ? (
-                            <PriceTag label={`Gudang ×${invQty}`} tone="free" size="xs" />
-                          ) : (
-                            <PriceTag amount={c.purchasePrice} tone="price" size="xs" />
-                          )}
-                        </div>
-                        <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink)', textAlign: 'left', lineHeight: 1.2 }}>
-                          {c.name.replace('Kereta ', '')}
-                        </div>
-                        <div style={{ fontSize: 9.5, fontWeight: 600, color: 'var(--muted)', textAlign: 'left' }}>
-                          {!unlocked
-                            ? `Buka via: ${reqNode?.title ?? 'R&D'}`
-                            : c.role === 'commuter'
-                              ? `${c.seats + (c.standingCapacity ?? 0)} pax (${c.seats} ddk + ${c.standingCapacity ?? 0} bdr) · Nyaman ${c.comfort}`
-                              : c.seats > 0
-                                ? `${c.seats} kursi · Nyaman ${c.comfort}`
-                                : c.role === 'dining_power'
-                                  ? `+${c.powerKw} kW AC · Restorasi F&B`
-                                  : c.role === 'power'
-                                    ? `+${c.powerKw} kW AC · ${c.weightTons}t`
-                                    : 'Restorasi F&B +Nyaman'}
-                        </div>
-                        {c.materialLabel && (
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              gap: 4,
-                              width: '100%',
-                              marginTop: 2,
-                            }}
-                          >
-                            <span
-                              style={{
-                                fontSize: 8.5,
-                                fontWeight: 800,
-                                padding: '1.5px 6px',
-                                borderRadius: 999,
-                                background: 'var(--surface-alt)',
-                                color: 'var(--cobalt)',
-                                border: '1px solid var(--rule-soft)',
-                              }}
-                            >
-                              {c.materialLabel}
-                            </span>
+                            {!unlocked ? (
+                              <span className="mono" style={{ fontSize: 10, color: '#7c3aed', fontWeight: 800 }}>
+                                Riset R&amp;D
+                              </span>
+                            ) : invQty > 0 ? (
+                              <PriceTag label={`Gudang ×${invQty}`} tone="free" size="xs" />
+                            ) : (
+                              <PriceTag amount={c.purchasePrice} tone="price" size="xs" />
+                            )}
+                          </div>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink)', textAlign: 'left', lineHeight: 1.2 }}>
+                            {c.name.replace('Kereta ', '')}
+                          </div>
+                          <div style={{ fontSize: 9.5, fontWeight: 600, color: 'var(--muted)', textAlign: 'left' }}>
+                            {!unlocked
+                              ? `Buka via: ${reqNode?.title ?? 'R&D'}`
+                              : isFreightWagon
+                                ? `${c.cargoCapacityTons ?? 0} ton${c.cargoVolumeTeu ? ` • ${c.cargoVolumeTeu} TEU` : ''} • Vmax ${c.maxSpeedKmh ?? 80} km/j`
+                                : c.seats > 0
+                                  ? `${c.seats} kursi • Nyaman ${c.comfort}`
+                                  : c.role === 'dining_power'
+                                    ? `+${c.powerKw} kW AC • Restorasi F&B`
+                                    : c.role === 'power'
+                                      ? `+${c.powerKw} kW AC • ${c.weightTons}t`
+                                      : 'Restorasi F&B +Nyaman'}
+                          </div>
+                        </button>
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 4,
+                            width: '100%',
+                            marginTop: 2,
+                          }}
+                        >
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {c.materialLabel && (
+                              <span
+                                style={{
+                                  fontSize: 8.5,
+                                  fontWeight: 800,
+                                  padding: '1.5px 6px',
+                                  borderRadius: 999,
+                                  background: 'var(--surface-alt)',
+                                  color: 'var(--cobalt)',
+                                  border: '1px solid var(--rule-soft)',
+                                }}
+                              >
+                                {c.materialLabel}
+                              </span>
+                            )}
                             {c.generation && (
                               <span
                                 className="mono"
@@ -2586,12 +3043,26 @@ export function FleetPanel() {
                                   color: 'var(--cobalt)',
                                 }}
                               >
-                                GEN {c.generation}
+                                Gen {c.generation}
                               </span>
                             )}
                           </div>
-                        )}
-                      </button>
+                          {unlocked && (
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '2px 7px', fontSize: 9, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                              title={`Kustomisasi Bogie, Kursi & Fasilitas ${c.code}`}
+                              onClick={() => {
+                                sfx.click();
+                                setConfigModalSpecId(c.id);
+                              }}
+                            >
+                              <Sliders size={9} /> Kustom
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
@@ -2716,6 +3187,57 @@ export function FleetPanel() {
         </div>
       </div>
       </div>
+      {showBuilderLiveryEditor && (
+        <LiveryEditorModal
+          game={game}
+          initialLivery={livery}
+          initialCustomLiveryId={customLiveryId}
+          previewSpecId={carriages[0] ?? 'K3_STD'}
+          previewTrainmark={carriageConfigs[0]?.trainmark ?? 'K3 0 26 01 JAKK'}
+          onApply={(nextLivery, nextCustomId) => {
+            setLivery(nextLivery);
+            setCustomLiveryId(nextCustomId);
+          }}
+          onClose={() => setShowBuilderLiveryEditor(false)}
+        />
+      )}
+      {liveryEditorTrainId && game.trainsets[liveryEditorTrainId] && (
+        <LiveryEditorModal
+          game={game}
+          initialLivery={game.trainsets[liveryEditorTrainId].livery}
+          initialCustomLiveryId={game.trainsets[liveryEditorTrainId].customLiveryId ?? null}
+          previewSpecId={game.trainsets[liveryEditorTrainId].carriageSpecIds[0] ?? 'K3_STD'}
+          previewTrainmark={
+            game.trainsets[liveryEditorTrainId].carriageConfigs?.[0]?.trainmark ??
+            `${game.trainsets[liveryEditorTrainId].code} JAKK`
+          }
+          onApply={(nextLivery, nextCustomId) => {
+            applyTrainsetLivery(liveryEditorTrainId, nextLivery, nextCustomId);
+          }}
+          onClose={() => setLiveryEditorTrainId(null)}
+        />
+      )}
+      {configModalSpecId && (
+        <CoachConfiguratorModal
+          game={game}
+          specId={configModalSpecId}
+          livery={livery}
+          customLiveryId={customLiveryId}
+          defaultDepotStationId={
+            getUnlockedBalaiYasaList(game).find((b) => b.id === selectedBalaiYasaId)?.stationId
+          }
+          onConfirm={(cfg) => {
+            const nextIdx = carriages.length;
+            setCarriages((prev) => [...prev, configModalSpecId]);
+            setCarriageConfigs((prev) => {
+              const arr = [...prev];
+              arr[nextIdx] = cfg;
+              return arr;
+            });
+          }}
+          onClose={() => setConfigModalSpecId(null)}
+        />
+      )}
     </div>
   );
 }

@@ -313,6 +313,7 @@ export function ResearchPanel() {
         </header>
 
         <nav className="panel-tabs rd-tabs" aria-label="Navigasi R&D">
+          <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           {([
             ['rolling_stock', 'Sarana', STOCK_NODES],
             ['infrastructure', 'Prasarana', INFRA_NODES],

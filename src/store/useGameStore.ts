@@ -1,3 +1,4 @@
+import { command, type Command } from '../sim/commuter';
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
 import { dispatchImportantGameNotifications } from '../utils/androidNotifications';
@@ -125,7 +126,15 @@ import {
   repayLoanEarlyAction,
   signGovCoopContractAction,
   stationSupportsDepotStabling,
+  applyTrainsetLiveryAction,
+  deleteCoachBlueprintAction,
+  deleteCustomLiveryAction,
+  saveCoachBlueprintAction,
+  saveCustomLiveryAction,
   takeLoanAction,
+  acceptFreightContractAction,
+  buildOrUpgradeFreightTerminalAction,
+  updateRouteFreightTariffAction,
 } from '../sim/engine';
 import {
   JABODETABEK_RING_LOCKED_STATION_IDS,
@@ -160,9 +169,13 @@ import {
   type SaveSlotMeta,
 } from '../sim/storage';
 import type {
+  CarriageCustomConfig,
+  CoachBlueprint,
   CompanyProfile,
+  CustomLivery,
   FinancialPolicySettings,
   FloatingMapEvent,
+  FreightCommodityId,
   GameState,
   GovContractSchemeId,
   LiveryStyle,
@@ -173,8 +186,8 @@ import type {
   OfflineCatchupReport,
   RouteFares,
   RouteSchedule,
-  RouteServiceType,
   SaveSlotId,
+  ServiceType,
   TrackHazardKind,
   TrainDispatchMode,
 } from '../sim/types';
@@ -189,6 +202,7 @@ export type ActivePanel =
   | 'missions'
   | 'news'
   | 'reputation'
+  | 'commuter'
   | 'research'
   | 'saves'
   | 'guidebook'
@@ -327,6 +341,7 @@ interface GameStore {
   downloadSlotFromCloud: (slotId: SaveSlotId) => Promise<void>;
   clearCloudError: () => void;
   fulfillResearchComponent: (nodeId: string, componentId: string) => void;
+  commuterAction: (action: Command) => boolean;
   unlockResearchNode: (nodeId: string) => void;
   fundResearchGrant: () => void;
   tickRealSeconds: (dtRealSec: number) => void;
@@ -402,9 +417,12 @@ interface GameStore {
   electrifyCorridor: (segmentIds: string[]) => void;
   buyTrainset: (payload: {
     name: string;
-    livery: LiveryStyle;
+    livery?: LiveryStyle;
+    customLiveryId?: string | null;
     locoSpecId: string;
+    secondaryLocoSpecId?: string | null;
     carriageSpecIds: string[];
+    carriageConfigs?: Array<CarriageCustomConfig | null>;
     balaiYasaId?: string;
     quantity?: number;
   }) => void;
@@ -415,9 +433,15 @@ interface GameStore {
     toId: string;
     viaId?: string;
     fares: RouteFares;
-    serviceType?: RouteServiceType;
     idleTrainId?: string;
+    serviceType?: ServiceType;
+    commodityId?: FreightCommodityId;
+    freightTariffPerTonKm?: number;
+    freightContractId?: string | null;
   }) => string | null;
+  updateRouteFreightTariff: (routeId: string, ratePerTonKm: number) => void;
+  buildOrUpgradeFreightTerminal: (stationId: string) => void;
+  acceptFreightContract: (contractId: string) => void;
   updateRouteFares: (routeId: string, fares: RouteFares) => void;
   applyMarketFaresToRoute: (routeId: string) => void;
   updateRouteLocalFare: (routeId: string, segmentId: string, localFare: RouteFares) => void;
@@ -454,10 +478,21 @@ interface GameStore {
     payload: {
       name?: string;
       livery?: LiveryStyle;
+      customLiveryId?: string | null;
       locoSpecId?: string;
       carriageSpecIds?: string[];
+      carriageConfigs?: Array<CarriageCustomConfig | null>;
     }
   ) => void;
+  saveCustomLivery: (livery: CustomLivery) => void;
+  deleteCustomLivery: (liveryId: string) => void;
+  applyTrainsetLivery: (
+    trainsetId: string,
+    livery: LiveryStyle,
+    customLiveryId?: string | null
+  ) => void;
+  saveCoachBlueprint: (blueprint: CoachBlueprint) => void;
+  deleteCoachBlueprint: (blueprintId: string) => void;
   renameRoute: (routeId: string, newName: string) => void;
   deleteRoute: (routeId: string) => void;
   detachCarriageFromTrainset: (trainsetId: string, carriageIndex: number) => void;
@@ -2309,6 +2344,61 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     }
   },
+  saveCustomLivery: (livery) => {
+    const { game } = get();
+    if (!game) return;
+    const next = saveCustomLiveryAction(game, livery);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: `Livery "${livery.name}" disimpan`, tone: 'success' });
+    }
+  },
+  deleteCustomLivery: (liveryId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = deleteCustomLiveryAction(game, liveryId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: 'Livery kustom dihapus', tone: 'info' });
+    }
+  },
+  applyTrainsetLivery: (trainsetId, livery, customLiveryId = null) => {
+    const { game } = get();
+    if (!game) return;
+    const next = applyTrainsetLiveryAction(game, trainsetId, livery, customLiveryId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: 'Livery rangkaian diterapkan', tone: 'success' });
+    }
+  },
+  saveCoachBlueprint: (blueprint) => {
+    const { game } = get();
+    if (!game) return;
+    const next = saveCoachBlueprintAction(game, blueprint);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: `Blueprint "${blueprint.name}" disimpan`, tone: 'success' });
+    }
+  },
+  deleteCoachBlueprint: (blueprintId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = deleteCoachBlueprintAction(game, blueprintId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({ title: 'Blueprint dihapus', tone: 'info' });
+    }
+  },
   renameRoute: (routeId, newName) => {
     const { game } = get();
     if (!game) return;
@@ -3055,6 +3145,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     }
   },
+  commuterAction: (action) => {
+    const { game } = get();
+    if (!game) return false;
+    const next = command(game, action);
+    if (next === game) return false;
+    set({ game: next });
+    persistIfNeeded(next, true);
+    return true;
+  },
   unlockResearchNode: (nodeId) => {
     const { game } = get();
     if (!game) return;
@@ -3063,7 +3162,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const node = RESEARCH_NODE_MAP[nodeId];
       sfx.milestone();
       persistIfNeeded(next, true);
-      set({ game: next });
+      set({ game: next, ...(node?.unlocksJabodetabekRing ? { activePanel: 'commuter' as const } : {}) });
       get().pushToast({
         title: `Riset Selesai: ${node?.title ?? nodeId}`,
         message: node?.unlocksJabodetabekRing
@@ -3175,6 +3274,57 @@ export const useGameStore = create<GameStore>((set, get) => ({
         message: 'Pastikan koridor terhubung, kas cukup untuk porsi patungan, & tidak dalam masa beku.',
         tone: 'warning',
       });
+    }
+  },
+  buildOrUpgradeFreightTerminal: (stationId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = buildOrUpgradeFreightTerminalAction(game, stationId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: next.newsLog[0]?.title ?? 'Terminal Barang Diperbarui',
+        message: next.newsLog[0]?.detail,
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Terminal Barang Belum Dapat Dibangun',
+        message: 'Periksa syarat R&D Terminal Barang, status koridor stasiun, dan saldo kas.',
+        tone: 'warning',
+      });
+    }
+  },
+  acceptFreightContract: (contractId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = acceptFreightContractAction(game, contractId);
+    if (next !== game) {
+      sfx.milestone();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: next.newsLog[0]?.title ?? 'Kontrak Kargo Aktif',
+        message: next.newsLog[0]?.detail,
+        tone: 'success',
+      });
+    } else {
+      get().pushToast({
+        title: 'Kontrak Kargo Belum Tersedia',
+        message: 'Buka Ekspansi KA Barang di R&D terlebih dahulu.',
+        tone: 'warning',
+      });
+    }
+  },
+  updateRouteFreightTariff: (routeId, ratePerTonKm) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateRouteFreightTariffAction(game, routeId, ratePerTonKm);
+    if (next !== game) {
+      persistIfNeeded(next, true);
+      set({ game: next });
     }
   },
   pushToast: ({ title, message, tone = 'info', durationMs }) => {

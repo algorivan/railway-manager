@@ -139,15 +139,35 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
             {"metalness": 0.10, "roughness": 0.30, "coatWeight": 0.25},
             pal.get("primary", "#C82333"),
         )
+        mats["cab_secondary"] = make_solid_material(
+            f"M_{spec['id']}_CabSecondary",
+            {"metalness": 0.08, "roughness": 0.32, "coatWeight": 0.22},
+            pal.get("secondary", "#FACC15"),
+        )
+        mats["cab_body"] = make_solid_material(
+            f"M_{spec['id']}_CabBody",
+            {
+                "metalness": 0.82 if spec.get("materialPreset", "").endswith("stainless_steel") else 0.08,
+                "roughness": 0.30 if spec.get("materialPreset", "").endswith("stainless_steel") else 0.28,
+                "coatWeight": 0.30,
+            },
+            pal.get("body", "#D6DCE2"),
+        )
         mats["cab_mask"] = make_solid_material(
             f"M_{spec['id']}_CabMask",
-            {"metalness": 0.14, "roughness": 0.26, "coatWeight": 0.20},
+            {"metalness": 0.14, "roughness": 0.24, "coatWeight": 0.32},
             pal.get("cabMask", "#1A222C"),
         )
         mats["led_amber"] = make_solid_material(
             "M_KrlLedAmber",
             {"baseColor": "#F59E0B", "metalness": 0.0, "roughness": 0.25, "emissionColor": "#FB923C", "emissionStrength": 2.4},
         )
+    if spec["kind"] == "wagon":
+        mats["container_blue"] = make_solid_material("M_ContainerBlue", presets["container_blue"], pal.get("primary"))
+        mats["container_orange"] = make_solid_material("M_ContainerOrange", presets["container_orange"], pal.get("secondary"))
+        mats["tanker_white"] = make_solid_material("M_TankerWhite", presets["tanker_white"], pal.get("body"))
+        mats["coal_bulk"] = make_solid_material("M_CoalBulk", presets["coal_bulk"])
+        mats["hazard_red"] = make_solid_material("M_HazardRed", presets["hazard_red"], pal.get("primary"))
     if pal.get("bronze"):
         mats["accent_metal"] = make_solid_material(
             "M_LuxuryBronze",

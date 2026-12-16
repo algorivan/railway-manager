@@ -84,3 +84,17 @@ Seluruh akses perawatan dan fasilitas disatukan dalam panel **Depo & Balai Yasa*
 ## 7. Standar Kartografi Peta (`IsoWorldCanvas`)
 - **Jalur Cabang Khusus Depo & Balai Yasa**: Depo dan 6 Balai Yasa ditempatkan pada **titik koordinat geografis terpisah** dari stasiun induknya dan dihubungkan oleh **jalur rel cabang (spur track)** tersendiri (biru-baja untuk Depo, oranye-baja untuk Balai Yasa).
 - **Visualisasi Insiden & Korban Jiwa**: apabila terjadi tabrakan antar kereta, anjlokan, atau insiden dengan korban jiwa (`accidentIncidents` dengan `totalCasualties > 0`), peta menampilkan penanda lokasi insiden berwarna merah berkedip beserta label ringkas jumlah korban (mis. `TABRAKAN KA · 12 KORBAN`) tepat pada segmen lokasi kejadian.
+
+---
+
+## 8. Livery, Trainmark & Kustomisasi Gerbong
+- **Livery Polosan Pabrik**: setiap rangkaian & gerbong baru tiba dengan livery `Polosan` (abu primer). Livery dipilih saat merakit atau kapan saja lewat tombol **Livery** di Armada.
+- **Editor Livery** (`LiveryEditorModal`): 2 tab `Bawaan` (Polosan, Modern, Stainless, Klasik) & `Kustom` (palet cepat, warna badan, atap, strip utama & aksen, pola strip, finishing cat atau stainless, teks operator). Pratinjau elevasi gerbong live (`LiveryCoachPreviewSvg`).
+- **Trainmark**: dibuat otomatis berformat `K3 0 26 01 JAKK` (kelas, 0, tahun, nomor urut, kode depo) dan dapat diubah di konfigurator.
+- **Konfigurator Gerbong** (`CoachConfiguratorModal`): opsional via tombol **Kustom** pada kartu gerbong. Jalur cepat beli standar tetap 1 klik.
+  - **Bogie** K5, K8, K9, K10 (batas kecepatan, kenyamanan, bobot).
+  - **Susunan Kursi** berfokus pada jumlah seat (mis. 106, 80, 72 untuk Ekonomi) dengan denah kursi `SeatFloorplanSvg`.
+  - **Fasilitas** (stopkontak, AC sentral, bagasi kabin, toilet vakum, PIDS, Wi-Fi & hiburan).
+  - Setiap opsi menampilkan ilustrasi SVG (`CoachPartIllustrations.tsx`) dan selisih harga via `<PriceTag>`.
+- **Prasyarat R&D**: bogie, kursi & fasilitas lanjutan terkunci di mode Karier sampai komponen riset terkait terpenuhi (mis. `BOGIE-K8`, `SEAT-50`, `BOGIE-K9`, suspensi udara). Kartu terkunci menampilkan ikon gembok dan membuka node riset terkait.
+- **Blueprint**: konfigurasi gerbong dapat disimpan sebagai blueprint dan ditambahkan ulang ke rangkaian dengan 1 klik.

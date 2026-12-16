@@ -1,0 +1,50 @@
+{
+  "vehicleId": "KRL_TM7000_TC",
+  "slug": "krl-tm7000-tc",
+  "kind": "loco",
+  "code": "TM 7000 TC",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/KRL_TM7000_TC.glb",
+    "lod1": "models/rolling_stock/lod1/KRL_TM7000_TC.glb",
+    "lod2": "models/rolling_stock/lod2/KRL_TM7000_TC.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/krl-tm7000-tc-side-left.webp",
+    "right": "/assets/trains/v2/krl-tm7000-tc-side-right.webp",
+    "preview": "/assets/trains/v2/krl-tm7000-tc-preview.webp",
+    "legacyPng": "/assets/trains/krl-tm7000-tc-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.3,
+    "widthMeters": 2.95,
+    "heightMeters": 3.85,
+    "bogiePivotOffsetMeters": 6.9
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 397.7,
+    "lod1_kb": 198.7,
+    "lod2_kb": 150.1
+  }
+}

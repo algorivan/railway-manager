@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
+  Lock,
   LockOpen,
   Map,
   Pencil,
@@ -39,7 +40,13 @@ import {
   isRouteFullyElectrified,
 } from '../sim/economy';
 import { getDailyDemandHistory } from '../sim/demandHistory';
+import {
+  FREIGHT_COMMODITY_CATALOG,
+  getFreightMarketBenchmarkRate,
+  isFreightRoute,
+} from '../sim/freight';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
+import { isExpansionUnlocked } from '../sim/researchTree';
 import {
   computeIdleFitScheduleForTrain,
   createDefaultSchedule,
@@ -72,11 +79,16 @@ import {
   type StopPresetId,
 } from '../sim/engine';
 import { LOCO_CATALOG } from '../sim/javaData';
-import { isExpansionUnlocked } from '../sim/researchTree';
-import type { RouteSchedule, RouteServiceType, Trainset } from '../sim/types';
+import type { FreightCommodityId, RouteSchedule, ServiceType, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { DailyDemandChart } from './DailyDemandChart';
+import { FreightCommodityIcon } from './FreightIcons';
+import {
+  FreightContractsBoard,
+  FreightRouteBuilderSection,
+  FreightRouteDetailCard,
+} from './FreightRouteSection';
 import { GapekaChart } from './GapekaChart';
 import { InfoGuideButton } from './GuidebookPanel';
 import { PanelSideGuide } from './PanelSideGuide';
@@ -116,7 +128,6 @@ export function RoutePanel() {
   );
   const [expandedTrainsetsRouteId, setExpandedTrainsetsRouteId] = useState<string | null>(null);
   const [showDetailTrainsets, setShowDetailTrainsets] = useState(false);
-  const [newRouteServiceType, setNewRouteServiceType] = useState<RouteServiceType>('intercity');
   // Step-by-step Red Box spotlight walkthrough inside Route & Timetable tabs during tutorial
   const [newRouteRedStep, setNewRouteRedStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [schedRedStep, setSchedRedStep] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
@@ -163,6 +174,10 @@ export function RoutePanel() {
   const [routeName, setRouteName] = useState(() =>
     game?.company.startingHub === 'east' ? 'KA Penataran Perdana' : 'KA Parahyangan Perdana'
   );
+  const [newRouteServiceType, setNewRouteServiceType] = useState<ServiceType>('passenger');
+  const [freightCommodityId, setFreightCommodityId] = useState<FreightCommodityId>('container');
+  const [freightRatePerTonKm, setFreightRatePerTonKm] = useState<number>(850);
+  const [linkedContractId, setLinkedContractId] = useState<string>('');
   const [fromId, setFromId] = useState(() => {
     if (routeDraftFromId && routeDraftFromId !== '__NEW__') return routeDraftFromId;
     if (routeDraftIdleTrainId && game) {
@@ -218,6 +233,7 @@ export function RoutePanel() {
 
   if (!game) return null;
 
+  const freightExpansionUnlocked = isExpansionUnlocked(game, 'freight');
   const routes = sortRoutesNewestFirst(game.routes);
   const allStationsCount = Object.keys(game.stations).length;
   const ketapangUnlocked = Boolean(game.stations['BWI']?.unlocked);
@@ -238,12 +254,16 @@ export function RoutePanel() {
     const isCommuter = newRouteServiceType === 'commuter';
     if (isCommuter && !isRouteFullyElectrified(game, candidatePath.segmentIds)) return;
     const idleTrainId = routeDraftIdleTrainId ?? undefined;
+    const isFreight = newRouteServiceType === 'freight';
     const createdId = createRoute({
-      name: routeName,
+      name:
+        routeName.trim() ||
+        (isFreight
+          ? `KA Kargo ${FREIGHT_COMMODITY_CATALOG[freightCommodityId].shortName} ${game.stations[effectiveFrom]?.code ?? effectiveFrom}-${game.stations[effectiveTo]?.code ?? effectiveTo}`
+          : routeName),
       fromId: effectiveFrom,
       toId: effectiveTo,
       viaId: effectiveVia,
-      serviceType: newRouteServiceType,
       fares: isCommuter
         ? getRecommendedCommuterFares(candidatePath.distanceKm)
         : getMarketRecommendedFares(game, candidatePath.stationIds, {
@@ -251,10 +271,15 @@ export function RoutePanel() {
             distanceKm: candidatePath.distanceKm,
           }),
       idleTrainId,
+      serviceType: newRouteServiceType,
+      commodityId: isFreight ? freightCommodityId : undefined,
+      freightTariffPerTonKm: isFreight ? freightRatePerTonKm : undefined,
+      freightContractId: isFreight && linkedContractId ? linkedContractId : null,
     });
     if (!createdId) return;
     setRouteName('');
     setViaId('');
+    setLinkedContractId('');
     clearRouteDraftFromId();
     setDraftSched(null);
     setDraftStops(null);
@@ -401,6 +426,7 @@ export function RoutePanel() {
         </div>
 
         <div className="panel-tabs">
+          <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           {tab === 'new' ? (
             <button type="button" className="tab-btn" onClick={() => { clearRouteDraftFromId(); setTab('routes'); }}>
               <ArrowLeft size={15} /> Kembali ke Relasi
@@ -565,21 +591,53 @@ export function RoutePanel() {
                         }}
                       >
                         <span className="route-list-card-title">
-                          <strong>{route.name}</strong>
+                          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            {isFreightRoute(route) && (
+                              <span
+                                className="badge-tag mono"
+                                style={{ background: '#b45309', color: '#fff', fontSize: 8, padding: '1px 4px' }}
+                              >
+                                KA BARANG
+                              </span>
+                            )}
+                            {route.name}
+                          </strong>
                           <span className="mono">{game.stations[firstId]?.code ?? firstId} / {game.stations[lastId]?.code ?? lastId}</span>
                         </span>
-                        <span className="route-fare-tokens" aria-label="Tarif per kelas">
-                          {([
-                            ['economy', 'EKO'],
-                            ['executive', 'EKS'],
-                            ['luxury', 'LUX'],
-                          ] as const).map(([key, label]) => (
-                            <span key={key} data-class={key} title={formatRupiahExact(route.fares[key])}>
-                              <span>{label}</span>
-                              <strong className="mono">{formatRupiahCompact(route.fares[key])}</strong>
+                        {isFreightRoute(route) ? (
+                          <span className="route-fare-tokens" aria-label="Info kargo relasi">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <FreightCommodityIcon
+                                commodityId={route.commodityId ?? 'container'}
+                                size={12}
+                              />
+                              <strong>{FREIGHT_COMMODITY_CATALOG[route.commodityId ?? 'container'].shortName}</strong>
                             </span>
-                          ))}
-                        </span>
+                            <span>
+                              <span>TARIF</span>
+                              <strong className="mono">
+                                Rp {(route.freightTariffPerTonKm ?? 800).toLocaleString('id-ID')}/tkm
+                              </strong>
+                            </span>
+                            <span>
+                              <span>HARI INI</span>
+                              <strong className="mono">{Math.round(route.todayCargoTons ?? 0)}t</strong>
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="route-fare-tokens" aria-label="Tarif per kelas">
+                            {([
+                              ['economy', 'EKO'],
+                              ['executive', 'EKS'],
+                              ['luxury', 'LUX'],
+                            ] as const).map(([key, label]) => (
+                              <span key={key} data-class={key} title={formatRupiahExact(route.fares[key])}>
+                                <span>{label}</span>
+                                <strong className="mono">{formatRupiahCompact(route.fares[key])}</strong>
+                              </span>
+                            ))}
+                          </span>
+                        )}
                         <span className="route-data-values">
                           <button
                             type="button"
@@ -920,7 +978,11 @@ export function RoutePanel() {
                               )}
                             </div>
 
-                            {/* Supply & Demand Compact Strip */}
+                            {/* Supply & Demand Compact Strip / Freight Detail */}
+                            {isFreightRoute(r) ? (
+                              <FreightRouteDetailCard game={game} route={r} />
+                            ) : (
+                              <>
                             <div
                               style={{
                                 padding: '6px 8px',
@@ -1319,6 +1381,8 @@ export function RoutePanel() {
                                 </div>
                               )}
                             </div>
+                              </>
+                            )}
 
                             <button
                               type="button"
@@ -1331,6 +1395,7 @@ export function RoutePanel() {
                             >
                               <TrainFront size={13} /> Pilih Armada →
                             </button>
+                            <FreightContractsBoard game={game} />
                           </div>
                         );
                       })() : (() => {
@@ -2371,6 +2436,51 @@ export function RoutePanel() {
                   <h2>Rancang Skema Relasi</h2>
                   <span className="ops-chip mono">{unlockedStations.length} stasiun aktif</span>
                 </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`game-btn ${newRouteServiceType === 'passenger' ? 'primary' : ''}`}
+                    style={{ flex: 1, justifyContent: 'center', padding: '5px 8px', fontSize: 10.5 }}
+                    onClick={() => {
+                      sfx.click();
+                      setNewRouteServiceType('passenger');
+                    }}
+                  >
+                    <TrainFront size={12} /> KA Penumpang
+                  </button>
+                  <button
+                    type="button"
+                    className={`game-btn ${newRouteServiceType === 'freight' ? 'primary' : ''}`}
+                    style={{
+                      flex: 1,
+                      justifyContent: 'center',
+                      padding: '5px 8px',
+                      fontSize: 10.5,
+                      ...(newRouteServiceType === 'freight'
+                        ? { background: '#b45309', borderColor: '#b45309', color: '#fff' }
+                        : {}),
+                    }}
+                    onClick={() => {
+                      sfx.click();
+                      if (!freightExpansionUnlocked) {
+                        setActivePanel('research');
+                        return;
+                      }
+                      setNewRouteServiceType('freight');
+                      const bench = getFreightMarketBenchmarkRate(
+                        freightCommodityId,
+                        Math.max(20, candidatePath?.distanceKm ?? 150)
+                      );
+                      setFreightRatePerTonKm(bench);
+                      if (!routeName || routeName.includes('Perdana')) {
+                        setRouteName(`KA Kargo ${FREIGHT_COMMODITY_CATALOG[freightCommodityId].shortName}`);
+                      }
+                    }}
+                  >
+                    {!freightExpansionUnlocked && <Lock size={11} />}
+                    KA Barang {!freightExpansionUnlocked && '(R&D)'}
+                  </button>
+                </div>
                 <div className="route-builder-scroll">
                   {/* Service Type Selector: KA Antarkota vs KRL Commuter */}
                   <div style={{ display: 'flex', gap: 6 }}>
@@ -2467,14 +2577,35 @@ export function RoutePanel() {
                   )}
 
                   <div className={game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : undefined}>
-                    <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>NAMA LAYANAN KA</label>
+                    <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>
+                      {newRouteServiceType === 'freight' ? 'NAMA LAYANAN KA BARANG' : 'NAMA LAYANAN KA'}
+                    </label>
                     <input
                       className="game-input"
                       value={routeName}
                       onChange={(e) => setRouteName(e.target.value)}
-                      placeholder="Contoh: KA Blambangan Ekspres / Argo Wilis"
+                      placeholder={
+                        newRouteServiceType === 'freight'
+                          ? 'Contoh: KA Peti Kemas TPK-SBI'
+                          : 'Contoh: KA Blambangan Ekspres / Argo Wilis'
+                      }
                     />
                   </div>
+
+                  {newRouteServiceType === 'freight' && candidatePath && (
+                    <FreightRouteBuilderSection
+                      game={game}
+                      fromId={effectiveFrom}
+                      toId={effectiveTo}
+                      distanceKm={candidatePath.distanceKm}
+                      commodityId={freightCommodityId}
+                      onChangeCommodity={setFreightCommodityId}
+                      ratePerTonKm={freightRatePerTonKm}
+                      onChangeRatePerTonKm={setFreightRatePerTonKm}
+                      linkedContractId={linkedContractId}
+                      onChangeLinkedContractId={setLinkedContractId}
+                    />
+                  )}
 
                   {candidatePath && candidateEfficiency ? (
                     <div className={`ops-inset ${game.tutorialStep === 3 && newRouteRedStep === 3 ? 'tutorial-red-box' : ''}`}>
@@ -2608,18 +2739,25 @@ export function RoutePanel() {
                   }
                   onClick={handleCreateRoute}
                 >
-                  {newRouteServiceType === 'commuter' ? <Zap size={14} /> : <Plus size={14} />}
+                  {newRouteServiceType === 'commuter' ? <Zap size={14} /> : <Plus size={14} />}{' '}
                   {newRouteServiceType === 'commuter'
                     ? candidatePath && !isRouteFullyElectrified(game, candidatePath.segmentIds)
                       ? 'Pasang LAA Koridor Dulu'
                       : 'Resmikan Relasi KRL'
-                    : 'Resmikan Relasi Baru'}
+                    : newRouteServiceType === 'freight'
+                      ? 'Resmikan Relasi KA Barang'
+                      : 'Resmikan Relasi Baru'}
                 </button>
               </section>
               <section className="game-card route-builder-demand">
-                <h2><Users size={16} aria-hidden="true" /> Supply &amp; Demand</h2>
+                <h2>
+                  <Users size={16} aria-hidden="true" />{' '}
+                  {newRouteServiceType === 'freight' ? 'Kontrak Kargo B2B / BUMN' : 'Supply & Demand'}
+                </h2>
                 <div className="route-builder-scroll">
-                  {candidatePath ? (() => {
+                  {newRouteServiceType === 'freight' ? (
+                    <FreightContractsBoard game={game} />
+                  ) : candidatePath ? (() => {
                     const sd = evaluateCorridorSupplyDemand(game, candidatePath.stationIds, candidateStops);
                     const anchors = new Set([effectiveFrom, effectiveVia, effectiveTo]);
                     const ranked = [...sd.stationBreakdown].sort((a, b) =>

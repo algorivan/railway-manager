@@ -565,6 +565,7 @@ export function StaffFinancePanel() {
         </div>
 
         <div className="panel-tabs">
+          <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           <button
             type="button"
             className={`tab-btn ${tab === 'finance' ? 'active' : ''}`}
@@ -792,8 +793,62 @@ export function StaffFinancePanel() {
                     Subsidi Upkeep MoU Pemerintah hemat {formatRupiahCompact(analysis.infraUpkeep.govSubsidySavings)} · hr
                   </div>
                 )}
+                {(analysis.infraUpkeep.freightTerminals ?? 0) > 0 && (
+                  <div className="mono" style={{ fontSize: 9.2, color: '#b45309', fontWeight: 700 }}>
+                    Termasuk Upkeep Terminal Barang: {formatRupiahCompact(analysis.infraUpkeep.freightTerminals ?? 0)} · hr
+                  </div>
+                )}
               </div>
 
+              {/* Compact Revenue Source Breakdown including KA Barang */}
+              <div className="game-card" style={{ padding: '7px 10px', gap: 5 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--ink)' }}>
+                    SUMBER PENDAPATAN HARI INI
+                  </span>
+                  {(game.finance.lifetimeCargoTons ?? 0) > 0 && (
+                    <span className="mono" style={{ fontSize: 9.5, color: '#b45309', fontWeight: 700 }}>
+                      Total Kargo: {(game.finance.lifetimeCargoTons ?? 0).toLocaleString('id-ID')} ton
+                    </span>
+                  )}
+                </div>
+                <div
+                  className="mono"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
+                    gap: 4,
+                    fontSize: 9.4,
+                  }}
+                >
+                  <div>
+                    <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}>Tiket KA</span>
+                    <div style={{ fontWeight: 800 }}>
+                      {formatRupiahCompact(analysis.todayBreakdown.ticket)}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: '#b45309', fontWeight: 700 }}>Pendapatan KA Barang</span>
+                    <div style={{ fontWeight: 800, color: '#b45309' }}>
+                      {formatRupiahCompact(analysis.todayBreakdown.freight)}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: '#0f766e', fontWeight: 700 }}>Restorasi</span>
+                    <div style={{ fontWeight: 800 }}>
+                      {formatRupiahCompact(analysis.todayBreakdown.dining)}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--emerald)', fontWeight: 700 }}>PSO / Subsidi</span>
+                    <div style={{ fontWeight: 800 }}>
+                      {formatRupiahCompact(analysis.todayBreakdown.pso + analysis.todayBreakdown.govSubsidy)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {analysis.todayBreakdown.electricity > 0 && <div className="game-card">Listrik KRL · {formatRupiahCompact(analysis.todayBreakdown.electricity)}</div>}
               {/* Search, Filter & Sort Controls */}
               {analysis.routes.length > 0 && (
                 <div className="game-card" style={{ padding: '7px 9px', gap: 6, background: 'var(--paper)' }}>

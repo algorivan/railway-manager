@@ -199,15 +199,26 @@ def add_coach_roof_and_equipment(spec, body_len, car_w, base_z, body_h, mats, st
             for my in (-0.4, 1.2):
                 link_obj(f"PMuffler_{int(my * 10)}", muf, (0.0, my, top_z + 0.24), static_list=static_objs)
 
-    elif roof_style in ("krl_cab_classic", "krl_cab_modern", "krl_cab_newgen"):
-        # KRL Cab Trailer Roof: 2 large low-profile commuter HVAC units + cab radio antenna + HV bus pipe
-        ac_h = 0.26 if roof_style == "krl_cab_classic" else 0.22
-        ac_m = bevel_box("KrlCabACM", 1.94, 3.6, ac_h, mats["roof"], 0.04 if lod_level == 0 else 0.0)
-        for ay in (-2.4, 3.8):
+    elif roof_style in ("krl_cab_classic", "krl_cab_modern", "krl_cab_newgen", "krl_cab_kfw"):
+        # KRL Cab Trailer Roof: KfW uses 1 iconic central dual-fan AC pod + end vents (Sheet 05); others use twin AC pods!
+        is_kfw = roof_style == "krl_cab_kfw"
+        ac_h = 0.26 if roof_style == "krl_cab_classic" else (0.28 if is_kfw else 0.22)
+        ac_positions = (-0.8,) if is_kfw else (-2.6, 3.8)
+        ac_len = 3.9 if is_kfw else 3.5
+        ac_m = bevel_box("KrlCabACM", 1.94, ac_len, ac_h, mats["roof"], 0.04 if lod_level == 0 else 0.0)
+        for ay in ac_positions:
             link_obj(f"KrlCabAC_{int(ay * 10)}", ac_m, (0.0, ay, top_z + ac_h * 0.36), static_list=static_objs)
             if lod_level == 0:
-                grl = bevel_box(f"KrlCabGrl_{int(ay * 10)}", 1.54, 2.7, 0.045, mats["grille"], 0.008)
+                grl = bevel_box(f"KrlCabGrl_{int(ay * 10)}", 1.54, ac_len - 0.85, 0.045, mats["grille"], 0.008)
                 link_obj(f"KrlCabACGrl_{int(ay * 10)}", grl, (0.0, ay, top_z + ac_h * 0.88), static_list=static_objs)
+                # Twin circular fan shrouds visible on top-down & 3/4 views (matching ATAS panels!)
+                fan_m = cyl_mesh(f"KrlCabFanM_{int(ay * 10)}", 0.42, 0.04, mats["underframe"], 10, "Z")
+                for fo in (-0.70, 0.70):
+                    link_obj(f"KrlCabFan_{int(ay * 10)}_{int(fo * 10)}", fan_m, (0.0, ay + fo, top_z + ac_h * 0.94), static_list=static_objs)
+        if is_kfw and lod_level <= 1:
+            aux_m = bevel_box("KrlKfwAuxM", 1.60, 1.70, 0.16, mats["mech_steel"], 0.015 if lod_level == 0 else 0.0)
+            for vy in (-5.4, 6.2):
+                link_obj(f"KrlKfwAux_{int(vy * 10)}", aux_m, (0.0, vy, top_z + 0.07), static_list=static_objs)
         # Front radio / ATS comms antenna mast on cab end
         if lod_level <= 1:
             ant_m = bevel_box("KrlCabAntM", 0.28, 0.56, 0.16, mats["mech_steel"], 0.015)

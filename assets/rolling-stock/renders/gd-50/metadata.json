@@ -1,0 +1,50 @@
+{
+  "vehicleId": "GD_FLAT",
+  "slug": "gd-50",
+  "kind": "wagon",
+  "code": "GD 50",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/GD_FLAT.glb",
+    "lod1": "models/rolling_stock/lod1/GD_FLAT.glb",
+    "lod2": "models/rolling_stock/lod2/GD_FLAT.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/gd-50-side-left.webp",
+    "right": "/assets/trains/v2/gd-50-side-right.webp",
+    "preview": "/assets/trains/v2/gd-50-preview.webp",
+    "legacyPng": "/assets/trains/wagon-gd-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 15.0,
+    "carbodyLengthMeters": 14.6,
+    "widthMeters": 2.86,
+    "heightMeters": 3.84,
+    "bogiePivotOffsetMeters": 5.05
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 656,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 635.2
+    },
+    "right": {
+      "widthPx": 656,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 635.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 312.2,
+    "lod1_kb": 100.4,
+    "lod2_kb": 40.9
+  }
+}

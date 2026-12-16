@@ -36,12 +36,20 @@ export interface ResearchNodeDef {
   unlocksCarriages?: string[];
   unlocksExpansion?: CareerExpansionId;
   unlocksJabodetabekRing?: boolean;
+  unlocksDoubleTraction?: boolean;
+  unlocksIntermodalLv3?: boolean;
   /** Passive engineering bonus label */
   bonusLabel?: string;
   projectDiscount?: { project: InfrastructureProject; percent: number };
 }
 
-export type InfrastructureProject = 'platform' | 'corridor' | 'double_track' | 'workshop' | 'electrification';
+export type InfrastructureProject =
+  | 'platform'
+  | 'corridor'
+  | 'double_track'
+  | 'workshop'
+  | 'freight_terminal'
+  | 'electrification';
 
 export interface CareerExpansionDef {
   id: CareerExpansionId;
@@ -153,7 +161,7 @@ export const CAREER_EXPANSIONS: CareerExpansionDef[] = [
     subtitle: 'Siapkan persinyalan, stasiun transit, dan LAA 1500V DC untuk membuka Lingkar Jabodetabek & armada KRL.',
     requiredResearchNodeId: 'rd_jabodetabek_electrification',
     highlights: [
-      'Membuka seluruh stasiun Lingkar Jabodetabek serta armada KRL Seri 205 (Gen 1)',
+      'Membuka seluruh stasiun Lingkar Jabodetabek serta armada KRL Gen 1 (Tokyu 8500, JR 203, JR 205, TM 6000, TM 7000)',
       'Memungkinkan pemasangan LAA 1500V DC di seluruh koridor Pulau Jawa & layanan KRL Commuter hingga 24× PP',
     ],
   },
@@ -195,7 +203,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     cashCost: 2_500_000_000,
     components: [
       { id: 'cmp_aero_cab', code: 'KABIN-A', name: 'Desain Kabin Aerodinamis', rpCost: 6, cashCost: 450_000_000, art: 'cab' },
-      { id: 'cmp_hs_bogie', code: 'BOGIE-K5', name: 'Bogie Kecepatan Tinggi', rpCost: 8, cashCost: 500_000_000, art: 'bogie' },
+      { id: 'cmp_hs_bogie', code: 'BOGIE-K8', name: 'Bogie K8 Kecepatan Tinggi', rpCost: 8, cashCost: 500_000_000, art: 'bogie' },
     ],
     unlocksLocos: ['CC203'],
   },
@@ -266,6 +274,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     components: [
       { id: 'cmp_ss_body_k1', code: 'BODI-SS', name: 'Panel Bodi Stainless Steel', rpCost: 12, cashCost: 800_000_000, art: 'body' },
       { id: 'cmp_aero_win', code: 'KACA-PSW', name: 'Jendela Kabin Pesawat', rpCost: 10, cashCost: 600_000_000, art: 'glass' },
+      { id: 'cmp_seat_k1_50', code: 'SEAT-50', name: 'Kursi Eksekutif 50-Seat', rpCost: 9, cashCost: 550_000_000, art: 'seats' },
       { id: 'cmp_overhead_bin', code: 'BAGASI-K1', name: 'Kompartemen Bagasi Tertutup', rpCost: 8, cashCost: 500_000_000, art: 'body' },
     ],
     unlocksCarriages: ['K1_GEN2'],
@@ -283,6 +292,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     cashCost: 4_000_000_000,
     components: [
       { id: 'cmp_ss_k3', code: 'RANGKA-SS', name: 'Rangka Stainless K3', rpCost: 10, cashCost: 700_000_000, art: 'body' },
+      { id: 'cmp_bogie_k9', code: 'BOGIE-K9', name: 'Bogie K9 Bolsterless', rpCost: 9, cashCost: 600_000_000, art: 'bogie' },
       { id: 'cmp_recline_80', code: 'SEAT-80', name: 'Kursi Reclining 80-Seat', rpCost: 9, cashCost: 550_000_000, art: 'seats' },
     ],
     unlocksCarriages: ['K3_PREM'],
@@ -294,7 +304,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     branch: 'expansion',
     title: 'Ekspansi Kereta Api Barang & Logistik',
     eraLabel: 'Ekspansi Tahap 2',
-    shortDesc: 'Sertifikasi traksi, rem, dan terminal untuk membuka lisensi KA Barang serta riset CC206.',
+    shortDesc: 'Sertifikasi traksi, rem, dan terminal untuk membuka lisensi KA Barang, gerbong GD 50 & GB 42, serta riset CC206.',
     prereqIds: ['rd_loco_aero', 'rd_freight_terminal'],
     rpCost: 85,
     cashCost: 6_500_000_000,
@@ -303,11 +313,12 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
       { id: 'cmp_hd_coupler', code: 'COUP-HD', name: 'Coupler Tarik Beban Tinggi', rpCost: 10, cashCost: 850_000_000, art: 'brake' },
       { id: 'cmp_cargo_lic', code: 'IZIN-LOG', name: 'Lisensi Koridor Logistik', rpCost: 12, cashCost: 1_000_000_000, art: 'dispatch' },
     ],
+    unlocksCarriages: ['GD_FLAT', 'GB_BOX'],
     unlocksExpansion: 'freight',
-    bonusLabel: 'Buka Ekspansi KA Barang',
+    bonusLabel: 'Buka KA Barang + GD 50 & GB 42',
   },
 
-  // TIER 3 — Heavy Dual-Cab, Hybrid MP1 & Tourism Expansion
+  // TIER 3 — Heavy Dual-Cab, Specialized Freight, Hybrid MP1 & Tourism Expansion
   {
     id: 'rd_heavy_cc206',
     tier: 3,
@@ -325,6 +336,26 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
       { id: 'cmp_dyn_brake', code: 'REM-DYN', name: 'Rem Dinamis Elektronik', rpCost: 12, cashCost: 950_000_000, art: 'brake' },
     ],
     unlocksLocos: ['CC206'],
+  },
+  {
+    id: 'rd_freight_specialized',
+    tier: 3,
+    row: 4,
+    branch: 'expansion',
+    title: 'Kargo Energi & Traksi Ganda (KKW · KKBW)',
+    eraLabel: 'Logistik Berat',
+    shortDesc: 'Membuka Gerbong Ketel BBM (KKW 45), Gerbong Curah Batubara (KKBW 50), serta sinkronisasi Multiple-Unit Traksi Ganda (2 Lokomotif).',
+    prereqIds: ['rd_freight_ops'],
+    rpCost: 95,
+    cashCost: 6_800_000_000,
+    components: [
+      { id: 'cmp_tank_valve', code: 'KATUP-KKW', name: 'Katup Pengaman Tangki Tekan', rpCost: 14, cashCost: 950_000_000, art: 'brake' },
+      { id: 'cmp_mu_jumper', code: 'MU-SYNC', name: 'Kabel Sinkronisasi Traksi Ganda', rpCost: 15, cashCost: 1_100_000_000, art: 'traction' },
+      { id: 'cmp_bulk_hopper', code: 'BAK-KKBW', name: 'Struktur Bak Curah 50 Ton', rpCost: 12, cashCost: 850_000_000, art: 'body' },
+    ],
+    unlocksCarriages: ['KKW_TANK', 'KKBW_OPEN'],
+    unlocksDoubleTraction: true,
+    bonusLabel: 'Buka KKW 45, KKBW 50 & Traksi Ganda',
   },
   {
     id: 'rd_hybrid_mp1',
@@ -363,7 +394,25 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     bonusLabel: 'Buka Ekspansi KA Wisata',
   },
 
-  // TIER 4 — Gen 3 New Generation & Jabodetabek Electrification
+  // TIER 4 — Gen 3 New Generation, Heavy Freight CC 205 & Jabodetabek Electrification
+  {
+    id: 'rd_heavy_cc205',
+    tier: 4,
+    row: 0,
+    branch: 'traction',
+    title: 'Lokomotif Kargo Berat CC 205 (GT38ACe)',
+    eraLabel: '2011+ · Heavy Haul AC',
+    shortDesc: 'Lokomotif traksi AC 950 ton penarik 20 gerbong barang (tangki 6.000 L) untuk angkutan peti kemas & batubara masif.',
+    prereqIds: ['rd_heavy_cc206', 'rd_freight_specialized'],
+    rpCost: 155,
+    cashCost: 11_500_000_000,
+    components: [
+      { id: 'cmp_emd_ac_motor', code: 'TRK-AC', name: 'Motor Traksi AC Torsi Ekstrem', rpCost: 20, cashCost: 1_650_000_000, art: 'traction' },
+      { id: 'cmp_wide_cab205', code: 'KAB-205', name: 'Kabin Hidung Lebar Heavy Haul', rpCost: 16, cashCost: 1_300_000_000, art: 'cab' },
+      { id: 'cmp_emd_bogie', code: 'BOG-EMD', name: 'Bogie Co-Co Heavy Radial', rpCost: 18, cashCost: 1_450_000_000, art: 'bogie' },
+    ],
+    unlocksLocos: ['CC205'],
+  },
   {
     id: 'rd_k1_newgen',
     tier: 4,
@@ -416,29 +465,30 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
       { id: 'cmp_substation', code: 'GARDU-TR', name: 'Gardu Traksi Jabodetabek', rpCost: 20, cashCost: 2_000_000_000, art: 'traction' },
       { id: 'cmp_elec_sig', code: 'SINYAL-EL', name: 'Persinyalan Blok Elektrik Padat', rpCost: 18, cashCost: 1_800_000_000, art: 'signal' },
     ],
-    unlocksLocos: ['KRL_205_TC'],
-    unlocksCarriages: ['KRL_205_M'],
+    unlocksLocos: ['KRL_T8500_TC', 'KRL_203_TC', 'KRL_205_TC', 'KRL_TM6000_TC', 'KRL_TM7000_TC'],
+    unlocksCarriages: ['KRL_T8500_M', 'KRL_203_M', 'KRL_205_M', 'KRL_TM6000_M', 'KRL_TM7000_M'],
     unlocksExpansion: 'commuter_electrification',
     unlocksJabodetabekRing: true,
-    bonusLabel: 'Buka Lingkar Jabodetabek, KRL 205 & LAA Jawa',
+    bonusLabel: 'Buka KRL, depo pertama, Lingkar Jabodetabek & LAA Jawa',
   },
   {
     id: 'rd_krl_i9000',
     tier: 4,
     row: 3,
     branch: 'traction',
-    title: 'KRL Komuter Modern (Seri i9000)',
-    eraLabel: '2011+ · VVVF-IGBT Gen 2',
-    shortDesc: 'KRL stainless modern berinverter VVVF-IGBT hemat listrik 10%, kapasitas 175 pax per kereta & pantograf single-arm.',
+    title: 'KRL Modern & Bandara (i9000 · EA203)',
+    eraLabel: '2011–2017 · VVVF-IGBT Gen 2',
+    shortDesc: 'KRL INKA KfW i9000 (VVVF hemat 10%) serta INKA EA203 Bandara aerodinamis berkecepatan tinggi.',
     prereqIds: ['rd_catenary_engineering', 'rd_stainless_k3'],
     rpCost: 145,
     cashCost: 9_500_000_000,
     components: [
       { id: 'cmp_vvvf_igbt', code: 'VVVF-IGBT', name: 'Inverter Traksi VVVF-IGBT', rpCost: 16, cashCost: 1_300_000_000, art: 'traction' },
-      { id: 'cmp_emu_ss_body', code: 'BODI-EMU', name: 'Bodi Aluminium-Stainless 4 Pintu', rpCost: 14, cashCost: 1_100_000_000, art: 'body' },
+      { id: 'cmp_emu_ss_body', code: 'BODI-EMU', name: 'Bodi Aluminium-Stainless 3 & 2 Pintu', rpCost: 14, cashCost: 1_100_000_000, art: 'body' },
     ],
-    unlocksLocos: ['KRL_I9000_TC'],
-    unlocksCarriages: ['KRL_I9000_M'],
+    unlocksLocos: ['KRL_I9000_TC', 'KRL_EA203_TC'],
+    unlocksCarriages: ['KRL_I9000_M', 'KRL_EA203_M'],
+    bonusLabel: 'Buka KRL KfW i9000 & INKA EA203 Bandara',
   },
 
   // TIER 5 — Pinnacle Suite Class & New Gen KRL CLI
@@ -465,9 +515,9 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     tier: 5,
     row: 2,
     branch: 'traction',
-    title: 'KRL New Generation (Seri CLI)',
+    title: 'KRL New Generation (CLI-125 · CLI-225)',
     eraLabel: '2025+ · Rem Regeneratif',
-    shortDesc: 'KRL aerodinamis 110 km/j dengan PIDS LED dinamis, kapasitas 190 pax per kereta & rem regeneratif hemat listrik 18%.',
+    shortDesc: 'KRL aerodinamis CRRC CLI-125 & flagship INKA CLI-225 berkapasitas hingga 194 pax/kereta & rem regeneratif hemat listrik 18–20%.',
     prereqIds: ['rd_jabodetabek_electrification', 'rd_krl_i9000', 'rd_k3_newgen'],
     rpCost: 200,
     cashCost: 14_500_000_000,
@@ -475,8 +525,8 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
       { id: 'cmp_z_panto', code: 'PANTO-Z', name: 'Pantograf Z-Arm & Rem Regeneratif', rpCost: 20, cashCost: 2_100_000_000, art: 'catenary' },
       { id: 'cmp_krl_pids', code: 'PIDS-KRL', name: 'PIDS Dinamis & Pintu Otomatis', rpCost: 18, cashCost: 1_750_000_000, art: 'dispatch' },
     ],
-    unlocksLocos: ['KRL_CLI_TC'],
-    unlocksCarriages: ['KRL_CLI_M'],
+    unlocksLocos: ['KRL_CLI_TC', 'KRL_CLI225_TC'],
+    unlocksCarriages: ['KRL_CLI_M', 'KRL_CLI225_M'],
   },
   {
     id: 'rd_infra_foundation', tier: 0, row: 1, branch: 'infrastructure',
@@ -559,6 +609,19 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     components: [
       { id: 'cmp_section_signal', code: 'BLOK', name: 'Sinyal Blok & Deteksi Petak', rpCost: 9, cashCost: 600_000_000, art: 'signal' },
       { id: 'cmp_interlocking_panel', code: 'KENDALI', name: 'Panel Interlocking', rpCost: 8, cashCost: 580_000_000, art: 'dispatch' },
+    ],
+  },
+  {
+    id: 'rd_intermodal_yard', tier: 3, row: 3, branch: 'infrastructure',
+    title: 'Logistik Antarmoda & Gantry Crane', eraLabel: 'Terminal Lv 3',
+    shortDesc: 'Mengurangi biaya bangun/upgrade Terminal Barang sebesar 15% dan membuka Terminal Lv 3 (Gantry Crane RMG 540 m, 2× kecepatan bongkar muat).',
+    prereqIds: ['rd_freight_terminal'], rpCost: 48, cashCost: 3_100_000_000,
+    projectDiscount: { project: 'freight_terminal', percent: 15 },
+    unlocksIntermodalLv3: true,
+    bonusLabel: 'Diskon Terminal -15% & Buka Lv 3 RMG',
+    components: [
+      { id: 'cmp_rmg_gantry', code: 'GANTRY', name: 'Struktur Rail-Mounted Gantry Crane', rpCost: 11, cashCost: 880_000_000, art: 'interchange' },
+      { id: 'cmp_yard_dispatch', code: 'YARD-OS', name: 'Sistem Manajemen Slot Yard Kargo', rpCost: 9, cashCost: 640_000_000, art: 'dispatch' },
     ],
   },
   {
@@ -707,6 +770,16 @@ export function isExpansionUnlocked(
   if (!state) return expId === 'passenger';
   if (state.company.gameMode === 'sandbox') return true;
   return getResearchState(state).unlockedExpansions.includes(expId);
+}
+
+export function isDoubleTractionUnlocked(state: GameState | null | undefined): boolean {
+  if (!state || !isCareerResearchEnforced(state)) return true;
+  return getResearchState(state).unlockedNodeIds.includes('rd_freight_specialized');
+}
+
+export function isIntermodalLv3Unlocked(state: GameState | null | undefined): boolean {
+  if (!state || !isCareerResearchEnforced(state)) return true;
+  return getResearchState(state).unlockedNodeIds.includes('rd_intermodal_yard');
 }
 
 export function getResearchNodeComponents(nodeId: string): ResearchComponentDef[] {

@@ -240,18 +240,39 @@ def add_coach_windows(spec, body_len, car_w, base_z, mats, static_objs, lod_leve
         add_recessed_louver_bay("P_R_Bay3", 1.0, side_x, 4.2, base_z + 1.20, 2.8, 1.52, mats, static_objs, lod_level=lod_level)
         add_recessed_window("P_R_CrewR", 1.0, side_x, 6.8, win_z, 0.98, 0.62, mats, static_objs, lod_level=lod_level, rounded_r=0.03)
 
-    elif win_style in ("krl_commuter_classic", "krl_commuter_modern", "krl_commuter_newgen"):
-        # KRL Commuter wide passenger window bays between the 4 bi-parting double doors!
+    elif win_style in (
+        "krl_commuter_classic",
+        "krl_commuter_modern",
+        "krl_commuter_newgen",
+        "krl_commuter_3door",
+        "krl_airport_2door",
+    ):
+        # KRL Commuter & Airport Express passenger window bays tailored to 4-door, 3-door KfW, or 2-door EA203!
         is_cab = bool(spec.get("emuStyle", "").endswith("_cab"))
         is_classic = win_style == "krl_commuter_classic"
         is_newgen = win_style == "krl_commuter_newgen"
-        win_h = 0.88 if is_classic else 0.92
-        wz = base_z + 1.44
-        if is_cab:
-            # 3 main wide bays between doors (-5.75, -1.65, 2.45, 6.55) + rear small bay + cab crew window
+        is_3door = win_style == "krl_commuter_3door"
+        is_airport = win_style == "krl_airport_2door"
+        win_h = 0.88 if is_classic else (0.82 if is_airport else 0.90)
+        wz = base_z + (1.46 if is_airport else 1.44)
+        if is_3door:
+            # Authentic 3-door INKA KfW i9000 wide window bays (Sheet 05)
+            main_bays = (
+                [(-6.88, 1.38), (-2.40, 3.30), (3.10, 3.30), (8.10, 2.25)]
+                if is_cab
+                else [(-8.00, 2.20), (-2.90, 3.55), (2.90, 3.55), (8.00, 2.20)]
+            )
+        elif is_airport:
+            # Authentic 2-door INKA EA203 Airport Express continuous individual seating windows (Sheet 06)
+            if is_cab:
+                main_bays = [(-4.15 + i * 1.44, 1.18) for i in range(8)]
+            else:
+                main_bays = [(-5.70 + i * 1.425, 1.18) for i in range(9)]
+        elif is_cab:
+            # 3 main wide bays between 4 doors (-5.75, -1.65, 2.45, 6.55) + rear small bay + cab crew window
             main_bays = [(-3.70, 2.28), (0.40, 2.28), (4.50, 2.28), (8.38, 1.56)]
         else:
-            # Symmetrical motor car bays between doors (-6.90, -2.30, 2.30, 6.90) + end bays
+            # Symmetrical motor car bays between 4 doors (-6.90, -2.30, 2.30, 6.90) + end bays
             main_bays = [(-8.62, 1.32), (-4.60, 2.54), (0.00, 2.54), (4.60, 2.54), (8.62, 1.32)]
 
         mullion_m = bevel_box("KrlWinMulM", 0.072, 0.065, win_h, mats["rubber"], 0.006 if lod_level == 0 else 0.0)
@@ -268,27 +289,34 @@ def add_coach_windows(spec, body_len, car_w, base_z, mats, static_objs, lod_leve
                     mats,
                     static_objs,
                     lod_level=lod_level,
-                    rounded_r=0.03 if is_classic else 0.05,
+                    rounded_r=0.07 if is_airport else (0.03 if is_classic else 0.05),
                     split_transom=is_classic,
                     frame_mat=mats["mech_steel"] if is_classic else mats["rubber"],
                 )
-                # Center mullion divider on wide commuter windows
-                if wlen > 1.9 and lod_level <= 1:
-                    link_obj(f"KrlWMul_{int(side)}_{idx}", mullion_m, (side * (side_x + 0.009), wy, wz), static_list=static_objs)
+                # Center mullion divider on wide commuter windows (not on airport individual bays)
+                if not is_airport and wlen > 1.9 and lod_level <= 1:
+                    if wlen > 3.1:
+                        # 3-door KfW wide bay gets twin mullions (3 panes)
+                        for moff in (-0.82, 0.82):
+                            link_obj(f"KrlWMul_{int(side)}_{idx}_{int(moff * 10)}", mullion_m, (side * (side_x + 0.009), wy + moff, wz), static_list=static_objs)
+                    else:
+                        link_obj(f"KrlWMul_{int(side)}_{idx}", mullion_m, (side * (side_x + 0.009), wy, wz), static_list=static_objs)
             if is_cab:
                 # Driver cab side sliding window + crew access door glazing
+                cab_wy = -7.65 if is_airport else (-8.38 if is_3door else -8.08)
+                cab_wl = 1.06 if not is_airport else 0.92
                 add_recessed_window(
                     f"KrlCabSideW_{int(side)}",
                     side,
                     side_x,
-                    -8.08,
+                    cab_wy,
                     wz + 0.02,
-                    1.08,
+                    cab_wl,
                     0.78,
                     mats,
                     static_objs,
                     lod_level=lod_level,
-                    rounded_r=0.04,
+                    rounded_r=0.05,
                     frame_mat=mats["rubber"],
                 )
             # Side LED destination display on modern / newgen KRL

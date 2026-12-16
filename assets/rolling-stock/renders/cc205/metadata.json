@@ -1,0 +1,50 @@
+{
+  "vehicleId": "CC205",
+  "slug": "cc205",
+  "kind": "loco",
+  "code": "CC 205",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/CC205.glb",
+    "lod1": "models/rolling_stock/lod1/CC205.glb",
+    "lod2": "models/rolling_stock/lod2/CC205.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/cc205-side-left.webp",
+    "right": "/assets/trains/v2/cc205-side-right.webp",
+    "preview": "/assets/trains/v2/cc205-preview.webp",
+    "legacyPng": "/assets/trains/loco-cc205-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 18.8,
+    "carbodyLengthMeters": 18.4,
+    "widthMeters": 2.96,
+    "heightMeters": 4.02,
+    "bogiePivotOffsetMeters": 5.55
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 808,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 787.2
+    },
+    "right": {
+      "widthPx": 808,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 787.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 367.3,
+    "lod1_kb": 172.1,
+    "lod2_kb": 97.3
+  }
+}

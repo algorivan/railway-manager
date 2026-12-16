@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: KRL_EA203_TC (INKA EA203 Bandara (Kabin TC)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#EFF2F6" />
+    <rect x="0" y="192" width="1000" height="38" fill="#59636E" />
+    <path d="M 0.0 186.72 C 380.0 187.38, 680.0 161.58, 1000.0 164.64 L 1000.0 185.76 C 680.0 179.22, 380.0 201.42, 0.0 197.28 Z" fill="#1565C0" />
+    <path d="M 0.0 172.32 C 350.0 175.54, 650.0 145.1, 1000.0 148.32 L 1000.0 168.48 C 650.0 162.1, 350.0 189.26, 0.0 182.88 Z" fill="#F37021" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#EFF2F6" />
+    <rect x="0" y="452" width="1000" height="38" fill="#59636E" />
+    <path d="M 0.0 446.72 C 380.0 447.38, 680.0 421.58, 1000.0 424.64 L 1000.0 445.76 C 680.0 439.22, 380.0 461.42, 0.0 457.28 Z" fill="#1565C0" />
+    <path d="M 0.0 432.32 C 350.0 435.54, 650.0 405.1, 1000.0 408.32 L 1000.0 428.48 C 650.0 422.1, 350.0 449.26, 0.0 442.88 Z" fill="#F37021" />
+  </g>
+</svg>

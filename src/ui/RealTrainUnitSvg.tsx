@@ -1,13 +1,15 @@
-import type { LiveryStyle } from '../sim/types';
+import type { CustomLivery, LiveryStyle } from '../sim/types';
 import { assetUrl } from '../utils/assetUrl';
 import { ROLLING_STOCK_V2_MANIFEST } from './rollingStockManifest';
 
 export type TrainSpriteView = 'consist' | 'preview' | 'side-left' | 'side-right';
 
 interface RealTrainUnitSvgProps {
-  kind: 'loco' | 'coach';
+  kind: 'loco' | 'coach' | 'wagon';
   specId: string;
   livery: LiveryStyle;
+  customLivery?: CustomLivery | null;
+  trainmark?: string;
   accentColor?: string;
   onClick?: () => void;
   title?: string;
@@ -28,6 +30,7 @@ const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
   CC201: { label: 'CC201', bg: '#bc2926' },
   CC203: { label: 'CC203', bg: '#2f4558' },
   CC206: { label: 'CC206', bg: '#e87824' },
+  CC205: { label: 'CC205', bg: '#b45309' },
   BB304: { label: 'BB304', bg: '#2d6869' },
   K3_STD: { label: 'K3 106', bg: '#f1842b' },
   K3_PREM: { label: 'K3 80', bg: '#81919d' },
@@ -39,12 +42,28 @@ const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
   M1_DINING: { label: 'M1', bg: '#e77a29' },
   MP_DINING_POWER: { label: 'MP1', bg: '#ef7924' },
   P_POWER: { label: 'PWR', bg: '#6f7b84' },
+  KRL_T8500_TC: { label: '8500 TC', bg: '#b91c1c' },
+  KRL_T8500_M: { label: '8500 M', bg: '#ca8a04' },
+  KRL_203_TC: { label: '203 TC', bg: '#b91c1c' },
+  KRL_203_M: { label: '203 M', bg: '#991b1b' },
   KRL_205_TC: { label: '205 TC', bg: '#c82333' },
   KRL_205_M: { label: '205 M', bg: '#b91c1c' },
-  KRL_I9000_TC: { label: 'i9000 TC', bg: '#1d4ed8' },
-  KRL_I9000_M: { label: 'i9000 M', bg: '#2563eb' },
-  KRL_CLI_TC: { label: 'CLI TC', bg: '#d9381e' },
-  KRL_CLI_M: { label: 'CLI M', bg: '#ea580c' },
+  KRL_TM6000_TC: { label: '6000 TC', bg: '#be123c' },
+  KRL_TM6000_M: { label: '6000 M', bg: '#9f1239' },
+  KRL_TM7000_TC: { label: '7000 TC', bg: '#dc2626' },
+  KRL_TM7000_M: { label: '7000 M', bg: '#eab308' },
+  KRL_I9000_TC: { label: 'i9000 TC', bg: '#d21f2b' },
+  KRL_I9000_M: { label: 'i9000 M', bg: '#475569' },
+  KRL_EA203_TC: { label: 'EA203 TC', bg: '#f37021' },
+  KRL_EA203_M: { label: 'EA203 M', bg: '#1565c0' },
+  KRL_CLI_TC: { label: 'CLI-125 TC', bg: '#d9381e' },
+  KRL_CLI_M: { label: 'CLI-125 M', bg: '#262d36' },
+  KRL_CLI225_TC: { label: 'CLI-225 TC', bg: '#e11d48' },
+  KRL_CLI225_M: { label: 'CLI-225 M', bg: '#1e293b' },
+  GD_FLAT: { label: 'GD 50', bg: '#1d4ed8' },
+  GB_BOX: { label: 'GB 42', bg: '#ea580c' },
+  KKW_TANK: { label: 'KKW 45', bg: '#dc2626' },
+  KKBW_OPEN: { label: 'KKBW 50', bg: '#334155' },
 };
 
 /**
@@ -58,6 +77,8 @@ export function RealTrainUnitSvg({
   kind,
   specId,
   livery,
+  customLivery,
+  trainmark,
   onClick,
   title,
   compact = false,
@@ -83,11 +104,14 @@ export function RealTrainUnitSvg({
     resolvedView === 'preview'
       ? 'drop-shadow(0 2px 4px rgba(15,23,42,0.26))'
       : 'drop-shadow(0 2px 4px rgba(15,23,42,0.38))';
-  if (livery === 'vintage') {
+  if (!customLivery && livery === 'plain') {
+    filter += ' saturate(0.16) brightness(1.06) contrast(0.95)';
+  } else if (!customLivery && livery === 'vintage') {
     filter += ' sepia(0.22) saturate(1.10) contrast(1.03)';
-  } else if (livery === 'stainless') {
+  } else if (customLivery?.finish === 'stainless' || livery === 'stainless') {
     filter += ' saturate(0.94) brightness(1.03) contrast(1.05)';
   }
+  const effectiveTitle = trainmark ? `${title ?? specId} · ${trainmark}` : (title ?? specId);
 
   // Uniform CSS height for orthographic consist views guarantees identical pixels-per-meter
   // and exact railhead baseline alignment across locomotives (13.4-15.8m) and coaches (20.0m).
@@ -114,7 +138,7 @@ export function RealTrainUnitSvg({
     return (
       <div
         onClick={onClick}
-        title={title ?? specId}
+        title={effectiveTitle}
         data-asset-version="2"
         data-view={resolvedView}
         data-length-m={entry.dimensions.lengthMeters}
@@ -150,7 +174,7 @@ export function RealTrainUnitSvg({
         )}
         <img
           src={src}
-          alt={title ?? specId}
+          alt={effectiveTitle}
           width={naturalWidth}
           height={imgHeight}
           loading="lazy"
@@ -164,6 +188,18 @@ export function RealTrainUnitSvg({
             pointerEvents: 'none',
           }}
         />
+        {customLivery && (
+          <span
+            aria-hidden="true"
+            style={{
+              width: '72%',
+              height: 2.5,
+              borderRadius: 2,
+              background: `linear-gradient(90deg, ${customLivery.primaryStripe} 0%, ${customLivery.accentStripe} 100%)`,
+              marginTop: 1,
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -174,7 +210,7 @@ export function RealTrainUnitSvg({
   return (
     <div
       onClick={onClick}
-      title={title ?? specId}
+      title={effectiveTitle}
       data-asset-version="2"
       data-view="preview"
       data-length-m={entry.dimensions.lengthMeters}

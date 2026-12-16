@@ -1,0 +1,50 @@
+{
+  "vehicleId": "KKBW_OPEN",
+  "slug": "kkbw-50",
+  "kind": "wagon",
+  "code": "KKBW 50",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/KKBW_OPEN.glb",
+    "lod1": "models/rolling_stock/lod1/KKBW_OPEN.glb",
+    "lod2": "models/rolling_stock/lod2/KKBW_OPEN.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/kkbw-50-side-left.webp",
+    "right": "/assets/trains/v2/kkbw-50-side-right.webp",
+    "preview": "/assets/trains/v2/kkbw-50-preview.webp",
+    "legacyPng": "/assets/trains/wagon-kkbw-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 14.8,
+    "carbodyLengthMeters": 14.3,
+    "widthMeters": 2.9,
+    "heightMeters": 3.58,
+    "bogiePivotOffsetMeters": 4.95
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 648,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 627.2
+    },
+    "right": {
+      "widthPx": 648,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 627.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 202.3,
+    "lod1_kb": 90.8,
+    "lod2_kb": 47.9
+  }
+}

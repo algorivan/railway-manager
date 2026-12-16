@@ -1,0 +1,50 @@
+{
+  "vehicleId": "KRL_TM6000_M",
+  "slug": "krl-tm6000-m",
+  "kind": "coach",
+  "code": "TM 6000 M",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/KRL_TM6000_M.glb",
+    "lod1": "models/rolling_stock/lod1/KRL_TM6000_M.glb",
+    "lod2": "models/rolling_stock/lod2/KRL_TM6000_M.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/krl-tm6000-m-side-left.webp",
+    "right": "/assets/trains/v2/krl-tm6000-m-side-right.webp",
+    "preview": "/assets/trains/v2/krl-tm6000-m-preview.webp",
+    "legacyPng": "/assets/trains/krl-tm6000-m-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.3,
+    "widthMeters": 2.95,
+    "heightMeters": 3.85,
+    "bogiePivotOffsetMeters": 6.9
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 407.4,
+    "lod1_kb": 207.9,
+    "lod2_kb": 148.5
+  }
+}

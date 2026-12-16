@@ -5,6 +5,7 @@ import {
   getBalaiYasaAtStation,
   getStationPlatformCount,
 } from '../sim/engine';
+import { getStationFreightTerminal } from '../sim/freight';
 import type { GameState, Station } from '../sim/types';
 import {
   AssetRegistry3D,
@@ -12,8 +13,10 @@ import {
   createTrackBadgeTexture,
 } from './assetRegistry';
 import { addDetailedCityAndKampung } from './cityEnvironment3D';
+import { addFreightYardProps3D } from './freightYardProps3D';
 import { buildGambirStation3D } from './gambirStation3D';
 import { addIndonesianFlora } from './indonesianTrees3D';
+import { buildPasarSenenStation3D } from './pasarSenenStation3D';
 import { addAccurateTrackAssembly, drawPidsBoardCanvas } from './proceduralTextures';
 import { addStationForecourtAndRoadside } from './stationForecourt3D';
 import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
@@ -21,7 +24,7 @@ import {
   bakeSceneSurfaceGradientsAndLighting,
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
-import type { TrackLayoutSlot } from './types';
+import type { CameraPresetId, TrackLayoutSlot } from './types';
 
 /**
  * Maps every Stasiun Besar (14 major Indonesian stations) to its authentic Blender-sculpted
@@ -29,6 +32,7 @@ import type { TrackLayoutSlot } from './types';
  */
 export function resolveMajorStationGlbPath(station: Station): string | null {
   if (station.id === 'GMR') return 'models/gambir_station.glb';
+  if (station.id === 'PSE') return 'models/pasar_senen_station.glb';
   if (station.stationClass !== 'besar') return null;
   if (station.id === 'BD' || station.id === 'BOO') return 'models/stations/bandung_artdeco.glb';
   if (station.id === 'YK' || station.id === 'SLO' || station.id === 'SI') {
@@ -44,6 +48,7 @@ export interface StationScene3DHandle {
   root: THREE.Group;
   trackSlots: Map<number, TrackLayoutSlot>;
   depotTrackX: number | null;
+  freightTrackX?: number | null;
   trackSpanWidth: number;
   platformLengthM: number;
   /** Rail base elevation in meters (0 for ground stations, +8.4m for elevated Stasiun Gambir) */
@@ -54,6 +59,12 @@ export interface StationScene3DHandle {
   updateSignalOccupancy: (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => void;
   setNightFactor: (nightFactor: number) => void;
   updateScheduleBoards?: (game: GameState) => void;
+  /** Optional station-specific camera presets (e.g. Pasar Senen hero plaza + yard throat views) */
+  cameraPresets?: Partial<
+    Record<Exclude<CameraPresetId, 'follow'>, { pos: THREE.Vector3; target: THREE.Vector3 }>
+  >;
+  /** Optional curved turnout centerline X(z) sampler so trains articulate smoothly across switches */
+  sampleTrackX?: (trackIndex: number, worldZ: number, isDepotSiding?: boolean) => number;
 }
 
 const CORRIDOR_LEN = 520; // -260m .. +260m
@@ -73,17 +84,20 @@ function seededRand(seedStr: string): () => number {
 
 /**
  * Computes X coordinates for every passenger platform track (Jalur 1..N),
- * platforms (Side Platform 1 + Island Platforms between track pairs), and optional Depo/Balai Yasa siding.
+ * platforms (Side Platform 1 + Island Platforms between track pairs), optional Depo/Balai Yasa siding,
+ * and optional Freight Terminal siding track (-1).
  * Main station building sits at negative X; tracks expand toward +X.
  */
 export function computeStationTrackLayout(
   station: Station,
-  hasBalaiYasa: boolean
+  hasBalaiYasa: boolean,
+  freightTerminalLevel = 0
 ): {
   platformCount: number;
   trackSlots: Map<number, TrackLayoutSlot>;
   platforms: Array<{ x: number; width: number; isSide: boolean; tracks: number[] }>;
   depotTrackX: number | null;
+  freightTrackX: number | null;
   lastTrackX: number;
 } {
   const platformCount = Math.max(1, getStationPlatformCount(station));
@@ -96,15 +110,8 @@ export function computeStationTrackLayout(
   // Track 1 sits directly beside Side Platform 1 at X = 0
   let cursorX = 0;
   for (let t = 1; t <= platformCount; t++) {
-    trackSlots.set(t, { trackIndex: t, x: cursorX, isDepotSiding: false });
+    trackSlots.set(t, { trackIndex: t, x: cursorX, isDepotSiding: false, isFreightSiding: false });
     if (t < platformCount) {
-      // Alternate: Track 1 & 2 share an island? No: Platform 1 serves Track 1,
-      // then every pair of tracks gets an island platform (e.g., Island between T1-T2 or T2-T3).
-      // Specifically:
-      // - If t is odd (1->2, 3->4): adjacent tracks without platform if t=1 & platformCount>=3?
-      // Better & super clean KAI layout:
-      //   Main Platform (-5.4) | Track 1 (0) | Track 2 (4.4) | Island Plat (9.4) | Track 3 (14.4) | Track 4 (18.8) | Island Plat (23.8) ...
-      //   For 2-track stations: Main Platform (-5.4) | Track 1 (0) | Island Plat (5.0) | Track 2 (10.0)
       const needsIslandAfter = platformCount === 2 ? t === 1 : t % 2 === 0;
       if (needsIslandAfter) {
         const islandX = cursorX + 5.0;
@@ -121,11 +128,24 @@ export function computeStationTrackLayout(
   let depotTrackX: number | null = null;
   if (station.hasDepot || hasBalaiYasa) {
     depotTrackX = lastTrackX + 9.5;
-    trackSlots.set(0, { trackIndex: 0, x: depotTrackX, isDepotSiding: true });
+    trackSlots.set(0, { trackIndex: 0, x: depotTrackX, isDepotSiding: true, isFreightSiding: false });
     lastTrackX = depotTrackX;
   }
 
-  return { platformCount, trackSlots, platforms, depotTrackX, lastTrackX };
+  let freightTrackX: number | null = null;
+  if (freightTerminalLevel >= 1) {
+    freightTrackX = lastTrackX + (depotTrackX !== null ? 11.5 : 10.0);
+    trackSlots.set(-1, {
+      trackIndex: -1,
+      x: freightTrackX,
+      isDepotSiding: false,
+      isFreightSiding: true,
+    });
+    // Reserve apron clearance (+X) so surrounding kampung/trees stay cleanly outside the freight yard!
+    lastTrackX = freightTrackX + (freightTerminalLevel >= 3 ? 21 : 15);
+  }
+
+  return { platformCount, trackSlots, platforms, depotTrackX, freightTrackX, lastTrackX };
 }
 
 function addMainStationBuilding(
@@ -699,12 +719,17 @@ export function buildStationScene3D(
   if (station.id === 'GMR') {
     return buildGambirStation3D(game, station, registry, options);
   }
+  // Dedicated authentic heritage + modern skybridge + Pasar Senen district diorama for Stasiun Pasar Senen (PSE)
+  if (station.id === 'PSE') {
+    return buildPasarSenenStation3D(game, station, registry, options);
+  }
 
   const root = new THREE.Group();
   root.name = `station:${station.id}`;
 
   const balaiYasaHere = getBalaiYasaAtStation(game, station.id);
-  const layout = computeStationTrackLayout(station, Boolean(balaiYasaHere));
+  const freightTermHere = getStationFreightTerminal(game, station.id);
+  const layout = computeStationTrackLayout(station, Boolean(balaiYasaHere), freightTermHere.level);
   const platformLengthM = Math.max(130, Math.min(260, station.platformLengthM || 180));
   const densityScale = options?.densityScale ?? (options?.maxTrees ? options.maxTrees / 64 : 1.0);
 
@@ -789,13 +814,24 @@ export function buildStationScene3D(
     addDepotWorkshopShed(root, registry, layout.depotTrackX, Boolean(balaiYasaHere));
   }
 
+  // 4b. Optional Freight Terminal Siding Yard props (Lv 1 apron/containers, Lv 2 reachstacker/silos, Lv 3 RMG Gantry)
+  if (layout.freightTrackX !== null && freightTermHere.level >= 1) {
+    addFreightYardProps3D(root, registry, {
+      freightTrackX: layout.freightTrackX,
+      level: freightTermHere.level as 1 | 2 | 3,
+      platformLengthM,
+      nightGlowMaterials,
+      lampLightMaterials,
+    });
+  }
+
   // 5. Optional LAA electrified overhead catenary if any connected segment is electrified
   const hasElectrifiedLink = Object.values(game.segments).some(
     (seg) => seg.isElectrified && (seg.fromId === station.id || seg.toId === station.id)
   );
   if (hasElectrifiedLink) {
     const passengerXs = Array.from(layout.trackSlots.values())
-      .filter((s) => !s.isDepotSiding)
+      .filter((s) => !s.isDepotSiding && !s.isFreightSiding)
       .map((s) => s.x);
     addElectrifiedCatenary(root, registry, passengerXs);
   }
@@ -861,6 +897,7 @@ export function buildStationScene3D(
     root,
     trackSlots: layout.trackSlots,
     depotTrackX: layout.depotTrackX,
+    freightTrackX: layout.freightTrackX,
     trackSpanWidth: Math.max(18, layout.lastTrackX + 18),
     platformLengthM,
     trackElevationY: 0,

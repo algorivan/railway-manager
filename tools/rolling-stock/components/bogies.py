@@ -11,13 +11,14 @@ from .wheelsets import RAIL_TOP_Z, WHEEL_R, create_wheelset
 
 
 def add_bogie(name_prefix, y_center, bogie_style, mats, static_objs, lod_level=0, parent=None):
-    is_coco = bogie_style == "loco_cc_ge"
+    is_coco = bogie_style in ("loco_cc_ge", "loco_cc_emd")
     is_k10 = bogie_style == "passenger_k10_modern"
     is_k5 = bogie_style == "passenger_k5_classic"
     is_bb = bogie_style == "loco_bb_krupp"
+    is_freight = bogie_style == "freight_barber_s2"
 
-    axle_offsets = (-1.26, 0.0, 1.26) if is_coco else (-0.82, 0.82)
-    bogie_len = 3.70 if is_coco else (2.56 if is_bb else 2.48)
+    axle_offsets = (-1.32, 0.0, 1.32) if bogie_style == "loco_cc_emd" else ((-1.26, 0.0, 1.26) if is_coco else ((-0.86, 0.86) if is_freight else (-0.82, 0.82)))
+    bogie_len = 3.86 if bogie_style == "loco_cc_emd" else (3.70 if is_coco else (2.56 if is_bb else (2.42 if is_freight else 2.48)))
     z_ax = RAIL_TOP_Z + WHEEL_R
 
     # Standardized pivot Empty for metadata & validation
@@ -29,8 +30,8 @@ def add_bogie(name_prefix, y_center, bogie_style, mats, static_objs, lod_level=0
     link_obj(f"{name_prefix}_Frame", frame_m, (0.0, y_center, z_ax + 0.12), static_list=static_objs)
 
     # Side frame beams (distinct profile per bogie type)
-    beam_h = 0.36 if is_coco else (0.30 if is_k10 else 0.34)
-    beam_w = 0.22 if is_coco else 0.18
+    beam_h = 0.38 if is_coco else (0.34 if is_freight else (0.30 if is_k10 else 0.34))
+    beam_w = 0.24 if is_coco else (0.20 if is_freight else 0.18)
     beam_m = bevel_box(f"{name_prefix}_BeamM", beam_w, bogie_len + 0.16, beam_h, mats["underframe"], 0.022 if lod_level == 0 else 0.0)
 
     # Axle journal boxes (distinct side silhouette!)
@@ -64,8 +65,13 @@ def add_bogie(name_prefix, y_center, bogie_style, mats, static_objs, lod_level=0
                 if lod_level == 0:
                     shock_m = cyl_mesh(f"{name_prefix}_ShockM", 0.048, 0.42, mats["underframe"], 8, "Z")
                     link_obj(f"{name_prefix}_Shock_{int(side)}", shock_m, (side * 1.09, y_center, z_ax + 0.22), static_list=static_objs)
+            elif is_freight:
+                # Rugged 3-piece Barber S2 cast-steel freight bogie with heavy central coil spring cluster!
+                coil_m = cyl_mesh(f"{name_prefix}_FrCoilM", 0.11, 0.32, mats["mech_steel"], 8 if lod_level == 0 else 6, "Z")
+                for sy in (-0.18, 0.0, 0.18):
+                    link_obj(f"{name_prefix}_FrSpr_{int(side)}_{int(sy * 100)}", coil_m, (side * 1.01, y_center + sy, z_ax + 0.10), static_list=static_objs)
             elif is_coco:
-                # GE Co-Co heavy triple primary coil springs + outer brake cylinders + sanding pipes
+                # GE/EMD Co-Co heavy triple primary coil springs + outer brake cylinders + sanding pipes
                 coil_m = cyl_mesh(f"{name_prefix}_GECoilM", 0.135, 0.36, mats["mech_steel"], 10 if lod_level == 0 else 6, "Z")
                 for sy in (-0.64, 0.64):
                     link_obj(f"{name_prefix}_SecSpr_{int(side)}_{int(sy * 10)}", coil_m, (side * 1.05, y_center + sy, z_ax + 0.18), static_list=static_objs)

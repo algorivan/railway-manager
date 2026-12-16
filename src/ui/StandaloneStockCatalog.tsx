@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Lock, Plus, Zap } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { isFreightCarriageSpec } from '../sim/freight';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import {
   isCarriageUnlockedByResearch,
@@ -18,7 +19,8 @@ export type StockCategoryFilter =
   | 'economy'
   | 'executive'
   | 'luxury'
-  | 'support';
+  | 'support'
+  | 'freight';
 
 const CATEGORY_TABS: Array<{ id: StockCategoryFilter; label: string }> = [
   { id: 'all', label: 'Semua' },
@@ -28,11 +30,12 @@ const CATEGORY_TABS: Array<{ id: StockCategoryFilter; label: string }> = [
   { id: 'executive', label: 'Eksekutif' },
   { id: 'luxury', label: 'Luxury' },
   { id: 'support', label: 'Makan & Pembangkit' },
+  { id: 'freight', label: 'Gerbong Barang' },
 ];
 
 export function StandaloneStockCatalog({
   game,
-  livery = 'modern',
+  livery = 'plain',
 }: {
   game: GameState;
   livery?: LiveryStyle;
@@ -56,6 +59,7 @@ export function StandaloneStockCatalog({
     if (category === 'all') return true;
     if (category === 'krl') return isKrl;
     if (category === 'loco') return false;
+    if (category === 'freight') return isFreightCarriageSpec(c);
     if (category === 'economy') return c.role === 'economy';
     if (category === 'executive') return c.role === 'executive';
     if (category === 'luxury') return c.role === 'luxury';
@@ -120,11 +124,12 @@ export function StandaloneStockCatalog({
                   <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
                     {l.tractionType === 'electric_emu' ? (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#0284c7', fontWeight: 700 }}>
-                        <Zap size={9} /> {l.maxSpeedKmh} kmj · {(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax · LAA
+                        <Zap size={9} /> {l.maxSpeedKmh} km/j · {(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax · LAA
                       </span>
                     ) : (
                       <>
-                        {l.maxSpeedKmh} kmj · maks {l.maxCarriages} kr{l.floodCapable ? ' · banjir' : ''}
+                        {l.maxSpeedKmh} km/j · {l.maxWeightTons}t · maks {l.maxCarriages} {l.freightSpecialized ? 'gb' : 'kr'}
+                        {l.floodCapable ? ' · banjir' : ''}
                       </>
                     )}
                   </div>
@@ -157,8 +162,10 @@ export function StandaloneStockCatalog({
 
         {visibleCarriages.map((c) => {
           const unlocked = isCarriageUnlockedByResearch(game, c.id);
-          const specMeta =
-            c.role === 'commuter'
+          const isFreight = isFreightCarriageSpec(c);
+          const specMeta = isFreight
+            ? `${c.cargoCapacityTons ?? 0}t${c.cargoVolumeTeu ? ` · ${c.cargoVolumeTeu} TEU` : ''} · maks ${c.maxSpeedKmh ?? 80} km/j`
+            : c.role === 'commuter'
               ? `${c.seats + (c.standingCapacity ?? 0)} pax · LAA · ${c.weightTons}t`
               : c.seats > 0
                 ? `${c.seats} kursi · ${c.weightTons}t`
@@ -183,7 +190,7 @@ export function StandaloneStockCatalog({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <div className="catalog-unit-thumb" style={{ width: 62, flexShrink: 0 }}>
-                  <RealTrainUnitSvg kind="coach" specId={c.id} livery={livery} compact hideBadge />
+                  <RealTrainUnitSvg kind={isFreight ? 'wagon' : 'coach'} specId={c.id} livery={livery} compact hideBadge />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

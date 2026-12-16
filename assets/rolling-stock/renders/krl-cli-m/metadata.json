@@ -2,7 +2,7 @@
   "vehicleId": "KRL_CLI_M",
   "slug": "krl-cli-m",
   "kind": "coach",
-  "code": "KRL CLI M",
+  "code": "CLI-125 M",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_CLI_M.glb",
@@ -17,9 +17,9 @@
   },
   "dimensions": {
     "lengthMeters": 20.0,
-    "carbodyLengthMeters": 19.65,
-    "widthMeters": 2.98,
-    "heightMeters": 4.82,
+    "carbodyLengthMeters": 19.3,
+    "widthMeters": 2.95,
+    "heightMeters": 3.85,
     "bogiePivotOffsetMeters": 6.9
   },
   "spriteMetadata": {
@@ -43,8 +43,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 537.1,
-    "lod1_kb": 227.3,
-    "lod2_kb": 172.3
+    "lod0_kb": 432.1,
+    "lod1_kb": 205.7,
+    "lod2_kb": 144.7
   }
 }

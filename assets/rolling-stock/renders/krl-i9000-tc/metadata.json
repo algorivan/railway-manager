@@ -2,7 +2,7 @@
   "vehicleId": "KRL_I9000_TC",
   "slug": "krl-i9000-tc",
   "kind": "loco",
-  "code": "KRL i9000 TC",
+  "code": "KfW i9000 TC",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_I9000_TC.glb",
@@ -17,9 +17,9 @@
   },
   "dimensions": {
     "lengthMeters": 20.0,
-    "carbodyLengthMeters": 19.65,
-    "widthMeters": 2.96,
-    "heightMeters": 3.96,
+    "carbodyLengthMeters": 19.3,
+    "widthMeters": 2.95,
+    "heightMeters": 3.85,
     "bogiePivotOffsetMeters": 6.9
   },
   "spriteMetadata": {
@@ -43,8 +43,8 @@
     }
   },
   "sizesKb": {
-    "lod0_kb": 534.5,
-    "lod1_kb": 217.4,
-    "lod2_kb": 172.8
+    "lod0_kb": 400.8,
+    "lod1_kb": 177.1,
+    "lod2_kb": 130.7
   }
 }

@@ -1,18 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Sepur Simulator V2 Original Unbranded Livery: KRL_CLI_M (Commuter EMU New Gen CLI Motor) -->
+<!-- Sepur Simulator V2 Original Unbranded Livery: KRL_CLI_M (CRRC CLI-125 (Motor M)) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
   <g id="left-side">
-    <rect x="0" y="0" width="1000" height="240" fill="#D8DFE5" />
-    <rect x="30" y="46" width="940" height="91" fill="#18212B" />
-    <path d="M 0.0 148.32 C 300.0 136.64, 700.0 156.16, 1000.0 144.48 L 1000.0 162.72 C 700.0 175.04, 300.0 156.16, 0.0 168.48 Z" fill="#D9381E" />
-    <path d="M 0.0 169.92 C 320.0 157.92, 680.0 174.72, 1000.0 165.12 L 1000.0 175.68 C 680.0 185.28, 320.0 168.48, 0.0 180.48 Z" fill="#F37021" />
-    <rect x="0" y="24" width="1000" height="12" fill="#D9381E" />
+    <rect x="0" y="0" width="1000" height="240" fill="#D5DBE0" />
+    <path d="M 0.0 172.8 C 340.0 167.68, 680.0 162.56, 1000.0 167.04 L 1000.0 188.16 C 680.0 183.04, 340.0 187.52, 0.0 192.0 Z" fill="#262D36" />
+    <path d="M 0.0 162.24 C 340.0 157.44, 680.0 150.24, 1000.0 155.04 L 1000.0 166.56 C 680.0 161.76, 340.0 168.96, 0.0 173.76 Z" fill="#D61F2C" />
+    <rect x="0" y="22" width="1000" height="10" fill="#D61F2C" />
   </g>
   <g id="right-side">
-    <rect x="0" y="260" width="1000" height="240" fill="#D8DFE5" />
-    <rect x="30" y="306" width="940" height="91" fill="#18212B" />
-    <path d="M 0.0 408.32 C 300.0 396.64, 700.0 416.16, 1000.0 404.48 L 1000.0 422.72 C 700.0 435.04, 300.0 416.16, 0.0 428.48 Z" fill="#D9381E" />
-    <path d="M 0.0 429.92 C 320.0 417.92, 680.0 434.72, 1000.0 425.12 L 1000.0 435.68 C 680.0 445.28, 320.0 428.48, 0.0 440.48 Z" fill="#F37021" />
-    <rect x="0" y="284" width="1000" height="12" fill="#D9381E" />
+    <rect x="0" y="260" width="1000" height="240" fill="#D5DBE0" />
+    <path d="M 0.0 432.8 C 340.0 427.68, 680.0 422.56, 1000.0 427.04 L 1000.0 448.16 C 680.0 443.04, 340.0 447.52, 0.0 452.0 Z" fill="#262D36" />
+    <path d="M 0.0 422.24 C 340.0 417.44, 680.0 410.24, 1000.0 415.04 L 1000.0 426.56 C 680.0 421.76, 340.0 428.96, 0.0 433.76 Z" fill="#D61F2C" />
+    <rect x="0" y="282" width="1000" height="10" fill="#D61F2C" />
   </g>
 </svg>

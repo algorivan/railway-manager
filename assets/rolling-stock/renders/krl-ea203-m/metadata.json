@@ -1,0 +1,50 @@
+{
+  "vehicleId": "KRL_EA203_M",
+  "slug": "krl-ea203-m",
+  "kind": "coach",
+  "code": "EA203 M",
+  "assetVersion": 2,
+  "modelPaths": {
+    "lod0": "models/rolling_stock/KRL_EA203_M.glb",
+    "lod1": "models/rolling_stock/lod1/KRL_EA203_M.glb",
+    "lod2": "models/rolling_stock/lod2/KRL_EA203_M.glb"
+  },
+  "sprites": {
+    "left": "/assets/trains/v2/krl-ea203-m-side-left.webp",
+    "right": "/assets/trains/v2/krl-ea203-m-side-right.webp",
+    "preview": "/assets/trains/v2/krl-ea203-m-preview.webp",
+    "legacyPng": "/assets/trains/krl-ea203-m-side.png"
+  },
+  "dimensions": {
+    "lengthMeters": 20.0,
+    "carbodyLengthMeters": 19.3,
+    "widthMeters": 2.95,
+    "heightMeters": 3.85,
+    "bogiePivotOffsetMeters": 6.9
+  },
+  "spriteMetadata": {
+    "left": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 20.8,
+      "rearCouplerPx": 835.2
+    },
+    "right": {
+      "widthPx": 856,
+      "heightPx": 208,
+      "pixelsPerMeter": 40.0,
+      "railBaselinePx": 185.6,
+      "couplerBaselinePx": 154.4,
+      "frontCouplerPx": 835.2,
+      "rearCouplerPx": 20.8
+    }
+  },
+  "sizesKb": {
+    "lod0_kb": 418.0,
+    "lod1_kb": 174.6,
+    "lod2_kb": 127.6
+  }
+}

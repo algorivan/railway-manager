@@ -77,6 +77,7 @@ export interface AiTrainSummary {
 }
 
 export interface AiGameSnapshot {
+  commuter?: { id: string; origin: string; destination: string; units: number; roundTrips: number; arrivals: number; occupancyPct: number; paused: boolean }[];
   meta: {
     companyName: string;
     day: number;
@@ -475,6 +476,11 @@ export function buildAiGameSnapshot(
     : null;
 
   return {
+    commuter: game.commuter?.lines.slice(0, 10).map(line => ({
+      id: line.id, origin: line.config.from, destination: line.config.to, units: line.fleet.length,
+      roundTrips: line.departures.length, arrivals: line.today.pax, paused: line.paused,
+      occupancyPct: Math.round(100 * line.today.load / Math.max(1, line.today.capacity)),
+    })),
     meta: {
       companyName: game.company.name,
       day: clock.day,

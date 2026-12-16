@@ -11,6 +11,7 @@ import {
   Eye,
   Lock,
   Minus,
+  Palette,
   Pause,
   Pencil,
   Play,
@@ -22,8 +23,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { LiveryEditorModal } from './LiveryEditorModal';
 import { computeTrainDiningSummary } from '../sim/diningCatalog';
 import { computeConsistMetrics, isElectricEmuLoco, isElectricEmuTrain } from '../sim/economy';
+import {
+  FREIGHT_COMMODITY_CATALOG,
+  isFreightCarriageSpec,
+  isFreightTrainset,
+} from '../sim/freight';
 import {
   computeTrainLiveTelemetry,
   estimateRescueDispatch,
@@ -46,6 +53,7 @@ import {
 import type { GameState, LiveryStyle, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+import { DoubleTractionIcon, FreightCommodityIcon } from './FreightIcons';
 import { PriceTag } from './PriceTag';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { IdleDutyPicker } from './IdleDutyPicker';
@@ -88,7 +96,7 @@ function ConsistCarousel({
     observer.observe(viewport);
     observer.observe(consist);
     return () => observer.disconnect();
-  }, [editMode, train.carriageSpecIds.length, train.locoSpecId]);
+  }, [editMode, train.carriageSpecIds.length, train.locoSpecId, train.secondaryLocoSpecId]);
 
   if (editMode) {
     return (
@@ -99,21 +107,23 @@ function ConsistCarousel({
           ) : (
             train.carriageSpecIds.map((specId, idx) => {
               const spec = CARRIAGE_CATALOG[specId];
+              const trainmark = train.carriageConfigs?.[idx]?.trainmark;
               return (
                 <div key={`${specId}_${idx}`} className="tsd-visual-unit-card">
                   <div className="tsd-visual-unit-art">
                     <RealTrainUnitSvg
-                      kind="coach"
+                      kind={isFreightCarriageSpec(spec) ? 'wagon' : 'coach'}
                       specId={specId}
                       livery={train.livery}
+                      trainmark={trainmark}
                       title={spec?.name ?? specId}
                       compact
                       hideBadge
                     />
                   </div>
                   <div className="tsd-visual-unit-bar">
-                    <span className="mono tsd-visual-unit-code">
-                      #{idx + 1} {spec?.code ?? specId}
+                    <span className="mono tsd-visual-unit-code" title={trainmark ?? spec?.code ?? specId}>
+                      #{idx + 1} {trainmark ?? spec?.code ?? specId}
                     </span>
                     <div className="tsd-editor-car-actions">
                       <button
@@ -151,6 +161,26 @@ function ConsistCarousel({
               );
             })
           )}
+          {train.secondaryLocoSpecId && (
+            <div className="tsd-visual-unit-card is-loco">
+              <div className="tsd-visual-unit-art">
+                <RealTrainUnitSvg
+                  kind="loco"
+                  specId={train.secondaryLocoSpecId}
+                  livery={train.livery}
+                  title={LOCO_CATALOG[train.secondaryLocoSpecId]?.name ?? train.secondaryLocoSpecId}
+                  compact
+                  hideBadge
+                />
+              </div>
+              <div className="tsd-visual-unit-bar">
+                <span className="mono tsd-visual-unit-code">
+                  {LOCO_CATALOG[train.secondaryLocoSpecId]?.code ?? train.secondaryLocoSpecId}
+                </span>
+                <span className="tsd-visual-loco-pill">Loko 2</span>
+              </div>
+            </div>
+          )}
           <div className="tsd-visual-unit-card is-loco">
             <div className="tsd-visual-unit-art">
               <RealTrainUnitSvg
@@ -179,10 +209,15 @@ function ConsistCarousel({
     <>
       {train.carriageSpecIds.map((specId, idx) => {
         const isRearCab = isEmuCarousel && idx === 0;
+        const unitKind = isRearCab
+          ? 'loco'
+          : isFreightCarriageSpec(CARRIAGE_CATALOG[specId])
+            ? 'wagon'
+            : 'coach';
         return (
           <RealTrainUnitSvg
             key={idx}
-            kind={isRearCab ? 'loco' : 'coach'}
+            kind={unitKind}
             specId={isRearCab ? train.locoSpecId : specId}
             livery={train.livery}
             title={CARRIAGE_CATALOG[specId]?.name ?? specId}
@@ -192,6 +227,17 @@ function ConsistCarousel({
           />
         );
       })}
+      {train.secondaryLocoSpecId && !isEmuCarousel && (
+        <RealTrainUnitSvg
+          kind="loco"
+          specId={train.secondaryLocoSpecId}
+          livery={train.livery}
+          title={`Traksi Ganda · ${LOCO_CATALOG[train.secondaryLocoSpecId]?.name ?? train.secondaryLocoSpecId}`}
+          compact
+          hideBadge
+          view="side-left"
+        />
+      )}
       <RealTrainUnitSvg
         kind="loco"
         specId={train.locoSpecId}
@@ -235,11 +281,13 @@ function ConsistCarousel({
 export interface TrainsetEditDraft {
   name: string;
   livery: LiveryStyle;
+  customLiveryId?: string | null;
   locoSpecId: string;
   carriageSpecIds: string[];
 }
 
 const LIVERY_PILLS: Array<{ id: LiveryStyle; label: string }> = [
+  { id: 'plain', label: 'Polosan' },
   { id: 'modern', label: 'Modern' },
   { id: 'stainless', label: 'Stainless' },
   { id: 'vintage', label: 'Heritage' },
@@ -317,6 +365,7 @@ export function TrainsetEditor({
   const hasChanges =
     (trimmedName.length > 0 && trimmedName !== train.name) ||
     draft.livery !== train.livery ||
+    (draft.customLiveryId ?? null) !== (train.customLiveryId ?? null) ||
     draft.locoSpecId !== train.locoSpecId ||
     !sameCarriages;
 
@@ -373,12 +422,15 @@ export function TrainsetEditor({
     });
   };
 
+  const [showLiveryEditor, setShowLiveryEditor] = useState(false);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSave) return;
     updateTrainset(train.id, {
       name: trimmedName,
       livery: draft.livery,
+      customLiveryId: draft.customLiveryId ?? null,
       locoSpecId: draft.locoSpecId,
       carriageSpecIds: draft.carriageSpecIds,
     });
@@ -472,23 +524,49 @@ export function TrainsetEditor({
           />
         </div>
         <div>
-          <div className="tsd-control-label">Corak rangkaian</div>
-          <div className="tsd-editor-grid-3">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <div className="tsd-control-label" style={{ marginBottom: 0 }}>Corak rangkaian</div>
+            <button
+              type="button"
+              className="game-btn"
+              style={{ padding: '2px 7px', fontSize: 9.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+              onClick={() => {
+                sfx.click();
+                setShowLiveryEditor(true);
+              }}
+            >
+              <Palette size={10} /> Editor Livery
+            </button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4 }}>
             {LIVERY_PILLS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
-                className={`game-btn${draft.livery === opt.id ? ' primary' : ''}`}
-                aria-pressed={draft.livery === opt.id}
+                className={`game-btn${!draft.customLiveryId && draft.livery === opt.id ? ' primary' : ''}`}
+                aria-pressed={!draft.customLiveryId && draft.livery === opt.id}
                 onClick={() => {
                   sfx.click();
-                  onChangeDraft({ ...draft, livery: opt.id });
+                  onChangeDraft({ ...draft, livery: opt.id, customLiveryId: null });
                 }}
               >
                 {opt.label}
               </button>
             ))}
           </div>
+          {showLiveryEditor && (
+            <LiveryEditorModal
+              game={game}
+              initialLivery={draft.livery}
+              initialCustomLiveryId={draft.customLiveryId ?? null}
+              previewSpecId={draft.carriageSpecIds[0] ?? 'K3_STD'}
+              previewTrainmark={train.carriageConfigs?.[0]?.trainmark ?? `${train.code} JAKK`}
+              onApply={(nextLivery, nextCustomId) => {
+                onChangeDraft({ ...draft, livery: nextLivery, customLiveryId: nextCustomId });
+              }}
+              onClose={() => setShowLiveryEditor(false)}
+            />
+          )}
         </div>
       </div>
 
@@ -1142,53 +1220,107 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
         </div>
 
         <div className="ops-inset tsd-passengers">
-          <div className="ops-section-heading">
-            <h3>Pax onboard</h3>
-            <span className="ops-chip mono">
-              {passengers}{' '}
-              <small>
-                dari {seats.isElectricEmu ? (seats.totalCommuterCapacity ?? seats.totalSeats) : seats.totalSeats}
-              </small>
-            </span>
-          </div>
-          {seats.isElectricEmu ? (
-            <dl className="tsd-pax-classes">
-              <div data-class="economy">
-                <dt>DUDUK</dt>
-                <dd className="mono">
-                  {Math.min(passengers, seats.totalSeats)} <small>dari {seats.totalSeats}</small>
-                </dd>
-              </div>
-              <div data-class="executive">
-                <dt>BERDIRI</dt>
-                <dd className="mono">
-                  {Math.max(0, passengers - seats.totalSeats)} <small>dari {seats.standingCapacity ?? 0}</small>
-                </dd>
-              </div>
-              <div data-class="luxury">
-                <dt>SF</dt>
-                <dd className="mono">
-                  SF{1 + train.carriageSpecIds.length} <small>EMU</small>
-                </dd>
-              </div>
-            </dl>
+          {isFreightTrainset(train) ? (
+            (() => {
+              const freightMetrics = computeConsistMetrics(
+                train.locoSpecId,
+                train.carriageSpecIds,
+                540,
+                train.carriageConfigs,
+                train.secondaryLocoSpecId
+              );
+              const onboard = train.cargoOnboard;
+              const comm = onboard ? FREIGHT_COMMODITY_CATALOG[onboard.commodityId] : null;
+              return (
+                <>
+                  <div className="ops-section-heading">
+                    <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      {comm ? <FreightCommodityIcon commodityId={comm.id} size={14} /> : null}
+                      Muatan Kargo
+                    </h3>
+                    <span className="ops-chip mono" style={{ color: '#b45309' }}>
+                      {Math.round(onboard?.tons ?? 0)}{' '}
+                      <small>dari {freightMetrics.cargoCapacityTons} ton</small>
+                    </span>
+                  </div>
+                  <dl className="tsd-pax-classes">
+                    <div>
+                      <dt>KOMODITAS</dt>
+                      <dd className="mono">{comm?.shortName ?? 'Kosong'}</dd>
+                    </div>
+                    <div>
+                      <dt>TRAKSI</dt>
+                      <dd className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        {train.secondaryLocoSpecId ? (
+                          <>
+                            <DoubleTractionIcon size={12} /> 2× Loko
+                          </>
+                        ) : (
+                          '1× Loko'
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>TERKIRIM</dt>
+                      <dd className="mono">
+                        {Math.round(train.totalTonsDelivered ?? 0).toLocaleString('id-ID')}t
+                      </dd>
+                    </div>
+                  </dl>
+                </>
+              );
+            })()
           ) : (
-            <dl className="tsd-pax-classes">
-              {(
-                [
-                  ['EKO', economy, seats.economySeats, 'economy'],
-                  ['EKS', executive, seats.executiveSeats, 'executive'],
-                  ['LUX', luxury, seats.luxurySeats, 'luxury'],
-                ] as const
-              ).map(([label, onboard, capacity, seatClass]) => (
-                <div key={label} data-class={seatClass}>
-                  <dt>{label}</dt>
-                  <dd className="mono">
-                    {onboard} <small>dari {capacity}</small>
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <>
+              <div className="ops-section-heading">
+                <h3>Pax onboard</h3>
+                <span className="ops-chip mono">
+                  {passengers}{' '}
+                  <small>
+                    dari {seats.isElectricEmu ? (seats.totalCommuterCapacity ?? seats.totalSeats) : seats.totalSeats}
+                  </small>
+                </span>
+              </div>
+              {seats.isElectricEmu ? (
+                <dl className="tsd-pax-classes">
+                  <div data-class="economy">
+                    <dt>DUDUK</dt>
+                    <dd className="mono">
+                      {Math.min(passengers, seats.totalSeats)} <small>dari {seats.totalSeats}</small>
+                    </dd>
+                  </div>
+                  <div data-class="executive">
+                    <dt>BERDIRI</dt>
+                    <dd className="mono">
+                      {Math.max(0, passengers - seats.totalSeats)} <small>dari {seats.standingCapacity ?? 0}</small>
+                    </dd>
+                  </div>
+                  <div data-class="luxury">
+                    <dt>SF</dt>
+                    <dd className="mono">
+                      SF{1 + train.carriageSpecIds.length} <small>EMU</small>
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <dl className="tsd-pax-classes">
+                  {(
+                    [
+                      ['EKO', economy, seats.economySeats, 'economy'],
+                      ['EKS', executive, seats.executiveSeats, 'executive'],
+                      ['LUX', luxury, seats.luxurySeats, 'luxury'],
+                    ] as const
+                  ).map(([label, onboard, capacity, seatClass]) => (
+                    <div key={label} data-class={seatClass}>
+                      <dt>{label}</dt>
+                      <dd className="mono">
+                        {onboard} <small>dari {capacity}</small>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </>
           )}
         </div>
 

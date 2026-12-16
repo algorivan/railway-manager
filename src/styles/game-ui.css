@@ -4439,6 +4439,10 @@ body,
   font-size: 11px;
 }
 
+.ssd-actions-bar > button:first-child {
+  grid-column: 1 / -1;
+}
+
 /* Full Station Schedule Modal (Details) */
 .ssd-modal-header-right {
   display: flex;

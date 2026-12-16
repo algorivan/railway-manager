@@ -15,9 +15,18 @@ import {
   stationSupportsDepotStabling,
   type StationScheduledEvent,
 } from '../sim/engine';
-import type { GameState, Station, StationClass } from '../sim/types';
+import {
+  FREIGHT_COMMODITY_CATALOG,
+  FREIGHT_TERMINAL_LEVELS,
+  getFreightTerminalUpgradeInfo,
+  getStationFreightProfile,
+  getStationFreightTerminal,
+} from '../sim/freight';
+import { isExpansionUnlocked, isIntermodalLv3Unlocked } from '../sim/researchTree';
+import type { FreightCommodityId, GameState, Station, StationClass } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+import { FreightCommodityIcon, FreightTerminalIcon } from './FreightIcons';
 import { InfoGuideButton } from './GuidebookPanel';
 
 const CLASS_LABEL: Record<StationClass, string> = {
@@ -274,10 +283,17 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
   const switchTrainPlatformTrack = useGameStore((s) => s.switchTrainPlatformTrack);
   const shuntTrainBetweenDepotAndPlatform = useGameStore((s) => s.shuntTrainBetweenDepotAndPlatform);
   const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
+  const buildOrUpgradeFreightTerminal = useGameStore((s) => s.buildOrUpgradeFreightTerminal);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
   const [showDetails, setShowDetails] = useState(false);
   const [switchingTrainId, setSwitchingTrainId] = useState<string | null>(null);
 
   const clock = formatSimClock(game.simTimeSec);
+  const commuterLines = game.commuter?.lines.filter(line => line.stations.includes(station.id)) ?? [];
+  const waiting = Object.entries(game.commuter?.queues ?? {})
+    .filter(([pair]) => pair.startsWith(station.id + '>'))
+    .flatMap(([, queue]) => queue.groups)
+    .reduce((sum, group) => sum + (game.simTimeSec - group.since < 3600 ? group.count : 0), 0);
   const stationBoard = computeStationTimetable(game, station.id);
   const upcomingRows = stationBoard.currentDepartures.slice(0, MAX_CURRENT_ROWS);
   const classLabel = CLASS_LABEL[station.stationClass] ?? CLASS_LABEL.menengah;
@@ -376,6 +392,16 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 </span>
               </div>
             </div>
+            {commuterLines.length > 0 && (
+              <div className="game-card">
+                <strong>Commuter Line · {waiting.toLocaleString('id-ID')} menunggu</strong>
+                {commuterLines.map(line => (
+                  <button key={line.id} className="game-btn" onClick={() => setActivePanel('commuter')}>
+                    {line.id} · {line.config.from}–{line.config.to} · {line.paused ? 'Dijeda' : line.departures.length + ' PP'}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="tsd-actions">
               <button
                 className="game-btn"
@@ -707,6 +733,152 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 )}
               </div>
             )}
+
+            {/* Terminal Barang & Siding Kargo (Lv 1–3) */}
+            {station.unlocked &&
+              (() => {
+                const ft = getStationFreightTerminal(game, station.id);
+                const ftCfg = FREIGHT_TERMINAL_LEVELS[ft.level];
+                const upInfo = getFreightTerminalUpgradeInfo(game, station.id);
+                const nextLevel = upInfo.nextLevel;
+                const upgradeCost = upInfo.costRp;
+                const freightUnlocked = isExpansionUnlocked(game, 'freight');
+                const lv3Unlocked = isIntermodalLv3Unlocked(game);
+                const blockedByLv3Rd = nextLevel === 3 && !lv3Unlocked;
+                const profile = getStationFreightProfile(station);
+                const topSupply = (Object.entries(profile.dailyTonsByCommodity) as [FreightCommodityId, number | undefined][])
+                  .filter(([, t]) => (t ?? 0) > 0)
+                  .sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0))
+                  .slice(0, 4);
+                const topDemand: typeof topSupply = [];
+
+                return (
+                  <div
+                    style={{
+                      padding: '6px 8px',
+                      borderRadius: 8,
+                      background: ft.level >= 1 ? 'rgba(217,119,6,0.09)' : 'var(--surface-alt)',
+                      border: `1.5px solid ${ft.level >= 1 ? '#d97706' : 'var(--rule-soft)'}`,
+                      display: 'grid',
+                      gap: 5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                        <FreightTerminalIcon size={14} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 800, fontSize: 10.5, color: ft.level >= 1 ? '#b45309' : 'var(--ink)' }}>
+                            Terminal Barang {ft.level >= 1 ? `Lv ${ft.level}` : '(Belum Ada)'}
+                          </div>
+                          <div className="mono" style={{ fontSize: 8.8, color: 'var(--muted)' }}>
+                            {ft.level >= 1
+                              ? `${ftCfg.shortLabel} · ${ftCfg.slots} slot · ${ftCfg.sidingLengthM}m`
+                              : `${profile.roleLabel} · butuh Lv 1 untuk KA Barang`}
+                          </div>
+                        </div>
+                      </div>
+                      {!freightUnlocked ? (
+                        <button
+                          type="button"
+                          className="game-btn"
+                          style={{ padding: '3px 7px', fontSize: 9, flexShrink: 0 }}
+                          onClick={() => {
+                            sfx.click();
+                            setActivePanel('research');
+                          }}
+                        >
+                          <Lock size={9} /> Riset R&D
+                        </button>
+                      ) : nextLevel ? (
+                        blockedByLv3Rd ? (
+                          <button
+                            type="button"
+                            className="game-btn"
+                            style={{ padding: '3px 7px', fontSize: 9, flexShrink: 0 }}
+                            onClick={() => {
+                              sfx.click();
+                              setActivePanel('research');
+                            }}
+                          >
+                            <Lock size={9} /> Riset Lv 3
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="game-btn primary"
+                            style={{ padding: '3px 7px', fontSize: 9, flexShrink: 0 }}
+                            disabled={game.cash < upgradeCost}
+                            onClick={() => {
+                              sfx.click();
+                              buildOrUpgradeFreightTerminal(station.id);
+                            }}
+                          >
+                            {ft.level === 0 ? `Bangun Lv 1` : `Upgrade Lv ${nextLevel}`} ({formatRupiahCompact(upgradeCost)})
+                          </button>
+                        )
+                      ) : (
+                        <span className="mono" style={{ fontSize: 9, fontWeight: 800, color: '#047857' }}>
+                          MAKS LV 3
+                        </span>
+                      )}
+                    </div>
+
+                    {(topSupply.length > 0 || topDemand.length > 0) && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: 8.8 }}>
+                        {topSupply.map(([cid, tons]) => {
+                          const cId = cid;
+                          const cSpec = FREIGHT_COMMODITY_CATALOG[cId];
+                          if (!cSpec) return null;
+                          return (
+                            <span
+                              key={`sup_${cid}`}
+                              className="mono"
+                              title={`Pasokan harian: ${tons} ton/hr`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                padding: '1px 5px',
+                                borderRadius: 4,
+                                background: 'var(--surface)',
+                                border: '1px solid var(--rule-soft)',
+                              }}
+                            >
+                              <FreightCommodityIcon commodityId={cId} size={11} />
+                              <span>↑{cSpec.shortName} {tons}t</span>
+                            </span>
+                          );
+                        })}
+                        {topDemand.map(([cid, tons]) => {
+                          const cId = cid;
+                          const cSpec = FREIGHT_COMMODITY_CATALOG[cId];
+                          if (!cSpec) return null;
+                          return (
+                            <span
+                              key={`dem_${cid}`}
+                              className="mono"
+                              title={`Kebutuhan harian: ${tons} ton/hr`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                padding: '1px 5px',
+                                borderRadius: 4,
+                                background: 'var(--surface)',
+                                border: '1px solid var(--rule-soft)',
+                                color: 'var(--cobalt)',
+                              }}
+                            >
+                              <FreightCommodityIcon commodityId={cId} size={11} />
+                              <span>↓{cSpec.shortName} {tons}t</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
           </div>
         </section>
 
@@ -794,7 +966,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
           )}
         </section>
 
-        {/* Placeholder 3: Aksi Cepat (Lihat Stasiun 3D, Details Jadwal & Koridor) */}
+        {/* Placeholder 3: Aksi Cepat (Lihat Stasiun, Details Jadwal & Koridor) */}
         <section className="ssd-actions-bar" aria-label="Navigasi stasiun">
           <button
             type="button"
@@ -805,7 +977,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             }}
           >
             <Box size={13} />
-            Lihat Stasiun 3D
+            Lihat Stasiun
           </button>
           <button
             type="button"

@@ -19,27 +19,58 @@ const COACH_DISPLAY_H = 2.4;
 
 const loadedTextures: {
   cc206Top: Texture | null;
+  cc205Top: Texture | null;
   cc201Top: Texture | null;
   coachTop: Texture | null;
+  wagonGdTop: Texture | null;
+  wagonGbTop: Texture | null;
+  wagonKkwTop: Texture | null;
+  wagonKkbwTop: Texture | null;
 } = {
   cc206Top: null,
+  cc205Top: null,
   cc201Top: null,
   coachTop: null,
+  wagonGdTop: null,
+  wagonGbTop: null,
+  wagonKkwTop: null,
+  wagonKkbwTop: null,
 };
 
 let preloadPromise: Promise<void> | null = null;
 
+function loadOptTexture(url: string, assign: (t: Texture) => void): Promise<void> {
+  return Assets.load<Texture>(assetUrl(url))
+    .then(assign)
+    .catch(() => undefined);
+}
+
 export function preloadTrainSpriteTextures(): Promise<void> {
   if (!preloadPromise) {
     preloadPromise = Promise.all([
-      Assets.load<Texture>(assetUrl('/assets/trains/loco-cc206-top.png')).then((t) => {
+      loadOptTexture('/assets/trains/loco-cc206-top.png', (t) => {
         loadedTextures.cc206Top = t;
       }),
-      Assets.load<Texture>(assetUrl('/assets/trains/loco-cc201-top.png')).then((t) => {
+      loadOptTexture('/assets/trains/loco-cc205-top.png', (t) => {
+        loadedTextures.cc205Top = t;
+      }),
+      loadOptTexture('/assets/trains/loco-cc201-top.png', (t) => {
         loadedTextures.cc201Top = t;
       }),
-      Assets.load<Texture>(assetUrl('/assets/trains/coach-modern-top.png')).then((t) => {
+      loadOptTexture('/assets/trains/coach-modern-top.png', (t) => {
         loadedTextures.coachTop = t;
+      }),
+      loadOptTexture('/assets/trains/wagon-gd-top.png', (t) => {
+        loadedTextures.wagonGdTop = t;
+      }),
+      loadOptTexture('/assets/trains/wagon-gb-top.png', (t) => {
+        loadedTextures.wagonGbTop = t;
+      }),
+      loadOptTexture('/assets/trains/wagon-kkw-top.png', (t) => {
+        loadedTextures.wagonKkwTop = t;
+      }),
+      loadOptTexture('/assets/trains/wagon-kkbw-top.png', (t) => {
+        loadedTextures.wagonKkbwTop = t;
       }),
     ])
       .then(() => undefined)
@@ -52,6 +83,9 @@ export function getLocomotiveTexture(locoSpecId: string): Texture {
   if (locoSpecId.startsWith('KRL_') && loadedTextures.coachTop) {
     return loadedTextures.coachTop;
   }
+  if (locoSpecId === 'CC205' && loadedTextures.cc205Top) {
+    return loadedTextures.cc205Top;
+  }
   if (locoSpecId === 'CC206' && loadedTextures.cc206Top) {
     return loadedTextures.cc206Top;
   }
@@ -61,14 +95,26 @@ export function getLocomotiveTexture(locoSpecId: string): Texture {
   return Texture.WHITE;
 }
 
-export function getCarriageTexture(): Texture {
+export function getCarriageTexture(specId?: string): Texture {
+  if (specId === 'GD_FLAT' && loadedTextures.wagonGdTop) return loadedTextures.wagonGdTop;
+  if (specId === 'GB_BOX' && loadedTextures.wagonGbTop) return loadedTextures.wagonGbTop;
+  if (specId === 'KKW_TANK' && loadedTextures.wagonKkwTop) return loadedTextures.wagonKkwTop;
+  if (specId === 'KKBW_OPEN' && loadedTextures.wagonKkbwTop) return loadedTextures.wagonKkbwTop;
   return loadedTextures.coachTop ?? Texture.WHITE;
 }
 
 export function getUnitTint(specId: string, livery: LiveryStyle, isNight: boolean): number {
+  if (specId.startsWith('KRL_EA203')) return isNight ? 0xfdba74 : 0xffffff;
+  if (specId.startsWith('KRL_CLI225')) return isNight ? 0xf87171 : 0xfee2e2;
   if (specId.startsWith('KRL_CLI')) return isNight ? 0xfb923c : 0xffedd5;
   if (specId.startsWith('KRL_I9000')) return isNight ? 0xf87171 : 0xfee2e2;
-  if (specId.startsWith('KRL_205')) return isNight ? 0xfca5a5 : 0xfef2f2;
+  if (specId.startsWith('KRL_T8500') || specId.startsWith('KRL_TM7000')) return isNight ? 0xfde047 : 0xfef9c3;
+  if (specId.startsWith('KRL_TM6000') || specId.startsWith('KRL_203') || specId.startsWith('KRL_205')) return isNight ? 0xfca5a5 : 0xfef2f2;
+  if (specId === 'CC205') return isNight ? 0xcbd5e1 : 0xffffff;
+  if (specId === 'GD_FLAT') return isNight ? 0xdbeafe : 0xffffff;
+  if (specId === 'GB_BOX') return isNight ? 0xffe4c4 : 0xffffff;
+  if (specId === 'KKW_TANK') return isNight ? 0xf1f5f9 : 0xffffff;
+  if (specId === 'KKBW_OPEN') return isNight ? 0x94a3b8 : 0xffffff;
   if (specId === 'P_POWER') return isNight ? 0x64748b : 0x94a3b8;
   if (specId === 'MP_DINING_POWER') return isNight ? 0xd97706 : 0xfed7aa;
   if (specId === 'K1_LUXURY') return isNight ? 0xb45309 : 0xd6c3a5;
@@ -76,6 +122,7 @@ export function getUnitTint(specId: string, livery: LiveryStyle, isNight: boolea
   if (specId === 'K1_EXEC') return isNight ? 0xcbd5e1 : 0xe2ecfa;
   if (specId === 'K3_NEWGEN') return isNight ? 0xbae6fd : 0xf1f5f9;
   if (specId === 'K3_PREM') return isNight ? 0x99f6e4 : 0xe6f4f1;
+  if (livery === 'plain') return isNight ? 0xcbd5e1 : 0xe2e8f0;
   if (livery === 'vintage') return isNight ? 0xe7d8b1 : 0xfef3c7;
   if (livery === 'stainless') return isNight ? 0xcbd5e1 : 0xf1f5f9;
   return isNight ? 0xe2e8f0 : 0xffffff;

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sepur Simulator V2 Original Unbranded Livery: KRL_TM7000_M (Tokyo Metro 7000 (Motor M)) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
+  <g id="left-side">
+    <rect x="0" y="0" width="1000" height="240" fill="#CDD3D9" />
+    <rect x="0" y="151" width="1000" height="15" fill="#C81E2B" />
+    <rect x="0" y="166" width="1000" height="15" fill="#FACC15" />
+    <rect x="0" y="22" width="1000" height="10" fill="#C81E2B" />
+  </g>
+  <g id="right-side">
+    <rect x="0" y="260" width="1000" height="240" fill="#CDD3D9" />
+    <rect x="0" y="411" width="1000" height="15" fill="#C81E2B" />
+    <rect x="0" y="426" width="1000" height="15" fill="#FACC15" />
+    <rect x="0" y="282" width="1000" height="10" fill="#C81E2B" />
+  </g>
+</svg>
