@@ -22,12 +22,14 @@ export function DepartureSlotTile({
   selected,
   status,
   disabled,
+  note,
   onClick,
 }: {
   slot: RouteDepartureTimeSlotOption;
   selected: boolean;
   status: string;
   disabled?: boolean;
+  note?: string;
   onClick: () => void;
 }) {
   return (
@@ -43,7 +45,10 @@ export function DepartureSlotTile({
         <span className="ops-chip" data-tone={selected ? 'accent' : slot.isAvailable ? 'positive' : 'warning'}>{status}</span>
       </span>
       <span className="mono">#{slot.tripNo} / {slot.originCode} → {slot.destCode}</span>
-      {!slot.isAvailable && slot.occupiedByTrainNames[0] && (
+      {note && (
+        <span className="ops-slot-occupant" style={{ color: 'var(--cobalt)' }} title={note}>{note}</span>
+      )}
+      {!note && !slot.isAvailable && slot.occupiedByTrainNames[0] && (
         <span className="ops-slot-occupant" title={slot.occupiedByTrainNames[0]}>{slot.occupiedByTrainNames[0]}</span>
       )}
     </button>

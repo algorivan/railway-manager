@@ -11,7 +11,6 @@ import {
   Eye,
   Lock,
   Minus,
-  Palette,
   Pause,
   Pencil,
   Play,
@@ -23,7 +22,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import { LiveryEditorModal } from './LiveryEditorModal';
 import { computeTrainDiningSummary } from '../sim/diningCatalog';
 import { computeConsistMetrics, isElectricEmuLoco, isElectricEmuTrain } from '../sim/economy';
 import {
@@ -117,7 +115,7 @@ function ConsistCarousel({
                       livery={train.livery}
                       trainmark={trainmark}
                       title={spec?.name ?? specId}
-                      compact
+                      view="side-card"
                       hideBadge
                     />
                   </div>
@@ -169,7 +167,7 @@ function ConsistCarousel({
                   specId={train.secondaryLocoSpecId}
                   livery={train.livery}
                   title={LOCO_CATALOG[train.secondaryLocoSpecId]?.name ?? train.secondaryLocoSpecId}
-                  compact
+                  view="side-card"
                   hideBadge
                 />
               </div>
@@ -188,7 +186,7 @@ function ConsistCarousel({
                 specId={train.locoSpecId}
                 livery={train.livery}
                 title={LOCO_CATALOG[train.locoSpecId]?.name ?? train.locoSpecId}
-                compact
+                view="side-card"
                 hideBadge
               />
             </div>
@@ -285,13 +283,6 @@ export interface TrainsetEditDraft {
   locoSpecId: string;
   carriageSpecIds: string[];
 }
-
-const LIVERY_PILLS: Array<{ id: LiveryStyle; label: string }> = [
-  { id: 'plain', label: 'Polosan' },
-  { id: 'modern', label: 'Modern' },
-  { id: 'stainless', label: 'Stainless' },
-  { id: 'vintage', label: 'Heritage' },
-];
 
 type CoachCategoryFilter = 'all' | 'economy' | 'executive' | 'luxury' | 'support';
 
@@ -422,8 +413,6 @@ export function TrainsetEditor({
     });
   };
 
-  const [showLiveryEditor, setShowLiveryEditor] = useState(false);
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSave) return;
@@ -523,51 +512,6 @@ export function TrainsetEditor({
             onChange={(e) => onChangeDraft({ ...draft, name: e.target.value })}
           />
         </div>
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-            <div className="tsd-control-label" style={{ marginBottom: 0 }}>Corak rangkaian</div>
-            <button
-              type="button"
-              className="game-btn"
-              style={{ padding: '2px 7px', fontSize: 9.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
-              onClick={() => {
-                sfx.click();
-                setShowLiveryEditor(true);
-              }}
-            >
-              <Palette size={10} /> Editor Livery
-            </button>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4 }}>
-            {LIVERY_PILLS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={`game-btn${!draft.customLiveryId && draft.livery === opt.id ? ' primary' : ''}`}
-                aria-pressed={!draft.customLiveryId && draft.livery === opt.id}
-                onClick={() => {
-                  sfx.click();
-                  onChangeDraft({ ...draft, livery: opt.id, customLiveryId: null });
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          {showLiveryEditor && (
-            <LiveryEditorModal
-              game={game}
-              initialLivery={draft.livery}
-              initialCustomLiveryId={draft.customLiveryId ?? null}
-              previewSpecId={draft.carriageSpecIds[0] ?? 'K3_STD'}
-              previewTrainmark={train.carriageConfigs?.[0]?.trainmark ?? `${train.code} JAKK`}
-              onApply={(nextLivery, nextCustomId) => {
-                onChangeDraft({ ...draft, livery: nextLivery, customLiveryId: nextCustomId });
-              }}
-              onClose={() => setShowLiveryEditor(false)}
-            />
-          )}
-        </div>
       </div>
 
       {/* Visual Locomotive Picker with RealTrainUnitSvg */}
@@ -599,7 +543,7 @@ export function TrainsetEditor({
                     kind="loco"
                     specId={loco.id}
                     livery={draft.livery}
-                    compact
+                    view="side-card"
                     hideBadge
                     title={loco.name}
                   />
@@ -688,7 +632,7 @@ export function TrainsetEditor({
                     kind="coach"
                     specId={spec.id}
                     livery={draft.livery}
-                    compact
+                    view="side-card"
                     hideBadge
                     title={spec.name}
                   />

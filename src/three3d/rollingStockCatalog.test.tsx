@@ -47,14 +47,15 @@ describe('Katalog 25 Varian Non-KRL Indonesia (Vol. 02) & Previewer Three.js', (
         ...(rdNode.unlocksCarriages ?? []),
         ...(rdNode.unlocksSpecialUnits ?? []),
       ];
-      expect(unlocksAll, `${v.id} not unlocked by R&D node ${v.rdNodeId}`).toContain(v.id);
+      const playableId = v.canonicalSpecId ?? v.id;
+      expect(unlocksAll, `${playableId} not unlocked by R&D node ${v.rdNodeId}`).toContain(playableId);
 
       if (v.kind === 'loco') {
-        expect(LOCO_CATALOG[v.id]).toBeDefined();
+        expect(LOCO_CATALOG[playableId]).toBeDefined();
       } else if (v.kind === 'coach') {
-        expect(CARRIAGE_CATALOG[v.id]).toBeDefined();
+        expect(CARRIAGE_CATALOG[playableId]).toBeDefined();
       } else {
-        expect(MAINTENANCE_RESCUE_CATALOG[v.id]).toBeDefined();
+        expect(MAINTENANCE_RESCUE_CATALOG[playableId]).toBeDefined();
       }
     }
   });

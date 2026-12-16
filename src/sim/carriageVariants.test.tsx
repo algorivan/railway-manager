@@ -95,5 +95,21 @@ describe('Carriage Variants, Steel Finishes & Hybrid Dining+Power (MP1)', () => 
     for (const c of Object.values(CARRIAGE_CATALOG)) {
       expect((c as unknown as Record<string, unknown>).motifLabel).toBeUndefined();
     }
+
+    // Confirm no overlapping/duplicated K1 or K3 tiers remain in playable CARRIAGE_CATALOG
+    const ecoIds = Object.values(CARRIAGE_CATALOG).filter((c) => c.role === 'economy').map((c) => c.id);
+    const execIds = Object.values(CARRIAGE_CATALOG).filter((c) => c.role === 'executive').map((c) => c.id);
+    expect(ecoIds).toEqual(['K3_STD', 'K3_PREM', 'K3_NEWGEN']);
+    expect(execIds).toEqual(['K1_GEN1', 'K1_GEN2', 'K1_EXEC']);
+
+    // Confirm monochrome/desaturate CSS filters are completely removed & side-card renders full-box side elevation
+    const plainSideCardHtml = renderToStaticMarkup(
+      <RealTrainUnitSvg kind="coach" specId="K3_STD" livery="plain" view="side-card" hideBadge />
+    );
+    expect(plainSideCardHtml).toContain('/assets/trains/v2/k3-106-side-right.webp');
+    expect(plainSideCardHtml).toContain('data-view="side-card"');
+    expect(plainSideCardHtml).not.toContain('saturate(');
+    expect(plainSideCardHtml).not.toContain('grayscale');
+    expect(plainSideCardHtml).not.toContain('sepia(');
   });
 });

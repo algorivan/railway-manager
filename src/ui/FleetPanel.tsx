@@ -12,24 +12,18 @@ import {
   Lock,
   Minus,
   Package,
-  Palette,
   Pencil,
   Plus,
   RefreshCw,
   Route as RouteIcon,
   Search,
-  Sliders,
   TrainFront,
   Trash2,
   X,
   Zap,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import {
-  getLiveryDisplayLabel,
-  resolveCustomLivery,
-  resolveEffectiveCarriageStats,
-} from '../sim/carriageCustomization';
+import { resolveEffectiveCarriageStats } from '../sim/carriageCustomization';
 import {
   computeConsistMetrics,
   evaluateContractConsistOrder,
@@ -47,8 +41,8 @@ import {
   getDepotInventory,
   getDepotInventoryCount,
   getIdleRotationRecommendations,
-  getPairedSlotId,
   getRouteDepartureTimeSlots,
+  getRouteSlotCoverageSummary,
   getSignalHoldLabel,
   getTrainAssignedRouteIds,
   getTrainParkingPlan,
@@ -80,14 +74,11 @@ import type {
 } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
-import { CoachConfiguratorModal } from './CoachConfiguratorModal';
-import { LiveryCoachPreviewSvg } from './CoachPartIllustrations';
 import { TrainDiningSummaryStrip } from './DiningRestorasiPanel';
 import { FleetMaintenanceDetail } from './FleetMaintenanceDetail';
 import { DoubleTractionIcon, FreightCommodityIcon } from './FreightIcons';
 import { InfoGuideButton } from './GuidebookPanel';
 import { DepartureSlotTile, IdleRouteSlotSelector } from './IdleDutyPicker';
-import { LiveryEditorModal } from './LiveryEditorModal';
 import { PanelSideGuide } from './PanelSideGuide';
 import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
@@ -139,13 +130,6 @@ export function sortAssignableRoutes(
   });
 }
 
-const LIVERY_OPTIONS: Array<{ id: LiveryStyle; label: string }> = [
-  { id: 'plain', label: 'Polosan Pabrik (Default)' },
-  { id: 'modern', label: 'KAI Modern' },
-  { id: 'stainless', label: 'Stainless New Gen' },
-  { id: 'vintage', label: 'Heritage Klasik' },
-];
-
 export function FleetPanel() {
   const game = useGameStore((s) => s.game);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -164,8 +148,6 @@ export function FleetPanel() {
   const swapTrainsetLocoFromInventory = useGameStore((s) => s.swapTrainsetLocoFromInventory);
   const disbandTrainsetToInventory = useGameStore((s) => s.disbandTrainsetToInventory);
   const buyTrainset = useGameStore((s) => s.buyTrainset);
-  const applyTrainsetLivery = useGameStore((s) => s.applyTrainsetLivery);
-  const deleteCoachBlueprint = useGameStore((s) => s.deleteCoachBlueprint);
   const duplicateTrainset = useGameStore((s) => s.duplicateTrainset);
   const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
   const fleetInitialTab = useGameStore((s) => s.fleetInitialTab);
@@ -248,11 +230,7 @@ export function FleetPanel() {
   const [fleetFilter, setFleetFilter] = useState<'all' | 'operating' | 'depot' | 'krl' | 'idle_rotation' | 'alert'>('all');
   const [assignSortBy, setAssignSortBy] = useState<AssignRouteSortKey>('newest');
   const [assignSortDir, setAssignSortDir] = useState<AssignRouteSortDir>('desc');
-  const [livery, setLivery] = useState<LiveryStyle>('plain');
-  const [customLiveryId, setCustomLiveryId] = useState<string | null>(null);
-  const [showBuilderLiveryEditor, setShowBuilderLiveryEditor] = useState(false);
-  const [liveryEditorTrainId, setLiveryEditorTrainId] = useState<string | null>(null);
-  const [configModalSpecId, setConfigModalSpecId] = useState<string | null>(null);
+  const livery: LiveryStyle = 'modern';
   const [locoId, setLocoId] = useState(() => (game?.tutorialStep === 9 ? 'CC203' : 'CC201'));
   const [builderMode, setBuilderMode] = useState<'passenger' | 'krl' | 'freight'>('passenger');
   const [secondaryLocoId, setSecondaryLocoId] = useState<string | null>(null);
@@ -459,7 +437,6 @@ export function FleetPanel() {
     buyTrainset({
       name: newName,
       livery,
-      customLiveryId,
       locoSpecId: locoId,
       secondaryLocoSpecId: activeSecondaryLocoId,
       carriageSpecIds: carriages,
@@ -1006,21 +983,6 @@ export function FleetPanel() {
                                 <span>
                                   Jam Dinas: <strong className="mono">{(t.activeDutyHours ?? 0).toFixed(1)}j</strong>
                                 </span>
-                                <span>
-                                  Livery: <strong>{getLiveryDisplayLabel(t.livery, resolveCustomLivery(game, t.customLiveryId))}</strong>
-                                </span>
-                                <button
-                                  type="button"
-                                  className="game-btn"
-                                  style={{ padding: '2px 6px', fontSize: 9.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
-                                  title="Ubah livery rangkaian"
-                                  onClick={() => {
-                                    sfx.click();
-                                    setLiveryEditorTrainId(t.id);
-                                  }}
-                                >
-                                  <Palette size={9.5} /> Livery
-                                </button>
                                 {isTrainOnLine && (
                                   <button
                                     type="button"
@@ -1445,6 +1407,10 @@ export function FleetPanel() {
                                                 game.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
                                                 r.stationIds[r.stationIds.length - 1];
                                               const assignedCount = assignedCountByRoute[r.id] ?? 0;
+                                              const routeReqCount = Math.max(
+                                                1,
+                                                getRouteSlotCoverageSummary(game, r.id).requiredTrainsets
+                                              );
                                               const handleSelectRow = () => {
                                                 if (isDisabled) return;
                                                 sfx.click();
@@ -1514,7 +1480,18 @@ export function FleetPanel() {
                                                     {r.totalDistanceKm} km
                                                   </td>
                                                   <td className="col-hide-sm fleet-assign-num-cell mono">
-                                                    {assignedCount} KA
+                                                    <span
+                                                      style={{
+                                                        color:
+                                                          assignedCount >= routeReqCount
+                                                            ? 'var(--emerald)'
+                                                            : 'var(--amber)',
+                                                        fontWeight: 800,
+                                                      }}
+                                                      title={`Terisi ${assignedCount} dari ${routeReqCount} rangkaian yang dibutuhkan`}
+                                                    >
+                                                      {assignedCount}/{routeReqCount} KA
+                                                    </span>
                                                   </td>
                                                   <td>
                                                     <button
@@ -1638,6 +1615,24 @@ export function FleetPanel() {
                                   {activeRouteIdForSlots && timeSlots.length > 0 && (() => {
                                     const dispatchMode = evalDraft.effectiveDispatchMode;
                                     const pinnedSet = new Set(evalDraft.effectivePinnedSlotIds);
+                                    const slotCoverage = getRouteSlotCoverageSummary(
+                                      game,
+                                      activeRouteIdForSlots,
+                                      {
+                                        dispatchMode,
+                                        startSlotId: evalDraft.effectiveSlotId,
+                                        pinnedSlotIds: evalDraft.effectivePinnedSlotIds,
+                                      },
+                                      t.id
+                                    );
+                                    const cycleSlotSet = new Set(slotCoverage.draftCycleSlotIds);
+                                    const activeAnchorSlotId =
+                                      dispatchMode === 'pinned_slot'
+                                        ? null
+                                        : (evalDraft.effectiveSlotId ?? slotCoverage.draftCycleSlotIds[0] ?? null);
+                                    const trainsAfterAssign =
+                                      slotCoverage.assignedOtherTrainsets +
+                                      (slotCoverage.draftCycleSlotIds.length > 0 ? 1 : 0);
                                     return (
                                     <div
                                       ref={slotSectionRef}
@@ -1667,44 +1662,85 @@ export function FleetPanel() {
                                           ))}
                                         </div>
                                       </div>
+                                      <div
+                                        style={{
+                                          display: 'flex',
+                                          justifyContent: 'space-between',
+                                          alignItems: 'center',
+                                          flexWrap: 'wrap',
+                                          gap: 6,
+                                          padding: '5px 8px',
+                                          borderRadius: 7,
+                                          fontSize: 10,
+                                          fontWeight: 700,
+                                          background:
+                                            slotCoverage.uncoveredSlotIds.length === 0
+                                              ? 'rgba(16, 185, 129, 0.12)'
+                                              : 'rgba(245, 158, 11, 0.12)',
+                                          border: `1px solid ${
+                                            slotCoverage.uncoveredSlotIds.length === 0
+                                              ? 'rgba(16, 185, 129, 0.35)'
+                                              : 'rgba(245, 158, 11, 0.38)'
+                                          }`,
+                                          color: 'var(--ink)',
+                                        }}
+                                      >
+                                        <span className="mono">
+                                          Terjadwal: {slotCoverage.coveredAfterAssignCount}/{slotCoverage.totalSlots} slot ·{' '}
+                                          {trainsAfterAssign}/{slotCoverage.requiredTrainsets} rangkaian
+                                        </span>
+                                        <span
+                                          style={{
+                                            fontWeight: 800,
+                                            color:
+                                              slotCoverage.uncoveredSlotIds.length === 0
+                                                ? 'var(--emerald)'
+                                                : '#b45309',
+                                          }}
+                                        >
+                                          {slotCoverage.uncoveredSlotIds.length === 0
+                                            ? 'Semua jadwal relasi terpenuhi'
+                                            : `${slotCoverage.uncoveredSlotIds.length} slot kosong · butuh ${slotCoverage.remainingTrainsetsNeeded} rangkaian baru`}
+                                        </span>
+                                      </div>
                                       <div className="ops-slot-grid">
                                         {timeSlots.map((slot) => {
-                                          const live =
+                                          const isLiveAnchor =
                                             evalDraft.live.routeId === evalDraft.effectiveRouteId &&
-                                            (evalDraft.live.slotId === slot.slotId ||
-                                              Boolean(
-                                                evalDraft.live.slotId &&
-                                                  getPairedSlotId(evalDraft.live.slotId) === slot.slotId
-                                              ));
+                                            evalDraft.live.slotId === slot.slotId;
                                           const pinned = dispatchMode === 'pinned_slot' && pinnedSet.has(slot.slotId);
-                                          const pairedWithSelected =
+                                          const isAnchorSlot =
+                                            dispatchMode !== 'pinned_slot' && activeAnchorSlotId === slot.slotId;
+                                          const isCycleCovered =
                                             dispatchMode !== 'pinned_slot' &&
-                                            Boolean(
-                                              evalDraft.effectiveSlotId &&
-                                                getPairedSlotId(evalDraft.effectiveSlotId) === slot.slotId
-                                            );
+                                            cycleSlotSet.has(slot.slotId) &&
+                                            !isAnchorSlot;
                                           const selected =
                                             dispatchMode === 'pinned_slot'
                                               ? pinned
-                                              : evalDraft.effectiveSlotId === slot.slotId || pairedWithSelected;
+                                              : isAnchorSlot || isCycleCovered;
                                           const status = pinned
                                             ? 'Terkunci'
-                                            : pairedWithSelected
-                                              ? 'Pasangan'
-                                              : live
-                                                ? 'Aktif'
-                                                : selected
-                                                  ? 'Dipilih'
+                                            : isLiveAnchor && isAnchorSlot
+                                              ? 'Aktif'
+                                              : isAnchorSlot
+                                                ? 'Dipilih'
+                                                : isCycleCovered
+                                                  ? 'Terjadwal'
                                                   : slot.isAvailable
                                                     ? 'Kosong'
                                                     : 'Terisi';
+                                          const cycleNote = isCycleCovered
+                                            ? 'Otomatis dijalani rangkaian ini'
+                                            : undefined;
                                           return (
                                             <DepartureSlotTile
                                               key={slot.slotId}
                                               slot={slot}
                                               selected={selected}
                                               status={status}
-                                              disabled={!canAssign || (!slot.isAvailable && !live && !selected)}
+                                              note={cycleNote}
+                                              disabled={!canAssign || (!slot.isAvailable && !selected)}
                                               onClick={() => {
                                                 sfx.click();
                                                 setAssignDraft((prev) => draftSelectSlot(t, prev, slot.slotId));
@@ -2043,7 +2079,7 @@ export function FleetPanel() {
                           }}
                         >
                           <div className="catalog-unit-thumb">
-                            <RealTrainUnitSvg kind="loco" specId={lSpecId} livery={livery} compact hideBadge />
+                            <RealTrainUnitSvg kind="loco" specId={lSpecId} livery={livery} view="side-card" hideBadge />
                           </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -2104,7 +2140,7 @@ export function FleetPanel() {
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <div className="catalog-unit-thumb">
-                              <RealTrainUnitSvg kind="coach" specId={cSpecId} livery={livery} compact hideBadge />
+                              <RealTrainUnitSvg kind="coach" specId={cSpecId} livery={livery} view="side-card" hideBadge />
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -2569,7 +2605,7 @@ export function FleetPanel() {
 
               <div className="game-card">
                 <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                  NAMA RANGKAIAN &amp; LIVERY
+                  NAMA RANGKAIAN
                 </label>
                 <input
                   className="game-input"
@@ -2577,67 +2613,6 @@ export function FleetPanel() {
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder={builderMode === 'freight' ? 'Contoh: KA Barang 01' : 'Contoh: Trainset 01'}
                 />
-                {builderMode === 'passenger' && (
-                  <>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <div style={{ flex: 1 }}>
-                    <SearchableSelect
-                      value={customLiveryId ? `custom:${customLiveryId}` : livery}
-                      searchPlaceholder="Cari gaya livery..."
-                      options={[
-                        ...LIVERY_OPTIONS.map((l) => ({
-                          value: l.id,
-                          label: l.label,
-                        })),
-                        ...(game.customLiveries ?? []).map((cl) => ({
-                          value: `custom:${cl.id}`,
-                          label: `${cl.name} (Kustom)`,
-                        })),
-                      ]}
-                      onChange={(val) => {
-                        if (val.startsWith('custom:')) {
-                          const cid = val.slice(7);
-                          const found = (game.customLiveries ?? []).find((c) => c.id === cid);
-                          setCustomLiveryId(cid);
-                          setLivery(found?.finish === 'stainless' ? 'stainless' : 'modern');
-                        } else {
-                          setCustomLiveryId(null);
-                          setLivery(val as LiveryStyle);
-                        }
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="game-btn primary"
-                    style={{ padding: '6px 10px', fontSize: 10.5, flexShrink: 0 }}
-                    onClick={() => {
-                      sfx.click();
-                      setShowBuilderLiveryEditor(true);
-                    }}
-                  >
-                    <Palette size={12} /> Editor Livery
-                  </button>
-                </div>
-                <div
-                  style={{
-                    padding: '6px 8px',
-                    borderRadius: 8,
-                    background: 'linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%)',
-                    border: '1px solid var(--rule-soft)',
-                  }}
-                >
-                  <LiveryCoachPreviewSvg
-                    livery={livery}
-                    customLivery={resolveCustomLivery(game, customLiveryId)}
-                    specId={carriages[0] ?? 'K3_STD'}
-                    bogieId={carriageConfigs[0]?.bogieId ?? 'bogie_k5'}
-                    trainmark={carriageConfigs[0]?.trainmark ?? 'K3 0 26 01 JAKK'}
-                    height={66}
-                  />
-                </div>
-                  </>
-                )}
 
                 <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', marginTop: 4 }}>
                   {builderMode === 'krl'
@@ -2677,7 +2652,7 @@ export function FleetPanel() {
                           kind="loco"
                           specId={l.id}
                           livery={livery}
-                          compact
+                          view="side-card"
                           hideBadge
                           title={l.name}
                         />
@@ -2837,69 +2812,6 @@ export function FleetPanel() {
                     </button>
                   </div>
                 </div>
-                {builderMode === 'passenger' && (game.coachBlueprints ?? []).length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
-                    <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--muted)' }}>BLUEPRINT:</span>
-                    {(game.coachBlueprints ?? []).map((bp) => {
-                      const baseSpec = CARRIAGE_CATALOG[bp.baseSpecId];
-                      if (!baseSpec) return null;
-                      return (
-                        <div
-                          key={bp.id}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            padding: '3px 7px',
-                            borderRadius: 7,
-                            border: '1px solid var(--cobalt)',
-                            background: 'var(--cobalt-soft)',
-                          }}
-                        >
-                          <button
-                            type="button"
-                            style={{
-                              all: 'unset',
-                              cursor: 'pointer',
-                              fontSize: 10,
-                              fontWeight: 800,
-                              color: 'var(--cobalt)',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                            }}
-                            onClick={() => {
-                              sfx.click();
-                              const nextIdx = carriages.length;
-                              setCarriages((prev) => [...prev, bp.baseSpecId]);
-                              setCarriageConfigs((prev) => {
-                                const arr = [...prev];
-                                arr[nextIdx] = {
-                                  bogieId: bp.bogieId,
-                                  seatLayoutId: bp.seatLayoutId,
-                                  facilityIds: [...bp.facilityIds],
-                                  livery: bp.livery,
-                                  customLiveryId: bp.customLiveryId ?? null,
-                                };
-                                return arr;
-                              });
-                            }}
-                          >
-                            <Plus size={10} /> {bp.name}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Hapus blueprint ${bp.name}`}
-                            style={{ all: 'unset', cursor: 'pointer', color: 'var(--vermilion)', display: 'inline-flex' }}
-                            onClick={() => deleteCoachBlueprint(bp.id)}
-                          >
-                            <X size={10} />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
                   {Object.values(CARRIAGE_CATALOG)
                     .filter((c) => {
@@ -2955,8 +2867,7 @@ export function FleetPanel() {
                               kind={isFreightWagon ? 'wagon' : 'coach'}
                               specId={c.id}
                               livery={livery}
-                              customLivery={resolveCustomLivery(game, customLiveryId)}
-                              compact
+                              view="side-card"
                               hideBadge
                               title={c.name}
                             />
@@ -3047,20 +2958,6 @@ export function FleetPanel() {
                               </span>
                             )}
                           </div>
-                          {unlocked && (
-                            <button
-                              type="button"
-                              className="game-btn"
-                              style={{ padding: '2px 7px', fontSize: 9, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
-                              title={`Kustomisasi Bogie, Kursi & Fasilitas ${c.code}`}
-                              onClick={() => {
-                                sfx.click();
-                                setConfigModalSpecId(c.id);
-                              }}
-                            >
-                              <Sliders size={9} /> Kustom
-                            </button>
-                          )}
                         </div>
                       </div>
                     );
@@ -3187,57 +3084,6 @@ export function FleetPanel() {
         </div>
       </div>
       </div>
-      {showBuilderLiveryEditor && (
-        <LiveryEditorModal
-          game={game}
-          initialLivery={livery}
-          initialCustomLiveryId={customLiveryId}
-          previewSpecId={carriages[0] ?? 'K3_STD'}
-          previewTrainmark={carriageConfigs[0]?.trainmark ?? 'K3 0 26 01 JAKK'}
-          onApply={(nextLivery, nextCustomId) => {
-            setLivery(nextLivery);
-            setCustomLiveryId(nextCustomId);
-          }}
-          onClose={() => setShowBuilderLiveryEditor(false)}
-        />
-      )}
-      {liveryEditorTrainId && game.trainsets[liveryEditorTrainId] && (
-        <LiveryEditorModal
-          game={game}
-          initialLivery={game.trainsets[liveryEditorTrainId].livery}
-          initialCustomLiveryId={game.trainsets[liveryEditorTrainId].customLiveryId ?? null}
-          previewSpecId={game.trainsets[liveryEditorTrainId].carriageSpecIds[0] ?? 'K3_STD'}
-          previewTrainmark={
-            game.trainsets[liveryEditorTrainId].carriageConfigs?.[0]?.trainmark ??
-            `${game.trainsets[liveryEditorTrainId].code} JAKK`
-          }
-          onApply={(nextLivery, nextCustomId) => {
-            applyTrainsetLivery(liveryEditorTrainId, nextLivery, nextCustomId);
-          }}
-          onClose={() => setLiveryEditorTrainId(null)}
-        />
-      )}
-      {configModalSpecId && (
-        <CoachConfiguratorModal
-          game={game}
-          specId={configModalSpecId}
-          livery={livery}
-          customLiveryId={customLiveryId}
-          defaultDepotStationId={
-            getUnlockedBalaiYasaList(game).find((b) => b.id === selectedBalaiYasaId)?.stationId
-          }
-          onConfirm={(cfg) => {
-            const nextIdx = carriages.length;
-            setCarriages((prev) => [...prev, configModalSpecId]);
-            setCarriageConfigs((prev) => {
-              const arr = [...prev];
-              arr[nextIdx] = cfg;
-              return arr;
-            });
-          }}
-          onClose={() => setConfigModalSpecId(null)}
-        />
-      )}
     </div>
   );
 }

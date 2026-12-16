@@ -2,7 +2,12 @@ import { command, type Command } from '../sim/commuter';
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
 import { dispatchImportantGameNotifications } from '../utils/androidNotifications';
-import { INITIAL_PSO_CONTRACTS, INITIAL_SEGMENTS, INITIAL_STATIONS } from '../sim/javaData';
+import {
+  INITIAL_PSO_CONTRACTS,
+  INITIAL_SEGMENTS,
+  INITIAL_STATIONS,
+  resolveCanonicalCarriageId,
+} from '../sim/javaData';
 import { createDefaultLocalFares } from '../sim/economy';
 import {
   POST_TUTORIAL_PRO_HUB_SCENE_ID,
@@ -798,6 +803,30 @@ function migrateLoadedSave(saved: GameState): GameState {
     if (saved.fuel.balaiYasaSlotLevel === undefined) saved.fuel.balaiYasaSlotLevel = 1;
     if (saved.fuel.autoSchedulePeriodic === undefined) saved.fuel.autoSchedulePeriodic = false;
     if (saved.fuel.autoSchedulePa === undefined) saved.fuel.autoSchedulePa = false;
+  }
+  // Remap consolidated overlapping K1/K3 carriage IDs & merged R&D nodes cleanly for old saves
+  for (const ts of Object.values(saved.trainsets ?? {})) {
+    if (Array.isArray(ts.carriageSpecIds)) {
+      ts.carriageSpecIds = ts.carriageSpecIds.map(resolveCanonicalCarriageId);
+    }
+  }
+  if (saved.depotInventory?.carriages) {
+    const mergedCarriages: Record<string, number> = {};
+    for (const [cid, qty] of Object.entries(saved.depotInventory.carriages)) {
+      if (!qty || qty <= 0) continue;
+      const canon = resolveCanonicalCarriageId(cid);
+      mergedCarriages[canon] = (mergedCarriages[canon] ?? 0) + qty;
+    }
+    saved.depotInventory.carriages = mergedCarriages;
+  }
+  if (saved.research?.unlockedNodeIds) {
+    const nodeAlias: Record<string, string> = {
+      rd_k1_ss18: 'rd_airplane_window_k1',
+      rd_k3_ng_v1: 'rd_k3_newgen',
+    };
+    saved.research.unlockedNodeIds = Array.from(
+      new Set(saved.research.unlockedNodeIds.map((nid) => nodeAlias[nid] ?? nid))
+    );
   }
   for (const ts of Object.values(saved.trainsets ?? {})) {
     if (!ts.maintenance) {

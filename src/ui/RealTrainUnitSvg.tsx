@@ -2,7 +2,7 @@ import type { CustomLivery, LiveryStyle } from '../sim/types';
 import { assetUrl } from '../utils/assetUrl';
 import { ROLLING_STOCK_V2_MANIFEST } from './rollingStockManifest';
 
-export type TrainSpriteView = 'consist' | 'preview' | 'side-left' | 'side-right';
+export type TrainSpriteView = 'consist' | 'preview' | 'side-left' | 'side-right' | 'side-card';
 
 interface RealTrainUnitSvgProps {
   kind: 'loco' | 'coach' | 'wagon' | 'special';
@@ -20,6 +20,7 @@ interface RealTrainUnitSvgProps {
   /**
    * Explicit sprite projection:
    * - 'preview': 3/4 Blender Cycles perspective WebP (default when compact=true)
+   * - 'side-card': orthographic side-right WebP scaled to fill card placeholder boxes cleanly
    * - 'consist': uniform 40 px/m orthographic side-right WebP with coupler trimming (default when compact=false)
    * - 'side-left' / 'side-right': explicit orthographic elevation WebP
    */
@@ -87,8 +88,6 @@ const BADGE_LABELS: Record<string, { label: string; bg: string }> = {
 export function RealTrainUnitSvg({
   kind,
   specId,
-  livery,
-  customLivery,
   trainmark,
   onClick,
   title,
@@ -110,19 +109,55 @@ export function RealTrainUnitSvg({
 
   const badge = BADGE_LABELS[specId] ?? { label: specId, bg: '#334155' };
 
-  // Subtle livery finish grading while preserving each unit's authentic Blender PBR studio render
-  let filter =
-    resolvedView === 'preview'
-      ? 'drop-shadow(0 2px 4px rgba(15,23,42,0.26))'
-      : 'drop-shadow(0 2px 4px rgba(15,23,42,0.38))';
-  if (!customLivery && livery === 'plain') {
-    filter += ' saturate(0.16) brightness(1.06) contrast(0.95)';
-  } else if (!customLivery && livery === 'vintage') {
-    filter += ' sepia(0.22) saturate(1.10) contrast(1.03)';
-  } else if (customLivery?.finish === 'stainless' || livery === 'stainless') {
-    filter += ' saturate(0.94) brightness(1.03) contrast(1.05)';
-  }
+  // Preserve authentic Blender PBR studio colors with neutral contact shadow only (no monochrome/desaturate filter)
+  const filter =
+    resolvedView === 'preview' || resolvedView === 'side-card'
+      ? 'drop-shadow(0 2px 3px rgba(15,23,42,0.22))'
+      : 'drop-shadow(0 2px 4px rgba(15,23,42,0.34))';
   const effectiveTitle = trainmark ? `${title ?? specId} · ${trainmark}` : (title ?? specId);
+
+  // Full-box orthographic side-view card mode for Fleet / Catalog / Depot / Drawer placeholders
+  if (resolvedView === 'side-card') {
+    return (
+      <div
+        onClick={onClick}
+        title={effectiveTitle}
+        data-asset-version="2"
+        data-view="side-card"
+        data-length-m={entry.dimensions.lengthMeters}
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '100%',
+          maxWidth: '100%',
+          minWidth: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: onClick ? 'pointer' : 'default',
+          overflow: 'hidden',
+        }}
+      >
+        <img
+          src={src}
+          alt={effectiveTitle}
+          loading="lazy"
+          decoding="async"
+          style={{
+            width: '100%',
+            height: '100%',
+            maxWidth: '100%',
+            maxHeight: '100%',
+            objectFit: 'contain',
+            objectPosition: 'center center',
+            display: 'block',
+            filter,
+            pointerEvents: 'none',
+          }}
+        />
+      </div>
+    );
+  }
 
   // Uniform CSS height for orthographic consist views guarantees identical pixels-per-meter
   // and exact railhead baseline alignment across locomotives (13.4-15.8m) and coaches (20.0m).
@@ -199,18 +234,6 @@ export function RealTrainUnitSvg({
             pointerEvents: 'none',
           }}
         />
-        {customLivery && (
-          <span
-            aria-hidden="true"
-            style={{
-              width: '72%',
-              height: 2.5,
-              borderRadius: 2,
-              background: `linear-gradient(90deg, ${customLivery.primaryStripe} 0%, ${customLivery.accentStripe} 100%)`,
-              marginTop: 1,
-            }}
-          />
-        )}
       </div>
     );
   }

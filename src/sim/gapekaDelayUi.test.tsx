@@ -9,6 +9,8 @@ import {
   buyFuelAction,
   buyTrainsetAction,
   computeRouteGapekaStopTimes,
+  computeRouteSlotCycle,
+  computeScheduleBlocks,
   computeStationTimetable,
   computeTrainLiveTelemetry,
   createNewGame,
@@ -20,6 +22,8 @@ import {
   getNextFuelTankUpgrade,
   getPairedSlotId,
   getRouteDepartureTimeSlots,
+  getRouteSlotCoverageSummary,
+  getRouteUnfulfilledSlotInfo,
   getScheduledStationDwellInfo,
   shouldTrainBeInDepot,
   tickSimulation,
@@ -403,7 +407,7 @@ describe('GAPEKA Yielding, 30m Depot Shunt, Minimum Dwells, Delay Diagnostics & 
     g = updateRouteScheduleAction(
       g,
       rPar,
-      { firstDepartureMin: 360, returnDepartureMin: 585, tripsPerDay: 2, headwayMin: 420, configured: true },
+      { firstDepartureMin: 360, returnDepartureMin: 585, tripsPerDay: 2, headwayMin: 300, configured: true },
       ['GMR', 'BD']
     );
     g = updateRouteScheduleAction(
@@ -450,5 +454,143 @@ describe('GAPEKA Yielding, 30m Depot Shunt, Minimum Dwells, Delay Diagnostics & 
     expect(recs.matches.some((m) => m.candidateRouteId === rFulfilled)).toBe(false);
     // Unfilled route rUnfilled (0 trains) IS still eligible when idle window fits!
     expect(rUnfilled).toBeTruthy();
+  });
+
+  it('auto-fills a trainset full 24h cyclic chain of slots and accurately signals remaining trainsets needed (3+ trainset routes)', () => {
+    let g = makeBaseGame();
+    g = { ...g, cash: 200_000_000_000 };
+
+    // Create a 6x PP route on GMR-BD (~200m one-way, 3h headway -> needs 3 physical trainsets; each trainset runs 2 PP = 4 slots/day)
+    g = createRouteAction(g, {
+      name: 'KA Parahyangan 6xPP',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: getRecommendedFares(175),
+    });
+    const r6Id = Object.values(g.routes).find((r) => r.name === 'KA Parahyangan 6xPP')!.id;
+    g = updateRouteScheduleAction(
+      g,
+      r6Id,
+      {
+        firstDepartureMin: 240, // 04:00
+        returnDepartureMin: 465, // 07:45
+        tripsPerDay: 6,
+        headwayMin: 180, // 04:00, 07:00, 10:00, 13:00, 16:00, 19:00
+        configured: true,
+      },
+      ['GMR', 'BD']
+    );
+
+    const blocks = computeScheduleBlocks(g.routes[r6Id], g.stations);
+    expect(blocks).toHaveLength(6);
+
+    // Pure cycle test: Trainset 1 starting at out_1 automatically traverses out_1 -> ret_1 -> out_4 -> ret_4 (4 of 12 slots)
+    const cycle1 = computeRouteSlotCycle(g.routes[r6Id], blocks, 'out_1');
+    expect(cycle1).toEqual(['out_1', 'ret_1', 'out_4', 'ret_4']);
+
+    for (let i = 1; i <= 3; i++) {
+      g = buyTrainsetAction(g, {
+        name: `Parahyangan ${i}`,
+        livery: 'modern',
+        locoSpecId: 'CC206',
+        carriageSpecIds: ['K1_EXEC', 'P_POWER'],
+      });
+    }
+    const [t1, t2, t3] = Object.keys(g.trainsets);
+
+    // Before assigning any trainset: previewing t1 on out_1 shows 4/12 scheduled & 2 more trainsets needed!
+    const preCov = getRouteSlotCoverageSummary(
+      g,
+      r6Id,
+      { dispatchMode: 'auto_pool', startSlotId: 'out_1' },
+      t1
+    );
+    expect(preCov.totalSlots).toBe(12);
+    expect(preCov.requiredTrainsets).toBe(3);
+    expect(preCov.draftCycleSlotIds).toEqual(['out_1', 'ret_1', 'out_4', 'ret_4']);
+    expect(preCov.coveredAfterAssignCount).toBe(4);
+    expect(preCov.uncoveredSlotIds).toHaveLength(8);
+    expect(preCov.remainingTrainsetsNeeded).toBe(2);
+
+    // Assign t1 to out_1 -> ALL 4 slots in t1's cycle become occupied for t2; 8 slots remain open!
+    g = assignTrainsetToRouteAction(g, t1, r6Id, {
+      slotId: 'out_1',
+      direction: 1,
+      tripNo: 1,
+      departureMin: 240,
+    });
+    const slotsForT2 = getRouteDepartureTimeSlots(g, r6Id, t2);
+    for (const sid of ['out_1', 'ret_1', 'out_4', 'ret_4']) {
+      expect(slotsForT2.find((s) => s.slotId === sid)?.isAvailable, `${sid} should be auto-filled by t1`).toBe(false);
+    }
+    for (const sid of ['out_2', 'ret_2', 'out_3', 'ret_3', 'out_5', 'ret_5', 'out_6', 'ret_6']) {
+      expect(slotsForT2.find((s) => s.slotId === sid)?.isAvailable, `${sid} should remain open`).toBe(true);
+    }
+    expect(getRouteUnfulfilledSlotInfo(g, r6Id).hasUnfulfilledNeed).toBe(true);
+
+    // Assign t2 to out_2 -> automatically covers out_2, ret_2, out_5, ret_5 (8/12 total, 4 slots left -> needs 1 more trainset)
+    g = assignTrainsetToRouteAction(g, t2, r6Id, {
+      slotId: 'out_2',
+      direction: 1,
+      tripNo: 2,
+      departureMin: 420,
+    });
+    const covForT3 = getRouteSlotCoverageSummary(
+      g,
+      r6Id,
+      { dispatchMode: 'auto_pool', startSlotId: 'out_3' },
+      t3
+    );
+    expect(covForT3.coveredByOthersSlotIds).toHaveLength(8);
+    expect(covForT3.draftCycleSlotIds).toEqual(['out_3', 'ret_3', 'out_6', 'ret_6']);
+    expect(covForT3.coveredAfterAssignCount).toBe(12);
+    expect(covForT3.uncoveredSlotIds).toHaveLength(0);
+    expect(covForT3.remainingTrainsetsNeeded).toBe(0);
+
+    // Assign t3 to out_3 -> 12/12 slots covered, route 100% fulfilled!
+    g = assignTrainsetToRouteAction(g, t3, r6Id, {
+      slotId: 'out_3',
+      direction: 1,
+      tripNo: 3,
+      departureMin: 600,
+    });
+    expect(getRouteUnfulfilledSlotInfo(g, r6Id).hasUnfulfilledNeed).toBe(false);
+    expect(getRouteDepartureTimeSlots(g, r6Id).every((s) => !s.isAvailable)).toBe(true);
+
+    // Short 2x PP route where 1 single trainset CAN run both trips -> 1 trainset fills all 4 slots!
+    g = createRouteAction(g, {
+      name: 'KA Lokal 2xPP Hemat',
+      fromId: 'GMR',
+      toId: 'CKR',
+      fares: getRecommendedFares(44),
+    });
+    const rShortId = Object.values(g.routes).find((r) => r.name === 'KA Lokal 2xPP Hemat')!.id;
+    g = updateRouteScheduleAction(
+      g,
+      rShortId,
+      {
+        firstDepartureMin: 360,
+        returnDepartureMin: 450,
+        tripsPerDay: 2,
+        headwayMin: 360, // 06:00 & 12:00
+        configured: true,
+      },
+      ['GMR', 'CKR']
+    );
+    const shortBlocks = computeScheduleBlocks(g.routes[rShortId], g.stations);
+    expect(computeRouteSlotCycle(g.routes[rShortId], shortBlocks, 'out_1')).toEqual([
+      'out_1',
+      'ret_1',
+      'out_2',
+      'ret_2',
+    ]);
+    const shortCov = getRouteSlotCoverageSummary(
+      g,
+      rShortId,
+      { dispatchMode: 'auto_pool', startSlotId: 'out_1' }
+    );
+    expect(shortCov.requiredTrainsets).toBe(1);
+    expect(shortCov.uncoveredSlotIds).toEqual([]);
+    expect(shortCov.remainingTrainsetsNeeded).toBe(0);
   });
 });

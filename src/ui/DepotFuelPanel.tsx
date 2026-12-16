@@ -1569,7 +1569,7 @@ export function DepotFuelPanel() {
                             }}
                           >
                             <div className="catalog-unit-thumb">
-                              <RealTrainUnitSvg kind="loco" specId={specId} livery="modern" compact hideBadge />
+                              <RealTrainUnitSvg kind="loco" specId={specId} livery="modern" view="side-card" hideBadge />
                             </div>
                             <div style={{ flex: 1 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1614,7 +1614,7 @@ export function DepotFuelPanel() {
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                               <div className="catalog-unit-thumb">
-                                <RealTrainUnitSvg kind="coach" specId={specId} livery="modern" compact hideBadge />
+                                <RealTrainUnitSvg kind="coach" specId={specId} livery="modern" view="side-card" hideBadge />
                               </div>
                               <div style={{ flex: 1 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

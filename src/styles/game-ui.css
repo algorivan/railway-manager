@@ -3378,15 +3378,15 @@ body,
 }
 
 .catalog-unit-thumb {
-  width: 112px;
+  width: 132px;
   height: 48px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 4px;
+  padding: 2px 3px;
   border-radius: 8px;
-  background: linear-gradient(180deg, #f9fbfd 0%, #edf2f7 100%);
+  background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
   border: 1px solid #dbe4ef;
   overflow: hidden;
 }
@@ -3419,17 +3419,14 @@ body,
 .catalog-coach-thumb {
   position: relative;
   width: 100%;
-  height: 46px;
+  height: 52px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 6px;
+  padding: 2px 3px;
   margin-bottom: 2px;
   border-radius: 8px;
-  background:
-    linear-gradient(rgba(0, 90, 156, 0.06) 1px, transparent 1px) 0 0 / 10px 10px,
-    linear-gradient(90deg, rgba(0, 90, 156, 0.06) 1px, transparent 1px) 0 0 / 10px 10px,
-    #f3f7fb;
+  background: linear-gradient(180deg, #f8fafc 0%, #edf2f7 100%);
   border: 1px solid #d5e2ef;
   overflow: hidden;
 }
@@ -8359,8 +8356,8 @@ body,
 }
 
 .rd-unlock-preview-chip > div {
-  width: 100px;
-  height: 28px;
+  width: 116px;
+  height: 32px;
   display: grid;
   place-items: center;
 }
@@ -10495,10 +10492,13 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .tsd-visual-unit-art {
+  width: 100%;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
+  padding: 2px;
+  overflow: hidden;
 }
 
 .tsd-visual-unit-bar {
@@ -10656,10 +10656,13 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .tsd-editor-visual-thumb {
+  width: 100%;
+  height: 42px;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 32px;
+  padding: 2px;
+  overflow: hidden;
 }
 
 .tsd-editor-visual-info {

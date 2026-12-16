@@ -116,10 +116,10 @@ export function StandaloneStockCatalog({
                 opacity: unlocked ? 1 : 0.72,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div className="catalog-unit-thumb" style={{ width: 62, flexShrink: 0 }}>
-                  <RealTrainUnitSvg kind="loco" specId={l.id} livery={livery} compact hideBadge />
-                </div>
+              <div className="catalog-coach-thumb">
+                <RealTrainUnitSvg kind="loco" specId={l.id} livery={livery} view="side-card" hideBadge title={l.name} />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
                     <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -207,10 +207,10 @@ export function StandaloneStockCatalog({
                 opacity: unlocked ? 1 : 0.72,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div className="catalog-unit-thumb" style={{ width: 62, flexShrink: 0 }}>
-                  <RealTrainUnitSvg kind={isFreight ? 'wagon' : 'coach'} specId={c.id} livery={livery} compact hideBadge />
-                </div>
+              <div className="catalog-coach-thumb">
+                <RealTrainUnitSvg kind={isFreight ? 'wagon' : 'coach'} specId={c.id} livery={livery} view="side-card" hideBadge title={c.name} />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
                     <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

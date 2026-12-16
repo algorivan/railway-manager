@@ -26,14 +26,10 @@ export const ALL_3D_LOCO_IDS = [
 ] as const;
 export const ALL_3D_CARRIAGE_IDS = [
   'K3_STD',
-  'K3_PREM17',
   'K3_PREM',
-  'K3_NG_V1',
   'K3_NEWGEN',
   'K1_GEN1',
   'K1_GEN2',
-  'K1_NEWIMG',
-  'K1_SS18',
   'K1_EXEC',
   'K1_LUXURY',
   'M1_DINING',

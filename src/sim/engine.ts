@@ -516,6 +516,163 @@ export function expandSlotIdsWithPairs(slotIds: string[]): string[] {
 }
 
 /**
+ * Traces the complete 24-hour closed circulation cycle of directional GAPEKA slots
+ * that a single physical trainset starting at `startSlotId` will execute each day.
+ *
+ * - For normal daily cycles (first round-trip finishes within 24h), automatically includes
+ *   the opposing return leg AND every subsequent same-day round-trip that returns to the
+ *   starting station in time for `startSlotId` the next day (`<= 1440 min`).
+ * - For ultra-long-distance routes where a single round-trip exceeds 24h (`> 1440 min`),
+ *   claims only `startSlotId` so the opposite terminus remains open for a second trainset.
+ */
+export function computeRouteSlotCycle(
+  route: Route,
+  blocks: TimetableTripBlock[],
+  startSlotId: string,
+  blockedSlotIds?: ReadonlySet<string>
+): string[] {
+  if (blocks.length === 0) return [];
+  interface DirLeg {
+    slotId: string;
+    tripNo: number;
+    direction: 1 | -1;
+    depMod: number;
+    durMin: number;
+  }
+  const legs: DirLeg[] = [];
+  const legById = new Map<string, DirLeg>();
+  for (const b of blocks) {
+    const outLeg: DirLeg = {
+      slotId: `out_${b.tripNo}`,
+      tripNo: b.tripNo,
+      direction: 1,
+      depMod: ((b.outboundStartMin % 1440) + 1440) % 1440,
+      durMin: Math.max(1, b.outboundEndMin - b.outboundStartMin),
+    };
+    const retLeg: DirLeg = {
+      slotId: `ret_${b.tripNo}`,
+      tripNo: b.tripNo,
+      direction: -1,
+      depMod: ((b.returnStartMin % 1440) + 1440) % 1440,
+      durMin: Math.max(1, b.returnEndMin - b.returnStartMin),
+    };
+    legs.push(outLeg, retLeg);
+    legById.set(outLeg.slotId, outLeg);
+    legById.set(retLeg.slotId, retLeg);
+  }
+
+  const startLeg = legById.get(startSlotId);
+  if (!startLeg) return [];
+
+  const minTurn = isCommuterRoute(route) ? 6 : 15;
+  const originMod = startLeg.depMod;
+  const nextOffsetAfter = (readyElapsed: number, targetDepMod: number): number => {
+    const curMod = (originMod + readyElapsed) % 1440;
+    const wait = (targetDepMod - curMod + 1440) % 1440;
+    return readyElapsed + wait;
+  };
+
+  const cycle: string[] = [startLeg.slotId];
+  const visited = new Set<string>([startLeg.slotId]);
+  const isBlocked = (sid: string) => Boolean(blockedSlotIds?.has(sid)) || visited.has(sid);
+
+  const pickEarliestLeg = (
+    dir: 1 | -1,
+    readyElapsed: number,
+    preferTripNo?: number
+  ): { leg: DirLeg; depOffset: number } | null => {
+    let best: { leg: DirLeg; depOffset: number } | null = null;
+    for (const cand of legs) {
+      if (cand.direction !== dir || isBlocked(cand.slotId)) continue;
+      const depOffset = nextOffsetAfter(readyElapsed, cand.depMod);
+      if (
+        !best ||
+        depOffset < best.depOffset ||
+        (depOffset === best.depOffset && preferTripNo !== undefined && cand.tripNo === preferTripNo)
+      ) {
+        best = { leg: cand, depOffset };
+      }
+    }
+    return best;
+  };
+
+  // First opposing leg back to the starting terminus
+  const readyAfterStart = startLeg.durMin + minTurn;
+  const firstOpp = pickEarliestLeg((startLeg.direction * -1) as 1 | -1, readyAfterStart, startLeg.tripNo);
+  if (!firstOpp) return cycle;
+
+  const finishFirstPP = firstOpp.depOffset + firstOpp.leg.durMin + minTurn;
+  // If even 1 round-trip exceeds 24 hours, 1 trainset cannot cover both termini daily
+  if (finishFirstPP > 1440) {
+    return cycle;
+  }
+
+  cycle.push(firstOpp.leg.slotId);
+  visited.add(firstOpp.leg.slotId);
+  let curReady = finishFirstPP;
+
+  // Trace every additional round-trip this same physical trainset will run within the 24h cycle
+  const maxPairs = blocks.length;
+  for (let step = 1; step < maxPairs && curReady < 1440; step++) {
+    const nextOut = pickEarliestLeg(startLeg.direction, curReady);
+    if (!nextOut || nextOut.depOffset >= 1440) break;
+
+    const readyAtOpp = nextOut.depOffset + nextOut.leg.durMin + minTurn;
+    // Temporarily exclude nextOut while searching for its return leg
+    visited.add(nextOut.leg.slotId);
+    const nextRet = pickEarliestLeg((startLeg.direction * -1) as 1 | -1, readyAtOpp, nextOut.leg.tripNo);
+    if (!nextRet) {
+      visited.delete(nextOut.leg.slotId);
+      break;
+    }
+
+    const finishNextPP = nextRet.depOffset + nextRet.leg.durMin + minTurn;
+    if (finishNextPP > 1440) {
+      visited.delete(nextOut.leg.slotId);
+      break;
+    }
+
+    cycle.push(nextOut.leg.slotId, nextRet.leg.slotId);
+    visited.add(nextRet.leg.slotId);
+    curReady = finishNextPP;
+  }
+
+  return cycle;
+}
+
+/**
+ * Counts the exact number of physical trainset circulation cycles needed to cover all
+ * uncovered slots on a route (handles 1, 2, 3, 4+ trainsets and asymmetric custom schedules).
+ */
+function countRemainingCyclesNeeded(
+  route: Route,
+  blocks: TimetableTripBlock[],
+  alreadyCoveredSlotIds?: ReadonlySet<string>
+): number {
+  if (blocks.length === 0) return 0;
+  const orderedSlots: Array<{ slotId: string; depMod: number; dir: 1 | -1 }> = [];
+  for (const b of blocks) {
+    orderedSlots.push(
+      { slotId: `out_${b.tripNo}`, depMod: ((b.outboundStartMin % 1440) + 1440) % 1440, dir: 1 },
+      { slotId: `ret_${b.tripNo}`, depMod: ((b.returnStartMin % 1440) + 1440) % 1440, dir: -1 }
+    );
+  }
+  // Prefer outbound slots in chronological order first so cycles anchor cleanly
+  orderedSlots.sort((a, b) => (a.dir !== b.dir ? b.dir - a.dir : a.depMod - b.depMod));
+
+  const covered = new Set<string>(alreadyCoveredSlotIds ?? []);
+  let needed = 0;
+  for (const s of orderedSlots) {
+    if (covered.has(s.slotId)) continue;
+    const cycle = computeRouteSlotCycle(route, blocks, s.slotId, covered);
+    needed++;
+    for (const cid of cycle) covered.add(cid);
+    if (cycle.length === 0) covered.add(s.slotId);
+  }
+  return needed;
+}
+
+/**
  * Computes whether a route still has unfulfilled trainset/slot demand so idle rotation
  * only recommends routes that genuinely need additional rolling stock!
  */
@@ -568,7 +725,10 @@ export function getRouteUnfulfilledSlotInfo(
     return { requiredTrainsets: 0, assignedTrainsets: 0, freeTripNos: [], hasUnfulfilledNeed: false };
   }
   const blocks = computeScheduleBlocks(route, state.stations);
-  const requiredTrainsets = computeMinRequiredTrainsetsFromBlocks(blocks);
+  const requiredTrainsets = Math.max(
+    computeMinRequiredTrainsetsFromBlocks(blocks),
+    countRemainingCyclesNeeded(route, blocks)
+  );
   const slots = getRouteDepartureTimeSlots(state, routeId, excludeTrainsetId);
   const assignedOthers = Object.values(state.trainsets).filter(
     (t) => t.id !== excludeTrainsetId && getTrainAssignedRouteIds(t).includes(routeId)
@@ -577,28 +737,118 @@ export function getRouteUnfulfilledSlotInfo(
     .filter((b) => {
       const outFree = slots.some((s) => s.slotId === `out_${b.tripNo}` && s.isAvailable);
       const retFree = slots.some((s) => s.slotId === `ret_${b.tripNo}` && s.isAvailable);
-      return outFree && retFree;
+      return outFree || retFree;
     })
     .map((b) => b.tripNo);
+  const uncoveredSlotCount = slots.filter((s) => s.isAvailable).length;
 
   const extraTripNos = new Set((route.schedule?.extraIdleSlots ?? []).map((e) => e.tripNo));
   const hasFreeExtraIdleSlot = freeTripNos.some((tn) => extraTripNos.has(tn));
 
-  const hasAutoPoolFullCoverage =
-    assignedOthers.length >= requiredTrainsets &&
-    assignedOthers.some((t) => t.routeId === routeId && (t.dispatchMode ?? 'auto_pool') === 'auto_pool');
+  const hasFullSlotCoverage = uncoveredSlotCount === 0 && assignedOthers.length >= requiredTrainsets;
 
   const hasUnfulfilledNeed =
     assignedOthers.length === 0 ||
     assignedOthers.length < requiredTrainsets ||
     hasFreeExtraIdleSlot ||
-    (!hasAutoPoolFullCoverage && freeTripNos.length > 0);
+    (!hasFullSlotCoverage && uncoveredSlotCount > 0);
 
   return {
     requiredTrainsets,
     assignedTrainsets: assignedOthers.length,
     freeTripNos,
     hasUnfulfilledNeed,
+  };
+}
+
+export interface RouteSlotCoverageSummary {
+  totalSlots: number;
+  requiredTrainsets: number;
+  assignedOtherTrainsets: number;
+  coveredByOthersSlotIds: string[];
+  draftCycleSlotIds: string[];
+  uncoveredSlotIds: string[];
+  coveredAfterAssignCount: number;
+  remainingTrainsetsNeeded: number;
+}
+
+/**
+ * Computes live cyclic slot coverage for a route when previewing or assigning a trainset to
+ * a specific starting slot (or pinned slots). Shows:
+ * - Which slots are already covered by other trainsets' daily cycles
+ * - Which slots will automatically be covered by THIS trainset's daily cycle
+ * - Which slots remain uncovered and how many additional trainsets are still needed
+ */
+export function getRouteSlotCoverageSummary(
+  state: GameState,
+  routeId: string,
+  draftSelection?: {
+    dispatchMode: 'auto_pool' | 'pinned_slot';
+    startSlotId: string | null;
+    pinnedSlotIds?: string[];
+  },
+  excludeTrainsetId?: string
+): RouteSlotCoverageSummary {
+  const route = state.routes[routeId];
+  if (!route) {
+    return {
+      totalSlots: 0,
+      requiredTrainsets: 0,
+      assignedOtherTrainsets: 0,
+      coveredByOthersSlotIds: [],
+      draftCycleSlotIds: [],
+      uncoveredSlotIds: [],
+      coveredAfterAssignCount: 0,
+      remainingTrainsetsNeeded: 0,
+    };
+  }
+  const blocks = computeScheduleBlocks(route, state.stations);
+  const slots = getRouteDepartureTimeSlots(state, routeId, excludeTrainsetId);
+  const requiredTrainsets = Math.max(
+    computeMinRequiredTrainsetsFromBlocks(blocks),
+    countRemainingCyclesNeeded(route, blocks)
+  );
+  const assignedOtherTrainsets = Object.values(state.trainsets).filter(
+    (t) => t.id !== excludeTrainsetId && getTrainAssignedRouteIds(t).includes(routeId)
+  ).length;
+
+  const coveredByOthersSet = new Set<string>(
+    slots.filter((s) => !s.isAvailable).map((s) => s.slotId)
+  );
+
+  let draftCycleSlotIds: string[] = [];
+  if (draftSelection) {
+    if (draftSelection.dispatchMode === 'pinned_slot') {
+      const validIds = new Set(slots.map((s) => s.slotId));
+      draftCycleSlotIds = expandSlotIdsWithPairs(draftSelection.pinnedSlotIds ?? []).filter((id) =>
+        validIds.has(id)
+      );
+    } else {
+      const anchorSlotId =
+        draftSelection.startSlotId ??
+        slots.find((s) => s.isAvailable)?.slotId ??
+        null;
+      if (anchorSlotId) {
+        draftCycleSlotIds = computeRouteSlotCycle(route, blocks, anchorSlotId, coveredByOthersSet);
+      }
+    }
+  }
+
+  const combinedCovered = new Set<string>([...coveredByOthersSet, ...draftCycleSlotIds]);
+  const uncoveredSlotIds = slots
+    .filter((s) => !combinedCovered.has(s.slotId))
+    .map((s) => s.slotId);
+  const remainingTrainsetsNeeded = countRemainingCyclesNeeded(route, blocks, combinedCovered);
+
+  return {
+    totalSlots: slots.length,
+    requiredTrainsets,
+    assignedOtherTrainsets,
+    coveredByOthersSlotIds: Array.from(coveredByOthersSet),
+    draftCycleSlotIds,
+    uncoveredSlotIds,
+    coveredAfterAssignCount: combinedCovered.size,
+    remainingTrainsetsNeeded,
   };
 }
 
@@ -1637,13 +1887,14 @@ export interface RouteDepartureTimeSlotOption {
   destCode: string;
   directionLabel: string;
   occupiedByTrainNames: string[];
+  occupiedByTrainIds?: string[];
   isAvailable: boolean;
 }
 
 /**
  * Lists every GAPEKA departure time slot (both Outbound/Ganjil and Return/Genap) for a route,
- * with Ganjil <-> Genap pair locking: selecting `out_k` automatically locks its paired `ret_k`
- * (and vice-versa) so two trainsets never collide on the same PP trip pair!
+ * automatically locking the FULL 24-hour circulation cycle traversed by each assigned trainset!
+ * Remaining `isAvailable: true` slots accurately indicate uncovered departures requiring a new trainset.
  */
 export function getRouteDepartureTimeSlots(
   state: GameState,
@@ -1662,43 +1913,77 @@ export function getRouteDepartureTimeSlots(
     (t) => t.id !== excludeTrainsetId && getTrainAssignedRouteIds(t).includes(routeId)
   );
 
-  // Build map of locked tripNos per trainset (selecting either Ganjil out_k or Genap ret_k locks BOTH!)
-  const lockedTrainNamesByTripNo = new Map<number, string[]>();
-  const addTripLock = (tripNo: number, label: string) => {
-    const list = lockedTrainNamesByTripNo.get(tripNo) ?? [];
-    if (!list.includes(label)) list.push(label);
-    lockedTrainNamesByTripNo.set(tripNo, list);
-  };
-  const extractTripNo = (slotId: string): number | null => {
-    const m = slotId.match(/^(?:out|ret)_(\d+)$/);
-    return m ? Number.parseInt(m[1], 10) : null;
+  // Track exact per-slot occupancy (train names + IDs) across each trainset's full 24h cycle
+  const lockedTrainNamesBySlotId = new Map<string, string[]>();
+  const lockedTrainIdsBySlotId = new Map<string, string[]>();
+  const lockedSlotIds = new Set<string>();
+  const validSlotIds = new Set<string>();
+  for (const b of blocks) {
+    validSlotIds.add(`out_${b.tripNo}`);
+    validSlotIds.add(`ret_${b.tripNo}`);
+  }
+  const addSlotLock = (slotId: string, trainId: string, label: string) => {
+    if (!validSlotIds.has(slotId)) return;
+    lockedSlotIds.add(slotId);
+    const names = lockedTrainNamesBySlotId.get(slotId) ?? [];
+    if (!names.includes(label)) names.push(label);
+    lockedTrainNamesBySlotId.set(slotId, names);
+    const ids = lockedTrainIdsBySlotId.get(slotId) ?? [];
+    if (!ids.includes(trainId)) ids.push(trainId);
+    lockedTrainIdsBySlotId.set(slotId, ids);
   };
 
-  for (const t of trainsOnRoute) {
+  // Process pinned/explicit slots first, then auto-pool circulation cycles in deterministic order
+  const orderedTrains = [...trainsOnRoute].sort((a, b) => {
+    const rank = (t: Trainset) => {
+      if (t.routeId === routeId && t.dispatchMode === 'pinned_slot' && (t.pinnedSlotIds?.length ?? 0) > 0) return 0;
+      if (t.routeId !== routeId) return 1;
+      return 2;
+    };
+    const rDiff = rank(a) - rank(b);
+    if (rDiff !== 0) return rDiff;
+    return a.id.localeCompare(b.id);
+  });
+
+  const extraIdleSlotIds = new Set<string>();
+  for (const extra of route.schedule?.extraIdleSlots ?? []) {
+    extraIdleSlotIds.add(`out_${extra.tripNo}`);
+    extraIdleSlotIds.add(`ret_${extra.tripNo}`);
+  }
+
+  for (const t of orderedTrains) {
     const label = formatTrainServiceLabel(state, t);
     if (t.routeId === routeId) {
       if (t.dispatchMode === 'pinned_slot' && t.pinnedSlotIds && t.pinnedSlotIds.length > 0) {
-        for (const sid of t.pinnedSlotIds) {
-          const tn = extractTripNo(sid);
-          if (tn !== null) addTripLock(tn, label);
+        for (const sid of expandSlotIdsWithPairs(t.pinnedSlotIds)) {
+          addSlotLock(sid, t.id, label);
         }
       } else {
         const activeSid =
           t.assignedSlotId ?? `${t.direction === 1 ? 'out' : 'ret'}_${t.currentTripNo ?? 1}`;
-        const tn = extractTripNo(activeSid) ?? (t.currentTripNo ?? 1);
-        addTripLock(tn, label);
+        // Preserve dedicated extraIdleSlots for idle-rotation trainsets unless this train explicitly starts on one
+        const cycleBlocked = new Set<string>(lockedSlotIds);
+        if (!extraIdleSlotIds.has(activeSid)) {
+          for (const esid of extraIdleSlotIds) cycleBlocked.add(esid);
+        }
+        const cycleSlots = computeRouteSlotCycle(route, blocks, activeSid, cycleBlocked);
+        for (const sid of cycleSlots) {
+          addSlotLock(sid, t.id, label);
+        }
       }
     } else {
       // Secondary idle-rotation trainset serving this route
       const idleSids = t.idleRouteSlotIds?.[routeId];
       if (idleSids && idleSids.length > 0) {
-        for (const sid of idleSids) {
-          const tn = extractTripNo(sid);
-          if (tn !== null) addTripLock(tn, label);
+        for (const sid of expandSlotIdsWithPairs(idleSids)) {
+          addSlotLock(sid, t.id, label);
         }
       } else {
         // Unpinned secondary coverage locks every trip block cleanly
-        for (const b of blocks) addTripLock(b.tripNo, label);
+        for (const b of blocks) {
+          addSlotLock(`out_${b.tripNo}`, t.id, label);
+          addSlotLock(`ret_${b.tripNo}`, t.id, label);
+        }
       }
     }
   }
@@ -1707,7 +1992,10 @@ export function getRouteDepartureTimeSlots(
   for (const b of blocks) {
     const outSlotId = `out_${b.tripNo}`;
     const retSlotId = `ret_${b.tripNo}`;
-    const pairOcc = lockedTrainNamesByTripNo.get(b.tripNo) ?? [];
+    const outOccNames = lockedTrainNamesBySlotId.get(outSlotId) ?? [];
+    const outOccIds = lockedTrainIdsBySlotId.get(outSlotId) ?? [];
+    const retOccNames = lockedTrainNamesBySlotId.get(retSlotId) ?? [];
+    const retOccIds = lockedTrainIdsBySlotId.get(retSlotId) ?? [];
 
     slots.push({
       slotId: outSlotId,
@@ -1721,8 +2009,9 @@ export function getRouteDepartureTimeSlots(
       destId,
       destCode,
       directionLabel: 'Ganjil',
-      occupiedByTrainNames: [...pairOcc],
-      isAvailable: pairOcc.length === 0,
+      occupiedByTrainNames: [...outOccNames],
+      occupiedByTrainIds: [...outOccIds],
+      isAvailable: outOccNames.length === 0,
     });
 
     slots.push({
@@ -1737,8 +2026,9 @@ export function getRouteDepartureTimeSlots(
       destId: origId,
       destCode: origCode,
       directionLabel: 'Genap',
-      occupiedByTrainNames: [...pairOcc],
-      isAvailable: pairOcc.length === 0,
+      occupiedByTrainNames: [...retOccNames],
+      occupiedByTrainIds: [...retOccIds],
+      isAvailable: retOccNames.length === 0,
     });
   }
 
@@ -2828,6 +3118,10 @@ function evaluateRouteGapekaUncached(
     curActive += ev.delta;
     if (curActive > minRequiredTrainsets) minRequiredTrainsets = curActive;
   }
+  minRequiredTrainsets = Math.max(
+    minRequiredTrainsets,
+    countRemainingCyclesNeeded(route, blocks)
+  );
 
   const assignedTrainsets = Object.values(state.trainsets).filter(
     (t) => t.routeId === route.id
@@ -4169,6 +4463,8 @@ function computeNetworkTimetableBoardUncached(state: GameState): {
       route.stationIds[route.stationIds.length - 1];
     const outVia = getRouteCorridorViaInfo(state, route, 1);
     const retVia = getRouteCorridorViaInfo(state, route, -1);
+    const routeSlots = getRouteDepartureTimeSlots(state, route.id);
+    const slotById = new Map(routeSlots.map((s) => [s.slotId, s]));
 
     for (const b of blocks) {
       // Strictly sequential train numbers following creation order (KA 1/2, KA 3/4, KA 5/6, ...) — zero hallucinated 100-series numbers!
@@ -4184,18 +4480,22 @@ function computeNetworkTimetableBoardUncached(state: GameState): {
         status: t.status,
         hasPendingTransition: Boolean(t.pendingTransition),
       });
+      const outSlotIds = new Set(slotById.get(outSlotKey)?.occupiedByTrainIds ?? []);
+      const retSlotIds = new Set(slotById.get(retSlotKey)?.occupiedByTrainIds ?? []);
       const outSlotTrains = assignedTrains.filter(
         (t) =>
+          outSlotIds.has(t.id) ||
           t.assignedSlotId === outSlotKey ||
           (!t.assignedSlotId && t.direction === 1 && (t.currentTripNo ?? 1) === b.tripNo)
       );
       const retSlotTrains = assignedTrains.filter(
         (t) =>
+          retSlotIds.has(t.id) ||
           t.assignedSlotId === retSlotKey ||
           (!t.assignedSlotId && t.direction === -1 && (t.currentTripNo ?? 1) === b.tripNo)
       );
-      const outRefs = (outSlotTrains.length > 0 ? outSlotTrains : assignedTrains).map(mapTrainRef);
-      const retRefs = (retSlotTrains.length > 0 ? retSlotTrains : assignedTrains).map(mapTrainRef);
+      const outRefs = outSlotTrains.map(mapTrainRef);
+      const retRefs = retSlotTrains.map(mapTrainRef);
 
       dailyScheduleRows.push({
         id: `${route.id}_out_${b.tripNo}`,

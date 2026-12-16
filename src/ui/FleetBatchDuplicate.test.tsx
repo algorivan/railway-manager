@@ -133,6 +133,11 @@ describe('Trainset Batch Purchase & Duplicate Feature', () => {
     expect(builderHtml).toContain('aria-label="Jumlah beli trainset"');
     expect(builderHtml).toContain('aria-label="Kurangi jumlah trainset"');
     expect(builderHtml).toContain('aria-label="Tambah jumlah trainset"');
+    // Side-view card thumbnails fill placeholder boxes & Edit Livery / Kustom options are hidden
+    expect(builderHtml).toContain('data-view="side-card"');
+    expect(builderHtml).not.toContain('Editor Livery');
+    expect(builderHtml).not.toContain('Kustomisasi Bogie');
+    expect(builderHtml).not.toContain('saturate(');
 
     // 2. FleetPanel detail dropdown and TrainSideDrawer both expose Duplicate button
     g = buyTrainsetAction(g, {

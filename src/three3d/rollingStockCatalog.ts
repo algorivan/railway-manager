@@ -36,6 +36,8 @@ export interface NonKrlVariantMeta {
   referenceUnitCode: string;
   era: string;
   liveryDesc: string;
+  /** Canonical playable CARRIAGE_CATALOG/LOCO_CATALOG ID when a historical plate shares a unified tier */
+  canonicalSpecId?: string;
   modelPath: string;
   rdNodeId: string;
   dimensionsM: { length: number; width: number; height: number; bogiePivot: number };
@@ -107,6 +109,7 @@ export const NON_KRL_25_CATALOG: NonKrlVariantMeta[] = [
     referenceUnitCode: 'K1 0 16 05',
     era: '2016–2022 · Mild Steel New Image',
     liveryDesc: 'Putih mild steel halus, pintu biru, pita kaca gelap menerus 10 bidang, pita gelombang oranye-abu.',
+    canonicalSpecId: 'K1_GEN2',
     modelPath: 'models/rolling_stock/K1_NEWIMG.glb',
     rdNodeId: 'rd_airplane_window_k1',
     dimensionsM: { length: 20.0, width: 2.96, height: 3.92, bogiePivot: 6.85 },
@@ -124,6 +127,7 @@ export const NON_KRL_25_CATALOG: NonKrlVariantMeta[] = [
     referenceUnitCode: 'K3 0 17 08',
     era: '2017–2021 · Mild Steel Krem-Marun',
     liveryDesc: 'Krem atas, marun bawah dengan pita emas-krem, pintu oranye, pita kaca gelap 11 bidang + kursi marun.',
+    canonicalSpecId: 'K3_PREM',
     modelPath: 'models/rolling_stock/K3_PREM17.glb',
     rdNodeId: 'rd_stainless_k3',
     dimensionsM: { length: 20.0, width: 2.96, height: 3.92, bogiePivot: 6.85 },
@@ -141,8 +145,9 @@ export const NON_KRL_25_CATALOG: NonKrlVariantMeta[] = [
     referenceUnitCode: 'K1 0 18 12',
     era: '2018–2024 · Brushed Stainless',
     liveryDesc: 'Bodi & atap stainless steel bergelombang, pintu biru, pita kaca gelap 10 bidang, pita gelombang oranye-abu.',
+    canonicalSpecId: 'K1_GEN2',
     modelPath: 'models/rolling_stock/K1_SS18.glb',
-    rdNodeId: 'rd_k1_ss18',
+    rdNodeId: 'rd_airplane_window_k1',
     dimensionsM: { length: 20.0, width: 2.96, height: 3.92, bogiePivot: 6.85 },
     sourcedDimensionsNote: 'Bodi 20,00 m · Total 20,92 m · Lebar 2,99 m · Sepur 1,067 m (PT INKA)',
     estimatedParts: ['Saluran pipa atap & modul bawah lantai'],
@@ -178,8 +183,9 @@ export const NON_KRL_25_CATALOG: NonKrlVariantMeta[] = [
     referenceUnitCode: 'K3 0 23 02',
     era: '2023+ · Mild Steel Modifikasi',
     liveryDesc: 'Putih mild steel, 10 jendela individual persegi-membulat, pintu oranye + tangga kuning, kursi captain-seat abu-oranye.',
+    canonicalSpecId: 'K3_NEWGEN',
     modelPath: 'models/rolling_stock/K3_NG_V1.glb',
-    rdNodeId: 'rd_k3_ng_v1',
+    rdNodeId: 'rd_k3_newgen',
     dimensionsM: { length: 20.0, width: 2.96, height: 3.92, bogiePivot: 6.85 },
     sourcedDimensionsNote: 'Bodi 20,00 m · Lebar 2,99 m · Sepur 1,067 m (Modifikasi BY Manggarai)',
     estimatedParts: ['Detail inverter & tangki udara bawah lantai'],
