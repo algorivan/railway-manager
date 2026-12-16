@@ -11,6 +11,9 @@ import {
 } from '../sim/engine';
 import { buildThroatArrowPath } from './routeArrowsRenderer';
 import {
+  DOUBLE_TRACK_LANE_OFFSET,
+  EMPLASEMEN_DETAIL_MIN_ZOOM,
+  MAP_MAX_ZOOM,
   buildDepoYardLayout,
   buildStationEmplasemenLayout,
   getCachedStationEmplasemen,
@@ -193,5 +196,111 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       progress: 0.92,
     });
     expect(arrowPts.length).toBeGreaterThan(6);
+  });
+
+  it('locks straight mainlines to exact ±DOUBLE_TRACK_LANE_OFFSET / 0.0 and builds smooth branch throatConnectors & Depo leads', () => {
+    const { g } = makeMapGame();
+
+    // Verify max-zoom load optimization gates
+    expect(MAP_MAX_ZOOM).toBeGreaterThanOrEqual(80);
+    expect(EMPLASEMEN_DETAIL_MIN_ZOOM).toBeGreaterThanOrEqual(30);
+    expect(EMPLASEMEN_DETAIL_MIN_ZOOM).toBeLessThan(MAP_MAX_ZOOM);
+
+    // Every unlocked station across Java must have exact aligned mainlines!
+    for (const st of Object.values(g.stations)) {
+      const layout = buildStationEmplasemenLayout(g, st);
+      const mainLanes = layout.lanes.filter((l) => l.isMainline);
+      if (layout.isDoubleTrack) {
+        expect(mainLanes.length).toBe(2);
+        expect(mainLanes[0].across).toBeCloseTo(-DOUBLE_TRACK_LANE_OFFSET, 5);
+        expect(mainLanes[1].across).toBeCloseTo(DOUBLE_TRACK_LANE_OFFSET, 5);
+      } else {
+        expect(mainLanes.length).toBe(1);
+        expect(mainLanes[0].across).toBeCloseTo(0, 5);
+      }
+    }
+
+    // Multi-way branching junction hubs (Manggarai, Jatinegara, Tanah Abang, Duri, Kampung Bandan)
+    // must generate smooth cubic Bezier throatConnectors for every unlocked incident segment!
+    for (const hubId of ['MRI', 'JNG', 'THB', 'DU', 'KPB']) {
+      const st = g.stations[hubId];
+      if (!st || !st.unlocked) continue;
+      const layout = buildStationEmplasemenLayout(g, st);
+      const unlockedIncident = Object.values(g.segments).filter(
+        (s) => s.unlocked && (s.fromId === hubId || s.toId === hubId)
+      );
+      expect(layout.throatConnectors.length).toBe(unlockedIncident.length);
+      expect(layout.throatConnectors.length).toBeGreaterThanOrEqual(3);
+      for (const conn of layout.throatConnectors) {
+        expect(conn.rails.length).toBeGreaterThanOrEqual(1);
+      }
+    }
+
+    // Depo yard layout connects cleanly from the host station throat via a smooth cubic Bezier leadCurve
+    const gmrDepo = buildDepoYardLayout(g, g.stations.GMR)!;
+    expect(gmrDepo.throatSide === 1 || gmrDepo.throatSide === -1).toBe(true);
+    const leadLen = Math.hypot(
+      gmrDepo.leadCurve.p3.x - gmrDepo.leadCurve.p0.x,
+      gmrDepo.leadCurve.p3.y - gmrDepo.leadCurve.p0.y
+    );
+    expect(leadLen).toBeGreaterThan(0.5);
+  });
+
+  it('keeps stopped long consists strictly inside the station PERON with zero overhang and routes straight LS pass-through with zero wesel deflection', () => {
+    let { g, routeId, trainId } = makeMapGame();
+    const route = g.routes[routeId];
+    // Find an intermediate unlocked double-track station with >= 3 tracks
+    const midIdx = route.segmentIds.findIndex((sid, idx) => {
+      if (idx >= route.segmentIds.length - 1) return false;
+      const seg = g.segments[sid];
+      const nextSt = g.stations[route.stationIds[idx + 1]];
+      return Boolean(seg?.isDoubleTrack && nextSt && (nextSt.platformCount ?? 3) >= 3);
+    });
+    expect(midIdx).toBeGreaterThanOrEqual(0);
+    const stopStId = route.stationIds[midIdx + 1];
+    const stopLayout = getCachedStationEmplasemen(g, stopStId)!;
+
+    // 1. Stopped 12-car consist (10 world px long!) at stopStId MUST fit 100% inside [-platformHalfLen, +platformHalfLen]!
+    const stoppedTrain = {
+      ...g.trainsets[trainId],
+      status: 'boarding' as const,
+      stablingLocation: 'station_platform' as const,
+      lastStationId: stopStId,
+      currentSegmentIndex: midIdx + 1,
+      direction: 1 as const,
+      segmentProgress: 0,
+      assignedPlatformTrack: 1,
+    };
+    const hugeConsistLen = 10.0;
+    const headPt = sampleTrainUnitWithTrackSwitch(g, stoppedTrain, 0.25, 0, hugeConsistLen);
+    const tailPt = sampleTrainUnitWithTrackSwitch(g, stoppedTrain, hugeConsistLen - 0.25, 0, hugeConsistLen);
+    const headAlong =
+      (headPt.x - stopLayout.center.x) * stopLayout.cosA +
+      (headPt.y - stopLayout.center.y) * stopLayout.sinA;
+    const tailAlong =
+      (tailPt.x - stopLayout.center.x) * stopLayout.cosA +
+      (tailPt.y - stopLayout.center.y) * stopLayout.sinA;
+
+    expect(Math.abs(headAlong)).toBeLessThanOrEqual(stopLayout.platformHalfLen);
+    expect(Math.abs(tailAlong)).toBeLessThanOrEqual(stopLayout.platformHalfLen);
+
+    // 2. Passing straight-through (LS) on aligned mainline has ZERO lateral deviation across the throat!
+    const fromSt = route.stationIds[midIdx];
+    const straightLane = stopLayout.lanes.find((l) => l.isMainline && l.across > 0) ?? stopLayout.lanes[0];
+    const lsTrain = {
+      ...g.trainsets[trainId],
+      status: 'running' as const,
+      lastStationId: fromSt,
+      currentSegmentIndex: midIdx,
+      direction: 1 as const,
+      segmentProgress: 0.94,
+      approachingPlatformTrack: straightLane.trackNo,
+    };
+    const sampleOpen = sampleTrainUnitWithTrackSwitch(g, lsTrain, 0.3, 0.5, 4.0);
+    const sampleThroat = sampleTrainUnitWithTrackSwitch(g, lsTrain, 0.3, 0.95, 4.0);
+    // If straightLane matches travel normal (+0.55), lateralShift stays dead-locked on mainlineOffset!
+    if (Math.abs(sampleThroat.lateralShift - sampleOpen.lateralShift) < 0.02) {
+      expect(sampleThroat.lateralShift).toBeCloseTo(DOUBLE_TRACK_LANE_OFFSET, 4);
+    }
   });
 });

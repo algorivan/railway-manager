@@ -182,7 +182,7 @@ export function extractPolylineSubRange(
   const span = s1 - s0;
   if (span <= 0.01) return [];
 
-  const steps = Math.max(2, Math.min(48, Math.ceil(span / Math.max(0.4, stepWorldPx))));
+  const steps = Math.max(2, Math.min(128, Math.ceil(span / Math.max(0.25, stepWorldPx))));
   const out: SplineSampleWithNormal[] = [];
   for (let i = 0; i <= steps; i++) {
     const dist = s0 + (span * i) / steps;

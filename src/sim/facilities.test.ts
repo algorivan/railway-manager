@@ -16,6 +16,8 @@ import {
   getStationPlatformCount,
   getStationPlatformUpgradeCost,
   getUnlockedBalaiYasaList,
+  isDoubleTrackStation,
+  isPlatformTrackDiverging,
   shuntTrainBetweenDepotAndPlatformAction,
   switchTrainPlatformTrackAction,
   tickSimulation,
@@ -130,7 +132,7 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     expect(g.trainsets[t2].stablingLocation).toBe('station_platform');
     expect(g.trainsets[t2].assignedPlatformTrack).toBe(1);
 
-    // Advance t1 to 55 minutes before departure (<= 1 hour lead!) -> auto-shunted from Depo to Jalur 2 (since Jalur 1 is occupied by t2)!
+    // Advance t1 within lead window -> auto-shunted from Depo to a free side platform (peron samping, not occupied Jalur 1 & leaving straight mainlines clear!)
     g = {
       ...g,
       trainsets: {
@@ -144,11 +146,19 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     };
     g = tickSimulation(g, 60, 20_000, false).state;
     expect(g.trainsets[t1].stablingLocation).toBe('station_platform');
-    expect(g.trainsets[t1].assignedPlatformTrack).toBe(2);
+    const shuntedTrack = g.trainsets[t1].assignedPlatformTrack!;
+    expect(shuntedTrack).not.toBe(1);
+    expect(
+      isPlatformTrackDiverging(
+        shuntedTrack,
+        isDoubleTrackStation(g, 'GMR'),
+        getStationPlatformCount(g.stations['GMR'])
+      )
+    ).toBe(true);
 
     // Pindah Jalur: cannot switch t1 onto Jalur 1 (occupied by t2), CAN switch onto Jalur 4!
     const blockedSwitch = switchTrainPlatformTrackAction(g, t1, 1);
-    expect(blockedSwitch.trainsets[t1].assignedPlatformTrack).toBe(2);
+    expect(blockedSwitch.trainsets[t1].assignedPlatformTrack).toBe(shuntedTrack);
 
     g = switchTrainPlatformTrackAction(g, t1, 4);
     expect(g.trainsets[t1].assignedPlatformTrack).toBe(4);

@@ -1,10 +1,11 @@
 import {
   getDepotGeoPosition,
+  getStationMainlineMapping,
   getStationPlatformCount,
   isDoubleTrackStation,
   stationHasMapDepot,
 } from '../sim/engine';
-import type { GameState, SignalAspect, Station, Trainset } from '../sim/types';
+import type { GameState, SignalAspect, Station, TrackSegment, Trainset } from '../sim/types';
 import { geoToIso, type IsoPoint } from './isoProjection';
 import {
   getSegmentPolyline,
@@ -15,6 +16,36 @@ import {
 
 /** Right-hand running lateral offset for Double Track parallel lanes (world px) */
 export const DOUBLE_TRACK_LANE_OFFSET = 0.55;
+
+/** Maximum camera zoom scale on the isometric Java map (deep station-emplasemen zoom!) */
+export const MAP_MAX_ZOOM = 96.0;
+
+/**
+ * Load-optimization zoom gates: detailed station emplasemen tracks, PERON slabs, wesels,
+ * throat branch curves, sleepers, and Depo stabling fans ONLY render near/at maximum zoom!
+ */
+export const EMPLASEMEN_DETAIL_MIN_ZOOM = 36.0;
+export const EMPLASEMEN_FULL_DETAIL_ZOOM = 44.0;
+export const EMPLASEMEN_SWITCH_BOX_ZOOM = 54.0;
+
+export interface CubicBezierCurve2D {
+  p0: IsoPoint;
+  c1: IsoPoint;
+  c2: IsoPoint;
+  p3: IsoPoint;
+}
+
+export interface EmplasemenThroatConnector {
+  segId: string;
+  end: 'left' | 'right';
+  isDoubleTrack: boolean;
+  isElectrified: boolean;
+  isBranch: boolean;
+  /** Centerline Bezier curve from station throat -> exact trimmed segment endpoint */
+  centerCurve: CubicBezierCurve2D;
+  /** Individual rail Bezier curves aligned cleanly to station mainlines (±0.55 or 0) */
+  rails: CubicBezierCurve2D[];
+}
 
 export interface EmplasemenTrackLane {
   /** 1-based platform track number (Jalur I = 1, II = 2, ...) */
@@ -93,6 +124,8 @@ export interface StationEmplasemenLayout {
   platforms: EmplasemenPlatformSlab[];
   wesels: EmplasemenWesel[];
   signals: EmplasemenSignalHead[];
+  /** Smooth C1 cubic Bezier lead-in curves aligning every unlocked incident petak & branch cleanly into the throats */
+  throatConnectors: EmplasemenThroatConnector[];
 }
 
 export interface DepoYardLayout {
@@ -102,6 +135,8 @@ export interface DepoYardLayout {
   angle: number;
   cosA: number;
   sinA: number;
+  /** Which end of the Depo yard opens its ladder fan toward the host station (-1 = left, +1 = right) */
+  throatSide: -1 | 1;
   /** Number of distinct parallel stabling sidings (3 menengah, 4 besar) */
   sidingCount: number;
   lanePitch: number;
@@ -109,12 +144,101 @@ export interface DepoYardLayout {
   throatLen: number;
   /** Local lateral offset of each stabling siding D1..DN */
   sidingAcross: number[];
+  /** Smooth cubic Bezier lead track connecting host station throat directly into this Depo's entry throat */
+  leadCurve: CubicBezierCurve2D;
 }
 
 const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
 
 export function toRomanTrack(n: number): string {
   return ROMAN_NUMERALS[n - 1] ?? String(n);
+}
+
+/**
+ * Evaluates a point & unit tangent angle along a 2D cubic Bezier curve at parameter `t` in [0..1].
+ */
+export function sampleCubicBezier(
+  curve: CubicBezierCurve2D,
+  t: number
+): { x: number; y: number; angle: number } {
+  const u = Math.max(0, Math.min(1, t));
+  const m = 1 - u;
+  const m2 = m * m;
+  const u2 = u * u;
+  const x =
+    m2 * m * curve.p0.x +
+    3 * m2 * u * curve.c1.x +
+    3 * m * u2 * curve.c2.x +
+    u2 * u * curve.p3.x;
+  const y =
+    m2 * m * curve.p0.y +
+    3 * m2 * u * curve.c1.y +
+    3 * m * u2 * curve.c2.y +
+    u2 * u * curve.p3.y;
+
+  // First derivative for exact tangent angle (fallback to chord near degenerate endpoints)
+  let dx =
+    3 * m2 * (curve.c1.x - curve.p0.x) +
+    6 * m * u * (curve.c2.x - curve.c1.x) +
+    3 * u2 * (curve.p3.x - curve.c2.x);
+  let dy =
+    3 * m2 * (curve.c1.y - curve.p0.y) +
+    6 * m * u * (curve.c2.y - curve.c1.y) +
+    3 * u2 * (curve.p3.y - curve.c2.y);
+  if (Math.hypot(dx, dy) < 1e-5) {
+    dx = curve.p3.x - curve.p0.x;
+    dy = curve.p3.y - curve.p0.y;
+  }
+  return { x, y, angle: Math.atan2(dy, dx) };
+}
+
+/**
+ * Samples smooth S-curve world coordinates for a diverging wesel turnout or scissor crossover leg
+ * between `fromLocal` and `toLocal` using `sampleSmoothTurnoutEase`.
+ */
+export function sampleWeselCurvePoints(
+  layout: Pick<StationEmplasemenLayout, 'center' | 'cosA' | 'sinA'>,
+  fromLocal: { along: number; across: number },
+  toLocal: { along: number; across: number },
+  steps = 10
+): Array<{ x: number; y: number; angle: number }> {
+  const n = Math.max(2, steps);
+  const pts: IsoPoint[] = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const along = fromLocal.along + (toLocal.along - fromLocal.along) * u;
+    const across =
+      fromLocal.across + (toLocal.across - fromLocal.across) * sampleSmoothTurnoutEase(u).value;
+    pts.push(emplasemenLocalToWorld(layout, along, across));
+  }
+  return pts.map((p, i) => {
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(pts.length - 1, i + 1)];
+    return { x: p.x, y: p.y, angle: Math.atan2(next.y - prev.y, next.x - prev.x) };
+  });
+}
+
+/**
+ * Finds the throat connector rail curve on `layout` for `segId` whose open-line endpoint (`p3`)
+ * sits closest to `targetSegWorldPt` (guaranteeing exact right-hand rail matching!).
+ */
+export function findMatchingThroatConnectorRail(
+  layout: StationEmplasemenLayout,
+  segId: string,
+  targetSegWorldPt: IsoPoint
+): { connector: EmplasemenThroatConnector; rail: CubicBezierCurve2D } | null {
+  const connector = layout.throatConnectors.find((c) => c.segId === segId);
+  if (!connector || connector.rails.length === 0) return null;
+  let best = connector.rails[0];
+  let bestDist = Infinity;
+  for (const r of connector.rails) {
+    const d = Math.hypot(r.p3.x - targetSegWorldPt.x, r.p3.y - targetSegWorldPt.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = r;
+    }
+  }
+  return { connector, rail: best };
 }
 
 /** Converts station-local (along, across) coordinates to isometric world coordinates */
@@ -239,29 +363,95 @@ function computeNearestStationDist(
 
 /**
  * Resolves how many distinct visual parallel tracks a station renders based on class & logical platformCount:
- * - Kecil: 2 tracks (or 3 if upgraded)
- * - Menengah: 3–4 tracks (4 if double-track or upgraded)
- * - Besar: 4–6 tracks (scales with logical platformCount, clearly distinct from menengah/kecil!)
+ * - Kecil: 2–3 tracks
+ * - Menengah: 3–6 tracks (scales cleanly with upgrades so logical track IDs match visual lanes!)
+ * - Besar: 4–6 tracks
  */
 export function resolveVisualTrackCount(
   station: Pick<Station, 'stationClass' | 'platformCount'>,
-  doubleTrack: boolean
+  _doubleTrack: boolean
 ): number {
   const logical = getStationPlatformCount(station);
   if (station.stationClass === 'kecil') {
     return Math.max(2, Math.min(3, logical));
   }
   if (station.stationClass === 'menengah') {
-    const target = doubleTrack ? Math.max(3, Math.min(4, logical)) : Math.max(3, Math.min(4, logical));
-    return target;
+    return Math.max(3, Math.min(6, logical));
   }
-  // Besar hub: clearly bigger emplasemen (4 tracks if logical <= 4, 5 if 5, 6 if >= 6)
   return Math.max(4, Math.min(6, logical));
 }
 
 /**
+ * Computes the exact deterministic trim distance along an open-line segment polyline from a station center
+ * so open-line tracks stop right where the station's smooth cubic Bezier `throatConnector` begins.
+ * Guaranteed `trimStart + trimEnd <= 0.86 * polyTotalLen` with ZERO mutual recursion between stations!
+ */
+export function computeStationSegmentTrimDistance(
+  polyTotalLen: number,
+  outerThroatHalfLen: number,
+  angleDiffRad: number
+): number {
+  const sinDev = Math.sin(Math.min(Math.PI * 0.5, Math.abs(angleDiffRad)));
+  const isBranch = angleDiffRad > 0.24; // > ~14 deg deviation from station corridor axis
+  const leadExtra = isBranch
+    ? Math.min(3.8, outerThroatHalfLen * (0.48 + 0.68 * sinDev))
+    : Math.min(1.5, outerThroatHalfLen * 0.42);
+  const desired = outerThroatHalfLen + leadExtra;
+  return Math.max(
+    Math.min(outerThroatHalfLen * 0.85, polyTotalLen * 0.43),
+    Math.min(desired, polyTotalLen * 0.43)
+  );
+}
+
+/**
+ * Computes both start & end trim distances for a segment when zoomed into station emplasemen detail mode.
+ */
+export function getSegmentThroatTrimBounds(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  seg: TrackSegment
+): { trimStart: number; trimEnd: number } {
+  const poly = getSegmentPolyline(state, seg);
+  const fromLayout = getCachedStationEmplasemen(state, seg.fromId);
+  const toLayout = getCachedStationEmplasemen(state, seg.toId);
+
+  const calcEndTrim = (layout: StationEmplasemenLayout | null, reversed: boolean): number => {
+    if (!layout) return 0;
+    const probe = samplePolylineWithNormal(poly, Math.min(poly.totalLen * 0.22, 2.5), reversed);
+    const tx = Math.cos(probe.angle);
+    const ty = Math.sin(probe.angle);
+    const absDot = Math.min(1, Math.abs(tx * layout.cosA + ty * layout.sinA));
+    const angleDiff = Math.acos(absDot);
+    return computeStationSegmentTrimDistance(poly.totalLen, layout.outerThroatHalfLen, angleDiff);
+  };
+
+  return {
+    trimStart: calcEndTrim(fromLayout, false),
+    trimEnd: calcEndTrim(toLayout, true),
+  };
+}
+
+function buildSmoothConnectorCurve(
+  throatPt: IsoPoint,
+  throatOutDir: { x: number; y: number },
+  segPt: IsoPoint,
+  segOutDir: { x: number; y: number },
+  maxHandleLen: number
+): CubicBezierCurve2D {
+  const dist = Math.hypot(segPt.x - throatPt.x, segPt.y - throatPt.y);
+  const h = Math.max(0.22, Math.min(dist * 0.44, maxHandleLen));
+  return {
+    p0: throatPt,
+    c1: { x: throatPt.x + throatOutDir.x * h, y: throatPt.y + throatOutDir.y * h },
+    c2: { x: segPt.x - segOutDir.x * h, y: segPt.y - segOutDir.y * h },
+    p3: segPt,
+  };
+}
+
+/**
  * Builds the non-overlapping PPKA Station Emplasemen geometry for a station.
- * - Track positions align with mainline double-track offset (±DOUBLE_TRACK_LANE_OFFSET) wherever space permits.
+ * - Double-track station mainlines ALWAYS lock to exact ±DOUBLE_TRACK_LANE_OFFSET (±0.55) across ALL track counts (2J..6J)!
+ * - Single-track station mainline ALWAYS locks to exact 0.0 centerline!
+ * - Generates smooth C1 cubic Bezier `throatConnectors` aligning EVERY unlocked incident petak & branch corridor!
  * - Strictly clamped to <= 40% of nearest-neighbor station distance so adjacent yards NEVER overlap or intersect!
  */
 export function buildStationEmplasemenLayout(
@@ -271,139 +461,183 @@ export function buildStationEmplasemenLayout(
   const center = geoToIso(station.lat, station.lng);
   const doubleTrack = isDoubleTrackStation(state, station.id);
   const { angle, minSegLen } = computeStationCorridorAngle(state, station);
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
   const nearestDist = computeNearestStationDist(state.stations, station);
   const logicalPlatformCount = getStationPlatformCount(station);
   const visualTrackCount = resolveVisualTrackCount(station, doubleTrack);
 
-  // Adaptive non-overlapping half-length: strictly <= 40% of nearest station & <= 42% of shortest connected segment!
+  // Adaptive non-overlapping half-length: generously elongated platforms so full 8-12 car consists fit cleanly
+  // inside PERON, while strictly clamped <= 42% of nearest station & <= 43% of shortest connected segment (zero overlap!)
   const desiredOuterHalfLen =
     station.stationClass === 'besar'
-      ? 4.8
+      ? 6.4
       : station.stationClass === 'menengah'
-        ? 3.5
-        : 2.3;
-  const maxSafeHalfLen = Math.min(nearestDist * 0.39, minSegLen * 0.41);
+        ? 4.7
+        : 3.2;
+  const maxSafeHalfLen = Math.min(nearestDist * 0.42, minSegLen * 0.43);
   const outerThroatHalfLen = Math.max(0.95, Math.min(desiredOuterHalfLen, maxSafeHalfLen));
 
-  // Proportional zones along station axis: [ -outer .. -inner ] = scissor/approach throat, [ -inner .. -plat ] = diverging wesel, [ -plat .. +plat ] = straight PERON!
-  const platformHalfLen = outerThroatHalfLen * (doubleTrack ? 0.48 : 0.56);
-  const innerThroatHalfLen = outerThroatHalfLen * (doubleTrack ? 0.76 : 0.90);
+  // Proportional zones along station axis: elongated straight PERON core (~62-66% of emplasemen) + crisp wesel throats!
+  const platformHalfLen = outerThroatHalfLen * (doubleTrack ? 0.62 : 0.66);
+  const innerThroatHalfLen = outerThroatHalfLen * (doubleTrack ? 0.82 : 0.92);
 
   // Track-to-track lateral spacing:
-  // On double-track stations, base pitch matches 2 * DOUBLE_TRACK_LANE_OFFSET (1.10 world px) so Tracks II & III
-  // align seamlessly with the incoming/outgoing right-hand double tracks!
-  // Gently tighten pitch only on ultra-dense urban clusters (nearestDist < 4.5 px) so outer loops never cross neighbors.
+  // CRITICAL ALIGNMENT RULE:
+  // On double-track stations, the two straight mainlines NEVER drift off exact ±DOUBLE_TRACK_LANE_OFFSET (±0.55)!
+  // Only outer diverging side-loop spacing (`outerStep`) gently tightens on ultra-dense urban clusters!
+  const mainOff = DOUBLE_TRACK_LANE_OFFSET;
   const densityTighten = nearestDist < 4.5 ? Math.max(0.72, nearestDist / 4.8) : 1.0;
-  const basePitch = DOUBLE_TRACK_LANE_OFFSET * 2 * densityTighten;
-  const lanePitch =
-    visualTrackCount >= 6
-      ? basePitch * 0.88
-      : basePitch;
+  const outerStep = Math.max(
+    0.76,
+    mainOff * 2 * densityTighten * (visualTrackCount >= 6 ? 0.90 : 1.0)
+  );
+  const lanePitch = doubleTrack ? mainOff * 2 : outerStep;
 
-  // Compute exact track lane offsets (`across`) & island/side PERON slabs per track count
+  // Compute exact track lane offsets (`across`) matching `getStationMainlineMapping` 100%!
+  const mapping = getStationMainlineMapping(visualTrackCount, doubleTrack);
   const lanes: EmplasemenTrackLane[] = [];
   const platforms: EmplasemenPlatformSlab[] = [];
 
-  // Helper: map 1..visualTrackCount symmetrically around 0, ensuring II & III sit at -0.5*pitch & +0.5*pitch on double-track!
-  if (doubleTrack && visualTrackCount >= 4) {
-    // 4 tracks: [-1.5, -0.5, +0.5, +1.5] -> II (-0.5) & III (+0.5) are straight through mainlines; I & IV are loops!
-    // 5 tracks: [-1.5, -0.5, +0.5, +1.5, +2.5]
-    // 6 tracks: [-2.5, -1.5, -0.5, +0.5, +1.5, +2.5] -> III (-0.5) & IV (+0.5) or II (-0.5) & III (+0.5)
-    // Keep Track 2 at -0.5*pitch and Track 3 at +0.5*pitch consistently so simulation's getPreferredPlatformOrder (2/3 main) ALWAYS matches the straight rails!
-    const acrossMap: Record<number, number[]> = {
-      4: [-1.5, -0.5, 0.5, 1.5],
-      5: [-1.5, -0.5, 0.5, 1.5, 2.5],
-      6: [-1.5, -0.5, 0.5, 1.5, -2.5, 2.5],
-    };
-    const rawSlots = acrossMap[visualTrackCount] ?? acrossMap[4];
-    // Sort visually from top (-across) to bottom (+across) while keeping logical Track 2 & 3 as the center straight pair:
-    // For 6 tracks, center pair is indices 2 & 3 (Tracks III & IV visually, or label them I..VI with II/III mapped cleanly):
-    // Even cleaner: assign trackNo 1..N sequentially top-to-bottom AND mark the two center lanes closest to ±0.5*pitch as straight mainlines!
-    const sortedMults = [...rawSlots].sort((a, b) => a - b);
-    for (let i = 0; i < visualTrackCount; i++) {
-      const trackNo = i + 1;
-      const mult = sortedMults[i];
-      const isMain = Math.abs(Math.abs(mult) - 0.5) < 0.05;
+  if (doubleTrack) {
+    // Exact ±0.55 for the two straight mainlines, outer side loops spaced cleanly by `outerStep`!
+    const acrossByTrack = new Map<number, number>();
+    acrossByTrack.set(mapping.negMainTrack, -mainOff);
+    acrossByTrack.set(mapping.posMainTrack, mainOff);
+    for (let i = 0; i < mapping.negSideTracks.length; i++) {
+      acrossByTrack.set(mapping.negSideTracks[i], -mainOff - (i + 1) * outerStep);
+    }
+    for (let i = 0; i < mapping.posSideTracks.length; i++) {
+      acrossByTrack.set(mapping.posSideTracks[i], mainOff + (i + 1) * outerStep);
+    }
+
+    for (let trackNo = 1; trackNo <= visualTrackCount; trackNo++) {
       lanes.push({
         trackNo,
         roman: toRomanTrack(trackNo),
-        across: mult * lanePitch,
-        isMainline: isMain,
+        across: acrossByTrack.get(trackNo) ?? 0,
+        isMainline: mapping.mainlineTracks.includes(trackNo),
         platformHalfLen,
       });
     }
 
-    // Island PERON slabs between adjacent outer/inner track pairs (Gambir style: I-II, III-IV, plus outer V-VI for 6-track hubs!)
-    for (let i = 0; i + 1 < lanes.length; i += 2) {
-      const topLane = lanes[i];
-      const botLane = lanes[i + 1];
-      const gap = Math.abs(botLane.across - topLane.across);
+    // Island & side PERON slabs (preserving 1 platform for 2J, 2 for 3J/4J, 3 for 5J/6J!)
+    if (visualTrackCount === 2) {
       platforms.push({
-        id: `PERON_${i / 2 + 1}`,
-        acrossCenter: (topLane.across + botLane.across) * 0.5,
-        width: gap * 0.64,
-        halfLen: platformHalfLen * 0.86,
-        tracks: [topLane.trackNo, botLane.trackNo],
+        id: 'PERON_1',
+        acrossCenter: 0,
+        width: mainOff * 2 * 0.56,
+        halfLen: platformHalfLen * 0.92,
+        tracks: [1, 2],
       });
-    }
-    if (lanes.length % 2 === 1) {
-      const last = lanes[lanes.length - 1];
+    } else if (visualTrackCount === 3) {
+      // 3J double-track: Track I = side loop (-0.55 - outerStep), Track II = -0.55, Track III = +0.55
       platforms.push({
-        id: `PERON_SIDE`,
-        acrossCenter: last.across + lanePitch * 0.48,
-        width: lanePitch * 0.44,
-        halfLen: platformHalfLen * 0.82,
-        tracks: [last.trackNo],
+        id: 'PERON_1',
+        acrossCenter: (lanes[0].across + lanes[1].across) * 0.5,
+        width: Math.abs(lanes[1].across - lanes[0].across) * 0.60,
+        halfLen: platformHalfLen * 0.93,
+        tracks: [1, 2],
       });
-    }
-  } else if (visualTrackCount === 3) {
-    // 3-track menengah layout: Track I (-pitch), Track II (0 straight mainline), Track III (+pitch)
-    // Island PERON between I-II + side PERON below III
-    const mults = [-1.0, 0.0, 1.0];
-    for (let i = 0; i < 3; i++) {
-      const trackNo = i + 1;
-      lanes.push({
-        trackNo,
-        roman: toRomanTrack(trackNo),
-        across: mults[i] * lanePitch,
-        isMainline: doubleTrack ? i === 1 || i === 2 : i === 1,
-        platformHalfLen,
+      platforms.push({
+        id: 'PERON_2',
+        acrossCenter: lanes[2].across + outerStep * 0.44,
+        width: outerStep * 0.42,
+        halfLen: platformHalfLen * 0.90,
+        tracks: [3],
       });
+    } else {
+      for (let i = 0; i + 1 < lanes.length; i += 2) {
+        const topLane = lanes[i];
+        const botLane = lanes[i + 1];
+        const gap = Math.abs(botLane.across - topLane.across);
+        platforms.push({
+          id: `PERON_${i / 2 + 1}`,
+          acrossCenter: (topLane.across + botLane.across) * 0.5,
+          width: gap * 0.62,
+          halfLen: platformHalfLen * 0.94,
+          tracks: [topLane.trackNo, botLane.trackNo],
+        });
+      }
+      if (lanes.length % 2 === 1) {
+        const last = lanes[lanes.length - 1];
+        platforms.push({
+          id: 'PERON_SIDE',
+          acrossCenter: last.across + outerStep * 0.46,
+          width: outerStep * 0.42,
+          halfLen: platformHalfLen * 0.90,
+          tracks: [last.trackNo],
+        });
+      }
     }
-    platforms.push({
-      id: 'PERON_1',
-      acrossCenter: -0.5 * lanePitch,
-      width: lanePitch * 0.60,
-      halfLen: platformHalfLen * 0.84,
-      tracks: [1, 2],
-    });
-    platforms.push({
-      id: 'PERON_2',
-      acrossCenter: 1.44 * lanePitch,
-      width: lanePitch * 0.42,
-      halfLen: platformHalfLen * 0.78,
-      tracks: [3],
-    });
   } else {
-    // 2-track kecil station: Track I (straight mainline at 0 or -0.5*pitch) + Track II (passing loop / parallel track) + 1 compact PERON!
-    const mults = doubleTrack ? [-0.5, 0.5] : [0.0, 1.0];
-    for (let i = 0; i < 2; i++) {
-      const trackNo = i + 1;
+    // Single-track stations: straight mainline at exact 0.0; passing loops diverge symmetrically at ±outerStep!
+    const acrossByTrack = new Map<number, number>();
+    acrossByTrack.set(mapping.posMainTrack, 0);
+    for (let i = 0; i < mapping.negSideTracks.length; i++) {
+      acrossByTrack.set(mapping.negSideTracks[i], -(i + 1) * outerStep);
+    }
+    for (let i = 0; i < mapping.posSideTracks.length; i++) {
+      acrossByTrack.set(mapping.posSideTracks[i], (i + 1) * outerStep);
+    }
+
+    for (let trackNo = 1; trackNo <= visualTrackCount; trackNo++) {
       lanes.push({
         trackNo,
         roman: toRomanTrack(trackNo),
-        across: mults[i] * lanePitch,
-        isMainline: doubleTrack ? true : i === 0,
+        across: acrossByTrack.get(trackNo) ?? 0,
+        isMainline: mapping.mainlineTracks.includes(trackNo),
         platformHalfLen,
       });
     }
-    platforms.push({
-      id: 'PERON_1',
-      acrossCenter: (lanes[0].across + lanes[1].across) * 0.5,
-      width: lanePitch * 0.56,
-      halfLen: platformHalfLen * 0.82,
-      tracks: [1, 2],
-    });
+
+    if (visualTrackCount === 2) {
+      platforms.push({
+        id: 'PERON_1',
+        acrossCenter: (lanes[0].across + lanes[1].across) * 0.5,
+        width: outerStep * 0.56,
+        halfLen: platformHalfLen * 0.92,
+        tracks: [1, 2],
+      });
+    } else if (visualTrackCount === 3) {
+      platforms.push({
+        id: 'PERON_1',
+        acrossCenter: -outerStep * 0.5,
+        width: outerStep * 0.58,
+        halfLen: platformHalfLen * 0.93,
+        tracks: [1, 2],
+      });
+      platforms.push({
+        id: 'PERON_2',
+        acrossCenter: outerStep * 1.44,
+        width: outerStep * 0.42,
+        halfLen: platformHalfLen * 0.90,
+        tracks: [3],
+      });
+    } else {
+      for (let i = 0; i + 1 < lanes.length; i += 2) {
+        const topLane = lanes[i];
+        const botLane = lanes[i + 1];
+        const gap = Math.abs(botLane.across - topLane.across);
+        platforms.push({
+          id: `PERON_${i / 2 + 1}`,
+          acrossCenter: (topLane.across + botLane.across) * 0.5,
+          width: gap * 0.60,
+          halfLen: platformHalfLen * 0.93,
+          tracks: [topLane.trackNo, botLane.trackNo],
+        });
+      }
+      if (lanes.length % 2 === 1) {
+        const last = lanes[lanes.length - 1];
+        platforms.push({
+          id: 'PERON_SIDE',
+          acrossCenter: last.across + outerStep * 0.46,
+          width: outerStep * 0.42,
+          halfLen: platformHalfLen * 0.90,
+          tracks: [last.trackNo],
+        });
+      }
+    }
   }
 
   // Build Wesel (Turnouts & Double Scissor Crossovers) at BOTH ends
@@ -418,7 +652,10 @@ export function buildStationEmplasemenLayout(
     if (lane.isMainline) continue;
     // Connect each outer diverging loop to the nearest mainline (never crossing across another track!)
     const parentMain = lane.across < 0 ? topMain : botMain;
-    const extraStep = Math.max(0, Math.round(Math.abs(lane.across - parentMain.across) / lanePitch) - 1);
+    const extraStep = Math.max(
+      0,
+      Math.round(Math.abs(lane.across - parentMain.across) / Math.max(0.4, outerStep)) - 1
+    );
     const frogOffset = innerThroatHalfLen - extraStep * (innerThroatHalfLen - platformHalfLen) * 0.35;
 
     wesels.push({
@@ -444,11 +681,10 @@ export function buildStationEmplasemenLayout(
     wRightIdx++;
   }
 
-  // Double Scissor Crossover (W5A/W6A left, W7A/W8A right) on double-track stations with >= 2 mainlines (just like Gambir diagram!)
+  // Double Scissor Crossover (W5A/W6A left, W7A/W8A right) on double-track stations with >= 2 mainlines
   if (doubleTrack && mainLanes.length >= 2 && topMain !== botMain) {
     const xInner = innerThroatHalfLen + (outerThroatHalfLen - innerThroatHalfLen) * 0.16;
     const xOuter = outerThroatHalfLen * 0.96;
-    // Left scissor X
     wesels.push({
       id: 'W5A',
       label: 'W5A',
@@ -465,7 +701,6 @@ export function buildStationEmplasemenLayout(
       fromLocal: { along: -xOuter, across: botMain.across },
       toLocal: { along: -xInner, across: topMain.across },
     });
-    // Right scissor X
     wesels.push({
       id: 'W7A',
       label: 'W7A',
@@ -487,7 +722,7 @@ export function buildStationEmplasemenLayout(
   // Build 3-Aspect Starter Signals (SK-1R..NR, SK-1T..NT) at both ends of every track + Home Signals (SM-R, SM-T)
   const signals: EmplasemenSignalHead[] = [];
   const skAlong = platformHalfLen * 0.91;
-  const sigOffset = lanePitch * 0.24;
+  const sigOffset = Math.min(lanePitch, outerStep) * 0.24;
   for (const lane of lanes) {
     signals.push({
       id: `SK-${lane.trackNo}R`,
@@ -528,6 +763,118 @@ export function buildStationEmplasemenLayout(
     facingSign: -1,
   });
 
+  // Build smooth C1 cubic Bezier throat connectors aligning EVERY unlocked incident petak & branch corridor!
+  const localFrame = { center, cosA, sinA };
+  const throatConnectors: EmplasemenThroatConnector[] = [];
+  const incident = getIncidentSegmentsMap(state.segments).get(station.id) ?? [];
+  let leftConnCount = 0;
+  let rightConnCount = 0;
+
+  for (const seg of incident) {
+    if (!seg.unlocked) continue;
+    const poly = getSegmentPolyline(state, seg);
+    if (poly.totalLen < 0.2) continue;
+    const reversed = seg.toId === station.id;
+
+    // Sample outward departure direction at probe distance to determine collinearity & throat end
+    const probe = samplePolylineWithNormal(poly, Math.min(poly.totalLen * 0.22, 2.5), reversed);
+    const probeTx = Math.cos(probe.angle);
+    const probeTy = Math.sin(probe.angle);
+    const absDot = Math.min(1, Math.abs(probeTx * cosA + probeTy * sinA));
+    const angleDiff = Math.acos(absDot);
+    const isBranch = angleDiff > 0.24;
+
+    const trimDist = computeStationSegmentTrimDistance(poly.totalLen, outerThroatHalfLen, angleDiff);
+    const sTrim = samplePolylineWithNormal(poly, trimDist, reversed);
+    const segOutDir = { x: Math.cos(sTrim.angle), y: Math.sin(sTrim.angle) };
+    const vx = sTrim.x - center.x;
+    const vy = sTrim.y - center.y;
+    const alongDot = vx * cosA + vy * sinA;
+
+    // Choose the station throat end ('left' vs 'right') the segment approaches from;
+    // for near-perpendicular feeders, balance across the less-crowded throat end!
+    let end: 'left' | 'right';
+    if (Math.abs(alongDot) < 0.18 * Math.max(0.5, Math.hypot(vx, vy))) {
+      end = leftConnCount <= rightConnCount ? 'left' : 'right';
+    } else {
+      end = alongDot >= 0 ? 'right' : 'left';
+    }
+    if (end === 'left') leftConnCount++;
+    else rightConnCount++;
+
+    const endSign = end === 'right' ? 1 : -1;
+    const throatOutDir = { x: endSign * cosA, y: endSign * sinA };
+    const throatAlong = endSign * outerThroatHalfLen;
+    const maxHandle = outerThroatHalfLen * (isBranch ? 0.95 : 0.72);
+
+    const throatCenterPt = emplasemenLocalToWorld(
+      localFrame,
+      throatAlong,
+      (topMain.across + botMain.across) * 0.5
+    );
+    const centerCurve = buildSmoothConnectorCurve(
+      throatCenterPt,
+      throatOutDir,
+      { x: sTrim.x, y: sTrim.y },
+      segOutDir,
+      maxHandle
+    );
+
+    const rails: CubicBezierCurve2D[] = [];
+    if (seg.isDoubleTrack && doubleTrack) {
+      // Exact right-hand rail pairing (ZERO criss-crossing on either throat end!):
+      // On right throat (+1): +N_out matches +N_st (botMain +0.55), -N_out matches -N_st (topMain -0.55)
+      // On left throat (-1): +N_out matches -N_st (topMain -0.55), -N_out matches +N_st (botMain +0.55)
+      const qPlus = emplasemenLocalToWorld(
+        localFrame,
+        throatAlong,
+        endSign === 1 ? botMain.across : topMain.across
+      );
+      const qMinus = emplasemenLocalToWorld(
+        localFrame,
+        throatAlong,
+        endSign === 1 ? topMain.across : botMain.across
+      );
+      const pPlus = {
+        x: sTrim.x + sTrim.nx * DOUBLE_TRACK_LANE_OFFSET,
+        y: sTrim.y + sTrim.ny * DOUBLE_TRACK_LANE_OFFSET,
+      };
+      const pMinus = {
+        x: sTrim.x - sTrim.nx * DOUBLE_TRACK_LANE_OFFSET,
+        y: sTrim.y - sTrim.ny * DOUBLE_TRACK_LANE_OFFSET,
+      };
+      rails.push(
+        buildSmoothConnectorCurve(qPlus, throatOutDir, pPlus, segOutDir, maxHandle),
+        buildSmoothConnectorCurve(qMinus, throatOutDir, pMinus, segOutDir, maxHandle)
+      );
+    } else if (!seg.isDoubleTrack && doubleTrack && topMain !== botMain) {
+      // Single-track branch entering a double-track hub: graceful Y-turnout joining BOTH mainlines!
+      const qTop = emplasemenLocalToWorld(localFrame, throatAlong, topMain.across);
+      const qBot = emplasemenLocalToWorld(localFrame, throatAlong, botMain.across);
+      const pMid = { x: sTrim.x, y: sTrim.y };
+      rails.push(
+        buildSmoothConnectorCurve(qTop, throatOutDir, pMid, segOutDir, maxHandle),
+        buildSmoothConnectorCurve(qBot, throatOutDir, pMid, segOutDir, maxHandle)
+      );
+    } else {
+      // Single-track segment entering single-track station (or 1-mainline hub)
+      const qMain = emplasemenLocalToWorld(localFrame, throatAlong, topMain.across);
+      rails.push(
+        buildSmoothConnectorCurve(qMain, throatOutDir, { x: sTrim.x, y: sTrim.y }, segOutDir, maxHandle)
+      );
+    }
+
+    throatConnectors.push({
+      segId: seg.id,
+      end,
+      isDoubleTrack: seg.isDoubleTrack,
+      isElectrified: Boolean(seg.isElectrified),
+      isBranch,
+      centerCurve,
+      rails,
+    });
+  }
+
   const maxAcross = Math.max(
     ...lanes.map((l) => Math.abs(l.across)),
     ...platforms.map((p) => Math.abs(p.acrossCenter) + p.width * 0.5)
@@ -540,8 +887,8 @@ export function buildStationEmplasemenLayout(
     stationClass: station.stationClass,
     center,
     angle,
-    cosA: Math.cos(angle),
-    sinA: Math.sin(angle),
+    cosA,
+    sinA,
     isDoubleTrack: doubleTrack,
     logicalPlatformCount,
     visualTrackCount,
@@ -549,11 +896,12 @@ export function buildStationEmplasemenLayout(
     platformHalfLen,
     innerThroatHalfLen,
     outerThroatHalfLen,
-    totalHalfWidth: maxAcross + lanePitch * 0.45,
+    totalHalfWidth: maxAcross + Math.min(lanePitch, outerStep) * 0.42,
     lanes,
     platforms,
     wesels,
     signals,
+    throatConnectors,
   };
 }
 
@@ -569,7 +917,10 @@ export function buildDepoYardLayout(
   const sp = geoToIso(station.lat, station.lng);
   const depGeo = getDepotGeoPosition(station);
   const center = geoToIso(depGeo.lat, depGeo.lng);
-  const { angle: corrAngle } = computeStationCorridorAngle(state, station);
+  const stLayout = getCachedStationEmplasemen(state, station.id);
+  const corrAngle = stLayout ? stLayout.angle : computeStationCorridorAngle(state, station).angle;
+  const cosA = Math.cos(corrAngle);
+  const sinA = Math.sin(corrAngle);
   const distFromSt = Math.hypot(center.x - sp.x, center.y - sp.y);
 
   const sidingCount = station.stationClass === 'besar' ? 4 : 3;
@@ -581,18 +932,56 @@ export function buildDepoYardLayout(
     sidingAcross.push((i - (sidingCount - 1) * 0.5) * lanePitch);
   }
 
+  // Connect cleanly from the nearest host station throat end & outer mainline/side-track into the Depo's facing throat!
+  const dxToDepo = center.x - sp.x;
+  const dyToDepo = center.y - sp.y;
+  const stAlongSign: 1 | -1 = dxToDepo * cosA + dyToDepo * sinA >= 0 ? 1 : -1;
+  const stAcrossSign: 1 | -1 = -dxToDepo * sinA + dyToDepo * cosA >= 0 ? 1 : -1;
+  const stAttachAlong = stLayout ? stAlongSign * stLayout.outerThroatHalfLen : 0;
+  const stAttachAcross = stLayout
+    ? stAcrossSign >= 0
+      ? stLayout.lanes[stLayout.lanes.length - 1]?.across ?? 0
+      : stLayout.lanes[0]?.across ?? 0
+    : 0;
+  const stationThroatPt = stLayout
+    ? emplasemenLocalToWorld(stLayout, stAttachAlong, stAttachAcross)
+    : sp;
+
+  // Orient the Depo ladder fan to open toward the host station throat (never hairpin-folding!)
+  const throatSide: -1 | 1 =
+    (stationThroatPt.x - center.x) * cosA + (stationThroatPt.y - center.y) * sinA >= 0 ? 1 : -1;
+  const depoFrame = { center, cosA, sinA };
+  const depoThroatPt = emplasemenLocalToWorld(depoFrame, throatSide * (sidingHalfLen + throatLen), 0);
+
+  const leadDist = Math.hypot(depoThroatPt.x - stationThroatPt.x, depoThroatPt.y - stationThroatPt.y);
+  const handle = Math.max(0.45, Math.min(leadDist * 0.44, 4.5));
+  const leadCurve: CubicBezierCurve2D = {
+    p0: stationThroatPt,
+    c1: {
+      x: stationThroatPt.x + stAlongSign * cosA * handle,
+      y: stationThroatPt.y + stAlongSign * sinA * handle,
+    },
+    c2: {
+      x: depoThroatPt.x + throatSide * cosA * handle,
+      y: depoThroatPt.y + throatSide * sinA * handle,
+    },
+    p3: depoThroatPt,
+  };
+
   return {
     stationId: station.id,
     code: station.code,
     center,
     angle: corrAngle,
-    cosA: Math.cos(corrAngle),
-    sinA: Math.sin(corrAngle),
+    cosA,
+    sinA,
+    throatSide,
     sidingCount,
     lanePitch,
     sidingHalfLen,
     throatLen,
     sidingAcross,
+    leadCurve,
   };
 }
 
@@ -640,7 +1029,13 @@ export function getCachedStationEmplasemen(
   if (!st) return null;
   const dbl = isDoubleTrackStation(state, stationId) ? 1 : 0;
   const pCount = getStationPlatformCount(st);
-  const sig = `${dbl}_${pCount}_${st.unlocked ? 1 : 0}`;
+  const inc = getIncidentSegmentsMap(state.segments).get(stationId) ?? [];
+  let incSig = 0;
+  for (let i = 0; i < inc.length; i++) {
+    const s = inc[i];
+    incSig = (incSig * 13 + (s.unlocked ? 1 : 0) + (s.isDoubleTrack ? 2 : 0) + (s.isElectrified ? 4 : 0)) | 0;
+  }
+  const sig = `${dbl}_${pCount}_${st.unlocked ? 1 : 0}_${inc.length}_${incSig}`;
   const hit = emplasemenCache.get(stationId);
   if (hit && hit.sig === sig) return hit.layout;
   const built = buildStationEmplasemenLayout(state, st);
@@ -652,12 +1047,14 @@ export function getCachedDepoYardLayout(
   state: Pick<GameState, 'stations' | 'segments'>,
   stationId: string
 ): DepoYardLayout | null {
-  const hit = depoCache.get(stationId);
-  if (hit) return hit;
   const st = state.stations[stationId];
   if (!st) return null;
+  const stEmp = getCachedStationEmplasemen(state, stationId);
+  const key = `${stationId}_${stEmp ? stEmp.outerThroatHalfLen.toFixed(2) : '0'}_${stEmp?.visualTrackCount ?? 0}`;
+  const hit = depoCache.get(key);
+  if (hit) return hit;
   const built = buildDepoYardLayout(state, st);
-  if (built) depoCache.set(stationId, built);
+  if (built) depoCache.set(key, built);
   return built;
 }
 
@@ -785,26 +1182,48 @@ export function sampleTrainUnitWithTrackSwitch(
       : 1;
   const effectiveConsistLen = totalConsistWorldLen * fitScale;
 
-  // When parked/boarding/waiting at a station platform (progress ~0), center neatly inside the platform zone
+  // When parked/boarding/waiting at a station platform (progress ~0), place the ENTIRE consist dead-straight
+  // centered along the station's exact PERON track lane, strictly clamped to fit inside the PERON (ZERO overhang!)
   const isStoppedAtPlatform =
     train.status !== 'running' &&
     !(train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number' && train.signalStopProgress > 0.02);
 
-  let clampedHeadArc: number;
   if (isStoppedAtPlatform) {
     const stLayout = getCachedStationEmplasemen(game, train.lastStationId);
-    const platHeadOffset = stLayout ? Math.min(stLayout.platformHalfLen * 0.82, effectiveConsistLen * 0.5) : 0;
-    const stationArc =
-      train.lastStationId === activeItem.fromStId ? activeItem.startArc : activeItem.endArc;
-    const desiredHead = Math.max(
-      Math.min(arc.totalLen, effectiveConsistLen),
-      stationArc + platHeadOffset
-    );
-    clampedHeadArc = Math.max(0, Math.min(arc.totalLen, desiredHead));
-  } else {
-    const minHeadArc = Math.min(arc.totalLen, effectiveConsistLen);
-    clampedHeadArc = Math.max(minHeadArc, Math.min(arc.totalLen, rawHeadArc));
+    if (stLayout) {
+      const targetAcross = getLaneAcrossForPlatformTrack(
+        stLayout,
+        train.assignedPlatformTrack ?? 1
+      );
+      // Determine travel heading so the locomotive faces its upcoming departure direction along the platform
+      const refSample =
+        train.lastStationId === activeItem.fromStId
+          ? samplePolylineWithNormal(activeItem.poly, 0, activeItem.reversed)
+          : samplePolylineWithNormal(activeItem.poly, activeItem.poly.totalLen, activeItem.reversed);
+      const faceDot = Math.cos(refSample.angle) * stLayout.cosA + Math.sin(refSample.angle) * stLayout.sinA;
+      const faceSign: 1 | -1 = faceDot >= 0 ? 1 : -1;
+
+      const maxPlatConsistLen = Math.max(0.55, stLayout.platformHalfLen * 1.78);
+      const platFitScale =
+        totalConsistWorldLen > 0 && totalConsistWorldLen > maxPlatConsistLen
+          ? maxPlatConsistLen / totalConsistWorldLen
+          : fitScale;
+      const effectivePlatLen = totalConsistWorldLen * platFitScale;
+      const headAlong = faceSign * (effectivePlatLen * 0.5);
+      const unitAlong = headAlong - faceSign * (offsetBehindWorld * platFitScale);
+      const wp = emplasemenLocalToWorld(stLayout, unitAlong, targetAcross);
+      return {
+        x: wp.x,
+        y: wp.y,
+        angle: faceSign >= 0 ? stLayout.angle : stLayout.angle + Math.PI,
+        fitScale: platFitScale,
+        lateralShift: targetAcross,
+      };
+    }
   }
+
+  const minHeadArc = Math.min(arc.totalLen, effectiveConsistLen);
+  const clampedHeadArc = Math.max(minHeadArc, Math.min(arc.totalLen, rawHeadArc));
 
   const sampleDist = Math.max(0, Math.min(arc.totalLen, clampedHeadArc - offsetBehindWorld * fitScale));
 
@@ -836,6 +1255,7 @@ export function sampleTrainUnitWithTrackSwitch(
     const toLayout = getCachedStationEmplasemen(game, segItem.toStId);
 
     // A. Departing throat transition: smooth S-curve from departingPlatformTrack -> mainline
+    // Non-stop pass-through on straight mainline has |mainlineOffset - platShift| < 0.02 -> ZERO wesel deflection!
     const depTrack =
       segItem.segId === activeItem.segId
         ? train.departingPlatformTrack ?? train.assignedPlatformTrack
@@ -843,7 +1263,10 @@ export function sampleTrainUnitWithTrackSwitch(
     if (fromLayout && depTrack && localS < fromLayout.outerThroatHalfLen) {
       const targetAcross = getLaneAcrossForPlatformTrack(fromLayout, depTrack);
       const platShift = mapEmplasemenAcrossToTravelNormal(fromLayout, targetAcross, basePt.angle);
-      if (localS <= fromLayout.platformHalfLen) {
+      if (Math.abs(mainlineOffset - platShift) < 0.02) {
+        lateralShift = mainlineOffset;
+        dLateralDS = 0;
+      } else if (localS <= fromLayout.platformHalfLen) {
         lateralShift = platShift;
       } else {
         const transSpan = Math.max(0.15, fromLayout.outerThroatHalfLen - fromLayout.platformHalfLen);
@@ -855,13 +1278,17 @@ export function sampleTrainUnitWithTrackSwitch(
     }
 
     // B. Approaching throat transition: smooth S-curve from mainline -> approachingPlatformTrack
+    // Non-stop pass-through on straight mainline has |platShift - mainlineOffset| < 0.02 -> ZERO wesel deflection!
     const distToEnd = segItem.poly.totalLen - localS;
     const appTrack =
       segItem.segId === activeItem.segId ? train.approachingPlatformTrack : null;
     if (toLayout && appTrack && distToEnd < toLayout.outerThroatHalfLen) {
       const targetAcross = getLaneAcrossForPlatformTrack(toLayout, appTrack);
       const platShift = mapEmplasemenAcrossToTravelNormal(toLayout, targetAcross, basePt.angle);
-      if (distToEnd <= toLayout.platformHalfLen) {
+      if (Math.abs(platShift - mainlineOffset) < 0.02) {
+        lateralShift = mainlineOffset;
+        dLateralDS = 0;
+      } else if (distToEnd <= toLayout.platformHalfLen) {
         lateralShift = platShift;
         dLateralDS = 0;
       } else {

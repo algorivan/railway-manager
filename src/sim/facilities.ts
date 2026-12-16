@@ -339,35 +339,266 @@ export function findAvailablePlatformTrack(
   return null;
 }
 
+export interface StationMainlineMapping {
+  /** Straight mainline track on station -across side (top/left-of-axis) */
+  negMainTrack: number;
+  /** Straight mainline track on station +across side (bottom/right-of-axis; equals negMainTrack on single-track) */
+  posMainTrack: number;
+  /** Straight-through mainline track numbers (1 on single-track, 2 on double-track) */
+  mainlineTracks: number[];
+  /** Diverging side/loop tracks on -across side (ordered closest-to-mainline first) */
+  negSideTracks: number[];
+  /** Diverging side/loop tracks on +across side (ordered closest-to-mainline first) */
+  posSideTracks: number[];
+  /** All diverging side/loop platform tracks (peron samping / jalur belok) */
+  sideTracks: number[];
+}
+
+/**
+ * Canonical mapping between 1-based platform track numbers and straight mainlines vs diverging side loops
+ * shared identically by simulation dispatch (`engine.ts`), PPKA signaling (`blockSignaling.ts`),
+ * and 2D emplasemen geometry (`stationEmplasemen2D.ts`).
+ *
+ * Double-track stations ALWAYS lock their 2 straight mainlines to exact ±DOUBLE_TRACK_LANE_OFFSET:
+ * - 2J: I (-0.55) & II (+0.55) straight mainlines; no side loops
+ * - 3J: II (-0.55) & III (+0.55) straight mainlines; I = side passing loop
+ * - 4J: II (-0.55) & III (+0.55) straight mainlines; I & IV = side loops
+ * - 5J: II (-0.55) & III (+0.55) straight mainlines; I, IV, V = side loops
+ * - 6J+: III (-0.55) & IV (+0.55) straight mainlines; II, I (top) & V, VI+ (bottom) = side loops
+ *
+ * Single-track stations ALWAYS lock their 1 straight mainline to exact 0.0 centerline:
+ * - 2J: I (0.0) straight mainline; II = side passing loop
+ * - 3J+: II (0.0) straight mainline; I & III+ = side passing loops (symmetric Solo Balapan / KAI standard)
+ */
+export function getStationMainlineMapping(
+  platformCount: number,
+  isDoubleTrackStation: boolean
+): StationMainlineMapping {
+  const n = Math.max(1, Math.floor(platformCount));
+  if (n <= 1) {
+    return {
+      negMainTrack: 1,
+      posMainTrack: 1,
+      mainlineTracks: [1],
+      negSideTracks: [],
+      posSideTracks: [],
+      sideTracks: [],
+    };
+  }
+
+  if (isDoubleTrackStation) {
+    if (n === 2) {
+      return {
+        negMainTrack: 1,
+        posMainTrack: 2,
+        mainlineTracks: [1, 2],
+        negSideTracks: [],
+        posSideTracks: [],
+        sideTracks: [],
+      };
+    }
+    if (n === 3) {
+      return {
+        negMainTrack: 2,
+        posMainTrack: 3,
+        mainlineTracks: [2, 3],
+        negSideTracks: [1],
+        posSideTracks: [],
+        sideTracks: [1],
+      };
+    }
+    if (n === 4 || n === 5) {
+      const posSideTracks = n === 4 ? [4] : [4, 5];
+      return {
+        negMainTrack: 2,
+        posMainTrack: 3,
+        mainlineTracks: [2, 3],
+        negSideTracks: [1],
+        posSideTracks,
+        sideTracks: [1, ...posSideTracks],
+      };
+    }
+    // 6+ tracks: symmetric center straight mainlines III (-0.55) & IV (+0.55), outer loops II/I and V/VI+
+    const extraPos: number[] = [];
+    for (let t = 5; t <= n; t++) extraPos.push(t);
+    return {
+      negMainTrack: 3,
+      posMainTrack: 4,
+      mainlineTracks: [3, 4],
+      negSideTracks: [2, 1],
+      posSideTracks: extraPos,
+      sideTracks: [2, 1, ...extraPos],
+    };
+  }
+
+  // Single-track stations
+  if (n === 2) {
+    return {
+      negMainTrack: 1,
+      posMainTrack: 1,
+      mainlineTracks: [1],
+      negSideTracks: [],
+      posSideTracks: [2],
+      sideTracks: [2],
+    };
+  }
+  const posSideTracks: number[] = [];
+  for (let t = 3; t <= n; t++) posSideTracks.push(t);
+  return {
+    negMainTrack: 2,
+    posMainTrack: 2,
+    mainlineTracks: [2],
+    negSideTracks: [1],
+    posSideTracks,
+    sideTracks: [1, ...posSideTracks],
+  };
+}
+
+/**
+ * Returns the exact straight-through mainline track number aligned with a train's incoming rail
+ * (`approachAxisSign === 1` -> moving along station +axis -> right-hand rail is +across = `posMainTrack`;
+ *  `approachAxisSign === -1` -> moving along station -axis -> right-hand rail is -across = `negMainTrack`).
+ */
+export function getStraightMainlineTrack(
+  platformCount: number,
+  isDoubleTrackStation: boolean,
+  approachAxisSign: 1 | -1
+): number {
+  const mapping = getStationMainlineMapping(platformCount, isDoubleTrackStation);
+  if (!isDoubleTrackStation) return mapping.posMainTrack;
+  return approachAxisSign >= 0 ? mapping.posMainTrack : mapping.negMainTrack;
+}
+
+/** Cached canonical corridor axis angles per `segments` object reference (matches Web Mercator projection) */
+const stationAxisAngleCache = new WeakMap<
+  GameState['segments'],
+  Map<string, { cosA: number; sinA: number }>
+>();
+
+function mercatorDelta(from: Pick<Station, 'lat' | 'lng'>, to: Pick<Station, 'lat' | 'lng'>): {
+  dx: number;
+  dy: number;
+} {
+  const midLatRad = (((from.lat + to.lat) * 0.5) * Math.PI) / 180;
+  const secLat = 1 / Math.max(0.2, Math.cos(midLatRad));
+  return {
+    dx: to.lng - from.lng,
+    dy: -(to.lat - from.lat) * secLat,
+  };
+}
+
+/**
+ * Computes canonical station corridor axis unit vector `(cosA, sinA)` in Web Mercator screen space
+ * (`angle` canonicalized to `[-PI/2, +PI/2]`), matching `stationEmplasemen2D.ts` identically.
+ */
+export function getStationCorridorAxis(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  stationId: string
+): { cosA: number; sinA: number } {
+  let cache = stationAxisAngleCache.get(state.segments);
+  if (!cache) {
+    cache = new Map();
+    stationAxisAngleCache.set(state.segments, cache);
+  }
+  const hit = cache.get(stationId);
+  if (hit) return hit;
+
+  const st = state.stations[stationId];
+  if (!st) return { cosA: 1, sinA: 0 };
+
+  let sumCos2 = 0;
+  let sumSin2 = 0;
+  let count = 0;
+  for (const seg of Object.values(state.segments)) {
+    if (seg.fromId !== stationId && seg.toId !== stationId) continue;
+    const otherId = seg.fromId === stationId ? seg.toId : seg.fromId;
+    const other = state.stations[otherId];
+    if (!other) continue;
+    const { dx, dy } = mercatorDelta(st, other);
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+    const weight = (seg.unlocked ? 2.5 : 1.0) * (seg.isDoubleTrack ? 1.8 : 1.0);
+    const a = Math.atan2(dy, dx);
+    sumCos2 += Math.cos(2 * a) * weight;
+    sumSin2 += Math.sin(2 * a) * weight;
+    count++;
+  }
+
+  let axisAngle = count > 0 ? 0.5 * Math.atan2(sumSin2, sumCos2) : 0;
+  if (axisAngle > Math.PI * 0.5) axisAngle -= Math.PI;
+  if (axisAngle < -Math.PI * 0.5) axisAngle += Math.PI;
+  const vec = { cosA: Math.cos(axisAngle), sinA: Math.sin(axisAngle) };
+  cache.set(stationId, vec);
+  return vec;
+}
+
+/**
+ * Resolves whether a train travelling from `fromStId` into `toStId` enters along `+axis` (+1) or `-axis` (-1)
+ * of `toStId`'s emplasemen, so right-hand running double-track trains stay on their exact straight incoming rail!
+ */
+export function resolveApproachAxisSign(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  fromStId: string,
+  toStId: string,
+  fallbackDir: 1 | -1 = 1
+): 1 | -1 {
+  const fromSt = state.stations[fromStId];
+  const toSt = state.stations[toStId];
+  if (!fromSt || !toSt) return fallbackDir;
+  const { dx, dy } = mercatorDelta(fromSt, toSt);
+  if (Math.hypot(dx, dy) < 1e-6) return fallbackDir;
+  const axis = getStationCorridorAxis(state, toStId);
+  return dx * axis.cosA + dy * axis.sinA >= 0 ? 1 : -1;
+}
+
+/**
+ * Resolves whether a train departing `fromStId` toward `toStId` exits along `+axis` (+1) or `-axis` (-1)
+ * of `fromStId`'s emplasemen.
+ */
+export function resolveDepartureAxisSign(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  fromStId: string,
+  toStId: string,
+  fallbackDir: 1 | -1 = 1
+): 1 | -1 {
+  const fromSt = state.stations[fromStId];
+  const toSt = state.stations[toStId];
+  if (!fromSt || !toSt) return fallbackDir;
+  const { dx, dy } = mercatorDelta(fromSt, toSt);
+  if (Math.hypot(dx, dy) < 1e-6) return fallbackDir;
+  const axis = getStationCorridorAxis(state, fromStId);
+  return dx * axis.cosA + dy * axis.sinA >= 0 ? 1 : -1;
+}
+
 /**
  * Returns preferred PPKA platform track ordering for a station based on its layout and train role:
- * - On 4+ track double-track emplasemen (I=loop, II=main dir A, III=main dir B, IV=loop):
- *   Express/through trains prefer straight main tracks (II / III), while stopping/local trains use outer loops or main.
- * - On 2-3 track single-track emplasemen (I=straight main, II/III=passing loops):
- *   Through trains prefer Track I; opposing/yielding trains use Tracks II/III.
+ * - **Non-stop pass-through (`isPassingThrough = true`, Melintas Langsung / LS)**:
+ *   Strictly prefers the exact straight incoming mainline (`primaryMain`, ZERO wesel switch!),
+ *   falling back to opposing mainline or side loops only if physically blocked.
+ * - **Stopping / crossing (`bersilang`) / yielding to overtake (`disusul`) (`isPassingThrough = false`)**:
+ *   Strictly prefers **side/loop platforms (`peron samping / jalur belok`)** first (starting on the train's
+ *   own side of the station so it avoids crossing the opposing mainline!), keeping straight mainlines
+ *   wide open for non-stop passing traffic! Falls back to mainline only when all side loops are occupied.
  */
 export function getPreferredPlatformOrder(
   platformCount: number,
   isDoubleTrackStation: boolean,
-  travelDir: 1 | -1,
-  isExpressOrThrough: boolean
+  travelAxisSign: 1 | -1,
+  isPassingThrough: boolean
 ): number[] {
   const all = Array.from({ length: Math.max(1, platformCount) }, (_, i) => i + 1);
-  if (isDoubleTrackStation && platformCount >= 4) {
-    const primaryMain = travelDir === 1 ? 2 : 3;
-    const secondaryMain = travelDir === 1 ? 3 : 2;
-    const primaryLoop = travelDir === 1 ? 1 : 4;
-    const secondaryLoop = travelDir === 1 ? 4 : 1;
-    const base = isExpressOrThrough
-      ? [primaryMain, primaryLoop, secondaryMain, secondaryLoop]
-      : [primaryLoop, primaryMain, secondaryLoop, secondaryMain];
-    return [...base, ...all.filter((t) => !base.includes(t))];
-  }
-  if (platformCount >= 2) {
-    const base = isExpressOrThrough ? [1, 2] : travelDir === 1 ? [1, 2] : [2, 1];
-    return [...base, ...all.filter((t) => !base.includes(t))];
-  }
-  return all;
+  const map = getStationMainlineMapping(platformCount, isDoubleTrackStation);
+  const primaryMain = travelAxisSign >= 0 ? map.posMainTrack : map.negMainTrack;
+  const secondaryMain = travelAxisSign >= 0 ? map.negMainTrack : map.posMainTrack;
+  const mainOrder = primaryMain === secondaryMain ? [primaryMain] : [primaryMain, secondaryMain];
+  const sameSideLoops = travelAxisSign >= 0 ? map.posSideTracks : map.negSideTracks;
+  const otherSideLoops = travelAxisSign >= 0 ? map.negSideTracks : map.posSideTracks;
+  const sideOrder = [...sameSideLoops, ...otherSideLoops];
+
+  const base = isPassingThrough
+    ? [...mainOrder, ...sideOrder]
+    : [...sideOrder, ...mainOrder];
+  return [...base, ...all.filter((t) => !base.includes(t))];
 }
 
 /**

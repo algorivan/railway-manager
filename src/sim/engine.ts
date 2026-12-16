@@ -143,9 +143,20 @@ import {
   getStationPlatformCount,
   getStationPlatformOccupancy,
   getStationPlatformUpgradeCost,
+  getStraightMainlineTrack,
+  resolveApproachAxisSign,
+  resolveDepartureAxisSign,
   resolveNearestUnlockedBalaiYasa,
   shouldTrainBeInDepot,
   stationSupportsDepotStabling,
+} from './facilities';
+export {
+  getPreferredPlatformOrder,
+  getStationCorridorAxis,
+  getStationMainlineMapping,
+  getStraightMainlineTrack,
+  resolveApproachAxisSign,
+  resolveDepartureAxisSign,
 } from './facilities';
 import {
   FREIGHT_COMMODITY_CATALOG,
@@ -7412,8 +7423,14 @@ export function tickSimulation(
       } else if (parkedSt) {
         train.stablingLocation = 'station_platform';
         if (!train.assignedPlatformTrack) {
+          const parkedPref = getPreferredPlatformOrder(
+            getStationPlatformCount(parkedSt),
+            isDoubleTrackStation(prevState, parkedSt.id),
+            1,
+            false
+          );
           train.assignedPlatformTrack =
-            findAvailablePlatformTrack(parkedSt, trainsets, train.id) ?? 1;
+            findAvailablePlatformTrack(parkedSt, trainsets, train.id, null, undefined, parkedPref) ?? 1;
         }
       }
       continue;
@@ -7740,12 +7757,41 @@ export function tickSimulation(
         if (train.signalHoldReason === 'platform_queue') {
           const destSt = prevState.stations[currentMove.toStId];
           const destDouble = destSt ? isDoubleTrackStation(prevState, destSt.id) : false;
+          const stopSetQ = new Set(getRouteStopStationIds(route));
+          const isTermQ =
+            (train.direction === 1 && train.currentSegmentIndex >= route.segmentIds.length - 1) ||
+            (train.direction === -1 && train.currentSegmentIndex <= 0);
+          const willStopQ =
+            isTermQ ||
+            stopSetQ.has(currentMove.toStId) ||
+            Boolean(train.pendingTransition && train.pendingTransition.targetStationId === currentMove.toStId);
+          let mustYieldQ = false;
+          if (!willStopQ) {
+            const nextMoveQ = getSegEndpoints(route, train.currentSegmentIndex + train.direction, train.direction);
+            if (nextMoveQ) {
+              mustYieldQ = Boolean(
+                checkBlockEntryClearance(
+                  train.id,
+                  nextMoveQ.segId,
+                  nextMoveQ.fromStId,
+                  nextMoveQ.toStId,
+                  myPriority
+                )
+              );
+            }
+          }
+          const approachAxisQ = resolveApproachAxisSign(
+            prevState,
+            currentMove.fromStId,
+            currentMove.toStId,
+            train.direction
+          );
           const prefOrder = destSt
             ? getPreferredPlatformOrder(
                 getStationPlatformCount(destSt),
                 destDouble,
-                train.direction,
-                getTrainPriority(train) >= 85
+                approachAxisQ,
+                !willStopQ && !mustYieldQ
               )
             : undefined;
           const freePlat = destSt
@@ -7835,10 +7881,16 @@ export function tickSimulation(
       train.stablingLocation = 'station_platform';
       if (holdSt && !train.assignedPlatformTrack) {
         const holdDouble = isDoubleTrackStation(prevState, holdSt.id);
+        const holdAxisSign = resolveDepartureAxisSign(
+          prevState,
+          currentMove.fromStId,
+          currentMove.toStId,
+          train.direction
+        );
         const prefOrder = getPreferredPlatformOrder(
           getStationPlatformCount(holdSt),
           holdDouble,
-          train.direction,
+          holdAxisSign,
           false
         );
         train.assignedPlatformTrack =
@@ -7902,8 +7954,20 @@ export function tickSimulation(
           train.stablingLocation = 'station_platform';
           train.assignedFreightSidingSlot = null;
           if (!train.assignedPlatformTrack) {
+            const depAxisSign = resolveDepartureAxisSign(
+              prevState,
+              currentMove.fromStId,
+              currentMove.toStId,
+              train.direction
+            );
+            const boardPref = getPreferredPlatformOrder(
+              getStationPlatformCount(curSt),
+              isDoubleTrackStation(prevState, curSt.id),
+              depAxisSign,
+              false
+            );
             train.assignedPlatformTrack =
-              findAvailablePlatformTrack(curSt, trainsets, train.id) ?? 1;
+              findAvailablePlatformTrack(curSt, trainsets, train.id, null, tickReservedPlatforms.get(curSt.id), boardPref) ?? 1;
           }
         } else {
           train.assignedFreightSidingSlot = null;
@@ -7915,8 +7979,20 @@ export function tickSimulation(
             const wasInDepot = train.stablingLocation === 'depot';
             train.stablingLocation = 'station_platform';
             if (!train.assignedPlatformTrack) {
+              const depAxisSign = resolveDepartureAxisSign(
+                prevState,
+                currentMove.fromStId,
+                currentMove.toStId,
+                train.direction
+              );
+              const stagePref = getPreferredPlatformOrder(
+                getStationPlatformCount(curSt),
+                isDoubleTrackStation(prevState, curSt.id),
+                depAxisSign,
+                false
+              );
               train.assignedPlatformTrack =
-                findAvailablePlatformTrack(curSt, trainsets, train.id) ?? 1;
+                findAvailablePlatformTrack(curSt, trainsets, train.id, null, tickReservedPlatforms.get(curSt.id), stagePref) ?? 1;
             }
             if (wasInDepot) {
               newsLog = addNews(
@@ -8372,24 +8448,60 @@ export function tickSimulation(
       Boolean(ptNow && ptNow.targetStationId === currentMove.toStId);
 
     // Reserve destination platform track early (progress >= 0.65) so wesel & animated route arrows lock smoothly!
+    // - Pass-through (Langsung / LS) with clear block ahead stays strictly on its straight incoming mainline (NO wesel switch!).
+    // - Stopping trains AND trains that must yield for crossing (bersilang) / overtaking (disusul) route to a side platform (peron samping)!
     const destStApproach = prevState.stations[currentMove.toStId];
     if (destStApproach && train.segmentProgress >= 0.65) {
       const destDouble = isDoubleTrackStation(prevState, destStApproach.id);
       const destTotalPlats = getStationPlatformCount(destStApproach);
+      const approachAxisSign = resolveApproachAxisSign(
+        prevState,
+        currentMove.fromStId,
+        currentMove.toStId,
+        train.direction
+      );
+      let mustYieldAtNext = false;
+      if (!willStopAtNext) {
+        const nextPeekMove = getSegEndpoints(
+          route,
+          train.currentSegmentIndex + train.direction,
+          train.direction
+        );
+        if (nextPeekMove) {
+          mustYieldAtNext = Boolean(
+            checkBlockEntryClearance(
+              train.id,
+              nextPeekMove.segId,
+              nextPeekMove.fromStId,
+              nextPeekMove.toStId,
+              myPriority
+            )
+          );
+        }
+      }
+      const isPassingStraightThrough = !willStopAtNext && !mustYieldAtNext;
       const prefOrder = getPreferredPlatformOrder(
         destTotalPlats,
         destDouble,
-        train.direction,
-        !willStopAtNext || myPriority >= 85
+        approachAxisSign,
+        isPassingStraightThrough
       );
       // Temporarily release our own prior reservation before verifying it's still free
       const prevApproachTrack = train.approachingPlatformTrack;
       if (prevApproachTrack) unreserveStationPlatform(destStApproach.id, prevApproachTrack);
+      // Keep track sticky once entering the wesel throat (>= 0.86) or when it already matches our straight/side role!
+      const prevMatchesRole =
+        prevApproachTrack != null &&
+        (isPassingStraightThrough
+          ? prevApproachTrack === prefOrder[0]
+          : isPlatformTrackDiverging(prevApproachTrack, destDouble, destTotalPlats));
+      const stickyTrack =
+        train.segmentProgress >= 0.86 || prevMatchesRole ? prevApproachTrack : null;
       const chosenTrack = findAvailablePlatformTrack(
         destStApproach,
         trainsets,
         train.id,
-        prevApproachTrack,
+        stickyTrack,
         tickReservedPlatforms.get(destStApproach.id),
         prefOrder
       );
@@ -9460,12 +9572,45 @@ export function tickSimulation(
                 nextMove.toStId,
                 myPriority
               );
+              const arrStObj = prevState.stations[arrivedStationId];
+              const arrDouble = arrStObj ? isDoubleTrackStation(prevState, arrStObj.id) : nextSeg.isDoubleTrack;
+              const arrPlats = arrStObj ? getStationPlatformCount(arrStObj) : 2;
+              const depAxisSign = resolveDepartureAxisSign(
+                prevState,
+                nextMove.fromStId,
+                nextMove.toStId,
+                train.direction
+              );
               if (lsSigHold) {
+                // Train must stop to yield for crossing (bersilang) or overtaking (disusul):
+                // ensure it parks on a side platform (peron samping) instead of blocking the straight mainline!
+                if (
+                  arrStObj &&
+                  (!train.assignedPlatformTrack ||
+                    !isPlatformTrackDiverging(train.assignedPlatformTrack, arrDouble, arrPlats))
+                ) {
+                  const yieldPref = getPreferredPlatformOrder(arrPlats, arrDouble, depAxisSign, false);
+                  const sideTrack = findAvailablePlatformTrack(
+                    arrStObj,
+                    trainsets,
+                    train.id,
+                    null,
+                    tickReservedPlatforms.get(arrStObj.id),
+                    yieldPref
+                  );
+                  if (sideTrack !== null) {
+                    train.assignedPlatformTrack = sideTrack;
+                  }
+                }
                 enterSignalHold(nextSegId, arrivedStationId, lsSigHold);
               } else {
+                // Non-stop pass-through (Melintas Langsung / LS): stay strictly on straight exit mainline (NO wesel switch!)
+                const straightExitTrack = getStraightMainlineTrack(arrPlats, arrDouble, depAxisSign);
                 train.departingPlatformTrack =
-                  train.assignedPlatformTrack ??
-                  (nextSeg.isDoubleTrack ? (train.direction === 1 ? 2 : 3) : 1);
+                  train.assignedPlatformTrack &&
+                  !isPlatformTrackDiverging(train.assignedPlatformTrack, arrDouble, arrPlats)
+                    ? train.assignedPlatformTrack
+                    : straightExitTrack;
                 train.assignedPlatformTrack = null;
                 train.status = 'running';
                 train.timerSimSec = 0;
@@ -11540,7 +11685,13 @@ function applyJourneyChangeAtStation(state: GameState, train: Trainset, plan: Tr
   next.connectionDecision = undefined;
   if (!plan.parking) next.stablingLocation = 'station_platform';
   if (plan.journeyChange === 'blb') {
-    const platform = findAvailablePlatformTrack(station, state.trainsets, train.id);
+    const blbPref = getPreferredPlatformOrder(
+      getStationPlatformCount(station),
+      isDoubleTrackStation(state, station.id),
+      direction,
+      false
+    );
+    const platform = findAvailablePlatformTrack(station, state.trainsets, train.id, null, undefined, blbPref);
     if (platform === null) return null;
     next.assignedPlatformTrack = platform;
   }
@@ -11893,7 +12044,19 @@ export function assignTrainsetToRouteAction(
     nextTimerSec > DEPOT_TO_STATION_LEAD_SEC;
   const initialTrack =
     !startsInDepot && startSt
-      ? findAvailablePlatformTrack(startSt, state.trainsets, trainsetId) ?? 1
+      ? findAvailablePlatformTrack(
+          startSt,
+          state.trainsets,
+          trainsetId,
+          null,
+          undefined,
+          getPreferredPlatformOrder(
+            getStationPlatformCount(startSt),
+            isDoubleTrackStation(state, startSt.id),
+            chosenDir,
+            false
+          )
+        ) ?? 1
       : null;
 
   return {

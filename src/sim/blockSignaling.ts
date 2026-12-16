@@ -1,4 +1,11 @@
-import { getStationPlatformCount, getStationPlatformOccupancy } from './facilities';
+import {
+  getStationMainlineMapping,
+  getStationPlatformCount,
+  getStationPlatformOccupancy,
+  getStraightMainlineTrack,
+  resolveApproachAxisSign,
+  resolveDepartureAxisSign,
+} from './facilities';
 import type {
   GameState,
   Route,
@@ -396,18 +403,17 @@ export function isDoubleTrackStation(
 
 /**
  * Determines whether a platform track number requires a diverging (reverse) wesel route.
- * - Double-track station (>= 4 tracks): Tracks II & III are straight through-lines (normal); I, IV+ diverge (reverse).
- * - Single-track station (2..3 tracks): Track I is straight mainline (normal); II, III diverge (reverse).
+ * Uses the unified `getStationMainlineMapping` shared with `stationEmplasemen2D.ts` and `engine.ts`:
+ * - Double-track: 2J -> I & II straight; 3J-5J -> II & III straight; 6J+ -> III & IV straight.
+ * - Single-track: 2J -> I straight; 3J+ -> II straight (center mainline); outer loops diverge.
  */
 export function isPlatformTrackDiverging(
   platformTrack: number,
   doubleTrackStation: boolean,
   platformCount: number
 ): boolean {
-  if (doubleTrackStation && platformCount >= 4) {
-    return platformTrack !== 2 && platformTrack !== 3;
-  }
-  return platformTrack > 1;
+  const mapping = getStationMainlineMapping(platformCount, doubleTrackStation);
+  return !mapping.mainlineTracks.includes(platformTrack);
 }
 
 const snapshotCache = new WeakMap<GameState, NetworkSignalSnapshot>();
@@ -578,12 +584,15 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
     if (train.status === 'running') {
       // Departing throat lock (first 28% of segment)
       if (prog < 0.28) {
-        const depTrack = train.departingPlatformTrack ?? 1;
         const fromSt = state.stations[mv.fromStId];
         const pCount = fromSt ? getStationPlatformCount(fromSt) : 2;
+        const fromDouble = Boolean(stationDoubleMap.get(mv.fromStId));
+        const depAxisSign = resolveDepartureAxisSign(state, mv.fromStId, mv.toStId, train.direction);
+        const depTrack =
+          train.departingPlatformTrack ?? getStraightMainlineTrack(pCount, fromDouble, depAxisSign);
         const diverging = isPlatformTrackDiverging(
           depTrack,
-          Boolean(stationDoubleMap.get(mv.fromStId)),
+          fromDouble,
           pCount
         );
         activeRouteLocks.push({
@@ -606,12 +615,15 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
 
       // Approaching destination throat lock (last 35% of segment)
       if (prog >= 0.65) {
-        const appTrack = train.approachingPlatformTrack ?? (seg.isDoubleTrack ? (train.direction === 1 ? 2 : 3) : 1);
         const toSt = state.stations[mv.toStId];
         const pCount = toSt ? getStationPlatformCount(toSt) : 2;
+        const toDouble = Boolean(stationDoubleMap.get(mv.toStId));
+        const appAxisSign = resolveApproachAxisSign(state, mv.fromStId, mv.toStId, train.direction);
+        const appTrack =
+          train.approachingPlatformTrack ?? getStraightMainlineTrack(pCount, toDouble, appAxisSign);
         const diverging = isPlatformTrackDiverging(
           appTrack,
-          Boolean(stationDoubleMap.get(mv.toStId)),
+          toDouble,
           pCount
         );
         const hAspect = homeSignals.get(`${mv.toStId}:${mv.segId}:${dirKey}`) ?? 'green';
