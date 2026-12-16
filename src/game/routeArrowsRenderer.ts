@@ -19,8 +19,7 @@ import {
   getSegmentThroatTrimBounds,
   getSignalAspectColor,
   mapEmplasemenAcrossToTravelNormal,
-  sampleCubicBezier,
-  sampleWeselCurvePoints,
+  sampleWeselLinePoints,
 } from './stationEmplasemen2D';
 
 export interface RouteArrowSample {
@@ -45,13 +44,12 @@ function drawChevron(
 ) {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
-  // Sleek narrow proportions (fit strictly inside rail bed width)
-  const tipX = x + cos * size * 0.50;
-  const tipY = y + sin * size * 0.50;
-  const backX = x - cos * size * 0.42;
-  const backY = y - sin * size * 0.42;
-  const wingX = -sin * size * 0.36;
-  const wingY = cos * size * 0.36;
+  const tipX = x + cos * size * 0.48;
+  const tipY = y + sin * size * 0.48;
+  const backX = x - cos * size * 0.40;
+  const backY = y - sin * size * 0.40;
+  const wingX = -sin * size * 0.34;
+  const wingY = cos * size * 0.34;
 
   g.moveTo(backX + wingX, backY + wingY)
     .lineTo(tipX, tipY)
@@ -59,9 +57,6 @@ function drawChevron(
     .stroke({ color, width: strokeWidth, alpha, cap: 'round', join: 'round' });
 }
 
-/**
- * Samples animated scrolling chevron positions strictly along an arbitrary dense curve polyline `pts`.
- */
 function drawAnimatedArrowsAlongPoints(
   g: Graphics,
   pts: RouteArrowSample[],
@@ -72,7 +67,7 @@ function drawAnimatedArrowsAlongPoints(
   alpha: number,
   strokeWidth: number
 ) {
-  if (pts.length < 2 || spacing <= 0.04) return;
+  if (pts.length < 2 || spacing <= 0.03) return;
   const cumLen: number[] = [0];
   let total = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -98,7 +93,26 @@ function drawAnimatedArrowsAlongPoints(
   }
 }
 
-/** Appends a linearly subdivided straight segment in station local space to `out` (deduping shared endpoints). */
+function appendWorldStraight(
+  out: RouteArrowSample[],
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  steps = 4
+) {
+  const n = Math.max(1, steps);
+  const ang = Math.atan2(by - ay, bx - ax);
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const pt = { x: ax + (bx - ax) * u, y: ay + (by - ay) * u, angle: ang };
+    const prev = out[out.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) {
+      out.push(pt);
+    }
+  }
+}
+
 function appendLocalStraight(
   out: RouteArrowSample[],
   layout: NonNullable<ReturnType<typeof getCachedStationEmplasemen>>,
@@ -108,29 +122,15 @@ function appendLocalStraight(
   acrossB: number,
   steps = 4
 ) {
-  const n = Math.max(1, steps);
   const pStart = emplasemenLocalToWorld(layout, alongA, acrossA);
   const pEnd = emplasemenLocalToWorld(layout, alongB, acrossB);
-  const ang = Math.atan2(pEnd.y - pStart.y, pEnd.x - pStart.x);
-  for (let i = 0; i <= n; i++) {
-    const u = i / n;
-    const pt = {
-      x: pStart.x + (pEnd.x - pStart.x) * u,
-      y: pStart.y + (pEnd.y - pStart.y) * u,
-      angle: ang,
-    };
-    const prev = out[out.length - 1];
-    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.01) {
-      out.push(pt);
-    }
-  }
+  appendWorldStraight(out, pStart.x, pStart.y, pEnd.x, pEnd.y, steps);
 }
 
 /**
  * Builds the exact physical rail arrow path inside a station emplasemen for an approaching, departing,
- * or queued train — tracing the exact cubic Bezier `throatConnector` curve, straight mainline,
- * smooth S-curve diverging wesel (when routing to a side platform), and straight platform track!
- * Arrows NEVER cut straight chords toward the destination station center!
+ * or queued train — following direct straight throat connectors, straight mainlines, readable straight
+ * diverging wesels, and straight passenger platform rails (NEVER cutting across to station center!).
  */
 export function buildThroatArrowPath(
   state: GameState,
@@ -143,20 +143,20 @@ export function buildThroatArrowPath(
   const poly = getSegmentPolyline(state, seg);
   const reversed = isSegmentReversed(seg, lock.fromStId);
   const mainOff = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
+  const passengerLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
   const targetLane =
-    layout.lanes[(Math.max(1, lock.platformTrack) - 1) % layout.lanes.length] ?? layout.lanes[0];
+    passengerLanes.find((l) => l.trackNo === lock.platformTrack) ??
+    passengerLanes[(Math.max(1, lock.platformTrack) - 1) % Math.max(1, passengerLanes.length)] ??
+    layout.lanes[0];
   const platAcross = targetLane ? targetLane.across : getLaneAcrossForPlatformTrack(layout, lock.platformTrack);
   const platLen = layout.platformHalfLen;
   const outerLen = layout.outerThroatHalfLen;
 
-  // Resolve exact matching cubic Bezier throat connector rail for this segment & travel lane
   const segReversedFromStation = seg.toId === lock.stationId;
-  const probe = samplePolylineWithNormal(poly, Math.min(poly.totalLen * 0.22, 2.5), segReversedFromStation);
+  const probe = samplePolylineWithNormal(poly, Math.min(poly.totalLen * 0.22, 2.0), segReversedFromStation);
   const absDot = Math.min(1, Math.abs(Math.cos(probe.angle) * layout.cosA + Math.sin(probe.angle) * layout.sinA));
   const trimDist = computeStationSegmentTrimDistance(poly.totalLen, outerLen, Math.acos(absDot));
   const sTrimFromSt = samplePolylineWithNormal(poly, trimDist, segReversedFromStation);
-  // Approaching train travels TOWARD station (so its right-hand normal is opposite to outward normal from station);
-  // departing train travels AWAY from station (so its right-hand normal matches outward normal from station)!
   const laneSignRelativeToOutward = lock.phase === 'approaching' ? -1 : 1;
   const targetSegWorldPt = {
     x: sTrimFromSt.x + sTrimFromSt.nx * mainOff * laneSignRelativeToOutward,
@@ -170,14 +170,9 @@ export function buildThroatArrowPath(
     if (matched) {
       const { connector, rail } = matched;
       const endSign = connector.end === 'right' ? 1 : -1;
-      // 1. Follow exact cubic Bezier throatConnector curve from open-line trim boundary (`p3`) -> station throat (`p0`)
-      const curveSteps = 10;
-      for (let i = 0; i <= curveSteps; i++) {
-        const t = 1 - i / curveSteps;
-        const s = sampleCubicBezier(rail, t);
-        out.push({ x: s.x, y: s.y, angle: s.angle + Math.PI });
-      }
-      // Determine which mainline across (`p0`) the connector delivered us onto
+      // 1. Direct straight throat connector from open-line trim (`p1`) -> station throat (`p0`)
+      appendWorldStraight(out, rail.p1.x, rail.p1.y, rail.p0.x, rail.p0.y, 4);
+
       const throatAcross =
         -(rail.p0.x - layout.center.x) * layout.sinA + (rail.p0.y - layout.center.y) * layout.cosA;
       const divergingWesel = layout.wesels.find(
@@ -185,16 +180,17 @@ export function buildThroatArrowPath(
       );
 
       if (divergingWesel) {
-        // 2a. Straight mainline throat -> wesel frog (or scissor crossover to parent mainline if opposite side)
-        if (Math.abs(throatAcross - divergingWesel.fromLocal.across) > 0.08) {
+        if (Math.abs(throatAcross - divergingWesel.fromLocal.across) > 0.04) {
           const xMidAlong = endSign * ((outerLen + Math.abs(divergingWesel.fromLocal.along)) * 0.5);
-          const crossPts = sampleWeselCurvePoints(
+          for (const pt of sampleWeselLinePoints(
             layout,
             { along: endSign * outerLen, across: throatAcross },
             { along: xMidAlong, across: divergingWesel.fromLocal.across },
-            6
-          );
-          for (const pt of crossPts) out.push(pt);
+            4
+          )) {
+            const prev = out[out.length - 1];
+            if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
+          }
           appendLocalStraight(
             out,
             layout,
@@ -212,28 +208,26 @@ export function buildThroatArrowPath(
             divergingWesel.fromLocal.across,
             divergingWesel.fromLocal.along,
             divergingWesel.fromLocal.across,
-            4
+            3
           );
         }
-        // 2b. Exact S-curve diverging wesel -> side platform track
-        const wPts = sampleWeselCurvePoints(layout, divergingWesel.fromLocal, divergingWesel.toLocal, 10);
-        for (const pt of wPts) {
+        for (const pt of sampleWeselLinePoints(layout, divergingWesel.fromLocal, divergingWesel.toLocal, 4)) {
           const prev = out[out.length - 1];
-          if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.01) out.push(pt);
+          if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
         }
-        // 2c. Straight side platform track to platform center
         appendLocalStraight(out, layout, divergingWesel.toLocal.along, platAcross, 0, platAcross, 4);
       } else {
-        // Straight-through mainline: stay dead-straight on the exact mainline lane (NO wesel bend!)
-        if (Math.abs(throatAcross - platAcross) > 0.08) {
-          const crossPts = sampleWeselCurvePoints(
+        if (Math.abs(throatAcross - platAcross) > 0.04) {
+          for (const pt of sampleWeselLinePoints(
             layout,
             { along: endSign * outerLen, across: throatAcross },
             { along: endSign * layout.innerThroatHalfLen, across: platAcross },
-            6
-          );
-          for (const pt of crossPts) out.push(pt);
-          appendLocalStraight(out, layout, endSign * layout.innerThroatHalfLen, platAcross, 0, platAcross, 5);
+            4
+          )) {
+            const prev = out[out.length - 1];
+            if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
+          }
+          appendLocalStraight(out, layout, endSign * layout.innerThroatHalfLen, platAcross, 0, platAcross, 4);
         } else {
           appendLocalStraight(out, layout, endSign * outerLen, platAcross, 0, platAcross, 6);
         }
@@ -241,10 +235,9 @@ export function buildThroatArrowPath(
       return out;
     }
 
-    // Fallback when segment is locked / has no connector: follow polyline & smooth turnout ease
     const span = Math.min(poly.totalLen * 0.45, outerLen);
-    if (span <= 0.15) return [];
-    const steps = 12;
+    if (span <= 0.1) return [];
+    const steps = 10;
     const sStart = Math.max(0, poly.totalLen - span);
     const sEnd = poly.totalLen;
     for (let i = 0; i <= steps; i++) {
@@ -256,7 +249,7 @@ export function buildThroatArrowPath(
       if (distToEnd <= platLen) {
         shift = platShift;
       } else {
-        const transSpan = Math.max(0.15, span - platLen);
+        const transSpan = Math.max(0.1, span - platLen);
         const u = 1 - (distToEnd - platLen) / transSpan;
         shift = mainOff + (platShift - mainOff) * sampleSmoothTurnoutEase(u).value;
       }
@@ -276,16 +269,12 @@ export function buildThroatArrowPath(
       );
 
       if (divergingWesel) {
-        // 1a. Platform center -> exit end of side platform
         appendLocalStraight(out, layout, 0, platAcross, divergingWesel.toLocal.along, platAcross, 4);
-        // 1b. Exact S-curve diverging wesel merging back onto mainline
-        const wPts = sampleWeselCurvePoints(layout, divergingWesel.toLocal, divergingWesel.fromLocal, 10);
-        for (const pt of wPts) {
+        for (const pt of sampleWeselLinePoints(layout, divergingWesel.toLocal, divergingWesel.fromLocal, 4)) {
           const prev = out[out.length - 1];
-          if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.01) out.push(pt);
+          if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
         }
-        // 1c. Mainline frog -> outer throat (or scissor crossover if exiting onto opposite rail)
-        if (Math.abs(throatAcross - divergingWesel.fromLocal.across) > 0.08) {
+        if (Math.abs(throatAcross - divergingWesel.fromLocal.across) > 0.04) {
           const xMidAlong = endSign * ((outerLen + Math.abs(divergingWesel.fromLocal.along)) * 0.5);
           appendLocalStraight(
             out,
@@ -296,13 +285,15 @@ export function buildThroatArrowPath(
             divergingWesel.fromLocal.across,
             3
           );
-          const crossPts = sampleWeselCurvePoints(
+          for (const pt of sampleWeselLinePoints(
             layout,
             { along: xMidAlong, across: divergingWesel.fromLocal.across },
             { along: endSign * outerLen, across: throatAcross },
-            6
-          );
-          for (const pt of crossPts) out.push(pt);
+            4
+          )) {
+            const prev = out[out.length - 1];
+            if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
+          }
         } else {
           appendLocalStraight(
             out,
@@ -311,43 +302,40 @@ export function buildThroatArrowPath(
             divergingWesel.fromLocal.across,
             endSign * outerLen,
             divergingWesel.fromLocal.across,
-            4
+            3
           );
         }
       } else {
-        if (Math.abs(throatAcross - platAcross) > 0.08) {
-          appendLocalStraight(out, layout, 0, platAcross, endSign * layout.innerThroatHalfLen, platAcross, 5);
-          const crossPts = sampleWeselCurvePoints(
+        if (Math.abs(throatAcross - platAcross) > 0.04) {
+          appendLocalStraight(out, layout, 0, platAcross, endSign * layout.innerThroatHalfLen, platAcross, 4);
+          for (const pt of sampleWeselLinePoints(
             layout,
             { along: endSign * layout.innerThroatHalfLen, across: platAcross },
             { along: endSign * outerLen, across: throatAcross },
-            6
-          );
-          for (const pt of crossPts) out.push(pt);
+            4
+          )) {
+            const prev = out[out.length - 1];
+            if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
+          }
         } else {
           appendLocalStraight(out, layout, 0, platAcross, endSign * outerLen, platAcross, 6);
         }
       }
 
-      // 2. Follow exact cubic Bezier throatConnector curve from station throat (`p0`) -> open-line trim boundary (`p3`)
-      const curveSteps = 10;
-      for (let i = 1; i <= curveSteps; i++) {
-        const s = sampleCubicBezier(rail, i / curveSteps);
-        out.push(s);
-      }
+      appendWorldStraight(out, rail.p0.x, rail.p0.y, rail.p1.x, rail.p1.y, 4);
       return out;
     }
 
     const span = Math.min(poly.totalLen * 0.45, outerLen);
-    if (span <= 0.15) return [];
-    const steps = 12;
+    if (span <= 0.1) return [];
+    const steps = 10;
     for (let i = 0; i <= steps; i++) {
       const s = (span * i) / steps;
       const base = samplePolylineWithNormal(poly, s, reversed);
       const platShift = mapEmplasemenAcrossToTravelNormal(layout, platAcross, base.angle);
       let shift = platShift;
       if (s > platLen) {
-        const transSpan = Math.max(0.15, span - platLen);
+        const transSpan = Math.max(0.1, span - platLen);
         const u = (s - platLen) / transSpan;
         shift = platShift + (mainOff - platShift) * sampleSmoothTurnoutEase(u).value;
       }
@@ -357,7 +345,6 @@ export function buildThroatArrowPath(
   }
 
   if (lock.phase === 'queued') {
-    // Orient queued arrows along the exact platform track pointing toward the ACTUAL exit throat!
     const exitSign = matched
       ? matched.connector.end === 'right'
         ? 1
@@ -371,10 +358,9 @@ export function buildThroatArrowPath(
 }
 
 /**
- * Renders animated flowing directional arrows (`>>>`) strictly in-line inside each track rail
- * along every active train's upcoming path, reserved wesel throat, and destination platform track.
- * - Strictly sized to fit inside the track width (`fit in line`) at every zoom level.
- * - Follows exact curved track polylines & cubic Bezier throat connectors (NEVER jumps straight to destination!).
+ * Renders animated flowing directional arrows (`>>>`) strictly in-line inside each track rail.
+ * - Sized cleanly to fit inside the 1/3-scale rail width at every zoom level.
+ * - Follows exact track polylines & direct straight throat connectors (never jumps straight to destination!).
  */
 export function renderAnimatedRouteArrows(
   g: Graphics,
@@ -382,23 +368,23 @@ export function renderAnimatedRouteArrows(
   activeRouteLocks: readonly ActiveRouteLock[],
   cameraScale: number,
   nowMs: number,
-  viewBounds?: { minX: number; maxX: number; minY: number; maxY: number }
+  viewBounds?: { minX: number; maxX: number; minY: number; maxY: number },
+  emplasemenOverlayActive = cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM
 ) {
   if (cameraScale < 1.25 || activeRouteLocks.length === 0) return;
 
   const invScale = 1 / Math.max(0.35, cameraScale);
-  const isEmplasemenDetail = cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM;
   const phase = (nowMs * 0.0016) % 1;
   const redPulse = 0.45 + 0.45 * Math.sin(nowMs * 0.008);
 
-  // Fit-in-line chevron sizing: strictly bounded so wings ALWAYS stay inside the drawn rail bed!
-  const openArrowSize = isEmplasemenDetail
-    ? Math.max(0.18, Math.min(0.30, 3.6 * invScale))
-    : Math.max(0.24, Math.min(0.72, 3.8 * invScale));
-  const openSpacing = openArrowSize * 2.85;
-  const openStrokeW = isEmplasemenDetail
-    ? Math.max(0.06, Math.min(0.13, 1.45 * invScale))
-    : Math.max(0.10, Math.min(0.34, 1.55 * invScale));
+  // Strict fit-in-line sizing inside the 1/3-scale rail gauge (0.18 lane offset!)
+  const openArrowSize = emplasemenOverlayActive
+    ? Math.max(0.075, Math.min(0.125, 3.0 * invScale))
+    : Math.max(0.095, Math.min(0.30, 2.4 * invScale));
+  const openSpacing = openArrowSize * 3.0;
+  const openStrokeW = emplasemenOverlayActive
+    ? Math.max(0.025, Math.min(0.052, 1.3 * invScale))
+    : Math.max(0.045, Math.min(0.15, 1.25 * invScale));
 
   for (const lock of activeRouteLocks) {
     const seg = state.segments[lock.segmentId];
@@ -406,12 +392,11 @@ export function renderAnimatedRouteArrows(
     const poly = getSegmentPolyline(state, seg);
     if (poly.points.length < 2) continue;
 
-    // Fast viewport frustum culling (expanded with polyline bounding check via endpoints + midpoint)
     if (viewBounds) {
       const pA = poly.points[0];
       const pM = poly.points[Math.floor(poly.points.length * 0.5)];
       const pB = poly.points[poly.points.length - 1];
-      const pad = 16;
+      const pad = 12;
       if (
         Math.max(pA.x, pM.x, pB.x) < viewBounds.minX - pad ||
         Math.min(pA.x, pM.x, pB.x) > viewBounds.maxX + pad ||
@@ -423,19 +408,17 @@ export function renderAnimatedRouteArrows(
     }
 
     const color = getSignalAspectColor(lock.aspect as SignalAspect);
-    const alpha = lock.aspect === 'red' ? redPulse : 0.88;
+    const alpha = lock.aspect === 'red' ? redPulse : 0.90;
 
     if (lock.phase === 'running_block') {
       const reversed = isSegmentReversed(seg, lock.fromStId);
       const rightOff = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
       const blockEndS = Math.min(1, (lock.blockIndex + 1) / Math.max(1, lock.blockCount)) * poly.totalLen;
-      const rawStartS = Math.max(0, lock.progress * poly.totalLen + Math.min(0.35, openArrowSize * 1.1));
+      const rawStartS = Math.max(0, lock.progress * poly.totalLen + Math.min(0.20, openArrowSize * 1.1));
 
-      // Keep open-line arrows strictly on the open-line track (stopping cleanly at station throat trim at max zoom
-      // and right before station marker dots at regional zoom — NEVER cutting straight into station center!)
       let minOpenS = 0;
-      let maxOpenS = Math.max(0, poly.totalLen - 0.65);
-      if (isEmplasemenDetail) {
+      let maxOpenS = Math.max(0, poly.totalLen - 0.35);
+      if (emplasemenOverlayActive) {
         const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
         minOpenS = reversed ? trimEnd : trimStart;
         maxOpenS = Math.max(minOpenS, poly.totalLen - (reversed ? trimStart : trimEnd));
@@ -451,34 +434,32 @@ export function renderAnimatedRouteArrows(
         endS / Math.max(0.001, poly.totalLen),
         reversed,
         rightOff,
-        Math.min(0.45, Math.max(0.25, openSpacing * 0.4))
+        Math.min(0.35, Math.max(0.20, openSpacing * 0.4))
       );
       if (pts.length >= 2) {
-        g.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
-        g.stroke({ color, width: openStrokeW * 1.25, alpha: alpha * 0.26, cap: 'round', join: 'round' });
+        if (!emplasemenOverlayActive) {
+          g.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+          g.stroke({ color, width: openStrokeW * 1.15, alpha: alpha * 0.24, cap: 'round', join: 'round' });
+        }
         drawAnimatedArrowsAlongPoints(g, pts, openSpacing, phase, openArrowSize, color, alpha, openStrokeW);
       }
     } else if (
-      isEmplasemenDetail &&
+      emplasemenOverlayActive &&
       (lock.phase === 'approaching' || lock.phase === 'departing' || lock.phase === 'queued')
     ) {
-      // Max-zoom detailed arrows tracing the exact cubic Bezier throat connector, S-curve wesel & platform rail!
       const throatPts = buildThroatArrowPath(state, lock);
       if (throatPts.length >= 2) {
-        const throatSize = Math.max(0.16, Math.min(0.26, openArrowSize * 0.90));
-        const throatStrokeW = Math.max(0.05, openStrokeW * 0.92);
-        g.moveTo(throatPts[0].x, throatPts[0].y);
-        for (let i = 1; i < throatPts.length; i++) g.lineTo(throatPts[i].x, throatPts[i].y);
-        g.stroke({ color, width: throatStrokeW * 1.35, alpha: alpha * 0.30, cap: 'round', join: 'round' });
+        const throatSize = Math.max(0.068, Math.min(0.11, openArrowSize * 0.90));
+        const throatStrokeW = Math.max(0.024, openStrokeW * 0.90);
         drawAnimatedArrowsAlongPoints(
           g,
           throatPts,
-          throatSize * 2.6,
+          throatSize * 2.8,
           phase,
           throatSize,
           color,
-          Math.min(1, alpha + 0.08),
+          Math.min(1, alpha + 0.06),
           throatStrokeW
         );
       }

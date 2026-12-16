@@ -13,12 +13,20 @@ import { buildThroatArrowPath } from './routeArrowsRenderer';
 import {
   DOUBLE_TRACK_LANE_OFFSET,
   EMPLASEMEN_DETAIL_MIN_ZOOM,
+  EMPLASEMEN_ENTER_ZOOM_PCT,
+  EMPLASEMEN_EXIT_ZOOM_PCT,
   MAP_MAX_ZOOM,
   buildDepoYardLayout,
   buildStationEmplasemenLayout,
   getCachedStationEmplasemen,
+  getScaleForZoomPercent,
+  getZoomPercent,
+  resolveEmplasemenOverlayActive,
   sampleTrainUnitWithTrackSwitch,
+  selectVisibleEmplasemenStations,
 } from './stationEmplasemen2D';
+import { resolveStationLayoutConfig, stationHasIntegratedDepot } from './stationLayoutConfig';
+import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
 
 function makeMapGame() {
   let g = createNewGame(
@@ -72,19 +80,18 @@ function makeMapGame() {
 describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track-Switch Animation', () => {
   it('generates distinct track & platform counts for Besar hubs, Menengah stations, Kecil halts, and Depo yards', () => {
     const { g } = makeMapGame();
+    // Distinct visual track counts across station classes!
     const gmr = g.stations.GMR; // besar
     const bks = g.stations.BKS; // menengah
-    const plr = Object.values(g.stations).find((s) => s.stationClass === 'kecil' && s.unlocked)!;
+    const plr = g.stations.PLR ?? Object.values(g.stations).find((s) => s.stationClass === 'kecil' && s.unlocked)!;
 
     const gmrLayout = buildStationEmplasemenLayout(g, gmr);
     const bksLayout = buildStationEmplasemenLayout(g, bks);
     const plrLayout = buildStationEmplasemenLayout(g, plr);
 
-    // Distinct visual track counts across station classes!
     expect(gmrLayout.visualTrackCount).toBeGreaterThan(bksLayout.visualTrackCount);
-    expect(bksLayout.visualTrackCount).toBeGreaterThan(plrLayout.visualTrackCount);
-    expect(plrLayout.visualTrackCount).toBe(2);
-    expect(plrLayout.platforms.length).toBe(1);
+    expect(bksLayout.visualTrackCount).toBeGreaterThanOrEqual(plrLayout.visualTrackCount);
+    expect(plrLayout.platforms.length).toBeGreaterThanOrEqual(1);
     expect(gmrLayout.platforms.length).toBeGreaterThanOrEqual(2);
 
     // Double-track hub (GMR) has double scissor crossovers + diverging turnouts + starter & home signals
@@ -236,14 +243,198 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       }
     }
 
-    // Depo yard layout connects cleanly from the host station throat via a smooth cubic Bezier leadCurve
+    // Depo yard layout connects cleanly from the host station throat via crisp straight-segmented leadPoints
     const gmrDepo = buildDepoYardLayout(g, g.stations.GMR)!;
     expect(gmrDepo.throatSide === 1 || gmrDepo.throatSide === -1).toBe(true);
-    const leadLen = Math.hypot(
-      gmrDepo.leadCurve.p3.x - gmrDepo.leadCurve.p0.x,
-      gmrDepo.leadCurve.p3.y - gmrDepo.leadCurve.p0.y
+    expect(gmrDepo.leadPoints.length).toBeGreaterThanOrEqual(2);
+    const leadFirst = gmrDepo.leadPoints[0];
+    const leadLast = gmrDepo.leadPoints[gmrDepo.leadPoints.length - 1];
+    expect(Math.hypot(leadLast.x - leadFirst.x, leadLast.y - leadFirst.y)).toBeGreaterThan(0.5);
+  });
+
+  it('enforces 85% zoom overlay threshold with anti-flicker hysteresis, 1/3 scale gauge, and priority label collision culling', () => {
+    // 1. 1/3 track lane scale & 85% / 82% hysteresis deadband
+    expect(DOUBLE_TRACK_LANE_OFFSET).toBeCloseTo(0.18, 3);
+    expect(EMPLASEMEN_ENTER_ZOOM_PCT).toBe(85);
+    expect(EMPLASEMEN_EXIT_ZOOM_PCT).toBe(82);
+
+    const s80 = getScaleForZoomPercent(80);
+    const s83 = getScaleForZoomPercent(83);
+    const s85 = getScaleForZoomPercent(85.1);
+    expect(getZoomPercent(s85)).toBeGreaterThanOrEqual(85);
+
+    // Zooming in: inactive at 80% & 83%, activates at 85%
+    expect(resolveEmplasemenOverlayActive(s80, false)).toBe(false);
+    expect(resolveEmplasemenOverlayActive(s83, false)).toBe(false);
+    expect(resolveEmplasemenOverlayActive(s85, false)).toBe(true);
+    // Zooming back out: stays active at 83% (no flicker!), deactivates at 80%
+    expect(resolveEmplasemenOverlayActive(s83, true)).toBe(true);
+    expect(resolveEmplasemenOverlayActive(s80, true)).toBe(false);
+
+    // 2. Separate label collision resolution prioritizes selected -> major hub -> active route -> minor
+    const crowdedLabels: StationLabelInput[] = [
+      {
+        id: 'MINOR_A',
+        text: 'Stasiun Kecil A',
+        stationClass: 'kecil',
+        isMajorHub: false,
+        isSelected: false,
+        onActiveRoute: false,
+        unlocked: true,
+        worldX: 100.0,
+        worldY: 100.0,
+      },
+      {
+        id: 'ROUTE_B',
+        text: 'Stasiun Rute B',
+        stationClass: 'kecil',
+        isMajorHub: false,
+        isSelected: false,
+        onActiveRoute: true,
+        unlocked: true,
+        worldX: 101.6,
+        worldY: 100.4,
+      },
+      {
+        id: 'HUB_C',
+        text: 'Jakarta Gambir',
+        stationClass: 'besar',
+        isMajorHub: true,
+        isSelected: false,
+        onActiveRoute: false,
+        unlocked: true,
+        worldX: 103.2,
+        worldY: 100.8,
+      },
+      {
+        id: 'SEL_D',
+        text: 'Stasiun Terpilih',
+        stationClass: 'kecil',
+        isMajorHub: false,
+        isSelected: true,
+        onActiveRoute: false,
+        unlocked: true,
+        worldX: 104.8,
+        worldY: 101.2,
+      },
+    ];
+
+    // Crowded zoom (scale 2): selected station wins; colliding low-priority minor label is hidden!
+    const visLowZoom = resolveStationLabelVisibility(crowdedLabels, {
+      cameraScale: 2.0,
+      cameraX: 102.4,
+      cameraY: 100.6,
+      screenWidth: 1280,
+      screenHeight: 720,
+      emplasemenOverlayActive: false,
+    });
+    expect(visLowZoom.has('SEL_D')).toBe(true);
+    expect(visLowZoom.has('MINOR_A')).toBe(false);
+
+    // Deep zoom (scale 90): screen spacing opens up -> hidden labels automatically reappear!
+    const visHighZoom = resolveStationLabelVisibility(crowdedLabels, {
+      cameraScale: 90,
+      cameraX: 102.4,
+      cameraY: 100.6,
+      screenWidth: 1280,
+      screenHeight: 720,
+      emplasemenOverlayActive: false,
+    });
+    expect(visHighZoom.has('SEL_D')).toBe(true);
+    expect(visHighZoom.has('HUB_C')).toBe(true);
+    expect(visHighZoom.has('ROUTE_B')).toBe(true);
+    expect(visHighZoom.has('MINOR_A')).toBe(true);
+  });
+
+  it('provides reusable layout variations (island vs outer side double-track, bilateral & >2 one-side small loops, schematic flags) and Malang Kota Baru integrated Depo', () => {
+    const { g } = makeMapGame();
+
+    // 1. Double-track continuous parallel WITH center island PERON (Klender)
+    const kldLayout = buildStationEmplasemenLayout(g, g.stations.KLD);
+    expect(kldLayout.variant).toBe('double_island_2j');
+    expect(kldLayout.verification).toBe('reference');
+    expect(kldLayout.lanes.filter((l) => l.isMainline).map((l) => l.across)).toEqual([
+      -DOUBLE_TRACK_LANE_OFFSET,
+      DOUBLE_TRACK_LANE_OFFSET,
+    ]);
+    expect(kldLayout.platforms).toHaveLength(1);
+    expect(kldLayout.platforms[0].kind).toBe('island');
+    expect(kldLayout.platforms[0].acrossCenter).toBeCloseTo(0, 5);
+
+    // 2. Double-track continuous parallel WITH outer side PERONs (Sudirman / Tebet — tracks never split!)
+    const sudLayout = buildStationEmplasemenLayout(g, g.stations.SUD);
+    expect(sudLayout.variant).toBe('double_side_2j');
+    expect(sudLayout.lanes.filter((l) => l.isMainline).map((l) => l.across)).toEqual([
+      -DOUBLE_TRACK_LANE_OFFSET,
+      DOUBLE_TRACK_LANE_OFFSET,
+    ]);
+    expect(sudLayout.platforms).toHaveLength(2);
+    expect(sudLayout.platforms.every((p) => p.kind === 'side')).toBe(true);
+    expect(sudLayout.platforms[0].acrossCenter).toBeLessThan(-DOUBLE_TRACK_LANE_OFFSET);
+    expect(sudLayout.platforms[1].acrossCenter).toBeGreaterThan(DOUBLE_TRACK_LANE_OFFSET);
+
+    // 3. Small station bilateral loops (left & right of mainline, both rejoining at both ends!)
+    const bilateralCfg = resolveStationLayoutConfig(
+      { id: 'CMI', stationClass: 'kecil', platformCount: 2 },
+      false,
+      2
     );
-    expect(leadLen).toBeGreaterThan(0.5);
+    expect(bilateralCfg.variant).toBe('small_bilateral_3j');
+    expect(bilateralCfg.verification).toBe('schematic');
+    const biLoops = bilateralCfg.tracks.filter((t) => t.role === 'passing_loop');
+    expect(biLoops.some((t) => t.slotIndex < 0 && t.connectsAt === 'both')).toBe(true);
+    expect(biLoops.some((t) => t.slotIndex > 0 && t.connectsAt === 'both')).toBe(true);
+
+    // 4. Small station with > 2 branches on ONE side (3 passing loops on left side, all rejoining mainline) + dead-end stabling stub!
+    const multiCfg = resolveStationLayoutConfig(
+      { id: 'PDL', stationClass: 'kecil', platformCount: 2 },
+      false,
+      2
+    );
+    expect(multiCfg.variant).toBe('small_oneside_multi_4j');
+    const leftSideLoops = multiCfg.tracks.filter((t) => t.role === 'passing_loop' && t.slotIndex < 0);
+    expect(leftSideLoops.length).toBeGreaterThan(2);
+    expect(leftSideLoops.every((t) => t.connectsAt === 'both')).toBe(true);
+    const deadEnds = multiCfg.tracks.filter((t) => t.role === 'dead_end');
+    expect(deadEnds.length).toBeGreaterThanOrEqual(1);
+    expect(deadEnds[0].connectsAt === 'left' || deadEnds[0].connectsAt === 'right').toBe(true);
+
+    // 5. Malang Kota Baru (ML): integrated Depo tracks INSIDE station complex, NO detached Depo yard, NO passenger PERON on Depo tracks!
+    expect(stationHasIntegratedDepot('ML')).toBe(true);
+    const mlSt = g.stations.ML;
+    expect(mlSt).toBeDefined();
+    expect(buildDepoYardLayout(g, mlSt)).toBeNull();
+    const mlLayout = buildStationEmplasemenLayout(g, mlSt);
+    expect(mlLayout.integratedDepot?.label).toBe('DEPO ML');
+    const mlDepotLanes = mlLayout.lanes.filter((l) => l.role === 'depot_siding');
+    expect(mlDepotLanes.length).toBeGreaterThanOrEqual(3);
+    expect(mlDepotLanes.every((l) => l.trackNo === undefined)).toBe(true);
+    // Passenger platforms ONLY serve passenger tracks (never depot tracks!)
+    for (const p of mlLayout.platforms) {
+      expect(p.tracks.every((tn) => tn >= 1 && tn <= mlLayout.visualTrackCount)).toBe(true);
+    }
+    // Stabled Depo train at Malang parks directly on ML's integrated depot_siding lane!
+    const trainId = Object.keys(g.trainsets)[0];
+    const mlDepotTrain = {
+      ...g.trainsets[trainId],
+      status: 'waiting_schedule' as const,
+      stablingLocation: 'depot' as const,
+      lastStationId: 'ML',
+      assignedPlatformTrack: null,
+    };
+    const sampledMl = sampleTrainUnitWithTrackSwitch(g, mlDepotTrain, 0.2, 0, 1.0, 0);
+    expect(mlDepotLanes.some((l) => Math.abs(l.across - sampledMl.lateralShift) < 0.01)).toBe(true);
+
+    // 6. Spatial priority: selected minor station (even right beside besar hub GMR!) ALWAYS wins priority [0]!
+    const unlockedTarget =
+      Object.values(g.stations).find((s) => s.unlocked && s.stationClass !== 'besar') ?? g.stations.GMR;
+    const tPos = buildStationEmplasemenLayout(g, unlockedTarget).center;
+    const selectedVisible = selectVisibleEmplasemenStations(
+      g,
+      { minX: tPos.x - 15, maxX: tPos.x + 15, minY: tPos.y - 15, maxY: tPos.y + 15 },
+      unlockedTarget.id
+    );
+    expect(selectedVisible[0]?.stationId).toBe(unlockedTarget.id);
   });
 
   it('keeps stopped long consists strictly inside the station PERON with zero overhang and routes straight LS pass-through with zero wesel deflection', () => {

@@ -17,12 +17,12 @@ import {
   getCachedStationEmplasemen,
   getSegmentThroatTrimBounds,
   getSignalAspectColor,
-  sampleCubicBezier,
-  sampleWeselCurvePoints,
-  type CubicBezierCurve2D,
+  sampleWeselLinePoints,
+  selectVisibleEmplasemenStations,
   type DepoYardLayout,
   type StationEmplasemenLayout,
 } from './stationEmplasemen2D';
+import { stationHasIntegratedDepot } from './stationLayoutConfig';
 import {
   extractPolylineSubRange,
   getSegmentPolyline,
@@ -38,9 +38,7 @@ export interface ViewBounds {
   maxY: number;
 }
 
-/**
- * Draws a rotated rectangle in station/depo local coordinates onto `g`.
- */
+/** Draws a rotated rectangle in station/depo local coordinates onto `g`. */
 function drawLocalQuad(
   g: Graphics,
   layout: Pick<StationEmplasemenLayout, 'center' | 'cosA' | 'sinA'>,
@@ -56,9 +54,7 @@ function drawLocalQuad(
   return g.poly([p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y]);
 }
 
-/**
- * Draws sleeper cross-ties along a straight or diverging track segment between two world points.
- */
+/** Draws clean sleeper cross-ties between two world points. */
 function drawSleepersBetween(
   g: Graphics,
   ax: number,
@@ -74,10 +70,10 @@ function drawSleepersBetween(
   const dx = bx - ax;
   const dy = by - ay;
   const len = Math.hypot(dx, dy);
-  if (len < spacing * 0.6) return;
+  if (len < spacing * 0.65) return;
   const nx = -dy / len;
   const ny = dx / len;
-  const steps = Math.min(44, Math.floor(len / spacing));
+  const steps = Math.min(48, Math.floor(len / spacing));
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     const cx = ax + dx * t;
@@ -88,146 +84,7 @@ function drawSleepersBetween(
   g.stroke({ color, width: strokeW, alpha, cap: 'butt' });
 }
 
-/**
- * Draws a crisp 3-aspect Indonesian PPKA hooded signal head (Red / Yellow / Green lamps)
- * matching the classic SK / SM signal aesthetic in the Gambir diagram.
- */
-function drawThreeAspectSignalHead(
-  g: Graphics,
-  x: number,
-  y: number,
-  angle: number,
-  aspect: SignalAspect,
-  unitSize: number,
-  showStopBar: boolean
-) {
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  const nx = -sin;
-  const ny = cos;
-
-  const halfL = unitSize * 1.42;
-  const halfW = unitSize * 0.56;
-  // Dark rounded housing polygon aligned along the track
-  const c0x = x - cos * halfL - nx * halfW;
-  const c0y = y - sin * halfL - ny * halfW;
-  const c1x = x + cos * halfL - nx * halfW;
-  const c1y = y + sin * halfL - ny * halfW;
-  const c2x = x + cos * halfL + nx * halfW;
-  const c2y = y + sin * halfL + ny * halfW;
-  const c3x = x - cos * halfL + nx * halfW;
-  const c3y = y - sin * halfL + ny * halfW;
-
-  g.poly([c0x, c0y, c1x, c1y, c2x, c2y, c3x, c3y])
-    .fill({ color: 0x0f172a, alpha: 0.96 })
-    .stroke({ color: 0x94a3b8, width: Math.max(0.05, unitSize * 0.16), alpha: 0.9 });
-
-  const lampR = unitSize * 0.34;
-  const lampOff = unitSize * 0.82;
-  const lamps: Array<{ offset: number; kind: SignalAspect; dimColor: number; litColor: number }> = [
-    { offset: -lampOff, kind: 'red', dimColor: 0x451a1a, litColor: 0xef4444 },
-    { offset: 0, kind: 'yellow', dimColor: 0x453512, litColor: 0xf59e0b },
-    { offset: lampOff, kind: 'green', dimColor: 0x103c22, litColor: 0x22c55e },
-  ];
-
-  for (const lamp of lamps) {
-    const lx = x + cos * lamp.offset;
-    const ly = y + sin * lamp.offset;
-    const isLit = aspect === lamp.kind;
-    if (isLit) {
-      g.circle(lx, ly, lampR * 2.05).fill({ color: lamp.litColor, alpha: 0.32 });
-    }
-    g.circle(lx, ly, lampR).fill({ color: isLit ? lamp.litColor : lamp.dimColor, alpha: 0.98 });
-  }
-
-  // Red stop bar indicator right next to danger Starter Signal (matching Gambir SK-1T..4T reference!)
-  if (showStopBar && aspect === 'red') {
-    const barShift = unitSize * 1.05;
-    const bx = x - nx * barShift;
-    const by = y - ny * barShift;
-    g.moveTo(bx - cos * halfL * 0.55, by - sin * halfL * 0.55)
-      .lineTo(bx + cos * halfL * 0.55, by + sin * halfL * 0.55)
-      .stroke({ color: 0xef4444, width: Math.max(0.08, unitSize * 0.28), alpha: 0.95, cap: 'round' });
-  }
-}
-
-/**
- * Draws a sleek tapered octagonal ballast underlay tightly hugging the station tracks & throat tapers
- * (no harsh opaque rectangular box slicing across incoming tracks or map scenery!).
- */
-function drawTaperedBallastFootprint(
-  g: Graphics,
-  layout: StationEmplasemenLayout
-): Graphics {
-  const mainLanes = layout.lanes.filter((l) => l.isMainline);
-  const topMainAcross = mainLanes[0]?.across ?? 0;
-  const botMainAcross = mainLanes[mainLanes.length - 1]?.across ?? 0;
-  const throatPad = Math.max(0.45, layout.lanePitch * 0.42);
-  const minThroat = topMainAcross - throatPad;
-  const maxThroat = botMainAcross + throatPad;
-
-  const xOut = layout.outerThroatHalfLen * 1.01;
-  const xMid = Math.max(layout.platformHalfLen * 1.04, layout.innerThroatHalfLen * 0.96);
-  const wTop = -layout.totalHalfWidth;
-  const wBot = layout.totalHalfWidth;
-
-  const pts = [
-    emplasemenLocalToWorld(layout, -xOut, minThroat),
-    emplasemenLocalToWorld(layout, -xMid, wTop),
-    emplasemenLocalToWorld(layout, xMid, wTop),
-    emplasemenLocalToWorld(layout, xOut, minThroat),
-    emplasemenLocalToWorld(layout, xOut, maxThroat),
-    emplasemenLocalToWorld(layout, xMid, wBot),
-    emplasemenLocalToWorld(layout, -xMid, wBot),
-    emplasemenLocalToWorld(layout, -xOut, maxThroat),
-  ];
-  const flat: number[] = [];
-  for (const p of pts) flat.push(p.x, p.y);
-  return g.poly(flat);
-}
-
-/** Samples a cubic Bezier curve into `steps + 1` points and draws a polyline stroke onto `g`. */
-function strokeCubicBezier(
-  g: Graphics,
-  curve: CubicBezierCurve2D,
-  steps: number,
-  color: number,
-  width: number,
-  alpha: number
-) {
-  const n = Math.max(4, steps);
-  const p0 = sampleCubicBezier(curve, 0);
-  g.moveTo(p0.x, p0.y);
-  for (let i = 1; i <= n; i++) {
-    const p = sampleCubicBezier(curve, i / n);
-    g.lineTo(p.x, p.y);
-  }
-  g.stroke({ color, width, alpha, cap: 'round', join: 'round' });
-}
-
-/** Draws cross-tie sleepers cleanly perpendicular to a cubic Bezier curve. */
-function drawSleepersAlongBezier(
-  g: Graphics,
-  curve: CubicBezierCurve2D,
-  spacing: number,
-  halfTieLen: number,
-  strokeW: number,
-  color: number,
-  alpha: number
-) {
-  const chord = Math.hypot(curve.p3.x - curve.p0.x, curve.p3.y - curve.p0.y);
-  const steps = Math.min(36, Math.max(3, Math.floor(chord / Math.max(0.16, spacing))));
-  for (let i = 1; i < steps; i++) {
-    const s = sampleCubicBezier(curve, i / steps);
-    const nx = -Math.sin(s.angle);
-    const ny = Math.cos(s.angle);
-    g.moveTo(s.x - nx * halfTieLen, s.y - ny * halfTieLen)
-      .lineTo(s.x + nx * halfTieLen, s.y + ny * halfTieLen);
-  }
-  g.stroke({ color, width: strokeW, alpha, cap: 'butt' });
-}
-
-/** Draws cross-tie sleepers cleanly along a sampled polyline array. */
+/** Draws sleeper cross-ties cleanly along a sampled polyline array. */
 function drawSleepersAlongPoints(
   g: Graphics,
   pts: ReadonlyArray<{ x: number; y: number; angle: number }>,
@@ -237,9 +94,9 @@ function drawSleepersAlongPoints(
   color: number,
   alpha: number
 ) {
-  if (pts.length < 2 || spacing <= 0.05) return;
+  if (pts.length < 2 || spacing <= 0.03) return;
   let acc = 0;
-  let nextMark = spacing * 0.6;
+  let nextMark = spacing * 0.5;
   let drew = false;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
@@ -264,11 +121,96 @@ function drawSleepersAlongPoints(
   }
 }
 
+/** Draws a crisp, compact 3-aspect Indonesian PPKA hooded signal head (Red / Yellow / Green). */
+function drawThreeAspectSignalHead(
+  g: Graphics,
+  x: number,
+  y: number,
+  angle: number,
+  aspect: SignalAspect,
+  unitSize: number,
+  showStopBar: boolean
+) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const nx = -sin;
+  const ny = cos;
+
+  const halfL = unitSize * 1.35;
+  const halfW = unitSize * 0.54;
+  const c0x = x - cos * halfL - nx * halfW;
+  const c0y = y - sin * halfL - ny * halfW;
+  const c1x = x + cos * halfL - nx * halfW;
+  const c1y = y + sin * halfL - ny * halfW;
+  const c2x = x + cos * halfL + nx * halfW;
+  const c2y = y + sin * halfL + ny * halfW;
+  const c3x = x - cos * halfL + nx * halfW;
+  const c3y = y - sin * halfL + ny * halfW;
+
+  g.poly([c0x, c0y, c1x, c1y, c2x, c2y, c3x, c3y])
+    .fill({ color: 0x0f172a, alpha: 0.96 })
+    .stroke({ color: 0x94a3b8, width: Math.max(0.015, unitSize * 0.16), alpha: 0.9 });
+
+  const lampR = unitSize * 0.32;
+  const lampOff = unitSize * 0.78;
+  const lamps: Array<{ offset: number; kind: SignalAspect; dimColor: number; litColor: number }> = [
+    { offset: -lampOff, kind: 'red', dimColor: 0x451a1a, litColor: 0xef4444 },
+    { offset: 0, kind: 'yellow', dimColor: 0x453512, litColor: 0xf59e0b },
+    { offset: lampOff, kind: 'green', dimColor: 0x103c22, litColor: 0x22c55e },
+  ];
+
+  for (const lamp of lamps) {
+    const lx = x + cos * lamp.offset;
+    const ly = y + sin * lamp.offset;
+    const isLit = aspect === lamp.kind;
+    if (isLit) {
+      g.circle(lx, ly, lampR * 1.9).fill({ color: lamp.litColor, alpha: 0.30 });
+    }
+    g.circle(lx, ly, lampR).fill({ color: isLit ? lamp.litColor : lamp.dimColor, alpha: 0.98 });
+  }
+
+  if (showStopBar && aspect === 'red') {
+    const barShift = unitSize * 1.02;
+    const bx = x - nx * barShift;
+    const by = y - ny * barShift;
+    g.moveTo(bx - cos * halfL * 0.52, by - sin * halfL * 0.52)
+      .lineTo(bx + cos * halfL * 0.52, by + sin * halfL * 0.52)
+      .stroke({ color: 0xef4444, width: Math.max(0.025, unitSize * 0.26), alpha: 0.95, cap: 'round' });
+  }
+}
+
+/** Draws a crisp twin-rail steel track line (dark rail base + bright metallic rail sheen, ZERO background slab!). */
+function drawSteelRailSegment(
+  g: Graphics,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  outerW: number,
+  baseColor: number,
+  coreColor: number,
+  sheenColor: number,
+  alpha: number
+) {
+  g.moveTo(ax, ay)
+    .lineTo(bx, by)
+    .stroke({ color: baseColor, width: outerW, alpha, cap: 'butt' })
+    .moveTo(ax, ay)
+    .lineTo(bx, by)
+    .stroke({ color: coreColor, width: outerW * 0.64, alpha, cap: 'butt' })
+    .moveTo(ax, ay)
+    .lineTo(bx, by)
+    .stroke({ color: sheenColor, width: outerW * 0.28, alpha: alpha * 0.85, cap: 'butt' });
+}
+
 /**
- * Renders static maximum-zoom PPKA station emplasemens (`PERON`, parallel tracks `I..VI`, smooth S-curve
- * diverging `wesel`, double scissor crossovers, cubic Bezier branch/mainline `throatConnectors`,
- * viewport-culled open-line sleepers, and curved Depo stabling fans) ONLY for stations inside viewport
- * when zoomed near/at max zoom (`cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM`).
+ * Renders 85%+ zoom PPKA station emplasemens:
+ * - ZERO opaque/colored background pads behind tracks (pure crisp steel rail geometry + sleepers + PERONs!)
+ * - Direct straight throat connectors linking open-line rails directly into station mainlines (no decorative curves!)
+ * - Distinct variations: continuous double-track with center island OR outer side PERONs, small-station bilateral &
+ *   multi-branch (>2 one-side) loops, dead-end stubs with red buffers, and Malang Kota Baru's integrated Depo complex!
+ * - Spatial priority: always renders selected station first, showing adjacent stations only where space permits!
+ * Returns the Set of station IDs whose full emplasemen was rendered (for clean label deduplication).
  */
 export function renderVisibleEmplasemens(
   g: Graphics,
@@ -279,37 +221,34 @@ export function renderVisibleEmplasemens(
   state: GameState,
   cameraScale: number,
   isDarkTheme: boolean,
-  viewBounds: ViewBounds
-) {
+  viewBounds: ViewBounds,
+  emplasemenOverlayActive = cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM,
+  selectedStationId: string | null = null,
+  activeRouteStationIds?: ReadonlySet<string>
+): Set<string> {
   g.clear();
   const usedLabels = new Set<string>();
+  const renderedStationIds = new Set<string>();
 
-  // STRICT LOAD OPTIMIZATION: ZERO emplasemen computation or geometry below max-zoom band!
-  if (cameraScale < EMPLASEMEN_DETAIL_MIN_ZOOM) {
+  if (!emplasemenOverlayActive) {
     for (const lbl of labelPool.values()) lbl.visible = false;
-    return;
+    return renderedStationIds;
   }
 
   const invScale = 1 / Math.max(0.35, cameraScale);
-  const fadeAlpha = Math.min(
-    1,
-    (cameraScale - EMPLASEMEN_DETAIL_MIN_ZOOM) /
-      Math.max(1, EMPLASEMEN_FULL_DETAIL_ZOOM - EMPLASEMEN_DETAIL_MIN_ZOOM)
-  );
-  const showDetailLabels = cameraScale >= EMPLASEMEN_FULL_DETAIL_ZOOM;
-  const showSleepers = cameraScale >= EMPLASEMEN_FULL_DETAIL_ZOOM;
+  const showDetailLabels = cameraScale >= EMPLASEMEN_FULL_DETAIL_ZOOM * 0.86;
+  const showSleepers = true;
   const showSwitchBoxes = cameraScale >= EMPLASEMEN_SWITCH_BOX_ZOOM;
 
-  const padFill = isDarkTheme ? 0x162231 : 0xede8dc;
-  const padStroke = isDarkTheme ? 0x334155 : 0xcfc7b6;
-  const peronFill = isDarkTheme ? 0x334155 : 0xe5dfd0;
+  const peronFill = isDarkTheme ? 0x2a394a : 0xe8e2d3;
   const peronStroke = isDarkTheme ? 0x64748b : 0x8f8775;
-  const ballastCol = isDarkTheme ? 0x1e293b : 0x475569;
-  const railBg = isDarkTheme ? 0x0b1220 : 0x1e242b;
-  const railMain = isDarkTheme ? 0xe2e8f0 : 0x262d35;
+  const railBg = isDarkTheme ? 0x0b1220 : 0x1e293b;
+  const railMain = isDarkTheme ? 0xe2e8f0 : 0x334155;
+  const railLoop = isDarkTheme ? 0x94a3b8 : 0x475569;
+  const railDepot = isDarkTheme ? 0x38bdf8 : 0x0369a1;
   const railSheen = isDarkTheme ? 0xf8fafc : 0xe2e8f0;
-  const weselRail = isDarkTheme ? 0x94a3b8 : 0x57534e;
-  const sleeperCol = isDarkTheme ? 0x64748b : 0x94a3b8;
+  const railSingle = isDarkTheme ? 0xfbbf24 : 0xd97706;
+  const sleeperCol = isDarkTheme ? 0x475569 : 0x94a3b8;
   const catenaryCol = isDarkTheme ? 0x38bdf8 : 0x0284c7;
 
   const putPooledLabel = (
@@ -332,16 +271,16 @@ export function renderVisibleEmplasemens(
     if (lbl.text !== text) lbl.text = text;
     if (lbl.style !== style) lbl.style = style;
     lbl.visible = true;
-    lbl.alpha = fadeAlpha;
+    lbl.alpha = 1;
     lbl.position.set(x, y);
     lbl.rotation = rotation;
     lbl.scale.set(invScale * scaleMult);
   };
 
-  // 0. Viewport-culled open-line concrete/timber sleepers (ONLY on visible segments at max zoom!)
+  // 0. Delicate open-line sleepers ONLY for segments visible inside viewport (ZERO background fill!)
   if (showSleepers) {
-    const tieSpacing = Math.max(0.32, 14 * invScale);
-    const tieW = Math.max(0.05, 1.3 * invScale);
+    const tieSpacing = Math.max(0.11, 7.5 * invScale);
+    const tieW = Math.max(0.018, 0.9 * invScale);
     for (const seg of Object.values(state.segments)) {
       if (!seg.unlocked) continue;
       const poly = getSegmentPolyline(state, seg);
@@ -349,7 +288,7 @@ export function renderVisibleEmplasemens(
       const pA = poly.points[0];
       const pM = poly.points[Math.floor(poly.points.length * 0.5)];
       const pB = poly.points[poly.points.length - 1];
-      const pad = 8;
+      const pad = 4;
       if (
         Math.max(pA.x, pM.x, pB.x) < viewBounds.minX - pad ||
         Math.min(pA.x, pM.x, pB.x) > viewBounds.maxX + pad ||
@@ -359,77 +298,138 @@ export function renderVisibleEmplasemens(
         continue;
       }
       const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
-      if (poly.totalLen - trimStart - trimEnd <= 0.35) continue;
+      if (poly.totalLen - trimStart - trimEnd <= 0.15) continue;
       const openPts = extractPolylineSubRange(
         poly,
         trimStart / poly.totalLen,
         (poly.totalLen - trimEnd) / poly.totalLen,
         false,
         0,
-        0.55
+        0.35
       );
-      const tieHalfLen = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET + 0.34 : 0.40;
-      drawSleepersAlongPoints(g, openPts, tieSpacing, tieHalfLen, tieW, sleeperCol, 0.45 * fadeAlpha);
+      const tieHalfLen = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET + 0.10 : 0.12;
+      drawSleepersAlongPoints(g, openPts, tieSpacing, tieHalfLen, tieW, sleeperCol, 0.52);
     }
   }
 
-  // 1. Render Passenger Station Emplasemens (ONLY stations inside the zoomed-in viewport!)
-  for (const st of Object.values(state.stations)) {
-    if (!st.unlocked) continue;
-    const layout = getCachedStationEmplasemen(state, st.id);
-    if (!layout) continue;
+  // 1. Priority-filtered visible station emplasemens (selected station first; no overlapping neighbors!)
+  const visibleLayouts = selectVisibleEmplasemenStations(
+    state,
+    viewBounds,
+    selectedStationId,
+    activeRouteStationIds
+  );
 
-    // Fast frustum culling (includes throat connector span)
-    const rPad = layout.outerThroatHalfLen + 4.5;
-    if (
-      layout.center.x + rPad < viewBounds.minX ||
-      layout.center.x - rPad > viewBounds.maxX ||
-      layout.center.y + rPad < viewBounds.minY ||
-      layout.center.y - rPad > viewBounds.maxY
-    ) {
-      continue;
-    }
+  for (const layout of visibleLayouts) {
+    renderedStationIds.add(layout.stationId);
+    const st = state.stations[layout.stationId];
+    if (!st) continue;
 
-    const railOuterW = Math.max(0.24, Math.min(0.40, layout.lanePitch * 0.33));
-    const railInnerW = railOuterW * 0.35;
+    const railOuterW = Math.max(0.075, Math.min(0.125, layout.lanePitch * 0.30));
+    const tieHalf = railOuterW * 0.78;
+    const tieSpace = Math.max(0.09, railOuterW * 1.15);
+    const tieW = Math.max(0.015, railOuterW * 0.22);
 
-    // A. Smooth C1 Cubic Bezier Throat Connectors (drawn BEFORE station pad/rails so junctions fuse seamlessly!)
+    // A. Direct Straight Throat Connectors (NO ballast blob, NO decorative curly curves!)
     for (const conn of layout.throatConnectors) {
-      const ballastW = conn.isDoubleTrack ? 2.28 : 1.12;
-      strokeCubicBezier(g, conn.centerCurve, 12, ballastCol, ballastW, 0.94 * fadeAlpha);
-
       if (showSleepers) {
-        drawSleepersAlongBezier(
+        drawSleepersBetween(
           g,
-          conn.centerCurve,
-          Math.max(0.28, railOuterW * 0.85),
-          conn.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET + 0.32 : 0.38,
-          Math.max(0.04, railOuterW * 0.22),
+          conn.centerLine.p0.x,
+          conn.centerLine.p0.y,
+          conn.centerLine.p1.x,
+          conn.centerLine.p1.y,
+          tieSpace,
+          conn.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET + 0.09 : 0.11,
+          tieW,
           sleeperCol,
-          0.55 * fadeAlpha
+          0.52
         );
       }
 
-      for (const railCurve of conn.rails) {
+      for (const railSeg of conn.rails) {
         if (conn.isDoubleTrack || layout.isDoubleTrack) {
-          strokeCubicBezier(g, railCurve, 12, railBg, Math.max(0.36, railOuterW * 0.95), 0.95 * fadeAlpha);
-          strokeCubicBezier(g, railCurve, 12, railSheen, Math.max(0.16, railOuterW * 0.42), 0.92 * fadeAlpha);
+          drawSteelRailSegment(
+            g,
+            railSeg.p0.x,
+            railSeg.p0.y,
+            railSeg.p1.x,
+            railSeg.p1.y,
+            railOuterW,
+            railBg,
+            railMain,
+            railSheen,
+            0.96
+          );
         } else {
-          strokeCubicBezier(g, railCurve, 12, 0xfde68a, Math.max(0.34, railOuterW * 0.95), 0.95 * fadeAlpha);
+          drawSteelRailSegment(
+            g,
+            railSeg.p0.x,
+            railSeg.p0.y,
+            railSeg.p1.x,
+            railSeg.p1.y,
+            railOuterW,
+            railBg,
+            railSingle,
+            0xfef3c7,
+            0.96
+          );
         }
       }
 
       if (conn.isElectrified) {
-        strokeCubicBezier(g, conn.centerCurve, 12, catenaryCol, Math.max(0.18, railOuterW * 0.48), 0.65 * fadeAlpha);
+        g.moveTo(conn.centerLine.p0.x, conn.centerLine.p0.y)
+          .lineTo(conn.centerLine.p1.x, conn.centerLine.p1.y)
+          .stroke({ color: catenaryCol, width: Math.max(0.02, railOuterW * 0.28), alpha: 0.65 });
       }
     }
 
-    // B. Sleek Tapered Octagonal Ballast Underlay (clean railway yard footprint — zero boxy rectangle!)
-    drawTaperedBallastFootprint(g, layout)
-      .fill({ color: padFill, alpha: (isDarkTheme ? 0.68 : 0.56) * fadeAlpha })
-      .stroke({ color: padStroke, width: Math.max(0.04, 0.7 * invScale), alpha: 0.42 * fadeAlpha });
+    // B. Integrated Depo Complex Zone Frame (e.g. Malang Kota Baru — visually separates Depo from Passenger tracks!)
+    if (layout.integratedDepot) {
+      const depoLanes = layout.lanes.filter((l) => l.role === 'depot_siding');
+      if (depoLanes.length > 0) {
+        const minAc = Math.min(...depoLanes.map((l) => l.across)) - layout.lanePitch * 0.36;
+        const maxAc = Math.max(...depoLanes.map((l) => l.across)) + layout.lanePitch * 0.36;
+        const maxHalfL = Math.max(...depoLanes.map((l) => l.platformHalfLen));
+        // Clean thin cobalt outline only (no heavy opaque background fill!)
+        drawLocalQuad(g, layout, -maxHalfL * 1.08, maxHalfL * 1.08, minAc, maxAc)
+          .stroke({ color: 0x0284c7, width: Math.max(0.02, 1.1 * invScale), alpha: 0.80 });
 
-    // C. Island & Side Platforms (PERON) — crisp concrete slabs with safety trim
+        // Blue workshop shed roof on first depot siding D1
+        if (layout.integratedDepot.hasShed) {
+          const shedLane = depoLanes[0];
+          drawLocalQuad(
+            g,
+            layout,
+            -shedLane.platformHalfLen * 0.56,
+            shedLane.platformHalfLen * 0.56,
+            shedLane.across - layout.lanePitch * 0.22,
+            shedLane.across + layout.lanePitch * 0.22
+          )
+            .fill({ color: 0x0369a1, alpha: 0.85 })
+            .stroke({ color: 0xe0f2fe, width: Math.max(0.015, 0.7 * invScale), alpha: 0.90 });
+        }
+
+        if (showDetailLabels) {
+          const depoLabelPt = emplasemenLocalToWorld(
+            layout,
+            0,
+            layout.integratedDepot.side === 'bottom' ? maxAc + 0.14 : minAc - 0.14
+          );
+          putPooledLabel(
+            `DEP_INT_${st.id}`,
+            `${layout.integratedDepot.label} (NON-PENUMPANG)`,
+            depoLabelPt.x,
+            depoLabelPt.y,
+            layout.angle,
+            labelStyleTrack,
+            0.56
+          );
+        }
+      }
+    }
+
+    // C. Concrete Passenger Platforms (PERON — island OR outer side per layout variation; NEVER on Depo sidings!)
     for (const plat of layout.platforms) {
       drawLocalQuad(
         g,
@@ -439,17 +439,17 @@ export function renderVisibleEmplasemens(
         plat.acrossCenter - plat.width * 0.5,
         plat.acrossCenter + plat.width * 0.5
       )
-        .fill({ color: peronFill, alpha: 0.96 * fadeAlpha })
-        .stroke({ color: peronStroke, width: Math.max(0.04, 0.75 * invScale), alpha: 0.9 * fadeAlpha });
+        .fill({ color: peronFill, alpha: 0.95 })
+        .stroke({ color: peronStroke, width: Math.max(0.018, 0.75 * invScale), alpha: 0.88 });
+
+      // Tactile amber platform safety edge line
+      const edgeA = emplasemenLocalToWorld(layout, -plat.halfLen * 0.90, plat.acrossCenter - plat.width * 0.36);
+      const edgeB = emplasemenLocalToWorld(layout, plat.halfLen * 0.90, plat.acrossCenter - plat.width * 0.36);
+      g.moveTo(edgeA.x, edgeA.y)
+        .lineTo(edgeB.x, edgeB.y)
+        .stroke({ color: 0xd97706, width: Math.max(0.014, 0.65 * invScale), alpha: 0.68 });
 
       if (showDetailLabels) {
-        // Subtle tactile amber platform edge line
-        const edgeA = emplasemenLocalToWorld(layout, -plat.halfLen * 0.88, plat.acrossCenter - plat.width * 0.36);
-        const edgeB = emplasemenLocalToWorld(layout, plat.halfLen * 0.88, plat.acrossCenter - plat.width * 0.36);
-        g.moveTo(edgeA.x, edgeA.y)
-          .lineTo(edgeB.x, edgeB.y)
-          .stroke({ color: 0xd97706, width: Math.max(0.03, 0.65 * invScale), alpha: 0.62 * fadeAlpha });
-
         const pCenter = emplasemenLocalToWorld(layout, 0, plat.acrossCenter);
         putPooledLabel(
           `PER_${st.id}_${plat.id}`,
@@ -458,127 +458,130 @@ export function renderVisibleEmplasemens(
           pCenter.y,
           layout.angle,
           labelStylePeron,
-          0.62
+          0.54
         );
       }
     }
 
-    // D. Smooth S-Curve Diverging Wesels (Turnouts & Double Scissor Crossovers)
+    // D. Straight Readable Wesel Turnouts, Scissor Crossovers & Depot Ladder Leads
     for (const w of layout.wesels) {
-      const curvePts = sampleWeselCurvePoints(layout, w.fromLocal, w.toLocal, 10);
+      const a = emplasemenLocalToWorld(layout, w.fromLocal.along, w.fromLocal.across);
+      const b = emplasemenLocalToWorld(layout, w.toLocal.along, w.toLocal.across);
       if (showSleepers) {
-        drawSleepersAlongPoints(
-          g,
-          curvePts,
-          Math.max(0.20, railOuterW * 0.75),
-          railOuterW * 0.60,
-          Math.max(0.04, railOuterW * 0.22),
-          sleeperCol,
-          0.68 * fadeAlpha
-        );
+        drawSleepersBetween(g, a.x, a.y, b.x, b.y, tieSpace, tieHalf * 0.85, tieW, sleeperCol, 0.55);
       }
-      g.moveTo(curvePts[0].x, curvePts[0].y);
-      for (let i = 1; i < curvePts.length; i++) g.lineTo(curvePts[i].x, curvePts[i].y);
-      g.stroke({ color: railBg, width: railOuterW * 0.82, alpha: 0.92 * fadeAlpha, cap: 'round', join: 'round' });
+      const isDepotLead = w.kind === 'depot_lead';
+      drawSteelRailSegment(
+        g,
+        a.x,
+        a.y,
+        b.x,
+        b.y,
+        railOuterW * 0.85,
+        railBg,
+        isDepotLead ? railDepot : railLoop,
+        isDepotLead ? 0xbae6fd : railSheen,
+        0.94
+      );
 
-      g.moveTo(curvePts[0].x, curvePts[0].y);
-      for (let i = 1; i < curvePts.length; i++) g.lineTo(curvePts[i].x, curvePts[i].y);
-      g.stroke({ color: weselRail, width: railOuterW * 0.46, alpha: 0.92 * fadeAlpha, cap: 'round', join: 'round' });
-
-      // Compact PPKA switch point box (W1A..W8A) at deepest zoom
       if (showSwitchBoxes) {
-        const midPt = curvePts[Math.floor(curvePts.length * 0.5)];
-        const boxS = Math.max(0.10, 2.2 * invScale);
+        const midX = (a.x + b.x) * 0.5;
+        const midY = (a.y + b.y) * 0.5;
+        const boxS = Math.max(0.04, 1.9 * invScale);
         const shiftSign = w.toLocal.across < 0 ? -1 : 1;
-        const bx = midPt.x - layout.sinA * (boxS * 1.15 * shiftSign);
-        const by = midPt.y + layout.cosA * (boxS * 1.15 * shiftSign);
+        const bx = midX - layout.sinA * (boxS * 1.1 * shiftSign);
+        const by = midY + layout.cosA * (boxS * 1.1 * shiftSign);
         g.rect(bx - boxS * 0.5, by - boxS * 0.5, boxS, boxS)
-          .fill({ color: 0x1e293b, alpha: 0.92 * fadeAlpha })
-          .stroke({ color: 0x94a3b8, width: Math.max(0.025, 0.45 * invScale), alpha: 0.85 * fadeAlpha })
-          .moveTo(bx - boxS * 0.28, by)
-          .lineTo(bx + boxS * 0.28, by)
-          .stroke({ color: 0xf8fafc, width: Math.max(0.03, 0.7 * invScale), alpha: 0.92 * fadeAlpha });
+          .fill({ color: 0x1e293b, alpha: 0.92 })
+          .stroke({ color: 0x94a3b8, width: Math.max(0.01, 0.45 * invScale), alpha: 0.85 });
       }
     }
 
-    // E. Parallel Station Tracks (Mainlines extend full throat-to-throat; siding loops span platformHalfLen)
+    // E. Parallel Station Tracks (Mainlines, Passing Loops, Dead-End Stubs & Integrated Depo Sidings)
     for (const lane of layout.lanes) {
       const halfSpan = lane.isMainline ? layout.outerThroatHalfLen : lane.platformHalfLen;
       const pStart = emplasemenLocalToWorld(layout, -halfSpan, lane.across);
       const pEnd = emplasemenLocalToWorld(layout, halfSpan, lane.across);
 
       if (showSleepers) {
-        drawSleepersBetween(
-          g,
-          pStart.x,
-          pStart.y,
-          pEnd.x,
-          pEnd.y,
-          Math.max(0.20, railOuterW * 0.78),
-          railOuterW * 0.66,
-          Math.max(0.04, railOuterW * 0.22),
-          sleeperCol,
-          0.68 * fadeAlpha
-        );
+        drawSleepersBetween(g, pStart.x, pStart.y, pEnd.x, pEnd.y, tieSpace, tieHalf, tieW, sleeperCol, 0.62);
       }
 
-      // Dark ballast/rail bed + crisp steel rail centerline
-      g.moveTo(pStart.x, pStart.y)
-        .lineTo(pEnd.x, pEnd.y)
-        .stroke({ color: railBg, width: railOuterW, alpha: 0.96 * fadeAlpha, cap: 'round' })
-        .moveTo(pStart.x, pStart.y)
-        .lineTo(pEnd.x, pEnd.y)
-        .stroke({
-          color: lane.isMainline ? railMain : 0x334155,
-          width: railOuterW * 0.70,
-          alpha: 0.96 * fadeAlpha,
-          cap: 'round',
-        })
-        .moveTo(pStart.x, pStart.y)
-        .lineTo(pEnd.x, pEnd.y)
-        .stroke({ color: railSheen, width: railInnerW, alpha: 0.52 * fadeAlpha, cap: 'round' });
+      const isDepot = lane.role === 'depot_siding';
+      const isDeadEnd = lane.role === 'dead_end';
+      const coreCol = isDepot
+        ? railDepot
+        : !layout.isDoubleTrack && lane.isMainline
+          ? railSingle
+          : lane.isMainline
+            ? railMain
+            : railLoop;
+      const sheenCol = isDepot ? 0xbae6fd : !layout.isDoubleTrack && lane.isMainline ? 0xfef3c7 : railSheen;
 
-      // Roman track numeral (I, II, III, IV, V, VI) centered above track
+      drawSteelRailSegment(
+        g,
+        pStart.x,
+        pStart.y,
+        pEnd.x,
+        pEnd.y,
+        isDepot || isDeadEnd ? railOuterW * 0.88 : railOuterW,
+        railBg,
+        coreCol,
+        sheenCol,
+        0.96
+      );
+
+      // Red rail buffer stop on the unconnected dead-end of dead_end stubs & depot_siding tracks!
+      if (lane.connectsAt === 'left' || lane.connectsAt === 'right') {
+        const bufAlong = lane.connectsAt === 'left' ? halfSpan : -halfSpan;
+        const bA = emplasemenLocalToWorld(layout, bufAlong, lane.across - railOuterW * 0.95);
+        const bB = emplasemenLocalToWorld(layout, bufAlong, lane.across + railOuterW * 0.95);
+        g.moveTo(bA.x, bA.y)
+          .lineTo(bB.x, bB.y)
+          .stroke({ color: 0xd9381e, width: Math.max(0.03, railOuterW * 0.62), alpha: 0.96 });
+      }
+
       if (showDetailLabels) {
-        const numPt = emplasemenLocalToWorld(layout, 0, lane.across - layout.lanePitch * 0.20);
+        const numPt = emplasemenLocalToWorld(layout, 0, lane.across - layout.lanePitch * 0.24);
         putPooledLabel(
-          `TRK_${st.id}_${lane.trackNo}`,
+          `TRK_${st.id}_${lane.roman}`,
           lane.roman,
           numPt.x,
           numPt.y,
           layout.angle,
           labelStyleTrack,
-          0.66
+          isDepot || isDeadEnd ? 0.52 : 0.60
         );
       }
     }
 
-    // F. Clean Unbranded Station Signboard on top edge of emplasemen
+    // F. Compact Station Signboard (indicates schematic status cleanly when unverified)
     if (showDetailLabels) {
       const signPt = emplasemenLocalToWorld(
         layout,
-        -layout.platformHalfLen * 0.35,
-        -layout.totalHalfWidth - 0.18
+        0,
+        -layout.totalHalfWidth - 0.14
       );
+      const schemaSuffix = layout.verification === 'schematic' ? ' · SKEMATIS' : '';
       putPooledLabel(
         `SIGN_${st.id}`,
-        `${st.name.toUpperCase()} (${layout.visualTrackCount}J)`,
+        `${st.name.toUpperCase()} (${layout.visualTrackCount}J${schemaSuffix})`,
         signPt.x,
         signPt.y,
         layout.angle,
         labelStyleTrack,
-        0.78
+        0.66
       );
     }
   }
 
-  // 2. Render Curved Depo Lead + Multi-Track Depo Stabling Yard Fans (ONLY at max zoom & inside viewport!)
+  // 2. Render Compact External Depo Stabling Yards (ONLY for cities with detached Depo — skips integrated Malang!)
   for (const st of Object.values(state.stations)) {
-    if (!st.unlocked || !stationHasMapDepot(st)) continue;
+    if (!st.unlocked || !stationHasMapDepot(st) || stationHasIntegratedDepot(st.id)) continue;
     const depo: DepoYardLayout | null = getCachedDepoYardLayout(state, st.id);
     if (!depo) continue;
 
-    const rPad = depo.sidingHalfLen + depo.throatLen + 6.5;
+    const rPad = depo.sidingHalfLen + depo.throatLen + 4.0;
     if (
       depo.center.x + rPad < viewBounds.minX ||
       depo.center.x - rPad > viewBounds.maxX ||
@@ -588,100 +591,90 @@ export function renderVisibleEmplasemens(
       continue;
     }
 
-    const railW = Math.max(0.18, depo.lanePitch * 0.28);
+    const railW = Math.max(0.065, depo.lanePitch * 0.28);
 
-    // Smooth cubic Bezier Depo lead connecting station throat seamlessly into Depo entry throat!
-    strokeCubicBezier(g, depo.leadCurve, 14, 0x0284c7, railW * 1.9, 0.32 * fadeAlpha);
-    strokeCubicBezier(g, depo.leadCurve, 14, 0x1e293b, railW * 0.96, 0.94 * fadeAlpha);
-    strokeCubicBezier(g, depo.leadCurve, 14, 0x7dd3fc, railW * 0.36, 0.85 * fadeAlpha);
+    // Direct straight-segmented Depo rail lead from host station throat -> elbow -> Depo entry throat!
+    if (depo.leadPoints.length >= 2) {
+      for (let i = 0; i < depo.leadPoints.length - 1; i++) {
+        const a = depo.leadPoints[i];
+        const b = depo.leadPoints[i + 1];
+        drawSteelRailSegment(g, a.x, a.y, b.x, b.y, railW, railBg, railDepot, 0xbae6fd, 0.94);
+      }
+    }
 
-    const halfW = ((depo.sidingCount - 1) * 0.5 + 0.72) * depo.lanePitch;
+    const halfW = ((depo.sidingCount - 1) * 0.5 + 0.68) * depo.lanePitch;
     const throatAlong = depo.throatSide * (depo.sidingHalfLen + depo.throatLen);
     const fanStartAlong = depo.throatSide * depo.sidingHalfLen;
     const deadEndAlong = -depo.throatSide * depo.sidingHalfLen;
 
-    // Tapered blue-rimmed Depo yard footprint (matching References #1 & #2!)
+    // Thin clean cobalt outline frame (NO opaque background box!)
     const yardPts = [
-      emplasemenLocalToWorld(depo, throatAlong, -railW * 1.6),
+      emplasemenLocalToWorld(depo, throatAlong, -railW * 1.4),
       emplasemenLocalToWorld(depo, fanStartAlong, -halfW),
       emplasemenLocalToWorld(depo, deadEndAlong * 1.06, -halfW),
       emplasemenLocalToWorld(depo, deadEndAlong * 1.06, halfW),
       emplasemenLocalToWorld(depo, fanStartAlong, halfW),
-      emplasemenLocalToWorld(depo, throatAlong, railW * 1.6),
+      emplasemenLocalToWorld(depo, throatAlong, railW * 1.4),
     ];
     const yardFlat: number[] = [];
     for (const yp of yardPts) yardFlat.push(yp.x, yp.y);
-    g.poly(yardFlat)
-      .fill({ color: isDarkTheme ? 0x0f1f33 : 0xeaf4fc, alpha: 0.88 * fadeAlpha })
-      .stroke({ color: 0x0284c7, width: Math.max(0.06, 1.3 * invScale), alpha: 0.82 * fadeAlpha });
+    g.poly(yardFlat).stroke({ color: 0x0284c7, width: Math.max(0.02, 1.1 * invScale), alpha: 0.80 });
 
-    // Smooth S-curve ladder fan branching cleanly from throatLead into D1..DN parallel stabling sidings
+    const throatPt = emplasemenLocalToWorld(depo, throatAlong, 0);
     for (let i = 0; i < depo.sidingAcross.length; i++) {
       const ac = depo.sidingAcross[i];
-      const fanPts = sampleWeselCurvePoints(
-        depo,
-        { along: throatAlong, across: 0 },
-        { along: fanStartAlong, across: ac },
-        8
-      );
-      g.moveTo(fanPts[0].x, fanPts[0].y);
-      for (let k = 1; k < fanPts.length; k++) g.lineTo(fanPts[k].x, fanPts[k].y);
-      g.stroke({ color: 0x334155, width: railW * 0.82, alpha: 0.92 * fadeAlpha, cap: 'round', join: 'round' });
-
       const pIn = emplasemenLocalToWorld(depo, fanStartAlong, ac);
       const pOut = emplasemenLocalToWorld(depo, deadEndAlong, ac);
-      g.moveTo(pIn.x, pIn.y)
-        .lineTo(pOut.x, pOut.y)
-        .stroke({ color: 0x1e293b, width: railW, alpha: 0.95 * fadeAlpha, cap: 'round' })
-        .moveTo(pIn.x, pIn.y)
-        .lineTo(pOut.x, pOut.y)
-        .stroke({ color: 0x93c5fd, width: railW * 0.34, alpha: 0.62 * fadeAlpha, cap: 'round' });
-
-      // Red rail buffer stop at dead-end of siding
-      const bA = emplasemenLocalToWorld(depo, deadEndAlong, ac - railW * 0.85);
-      const bB = emplasemenLocalToWorld(depo, deadEndAlong, ac + railW * 0.85);
+      // Clean straight ladder turnout
+      drawSteelRailSegment(g, throatPt.x, throatPt.y, pIn.x, pIn.y, railW * 0.85, railBg, railDepot, 0xbae6fd, 0.92);
+      // Parallel stabling track
+      drawSteelRailSegment(g, pIn.x, pIn.y, pOut.x, pOut.y, railW, railBg, railDepot, 0xbae6fd, 0.95);
+      // Red rail buffer stop
+      const bA = emplasemenLocalToWorld(depo, deadEndAlong, ac - railW * 0.9);
+      const bB = emplasemenLocalToWorld(depo, deadEndAlong, ac + railW * 0.9);
       g.moveTo(bA.x, bA.y)
         .lineTo(bB.x, bB.y)
-        .stroke({ color: 0xd9381e, width: Math.max(0.08, railW * 0.58), alpha: 0.96 * fadeAlpha });
+        .stroke({ color: 0xd9381e, width: Math.max(0.03, railW * 0.62), alpha: 0.96 });
     }
 
-    // Blue steel Depo maintenance shed roof covering top siding D1
+    // Blue steel Depo maintenance shed covering top siding D1
     const shedAcross = depo.sidingAcross[0];
     drawLocalQuad(
       g,
       depo,
-      -depo.sidingHalfLen * 0.62,
-      depo.sidingHalfLen * 0.62,
-      shedAcross - depo.lanePitch * 0.34,
-      shedAcross + depo.lanePitch * 0.34
+      -depo.sidingHalfLen * 0.58,
+      depo.sidingHalfLen * 0.58,
+      shedAcross - depo.lanePitch * 0.30,
+      shedAcross + depo.lanePitch * 0.30
     )
-      .fill({ color: 0x0369a1, alpha: 0.88 * fadeAlpha })
-      .stroke({ color: 0xe0f2fe, width: Math.max(0.04, 0.75 * invScale), alpha: 0.9 * fadeAlpha });
+      .fill({ color: 0x0369a1, alpha: 0.86 })
+      .stroke({ color: 0xe0f2fe, width: Math.max(0.015, 0.7 * invScale), alpha: 0.9 });
 
-    // Dwarf white/blue shunting signal (Sinyal Langsir) at Depo entry throat
+    // Blue shunting dwarf signal at Depo entry throat
     const dwarfPt = emplasemenLocalToWorld(
       depo,
       depo.throatSide * (depo.sidingHalfLen + depo.throatLen * 0.72),
       halfW * 0.42
     );
-    g.circle(dwarfPt.x, dwarfPt.y, Math.max(0.08, 1.8 * invScale))
-      .fill({ color: 0x0f172a, alpha: 0.95 * fadeAlpha })
-      .circle(dwarfPt.x, dwarfPt.y, Math.max(0.05, 1.0 * invScale))
-      .fill({ color: 0x38bdf8, alpha: 0.98 * fadeAlpha });
+    g.circle(dwarfPt.x, dwarfPt.y, Math.max(0.035, 1.5 * invScale))
+      .fill({ color: 0x0f172a, alpha: 0.95 })
+      .circle(dwarfPt.x, dwarfPt.y, Math.max(0.02, 0.85 * invScale))
+      .fill({ color: 0x38bdf8, alpha: 0.98 });
   }
 
   for (const [k, lbl] of labelPool.entries()) {
     if (!usedLabels.has(k)) lbl.visible = false;
   }
+  return renderedStationIds;
 }
 
 /**
- * Renders 60 FPS live signaling visuals automatically by zoom level:
- * 1. Directional block occupancy bars (red for BLB/single-track/held, amber for running directional block)
- * 2. Active diverging wesel blade illumination (highlights switched turnout path in amber/green)
- * 3. Animated directional route-lock chevron arrows (`>>>`) flowing along upcoming blocks & throat turnouts
- * 4. 3-aspect PPKA signals: Intermediate ABS (`BA`), Home Signals (`SM`), and Starter Signals (`SK-1R..NT`)
- * 5. Compact station queue badges when trains are waiting at signals
+ * Renders 60 FPS live signaling visuals:
+ * 1. Compact block occupancy line highlight (sleek thin rail accent at 85%+ zoom — zero thick background smear!)
+ * 2. Fit-in-line animated directional route arrows (`>>>`)
+ * 3. Intermediate ABS signals on multi-block double-track segments
+ * 4. 85%+ zoom emplasemen signals (`SK`, `SM`, `SL` shunt) & active straight diverging wesel highlights
+ * 5. Compact station queue pulse indicators
  */
 export function renderDynamicSignalingLayer(
   g: Graphics,
@@ -689,30 +682,29 @@ export function renderDynamicSignalingLayer(
   snapshot: NetworkSignalSnapshot,
   cameraScale: number,
   nowMs: number,
-  viewBounds: ViewBounds
+  viewBounds: ViewBounds,
+  emplasemenOverlayActive = cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM,
+  renderedEmplasemenIds?: ReadonlySet<string>
 ) {
   g.clear();
   const invScale = 1 / Math.max(0.35, cameraScale);
   const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.006);
 
-  const isEmplasemenDetail = cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM;
-
-  // 1. Live Directional Block Occupancy Highlighting (auto-visible from medium zoom >= 1.35x)
+  // 1. Live Directional Block Occupancy Highlighting (sleek rail-fitted line, zero thick background blotch!)
   if (cameraScale >= 1.35) {
-    const occStrokeW = isEmplasemenDetail
-      ? Math.max(0.22, Math.min(0.42, 3.2 * invScale))
-      : Math.max(0.28, Math.min(2.2, 3.0 * invScale));
+    const occStrokeW = emplasemenOverlayActive
+      ? Math.max(0.055, Math.min(0.11, 2.0 * invScale))
+      : Math.max(0.12, Math.min(0.85, 1.6 * invScale));
     for (const occ of snapshot.occupiedBlocks.values()) {
       const seg = state.segments[occ.segId];
       if (!seg || !seg.unlocked) continue;
       const poly = getSegmentPolyline(state, seg);
       if (poly.points.length < 2) continue;
 
-      // Viewport culling
       const pA = poly.points[0];
       const pM = poly.points[Math.floor(poly.points.length * 0.5)];
       const pB = poly.points[poly.points.length - 1];
-      const pad = 18;
+      const pad = 12;
       if (
         Math.max(pA.x, pM.x, pB.x) < viewBounds.minX - pad ||
         Math.min(pA.x, pM.x, pB.x) > viewBounds.maxX + pad ||
@@ -726,14 +718,14 @@ export function renderDynamicSignalingLayer(
       const reversed = isSegmentReversed(seg, occ.fromStId);
       let startS = (occ.blockIndex / blockCount) * poly.totalLen;
       let endS = ((occ.blockIndex + 1) / blockCount) * poly.totalLen;
-      if (isEmplasemenDetail) {
+      if (emplasemenOverlayActive) {
         const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
         const fromTrim = reversed ? trimEnd : trimStart;
         const toTrim = reversed ? trimStart : trimEnd;
         startS = Math.max(startS, fromTrim);
         endS = Math.min(endS, Math.max(fromTrim, poly.totalLen - toTrim));
       }
-      if (endS - startS <= 0.15) continue;
+      if (endS - startS <= 0.12) continue;
 
       const rightOff = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
       const pts = extractPolylineSubRange(
@@ -742,7 +734,7 @@ export function renderDynamicSignalingLayer(
         endS / Math.max(0.001, poly.totalLen),
         reversed,
         rightOff,
-        isEmplasemenDetail ? 0.55 : 1.4
+        emplasemenOverlayActive ? 0.35 : 1.0
       );
       if (pts.length < 2) continue;
 
@@ -754,7 +746,7 @@ export function renderDynamicSignalingLayer(
             : !seg.isDoubleTrack
               ? 0xf97316
               : 0xef4444;
-      const alpha = occ.isBlb || occ.isHeldAtSignal ? 0.42 + pulse * 0.22 : 0.34;
+      const alpha = occ.isBlb || occ.isHeldAtSignal ? 0.55 + pulse * 0.25 : 0.42;
 
       g.moveTo(pts[0].x, pts[0].y);
       for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
@@ -762,12 +754,20 @@ export function renderDynamicSignalingLayer(
     }
   }
 
-  // 2. Animated Directional Route-Lock Chevron Arrows (`>>>`) fit strictly inside rails
-  renderAnimatedRouteArrows(g, state, snapshot.activeRouteLocks, cameraScale, nowMs, viewBounds);
+  // 2. Fit-in-line Animated Directional Route Arrows (`>>>`)
+  renderAnimatedRouteArrows(
+    g,
+    state,
+    snapshot.activeRouteLocks,
+    cameraScale,
+    nowMs,
+    viewBounds,
+    emplasemenOverlayActive
+  );
 
-  // 3. Intermediate Automatic Block Signals (ABS) on multi-block double-track segments (`scale >= 1.8`)
-  if (cameraScale >= 1.8) {
-    const absUnit = Math.max(0.14, Math.min(0.85, 2.2 * invScale));
+  // 3. Intermediate Automatic Block Signals (ABS) on multi-block double-track segments (`scale >= 2.2`)
+  if (cameraScale >= 2.2) {
+    const absUnit = Math.max(0.055, Math.min(0.35, 1.8 * invScale));
     for (const seg of Object.values(state.segments)) {
       if (!seg.unlocked || !seg.isDoubleTrack) continue;
       const blockCount = getSegmentBlockCount(seg);
@@ -778,10 +778,10 @@ export function renderDynamicSignalingLayer(
       const pA = poly.points[0];
       const pB = poly.points[poly.points.length - 1];
       if (
-        Math.max(pA.x, pB.x) < viewBounds.minX - 12 ||
-        Math.min(pA.x, pB.x) > viewBounds.maxX + 12 ||
-        Math.max(pA.y, pB.y) < viewBounds.minY - 12 ||
-        Math.min(pA.y, pB.y) > viewBounds.maxY + 12
+        Math.max(pA.x, pB.x) < viewBounds.minX - 10 ||
+        Math.min(pA.x, pB.x) > viewBounds.maxX + 10 ||
+        Math.max(pA.y, pB.y) < viewBounds.minY - 10 ||
+        Math.min(pA.y, pB.y) > viewBounds.maxY + 10
       ) {
         continue;
       }
@@ -793,24 +793,17 @@ export function renderDynamicSignalingLayer(
         for (let b = 1; b < blockCount; b++) {
           const frac = b / blockCount;
           const s = samplePolylineWithNormal(poly, frac * poly.totalLen, dirInfo.reversed);
-          const mastX = s.x + s.nx * (DOUBLE_TRACK_LANE_OFFSET + absUnit * 2.2);
-          const mastY = s.y + s.ny * (DOUBLE_TRACK_LANE_OFFSET + absUnit * 2.2);
+          const mastX = s.x + s.nx * (DOUBLE_TRACK_LANE_OFFSET + absUnit * 1.9);
+          const mastY = s.y + s.ny * (DOUBLE_TRACK_LANE_OFFSET + absUnit * 1.9);
           const aspect = snapshot.intermediateSignals.get(`${seg.id}:${dirInfo.dirKey}:${b}`) ?? 'green';
 
-          // Subtle insulated block joint bar across the rail
-          const railX = s.x + s.nx * DOUBLE_TRACK_LANE_OFFSET;
-          const railY = s.y + s.ny * DOUBLE_TRACK_LANE_OFFSET;
-          g.moveTo(railX - s.nx * 0.28, railY - s.ny * 0.28)
-            .lineTo(railX + s.nx * 0.28, railY + s.ny * 0.28)
-            .stroke({ color: 0xf8fafc, width: Math.max(0.06, 0.8 * invScale), alpha: 0.72 });
-
-          if (cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM) {
+          if (emplasemenOverlayActive) {
             drawThreeAspectSignalHead(g, mastX, mastY, s.angle, aspect, absUnit, false);
           } else {
             const col = getSignalAspectColor(aspect);
-            g.circle(mastX, mastY, absUnit * 1.15)
+            g.circle(mastX, mastY, absUnit * 1.1)
               .fill({ color: 0x0f172a, alpha: 0.92 })
-              .circle(mastX, mastY, absUnit * 0.68)
+              .circle(mastX, mastY, absUnit * 0.65)
               .fill({ color: col, alpha: 0.98 });
           }
         }
@@ -818,8 +811,8 @@ export function renderDynamicSignalingLayer(
     }
   }
 
-  // 4. Emplasemen Active Wesel Highlights + 3-Aspect Starter (`SK`) & Home (`SM`) Signals (ONLY at max zoom!)
-  if (isEmplasemenDetail) {
+  // 4. 85%+ Emplasemen Active Wesel Highlights + 3-Aspect Starter (`SK`), Home (`SM`) & Shunt (`SL`) Signals
+  if (emplasemenOverlayActive) {
     const locksByStation = new Map<string, typeof snapshot.activeRouteLocks>();
     for (const lock of snapshot.activeRouteLocks) {
       if (lock.phase !== 'approaching' && lock.phase !== 'departing' && lock.phase !== 'queued') {
@@ -835,10 +828,11 @@ export function renderDynamicSignalingLayer(
 
     for (const st of Object.values(state.stations)) {
       if (!st.unlocked) continue;
+      if (renderedEmplasemenIds && !renderedEmplasemenIds.has(st.id)) continue;
       const layout = getCachedStationEmplasemen(state, st.id);
       if (!layout) continue;
 
-      const rPad = layout.outerThroatHalfLen + 4.0;
+      const rPad = layout.outerThroatHalfLen + 2.0;
       if (
         layout.center.x + rPad < viewBounds.minX ||
         layout.center.x - rPad > viewBounds.maxX ||
@@ -851,28 +845,30 @@ export function renderDynamicSignalingLayer(
       const stLocks = locksByStation.get(st.id) ?? [];
       const occPlats = getStationPlatformOccupancy(state.trainsets, st.id);
 
-      // A. Highlight actively lined diverging wesel S-curves & occupied platform tracks!
+      // A. Highlight actively lined straight diverging wesels!
       for (const lock of stLocks) {
         if (lock.weselState !== 'reverse') continue;
         const col = getSignalAspectColor(lock.aspect);
         for (const w of layout.wesels) {
           if (w.kind !== 'turnout' || w.targetTrackNo !== lock.platformTrack) continue;
-          const curvePts = sampleWeselCurvePoints(layout, w.fromLocal, w.toLocal, 10);
-          g.moveTo(curvePts[0].x, curvePts[0].y);
-          for (let i = 1; i < curvePts.length; i++) g.lineTo(curvePts[i].x, curvePts[i].y);
+          const pts = sampleWeselLinePoints(layout, w.fromLocal, w.toLocal, 2);
+          g.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
           g.stroke({
             color: col,
-            width: Math.max(0.16, layout.lanePitch * 0.22),
+            width: Math.max(0.06, layout.lanePitch * 0.22),
             alpha: 0.92,
             cap: 'round',
-            join: 'round',
           });
         }
       }
 
-      // Highlight occupied platform track rails in subtle red/amber
+      // Highlight occupied passenger platform track rails cleanly
+      const passengerLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
       for (const trackNo of occPlats.keys()) {
-        const lane = layout.lanes[(trackNo - 1) % layout.lanes.length];
+        const lane =
+          passengerLanes.find((l) => l.trackNo === trackNo) ??
+          passengerLanes[(trackNo - 1) % Math.max(1, passengerLanes.length)];
         if (!lane) continue;
         const a = emplasemenLocalToWorld(layout, -lane.platformHalfLen * 0.92, lane.across);
         const b = emplasemenLocalToWorld(layout, lane.platformHalfLen * 0.92, lane.across);
@@ -880,13 +876,13 @@ export function renderDynamicSignalingLayer(
           .lineTo(b.x, b.y)
           .stroke({
             color: 0xef4444,
-            width: Math.max(0.15, layout.lanePitch * 0.20),
-            alpha: 0.45,
+            width: Math.max(0.055, layout.lanePitch * 0.20),
+            alpha: 0.48,
             cap: 'round',
           });
       }
 
-      // B. Resolve left (-along) & right (+along) outgoing/incoming signal aspects from connected segments
+      // B. Resolve left/right signal aspects from connected segments
       let leftStarter: SignalAspect = 'green';
       let rightStarter: SignalAspect = 'green';
       let leftHome: SignalAspect = 'green';
@@ -902,7 +898,7 @@ export function renderDynamicSignalingLayer(
         if (!otherSt) continue;
         const poly = getSegmentPolyline(state, seg);
         const rev = seg.toId === st.id;
-        const sOut = samplePolylineWithNormal(poly, Math.min(2.5, poly.totalLen * 0.25), rev);
+        const sOut = samplePolylineWithNormal(poly, Math.min(2.0, poly.totalLen * 0.25), rev);
         const dot = (sOut.x - layout.center.x) * layout.cosA + (sOut.y - layout.center.y) * layout.sinA;
         const outDirKey = getBlockDirectionKey(seg, st.id);
         const inDirKey = getBlockDirectionKey(seg, otherId);
@@ -917,12 +913,20 @@ export function renderDynamicSignalingLayer(
         }
       }
 
-      // C. Draw 3-Aspect Signal Heads (`SK` Starter & `SM` Home)
-      const sigUnit = Math.max(0.09, Math.min(0.28, layout.lanePitch * 0.20));
-      const fullThreeLamp = cameraScale >= EMPLASEMEN_FULL_DETAIL_ZOOM;
+      // C. Draw 3-Aspect Signal Heads (`SK` Starter, `SM` Home) & Blue Dwarf Shunt Signal (`SL` on integrated Depo!)
+      const sigUnit = Math.max(0.036, Math.min(0.095, layout.lanePitch * 0.21));
+      const fullThreeLamp = cameraScale >= EMPLASEMEN_FULL_DETAIL_ZOOM * 0.90;
 
       for (const sig of layout.signals) {
         const wp = emplasemenLocalToWorld(layout, sig.local.along, sig.local.across);
+        if (sig.kind === 'shunt') {
+          g.circle(wp.x, wp.y, Math.max(0.032, 1.5 * invScale))
+            .fill({ color: 0x0f172a, alpha: 0.96 })
+            .circle(wp.x, wp.y, Math.max(0.018, 0.85 * invScale))
+            .fill({ color: 0x38bdf8, alpha: 0.98 });
+          continue;
+        }
+
         let aspect: SignalAspect;
         if (sig.kind === 'home') {
           aspect = sig.end === 'left' ? leftHome : rightHome;
@@ -958,7 +962,7 @@ export function renderDynamicSignalingLayer(
           );
         } else {
           const col = getSignalAspectColor(aspect);
-          const dotR = Math.max(0.09, 1.8 * invScale);
+          const dotR = Math.max(0.035, 1.6 * invScale);
           g.circle(wp.x, wp.y, dotR * 1.45)
             .fill({ color: 0x0f172a, alpha: 0.9 })
             .circle(wp.x, wp.y, dotR)
@@ -973,19 +977,17 @@ export function renderDynamicSignalingLayer(
     if (qCount <= 0) continue;
     const layout = getCachedStationEmplasemen(state, stId);
     if (!layout) continue;
-    const r = (6.2 + pulse * 2.4) * invScale;
+    const r = (4.2 + pulse * 1.6) * invScale;
     g.circle(layout.center.x, layout.center.y, r)
-      .stroke({ color: 0xef4444, width: 1.8 * invScale, alpha: 0.65 + pulse * 0.3 });
+      .stroke({ color: 0xef4444, width: 1.4 * invScale, alpha: 0.65 + pulse * 0.3 });
   }
 }
 
 /**
- * Helper used by `tracksLayer` to render crisp Single Track vs Double Track open-line ballast
- * and parallel dual steel rails.
- * - Below max zoom (`cameraScale < EMPLASEMEN_DETAIL_MIN_ZOOM`): fast end-to-end rendering with zero sleeper cost!
- * - At max zoom (`cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM`): trims cleanly at exact station throat connector
- *   boundaries (`trimStart .. totalLen - trimEnd`) so open-line rails hand off seamlessly into each station's
- *   cubic Bezier `throatConnectors` with ZERO lines crossing platforms or colliding sideways at junctions!
+ * Helper used by `tracksLayer` to render crisp Single Track vs Double Track rails.
+ * - Below 85% zoom (Network view): 1/3 thickness with readable screen-pixel minimum floor!
+ * - At 85%+ zoom (`emplasemenOverlayActive === true`): ZERO colored/grey background slabs — pure crisp
+ *   parallel steel rail geometry trimmed cleanly to direct straight station throat boundaries!
  */
 export function drawDetailedSegmentTrack(
   g: Graphics,
@@ -993,20 +995,20 @@ export function drawDetailedSegmentTrack(
   segId: string,
   railWorldScale: number,
   cameraScale: number,
-  isDarkTheme: boolean
+  isDarkTheme: boolean,
+  emplasemenOverlayActive = cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM
 ) {
   const seg = state.segments[segId];
   if (!seg || !seg.unlocked) return;
   const poly = getSegmentPolyline(state, seg);
   if (poly.points.length < 2) return;
 
-  const isEmplasemenDetail = cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM;
+  const invScale = 1 / Math.max(0.35, cameraScale);
   let pts: ReadonlyArray<{ x: number; y: number; nx?: number; ny?: number }> = poly.points;
 
-  if (isEmplasemenDetail) {
+  if (emplasemenOverlayActive) {
     const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
-    if (poly.totalLen - trimStart - trimEnd <= 0.12) {
-      // Ultra-short urban petak is bridged seamlessly end-to-end by both stations' cubic Bezier throatConnectors!
+    if (poly.totalLen - trimStart - trimEnd <= 0.08) {
       return;
     }
     pts = extractPolylineSubRange(
@@ -1015,32 +1017,40 @@ export function drawDetailedSegmentTrack(
       (poly.totalLen - trimEnd) / Math.max(0.001, poly.totalLen),
       false,
       0,
-      0.55
+      0.35
     );
     if (pts.length < 2) return;
   }
 
-  const doubleGaugeW = 4.4 * railWorldScale;
-  const singleGaugeW = 3.0 * railWorldScale;
-  const ballastColor = isDarkTheme ? 0x1e293b : 0x475569;
+  // Network view (< 85%): subtle slim 1/3-scale ballast bed with readable screen-pixel minimum!
+  // Zoomed-in view (>= 85%): ZERO colored/grey ballast background behind tracks — pure steel rail geometry!
+  if (!emplasemenOverlayActive) {
+    const doubleGaugeW = Math.max(2.1 * invScale, Math.max(0.76, 1.48 * railWorldScale));
+    const singleGaugeW = Math.max(1.3 * invScale, Math.max(0.42, 0.96 * railWorldScale));
+    const ballastColor = isDarkTheme ? 0x1e293b : 0x475569;
 
-  // Ballast bed
-  g.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
-  g.stroke({
-    color: ballastColor,
-    width: seg.isDoubleTrack ? Math.max(2.28, doubleGaugeW) : Math.max(1.12, singleGaugeW),
-    cap: 'round',
-    join: 'round',
-  });
+    g.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+    g.stroke({
+      color: ballastColor,
+      width: seg.isDoubleTrack ? doubleGaugeW : singleGaugeW,
+      cap: 'round',
+      join: 'round',
+    });
+  }
 
   if (seg.isDoubleTrack) {
-    // TWO clearly separated parallel steel rails (±DOUBLE_TRACK_LANE_OFFSET, Indonesian Jalur Kanan)
-    const railBedW = Math.max(0.38, 0.92 * railWorldScale);
-    const railSheenW = Math.max(0.18, 0.48 * railWorldScale);
+    // TWO clearly separated parallel steel rails (±DOUBLE_TRACK_LANE_OFFSET = ±0.18)
+    const railBedW = emplasemenOverlayActive
+      ? Math.max(0.085, 1.45 * invScale)
+      : Math.max(0.75 * invScale, Math.max(0.14, 0.34 * railWorldScale));
+    const railSheenW = emplasemenOverlayActive
+      ? Math.max(0.036, 0.68 * invScale)
+      : Math.max(0.35 * invScale, Math.max(0.07, 0.17 * railWorldScale));
+
     for (const sign of [-1, 1] as const) {
       const off = DOUBLE_TRACK_LANE_OFFSET * sign;
-      const offsetX = (i: number): { x: number; y: number } => {
+      const offsetPt = (i: number): { x: number; y: number } => {
         const pt = pts[i];
         if (typeof pt.nx === 'number' && typeof pt.ny === 'number') {
           return { x: pt.x + pt.nx * off, y: pt.y + pt.ny * off };
@@ -1053,38 +1063,43 @@ export function drawDetailedSegmentTrack(
         return { x: pt.x + (-dy / len) * off, y: pt.y + (dx / len) * off };
       };
 
-      const p0 = offsetX(0);
+      const p0 = offsetPt(0);
       g.moveTo(p0.x, p0.y);
       for (let i = 1; i < pts.length; i++) {
-        const pi = offsetX(i);
+        const pi = offsetPt(i);
         g.lineTo(pi.x, pi.y);
       }
-      g.stroke({ color: 0x0f172a, width: railBedW, alpha: 0.88, cap: 'round', join: 'round' });
+      g.stroke({ color: 0x0f172a, width: railBedW, alpha: 0.92, cap: 'butt', join: 'round' });
 
       g.moveTo(p0.x, p0.y);
       for (let i = 1; i < pts.length; i++) {
-        const pi = offsetX(i);
+        const pi = offsetPt(i);
         g.lineTo(pi.x, pi.y);
       }
-      g.stroke({ color: 0xf8fafc, width: railSheenW, alpha: 0.92, cap: 'round', join: 'round' });
+      g.stroke({ color: 0xf8fafc, width: railSheenW, alpha: 0.94, cap: 'butt', join: 'round' });
     }
   } else {
-    // SINGLE TRACK: unmistakable single amber-steel rail line centered on narrow ballast
+    // SINGLE TRACK: crisp single steel/amber rail (dark edge + amber-steel core at 85%+)
+    const singleBedW = emplasemenOverlayActive
+      ? Math.max(0.095, 1.55 * invScale)
+      : Math.max(0.85 * invScale, Math.max(0.18, 0.48 * railWorldScale));
+    if (emplasemenOverlayActive) {
+      g.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+      g.stroke({ color: 0x0f172a, width: singleBedW, alpha: 0.92, cap: 'butt', join: 'round' });
+    }
     g.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
     g.stroke({
-      color: 0xfde68a,
-      width: Math.max(0.36, 1.38 * railWorldScale),
-      alpha: 0.94,
+      color: isDarkTheme ? 0xfbbf24 : 0xd97706,
+      width: emplasemenOverlayActive ? singleBedW * 0.56 : singleBedW,
+      alpha: 0.95,
       cap: 'round',
       join: 'round',
     });
   }
 }
 
-/**
- * Helper to look up whether any block on segment is currently occupied (for tests/inspection).
- */
 export function isSegmentAnyBlockOccupied(
   snapshot: NetworkSignalSnapshot,
   segId: string,
