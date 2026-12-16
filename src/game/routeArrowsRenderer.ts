@@ -11,6 +11,7 @@ import {
 import {
   DOUBLE_TRACK_LANE_OFFSET,
   EMPLASEMEN_DETAIL_MIN_ZOOM,
+  buildAlignedOpenTrackPoints,
   computeStationSegmentTrimDistance,
   emplasemenLocalToWorld,
   findMatchingThroatConnectorRail,
@@ -428,21 +429,46 @@ export function renderAnimatedRouteArrows(
       const endS = Math.min(blockEndS, maxOpenS);
       if (endS - startS < openArrowSize * 1.2) continue;
 
-      const pts = extractPolylineSubRange(
-        poly,
-        startS / Math.max(0.001, poly.totalLen),
-        endS / Math.max(0.001, poly.totalLen),
-        reversed,
-        rightOff,
-        Math.min(0.35, Math.max(0.20, openSpacing * 0.4))
-      );
-      if (pts.length >= 2) {
-        if (!emplasemenOverlayActive) {
+      if (emplasemenOverlayActive) {
+        const aligned = buildAlignedOpenTrackPoints(state, seg, Math.min(0.35, Math.max(0.20, openSpacing * 0.4)));
+        if (aligned.length >= 2) {
+          const ordered = reversed
+            ? [...aligned].reverse().map((p) => ({
+                x: p.x - p.nx * rightOff,
+                y: p.y - p.ny * rightOff,
+                angle: p.angle + Math.PI,
+              }))
+            : aligned.map((p) => ({
+                x: p.x + p.nx * rightOff,
+                y: p.y + p.ny * rightOff,
+                angle: p.angle,
+              }));
+          // Slice aligned points to [startS..endS] relative to [minOpenS..maxOpenS]
+          const spanOpen = Math.max(0.001, maxOpenS - minOpenS);
+          const f0 = Math.max(0, Math.min(1, (startS - minOpenS) / spanOpen));
+          const f1 = Math.max(f0, Math.min(1, (endS - minOpenS) / spanOpen));
+          const i0 = Math.floor(f0 * (ordered.length - 1));
+          const i1 = Math.ceil(f1 * (ordered.length - 1));
+          const sliced = ordered.slice(i0, Math.min(ordered.length, i1 + 1));
+          if (sliced.length >= 2) {
+            drawAnimatedArrowsAlongPoints(g, sliced, openSpacing, phase, openArrowSize, color, alpha, openStrokeW);
+          }
+        }
+      } else {
+        const pts = extractPolylineSubRange(
+          poly,
+          startS / Math.max(0.001, poly.totalLen),
+          endS / Math.max(0.001, poly.totalLen),
+          reversed,
+          rightOff,
+          Math.min(0.35, Math.max(0.20, openSpacing * 0.4))
+        );
+        if (pts.length >= 2) {
           g.moveTo(pts[0].x, pts[0].y);
           for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
           g.stroke({ color, width: openStrokeW * 1.15, alpha: alpha * 0.24, cap: 'round', join: 'round' });
+          drawAnimatedArrowsAlongPoints(g, pts, openSpacing, phase, openArrowSize, color, alpha, openStrokeW);
         }
-        drawAnimatedArrowsAlongPoints(g, pts, openSpacing, phase, openArrowSize, color, alpha, openStrokeW);
       }
     } else if (
       emplasemenOverlayActive &&

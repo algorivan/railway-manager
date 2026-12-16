@@ -35,16 +35,15 @@ import {
   EMPLASEMEN_FULL_DETAIL_ZOOM,
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
+  buildAlignedOpenTrackPoints,
   emplasemenLocalToWorld,
   getCachedStationEmplasemen,
-  getSegmentThroatTrimBounds,
   resolveEmplasemenOverlayActive,
   sampleTrainUnitWithTrackSwitch,
 } from './stationEmplasemen2D';
 import { stationHasIntegratedDepot } from './stationLayoutConfig';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
 import {
-  extractPolylineSubRange,
   getSegmentPolyline,
   isSegmentReversed,
   samplePolylineAtDistance,
@@ -1043,24 +1042,11 @@ export function IsoWorldCanvas() {
               isEmplasemenDetail
             );
 
-            // Crisp electric-cyan LAA 1500V DC overhead contact wire (slim in network view, razor-thin wire at 85%+!)
+            // Crisp electric-cyan LAA 1500V DC overhead contact wire (aligned seamlessly with throat endpoints at 85%+!)
             if (seg.isElectrified) {
-              let laaPts: ReadonlyArray<{ x: number; y: number }> = pts;
-              if (isEmplasemenDetail) {
-                const { trimStart, trimEnd } = getSegmentThroatTrimBounds(curGame, seg);
-                if (poly.totalLen - trimStart - trimEnd > 0.08) {
-                  laaPts = extractPolylineSubRange(
-                    poly,
-                    trimStart / Math.max(0.001, poly.totalLen),
-                    (poly.totalLen - trimEnd) / Math.max(0.001, poly.totalLen),
-                    false,
-                    0,
-                    0.35
-                  );
-                } else {
-                  laaPts = [];
-                }
-              }
+              const laaPts: ReadonlyArray<{ x: number; y: number }> = isEmplasemenDetail
+                ? buildAlignedOpenTrackPoints(curGame, seg, 0.35)
+                : pts;
               if (laaPts.length >= 2) {
                 tracksLayer.moveTo(laaPts[0].x, laaPts[0].y);
                 for (let i = 1; i < laaPts.length; i++) tracksLayer.lineTo(laaPts[i].x, laaPts[i].y);
@@ -1079,29 +1065,21 @@ export function IsoWorldCanvas() {
 
           // Active route indicators:
           // - Below 85%: compact 1/3-width colored corridor tint
-          // - At 85%+ zoom: ZERO colored background slab behind tracks — crisp sleek side indicator line offset neatly beside the rail!
+          // - At 85%+ zoom: ZERO colored background slab behind tracks — crisp sleek side indicator line aligned cleanly beside the rail!
           for (const route of Object.values(curGame.routes)) {
             if (!route.active) continue;
             const col = Number.parseInt(route.color.replace('#', ''), 16) || 0x184a8c;
             for (const segId of route.segmentIds) {
               const seg = curGame.segments[segId];
               if (!seg) continue;
-              const poly = getSegmentPolyline(curGame, seg);
               if (isEmplasemenDetail) {
-                const { trimStart, trimEnd } = getSegmentThroatTrimBounds(curGame, seg);
-                if (poly.totalLen - trimStart - trimEnd <= 0.08) continue;
+                const aligned = buildAlignedOpenTrackPoints(curGame, seg, 0.45);
+                if (aligned.length < 2) continue;
                 const sideOff = (seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + 0.14;
-                const sidePts = extractPolylineSubRange(
-                  poly,
-                  trimStart / Math.max(0.001, poly.totalLen),
-                  (poly.totalLen - trimEnd) / Math.max(0.001, poly.totalLen),
-                  false,
-                  sideOff,
-                  0.45
-                );
-                if (sidePts.length < 2) continue;
-                tracksLayer.moveTo(sidePts[0].x, sidePts[0].y);
-                for (let i = 1; i < sidePts.length; i++) tracksLayer.lineTo(sidePts[i].x, sidePts[i].y);
+                tracksLayer.moveTo(aligned[0].x + aligned[0].nx * sideOff, aligned[0].y + aligned[0].ny * sideOff);
+                for (let i = 1; i < aligned.length; i++) {
+                  tracksLayer.lineTo(aligned[i].x + aligned[i].nx * sideOff, aligned[i].y + aligned[i].ny * sideOff);
+                }
                 tracksLayer.stroke({
                   color: col,
                   width: Math.max(0.032, 1.15 * invScale),
@@ -1110,6 +1088,7 @@ export function IsoWorldCanvas() {
                   join: 'round',
                 });
               } else {
+                const poly = getSegmentPolyline(curGame, seg);
                 const pts = poly.points;
                 if (pts.length < 2) continue;
                 tracksLayer.moveTo(pts[0].x, pts[0].y);

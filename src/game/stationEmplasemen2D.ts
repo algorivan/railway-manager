@@ -16,6 +16,7 @@ import {
   type StationLayoutVariantId,
 } from './stationLayoutConfig';
 import {
+  extractPolylineSubRange,
   getSegmentPolyline,
   isSegmentReversed,
   samplePolylineWithNormal,
@@ -366,24 +367,133 @@ export function resolveVisualTrackCount(
 }
 
 /**
- * Computes the exact deterministic trim distance along an open-line segment polyline from a station center
- * so open-line rails stop right at the station's direct straight throat connector!
- * Tight compact margin (no long decorative curved lead-ins!).
+ * Computes the exact deterministic trim distance along an open-line segment polyline from a station center:
+ * trims right at `outerThroatHalfLen` (ZERO extra connector gap/jog!) so open-line rails connect
+ * directly into the station's straight mainline ends!
  */
 export function computeStationSegmentTrimDistance(
   polyTotalLen: number,
   outerThroatHalfLen: number,
-  angleDiffRad: number
+  _angleDiffRad = 0
 ): number {
-  const isBranch = angleDiffRad > 0.24;
-  const leadExtra = isBranch
-    ? Math.min(0.62, outerThroatHalfLen * 0.30)
-    : Math.min(0.28, outerThroatHalfLen * 0.18);
-  const desired = outerThroatHalfLen + leadExtra;
-  return Math.max(
-    Math.min(outerThroatHalfLen * 0.92, polyTotalLen * 0.38),
-    Math.min(desired, polyTotalLen * 0.38)
+  return Math.min(outerThroatHalfLen, polyTotalLen * 0.44);
+}
+
+/**
+ * Extracts open-line track centerline samples between `fromId` and `toId` trimmed right to each station's
+ * `outerThroatHalfLen` and smoothly anchored directly onto both stations' exact throat endpoints & normals
+ * (eliminating ANY dogleg/kink between open-line mainlines and station emplasemen rails!).
+ */
+export function buildAlignedOpenTrackPoints(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  seg: TrackSegment,
+  stepWorldPx = 0.35
+): Array<{ x: number; y: number; angle: number; nx: number; ny: number }> {
+  const poly = getSegmentPolyline(state, seg);
+  if (poly.points.length < 2 || poly.totalLen <= 0.05) return [];
+
+  const fromLayout = getCachedStationEmplasemen(state, seg.fromId);
+  const toLayout = getCachedStationEmplasemen(state, seg.toId);
+  const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
+  const openLen = poly.totalLen - trimStart - trimEnd;
+  if (openLen <= 0.05) return [];
+
+  const raw = extractPolylineSubRange(
+    poly,
+    trimStart / Math.max(0.001, poly.totalLen),
+    (poly.totalLen - trimEnd) / Math.max(0.001, poly.totalLen),
+    false,
+    0,
+    stepWorldPx
   );
+  if (raw.length < 2) return [];
+
+  // Cumulative arc length along the trimmed open-line span
+  const cum: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < raw.length; i++) {
+    total += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y);
+    cum.push(total);
+  }
+  if (total <= 0.01) return raw;
+
+  // Compute exact station throat anchor point & right-hand travel normal at start (`fromLayout`)
+  let startDx = 0;
+  let startDy = 0;
+  let startNx = raw[0].nx;
+  let startNy = raw[0].ny;
+  if (fromLayout) {
+    const first = raw[0];
+    const fromEndSign: 1 | -1 =
+      (first.x - fromLayout.center.x) * fromLayout.cosA +
+        (first.y - fromLayout.center.y) * fromLayout.sinA >=
+      0
+        ? 1
+        : -1;
+    const qStart = emplasemenLocalToWorld(fromLayout, fromEndSign * fromLayout.outerThroatHalfLen, 0);
+    startDx = qStart.x - first.x;
+    startDy = qStart.y - first.y;
+    startNx = -fromLayout.sinA * fromEndSign;
+    startNy = fromLayout.cosA * fromEndSign;
+  }
+
+  // Compute exact station throat anchor point & right-hand travel normal at end (`toLayout`)
+  const lastIdx = raw.length - 1;
+  let endDx = 0;
+  let endDy = 0;
+  let endNx = raw[lastIdx].nx;
+  let endNy = raw[lastIdx].ny;
+  if (toLayout) {
+    const last = raw[lastIdx];
+    const toEndSign: 1 | -1 =
+      (last.x - toLayout.center.x) * toLayout.cosA +
+        (last.y - toLayout.center.y) * toLayout.sinA >=
+      0
+        ? 1
+        : -1;
+    const qEnd = emplasemenLocalToWorld(toLayout, toEndSign * toLayout.outerThroatHalfLen, 0);
+    endDx = qEnd.x - last.x;
+    endDy = qEnd.y - last.y;
+    // Travelling INTO `toEndSign` means moving along `-toEndSign * axis`, so right-hand normal is `+toEndSign * (sinA, -cosA)`
+    endNx = toLayout.sinA * toEndSign;
+    endNy = -toLayout.cosA * toEndSign;
+  }
+
+  const blendSpan = Math.min(total * 0.48, 3.2);
+  const out: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
+
+  for (let i = 0; i < raw.length; i++) {
+    const p = raw[i];
+    const dStart = cum[i];
+    const dEnd = total - dStart;
+    const wStart = dStart < blendSpan ? Math.pow(1 - dStart / Math.max(0.01, blendSpan), 2) : 0;
+    const wEnd = dEnd < blendSpan ? Math.pow(1 - dEnd / Math.max(0.01, blendSpan), 2) : 0;
+
+    const x = p.x + startDx * wStart + endDx * wEnd;
+    const y = p.y + startDy * wStart + endDy * wEnd;
+
+    let nx = p.nx * (1 - wStart - wEnd) + startNx * wStart + endNx * wEnd;
+    let ny = p.ny * (1 - wStart - wEnd) + startNy * wStart + endNy * wEnd;
+    const nLen = Math.hypot(nx, ny);
+    if (nLen > 1e-5) {
+      nx /= nLen;
+      ny /= nLen;
+    } else {
+      nx = p.nx;
+      ny = p.ny;
+    }
+    out.push({ x, y, angle: p.angle, nx, ny });
+  }
+
+  // Recompute crisp tangent angles along the aligned points
+  for (let i = 0; i < out.length; i++) {
+    const a = out[Math.max(0, i - 1)];
+    const b = out[Math.min(out.length - 1, i + 1)];
+    if (Math.hypot(b.x - a.x, b.y - a.y) > 1e-5) {
+      out[i].angle = Math.atan2(b.y - a.y, b.x - a.x);
+    }
+  }
+  return out;
 }
 
 /**
@@ -641,11 +751,13 @@ export function buildStationEmplasemenLayout(
     );
     const centerLine: StraightLine2D = {
       p0: throatCenterPt,
-      p1: { x: sTrim.x, y: sTrim.y },
+      p1: throatCenterPt,
     };
 
     const rails: StraightLine2D[] = [];
     if (seg.isDoubleTrack && doubleTrack) {
+      // Open-line double-track rails already terminate directly on `qPlus` & `qMinus` via `buildAlignedOpenTrackPoints`
+      // (ZERO bent/dogleg connector jog!)
       const qPlus = emplasemenLocalToWorld(
         localFrame,
         throatAlong,
@@ -656,24 +768,17 @@ export function buildStationEmplasemenLayout(
         throatAlong,
         endSign === 1 ? topMain.across : botMain.across
       );
-      const pPlus = {
-        x: sTrim.x + sTrim.nx * DOUBLE_TRACK_LANE_OFFSET,
-        y: sTrim.y + sTrim.ny * DOUBLE_TRACK_LANE_OFFSET,
-      };
-      const pMinus = {
-        x: sTrim.x - sTrim.nx * DOUBLE_TRACK_LANE_OFFSET,
-        y: sTrim.y - sTrim.ny * DOUBLE_TRACK_LANE_OFFSET,
-      };
-      rails.push({ p0: qPlus, p1: pPlus }, { p0: qMinus, p1: pMinus });
+      rails.push({ p0: qPlus, p1: qPlus }, { p0: qMinus, p1: qMinus });
     } else if (!seg.isDoubleTrack && doubleTrack && topMain !== botMain) {
-      // Single-track branch meeting double-track station: clean straight Y-turnout into BOTH mainlines!
+      // Single-track branch meeting double-track station: clean straight Y-fork from throat center to BOTH mainlines!
       const qTop = emplasemenLocalToWorld(localFrame, throatAlong, topMain.across);
       const qBot = emplasemenLocalToWorld(localFrame, throatAlong, botMain.across);
-      const pMid = { x: sTrim.x, y: sTrim.y };
-      rails.push({ p0: qTop, p1: pMid }, { p0: qBot, p1: pMid });
+      const pFork = emplasemenLocalToWorld(localFrame, throatAlong + endSign * Math.min(0.32, outerThroatHalfLen * 0.24), 0);
+      rails.push({ p0: qTop, p1: pFork }, { p0: qBot, p1: pFork });
+      centerLine.p1 = pFork;
     } else {
       const qMain = emplasemenLocalToWorld(localFrame, throatAlong, topMain.across);
-      rails.push({ p0: qMain, p1: { x: sTrim.x, y: sTrim.y } });
+      rails.push({ p0: qMain, p1: qMain });
     }
 
     throatConnectors.push({

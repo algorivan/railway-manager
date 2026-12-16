@@ -12,6 +12,7 @@ import {
   EMPLASEMEN_DETAIL_MIN_ZOOM,
   EMPLASEMEN_FULL_DETAIL_ZOOM,
   EMPLASEMEN_SWITCH_BOX_ZOOM,
+  buildAlignedOpenTrackPoints,
   emplasemenLocalToWorld,
   getCachedDepoYardLayout,
   getCachedStationEmplasemen,
@@ -297,16 +298,8 @@ export function renderVisibleEmplasemens(
       ) {
         continue;
       }
-      const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
-      if (poly.totalLen - trimStart - trimEnd <= 0.15) continue;
-      const openPts = extractPolylineSubRange(
-        poly,
-        trimStart / poly.totalLen,
-        (poly.totalLen - trimEnd) / poly.totalLen,
-        false,
-        0,
-        0.35
-      );
+      const openPts = buildAlignedOpenTrackPoints(state, seg, 0.35);
+      if (openPts.length < 2) continue;
       const tieHalfLen = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET + 0.10 : 0.12;
       drawSleepersAlongPoints(g, openPts, tieSpacing, tieHalfLen, tieW, sleeperCol, 0.52);
     }
@@ -330,9 +323,13 @@ export function renderVisibleEmplasemens(
     const tieSpace = Math.max(0.09, railOuterW * 1.15);
     const tieW = Math.max(0.015, railOuterW * 0.22);
 
-    // A. Direct Straight Throat Connectors (NO ballast blob, NO decorative curly curves!)
+    // A. Throat Y-Forks ONLY where needed (e.g. single-track meeting double-track; direct rails already fuse seamlessly!)
     for (const conn of layout.throatConnectors) {
-      if (showSleepers) {
+      const centerLen = Math.hypot(
+        conn.centerLine.p1.x - conn.centerLine.p0.x,
+        conn.centerLine.p1.y - conn.centerLine.p0.y
+      );
+      if (showSleepers && centerLen > 0.02) {
         drawSleepersBetween(
           g,
           conn.centerLine.p0.x,
@@ -348,6 +345,7 @@ export function renderVisibleEmplasemens(
       }
 
       for (const railSeg of conn.rails) {
+        if (Math.hypot(railSeg.p1.x - railSeg.p0.x, railSeg.p1.y - railSeg.p0.y) < 0.01) continue;
         if (conn.isDoubleTrack || layout.isDoubleTrack) {
           drawSteelRailSegment(
             g,
@@ -377,7 +375,7 @@ export function renderVisibleEmplasemens(
         }
       }
 
-      if (conn.isElectrified) {
+      if (conn.isElectrified && centerLen > 0.02) {
         g.moveTo(conn.centerLine.p0.x, conn.centerLine.p0.y)
           .lineTo(conn.centerLine.p1.x, conn.centerLine.p1.y)
           .stroke({ color: catenaryCol, width: Math.max(0.02, railOuterW * 0.28), alpha: 0.65 });
@@ -1007,18 +1005,7 @@ export function drawDetailedSegmentTrack(
   let pts: ReadonlyArray<{ x: number; y: number; nx?: number; ny?: number }> = poly.points;
 
   if (emplasemenOverlayActive) {
-    const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
-    if (poly.totalLen - trimStart - trimEnd <= 0.08) {
-      return;
-    }
-    pts = extractPolylineSubRange(
-      poly,
-      trimStart / Math.max(0.001, poly.totalLen),
-      (poly.totalLen - trimEnd) / Math.max(0.001, poly.totalLen),
-      false,
-      0,
-      0.35
-    );
+    pts = buildAlignedOpenTrackPoints(state, seg, 0.35);
     if (pts.length < 2) return;
   }
 

@@ -16,8 +16,10 @@ import {
   EMPLASEMEN_ENTER_ZOOM_PCT,
   EMPLASEMEN_EXIT_ZOOM_PCT,
   MAP_MAX_ZOOM,
+  buildAlignedOpenTrackPoints,
   buildDepoYardLayout,
   buildStationEmplasemenLayout,
+  emplasemenLocalToWorld,
   getCachedStationEmplasemen,
   getScaleForZoomPercent,
   getZoomPercent,
@@ -241,6 +243,52 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       for (const conn of layout.throatConnectors) {
         expect(conn.rails.length).toBeGreaterThanOrEqual(1);
       }
+    }
+
+    // Direct mainline-to-emplasemen connection: buildAlignedOpenTrackPoints MUST terminate directly on
+    // the station's exact throat mainline rail endpoints (±0.18) with ZERO bent connector jog!
+    const bksSeg = Object.values(g.segments).find(
+      (s) => s.unlocked && s.isDoubleTrack && (s.fromId === 'BKS' || s.toId === 'BKS')
+    );
+    if (bksSeg) {
+      const aligned = buildAlignedOpenTrackPoints(g, bksSeg, 0.35);
+      expect(aligned.length).toBeGreaterThanOrEqual(2);
+      const bksLayout = getCachedStationEmplasemen(g, 'BKS')!;
+      const atBks = bksSeg.fromId === 'BKS' ? aligned[0] : aligned[aligned.length - 1];
+      const railA = {
+        x: atBks.x + atBks.nx * DOUBLE_TRACK_LANE_OFFSET,
+        y: atBks.y + atBks.ny * DOUBLE_TRACK_LANE_OFFSET,
+      };
+      const railB = {
+        x: atBks.x - atBks.nx * DOUBLE_TRACK_LANE_OFFSET,
+        y: atBks.y - atBks.ny * DOUBLE_TRACK_LANE_OFFSET,
+      };
+      const endSign =
+        (atBks.x - bksLayout.center.x) * bksLayout.cosA +
+          (atBks.y - bksLayout.center.y) * bksLayout.sinA >=
+        0
+          ? 1
+          : -1;
+      const mainTop = emplasemenLocalToWorld(
+        bksLayout,
+        endSign * bksLayout.outerThroatHalfLen,
+        -DOUBLE_TRACK_LANE_OFFSET
+      );
+      const mainBot = emplasemenLocalToWorld(
+        bksLayout,
+        endSign * bksLayout.outerThroatHalfLen,
+        DOUBLE_TRACK_LANE_OFFSET
+      );
+      const dTop = Math.min(
+        Math.hypot(railA.x - mainTop.x, railA.y - mainTop.y),
+        Math.hypot(railB.x - mainTop.x, railB.y - mainTop.y)
+      );
+      const dBot = Math.min(
+        Math.hypot(railA.x - mainBot.x, railA.y - mainBot.y),
+        Math.hypot(railB.x - mainBot.x, railB.y - mainBot.y)
+      );
+      expect(dTop).toBeLessThan(0.001);
+      expect(dBot).toBeLessThan(0.001);
     }
 
     // Depo yard layout connects cleanly from the host station throat via crisp straight-segmented leadPoints
