@@ -140,6 +140,8 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
     expect(html).toContain('fleet-toolbar-search');
     expect(html).toContain('fleet-rakit-btn');
     expect(html).toContain('Cari armada...');
+    // Standalone KRL page tab button is removed from Armada's panel-tabs
+    expect(html).not.toContain('class="tab-btn">KRL</button>');
     // Collapsed trainset bar is a strict single-line bar hiding Tugaskan Relasi & Detail until expanded
     expect(html).toContain('fleet-card-head fleet-card-bar');
     expect(html).toContain('KA Uji');

@@ -379,10 +379,132 @@ export function computeStationSegmentTrimDistance(
   return Math.min(outerThroatHalfLen, polyTotalLen * 0.44);
 }
 
+function sampleRawAtArc(
+  raw: ReadonlyArray<{ x: number; y: number; angle: number; nx: number; ny: number }>,
+  cum: ReadonlyArray<number>,
+  dist: number
+): { x: number; y: number; tx: number; ty: number } {
+  const last = raw.length - 1;
+  const total = cum[last] ?? 0;
+  const d = Math.max(0, Math.min(total, dist));
+  let idx = 0;
+  while (idx < last - 1 && cum[idx + 1] < d) idx++;
+  const a = raw[idx];
+  const b = raw[Math.min(last, idx + 1)];
+  const span = Math.max(1e-5, (cum[idx + 1] ?? total) - (cum[idx] ?? 0));
+  const t = Math.max(0, Math.min(1, (d - (cum[idx] ?? 0)) / span));
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  const tx = len > 1e-5 ? dx / len : Math.cos(a.angle);
+  const ty = len > 1e-5 ? dy / len : Math.sin(a.angle);
+  return {
+    x: a.x + dx * t,
+    y: a.y + dy * t,
+    tx,
+    ty,
+  };
+}
+
+function appendAlignedPoint(
+  out: Array<{ x: number; y: number; angle: number; nx: number; ny: number }>,
+  x: number,
+  y: number,
+  tx: number,
+  ty: number,
+  force = false
+) {
+  const prev = out[out.length - 1];
+  if (!force && prev && Math.hypot(x - prev.x, y - prev.y) < 1e-4) return;
+  const len = Math.hypot(tx, ty);
+  const ux = len > 1e-5 ? tx / len : 1;
+  const uy = len > 1e-5 ? ty / len : 0;
+  out.push({
+    x,
+    y,
+    angle: Math.atan2(uy, ux),
+    nx: -uy,
+    ny: ux,
+  });
+}
+
+function appendStraightTail(
+  out: Array<{ x: number; y: number; angle: number; nx: number; ny: number }>,
+  p0: { x: number; y: number },
+  p1: { x: number; y: number },
+  tx: number,
+  ty: number,
+  stepWorldPx: number,
+  forceStart = false,
+  forceEnd = false
+) {
+  const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+  const steps = Math.max(1, Math.min(24, Math.ceil(dist / Math.max(0.18, stepWorldPx))));
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    appendAlignedPoint(
+      out,
+      p0.x + (p1.x - p0.x) * u,
+      p0.y + (p1.y - p0.y) * u,
+      tx,
+      ty,
+      (forceStart && i === 0) || (forceEnd && i === steps)
+    );
+  }
+}
+
+function appendCubicC1Curve(
+  out: Array<{ x: number; y: number; angle: number; nx: number; ny: number }>,
+  p0: { x: number; y: number },
+  t0: { x: number; y: number },
+  p1: { x: number; y: number },
+  t1: { x: number; y: number },
+  stepWorldPx: number
+) {
+  const chord = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+  if (chord < 1e-4) {
+    appendAlignedPoint(out, p1.x, p1.y, t1.x, t1.y);
+    return;
+  }
+  const h = chord * 0.36;
+  const c1x = p0.x + t0.x * h;
+  const c1y = p0.y + t0.y * h;
+  const c2x = p1.x - t1.x * h;
+  const c2y = p1.y - t1.y * h;
+  const steps = Math.max(4, Math.min(40, Math.ceil((chord * 1.15) / Math.max(0.16, stepWorldPx))));
+
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const om = 1 - u;
+    const om2 = om * om;
+    const u2 = u * u;
+    const x = om2 * om * p0.x + 3 * om2 * u * c1x + 3 * om * u2 * c2x + u2 * u * p1.x;
+    const y = om2 * om * p0.y + 3 * om2 * u * c1y + 3 * om * u2 * c2y + u2 * u * p1.y;
+
+    let dx: number;
+    let dy: number;
+    if (i === 0) {
+      dx = t0.x;
+      dy = t0.y;
+    } else if (i === steps) {
+      dx = t1.x;
+      dy = t1.y;
+    } else {
+      dx = 3 * om2 * (c1x - p0.x) + 6 * om * u * (c2x - c1x) + 3 * u2 * (p1.x - c2x);
+      dy = 3 * om2 * (c1y - p0.y) + 6 * om * u * (c2y - c1y) + 3 * u2 * (p1.y - c2y);
+      if (Math.hypot(dx, dy) < 1e-5) {
+        dx = p1.x - p0.x;
+        dy = p1.y - p0.y;
+      }
+    }
+    appendAlignedPoint(out, x, y, dx, dy);
+  }
+}
+
 /**
  * Extracts open-line track centerline samples between `fromId` and `toId` trimmed right to each station's
- * `outerThroatHalfLen` and smoothly anchored directly onto both stations' exact throat endpoints & normals
- * (eliminating ANY dogleg/kink between open-line mainlines and station emplasemen rails!).
+ * `outerThroatHalfLen`, extending a crisp STRAIGHT tangent tail collinear with each station's main axis
+ * as a connector before curving smoothly (C1 cubic Hermite) into the open-line corridor!
  */
 export function buildAlignedOpenTrackPoints(
   state: Pick<GameState, 'stations' | 'segments'>,
@@ -417,81 +539,171 @@ export function buildAlignedOpenTrackPoints(
   }
   if (total <= 0.01) return raw;
 
-  // Compute exact station throat anchor point & right-hand travel normal at start (`fromLayout`)
-  let startDx = 0;
-  let startDy = 0;
-  let startNx = raw[0].nx;
-  let startNy = raw[0].ny;
+  const first = raw[0];
+  const last = raw[raw.length - 1];
+
+  // Exact station throat anchor point & outward straight axis tangent at start (`fromLayout`)
+  let qStart = { x: first.x, y: first.y };
+  let tStart = { x: Math.cos(first.angle), y: Math.sin(first.angle) };
   if (fromLayout) {
-    const first = raw[0];
     const fromEndSign: 1 | -1 =
       (first.x - fromLayout.center.x) * fromLayout.cosA +
         (first.y - fromLayout.center.y) * fromLayout.sinA >=
       0
         ? 1
         : -1;
-    const qStart = emplasemenLocalToWorld(fromLayout, fromEndSign * fromLayout.outerThroatHalfLen, 0);
-    startDx = qStart.x - first.x;
-    startDy = qStart.y - first.y;
-    startNx = -fromLayout.sinA * fromEndSign;
-    startNy = fromLayout.cosA * fromEndSign;
+    const fromFork =
+      !seg.isDoubleTrack && fromLayout.isDoubleTrack
+        ? Math.min(0.32, fromLayout.outerThroatHalfLen * 0.24)
+        : 0;
+    qStart = emplasemenLocalToWorld(
+      fromLayout,
+      fromEndSign * (fromLayout.outerThroatHalfLen + fromFork),
+      0
+    );
+    tStart = { x: fromEndSign * fromLayout.cosA, y: fromEndSign * fromLayout.sinA };
   }
 
-  // Compute exact station throat anchor point & right-hand travel normal at end (`toLayout`)
-  const lastIdx = raw.length - 1;
-  let endDx = 0;
-  let endDy = 0;
-  let endNx = raw[lastIdx].nx;
-  let endNy = raw[lastIdx].ny;
+  // Exact station throat anchor point & inward straight axis tangent at end (`toLayout`)
+  let qEnd = { x: last.x, y: last.y };
+  let tEnd = { x: Math.cos(last.angle), y: Math.sin(last.angle) };
   if (toLayout) {
-    const last = raw[lastIdx];
     const toEndSign: 1 | -1 =
       (last.x - toLayout.center.x) * toLayout.cosA +
         (last.y - toLayout.center.y) * toLayout.sinA >=
       0
         ? 1
         : -1;
-    const qEnd = emplasemenLocalToWorld(toLayout, toEndSign * toLayout.outerThroatHalfLen, 0);
-    endDx = qEnd.x - last.x;
-    endDy = qEnd.y - last.y;
-    // Travelling INTO `toEndSign` means moving along `-toEndSign * axis`, so right-hand normal is `+toEndSign * (sinA, -cosA)`
-    endNx = toLayout.sinA * toEndSign;
-    endNy = -toLayout.cosA * toEndSign;
+    const toFork =
+      !seg.isDoubleTrack && toLayout.isDoubleTrack
+        ? Math.min(0.32, toLayout.outerThroatHalfLen * 0.24)
+        : 0;
+    qEnd = emplasemenLocalToWorld(
+      toLayout,
+      toEndSign * (toLayout.outerThroatHalfLen + toFork),
+      0
+    );
+    // Travelling INTO `toEndSign` means moving along `-toEndSign * axis`
+    tEnd = { x: -toEndSign * toLayout.cosA, y: -toEndSign * toLayout.sinA };
   }
 
-  const blendSpan = Math.min(total * 0.48, 3.2);
+  const desiredStartTail = fromLayout ? Math.max(0.42, fromLayout.outerThroatHalfLen * 0.65) : 0;
+  const desiredEndTail = toLayout ? Math.max(0.42, toLayout.outerThroatHalfLen * 0.65) : 0;
+  const startBlend = fromLayout
+    ? Math.min(total * 0.46, Math.max(desiredStartTail + 1.6, fromLayout.outerThroatHalfLen * 2.5))
+    : 0;
+  const endBlend = toLayout
+    ? Math.min(total * 0.46, Math.max(desiredEndTail + 1.6, toLayout.outerThroatHalfLen * 2.5))
+    : 0;
+
   const out: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
 
-  for (let i = 0; i < raw.length; i++) {
-    const p = raw[i];
-    const dStart = cum[i];
-    const dEnd = total - dStart;
-    const wStart = dStart < blendSpan ? Math.pow(1 - dStart / Math.max(0.01, blendSpan), 2) : 0;
-    const wEnd = dEnd < blendSpan ? Math.pow(1 - dEnd / Math.max(0.01, blendSpan), 2) : 0;
+  if (startBlend + endBlend < total - 0.15) {
+    // Long inter-station segment: straight start tail -> C1 curve -> middle spline -> C1 curve -> straight end tail
+    const joinStart = sampleRawAtArc(raw, cum, startBlend);
+    const joinEnd = sampleRawAtArc(raw, cum, total - endBlend);
 
-    const x = p.x + startDx * wStart + endDx * wEnd;
-    const y = p.y + startDy * wStart + endDy * wEnd;
+    const projStart = (joinStart.x - qStart.x) * tStart.x + (joinStart.y - qStart.y) * tStart.y;
+    const startTail = fromLayout
+      ? Math.max(0.06, Math.min(desiredStartTail, total * 0.22, Math.max(0.06, projStart * 0.45)))
+      : 0;
+    const pStartTail = {
+      x: qStart.x + tStart.x * startTail,
+      y: qStart.y + tStart.y * startTail,
+    };
 
-    let nx = p.nx * (1 - wStart - wEnd) + startNx * wStart + endNx * wEnd;
-    let ny = p.ny * (1 - wStart - wEnd) + startNy * wStart + endNy * wEnd;
-    const nLen = Math.hypot(nx, ny);
-    if (nLen > 1e-5) {
-      nx /= nLen;
-      ny /= nLen;
+    const projEnd = (qEnd.x - joinEnd.x) * tEnd.x + (qEnd.y - joinEnd.y) * tEnd.y;
+    const endTail = toLayout
+      ? Math.max(0.06, Math.min(desiredEndTail, total * 0.22, Math.max(0.06, projEnd * 0.45)))
+      : 0;
+    const pEndTail = {
+      x: qEnd.x - tEnd.x * endTail,
+      y: qEnd.y - tEnd.y * endTail,
+    };
+
+    if (fromLayout) {
+      appendStraightTail(out, qStart, pStartTail, tStart.x, tStart.y, stepWorldPx, true, false);
+      appendCubicC1Curve(
+        out,
+        pStartTail,
+        tStart,
+        { x: joinStart.x, y: joinStart.y },
+        { x: joinStart.tx, y: joinStart.ty },
+        stepWorldPx
+      );
     } else {
-      nx = p.nx;
-      ny = p.ny;
+      appendAlignedPoint(out, qStart.x, qStart.y, tStart.x, tStart.y, true);
     }
-    out.push({ x, y, angle: p.angle, nx, ny });
+
+    for (let i = 1; i < raw.length - 1; i++) {
+      if (cum[i] > startBlend + 0.01 && cum[i] < total - endBlend - 0.01) {
+        const p = raw[i];
+        appendAlignedPoint(out, p.x, p.y, Math.cos(p.angle), Math.sin(p.angle));
+      }
+    }
+
+    if (toLayout) {
+      appendCubicC1Curve(
+        out,
+        { x: joinEnd.x, y: joinEnd.y },
+        { x: joinEnd.tx, y: joinEnd.ty },
+        pEndTail,
+        tEnd,
+        stepWorldPx
+      );
+      appendStraightTail(out, pEndTail, qEnd, tEnd.x, tEnd.y, stepWorldPx, false, true);
+    } else {
+      appendAlignedPoint(out, qEnd.x, qEnd.y, tEnd.x, tEnd.y, true);
+    }
+  } else {
+    // Compact inter-station segment: straight start tail -> single C1 curve -> straight end tail
+    const directDist = Math.hypot(qEnd.x - qStart.x, qEnd.y - qStart.y);
+    const projStart = (qEnd.x - qStart.x) * tStart.x + (qEnd.y - qStart.y) * tStart.y;
+    const projEnd = (qEnd.x - qStart.x) * tEnd.x + (qEnd.y - qStart.y) * tEnd.y;
+    const startTail = fromLayout
+      ? Math.max(0.04, Math.min(desiredStartTail, directDist * 0.24, Math.max(0.04, projStart * 0.32)))
+      : 0;
+    const endTail = toLayout
+      ? Math.max(0.04, Math.min(desiredEndTail, directDist * 0.24, Math.max(0.04, projEnd * 0.32)))
+      : 0;
+    const pStartTail = {
+      x: qStart.x + tStart.x * startTail,
+      y: qStart.y + tStart.y * startTail,
+    };
+    const pEndTail = {
+      x: qEnd.x - tEnd.x * endTail,
+      y: qEnd.y - tEnd.y * endTail,
+    };
+
+    if (fromLayout) {
+      appendStraightTail(out, qStart, pStartTail, tStart.x, tStart.y, stepWorldPx, true, false);
+    } else {
+      appendAlignedPoint(out, qStart.x, qStart.y, tStart.x, tStart.y, true);
+    }
+    appendCubicC1Curve(out, pStartTail, tStart, pEndTail, tEnd, stepWorldPx);
+    if (toLayout) {
+      appendStraightTail(out, pEndTail, qEnd, tEnd.x, tEnd.y, stepWorldPx, false, true);
+    } else {
+      appendAlignedPoint(out, qEnd.x, qEnd.y, tEnd.x, tEnd.y, true);
+    }
   }
 
-  // Recompute crisp tangent angles along the aligned points
-  for (let i = 0; i < out.length; i++) {
-    const a = out[Math.max(0, i - 1)];
-    const b = out[Math.min(out.length - 1, i + 1)];
-    if (Math.hypot(b.x - a.x, b.y - a.y) > 1e-5) {
-      out[i].angle = Math.atan2(b.y - a.y, b.x - a.x);
-    }
+  // Guarantee exact start & end anchor positions & normals
+  if (out.length >= 2) {
+    out[0] = {
+      x: qStart.x,
+      y: qStart.y,
+      angle: Math.atan2(tStart.y, tStart.x),
+      nx: -tStart.y,
+      ny: tStart.x,
+    };
+    out[out.length - 1] = {
+      x: qEnd.x,
+      y: qEnd.y,
+      angle: Math.atan2(tEnd.y, tEnd.x),
+      nx: -tEnd.y,
+      ny: tEnd.x,
+    };
   }
   return out;
 }
@@ -544,21 +756,72 @@ export function buildStationEmplasemenLayout(
   // 1/3 compact emplasemen footprint leaving wide clear open rail between adjacent urban stations!
   const desiredOuterHalfLen =
     station.stationClass === 'besar'
-      ? 2.15
+      ? 2.35
       : station.stationClass === 'menengah'
-        ? 1.55
-        : 1.05;
+        ? 1.65
+        : 1.20;
   const maxSafeHalfLen = Math.min(nearestDist * 0.34, minSegLen * 0.36);
   const outerThroatHalfLen = Math.max(0.42, Math.min(desiredOuterHalfLen, maxSafeHalfLen));
 
-  const platformHalfLen = outerThroatHalfLen * (doubleTrack ? 0.62 : 0.66);
-  const innerThroatHalfLen = outerThroatHalfLen * (doubleTrack ? 0.84 : 0.92);
+  // Compute exact branch depth for every track along its `parentSlotIndex` ladder chain
+  const specBySlot = (slot: number) =>
+    cfg.tracks.find((s) => Math.abs(s.slotIndex - slot) < 0.001);
+  const mainSpecs = cfg.tracks.filter((s) => s.role === 'mainline');
+  const topMainSpec = mainSpecs[0] ?? cfg.tracks[0];
+  const botMainSpec = mainSpecs[mainSpecs.length - 1] ?? cfg.tracks[cfg.tracks.length - 1];
+
+  const depthByIdx = new Map<number, number>();
+  const getParentSpecIndex = (idx: number): number => {
+    const spec = cfg.tracks[idx];
+    if (spec.role === 'mainline') return -1;
+    const targetSlot =
+      spec.parentSlotIndex !== undefined
+        ? spec.parentSlotIndex
+        : spec.slotIndex < 0
+          ? topMainSpec.slotIndex
+          : botMainSpec.slotIndex;
+    const pIdx = cfg.tracks.findIndex((s) => Math.abs(s.slotIndex - targetSlot) < 0.001);
+    return pIdx >= 0 && pIdx !== idx ? pIdx : -1;
+  };
+  const computeDepth = (idx: number, visited = new Set<number>()): number => {
+    const cached = depthByIdx.get(idx);
+    if (cached !== undefined) return cached;
+    const spec = cfg.tracks[idx];
+    if (spec.role === 'mainline') {
+      depthByIdx.set(idx, 0);
+      return 0;
+    }
+    if (visited.has(idx)) {
+      depthByIdx.set(idx, 1);
+      return 1;
+    }
+    visited.add(idx);
+    const pIdx = getParentSpecIndex(idx);
+    const d = pIdx >= 0 ? computeDepth(pIdx, visited) + 1 : 1;
+    depthByIdx.set(idx, d);
+    return d;
+  };
+
+  let maxLoopDepth = 1;
+  for (let i = 0; i < cfg.tracks.length; i++) {
+    const d = computeDepth(i);
+    if (cfg.tracks[i].role === 'passing_loop' && d > maxLoopDepth) {
+      maxLoopDepth = d;
+    }
+  }
+
+  const innerThroatHalfLen = outerThroatHalfLen * (doubleTrack ? 0.88 : 0.94);
+  const minLoopHalfLen =
+    outerThroatHalfLen *
+    (maxLoopDepth >= 4 ? 0.44 : maxLoopDepth === 3 ? 0.48 : maxLoopDepth === 2 ? 0.54 : 0.62);
+  const loopStepAlong = (innerThroatHalfLen - minLoopHalfLen) / Math.max(1, maxLoopDepth);
+  const platformHalfLen = minLoopHalfLen;
 
   // Compact 1/3 lateral gauge: mainlines strictly ±0.18 (double-track) or 0.0 (single-track)!
   const mainOff = DOUBLE_TRACK_LANE_OFFSET;
   const basePitch = mainOff * 2; // 0.36 world px
   const densityTighten = nearestDist < 2.2 ? Math.max(0.78, nearestDist / 2.2) : 1.0;
-  const outerStep = Math.max(0.26, basePitch * densityTighten);
+  const outerStep = Math.max(0.24, basePitch * densityTighten);
   const lanePitch = doubleTrack ? basePitch : outerStep;
 
   // Deterministic slotIndex -> local across coordinate mapping:
@@ -570,35 +833,76 @@ export function buildStationEmplasemenLayout(
     return sgn * (mainOff + (Math.abs(slot) - 0.5) * outerStep);
   };
 
+  // Compute exact straight half-length for every track in increasing depth order
+  // so EVERY branching wesel connects vertex-to-vertex from parent end to child end!
+  const halfLenByIdx = new Array<number>(cfg.tracks.length).fill(platformHalfLen);
+  const sortedIndices = cfg.tracks.map((_, i) => i).sort((a, b) => (depthByIdx.get(a) ?? 0) - (depthByIdx.get(b) ?? 0));
+  for (const idx of sortedIndices) {
+    const spec = cfg.tracks[idx];
+    const d = depthByIdx.get(idx) ?? 0;
+    if (spec.role === 'mainline') {
+      halfLenByIdx[idx] = platformHalfLen;
+    } else if (spec.role === 'passing_loop') {
+      halfLenByIdx[idx] = Math.max(minLoopHalfLen * 0.85, innerThroatHalfLen - d * loopStepAlong);
+    } else {
+      const pIdx = getParentSpecIndex(idx);
+      const pSpec = pIdx >= 0 ? cfg.tracks[pIdx] : undefined;
+      const parentAnchorAlong =
+        !pSpec || pSpec.role === 'mainline' ? innerThroatHalfLen : halfLenByIdx[pIdx];
+      const stubStep = Math.max(0.035, Math.min(loopStepAlong * 0.68, parentAnchorAlong * 0.22));
+      const maxDesired = platformHalfLen * (spec.lengthFactor ?? 0.90);
+      halfLenByIdx[idx] = Math.max(0.08, Math.min(parentAnchorAlong - stubStep, maxDesired));
+    }
+  }
+
   // Build track lanes directly from reusable `StationLayoutConfig`
-  const lanes: EmplasemenTrackLane[] = cfg.tracks.map((spec) => ({
+  const lanes: EmplasemenTrackLane[] = cfg.tracks.map((spec, idx) => ({
     trackNo: spec.trackNo,
     roman: spec.label,
     role: spec.role,
     across: slotToAcross(spec.slotIndex),
     isMainline: spec.role === 'mainline',
     connectsAt: spec.connectsAt,
-    platformHalfLen: platformHalfLen * (spec.lengthFactor ?? 1.0),
+    platformHalfLen: halfLenByIdx[idx],
   }));
 
   const passengerLanes = lanes.filter((l) => l.role === 'mainline' || l.role === 'passing_loop');
   const visualTrackCount = passengerLanes.length;
 
   // Build passenger PERON slabs (ONLY for passenger tracks — NEVER for depot_siding!)
-  const platforms: EmplasemenPlatformSlab[] = cfg.platforms.map((p) => ({
-    id: p.id,
-    kind: p.kind,
-    acrossCenter: slotToAcross(p.slotCenter),
-    width: Math.min(lanePitch, outerStep) * p.widthFactor,
-    halfLen: platformHalfLen * 0.92,
-    tracks: [...p.servesTracks],
-  }));
+  // Clamp each PERON's halfLen strictly inside its adjacent tracks' straight zone (zero wesel clipping!)
+  const platforms: EmplasemenPlatformSlab[] = cfg.platforms.map((p) => {
+    const servedHalfLens = p.servesTracks
+      .map((tn) => lanes.find((l) => l.trackNo === tn))
+      .filter((l): l is EmplasemenTrackLane => Boolean(l))
+      .map((l) => (l.isMainline ? innerThroatHalfLen : l.platformHalfLen));
+    const platMax = servedHalfLens.length > 0 ? Math.min(...servedHalfLens) : platformHalfLen;
+    return {
+      id: p.id,
+      kind: p.kind,
+      acrossCenter: slotToAcross(p.slotCenter),
+      width: Math.min(lanePitch, outerStep) * p.widthFactor,
+      halfLen: Math.min(platMax, platformHalfLen) * 0.90,
+      tracks: [...p.servesTracks],
+    };
+  });
 
   // Build straight readable wesels (turnouts, scissor crossovers, integrated depot ladder leads)
+  // with exact vertex-to-vertex endpoints so ZERO track ends float disconnected!
   const wesels: EmplasemenWesel[] = [];
   const mainLanes = lanes.filter((l) => l.isMainline);
   const topMain = mainLanes[0] ?? lanes[0];
   const botMain = mainLanes[mainLanes.length - 1] ?? lanes[lanes.length - 1];
+
+  const findLaneBySlot = (slot: number): EmplasemenTrackLane | undefined => {
+    const spec = specBySlot(slot);
+    if (spec) {
+      const idx = cfg.tracks.indexOf(spec);
+      if (idx >= 0) return lanes[idx];
+    }
+    const targetAcross = slotToAcross(slot);
+    return lanes.find((l) => Math.abs(l.across - targetAcross) < 0.002);
+  };
 
   for (const w of cfg.wesels) {
     const endSign = w.end === 'right' ? 1 : -1;
@@ -617,22 +921,24 @@ export function buildStationEmplasemenLayout(
         toLocal: { along: endSign === -1 ? -xInner : xOuter, across: toAcross },
       });
     } else {
-      const distSteps = Math.max(0, Math.round(Math.abs(toAcross - fromAcross) / Math.max(0.2, outerStep)) - 1);
-      const frogSpan = innerThroatHalfLen - platformHalfLen;
-      const frogAlong = innerThroatHalfLen - Math.min(distSteps * 0.25, 0.45) * frogSpan;
-      const targetLane = lanes.find(
-        (l) =>
-          (w.targetTrackNo !== undefined && l.trackNo === w.targetTrackNo) ||
-          (w.targetLabel !== undefined && l.roman === w.targetLabel)
-      );
-      const targetHalfLen = targetLane ? targetLane.platformHalfLen : platformHalfLen;
+      const parentLane = findLaneBySlot(w.fromSlot);
+      const targetLane =
+        findLaneBySlot(w.toSlot) ??
+        lanes.find(
+          (l) =>
+            (w.targetTrackNo !== undefined && l.trackNo === w.targetTrackNo) ||
+            (w.targetLabel !== undefined && l.roman === w.targetLabel)
+        );
+      const fromAlong =
+        !parentLane || parentLane.isMainline ? innerThroatHalfLen : parentLane.platformHalfLen;
+      const toAlong = targetLane ? targetLane.platformHalfLen : platformHalfLen;
       wesels.push({
         id: w.id,
         label: w.id,
         end: w.end,
         kind: w.kind,
-        fromLocal: { along: endSign * frogAlong, across: fromAcross },
-        toLocal: { along: endSign * targetHalfLen, across: toAcross },
+        fromLocal: { along: endSign * fromAlong, across: parentLane ? parentLane.across : fromAcross },
+        toLocal: { along: endSign * toAlong, across: targetLane ? targetLane.across : toAcross },
         targetTrackNo: w.targetTrackNo,
         targetLabel: w.targetLabel,
       });

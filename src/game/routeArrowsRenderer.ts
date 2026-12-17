@@ -167,6 +167,29 @@ export function buildThroatArrowPath(
 
   const out: RouteArrowSample[] = [];
 
+  const collectWeselChain = (end: 'left' | 'right', trackNo?: number) => {
+    const first = layout.wesels.find(
+      (w) => w.kind === 'turnout' && w.end === end && w.targetTrackNo === trackNo
+    );
+    if (!first) return [];
+    const chain = [first];
+    let cur = first;
+    for (let guard = 0; guard < 10; guard++) {
+      const parent = layout.wesels.find(
+        (w) =>
+          w.kind === 'turnout' &&
+          w.end === end &&
+          w !== cur &&
+          Math.abs(w.toLocal.across - cur.fromLocal.across) < 0.005 &&
+          Math.abs(w.toLocal.along - cur.fromLocal.along) < 0.01
+      );
+      if (!parent) break;
+      chain.push(parent);
+      cur = parent;
+    }
+    return chain.reverse(); // mainline -> ... -> target track
+  };
+
   if (lock.phase === 'approaching') {
     if (matched) {
       const { connector, rail } = matched;
@@ -176,17 +199,17 @@ export function buildThroatArrowPath(
 
       const throatAcross =
         -(rail.p0.x - layout.center.x) * layout.sinA + (rail.p0.y - layout.center.y) * layout.cosA;
-      const divergingWesel = layout.wesels.find(
-        (w) => w.kind === 'turnout' && w.end === connector.end && w.targetTrackNo === targetLane.trackNo
-      );
+      const weselChain = collectWeselChain(connector.end, targetLane.trackNo);
 
-      if (divergingWesel) {
-        if (Math.abs(throatAcross - divergingWesel.fromLocal.across) > 0.04) {
-          const xMidAlong = endSign * ((outerLen + Math.abs(divergingWesel.fromLocal.along)) * 0.5);
+      if (weselChain.length > 0) {
+        const entryWesel = weselChain[0];
+        const exitWesel = weselChain[weselChain.length - 1];
+        if (Math.abs(throatAcross - entryWesel.fromLocal.across) > 0.04) {
+          const xMidAlong = endSign * ((outerLen + Math.abs(entryWesel.fromLocal.along)) * 0.5);
           for (const pt of sampleWeselLinePoints(
             layout,
             { along: endSign * outerLen, across: throatAcross },
-            { along: xMidAlong, across: divergingWesel.fromLocal.across },
+            { along: xMidAlong, across: entryWesel.fromLocal.across },
             4
           )) {
             const prev = out[out.length - 1];
@@ -196,9 +219,9 @@ export function buildThroatArrowPath(
             out,
             layout,
             xMidAlong,
-            divergingWesel.fromLocal.across,
-            divergingWesel.fromLocal.along,
-            divergingWesel.fromLocal.across,
+            entryWesel.fromLocal.across,
+            entryWesel.fromLocal.along,
+            entryWesel.fromLocal.across,
             3
           );
         } else {
@@ -206,17 +229,19 @@ export function buildThroatArrowPath(
             out,
             layout,
             endSign * outerLen,
-            divergingWesel.fromLocal.across,
-            divergingWesel.fromLocal.along,
-            divergingWesel.fromLocal.across,
+            entryWesel.fromLocal.across,
+            entryWesel.fromLocal.along,
+            entryWesel.fromLocal.across,
             3
           );
         }
-        for (const pt of sampleWeselLinePoints(layout, divergingWesel.fromLocal, divergingWesel.toLocal, 4)) {
-          const prev = out[out.length - 1];
-          if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
+        for (const w of weselChain) {
+          for (const pt of sampleWeselLinePoints(layout, w.fromLocal, w.toLocal, 3)) {
+            const prev = out[out.length - 1];
+            if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
+          }
         }
-        appendLocalStraight(out, layout, divergingWesel.toLocal.along, platAcross, 0, platAcross, 4);
+        appendLocalStraight(out, layout, exitWesel.toLocal.along, platAcross, 0, platAcross, 4);
       } else {
         if (Math.abs(throatAcross - platAcross) > 0.04) {
           for (const pt of sampleWeselLinePoints(
@@ -265,30 +290,33 @@ export function buildThroatArrowPath(
       const endSign = connector.end === 'right' ? 1 : -1;
       const throatAcross =
         -(rail.p0.x - layout.center.x) * layout.sinA + (rail.p0.y - layout.center.y) * layout.cosA;
-      const divergingWesel = layout.wesels.find(
-        (w) => w.kind === 'turnout' && w.end === connector.end && w.targetTrackNo === targetLane.trackNo
-      );
+      const weselChain = collectWeselChain(connector.end, targetLane.trackNo);
 
-      if (divergingWesel) {
-        appendLocalStraight(out, layout, 0, platAcross, divergingWesel.toLocal.along, platAcross, 4);
-        for (const pt of sampleWeselLinePoints(layout, divergingWesel.toLocal, divergingWesel.fromLocal, 4)) {
-          const prev = out[out.length - 1];
-          if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
+      if (weselChain.length > 0) {
+        const entryWesel = weselChain[0];
+        const exitWesel = weselChain[weselChain.length - 1];
+        appendLocalStraight(out, layout, 0, platAcross, exitWesel.toLocal.along, platAcross, 4);
+        for (let i = weselChain.length - 1; i >= 0; i--) {
+          const w = weselChain[i];
+          for (const pt of sampleWeselLinePoints(layout, w.toLocal, w.fromLocal, 3)) {
+            const prev = out[out.length - 1];
+            if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.005) out.push(pt);
+          }
         }
-        if (Math.abs(throatAcross - divergingWesel.fromLocal.across) > 0.04) {
-          const xMidAlong = endSign * ((outerLen + Math.abs(divergingWesel.fromLocal.along)) * 0.5);
+        if (Math.abs(throatAcross - entryWesel.fromLocal.across) > 0.04) {
+          const xMidAlong = endSign * ((outerLen + Math.abs(entryWesel.fromLocal.along)) * 0.5);
           appendLocalStraight(
             out,
             layout,
-            divergingWesel.fromLocal.along,
-            divergingWesel.fromLocal.across,
+            entryWesel.fromLocal.along,
+            entryWesel.fromLocal.across,
             xMidAlong,
-            divergingWesel.fromLocal.across,
+            entryWesel.fromLocal.across,
             3
           );
           for (const pt of sampleWeselLinePoints(
             layout,
-            { along: xMidAlong, across: divergingWesel.fromLocal.across },
+            { along: xMidAlong, across: entryWesel.fromLocal.across },
             { along: endSign * outerLen, across: throatAcross },
             4
           )) {
@@ -299,10 +327,10 @@ export function buildThroatArrowPath(
           appendLocalStraight(
             out,
             layout,
-            divergingWesel.fromLocal.along,
-            divergingWesel.fromLocal.across,
+            entryWesel.fromLocal.along,
+            entryWesel.fromLocal.across,
             endSign * outerLen,
-            divergingWesel.fromLocal.across,
+            entryWesel.fromLocal.across,
             3
           );
         }

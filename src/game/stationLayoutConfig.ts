@@ -61,17 +61,18 @@ export interface IntegratedDepotSpec {
 }
 
 export type StationLayoutVariantId =
-  | 'double_island_2j'
-  | 'double_side_2j'
-  | 'double_hub_3j'
+  | 'double_small_island_4j'
+  | 'double_small_side_4j'
+  | 'double_small_oneside_4j'
   | 'double_hub_4j'
   | 'double_hub_5j'
   | 'double_hub_6j'
-  | 'small_loop_2j'
-  | 'small_bilateral_3j'
+  | 'double_hub_8j'
+  | 'small_bilateral_4j'
   | 'small_oneside_multi_4j'
-  | 'single_hub_3j'
   | 'single_hub_4j'
+  | 'single_hub_5j'
+  | 'single_hub_7j'
   | 'malang_integrated_depot';
 
 export interface StationLayoutConfig {
@@ -97,7 +98,7 @@ interface StationLayoutOverride {
   includeDeadEndStub?: 'left' | 'right';
 }
 
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV'];
 export function toRomanNumeral(n: number): string {
   return ROMAN[n - 1] ?? String(n);
 }
@@ -111,23 +112,23 @@ export function toRomanNumeral(n: number): string {
  */
 export const STATION_LAYOUT_OVERRIDES: Readonly<Record<string, StationLayoutOverride>> = {
   // Reference Jakarta & Jabodetabek stations
-  JAKK: { variant: 'double_hub_6j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  KPB: { variant: 'double_hub_3j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  AC: { variant: 'double_island_2j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  TPK: { variant: 'double_hub_6j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  DU: { variant: 'double_hub_3j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  THB: { variant: 'double_hub_3j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  SUD: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
-  GMR: { variant: 'double_hub_6j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  PSE: { variant: 'double_hub_6j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  MRI: { variant: 'double_hub_3j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  TBT: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
-  JNG: { variant: 'double_hub_3j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  KLD: { variant: 'double_island_2j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  PLM: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  JAKK: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  KPB: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  AC: { variant: 'double_small_island_4j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  TPK: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  DU: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  THB: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  SUD: { variant: 'double_small_side_4j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  GMR: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  PSE: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  MRI: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  TBT: { variant: 'double_small_side_4j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  JNG: { variant: 'double_small_island_4j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  KLD: { variant: 'double_small_island_4j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  PLM: { variant: 'double_small_side_4j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
 
   // Reference Solo Balapan hub
-  SLO: { variant: 'double_hub_6j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  SLO: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
 
   // Malang Kota Baru: Integrated Depo tracks INSIDE the same station complex!
   ML: {
@@ -142,23 +143,23 @@ export const STATION_LAYOUT_OVERRIDES: Readonly<Record<string, StationLayoutOver
     },
   },
 
-  // Schematic double-track side-platform examples
-  JUA: { variant: 'double_side_2j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
-  GDD: { variant: 'double_island_2j', verification: 'schematic', doubleTrackPlatformStyle: 'island' },
-  CKI: { variant: 'double_side_2j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
-  MGB: { variant: 'double_side_2j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
-  KMO: { variant: 'double_island_2j', verification: 'schematic', doubleTrackPlatformStyle: 'island' },
-  CUK: { variant: 'double_side_2j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
-  TB: { variant: 'double_side_2j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
+  // Schematic double-track small station variations (4J minimum with island or outer side PERONs)
+  JUA: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
+  GDD: { variant: 'double_small_island_4j', verification: 'schematic', doubleTrackPlatformStyle: 'island' },
+  CKI: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
+  MGB: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
+  KMO: { variant: 'double_small_island_4j', verification: 'schematic', doubleTrackPlatformStyle: 'island' },
+  CUK: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
+  TB: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
 
-  // Schematic small single-track station variations (bilateral & >2 one-side branches + stabling stub)
-  PLR: { variant: 'small_loop_2j', verification: 'schematic' },
-  CMI: { variant: 'small_bilateral_3j', verification: 'schematic' },
+  // Schematic small single-track station variations (all >= 4J: bilateral kiri-kanan OR one-side kiri-kiri)
+  PLR: { variant: 'small_bilateral_4j', verification: 'schematic' },
+  CMI: { variant: 'small_bilateral_4j', verification: 'schematic' },
   PDL: { variant: 'small_oneside_multi_4j', verification: 'schematic', includeDeadEndStub: 'left' },
-  CLL: { variant: 'small_bilateral_3j', verification: 'schematic' },
+  CLL: { variant: 'small_bilateral_4j', verification: 'schematic' },
   CBI: { variant: 'small_oneside_multi_4j', verification: 'schematic', includeDeadEndStub: 'right' },
   GRT: { variant: 'small_oneside_multi_4j', verification: 'schematic', includeDeadEndStub: 'left' },
-  PB: { variant: 'small_bilateral_3j', verification: 'schematic' },
+  PB: { variant: 'small_bilateral_4j', verification: 'schematic' },
   KBR: { variant: 'small_oneside_multi_4j', verification: 'schematic', includeDeadEndStub: 'left' },
 };
 
@@ -273,6 +274,11 @@ function buildWeselsFromTracks(
  * - Falls back to deterministic schematic generic layouts separating mainlines, platforms, and wesels.
  * - Strictly preserves continuous parallel mainlines (±0.5 on double-track, 0.0 on single-track) and aligns
  *   passenger track numbers with `getStationMainlineMapping`!
+ * - Guarantees:
+ *   - Every `kecil` station has at least 4 emplasemen tracks (for single-track: 1 mainline + 3 side loops in
+ *     either bilateral kiri-kanan or one-side kiri-kiri formation; for double-track: 2 mainlines + 2 side loops).
+ *   - Every `besar` station has at least 6 additional tracks besides the mainline(s) (8+ double-track, 7+ single-track).
+ *   - Every branching track specifies its exact adjacent `parentSlotIndex` for 100% connected ladder wesels.
  */
 export function resolveStationLayoutConfig(
   station: Pick<Station, 'id' | 'stationClass' | 'platformCount'>,
@@ -286,13 +292,13 @@ export function resolveStationLayoutConfig(
   // 1. Special Case: Malang Kota Baru (`ML`) — Integrated In-Complex Depo Emplasemen!
   if (override?.integratedDepot) {
     const dep = override.integratedDepot;
-    const passengerCount = Math.max(3, Math.min(4, logicalPlatformCount));
+    const passengerCount = Math.max(4, Math.min(6, logicalPlatformCount));
     const map = getStationMainlineMapping(passengerCount, isDoubleTrack);
     const tracks: StationTrackSpec[] = [];
     const platforms: StationPlatformSpec[] = [];
 
     if (isDoubleTrack) {
-      // Continuous double-track mainlines + side passing loops
+      // Continuous double-track mainlines + balanced side passing loops
       const slotByTrack = new Map<number, number>([
         [map.negMainTrack, -0.5],
         [map.posMainTrack, 0.5],
@@ -301,51 +307,68 @@ export function resolveStationLayoutConfig(
       map.posSideTracks.forEach((tn, idx) => slotByTrack.set(tn, 0.5 + (idx + 1)));
       for (let tn = 1; tn <= passengerCount; tn++) {
         const isMain = map.mainlineTracks.includes(tn);
+        const slot = slotByTrack.get(tn) ?? 0;
+        const parentSlot = isMain
+          ? undefined
+          : slot < 0
+            ? slot + 1
+            : slot - 1;
         tracks.push({
           trackNo: tn,
           label: toRomanNumeral(tn),
           role: isMain ? 'mainline' : 'passing_loop',
-          slotIndex: slotByTrack.get(tn) ?? 0,
+          slotIndex: slot,
           connectsAt: 'both',
+          parentSlotIndex: parentSlot,
         });
       }
-      platforms.push(
+      tracks.sort((a, b) => a.slotIndex - b.slotIndex);
+      for (let i = 0; i + 1 < tracks.length; i += 2) {
+        const a = tracks[i];
+        const b = tracks[i + 1];
+        const served = [a.trackNo, b.trackNo].filter((n): n is number => typeof n === 'number');
+        if (served.length > 0) {
+          platforms.push({
+            id: `PERON_${i / 2 + 1}`,
+            kind: 'island',
+            slotCenter: (a.slotIndex + b.slotIndex) * 0.5,
+            widthFactor: 0.54,
+            servesTracks: served,
+          });
+        }
+      }
+    } else {
+      // Single-track Malang Kota Baru: Track II straight mainline (0.0) + 3 loops (-1.0, +1.0, +2.0)
+      tracks.push(
+        { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
+        { trackNo: 2, label: 'II', role: 'mainline', slotIndex: 0.0, connectsAt: 'both' },
+        { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: 1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
         {
-          id: 'PERON_1',
-          kind: 'island',
-          slotCenter: -1.0,
-          widthFactor: 0.56,
-          servesTracks: [1, 2],
-        },
-        {
-          id: 'PERON_2',
-          kind: 'side',
-          slotCenter: 0.96,
-          widthFactor: 0.42,
-          servesTracks: [3],
+          ...(logicalPlatformCount >= 4 ? { trackNo: 4 } : {}),
+          label: 'IV',
+          role: 'passing_loop',
+          slotIndex: 2.0,
+          connectsAt: 'both',
+          parentSlotIndex: 1.0,
         }
       );
-    } else {
-      // Single-track Malang Kota Baru: Track II straight mainline (0.0) + Track I (-1.0) & Track III (+1.0) loops
-      tracks.push(
-        { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -1.0, connectsAt: 'both', parentSlotIndex: 0 },
-        { trackNo: 2, label: 'II', role: 'mainline', slotIndex: 0.0, connectsAt: 'both' },
-        { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: 1.0, connectsAt: 'both', parentSlotIndex: 0 }
-      );
       platforms.push(
-        { id: 'PERON_1', kind: 'island', slotCenter: -0.5, widthFactor: 0.56, servesTracks: [1, 2] },
+        { id: 'PERON_1', kind: 'island', slotCenter: -0.5, widthFactor: 0.54, servesTracks: [1, 2] },
         { id: 'PERON_2', kind: 'side', slotCenter: 1.44, widthFactor: 0.40, servesTracks: [3] }
       );
     }
 
     // Dedicated in-complex Depo sidings (D1, D2, D3) — visually separated on `dep.side`, NO passenger PERON!
+    // Chained in a clean connected ladder: outerPassenger -> D1 -> D2 -> D3!
     const sign = dep.side === 'top' ? -1 : 1;
     const maxPassengerAbs = Math.max(...tracks.map((t) => Math.abs(t.slotIndex)));
     const depotBaseSlot = sign * (maxPassengerAbs + 1.15);
-    const depotAnchorSlot = sign > 0
-      ? Math.max(...tracks.map((t) => t.slotIndex))
-      : Math.min(...tracks.map((t) => t.slotIndex));
+    const depotAnchorSlot =
+      sign > 0
+        ? Math.max(...tracks.map((t) => t.slotIndex))
+        : Math.min(...tracks.map((t) => t.slotIndex));
 
+    let prevDepotSlot = depotAnchorSlot;
     dep.sidingLabels.forEach((lbl, idx) => {
       const slot = depotBaseSlot + sign * (idx * 0.78);
       tracks.push({
@@ -354,9 +377,10 @@ export function resolveStationLayoutConfig(
         role: 'depot_siding',
         slotIndex: slot,
         connectsAt: dep.connectEnd,
-        parentSlotIndex: idx === 0 ? depotAnchorSlot : depotBaseSlot,
+        parentSlotIndex: prevDepotSlot,
         lengthFactor: 0.92,
       });
+      prevDepotSlot = slot;
     });
 
     return {
@@ -375,87 +399,262 @@ export function resolveStationLayoutConfig(
 
   // 2. Double-Track Stations (Continuous Parallel Mainlines ALWAYS at -0.5 and +0.5!)
   if (isDoubleTrack) {
-    const visualCount =
-      station.stationClass === 'kecil'
-        ? Math.max(2, Math.min(3, logicalPlatformCount))
-        : station.stationClass === 'menengah'
-          ? Math.max(3, Math.min(6, logicalPlatformCount))
-          : Math.max(4, Math.min(6, logicalPlatformCount));
-
-    const map = getStationMainlineMapping(visualCount, true);
-    const slotByTrack = new Map<number, number>([
-      [map.negMainTrack, -0.5],
-      [map.posMainTrack, 0.5],
-    ]);
-    map.negSideTracks.forEach((tn, idx) => slotByTrack.set(tn, -0.5 - (idx + 1)));
-    map.posSideTracks.forEach((tn, idx) => slotByTrack.set(tn, 0.5 + (idx + 1)));
-
-    const tracks: StationTrackSpec[] = [];
-    for (let tn = 1; tn <= visualCount; tn++) {
-      const isMain = map.mainlineTracks.includes(tn);
-      tracks.push({
-        trackNo: tn,
-        label: toRomanNumeral(tn),
-        role: isMain ? 'mainline' : 'passing_loop',
-        slotIndex: slotByTrack.get(tn) ?? 0,
-        connectsAt: 'both',
-      });
-    }
-
-    const platforms: StationPlatformSpec[] = [];
-    let variant: StationLayoutVariantId;
-
-    if (visualCount === 2) {
-      // Double-track 2J variation: continuous twin tracks with EITHER center island PERON OR outer side PERONs!
+    // Small double-track stations: ALWAYS >= 4 emplasemen tracks (2 mainlines + >= 2 side passing loops)!
+    if (station.stationClass === 'kecil') {
+      const visualCount = Math.max(4, Math.min(6, logicalPlatformCount));
+      const logicalTracks = Math.max(2, Math.min(visualCount, logicalPlatformCount));
+      const map = getStationMainlineMapping(logicalTracks, true);
       const style: 'island' | 'side' =
         override?.doubleTrackPlatformStyle ?? (h % 2 === 0 ? 'island' : 'side');
-      variant = style === 'side' ? 'double_side_2j' : 'double_island_2j';
-      if (style === 'side') {
-        platforms.push(
-          { id: 'PERON_1', kind: 'side', slotCenter: -0.98, widthFactor: 0.44, servesTracks: [1] },
-          { id: 'PERON_2', kind: 'side', slotCenter: 0.98, widthFactor: 0.44, servesTracks: [2] }
-        );
+      const useOneSide =
+        override?.variant === 'double_small_oneside_4j' ||
+        (!override?.variant && !override?.doubleTrackPlatformStyle && h % 3 === 2);
+
+      const tracks: StationTrackSpec[] = [
+        {
+          trackNo: map.negMainTrack,
+          label: toRomanNumeral(map.negMainTrack),
+          role: 'mainline',
+          slotIndex: -0.5,
+          connectsAt: 'both',
+        },
+        {
+          trackNo: map.posMainTrack,
+          label: toRomanNumeral(map.posMainTrack),
+          role: 'mainline',
+          slotIndex: 0.5,
+          connectsAt: 'both',
+        },
+      ];
+
+      // Build side passing loop pool (first logical side tracks, then extra emplasemen loops to reach visualCount >= 4)
+      const sideEntries: Array<{ trackNo?: number; label: string }> = [];
+      const usedNums = new Set<number>(map.mainlineTracks);
+      for (const tn of [...map.negSideTracks, ...map.posSideTracks]) {
+        sideEntries.push({ trackNo: tn, label: toRomanNumeral(tn) });
+        usedNums.add(tn);
+      }
+      let nextLabelNo = 1;
+      while (tracks.length + sideEntries.length < visualCount) {
+        while (usedNums.has(nextLabelNo)) nextLabelNo++;
+        sideEntries.push({ label: toRomanNumeral(nextLabelNo) });
+        usedNums.add(nextLabelNo);
+        nextLabelNo++;
+      }
+
+      if (useOneSide) {
+        // Kiri-kiri formation: all side loops stacked on left/top (-1.5, -2.5, ...)
+        sideEntries.forEach((entry, idx) => {
+          const slot = -0.5 - (idx + 1);
+          tracks.push({
+            ...entry,
+            role: 'passing_loop',
+            slotIndex: slot,
+            connectsAt: 'both',
+            parentSlotIndex: slot + 1,
+          });
+        });
       } else {
+        // Kiri-kanan bilateral formation: balanced loops on both sides (-1.5, +1.5, ...)
+        let negDepth = 0;
+        let posDepth = 0;
+        sideEntries.forEach((entry, idx) => {
+          if (idx % 2 === 0) {
+            negDepth++;
+            const slot = -0.5 - negDepth;
+            tracks.push({
+              ...entry,
+              role: 'passing_loop',
+              slotIndex: slot,
+              connectsAt: 'both',
+              parentSlotIndex: slot + 1,
+            });
+          } else {
+            posDepth++;
+            const slot = 0.5 + posDepth;
+            tracks.push({
+              ...entry,
+              role: 'passing_loop',
+              slotIndex: slot,
+              connectsAt: 'both',
+              parentSlotIndex: slot - 1,
+            });
+          }
+        });
+      }
+
+      tracks.sort((a, b) => a.slotIndex - b.slotIndex);
+
+      const platforms: StationPlatformSpec[] = [];
+      let variant: StationLayoutVariantId;
+      if (useOneSide) {
+        variant = 'double_small_oneside_4j';
         platforms.push({
           id: 'PERON_1',
           kind: 'island',
           slotCenter: 0,
-          widthFactor: 0.54,
-          servesTracks: [1, 2],
+          widthFactor: 0.52,
+          servesTracks: [map.negMainTrack, map.posMainTrack],
+        });
+      } else if (style === 'side') {
+        variant = 'double_small_side_4j';
+        const minSlot = Math.min(...tracks.map((t) => t.slotIndex));
+        const maxSlot = Math.max(...tracks.map((t) => t.slotIndex));
+        platforms.push(
+          {
+            id: 'PERON_1',
+            kind: 'side',
+            slotCenter: minSlot - 0.48,
+            widthFactor: 0.42,
+            servesTracks: [map.negMainTrack],
+          },
+          {
+            id: 'PERON_2',
+            kind: 'side',
+            slotCenter: maxSlot + 0.48,
+            widthFactor: 0.42,
+            servesTracks: [map.posMainTrack],
+          }
+        );
+      } else {
+        variant = 'double_small_island_4j';
+        platforms.push({
+          id: 'PERON_1',
+          kind: 'island',
+          slotCenter: 0,
+          widthFactor: 0.52,
+          servesTracks: [map.negMainTrack, map.posMainTrack],
         });
       }
-    } else if (visualCount === 3) {
-      variant = 'double_hub_3j';
-      platforms.push(
-        { id: 'PERON_1', kind: 'island', slotCenter: -1.0, widthFactor: 0.56, servesTracks: [1, 2] },
-        { id: 'PERON_2', kind: 'side', slotCenter: 0.96, widthFactor: 0.42, servesTracks: [3] }
-      );
-    } else {
-      variant =
-        visualCount === 4
-          ? 'double_hub_4j'
+
+      return {
+        id: `${station.id}_${variant}`,
+        stationId: station.id,
+        variant,
+        verification,
+        isDoubleTrack: true,
+        mainlineCount: 2,
+        tracks,
+        platforms,
+        wesels: buildWeselsFromTracks(tracks, true, true),
+      };
+    }
+
+    // Menengah (5..8 tracks) & Besar (at least 6 additional tracks besides the 2 mainlines => 8..12 tracks!)
+    const visualCount =
+      station.stationClass === 'besar'
+        ? Math.max(8, Math.min(12, logicalPlatformCount))
+        : Math.max(5, Math.min(8, logicalPlatformCount));
+    const logicalTracks = Math.max(2, Math.min(visualCount, logicalPlatformCount));
+    const map = getStationMainlineMapping(logicalTracks, true);
+
+    const tracks: StationTrackSpec[] = [
+      {
+        trackNo: map.negMainTrack,
+        label: toRomanNumeral(map.negMainTrack),
+        role: 'mainline',
+        slotIndex: -0.5,
+        connectsAt: 'both',
+      },
+      {
+        trackNo: map.posMainTrack,
+        label: toRomanNumeral(map.posMainTrack),
+        role: 'mainline',
+        slotIndex: 0.5,
+        connectsAt: 'both',
+      },
+    ];
+
+    const negEntries: Array<{ trackNo?: number; label: string }> = map.negSideTracks.map((tn) => ({
+      trackNo: tn,
+      label: toRomanNumeral(tn),
+    }));
+    const posEntries: Array<{ trackNo?: number; label: string }> = map.posSideTracks.map((tn) => ({
+      trackNo: tn,
+      label: toRomanNumeral(tn),
+    }));
+
+    // Rebalance overflow posSideTracks (> 2 more than negSideTracks) so large hubs (8..12J) stay symmetric!
+    while (posEntries.length > negEntries.length + 1) {
+      const moved = posEntries.pop()!;
+      negEntries.push(moved);
+    }
+
+    // Pad with extra connected passing loops until visualCount is met (e.g. >= 6 side loops on Besar hubs!)
+    const usedNums = new Set<number>([
+      ...map.mainlineTracks,
+      ...map.negSideTracks,
+      ...map.posSideTracks,
+    ]);
+    let nextLabelNo = 1;
+    while (2 + negEntries.length + posEntries.length < visualCount) {
+      while (usedNums.has(nextLabelNo)) nextLabelNo++;
+      const entry = { label: toRomanNumeral(nextLabelNo) };
+      usedNums.add(nextLabelNo);
+      nextLabelNo++;
+      if (negEntries.length <= posEntries.length) {
+        negEntries.push(entry);
+      } else {
+        posEntries.push(entry);
+      }
+    }
+
+    negEntries.forEach((entry, idx) => {
+      const slot = -0.5 - (idx + 1);
+      tracks.push({
+        ...entry,
+        role: 'passing_loop',
+        slotIndex: slot,
+        connectsAt: 'both',
+        parentSlotIndex: slot + 1,
+      });
+    });
+    posEntries.forEach((entry, idx) => {
+      const slot = 0.5 + (idx + 1);
+      tracks.push({
+        ...entry,
+        role: 'passing_loop',
+        slotIndex: slot,
+        connectsAt: 'both',
+        parentSlotIndex: slot - 1,
+      });
+    });
+
+    tracks.sort((a, b) => a.slotIndex - b.slotIndex);
+
+    const platforms: StationPlatformSpec[] = [];
+    const variant: StationLayoutVariantId =
+      visualCount >= 8
+        ? 'double_hub_8j'
+        : visualCount === 6
+          ? 'double_hub_6j'
           : visualCount === 5
             ? 'double_hub_5j'
-            : 'double_hub_6j';
-      for (let i = 0; i + 1 < tracks.length; i += 2) {
-        const a = tracks[i];
-        const b = tracks[i + 1];
+            : 'double_hub_4j';
+
+    for (let i = 0; i + 1 < tracks.length; i += 2) {
+      const a = tracks[i];
+      const b = tracks[i + 1];
+      const served = [a.trackNo, b.trackNo].filter((n): n is number => typeof n === 'number');
+      if (served.length > 0) {
         platforms.push({
-          id: `PERON_${i / 2 + 1}`,
+          id: `PERON_${platforms.length + 1}`,
           kind: 'island',
           slotCenter: (a.slotIndex + b.slotIndex) * 0.5,
-          widthFactor: 0.56,
-          servesTracks: [a.trackNo!, b.trackNo!],
+          widthFactor: 0.54,
+          servesTracks: served,
         });
       }
-      if (tracks.length % 2 === 1) {
-        const last = tracks[tracks.length - 1];
+    }
+    if (tracks.length % 2 === 1) {
+      const last = tracks[tracks.length - 1];
+      if (typeof last.trackNo === 'number') {
         platforms.push({
           id: 'PERON_SIDE',
           kind: 'side',
           slotCenter: last.slotIndex + 0.46,
           widthFactor: 0.40,
-          servesTracks: [last.trackNo!],
+          servesTracks: [last.trackNo],
         });
       }
     }
@@ -482,35 +681,23 @@ export function resolveStationLayoutConfig(
       mainlineCount: 2,
       tracks,
       platforms,
-      wesels: buildWeselsFromTracks(tracks, true, visualCount >= 3 || station.stationClass !== 'kecil'),
+      wesels: buildWeselsFromTracks(tracks, true, true),
     };
   }
 
-  // 3. Single-Track Stations (Straight Mainline ALWAYS at 0.0 + rich small-station loop variations!)
-  const baseVisual =
-    station.stationClass === 'kecil'
-      ? Math.max(2, Math.min(3, logicalPlatformCount))
-      : station.stationClass === 'menengah'
-        ? Math.max(3, Math.min(4, logicalPlatformCount))
-        : Math.max(4, Math.min(6, logicalPlatformCount));
-
-  // Small station variations: standard 2J loop, bilateral left+right loops, or >2 loops on one (left/top) side!
+  // 3. Single-Track Stations (Straight Mainline ALWAYS at 0.0!)
+  // Small single-track stations: ALWAYS 1 mainline + 3 side passing loops (= 4 emplasemen tracks!)
+  // in either bilateral kiri-kanan (`small_bilateral_4j`) or one-side kiri-kiri (`small_oneside_multi_4j`)!
   if (station.stationClass === 'kecil') {
     const chosenVariant: StationLayoutVariantId =
-      override?.variant ??
-      (baseVisual >= 3
-        ? h % 2 === 0
-          ? 'small_bilateral_3j'
-          : 'small_oneside_multi_4j'
-        : h % 3 === 0
-          ? 'small_loop_2j'
-          : h % 3 === 1
-            ? 'small_bilateral_3j'
-            : 'small_oneside_multi_4j');
+      override?.variant === 'small_oneside_multi_4j' || override?.variant === 'small_bilateral_4j'
+        ? override.variant
+        : h % 2 === 0
+          ? 'small_bilateral_4j'
+          : 'small_oneside_multi_4j';
 
     if (chosenVariant === 'small_oneside_multi_4j') {
-      // > 2 branches on ONE side (3 passing loops on left/top side: -1, -2, -3), ALL rejoining mainline at both ends!
-      // Track 1 stays at 0.0 (straight mainline when logical <= 2) or Track 2 at 0.0 (when logical >= 3)!
+      // Kiri-kiri formation: 1 mainline (0.0) + 3 passing loops on the left side (-1, -2, -3), ALL rejoining at both ends!
       const tracks: StationTrackSpec[] =
         logicalPlatformCount <= 2
           ? [
@@ -526,8 +713,8 @@ export function resolveStationLayoutConfig(
               { label: 'IV', role: 'passing_loop', slotIndex: -3.0, connectsAt: 'both', parentSlotIndex: -2.0 },
             ];
 
-      // Optional dead-end stabling/parking stub on outer side
-      const stubEnd = override?.includeDeadEndStub ?? (h % 2 === 0 ? 'left' : undefined);
+      // Optional dead-end stabling/parking stub on configured stations
+      const stubEnd = override?.includeDeadEndStub;
       if (stubEnd) {
         tracks.push({
           label: 'B1',
@@ -556,48 +743,53 @@ export function resolveStationLayoutConfig(
       };
     }
 
-    if (chosenVariant === 'small_bilateral_3j') {
-      // Passing loops on BOTH left/top (-1.0) AND right/bottom (+1.0) sides, both rejoining mainline (0.0) at both ends!
-      const tracks: StationTrackSpec[] =
-        logicalPlatformCount <= 2
+    // Kiri-kanan bilateral formation (`small_bilateral_4j`):
+    // 1 straight mainline (0.0) + 3 passing loops across BOTH sides (either 2 left + 1 right OR 1 left + 2 right),
+    // ALL rejoining the mainline cleanly via ladder wesels at both ends!
+    const twoOnLeft = h % 2 === 0;
+    const tracks: StationTrackSpec[] =
+      logicalPlatformCount <= 2
+        ? twoOnLeft
           ? [
+              { label: 'IV', role: 'passing_loop', slotIndex: -2.0, connectsAt: 'both', parentSlotIndex: -1.0 },
               { label: 'III', role: 'passing_loop', slotIndex: -1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
               { trackNo: 1, label: 'I', role: 'mainline', slotIndex: 0.0, connectsAt: 'both' },
               { trackNo: 2, label: 'II', role: 'passing_loop', slotIndex: 1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
             ]
           : [
+              { label: 'III', role: 'passing_loop', slotIndex: -1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
+              { trackNo: 1, label: 'I', role: 'mainline', slotIndex: 0.0, connectsAt: 'both' },
+              { trackNo: 2, label: 'II', role: 'passing_loop', slotIndex: 1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
+              { label: 'IV', role: 'passing_loop', slotIndex: 2.0, connectsAt: 'both', parentSlotIndex: 1.0 },
+            ]
+        : twoOnLeft
+          ? [
+              { label: 'IV', role: 'passing_loop', slotIndex: -2.0, connectsAt: 'both', parentSlotIndex: -1.0 },
               { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
               { trackNo: 2, label: 'II', role: 'mainline', slotIndex: 0.0, connectsAt: 'both' },
               { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: 1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
+            ]
+          : [
+              { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
+              { trackNo: 2, label: 'II', role: 'mainline', slotIndex: 0.0, connectsAt: 'both' },
+              { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: 1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
+              { label: 'IV', role: 'passing_loop', slotIndex: 2.0, connectsAt: 'both', parentSlotIndex: 1.0 },
             ];
-      const platforms: StationPlatformSpec[] = [
-        { id: 'PERON_1', kind: 'island', slotCenter: 0.5, widthFactor: 0.54, servesTracks: [1, 2] },
-      ];
-      return {
-        id: `${station.id}_small_bilateral_3j`,
-        stationId: station.id,
-        variant: 'small_bilateral_3j',
-        verification,
-        isDoubleTrack: false,
-        mainlineCount: 1,
-        tracks,
-        platforms,
-        wesels: buildWeselsFromTracks(tracks, false, false),
-      };
-    }
 
-    // Standard compact 2J single-track halt: Track I (0.0 mainline) + Track II (+1.0 passing loop)
-    const tracks: StationTrackSpec[] = [
-      { trackNo: 1, label: 'I', role: 'mainline', slotIndex: 0.0, connectsAt: 'both' },
-      { trackNo: 2, label: 'II', role: 'passing_loop', slotIndex: 1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
-    ];
+    tracks.sort((a, b) => a.slotIndex - b.slotIndex);
     const platforms: StationPlatformSpec[] = [
-      { id: 'PERON_1', kind: 'island', slotCenter: 0.5, widthFactor: 0.54, servesTracks: [1, 2] },
+      {
+        id: 'PERON_1',
+        kind: 'island',
+        slotCenter: logicalPlatformCount <= 2 ? 0.5 : -0.5,
+        widthFactor: 0.54,
+        servesTracks: [1, 2],
+      },
     ];
     return {
-      id: `${station.id}_small_loop_2j`,
+      id: `${station.id}_small_bilateral_4j`,
       stationId: station.id,
-      variant: 'small_loop_2j',
+      variant: 'small_bilateral_4j',
       verification,
       isDoubleTrack: false,
       mainlineCount: 1,
@@ -607,46 +799,109 @@ export function resolveStationLayoutConfig(
     };
   }
 
-  // Single-track Menengah / Besar stations (3J..6J)
-  const map = getStationMainlineMapping(baseVisual, false);
-  const slotByTrack = new Map<number, number>([[map.posMainTrack, 0.0]]);
-  map.negSideTracks.forEach((tn, idx) => slotByTrack.set(tn, -(idx + 1)));
-  map.posSideTracks.forEach((tn, idx) => slotByTrack.set(tn, idx + 1));
+  // Single-track Menengah (4..6J) & Besar (at least 6 additional tracks besides the 1 mainline => 7..12J!)
+  const visualCount =
+    station.stationClass === 'besar'
+      ? Math.max(7, Math.min(12, logicalPlatformCount))
+      : Math.max(4, Math.min(6, logicalPlatformCount));
+  const logicalTracks = Math.max(2, Math.min(visualCount, logicalPlatformCount));
+  const map = getStationMainlineMapping(logicalTracks, false);
 
-  const tracks: StationTrackSpec[] = [];
-  for (let tn = 1; tn <= baseVisual; tn++) {
-    const isMain = map.mainlineTracks.includes(tn);
-    tracks.push({
-      trackNo: tn,
-      label: toRomanNumeral(tn),
-      role: isMain ? 'mainline' : 'passing_loop',
-      slotIndex: slotByTrack.get(tn) ?? 0,
+  const tracks: StationTrackSpec[] = [
+    {
+      trackNo: map.posMainTrack,
+      label: toRomanNumeral(map.posMainTrack),
+      role: 'mainline',
+      slotIndex: 0.0,
       connectsAt: 'both',
-    });
+    },
+  ];
+
+  const negEntries: Array<{ trackNo?: number; label: string }> = map.negSideTracks.map((tn) => ({
+    trackNo: tn,
+    label: toRomanNumeral(tn),
+  }));
+  const posEntries: Array<{ trackNo?: number; label: string }> = map.posSideTracks.map((tn) => ({
+    trackNo: tn,
+    label: toRomanNumeral(tn),
+  }));
+
+  while (posEntries.length > negEntries.length + 1) {
+    const moved = posEntries.pop()!;
+    negEntries.push(moved);
   }
+
+  const usedNums = new Set<number>([
+    ...map.mainlineTracks,
+    ...map.negSideTracks,
+    ...map.posSideTracks,
+  ]);
+  let nextLabelNo = 1;
+  while (1 + negEntries.length + posEntries.length < visualCount) {
+    while (usedNums.has(nextLabelNo)) nextLabelNo++;
+    const entry = { label: toRomanNumeral(nextLabelNo) };
+    usedNums.add(nextLabelNo);
+    nextLabelNo++;
+    if (negEntries.length <= posEntries.length) {
+      negEntries.push(entry);
+    } else {
+      posEntries.push(entry);
+    }
+  }
+
+  negEntries.forEach((entry, idx) => {
+    const slot = -(idx + 1);
+    tracks.push({
+      ...entry,
+      role: 'passing_loop',
+      slotIndex: slot,
+      connectsAt: 'both',
+      parentSlotIndex: slot + 1,
+    });
+  });
+  posEntries.forEach((entry, idx) => {
+    const slot = idx + 1;
+    tracks.push({
+      ...entry,
+      role: 'passing_loop',
+      slotIndex: slot,
+      connectsAt: 'both',
+      parentSlotIndex: slot - 1,
+    });
+  });
+
   tracks.sort((a, b) => a.slotIndex - b.slotIndex);
 
   const platforms: StationPlatformSpec[] = [];
-  if (baseVisual === 3) {
-    platforms.push(
-      { id: 'PERON_1', kind: 'island', slotCenter: -0.5, widthFactor: 0.56, servesTracks: [1, 2] },
-      { id: 'PERON_2', kind: 'side', slotCenter: 1.44, widthFactor: 0.40, servesTracks: [3] }
-    );
-  } else {
-    for (let i = 0; i + 1 < tracks.length; i += 2) {
-      const a = tracks[i];
-      const b = tracks[i + 1];
+  for (let i = 0; i + 1 < tracks.length; i += 2) {
+    const a = tracks[i];
+    const b = tracks[i + 1];
+    const served = [a.trackNo, b.trackNo].filter((n): n is number => typeof n === 'number');
+    if (served.length > 0) {
       platforms.push({
-        id: `PERON_${i / 2 + 1}`,
+        id: `PERON_${platforms.length + 1}`,
         kind: 'island',
         slotCenter: (a.slotIndex + b.slotIndex) * 0.5,
-        widthFactor: 0.56,
-        servesTracks: [a.trackNo!, b.trackNo!],
+        widthFactor: 0.54,
+        servesTracks: served,
+      });
+    }
+  }
+  if (tracks.length % 2 === 1) {
+    const last = tracks[tracks.length - 1];
+    if (typeof last.trackNo === 'number') {
+      platforms.push({
+        id: 'PERON_SIDE',
+        kind: 'side',
+        slotCenter: last.slotIndex + 0.46,
+        widthFactor: 0.40,
+        servesTracks: [last.trackNo],
       });
     }
   }
 
-  const variant: StationLayoutVariantId = baseVisual <= 3 ? 'single_hub_3j' : 'single_hub_4j';
+  const variant: StationLayoutVariantId =
+    visualCount >= 7 ? 'single_hub_7j' : visualCount >= 5 ? 'single_hub_5j' : 'single_hub_4j';
   return {
     id: `${station.id}_${variant}`,
     stationId: station.id,

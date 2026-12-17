@@ -397,10 +397,11 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
   it('provides reusable layout variations (island vs outer side double-track, bilateral & >2 one-side small loops, schematic flags) and Malang Kota Baru integrated Depo', () => {
     const { g } = makeMapGame();
 
-    // 1. Double-track continuous parallel WITH center island PERON (Klender)
+    // 1. Double-track small station with center island PERON (Klender) — at least 4 emplasemen tracks!
     const kldLayout = buildStationEmplasemenLayout(g, g.stations.KLD);
-    expect(kldLayout.variant).toBe('double_island_2j');
+    expect(kldLayout.variant).toBe('double_small_island_4j');
     expect(kldLayout.verification).toBe('reference');
+    expect(kldLayout.visualTrackCount).toBeGreaterThanOrEqual(4);
     expect(kldLayout.lanes.filter((l) => l.isMainline).map((l) => l.across)).toEqual([
       -DOUBLE_TRACK_LANE_OFFSET,
       DOUBLE_TRACK_LANE_OFFSET,
@@ -409,9 +410,10 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(kldLayout.platforms[0].kind).toBe('island');
     expect(kldLayout.platforms[0].acrossCenter).toBeCloseTo(0, 5);
 
-    // 2. Double-track continuous parallel WITH outer side PERONs (Sudirman / Tebet — tracks never split!)
+    // 2. Double-track small station with outer side PERONs (Sudirman — mainlines never split, >= 4 tracks!)
     const sudLayout = buildStationEmplasemenLayout(g, g.stations.SUD);
-    expect(sudLayout.variant).toBe('double_side_2j');
+    expect(sudLayout.variant).toBe('double_small_side_4j');
+    expect(sudLayout.visualTrackCount).toBeGreaterThanOrEqual(4);
     expect(sudLayout.lanes.filter((l) => l.isMainline).map((l) => l.across)).toEqual([
       -DOUBLE_TRACK_LANE_OFFSET,
       DOUBLE_TRACK_LANE_OFFSET,
@@ -421,19 +423,20 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(sudLayout.platforms[0].acrossCenter).toBeLessThan(-DOUBLE_TRACK_LANE_OFFSET);
     expect(sudLayout.platforms[1].acrossCenter).toBeGreaterThan(DOUBLE_TRACK_LANE_OFFSET);
 
-    // 3. Small station bilateral loops (left & right of mainline, both rejoining at both ends!)
+    // 3. Small single-track station bilateral loops (kiri-kanan: 1 mainline + 3 side passing loops = 4J, all rejoining both ends!)
     const bilateralCfg = resolveStationLayoutConfig(
       { id: 'CMI', stationClass: 'kecil', platformCount: 2 },
       false,
       2
     );
-    expect(bilateralCfg.variant).toBe('small_bilateral_3j');
+    expect(bilateralCfg.variant).toBe('small_bilateral_4j');
     expect(bilateralCfg.verification).toBe('schematic');
     const biLoops = bilateralCfg.tracks.filter((t) => t.role === 'passing_loop');
+    expect(biLoops.length).toBe(3);
     expect(biLoops.some((t) => t.slotIndex < 0 && t.connectsAt === 'both')).toBe(true);
     expect(biLoops.some((t) => t.slotIndex > 0 && t.connectsAt === 'both')).toBe(true);
 
-    // 4. Small station with > 2 branches on ONE side (3 passing loops on left side, all rejoining mainline) + dead-end stabling stub!
+    // 4. Small single-track station with 3 loops on ONE side (kiri-kiri: 1 mainline + 3 left loops = 4J) + dead-end stub!
     const multiCfg = resolveStationLayoutConfig(
       { id: 'PDL', stationClass: 'kecil', platformCount: 2 },
       false,
@@ -441,7 +444,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     );
     expect(multiCfg.variant).toBe('small_oneside_multi_4j');
     const leftSideLoops = multiCfg.tracks.filter((t) => t.role === 'passing_loop' && t.slotIndex < 0);
-    expect(leftSideLoops.length).toBeGreaterThan(2);
+    expect(leftSideLoops.length).toBe(3);
     expect(leftSideLoops.every((t) => t.connectsAt === 'both')).toBe(true);
     const deadEnds = multiCfg.tracks.filter((t) => t.role === 'dead_end');
     expect(deadEnds.length).toBeGreaterThanOrEqual(1);
@@ -540,6 +543,113 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     // If straightLane matches travel normal (+0.55), lateralShift stays dead-locked on mainlineOffset!
     if (Math.abs(sampleThroat.lateralShift - sampleOpen.lateralShift) < 0.02) {
       expect(sampleThroat.lateralShift).toBeCloseTo(DOUBLE_TRACK_LANE_OFFSET, 4);
+    }
+  });
+
+  it('enforces >=4 tracks on all kecil stations, >=6 additional tracks on all besar stations, perfect wesel endpoint connectivity, and straight mainline connector tails', () => {
+    const { g } = makeMapGame();
+
+    for (const st of Object.values(g.stations)) {
+      const layout = buildStationEmplasemenLayout(g, st);
+      const mainLanes = layout.lanes.filter((l) => l.isMainline);
+      const loopLanes = layout.lanes.filter((l) => l.role === 'passing_loop');
+
+      // 1. All small stations have >= 4 emplasemen tracks; single-track small has 1 main + 3 side loops (kiri-kanan or kiri-kiri)
+      if (st.stationClass === 'kecil') {
+        expect(layout.visualTrackCount, `${st.id} kecil must have >= 4 emplasemen tracks`).toBeGreaterThanOrEqual(4);
+        if (!layout.isDoubleTrack) {
+          expect(mainLanes.length, `${st.id} single-track main count`).toBe(1);
+          expect(loopLanes.length, `${st.id} single-track side loop count`).toBeGreaterThanOrEqual(3);
+          const hasLeft = loopLanes.some((l) => l.across < 0);
+          const hasRight = loopLanes.some((l) => l.across > 0);
+          // Either kiri-kanan (left & right) OR kiri-kiri (all on left side)
+          expect(hasLeft, `${st.id} single-track kecil formation`).toBe(true);
+          expect(hasLeft || hasRight).toBe(true);
+        }
+      }
+
+      // 2. All large stations have >= 6 additional tracks besides the mainline(s)
+      if (st.stationClass === 'besar') {
+        expect(
+          loopLanes.length,
+          `${st.id} besar must have >= 6 additional tracks besides mainline`
+        ).toBeGreaterThanOrEqual(6);
+      }
+
+      // 3. Perfect track-end & wesel connectivity across EVERY station!
+      const turnouts = layout.wesels.filter((w) => w.kind === 'turnout' || w.kind === 'depot_lead');
+      for (const lane of layout.lanes) {
+        if (lane.isMainline) continue;
+        const requiredEnds: Array<'left' | 'right'> =
+          lane.connectsAt === 'both' ? ['left', 'right'] : [lane.connectsAt];
+        for (const end of requiredEnds) {
+          const endSign = end === 'right' ? 1 : -1;
+          const expectedAlong = endSign * lane.platformHalfLen;
+          const matchedWesel = turnouts.find(
+            (w) =>
+              w.end === end &&
+              Math.abs(w.toLocal.across - lane.across) < 1e-4 &&
+              Math.abs(w.toLocal.along - expectedAlong) < 1e-4
+          );
+          expect(
+            matchedWesel,
+            `${st.id} lane ${lane.roman} (${end}) end must connect exactly to a wesel`
+          ).toBeDefined();
+        }
+      }
+
+      for (const w of turnouts) {
+        // Every turnout's `fromLocal` MUST sit directly on an existing rail segment (zero floating starts!)
+        const parentLane = layout.lanes.find((l) => {
+          if (Math.abs(l.across - w.fromLocal.across) > 1e-4) return false;
+          const maxAlong = l.isMainline ? layout.outerThroatHalfLen : l.platformHalfLen;
+          return Math.abs(w.fromLocal.along) <= maxAlong + 1e-4;
+        });
+        expect(
+          parentLane,
+          `${st.id} wesel ${w.id} (${w.end}) fromLocal must sit strictly on its parent rail`
+        ).toBeDefined();
+        // Turnout must always converge outward toward the throat (never slant backward!)
+        expect(
+          Math.abs(w.fromLocal.along),
+          `${st.id} wesel ${w.id} must converge outward`
+        ).toBeGreaterThan(Math.abs(w.toLocal.along) - 1e-6);
+      }
+    }
+
+    // 4. Open-line mainline tails exit & enter stations straight along the station axis as a connector!
+    const checkedSegs = Object.values(g.segments)
+      .filter((s) => s.unlocked)
+      .slice(0, 20);
+    expect(checkedSegs.length).toBeGreaterThan(5);
+    for (const seg of checkedSegs) {
+      const aligned = buildAlignedOpenTrackPoints(g, seg, 0.25);
+      if (aligned.length < 4) continue;
+      const fromLayout = getCachedStationEmplasemen(g, seg.fromId);
+      const toLayout = getCachedStationEmplasemen(g, seg.toId);
+      if (fromLayout) {
+        const p0 = aligned[0];
+        const p1 = aligned[1];
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const dLen = Math.hypot(dx, dy);
+        if (dLen > 1e-4) {
+          // Cross product with station axis must be ~0 (dead-straight tail!)
+          const cross = Math.abs((dx / dLen) * fromLayout.sinA - (dy / dLen) * fromLayout.cosA);
+          expect(cross, `segment ${seg.id} start tail must leave ${seg.fromId} straight`).toBeLessThan(0.01);
+        }
+      }
+      if (toLayout) {
+        const pN = aligned[aligned.length - 1];
+        const pPrev = aligned[aligned.length - 2];
+        const dx = pN.x - pPrev.x;
+        const dy = pN.y - pPrev.y;
+        const dLen = Math.hypot(dx, dy);
+        if (dLen > 1e-4) {
+          const cross = Math.abs((dx / dLen) * toLayout.sinA - (dy / dLen) * toLayout.cosA);
+          expect(cross, `segment ${seg.id} end tail must enter ${seg.toId} straight`).toBeLessThan(0.01);
+        }
+      }
     }
   });
 });
