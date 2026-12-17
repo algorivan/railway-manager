@@ -1,4 +1,9 @@
-import { getStationMainlineMapping } from '../sim/facilities';
+import {
+  BALAI_YASA_CATALOG,
+  NO_DEPOT_STATION_IDS,
+  getStationMainlineMapping,
+  stationHasMapDepot,
+} from '../sim/facilities';
 import type { Station } from '../sim/types';
 
 export type EmplasemenVerificationStatus = 'reference' | 'schematic';
@@ -7,22 +12,23 @@ export type EmplasemenTrackRole =
   | 'mainline'
   | 'passing_loop'
   | 'dead_end'
-  | 'depot_siding';
+  | 'depot_siding'
+  | 'balai_yasa_siding';
 
 export interface StationTrackSpec {
-  /** Logical 1-based passenger track number (omitted for depot_siding & non-passenger dead-end stubs) */
+  /** Logical 1-based passenger track number (omitted for depot_siding, balai_yasa_siding & non-passenger dead-end stubs) */
   trackNo?: number;
-  /** Display label ('I', 'II', ... for passenger tracks; 'D1'..'D3' for depot sidings; 'B1' for stabling stubs) */
+  /** Display label ('I', 'II', ... for passenger tracks; 'D1'..'D4' for depot sidings; 'BY1'..'BY3' for Balai Yasa; 'B1' for stabling stubs) */
   label: string;
   role: EmplasemenTrackRole;
   /**
    * Lateral slot position around station axis 0:
    * - Double-track straight mainlines ALWAYS sit at exact -0.5 and +0.5 (continuous, never split!)
    * - Single-track straight mainline ALWAYS sits at exact 0.0
-   * - Side passing loops & depot/stub sidings branch outside the mainlines
+   * - Side passing loops & depot/Balai Yasa/stub sidings branch outside the mainlines
    */
   slotIndex: number;
-  /** 'both' = rejoins mainline at left & right throats; 'left' | 'right' = dead-end stub connected at one end */
+  /** 'both' = rejoins mainline at left & right throats; 'left' | 'right' = dead-end stub/terminus track connected at one end */
   connectsAt: 'both' | 'left' | 'right';
   /** Slot index of the parent track this turnout branches from */
   parentSlotIndex?: number;
@@ -37,14 +43,14 @@ export interface StationPlatformSpec {
   slotCenter: number;
   /** Platform width as a multiplier of base track pitch */
   widthFactor: number;
-  /** Passenger track numbers served by this platform (NEVER includes depot_siding!) */
+  /** Passenger track numbers served by this platform (NEVER includes depot_siding or balai_yasa_siding!) */
   servesTracks: number[];
 }
 
 export interface StationWeselSpec {
   id: string;
   end: 'left' | 'right';
-  kind: 'turnout' | 'scissor_upper' | 'scissor_lower' | 'depot_lead';
+  kind: 'turnout' | 'scissor_upper' | 'scissor_lower' | 'depot_lead' | 'balai_yasa_lead';
   fromSlot: number;
   toSlot: number;
   targetTrackNo?: number;
@@ -60,7 +66,27 @@ export interface IntegratedDepotSpec {
   hasShed: boolean;
 }
 
+export interface IntegratedBalaiYasaSpec {
+  balaiYasaId: string;
+  code: string;
+  label: string;
+  connectEnd: 'left' | 'right';
+  sidingLabels: string[];
+  side: 'top' | 'bottom';
+}
+
+export interface UpperDeckSpec {
+  label: string;
+  /** Segment IDs served by the elevated upper deck (e.g. Manggarai Bogor/Jakarta Kota viaduct!) */
+  segmentIds: string[];
+  tracks: StationTrackSpec[];
+  platforms: StationPlatformSpec[];
+  wesels: StationWeselSpec[];
+}
+
 export type StationLayoutVariantId =
+  | 'double_island_2j'
+  | 'double_side_2j'
   | 'double_small_island_4j'
   | 'double_small_side_4j'
   | 'double_small_oneside_4j'
@@ -73,6 +99,8 @@ export type StationLayoutVariantId =
   | 'single_hub_4j'
   | 'single_hub_5j'
   | 'single_hub_7j'
+  | 'jakarta_kota_terminus'
+  | 'manggarai_multilevel'
   | 'malang_integrated_depot';
 
 export interface StationLayoutConfig {
@@ -83,8 +111,16 @@ export interface StationLayoutConfig {
   verification: EmplasemenVerificationStatus;
   isDoubleTrack: boolean;
   mainlineCount: 1 | 2;
-  /** True when the station's Depo tracks live inside the same station complex (e.g. Malang Kota Baru) */
+  /** True for true dead-end head termini where NO tracks pass straight through (e.g. Jakarta Kota / Beos!) */
+  isTerminus?: boolean;
+  /** Which local end is the closed buffer-stop concourse head ('left' = -along dead-end, open throat on 'right') */
+  terminusDeadEnd?: 'left' | 'right';
+  /** Present whenever this station has a Depo integrated inside the same station complex! */
   integratedDepot?: IntegratedDepotSpec;
+  /** Present whenever this station houses a Balai Yasa integrated inside the same station complex! */
+  integratedBalaiYasa?: IntegratedBalaiYasaSpec;
+  /** Elevated upper deck configuration for multi-level hubs (e.g. Stasiun Manggarai Sentral!) */
+  upperDeck?: UpperDeckSpec;
   tracks: StationTrackSpec[];
   platforms: StationPlatformSpec[];
   wesels: StationWeselSpec[];
@@ -95,6 +131,7 @@ interface StationLayoutOverride {
   verification: EmplasemenVerificationStatus;
   doubleTrackPlatformStyle?: 'island' | 'side';
   integratedDepot?: IntegratedDepotSpec;
+  integratedBalaiYasa?: IntegratedBalaiYasaSpec;
   includeDeadEndStub?: 'left' | 'right';
 }
 
@@ -104,33 +141,219 @@ export function toRomanNumeral(n: number): string {
 }
 
 /**
+ * Jabodetabek KRL Commuter Line small double-track stations (especially Jakarta Kota – Bogor
+ * elevated/suburban corridor) that physically consist of ONLY 2 straight main tracks (no side passing loops).
+ */
+export const JABODETABEK_KRL_2J_STATIONS: ReadonlySet<string> = new Set([
+  // Jakarta Kota – Bogor KRL Line (elevated + suburban 2-track small stations)
+  'MGB', 'JUA', 'GDD', 'CKI',
+  'TEB', 'CW', 'DRN', 'PSM', 'TNT', 'LNA', 'UI', 'DPB', 'CTA', 'BJD', 'CLT',
+  // Other Jabodetabek KRL 2-track small commuter stops (Tanjung Priok, Lingkar, Serpong, Bekasi, Tangerang)
+  'AC', 'RJW', 'KMO', 'SUD',
+  'PLM', 'KBY', 'PDJ', 'SDM', 'SRP', 'PRP', 'TGS', 'MJ',
+  'KLD', 'CUK', 'KRJ', 'TB', 'CIT',
+  'PSG', 'RW', 'KDS', 'PI',
+]);
+
+/** Fast lookup of canonical Balai Yasa facilities by host stationId (all unified inside their host station complex!) */
+export const BALAI_YASA_BY_STATION_ID: Readonly<Record<string, (typeof BALAI_YASA_CATALOG)[number]>> =
+  Object.fromEntries(BALAI_YASA_CATALOG.map((by) => [by.stationId, by]));
+
+/**
  * Per-station reusable layout registry.
  * - Stations present in the provided Jakarta & Solo Balapan references are marked `verification: 'reference'`.
- * - Stations whose exact physical track plan is not yet verified are explicitly marked `verification: 'schematic'`.
- * - Malang Kota Baru (`ML`) configures its Depo directly inside the station complex (dedicated `D1..D3` sidings,
- *   no passenger platforms, never a passenger stop target).
+ * - Every station with a Depo integrates its Depo sidings (`D1..D3/D4`) directly inside the station complex
+ *   (Madiun, Solo Balapan, Semarang Tawang, Surabaya Gubeng, Surabaya Pasarturi, Banyuwangi Ketapang,
+ *    Cikarang, Tanah Abang, Jatinegara, Bogor, Jakarta Kota, Blitar, Malang, Manggarai, etc.).
+ * - Jakarta Kota (`JAKK`) is a true head terminus (`jakarta_kota_terminus`, closed buffer stops on NW concourse,
+ *   open fan throat on SE end, zero pass-through tracks!).
+ * - Jakarta Gambir (`GMR`) has NO Depo and NO Freight Terminal (trains stable at Depo JAKK / Depo JNG).
+ * - Manggarai (`MRI`) configures its authentic 2-level elevated hub (Ground: 2 main + 2 left + 2 right; Upper:
+ *   2 main + 1 side) WITH both Depo Manggarai AND Balai Yasa Manggarai unified on the SOUTH side!
+ * - All 6 Balai Yasa host stations (`MRI, KAC, CNP, TG, YK, SGU`) unify their Balai Yasa workshop inside 1 complex!
  */
 export const STATION_LAYOUT_OVERRIDES: Readonly<Record<string, StationLayoutOverride>> = {
   // Reference Jakarta & Jabodetabek stations
-  JAKK: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  JAKK: {
+    variant: 'jakarta_kota_terminus',
+    verification: 'reference',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO JAKK',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
   KPB: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  AC: { variant: 'double_small_island_4j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  AC: { variant: 'double_island_2j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
   TPK: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
   DU: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  THB: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  SUD: { variant: 'double_small_side_4j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  THB: {
+    variant: 'double_hub_5j',
+    verification: 'reference',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO THB',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
+  SUD: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
   GMR: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
   PSE: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  MRI: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  TBT: { variant: 'double_small_side_4j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
-  JNG: { variant: 'double_small_island_4j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  KLD: { variant: 'double_small_island_4j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  PLM: { variant: 'double_small_side_4j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  MRI: {
+    variant: 'manggarai_multilevel',
+    verification: 'reference',
+    doubleTrackPlatformStyle: 'island',
+    // Both Depo Manggarai AND Balai Yasa Manggarai sit on the SOUTH side (`side: 'bottom'`) in 1 unified complex!
+    integratedDepot: {
+      label: 'DEPO MRI',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3'],
+      side: 'bottom',
+      hasShed: true,
+    },
+    integratedBalaiYasa: {
+      balaiYasaId: 'BY_MRI',
+      code: 'BY MRI',
+      label: 'BALAI YASA MRI',
+      connectEnd: 'right',
+      sidingLabels: ['BY1', 'BY2', 'BY3'],
+      side: 'bottom',
+    },
+  },
+  TEB: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  JNG: {
+    variant: 'double_small_island_4j',
+    verification: 'reference',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO JNG',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
+  CKR: {
+    variant: 'double_small_island_4j',
+    verification: 'schematic',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO CKR',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
+  BOO: {
+    variant: 'double_hub_8j',
+    verification: 'reference',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO BOO',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
+  KLD: { variant: 'double_island_2j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  PLM: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
 
-  // Reference Solo Balapan hub
-  SLO: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-
-  // Malang Kota Baru: Integrated Depo tracks INSIDE the same station complex!
+  // Major & Regional Integrated Station + Depo / Balai Yasa Complexes across Java
+  SLO: {
+    variant: 'double_hub_8j',
+    verification: 'reference',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO SLO',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
+  MN: {
+    verification: 'schematic',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO MN',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
+  SMT: {
+    variant: 'double_hub_8j',
+    verification: 'schematic',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO SMT',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
+  SGU: {
+    variant: 'double_hub_8j',
+    verification: 'schematic',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO SGU',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+      side: 'bottom',
+      hasShed: true,
+    },
+    integratedBalaiYasa: {
+      balaiYasaId: 'BY_SGU',
+      code: 'BY SGU',
+      label: 'BALAI YASA SGU',
+      connectEnd: 'left',
+      sidingLabels: ['BY1', 'BY2', 'BY3'],
+      side: 'top',
+    },
+  },
+  SBI: {
+    variant: 'double_hub_8j',
+    verification: 'schematic',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO SBI',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
+  BWI: {
+    verification: 'schematic',
+    integratedDepot: {
+      label: 'DEPO BWI',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
+  BL: {
+    verification: 'schematic',
+    integratedDepot: {
+      label: 'DEPO BL',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3'],
+      side: 'bottom',
+      hasShed: true,
+    },
+  },
   ML: {
     variant: 'malang_integrated_depot',
     verification: 'schematic',
@@ -142,15 +365,78 @@ export const STATION_LAYOUT_OVERRIDES: Readonly<Record<string, StationLayoutOver
       hasShed: true,
     },
   },
+  YK: {
+    variant: 'double_hub_8j',
+    verification: 'schematic',
+    doubleTrackPlatformStyle: 'island',
+    integratedDepot: {
+      label: 'DEPO YK',
+      connectEnd: 'right',
+      sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+      side: 'bottom',
+      hasShed: true,
+    },
+    integratedBalaiYasa: {
+      balaiYasaId: 'BY_YK',
+      code: 'BY YK',
+      label: 'BALAI YASA YK',
+      connectEnd: 'left',
+      sidingLabels: ['BY1', 'BY2', 'BY3'],
+      side: 'top',
+    },
+  },
+  KAC: {
+    verification: 'schematic',
+    integratedBalaiYasa: {
+      balaiYasaId: 'BY_KAC',
+      code: 'BY KAC',
+      label: 'BALAI YASA KAC',
+      connectEnd: 'right',
+      sidingLabels: ['BY1', 'BY2', 'BY3'],
+      side: 'bottom',
+    },
+  },
+  CNP: {
+    verification: 'schematic',
+    integratedBalaiYasa: {
+      balaiYasaId: 'BY_CNP',
+      code: 'BY CNP',
+      label: 'BALAI YASA CNP',
+      connectEnd: 'right',
+      sidingLabels: ['BY1', 'BY2', 'BY3'],
+      side: 'bottom',
+    },
+  },
+  TG: {
+    verification: 'schematic',
+    integratedBalaiYasa: {
+      balaiYasaId: 'BY_TG',
+      code: 'BY TG',
+      label: 'BALAI YASA TG',
+      connectEnd: 'right',
+      sidingLabels: ['BY1', 'BY2', 'BY3'],
+      side: 'bottom',
+    },
+  },
 
-  // Schematic double-track small station variations (4J minimum with island or outer side PERONs)
-  JUA: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
-  GDD: { variant: 'double_small_island_4j', verification: 'schematic', doubleTrackPlatformStyle: 'island' },
-  CKI: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
-  MGB: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
-  KMO: { variant: 'double_small_island_4j', verification: 'schematic', doubleTrackPlatformStyle: 'island' },
-  CUK: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
-  TB: { variant: 'double_small_side_4j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
+  // Jabodetabek KRL 2-track small stations (Jakarta Kota – Bogor & commuter lines: 2 mainlines only!)
+  MGB: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  JUA: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  GDD: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  CKI: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  CW: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  DRN: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  PSM: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  TNT: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  LNA: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  UI: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  DPB: { variant: 'double_island_2j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  CTA: { variant: 'double_island_2j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  BJD: { variant: 'double_island_2j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  CLT: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
+  KMO: { variant: 'double_island_2j', verification: 'schematic', doubleTrackPlatformStyle: 'island' },
+  CUK: { variant: 'double_side_2j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
+  TB: { variant: 'double_side_2j', verification: 'schematic', doubleTrackPlatformStyle: 'side' },
 
   // Schematic small single-track station variations (all >= 4J: bilateral kiri-kanan OR one-side kiri-kiri)
   PLR: { variant: 'small_bilateral_4j', verification: 'schematic' },
@@ -163,9 +449,22 @@ export const STATION_LAYOUT_OVERRIDES: Readonly<Record<string, StationLayoutOver
   KBR: { variant: 'small_oneside_multi_4j', verification: 'schematic', includeDeadEndStub: 'left' },
 };
 
-/** Returns true if this station houses its Depo inside the main station emplasemen complex (e.g. Malang Kota Baru). */
-export function stationHasIntegratedDepot(stationId: string): boolean {
+/**
+ * Returns true if this station houses its Depo inside the main station emplasemen complex.
+ * Every station that has a map Depo (excluding no-depot Gambir) now integrates its Depo directly in 1 complex!
+ */
+export function stationHasIntegratedDepot(
+  stationId: string,
+  station?: Pick<Station, 'id' | 'stationClass' | 'hasDepot'>
+): boolean {
+  if (NO_DEPOT_STATION_IDS.has(stationId)) return false;
+  if (station) return stationHasMapDepot(station);
   return Boolean(STATION_LAYOUT_OVERRIDES[stationId]?.integratedDepot);
+}
+
+/** Returns true if this station houses a Balai Yasa unified directly inside its station complex. */
+export function stationHasIntegratedBalaiYasa(stationId: string): boolean {
+  return Boolean(BALAI_YASA_BY_STATION_ID[stationId]);
 }
 
 /** Deterministic string hash for assigning varied schematic generic layouts consistently per station ID */
@@ -180,12 +479,14 @@ function hashStationId(id: string): number {
 
 /**
  * Builds standard straight wesel turnouts for all passing loops, dead-end stubs, depot sidings,
- * and optional scissor crossovers on multi-track double-track hubs.
+ * Balai Yasa sidings, and optional scissor crossovers on multi-track double-track hubs.
+ * When `terminusDeadEnd` is set (e.g. Jakarta Kota `JAKK`), scissor crossovers are placed ONLY on the open throat!
  */
 function buildWeselsFromTracks(
   tracks: StationTrackSpec[],
   isDoubleTrack: boolean,
-  includeScissor: boolean
+  includeScissor: boolean,
+  terminusDeadEnd?: 'left' | 'right'
 ): StationWeselSpec[] {
   const wesels: StationWeselSpec[] = [];
   const mainTracks = tracks.filter((t) => t.role === 'mainline');
@@ -203,7 +504,12 @@ function buildWeselsFromTracks(
         : t.slotIndex < 0
           ? topMain.slotIndex
           : botMain.slotIndex;
-    const kind: StationWeselSpec['kind'] = t.role === 'depot_siding' ? 'depot_lead' : 'turnout';
+    const kind: StationWeselSpec['kind'] =
+      t.role === 'depot_siding'
+        ? 'depot_lead'
+        : t.role === 'balai_yasa_siding'
+          ? 'balai_yasa_lead'
+          : 'turnout';
 
     if (t.connectsAt === 'both' || t.connectsAt === 'left') {
       wesels.push({
@@ -231,41 +537,156 @@ function buildWeselsFromTracks(
     }
   }
 
-  // Scissor crossover on double-track stations with >= 3 tracks or explicit hubs
+  // Scissor crossover on double-track stations with >= 3 tracks or explicit hubs (skip closed terminus dead-end!)
   if (includeScissor && isDoubleTrack && mainTracks.length >= 2 && topMain !== botMain) {
-    wesels.push(
-      {
-        id: 'W5A',
-        end: 'left',
-        kind: 'scissor_upper',
-        fromSlot: topMain.slotIndex,
-        toSlot: botMain.slotIndex,
-      },
-      {
-        id: 'W6A',
-        end: 'left',
-        kind: 'scissor_lower',
-        fromSlot: botMain.slotIndex,
-        toSlot: topMain.slotIndex,
-      },
-      {
-        id: 'W7A',
-        end: 'right',
-        kind: 'scissor_upper',
-        fromSlot: topMain.slotIndex,
-        toSlot: botMain.slotIndex,
-      },
-      {
-        id: 'W8A',
-        end: 'right',
-        kind: 'scissor_lower',
-        fromSlot: botMain.slotIndex,
-        toSlot: topMain.slotIndex,
-      }
-    );
+    if (terminusDeadEnd !== 'left') {
+      wesels.push(
+        {
+          id: 'W5A',
+          end: 'left',
+          kind: 'scissor_upper',
+          fromSlot: topMain.slotIndex,
+          toSlot: botMain.slotIndex,
+        },
+        {
+          id: 'W6A',
+          end: 'left',
+          kind: 'scissor_lower',
+          fromSlot: botMain.slotIndex,
+          toSlot: topMain.slotIndex,
+        }
+      );
+    }
+    if (terminusDeadEnd !== 'right') {
+      wesels.push(
+        {
+          id: 'W7A',
+          end: 'right',
+          kind: 'scissor_upper',
+          fromSlot: topMain.slotIndex,
+          toSlot: botMain.slotIndex,
+        },
+        {
+          id: 'W8A',
+          end: 'right',
+          kind: 'scissor_lower',
+          fromSlot: botMain.slotIndex,
+          toSlot: topMain.slotIndex,
+        }
+      );
+    }
   }
 
   return wesels;
+}
+
+/**
+ * Attaches integrated in-complex Depo sidings (`D1..D3/D4`) and/or unified Balai Yasa overhaul sidings (`BY1..BY3`)
+ * directly into any station's `StationLayoutConfig` using strictly connected ladder wesels (zero floating tracks!).
+ * - When a station has BOTH Depo and Balai Yasa on the same side (e.g. Manggarai SOUTH complex!),
+ *   Balai Yasa chains cleanly outward from the Depo ladder on the exact same side with zero overlap!
+ */
+function attachIntegratedFacilities(
+  station: Pick<Station, 'id' | 'stationClass' | 'platformCount'> & Partial<Pick<Station, 'hasDepot' | 'code'>>,
+  override: StationLayoutOverride | undefined,
+  base: StationLayoutConfig
+): StationLayoutConfig {
+  const code = station.code ?? station.id;
+
+  // Resolve integrated Depo spec: explicit override OR automatic for any depot station (excluding Gambir!)
+  let dep: IntegratedDepotSpec | undefined = override?.integratedDepot;
+  if (!dep && !NO_DEPOT_STATION_IDS.has(station.id)) {
+    const wantsDepot =
+      station.hasDepot === true ||
+      (station.hasDepot !== false && station.stationClass === 'besar');
+    if (wantsDepot) {
+      const count = station.stationClass === 'besar' ? 4 : 3;
+      dep = {
+        label: `DEPO ${code}`,
+        connectEnd: base.terminusDeadEnd === 'right' ? 'left' : 'right',
+        sidingLabels: Array.from({ length: count }, (_, i) => `D${i + 1}`),
+        side: 'bottom',
+        hasShed: true,
+      };
+    }
+  }
+
+  // Resolve integrated Balai Yasa spec for all 6 canonical Balai Yasa host stations!
+  let bySpec: IntegratedBalaiYasaSpec | undefined = override?.integratedBalaiYasa;
+  if (!bySpec) {
+    const byCatalog = BALAI_YASA_BY_STATION_ID[station.id];
+    if (byCatalog) {
+      bySpec = {
+        balaiYasaId: byCatalog.id,
+        code: byCatalog.code,
+        label: `BALAI YASA ${code}`,
+        connectEnd: dep && dep.side === 'bottom' ? 'left' : 'right',
+        sidingLabels: ['BY1', 'BY2', 'BY3'],
+        side: dep && dep.side === 'bottom' ? 'top' : 'bottom',
+      };
+    }
+  }
+
+  if (!dep && !bySpec) return base;
+
+  const tracks = [...base.tracks];
+  const hasScissor = base.wesels.some((w) => w.kind === 'scissor_upper' || w.kind === 'scissor_lower');
+
+  const appendLadderYard = (
+    role: 'depot_siding' | 'balai_yasa_siding',
+    side: 'top' | 'bottom',
+    connectEnd: 'left' | 'right',
+    sidingLabels: string[],
+    lengthFactor: number
+  ) => {
+    const sign = side === 'top' ? -1 : 1;
+    // Anchor onto the outermost existing track on `side` that reaches `connectEnd`
+    const eligible = tracks.filter(
+      (t) =>
+        t.role === 'mainline' ||
+        t.connectsAt === 'both' ||
+        t.connectsAt === connectEnd
+    );
+    const anchorSlot =
+      sign > 0
+        ? Math.max(...eligible.map((t) => t.slotIndex))
+        : Math.min(...eligible.map((t) => t.slotIndex));
+    const extremeSlotOnSide =
+      sign > 0
+        ? Math.max(...tracks.map((t) => t.slotIndex))
+        : Math.min(...tracks.map((t) => t.slotIndex));
+    const baseGap = Math.abs(extremeSlotOnSide - anchorSlot) < 0.01 ? 1.05 : 1.05;
+    const baseSlot = extremeSlotOnSide + sign * baseGap;
+
+    let prevSlot = anchorSlot;
+    sidingLabels.forEach((lbl, idx) => {
+      const slot = baseSlot + sign * (idx * 0.72);
+      tracks.push({
+        label: lbl,
+        role,
+        slotIndex: slot,
+        connectsAt: connectEnd,
+        parentSlotIndex: prevSlot,
+        lengthFactor,
+      });
+      prevSlot = slot;
+    });
+  };
+
+  if (dep && !tracks.some((t) => t.role === 'depot_siding')) {
+    appendLadderYard('depot_siding', dep.side, dep.connectEnd, dep.sidingLabels, 0.90);
+  }
+  if (bySpec && !tracks.some((t) => t.role === 'balai_yasa_siding')) {
+    appendLadderYard('balai_yasa_siding', bySpec.side, bySpec.connectEnd, bySpec.sidingLabels, 0.88);
+  }
+
+  return {
+    ...base,
+    integratedDepot: dep,
+    integratedBalaiYasa: bySpec,
+    tracks,
+    wesels: buildWeselsFromTracks(tracks, base.isDoubleTrack, hasScissor, base.terminusDeadEnd),
+  };
 }
 
 /**
@@ -274,31 +695,312 @@ function buildWeselsFromTracks(
  * - Falls back to deterministic schematic generic layouts separating mainlines, platforms, and wesels.
  * - Strictly preserves continuous parallel mainlines (±0.5 on double-track, 0.0 on single-track) and aligns
  *   passenger track numbers with `getStationMainlineMapping`!
- * - Guarantees:
- *   - Every `kecil` station has at least 4 emplasemen tracks (for single-track: 1 mainline + 3 side loops in
- *     either bilateral kiri-kanan or one-side kiri-kiri formation; for double-track: 2 mainlines + 2 side loops).
- *   - Every `besar` station has at least 6 additional tracks besides the mainline(s) (8+ double-track, 7+ single-track).
- *   - Every branching track specifies its exact adjacent `parentSlotIndex` for 100% connected ladder wesels.
+ * - Integrates Depo (`D1..D3/D4`) inside EVERY station complex that has a Depo (excluding Gambir),
+ *   and integrates Balai Yasa (`BY1..BY3`) inside all 6 Balai Yasa host stations (with Manggarai's
+ *   Depo + Balai Yasa unified on the SOUTH side of the complex!).
  */
 export function resolveStationLayoutConfig(
-  station: Pick<Station, 'id' | 'stationClass' | 'platformCount'>,
+  station: Pick<Station, 'id' | 'stationClass' | 'platformCount'> & Partial<Pick<Station, 'hasDepot' | 'code'>>,
   isDoubleTrack: boolean,
   logicalPlatformCount: number
 ): StationLayoutConfig {
   const override = STATION_LAYOUT_OVERRIDES[station.id];
+  const base = resolveBaseStationLayoutConfig(station, override, isDoubleTrack, logicalPlatformCount);
+  return attachIntegratedFacilities(station, override, base);
+}
+
+function resolveBaseStationLayoutConfig(
+  station: Pick<Station, 'id' | 'stationClass' | 'platformCount'> & Partial<Pick<Station, 'hasDepot' | 'code'>>,
+  override: StationLayoutOverride | undefined,
+  isDoubleTrack: boolean,
+  logicalPlatformCount: number
+): StationLayoutConfig {
   const verification: EmplasemenVerificationStatus = override?.verification ?? 'schematic';
   const h = hashStationId(station.id);
 
-  // 1. Special Case: Malang Kota Baru (`ML`) — Integrated In-Complex Depo Emplasemen!
-  if (override?.integratedDepot) {
-    const dep = override.integratedDepot;
+  // 0A. Special Case: Stasiun Jakarta Kota / Beos (`JAKK`) — Authentic Head Terminus (Stasiun Ujung / Buntu)!
+  // - NO pass-through tracks: ALL 8 passenger tracks terminate at buffer stops on the closed NW concourse (`left`)
+  //   and fan out exclusively through the open SE throat (`right`) toward MGB, KPB, and DU!
+  if (override?.variant === 'jakarta_kota_terminus' && isDoubleTrack) {
+    const visualCount = Math.max(8, Math.min(12, logicalPlatformCount));
+    const logicalTracks = Math.max(2, Math.min(visualCount, logicalPlatformCount));
+    const map = getStationMainlineMapping(logicalTracks, true);
+
+    const tracks: StationTrackSpec[] = [
+      {
+        trackNo: map.negMainTrack,
+        label: toRomanNumeral(map.negMainTrack),
+        role: 'mainline',
+        slotIndex: -0.5,
+        connectsAt: 'right',
+      },
+      {
+        trackNo: map.posMainTrack,
+        label: toRomanNumeral(map.posMainTrack),
+        role: 'mainline',
+        slotIndex: 0.5,
+        connectsAt: 'right',
+      },
+    ];
+
+    const negEntries: Array<{ trackNo?: number; label: string }> = map.negSideTracks.map((tn) => ({
+      trackNo: tn,
+      label: toRomanNumeral(tn),
+    }));
+    const posEntries: Array<{ trackNo?: number; label: string }> = map.posSideTracks.map((tn) => ({
+      trackNo: tn,
+      label: toRomanNumeral(tn),
+    }));
+    while (posEntries.length > negEntries.length + 1) {
+      negEntries.push(posEntries.pop()!);
+    }
+
+    const usedNums = new Set<number>([
+      ...map.mainlineTracks,
+      ...map.negSideTracks,
+      ...map.posSideTracks,
+    ]);
+    let nextLabelNo = 1;
+    while (2 + negEntries.length + posEntries.length < visualCount) {
+      while (usedNums.has(nextLabelNo)) nextLabelNo++;
+      const entry = { label: toRomanNumeral(nextLabelNo) };
+      usedNums.add(nextLabelNo);
+      nextLabelNo++;
+      if (negEntries.length <= posEntries.length) negEntries.push(entry);
+      else posEntries.push(entry);
+    }
+
+    negEntries.forEach((entry, idx) => {
+      const slot = -0.5 - (idx + 1);
+      tracks.push({
+        ...entry,
+        role: 'passing_loop',
+        slotIndex: slot,
+        connectsAt: 'right',
+        parentSlotIndex: slot + 1,
+      });
+    });
+    posEntries.forEach((entry, idx) => {
+      const slot = 0.5 + (idx + 1);
+      tracks.push({
+        ...entry,
+        role: 'passing_loop',
+        slotIndex: slot,
+        connectsAt: 'right',
+        parentSlotIndex: slot - 1,
+      });
+    });
+
+    tracks.sort((a, b) => a.slotIndex - b.slotIndex);
+
+    const platforms: StationPlatformSpec[] = [];
+    for (let i = 0; i + 1 < tracks.length; i += 2) {
+      const a = tracks[i];
+      const b = tracks[i + 1];
+      const served = [a.trackNo, b.trackNo].filter((n): n is number => typeof n === 'number');
+      if (served.length > 0) {
+        platforms.push({
+          id: `PERON_${platforms.length + 1}`,
+          kind: 'island',
+          slotCenter: (a.slotIndex + b.slotIndex) * 0.5,
+          widthFactor: 0.54,
+          servesTracks: served,
+        });
+      }
+    }
+
+    return {
+      id: `${station.id}_jakarta_kota_terminus`,
+      stationId: station.id,
+      variant: 'jakarta_kota_terminus',
+      verification,
+      isDoubleTrack: true,
+      mainlineCount: 2,
+      isTerminus: true,
+      terminusDeadEnd: 'left',
+      tracks,
+      platforms,
+      wesels: buildWeselsFromTracks(tracks, true, true, 'left'),
+    };
+  }
+
+  // 0B. Special Case: Stasiun Manggarai Sentral (`MRI`) — Authentic 2-Level Elevated Hub!
+  // - Ground Level (Tingkat Dasar, Sudirman <-> Jatinegara): 2 main tracks + 2 left tracks + 2 right tracks (6 tracks, 3 platforms)
+  // - Upper Level (Tingkat Atas / Layang, Cikini <-> Tebet / Bogor Line): 2 main tracks + 1 side platform track (3 tracks, island + side platform)
+  // - South Side (`bottom`): Depo Manggarai (`DEPO MRI`) + Balai Yasa Manggarai (`BY MRI`) unified in 1 complex!
+  if (override?.variant === 'manggarai_multilevel' && isDoubleTrack) {
+    const logicalTracks = Math.max(2, Math.min(6, logicalPlatformCount));
+    const map = getStationMainlineMapping(logicalTracks, true);
+
+    const usedNums = new Set<number>(map.mainlineTracks);
+    const leftEntries: Array<{ trackNo?: number; label: string }> = map.negSideTracks
+      .slice(0, 2)
+      .map((tn) => {
+        usedNums.add(tn);
+        return { trackNo: tn, label: toRomanNumeral(tn) };
+      });
+    const rightEntries: Array<{ trackNo?: number; label: string }> = map.posSideTracks
+      .slice(0, 2)
+      .map((tn) => {
+        usedNums.add(tn);
+        return { trackNo: tn, label: toRomanNumeral(tn) };
+      });
+
+    let nextLbl = 1;
+    const allocExtraLabel = (): string => {
+      while (usedNums.has(nextLbl)) nextLbl++;
+      const l = toRomanNumeral(nextLbl);
+      usedNums.add(nextLbl);
+      nextLbl++;
+      return l;
+    };
+    while (leftEntries.length < 2) leftEntries.push({ label: allocExtraLabel() });
+    while (rightEntries.length < 2) rightEntries.push({ label: allocExtraLabel() });
+
+    const groundTracks: StationTrackSpec[] = [
+      {
+        ...leftEntries[1],
+        role: 'passing_loop',
+        slotIndex: -2.5,
+        connectsAt: 'both',
+        parentSlotIndex: -1.5,
+      },
+      {
+        ...leftEntries[0],
+        role: 'passing_loop',
+        slotIndex: -1.5,
+        connectsAt: 'both',
+        parentSlotIndex: -0.5,
+      },
+      {
+        trackNo: map.negMainTrack,
+        label: toRomanNumeral(map.negMainTrack),
+        role: 'mainline',
+        slotIndex: -0.5,
+        connectsAt: 'both',
+      },
+      {
+        trackNo: map.posMainTrack,
+        label: toRomanNumeral(map.posMainTrack),
+        role: 'mainline',
+        slotIndex: 0.5,
+        connectsAt: 'both',
+      },
+      {
+        ...rightEntries[0],
+        role: 'passing_loop',
+        slotIndex: 1.5,
+        connectsAt: 'both',
+        parentSlotIndex: 0.5,
+      },
+      {
+        ...rightEntries[1],
+        role: 'passing_loop',
+        slotIndex: 2.5,
+        connectsAt: 'both',
+        parentSlotIndex: 1.5,
+      },
+    ];
+
+    const groundPlatforms: StationPlatformSpec[] = [
+      {
+        id: 'PERON_L1_KIRI',
+        kind: 'island',
+        slotCenter: -2.0,
+        widthFactor: 0.54,
+        servesTracks: [leftEntries[1].trackNo, leftEntries[0].trackNo].filter(
+          (n): n is number => typeof n === 'number'
+        ),
+      },
+      {
+        id: 'PERON_L1_UTAMA',
+        kind: 'island',
+        slotCenter: 0.0,
+        widthFactor: 0.54,
+        servesTracks: [map.negMainTrack, map.posMainTrack],
+      },
+      {
+        id: 'PERON_L1_KANAN',
+        kind: 'island',
+        slotCenter: 2.0,
+        widthFactor: 0.54,
+        servesTracks: [rightEntries[0].trackNo, rightEntries[1].trackNo].filter(
+          (n): n is number => typeof n === 'number'
+        ),
+      },
+    ];
+
+    // Elevated Upper Deck (Tingkat Atas / Layang — Jakarta Kota – Cikini <-> Tebet – Bogor):
+    // 2 straight elevated main tracks + 1 side platform passing track!
+    const upperTracks: StationTrackSpec[] = [
+      {
+        trackNo: 1,
+        label: 'IX',
+        role: 'mainline',
+        slotIndex: -0.5,
+        connectsAt: 'both',
+      },
+      {
+        trackNo: 2,
+        label: 'X',
+        role: 'mainline',
+        slotIndex: 0.5,
+        connectsAt: 'both',
+      },
+      {
+        trackNo: 3,
+        label: 'XI',
+        role: 'passing_loop',
+        slotIndex: 1.5,
+        connectsAt: 'both',
+        parentSlotIndex: 0.5,
+      },
+    ];
+    const upperPlatforms: StationPlatformSpec[] = [
+      {
+        id: 'PERON_L2_UTAMA',
+        kind: 'island',
+        slotCenter: 0.0,
+        widthFactor: 0.52,
+        servesTracks: [1, 2],
+      },
+      {
+        id: 'PERON_L2_SAMPING',
+        kind: 'side',
+        slotCenter: 1.96,
+        widthFactor: 0.42,
+        servesTracks: [3],
+      },
+    ];
+
+    return {
+      id: `${station.id}_manggarai_multilevel`,
+      stationId: station.id,
+      variant: 'manggarai_multilevel',
+      verification,
+      isDoubleTrack: true,
+      mainlineCount: 2,
+      tracks: groundTracks,
+      platforms: groundPlatforms,
+      wesels: buildWeselsFromTracks(groundTracks, true, true),
+      upperDeck: {
+        label: 'LT. 2 LAYANG (BOGOR LINE)',
+        segmentIds: ['SEG_CKI_MRI', 'SEG_MRI_TEB'],
+        tracks: upperTracks,
+        platforms: upperPlatforms,
+        wesels: buildWeselsFromTracks(upperTracks, true, true),
+      },
+    };
+  }
+
+  // 1. Special Case: Malang Kota Baru (`ML`) — 4-Track Passenger Plan (Integrated Depo attached uniformly below!)
+  if (override?.variant === 'malang_integrated_depot') {
     const passengerCount = Math.max(4, Math.min(6, logicalPlatformCount));
     const map = getStationMainlineMapping(passengerCount, isDoubleTrack);
     const tracks: StationTrackSpec[] = [];
     const platforms: StationPlatformSpec[] = [];
 
     if (isDoubleTrack) {
-      // Continuous double-track mainlines + balanced side passing loops
       const slotByTrack = new Map<number, number>([
         [map.negMainTrack, -0.5],
         [map.posMainTrack, 0.5],
@@ -308,11 +1010,7 @@ export function resolveStationLayoutConfig(
       for (let tn = 1; tn <= passengerCount; tn++) {
         const isMain = map.mainlineTracks.includes(tn);
         const slot = slotByTrack.get(tn) ?? 0;
-        const parentSlot = isMain
-          ? undefined
-          : slot < 0
-            ? slot + 1
-            : slot - 1;
+        const parentSlot = isMain ? undefined : slot < 0 ? slot + 1 : slot - 1;
         tracks.push({
           trackNo: tn,
           label: toRomanNumeral(tn),
@@ -338,7 +1036,6 @@ export function resolveStationLayoutConfig(
         }
       }
     } else {
-      // Single-track Malang Kota Baru: Track II straight mainline (0.0) + 3 loops (-1.0, +1.0, +2.0)
       tracks.push(
         { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -1.0, connectsAt: 'both', parentSlotIndex: 0.0 },
         { trackNo: 2, label: 'II', role: 'mainline', slotIndex: 0.0, connectsAt: 'both' },
@@ -358,31 +1055,6 @@ export function resolveStationLayoutConfig(
       );
     }
 
-    // Dedicated in-complex Depo sidings (D1, D2, D3) — visually separated on `dep.side`, NO passenger PERON!
-    // Chained in a clean connected ladder: outerPassenger -> D1 -> D2 -> D3!
-    const sign = dep.side === 'top' ? -1 : 1;
-    const maxPassengerAbs = Math.max(...tracks.map((t) => Math.abs(t.slotIndex)));
-    const depotBaseSlot = sign * (maxPassengerAbs + 1.15);
-    const depotAnchorSlot =
-      sign > 0
-        ? Math.max(...tracks.map((t) => t.slotIndex))
-        : Math.min(...tracks.map((t) => t.slotIndex));
-
-    let prevDepotSlot = depotAnchorSlot;
-    dep.sidingLabels.forEach((lbl, idx) => {
-      const slot = depotBaseSlot + sign * (idx * 0.78);
-      tracks.push({
-        // Intentionally NO trackNo -> NEVER a passenger stop platform!
-        label: lbl,
-        role: 'depot_siding',
-        slotIndex: slot,
-        connectsAt: dep.connectEnd,
-        parentSlotIndex: prevDepotSlot,
-        lengthFactor: 0.92,
-      });
-      prevDepotSlot = slot;
-    });
-
     return {
       id: `${station.id}_malang_depo`,
       stationId: station.id,
@@ -390,7 +1062,6 @@ export function resolveStationLayoutConfig(
       verification,
       isDoubleTrack,
       mainlineCount: isDoubleTrack ? 2 : 1,
-      integratedDepot: dep,
       tracks,
       platforms,
       wesels: buildWeselsFromTracks(tracks, isDoubleTrack, isDoubleTrack),
@@ -399,7 +1070,39 @@ export function resolveStationLayoutConfig(
 
   // 2. Double-Track Stations (Continuous Parallel Mainlines ALWAYS at -0.5 and +0.5!)
   if (isDoubleTrack) {
-    // Small double-track stations: ALWAYS >= 4 emplasemen tracks (2 mainlines + >= 2 side passing loops)!
+    // Jabodetabek KRL small double-track commuter halts (especially Jakarta Kota – Bogor):
+    // Strictly 2 straight main tracks ONLY (no side passing loops!), with either island or outer side PERONs!
+    if (station.stationClass === 'kecil' && JABODETABEK_KRL_2J_STATIONS.has(station.id)) {
+      const style: 'island' | 'side' =
+        override?.doubleTrackPlatformStyle ?? (h % 2 === 0 ? 'island' : 'side');
+      const variant: StationLayoutVariantId = style === 'side' ? 'double_side_2j' : 'double_island_2j';
+      const tracks: StationTrackSpec[] = [
+        { trackNo: 1, label: 'I', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+        { trackNo: 2, label: 'II', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+      ];
+      const platforms: StationPlatformSpec[] =
+        style === 'side'
+          ? [
+              { id: 'PERON_1', kind: 'side', slotCenter: -0.98, widthFactor: 0.44, servesTracks: [1] },
+              { id: 'PERON_2', kind: 'side', slotCenter: 0.98, widthFactor: 0.44, servesTracks: [2] },
+            ]
+          : [
+              { id: 'PERON_1', kind: 'island', slotCenter: 0.0, widthFactor: 0.54, servesTracks: [1, 2] },
+            ];
+      return {
+        id: `${station.id}_${variant}`,
+        stationId: station.id,
+        variant,
+        verification,
+        isDoubleTrack: true,
+        mainlineCount: 2,
+        tracks,
+        platforms,
+        wesels: buildWeselsFromTracks(tracks, true, false),
+      };
+    }
+
+    // Other small double-track stations outside Jabodetabek KRL 2J halts: >= 4 emplasemen tracks!
     if (station.stationClass === 'kecil') {
       const visualCount = Math.max(4, Math.min(6, logicalPlatformCount));
       const logicalTracks = Math.max(2, Math.min(visualCount, logicalPlatformCount));

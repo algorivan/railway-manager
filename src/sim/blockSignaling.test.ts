@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildLiveBlockOccupancy,
   computeNetworkSignalSnapshot,
   computeSignalQueuePositions,
+  detectDeadlockedTrains,
   getSegmentBlockCount,
   isPlatformTrackDiverging,
   wouldCauseSingleTrackDeadlock,
@@ -553,5 +555,166 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
     expect(lsTrack).not.toBeNull();
     expect(isPlatformTrackDiverging(lsTrack!, midDouble, midPlats)).toBe(false);
     expect(lsTrack).not.toBe(stopTrack);
+  });
+
+  it('detects and automatically breaks bidirectional ANTRE BLOK <-> ANTRE PERON gridlock cycles without teleportation', () => {
+    let { state, routeId } = setupCorridorGame();
+    // Buy 3 more trainsets so we have 6 trains for a full 2-station bidirectional circular gridlock
+    for (let i = 4; i <= 6; i++) {
+      state = buyTrainsetAction(state, {
+        name: `KA Gridlock ${i}`,
+        livery: 'modern',
+        locoSpecId: 'CC201',
+        carriageSpecIds: ['K3_STD', 'K3_STD', 'P_POWER'],
+      });
+    }
+    const allIds = Object.keys(state.trainsets);
+    for (const tid of allIds.slice(3)) {
+      state = assignTrainsetToRouteAction(
+        state,
+        tid,
+        routeId,
+        { slotId: 'out_1', direction: 1, tripNo: 1, departureMin: 360 },
+        'manual',
+        undefined,
+        true
+      );
+    }
+
+    const route = state.routes[routeId];
+    const dtIdx = route.segmentIds.findIndex((sid, idx) => {
+      if (idx === 0 || idx >= route.segmentIds.length - 1) return false;
+      const seg = state.segments[sid];
+      return Boolean(seg && seg.isDoubleTrack && getSegmentBlockCount(seg) === 1);
+    });
+    expect(dtIdx).toBeGreaterThan(0);
+    const stA = route.stationIds[dtIdx];
+    const stB = route.stationIds[dtIdx + 1];
+    const segId = route.segmentIds[dtIdx];
+    const [tA1, tA2, tMidBA, tB1, tB2, tMidAB] = allIds;
+
+    // Construct the exact mutual deadlock cycle:
+    // - stA (2 platforms): FULL with tA1 & tA2 both waiting to enter stA->stB (blocked by tMidAB!)
+    // - tMidAB: stalled at 0.93 on stA->stB in ANTRE PERON waiting for a free platform at stB!
+    // - stB (2 platforms): FULL with tB1 & tB2 both waiting to enter stB->stA (blocked by tMidBA!)
+    // - tMidBA: stalled at 0.93 on stB->stA in ANTRE PERON waiting for a free platform at stA!
+    state = {
+      ...state,
+      stations: {
+        ...state.stations,
+        [stA]: { ...state.stations[stA], platformCount: 2 },
+        [stB]: { ...state.stations[stB], platformCount: 2 },
+      },
+      trainsets: {
+        ...state.trainsets,
+        [tA1]: {
+          ...state.trainsets[tA1],
+          status: 'waiting_signal',
+          signalHoldReason: 'block_occupied',
+          signalBlockedSegId: segId,
+          signalStopProgress: null,
+          stablingLocation: 'station_platform',
+          lastStationId: stA,
+          assignedPlatformTrack: 1,
+          currentSegmentIndex: dtIdx,
+          direction: 1,
+          segmentProgress: 0,
+          fuelLiters: 2500,
+        },
+        [tA2]: {
+          ...state.trainsets[tA2],
+          status: 'waiting_signal',
+          signalHoldReason: 'block_occupied',
+          signalBlockedSegId: segId,
+          signalStopProgress: null,
+          stablingLocation: 'station_platform',
+          lastStationId: stA,
+          assignedPlatformTrack: 2,
+          currentSegmentIndex: dtIdx,
+          direction: 1,
+          segmentProgress: 0,
+          fuelLiters: 2500,
+        },
+        [tMidAB]: {
+          ...state.trainsets[tMidAB],
+          status: 'waiting_signal',
+          signalHoldReason: 'platform_queue',
+          signalBlockedSegId: segId,
+          signalStopProgress: 0.93,
+          stablingLocation: 'on_track',
+          lastStationId: stA,
+          assignedPlatformTrack: null,
+          approachingPlatformTrack: null,
+          currentSegmentIndex: dtIdx,
+          direction: 1,
+          segmentProgress: 0.93,
+          fuelLiters: 2500,
+        },
+        [tB1]: {
+          ...state.trainsets[tB1],
+          status: 'waiting_signal',
+          signalHoldReason: 'block_occupied',
+          signalBlockedSegId: segId,
+          signalStopProgress: null,
+          stablingLocation: 'station_platform',
+          lastStationId: stB,
+          assignedPlatformTrack: 1,
+          currentSegmentIndex: dtIdx,
+          direction: -1,
+          segmentProgress: 0,
+          fuelLiters: 2500,
+        },
+        [tB2]: {
+          ...state.trainsets[tB2],
+          status: 'waiting_signal',
+          signalHoldReason: 'block_occupied',
+          signalBlockedSegId: segId,
+          signalStopProgress: null,
+          stablingLocation: 'station_platform',
+          lastStationId: stB,
+          assignedPlatformTrack: 2,
+          currentSegmentIndex: dtIdx,
+          direction: -1,
+          segmentProgress: 0,
+          fuelLiters: 2500,
+        },
+        [tMidBA]: {
+          ...state.trainsets[tMidBA],
+          status: 'waiting_signal',
+          signalHoldReason: 'platform_queue',
+          signalBlockedSegId: segId,
+          signalStopProgress: 0.93,
+          stablingLocation: 'on_track',
+          lastStationId: stB,
+          assignedPlatformTrack: null,
+          approachingPlatformTrack: null,
+          currentSegmentIndex: dtIdx,
+          direction: -1,
+          segmentProgress: 0.93,
+          fuelLiters: 2500,
+        },
+      },
+    };
+
+    // 1. Wait-For Graph detector MUST identify all 6 deadlocked trains!
+    const initialOcc = buildLiveBlockOccupancy(state);
+    const detected = detectDeadlockedTrains(state, initialOcc);
+    expect(detected.size).toBe(6);
+
+    // 2. Advance simulation ticks -> PPKA Deadlock Resolver clears stalled trains onto spare passing loops,
+    //    unwinding the entire gridlock smoothly!
+    let cur = state;
+    for (let i = 0; i < 20; i++) {
+      cur = tickSimulation(cur, 30, 1_700_000_020_000 + i * 1000, false).state;
+    }
+    const postOcc = buildLiveBlockOccupancy(cur);
+    const remainingDeadlock = detectDeadlockedTrains(cur, postOcc);
+    expect(remainingDeadlock.size).toBe(0);
+
+    // At least one previously blocked station train MUST have departed and progressed!
+    const movedCount = allIds.filter(
+      (id) => cur.trainsets[id].status === 'running' || cur.trainsets[id].status === 'boarding'
+    ).length;
+    expect(movedCount).toBeGreaterThanOrEqual(2);
   });
 });

@@ -12,7 +12,9 @@ import {
   getStationPlatformCount,
   getStationPlatformOccupancy,
   getStationPlatformUpgradeCost,
+  resolveEffectiveDepotStation,
   stationSupportsDepotStabling,
+  stationUsesRemoteDepot,
   type StationScheduledEvent,
 } from '../sim/engine';
 import {
@@ -21,6 +23,7 @@ import {
   getFreightTerminalUpgradeInfo,
   getStationFreightProfile,
   getStationFreightTerminal,
+  stationAllowsFreightTerminal,
 } from '../sim/freight';
 import { isExpansionUnlocked, isIntermodalLv3Unlocked } from '../sim/researchTree';
 import type { FreightCommodityId, GameState, Station, StationClass } from '../sim/types';
@@ -308,11 +311,22 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
   const platformUpgradeCost = getStationPlatformUpgradeCost(station, game);
   const platformOcc = getStationPlatformOccupancy(game.trainsets, station.id);
   const supportsDepot = stationSupportsDepotStabling(station);
-  const depotTrains = Object.values(game.trainsets).filter(
-    (t) =>
-      t.lastStationId === station.id &&
-      (t.stablingLocation === 'depot' || (t.status === 'parked' && supportsDepot))
-  );
+  const usesRemoteDepot = stationUsesRemoteDepot(station.id);
+  const effectivePartnerDepot = usesRemoteDepot
+    ? resolveEffectiveDepotStation(game.stations, station.id)
+    : null;
+  const depotTrains = Object.values(game.trainsets).filter((t) => {
+    const isStabledInDepot =
+      t.stablingLocation === 'depot' || (t.status === 'parked' && (supportsDepot || usesRemoteDepot));
+    if (!isStabledInDepot) return false;
+    if (supportsDepot) {
+      return (t.stablingDepotStationId ?? t.lastStationId) === station.id;
+    }
+    if (usesRemoteDepot) {
+      return t.lastStationId === station.id;
+    }
+    return false;
+  });
   const balaiYasaHere = getBalaiYasaAtStation(game, station.id);
   const canUnlockByHere =
     Boolean(balaiYasaHere && !balaiYasaHere.unlocked) &&
@@ -624,7 +638,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                   Pindah Jalur <strong>{game.trainsets[switchingTrainId].code}</strong>: pilih jalur kosong di atas
                 </span>
                 <div style={{ display: 'flex', gap: 4 }}>
-                  {supportsDepot && (
+                  {(supportsDepot || usesRemoteDepot) && (
                     <button
                       type="button"
                       className="game-btn"
@@ -634,7 +648,9 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                         setSwitchingTrainId(null);
                       }}
                     >
-                      Ke Depo
+                      {usesRemoteDepot && effectivePartnerDepot
+                        ? `Ke Depo ${effectivePartnerDepot.code}`
+                        : 'Ke Depo'}
                     </button>
                   )}
                   <button
@@ -649,8 +665,8 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               </div>
             )}
 
-            {/* Depo Stabling Yard Summary (Besar & Menengah stations) */}
-            {supportsDepot && station.unlocked && (
+            {/* Depo Stabling Yard Summary (Integrated Depo OR Partner Depo Notice for Gambir!) */}
+            {(supportsDepot || usesRemoteDepot) && station.unlocked && (
               <div
                 style={{
                   padding: '5px 7px',
@@ -663,10 +679,17 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong style={{ color: 'var(--cobalt)' }}>
-                    DEPO SINGGAH ({depotTrains.length} KA)
+                    {usesRemoteDepot
+                      ? `DEPO PENYIMPANAN: ${effectivePartnerDepot ? `DEPO ${effectivePartnerDepot.code}` : 'JNG / JAKK'} (${depotTrains.length} KA)`
+                      : `DEPO SINGGAH (${depotTrains.length} KA)`}
                   </strong>
                   <InfoGuideButton topic="depo_by" />
                 </div>
+                {usesRemoteDepot && (
+                  <div className="mono" style={{ fontSize: 8.8, color: 'var(--muted)' }}>
+                    {station.name} khusus penumpang (tanpa depo &amp; terminal barang) — rangkaian disimpan di Depo Jakarta Kota (JAKK) / Jatinegara (JNG).
+                  </div>
+                )}
                 {depotTrains.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                     {depotTrains.map((dt) => (
@@ -734,8 +757,9 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               </div>
             )}
 
-            {/* Terminal Barang & Siding Kargo (Lv 1–3) */}
+            {/* Terminal Barang & Siding Kargo (Lv 1–3) — Hidden on passenger-only Gambir (`GMR`) */}
             {station.unlocked &&
+              stationAllowsFreightTerminal(station.id) &&
               (() => {
                 const ft = getStationFreightTerminal(game, station.id);
                 const ftCfg = FREIGHT_TERMINAL_LEVELS[ft.level];

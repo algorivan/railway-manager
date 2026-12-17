@@ -3,7 +3,6 @@ import type { ActiveRouteLock } from '../sim/blockSignaling';
 import type { GameState, SignalAspect } from '../sim/types';
 import {
   extractPolylineSubRange,
-  getSegmentPolyline,
   isSegmentReversed,
   samplePolylineWithNormal,
   sampleSmoothTurnoutEase,
@@ -11,13 +10,12 @@ import {
 import {
   DOUBLE_TRACK_LANE_OFFSET,
   EMPLASEMEN_DETAIL_MIN_ZOOM,
-  buildAlignedOpenTrackPoints,
   computeStationSegmentTrimDistance,
   emplasemenLocalToWorld,
   findMatchingThroatConnectorRail,
+  getAlignedSegmentPolyline,
   getCachedStationEmplasemen,
   getLaneAcrossForPlatformTrack,
-  getSegmentThroatTrimBounds,
   getSignalAspectColor,
   mapEmplasemenAcrossToTravelNormal,
   sampleWeselLinePoints,
@@ -141,7 +139,7 @@ export function buildThroatArrowPath(
   const seg = state.segments[lock.segmentId];
   if (!layout || !seg) return [];
 
-  const poly = getSegmentPolyline(state, seg);
+  const poly = getAlignedSegmentPolyline(state, seg);
   const reversed = isSegmentReversed(seg, lock.fromStId);
   const mainOff = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
   const passengerLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
@@ -418,7 +416,7 @@ export function renderAnimatedRouteArrows(
   for (const lock of activeRouteLocks) {
     const seg = state.segments[lock.segmentId];
     if (!seg || !seg.unlocked) continue;
-    const poly = getSegmentPolyline(state, seg);
+    const poly = getAlignedSegmentPolyline(state, seg);
     if (poly.points.length < 2) continue;
 
     if (viewBounds) {
@@ -448,39 +446,36 @@ export function renderAnimatedRouteArrows(
       let minOpenS = 0;
       let maxOpenS = Math.max(0, poly.totalLen - 0.35);
       if (emplasemenOverlayActive) {
-        const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
-        minOpenS = reversed ? trimEnd : trimStart;
-        maxOpenS = Math.max(minOpenS, poly.totalLen - (reversed ? trimStart : trimEnd));
+        minOpenS = reversed ? poly.trimEndArc : poly.trimStartArc;
+        maxOpenS = Math.max(minOpenS, poly.totalLen - (reversed ? poly.trimStartArc : poly.trimEndArc));
       }
 
       const startS = Math.max(rawStartS, minOpenS);
       const endS = Math.min(blockEndS, maxOpenS);
       if (endS - startS < openArrowSize * 1.2) continue;
 
-      if (emplasemenOverlayActive) {
-        const aligned = buildAlignedOpenTrackPoints(state, seg, Math.min(0.35, Math.max(0.20, openSpacing * 0.4)));
-        if (aligned.length >= 2) {
-          const ordered = reversed
-            ? [...aligned].reverse().map((p) => ({
-                x: p.x - p.nx * rightOff,
-                y: p.y - p.ny * rightOff,
-                angle: p.angle + Math.PI,
-              }))
-            : aligned.map((p) => ({
-                x: p.x + p.nx * rightOff,
-                y: p.y + p.ny * rightOff,
-                angle: p.angle,
-              }));
-          // Slice aligned points to [startS..endS] relative to [minOpenS..maxOpenS]
-          const spanOpen = Math.max(0.001, maxOpenS - minOpenS);
-          const f0 = Math.max(0, Math.min(1, (startS - minOpenS) / spanOpen));
-          const f1 = Math.max(f0, Math.min(1, (endS - minOpenS) / spanOpen));
-          const i0 = Math.floor(f0 * (ordered.length - 1));
-          const i1 = Math.ceil(f1 * (ordered.length - 1));
-          const sliced = ordered.slice(i0, Math.min(ordered.length, i1 + 1));
-          if (sliced.length >= 2) {
-            drawAnimatedArrowsAlongPoints(g, sliced, openSpacing, phase, openArrowSize, color, alpha, openStrokeW);
-          }
+      if (emplasemenOverlayActive && poly.openPts.length >= 2) {
+        const aligned = poly.openPts;
+        const ordered = reversed
+          ? [...aligned].reverse().map((p) => ({
+              x: p.x - p.nx * rightOff,
+              y: p.y - p.ny * rightOff,
+              angle: p.angle + Math.PI,
+            }))
+          : aligned.map((p) => ({
+              x: p.x + p.nx * rightOff,
+              y: p.y + p.ny * rightOff,
+              angle: p.angle,
+            }));
+        // Slice aligned points to [startS..endS] relative to [minOpenS..maxOpenS]
+        const spanOpen = Math.max(0.001, maxOpenS - minOpenS);
+        const f0 = Math.max(0, Math.min(1, (startS - minOpenS) / spanOpen));
+        const f1 = Math.max(f0, Math.min(1, (endS - minOpenS) / spanOpen));
+        const i0 = Math.floor(f0 * (ordered.length - 1));
+        const i1 = Math.ceil(f1 * (ordered.length - 1));
+        const sliced = ordered.slice(i0, Math.min(ordered.length, i1 + 1));
+        if (sliced.length >= 2) {
+          drawAnimatedArrowsAlongPoints(g, sliced, openSpacing, phase, openArrowSize, color, alpha, openStrokeW);
         }
       } else {
         const pts = extractPolylineSubRange(

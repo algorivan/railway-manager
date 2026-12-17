@@ -100,7 +100,7 @@ it('renders station identity, peron/jalur controls, Depo singgah, KAI departure 
   expect(markup).toContain('08:21');
   expect(markup).toContain('PERON');
   expect(markup).toContain('+1 Peron');
-  expect(markup).toContain('DEPO SINGGAH');
+  expect(markup).toContain('DEPO PENYIMPANAN');
   expect(markup).toContain('Argo Parahyangan');
   expect(markup).toContain('Mataram');
   expect(markup).toContain('DELAY');

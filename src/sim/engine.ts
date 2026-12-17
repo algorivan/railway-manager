@@ -108,6 +108,7 @@ import {
 import {
   buildLiveBlockOccupancy,
   computeSignalQueuePositions,
+  detectDeadlockedTrains,
   getBlockDirectionKey,
   getBlockKey,
   getProgressBlockIndex,
@@ -119,6 +120,7 @@ import {
 } from './blockSignaling';
 export {
   computeNetworkSignalSnapshot,
+  detectDeadlockedTrains,
   getBlockDirectionKey,
   getBlockKey,
   getBlockProgressBounds,
@@ -133,6 +135,7 @@ export {
 } from './blockSignaling';
 import {
   DEPOT_TO_STATION_LEAD_SEC,
+  NO_DEPOT_STATION_IDS,
   createInitialBalaiYasaMap,
   ensureBalaiYasaMap,
   findAvailableFreightSidingSlot,
@@ -146,17 +149,24 @@ import {
   getStraightMainlineTrack,
   resolveApproachAxisSign,
   resolveDepartureAxisSign,
+  resolveEffectiveDepotStation,
   resolveNearestUnlockedBalaiYasa,
   shouldTrainBeInDepot,
   stationSupportsDepotStabling,
+  stationUsesRemoteDepot,
 } from './facilities';
 export {
+  NO_DEPOT_STATION_IDS,
+  NO_FREIGHT_TERMINAL_STATION_IDS,
+  REMOTE_DEPOT_FALLBACK_IDS,
   getPreferredPlatformOrder,
   getStationCorridorAxis,
   getStationMainlineMapping,
   getStraightMainlineTrack,
   resolveApproachAxisSign,
   resolveDepartureAxisSign,
+  resolveEffectiveDepotStation,
+  stationUsesRemoteDepot,
 } from './facilities';
 import {
   FREIGHT_COMMODITY_CATALOG,
@@ -185,6 +195,7 @@ export {
   getStationFreightTerminal,
   isFreightRoute,
   isFreightTrainset,
+  stationAllowsFreightTerminal,
 } from './freight';
 import {
   DAILY_CHECK_COST_RP,
@@ -5700,11 +5711,13 @@ export function createNewGame(
     }
   }
 
-  // Populate per-station platform track counts by station class & guarantee Depo on all 'besar' stations
+  // Populate per-station platform track counts by station class & guarantee Depo on eligible 'besar' stations (excluding Gambir!)
   for (const st of Object.values(stations)) {
     st.platformCount = getStationPlatformCount(st);
     st.maxPlatformCount = getStationMaxPlatformCount(st);
-    if (st.stationClass === 'besar') {
+    if (NO_DEPOT_STATION_IDS.has(st.id)) {
+      st.hasDepot = false;
+    } else if (st.stationClass === 'besar') {
       st.hasDepot = true;
     }
   }
@@ -6732,8 +6745,8 @@ export function tickSimulation(
   for (const [id, ru] of Object.entries(prevState.rescueUnits ?? {})) {
     rescueUnits[id] = {
       ...ru,
-      pathStationIds: [...ru.pathStationIds],
-      pathSegmentIds: [...ru.pathSegmentIds],
+      pathStationIds: [...(ru.pathStationIds ?? [])],
+      pathSegmentIds: [...(ru.pathSegmentIds ?? [])],
     };
   }
   const routes: Record<string, Route> = {};
@@ -7420,6 +7433,8 @@ export function tickSimulation(
     tickReservedPlatforms.get(stationId)?.delete(trackNo);
   };
 
+  const deadlockBypassTrainIds = new Set<string>();
+
   const checkBlockEntryClearance = (
     selfId: string,
     segId: string,
@@ -7478,16 +7493,94 @@ export function tickSimulation(
     }
 
     // 1b. Single-Track Deadlock Prevention Interlock:
-    // Do not enter a single-track petak if destination platforms are 100% full AND an opposing train there is queued for this petak!
-    const deadlockRisk = wouldCauseSingleTrackDeadlock(
-      { stations: prevState.stations, segments: prevState.segments, routes, trainsets },
-      segId,
-      fromStId,
-      toStId,
-      selfId
-    );
-    if (deadlockRisk) {
-      return { reason: 'crossing', blockedBy: deadlockRisk.blockedBy };
+    // Do not enter a single-track petak if destination platforms are 100% full (incl. reserved approaching)
+    // AND an opposing train there is queued for this petak!
+    if (!deadlockBypassTrainIds.has(selfId)) {
+      const deadlockRisk = wouldCauseSingleTrackDeadlock(
+        { stations: prevState.stations, segments: prevState.segments, routes, trainsets },
+        segId,
+        fromStId,
+        toStId,
+        selfId,
+        tickReservedPlatforms.get(toStId)
+      );
+      if (deadlockRisk) {
+        return { reason: 'crossing', blockedBy: deadlockRisk.blockedBy };
+      }
+    }
+
+    // 1c. Double-Track Directional Platform Admission Interlock:
+    // Prevents one travel direction from consuming ALL platforms at an intermediate double-track station
+    // (which starves the opposite direction and triggers bidirectional ANTRE BLOK <-> ANTRE PERON gridlock!)
+    if (seg.isDoubleTrack && selfTrain?.routeId && !deadlockBypassTrainIds.has(selfId)) {
+      const destSt = prevState.stations[toStId];
+      const selfRoute = routes[selfTrain.routeId];
+      if (destSt && selfRoute) {
+        const totalPlats = getStationPlatformCount(destSt);
+        const isSelfTerm =
+          (selfTrain.direction === 1 && selfTrain.currentSegmentIndex >= selfRoute.segmentIds.length - 1) ||
+          (selfTrain.direction === -1 && selfTrain.currentSegmentIndex <= 0);
+        const selfStops = new Set(getRouteStopStationIds(selfRoute));
+        const willStopAtDest = isSelfTerm || selfStops.has(toStId);
+
+        let nextBeyondBlocked = false;
+        if (!willStopAtDest) {
+          const nextMove = getSegEndpoints(
+            selfRoute,
+            selfTrain.currentSegmentIndex + selfTrain.direction,
+            selfTrain.direction
+          );
+          if (nextMove) {
+            const nextSeg = prevState.segments[nextMove.segId];
+            if (nextSeg) {
+              const nextDirKey = getBlockDirectionKey(nextSeg, nextMove.fromStId);
+              const nextOcc = tickOccupiedBlocks.get(getBlockKey(nextMove.segId, nextDirKey, 0));
+              if (nextOcc && nextOcc.trainId !== selfId) {
+                nextBeyondBlocked = true;
+              }
+            }
+          }
+        }
+
+        if ((willStopAtDest || nextBeyondBlocked) && totalPlats >= 2) {
+          const occAtDest = getStationPlatformOccupancy(trainsets, toStId, selfId);
+          const reservedAtDest = tickReservedPlatforms.get(toStId);
+          const usedTracks = new Set<number>(occAtDest.keys());
+          if (reservedAtDest) {
+            for (const r of reservedAtDest) usedTracks.add(r);
+          }
+
+          if (usedTracks.size >= totalPlats) {
+            // Destination is already 100% full -> hold at current station rather than blocking the open-line rail at 0.93!
+            const anyWaitingAtDest = Array.from(occAtDest.values()).some(
+              (u) => u.status === 'waiting_signal'
+            );
+            if (anyWaitingAtDest) {
+              return {
+                reason: 'platform_queue',
+                blockedBy: `Peron ${destSt.code} penuh (Anti-Macet)`,
+              };
+            }
+          } else if (!isSelfTerm && usedTracks.size >= totalPlats - 1) {
+            // Protect the last platform for opposing traffic so same-direction holding trains never starve the other lane!
+            const selfAxis = resolveApproachAxisSign(prevState, fromStId, toStId, selfTrain.direction);
+            let sameDirHeldCount = 0;
+            for (const u of occAtDest.values()) {
+              if (u.status !== 'waiting_signal' || !u.routeId || !routes[u.routeId]) continue;
+              const uMv = getSegEndpoints(routes[u.routeId], u.currentSegmentIndex, u.direction);
+              if (!uMv) continue;
+              const uAxis = resolveDepartureAxisSign(prevState, uMv.fromStId, uMv.toStId, u.direction);
+              if (uAxis === selfAxis) sameDirHeldCount++;
+            }
+            if (sameDirHeldCount >= totalPlats - 1) {
+              return {
+                reason: 'platform_queue',
+                blockedBy: `Peron ${destSt.code} padat searah (Anti-Macet)`,
+              };
+            }
+          }
+        }
+      }
     }
 
     for (const other of Object.values(trainsets)) {
@@ -7596,6 +7689,139 @@ export function tickSimulation(
     );
     return true;
   };
+
+  // Automatic PPKA Deadlock Resolver (AND/OR Wait-For Graph):
+  // Detects genuine mutual lock cycles (e.g., ANTRE BLOK <-> ANTRE PERON across single/double-track corridors)
+  // and resolves them cleanly & physically (shunting idle depot trains, or clearing a stalled home-signal train
+  // onto an empty station passing-loop / siding track so open-line blocks unwind immediately without teleportation!).
+  const deadlockedTrainIds = detectDeadlockedTrains(
+    { stations: prevState.stations, segments: prevState.segments, routes, trainsets },
+    tickOccupiedBlocks,
+    tickReservedPlatforms
+  );
+  if (deadlockedTrainIds.size > 0) {
+    let resolvedCount = 0;
+
+    // Step 1: Shunt any idle `waiting_schedule` (>3m) or `parked` train occupying a platform at a station
+    // targeted by a deadlocked train back to Depo if that station supports Depo stabling.
+    const congestedTargetStations = new Set<string>();
+    for (const dId of deadlockedTrainIds) {
+      const dt = trainsets[dId];
+      if (!dt?.routeId || !routes[dt.routeId]) continue;
+      const mv = getSegEndpoints(routes[dt.routeId], dt.currentSegmentIndex, dt.direction);
+      if (mv) congestedTargetStations.add(mv.toStId);
+    }
+    for (const stId of congestedTargetStations) {
+      const st = prevState.stations[stId];
+      if (!st || (!stationSupportsDepotStabling(st) && !stationUsesRemoteDepot(st.id))) continue;
+      const effDepot = resolveEffectiveDepotStation(prevState.stations, st.id);
+      if (!effDepot) continue;
+      const occ = getStationPlatformOccupancy(trainsets, stId);
+      for (const occupant of occ.values()) {
+        if (
+          (occupant.status === 'waiting_schedule' && occupant.timerSimSec > 180) ||
+          occupant.status === 'parked'
+        ) {
+          occupant.stablingLocation = 'depot';
+          occupant.stablingDepotStationId = effDepot.id !== st.id ? effDepot.id : null;
+          occupant.assignedPlatformTrack = null;
+          resolvedCount++;
+        }
+      }
+    }
+
+    // Step 2: Grant emergency PPKA passing-loop entry to deadlocked mid-track `platform_queue` trains
+    // blocking open-line rails so they pull cleanly into a spare station passing loop (e.g. Track III / IV)!
+    const stalledHomeTrains = Array.from(deadlockedTrainIds)
+      .map((id) => trainsets[id])
+      .filter(
+        (t): t is Trainset =>
+          Boolean(
+            t &&
+              t.status === 'waiting_signal' &&
+              t.signalHoldReason === 'platform_queue' &&
+              typeof t.signalStopProgress === 'number' &&
+              t.signalStopProgress > 0.02 &&
+              t.routeId &&
+              routes[t.routeId]
+          )
+      )
+      .sort(
+        (a, b) =>
+          (a.signalQueueEnteredSimSec ?? nextSimSec) - (b.signalQueueEnteredSimSec ?? nextSimSec) ||
+          getTrainPriority(b) - getTrainPriority(a)
+      );
+
+    for (const stalled of stalledHomeTrains) {
+      const mv = getSegEndpoints(routes[stalled.routeId!], stalled.currentSegmentIndex, stalled.direction);
+      if (!mv) continue;
+      const destSt = prevState.stations[mv.toStId];
+      if (!destSt) continue;
+      const totalPlats = getStationPlatformCount(destSt);
+      const occ = getStationPlatformOccupancy(trainsets, destSt.id, stalled.id);
+      const reserved = tickReservedPlatforms.get(destSt.id);
+      const maxEmergencyTrack = Math.max(totalPlats + 4, 8);
+      let reliefTrack: number | null = null;
+      for (let trk = 1; trk <= maxEmergencyTrack; trk++) {
+        if (!occ.has(trk) && !(reserved && reserved.has(trk))) {
+          reliefTrack = trk;
+          break;
+        }
+      }
+      if (reliefTrack !== null) {
+        stalled.approachingPlatformTrack = reliefTrack;
+        reserveStationPlatform(destSt.id, reliefTrack);
+        stalled.status = 'running';
+        stalled.signalHoldReason = undefined;
+        stalled.signalBlockedByTrain = undefined;
+        stalled.signalBlockedSegId = undefined;
+        stalled.signalStopProgress = null;
+        stalled.signalQueueEnteredSimSec = undefined;
+        stalled.signalQueuePosition = undefined;
+        stalled.activeSignalAspect = 'yellow';
+        stalled.motionPhase = 'accelerating';
+        const segObj = prevState.segments[mv.segId];
+        if (segObj) {
+          const blkIdx = getProgressBlockIndex(stalled.segmentProgress, getSegmentBlockCount(segObj));
+          claimTickBlock(stalled, mv.segId, mv.fromStId, mv.toStId, blkIdx, stalled.segmentProgress);
+        }
+        resolvedCount++;
+      }
+    }
+
+    // Step 3: If deadlock is a pure station-to-station mutual hold with an empty entry block,
+    // allow the longest-waiting deadlocked train to bypass admission/anti-deadlock interlock once to break symmetry!
+    if (resolvedCount === 0) {
+      const stationHeld = Array.from(deadlockedTrainIds)
+        .map((id) => trainsets[id])
+        .filter(
+          (t): t is Trainset =>
+            Boolean(
+              t &&
+                t.status === 'waiting_signal' &&
+                !(typeof t.signalStopProgress === 'number' && t.signalStopProgress > 0.02) &&
+                t.routeId &&
+                routes[t.routeId]
+            )
+        )
+        .sort(
+          (a, b) =>
+            (a.signalQueueEnteredSimSec ?? nextSimSec) - (b.signalQueueEnteredSimSec ?? nextSimSec) ||
+            getTrainPriority(b) - getTrainPriority(a)
+        );
+      for (const cand of stationHeld) {
+        const mv = getSegEndpoints(routes[cand.routeId!], cand.currentSegmentIndex, cand.direction);
+        const seg = mv ? prevState.segments[mv.segId] : undefined;
+        if (!mv || !seg) continue;
+        const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+        const occ = tickOccupiedBlocks.get(getBlockKey(mv.segId, dirKey, 0));
+        if (!occ || occ.trainId === cand.id) {
+          deadlockBypassTrainIds.add(cand.id);
+          break;
+        }
+      }
+    }
+  }
 
   // Deterministic dispatch ordering:
   // 1) Running trains advance FIRST (releasing blocks & platforms they exit this tick),
@@ -7717,11 +7943,14 @@ export function tickSimulation(
     if (train.status === 'parked') {
       if (train.stablingLocation === 'balai_yasa' || train.manualStopAtStation) continue;
       const parkedSt = prevState.stations[train.lastStationId];
-      if (stationSupportsDepotStabling(parkedSt)) {
+      if (parkedSt && (stationSupportsDepotStabling(parkedSt) || stationUsesRemoteDepot(parkedSt.id))) {
+        const effDepot = resolveEffectiveDepotStation(prevState.stations, parkedSt.id);
         train.stablingLocation = 'depot';
+        train.stablingDepotStationId = effDepot && effDepot.id !== parkedSt.id ? effDepot.id : null;
         train.assignedPlatformTrack = null;
       } else if (parkedSt) {
         train.stablingLocation = 'station_platform';
+        train.stablingDepotStationId = null;
         if (!train.assignedPlatformTrack) {
           const parkedPref = getPreferredPlatformOrder(
             getStationPlatformCount(parkedSt),
@@ -8273,11 +8502,17 @@ export function tickSimulation(
           train.assignedFreightSidingSlot = null;
           const wantDepot = shouldTrainBeInDepot(train, curSt, nextSimSec);
           if (wantDepot) {
+            const effDepot = resolveEffectiveDepotStation(prevState.stations, curSt.id);
             train.stablingLocation = 'depot';
+            train.stablingDepotStationId = effDepot && effDepot.id !== curSt.id ? effDepot.id : null;
             train.assignedPlatformTrack = null;
           } else {
             const wasInDepot = train.stablingLocation === 'depot';
+            const prevDepotSt = train.stablingDepotStationId
+              ? prevState.stations[train.stablingDepotStationId]
+              : curSt;
             train.stablingLocation = 'station_platform';
+            train.stablingDepotStationId = null;
             if (!train.assignedPlatformTrack) {
               const depAxisSign = resolveDepartureAxisSign(
                 prevState,
@@ -8295,11 +8530,12 @@ export function tickSimulation(
                 findAvailablePlatformTrack(curSt, trainsets, train.id, null, tickReservedPlatforms.get(curSt.id), stagePref) ?? 1;
             }
             if (wasInDepot) {
+              const depLabel = prevDepotSt ? `Depo ${prevDepotSt.name}` : 'Depo';
               newsLog = addNews(
                 newsLog,
                 nextSimSec,
-                `Langsir Depo → Jalur ${train.assignedPlatformTrack}: ${formatTrainServiceLabel(prevState, train)}`,
-                `Kereta dipindah dari Depo ke Peron Jalur ${train.assignedPlatformTrack} Stasiun ${curSt.name} (≤30 menit sebelum berangkat).`,
+                `Langsir ${depLabel} → Jalur ${train.assignedPlatformTrack}: ${formatTrainServiceLabel(prevState, train)}`,
+                `Kereta dipindah dari ${depLabel} ke Peron Jalur ${train.assignedPlatformTrack} Stasiun ${curSt.name} (≤30 menit sebelum berangkat).`,
                 'info'
               );
             }
@@ -8797,7 +9033,7 @@ export function tickSimulation(
           : isPlatformTrackDiverging(prevApproachTrack, destDouble, destTotalPlats));
       const stickyTrack =
         train.segmentProgress >= 0.86 || prevMatchesRole ? prevApproachTrack : null;
-      const chosenTrack = findAvailablePlatformTrack(
+      let chosenTrack = findAvailablePlatformTrack(
         destStApproach,
         trainsets,
         train.id,
@@ -8805,6 +9041,14 @@ export function tickSimulation(
         tickReservedPlatforms.get(destStApproach.id),
         prefOrder
       );
+      // Preserve an active PPKA emergency passing-loop relief track (> destTotalPlats) if still free!
+      if (chosenTrack === null && prevApproachTrack && prevApproachTrack > destTotalPlats) {
+        const occDest = getStationPlatformOccupancy(trainsets, destStApproach.id, train.id);
+        const resDest = tickReservedPlatforms.get(destStApproach.id);
+        if (!occDest.has(prevApproachTrack) && !(resDest && resDest.has(prevApproachTrack))) {
+          chosenTrack = prevApproachTrack;
+        }
+      }
       if (chosenTrack !== null) {
         train.approachingPlatformTrack = chosenTrack;
         reserveStationPlatform(destStApproach.id, chosenTrack);
@@ -10695,6 +10939,7 @@ export function switchTrainPlatformTrackAction(
       [trainsetId]: {
         ...ts,
         stablingLocation: 'station_platform',
+        stablingDepotStationId: null,
         assignedPlatformTrack: targetTrackNo,
       },
     },
@@ -10708,7 +10953,7 @@ export function switchTrainPlatformTrackAction(
   };
 }
 
-/** Manually shunts an idle/waiting train between Depo stabling yard and Station Platform (besar & menengah stations) */
+/** Manually shunts an idle/waiting train between Depo stabling yard and Station Platform (supports Gambir -> Depo JAKK/JNG) */
 export function shuntTrainBetweenDepotAndPlatformAction(
   state: GameState,
   trainsetId: string,
@@ -10721,10 +10966,12 @@ export function shuntTrainBetweenDepotAndPlatformAction(
     return state;
   }
   const st = state.stations[ts.lastStationId];
-  if (!st || !stationSupportsDepotStabling(st)) return state;
+  if (!st || (!stationSupportsDepotStabling(st) && !stationUsesRemoteDepot(st.id))) return state;
 
   if (target === 'depot') {
     if (ts.stablingLocation === 'depot') return state;
+    const effDepot = resolveEffectiveDepotStation(state.stations, st.id);
+    if (!effDepot) return state;
     return {
       ...state,
       trainsets: {
@@ -10732,6 +10979,7 @@ export function shuntTrainBetweenDepotAndPlatformAction(
         [trainsetId]: {
           ...ts,
           stablingLocation: 'depot',
+          stablingDepotStationId: effDepot.id !== st.id ? effDepot.id : null,
           assignedPlatformTrack: null,
         },
       },
@@ -10739,7 +10987,7 @@ export function shuntTrainBetweenDepotAndPlatformAction(
         state.newsLog,
         state.simTimeSec,
         `Langsir Masuk Depo: ${formatTrainServiceLabel(state, ts)}`,
-        `${ts.name} dipindah ke Depo ${st.name} (${st.code}) untuk singgah/stabling sementara.`,
+        `${ts.name} dipindah ke Depo ${effDepot.name} (${effDepot.code}) untuk singgah/stabling sementara.`,
         'info'
       ),
     };
@@ -11259,7 +11507,8 @@ export function buyTrainsetAction(
     return m ? Number(m[1]) : 0;
   });
   let nextIdx = Math.max(Object.keys(state.trainsets).length, ...existingNums) + 1;
-  const fallbackHubId = state.company.startingHub === 'west' ? 'GMR' : 'SGU';
+  const westFallbackDepot = resolveEffectiveDepotStation(state.stations, 'GMR')?.id ?? 'JNG';
+  const fallbackHubId = state.company.startingHub === 'west' ? westFallbackDepot : 'SGU';
   const homeDepotId = state.stations[chosenBy.stationId]?.unlocked
     ? chosenBy.stationId
     : fallbackHubId;
@@ -11833,18 +12082,7 @@ export function getTrainParkingPlan(state: GameState, train: Trainset, facility:
   }
 
   const anchor = state.stations[anchorId];
-  let depot = stationSupportsDepotStabling(anchor) ? anchor : undefined;
-  let distance = Infinity;
-  if (!depot) {
-    for (const station of Object.values(state.stations)) {
-      if (!station.unlocked || !stationSupportsDepotStabling(station)) continue;
-      const candidateDistance = anchor ? (station.lat - anchor.lat) ** 2 + (station.lng - anchor.lng) ** 2 : 0;
-      if (candidateDistance < distance) {
-        depot = station;
-        distance = candidateDistance;
-      }
-    }
-  }
+  const depot = resolveEffectiveDepotStation(state.stations, anchor?.id ?? anchorId);
   return depot ? { facility, stationId: depot.id, name: `Depo ${depot.name}`, afterStationId } : null;
 }
 
@@ -12340,8 +12578,10 @@ export function assignTrainsetToRouteAction(
   const startSt = state.stations[startStationId];
   const startsInDepot =
     shouldWaitForSlot &&
-    stationSupportsDepotStabling(startSt) &&
+    Boolean(startSt && (stationSupportsDepotStabling(startSt) || stationUsesRemoteDepot(startSt.id))) &&
     nextTimerSec > DEPOT_TO_STATION_LEAD_SEC;
+  const effStartDepot =
+    startsInDepot && startSt ? resolveEffectiveDepotStation(state.stations, startSt.id) : null;
   const initialTrack =
     !startsInDepot && startSt
       ? findAvailablePlatformTrack(
@@ -12383,6 +12623,10 @@ export function assignTrainsetToRouteAction(
         delayMin: 0,
         manualStopAtStation: undefined,
         stablingLocation: startsInDepot ? 'depot' : 'station_platform',
+        stablingDepotStationId:
+          startsInDepot && effStartDepot && effStartDepot.id !== startStationId
+            ? effStartDepot.id
+            : null,
         assignedPlatformTrack: initialTrack,
       },
     },
@@ -13938,10 +14182,14 @@ export function repairBreakdownAction(state: GameState, trainsetId: string): Gam
 export const RESCUE_UNIT_PURCHASE_COST = 3_800_000_000;
 export const RESCUE_DISPATCH_FEE = 45_000_000;
 
-/** Returns all unlocked Big Station Depots eligible to station Kereta Penolong (NR) units */
+function isEligibleRescueDepotStation(st: Station | undefined): st is Station {
+  return Boolean(st && st.unlocked && ((st.hasDepot && st.stationClass === 'besar') || st.id === 'JNG' || st.id === 'GMR'));
+}
+
+/** Returns all unlocked Major/Daop Depots eligible to station Kereta Penolong (NR) units */
 export function getEligibleRescueDepotStations(state: GameState): Station[] {
   return Object.values(state.stations)
-    .filter((s) => s.unlocked && s.stationClass === 'besar' && s.hasDepot)
+    .filter((s) => isEligibleRescueDepotStation(s))
     .sort((a, b) => b.dailyDemand - a.dailyDemand);
 }
 
@@ -14069,10 +14317,10 @@ export function estimateRescueDispatch(
   return best;
 }
 
-/** Buys & stations a new Kereta Penolong (NR) unit at an unlocked Big Station Depot */
+/** Buys & stations a new Kereta Penolong (NR) unit at an unlocked Major/Daop Depot */
 export function buyRescueUnitAction(state: GameState, depotStationId: string): GameState {
   const st = state.stations[depotStationId];
-  if (!st || !st.unlocked || st.stationClass !== 'besar' || !st.hasDepot) return state;
+  if (!isEligibleRescueDepotStation(st)) return state;
   if (state.cash < RESCUE_UNIT_PURCHASE_COST) return state;
 
   const existing = state.rescueUnits ?? {};
@@ -14107,13 +14355,13 @@ export function buyRescueUnitAction(state: GameState, depotStationId: string): G
       state.newsLog,
       state.simTimeSec,
       `Kereta Penolong Baru: ${code} di ${st.name}`,
-      `${newUnit.name} resmi siaga di Depo Stasiun Besar ${st.name} (${st.code}) untuk evakuasi cepat.`,
+      `${newUnit.name} resmi siaga di Depo ${st.name} (${st.code}) untuk evakuasi cepat.`,
       'good'
     ),
   };
 }
 
-/** Relocates a standby Kereta Penolong (NR) unit to another unlocked Big Station Depot along the rail network */
+/** Relocates a standby Kereta Penolong (NR) unit to another unlocked Major/Daop Depot along the rail network */
 export function relocateRescueUnitAction(
   state: GameState,
   rescueUnitId: string,
@@ -14125,10 +14373,7 @@ export function relocateRescueUnitAction(
   if (
     !ru ||
     ru.status !== 'standby' ||
-    !targetSt ||
-    !targetSt.unlocked ||
-    targetSt.stationClass !== 'besar' ||
-    !targetSt.hasDepot ||
+    !isEligibleRescueDepotStation(targetSt) ||
     ru.homeDepotStationId === targetDepotStationId
   ) {
     return state;

@@ -12,8 +12,12 @@ import {
   toRomanNumeral,
   type EmplasemenTrackRole,
   type EmplasemenVerificationStatus,
+  type IntegratedBalaiYasaSpec,
   type IntegratedDepotSpec,
   type StationLayoutVariantId,
+  type StationPlatformSpec,
+  type StationTrackSpec,
+  type StationWeselSpec,
 } from './stationLayoutConfig';
 import {
   extractPolylineSubRange,
@@ -71,6 +75,8 @@ export interface EmplasemenThroatConnector {
   isDoubleTrack: boolean;
   isElectrified: boolean;
   isBranch: boolean;
+  /** True when this throat connector attaches to the elevated upper deck (e.g. Manggarai Bogor Line!) */
+  isUpperDeck?: boolean;
   /** Direct straight centerline connector from station throat -> exact trimmed open-line segment endpoint */
   centerLine: StraightLine2D;
   /** Direct straight rail connectors aligned cleanly to station mainlines (±0.18 or 0.0) */
@@ -78,16 +84,16 @@ export interface EmplasemenThroatConnector {
 }
 
 export interface EmplasemenTrackLane {
-  /** Logical 1-based passenger track number (undefined for depot_siding / dead_end stubs!) */
+  /** Logical 1-based passenger track number (undefined for depot_siding / balai_yasa_siding / dead_end stubs!) */
   trackNo?: number;
-  /** Display label ('I'..'VI', 'D1'..'D3', 'B1') */
+  /** Display label ('I'..'XI', 'D1'..'D4', 'BY1'..'BY3', 'B1') */
   roman: string;
   role: EmplasemenTrackRole;
   /** Signed lateral offset across station local frame (world px) */
   across: number;
   /** Whether this lane is a straight-through continuous mainline */
   isMainline: boolean;
-  /** 'both' = rejoins mainline at left & right; 'left' | 'right' = dead-end stub connected at one end */
+  /** 'both' = rejoins mainline at left & right; 'left' | 'right' = dead-end stub/terminus track connected at one end */
   connectsAt: 'both' | 'left' | 'right';
   /** Half-length of the straight track section (world px) */
   platformHalfLen: number;
@@ -111,7 +117,7 @@ export interface EmplasemenWesel {
   label: string;
   /** Side of station emplasemen ('left' = -along, 'right' = +along) */
   end: 'left' | 'right';
-  kind: 'turnout' | 'scissor_upper' | 'scissor_lower' | 'depot_lead';
+  kind: 'turnout' | 'scissor_upper' | 'scissor_lower' | 'depot_lead' | 'balai_yasa_lead';
   /** Local (along, across) endpoints of the straight readable turnout switch leg */
   fromLocal: { along: number; across: number };
   toLocal: { along: number; across: number };
@@ -131,6 +137,27 @@ export interface EmplasemenSignalHead {
   facingSign: 1 | -1;
 }
 
+/** Elevated 2nd-level viaduct deck geometry for multi-level hubs (e.g. Stasiun Manggarai Sentral!) */
+export interface EmplasemenUpperDeckLayout {
+  label: string;
+  segmentIds: string[];
+  center: IsoPoint;
+  angle: number;
+  cosA: number;
+  sinA: number;
+  isDoubleTrack: boolean;
+  visualTrackCount: number;
+  lanePitch: number;
+  platformHalfLen: number;
+  innerThroatHalfLen: number;
+  outerThroatHalfLen: number;
+  totalHalfWidth: number;
+  lanes: EmplasemenTrackLane[];
+  platforms: EmplasemenPlatformSlab[];
+  wesels: EmplasemenWesel[];
+  signals: EmplasemenSignalHead[];
+}
+
 export interface StationEmplasemenLayout {
   stationId: string;
   code: string;
@@ -138,7 +165,14 @@ export interface StationEmplasemenLayout {
   stationClass: Station['stationClass'];
   variant: StationLayoutVariantId;
   verification: EmplasemenVerificationStatus;
+  /** True for dead-end head termini (e.g. Jakarta Kota / Beos) where NO tracks pass straight through */
+  isTerminus?: boolean;
+  /** Closed concourse / buffer-stop end on a head terminus ('left' = -along) */
+  terminusDeadEnd?: 'left' | 'right';
   integratedDepot?: IntegratedDepotSpec;
+  integratedBalaiYasa?: IntegratedBalaiYasaSpec;
+  /** Elevated upper deck for multi-level hubs (e.g. Manggarai Bogor Line viaduct!) */
+  upperDeck?: EmplasemenUpperDeckLayout;
   center: IsoPoint;
   /** Corridor orientation angle in world radians (axis +along) */
   angle: number;
@@ -147,7 +181,7 @@ export interface StationEmplasemenLayout {
   isDoubleTrack: boolean;
   /** Logical platform count from simulation */
   logicalPlatformCount: number;
-  /** Rendered distinct passenger track count (excluding depot_siding / dead_end stubs) */
+  /** Rendered distinct passenger track count (excluding depot_siding / balai_yasa_siding / dead_end stubs) */
   visualTrackCount: number;
   /** Center-to-center spacing between adjacent parallel tracks (world px) */
   lanePitch: number;
@@ -185,6 +219,57 @@ export interface DepoYardLayout {
   sidingAcross: number[];
   /** Crisp straight-segmented railway spur connecting host station throat directly into this Depo's entry throat */
   leadPoints: IsoPoint[];
+}
+
+export type EmplasemenDeckFrame = Pick<
+  StationEmplasemenLayout,
+  | 'center'
+  | 'angle'
+  | 'cosA'
+  | 'sinA'
+  | 'isDoubleTrack'
+  | 'lanePitch'
+  | 'platformHalfLen'
+  | 'innerThroatHalfLen'
+  | 'outerThroatHalfLen'
+  | 'lanes'
+  | 'platforms'
+  | 'wesels'
+  | 'signals'
+> & {
+  isTerminus?: boolean;
+  terminusDeadEnd?: 'left' | 'right';
+  isUpperDeck?: boolean;
+};
+
+/**
+ * Resolves the exact deck (ground level vs elevated upper deck) on `layout` that serves `segId`.
+ * For Manggarai (`MRI`), `SEG_CKI_MRI` and `SEG_MRI_TEB` resolve to `layout.upperDeck`!
+ */
+export function resolveStationDeckForSegment(
+  layout: StationEmplasemenLayout,
+  segId: string | undefined
+): EmplasemenDeckFrame {
+  if (segId && layout.upperDeck && layout.upperDeck.segmentIds.includes(segId)) {
+    return { ...layout.upperDeck, isUpperDeck: true };
+  }
+  return layout;
+}
+
+/** Returns the world center of a station's integrated Depo zone (`depot_siding` lanes), or null if none. */
+export function getIntegratedDepotWorldCenter(layout: StationEmplasemenLayout): IsoPoint | null {
+  const depoLanes = layout.lanes.filter((l) => l.role === 'depot_siding');
+  if (depoLanes.length === 0) return null;
+  const avgAcross = depoLanes.reduce((s, l) => s + l.across, 0) / depoLanes.length;
+  return emplasemenLocalToWorld(layout, 0, avgAcross);
+}
+
+/** Returns the world center of a station's integrated Balai Yasa zone (`balai_yasa_siding` lanes), or null if none. */
+export function getIntegratedBalaiYasaWorldCenter(layout: StationEmplasemenLayout): IsoPoint | null {
+  const byLanes = layout.lanes.filter((l) => l.role === 'balai_yasa_siding');
+  if (byLanes.length === 0) return null;
+  const avgAcross = byLanes.reduce((s, l) => s + l.across, 0) / byLanes.length;
+  return emplasemenLocalToWorld(layout, 0, avgAcross);
 }
 
 export function toRomanTrack(n: number): string {
@@ -297,19 +382,30 @@ function getIncidentSegmentsMap(
 
 /**
  * Computes the dominant tangent angle of a station's emplasemen along its connected railway corridor.
+ * - Accepts an optional segment filter so multi-level hubs (e.g. Manggarai) resolve distinct ground vs upper deck axes!
+ * - For true head termini (`isTerminus = true`, e.g. Jakarta Kota), aligns `+along` (`'right'`) directly along the
+ *   weighted outward fan of incoming segments so `-along` (`'left'`) is always the closed buffer-stop concourse head!
  */
 function computeStationCorridorAngle(
   state: Pick<GameState, 'stations' | 'segments'>,
-  station: Station
+  station: Station,
+  segFilter?: (seg: TrackSegment) => boolean,
+  isTerminus = false
 ): { angle: number; minSegLen: number } {
   const sp = getStationIsoPointMap(state.stations).get(station.id) ?? geoToIso(station.lat, station.lng);
-  const incident = getIncidentSegmentsMap(state.segments).get(station.id) ?? [];
+  const allIncident = getIncidentSegmentsMap(state.segments).get(station.id) ?? [];
+  const incident = segFilter ? allIncident.filter(segFilter) : allIncident;
   const dirs: Array<{ dx: number; dy: number; weight: number }> = [];
   let minSegLen = Infinity;
 
-  for (const seg of incident) {
+  for (const seg of allIncident) {
     const poly = getSegmentPolyline(state, seg);
     if (poly.totalLen < minSegLen) minSegLen = poly.totalLen;
+  }
+
+  const effectiveSegs = incident.length > 0 ? incident : allIncident;
+  for (const seg of effectiveSegs) {
+    const poly = getSegmentPolyline(state, seg);
     const reversed = seg.toId === station.id;
     const sampleDist = Math.min(poly.totalLen * 0.25, 3.0);
     const s = samplePolylineWithNormal(poly, sampleDist, reversed);
@@ -323,6 +419,21 @@ function computeStationCorridorAngle(
   }
 
   if (dirs.length === 0) return { angle: 0, minSegLen: 14 };
+
+  if (isTerminus) {
+    let sumX = 0;
+    let sumY = 0;
+    for (const d of dirs) {
+      sumX += d.dx * d.weight;
+      sumY += d.dy * d.weight;
+    }
+    if (Math.hypot(sumX, sumY) > 1e-4) {
+      return {
+        angle: Math.atan2(sumY, sumX),
+        minSegLen: Number.isFinite(minSegLen) ? minSegLen : 14,
+      };
+    }
+  }
 
   let sumCos2 = 0;
   let sumSin2 = 0;
@@ -466,7 +577,7 @@ function appendCubicC1Curve(
     appendAlignedPoint(out, p1.x, p1.y, t1.x, t1.y);
     return;
   }
-  const h = chord * 0.36;
+  const h = chord * 0.32;
   const c1x = p0.x + t0.x * h;
   const c1y = p0.y + t0.y * h;
   const c2x = p1.x - t1.x * h;
@@ -514,8 +625,10 @@ export function buildAlignedOpenTrackPoints(
   const poly = getSegmentPolyline(state, seg);
   if (poly.points.length < 2 || poly.totalLen <= 0.05) return [];
 
-  const fromLayout = getCachedStationEmplasemen(state, seg.fromId);
-  const toLayout = getCachedStationEmplasemen(state, seg.toId);
+  const fromRoot = getCachedStationEmplasemen(state, seg.fromId);
+  const toRoot = getCachedStationEmplasemen(state, seg.toId);
+  const fromLayout = fromRoot ? resolveStationDeckForSegment(fromRoot, seg.id) : null;
+  const toLayout = toRoot ? resolveStationDeckForSegment(toRoot, seg.id) : null;
   const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
   const openLen = poly.totalLen - trimStart - trimEnd;
   if (openLen <= 0.05) return [];
@@ -547,11 +660,15 @@ export function buildAlignedOpenTrackPoints(
   let tStart = { x: Math.cos(first.angle), y: Math.sin(first.angle) };
   if (fromLayout) {
     const fromEndSign: 1 | -1 =
-      (first.x - fromLayout.center.x) * fromLayout.cosA +
-        (first.y - fromLayout.center.y) * fromLayout.sinA >=
-      0
-        ? 1
-        : -1;
+      fromLayout.isTerminus && fromLayout.terminusDeadEnd
+        ? fromLayout.terminusDeadEnd === 'left'
+          ? 1
+          : -1
+        : (first.x - fromLayout.center.x) * fromLayout.cosA +
+              (first.y - fromLayout.center.y) * fromLayout.sinA >=
+            0
+          ? 1
+          : -1;
     const fromFork =
       !seg.isDoubleTrack && fromLayout.isDoubleTrack
         ? Math.min(0.32, fromLayout.outerThroatHalfLen * 0.24)
@@ -569,11 +686,15 @@ export function buildAlignedOpenTrackPoints(
   let tEnd = { x: Math.cos(last.angle), y: Math.sin(last.angle) };
   if (toLayout) {
     const toEndSign: 1 | -1 =
-      (last.x - toLayout.center.x) * toLayout.cosA +
-        (last.y - toLayout.center.y) * toLayout.sinA >=
-      0
-        ? 1
-        : -1;
+      toLayout.isTerminus && toLayout.terminusDeadEnd
+        ? toLayout.terminusDeadEnd === 'left'
+          ? 1
+          : -1
+        : (last.x - toLayout.center.x) * toLayout.cosA +
+              (last.y - toLayout.center.y) * toLayout.sinA >=
+            0
+          ? 1
+          : -1;
     const toFork =
       !seg.isDoubleTrack && toLayout.isDoubleTrack
         ? Math.min(0.32, toLayout.outerThroatHalfLen * 0.24)
@@ -587,13 +708,17 @@ export function buildAlignedOpenTrackPoints(
     tEnd = { x: -toEndSign * toLayout.cosA, y: -toEndSign * toLayout.sinA };
   }
 
-  const desiredStartTail = fromLayout ? Math.max(0.42, fromLayout.outerThroatHalfLen * 0.65) : 0;
-  const desiredEndTail = toLayout ? Math.max(0.42, toLayout.outerThroatHalfLen * 0.65) : 0;
+  const desiredStartTail = fromLayout
+    ? Math.max(0.22, Math.min(0.48, fromLayout.outerThroatHalfLen * 0.36))
+    : 0;
+  const desiredEndTail = toLayout
+    ? Math.max(0.22, Math.min(0.48, toLayout.outerThroatHalfLen * 0.36))
+    : 0;
   const startBlend = fromLayout
-    ? Math.min(total * 0.46, Math.max(desiredStartTail + 1.6, fromLayout.outerThroatHalfLen * 2.5))
+    ? Math.min(total * 0.42, Math.max(desiredStartTail + 1.1, fromLayout.outerThroatHalfLen * 1.85))
     : 0;
   const endBlend = toLayout
-    ? Math.min(total * 0.46, Math.max(desiredEndTail + 1.6, toLayout.outerThroatHalfLen * 2.5))
+    ? Math.min(total * 0.42, Math.max(desiredEndTail + 1.1, toLayout.outerThroatHalfLen * 1.85))
     : 0;
 
   const out: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
@@ -605,7 +730,7 @@ export function buildAlignedOpenTrackPoints(
 
     const projStart = (joinStart.x - qStart.x) * tStart.x + (joinStart.y - qStart.y) * tStart.y;
     const startTail = fromLayout
-      ? Math.max(0.06, Math.min(desiredStartTail, total * 0.22, Math.max(0.06, projStart * 0.45)))
+      ? Math.max(0.06, Math.min(desiredStartTail, total * 0.20, Math.max(0.06, projStart * 0.40)))
       : 0;
     const pStartTail = {
       x: qStart.x + tStart.x * startTail,
@@ -614,7 +739,7 @@ export function buildAlignedOpenTrackPoints(
 
     const projEnd = (qEnd.x - joinEnd.x) * tEnd.x + (qEnd.y - joinEnd.y) * tEnd.y;
     const endTail = toLayout
-      ? Math.max(0.06, Math.min(desiredEndTail, total * 0.22, Math.max(0.06, projEnd * 0.45)))
+      ? Math.max(0.06, Math.min(desiredEndTail, total * 0.20, Math.max(0.06, projEnd * 0.40)))
       : 0;
     const pEndTail = {
       x: qEnd.x - tEnd.x * endTail,
@@ -661,10 +786,10 @@ export function buildAlignedOpenTrackPoints(
     const projStart = (qEnd.x - qStart.x) * tStart.x + (qEnd.y - qStart.y) * tStart.y;
     const projEnd = (qEnd.x - qStart.x) * tEnd.x + (qEnd.y - qStart.y) * tEnd.y;
     const startTail = fromLayout
-      ? Math.max(0.04, Math.min(desiredStartTail, directDist * 0.24, Math.max(0.04, projStart * 0.32)))
+      ? Math.max(0.04, Math.min(desiredStartTail, directDist * 0.22, Math.max(0.04, projStart * 0.30)))
       : 0;
     const endTail = toLayout
-      ? Math.max(0.04, Math.min(desiredEndTail, directDist * 0.24, Math.max(0.04, projEnd * 0.32)))
+      ? Math.max(0.04, Math.min(desiredEndTail, directDist * 0.22, Math.max(0.04, projEnd * 0.30)))
       : 0;
     const pStartTail = {
       x: qStart.x + tStart.x * startTail,
@@ -708,6 +833,105 @@ export function buildAlignedOpenTrackPoints(
   return out;
 }
 
+export interface AlignedSegmentPolyline {
+  points: IsoPoint[];
+  cumLen: number[];
+  totalLen: number;
+  /** Exact open-line points (trimmed at both station throats) matching the interior of `points` 1-to-1! */
+  openPts: Array<{ x: number; y: number; angle: number; nx: number; ny: number }>;
+  /** Arc distance from `fromLayout.center` to `openPts[0]` */
+  trimStartArc: number;
+  /** Arc distance from `openPts[last]` to `toLayout.center` */
+  trimEndArc: number;
+}
+
+const alignedSegmentPolylineCache = new Map<string, { sig: string; poly: AlignedSegmentPolyline }>();
+
+/**
+ * Returns the SINGLE canonical aligned polyline for a track segment shared identically by:
+ * - Low-zoom (< 85%) main map tracks (`points`)
+ * - High-zoom (>= 85%) detailed steel rails, sleepers, LAA wire, route indicators & arrows (`openPts`)
+ * - Red block occupancy highlights & intermediate ABS signals
+ * - Trainset locomotive & individual carriage sampling (`buildOrderedRouteArc` & `sampleTrainUnitWithTrackSwitch`)
+ * Guaranteeing 100% geometric congruence (sebangun) across every zoom level!
+ */
+export function getAlignedSegmentPolyline(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  seg: TrackSegment
+): AlignedSegmentPolyline {
+  const fromRoot = getCachedStationEmplasemen(state, seg.fromId);
+  const toRoot = getCachedStationEmplasemen(state, seg.toId);
+  const fromLayout = fromRoot ? resolveStationDeckForSegment(fromRoot, seg.id) : null;
+  const toLayout = toRoot ? resolveStationDeckForSegment(toRoot, seg.id) : null;
+  const sig = `${seg.isDoubleTrack ? 1 : 0}_${fromLayout ? `${fromLayout.outerThroatHalfLen.toFixed(3)}_${fromLayout.angle.toFixed(4)}_${fromLayout.isDoubleTrack ? 1 : 0}_${fromLayout.isTerminus ? fromLayout.terminusDeadEnd ?? 'L' : '0'}` : '0'}_${toLayout ? `${toLayout.outerThroatHalfLen.toFixed(3)}_${toLayout.angle.toFixed(4)}_${toLayout.isDoubleTrack ? 1 : 0}_${toLayout.isTerminus ? toLayout.terminusDeadEnd ?? 'L' : '0'}` : '0'}`;
+
+  const hit = alignedSegmentPolylineCache.get(seg.id);
+  if (hit && hit.sig === sig) return hit.poly;
+
+  const openPts = buildAlignedOpenTrackPoints(state, seg, 0.30);
+  if (openPts.length < 2) {
+    const rawPoly = getSegmentPolyline(state, seg);
+    const fallback: AlignedSegmentPolyline = {
+      points: rawPoly.points,
+      cumLen: rawPoly.cumLen,
+      totalLen: rawPoly.totalLen,
+      openPts: [],
+      trimStartArc: 0,
+      trimEndArc: 0,
+    };
+    alignedSegmentPolylineCache.set(seg.id, { sig, poly: fallback });
+    return fallback;
+  }
+
+  const points: IsoPoint[] = [];
+  let openStartIdx = 0;
+
+  if (fromLayout) {
+    const c = fromLayout.center;
+    const q = openPts[0];
+    points.push({ x: c.x, y: c.y });
+    if (Math.hypot(q.x - c.x, q.y - c.y) > 0.05) {
+      points.push({ x: (c.x + q.x) * 0.5, y: (c.y + q.y) * 0.5 });
+    }
+    openStartIdx = points.length;
+  }
+
+  for (let i = 0; i < openPts.length; i++) {
+    points.push({ x: openPts[i].x, y: openPts[i].y });
+  }
+  const openEndIdx = points.length - 1;
+
+  if (toLayout) {
+    const q = openPts[openPts.length - 1];
+    const c = toLayout.center;
+    if (Math.hypot(c.x - q.x, c.y - q.y) > 0.05) {
+      points.push({ x: (q.x + c.x) * 0.5, y: (q.y + c.y) * 0.5 });
+    }
+    points.push({ x: c.x, y: c.y });
+  }
+
+  const cumLen: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    cumLen.push(total);
+  }
+  const totalLen = Math.max(0.01, total);
+  const trimStartArc = cumLen[openStartIdx] ?? 0;
+  const trimEndArc = Math.max(0, totalLen - (cumLen[openEndIdx] ?? totalLen));
+
+  const built: AlignedSegmentPolyline = {
+    points,
+    cumLen,
+    totalLen,
+    openPts,
+    trimStartArc,
+    trimEndArc,
+  };
+  alignedSegmentPolylineCache.set(seg.id, { sig, poly: built });
+  return built;
+}
+
 /**
  * Computes both start & end trim distances for a segment when the 85%+ emplasemen overlay is active.
  */
@@ -716,10 +940,12 @@ export function getSegmentThroatTrimBounds(
   seg: TrackSegment
 ): { trimStart: number; trimEnd: number } {
   const poly = getSegmentPolyline(state, seg);
-  const fromLayout = getCachedStationEmplasemen(state, seg.fromId);
-  const toLayout = getCachedStationEmplasemen(state, seg.toId);
+  const fromRoot = getCachedStationEmplasemen(state, seg.fromId);
+  const toRoot = getCachedStationEmplasemen(state, seg.toId);
+  const fromLayout = fromRoot ? resolveStationDeckForSegment(fromRoot, seg.id) : null;
+  const toLayout = toRoot ? resolveStationDeckForSegment(toRoot, seg.id) : null;
 
-  const calcEndTrim = (layout: StationEmplasemenLayout | null, reversed: boolean): number => {
+  const calcEndTrim = (layout: EmplasemenDeckFrame | null, reversed: boolean): number => {
     if (!layout) return 0;
     const probe = samplePolylineWithNormal(poly, Math.min(poly.totalLen * 0.22, 2.0), reversed);
     const absDot = Math.min(1, Math.abs(Math.cos(probe.angle) * layout.cosA + Math.sin(probe.angle) * layout.sinA));
@@ -733,46 +959,57 @@ export function getSegmentThroatTrimBounds(
 }
 
 /**
- * Builds the compact (1/3 scale), data-driven, non-overlapping PPKA Station Emplasemen geometry.
- * - Uses `resolveStationLayoutConfig` separating mainlines, platforms (island vs outer side),
- *   small-station bilateral / >2 one-side loops, dead-end stubs, and Malang Kota Baru's integrated Depo!
- * - Double-track mainlines ALWAYS stay continuous & locked to exact ±DOUBLE_TRACK_LANE_OFFSET (±0.18).
- * - Single-track mainline ALWAYS stays continuous & locked to exact 0.0.
- * - Connects open-line petaks directly to throat entry/exit points via crisp straight line segments!
+ * Shared deck geometry builder used identically for BOTH ground-level station decks AND
+ * elevated upper decks (e.g. Stasiun Manggarai Lt. 2 Layang), guaranteeing 100% vertex-to-vertex
+ * wesel connectivity, exact ±0.18 / 0.0 mainline offsets, and clean terminus/facility signaling!
  */
-export function buildStationEmplasemenLayout(
-  state: Pick<GameState, 'stations' | 'segments'>,
-  station: Station
-): StationEmplasemenLayout {
-  const center = geoToIso(station.lat, station.lng);
-  const doubleTrack = isDoubleTrackStation(state, station.id);
-  const { angle, minSegLen } = computeStationCorridorAngle(state, station);
-  const cosA = Math.cos(angle);
-  const sinA = Math.sin(angle);
-  const nearestDist = computeNearestStationDist(state.stations, station);
-  const logicalPlatformCount = getStationPlatformCount(station);
-  const cfg = resolveStationLayoutConfig(station, doubleTrack, logicalPlatformCount);
+function buildDeckGeometry(params: {
+  stationCode: string;
+  doubleTrack: boolean;
+  outerThroatHalfLen: number;
+  nearestDist: number;
+  trackSpecs: StationTrackSpec[];
+  platformSpecs: StationPlatformSpec[];
+  weselSpecs: StationWeselSpec[];
+  terminusDeadEnd?: 'left' | 'right';
+  integratedDepot?: IntegratedDepotSpec;
+  integratedBalaiYasa?: IntegratedBalaiYasaSpec;
+  signalPrefix?: string;
+}): {
+  visualTrackCount: number;
+  lanePitch: number;
+  outerStep: number;
+  platformHalfLen: number;
+  innerThroatHalfLen: number;
+  totalHalfWidth: number;
+  lanes: EmplasemenTrackLane[];
+  platforms: EmplasemenPlatformSlab[];
+  wesels: EmplasemenWesel[];
+  signals: EmplasemenSignalHead[];
+} {
+  const {
+    stationCode,
+    doubleTrack,
+    outerThroatHalfLen,
+    nearestDist,
+    trackSpecs,
+    platformSpecs,
+    weselSpecs,
+    terminusDeadEnd,
+    integratedDepot,
+    integratedBalaiYasa,
+    signalPrefix = '',
+  } = params;
 
-  // 1/3 compact emplasemen footprint leaving wide clear open rail between adjacent urban stations!
-  const desiredOuterHalfLen =
-    station.stationClass === 'besar'
-      ? 2.35
-      : station.stationClass === 'menengah'
-        ? 1.65
-        : 1.20;
-  const maxSafeHalfLen = Math.min(nearestDist * 0.34, minSegLen * 0.36);
-  const outerThroatHalfLen = Math.max(0.42, Math.min(desiredOuterHalfLen, maxSafeHalfLen));
-
-  // Compute exact branch depth for every track along its `parentSlotIndex` ladder chain
   const specBySlot = (slot: number) =>
-    cfg.tracks.find((s) => Math.abs(s.slotIndex - slot) < 0.001);
-  const mainSpecs = cfg.tracks.filter((s) => s.role === 'mainline');
-  const topMainSpec = mainSpecs[0] ?? cfg.tracks[0];
-  const botMainSpec = mainSpecs[mainSpecs.length - 1] ?? cfg.tracks[cfg.tracks.length - 1];
+    trackSpecs.find((s) => Math.abs(s.slotIndex - slot) < 0.001);
+  const mainSpecs = trackSpecs.filter((s) => s.role === 'mainline');
+  const topMainSpec = mainSpecs[0] ?? trackSpecs[0];
+  const botMainSpec = mainSpecs[mainSpecs.length - 1] ?? trackSpecs[trackSpecs.length - 1];
 
   const depthByIdx = new Map<number, number>();
   const getParentSpecIndex = (idx: number): number => {
-    const spec = cfg.tracks[idx];
+    const spec = trackSpecs[idx];
     if (spec.role === 'mainline') return -1;
     const targetSlot =
       spec.parentSlotIndex !== undefined
@@ -780,13 +1017,13 @@ export function buildStationEmplasemenLayout(
         : spec.slotIndex < 0
           ? topMainSpec.slotIndex
           : botMainSpec.slotIndex;
-    const pIdx = cfg.tracks.findIndex((s) => Math.abs(s.slotIndex - targetSlot) < 0.001);
+    const pIdx = trackSpecs.findIndex((s) => Math.abs(s.slotIndex - targetSlot) < 0.001);
     return pIdx >= 0 && pIdx !== idx ? pIdx : -1;
   };
   const computeDepth = (idx: number, visited = new Set<number>()): number => {
     const cached = depthByIdx.get(idx);
     if (cached !== undefined) return cached;
-    const spec = cfg.tracks[idx];
+    const spec = trackSpecs[idx];
     if (spec.role === 'mainline') {
       depthByIdx.set(idx, 0);
       return 0;
@@ -803,9 +1040,9 @@ export function buildStationEmplasemenLayout(
   };
 
   let maxLoopDepth = 1;
-  for (let i = 0; i < cfg.tracks.length; i++) {
+  for (let i = 0; i < trackSpecs.length; i++) {
     const d = computeDepth(i);
-    if (cfg.tracks[i].role === 'passing_loop' && d > maxLoopDepth) {
+    if (trackSpecs[i].role === 'passing_loop' && d > maxLoopDepth) {
       maxLoopDepth = d;
     }
   }
@@ -824,21 +1061,21 @@ export function buildStationEmplasemenLayout(
   const outerStep = Math.max(0.24, basePitch * densityTighten);
   const lanePitch = doubleTrack ? basePitch : outerStep;
 
-  // Deterministic slotIndex -> local across coordinate mapping:
-  // On double-track: ±0.5 ALWAYS maps to exact ±0.18; outer slots step smoothly by `outerStep`.
   const slotToAcross = (slot: number): number => {
     if (!doubleTrack) return slot * outerStep;
-    if (Math.abs(slot) <= 0.5001) return slot * basePitch; // Exact ±0.18 at ±0.5!
+    if (Math.abs(slot) <= 0.5001) return slot * basePitch;
     const sgn = slot >= 0 ? 1 : -1;
     return sgn * (mainOff + (Math.abs(slot) - 0.5) * outerStep);
   };
 
   // Compute exact straight half-length for every track in increasing depth order
   // so EVERY branching wesel connects vertex-to-vertex from parent end to child end!
-  const halfLenByIdx = new Array<number>(cfg.tracks.length).fill(platformHalfLen);
-  const sortedIndices = cfg.tracks.map((_, i) => i).sort((a, b) => (depthByIdx.get(a) ?? 0) - (depthByIdx.get(b) ?? 0));
+  const halfLenByIdx = new Array<number>(trackSpecs.length).fill(platformHalfLen);
+  const sortedIndices = trackSpecs
+    .map((_, i) => i)
+    .sort((a, b) => (depthByIdx.get(a) ?? 0) - (depthByIdx.get(b) ?? 0));
   for (const idx of sortedIndices) {
-    const spec = cfg.tracks[idx];
+    const spec = trackSpecs[idx];
     const d = depthByIdx.get(idx) ?? 0;
     if (spec.role === 'mainline') {
       halfLenByIdx[idx] = platformHalfLen;
@@ -846,17 +1083,16 @@ export function buildStationEmplasemenLayout(
       halfLenByIdx[idx] = Math.max(minLoopHalfLen * 0.85, innerThroatHalfLen - d * loopStepAlong);
     } else {
       const pIdx = getParentSpecIndex(idx);
-      const pSpec = pIdx >= 0 ? cfg.tracks[pIdx] : undefined;
+      const pSpec = pIdx >= 0 ? trackSpecs[pIdx] : undefined;
       const parentAnchorAlong =
         !pSpec || pSpec.role === 'mainline' ? innerThroatHalfLen : halfLenByIdx[pIdx];
-      const stubStep = Math.max(0.035, Math.min(loopStepAlong * 0.68, parentAnchorAlong * 0.22));
+      const stubStep = Math.max(0.022, Math.min(loopStepAlong * 0.42, parentAnchorAlong * 0.10));
       const maxDesired = platformHalfLen * (spec.lengthFactor ?? 0.90);
       halfLenByIdx[idx] = Math.max(0.08, Math.min(parentAnchorAlong - stubStep, maxDesired));
     }
   }
 
-  // Build track lanes directly from reusable `StationLayoutConfig`
-  const lanes: EmplasemenTrackLane[] = cfg.tracks.map((spec, idx) => ({
+  const lanes: EmplasemenTrackLane[] = trackSpecs.map((spec, idx) => ({
     trackNo: spec.trackNo,
     roman: spec.label,
     role: spec.role,
@@ -869,9 +1105,7 @@ export function buildStationEmplasemenLayout(
   const passengerLanes = lanes.filter((l) => l.role === 'mainline' || l.role === 'passing_loop');
   const visualTrackCount = passengerLanes.length;
 
-  // Build passenger PERON slabs (ONLY for passenger tracks — NEVER for depot_siding!)
-  // Clamp each PERON's halfLen strictly inside its adjacent tracks' straight zone (zero wesel clipping!)
-  const platforms: EmplasemenPlatformSlab[] = cfg.platforms.map((p) => {
+  const platforms: EmplasemenPlatformSlab[] = platformSpecs.map((p) => {
     const servedHalfLens = p.servesTracks
       .map((tn) => lanes.find((l) => l.trackNo === tn))
       .filter((l): l is EmplasemenTrackLane => Boolean(l))
@@ -887,8 +1121,6 @@ export function buildStationEmplasemenLayout(
     };
   });
 
-  // Build straight readable wesels (turnouts, scissor crossovers, integrated depot ladder leads)
-  // with exact vertex-to-vertex endpoints so ZERO track ends float disconnected!
   const wesels: EmplasemenWesel[] = [];
   const mainLanes = lanes.filter((l) => l.isMainline);
   const topMain = mainLanes[0] ?? lanes[0];
@@ -897,14 +1129,14 @@ export function buildStationEmplasemenLayout(
   const findLaneBySlot = (slot: number): EmplasemenTrackLane | undefined => {
     const spec = specBySlot(slot);
     if (spec) {
-      const idx = cfg.tracks.indexOf(spec);
+      const idx = trackSpecs.indexOf(spec);
       if (idx >= 0) return lanes[idx];
     }
     const targetAcross = slotToAcross(slot);
     return lanes.find((l) => Math.abs(l.across - targetAcross) < 0.002);
   };
 
-  for (const w of cfg.wesels) {
+  for (const w of weselSpecs) {
     const endSign = w.end === 'right' ? 1 : -1;
     const fromAcross = slotToAcross(w.fromSlot);
     const toAcross = slotToAcross(w.toSlot);
@@ -945,65 +1177,68 @@ export function buildStationEmplasemenLayout(
     }
   }
 
-  // Build 3-Aspect Starter Signals ONLY on passenger tracks + Home Signals on both approaches
-  // + Blue Shunting Signal on integrated Depo entry (Malang Kota Baru!)
+  // Build 3-Aspect Starter Signals on passenger tracks (skip closed terminus dead-end!) + Home Signals + Shunt Signals
   const signals: EmplasemenSignalHead[] = [];
   const skAlong = platformHalfLen * 0.90;
   const sigOffset = Math.min(lanePitch, outerStep) * 0.26;
 
   for (const lane of passengerLanes) {
     if (lane.trackNo === undefined) continue;
-    signals.push(
-      {
-        id: `SK-${lane.trackNo}R`,
+    if (terminusDeadEnd !== 'left') {
+      signals.push({
+        id: `${signalPrefix}SK-${lane.trackNo}R`,
         label: `SK-${lane.trackNo}R`,
         kind: 'starter',
         end: 'left',
         trackNo: lane.trackNo,
         local: { along: -skAlong, across: lane.across - sigOffset },
         facingSign: -1,
-      },
-      {
-        id: `SK-${lane.trackNo}T`,
+      });
+    }
+    if (terminusDeadEnd !== 'right') {
+      signals.push({
+        id: `${signalPrefix}SK-${lane.trackNo}T`,
         label: `SK-${lane.trackNo}T`,
         kind: 'starter',
         end: 'right',
         trackNo: lane.trackNo,
         local: { along: skAlong, across: lane.across + sigOffset },
         facingSign: 1,
-      }
-    );
+      });
+    }
   }
 
   const smAlong = outerThroatHalfLen * 1.04;
-  signals.push(
-    {
-      id: 'SM-R',
+  if (terminusDeadEnd !== 'left') {
+    signals.push({
+      id: `${signalPrefix}SM-R`,
       label: 'SM-R',
       kind: 'home',
       end: 'left',
       local: { along: -smAlong, across: botMain.across + sigOffset * 1.3 },
       facingSign: 1,
-    },
-    {
-      id: 'SM-T',
+    });
+  }
+  if (terminusDeadEnd !== 'right') {
+    signals.push({
+      id: `${signalPrefix}SM-T`,
       label: 'SM-T',
       kind: 'home',
       end: 'right',
       local: { along: smAlong, across: topMain.across - sigOffset * 1.3 },
       facingSign: -1,
-    }
-  );
+    });
+  }
 
-  if (cfg.integratedDepot) {
-    const depEndSign = cfg.integratedDepot.connectEnd === 'right' ? 1 : -1;
+  if (integratedDepot) {
+    const depEndSign = integratedDepot.connectEnd === 'right' ? 1 : -1;
     const firstDepoLane = lanes.find((l) => l.role === 'depot_siding');
     if (firstDepoLane) {
       signals.push({
-        id: `SL-${station.code}`,
-        label: `SL`,
+        id: `SL-${stationCode}`,
+        label: 'SL',
         kind: 'shunt',
-        end: cfg.integratedDepot.connectEnd,
+        end: integratedDepot.connectEnd,
         local: {
           along: depEndSign * (firstDepoLane.platformHalfLen * 1.04),
           across: firstDepoLane.across,
@@ -1013,9 +1248,137 @@ export function buildStationEmplasemenLayout(
     }
   }
 
-  // Build DIRECT STRAIGHT throat connectors aligning every unlocked incident petak right into the station throat!
-  // ZERO decorative curly curves!
-  const localFrame = { center, cosA, sinA };
+  if (integratedBalaiYasa) {
+    const byEndSign = integratedBalaiYasa.connectEnd === 'right' ? 1 : -1;
+    const firstByLane = lanes.find((l) => l.role === 'balai_yasa_siding');
+    if (firstByLane) {
+      signals.push({
+        id: `SL-BY-${stationCode}`,
+        label: 'SL-BY',
+        kind: 'shunt',
+        end: integratedBalaiYasa.connectEnd,
+        local: {
+          along: byEndSign * (firstByLane.platformHalfLen * 1.04),
+          across: firstByLane.across,
+        },
+        facingSign: byEndSign,
+      });
+    }
+  }
+
+  const maxAcross = Math.max(
+    ...lanes.map((l) => Math.abs(l.across)),
+    ...platforms.map((p) => Math.abs(p.acrossCenter) + p.width * 0.5)
+  );
+
+  return {
+    visualTrackCount,
+    lanePitch,
+    outerStep,
+    platformHalfLen,
+    innerThroatHalfLen,
+    totalHalfWidth: maxAcross + Math.min(lanePitch, outerStep) * 0.36,
+    lanes,
+    platforms,
+    wesels,
+    signals,
+  };
+}
+
+/**
+ * Builds the compact (1/3 scale), data-driven, non-overlapping PPKA Station Emplasemen geometry.
+ * - Uses `resolveStationLayoutConfig` separating mainlines, platforms (island vs outer side),
+ *   small-station bilateral / one-side loops, Jabodetabek KRL 2J halts, Jakarta Kota head terminus,
+ *   Manggarai 2-level elevated viaduct hub, and universal in-complex Depo & Balai Yasa yards!
+ * - Double-track mainlines ALWAYS stay continuous & locked to exact ±DOUBLE_TRACK_LANE_OFFSET (±0.18).
+ * - Single-track mainline ALWAYS stays continuous & locked to exact 0.0.
+ * - Connects open-line petaks directly to matching deck throat entry/exit points!
+ */
+export function buildStationEmplasemenLayout(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  station: Station
+): StationEmplasemenLayout {
+  const center = geoToIso(station.lat, station.lng);
+  const doubleTrack = isDoubleTrackStation(state, station.id);
+  const nearestDist = computeNearestStationDist(state.stations, station);
+  const logicalPlatformCount = getStationPlatformCount(station);
+  const cfg = resolveStationLayoutConfig(station, doubleTrack, logicalPlatformCount);
+
+  const upperSegSet = cfg.upperDeck ? new Set(cfg.upperDeck.segmentIds) : null;
+  const { angle, minSegLen } = computeStationCorridorAngle(
+    state,
+    station,
+    upperSegSet ? (seg) => !upperSegSet.has(seg.id) : undefined,
+    Boolean(cfg.isTerminus)
+  );
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+
+  // 1/3 compact emplasemen footprint leaving wide clear open rail between adjacent urban stations!
+  const desiredOuterHalfLen =
+    station.stationClass === 'besar'
+      ? 2.35
+      : station.stationClass === 'menengah'
+        ? 1.65
+        : 1.20;
+  const maxSafeHalfLen = Math.min(nearestDist * 0.34, minSegLen * 0.36);
+  const outerThroatHalfLen = Math.max(0.42, Math.min(desiredOuterHalfLen, maxSafeHalfLen));
+
+  const groundGeom = buildDeckGeometry({
+    stationCode: station.code,
+    doubleTrack,
+    outerThroatHalfLen,
+    nearestDist,
+    trackSpecs: cfg.tracks,
+    platformSpecs: cfg.platforms,
+    weselSpecs: cfg.wesels,
+    terminusDeadEnd: cfg.terminusDeadEnd,
+    integratedDepot: cfg.integratedDepot,
+    integratedBalaiYasa: cfg.integratedBalaiYasa,
+  });
+
+  // Build Elevated Upper Deck (e.g. Stasiun Manggarai Lt. 2 Layang — Cikini <-> Tebet / Bogor Line!)
+  let upperDeck: EmplasemenUpperDeckLayout | undefined;
+  if (cfg.upperDeck && upperSegSet) {
+    const upperAngleInfo = computeStationCorridorAngle(
+      state,
+      station,
+      (seg) => upperSegSet.has(seg.id),
+      false
+    );
+    const uOuter = Math.max(0.42, Math.min(outerThroatHalfLen * 0.96, maxSafeHalfLen));
+    const uGeom = buildDeckGeometry({
+      stationCode: station.code,
+      doubleTrack: true,
+      outerThroatHalfLen: uOuter,
+      nearestDist,
+      trackSpecs: cfg.upperDeck.tracks,
+      platformSpecs: cfg.upperDeck.platforms,
+      weselSpecs: cfg.upperDeck.wesels,
+      signalPrefix: 'L2_',
+    });
+    upperDeck = {
+      label: cfg.upperDeck.label,
+      segmentIds: [...cfg.upperDeck.segmentIds],
+      center,
+      angle: upperAngleInfo.angle,
+      cosA: Math.cos(upperAngleInfo.angle),
+      sinA: Math.sin(upperAngleInfo.angle),
+      isDoubleTrack: true,
+      visualTrackCount: uGeom.visualTrackCount,
+      lanePitch: uGeom.lanePitch,
+      platformHalfLen: uGeom.platformHalfLen,
+      innerThroatHalfLen: uGeom.innerThroatHalfLen,
+      outerThroatHalfLen: uOuter,
+      totalHalfWidth: uGeom.totalHalfWidth,
+      lanes: uGeom.lanes,
+      platforms: uGeom.platforms,
+      wesels: uGeom.wesels,
+      signals: uGeom.signals,
+    };
+  }
+
+  // Build DIRECT STRAIGHT throat connectors aligning every unlocked incident petak right into its matching deck throat!
   const throatConnectors: EmplasemenThroatConnector[] = [];
   const incident = getIncidentSegmentsMap(state.segments).get(station.id) ?? [];
   let leftConnCount = 0;
@@ -1027,19 +1390,49 @@ export function buildStationEmplasemenLayout(
     if (poly.totalLen < 0.15) continue;
     const reversed = seg.toId === station.id;
 
+    const isUpperSeg = Boolean(upperDeck && upperDeck.segmentIds.includes(seg.id));
+    const deck = isUpperSeg && upperDeck
+      ? {
+          center: upperDeck.center,
+          cosA: upperDeck.cosA,
+          sinA: upperDeck.sinA,
+          isDoubleTrack: upperDeck.isDoubleTrack,
+          outerThroatHalfLen: upperDeck.outerThroatHalfLen,
+          lanes: upperDeck.lanes,
+          isTerminus: false,
+          terminusDeadEnd: undefined as 'left' | 'right' | undefined,
+        }
+      : {
+          center,
+          cosA,
+          sinA,
+          isDoubleTrack: doubleTrack,
+          outerThroatHalfLen,
+          lanes: groundGeom.lanes,
+          isTerminus: Boolean(cfg.isTerminus),
+          terminusDeadEnd: cfg.terminusDeadEnd,
+        };
+
+    const deckMainLanes = deck.lanes.filter((l) => l.isMainline);
+    const deckTopMain = deckMainLanes[0] ?? deck.lanes[0];
+    const deckBotMain = deckMainLanes[deckMainLanes.length - 1] ?? deck.lanes[deck.lanes.length - 1];
+
     const probe = samplePolylineWithNormal(poly, Math.min(poly.totalLen * 0.22, 2.0), reversed);
-    const absDot = Math.min(1, Math.abs(Math.cos(probe.angle) * cosA + Math.sin(probe.angle) * sinA));
+    const absDot = Math.min(1, Math.abs(Math.cos(probe.angle) * deck.cosA + Math.sin(probe.angle) * deck.sinA));
     const angleDiff = Math.acos(absDot);
     const isBranch = angleDiff > 0.24;
 
-    const trimDist = computeStationSegmentTrimDistance(poly.totalLen, outerThroatHalfLen, angleDiff);
+    const trimDist = computeStationSegmentTrimDistance(poly.totalLen, deck.outerThroatHalfLen, angleDiff);
     const sTrim = samplePolylineWithNormal(poly, trimDist, reversed);
-    const vx = sTrim.x - center.x;
-    const vy = sTrim.y - center.y;
-    const alongDot = vx * cosA + vy * sinA;
+    const vx = sTrim.x - deck.center.x;
+    const vy = sTrim.y - deck.center.y;
+    const alongDot = vx * deck.cosA + vy * deck.sinA;
 
     let end: 'left' | 'right';
-    if (Math.abs(alongDot) < 0.18 * Math.max(0.3, Math.hypot(vx, vy))) {
+    if (deck.isTerminus && deck.terminusDeadEnd) {
+      // Terminus (e.g. Jakarta Kota): ALL incident tracks enter exclusively through the open throat!
+      end = deck.terminusDeadEnd === 'left' ? 'right' : 'left';
+    } else if (Math.abs(alongDot) < 0.18 * Math.max(0.3, Math.hypot(vx, vy))) {
       end = leftConnCount <= rightConnCount ? 'left' : 'right';
     } else {
       end = alongDot >= 0 ? 'right' : 'left';
@@ -1048,12 +1441,12 @@ export function buildStationEmplasemenLayout(
     else rightConnCount++;
 
     const endSign = end === 'right' ? 1 : -1;
-    const throatAlong = endSign * outerThroatHalfLen;
+    const throatAlong = endSign * deck.outerThroatHalfLen;
 
     const throatCenterPt = emplasemenLocalToWorld(
-      localFrame,
+      deck,
       throatAlong,
-      (topMain.across + botMain.across) * 0.5
+      (deckTopMain.across + deckBotMain.across) * 0.5
     );
     const centerLine: StraightLine2D = {
       p0: throatCenterPt,
@@ -1061,29 +1454,30 @@ export function buildStationEmplasemenLayout(
     };
 
     const rails: StraightLine2D[] = [];
-    if (seg.isDoubleTrack && doubleTrack) {
-      // Open-line double-track rails already terminate directly on `qPlus` & `qMinus` via `buildAlignedOpenTrackPoints`
-      // (ZERO bent/dogleg connector jog!)
+    if (seg.isDoubleTrack && deck.isDoubleTrack) {
       const qPlus = emplasemenLocalToWorld(
-        localFrame,
+        deck,
         throatAlong,
-        endSign === 1 ? botMain.across : topMain.across
+        endSign === 1 ? deckBotMain.across : deckTopMain.across
       );
       const qMinus = emplasemenLocalToWorld(
-        localFrame,
+        deck,
         throatAlong,
-        endSign === 1 ? topMain.across : botMain.across
+        endSign === 1 ? deckTopMain.across : deckBotMain.across
       );
       rails.push({ p0: qPlus, p1: qPlus }, { p0: qMinus, p1: qMinus });
-    } else if (!seg.isDoubleTrack && doubleTrack && topMain !== botMain) {
-      // Single-track branch meeting double-track station: clean straight Y-fork from throat center to BOTH mainlines!
-      const qTop = emplasemenLocalToWorld(localFrame, throatAlong, topMain.across);
-      const qBot = emplasemenLocalToWorld(localFrame, throatAlong, botMain.across);
-      const pFork = emplasemenLocalToWorld(localFrame, throatAlong + endSign * Math.min(0.32, outerThroatHalfLen * 0.24), 0);
+    } else if (!seg.isDoubleTrack && deck.isDoubleTrack && deckTopMain !== deckBotMain) {
+      const qTop = emplasemenLocalToWorld(deck, throatAlong, deckTopMain.across);
+      const qBot = emplasemenLocalToWorld(deck, throatAlong, deckBotMain.across);
+      const pFork = emplasemenLocalToWorld(
+        deck,
+        throatAlong + endSign * Math.min(0.32, deck.outerThroatHalfLen * 0.24),
+        0
+      );
       rails.push({ p0: qTop, p1: pFork }, { p0: qBot, p1: pFork });
       centerLine.p1 = pFork;
     } else {
-      const qMain = emplasemenLocalToWorld(localFrame, throatAlong, topMain.across);
+      const qMain = emplasemenLocalToWorld(deck, throatAlong, deckTopMain.across);
       rails.push({ p0: qMain, p1: qMain });
     }
 
@@ -1093,15 +1487,11 @@ export function buildStationEmplasemenLayout(
       isDoubleTrack: seg.isDoubleTrack,
       isElectrified: Boolean(seg.isElectrified),
       isBranch,
+      isUpperDeck: isUpperSeg,
       centerLine,
       rails,
     });
   }
-
-  const maxAcross = Math.max(
-    ...lanes.map((l) => Math.abs(l.across)),
-    ...platforms.map((p) => Math.abs(p.acrossCenter) + p.width * 0.5)
-  );
 
   return {
     stationId: station.id,
@@ -1110,23 +1500,27 @@ export function buildStationEmplasemenLayout(
     stationClass: station.stationClass,
     variant: cfg.variant,
     verification: cfg.verification,
+    isTerminus: cfg.isTerminus,
+    terminusDeadEnd: cfg.terminusDeadEnd,
     integratedDepot: cfg.integratedDepot,
+    integratedBalaiYasa: cfg.integratedBalaiYasa,
+    upperDeck,
     center,
     angle,
     cosA,
     sinA,
     isDoubleTrack: doubleTrack,
     logicalPlatformCount,
-    visualTrackCount,
-    lanePitch,
-    platformHalfLen,
-    innerThroatHalfLen,
+    visualTrackCount: groundGeom.visualTrackCount,
+    lanePitch: groundGeom.lanePitch,
+    platformHalfLen: groundGeom.platformHalfLen,
+    innerThroatHalfLen: groundGeom.innerThroatHalfLen,
     outerThroatHalfLen,
-    totalHalfWidth: maxAcross + Math.min(lanePitch, outerStep) * 0.36,
-    lanes,
-    platforms,
-    wesels,
-    signals,
+    totalHalfWidth: groundGeom.totalHalfWidth,
+    lanes: groundGeom.lanes,
+    platforms: groundGeom.platforms,
+    wesels: groundGeom.wesels,
+    signals: groundGeom.signals,
     throatConnectors,
   };
 }
@@ -1211,7 +1605,7 @@ export function buildDepoYardLayout(
   station: Station
 ): DepoYardLayout | null {
   if (!stationHasMapDepot(station)) return null;
-  if (stationHasIntegratedDepot(station.id)) return null;
+  if (stationHasIntegratedDepot(station.id, station)) return null;
 
   const sp = geoToIso(station.lat, station.lng);
   const depGeo = getDepotGeoPosition(station);
@@ -1276,29 +1670,41 @@ export function buildDepoYardLayout(
 }
 
 /**
- * Resolves the exact lateral offset (`across`) of a logical 1-based passenger platform track inside an emplasemen.
- * Explicitly excludes `depot_siding` and `dead_end` stubs so passenger trains NEVER land on Depo tracks!
+ * Resolves the exact lateral offset (`across`) of a logical 1-based passenger platform track inside an emplasemen deck.
+ * Explicitly excludes `depot_siding`, `balai_yasa_siding` and `dead_end` stubs so passenger trains NEVER land on Depo/BY tracks!
+ * When a station has extra physical passing-loop tracks (e.g. Track III / IV on a 4J small station or emergency
+ * PPKA relief sidings), overflow track numbers map directly onto those physical passing loops!
  */
 export function getLaneAcrossForPlatformTrack(
-  layout: StationEmplasemenLayout,
+  layout: Pick<StationEmplasemenLayout, 'lanes'>,
   platformTrackNo: number | null | undefined
 ): number {
-  const passengerLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
-  if (passengerLanes.length === 0) return 0;
+  const numberedLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
+  const allThroughLanes = layout.lanes.filter(
+    (l) => l.role === 'mainline' || l.role === 'passing_loop'
+  );
+  if (allThroughLanes.length === 0) return 0;
   if (!platformTrackNo || platformTrackNo < 1) {
-    return passengerLanes[0].across;
+    return (numberedLanes[0] ?? allThroughLanes[0]).across;
   }
-  const exact = passengerLanes.find((l) => l.trackNo === platformTrackNo);
+  const exact = numberedLanes.find((l) => l.trackNo === platformTrackNo);
   if (exact) return exact.across;
-  const idx = (platformTrackNo - 1) % passengerLanes.length;
-  return passengerLanes[idx].across;
+  // Overflow track (e.g. Track 3 / 4 on a 4J small station): assign to spare physical passing loops first!
+  const extraLoops = allThroughLanes.filter((l) => typeof l.trackNo !== 'number');
+  if (extraLoops.length > 0 && platformTrackNo > numberedLanes.length) {
+    const extraIdx = (platformTrackNo - numberedLanes.length - 1) % extraLoops.length;
+    return extraLoops[extraIdx].across;
+  }
+  const pool = numberedLanes.length > 0 ? numberedLanes : allThroughLanes;
+  const idx = (platformTrackNo - 1) % pool.length;
+  return pool[idx].across;
 }
 
 /**
  * Maps a station's emplasemen local lateral offset (`across`) into a signed offset relative to a train's travel tangent.
  */
 export function mapEmplasemenAcrossToTravelNormal(
-  layout: StationEmplasemenLayout,
+  layout: Pick<StationEmplasemenLayout, 'cosA' | 'sinA'>,
   laneAcross: number,
   travelAngle: number
 ): number {
@@ -1323,7 +1729,7 @@ export function getCachedStationEmplasemen(
     const s = inc[i];
     incSig = (incSig * 13 + (s.unlocked ? 1 : 0) + (s.isDoubleTrack ? 2 : 0) + (s.isElectrified ? 4 : 0)) | 0;
   }
-  const sig = `${dbl}_${pCount}_${st.unlocked ? 1 : 0}_${inc.length}_${incSig}`;
+  const sig = `${dbl}_${pCount}_${st.unlocked ? 1 : 0}_${st.hasDepot ? 1 : 0}_${inc.length}_${incSig}`;
   const hit = emplasemenCache.get(stationId);
   if (hit && hit.sig === sig) return hit.layout;
   const built = buildStationEmplasemenLayout(state, st);
@@ -1337,7 +1743,7 @@ export function getCachedDepoYardLayout(
 ): DepoYardLayout | null {
   const st = state.stations[stationId];
   if (!st) return null;
-  if (stationHasIntegratedDepot(stationId)) return null;
+  if (stationHasIntegratedDepot(stationId, st)) return null;
   const stEmp = getCachedStationEmplasemen(state, stationId);
   const key = `${stationId}_${stEmp ? stEmp.outerThroatHalfLen.toFixed(2) : '0'}_${stEmp?.visualTrackCount ?? 0}`;
   const hit = depoCache.get(key);
@@ -1373,7 +1779,8 @@ export function buildOrderedRouteArc(
     if (!seg) continue;
     const fromStId = direction === 1 ? route.stationIds[segIdx] : route.stationIds[segIdx + 1];
     const toStId = direction === 1 ? route.stationIds[segIdx + 1] : route.stationIds[segIdx];
-    const poly = getSegmentPolyline(game, seg);
+    // Use the exact unified aligned polyline so every locomotive & carriage hugs the rendered curved rails!
+    const poly = getAlignedSegmentPolyline(game, seg);
     const reversed = isSegmentReversed(seg, fromStId);
     items.push({
       segId,
@@ -1392,8 +1799,11 @@ export function buildOrderedRouteArc(
 
 /**
  * Samples ANY unit (locomotive or carriage `i` at `offsetBehindWorld`) along the full route WITH:
- * - In-complex Depo stabling for stations like Malang Kota Baru (`depot_siding` lanes inside the station complex!)
- * - Dedicated external Depo stabling for all other depot cities
+ * - Unified aligned track polyline (`getAlignedSegmentPolyline`) so trains hug EVERY curve of the rendered rail!
+ * - True 2-bogie chord alignment (`unitLenWorld`) so each carriage naturally pivots along curves & turnouts!
+ * - In-complex Depo & Balai Yasa stabling (`depot_siding` & `balai_yasa_siding` lanes inside the station complex,
+ *   including Gambir trains physically stabled in Depo Jakarta Kota / Depo Jatinegara via `stablingDepotStationId`!)
+ * - Multi-level deck resolution (e.g. Manggarai upper viaduct deck vs ground level!)
  * - Centered, strictly platform-fitting placement when stopped at a passenger platform (ZERO overhang!)
  * - Dead-straight pass-through with zero wesel deflection for LS trains on their aligned mainline!
  * - Smooth carriage-by-carriage turnout transitions when entering/leaving diverging side platforms!
@@ -1404,11 +1814,32 @@ export function sampleTrainUnitWithTrackSwitch(
   offsetBehindWorld = 0,
   overrideProgress?: number,
   totalConsistWorldLen = 0,
-  depoSlotIndex = 0
+  depoSlotIndex = 0,
+  unitLenWorld = 0
 ): { x: number; y: number; angle: number; fitScale: number; lateralShift: number } {
-  // 1. Stabled in Depo: use integrated in-complex Depo sidings first (e.g. Malang Kota Baru), else external Depo yard!
+  // 1A. Stabled in integrated Balai Yasa overhaul hall inside the host station complex!
+  if (train.status !== 'running' && train.stablingLocation === 'balai_yasa') {
+    const byStationId = train.stablingDepotStationId ?? train.lastStationId;
+    const stLayout = getCachedStationEmplasemen(game, byStationId);
+    const bySidings = stLayout?.lanes.filter((l) => l.role === 'balai_yasa_siding') ?? [];
+    if (stLayout && bySidings.length > 0) {
+      const siding = bySidings[Math.abs(depoSlotIndex) % bySidings.length];
+      const maxSidingLen = Math.max(0.35, siding.platformHalfLen * 1.72);
+      const fitScale =
+        totalConsistWorldLen > maxSidingLen && totalConsistWorldLen > 0
+          ? maxSidingLen / totalConsistWorldLen
+          : 1;
+      const headAlong = (totalConsistWorldLen * fitScale) * 0.5;
+      const unitAlong = headAlong - offsetBehindWorld * fitScale;
+      const wp = emplasemenLocalToWorld(stLayout, unitAlong, siding.across);
+      return { x: wp.x, y: wp.y, angle: stLayout.angle, fitScale, lateralShift: siding.across };
+    }
+  }
+
+  // 1B. Stabled in Depo: use integrated in-complex Depo sidings (resolving remote depot e.g. GMR -> JAKK/JNG!)
   if (train.status !== 'running' && train.stablingLocation === 'depot') {
-    const stLayout = getCachedStationEmplasemen(game, train.lastStationId);
+    const depotStationId = train.stablingDepotStationId ?? train.lastStationId;
+    const stLayout = getCachedStationEmplasemen(game, depotStationId);
     const integratedSidings = stLayout?.lanes.filter((l) => l.role === 'depot_siding') ?? [];
     if (stLayout && integratedSidings.length > 0) {
       const siding = integratedSidings[Math.abs(depoSlotIndex) % integratedSidings.length];
@@ -1423,7 +1854,7 @@ export function sampleTrainUnitWithTrackSwitch(
       return { x: wp.x, y: wp.y, angle: stLayout.angle, fitScale, lateralShift: siding.across };
     }
 
-    const depo = getCachedDepoYardLayout(game, train.lastStationId);
+    const depo = getCachedDepoYardLayout(game, depotStationId);
     if (depo) {
       const sidingIdx = Math.abs(depoSlotIndex) % depo.sidingAcross.length;
       const across = depo.sidingAcross[sidingIdx];
@@ -1467,7 +1898,22 @@ export function sampleTrainUnitWithTrackSwitch(
         ? train.signalStopProgress
         : train.segmentProgress;
   const prog = Math.max(0, Math.min(1, rawProg));
-  const rawHeadArc = activeItem.startArc + prog * (activeItem.endArc - activeItem.startArc);
+  let rawHeadArc = activeItem.startArc + prog * (activeItem.endArc - activeItem.startArc);
+
+  // When held outside a destination Home Signal (`platform_queue`), stop cleanly before the station throat!
+  if (
+    train.status === 'waiting_signal' &&
+    train.signalHoldReason === 'platform_queue' &&
+    typeof train.signalStopProgress === 'number' &&
+    train.signalStopProgress > 0.02
+  ) {
+    const destRoot = getCachedStationEmplasemen(game, activeItem.toStId);
+    const destLayout = destRoot ? resolveStationDeckForSegment(destRoot, activeItem.segId) : null;
+    if (destLayout && activeItem.poly.totalLen > destLayout.outerThroatHalfLen + 0.35) {
+      const homeCapArc = activeItem.endArc - destLayout.outerThroatHalfLen - 0.14;
+      rawHeadArc = Math.min(rawHeadArc, homeCapArc);
+    }
+  }
 
   let minPetakLen = arc.totalLen;
   for (const it of arc.items) {
@@ -1481,13 +1927,14 @@ export function sampleTrainUnitWithTrackSwitch(
       : 1;
   const effectiveConsistLen = totalConsistWorldLen * fitScale;
 
-  // Stopped at a passenger platform: place dead-straight centered strictly inside the PERON (ZERO overhang!)
+  // Stopped at a passenger platform: place dead-straight centered strictly inside the matching deck's PERON!
   const isStoppedAtPlatform =
     train.status !== 'running' &&
     !(train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number' && train.signalStopProgress > 0.02);
 
   if (isStoppedAtPlatform) {
-    const stLayout = getCachedStationEmplasemen(game, train.lastStationId);
+    const stRoot = getCachedStationEmplasemen(game, train.lastStationId);
+    const stLayout = stRoot ? resolveStationDeckForSegment(stRoot, activeItem.segId) : null;
     if (stLayout) {
       const targetAcross = getLaneAcrossForPlatformTrack(
         stLayout,
@@ -1519,79 +1966,112 @@ export function sampleTrainUnitWithTrackSwitch(
     }
   }
 
+  const sampleRailPointAtArc = (
+    arcDist: number
+  ): { x: number; y: number; angle: number; lateralShift: number } => {
+    const distClamped = Math.max(0, Math.min(arc.totalLen, arcDist));
+    let segItem = arc.items[arc.items.length - 1];
+    for (let i = 0; i < arc.items.length; i++) {
+      if (distClamped <= arc.items[i].endArc || i === arc.items.length - 1) {
+        segItem = arc.items[i];
+        break;
+      }
+    }
+
+    const localS = Math.max(0, Math.min(segItem.poly.totalLen, distClamped - segItem.startArc));
+    const basePt = samplePolylineWithNormal(segItem.poly, localS, segItem.reversed);
+    const mainlineOffset = segItem.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
+
+    let lateralShift = mainlineOffset;
+    let dLateralDS = 0;
+
+    const fromRoot = getCachedStationEmplasemen(game, segItem.fromStId);
+    const toRoot = getCachedStationEmplasemen(game, segItem.toStId);
+    const fromLayout = fromRoot ? resolveStationDeckForSegment(fromRoot, segItem.segId) : null;
+    const toLayout = toRoot ? resolveStationDeckForSegment(toRoot, segItem.segId) : null;
+
+    // A. Departing throat transition
+    const depTrack =
+      segItem.segId === activeItem.segId
+        ? train.departingPlatformTrack ?? train.assignedPlatformTrack
+        : null;
+    if (fromLayout && depTrack && localS < fromLayout.outerThroatHalfLen) {
+      const targetAcross = getLaneAcrossForPlatformTrack(fromLayout, depTrack);
+      const platShift = mapEmplasemenAcrossToTravelNormal(fromLayout, targetAcross, basePt.angle);
+      if (Math.abs(mainlineOffset - platShift) < 0.015) {
+        lateralShift = mainlineOffset;
+        dLateralDS = 0;
+      } else if (localS <= fromLayout.platformHalfLen) {
+        lateralShift = platShift;
+      } else {
+        const transSpan = Math.max(0.10, fromLayout.outerThroatHalfLen - fromLayout.platformHalfLen);
+        const u = (localS - fromLayout.platformHalfLen) / transSpan;
+        const ease = sampleSmoothTurnoutEase(u);
+        lateralShift = platShift + (mainlineOffset - platShift) * ease.value;
+        dLateralDS = ((mainlineOffset - platShift) * ease.deriv) / transSpan;
+      }
+    }
+
+    // B. Approaching throat transition
+    const distToEnd = segItem.poly.totalLen - localS;
+    const appTrack =
+      segItem.segId === activeItem.segId ? train.approachingPlatformTrack : null;
+    if (toLayout && appTrack && distToEnd < toLayout.outerThroatHalfLen) {
+      const targetAcross = getLaneAcrossForPlatformTrack(toLayout, appTrack);
+      const platShift = mapEmplasemenAcrossToTravelNormal(toLayout, targetAcross, basePt.angle);
+      if (Math.abs(platShift - mainlineOffset) < 0.015) {
+        lateralShift = mainlineOffset;
+        dLateralDS = 0;
+      } else if (distToEnd <= toLayout.platformHalfLen) {
+        lateralShift = platShift;
+        dLateralDS = 0;
+      } else {
+        const transSpan = Math.max(0.10, toLayout.outerThroatHalfLen - toLayout.platformHalfLen);
+        const u = 1 - (distToEnd - toLayout.platformHalfLen) / transSpan;
+        const ease = sampleSmoothTurnoutEase(u);
+        lateralShift = mainlineOffset + (platShift - mainlineOffset) * ease.value;
+        dLateralDS = ((platShift - mainlineOffset) * ease.deriv) / transSpan;
+      }
+    }
+
+    const turnoutYaw = Math.atan(Math.max(-0.55, Math.min(0.55, dLateralDS)));
+    return {
+      x: basePt.x + basePt.nx * lateralShift,
+      y: basePt.y + basePt.ny * lateralShift,
+      angle: basePt.angle + turnoutYaw,
+      lateralShift,
+    };
+  };
+
   const minHeadArc = Math.min(arc.totalLen, effectiveConsistLen);
   const clampedHeadArc = Math.max(minHeadArc, Math.min(arc.totalLen, rawHeadArc));
   const sampleDist = Math.max(0, Math.min(arc.totalLen, clampedHeadArc - offsetBehindWorld * fitScale));
+  const mid = sampleRailPointAtArc(sampleDist);
 
-  let segItem = arc.items[arc.items.length - 1];
-  for (let i = 0; i < arc.items.length; i++) {
-    if (sampleDist <= arc.items[i].endArc || i === arc.items.length - 1) {
-      segItem = arc.items[i];
-      break;
+  // True 2-bogie chord placement: keeps front & rear wheels of every carriage locked onto curved steel rails!
+  if (unitLenWorld > 0.01) {
+    const halfBogieSpan = Math.min(unitLenWorld * fitScale * 0.36, Math.max(0.02, arc.totalLen * 0.25));
+    const front = sampleRailPointAtArc(Math.min(arc.totalLen, sampleDist + halfBogieSpan));
+    const rear = sampleRailPointAtArc(Math.max(0, sampleDist - halfBogieSpan));
+    const dx = front.x - rear.x;
+    const dy = front.y - rear.y;
+    if (Math.hypot(dx, dy) > 1e-5) {
+      return {
+        x: (front.x + rear.x) * 0.5,
+        y: (front.y + rear.y) * 0.5,
+        angle: Math.atan2(dy, dx),
+        fitScale,
+        lateralShift: mid.lateralShift,
+      };
     }
   }
 
-  const localS = Math.max(0, Math.min(segItem.poly.totalLen, sampleDist - segItem.startArc));
-  const basePt = samplePolylineWithNormal(segItem.poly, localS, segItem.reversed);
-  const mainlineOffset = segItem.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
-
-  let lateralShift = mainlineOffset;
-  let dLateralDS = 0;
-
-  const fromLayout = getCachedStationEmplasemen(game, segItem.fromStId);
-  const toLayout = getCachedStationEmplasemen(game, segItem.toStId);
-
-  // A. Departing throat transition
-  const depTrack =
-    segItem.segId === activeItem.segId
-      ? train.departingPlatformTrack ?? train.assignedPlatformTrack
-      : null;
-  if (fromLayout && depTrack && localS < fromLayout.outerThroatHalfLen) {
-    const targetAcross = getLaneAcrossForPlatformTrack(fromLayout, depTrack);
-    const platShift = mapEmplasemenAcrossToTravelNormal(fromLayout, targetAcross, basePt.angle);
-    if (Math.abs(mainlineOffset - platShift) < 0.015) {
-      lateralShift = mainlineOffset;
-      dLateralDS = 0;
-    } else if (localS <= fromLayout.platformHalfLen) {
-      lateralShift = platShift;
-    } else {
-      const transSpan = Math.max(0.10, fromLayout.outerThroatHalfLen - fromLayout.platformHalfLen);
-      const u = (localS - fromLayout.platformHalfLen) / transSpan;
-      const ease = sampleSmoothTurnoutEase(u);
-      lateralShift = platShift + (mainlineOffset - platShift) * ease.value;
-      dLateralDS = ((mainlineOffset - platShift) * ease.deriv) / transSpan;
-    }
-  }
-
-  // B. Approaching throat transition
-  const distToEnd = segItem.poly.totalLen - localS;
-  const appTrack =
-    segItem.segId === activeItem.segId ? train.approachingPlatformTrack : null;
-  if (toLayout && appTrack && distToEnd < toLayout.outerThroatHalfLen) {
-    const targetAcross = getLaneAcrossForPlatformTrack(toLayout, appTrack);
-    const platShift = mapEmplasemenAcrossToTravelNormal(toLayout, targetAcross, basePt.angle);
-    if (Math.abs(platShift - mainlineOffset) < 0.015) {
-      lateralShift = mainlineOffset;
-      dLateralDS = 0;
-    } else if (distToEnd <= toLayout.platformHalfLen) {
-      lateralShift = platShift;
-      dLateralDS = 0;
-    } else {
-      const transSpan = Math.max(0.10, toLayout.outerThroatHalfLen - toLayout.platformHalfLen);
-      const u = 1 - (distToEnd - toLayout.platformHalfLen) / transSpan;
-      const ease = sampleSmoothTurnoutEase(u);
-      lateralShift = mainlineOffset + (platShift - mainlineOffset) * ease.value;
-      dLateralDS = ((platShift - mainlineOffset) * ease.deriv) / transSpan;
-    }
-  }
-
-  const turnoutYaw = Math.atan(Math.max(-0.55, Math.min(0.55, dLateralDS)));
   return {
-    x: basePt.x + basePt.nx * lateralShift,
-    y: basePt.y + basePt.ny * lateralShift,
-    angle: basePt.angle + turnoutYaw,
+    x: mid.x,
+    y: mid.y,
+    angle: mid.angle,
     fitScale,
-    lateralShift,
+    lateralShift: mid.lateralShift,
   };
 }
 

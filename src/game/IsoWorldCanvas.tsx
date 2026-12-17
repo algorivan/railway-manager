@@ -35,16 +35,17 @@ import {
   EMPLASEMEN_FULL_DETAIL_ZOOM,
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
-  buildAlignedOpenTrackPoints,
   emplasemenLocalToWorld,
+  getAlignedSegmentPolyline,
   getCachedStationEmplasemen,
+  getIntegratedBalaiYasaWorldCenter,
+  getIntegratedDepotWorldCenter,
   resolveEmplasemenOverlayActive,
   sampleTrainUnitWithTrackSwitch,
 } from './stationEmplasemen2D';
-import { stationHasIntegratedDepot } from './stationLayoutConfig';
+import { stationHasIntegratedBalaiYasa, stationHasIntegratedDepot } from './stationLayoutConfig';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
 import {
-  getSegmentPolyline,
   isSegmentReversed,
   samplePolylineAtDistance,
 } from './trackSpline';
@@ -86,7 +87,8 @@ function sampleTrainAlongSpline(
   offsetBehindWorld = 0,
   overrideProgress?: number,
   totalConsistWorldLen = 0,
-  depoSlotIndex = 0
+  depoSlotIndex = 0,
+  unitLenWorld = 0
 ): { x: number; y: number; angle: number; fitScale: number } {
   return sampleTrainUnitWithTrackSwitch(
     game,
@@ -94,7 +96,8 @@ function sampleTrainAlongSpline(
     offsetBehindWorld,
     overrideProgress,
     totalConsistWorldLen,
-    depoSlotIndex
+    depoSlotIndex,
+    unitLenWorld
   );
 }
 
@@ -503,7 +506,7 @@ export function IsoWorldCanvas() {
           if (!hasActiveHz && acc.compensationPaid && !isRecent) continue;
           const seg = curGame.segments[acc.segmentId];
           if (!seg) continue;
-          const poly = getSegmentPolyline(curGame, seg).points;
+          const poly = getAlignedSegmentPolyline(curGame, seg).points;
           if (poly.length < 2) continue;
           const midPt = poly[Math.floor(poly.length / 2)];
           if (Math.hypot(wp.x - midPt.x, wp.y - midPt.y) < facHitRadius) {
@@ -519,12 +522,21 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // Click-on-map Balai Yasa workshop markers (distinct geographic location + dedicated branch track!)
+        // Click-on-map Balai Yasa workshop markers (unified in-complex zone at 85%+ zoom, compact adjacent badge below!)
         const byMapClick = ensureBalaiYasaMap(curGame);
+        const clickEmplasemenDetail = resolveEmplasemenOverlayActive(camera.scale, false);
         for (const by of Object.values(byMapClick)) {
-          const byGeo = getBalaiYasaGeoPosition(by, curGame.stations);
-          if (!byGeo) continue;
-          const bp = geoToIso(byGeo.lat, byGeo.lng);
+          const hostSt = curGame.stations[by.stationId];
+          let bp: { x: number; y: number } | null = null;
+          if (clickEmplasemenDetail && hostSt && stationHasIntegratedBalaiYasa(hostSt.id)) {
+            const hostLayout = getCachedStationEmplasemen(curGame, hostSt.id);
+            if (hostLayout) bp = getIntegratedBalaiYasaWorldCenter(hostLayout);
+          }
+          if (!bp) {
+            const byGeo = getBalaiYasaGeoPosition(by, curGame.stations);
+            if (byGeo) bp = geoToIso(byGeo.lat, byGeo.lng);
+          }
+          if (!bp) continue;
           if (Math.hypot(wp.x - bp.x, wp.y - bp.y) < facHitRadius) {
             sfx.click();
             store.openDepotHub('balai_yasa', by.id);
@@ -534,11 +546,18 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // Click-on-map Depo markers (distinct geographic location + dedicated branch track!)
+        // Click-on-map Depo markers (unified in-complex zone at 85%+ zoom, compact adjacent badge below!)
         for (const st of Object.values(curGame.stations)) {
           if (!stationHasMapDepot(st) || !st.unlocked) continue;
-          const depGeo = getDepotGeoPosition(st);
-          const dp = geoToIso(depGeo.lat, depGeo.lng);
+          let dp: { x: number; y: number } | null = null;
+          if (clickEmplasemenDetail && stationHasIntegratedDepot(st.id, st)) {
+            const stLayout = getCachedStationEmplasemen(curGame, st.id);
+            if (stLayout) dp = getIntegratedDepotWorldCenter(stLayout);
+          }
+          if (!dp) {
+            const depGeo = getDepotGeoPosition(st);
+            dp = geoToIso(depGeo.lat, depGeo.lng);
+          }
           if (Math.hypot(wp.x - dp.x, wp.y - dp.y) < facHitRadius) {
             sfx.click();
             store.openDepotHub('depo', st.id);
@@ -580,7 +599,7 @@ export function IsoWorldCanvas() {
         let bestSegId: string | null = null;
         let bestSegScore = Infinity;
         for (const seg of Object.values(curGame.segments)) {
-          const pts = getSegmentPolyline(curGame, seg).points;
+          const pts = getAlignedSegmentPolyline(curGame, seg).points;
           if (pts.length < 2) continue;
           let minD = Infinity;
           for (let i = 0; i < pts.length - 1; i++) {
@@ -982,7 +1001,7 @@ export function IsoWorldCanvas() {
           }
 
           for (const seg of Object.values(curGame.segments)) {
-            const poly = getSegmentPolyline(curGame, seg);
+            const poly = getAlignedSegmentPolyline(curGame, seg);
             const pts = poly.points;
             if (pts.length < 2) continue;
 
@@ -1045,7 +1064,7 @@ export function IsoWorldCanvas() {
             // Crisp electric-cyan LAA 1500V DC overhead contact wire (aligned seamlessly with throat endpoints at 85%+!)
             if (seg.isElectrified) {
               const laaPts: ReadonlyArray<{ x: number; y: number }> = isEmplasemenDetail
-                ? buildAlignedOpenTrackPoints(curGame, seg, 0.35)
+                ? poly.openPts
                 : pts;
               if (laaPts.length >= 2) {
                 tracksLayer.moveTo(laaPts[0].x, laaPts[0].y);
@@ -1073,7 +1092,7 @@ export function IsoWorldCanvas() {
               const seg = curGame.segments[segId];
               if (!seg) continue;
               if (isEmplasemenDetail) {
-                const aligned = buildAlignedOpenTrackPoints(curGame, seg, 0.45);
+                const aligned = getAlignedSegmentPolyline(curGame, seg).openPts;
                 if (aligned.length < 2) continue;
                 const sideOff = (seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + 0.14;
                 tracksLayer.moveTo(aligned[0].x + aligned[0].nx * sideOff, aligned[0].y + aligned[0].ny * sideOff);
@@ -1088,7 +1107,7 @@ export function IsoWorldCanvas() {
                   join: 'round',
                 });
               } else {
-                const poly = getSegmentPolyline(curGame, seg);
+                const poly = getAlignedSegmentPolyline(curGame, seg);
                 const pts = poly.points;
                 if (pts.length < 2) continue;
                 tracksLayer.moveTo(pts[0].x, pts[0].y);
@@ -1115,7 +1134,7 @@ export function IsoWorldCanvas() {
             for (const sid of hlIds) {
               const seg = curGame.segments[sid];
               if (!seg) continue;
-              const pts = getSegmentPolyline(curGame, seg).points;
+              const pts = getAlignedSegmentPolyline(curGame, seg).points;
               if (pts.length < 2) continue;
               tracksLayer.moveTo(pts[0].x, pts[0].y);
               for (let i = 1; i < pts.length; i++) tracksLayer.lineTo(pts[i].x, pts[i].y);
@@ -1278,14 +1297,15 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // Draw Dedicated Depo Branch Tracks + 6 Balai Yasa Branch Tracks ONLY when dirty (not 60x/sec!)
+        // Draw Unified In-Complex Depo Badges + 6 Unified Balai Yasa Markers ONLY when dirty (not 60x/sec!)
         const depotCountByStation = new Map<string, number>();
         let depotSig = '';
         for (const t of Object.values(curGame.trainsets)) {
           if (t.stablingLocation === 'depot' || t.status === 'parked') {
+            const physDepId = t.stablingDepotStationId ?? t.lastStationId;
             depotCountByStation.set(
-              t.lastStationId,
-              (depotCountByStation.get(t.lastStationId) ?? 0) + 1
+              physDepId,
+              (depotCountByStation.get(physDepId) ?? 0) + 1
             );
           }
         }
@@ -1312,21 +1332,21 @@ export function IsoWorldCanvas() {
           facilitiesLayer.clear();
           const usedFacLabelKeys = new Set<string>();
 
-          // 1. Dedicated Depo Branch Spur + Yard Marker (skips detached spur for integrated Depo like Malang Kota Baru!)
+          // 1. Unified In-Complex Depo Badges (ALL depot stations integrate Depo inside their station complex!)
           const facLineW = Math.max(0.8 * invScale, 0.72 * railWorldScale);
           for (const st of Object.values(curGame.stations)) {
             const stabledCount = depotCountByStation.get(st.id) ?? 0;
             const showDepot =
               st.unlocked &&
-              (st.stationClass === 'besar' ||
-                (stationHasMapDepot(st) && (showDepotBadges || stabledCount > 0)));
+              stationHasMapDepot(st) &&
+              (st.stationClass === 'besar' || showDepotBadges || stabledCount > 0);
             if (!showDepot) continue;
 
             const sp = getCachedStationIso(st);
-            const isIntegrated = stationHasIntegratedDepot(st.id);
+            const isIntegrated = stationHasIntegratedDepot(st.id, st);
 
             if (isIntegrated) {
-              // Malang Kota Baru: Depo sits inside the station complex (no detached external spur/box!)
+              // Unified station + Depo complex: compact badge below 85%, full D1..D4 yard inside emplasemen at 85%+!
               if (!isEmplasemenDetail && (showDepotBadges || stabledCount > 0)) {
                 const key = `DEPOT_${st.id}`;
                 usedFacLabelKeys.add(key);
@@ -1349,8 +1369,6 @@ export function IsoWorldCanvas() {
             const depGeo = getDepotGeoPosition(st);
             const dp = geoToIso(depGeo.lat, depGeo.lng);
 
-            // Below 85% zoom: crisp straight-segmented cobalt spur & compact 1/3-scale yard marker;
-            // at 85%+ zoom, `emplasemenLayer` renders the full aligned straight throat lead & stabling yard!
             if (!isEmplasemenDetail) {
               const midX = sp.x + (dp.x - sp.x) * 0.55;
               const midY = sp.y + (dp.y - sp.y) * 0.25;
@@ -1390,57 +1408,32 @@ export function IsoWorldCanvas() {
             }
           }
 
-          // 2. 6 Balai Yasa Dedicated Workshop Straight-Segmented Branch Tracks & Markers
+          // 2. 6 Balai Yasa Unified Complex Markers (compact orange icon at <85%; full in-complex hall at >=85%!)
           for (const by of Object.values(byMapLive)) {
             const hostSt = curGame.stations[by.stationId];
             const byGeo = getBalaiYasaGeoPosition(by, curGame.stations);
             if (!hostSt || !byGeo) continue;
+            const isIntegratedBy = stationHasIntegratedBalaiYasa(hostSt.id);
+            if (isEmplasemenDetail && isIntegratedBy && hostSt.unlocked) {
+              // At 85%+ zoom, `emplasemenRenderer` draws the complete in-complex Balai Yasa overhaul hall & BY1..BY3 sidings!
+              continue;
+            }
             const sp = getCachedStationIso(hostSt);
             const bp = geoToIso(byGeo.lat, byGeo.lng);
 
-            let byStart = sp;
-            let elbowX = sp.x + (bp.x - sp.x) * 0.48;
-            let elbowY = sp.y + (bp.y - sp.y) * 0.22;
-            if (isEmplasemenDetail) {
-              const hostLayout = getCachedStationEmplasemen(curGame, hostSt.id);
-              if (hostLayout) {
-                const dx = bp.x - hostLayout.center.x;
-                const dy = bp.y - hostLayout.center.y;
-                const alongSign = dx * hostLayout.cosA + dy * hostLayout.sinA >= 0 ? 1 : -1;
-                const acrossSign = -dx * hostLayout.sinA + dy * hostLayout.cosA >= 0 ? 1 : -1;
-                const edgeAcross =
-                  acrossSign >= 0
-                    ? hostLayout.lanes[hostLayout.lanes.length - 1]?.across ?? 0
-                    : hostLayout.lanes[0]?.across ?? 0;
-                byStart = emplasemenLocalToWorld(
-                  hostLayout,
-                  alongSign * hostLayout.outerThroatHalfLen,
-                  edgeAcross
-                );
-                const leadOut = Math.min(1.0, Math.hypot(bp.x - byStart.x, bp.y - byStart.y) * 0.30);
-                elbowX = byStart.x + alongSign * hostLayout.cosA * leadOut;
-                elbowY = byStart.y + alongSign * hostLayout.sinA * leadOut;
-              }
-            }
-
-            const byStrokeW = isEmplasemenDetail ? Math.max(0.065, 1.15 * invScale) : facLineW * 1.1;
-            if (!isEmplasemenDetail) {
-              facilitiesLayer
-                .moveTo(byStart.x, byStart.y)
-                .lineTo(elbowX, elbowY)
-                .lineTo(bp.x, bp.y)
-                .stroke({ color: 0xffffff, width: byStrokeW * 1.65, alpha: by.unlocked ? 0.75 : 0.42, cap: 'round', join: 'round' });
-            }
+            // Compact short connector & orange hexagon right beside host station (for BY MRI: directly SOUTH of Manggarai!)
+            const byStrokeW = facLineW * 1.05;
             facilitiesLayer
-              .moveTo(byStart.x, byStart.y)
-              .lineTo(elbowX, elbowY)
+              .moveTo(sp.x, sp.y)
+              .lineTo(bp.x, bp.y)
+              .stroke({ color: 0xffffff, width: byStrokeW * 1.55, alpha: by.unlocked ? 0.72 : 0.40, cap: 'round' })
+              .moveTo(sp.x, sp.y)
               .lineTo(bp.x, bp.y)
               .stroke({
                 color: by.unlocked ? 0xf37021 : 0x64748b,
                 width: byStrokeW,
                 alpha: by.unlocked ? 0.95 : 0.65,
                 cap: 'round',
-                join: 'round',
               });
 
             const r = (by.unlocked ? 3.2 : 2.6) * invScale;
@@ -1748,11 +1741,15 @@ export function IsoWorldCanvas() {
 
           const visualProg = getVisualProgress(train);
 
-          // Assign distinct Depo stabling siding index (D1..D4) when train is staged at Depo so trains never stack
+          // Assign distinct Depo / Balai Yasa stabling siding index (D1..D4 / BY1..BY3) so trains never stack
           let depoSlotIdx = 0;
-          if (train.status !== 'running' && train.stablingLocation === 'depot') {
-            depoSlotIdx = depoSlotCounterByStation.get(train.lastStationId) ?? 0;
-            depoSlotCounterByStation.set(train.lastStationId, depoSlotIdx + 1);
+          if (
+            train.status !== 'running' &&
+            (train.stablingLocation === 'depot' || train.stablingLocation === 'balai_yasa')
+          ) {
+            const physYardKey = `${train.stablingLocation}:${train.stablingDepotStationId ?? train.lastStationId}`;
+            depoSlotIdx = depoSlotCounterByStation.get(physYardKey) ?? 0;
+            depoSlotCounterByStation.set(physYardKey, depoSlotIdx + 1);
           }
 
           // Zoom-adaptive 1/3-proportioned miniature consist sizing:
@@ -1800,7 +1797,8 @@ export function IsoWorldCanvas() {
             locoW * 0.5,
             visualProg,
             totalConsistWorldLen,
-            depoSlotIdx
+            depoSlotIdx,
+            locoW
           );
           const fitScale = headSample.fitScale;
 
@@ -1824,14 +1822,15 @@ export function IsoWorldCanvas() {
               layout.centerOffset,
               visualProg,
               totalConsistWorldLen,
-              depoSlotIdx
+              depoSlotIdx,
+              layout.w
             );
             const cSprite = visual.carriages[i];
             cSprite.visible = true;
             cSprite.width = layout.w * fitScale;
             cSprite.height = layout.h * fitScale;
             cSprite.tint = getUnitTint(layout.specId, train.livery, isNight);
-            cSprite.position.set(cSample.x, cSample.y);
+            cSprite.position.set(cSample.x + posOffsetX, cSample.y + posOffsetY);
             cSprite.rotation = cSample.angle;
           }
 
@@ -1841,7 +1840,9 @@ export function IsoWorldCanvas() {
               train,
               secLocoLayout.centerOffset,
               visualProg,
-              totalConsistWorldLen
+              totalConsistWorldLen,
+              depoSlotIdx,
+              secLocoLayout.w
             );
             visual.secondaryLoco.visible = true;
             visual.secondaryLoco.width = secLocoLayout.w * fitScale;
@@ -1855,7 +1856,7 @@ export function IsoWorldCanvas() {
           visual.loco.width = locoW * fitScale;
           visual.loco.height = locoH * fitScale;
           visual.loco.tint = getUnitTint(train.locoSpecId, train.livery, isNight);
-          visual.loco.position.set(headSample.x, headSample.y);
+          visual.loco.position.set(headSample.x + posOffsetX, headSample.y + posOffsetY);
           visual.loco.rotation = headSample.angle;
 
           if (
@@ -1964,7 +1965,7 @@ export function IsoWorldCanvas() {
             const run = unit.run;
             if (!run?.moving) continue;
             const seg = curGame.segments[line.segments[Math.min(run.index, run.index + run.dir)]];
-            const poly = getSegmentPolyline(curGame, seg);
+            const poly = getAlignedSegmentPolyline(curGame, seg);
             const reversed = isSegmentReversed(seg, line.stations[run.index]);
             const fraction = Math.max(0, Math.min(1, (curGame.simTimeSec - run.start) / (run.at - run.start)));
             for (let i = line.config.cars.length - 1; i >= 0; i--) {
@@ -2043,7 +2044,7 @@ export function IsoWorldCanvas() {
           if (acc.totalCasualties <= 0 && !hasActiveHz) continue;
           const seg = curGame.segments[acc.segmentId];
           if (!seg) continue;
-          const poly = getSegmentPolyline(curGame, seg).points;
+          const poly = getAlignedSegmentPolyline(curGame, seg).points;
           if (poly.length < 2) continue;
           const midPt = poly[Math.floor(poly.length / 2)];
           shownAccidentSegs.add(acc.segmentId);
@@ -2095,7 +2096,7 @@ export function IsoWorldCanvas() {
           if (!segId || shownAccidentSegs.has(segId)) continue;
           const seg = curGame.segments[segId];
           if (!seg) continue;
-          const poly = getSegmentPolyline(curGame, seg).points;
+          const poly = getAlignedSegmentPolyline(curGame, seg).points;
           if (poly.length < 2) continue;
           const midPt = poly[Math.floor(poly.length / 2)];
           badgeLeadersLayer

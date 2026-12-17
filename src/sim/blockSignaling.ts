@@ -345,14 +345,16 @@ export function computeSignalQueuePositions(
 /**
  * Single-track deadlock prevention interlock:
  * Prevents sending a train into a single-track petak toward `toStId` when ALL platforms at `toStId`
- * are full AND an opposing train at `toStId` is already queued to exit onto the exact same single-track petak.
+ * are full (including reserved approaching trains) AND an opposing train at `toStId` is already queued
+ * to exit onto the exact same single-track petak.
  */
 export function wouldCauseSingleTrackDeadlock(
   state: Pick<GameState, 'stations' | 'segments' | 'routes' | 'trainsets'>,
   segId: string,
   fromStId: string,
   toStId: string,
-  selfId: string
+  selfId: string,
+  reservedAtDest?: ReadonlySet<number>
 ): { blockedBy: string } | null {
   const seg = state.segments[segId];
   if (!seg || seg.isDoubleTrack) return null;
@@ -361,9 +363,13 @@ export function wouldCauseSingleTrackDeadlock(
 
   const totalPlatforms = getStationPlatformCount(destSt);
   const occ = getStationPlatformOccupancy(state.trainsets, toStId, selfId);
-  if (occ.size < totalPlatforms) return null;
+  const usedTracks = new Set<number>(occ.keys());
+  if (reservedAtDest) {
+    for (const r of reservedAtDest) usedTracks.add(r);
+  }
+  if (usedTracks.size < totalPlatforms) return null;
 
-  // Destination station is 100% full — check if any train sitting there wants to enter this exact single-track segment back toward fromStId
+  // Destination station is 100% full (or fully reserved) — check if any train sitting there wants to enter this exact single-track segment back toward fromStId
   for (const ts of occ.values()) {
     if (ts.status !== 'waiting_signal' || !ts.routeId) continue;
     const mv = resolveTrainSegEndpoints(state.routes[ts.routeId], ts.currentSegmentIndex, ts.direction);
@@ -372,6 +378,187 @@ export function wouldCauseSingleTrackDeadlock(
     }
   }
   return null;
+}
+
+/**
+ * Exact AND/OR Wait-For Graph deadlock detector for PPKA signaling & station platform queues.
+ * Identifies `waiting_signal` trains trapped in a genuine mutual lock cycle (e.g. `ANTRE BLOK` <-> `ANTRE PERON`
+ * across single-track or congested double-track corridors), while strictly ignoring normal temporary holds behind
+ * moving/boarding/turnaround trains or genuine external incidents (BLB breakdown, track hazards, rescue units, fuel).
+ */
+export function detectDeadlockedTrains(
+  state: Pick<GameState, 'stations' | 'segments' | 'routes' | 'trainsets'>,
+  occupiedBlocks: ReadonlyMap<string, BlockOccupant>,
+  reservedByStation?: ReadonlyMap<string, ReadonlySet<number>>
+): Set<string> {
+  const candidates: Trainset[] = [];
+  const canProgress = new Set<string>();
+  const externalBlocked = new Set<string>();
+
+  for (const t of Object.values(state.trainsets)) {
+    if (
+      t.status === 'running' ||
+      t.status === 'boarding' ||
+      t.status === 'turnaround' ||
+      t.status === 'maintenance' ||
+      (t.status === 'waiting_schedule' && t.timerSimSec <= 180)
+    ) {
+      canProgress.add(t.id);
+    } else if (t.status === 'breakdown' || t.status === 'waiting_fuel') {
+      externalBlocked.add(t.id);
+    } else if (t.status === 'waiting_signal') {
+      if (
+        t.signalHoldReason === 'hazard' ||
+        t.signalHoldReason === 'blb_block' ||
+        t.signalHoldReason === 'rescue_priority'
+      ) {
+        externalBlocked.add(t.id);
+      } else if (t.routeId && state.routes[t.routeId]) {
+        candidates.push(t);
+      }
+    }
+  }
+
+  if (candidates.length === 0) return new Set();
+
+  // Precompute station platform occupancy maps once
+  const stationOccCache = new Map<string, Map<number, Trainset>>();
+  const getOcc = (stId: string) => {
+    let m = stationOccCache.get(stId);
+    if (!m) {
+      m = getStationPlatformOccupancy(state.trainsets, stId);
+      stationOccCache.set(stId, m);
+    }
+    return m;
+  };
+
+  // Precompute wait dependencies for each waiting_signal candidate
+  interface WaitDep {
+    train: Trainset;
+    mode: 'or' | 'and';
+    deps: string[];
+    destStId?: string;
+    hasFreePlatform?: boolean;
+  }
+  const waitDeps: WaitDep[] = [];
+
+  for (const t of candidates) {
+    const route = state.routes[t.routeId!];
+    const mv = resolveTrainSegEndpoints(route, t.currentSegmentIndex, t.direction);
+    const seg = mv ? state.segments[mv.segId] : undefined;
+    if (!mv || !seg) {
+      canProgress.add(t.id);
+      continue;
+    }
+
+    const isMidTrack = typeof t.signalStopProgress === 'number' && t.signalStopProgress > 0.02;
+    const blockCount = getSegmentBlockCount(seg);
+    const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+
+    if (isMidTrack && t.signalHoldReason === 'platform_queue') {
+      const destSt = state.stations[mv.toStId];
+      const totalPlats = destSt ? getStationPlatformCount(destSt) : 2;
+      const occ = getOcc(mv.toStId);
+      const reserved = reservedByStation?.get(mv.toStId);
+      const used = new Set<number>(occ.keys());
+      if (reserved) {
+        for (const r of reserved) used.add(r);
+      }
+      const deps: string[] = [];
+      for (const u of occ.values()) {
+        if (u.id !== t.id) deps.push(u.id);
+      }
+      waitDeps.push({
+        train: t,
+        mode: 'or',
+        deps,
+        destStId: mv.toStId,
+        hasFreePlatform: used.size < totalPlats,
+      });
+    } else if (isMidTrack) {
+      const curIdx = getProgressBlockIndex(t.signalStopProgress!, blockCount);
+      const nextIdx = Math.min(blockCount - 1, curIdx + 1);
+      const occ = occupiedBlocks.get(getBlockKey(mv.segId, dirKey, nextIdx));
+      if (occ && occ.isRescue) {
+        externalBlocked.add(t.id);
+      } else if (occ && occ.isBlb) {
+        externalBlocked.add(t.id);
+      } else {
+        waitDeps.push({
+          train: t,
+          mode: 'and',
+          deps: occ && occ.trainId !== t.id ? [occ.trainId] : [],
+        });
+      }
+    } else {
+      // Held at station starter signal waiting to enter block 0 of mv.segId
+      const entryOcc = occupiedBlocks.get(getBlockKey(mv.segId, dirKey, 0));
+      if (entryOcc && (entryOcc.isRescue || entryOcc.isBlb)) {
+        externalBlocked.add(t.id);
+      } else if (entryOcc && entryOcc.trainId !== t.id) {
+        waitDeps.push({
+          train: t,
+          mode: 'and',
+          deps: [entryOcc.trainId],
+        });
+      } else if (t.signalHoldReason === 'crossing' || t.signalHoldReason === 'platform_queue') {
+        // Block 0 is empty, but train is held by anti-deadlock / downstream platform admission interlock at mv.toStId
+        const destSt = state.stations[mv.toStId];
+        const totalPlats = destSt ? getStationPlatformCount(destSt) : 2;
+        const occ = getOcc(mv.toStId);
+        const deps: string[] = [];
+        for (const u of occ.values()) {
+          if (u.id !== t.id) deps.push(u.id);
+        }
+        waitDeps.push({
+          train: t,
+          mode: 'or',
+          deps,
+          destStId: mv.toStId,
+          hasFreePlatform: occ.size < totalPlats && t.signalHoldReason !== 'platform_queue',
+        });
+      } else {
+        // Block 0 is empty and no destination platform block -> will move cleanly on next evaluation
+        canProgress.add(t.id);
+      }
+    }
+  }
+
+  // Fixed-point reduction: propagate progressability & external incident blockage
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const wd of waitDeps) {
+      const id = wd.train.id;
+      if (canProgress.has(id) || externalBlocked.has(id)) continue;
+
+      if (wd.mode === 'or') {
+        if (wd.hasFreePlatform || wd.deps.some((d) => canProgress.has(d))) {
+          canProgress.add(id);
+          changed = true;
+        } else if (wd.deps.length > 0 && wd.deps.every((d) => externalBlocked.has(d))) {
+          externalBlocked.add(id);
+          changed = true;
+        }
+      } else {
+        if (wd.deps.length === 0 || wd.deps.every((d) => canProgress.has(d))) {
+          canProgress.add(id);
+          changed = true;
+        } else if (wd.deps.some((d) => externalBlocked.has(d))) {
+          externalBlocked.add(id);
+          changed = true;
+        }
+      }
+    }
+  }
+
+  const deadlocked = new Set<string>();
+  for (const wd of waitDeps) {
+    if (!canProgress.has(wd.train.id) && !externalBlocked.has(wd.train.id)) {
+      deadlocked.add(wd.train.id);
+    }
+  }
+  return deadlocked;
 }
 
 const doubleTrackStationSetCache = new WeakMap<

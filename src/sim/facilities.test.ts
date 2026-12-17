@@ -54,7 +54,7 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     expect(gmr.stationClass).toBe('besar');
     expect(getStationPlatformCount(gmr)).toBe(6);
     expect(getStationMaxPlatformCount(gmr)).toBe(12);
-    expect(gmr.hasDepot).toBe(true);
+    expect(gmr.hasDepot).toBe(false);
 
     expect(kac.stationClass).toBe('menengah');
     expect(getStationPlatformCount(kac)).toBe(3);

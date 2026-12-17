@@ -851,7 +851,20 @@ function migrateLoadedSave(saved: GameState): GameState {
   for (const st of Object.values(saved.stations ?? {})) {
     if (st.platformCount === undefined) st.platformCount = getStationPlatformCount(st);
     if (st.maxPlatformCount === undefined) st.maxPlatformCount = getStationMaxPlatformCount(st);
-    if (st.stationClass === 'besar') st.hasDepot = true;
+    if (st.id === 'GMR') {
+      st.hasDepot = false;
+    } else if (
+      st.stationClass === 'besar' ||
+      st.id === 'BWI' ||
+      st.id === 'CKR' ||
+      st.id === 'THB' ||
+      st.id === 'JNG'
+    ) {
+      st.hasDepot = true;
+    }
+  }
+  if (saved.freightTerminals?.GMR) {
+    delete saved.freightTerminals.GMR;
   }
   saved.balaiYasa = ensureBalaiYasaMap(saved);
   return saved;

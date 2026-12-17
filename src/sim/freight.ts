@@ -482,10 +482,17 @@ export function ensureFreightTerminals(
   return createInitialFreightTerminals(state.company.gameMode ?? 'career');
 }
 
+export function stationAllowsFreightTerminal(stationId: string): boolean {
+  return stationId !== 'GMR';
+}
+
 export function getStationFreightTerminal(
   state: Pick<GameState, 'freightTerminals' | 'company'>,
   stationId: string
 ): FreightTerminalState {
+  if (!stationAllowsFreightTerminal(stationId)) {
+    return createTerminalState(stationId, 0);
+  }
   const map = ensureFreightTerminals(state);
   return map[stationId] ?? createTerminalState(stationId, 0);
 }
@@ -500,6 +507,15 @@ export function getFreightTerminalUpgradeInfo(
   canUpgrade: boolean;
   lockedReason?: string;
 } {
+  if (!stationAllowsFreightTerminal(stationId)) {
+    return {
+      currentLevel: 0,
+      nextLevel: null,
+      costRp: 0,
+      canUpgrade: false,
+      lockedReason: 'Stasiun Gambir khusus penumpang — tidak memiliki depo maupun terminal barang',
+    };
+  }
   const cur = getStationFreightTerminal(state, stationId);
   if (cur.level >= 3) {
     return {

@@ -41,9 +41,20 @@ export const STATION_PLATFORM_CONFIG: Record<
   },
 };
 
+/** Stations that physically have NO Depo stabling yard (e.g. Jakarta Gambir — trains stable at JAKK / JNG instead!) */
+export const NO_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['GMR']);
+
+/** Stations that physically have NO Freight Terminal (e.g. Jakarta Gambir — passenger-only executive hub!) */
+export const NO_FREIGHT_TERMINAL_STATION_IDS: ReadonlySet<string> = new Set(['GMR']);
+
+/** Preferred off-site Depo stations for no-depot termini (e.g. trains departing Gambir stable at Jakarta Kota or Jatinegara!) */
+export const REMOTE_DEPOT_FALLBACK_IDS: Readonly<Record<string, readonly string[]>> = {
+  GMR: ['JAKK', 'JNG', 'MRI'],
+};
+
 /**
  * 6 Canonical Balai Yasa facilities across Java:
- * - BY Manggarai (MRI)
+ * - BY Manggarai (MRI) — unified on the SOUTH side of Stasiun Manggarai together with Depo Manggarai
  * - BY Kiaracondong (KAC)
  * - BY Cirebon Prujakan (CNP)
  * - BY Tegal (TG)
@@ -58,8 +69,8 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY MRI',
     name: 'Balai Yasa Manggarai',
     stationId: 'MRI',
-    lat: -6.252,
-    lng: 106.818,
+    lat: -6.222,
+    lng: 106.850,
     regionLabel: 'Daop 1 Jakarta',
     specialty: 'Perakitan Armada & Overhaul Barat',
     unlockCost: 3_200_000_000,
@@ -69,8 +80,8 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY KAC',
     name: 'Balai Yasa Kiaracondong',
     stationId: 'KAC',
-    lat: -6.978,
-    lng: 107.672,
+    lat: -6.944,
+    lng: 107.648,
     regionLabel: 'Daop 2 Bandung',
     specialty: 'Perakitan Armada & Overhaul Priangan',
     unlockCost: 2_800_000_000,
@@ -80,8 +91,8 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY CNP',
     name: 'Balai Yasa Cirebon Prujakan',
     stationId: 'CNP',
-    lat: -6.764,
-    lng: 108.528,
+    lat: -6.733,
+    lng: 108.562,
     regionLabel: 'Daop 3 Cirebon',
     specialty: 'Perakitan Armada & Overhaul Pantura Barat',
     unlockCost: 2_600_000_000,
@@ -91,8 +102,8 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY TG',
     name: 'Balai Yasa Tegal',
     stationId: 'TG',
-    lat: -6.912,
-    lng: 109.118,
+    lat: -6.879,
+    lng: 109.144,
     regionLabel: 'Daop 4 Semarang (Tegal)',
     specialty: 'Perakitan Sarana & Overhaul Pantura Tengah',
     unlockCost: 2_500_000_000,
@@ -102,8 +113,8 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY YK',
     name: 'Balai Yasa Yogyakarta',
     stationId: 'YK',
-    lat: -7.746,
-    lng: 110.398,
+    lat: -7.777,
+    lng: 110.365,
     regionLabel: 'Daop 6 Yogyakarta',
     specialty: 'Pusat Overhaul Lokomotif & Perakitan Jateng',
     unlockCost: 3_400_000_000,
@@ -113,8 +124,8 @@ export const BALAI_YASA_CATALOG: readonly Omit<BalaiYasaFacility, 'unlocked'>[] 
     code: 'BY SGU',
     name: 'Balai Yasa Surabaya Gubeng',
     stationId: 'SGU',
-    lat: -7.308,
-    lng: 112.792,
+    lat: -7.253,
+    lng: 112.754,
     regionLabel: 'Daop 8 Surabaya',
     specialty: 'Perakitan Armada & Overhaul Timur',
     unlockCost: 3_200_000_000,
@@ -131,20 +142,26 @@ export function getBalaiYasaGeoPosition(
   }
   const host = stations[by.stationId];
   if (!host) return null;
-  return { lat: host.lat - 0.036, lng: host.lng - 0.028 };
+  return { lat: host.lat - 0.012, lng: host.lng + 0.002 };
 }
 
 /**
- * Returns the distinct map geographic coordinates for a station's dedicated Depo yard site
- * (positioned on its own branch spur away from the station dot and opposite any Balai Yasa).
+ * Returns the distinct map geographic coordinates for a station's Depo site
+ * (compactly adjacent to its host station complex and opposite any Balai Yasa).
  */
 export function getDepotGeoPosition(
   station: Pick<Station, 'id' | 'lat' | 'lng' | 'terrain'>
 ): { lat: number; lng: number } {
-  // Deterministic non-overlapping geographic offset (~3-4 km spur on Java map)
+  // Manggarai Depo sits right on the SOUTH side of Stasiun Manggarai (just west of BY Manggarai)
+  if (station.id === 'MRI') {
+    return {
+      lat: Number((station.lat - 0.012).toFixed(5)),
+      lng: Number((station.lng - 0.014).toFixed(5)),
+    };
+  }
   const coastalNorth = station.terrain === 'coastal';
-  const latDelta = coastalNorth ? -0.028 : 0.028;
-  const lngDelta = station.id === 'YK' ? -0.032 : 0.032;
+  const latDelta = coastalNorth ? -0.014 : 0.014;
+  const lngDelta = station.id === 'YK' ? -0.016 : 0.016;
   return {
     lat: Number((station.lat + latDelta).toFixed(5)),
     lng: Number((station.lng + lngDelta).toFixed(5)),
@@ -247,26 +264,73 @@ export function getStationPlatformUpgradeCost(
   return getInfrastructureProjectCost(state, 'platform', cfg.baseUpgradeCostRp + upgradesDone * cfg.stepUpgradeCostRp);
 }
 
+/** Returns true if this station has no own Depo and instead stables its trains at partner nearby Depots (e.g. GMR -> JAKK / JNG). */
+export function stationUsesRemoteDepot(stationId: string | undefined): boolean {
+  if (!stationId) return false;
+  return Boolean(REMOTE_DEPOT_FALLBACK_IDS[stationId]?.length);
+}
+
 /**
- * Whether a station uses the Depo idle-stabling mechanic:
- * Currently active on all 'besar' and 'menengah' stations!
+ * Whether a station physically has its own Depo stabling yard:
+ * Active on stations with `hasDepot`, plus 'besar' & 'menengah' stations,
+ * EXCEPT explicit no-depot stations such as Jakarta Gambir (`GMR`).
  */
 export function stationSupportsDepotStabling(
-  station: Pick<Station, 'stationClass' | 'hasDepot'> | undefined
+  station: Pick<Station, 'id' | 'stationClass' | 'hasDepot'> | undefined
 ): boolean {
   if (!station) return false;
-  return station.stationClass === 'besar' || station.stationClass === 'menengah';
+  if (NO_DEPOT_STATION_IDS.has(station.id)) return false;
+  return Boolean(station.hasDepot) || station.stationClass === 'besar' || station.stationClass === 'menengah';
 }
 
 /**
  * Whether a station displays a visual Depo facility on the map:
- * Always shown on all 'besar' stations, and on 'menengah' stations with a depot yard.
+ * Always shown on stations with `hasDepot` or 'besar' class,
+ * EXCEPT explicit no-depot stations such as Jakarta Gambir (`GMR`).
  */
 export function stationHasMapDepot(
-  station: Pick<Station, 'stationClass' | 'hasDepot'> | undefined
+  station: Pick<Station, 'id' | 'stationClass' | 'hasDepot'> | undefined
 ): boolean {
   if (!station) return false;
+  if (NO_DEPOT_STATION_IDS.has(station.id)) return false;
   return station.stationClass === 'besar' || Boolean(station.hasDepot);
+}
+
+/**
+ * Resolves the physical Depo station where trains from `stationId` are stored when idle:
+ * - If `stationId` itself has a Depo (`stationSupportsDepotStabling`), returns that station.
+ * - If `stationId` is a no-depot hub like Gambir (`GMR`), returns the best unlocked partner Depo
+ *   (`JAKK` Jakarta Kota or `JNG` Jatinegara, falling back to nearest unlocked depot station).
+ */
+export function resolveEffectiveDepotStation(
+  stations: Record<string, Station>,
+  stationId: string | undefined
+): Station | null {
+  if (!stationId) return null;
+  const st = stations[stationId];
+  if (st && stationSupportsDepotStabling(st)) return st;
+
+  const preferred = REMOTE_DEPOT_FALLBACK_IDS[stationId] ?? [];
+  for (const candId of preferred) {
+    const cand = stations[candId];
+    if (cand && cand.unlocked && stationSupportsDepotStabling(cand)) return cand;
+  }
+  for (const candId of preferred) {
+    const cand = stations[candId];
+    if (cand && stationSupportsDepotStabling(cand)) return cand;
+  }
+
+  let best: Station | null = null;
+  let bestDistSq = Infinity;
+  for (const cand of Object.values(stations)) {
+    if (!cand.unlocked || !stationSupportsDepotStabling(cand)) continue;
+    const dSq = st ? (cand.lat - st.lat) ** 2 + (cand.lng - st.lng) ** 2 : 0;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      best = cand;
+    }
+  }
+  return best;
 }
 
 /** Computes which 1-based platform tracks (1..N) at a station are currently occupied or reserved by approaching trains */
@@ -603,14 +667,15 @@ export function getPreferredPlatformOrder(
 
 /**
  * Determines whether an idle/waiting train at a station should be stabled in Depo
- * vs staged at a Station Platform (1-hour lead rule on besar & menengah stations!).
+ * vs staged at a Station Platform (30-min lead rule on depot stations AND remote-depot hubs like Gambir!).
  */
 export function shouldTrainBeInDepot(
   train: Trainset,
   station: Station | undefined,
   simTimeSec: number
 ): boolean {
-  if (!station || !stationSupportsDepotStabling(station)) return false;
+  if (!station) return false;
+  if (!stationSupportsDepotStabling(station) && !stationUsesRemoteDepot(station.id)) return false;
   if (train.status === 'parked') return true;
   if (train.status === 'waiting_schedule' || train.status === 'turnaround') {
     const remainingSec =

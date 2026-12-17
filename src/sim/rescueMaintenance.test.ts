@@ -167,8 +167,8 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
     // Default NR-01 is stationed at GMR
     expect(g.rescueUnits?.NR_01?.homeDepotStationId).toBe('GMR');
 
-    // Reject placing NR at a non-big / non-depot small station (e.g. JNG)
-    const rejectedSmall = buyRescueUnitAction(g, 'JNG');
+    // Reject placing NR at a non-big / non-depot small station (e.g. KLD)
+    const rejectedSmall = buyRescueUnitAction(g, 'KLD');
     expect(Object.keys(rejectedSmall.rescueUnits ?? {})).toHaveLength(1);
 
     // Buy NR-02 and station it at Big Station Depot Bandung (BD)

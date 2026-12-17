@@ -662,6 +662,8 @@ export interface Trainset {
   assignedFreightSidingSlot?: number | null;
   /** Physical stabling location: on track, station platform (Jalur), Depo yard, or Balai Yasa */
   stablingLocation?: TrainStablingLocation;
+  /** Physical Depo station ID where this train is stabled when its departure station has no Depo (e.g. GMR -> JAKK / JNG) */
+  stablingDepotStationId?: string | null;
   /** Balai Yasa facility ID where this trainset was originally assembled */
   assembledAtBalaiYasaId?: string;
   /** Configured food & beverage item IDs served in this trainset's dining car (M1/MP1). Undefined = starter menu when hasDining. */

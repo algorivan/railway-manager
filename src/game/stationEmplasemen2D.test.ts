@@ -20,7 +20,9 @@ import {
   buildDepoYardLayout,
   buildStationEmplasemenLayout,
   emplasemenLocalToWorld,
+  getAlignedSegmentPolyline,
   getCachedStationEmplasemen,
+  getLaneAcrossForPlatformTrack,
   getScaleForZoomPercent,
   getZoomPercent,
   resolveEmplasemenOverlayActive,
@@ -103,14 +105,12 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(gmrLayout.signals.some((s) => s.kind === 'starter')).toBe(true);
     expect(gmrLayout.signals.some((s) => s.kind === 'home')).toBe(true);
 
-    // Depo yards differ between Besar (4 sidings) and Menengah (3 sidings)
-    const gmrDepo = buildDepoYardLayout(g, gmr)!;
-    const medDepoSt = Object.values(g.stations).find(
-      (s) => s.stationClass === 'menengah' && s.hasDepot
-    )!;
-    const medDepo = buildDepoYardLayout(g, medDepoSt)!;
-    expect(gmrDepo.sidingCount).toBe(4);
-    expect(medDepo.sidingCount).toBe(3);
+    // Gambir tidak memiliki depo; depo terintegrasi (besar 4 siding, menengah 3 siding) ada di stasiun berdepo
+    expect(gmr.hasDepot).toBe(false);
+    expect(gmrLayout.lanes.filter((l) => l.role === 'depot_siding')).toHaveLength(0);
+    expect(buildDepoYardLayout(g, gmr)).toBeNull();
+    const sguDepo = buildStationEmplasemenLayout(g, g.stations.SGU).lanes.filter((l) => l.role === 'depot_siding');
+    expect(sguDepo.length).toBeGreaterThanOrEqual(3);
   });
 
   it('guarantees zero longitudinal overlap between ANY pair of neighboring stations across Java', () => {
@@ -291,13 +291,10 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       expect(dBot).toBeLessThan(0.001);
     }
 
-    // Depo yard layout connects cleanly from the host station throat via crisp straight-segmented leadPoints
-    const gmrDepo = buildDepoYardLayout(g, g.stations.GMR)!;
-    expect(gmrDepo.throatSide === 1 || gmrDepo.throatSide === -1).toBe(true);
-    expect(gmrDepo.leadPoints.length).toBeGreaterThanOrEqual(2);
-    const leadFirst = gmrDepo.leadPoints[0];
-    const leadLast = gmrDepo.leadPoints[gmrDepo.leadPoints.length - 1];
-    expect(Math.hypot(leadLast.x - leadFirst.x, leadLast.y - leadFirst.y)).toBeGreaterThan(0.5);
+    // Depo terintegrasi tersambung lewat wesel depot_lead; Gambir tanpa depo
+    const sguL = buildStationEmplasemenLayout(g, g.stations.SGU);
+    expect(sguL.wesels.some((w) => w.kind === 'depot_lead')).toBe(true);
+    expect(buildDepoYardLayout(g, g.stations.GMR)).toBeNull();
   });
 
   it('enforces 85% zoom overlay threshold with anti-flicker hysteresis, 1/3 scale gauge, and priority label collision culling', () => {
@@ -399,9 +396,9 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
 
     // 1. Double-track small station with center island PERON (Klender) — at least 4 emplasemen tracks!
     const kldLayout = buildStationEmplasemenLayout(g, g.stations.KLD);
-    expect(kldLayout.variant).toBe('double_small_island_4j');
+    expect(kldLayout.variant).toBe('double_island_2j');
     expect(kldLayout.verification).toBe('reference');
-    expect(kldLayout.visualTrackCount).toBeGreaterThanOrEqual(4);
+    expect(kldLayout.visualTrackCount).toBe(2);
     expect(kldLayout.lanes.filter((l) => l.isMainline).map((l) => l.across)).toEqual([
       -DOUBLE_TRACK_LANE_OFFSET,
       DOUBLE_TRACK_LANE_OFFSET,
@@ -412,8 +409,8 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
 
     // 2. Double-track small station with outer side PERONs (Sudirman — mainlines never split, >= 4 tracks!)
     const sudLayout = buildStationEmplasemenLayout(g, g.stations.SUD);
-    expect(sudLayout.variant).toBe('double_small_side_4j');
-    expect(sudLayout.visualTrackCount).toBeGreaterThanOrEqual(4);
+    expect(sudLayout.variant).toBe('double_side_2j');
+    expect(sudLayout.visualTrackCount).toBe(2);
     expect(sudLayout.lanes.filter((l) => l.isMainline).map((l) => l.across)).toEqual([
       -DOUBLE_TRACK_LANE_OFFSET,
       DOUBLE_TRACK_LANE_OFFSET,
@@ -555,7 +552,10 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       const loopLanes = layout.lanes.filter((l) => l.role === 'passing_loop');
 
       // 1. All small stations have >= 4 emplasemen tracks; single-track small has 1 main + 3 side loops (kiri-kanan or kiri-kiri)
-      if (st.stationClass === 'kecil') {
+      if (st.stationClass === 'kecil' && layout.visualTrackCount === 2 && layout.isDoubleTrack) {
+        // Stasiun kecil KRL Jabodetabek: hanya 2 jalur utama
+        expect(mainLanes.length).toBe(2);
+      } else if (st.stationClass === 'kecil') {
         expect(layout.visualTrackCount, `${st.id} kecil must have >= 4 emplasemen tracks`).toBeGreaterThanOrEqual(4);
         if (!layout.isDoubleTrack) {
           expect(mainLanes.length, `${st.id} single-track main count`).toBe(1);
@@ -577,7 +577,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       }
 
       // 3. Perfect track-end & wesel connectivity across EVERY station!
-      const turnouts = layout.wesels.filter((w) => w.kind === 'turnout' || w.kind === 'depot_lead');
+      const turnouts = layout.wesels.filter((w) => w.kind === 'turnout' || w.kind === 'depot_lead' || w.kind === 'balai_yasa_lead');
       for (const lane of layout.lanes) {
         if (lane.isMainline) continue;
         const requiredEnds: Array<'left' | 'right'> =
@@ -628,6 +628,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       const fromLayout = getCachedStationEmplasemen(g, seg.fromId);
       const toLayout = getCachedStationEmplasemen(g, seg.toId);
       if (fromLayout) {
+        const fAxis = fromLayout.upperDeck?.segmentIds.includes(seg.id) ? fromLayout.upperDeck : fromLayout;
         const p0 = aligned[0];
         const p1 = aligned[1];
         const dx = p1.x - p0.x;
@@ -635,21 +636,141 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
         const dLen = Math.hypot(dx, dy);
         if (dLen > 1e-4) {
           // Cross product with station axis must be ~0 (dead-straight tail!)
-          const cross = Math.abs((dx / dLen) * fromLayout.sinA - (dy / dLen) * fromLayout.cosA);
+          const cross = Math.abs((dx / dLen) * fAxis.sinA - (dy / dLen) * fAxis.cosA);
           expect(cross, `segment ${seg.id} start tail must leave ${seg.fromId} straight`).toBeLessThan(0.01);
         }
       }
       if (toLayout) {
+        const tAxis = toLayout.upperDeck?.segmentIds.includes(seg.id) ? toLayout.upperDeck : toLayout;
         const pN = aligned[aligned.length - 1];
         const pPrev = aligned[aligned.length - 2];
         const dx = pN.x - pPrev.x;
         const dy = pN.y - pPrev.y;
         const dLen = Math.hypot(dx, dy);
         if (dLen > 1e-4) {
-          const cross = Math.abs((dx / dLen) * toLayout.sinA - (dy / dLen) * toLayout.cosA);
+          const cross = Math.abs((dx / dLen) * tAxis.sinA - (dy / dLen) * tAxis.cosA);
           expect(cross, `segment ${seg.id} end tail must enter ${seg.toId} straight`).toBeLessThan(0.01);
         }
       }
     }
+  });
+
+  it('keeps low-zoom main tracks and high-zoom detailed rails 100% congruent (sebangun), maps overflow tracks to physical loops, and curves multi-car trainsets smoothly along bent rails', () => {
+    const { g, routeId, trainId } = makeMapGame();
+    const route = g.routes[routeId];
+
+    // 1. Low-zoom (`alignedPoly.points`) and high-zoom detailed rail (`alignedPoly.openPts`) MUST be 100% congruent!
+    for (const segId of route.segmentIds) {
+      const seg = g.segments[segId];
+      if (!seg) continue;
+      const alignedPoly = getAlignedSegmentPolyline(g, seg);
+      expect(alignedPoly.points.length).toBeGreaterThanOrEqual(2);
+      if (alignedPoly.openPts.length < 2) continue;
+
+      // Every single openPts vertex MUST appear verbatim inside alignedPoly.points (exact geometric identity!)
+      const firstOpen = alignedPoly.openPts[0];
+      const startIdx = alignedPoly.points.findIndex(
+        (p) => Math.hypot(p.x - firstOpen.x, p.y - firstOpen.y) < 1e-6
+      );
+      expect(startIdx, `${segId} openPts[0] must lie verbatim in alignedPoly.points`).toBeGreaterThanOrEqual(0);
+      for (let i = 0; i < alignedPoly.openPts.length; i++) {
+        const a = alignedPoly.openPts[i];
+        const b = alignedPoly.points[startIdx + i];
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-6);
+      }
+    }
+
+    // 2. Overflow passing-loop track numbers (e.g. Track 3 & Track 4 at a 4J small station with 2 logical platforms)
+    //    map directly onto the spare physical passing loops (III / IV) instead of stacking on Track I!
+    const smallSt = Object.values(g.stations).find((s) => s.stationClass === 'kecil' && s.unlocked)!;
+    const smallLayout = buildStationEmplasemenLayout(g, smallSt);
+    const ac1 = getLaneAcrossForPlatformTrack(smallLayout, 1);
+    const ac2 = getLaneAcrossForPlatformTrack(smallLayout, 2);
+    const ac3 = getLaneAcrossForPlatformTrack(smallLayout, 3);
+    expect(Math.abs(ac3 - ac1)).toBeGreaterThan(0.1);
+    expect(Math.abs(ac3 - ac2)).toBeGreaterThan(0.1);
+
+    // 3. Multi-car trainset on a curved corridor bends smoothly carriage-by-carriage along the exact aligned rail!
+    // Pick the segment on GMR-BD with the highest angular curvature across its aligned polyline
+    let bestSegIdx = 0;
+    let bestCurv = 0;
+    for (let idx = 0; idx < route.segmentIds.length; idx++) {
+      const seg = g.segments[route.segmentIds[idx]];
+      if (!seg) continue;
+      const ap = getAlignedSegmentPolyline(g, seg);
+      if (ap.openPts.length < 5) continue;
+      let segCurv = 0;
+      for (let i = 1; i < ap.openPts.length; i++) {
+        let da = ap.openPts[i].angle - ap.openPts[i - 1].angle;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        segCurv += Math.abs(da);
+      }
+      if (segCurv > bestCurv) {
+        bestCurv = segCurv;
+        bestSegIdx = idx;
+      }
+    }
+    expect(bestCurv).toBeGreaterThan(0.15);
+
+    const curvedSeg = g.segments[route.segmentIds[bestSegIdx]];
+    const curvedPoly = getAlignedSegmentPolyline(g, curvedSeg);
+    // Find the exact progress on `curvedPoly` where the rail bends most sharply
+    let peakIdx = Math.floor(curvedPoly.points.length * 0.5);
+    let maxTurn = 0;
+    for (let i = 1; i < curvedPoly.points.length - 1; i++) {
+      const a0 = Math.atan2(
+        curvedPoly.points[i].y - curvedPoly.points[i - 1].y,
+        curvedPoly.points[i].x - curvedPoly.points[i - 1].x
+      );
+      const a1 = Math.atan2(
+        curvedPoly.points[i + 1].y - curvedPoly.points[i].y,
+        curvedPoly.points[i + 1].x - curvedPoly.points[i].x
+      );
+      let da = a1 - a0;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      if (Math.abs(da) > maxTurn) {
+        maxTurn = Math.abs(da);
+        peakIdx = i;
+      }
+    }
+    // Position the train head slightly past the peak bend so the consist straddles the curve
+    const peakArc = curvedPoly.cumLen[peakIdx] ?? curvedPoly.totalLen * 0.5;
+    const curvedProg = Math.max(0.15, Math.min(0.95, (peakArc + 1.4) / Math.max(0.01, curvedPoly.totalLen)));
+
+    const trainOnCurve = {
+      ...g.trainsets[trainId],
+      status: 'running' as const,
+      currentSegmentIndex: bestSegIdx,
+      direction: 1 as const,
+      segmentProgress: curvedProg,
+      lastStationId: route.stationIds[bestSegIdx],
+    };
+
+    // Sample loco + 5 trailing coaches with realistic unit length straddling the curve
+    const samples = [0.2, 0.8, 1.4, 2.0, 2.6, 3.2].map((off) =>
+      sampleTrainUnitWithTrackSwitch(g, trainOnCurve, off, curvedProg, 3.6, 0, 0.52)
+    );
+
+    // Every carriage must hug the unified aligned polyline closely (never detached on a straight shortcut!)
+    for (const s of samples) {
+      let minDist = Infinity;
+      for (let i = 0; i < curvedPoly.points.length; i++) {
+        const d = Math.hypot(s.x - curvedPoly.points[i].x, s.y - curvedPoly.points[i].y);
+        if (d < minDist) minDist = d;
+      }
+      // Within DOUBLE_TRACK_LANE_OFFSET (0.18) + small discretization margin
+      expect(minDist).toBeLessThan(DOUBLE_TRACK_LANE_OFFSET + 0.35);
+    }
+
+    // Verify carriage orientations actually curve (not all identical rigid angle across the bend!)
+    const angleSpread = samples.reduce((maxDiff, s) => {
+      let da = s.angle - samples[0].angle;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      return Math.max(maxDiff, Math.abs(da));
+    }, 0);
+    expect(angleSpread).toBeGreaterThan(0.02);
   });
 });
