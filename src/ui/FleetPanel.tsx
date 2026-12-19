@@ -521,7 +521,7 @@ export function FleetPanel() {
           />
         )}
 
-      <div className="game-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="game-panel fleet-panel" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
           <div className="panel-title">
             <TrainFront size={16} />

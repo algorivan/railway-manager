@@ -2784,7 +2784,7 @@ body,
   transition: width 0.25s linear;
 }
 
-/* Technical Engineering Hangar Stage — uniform railhead baseline */
+/* Technical Engineering Hangar Stage — uniform railhead baseline (wraps cleanly, zero horizontal scroll!) */
 .consist-stage {
   padding: 12px 14px 10px;
   border-radius: 12px;
@@ -2792,8 +2792,10 @@ body,
     linear-gradient(180deg, transparent calc(100% - 15px), rgba(71, 85, 105, 0.34) calc(100% - 15px), rgba(71, 85, 105, 0.34) calc(100% - 13px), transparent calc(100% - 13px)),
     linear-gradient(180deg, #f8fafd 0%, #eef3f8 100%);
   border: 1px solid #d5e2ef;
-  overflow-x: auto;
+  overflow-x: hidden;
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 8px;
   align-items: flex-end;
   min-height: 80px;
 }
@@ -9893,11 +9895,24 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 .ops-slot-heading small { font-size: 9px; }
 .ops-slot-occupant { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: var(--muted); }
 
+.fleet-panel,
+.fleet-panel .panel-body,
+.fleet-panel .game-card.fleet-card {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.fleet-panel .panel-tabs {
+  flex-wrap: wrap;
+  overflow-x: hidden;
+}
+
 .fleet-consist-track {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
-  gap: 0;
-  overflow-x: auto;
+  gap: 4px 2px;
+  overflow-x: hidden;
   padding: 7px 8px 9px;
 }
 .fleet-consist-loco,
@@ -11536,7 +11551,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 .fleet-assign-table-wrap {
   max-height: 248px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   border: 1px solid var(--rule-soft);
   border-radius: 12px;
   background: var(--surface);
@@ -11544,6 +11560,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 .fleet-assign-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 11px;
 }
@@ -11552,7 +11569,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 7px 9px;
+  padding: 7px 7px;
   background: #f1f5fa;
   border-bottom: 1px solid var(--rule-soft);
   text-align: left;
@@ -11561,7 +11578,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .fleet-assign-th-btn {
@@ -11607,15 +11625,17 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .fleet-assign-table tbody td {
-  padding: 7px 9px;
+  padding: 7px 6px;
   vertical-align: middle;
+  overflow: hidden;
+  word-break: break-word;
 }
 
 .fleet-assign-route-cell {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-width: 130px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .fleet-assign-color-dot {

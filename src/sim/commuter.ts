@@ -852,6 +852,10 @@ function move(g: GameState, c: CommuterState, l: Line, u: Unit, time: number) {
     from = l.stations[r.index],
     to = l.stations[r.index + r.dir];
   const s = g.segments[l.segments[Math.min(r.index, r.index + r.dir)]];
+  if (!s || !from || !to) {
+    u.run = undefined;
+    return;
+  }
   if (!r.moving) {
     r.hold = blocked(g, c, s, from, to, u);
     const key = s.id + '>' + from;

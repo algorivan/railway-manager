@@ -201,6 +201,7 @@ export function IsoWorldCanvas() {
 
       host.appendChild(app.canvas);
       app.canvas.style.touchAction = 'none';
+      app.canvas.style.pointerEvents = 'auto';
       app.canvas.style.display = 'block';
 
       const world = new Container();
@@ -281,8 +282,20 @@ export function IsoWorldCanvas() {
         };
       };
 
+      const resetPointerState = () => {
+        activePointers.clear();
+        isDragging = false;
+        isPinching = false;
+        dragPointerId = null;
+        lastPinchDist = 0;
+      };
+
       const onPointerDown = (e: PointerEvent) => {
         sfx.unlockAndPreload();
+        // A mouse cannot multi-touch pinch; clear any stale pointer entries so pan can NEVER lock!
+        if (e.pointerType === 'mouse') {
+          activePointers.clear();
+        }
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         try {
           app.canvas.setPointerCapture(e.pointerId);
@@ -314,6 +327,10 @@ export function IsoWorldCanvas() {
       };
 
       const onPointerMove = (e: PointerEvent) => {
+        if (e.pointerType === 'mouse' && e.buttons === 0 && activePointers.size > 0) {
+          resetPointerState();
+          return;
+        }
         if (!activePointers.has(e.pointerId)) return;
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -656,14 +673,24 @@ export function IsoWorldCanvas() {
           e.preventDefault();
         }
       };
+      // Always clear stale pointer state on Android/mobile WebView when all fingers leave the screen
+      const onTouchEndReset = (e: TouchEvent) => {
+        if (e.touches.length === 0 && activePointers.size > 0) {
+          resetPointerState();
+        }
+      };
 
       app.canvas.addEventListener('pointerdown', onPointerDown);
+      app.canvas.addEventListener('lostpointercapture', onPointerUp);
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
       window.addEventListener('pointercancel', onPointerUp);
+      window.addEventListener('blur', resetPointerState);
       app.canvas.addEventListener('wheel', onWheel, { passive: false });
       app.canvas.addEventListener('touchstart', onTouchPreventDefault, { passive: false });
       app.canvas.addEventListener('touchmove', onTouchPreventDefault, { passive: false });
+      window.addEventListener('touchend', onTouchEndReset, { passive: true });
+      window.addEventListener('touchcancel', onTouchEndReset, { passive: true });
 
       const unsubMode = useGameStore.subscribe((s) => {
         if (s.mapTheme !== currentTheme) {
@@ -879,7 +906,6 @@ export function IsoWorldCanvas() {
       let cachedCanUnlockNowSegIds = new Set<string>();
 
       // Frame-pacing & interaction throttle state (keeps drag/pinch locked at 60 FPS!)
-      let lastOverlayHidden = false;
       let lastSignalRenderMs = 0;
       let lastSignalSnapshotRef: unknown = null;
       let lastSignalEmpActive = false;
@@ -902,18 +928,13 @@ export function IsoWorldCanvas() {
       let lastSafetyPaMs = 0;
 
       app.ticker.add(() => {
+        try {
         const now = performance.now();
         const dtRealSec = Math.min(0.15, (now - lastFrameMs) / 1000);
         lastFrameMs = now;
 
         const preStore = useGameStore.getState();
         const mapHiddenByOverlay = Boolean(preStore.station3DId || preStore.activePanel !== null);
-
-        // Throttle PixiJS ticker to 6 FPS while a full-page menu covers the map (keeps 2Hz sim ticking while slashing GPU/CPU by 90%!)
-        if (mapHiddenByOverlay !== lastOverlayHidden) {
-          lastOverlayHidden = mapHiddenByOverlay;
-          app.ticker.maxFPS = mapHiddenByOverlay ? 6 : 0;
-        }
 
         // 1. Throttle Zustand/React state updates: 4Hz (250ms) on map, 2Hz (500ms) while full-page menu is open!
         simAccumRealSec += dtRealSec;
@@ -2539,10 +2560,15 @@ export function IsoWorldCanvas() {
             stationProximity,
           });
         }
+        } catch (tickErr) {
+          // Never allow an uncaught frame error to kill PixiJS's RAF ticker loop!
+          console.error('[IsoWorldCanvas tick]', tickErr);
+        }
       });
 
       const onTabVisibility = () => {
         if (document.hidden) {
+          resetPointerState();
           app.ticker.stop();
           spatialAudio.silence();
         } else {
@@ -2555,12 +2581,16 @@ export function IsoWorldCanvas() {
         unsubMode();
         document.removeEventListener('visibilitychange', onTabVisibility);
         app.canvas.removeEventListener('pointerdown', onPointerDown);
+        app.canvas.removeEventListener('lostpointercapture', onPointerUp);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
         window.removeEventListener('pointercancel', onPointerUp);
+        window.removeEventListener('blur', resetPointerState);
         app.canvas.removeEventListener('wheel', onWheel);
         app.canvas.removeEventListener('touchstart', onTouchPreventDefault);
         app.canvas.removeEventListener('touchmove', onTouchPreventDefault);
+        window.removeEventListener('touchend', onTouchEndReset);
+        window.removeEventListener('touchcancel', onTouchEndReset);
       };
     };
 

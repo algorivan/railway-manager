@@ -764,6 +764,22 @@ function migrateLoadedSave(saved: GameState): GameState {
       r.localFares = createDefaultLocalFares(saved, r.segmentIds);
     }
   }
+  // Rebuild legacy Commuter KRL lines if any saved segment ID was split in v0.3.5 (e.g. SEG_JAKK_DU -> SEG_JAKK_AK + SEG_AK_DU)
+  if (saved.commuter?.lines?.length) {
+    for (const line of saved.commuter.lines) {
+      if (line.segments.some((sid) => !saved.segments[sid])) {
+        const rebuilt = findShortestUnlockedPath(saved, line.config.from, line.config.to);
+        if (rebuilt) {
+          line.stations = rebuilt.stationIds;
+          line.segments = rebuilt.segmentIds;
+          line.km = rebuilt.distanceKm;
+          for (const u of line.fleet) {
+            if (u.run) u.run = undefined;
+          }
+        }
+      }
+    }
+  }
   saved.staff = syncStaffQuotaToNeeds(saved);
   for (const psoDef of INITIAL_PSO_CONTRACTS) {
     if (!saved.psoContracts[psoDef.id]) {
