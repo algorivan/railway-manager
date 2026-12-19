@@ -433,37 +433,21 @@ describe('3D Station & Rolling Stock Pipeline', () => {
       ROLLING_STOCK_V2_MANIFEST.K3_STD.spriteMetadata.right.widthPx
     );
 
-    // Verify backward-compatible legacy 2D side-elevation & top-down PNG sprites exist
+    // Verify lightweight WebP top-down 2D map sprites exist (legacy side PNGs retired in favor of v2 WebP)
     const spriteRoot = resolve(process.cwd(), 'public/assets/trains');
-    const expectedSprites = [
-      'loco-cc201-side.png',
-      'loco-cc203-side.png',
-      'loco-cc206-side.png',
-      'loco-cc205-side.png',
-      'loco-bb304-side.png',
-      'coach-k3-std-side.png',
-      'coach-k3-prem-side.png',
-      'coach-k3-newgen-side.png',
-      'coach-k1-gen1-side.png',
-      'coach-k1-gen2-side.png',
-      'coach-k1-exec-side.png',
-      'coach-k1-luxury-side.png',
-      'coach-m1-dining-side.png',
-      'coach-mp-hybrid-side.png',
-      'coach-p-power-side.png',
-      'wagon-gd-side.png',
-      'wagon-gb-side.png',
-      'wagon-kkw-side.png',
-      'wagon-kkbw-side.png',
-      'loco-cc205-top.png',
-      'wagon-gd-top.png',
-      'wagon-gb-top.png',
-      'wagon-kkw-top.png',
-      'wagon-kkbw-top.png',
+    const expectedTopSprites = [
+      'loco-cc201-top.webp',
+      'loco-cc205-top.webp',
+      'loco-cc206-top.webp',
+      'coach-modern-top.webp',
+      'wagon-gd-top.webp',
+      'wagon-gb-top.webp',
+      'wagon-kkw-top.webp',
+      'wagon-kkbw-top.webp',
     ];
-    for (const file of expectedSprites) {
+    for (const file of expectedTopSprites) {
       const sp = resolve(spriteRoot, file);
-      expect(existsSync(sp), `Missing 2D sprite: ${file}`).toBe(true);
+      expect(existsSync(sp), `Missing 2D top-down WebP sprite: ${file}`).toBe(true);
     }
   });
 

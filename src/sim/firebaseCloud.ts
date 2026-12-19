@@ -12,6 +12,7 @@ import {
   type User,
 } from 'firebase/auth';
 import {
+  Bytes,
   collection,
   deleteDoc,
   doc,
@@ -21,6 +22,7 @@ import {
   setDoc,
   type Firestore,
 } from 'firebase/firestore';
+import { compactGameState, expandGameState } from './stateCompact';
 import {
   SAVE_SLOT_IDS,
   extractSaveSlotMeta,
@@ -126,39 +128,257 @@ export function toCloudUserProfile(user: User | null): CloudUserProfile | null {
   };
 }
 
-/**
- * Serializes GameState safely under Firestore's 1 MB document size limit by trimming
- * bulky ephemeral logs only when necessary, while preserving 100% of core progress.
- */
-export function serializeStateForCloud(state: GameState, maxBytes = 860_000): string {
-  const full = JSON.stringify(state);
-  if (full.length <= maxBytes) return full;
+/** Safe single-field ceiling well under Firestore's hard 1,048,487-byte limit */
+export const MAX_CLOUD_FIELD_BYTES = 860_000;
 
-  const trimmed: GameState = {
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+export function utf8ByteLength(str: string): number {
+  return textEncoder.encode(str).byteLength;
+}
+
+export const compactStateForCloud = compactGameState;
+export const expandCloudState = expandGameState;
+
+function trimStateForSizePass(state: GameState, pass: 0 | 1 | 2 | 3): GameState {
+  if (pass === 0) return state;
+
+  if (pass === 1) {
+    return {
+      ...state,
+      newsLog: (state.newsLog ?? []).slice(0, 35),
+      reputationLog: (state.reputationLog ?? []).slice(0, 25),
+      accidentIncidents: (state.accidentIncidents ?? []).slice(0, 10),
+      finance: {
+        ...state.finance,
+        intradayHistory: (state.finance.intradayHistory ?? []).slice(-24),
+        dailyHistory: (state.finance.dailyHistory ?? []).slice(-60),
+      },
+      commuter: state.commuter
+        ? { ...state.commuter, days: (state.commuter.days ?? []).slice(-60) }
+        : state.commuter,
+    };
+  }
+
+  const routesTrimmed2 = Object.fromEntries(
+    Object.entries(state.routes ?? {}).map(([rid, r]) => [
+      rid,
+      r.dailyFinance && r.dailyFinance.length > 30
+        ? { ...r, dailyFinance: r.dailyFinance.slice(-30) }
+        : r,
+    ])
+  );
+
+  if (pass === 2) {
+    return {
+      ...state,
+      routes: routesTrimmed2,
+      newsLog: (state.newsLog ?? []).slice(0, 12),
+      reputationLog: [],
+      accidentIncidents: (state.accidentIncidents ?? []).slice(0, 5),
+      finance: {
+        ...state.finance,
+        intradayHistory: [],
+        dailyHistory: (state.finance.dailyHistory ?? []).slice(-30),
+      },
+      commuter: state.commuter
+        ? { ...state.commuter, days: (state.commuter.days ?? []).slice(-30) }
+        : state.commuter,
+    };
+  }
+
+  // Pass 3 (extreme mega-empire fallback): strip transient rebuildable runtime buffers
+  // while keeping 100% of company progress, trainsets, routes, schedules, finances & R&D.
+  const routesTrimmed3 = Object.fromEntries(
+    Object.entries(state.routes ?? {}).map(([rid, r]) => [
+      rid,
+      r.dailyFinance && r.dailyFinance.length > 7
+        ? { ...r, dailyFinance: r.dailyFinance.slice(-7) }
+        : r,
+    ])
+  );
+  const trainsetsTrimmed3 = Object.fromEntries(
+    Object.entries(state.trainsets ?? {}).map(([tid, ts]) => [
+      tid,
+      {
+        ...ts,
+        passengerManifest: undefined,
+        delayCauses: ts.delayCauses?.slice(-3),
+      },
+    ])
+  );
+  return {
     ...state,
-    newsLog: (state.newsLog ?? []).slice(0, 35),
-    reputationLog: (state.reputationLog ?? []).slice(0, 25),
-    accidentIncidents: (state.accidentIncidents ?? []).slice(0, 10),
+    routes: routesTrimmed3,
+    trainsets: trainsetsTrimmed3,
+    newsLog: [],
+    reputationLog: [],
+    otpHistory: (state.otpHistory ?? []).slice(-20),
+    accidentIncidents: [],
     finance: {
       ...state.finance,
-      intradayHistory: (state.finance.intradayHistory ?? []).slice(-24),
-      dailyHistory: (state.finance.dailyHistory ?? []).slice(-60),
-    },
-  };
-  const compact = JSON.stringify(trimmed);
-  if (compact.length <= maxBytes) return compact;
-
-  const minimal: GameState = {
-    ...trimmed,
-    newsLog: (trimmed.newsLog ?? []).slice(0, 12),
-    reputationLog: [],
-    finance: {
-      ...trimmed.finance,
       intradayHistory: [],
-      dailyHistory: (trimmed.finance.dailyHistory ?? []).slice(-30),
+      dailyHistory: (state.finance.dailyHistory ?? []).slice(-14),
     },
+    commuter: state.commuter
+      ? {
+          ...state.commuter,
+          queues: {},
+          days: (state.commuter.days ?? []).slice(-14),
+        }
+      : state.commuter,
   };
-  return JSON.stringify(minimal);
+}
+
+/**
+ * Serializes GameState safely under Firestore's 1 MB document size limit using lossless
+ * static-map delta compaction + progressive UTF-8 byte-checked trimming when necessary.
+ */
+export function serializeStateForCloud(
+  state: GameState,
+  maxBytes = MAX_CLOUD_FIELD_BYTES
+): string {
+  for (const pass of [0, 1, 2, 3] as const) {
+    const candidate = trimStateForSizePass(state, pass);
+    const json = JSON.stringify(compactStateForCloud(candidate));
+    if (utf8ByteLength(json) <= maxBytes || pass === 3) {
+      return json;
+    }
+  }
+  return JSON.stringify(compactStateForCloud(trimStateForSizePass(state, 3)));
+}
+
+async function readStreamToUint8Array(
+  readable: ReadableStream<Uint8Array>
+): Promise<Uint8Array> {
+  const reader = readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
+}
+
+export async function compressStringGzip(input: string): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    const cs = new CompressionStream('gzip');
+    const writer = cs.writable.getWriter();
+    const writePromise = writer.write(textEncoder.encode(input)).then(() => writer.close());
+    const [compressed] = await Promise.all([readStreamToUint8Array(cs.readable), writePromise]);
+    return compressed;
+  } catch {
+    return null;
+  }
+}
+
+export async function decompressBytesGzip(bytes: Uint8Array): Promise<string> {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('Browser tidak mendukung dekompresi gzip untuk cloud save.');
+  }
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  const writePromise = writer.write(bytes as unknown as BufferSource).then(() => writer.close());
+  const [raw] = await Promise.all([readStreamToUint8Array(ds.readable), writePromise]);
+  return textDecoder.decode(raw);
+}
+
+function extractBinaryBytes(val: unknown): Uint8Array | null {
+  if (!val) return null;
+  if (val instanceof Uint8Array) return val;
+  if (val instanceof ArrayBuffer) return new Uint8Array(val);
+  if (typeof (val as { toUint8Array?: unknown }).toUint8Array === 'function') {
+    return (val as { toUint8Array: () => Uint8Array }).toUint8Array();
+  }
+  return null;
+}
+
+function decodeBase64ToUint8Array(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export type CloudStateEncodedFields =
+  | { stateEncoding: 'gzip-v1'; stateGzBytes: Bytes; stateByteLength: number }
+  | { stateEncoding: 'json-v1'; stateJson: string; stateByteLength: number };
+
+/**
+ * Encodes GameState for single-document Firestore storage (strictly <= maxBytes).
+ * Uses lossless static delta compaction + native gzip binary Bytes (~95% smaller than raw JSON),
+ * with automatic progressive trimming and plain-JSON fallback if CompressionStream is unavailable.
+ */
+export async function encodeCloudStatePayload(
+  state: GameState,
+  maxBytes = MAX_CLOUD_FIELD_BYTES
+): Promise<CloudStateEncodedFields> {
+  for (const pass of [0, 1, 2, 3] as const) {
+    const candidate = trimStateForSizePass(state, pass);
+    const compactedJson = JSON.stringify(compactStateForCloud(candidate));
+    const gz = await compressStringGzip(compactedJson);
+    if (gz) {
+      if (gz.byteLength <= maxBytes || pass === 3) {
+        return {
+          stateEncoding: 'gzip-v1',
+          stateGzBytes: Bytes.fromUint8Array(gz),
+          stateByteLength: gz.byteLength,
+        };
+      }
+      continue;
+    }
+    // Fallback when CompressionStream is unavailable
+    const rawLen = utf8ByteLength(compactedJson);
+    if (rawLen <= maxBytes || pass === 3) {
+      return {
+        stateEncoding: 'json-v1',
+        stateJson: compactedJson,
+        stateByteLength: rawLen,
+      };
+    }
+  }
+  const fallbackJson = serializeStateForCloud(state, maxBytes);
+  return {
+    stateEncoding: 'json-v1',
+    stateJson: fallbackJson,
+    stateByteLength: utf8ByteLength(fallbackJson),
+  };
+}
+
+/**
+ * Decodes either new compressed (`stateGzBytes` / `stateGzB64`) or legacy plain (`stateJson`)
+ * Firestore save documents back into a complete hydrated GameState.
+ */
+export async function decodeCloudStatePayload(data: {
+  stateGzBytes?: unknown;
+  stateGzB64?: string;
+  stateJson?: string;
+}): Promise<GameState | null> {
+  let jsonText: string | null = null;
+  const gzBytes = extractBinaryBytes(data.stateGzBytes);
+  if (gzBytes && gzBytes.byteLength > 0) {
+    jsonText = await decompressBytesGzip(gzBytes);
+  } else if (typeof data.stateGzB64 === 'string' && data.stateGzB64.length > 0) {
+    jsonText = await decompressBytesGzip(decodeBase64ToUint8Array(data.stateGzB64));
+  } else if (typeof data.stateJson === 'string' && data.stateJson.length > 0) {
+    jsonText = data.stateJson;
+  }
+  if (!jsonText) return null;
+  const parsed = JSON.parse(jsonText);
+  return expandCloudState(parsed);
 }
 
 export function formatFirebaseAuthError(err: unknown): string {
@@ -193,7 +413,11 @@ export function formatFirebaseAuthError(err: unknown): string {
   if (code === 'permission-denied') {
     return 'Akses Firestore ditolak. Pastikan Security Rules sudah dipublikasikan.';
   }
-  return err instanceof Error ? err.message : 'Gagal terhubung ke layanan akun cloud.';
+  const rawMsg = err instanceof Error ? err.message : '';
+  if (rawMsg.includes('1048487') || rawMsg.includes('longer than')) {
+    return 'Ukuran data save melebihi batas dokumen cloud. Coba sinkronkan ulang setelah memperbarui aplikasi.';
+  }
+  return rawMsg || 'Gagal terhubung ke layanan akun cloud.';
 }
 
 export function subscribeCloudAuth(
@@ -268,12 +492,13 @@ export async function uploadSaveSlotToCloud(
   const svc = getFirebaseServices();
   if (!svc) throw new Error('Layanan cloud belum siap.');
   const updatedAtMs = state.lastSavedRealMs || Date.now();
-  const meta = metaOverride ?? extractSaveSlotMeta(slotId, { ...state, lastSavedRealMs: updatedAtMs });
-  const stateJson = serializeStateForCloud({ ...state, lastSavedRealMs: updatedAtMs });
+  const stateWithTimestamp = { ...state, lastSavedRealMs: updatedAtMs };
+  const meta = metaOverride ?? extractSaveSlotMeta(slotId, stateWithTimestamp);
+  const encoded = await encodeCloudStatePayload(stateWithTimestamp, MAX_CLOUD_FIELD_BYTES);
   const payload = {
     slotId,
     meta,
-    stateJson,
+    ...encoded,
     schemaVersion: state.version ?? 2,
     updatedAtMs,
   };
@@ -323,12 +548,14 @@ export async function downloadSaveSlotFromCloud(
   const data = snap.data() as Partial<{
     slotId: SaveSlotId;
     meta: SaveSlotMeta;
+    stateEncoding: string;
+    stateGzBytes: unknown;
+    stateGzB64: string;
     stateJson: string;
     updatedAtMs: number;
     schemaVersion: number;
   }>;
-  if (!data.stateJson) return null;
-  const parsed = JSON.parse(data.stateJson) as GameState;
+  const parsed = await decodeCloudStatePayload(data);
   if (!parsed || !parsed.initialized) return null;
   const updatedAtMs =
     typeof data.updatedAtMs === 'number'

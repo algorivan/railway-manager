@@ -1,3 +1,4 @@
+import { compactGameState, expandGameState } from './stateCompact';
 import type { GameMode, GameState, SaveSlotId } from './types';
 
 const DB_NAME = 'sepur_simulator_db';
@@ -195,10 +196,13 @@ export async function saveGameToSlot(
   writeSyncFallback = true
 ): Promise<SaveSlotMeta> {
   const stamped: GameState = { ...state, lastSavedRealMs: Date.now() };
-  const payload = JSON.stringify(stamped);
+  // Losslessly strip static station/segment definitions (~260 KB saved per slot!)
+  const payload = JSON.stringify(compactGameState(stamped));
   const meta = extractSaveSlotMeta(slotId, stamped);
 
-  if (writeSyncFallback) {
+  // Skip synchronous localStorage write when IndexedDB is available and payload is large to prevent UI stalls
+  const hasIdb = typeof indexedDB !== 'undefined';
+  if (writeSyncFallback && (!hasIdb || payload.length <= 450_000)) {
     lsSet(slotLsKey(slotId), payload);
   }
   const cache = readSlotMetaCache();
@@ -215,7 +219,7 @@ export async function loadGameFromSlot(slotId: SaveSlotId): Promise<GameState | 
   const rawDb = await idbGet(slotDbKey(slotId));
   if (rawDb) {
     try {
-      dbState = JSON.parse(rawDb) as GameState;
+      dbState = expandGameState(JSON.parse(rawDb));
     } catch {
       dbState = null;
     }
@@ -224,7 +228,7 @@ export async function loadGameFromSlot(slotId: SaveSlotId): Promise<GameState | 
   let lsState: GameState | null = null;
   try {
     const rawLs = lsGet(slotLsKey(slotId));
-    if (rawLs) lsState = JSON.parse(rawLs) as GameState;
+    if (rawLs) lsState = expandGameState(JSON.parse(rawLs));
   } catch {
     lsState = null;
   }

@@ -162,10 +162,6 @@ export default defineConfig(({ mode }) => ({
         'icons/icon-192.png',
         'icons/icon-512.png',
         'icons/icon-maskable-512.png',
-        'assets/trains/*.png',
-        'assets/trains/v2/*.webp',
-        'assets/trains/v2/manifest.json',
-        'assets/characters/*.png',
       ],
       manifest: {
         id: basePath,
@@ -203,10 +199,21 @@ export default defineConfig(({ mode }) => ({
         ],
       },
       workbox: {
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}', 'assets/research/*.webp', 'assets/dining/*.webp'],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,ico,svg,woff2}', 'icons/*.png'],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.includes('/assets/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'sepur-visual-assets-v2',
+              expiration: {
+                maxEntries: 280,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+            },
+          },
           {
             urlPattern: ({ url }) => url.pathname.includes('/models/'),
             handler: 'CacheFirst',
@@ -244,6 +251,30 @@ export default defineConfig(({ mode }) => ({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('pixi.js') || id.includes('@pixi')) return 'vendor-pixi';
+            if (id.includes('/three/')) return 'vendor-three';
+            if (id.includes('firebase') || id.includes('@firebase')) return 'vendor-firebase';
+            if (id.includes('@sentry')) return 'vendor-sentry';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            if (
+              id.includes('/react/') ||
+              id.includes('/react-dom/') ||
+              id.includes('/scheduler/') ||
+              id.includes('/zustand/')
+            ) {
+              return 'vendor-react';
+            }
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   clearScreen: false,
   server: {
     host: true,

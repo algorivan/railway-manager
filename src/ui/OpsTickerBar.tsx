@@ -1,3 +1,4 @@
+import { useMemo, useRef } from 'react';
 import { Radio } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
@@ -31,10 +32,27 @@ export function OpsTickerBar() {
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
 
-  if (!game) return null;
+  // Memoize expensive network timetable recomputation to at most once per simulated minute
+  // or when fleet/route status changes, avoiding redundant recalculations on high-speed ticks.
+  const simMinBucket = game ? Math.floor(game.simTimeSec / 60) : -1;
+  const routeCount = game ? Object.keys(game.routes).length : 0;
+  const trainStatusKey = game
+    ? Object.values(game.trainsets)
+        .map((t) => `${t.id}:${t.status}:${t.routeId ?? ''}:${t.assignedSlotId ?? ''}`)
+        .join('|')
+    : '';
+  const latestGameRef = useRef(game);
+  latestGameRef.current = game;
+  const board = useMemo(() => {
+    const snap = latestGameRef.current;
+    if (!snap) return null;
+    return computeNetworkTimetableBoard(snap);
+  }, [simMinBucket, routeCount, trainStatusKey]);
+
+  if (!game || !board) return null;
 
   const clock = formatSimClock(game.simTimeSec);
-  const { liveRows, dailyScheduleRows } = computeNetworkTimetableBoard(game);
+  const { liveRows, dailyScheduleRows } = board;
 
   const runningCount = liveRows.filter((r) => r.status === 'running').length;
   const stationCount = liveRows.filter(

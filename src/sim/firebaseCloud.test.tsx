@@ -1,11 +1,17 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { createNewGame } from './engine';
+import { buyTrainsetAction, createNewGame } from './engine';
 import {
+  MAX_CLOUD_FIELD_BYTES,
+  compactStateForCloud,
   decideSlotSyncAction,
+  decodeCloudStatePayload,
+  encodeCloudStatePayload,
+  expandCloudState,
   formatFirebaseAuthError,
   getFirebaseConfig,
   serializeStateForCloud,
+  utf8ByteLength,
 } from './firebaseCloud';
 import { useGameStore } from '../store/useGameStore';
 import { CloudAccountCard } from '../ui/CloudAccountCard';
@@ -62,6 +68,112 @@ describe('Firebase Cloud Save & Account Integration', () => {
     const parsedTrimmed = JSON.parse(trimmed);
     expect(parsedTrimmed.newsLog.length).toBeLessThanOrEqual(35);
     expect(parsedTrimmed.company.name).toBe('PT Sepur Cloud');
+  });
+
+  it('compresses >1.5MB late-game GameState well below Firestore 1,048,487-byte limit and restores stations/segments losslessly', async () => {
+    let base = createNewGame(
+      {
+        name: 'PT Mega Empire Cloud',
+        code: 'ME',
+        primaryColor: '#005a9c',
+        accentColor: '#ec7d00',
+        tempoMode: 'realistic',
+        startingHub: 'west',
+        gameMode: 'sandbox',
+        createdAtRealMs: 1_700_000_000_000,
+      },
+      1_700_000_000_000
+    );
+    // Mutate station & segment fields to verify delta compaction is 100% lossless
+    const targetSegId = Object.keys(base.segments)[0];
+    base = {
+      ...base,
+      cash: 1_000_000_000_000,
+      stations: {
+        ...base.stations,
+        GMR: { ...base.stations.GMR, platformCount: 9, unlocked: true },
+        SGU: { ...base.stations.SGU, unlocked: true },
+      },
+      segments: {
+        ...base.segments,
+        [targetSegId]: {
+          ...base.segments[targetSegId],
+          isDoubleTrack: true,
+          isElectrified: true,
+          unlocked: true,
+        },
+      },
+    };
+    // Build a huge >1.5 MB raw JSON save (simulating heavy late-game fleet + manifests + logs)
+    for (let i = 0; i < 20; i++) {
+      base = buyTrainsetAction(base, {
+        name: `KA Ekspres ${i + 1}`,
+        livery: 'modern',
+        locoSpecId: 'CC206',
+        carriageSpecIds: ['K1_EXEC', 'K1_EXEC', 'K3_NEWGEN', 'K3_NEWGEN', 'M1_DINING', 'P_POWER'],
+      });
+    }
+    const hugeTrainsets = Object.fromEntries(
+      Object.entries(base.trainsets).map(([tid, ts]) => [
+        tid,
+        {
+          ...ts,
+          passengerManifest: Array.from({ length: 180 }, (_, idx) => ({
+            id: `${tid}_pax_${idx}`,
+            originId: 'GMR',
+            destId: 'BD',
+            classKey: 'economy' as const,
+            count: 3,
+            paidPerPax: 150_000,
+            boardedAtSimSec: 3600 + idx * 10,
+          })),
+        },
+      ])
+    );
+    const hugeState = {
+      ...base,
+      trainsets: hugeTrainsets,
+      newsLog: Array.from({ length: 300 }, (_, i) => ({
+        id: `news_${i}`,
+        simTimeSec: i * 120,
+        title: `Berita Operasional #${i}`,
+        detail: `Detail laporan operasional panjang ke-${i} ` + 'ABCDEFGH12345678'.repeat(60),
+        severity: 'info' as const,
+      })),
+    };
+
+    const rawBytes = utf8ByteLength(JSON.stringify(hugeState));
+    expect(rawBytes).toBeGreaterThan(1_048_487);
+
+    // 1. Gzip + delta payload stays dramatically under Firestore's 1,048,487-byte ceiling
+    const encoded = await encodeCloudStatePayload(hugeState, MAX_CLOUD_FIELD_BYTES);
+    expect(encoded.stateEncoding).toBe('gzip-v1');
+    expect(encoded.stateByteLength).toBeLessThan(MAX_CLOUD_FIELD_BYTES);
+    expect(encoded.stateByteLength).toBeLessThan(150_000);
+
+    // 2. Roundtrip decode restores mutated stations, segments, waypoints, and all 20 trainsets losslessly
+    const restored = await decodeCloudStatePayload(encoded);
+    expect(restored).not.toBeNull();
+    expect(restored!.company.name).toBe('PT Mega Empire Cloud');
+    expect(Object.keys(restored!.trainsets)).toHaveLength(20);
+    expect(restored!.stations.GMR.platformCount).toBe(9);
+    expect(restored!.stations.SGU.unlocked).toBe(true);
+    expect(restored!.segments[targetSegId].isDoubleTrack).toBe(true);
+    expect(restored!.segments[targetSegId].isElectrified).toBe(true);
+    expect(restored!.segments[targetSegId].waypoints).toEqual(base.segments[targetSegId].waypoints);
+
+    // 3. Plain-JSON fallback also guarantees <= MAX_CLOUD_FIELD_BYTES UTF-8 bytes
+    const plainFallback = serializeStateForCloud(hugeState, MAX_CLOUD_FIELD_BYTES);
+    expect(utf8ByteLength(plainFallback)).toBeLessThanOrEqual(MAX_CLOUD_FIELD_BYTES);
+
+    // 4. Legacy uncompacted stateJson saves still decode cleanly
+    const legacyDecoded = await decodeCloudStatePayload({ stateJson: JSON.stringify(base) });
+    expect(legacyDecoded?.company.name).toBe('PT Mega Empire Cloud');
+
+    // 5. Direct compact -> expand check
+    const expanded = expandCloudState(compactStateForCloud(base));
+    expect(Object.keys(expanded!.stations).length).toBe(Object.keys(base.stations).length);
+    expect(Object.keys(expanded!.segments).length).toBe(Object.keys(base.segments).length);
   });
 
   it('maps Firebase auth error codes to clean Indonesian messages', () => {

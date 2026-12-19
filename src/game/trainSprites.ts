@@ -48,28 +48,28 @@ function loadOptTexture(url: string, assign: (t: Texture) => void): Promise<void
 export function preloadTrainSpriteTextures(): Promise<void> {
   if (!preloadPromise) {
     preloadPromise = Promise.all([
-      loadOptTexture('/assets/trains/loco-cc206-top.png', (t) => {
+      loadOptTexture('/assets/trains/loco-cc206-top.webp', (t) => {
         loadedTextures.cc206Top = t;
       }),
-      loadOptTexture('/assets/trains/loco-cc205-top.png', (t) => {
+      loadOptTexture('/assets/trains/loco-cc205-top.webp', (t) => {
         loadedTextures.cc205Top = t;
       }),
-      loadOptTexture('/assets/trains/loco-cc201-top.png', (t) => {
+      loadOptTexture('/assets/trains/loco-cc201-top.webp', (t) => {
         loadedTextures.cc201Top = t;
       }),
-      loadOptTexture('/assets/trains/coach-modern-top.png', (t) => {
+      loadOptTexture('/assets/trains/coach-modern-top.webp', (t) => {
         loadedTextures.coachTop = t;
       }),
-      loadOptTexture('/assets/trains/wagon-gd-top.png', (t) => {
+      loadOptTexture('/assets/trains/wagon-gd-top.webp', (t) => {
         loadedTextures.wagonGdTop = t;
       }),
-      loadOptTexture('/assets/trains/wagon-gb-top.png', (t) => {
+      loadOptTexture('/assets/trains/wagon-gb-top.webp', (t) => {
         loadedTextures.wagonGbTop = t;
       }),
-      loadOptTexture('/assets/trains/wagon-kkw-top.png', (t) => {
+      loadOptTexture('/assets/trains/wagon-kkw-top.webp', (t) => {
         loadedTextures.wagonKkwTop = t;
       }),
-      loadOptTexture('/assets/trains/wagon-kkbw-top.png', (t) => {
+      loadOptTexture('/assets/trains/wagon-kkbw-top.webp', (t) => {
         loadedTextures.wagonKkbwTop = t;
       }),
     ])
