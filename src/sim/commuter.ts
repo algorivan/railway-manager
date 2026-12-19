@@ -1,7 +1,13 @@
 import type { GameState, TrackSegment } from './types';
 import { getResearchState, isExpansionUnlocked } from './researchTree';
-import { calculateTrackAccessCharge, FINANCIAL_CYCLE_DAYS as cycle } from './economy';
-import { getStationPlatformCount } from './facilities';
+import {
+  calculateTrackAccessCharge,
+  FINANCIAL_CYCLE_DAYS as cycle,
+  getStationCityPopulationProfile,
+  isCommuterRoute,
+  isElectricEmuTrain,
+} from './economy';
+import { getStationPlatformCount, isDoubleDoubleTrackSegment } from './facilities';
 
 export const series = {
   'Tokyu 8500': { price: 2.2, lengths: [8, 10, 12], maintenance: 1.2, speed: 90, tcId: 'KRL_T8500_TC', mId: 'KRL_T8500_M' },
@@ -286,7 +292,9 @@ export function serviceMinutes(pattern: Pattern) {
   return minutes;
 }
 const dwell = (g: GameState, id: string) =>
-  ({ besar: 90, menengah: 60, kecil: 45 })[g.stations[id].stationClass];
+  g.stations[id].krlOnly
+    ? 20
+    : ({ besar: 90, menengah: 60, kecil: 45 })[g.stations[id].stationClass];
 function travel(g: GameState, d: Draft, id: string) {
   const s = g.segments[id];
   const cap = Math.min(
@@ -297,7 +305,11 @@ function travel(g: GameState, d: Draft, id: string) {
       .filter((r) => (!r.segmentIds.length || r.segmentIds.includes(id)) && r.expiresAtSimSec > g.simTimeSec)
       .map((r) => r.maxSpeedKmh),
   );
-  return Math.ceil((3600 * s.distanceKm) / Math.max(1, cap) + (isModernCommuterSeries(d.series) ? 30 : 45));
+  const fullMargin = isModernCommuterSeries(d.series) ? 30 : 45;
+  const isShortKrlHop =
+    s.distanceKm <= 2.2 && (Boolean(g.stations[s.fromId]?.krlOnly) || Boolean(g.stations[s.toId]?.krlOnly));
+  const stopMargin = isShortKrlHop ? 10 : fullMargin;
+  return Math.ceil((3600 * s.distanceKm) / Math.max(1, cap) + stopMargin);
 }
 export function schedule(g: GameState, d: Draft, p: Path) {
   const oneWay =
@@ -709,8 +721,13 @@ function board(g: GameState, c: CommuterState, l: Line, r: Run, time: number) {
         (route.stopStationIds ?? route.stationIds).includes(from) &&
         (route.stopStationIds ?? route.stationIds).includes(id),
     );
+    // City population-driven KRL catchment scaling (Jabodetabek/Surabaya/Bandung > smaller cities, while preserving 25-40% KRL operating margins!)
+    const origPop = getStationCityPopulationProfile(station);
+    const destPop = getStationCityPopulationProfile(g.stations[id]);
+    const avgKrlPop = (origPop.krlDemandMult + destPop.krlDemandMult) * 0.5;
+    const popCommuterMult = Math.min(0.97, Math.max(0.95, 0.94 + (avgKrlPop - 1.35) * 0.016));
     const rate =
-      (station.dailyDemand * 0.85 * factor * direction * (competition ? 0.85 : 1)) /
+      (station.dailyDemand * 0.85 * popCommuterMult * factor * direction * (competition ? 0.85 : 1)) /
       (18 * Math.max(2, destinations.size));
     const retained = q.groups.filter((batch) => batch.since > time - 3600);
     const fresh = Math.floor((rate * elapsed) / 3600);
@@ -752,16 +769,52 @@ function blocked(g: GameState, c: CommuterState, s: TrackSegment, from: string, 
     return 'Kereta penolong';
   if (block(c, s, from)) return 'Menunggu petak KRL';
   let occupied = 0;
+  const isDdt = isDoubleDoubleTrackSegment(s);
   for (const t of Object.values(g.trainsets)) {
     const route = t.routeId && g.routes[t.routeId];
-    if (t.stablingLocation === 'station_platform' && t.lastStationId === to) occupied++;
+    const isIntercity = route ? !isCommuterRoute(route) && !isElectricEmuTrain(t) : !isElectricEmuTrain(t);
     if (
-      route &&
+      t.stablingLocation === 'station_platform' &&
+      t.lastStationId === to &&
+      !(isDdt && isIntercity)
+    ) {
+      occupied++;
+    }
+    if (!route) continue;
+    // On Jatinegara-Bekasi Double-Double Track (DDT), KRL runs on its dedicated South double track
+    // completely independent of KA Jarak Jauh on the North double track!
+    if (isDdt && isIntercity) continue;
+    const tSegId = route.segmentIds[t.currentSegmentIndex];
+    const tFrom = route.stationIds[t.currentSegmentIndex + (t.direction === 1 ? 0 : 1)];
+    const tTo = route.stationIds[t.currentSegmentIndex + (t.direction === 1 ? 1 : 0)];
+    if (
       ['running', 'breakdown'].includes(t.status) &&
-      route.segmentIds[t.currentSegmentIndex] === s.id &&
-      (!s.isDoubleTrack || route.stationIds[t.currentSegmentIndex + (t.direction === 1 ? 0 : 1)] === from)
+      tSegId === s.id &&
+      (!s.isDoubleTrack || tFrom === from)
     )
       return 'Menunggu ' + t.code;
+
+    // Intercity KA Jarak Jauh ALWAYS takes priority over KRL Commuter on shared tracks!
+    if (isIntercity) {
+      // Intercity ready at `from` waiting/boarding to enter this exact segment `s.id`
+      if (
+        (t.status === 'waiting_signal' || (t.status === 'boarding' && t.timerSimSec <= 90)) &&
+        t.lastStationId === from &&
+        tSegId === s.id &&
+        tFrom === from
+      ) {
+        return 'Prioritas KA Jarak Jauh ' + t.code;
+      }
+      // Intercity approaching `from` (>= 30% along previous segment) and continuing onto `s.id`
+      if (t.status === 'running' && tTo === from && t.segmentProgress >= 0.3) {
+        const nextIdx = t.currentSegmentIndex + t.direction;
+        const nextSegId = route.segmentIds[nextIdx];
+        const nextFrom = route.stationIds[nextIdx + (t.direction === 1 ? 0 : 1)];
+        if (nextSegId === s.id && (!s.isDoubleTrack || nextFrom === from)) {
+          return 'Prioritas KA Jarak Jauh ' + t.code;
+        }
+      }
+    }
   }
   for (const l of c.lines)
     for (const v of l.fleet) {

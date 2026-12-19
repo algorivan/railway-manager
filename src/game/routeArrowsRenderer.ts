@@ -1,5 +1,6 @@
 import type { Graphics } from 'pixi.js';
 import type { ActiveRouteLock } from '../sim/blockSignaling';
+import { isDoubleDoubleTrackSegment } from '../sim/engine';
 import type { GameState, SignalAspect } from '../sim/types';
 import {
   extractPolylineSubRange,
@@ -15,8 +16,10 @@ import {
   findMatchingThroatConnectorRail,
   getAlignedSegmentPolyline,
   getCachedStationEmplasemen,
+  getDdtLateralPairShift,
   getLaneAcrossForPlatformTrack,
   getSignalAspectColor,
+  isRouteUsingManggaraiGroundRamp,
   mapEmplasemenAcrossToTravelNormal,
   sampleWeselLinePoints,
 } from './stationEmplasemen2D';
@@ -138,6 +141,34 @@ export function buildThroatArrowPath(
   const layout = getCachedStationEmplasemen(state, lock.stationId);
   const seg = state.segments[lock.segmentId];
   if (!layout || !seg) return [];
+
+  // Manggarai Dedicated Descending Wesel Ramp arrows for Gambir KA Jarak Jauh (`SEG_CKI_MRI` -> Ground Level!)
+  if (
+    lock.stationId === 'MRI' &&
+    lock.segmentId === 'SEG_CKI_MRI' &&
+    layout.upperToGroundRamp &&
+    layout.upperToGroundRamp.centerPts.length >= 2
+  ) {
+    const train = state.trainsets[lock.trainId];
+    const route = train?.routeId ? state.routes[train.routeId] : null;
+    if (isRouteUsingManggaraiGroundRamp(route)) {
+      const rampPts = layout.upperToGroundRamp.centerPts;
+      if (lock.phase === 'approaching') {
+        return rampPts.map((p) => ({
+          x: p.x + p.nx * DOUBLE_TRACK_LANE_OFFSET,
+          y: p.y + p.ny * DOUBLE_TRACK_LANE_OFFSET,
+          angle: p.angle,
+        }));
+      }
+      if (lock.phase === 'departing') {
+        return [...rampPts].reverse().map((p) => ({
+          x: p.x - p.nx * DOUBLE_TRACK_LANE_OFFSET,
+          y: p.y - p.ny * DOUBLE_TRACK_LANE_OFFSET,
+          angle: p.angle + Math.PI,
+        }));
+      }
+    }
+  }
 
   const poly = getAlignedSegmentPolyline(state, seg);
   const reversed = isSegmentReversed(seg, lock.fromStId);
@@ -439,7 +470,12 @@ export function renderAnimatedRouteArrows(
 
     if (lock.phase === 'running_block') {
       const reversed = isSegmentReversed(seg, lock.fromStId);
-      const rightOff = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
+      const isDdtArrow = isDoubleDoubleTrackSegment(seg);
+      const midArrow = samplePolylineWithNormal(poly, poly.totalLen * 0.5, reversed);
+      const ddtArrowShift = isDdtArrow
+        ? getDdtLateralPairShift(midArrow.nx, midArrow.ny, lock.dirKey.endsWith('_KRL'))
+        : 0;
+      const rightOff = (seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + ddtArrowShift;
       const blockEndS = Math.min(1, (lock.blockIndex + 1) / Math.max(1, lock.blockCount)) * poly.totalLen;
       const rawStartS = Math.max(0, lock.progress * poly.totalLen + Math.min(0.20, openArrowSize * 1.1));
 

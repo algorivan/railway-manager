@@ -1,3 +1,5 @@
+import { INITIAL_SEGMENTS } from './javaData';
+import { JABODETABEK_MAINLINE_PASSTHROUGH_SEGMENTS } from './researchTree';
 import type { CareerMilestone, GameState } from './types';
 
 export type MissionCategory =
@@ -121,8 +123,13 @@ export const CAREER_CHAPTERS: CareerChapterMeta[] = [
   },
 ];
 
-// ── State inspection helpers (pure, zero circular imports) ──
-const BASE_DOUBLE_TRACK_SEGMENTS = 222;
+// ── State inspection helpers (lazy dynamic baseline from INITIAL_SEGMENTS to avoid circular init with javaData!) ──
+let _baseDoubleTrackSegments: number | null = null;
+const getBaseDoubleTrackSegments = () =>
+  (_baseDoubleTrackSegments ??= INITIAL_SEGMENTS.filter((seg) => seg.isDoubleTrack).length);
+let _westStarterSegCount: number | null = null;
+const getWestStarterSegCount = () =>
+  (_westStarterSegCount ??= JABODETABEK_MAINLINE_PASSTHROUGH_SEGMENTS.length + 28);
 
 const trainCount = (s: GameState) => Object.keys(s.trainsets).length;
 const assignedTrainCount = (s: GameState) =>
@@ -151,14 +158,14 @@ const dailyTripsScheduled = (s: GameState) =>
 const unlockedSegCount = (s: GameState) =>
   Object.values(s.segments).filter((seg) => seg.unlocked).length;
 const totalSegCount = (s: GameState) => Math.max(1, Object.keys(s.segments).length);
-const starterSegCount = (s: GameState) => (s.company.startingHub === 'west' ? 49 : 13);
+const starterSegCount = (s: GameState) => (s.company.startingHub === 'west' ? getWestStarterSegCount() : 13);
 const expandedSegCount = (s: GameState) => Math.max(0, unlockedSegCount(s) - starterSegCount(s));
 const unlockedStationCount = (s: GameState) =>
   Object.values(s.stations).filter((st) => st.unlocked).length;
 const upgradedDoubleTrackCount = (s: GameState) =>
   Math.max(
     0,
-    Object.values(s.segments).filter((seg) => seg.isDoubleTrack).length - BASE_DOUBLE_TRACK_SEGMENTS
+    Object.values(s.segments).filter((seg) => seg.isDoubleTrack).length - getBaseDoubleTrackSegments()
   );
 const totalStaff = (s: GameState) =>
   s.staff.masinis + s.staff.kondektur + s.staff.teknisi + s.staff.stasiun;

@@ -41,15 +41,57 @@ export const STATION_PLATFORM_CONFIG: Record<
   },
 };
 
-/** Stations that physically have NO Depo stabling yard (e.g. Jakarta Gambir — trains stable at JAKK / JNG instead!) */
-export const NO_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['GMR']);
+/** Stations that physically have NO Depo stabling yard (Gambir -> JAKK/JNG; Pasar Senen -> JNG!) */
+export const NO_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['GMR', 'PSE']);
 
 /** Stations that physically have NO Freight Terminal (e.g. Jakarta Gambir — passenger-only executive hub!) */
 export const NO_FREIGHT_TERMINAL_STATION_IDS: ReadonlySet<string> = new Set(['GMR']);
 
-/** Preferred off-site Depo stations for no-depot termini (e.g. trains departing Gambir stable at Jakarta Kota or Jatinegara!) */
+/** Preferred off-site Depo stations for no-depot termini */
 export const REMOTE_DEPOT_FALLBACK_IDS: Readonly<Record<string, readonly string[]>> = {
-  GMR: ['JAKK', 'JNG', 'MRI'],
+  GMR: ['JAKK', 'JNG'],
+  PSE: ['JNG'],
+};
+
+/** Jatinegara – Bekasi 4-track Double-Double Track (DDT) segments (North = KAJJ double track, South = KRL double track!) */
+export const DDT_SEGMENT_IDS: ReadonlySet<string> = new Set([
+  'SEG_JNG_KLD',
+  'SEG_KLD_BUA',
+  'SEG_BUA_KLDB',
+  'SEG_KLDB_CUK',
+  'SEG_CUK_KRJ',
+  'SEG_KRJ_BKS',
+]);
+
+/** Intermediate small stations along Jatinegara – Bekasi DDT: 6 tracks total (4 platformed + 2 straight platformless KAJJ!) */
+export const DDT_SMALL_STATION_IDS: ReadonlySet<string> = new Set([
+  'KLD',
+  'BUA',
+  'KLDB',
+  'CUK',
+  'KRJ',
+]);
+
+export function isDoubleDoubleTrackSegment(
+  seg: Pick<import('./types').TrackSegment, 'id' | 'isDoubleDoubleTrack'> | undefined | null
+): boolean {
+  if (!seg) return false;
+  return Boolean(seg.isDoubleDoubleTrack) || DDT_SEGMENT_IDS.has(seg.id);
+}
+
+/** Authentic fixed Daop 1 station track counts (overrides generic class defaults even on legacy saves!) */
+export const STATION_FIXED_TRACK_CONFIG: Readonly<
+  Record<string, { defaultCount: number; maxCount: number }>
+> = {
+  GMR: { defaultCount: 4, maxCount: 4 },
+  PSE: { defaultCount: 6, maxCount: 6 },
+  JNG: { defaultCount: 6, maxCount: 6 },
+  JAKK: { defaultCount: 12, maxCount: 12 },
+  KLD: { defaultCount: 6, maxCount: 6 },
+  BUA: { defaultCount: 6, maxCount: 6 },
+  KLDB: { defaultCount: 6, maxCount: 6 },
+  CUK: { defaultCount: 6, maxCount: 6 },
+  KRJ: { defaultCount: 6, maxCount: 6 },
 };
 
 /**
@@ -240,16 +282,215 @@ export function resolveNearestUnlockedBalaiYasa(
   return best;
 }
 
-export function getStationPlatformCount(station: Pick<Station, 'stationClass' | 'platformCount'>): number {
+export function getStationPlatformCount(
+  station: Pick<Station, 'stationClass' | 'platformCount'> & { id?: string }
+): number {
+  const fixed = station.id ? STATION_FIXED_TRACK_CONFIG[station.id] : undefined;
+  if (fixed) {
+    if (typeof station.platformCount === 'number') {
+      return Math.max(1, Math.min(fixed.maxCount, station.platformCount));
+    }
+    return fixed.defaultCount;
+  }
   const cfg = STATION_PLATFORM_CONFIG[station.stationClass] ?? STATION_PLATFORM_CONFIG.menengah;
   return Math.max(1, station.platformCount ?? cfg.defaultCount);
 }
 
 export function getStationMaxPlatformCount(
-  station: Pick<Station, 'stationClass' | 'maxPlatformCount'>
+  station: Pick<Station, 'stationClass' | 'maxPlatformCount'> & { id?: string }
 ): number {
+  const fixed = station.id ? STATION_FIXED_TRACK_CONFIG[station.id] : undefined;
+  if (fixed) return fixed.maxCount;
   const cfg = STATION_PLATFORM_CONFIG[station.stationClass] ?? STATION_PLATFORM_CONFIG.menengah;
   return Math.max(cfg.defaultCount, station.maxPlatformCount ?? cfg.maxCount);
+}
+
+/**
+ * Preferred platform tracks for Jatinegara – Bekasi DDT 6-track small stations (`KLD`, `CUK`, `KRJ`):
+ * - Track I: North KAJJ westbound WITH platform (diverting wesel)
+ * - Track II: North KAJJ westbound straight express WITHOUT platform (melintas langsung lurus!)
+ * - Track III: North KAJJ eastbound straight express WITHOUT platform (melintas langsung lurus!)
+ * - Track IV: North KAJJ eastbound WITH platform (diverting wesel)
+ * - Track V: South KRL westbound straight mainline WITH platform
+ * - Track VI: South KRL eastbound straight mainline WITH platform
+ */
+export function getDdtSmallStationPreferredOrder(
+  travelAxisSign: 1 | -1,
+  isKrl: boolean,
+  isStopping: boolean,
+  mustYield: boolean
+): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
+  if (isKrl) {
+    // KRL stays strictly on South double track (Track V westbound, Track VI eastbound) — never enters North KAJJ tracks!
+    const ownKrl = travelAxisSign >= 0 ? 6 : 5;
+    return {
+      preferredOrder: [ownKrl],
+      forbiddenTracks: new Set([1, 2, 3, 4, ownKrl === 6 ? 5 : 6]),
+    };
+  }
+  // KA Jarak Jauh stays strictly on North double track (Tracks I..IV) — never enters South KRL tracks (V, VI)!
+  const straightKajj = travelAxisSign >= 0 ? 3 : 2;
+  const platformKajj = travelAxisSign >= 0 ? 4 : 1;
+  const oppStraightKajj = travelAxisSign >= 0 ? 2 : 3;
+  const oppPlatformKajj = travelAxisSign >= 0 ? 1 : 4;
+  // Pass-through KAJJ stays dead-straight on platformless Track II/III (NO wesel!);
+  // Stopping or yielding KAJJ diverts to its own-direction platformed Track I/IV!
+  const preferredOrder =
+    !isStopping && !mustYield
+      ? [straightKajj, platformKajj]
+      : [platformKajj, straightKajj];
+  return {
+    preferredOrder,
+    forbiddenTracks: new Set([5, 6, oppStraightKajj, oppPlatformKajj]),
+  };
+}
+
+/**
+ * Authentic Jakarta Kota (Beos, 12 tracks I..XII) corridor-to-platform mapping:
+ * - Tracks 4–5 (IV–V): Sepur lurus ganda arah Pasar Senen
+ * - Tracks 8–9 (VIII–IX): Sepur lurus ganda arah Kampung Bandan
+ * - Tracks 11–12 (XI–XII): Sepur lurus ganda arah Manggarai
+ * - Tracks 1, 2, 3, 6, 7, 10: Sepur belok untuk kedatangan & keberangkatan
+ */
+export function getJakartaKotaCorridorPreferredOrder(
+  corridorSegId: string | undefined,
+  routeStationIds?: readonly string[],
+  preferMainline = true
+): number[] {
+  const isManggaraiLine =
+    corridorSegId === 'SEG_JAKK_JAY' ||
+    corridorSegId === 'SEG_JAKK_MGB' ||
+    Boolean(routeStationIds && (routeStationIds.includes('JAY') || routeStationIds.includes('MGB') || routeStationIds.includes('GMR') || routeStationIds.includes('MRI')));
+  const isPasarSenenLine =
+    !isManggaraiLine &&
+    Boolean(routeStationIds && (routeStationIds.includes('PSE') || routeStationIds.includes('KMO') || routeStationIds.includes('RJW')));
+  const isKampungBandanLine =
+    !isManggaraiLine &&
+    !isPasarSenenLine &&
+    (corridorSegId === 'SEG_JAKK_KPB' || corridorSegId === 'SEG_JAKK_AK' || corridorSegId === 'SEG_JAKK_DU');
+
+  const sideTracks = [1, 2, 3, 6, 7, 10];
+  let corridorMains: number[];
+  if (isManggaraiLine) {
+    corridorMains = [11, 12];
+  } else if (isPasarSenenLine) {
+    corridorMains = [4, 5];
+  } else if (isKampungBandanLine) {
+    corridorMains = [8, 9];
+  } else {
+    corridorMains = [8, 9, 4, 5, 11, 12];
+  }
+
+  const base = preferMainline ? [...corridorMains, ...sideTracks] : [...sideTracks, ...corridorMains];
+  const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  return [...base, ...all.filter((t) => !base.includes(t))];
+}
+
+/**
+ * Migrates any trainsets, deployed spare locomotives, or rescue units that were previously stabled
+ * in a no-depot station (`GMR` -> `JAKK` / `JNG`, `PSE` -> `JNG`) and syncs authentic Daop 1 track limits + DDT flags.
+ */
+export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
+  // 1. Enforce authentic Daop 1 station track counts & no-depot flags
+  if (state.stations.GMR) {
+    state.stations.GMR.hasDepot = false;
+    state.stations.GMR.platformCount = 4;
+    state.stations.GMR.maxPlatformCount = 4;
+  }
+  if (state.stations.PSE) {
+    state.stations.PSE.hasDepot = false;
+    state.stations.PSE.platformCount = 6;
+    state.stations.PSE.maxPlatformCount = 6;
+  }
+  if (state.stations.JNG) {
+    state.stations.JNG.stationClass = 'besar';
+    state.stations.JNG.hasDepot = true;
+    state.stations.JNG.platformCount = 6;
+    state.stations.JNG.maxPlatformCount = 6;
+  }
+  if (state.stations.JAKK) {
+    state.stations.JAKK.hasDepot = true;
+    state.stations.JAKK.platformCount = 12;
+    state.stations.JAKK.maxPlatformCount = 12;
+  }
+  for (const ddtStId of DDT_SMALL_STATION_IDS) {
+    const st = state.stations[ddtStId];
+    if (st) {
+      st.platformCount = 6;
+      st.maxPlatformCount = 6;
+    }
+  }
+  for (const segId of DDT_SEGMENT_IDS) {
+    const seg = state.segments[segId];
+    if (seg) {
+      seg.isDoubleTrack = true;
+      seg.isDoubleDoubleTrack = true;
+    }
+  }
+
+  // 2. Relocate any trainsets stuck in GMR / PSE depots to JAKK or JNG (balancing GMR trains between JAKK & JNG!)
+  let gmrAssignIdx = 0;
+  for (const ts of Object.values(state.trainsets)) {
+    const depotRef = ts.stablingDepotStationId;
+    const isStabledAtNoDepot =
+      (depotRef && NO_DEPOT_STATION_IDS.has(depotRef)) ||
+      ((ts.stablingLocation === 'depot' || ts.status === 'parked') &&
+        NO_DEPOT_STATION_IDS.has(ts.lastStationId) &&
+        (!depotRef || NO_DEPOT_STATION_IDS.has(depotRef)));
+    if (isStabledAtNoDepot) {
+      const originNoDepot = depotRef && NO_DEPOT_STATION_IDS.has(depotRef) ? depotRef : ts.lastStationId;
+      let targetDepotId: string | null = null;
+      if (originNoDepot === 'GMR') {
+        const jakkOk = Boolean(state.stations.JAKK?.unlocked);
+        const jngOk = Boolean(state.stations.JNG?.unlocked);
+        if (jakkOk && jngOk) {
+          targetDepotId = gmrAssignIdx++ % 2 === 0 ? 'JAKK' : 'JNG';
+        } else if (jakkOk) {
+          targetDepotId = 'JAKK';
+        } else if (jngOk) {
+          targetDepotId = 'JNG';
+        } else {
+          targetDepotId = resolveEffectiveDepotStation(state.stations, 'GMR')?.id ?? 'JAKK';
+        }
+      } else {
+        targetDepotId = resolveEffectiveDepotStation(state.stations, originNoDepot)?.id ?? 'JNG';
+      }
+      if (targetDepotId) {
+        ts.stablingDepotStationId = targetDepotId;
+        if (ts.status === 'parked') {
+          ts.stablingLocation = 'depot';
+          ts.assignedPlatformTrack = null;
+        }
+      }
+    }
+  }
+
+  // 3. Relocate any spare deployed locomotives or rescue units stationed at GMR / PSE to JAKK / JNG
+  if (state.stationLocoDepots) {
+    for (const noDepId of NO_DEPOT_STATION_IDS) {
+      const moved = state.stationLocoDepots[noDepId];
+      if (!moved) continue;
+      const targetId = resolveEffectiveDepotStation(state.stations, noDepId)?.id ?? 'JNG';
+      const bucket = (state.stationLocoDepots[targetId] = {
+        ...(state.stationLocoDepots[targetId] ?? {}),
+      });
+      for (const [locoId, qty] of Object.entries(moved)) {
+        if (qty > 0) bucket[locoId] = (bucket[locoId] ?? 0) + qty;
+      }
+      delete state.stationLocoDepots[noDepId];
+    }
+  }
+  if (state.rescueUnits) {
+    for (const ru of Object.values(state.rescueUnits)) {
+      if (NO_DEPOT_STATION_IDS.has(ru.homeDepotStationId)) {
+        const targetId = resolveEffectiveDepotStation(state.stations, ru.homeDepotStationId)?.id ?? 'JNG';
+        ru.homeDepotStationId = targetId;
+        if (ru.status === 'standby' && NO_DEPOT_STATION_IDS.has(ru.currentStationId)) {
+          ru.currentStationId = targetId;
+        }
+      }
+    }
+  }
 }
 
 export function getStationPlatformUpgradeCost(
@@ -383,11 +624,17 @@ export function findAvailablePlatformTrack(
   excludeTrainId?: string,
   preferredTrack?: number | null,
   reservedTracks?: ReadonlySet<number>,
-  preferredOrder?: readonly number[]
+  preferredOrder?: readonly number[],
+  forbiddenTracks?: ReadonlySet<number>
 ): number | null {
   const total = getStationPlatformCount(station);
   const occ = getStationPlatformOccupancy(trainsets, station.id, excludeTrainId);
-  const isFree = (t: number) => t >= 1 && t <= total && !occ.has(t) && !(reservedTracks && reservedTracks.has(t));
+  const isFree = (t: number) =>
+    t >= 1 &&
+    t <= total &&
+    !occ.has(t) &&
+    !(reservedTracks && reservedTracks.has(t)) &&
+    !(forbiddenTracks && forbiddenTracks.has(t));
 
   if (preferredTrack && isFree(preferredTrack)) {
     return preferredTrack;
@@ -533,6 +780,22 @@ export function getStraightMainlineTrack(
   return approachAxisSign >= 0 ? mapping.posMainTrack : mapping.negMainTrack;
 }
 
+/**
+ * Returns the opposing direction's straight mainline track on a double-track station
+ * (`null` on single-track stations where the sole mainline is bidirectional).
+ * Used to enforce strict one-way double-track discipline so trains NEVER stop on the opposing rail!
+ */
+export function getOpposingMainlineTrack(
+  platformCount: number,
+  isDoubleTrackStation: boolean,
+  travelAxisSign: 1 | -1
+): number | null {
+  if (!isDoubleTrackStation) return null;
+  const mapping = getStationMainlineMapping(platformCount, isDoubleTrackStation);
+  if (mapping.posMainTrack === mapping.negMainTrack) return null;
+  return travelAxisSign >= 0 ? mapping.negMainTrack : mapping.posMainTrack;
+}
+
 /** Cached canonical corridor axis angles per `segments` object reference (matches Web Mercator projection) */
 const stationAxisAngleCache = new WeakMap<
   GameState['segments'],
@@ -636,33 +899,43 @@ export function resolveDepartureAxisSign(
 
 /**
  * Returns preferred PPKA platform track ordering for a station based on its layout and train role:
- * - **Non-stop pass-through (`isPassingThrough = true`, Melintas Langsung / LS)**:
- *   Strictly prefers the exact straight incoming mainline (`primaryMain`, ZERO wesel switch!),
- *   falling back to opposing mainline or side loops only if physically blocked.
- * - **Stopping / crossing (`bersilang`) / yielding to overtake (`disusul`) (`isPassingThrough = false`)**:
+ * - **Straight-through LS OR normal/brief station stop without crossing/overtake (`preferMainline = true`)**:
+ *   Strictly prefers the exact straight directional mainline (`primaryMain`, ZERO wesel switch!),
+ *   falling back to own-side loops and other side loops only if physically blocked.
+ * - **Yielding for crossing (`bersilang`), overtake (`disusul`), or terminus turnaround (`preferMainline = false`)**:
  *   Strictly prefers **side/loop platforms (`peron samping / jalur belok`)** first (starting on the train's
  *   own side of the station so it avoids crossing the opposing mainline!), keeping straight mainlines
- *   wide open for non-stop passing traffic! Falls back to mainline only when all side loops are occupied.
+ *   wide open for overtaking/express traffic!
+ * - **Strict One-Way Double-Track Rule**: On double-track stations (`primaryMain !== secondaryMain`),
+ *   the opposite direction's mainline (`secondaryMain`) is EXCLUDED unless `allowOppositeMainline === true`.
  */
 export function getPreferredPlatformOrder(
   platformCount: number,
   isDoubleTrackStation: boolean,
   travelAxisSign: 1 | -1,
-  isPassingThrough: boolean
+  preferMainline: boolean,
+  allowOppositeMainline = false
 ): number[] {
   const all = Array.from({ length: Math.max(1, platformCount) }, (_, i) => i + 1);
   const map = getStationMainlineMapping(platformCount, isDoubleTrackStation);
   const primaryMain = travelAxisSign >= 0 ? map.posMainTrack : map.negMainTrack;
   const secondaryMain = travelAxisSign >= 0 ? map.negMainTrack : map.posMainTrack;
-  const mainOrder = primaryMain === secondaryMain ? [primaryMain] : [primaryMain, secondaryMain];
+  const hasDistinctOpposingMain = isDoubleTrackStation && primaryMain !== secondaryMain;
+  const mainOrder =
+    !hasDistinctOpposingMain || !allowOppositeMainline
+      ? [primaryMain]
+      : [primaryMain, secondaryMain];
   const sameSideLoops = travelAxisSign >= 0 ? map.posSideTracks : map.negSideTracks;
   const otherSideLoops = travelAxisSign >= 0 ? map.negSideTracks : map.posSideTracks;
   const sideOrder = [...sameSideLoops, ...otherSideLoops];
 
-  const base = isPassingThrough
+  const base = preferMainline
     ? [...mainOrder, ...sideOrder]
     : [...sideOrder, ...mainOrder];
-  return [...base, ...all.filter((t) => !base.includes(t))];
+  const extras = all.filter(
+    (t) => !base.includes(t) && (!hasDistinctOpposingMain || allowOppositeMainline || t !== secondaryMain)
+  );
+  return [...base, ...extras];
 }
 
 /**

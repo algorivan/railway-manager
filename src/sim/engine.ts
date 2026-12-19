@@ -116,6 +116,7 @@ import {
   getSegmentBlockCount,
   isDoubleTrackStation,
   isPlatformTrackDiverging,
+  isTrainKrlCorridorUser,
   wouldCauseSingleTrackDeadlock,
 } from './blockSignaling';
 export {
@@ -134,6 +135,7 @@ export {
   type NetworkSignalSnapshot,
 } from './blockSignaling';
 import {
+  DDT_SMALL_STATION_IDS,
   DEPOT_TO_STATION_LEAD_SEC,
   NO_DEPOT_STATION_IDS,
   createInitialBalaiYasaMap,
@@ -141,12 +143,18 @@ import {
   findAvailableFreightSidingSlot,
   findAvailablePlatformTrack,
   getBalaiYasaAtStation,
+  getDdtSmallStationPreferredOrder,
+  getJakartaKotaCorridorPreferredOrder,
+  getOpposingMainlineTrack,
   getPreferredPlatformOrder,
+  getStationMainlineMapping,
   getStationMaxPlatformCount,
   getStationPlatformCount,
   getStationPlatformOccupancy,
   getStationPlatformUpgradeCost,
   getStraightMainlineTrack,
+  isDoubleDoubleTrackSegment,
+  migrateDaop1InfrastructureAndDepots,
   resolveApproachAxisSign,
   resolveDepartureAxisSign,
   resolveEffectiveDepotStation,
@@ -156,13 +164,20 @@ import {
   stationUsesRemoteDepot,
 } from './facilities';
 export {
+  DDT_SEGMENT_IDS,
+  DDT_SMALL_STATION_IDS,
   NO_DEPOT_STATION_IDS,
   NO_FREIGHT_TERMINAL_STATION_IDS,
   REMOTE_DEPOT_FALLBACK_IDS,
+  getDdtSmallStationPreferredOrder,
+  getJakartaKotaCorridorPreferredOrder,
+  getOpposingMainlineTrack,
   getPreferredPlatformOrder,
   getStationCorridorAxis,
   getStationMainlineMapping,
   getStraightMainlineTrack,
+  isDoubleDoubleTrackSegment,
+  migrateDaop1InfrastructureAndDepots,
   resolveApproachAxisSign,
   resolveDepartureAxisSign,
   resolveEffectiveDepotStation,
@@ -783,6 +798,11 @@ export interface RouteSlotCoverageSummary {
   remainingTrainsetsNeeded: number;
 }
 
+const routeCoverageSummaryCache = new WeakMap<
+  Route,
+  { sig: string; summary: RouteSlotCoverageSummary }
+>();
+
 /**
  * Computes live cyclic slot coverage for a route when previewing or assigning a trainset to
  * a specific starting slot (or pinned slots). Shows:
@@ -813,6 +833,22 @@ export function getRouteSlotCoverageSummary(
       remainingTrainsetsNeeded: 0,
     };
   }
+
+  // Fast cache path for read-only route overview queries (avoids recomputing schedule blocks on every UI render!)
+  let cacheSig: string | null = null;
+  if (!draftSelection && !excludeTrainsetId) {
+    const sc = route.schedule;
+    let assignSig = '';
+    for (const t of Object.values(state.trainsets)) {
+      if (getTrainAssignedRouteIds(t).includes(routeId)) {
+        assignSig += `${t.id}:${t.routeId ?? ''}:${t.dispatchMode ?? ''}:${t.assignedSlotId ?? ''}:${t.pinnedSlotIds?.join('.') ?? ''};`;
+      }
+    }
+    cacheSig = `${route.totalDistanceKm}_${route.turnaroundMin}_${route.stopStationIds?.length ?? 0}_${sc?.configured ? 1 : 0}_${sc?.tripsPerDay ?? 0}_${sc?.firstDepartureMin ?? 0}_${sc?.headwayMin ?? 0}_${assignSig}`;
+    const hit = routeCoverageSummaryCache.get(route);
+    if (hit && hit.sig === cacheSig) return hit.summary;
+  }
+
   const blocks = computeScheduleBlocks(route, state.stations);
   const slots = getRouteDepartureTimeSlots(state, routeId, excludeTrainsetId);
   const requiredTrainsets = Math.max(
@@ -851,7 +887,7 @@ export function getRouteSlotCoverageSummary(
     .map((s) => s.slotId);
   const remainingTrainsetsNeeded = countRemainingCyclesNeeded(route, blocks, combinedCovered);
 
-  return {
+  const summary: RouteSlotCoverageSummary = {
     totalSlots: slots.length,
     requiredTrainsets,
     assignedOtherTrainsets,
@@ -861,6 +897,10 @@ export function getRouteSlotCoverageSummary(
     coveredAfterAssignCount: combinedCovered.size,
     remainingTrainsetsNeeded,
   };
+  if (cacheSig !== null) {
+    routeCoverageSummaryCache.set(route, { sig: cacheSig, summary });
+  }
+  return summary;
 }
 
 /**
@@ -2612,7 +2652,16 @@ export interface TimetableTripBlock {
   hasConflict: boolean;
 }
 
-export type GapekaPresetId = 'peak_commuter' | 'balanced' | 'night_express' | 'commuter_dense' | 'commuter_rush';
+export type GapekaPresetId =
+  | 'peak_commuter'
+  | 'balanced'
+  | 'night_express'
+  | 'commuter_dense'
+  | 'commuter_rush'
+  | 'commuter_max';
+
+export const MAX_INTERCITY_TRIPS_PER_DAY = 6;
+export const MAX_COMMUTER_TRIPS_PER_DAY = 36;
 
 export interface GapekaCrossingPoint {
   timeMin: number;
@@ -2695,7 +2744,7 @@ export interface GapekaTutorialChecks {
   completedCount: number;
 }
 
-/** Dynamic flexible headway bounds (30m min for intercity; 10m min & up to 24x PP for KRL commuter) */
+/** Dynamic flexible headway bounds (30m min for intercity; 10m min & up to 36x PP for KRL commuter) */
 export function getHeadwayBoundsForTrips(
   tripsPerDay: number,
   serviceType?: Route['serviceType']
@@ -2722,13 +2771,14 @@ export function getRecommendedGapekaPreset(
   const roundTo15 = (m: number) => Math.round(m / 15) * 15;
   const roundTo5 = (m: number) => Math.round(m / 5) * 5;
 
-  if (preset === 'commuter_dense' || preset === 'commuter_rush') {
+  if (preset === 'commuter_dense' || preset === 'commuter_rush' || preset === 'commuter_max') {
+    const isMax = preset === 'commuter_max';
     const isRush = preset === 'commuter_rush';
     const firstDepartureMin = 300; // 05:00 WIB
-    const turnaround = isRush ? 6 : 8;
+    const turnaround = isMax || isRush ? 6 : 8;
     const returnDepartureMin = roundTo5(firstDepartureMin + oneWayMin + turnaround);
-    const tripsPerDay = isRush ? 18 : 12;
-    const headwayMin = isRush ? 40 : 60;
+    const tripsPerDay = isMax ? MAX_COMMUTER_TRIPS_PER_DAY : isRush ? 24 : 18;
+    const headwayMin = isMax ? 30 : isRush ? 45 : 55;
     return {
       firstDepartureMin,
       returnDepartureMin,
@@ -2794,7 +2844,7 @@ export function computeScheduleBlocks(
 ): TimetableTripBlock[] {
   const isCommuter = isCommuterRoute(route);
   const minTurn = isCommuter ? 6 : 15;
-  const maxTrips = isCommuter ? 24 : 6;
+  const maxTrips = isCommuter ? MAX_COMMUTER_TRIPS_PER_DAY : MAX_INTERCITY_TRIPS_PER_DAY;
   const minHeadway = isCommuter ? 10 : 30;
   const sched = route.schedule ?? createDefaultSchedule(route.totalDistanceKm, undefined, route.serviceType);
   const oneWayMin = estimateRouteOneWayMinutes(route, stations, stopOverride);
@@ -2995,6 +3045,7 @@ export function planGapekaYield(
 const routeGapekaStateCache = new WeakMap<GameState, Map<string, GapekaAnalysis>>();
 const routeGapekaStructCache = new Map<string, GapekaAnalysis>();
 const gapekaNetworkSigByState = new WeakMap<GameState, string>();
+const gapekaDoubleHashBySegments = new WeakMap<GameState['segments'], number>();
 
 function getGapekaNetworkSignature(state: GameState): string {
   const cached = gapekaNetworkSigByState.get(state);
@@ -3005,11 +3056,15 @@ function getGapekaNetworkSignature(state: GameState): string {
     const sc = r.schedule;
     routeSig += `${r.id}:${sc ? `${sc.firstDepartureMin},${sc.returnDepartureMin},${sc.tripsPerDay},${sc.headwayMin},${sc.customTripBlocks?.length ?? 0},${sc.extraIdleSlots?.length ?? 0}` : 'd'}:${r.stopStationIds?.length ?? 0}|`;
   }
-  let doubleHash = 0;
-  let bit = 1;
-  for (const s of Object.values(state.segments)) {
-    if (s.isDoubleTrack) doubleHash = (doubleHash * 31 + bit) | 0;
-    bit++;
+  let doubleHash = gapekaDoubleHashBySegments.get(state.segments);
+  if (doubleHash === undefined) {
+    doubleHash = 0;
+    let bit = 1;
+    for (const s of Object.values(state.segments)) {
+      if (s.isDoubleTrack) doubleHash = (doubleHash * 31 + bit) | 0;
+      bit++;
+    }
+    gapekaDoubleHashBySegments.set(state.segments, doubleHash);
   }
   let tsrSig = '';
   for (const t of state.speedRestrictions ?? []) {
@@ -5810,8 +5865,8 @@ export function createNewGame(
         id: 'NR_01',
         code: 'NR-01',
         name: 'Kereta Penolong NR-01',
-        homeDepotStationId: isWest ? 'GMR' : 'SGU',
-        currentStationId: isWest ? 'GMR' : 'SGU',
+        homeDepotStationId: isWest ? 'JNG' : 'SGU',
+        currentStationId: isWest ? 'JNG' : 'SGU',
         status: 'standby',
         targetTrainsetId: null,
         pathStationIds: [],
@@ -5837,6 +5892,8 @@ export function createNewGame(
     freightTerminals: createInitialFreightTerminals(company.gameMode ?? 'career'),
     freightContracts: createInitialFreightContracts(),
   };
+
+  migrateDaop1InfrastructureAndDepots(initialState);
 
   return {
     ...initialState,
@@ -6689,6 +6746,28 @@ export function getTrainGeoPosition(
   state: GameState,
   train: Trainset
 ): { lat: number; lng: number; angleRad: number } {
+  if (train.activeShuntRun && train.activeShuntRun.pathStationIds.length >= 2) {
+    const sh = train.activeShuntRun;
+    const idx = Math.max(0, Math.min(sh.pathStationIds.length - 2, sh.currentPathIndex));
+    const a = state.stations[sh.pathStationIds[idx]];
+    const b = state.stations[sh.pathStationIds[idx + 1]];
+    if (a && b) {
+      const t = Math.max(0, Math.min(1, sh.segmentProgress));
+      return {
+        lat: a.lat + (b.lat - a.lat) * t,
+        lng: a.lng + (b.lng - a.lng) * t,
+        angleRad: Math.atan2(-(b.lat - a.lat), b.lng - a.lng),
+      };
+    }
+  }
+  if (
+    train.stablingLocation === 'depot' &&
+    train.stablingDepotStationId &&
+    state.stations[train.stablingDepotStationId]
+  ) {
+    const depSt = state.stations[train.stablingDepotStationId];
+    return { lat: depSt.lat, lng: depSt.lng, angleRad: 0 };
+  }
   if (!train.routeId || !state.routes[train.routeId]) {
     const st = state.stations[train.lastStationId] ?? Object.values(state.stations)[0];
     return { lat: st.lat, lng: st.lng, angleRad: 0 };
@@ -6714,6 +6793,60 @@ export function getTrainGeoPosition(
   const lng = start.lng + (end.lng - start.lng) * t;
   const angleRad = Math.atan2(-(end.lat - start.lat), end.lng - start.lng);
   return { lat, lng, angleRad };
+}
+
+/**
+ * Unified station track allocation policy supporting:
+ * 1) DDT 6-track small stations (KLD, BUA, KLDB, CUK, KRJ): North KAJJ (I/IV platform, II/III straight platformless) vs South KRL (V/VI).
+ * 2) Jakarta Kota (JAKK, 12 tracks): IV-V Pasar Senen, VIII-IX Kampung Bandan, XI-XII Manggarai, others side arrival/departure.
+ * 3) Standard single/double-track stations with strict one-way double-track discipline.
+ */
+function resolveStationPlatformPolicy(
+  state: Pick<GameState, 'stations' | 'segments' | 'routes'>,
+  st: Station,
+  train: Pick<Trainset, 'locoSpecId'>,
+  route: Pick<Route, 'serviceType' | 'stationIds'> | undefined,
+  travelAxisSign: 1 | -1,
+  corridorSegId: string | undefined,
+  isStopping: boolean,
+  mustDivert: boolean,
+  isTerminus: boolean
+): { preferredOrder: number[]; forbiddenTracks?: ReadonlySet<number> } {
+  const isDoubleSt = isDoubleTrackStation(state, st.id);
+  const totalPlats = getStationPlatformCount(st);
+  const trainIsKrl = isTrainKrlCorridorUser(train, route);
+
+  if (DDT_SMALL_STATION_IDS.has(st.id)) {
+    return getDdtSmallStationPreferredOrder(travelAxisSign, trainIsKrl, isStopping, mustDivert);
+  }
+
+  if (st.id === 'JAKK') {
+    return {
+      preferredOrder: getJakartaKotaCorridorPreferredOrder(
+        corridorSegId,
+        route?.stationIds,
+        !mustDivert
+      ),
+      forbiddenTracks: undefined,
+    };
+  }
+
+  const mapping = getStationMainlineMapping(totalPlats, isDoubleSt);
+  const allowOpp = isTerminus && mapping.sideTracks.length === 0;
+  const opp =
+    isDoubleSt && !allowOpp
+      ? getOpposingMainlineTrack(totalPlats, true, travelAxisSign)
+      : null;
+  return {
+    preferredOrder: getPreferredPlatformOrder(
+      totalPlats,
+      isDoubleSt,
+      travelAxisSign,
+      !mustDivert,
+      allowOpp
+    ),
+    forbiddenTracks: opp !== null ? new Set<number>([opp]) : undefined,
+  };
 }
 
 export function tickSimulation(
@@ -7323,8 +7456,11 @@ export function tickSimulation(
     }
   }
 
-  // Priority: Luxury (120) > Executive (85) > Economy (45) > Parcel Express (35) > Heavy Freight (20-28) + express/speed tiebreaker!
-  // Newly saved GAPEKA routes that overlap existing schedules (`prioritizeExistingGapeka`) yield cleanly on ties!
+  // Strict KAI Priority Hierarchy:
+  // Kereta Penolong (NR, handled before priority) >
+  // KA Jarak Jauh Luxury (160) > Eksekutif (130) > Ekonomi Jarak Jauh (100) >
+  // KRL Commuter (30) > Parcel Express (28) > Heavy Freight (18-24).
+  // Every KA Jarak Jauh ALWAYS outranks every KRL Commuter by >= 65 points!
   const getTrainPriority = (t: Trainset): number => {
     const m = computeConsistMetrics(
       t.locoSpecId,
@@ -7336,17 +7472,21 @@ export function tickSimulation(
     const r = t.routeId ? routes[t.routeId] : null;
     if (m.serviceType === 'freight' || isFreightRoute(r)) {
       const freightBase = r?.commodityId
-        ? (FREIGHT_COMMODITY_CATALOG[r.commodityId]?.signalPriorityBase ?? 22)
-        : 22;
+        ? (FREIGHT_COMMODITY_CATALOG[r.commodityId]?.signalPriorityBase ?? 20)
+        : 20;
       const yieldPenalty = r?.prioritizeExistingGapeka ? 4 : 0;
-      return freightBase + m.maxSpeedKmh * 0.12 - yieldPenalty;
+      return freightBase + m.maxSpeedKmh * 0.1 - yieldPenalty;
+    }
+    const isKrl = isCommuterRoute(r) || isElectricEmuTrain(t);
+    const yieldPenalty = r?.prioritizeExistingGapeka ? 6 : 0;
+    if (isKrl) {
+      return 30 + m.maxSpeedKmh * 0.15 - yieldPenalty;
     }
     const stopRatio = r
       ? getRouteStopStationIds(r).length / Math.max(2, r.stationIds.length)
       : 1;
     const expressBonus = (1 - stopRatio) * 18;
-    const tierBase = m.luxurySeats > 0 ? 120 : m.executiveSeats > 0 ? 85 : 45;
-    const yieldPenalty = r?.prioritizeExistingGapeka ? 6 : 0;
+    const tierBase = m.luxurySeats > 0 ? 160 : m.executiveSeats > 0 ? 130 : 100;
     return tierBase + m.maxSpeedKmh * 0.25 + expressBonus - yieldPenalty;
   };
 
@@ -7387,7 +7527,8 @@ export function tickSimulation(
   ) => {
     const seg = prevState.segments[segId];
     if (!seg) return;
-    const dirKey = getBlockDirectionKey(seg, fromStId);
+    const trainRoute = trainObj.routeId ? routes[trainObj.routeId] : undefined;
+    const dirKey = getBlockDirectionKey(seg, fromStId, isTrainKrlCorridorUser(trainObj, trainRoute));
     const key = getBlockKey(segId, dirKey, blockIndex);
     tickOccupiedBlocks.set(key, {
       trainId: trainObj.id,
@@ -7412,7 +7553,13 @@ export function tickSimulation(
   ) => {
     const seg = prevState.segments[segId];
     if (!seg) return;
-    const dirKey = getBlockDirectionKey(seg, fromStId);
+    const trainObj = trainsets[trainId];
+    const trainRoute = trainObj?.routeId ? routes[trainObj.routeId] : undefined;
+    const dirKey = getBlockDirectionKey(
+      seg,
+      fromStId,
+      trainObj ? isTrainKrlCorridorUser(trainObj, trainRoute) : false
+    );
     const key = getBlockKey(segId, dirKey, blockIndex);
     if (tickOccupiedBlocks.get(key)?.trainId === trainId) {
       tickOccupiedBlocks.delete(key);
@@ -7470,13 +7617,23 @@ export function tickSimulation(
       }
     }
 
-    const krlBlock = commuterBlock(prevState.commuter, seg, fromStId);
-    if (krlBlock) return { reason: 'crossing', blockedBy: krlBlock };
+    const selfRouteForKey = selfTrain?.routeId ? routes[selfTrain.routeId] : undefined;
+    const selfIsKrlForSeg = selfTrain
+      ? isTrainKrlCorridorUser(selfTrain, selfRouteForKey)
+      : false;
+    const isDdtSeg = isDoubleDoubleTrackSegment(seg);
+
+    // On DDT (Jatinegara-Bekasi), KRL runs on the dedicated South double track so it NEVER blocks KA Jarak Jauh on the North double track!
+    if (!isDdtSeg || selfIsKrlForSeg) {
+      const krlBlock = commuterBlock(prevState.commuter, seg, fromStId);
+      if (krlBlock) return { reason: 'crossing', blockedBy: krlBlock };
+    }
 
     // 0b & 1 & 3. STRICT 1-TRAIN-PER-DIRECTIONAL-BLOCK MUTUAL EXCLUSION:
     // - Single Track: dirKey = 'SINGLE', blockCount = 1 -> ONLY 1 trainset in EITHER direction on the entire petak!
     // - Double Track: dirKey = 'AB' | 'BA' -> ONLY 1 trainset inside directional block 0 (opposing lane runs freely!)
-    const dirKey = getBlockDirectionKey(seg, fromStId);
+    // - Double-Double Track (DDT): KAJJ (North AB_KAJJ/BA_KAJJ) & KRL (South AB_KRL/BA_KRL) run completely independently!
+    const dirKey = getBlockDirectionKey(seg, fromStId, selfIsKrlForSeg);
     const entryBlockKey = getBlockKey(segId, dirKey, 0);
     const entryOcc = tickOccupiedBlocks.get(entryBlockKey);
     if (entryOcc && entryOcc.trainId !== selfId) {
@@ -7533,7 +7690,11 @@ export function tickSimulation(
           if (nextMove) {
             const nextSeg = prevState.segments[nextMove.segId];
             if (nextSeg) {
-              const nextDirKey = getBlockDirectionKey(nextSeg, nextMove.fromStId);
+              const nextDirKey = getBlockDirectionKey(
+                nextSeg,
+                nextMove.fromStId,
+                selfIsKrlForSeg
+              );
               const nextOcc = tickOccupiedBlocks.get(getBlockKey(nextMove.segId, nextDirKey, 0));
               if (nextOcc && nextOcc.trainId !== selfId) {
                 nextBeyondBlocked = true;
@@ -7545,17 +7706,37 @@ export function tickSimulation(
         if ((willStopAtDest || nextBeyondBlocked) && totalPlats >= 2) {
           const occAtDest = getStationPlatformOccupancy(trainsets, toStId, selfId);
           const reservedAtDest = tickReservedPlatforms.get(toStId);
-          const usedTracks = new Set<number>(occAtDest.keys());
+          const usedTracks = new Set<number>();
+          for (const trk of occAtDest.keys()) {
+            if (trk >= 1 && trk <= totalPlats) usedTracks.add(trk);
+          }
           if (reservedAtDest) {
-            for (const r of reservedAtDest) usedTracks.add(r);
+            for (const r of reservedAtDest) {
+              if (r >= 1 && r <= totalPlats) usedTracks.add(r);
+            }
           }
 
-          if (usedTracks.size >= totalPlats) {
-            // Destination is already 100% full -> hold at current station rather than blocking the open-line rail at 0.93!
-            const anyWaitingAtDest = Array.from(occAtDest.values()).some(
-              (u) => u.status === 'waiting_signal'
+          const selfAxis = resolveApproachAxisSign(prevState, fromStId, toStId, selfTrain.direction);
+          const destDoubleSt = isDoubleTrackStation(prevState, toStId);
+          const forbiddenDestTracks = DDT_SMALL_STATION_IDS.has(toStId)
+            ? getDdtSmallStationPreferredOrder(selfAxis, selfIsKrlForSeg, willStopAtDest, false).forbiddenTracks
+            : (() => {
+                const oppMain = destDoubleSt ? getOpposingMainlineTrack(totalPlats, true, selfAxis) : null;
+                return oppMain !== null ? new Set<number>([oppMain]) : new Set<number>();
+              })();
+          let freeOwnTracks = 0;
+          for (let trk = 1; trk <= totalPlats; trk++) {
+            if (forbiddenDestTracks.has(trk)) continue;
+            if (!usedTracks.has(trk)) freeOwnTracks++;
+          }
+
+          if (freeOwnTracks === 0) {
+            // Destination has zero free tracks in this direction -> hold at current station rather than blocking open-line rail at 0.93!
+            const anyWaitingOnOwnTracks = Array.from(occAtDest.entries()).some(
+              ([trk, u]) =>
+                u.status === 'waiting_signal' && !forbiddenDestTracks.has(trk)
             );
-            if (anyWaitingAtDest) {
+            if (anyWaitingOnOwnTracks) {
               return {
                 reason: 'platform_queue',
                 blockedBy: `Peron ${destSt.code} penuh (Anti-Macet)`,
@@ -7563,7 +7744,6 @@ export function tickSimulation(
             }
           } else if (!isSelfTerm && usedTracks.size >= totalPlats - 1) {
             // Protect the last platform for opposing traffic so same-direction holding trains never starve the other lane!
-            const selfAxis = resolveApproachAxisSign(prevState, fromStId, toStId, selfTrain.direction);
             let sameDirHeldCount = 0;
             for (const u of occAtDest.values()) {
               if (u.status !== 'waiting_signal' || !u.routeId || !routes[u.routeId]) continue;
@@ -7602,15 +7782,21 @@ export function tickSimulation(
       if (other.status !== 'running') continue;
       const otherPriority = getTrainPriority(other);
 
-      // 2. PENYUSULAN (Station Siding Yield): A faster/higher-priority Express OR an existing-priority GAPEKA
-      //    service is imminently arriving at THIS station (fromStId) and will continue onto the SAME next segment!
+      // 2. PENYUSULAN (Station Siding Yield): A faster/higher-priority Express (or ANY KA Jarak Jauh overtaking a KRL)
+      //    OR an existing-priority GAPEKA service is imminently arriving at THIS station (fromStId) and will continue onto the SAME next segment!
       const selfRoute = selfTrain?.routeId ? routes[selfTrain.routeId] : null;
+      const selfIsKrl = Boolean(selfTrain && (isCommuterRoute(selfRoute) || isElectricEmuTrain(selfTrain)));
+      const otherIsKrl = isTrainKrlCorridorUser(other, oRoute);
+      // On DDT (Jatinegara-Bekasi), KRL & KAJJ run on separate parallel double tracks -> never yield across pairs!
+      if (isDdtSeg && selfIsKrl !== otherIsKrl) continue;
+      const otherIsIntercity = !isCommuterRoute(oRoute) && !isElectricEmuTrain(other) && !isFreightRoute(oRoute);
       const yieldsToExisting =
         Boolean(selfRoute?.prioritizeExistingGapeka) && !oRoute.prioritizeExistingGapeka;
+      const overtakeApproachThreshold = selfIsKrl && otherIsIntercity ? 0.25 : 0.45;
       if (
         (otherPriority > myPriority + 4 || (yieldsToExisting && otherPriority >= myPriority - 2)) &&
         oMove.toStId === fromStId &&
-        other.segmentProgress >= 0.45
+        other.segmentProgress >= overtakeApproachThreshold
       ) {
         const otherNextIdx = other.currentSegmentIndex + other.direction;
         const otherNextMove = getSegEndpoints(oRoute, otherNextIdx, other.direction);
@@ -7625,6 +7811,105 @@ export function tickSimulation(
       }
     }
     return null;
+  };
+
+  // Helper: Detects whether a train approaching `destSt` must divert via wesel onto a side platform
+  // ONLY for: (a) crossing (`bersilang`), (b) overtake (`disusul`, incl. KA Jarak Jauh catching up behind KRL/slow train),
+  // (c) terminus turnaround/stabling, or (d) blocked next block.
+  // Regular & brief stops (< 5m or normal boarding) with clear path STAY STRAIGHT on the directional mainline (NO wesel!).
+  const shouldDivertForApproach = (
+    selfTrain: Trainset,
+    selfRoute: Route,
+    selfMove: { segId: string; fromStId: string; toStId: string },
+    destSt: Station,
+    selfPriority: number,
+    isNextTerminus: boolean,
+    willStopAtNext: boolean
+  ): boolean => {
+    if (isNextTerminus) return true;
+    if (selfTrain.pendingTransition && selfTrain.pendingTransition.targetStationId === destSt.id) {
+      return true;
+    }
+
+    // 1. Scheduled GAPEKA crossing (Silang) or overtake (Susul) at this station
+    if (willStopAtNext) {
+      const dwellInfo = getScheduledStationDwellInfo(prevState, selfRoute, destSt.id);
+      if (dwellInfo.crossingExtraMin > 0 || dwellInfo.overtakeExtraMin > 0) {
+        return true;
+      }
+    }
+
+    // 2. Live crossing / overtake / rescue / occupied block ahead on the next segment
+    const nextPeekMove = getSegEndpoints(
+      selfRoute,
+      selfTrain.currentSegmentIndex + selfTrain.direction,
+      selfTrain.direction
+    );
+    if (nextPeekMove) {
+      const nextHold = checkBlockEntryClearance(
+        selfTrain.id,
+        nextPeekMove.segId,
+        nextPeekMove.fromStId,
+        nextPeekMove.toStId,
+        selfPriority
+      );
+      if (nextHold) return true;
+    }
+
+    // 3. Proactive single-track crossing (`bersilang`): opposing train already at destSt waiting to enter our incoming single-track segment
+    const curSegObj = prevState.segments[selfMove.segId];
+    if (curSegObj && !curSegObj.isDoubleTrack) {
+      for (const other of Object.values(trainsets)) {
+        if (other.id === selfTrain.id || !other.routeId || !routes[other.routeId]) continue;
+        if (other.lastStationId !== destSt.id) continue;
+        if (
+          other.status !== 'waiting_signal' &&
+          other.status !== 'boarding' &&
+          other.status !== 'waiting_schedule'
+        ) {
+          continue;
+        }
+        const oMove = getSegEndpoints(routes[other.routeId], other.currentSegmentIndex, other.direction);
+        if (oMove && oMove.segId === selfMove.segId && oMove.fromStId === destSt.id) {
+          return true;
+        }
+      }
+    }
+
+    // 4. Proactive overtake (`disusul`): a higher-priority train (e.g. KA Jarak Jauh behind KRL, or Express behind Economy)
+    //    is closing in behind toward `destSt` in the same direction -> divert onto side platform so it passes straight through!
+    if (willStopAtNext) {
+      for (const other of Object.values(trainsets)) {
+        if (other.id === selfTrain.id || !other.routeId || !routes[other.routeId]) continue;
+        if (other.status !== 'running' && other.status !== 'boarding' && other.status !== 'waiting_signal') {
+          continue;
+        }
+        const otherPrio = getTrainPriority(other);
+        if (otherPrio <= selfPriority + 4) continue;
+        const oRoute = routes[other.routeId];
+        const oMove = getSegEndpoints(oRoute, other.currentSegmentIndex, other.direction);
+        if (!oMove) continue;
+
+        // Same incoming segment right behind us (multi-block double track or ready at previous station)
+        if (
+          oMove.segId === selfMove.segId &&
+          oMove.fromStId === selfMove.fromStId &&
+          oMove.toStId === destSt.id &&
+          (other.status !== 'running' || other.segmentProgress < selfTrain.segmentProgress)
+        ) {
+          return true;
+        }
+        // Previous segment approaching `selfMove.fromStId` and continuing onto `selfMove.segId`
+        if (other.status === 'running' && oMove.toStId === selfMove.fromStId && other.segmentProgress >= 0.35) {
+          const oNext = getSegEndpoints(oRoute, other.currentSegmentIndex + other.direction, other.direction);
+          if (oNext && oNext.segId === selfMove.segId && oNext.toStId === destSt.id) {
+            return true;
+          }
+        }
+      }
+    }
+
+    return false;
   };
 
   // Helper: Start a scheduled or auto-triggered Depot (Habis Dinas / P1-P12) or Balai Yasa (PA) service
@@ -7813,7 +8098,11 @@ export function tickSimulation(
         const mv = getSegEndpoints(routes[cand.routeId!], cand.currentSegmentIndex, cand.direction);
         const seg = mv ? prevState.segments[mv.segId] : undefined;
         if (!mv || !seg) continue;
-        const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+        const dirKey = getBlockDirectionKey(
+          seg,
+          mv.fromStId,
+          isTrainKrlCorridorUser(cand, routes[cand.routeId!])
+        );
         const occ = tickOccupiedBlocks.get(getBlockKey(mv.segId, dirKey, 0));
         if (!occ || occ.trainId === cand.id) {
           deadlockBypassTrainIds.add(cand.id);
@@ -7940,11 +8229,158 @@ export function tickSimulation(
       train.dailyRestMin = Number(((train.dailyRestMin ?? 0) + dtSimSec / 60).toFixed(1));
     }
 
+    // Physical Depot <-> Station Shunting Run (Langsir 30 Menit Sebelum Berangkat & Pulang ke Depo Pasca Dinas!)
+    if (train.activeShuntRun) {
+      const shunt = { ...train.activeShuntRun };
+      train.activeShuntRun = shunt;
+      const shuntRoute = train.routeId ? routes[train.routeId] : undefined;
+      const shuntCurSt = prevState.stations[train.lastStationId];
+
+      if (train.status === 'waiting_schedule' || train.status === 'turnaround') {
+        train.timerSimSec = Math.max(0, train.timerSimSec - dtSimSec);
+      }
+
+      // If heading back to depot (`station_to_depot`) but schedule changes so departure is <= 30m away, reverse straight back to station!
+      if (
+        shunt.kind === 'station_to_depot' &&
+        shuntCurSt &&
+        (train.status === 'waiting_schedule' || train.status === 'turnaround') &&
+        !shouldTrainBeInDepot(train, shuntCurSt, nextSimSec)
+      ) {
+        const revStations = [...shunt.pathStationIds].reverse();
+        const revSegments = [...shunt.pathSegmentIds].reverse();
+        const revIdx = Math.max(0, revSegments.length - 1 - shunt.currentPathIndex);
+        shunt.kind = 'depot_to_station';
+        shunt.fromStationId = shunt.toStationId;
+        shunt.toStationId = shuntCurSt.id;
+        shunt.pathStationIds = revStations;
+        shunt.pathSegmentIds = revSegments;
+        shunt.currentPathIndex = revIdx;
+        shunt.segmentProgress = Math.max(0, Math.min(1, 1 - shunt.segmentProgress));
+      }
+
+      const needToDockNow =
+        shunt.kind === 'depot_to_station' &&
+        (train.status === 'waiting_schedule' || train.status === 'turnaround') &&
+        train.timerSimSec <= 0;
+
+      let remDistKm = ((shunt.speedKmh || 45) * dtSimSec) / 3600;
+      let arrived = needToDockNow || shunt.pathSegmentIds.length === 0;
+      while (!arrived && remDistKm > 0 && shunt.currentPathIndex < shunt.pathSegmentIds.length) {
+        const sSegId = shunt.pathSegmentIds[shunt.currentPathIndex];
+        const sSeg = prevState.segments[sSegId];
+        const sLenKm = Math.max(0.4, sSeg?.distanceKm ?? 2.5);
+        const distLeftKm = (1 - shunt.segmentProgress) * sLenKm;
+        if (remDistKm >= distLeftKm) {
+          remDistKm -= distLeftKm;
+          shunt.currentPathIndex++;
+          shunt.segmentProgress = 0;
+          if (shunt.currentPathIndex >= shunt.pathSegmentIds.length) {
+            arrived = true;
+          }
+        } else {
+          shunt.segmentProgress = Math.min(1, shunt.segmentProgress + remDistKm / sLenKm);
+          remDistKm = 0;
+        }
+      }
+
+      if (arrived) {
+        train.activeShuntRun = null;
+        train.currentSpeedKmh = 0;
+        train.targetSpeedKmh = 0;
+        train.motionPhase = 'stopped';
+        if (shunt.kind === 'depot_to_station') {
+          const destSt = prevState.stations[shunt.toStationId];
+          train.stablingLocation = 'station_platform';
+          train.stablingDepotStationId = null;
+          if (destSt) {
+            const mvObj = shuntRoute
+              ? getSegEndpoints(shuntRoute, train.currentSegmentIndex, train.direction)
+              : null;
+            const axisSign: 1 | -1 = mvObj
+              ? resolveDepartureAxisSign(prevState, mvObj.fromStId, mvObj.toStId, train.direction)
+              : train.direction;
+            const pol = resolveStationPlatformPolicy(
+              prevState,
+              destSt,
+              train,
+              shuntRoute,
+              axisSign,
+              mvObj?.segId,
+              true,
+              true,
+              true
+            );
+            train.assignedPlatformTrack =
+              findAvailablePlatformTrack(
+                destSt,
+                trainsets,
+                train.id,
+                null,
+                tickReservedPlatforms.get(destSt.id),
+                pol.preferredOrder,
+                pol.forbiddenTracks
+              ) ?? pol.preferredOrder[0] ?? 1;
+            newsLog = addNews(
+              newsLog,
+              nextSimSec,
+              `Tiba Langsir → Jalur ${train.assignedPlatformTrack}: ${formatTrainServiceLabel(prevState, train)}`,
+              `Rangkaian tiba dari Depo ${prevState.stations[shunt.fromStationId]?.name ?? shunt.fromStationId} di Peron Jalur ${train.assignedPlatformTrack} Stasiun ${destSt.name}.`,
+              'info'
+            );
+          }
+          // If timer already reached 0 while shunting, let this tick proceed straight into scheduled departure!
+          if (train.timerSimSec > 0) {
+            continue;
+          }
+        } else {
+          train.stablingLocation = 'depot';
+          train.stablingDepotStationId =
+            shunt.toStationId !== train.lastStationId ? shunt.toStationId : null;
+          train.assignedPlatformTrack = null;
+          continue;
+        }
+      } else {
+        train.stablingLocation = 'on_track';
+        train.assignedPlatformTrack = null;
+        train.currentSpeedKmh = shunt.speedKmh || 45;
+        train.targetSpeedKmh = shunt.speedKmh || 45;
+        train.motionPhase = 'cruising';
+        continue;
+      }
+    }
+
     if (train.status === 'parked') {
       if (train.stablingLocation === 'balai_yasa' || train.manualStopAtStation) continue;
       const parkedSt = prevState.stations[train.lastStationId];
       if (parkedSt && (stationSupportsDepotStabling(parkedSt) || stationUsesRemoteDepot(parkedSt.id))) {
         const effDepot = resolveEffectiveDepotStation(prevState.stations, parkedSt.id);
+        if (
+          train.stablingLocation === 'station_platform' &&
+          effDepot &&
+          effDepot.id !== parkedSt.id
+        ) {
+          const shuntPath = findShortestUnlockedPath(prevState, parkedSt.id, effDepot.id);
+          if (shuntPath && shuntPath.segmentIds.length > 0) {
+            train.activeShuntRun = {
+              kind: 'station_to_depot',
+              fromStationId: parkedSt.id,
+              toStationId: effDepot.id,
+              pathStationIds: shuntPath.stationIds,
+              pathSegmentIds: shuntPath.segmentIds,
+              currentPathIndex: 0,
+              segmentProgress: 0,
+              speedKmh: 45,
+              startedSimSec: nextSimSec,
+            };
+            train.stablingLocation = 'on_track';
+            train.assignedPlatformTrack = null;
+            train.currentSpeedKmh = 45;
+            train.targetSpeedKmh = 45;
+            train.motionPhase = 'cruising';
+            continue;
+          }
+        }
         train.stablingLocation = 'depot';
         train.stablingDepotStationId = effDepot && effDepot.id !== parkedSt.id ? effDepot.id : null;
         train.assignedPlatformTrack = null;
@@ -7952,14 +8388,27 @@ export function tickSimulation(
         train.stablingLocation = 'station_platform';
         train.stablingDepotStationId = null;
         if (!train.assignedPlatformTrack) {
-          const parkedPref = getPreferredPlatformOrder(
-            getStationPlatformCount(parkedSt),
-            isDoubleTrackStation(prevState, parkedSt.id),
+          const parkedPol = resolveStationPlatformPolicy(
+            prevState,
+            parkedSt,
+            train,
+            undefined,
             1,
-            false
+            undefined,
+            true,
+            true,
+            true
           );
           train.assignedPlatformTrack =
-            findAvailablePlatformTrack(parkedSt, trainsets, train.id, null, undefined, parkedPref) ?? 1;
+            findAvailablePlatformTrack(
+              parkedSt,
+              trainsets,
+              train.id,
+              null,
+              undefined,
+              parkedPol.preferredOrder,
+              parkedPol.forbiddenTracks
+            ) ?? parkedPol.preferredOrder[0] ?? 1;
         }
       }
       continue;
@@ -8294,45 +8743,63 @@ export function tickSimulation(
             isTermQ ||
             stopSetQ.has(currentMove.toStId) ||
             Boolean(train.pendingTransition && train.pendingTransition.targetStationId === currentMove.toStId);
-          let mustYieldQ = false;
-          if (!willStopQ) {
-            const nextMoveQ = getSegEndpoints(route, train.currentSegmentIndex + train.direction, train.direction);
-            if (nextMoveQ) {
-              mustYieldQ = Boolean(
-                checkBlockEntryClearance(
-                  train.id,
-                  nextMoveQ.segId,
-                  nextMoveQ.fromStId,
-                  nextMoveQ.toStId,
-                  myPriority
-                )
-              );
-            }
-          }
+          const mustDivertQ = destSt
+            ? shouldDivertForApproach(
+                train,
+                route,
+                currentMove,
+                destSt,
+                myPriority,
+                isTermQ,
+                willStopQ
+              )
+            : false;
           const approachAxisQ = resolveApproachAxisSign(
             prevState,
             currentMove.fromStId,
             currentMove.toStId,
             train.direction
           );
-          const prefOrder = destSt
-            ? getPreferredPlatformOrder(
-                getStationPlatformCount(destSt),
-                destDouble,
+          const destTotalQ = destSt ? getStationPlatformCount(destSt) : 2;
+          const policyQ = destSt
+            ? resolveStationPlatformPolicy(
+                prevState,
+                destSt,
+                train,
+                route,
                 approachAxisQ,
-                !willStopQ && !mustYieldQ
+                currentSegId,
+                willStopQ,
+                mustDivertQ,
+                isTermQ
               )
             : undefined;
-          const freePlat = destSt
+          const forbiddenQ = policyQ?.forbiddenTracks;
+          const prefOrder = policyQ?.preferredOrder;
+          let freePlat = destSt
             ? findAvailablePlatformTrack(
                 destSt,
                 trainsets,
                 train.id,
                 train.approachingPlatformTrack,
                 tickReservedPlatforms.get(destSt.id),
-                prefOrder
+                prefOrder,
+                forbiddenQ
               )
             : 1;
+          // Preserve an active PPKA emergency passing-loop relief track (> destTotalQ) if still free!
+          if (
+            freePlat === null &&
+            destSt &&
+            train.approachingPlatformTrack &&
+            train.approachingPlatformTrack > destTotalQ
+          ) {
+            const occQ = getStationPlatformOccupancy(trainsets, destSt.id, train.id);
+            const resQ = tickReservedPlatforms.get(destSt.id);
+            if (!occQ.has(train.approachingPlatformTrack) && !(resQ && resQ.has(train.approachingPlatformTrack))) {
+              freePlat = train.approachingPlatformTrack;
+            }
+          }
           if (freePlat !== null && destSt) {
             train.approachingPlatformTrack = freePlat;
             reserveStationPlatform(destSt.id, freePlat);
@@ -8346,7 +8813,8 @@ export function tickSimulation(
             train.activeSignalAspect = isPlatformTrackDiverging(
               freePlat,
               destDouble,
-              getStationPlatformCount(destSt)
+              getStationPlatformCount(destSt),
+              destSt.id
             )
               ? 'yellow'
               : 'green';
@@ -8370,7 +8838,11 @@ export function tickSimulation(
 
         // Case B: Held before Intermediate Automatic Block Signal (ABS) waiting for next directional sub-block
         const nextBlockIdx = Math.min(segBlockCount - 1, curBlockIdx + 1);
-        const dirKey = getBlockDirectionKey(currentSeg, currentMove.fromStId);
+        const dirKey = getBlockDirectionKey(
+          currentSeg,
+          currentMove.fromStId,
+          isTrainKrlCorridorUser(train, route)
+        );
         const nextBlockKey = getBlockKey(currentSegId, dirKey, nextBlockIdx);
         const nextOcc = tickOccupiedBlocks.get(nextBlockKey);
         const hzNow = activeHazardBySeg.get(currentSegId);
@@ -8409,21 +8881,33 @@ export function tickSimulation(
       const holdSt = prevState.stations[train.lastStationId];
       train.stablingLocation = 'station_platform';
       if (holdSt && !train.assignedPlatformTrack) {
-        const holdDouble = isDoubleTrackStation(prevState, holdSt.id);
         const holdAxisSign = resolveDepartureAxisSign(
           prevState,
           currentMove.fromStId,
           currentMove.toStId,
           train.direction
         );
-        const prefOrder = getPreferredPlatformOrder(
-          getStationPlatformCount(holdSt),
-          holdDouble,
+        const holdPol = resolveStationPlatformPolicy(
+          prevState,
+          holdSt,
+          train,
+          route,
           holdAxisSign,
+          currentSegId,
+          true,
+          true,
           false
         );
         train.assignedPlatformTrack =
-          findAvailablePlatformTrack(holdSt, trainsets, train.id, null, tickReservedPlatforms.get(holdSt.id), prefOrder) ?? 1;
+          findAvailablePlatformTrack(
+            holdSt,
+            trainsets,
+            train.id,
+            null,
+            tickReservedPlatforms.get(holdSt.id),
+            holdPol.preferredOrder,
+            holdPol.forbiddenTracks
+          ) ?? holdPol.preferredOrder[0] ?? 1;
       }
       const sigHold = checkBlockEntryClearance(
         train.id,
@@ -8489,20 +8973,69 @@ export function tickSimulation(
               currentMove.toStId,
               train.direction
             );
-            const boardPref = getPreferredPlatformOrder(
-              getStationPlatformCount(curSt),
-              isDoubleTrackStation(prevState, curSt.id),
+            const isAtOriginOrTerm =
+              curSt.id === route.stationIds[0] ||
+              curSt.id === route.stationIds[route.stationIds.length - 1];
+            const boardPol = resolveStationPlatformPolicy(
+              prevState,
+              curSt,
+              train,
+              route,
               depAxisSign,
-              false
+              currentSegId,
+              true,
+              isAtOriginOrTerm,
+              isAtOriginOrTerm
             );
             train.assignedPlatformTrack =
-              findAvailablePlatformTrack(curSt, trainsets, train.id, null, tickReservedPlatforms.get(curSt.id), boardPref) ?? 1;
+              findAvailablePlatformTrack(
+                curSt,
+                trainsets,
+                train.id,
+                null,
+                tickReservedPlatforms.get(curSt.id),
+                boardPol.preferredOrder,
+                boardPol.forbiddenTracks
+              ) ?? boardPol.preferredOrder[0] ?? 1;
           }
         } else {
           train.assignedFreightSidingSlot = null;
           const wantDepot = shouldTrainBeInDepot(train, curSt, nextSimSec);
           if (wantDepot) {
             const effDepot = resolveEffectiveDepotStation(prevState.stations, curSt.id);
+            const wasAtStation =
+              train.stablingLocation === 'station_platform' ||
+              train.stablingLocation === 'on_track';
+            if (wasAtStation && effDepot && effDepot.id !== curSt.id) {
+              const backPath = findShortestUnlockedPath(prevState, curSt.id, effDepot.id);
+              if (backPath && backPath.segmentIds.length > 0) {
+                train.activeShuntRun = {
+                  kind: 'station_to_depot',
+                  fromStationId: curSt.id,
+                  toStationId: effDepot.id,
+                  pathStationIds: backPath.stationIds,
+                  pathSegmentIds: backPath.segmentIds,
+                  currentPathIndex: 0,
+                  segmentProgress: 0,
+                  speedKmh: 45,
+                  startedSimSec: nextSimSec,
+                };
+                train.stablingLocation = 'on_track';
+                train.stablingDepotStationId = null;
+                train.assignedPlatformTrack = null;
+                train.currentSpeedKmh = 45;
+                train.targetSpeedKmh = 45;
+                train.motionPhase = 'cruising';
+                newsLog = addNews(
+                  newsLog,
+                  nextSimSec,
+                  `Langsir Pulang → Depo ${effDepot.name}: ${formatTrainServiceLabel(prevState, train)}`,
+                  `Dinas harian selesai di ${curSt.name}; rangkaian berangkat langsir menuju Depo ${effDepot.name} untuk istirahat.`,
+                  'info'
+                );
+                continue;
+              }
+            }
             train.stablingLocation = 'depot';
             train.stablingDepotStationId = effDepot && effDepot.id !== curSt.id ? effDepot.id : null;
             train.assignedPlatformTrack = null;
@@ -8510,7 +9043,37 @@ export function tickSimulation(
             const wasInDepot = train.stablingLocation === 'depot';
             const prevDepotSt = train.stablingDepotStationId
               ? prevState.stations[train.stablingDepotStationId]
-              : curSt;
+              : resolveEffectiveDepotStation(prevState.stations, curSt.id) ?? curSt;
+            if (wasInDepot && prevDepotSt && prevDepotSt.id !== curSt.id) {
+              const outPath = findShortestUnlockedPath(prevState, prevDepotSt.id, curSt.id);
+              if (outPath && outPath.segmentIds.length > 0) {
+                train.activeShuntRun = {
+                  kind: 'depot_to_station',
+                  fromStationId: prevDepotSt.id,
+                  toStationId: curSt.id,
+                  pathStationIds: outPath.stationIds,
+                  pathSegmentIds: outPath.segmentIds,
+                  currentPathIndex: 0,
+                  segmentProgress: 0,
+                  speedKmh: 45,
+                  startedSimSec: nextSimSec,
+                };
+                train.stablingLocation = 'on_track';
+                train.stablingDepotStationId = null;
+                train.assignedPlatformTrack = null;
+                train.currentSpeedKmh = 45;
+                train.targetSpeedKmh = 45;
+                train.motionPhase = 'cruising';
+                newsLog = addNews(
+                  newsLog,
+                  nextSimSec,
+                  `Berangkat Langsir Depo ${prevDepotSt.name} → ${curSt.name}: ${formatTrainServiceLabel(prevState, train)}`,
+                  `Rangkaian berangkat dari Depo ${prevDepotSt.name} menuju Stasiun ${curSt.name} (30 menit sebelum jadwal keberangkatan).`,
+                  'info'
+                );
+                continue;
+              }
+            }
             train.stablingLocation = 'station_platform';
             train.stablingDepotStationId = null;
             if (!train.assignedPlatformTrack) {
@@ -8520,14 +9083,30 @@ export function tickSimulation(
                 currentMove.toStId,
                 train.direction
               );
-              const stagePref = getPreferredPlatformOrder(
-                getStationPlatformCount(curSt),
-                isDoubleTrackStation(prevState, curSt.id),
+              const isStageTerm =
+                curSt.id === route.stationIds[0] ||
+                curSt.id === route.stationIds[route.stationIds.length - 1];
+              const stagePol = resolveStationPlatformPolicy(
+                prevState,
+                curSt,
+                train,
+                route,
                 depAxisSign,
-                false
+                currentSegId,
+                true,
+                true,
+                isStageTerm
               );
               train.assignedPlatformTrack =
-                findAvailablePlatformTrack(curSt, trainsets, train.id, null, tickReservedPlatforms.get(curSt.id), stagePref) ?? 1;
+                findAvailablePlatformTrack(
+                  curSt,
+                  trainsets,
+                  train.id,
+                  null,
+                  tickReservedPlatforms.get(curSt.id),
+                  stagePol.preferredOrder,
+                  stagePol.forbiddenTracks
+                ) ?? stagePol.preferredOrder[0] ?? 1;
             }
             if (wasInDepot) {
               const depLabel = prevDepotSt ? `Depo ${prevDepotSt.name}` : 'Depo';
@@ -8939,7 +9518,11 @@ export function tickSimulation(
 
     // Block Signaling & Station Approach Platform Reservation (Strict 1-Train-Per-Directional-Block + Home Signal)
     const runBlockCount = getSegmentBlockCount(currentSeg);
-    const runDirKey = getBlockDirectionKey(currentSeg, currentMove.fromStId);
+    const runDirKey = getBlockDirectionKey(
+      currentSeg,
+      currentMove.fromStId,
+      isTrainKrlCorridorUser(train, route)
+    );
     const prevBlockIdx = getProgressBlockIndex(train.segmentProgress, runBlockCount);
     train.currentBlockIndex = prevBlockIdx;
     let activeAspect: Trainset['activeSignalAspect'] = 'green';
@@ -8984,8 +9567,11 @@ export function tickSimulation(
       Boolean(ptNow && ptNow.targetStationId === currentMove.toStId);
 
     // Reserve destination platform track early (progress >= 0.65) so wesel & animated route arrows lock smoothly!
-    // - Pass-through (Langsung / LS) with clear block ahead stays strictly on its straight incoming mainline (NO wesel switch!).
-    // - Stopping trains AND trains that must yield for crossing (bersilang) / overtaking (disusul) route to a side platform (peron samping)!
+    // - Normal/brief stops (< 5m or regular boarding) & pass-through (LS) with NO crossing/overtake stay strictly
+    //   on the straight directional mainline (NO wesel switch!).
+    // - ONLY trains yielding for crossing (`bersilang`), overtake (`disusul`), or terminus turnaround divert via wesel
+    //   onto a side platform (`peron samping`).
+    // - Strict One-Way Double-Track Rule: trains NEVER stop on the opposite direction's mainline!
     const destStApproach = prevState.stations[currentMove.toStId];
     if (destStApproach && train.segmentProgress >= 0.65) {
       const destDouble = isDoubleTrackStation(prevState, destStApproach.id);
@@ -8996,50 +9582,52 @@ export function tickSimulation(
         currentMove.toStId,
         train.direction
       );
-      let mustYieldAtNext = false;
-      if (!willStopAtNext) {
-        const nextPeekMove = getSegEndpoints(
-          route,
-          train.currentSegmentIndex + train.direction,
-          train.direction
-        );
-        if (nextPeekMove) {
-          mustYieldAtNext = Boolean(
-            checkBlockEntryClearance(
-              train.id,
-              nextPeekMove.segId,
-              nextPeekMove.fromStId,
-              nextPeekMove.toStId,
-              myPriority
-            )
-          );
-        }
-      }
-      const isPassingStraightThrough = !willStopAtNext && !mustYieldAtNext;
-      const prefOrder = getPreferredPlatformOrder(
-        destTotalPlats,
-        destDouble,
-        approachAxisSign,
-        isPassingStraightThrough
+      const mustDivertToSide = shouldDivertForApproach(
+        train,
+        route,
+        currentMove,
+        destStApproach,
+        myPriority,
+        isNextTerminus,
+        willStopAtNext
       );
+      const preferMainline = !mustDivertToSide;
+      const appPol = resolveStationPlatformPolicy(
+        prevState,
+        destStApproach,
+        train,
+        route,
+        approachAxisSign,
+        currentSegId,
+        willStopAtNext,
+        mustDivertToSide,
+        isNextTerminus
+      );
+      const forbiddenTracks = appPol.forbiddenTracks;
+      const prefOrder = appPol.preferredOrder;
       // Temporarily release our own prior reservation before verifying it's still free
       const prevApproachTrack = train.approachingPlatformTrack;
       if (prevApproachTrack) unreserveStationPlatform(destStApproach.id, prevApproachTrack);
       // Keep track sticky once entering the wesel throat (>= 0.86) or when it already matches our straight/side role!
+      const prevForbidden = prevApproachTrack != null && Boolean(forbiddenTracks && forbiddenTracks.has(prevApproachTrack));
       const prevMatchesRole =
         prevApproachTrack != null &&
-        (isPassingStraightThrough
+        !prevForbidden &&
+        (preferMainline
           ? prevApproachTrack === prefOrder[0]
-          : isPlatformTrackDiverging(prevApproachTrack, destDouble, destTotalPlats));
+          : isPlatformTrackDiverging(prevApproachTrack, destDouble, destTotalPlats, destStApproach.id));
       const stickyTrack =
-        train.segmentProgress >= 0.86 || prevMatchesRole ? prevApproachTrack : null;
+        !prevForbidden && (train.segmentProgress >= 0.86 || prevMatchesRole)
+          ? prevApproachTrack
+          : null;
       let chosenTrack = findAvailablePlatformTrack(
         destStApproach,
         trainsets,
         train.id,
         stickyTrack,
         tickReservedPlatforms.get(destStApproach.id),
-        prefOrder
+        prefOrder,
+        forbiddenTracks
       );
       // Preserve an active PPKA emergency passing-loop relief track (> destTotalPlats) if still free!
       if (chosenTrack === null && prevApproachTrack && prevApproachTrack > destTotalPlats) {
@@ -10131,16 +10719,32 @@ export function tickSimulation(
                 if (
                   arrStObj &&
                   (!train.assignedPlatformTrack ||
-                    !isPlatformTrackDiverging(train.assignedPlatformTrack, arrDouble, arrPlats))
+                    !isPlatformTrackDiverging(
+                      train.assignedPlatformTrack,
+                      arrDouble,
+                      arrPlats,
+                      arrStObj.id
+                    ))
                 ) {
-                  const yieldPref = getPreferredPlatformOrder(arrPlats, arrDouble, depAxisSign, false);
+                  const yieldPol = resolveStationPlatformPolicy(
+                    prevState,
+                    arrStObj,
+                    train,
+                    route,
+                    depAxisSign,
+                    nextSegId,
+                    false,
+                    true,
+                    false
+                  );
                   const sideTrack = findAvailablePlatformTrack(
                     arrStObj,
                     trainsets,
                     train.id,
                     null,
                     tickReservedPlatforms.get(arrStObj.id),
-                    yieldPref
+                    yieldPol.preferredOrder,
+                    yieldPol.forbiddenTracks
                   );
                   if (sideTrack !== null) {
                     train.assignedPlatformTrack = sideTrack;
@@ -10149,10 +10753,30 @@ export function tickSimulation(
                 enterSignalHold(nextSegId, arrivedStationId, lsSigHold);
               } else {
                 // Non-stop pass-through (Melintas Langsung / LS): stay strictly on straight exit mainline (NO wesel switch!)
-                const straightExitTrack = getStraightMainlineTrack(arrPlats, arrDouble, depAxisSign);
+                const straightPol = arrStObj
+                  ? resolveStationPlatformPolicy(
+                      prevState,
+                      arrStObj,
+                      train,
+                      route,
+                      depAxisSign,
+                      nextSegId,
+                      false,
+                      false,
+                      false
+                    )
+                  : null;
+                const straightExitTrack =
+                  straightPol?.preferredOrder[0] ??
+                  getStraightMainlineTrack(arrPlats, arrDouble, depAxisSign);
                 train.departingPlatformTrack =
                   train.assignedPlatformTrack &&
-                  !isPlatformTrackDiverging(train.assignedPlatformTrack, arrDouble, arrPlats)
+                  !isPlatformTrackDiverging(
+                    train.assignedPlatformTrack,
+                    arrDouble,
+                    arrPlats,
+                    arrStObj?.id
+                  )
                     ? train.assignedPlatformTrack
                     : straightExitTrack;
                 train.assignedPlatformTrack = null;
@@ -11679,11 +12303,22 @@ export function duplicateTrainsetAction(
   });
 }
 
-export function getDefaultRouteStops(state: Pick<GameState, 'stations'>, stationIds: string[]): string[] {
+export function getDefaultRouteStops(
+  state: Pick<GameState, 'stations'>,
+  stationIds: string[],
+  serviceType: ServiceType = 'passenger'
+): string[] {
   if (stationIds.length <= 2) return [...stationIds];
-  const unlockedAll = stationIds.filter(
-    (id, index) => index === 0 || index === stationIds.length - 1 || Boolean(state.stations[id]?.unlocked)
-  );
+  const isCommuter = serviceType === 'commuter';
+  const unlockedAll = stationIds.filter((id, index) => {
+    if (index === 0 || index === stationIds.length - 1) return true;
+    const st = state.stations[id];
+    if (!st || !st.unlocked) return false;
+    // KRL-only small commuter stations are skipped (Melintas Langsung / LS) by KA Jarak Jauh & Freight!
+    if (!isCommuter && st.krlOnly) return false;
+    return true;
+  });
+  if (isCommuter) return unlockedAll;
   // On long intercity corridors (>8 stations), omit tiny rural passing halts (dailyDemand < 7500) by default
   // while keeping all major/medium/urban stops (e.g. GMR, JNG, BKS, CKR, CKP, PWK, PDL, CMI, BD) so real 8m/6m/5m
   // dwells stay realistic; players can still enable "Semua Stasiun (Lokal)" anytime in GAPEKA!
@@ -11840,7 +12475,13 @@ export function updateRouteScheduleAction(
 ): GameState {
   const route = state.routes[routeId];
   if (!route) return state;
-  const nextStops = getRouteStopStationIds(route, stopStationIds);
+  const rawNextStops = getRouteStopStationIds(route, stopStationIds);
+  const nextStops = isCommuterRoute(route)
+    ? rawNextStops
+    : rawNextStops.filter((sid, idx) => {
+        if (idx === 0 || idx === rawNextStops.length - 1) return true;
+        return !state.stations[sid]?.krlOnly;
+      });
   // Players are ALWAYS allowed to save a GAPEKA schedule even when overlapping existing services:
   // conflicting newly saved schedules yield to existing GAPEKA routes via live crossings (persilangan)
   // and station overtakes (penyusulan) rather than blocking schedule confirmation!
@@ -12582,21 +13223,31 @@ export function assignTrainsetToRouteAction(
     nextTimerSec > DEPOT_TO_STATION_LEAD_SEC;
   const effStartDepot =
     startsInDepot && startSt ? resolveEffectiveDepotStation(state.stations, startSt.id) : null;
-  const initialTrack =
+  const startPol =
     !startsInDepot && startSt
+      ? resolveStationPlatformPolicy(
+          state,
+          startSt,
+          ts,
+          route,
+          chosenDir,
+          route.segmentIds[startSegIdx],
+          true,
+          true,
+          true
+        )
+      : null;
+  const initialTrack =
+    !startsInDepot && startSt && startPol
       ? findAvailablePlatformTrack(
           startSt,
           state.trainsets,
           trainsetId,
           null,
           undefined,
-          getPreferredPlatformOrder(
-            getStationPlatformCount(startSt),
-            isDoubleTrackStation(state, startSt.id),
-            chosenDir,
-            false
-          )
-        ) ?? 1
+          startPol.preferredOrder,
+          startPol.forbiddenTracks
+        ) ?? startPol.preferredOrder[0] ?? 1
       : null;
 
   return {
@@ -12611,6 +13262,7 @@ export function assignTrainsetToRouteAction(
         assignedSlotId: chosenSlotId,
         claimedDepartureSimSec: state.simTimeSec + nextTimerSec,
         pendingTransition: null,
+        activeShuntRun: null,
         direction: chosenDir,
         currentSegmentIndex: startSegIdx,
         segmentProgress: shouldWaitForSlot ? 0 : 0.04,
@@ -12737,7 +13389,9 @@ export function resyncFleetToGapekaScheduleAction(
       { ...state, routes: nextRoutes },
       r
     );
-    const minTripsForFleet = Math.min(6, Math.max(1, Math.ceil(activeCountOnRoute / 2)));
+    const isComm = isCommuterRoute(r);
+    const maxRouteTrips = isComm ? MAX_COMMUTER_TRIPS_PER_DAY : MAX_INTERCITY_TRIPS_PER_DAY;
+    const minTripsForFleet = Math.min(maxRouteTrips, Math.max(1, Math.ceil(activeCountOnRoute / 2)));
     const needsReset =
       !r.schedule?.configured ||
       audit.hasTurnaroundViolation ||
@@ -12747,8 +13401,12 @@ export function resyncFleetToGapekaScheduleAction(
 
     let sched: RouteSchedule = { ...r.schedule };
     if (needsReset && !r.prioritizeExistingGapeka) {
-      const preset = getRecommendedGapekaPreset(r.totalDistanceKm, 'balanced', oneWayMin);
-      const targetTrips = Math.min(6, Math.max(preset.tripsPerDay, minTripsForFleet));
+      const preset = getRecommendedGapekaPreset(
+        r.totalDistanceKm,
+        isComm ? 'commuter_dense' : 'balanced',
+        oneWayMin
+      );
+      const targetTrips = Math.min(maxRouteTrips, Math.max(preset.tripsPerDay, minTripsForFleet));
       let candidateFirst = r.schedule?.configured ? r.schedule.firstDepartureMin : preset.firstDepartureMin;
       // Stagger departure by +20 min increments if another route already starts on a shared segment at the same minute
       for (let shift = 0; shift < 8; shift++) {
@@ -12759,11 +13417,14 @@ export function resyncFleetToGapekaScheduleAction(
           break;
         }
       }
-      const safeTurnaround = Math.max(25, Math.min(45, Math.round(oneWayMin * 0.22)));
-      const hwBounds = getHeadwayBoundsForTrips(targetTrips);
+      const safeTurnaround = isComm
+        ? 8
+        : Math.max(25, Math.min(45, Math.round(oneWayMin * 0.22)));
+      const hwBounds = getHeadwayBoundsForTrips(targetTrips, r.serviceType);
+      const stepMin = isComm ? 5 : 15;
       const spreadHeadway = Math.max(
-        60,
-        Math.min(hwBounds.max, Math.floor(1440 / Math.max(1, targetTrips) / 15) * 15)
+        isComm ? hwBounds.min : 60,
+        Math.min(hwBounds.max, Math.floor(1440 / Math.max(1, targetTrips) / stepMin) * stepMin)
       );
       sched = {
         ...preset,
@@ -14183,7 +14844,12 @@ export const RESCUE_UNIT_PURCHASE_COST = 3_800_000_000;
 export const RESCUE_DISPATCH_FEE = 45_000_000;
 
 function isEligibleRescueDepotStation(st: Station | undefined): st is Station {
-  return Boolean(st && st.unlocked && ((st.hasDepot && st.stationClass === 'besar') || st.id === 'JNG' || st.id === 'GMR'));
+  return Boolean(
+    st &&
+      st.unlocked &&
+      !NO_DEPOT_STATION_IDS.has(st.id) &&
+      ((st.hasDepot && st.stationClass === 'besar') || st.id === 'JNG' || st.id === 'JAKK')
+  );
 }
 
 /** Returns all unlocked Major/Daop Depots eligible to station Kereta Penolong (NR) units */
@@ -14319,8 +14985,12 @@ export function estimateRescueDispatch(
 
 /** Buys & stations a new Kereta Penolong (NR) unit at an unlocked Major/Daop Depot */
 export function buyRescueUnitAction(state: GameState, depotStationId: string): GameState {
-  const st = state.stations[depotStationId];
+  const resolvedSt = NO_DEPOT_STATION_IDS.has(depotStationId)
+    ? resolveEffectiveDepotStation(state.stations, depotStationId)
+    : state.stations[depotStationId];
+  const st = resolvedSt ?? undefined;
   if (!isEligibleRescueDepotStation(st)) return state;
+  const targetDepotId = st.id;
   if (state.cash < RESCUE_UNIT_PURCHASE_COST) return state;
 
   const existing = state.rescueUnits ?? {};
@@ -14331,8 +15001,8 @@ export function buyRescueUnitAction(state: GameState, depotStationId: string): G
     id,
     code,
     name: `Kereta Penolong ${code}`,
-    homeDepotStationId: depotStationId,
-    currentStationId: depotStationId,
+    homeDepotStationId: targetDepotId,
+    currentStationId: targetDepotId,
     status: 'standby',
     targetTrainsetId: null,
     pathStationIds: [],
@@ -16140,8 +16810,12 @@ export function deployLocoToStationDepotAction(
   stationId: string
 ): GameState {
   const spec = LOCO_CATALOG[locoSpecId];
-  const st = state.stations[stationId];
+  const resolvedSt = NO_DEPOT_STATION_IDS.has(stationId)
+    ? resolveEffectiveDepotStation(state.stations, stationId)
+    : state.stations[stationId];
+  const st = resolvedSt ?? undefined;
   if (!spec || !st || !st.unlocked) return state;
+  const targetStationId = st.id;
 
   const inv = getDepotInventory(state);
   const fromInv = (inv.locomotives[locoSpecId] ?? 0) > 0;
@@ -16153,9 +16827,9 @@ export function deployLocoToStationDepotAction(
   }
   const nextStationDepots: Record<string, Record<string, number>> = {
     ...(state.stationLocoDepots ?? {}),
-    [stationId]: {
-      ...(state.stationLocoDepots?.[stationId] ?? {}),
-      [locoSpecId]: (state.stationLocoDepots?.[stationId]?.[locoSpecId] ?? 0) + 1,
+    [targetStationId]: {
+      ...(state.stationLocoDepots?.[targetStationId] ?? {}),
+      [locoSpecId]: (state.stationLocoDepots?.[targetStationId]?.[locoSpecId] ?? 0) + 1,
     },
   };
 
@@ -16195,13 +16869,15 @@ export function swapTrainsetLocoAtTerminusAction(
       : route.stationIds[0]
     : train.lastStationId;
 
-  // Prefer depot at terminus station, else current station
+  // Prefer depot at terminus station, its effective remote depot (e.g. GMR -> JAKK/JNG, PSE -> JNG), else current station or its depot
+  const termDepotId = resolveEffectiveDepotStation(state.stations, terminusId)?.id ?? null;
+  const curDepotId = resolveEffectiveDepotStation(state.stations, train.lastStationId)?.id ?? null;
+  const candidateOrder = [terminusId, termDepotId, train.lastStationId, curDepotId].filter(
+    (id): id is string => Boolean(id)
+  );
   const candidateStationId =
-    (state.stationLocoDepots?.[terminusId]?.[newLocoSpecId] ?? 0) > 0
-      ? terminusId
-      : (state.stationLocoDepots?.[train.lastStationId]?.[newLocoSpecId] ?? 0) > 0
-        ? train.lastStationId
-        : null;
+    candidateOrder.find((stId) => (state.stationLocoDepots?.[stId]?.[newLocoSpecId] ?? 0) > 0) ??
+    null;
   if (!candidateStationId) return state;
 
   const oldLocoSpecId = train.locoSpecId;

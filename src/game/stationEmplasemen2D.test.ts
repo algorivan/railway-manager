@@ -25,7 +25,9 @@ import {
   getLaneAcrossForPlatformTrack,
   getScaleForZoomPercent,
   getZoomPercent,
+  isRouteUsingManggaraiGroundRamp,
   resolveEmplasemenOverlayActive,
+  resolveStationDeckForSegment,
   sampleTrainUnitWithTrackSwitch,
   selectVisibleEmplasemenStations,
 } from './stationEmplasemen2D';
@@ -84,19 +86,35 @@ function makeMapGame() {
 describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track-Switch Animation', () => {
   it('generates distinct track & platform counts for Besar hubs, Menengah stations, Kecil halts, and Depo yards', () => {
     const { g } = makeMapGame();
-    // Distinct visual track counts across station classes!
-    const gmr = g.stations.GMR; // besar
-    const bks = g.stations.BKS; // menengah
+    // Distinct visual track counts across station classes & authentic fixed Daop 1 hubs!
+    const bd = g.stations.BD; // standard besar (8J)
+    const gmr = g.stations.GMR; // fixed 4J (2 straight + 2 side, no depot)
+    const pse = g.stations.PSE; // fixed 6J (2 straight + 2 left + 2 right, no depot)
+    const jng = g.stations.JNG; // fixed 6J all platformed + DEPO JNG
+    const jakk = g.stations.JAKK; // fixed 12J head terminus + DEPO JAKK
+    const bks = g.stations.BKS; // menengah (5J)
     const plr = g.stations.PLR ?? Object.values(g.stations).find((s) => s.stationClass === 'kecil' && s.unlocked)!;
 
+    const bdLayout = buildStationEmplasemenLayout(g, bd);
     const gmrLayout = buildStationEmplasemenLayout(g, gmr);
+    const pseLayout = buildStationEmplasemenLayout(g, pse);
+    const jngLayout = buildStationEmplasemenLayout(g, jng);
+    const jakkLayout = buildStationEmplasemenLayout(g, jakk);
     const bksLayout = buildStationEmplasemenLayout(g, bks);
     const plrLayout = buildStationEmplasemenLayout(g, plr);
 
-    expect(gmrLayout.visualTrackCount).toBeGreaterThan(bksLayout.visualTrackCount);
+    expect(bdLayout.visualTrackCount).toBeGreaterThan(bksLayout.visualTrackCount);
     expect(bksLayout.visualTrackCount).toBeGreaterThanOrEqual(plrLayout.visualTrackCount);
+    expect(gmrLayout.visualTrackCount).toBe(4);
+    expect(pseLayout.visualTrackCount).toBe(6);
+    expect(pseLayout.lanes.filter((l) => l.role === 'depot_siding')).toHaveLength(0);
+    expect(jngLayout.visualTrackCount).toBe(6);
+    expect(jngLayout.platforms.flatMap((p) => p.tracks).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(jngLayout.lanes.filter((l) => l.role === 'depot_siding').length).toBeGreaterThanOrEqual(3);
+    expect(jakkLayout.visualTrackCount).toBe(12);
+    expect(jakkLayout.lanes.filter((l) => l.isMainline).map((l) => l.trackNo)).toEqual([4, 5, 8, 9, 11, 12]);
     expect(plrLayout.platforms.length).toBeGreaterThanOrEqual(1);
-    expect(gmrLayout.platforms.length).toBeGreaterThanOrEqual(2);
+    expect(gmrLayout.platforms.length).toBe(2);
 
     // Double-track hub (GMR) has double scissor crossovers + diverging turnouts + starter & home signals
     expect(gmrLayout.isDoubleTrack).toBe(true);
@@ -215,11 +233,15 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(EMPLASEMEN_DETAIL_MIN_ZOOM).toBeGreaterThanOrEqual(30);
     expect(EMPLASEMEN_DETAIL_MIN_ZOOM).toBeLessThan(MAP_MAX_ZOOM);
 
-    // Every unlocked station across Java must have exact aligned mainlines!
+    // Every unlocked station across Java must have exact aligned mainlines (accounting for 4-track DDT & 12-track JAKK)!
     for (const st of Object.values(g.stations)) {
       const layout = buildStationEmplasemenLayout(g, st);
       const mainLanes = layout.lanes.filter((l) => l.isMainline);
-      if (layout.isDoubleTrack) {
+      if (layout.variant === 'ddt_small_6j') {
+        expect(mainLanes.length).toBe(4); // II, III (North KAJJ straight) + V, VI (South KRL straight)
+      } else if (layout.variant === 'jakarta_kota_terminus') {
+        expect(mainLanes.length).toBe(6); // IV-V PSE, VIII-IX KPB, XI-XII MRI
+      } else if (layout.isDoubleTrack) {
         expect(mainLanes.length).toBe(2);
         expect(mainLanes[0].across).toBeCloseTo(-DOUBLE_TRACK_LANE_OFFSET, 5);
         expect(mainLanes[1].across).toBeCloseTo(DOUBLE_TRACK_LANE_OFFSET, 5);
@@ -394,18 +416,40 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
   it('provides reusable layout variations (island vs outer side double-track, bilateral & >2 one-side small loops, schematic flags) and Malang Kota Baru integrated Depo', () => {
     const { g } = makeMapGame();
 
-    // 1. Double-track small station with center island PERON (Klender) — at least 4 emplasemen tracks!
+    // 1. DDT 6-track small station on Jatinegara–Bekasi (Klender, Buaran, Klender Baru, Cakung, Kranji):
+    //    6 tracks total, 4 platformed (I, IV, V, VI) + 2 straight platformless KAJJ express (II, III)!
     const kldLayout = buildStationEmplasemenLayout(g, g.stations.KLD);
-    expect(kldLayout.variant).toBe('double_island_2j');
+    expect(kldLayout.variant).toBe('ddt_small_6j');
     expect(kldLayout.verification).toBe('reference');
-    expect(kldLayout.visualTrackCount).toBe(2);
-    expect(kldLayout.lanes.filter((l) => l.isMainline).map((l) => l.across)).toEqual([
+    expect(kldLayout.visualTrackCount).toBe(6);
+    const kldServedTracks = kldLayout.platforms.flatMap((p) => p.tracks).sort((a, b) => a - b);
+    expect(kldServedTracks).toEqual([1, 4, 5, 6]); // II & III have NO platform (straight KAJJ pass-through!)
+    expect(kldLayout.lanes.filter((l) => l.isMainline).map((l) => l.trackNo)).toEqual([2, 3, 5, 6]);
+
+    // 1b. Double-track small station with center island PERON (Kemayoran — standard 2J KRL halt)
+    const kmoLayout = buildStationEmplasemenLayout(g, g.stations.KMO);
+    expect(kmoLayout.variant).toBe('double_island_2j');
+    expect(kmoLayout.visualTrackCount).toBe(2);
+    expect(kmoLayout.lanes.filter((l) => l.isMainline).map((l) => l.across)).toEqual([
       -DOUBLE_TRACK_LANE_OFFSET,
       DOUBLE_TRACK_LANE_OFFSET,
     ]);
-    expect(kldLayout.platforms).toHaveLength(1);
-    expect(kldLayout.platforms[0].kind).toBe('island');
-    expect(kldLayout.platforms[0].acrossCenter).toBeCloseTo(0, 5);
+    expect(kmoLayout.platforms).toHaveLength(1);
+    expect(kmoLayout.platforms[0].kind).toBe('island');
+    expect(kmoLayout.platforms[0].acrossCenter).toBeCloseTo(0, 5);
+
+    // 1c. Manggarai dedicated Gambir-to-Ground-Level descending wesel ramp vs Upper Deck Jakarta–Bogor!
+    const mriLayout = buildStationEmplasemenLayout(g, g.stations.MRI);
+    expect(mriLayout.upperDeck).toBeDefined();
+    expect(mriLayout.upperDeck!.label).toContain('JAKARTA–BOGOR');
+    expect(mriLayout.upperToGroundRamp).toBeDefined();
+    expect(mriLayout.upperToGroundRamp!.centerPts.length).toBeGreaterThanOrEqual(4);
+    const gmrViaMriRoute = { segmentIds: ['SEG_GMR_GDD', 'SEG_GDD_CKI', 'SEG_CKI_MRI', 'SEG_MRI_JNG'], serviceType: 'passenger' as const };
+    const bogorLineRoute = { segmentIds: ['SEG_CKI_MRI', 'SEG_MRI_TEB'], serviceType: 'commuter' as const };
+    expect(isRouteUsingManggaraiGroundRamp(gmrViaMriRoute)).toBe(true);
+    expect(isRouteUsingManggaraiGroundRamp(bogorLineRoute)).toBe(false);
+    expect(resolveStationDeckForSegment(mriLayout, 'SEG_CKI_MRI', gmrViaMriRoute).isUpperDeck).toBeFalsy();
+    expect(resolveStationDeckForSegment(mriLayout, 'SEG_CKI_MRI', bogorLineRoute).isUpperDeck).toBe(true);
 
     // 2. Double-track small station with outer side PERONs (Sudirman — mainlines never split, >= 4 tracks!)
     const sudLayout = buildStationEmplasemenLayout(g, g.stations.SUD);
@@ -568,12 +612,18 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
         }
       }
 
-      // 2. All large stations have >= 6 additional tracks besides the mainline(s)
+      // 2. Large stations have >= 6 additional tracks besides mainline(s), except fixed authentic Daop 1 hubs (GMR=4J, PSE=6J, JNG=6J, MRI=6J+3J layang, JAKK=12J with 6 corridor mainlines)!
       if (st.stationClass === 'besar') {
+        const expectedMinLoops =
+          st.id === 'GMR'
+            ? 2
+            : st.id === 'PSE' || st.id === 'JNG' || st.id === 'MRI'
+              ? 4
+              : 6;
         expect(
           loopLanes.length,
-          `${st.id} besar must have >= 6 additional tracks besides mainline`
-        ).toBeGreaterThanOrEqual(6);
+          `${st.id} besar must have >= ${expectedMinLoops} additional tracks besides mainline`
+        ).toBeGreaterThanOrEqual(expectedMinLoops);
       }
 
       // 3. Perfect track-end & wesel connectivity across EVERY station!

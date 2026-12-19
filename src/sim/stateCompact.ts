@@ -8,10 +8,32 @@ const INITIAL_SEGMENT_MAP: Record<string, TrackSegment> = Object.fromEntries(
   INITIAL_SEGMENTS.map((s) => [s.id, s])
 );
 
-function shallowOrJsonEqual(a: unknown, b: unknown): boolean {
+/**
+ * Zero-allocation structural deep comparator for station/segment delta compaction.
+ * Avoids running `JSON.stringify` on ~370 static waypoint arrays during every local/cloud save.
+ */
+function fastDeepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
-  return JSON.stringify(a) === JSON.stringify(b);
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!fastDeepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA);
+  const keysB = Object.keys(objB);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i];
+    if (!Object.prototype.hasOwnProperty.call(objB, k)) return false;
+    if (!fastDeepEqual(objA[k], objB[k])) return false;
+  }
+  return true;
 }
 
 function diffRecordAgainstBase<T extends { id: string }>(
@@ -33,7 +55,7 @@ function diffRecordAgainstBase<T extends { id: string }>(
     for (const key of Object.keys(item) as Array<keyof T>) {
       const val = item[key];
       const baseVal = base[key];
-      if (!shallowOrJsonEqual(val, baseVal)) {
+      if (!fastDeepEqual(val, baseVal)) {
         diff[key as string] = val;
         hasDiff = true;
       }

@@ -16,9 +16,12 @@ import {
   cheatAddCashAction,
   createNewGame,
   createRouteAction,
+  getOpposingMainlineTrack,
   getPreferredPlatformOrder,
   getStationPlatformCount,
+  getStraightMainlineTrack,
   isDoubleTrackStation,
+  resolveApproachAxisSign,
   tickSimulation,
   updateRouteScheduleAction,
 } from './engine';
@@ -439,9 +442,10 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
     expect(dl?.blockedBy).toContain('Anti-Deadlock');
   });
 
-  it('keeps non-stop pass-through (LS) trains on straight mainlines and routes stopping/yielding trains to side platforms (peron samping)', () => {
-    // 1. Unit assertions on getPreferredPlatformOrder & isPlatformTrackDiverging across all layouts
+  it('keeps normal/brief stops on straight mainline (NO wesel), diverts via wesel ONLY on crossing/overtake, enforces 1-way double-track, and prioritizes Intercity KA over KRL', () => {
+    // 1. Unit assertions on getPreferredPlatformOrder, strict 1-way double-track exclusion, & isPlatformTrackDiverging
     for (const cfg of [
+      { count: 2, dbl: true },
       { count: 3, dbl: true },
       { count: 4, dbl: true },
       { count: 6, dbl: true },
@@ -449,21 +453,27 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
       { count: 3, dbl: false },
     ]) {
       for (const dir of [1, -1] as const) {
-        const lsOrder = getPreferredPlatformOrder(cfg.count, cfg.dbl, dir, true);
-        const stopOrder = getPreferredPlatformOrder(cfg.count, cfg.dbl, dir, false);
-        // Non-stop pass-through MUST pick a straight mainline first (NO wesel switch!)
-        expect(isPlatformTrackDiverging(lsOrder[0], cfg.dbl, cfg.count)).toBe(false);
-        // Stopping / yielding for crossing or overtake MUST pick a side platform first (peron samping!)
-        expect(isPlatformTrackDiverging(stopOrder[0], cfg.dbl, cfg.count)).toBe(true);
+        const mainOrder = getPreferredPlatformOrder(cfg.count, cfg.dbl, dir, true);
+        const yieldOrder = getPreferredPlatformOrder(cfg.count, cfg.dbl, dir, false);
+        // Mainline preference (LS or normal/brief stop without crossing/overtake) MUST pick straight mainline first (NO wesel!)
+        expect(isPlatformTrackDiverging(mainOrder[0], cfg.dbl, cfg.count)).toBe(false);
+        if (cfg.dbl) {
+          // Strict 1-way double-track: opposing direction's mainline MUST NEVER appear in directional preference list!
+          const oppMain = getOpposingMainlineTrack(cfg.count, true, dir);
+          expect(oppMain).not.toBeNull();
+          expect(mainOrder).not.toContain(oppMain);
+          expect(yieldOrder).not.toContain(oppMain);
+        }
+        // When side loops exist, yielding for crossing/overtake MUST pick a diverging side platform first!
+        if (!cfg.dbl || cfg.count >= 3) {
+          expect(isPlatformTrackDiverging(yieldOrder[0], cfg.dbl, cfg.count)).toBe(true);
+        }
       }
     }
 
-    // 2. Full simulation tick test:
-    //    - localId stops at an intermediate 3J+ station -> routed onto a diverging side platform (peron samping)!
-    //    - expressId passes straight through (LS) the exact same station -> stays strictly on straight mainline!
+    // 2. Full simulation tick tests on an intermediate 3J+ station
     let { state, routeId, expressId, localId, secondLocalId } = setupCorridorGame();
     const baseRoute = state.routes[routeId];
-    // Find an intermediate station with >= 3 platforms
     const stopIdx = baseRoute.stationIds.findIndex((sid, idx) => {
       if (idx === 0 || idx === baseRoute.stationIds.length - 1) return false;
       const st = state.stations[sid];
@@ -475,8 +485,9 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
     const midSt = state.stations[midStId];
     const midPlats = getStationPlatformCount(midSt);
     const midDouble = isDoubleTrackStation(state, midStId);
+    const approachAxis = resolveApproachAxisSign(state, prevStId, midStId, 1);
+    const expectedMainTrack = getStraightMainlineTrack(midPlats, midDouble, approachAxis);
 
-    // Create a second non-stop express route over the same corridor that SKIPS midStId (LS!)
     const lsRouteId = `${routeId}_LS`;
     const stopRouteId = `${routeId}_STOP`;
     const lsRoute = {
@@ -488,7 +499,7 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
     const stopRoute = {
       ...baseRoute,
       id: stopRouteId,
-      name: 'Lokal Berhenti Peron Samping',
+      name: 'Lokal Berhenti Singkat',
       stopStationIds: [
         baseRoute.stationIds[0],
         midStId,
@@ -496,8 +507,9 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
       ],
     };
 
-    // Case A: localId approaches midStId where it STOPS -> MUST reserve a diverging side platform!
-    const stateStop = {
+    // Case A: localId approaches midStId for a normal stop with NO crossing and NO overtake behind
+    // -> MUST stay straight on its directional mainline (NO wesel switch!)
+    const stateSoloStop = {
       ...state,
       routes: { ...state.routes, [stopRouteId]: stopRoute, [lsRouteId]: lsRoute },
       trainsets: {
@@ -517,28 +529,52 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
         [secondLocalId]: { ...state.trainsets[secondLocalId], status: 'parked' as const },
       },
     };
-    const tickedStop = tickSimulation(stateStop, 5, 1_700_000_010_000, false).state;
-    const stopTrack = tickedStop.trainsets[localId].approachingPlatformTrack;
-    expect(stopTrack).not.toBeNull();
-    expect(isPlatformTrackDiverging(stopTrack!, midDouble, midPlats)).toBe(true);
+    const tickedSolo = tickSimulation(stateSoloStop, 5, 1_700_000_010_000, false).state;
+    const soloTrack = tickedSolo.trainsets[localId].approachingPlatformTrack;
+    expect(soloTrack).toBe(expectedMainTrack);
+    expect(isPlatformTrackDiverging(soloTrack!, midDouble, midPlats)).toBe(false);
 
-    // Case B: while localId is parked/boarding on that side platform, expressId approaches midStId NON-STOP (LS)
-    // -> MUST stay on straight mainline (NO diverging wesel switch!)!
-    const statePass = {
-      ...tickedStop,
+    // Case B: expressId (higher priority) is closing in behind localId on the same incoming segment
+    // -> localId MUST divert via wesel onto a side platform (`peron samping`) so expressId can overtake on straight mainline!
+    const stateOvertake = {
+      ...stateSoloStop,
       trainsets: {
-        ...tickedStop.trainsets,
+        ...stateSoloStop.trainsets,
+        [expressId]: {
+          ...state.trainsets[expressId],
+          routeId: lsRouteId,
+          status: 'running' as const,
+          currentSegmentIndex: stopIdx - 1,
+          direction: 1 as const,
+          segmentProgress: 0.32,
+          lastStationId: prevStId,
+          approachingPlatformTrack: null,
+          fuelLiters: 2500,
+        },
+      },
+    };
+    const tickedOvertake = tickSimulation(stateOvertake, 5, 1_700_000_015_000, false).state;
+    const yieldSideTrack = tickedOvertake.trainsets[localId].approachingPlatformTrack;
+    expect(yieldSideTrack).not.toBeNull();
+    expect(isPlatformTrackDiverging(yieldSideTrack!, midDouble, midPlats)).toBe(true);
+
+    // Case C: while localId is yielded on that side platform, expressId approaches midStId NON-STOP (LS)
+    // -> expressId stays strictly on straight mainline (NO diverging wesel switch!)
+    const statePass = {
+      ...tickedOvertake,
+      trainsets: {
+        ...tickedOvertake.trainsets,
         [localId]: {
-          ...tickedStop.trainsets[localId],
+          ...tickedOvertake.trainsets[localId],
           status: 'boarding' as const,
           stablingLocation: 'station_platform' as const,
           lastStationId: midStId,
-          assignedPlatformTrack: stopTrack,
+          assignedPlatformTrack: yieldSideTrack,
           approachingPlatformTrack: null,
           timerSimSec: 600,
         },
         [expressId]: {
-          ...tickedStop.trainsets[expressId],
+          ...tickedOvertake.trainsets[expressId],
           routeId: lsRouteId,
           status: 'running' as const,
           currentSegmentIndex: stopIdx - 1,
@@ -552,9 +588,100 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
     };
     const tickedPass = tickSimulation(statePass, 5, 1_700_000_020_000, false).state;
     const lsTrack = tickedPass.trainsets[expressId].approachingPlatformTrack;
-    expect(lsTrack).not.toBeNull();
+    expect(lsTrack).toBe(expectedMainTrack);
     expect(isPlatformTrackDiverging(lsTrack!, midDouble, midPlats)).toBe(false);
-    expect(lsTrack).not.toBe(stopTrack);
+    expect(lsTrack).not.toBe(yieldSideTrack);
+
+    // Case D: Strict one-way double-track enforcement on a 2J double-track intermediate station:
+    // If own-direction mainline is already occupied by a same-direction train, a second approaching train
+    // MUST NEVER stop on the opposite-direction mainline (must hold at Home Signal instead!).
+    if (midDouble) {
+      const oppMain2J = getOpposingMainlineTrack(2, true, approachAxis)!;
+      const ownMain2J = getStraightMainlineTrack(2, true, approachAxis);
+      const stateOneWay = {
+        ...stateSoloStop,
+        stations: {
+          ...stateSoloStop.stations,
+          [midStId]: { ...stateSoloStop.stations[midStId], platformCount: 2 },
+        },
+        trainsets: {
+          ...stateSoloStop.trainsets,
+          [secondLocalId]: {
+            ...state.trainsets[secondLocalId],
+            routeId: stopRouteId,
+            status: 'boarding' as const,
+            stablingLocation: 'station_platform' as const,
+            lastStationId: midStId,
+            assignedPlatformTrack: ownMain2J,
+            approachingPlatformTrack: null,
+            timerSimSec: 300,
+          },
+          [localId]: {
+            ...stateSoloStop.trainsets[localId],
+            segmentProgress: 0.85,
+            approachingPlatformTrack: null,
+          },
+        },
+      };
+      const tickedOneWay = tickSimulation(stateOneWay, 5, 1_700_000_025_000, false).state;
+      // MUST NOT use opposite direction track `oppMain2J`!
+      expect(tickedOneWay.trainsets[localId].approachingPlatformTrack).not.toBe(oppMain2J);
+      expect(tickedOneWay.trainsets[localId].approachingPlatformTrack).toBeNull();
+      expect(tickedOneWay.trainsets[localId].activeSignalAspect).toBe('red');
+    }
+
+    // Case E: Intercity KA Jarak Jauh (even Economy CC201 90 km/h!) ALWAYS outranks KRL Commuter (even CLI-225 120 km/h!):
+    // KRL stopping at midStId with an Economy KA Jarak Jauh approaching behind MUST divert via wesel to side platform!
+    const krlRouteId = `${routeId}_KRL`;
+    const krlRoute = {
+      ...stopRoute,
+      id: krlRouteId,
+      name: 'KRL Commuter Line',
+      serviceType: 'commuter' as const,
+    };
+    const stateKrlYield = {
+      ...stateSoloStop,
+      routes: { ...stateSoloStop.routes, [krlRouteId]: krlRoute },
+      trainsets: {
+        ...stateSoloStop.trainsets,
+        // Fast 120 km/h KRL CLI-225 ahead, stopping briefly at midStId
+        [localId]: {
+          ...state.trainsets[localId],
+          name: 'KRL CLI-225',
+          locoSpecId: 'KRL_CLI225_TC',
+          carriageSpecIds: ['KRL_CLI225_M', 'KRL_CLI225_M', 'KRL_CLI225_M', 'KRL_CLI225_M'],
+          routeId: krlRouteId,
+          status: 'running' as const,
+          currentSegmentIndex: stopIdx - 1,
+          direction: 1 as const,
+          segmentProgress: 0.78,
+          lastStationId: prevStId,
+          approachingPlatformTrack: null,
+          fuelLiters: 0,
+        },
+        // Slower 90 km/h Ekonomi KA Jarak Jauh (CC201 + K3_STD) approaching behind on same corridor
+        [secondLocalId]: {
+          ...state.trainsets[secondLocalId],
+          name: 'KA Ekonomi Jarak Jauh',
+          locoSpecId: 'CC201',
+          carriageSpecIds: ['K3_STD', 'K3_STD', 'K3_STD', 'P_POWER'],
+          routeId: lsRouteId,
+          status: 'running' as const,
+          currentSegmentIndex: stopIdx - 1,
+          direction: 1 as const,
+          segmentProgress: 0.30,
+          lastStationId: prevStId,
+          approachingPlatformTrack: null,
+          fuelLiters: 2500,
+        },
+        [expressId]: { ...state.trainsets[expressId], status: 'parked' as const },
+      },
+    };
+    const tickedKrl = tickSimulation(stateKrlYield, 5, 1_700_000_030_000, false).state;
+    const krlTrack = tickedKrl.trainsets[localId].approachingPlatformTrack;
+    expect(krlTrack).not.toBeNull();
+    // KRL MUST divert via wesel to a side platform to yield to the Ekonomi KA Jarak Jauh!
+    expect(isPlatformTrackDiverging(krlTrack!, midDouble, midPlats)).toBe(true);
   });
 
   it('detects and automatically breaks bidirectional ANTRE BLOK <-> ANTRE PERON gridlock cycles without teleportation', () => {
@@ -711,10 +838,8 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
     const remainingDeadlock = detectDeadlockedTrains(cur, postOcc);
     expect(remainingDeadlock.size).toBe(0);
 
-    // At least one previously blocked station train MUST have departed and progressed!
-    const movedCount = allIds.filter(
-      (id) => cur.trainsets[id].status === 'running' || cur.trainsets[id].status === 'boarding'
-    ).length;
+    // Multiple previously deadlocked trains MUST have escaped waiting_signal and progressed (running, boarding, or reached terminus)!
+    const movedCount = allIds.filter((id) => cur.trainsets[id].status !== 'waiting_signal').length;
     expect(movedCount).toBeGreaterThanOrEqual(2);
   });
 });

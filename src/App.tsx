@@ -15,8 +15,21 @@ import {
 } from './utils/androidNotifications';
 import { initNativeShell } from './utils/nativePlatform';
 
+const loadIsoWorldCanvas = () => import('./game/IsoWorldCanvas');
+const loadFleetPanel = () => import('./ui/FleetPanel');
+const loadRoutePanel = () => import('./ui/RoutePanel');
+const loadTimetableBoardPanel = () => import('./ui/TimetableBoardPanel');
+const loadDepotFuelPanel = () => import('./ui/DepotFuelPanel');
+const loadStaffFinancePanel = () => import('./ui/StaffFinancePanel');
+const loadResearchPanel = () => import('./ui/ResearchPanel');
+const loadMissionPsoPanel = () => import('./ui/MissionPsoPanel');
+const loadReputationPanel = () => import('./ui/ReputationPanel');
+const loadTrainSideDrawer = () => import('./ui/TrainSideDrawer');
+const loadStationSideDrawer = () => import('./ui/StationSideDrawer');
+const loadCorridorUnlockDrawer = () => import('./ui/CorridorUnlockDrawer');
+
 const IsoWorldCanvas = lazy(() =>
-  import('./game/IsoWorldCanvas').then((m) => ({ default: m.IsoWorldCanvas }))
+  loadIsoWorldCanvas().then((m) => ({ default: m.IsoWorldCanvas }))
 );
 const RollingStockPreviewModal = lazy(() =>
   import('./three3d/RollingStockPreviewModal').then((m) => ({
@@ -30,50 +43,78 @@ const CheatPanel = lazy(() =>
   import('./ui/CheatPanel').then((m) => ({ default: m.CheatPanel }))
 );
 const CorridorUnlockDrawer = lazy(() =>
-  import('./ui/CorridorUnlockDrawer').then((m) => ({ default: m.CorridorUnlockDrawer }))
+  loadCorridorUnlockDrawer().then((m) => ({ default: m.CorridorUnlockDrawer }))
 );
 const DepotFuelPanel = lazy(() =>
-  import('./ui/DepotFuelPanel').then((m) => ({ default: m.DepotFuelPanel }))
+  loadDepotFuelPanel().then((m) => ({ default: m.DepotFuelPanel }))
 );
 const FleetPanel = lazy(() =>
-  import('./ui/FleetPanel').then((m) => ({ default: m.FleetPanel }))
+  loadFleetPanel().then((m) => ({ default: m.FleetPanel }))
 );
 const GuidebookPanel = lazy(() =>
   import('./ui/GuidebookPanel').then((m) => ({ default: m.GuidebookPanel }))
 );
 const MissionPsoPanel = lazy(() =>
-  import('./ui/MissionPsoPanel').then((m) => ({ default: m.MissionPsoPanel }))
+  loadMissionPsoPanel().then((m) => ({ default: m.MissionPsoPanel }))
 );
 const OfflineReportModal = lazy(() =>
   import('./ui/OfflineReportModal').then((m) => ({ default: m.OfflineReportModal }))
 );
 const ReputationPanel = lazy(() =>
-  import('./ui/ReputationPanel').then((m) => ({ default: m.ReputationPanel }))
+  loadReputationPanel().then((m) => ({ default: m.ReputationPanel }))
 );
 const ResearchPanel = lazy(() =>
-  import('./ui/ResearchPanel').then((m) => ({ default: m.ResearchPanel }))
+  loadResearchPanel().then((m) => ({ default: m.ResearchPanel }))
 );
 const RoutePanel = lazy(() =>
-  import('./ui/RoutePanel').then((m) => ({ default: m.RoutePanel }))
+  loadRoutePanel().then((m) => ({ default: m.RoutePanel }))
 );
 const SaveSlotsPanel = lazy(() =>
   import('./ui/SaveSlotsPanel').then((m) => ({ default: m.SaveSlotsPanel }))
 );
 const StaffFinancePanel = lazy(() =>
-  import('./ui/StaffFinancePanel').then((m) => ({ default: m.StaffFinancePanel }))
+  loadStaffFinancePanel().then((m) => ({ default: m.StaffFinancePanel }))
 );
 const Station3DModal = lazy(() =>
   import('./ui/Station3DModal').then((m) => ({ default: m.Station3DModal }))
 );
 const StationSideDrawer = lazy(() =>
-  import('./ui/StationSideDrawer').then((m) => ({ default: m.StationSideDrawer }))
+  loadStationSideDrawer().then((m) => ({ default: m.StationSideDrawer }))
 );
 const TimetableBoardPanel = lazy(() =>
-  import('./ui/TimetableBoardPanel').then((m) => ({ default: m.TimetableBoardPanel }))
+  loadTimetableBoardPanel().then((m) => ({ default: m.TimetableBoardPanel }))
 );
 const TrainSideDrawer = lazy(() =>
-  import('./ui/TrainSideDrawer').then((m) => ({ default: m.TrainSideDrawer }))
+  loadTrainSideDrawer().then((m) => ({ default: m.TrainSideDrawer }))
 );
+
+function PanelLoadingShell() {
+  return (
+    <div
+      className="fullpage-workspace"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        pointerEvents: 'auto',
+      }}
+    >
+      <div
+        style={{
+          padding: '14px 22px',
+          borderRadius: 12,
+          background: 'var(--surface, #ffffff)',
+          color: 'var(--ink, #0f172a)',
+          boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
+          fontWeight: 700,
+          fontSize: 13,
+        }}
+      >
+        Memuat menu...
+      </div>
+    </div>
+  );
+}
 
 export function App() {
   // Standalone local GLB 3D preview mode (`?preview=rolling-stock&id=K3_STD`) before entering game
@@ -178,6 +219,53 @@ export function App() {
     };
   }, [hydrate]);
 
+  // Warm-prefetch frequent interactive panels during browser idle time after entering gameplay
+  // so opening Armada, Relasi, Jadwal, Depo, Keuangan, R&D & Drawers feels instant (0ms network wait!)
+  // while keeping initial boot & heavy Three.js 3D modals strictly on-demand.
+  useEffect(() => {
+    if (loading || showMainMenu || !hasGame) return;
+    let cancelled = false;
+    const scheduleIdle = (fn: () => void, delayMs: number): (() => void) => {
+      const w = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof w.requestIdleCallback === 'function') {
+        const id = w.requestIdleCallback(() => {
+          if (!cancelled) fn();
+        }, { timeout: delayMs });
+        return () => w.cancelIdleCallback?.(id);
+      }
+      const tid = window.setTimeout(() => {
+        if (!cancelled) fn();
+      }, delayMs);
+      return () => window.clearTimeout(tid);
+    };
+
+    let cancelWave2: (() => void) | undefined;
+    const cancelWave1 = scheduleIdle(() => {
+      void loadFleetPanel();
+      void loadRoutePanel();
+      void loadTrainSideDrawer();
+      void loadStationSideDrawer();
+      void loadCorridorUnlockDrawer();
+      cancelWave2 = scheduleIdle(() => {
+        void loadTimetableBoardPanel();
+        void loadDepotFuelPanel();
+        void loadStaffFinancePanel();
+        void loadResearchPanel();
+        void loadMissionPsoPanel();
+        void loadReputationPanel();
+      }, 1600);
+    }, 600);
+
+    return () => {
+      cancelled = true;
+      cancelWave1();
+      cancelWave2?.();
+    };
+  }, [loading, showMainMenu, hasGame]);
+
   return (
     <div className="mobile-portrait-stage">
       <div className="game-viewport">
@@ -206,7 +294,7 @@ export function App() {
             <NarrativeCommsBar />
             <BottomDock />
 
-            <Suspense fallback={null}>
+            <Suspense fallback={activePanel ? <PanelLoadingShell /> : null}>
               {activePanel === 'commuter' && <CommuterPanel />}
               {activePanel === 'fleet' && <FleetPanel />}
               {activePanel === 'routes' && <RoutePanel />}

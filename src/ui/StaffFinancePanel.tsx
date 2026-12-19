@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -493,13 +493,25 @@ export function StaffFinancePanel() {
   const [sortBy, setSortBy] = useState<'profit_desc' | 'profit_asc' | 'cost_desc' | 'margin_desc'>('profit_desc');
   const [expandedRouteId, setExpandedRouteId] = useState<string | null>(null);
 
-  if (!game) return null;
+  const financeKey = game
+    ? `${Math.floor(game.simTimeSec / 10)}_${Math.round(game.cash)}_${Math.round(game.finance.todayTicketRevenue + game.finance.todayDiningRevenue + (game.finance.todayFreightRevenue ?? 0))}_${Math.round(game.finance.todayFuelSpend + game.finance.todayMaintenanceCost + (game.finance.todayCompensationCost ?? 0))}_${game.finance.dailyHistory?.length ?? 0}_${Object.keys(game.routes).length}_${Object.keys(game.trainsets).length}_${game.staff.masinis}_${game.staff.kondektur}_${game.staff.teknisi}_${game.staff.stasiun}_${game.banking?.loans.length ?? 0}_${game.financialPolicy?.delaySnackMinHours ?? ''}_${game.financialPolicy?.cancelRefundPct ?? ''}`
+    : '';
+  const analysis = useMemo(
+    () => (game ? computeNetworkFinancialAnalysis(game) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [financeKey]
+  );
+  const series = useMemo(
+    () => (game ? buildFinancialPerformanceSeries(game, timelineRange) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [financeKey, timelineRange]
+  );
+
+  if (!game || !analysis || !series) return null;
 
   const req = getRequiredStaff(game);
   const dailyPayroll = getDailyStaffPayroll(game);
   const f = game.finance;
-  const analysis = computeNetworkFinancialAnalysis(game);
-  const series = buildFinancialPerformanceSeries(game, timelineRange);
 
   const roles = [
     { key: 'masinis', label: 'Masinis' },

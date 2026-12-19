@@ -100,7 +100,7 @@ describe('R&D Tech Tree (Gen 1-3), Career Expansions, Jabodetabek Ring Lock & 4 
 
   it('uses the same researched project prices for upgrades and their UI quotes', () => {
     const game = makeCareer();
-    const station = game.stations.GMR;
+    const station = game.stations.BD;
     const single = Object.values(game.segments).find((segment) =>
       segment.unlocked && !segment.isDoubleTrack && segment.doubleTrackCost > 0
     )!;
@@ -268,7 +268,7 @@ describe('R&D Tech Tree (Gen 1-3), Career Expansions, Jabodetabek Ring Lock & 4 
     expect(g.stations['JAKK']?.unlocked).toBe(true);
     expect(g.stations['MRI']?.unlocked).toBe(true);
     expect(g.stations['THB']?.unlocked).toBe(true);
-    expect(g.segments['SEG_JAKK_MGB']?.unlocked).toBe(true);
+    expect(g.segments['SEG_JAKK_JAY']?.unlocked).toBe(true);
   });
 
   it('Sandbox Mode immediately unlocks all R&D Gen 1-3, all 4 expansions, Lingkar Jabodetabek & Rp 500 M', () => {

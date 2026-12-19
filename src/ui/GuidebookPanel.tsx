@@ -227,7 +227,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
       {
         heading: '3. Relasi Komuter, Headway Rapat & Subsidi PSO Kemenhub',
         points: [
-          'Buat relasi di menu Rute → + Relasi → mode KRL Commuter pada koridor yang 100% ber-LAA. Relasi KRL memakai dwell singkat (1–2 menit), turnaround 6–10 menit, dan jadwal hingga 24× PP per hari.',
+          'Buat relasi di menu Rute → + Relasi → mode KRL Commuter pada koridor yang 100% ber-LAA. Relasi KRL memakai dwell singkat (1–2 menit), turnaround 6–10 menit, dan jadwal hingga 36× PP per hari.',
           'Tarif KRL menggunakan 1 kelas tunggal (Rp 3.000–Rp 25.000). Jika tarif ≤ Rp 8.000 dan OTP ≥ 85%, Subsidi PSO Komuter Kemenhub aktif otomatis per penumpang.',
           'Perawatan rutin P1–P12 berlangsung di Depo KRL, sedangkan Overhaul PA KRL dipusatkan di Balai Yasa Manggarai.',
         ],

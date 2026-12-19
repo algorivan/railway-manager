@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { getRecommendedFares } from './economy';
+import {
+  getRecommendedFares,
+  getStationCityPopulationProfile,
+} from './economy';
 import {
   BALAI_YASA_CATALOG,
+  DDT_SEGMENT_IDS,
+  DDT_SMALL_STATION_IDS,
   DEPOT_TO_STATION_LEAD_SEC,
   assignTrainsetToRouteAction,
   buyFuelAction,
@@ -11,13 +16,19 @@ import {
   ensureBalaiYasaMap,
   getBalaiYasaGeoPosition,
   getBalaiYasaSlots,
+  getBlockDirectionKey,
+  getDdtSmallStationPreferredOrder,
   getDepotGeoPosition,
+  getJakartaKotaCorridorPreferredOrder,
   getStationMaxPlatformCount,
   getStationPlatformCount,
   getStationPlatformUpgradeCost,
   getUnlockedBalaiYasaList,
+  isDoubleDoubleTrackSegment,
   isDoubleTrackStation,
   isPlatformTrackDiverging,
+  migrateDaop1InfrastructureAndDepots,
+  resolveEffectiveDepotStation,
   shuntTrainBetweenDepotAndPlatformAction,
   switchTrainPlatformTrackAction,
   tickSimulation,
@@ -45,16 +56,37 @@ function makeGame(startingHub: 'west' | 'east' = 'west') {
 }
 
 describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa Facilities', () => {
-  it('sets default & max platform counts by station class and allows upgrading platforms', () => {
+  it('sets default & max platform counts by station class, enforces fixed Daop 1 hubs, and allows upgrading expandable stations', () => {
     let g = makeGame('west');
-    const gmr = g.stations['GMR']; // besar
+    const gmr = g.stations['GMR']; // fixed 4 tracks, NO depot!
+    const pse = g.stations['PSE']; // fixed 6 tracks, NO depot!
+    const jng = g.stations['JNG']; // fixed 6 tracks, HAS depot!
+    const jakk = g.stations['JAKK']; // fixed 12 tracks, HAS depot!
+    const bd = g.stations['BD']; // standard besar (6 -> 12)
     const kac = g.stations['KAC']; // menengah
     const cmi = g.stations['CMI']; // kecil
 
     expect(gmr.stationClass).toBe('besar');
-    expect(getStationPlatformCount(gmr)).toBe(6);
-    expect(getStationMaxPlatformCount(gmr)).toBe(12);
+    expect(getStationPlatformCount(gmr)).toBe(4);
+    expect(getStationMaxPlatformCount(gmr)).toBe(4);
     expect(gmr.hasDepot).toBe(false);
+    expect(getStationPlatformUpgradeCost(gmr)).toBeNull();
+
+    expect(getStationPlatformCount(pse)).toBe(6);
+    expect(getStationMaxPlatformCount(pse)).toBe(6);
+    expect(pse.hasDepot).toBe(false);
+
+    expect(getStationPlatformCount(jng)).toBe(6);
+    expect(getStationMaxPlatformCount(jng)).toBe(6);
+    expect(jng.hasDepot).toBe(true);
+
+    expect(getStationPlatformCount(jakk)).toBe(12);
+    expect(getStationMaxPlatformCount(jakk)).toBe(12);
+    expect(jakk.hasDepot).toBe(true);
+
+    expect(bd.stationClass).toBe('besar');
+    expect(getStationPlatformCount(bd)).toBe(6);
+    expect(getStationMaxPlatformCount(bd)).toBe(12);
 
     expect(kac.stationClass).toBe('menengah');
     expect(getStationPlatformCount(kac)).toBe(3);
@@ -64,12 +96,12 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     expect(getStationPlatformCount(cmi)).toBe(2);
     expect(getStationMaxPlatformCount(cmi)).toBe(3);
 
-    // Upgrade GMR platform count from 6 -> 7
-    const cost = getStationPlatformUpgradeCost(gmr)!;
+    // Upgrade BD platform count from 6 -> 7
+    const cost = getStationPlatformUpgradeCost(bd)!;
     expect(cost).toBeGreaterThan(0);
     const cashBefore = g.cash;
-    g = upgradeStationPlatformsAction(g, 'GMR');
-    expect(getStationPlatformCount(g.stations['GMR'])).toBe(7);
+    g = upgradeStationPlatformsAction(g, 'BD');
+    expect(getStationPlatformCount(g.stations['BD'])).toBe(7);
     expect(g.cash).toBe(cashBefore - cost);
   });
 
@@ -132,7 +164,7 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     expect(g.trainsets[t2].stablingLocation).toBe('station_platform');
     expect(g.trainsets[t2].assignedPlatformTrack).toBe(1);
 
-    // Advance t1 within lead window -> auto-shunted from Depo to a free side platform (peron samping, not occupied Jalur 1 & leaving straight mainlines clear!)
+    // Advance t1 within 30-min lead window -> physically departs Depo Jatinegara (`activeShuntRun`) toward GMR!
     g = {
       ...g,
       trainsets: {
@@ -145,6 +177,13 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
       },
     };
     g = tickSimulation(g, 60, 20_000, false).state;
+    expect(g.trainsets[t1].activeShuntRun?.kind).toBe('depot_to_station');
+    expect(g.trainsets[t1].activeShuntRun?.toStationId).toBe('GMR');
+    expect(g.trainsets[t1].stablingLocation).toBe('on_track');
+
+    // Advance 15 minutes so the physical shunt run finishes and docks at GMR free side platform (Jalur 4, not Jalur 1!)
+    g = tickSimulation(g, 900, 30_000, false).state;
+    expect(g.trainsets[t1].activeShuntRun).toBeNull();
     expect(g.trainsets[t1].stablingLocation).toBe('station_platform');
     const shuntedTrack = g.trainsets[t1].assignedPlatformTrack!;
     expect(shuntedTrack).not.toBe(1);
@@ -152,7 +191,8 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
       isPlatformTrackDiverging(
         shuntedTrack,
         isDoubleTrackStation(g, 'GMR'),
-        getStationPlatformCount(g.stations['GMR'])
+        getStationPlatformCount(g.stations['GMR']),
+        'GMR'
       )
     ).toBe(true);
 
@@ -163,7 +203,30 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     g = switchTrainPlatformTrackAction(g, t1, 4);
     expect(g.trainsets[t1].assignedPlatformTrack).toBe(4);
 
-    // Manual shunt back to Depo works on besar/menengah stations
+    // End-of-day rest (> 30 min until next departure) physically shunts t1 back along rails to Depo JNG!
+    g = {
+      ...g,
+      trainsets: {
+        ...g.trainsets,
+        [t1]: {
+          ...g.trainsets[t1],
+          timerSimSec: 7200,
+          claimedDepartureSimSec: g.simTimeSec + 7200,
+        },
+      },
+    };
+    g = tickSimulation(g, 60, 40_000, false).state;
+    expect(g.trainsets[t1].activeShuntRun?.kind).toBe('station_to_depot');
+    expect(g.trainsets[t1].activeShuntRun?.toStationId).toBe('JNG');
+    g = tickSimulation(g, 1200, 50_000, false).state;
+    expect(g.trainsets[t1].activeShuntRun).toBeNull();
+    expect(g.trainsets[t1].stablingLocation).toBe('depot');
+    expect(g.trainsets[t1].stablingDepotStationId).toBe('JNG');
+    expect(g.trainsets[t1].assignedPlatformTrack).toBeNull();
+
+    // Manual shunt between Depo and Platform also works cleanly on demand
+    g = shuntTrainBetweenDepotAndPlatformAction(g, t1, 'station_platform');
+    expect(g.trainsets[t1].stablingLocation).toBe('station_platform');
     g = shuntTrainBetweenDepotAndPlatformAction(g, t1, 'depot');
     expect(g.trainsets[t1].stablingLocation).toBe('depot');
     expect(g.trainsets[t1].assignedPlatformTrack).toBeNull();
@@ -251,6 +314,107 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
         const depPos = getDepotGeoPosition(st);
         expect(Math.abs(depPos.lat - st.lat) + Math.abs(depPos.lng - st.lng)).toBeGreaterThan(0.01);
       }
+    }
+  });
+
+  it('migrates legacy GMR/PSE depots to JAKK/JNG, enforces DDT 4-track independent KRL/KAJJ blocks, JAKK 12-track corridors, city population demand & KRL-only small stations', () => {
+    let g = createNewGame(
+      {
+        name: 'PT Daop 1 Nusantara',
+        code: 'D1',
+        primaryColor: '#184a8c',
+        accentColor: '#f37021',
+        tempoMode: 'realistic',
+        startingHub: 'west',
+        gameMode: 'sandbox',
+        createdAtRealMs: 0,
+      },
+      1000,
+      909
+    );
+
+    // 1. Legacy save migration: trains stuck in GMR / PSE depots move cleanly to JAKK / JNG!
+    g = buyTrainsetAction(g, {
+      name: 'KA Legacy GMR',
+      livery: 'modern',
+      locoSpecId: 'CC206',
+      carriageSpecIds: ['K1_EXEC', 'P_POWER'],
+    });
+    g = buyTrainsetAction(g, {
+      name: 'KA Legacy PSE',
+      livery: 'modern',
+      locoSpecId: 'CC201',
+      carriageSpecIds: ['K3_STD', 'P_POWER'],
+    });
+    const [tidGmr, tidPse] = Object.keys(g.trainsets);
+    g.trainsets[tidGmr].stablingLocation = 'depot';
+    g.trainsets[tidGmr].stablingDepotStationId = 'GMR';
+    g.trainsets[tidPse].stablingLocation = 'depot';
+    g.trainsets[tidPse].stablingDepotStationId = 'PSE';
+    migrateDaop1InfrastructureAndDepots(g);
+    expect(['JAKK', 'JNG']).toContain(g.trainsets[tidGmr].stablingDepotStationId);
+    expect(g.trainsets[tidPse].stablingDepotStationId).toBe('JNG');
+    expect(resolveEffectiveDepotStation(g.stations, 'PSE')?.id).toBe('JNG');
+
+    // 2. DDT Jatinegara–Bekasi: 6 segments marked isDoubleDoubleTrack, independent KAJJ vs KRL block keys,
+    //    and 5 intermediate 6-track small stations (KLD, BUA, KLDB, CUK, KRJ) with 4 platformed + 2 straight platformless KAJJ tracks!
+    for (const segId of DDT_SEGMENT_IDS) {
+      const seg = g.segments[segId];
+      expect(seg, `missing DDT segment ${segId}`).toBeDefined();
+      expect(isDoubleDoubleTrackSegment(seg)).toBe(true);
+      expect(getBlockDirectionKey(seg, seg.fromId, false)).toBe('AB_KAJJ');
+      expect(getBlockDirectionKey(seg, seg.fromId, true)).toBe('AB_KRL');
+    }
+    for (const stId of DDT_SMALL_STATION_IDS) {
+      const st = g.stations[stId];
+      expect(st).toBeDefined();
+      expect(st.krlOnly).toBe(true);
+      expect(getStationPlatformCount(st)).toBe(6);
+      // KAJJ pass-through stays dead-straight on platformless II/III (no wesel!), while KRL uses South V/VI!
+      const kajjPassEast = getDdtSmallStationPreferredOrder(1, false, false, false);
+      expect(kajjPassEast.preferredOrder[0]).toBe(3);
+      expect(isPlatformTrackDiverging(3, true, 6, stId)).toBe(false);
+      const krlEast = getDdtSmallStationPreferredOrder(1, true, true, false);
+      expect(krlEast.preferredOrder[0]).toBe(6);
+      expect(isPlatformTrackDiverging(6, true, 6, stId)).toBe(false);
+    }
+
+    // 3. Jakarta Kota (JAKK) 12-track corridor-specific straight mainlines: 4-5 PSE, 8-9 KPB, 11-12 MRI!
+    expect(getJakartaKotaCorridorPreferredOrder('SEG_JAKK_KPB', ['JAKK', 'KPB', 'PSE'], true).slice(0, 2)).toEqual([4, 5]);
+    expect(getJakartaKotaCorridorPreferredOrder('SEG_JAKK_KPB', ['JAKK', 'KPB'], true).slice(0, 2)).toEqual([8, 9]);
+    expect(getJakartaKotaCorridorPreferredOrder('SEG_JAKK_JAY', ['JAKK', 'JAY', 'MRI'], true).slice(0, 2)).toEqual([11, 12]);
+    expect(isPlatformTrackDiverging(4, true, 12, 'JAKK')).toBe(false);
+    expect(isPlatformTrackDiverging(8, true, 12, 'JAKK')).toBe(false);
+    expect(isPlatformTrackDiverging(11, true, 12, 'JAKK')).toBe(false);
+    expect(isPlatformTrackDiverging(1, true, 12, 'JAKK')).toBe(true);
+
+    // 4. City population-based demand scaling (especially KRL: Jabodetabek > Surabaya > smaller cities!)
+    const jktPop = getStationCityPopulationProfile(g.stations.MRI);
+    const sbyPop = getStationCityPopulationProfile(g.stations.SGU);
+    const ktaPop = getStationCityPopulationProfile(g.stations.KTA);
+    expect(jktPop.krlDemandMult).toBeGreaterThan(sbyPop.krlDemandMult);
+    expect(sbyPop.krlDemandMult).toBeGreaterThan(ktaPop.krlDemandMult);
+
+    // 5. Real-life Jabodetabek KRL-only small stations skipped by KA Jarak Jauh & served by KRL Commuter!
+    g = createRouteAction(g, {
+      name: 'KA Jarak Jauh JNG–CKR',
+      fromId: 'JNG',
+      toId: 'CKR',
+      fares: getRecommendedFares(44),
+      serviceType: 'passenger',
+    });
+    g = createRouteAction(g, {
+      name: 'KRL Cikarang Line',
+      fromId: 'JNG',
+      toId: 'CKR',
+      fares: getRecommendedFares(44),
+      serviceType: 'commuter',
+    });
+    const kajjRoute = Object.values(g.routes).find((r) => r.name === 'KA Jarak Jauh JNG–CKR')!;
+    const krlRoute = Object.values(g.routes).find((r) => r.name === 'KRL Cikarang Line')!;
+    for (const krlSmall of ['KLD', 'BUA', 'KLDB', 'CUK', 'KRJ', 'BKST', 'TB', 'CIT', 'MTM']) {
+      expect(kajjRoute.stopStationIds).not.toContain(krlSmall);
+      expect(krlRoute.stopStationIds).toContain(krlSmall);
     }
   });
 });

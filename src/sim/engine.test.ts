@@ -781,20 +781,21 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     const trainId = Object.keys(state.trainsets)[0];
     const route = state.routes[routeId];
 
-    // Express preset skips all intermediate small & medium stations on GMR -> BD
+    // Express preset keeps only Besar hubs (GMR, JNG 6-track hub, BD), while players can also select pure GMR -> BD!
     const expressStops = getStopPresetIds(state, route, 'express');
-    expect(expressStops).toEqual(['GMR', 'BD']);
+    expect(expressStops).toEqual(['GMR', 'JNG', 'BD']);
+    const directStops = ['GMR', 'BD'];
     const allStops = getStopPresetIds(state, route, 'all');
     expect(allStops.length).toBeGreaterThan(expressStops.length);
 
     // Skipping intermediate stops significantly reduces one-way travel time on GAPEKA!
-    const expressOneWay = estimateRouteOneWayMinutes(route, state.stations, expressStops);
+    const expressOneWay = estimateRouteOneWayMinutes(route, state.stations, directStops);
     const allStopOneWay = estimateRouteOneWayMinutes(route, state.stations, allStops);
     expect(expressOneWay).toBeLessThan(allStopOneWay - 15);
 
     // Save custom schedule with ONLY GMR and BD stops
     const optSched = getRecommendedGapekaPreset(route.totalDistanceKm, 'balanced', expressOneWay);
-    state = updateRouteScheduleAction(state, routeId, optSched, expressStops);
+    state = updateRouteScheduleAction(state, routeId, optSched, directStops);
     expect(state.routes[routeId].stopStationIds).toEqual(['GMR', 'BD']);
 
     // Telemetry marks intermediate stations as LS (isStop === false) and endpoints as stops (isStop === true)
@@ -2268,8 +2269,8 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     const jakkSiPath = findPathViaStation(state, 'JAKK', undefined, 'SI');
     expect(jakkSiPath).not.toBeNull();
     expect(jakkSiPath!.stationIds).toEqual([
-      'JAKK', 'MGB', 'JUA', 'GMR', 'GDD', 'CKI', 'MRI',
-      'TEB', 'CW', 'DRN', 'PSM', 'TNT', 'LNA', 'UI', 'DPB', 'DP',
+      'JAKK', 'JAY', 'MGB', 'SW', 'JUA', 'GMR', 'GDD', 'CKI', 'MRI',
+      'TEB', 'CW', 'DRN', 'PSMB', 'PSM', 'TNT', 'LNA', 'UP', 'UI', 'POC', 'DPB', 'DP',
       'CTA', 'BJD', 'CLT', 'BOO',
       'BOP', 'BTT', 'MSG', 'CGB', 'CCR', 'PRK', 'CBD', 'KE', 'CSA', 'SI',
     ]);
@@ -2288,16 +2289,18 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     expect(state.stations['AC'].unlocked).toBe(true);
     expect(state.stations['TPK'].unlocked).toBe(true);
 
-    state = unlockSegmentAction(state, 'SEG_DU_PSG');
+    state = unlockSegmentAction(state, 'SEG_DU_GRG');
     expect(state.stations['BPR'].unlocked).toBe(true);
-    state = unlockSegmentAction(state, 'SEG_BPR_TNG');
+    state = unlockSegmentAction(state, 'SEG_BPR_TTI');
     expect(state.stations['TNG'].unlocked).toBe(true);
     state = unlockSegmentAction(state, 'SEG_BPR_BST');
     expect(state.stations['BST'].unlocked).toBe(true);
 
     const railinkPath = findPathViaStation(state, 'MRI', undefined, 'BST');
     expect(railinkPath).not.toBeNull();
-    expect(railinkPath!.stationIds).toEqual(['MRI', 'SUD', 'THB', 'DU', 'PSG', 'RW', 'KDS', 'PI', 'BPR', 'BST']);
+    expect(railinkPath!.stationIds).toEqual([
+      'MRI', 'SUD', 'KAT', 'THB', 'DU', 'GRG', 'PSG', 'TKO', 'BOI', 'RW', 'KDS', 'PI', 'BPR', 'BST',
+    ]);
 
     // Verify ZERO geometric segment crossings across all Jabodetabek lines
     const jaboSegs = Object.values(state.segments).filter((seg) => {

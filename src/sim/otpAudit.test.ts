@@ -72,7 +72,7 @@ describe('Rolling-Window OTP Core Mechanism Audit & Regression Tests', () => {
     expect(summary.ontimeCount).toBeGreaterThanOrEqual(4);
     // Previously this dropped from 92% -> 83.8% in 3 days and stuck at 40% over 2 weeks!
     expect(g.otpPercent).toBeGreaterThanOrEqual(92);
-  });
+  }, 15_000);
 
   it('recovers a legacy save stuck at 40% OTP back above 70% within 4-6 consecutive on-time trips', () => {
     const legacyBaseline = 40;

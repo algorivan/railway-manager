@@ -1,11 +1,16 @@
 import {
+  DDT_SMALL_STATION_IDS,
+  getDdtSmallStationPreferredOrder,
+  getOpposingMainlineTrack,
   getStationMainlineMapping,
   getStationPlatformCount,
   getStationPlatformOccupancy,
   getStraightMainlineTrack,
+  isDoubleDoubleTrackSegment,
   resolveApproachAxisSign,
   resolveDepartureAxisSign,
 } from './facilities';
+import { isCommuterRoute, isElectricEmuTrain } from './economy';
 import type {
   GameState,
   Route,
@@ -14,7 +19,21 @@ import type {
   Trainset,
 } from './types';
 
-export type BlockDirectionKey = 'SINGLE' | 'AB' | 'BA';
+export type BlockDirectionKey =
+  | 'SINGLE'
+  | 'AB'
+  | 'BA'
+  | 'AB_KRL'
+  | 'BA_KRL'
+  | 'AB_KAJJ'
+  | 'BA_KAJJ';
+
+export function isTrainKrlCorridorUser(
+  train: Pick<Trainset, 'locoSpecId'>,
+  route?: Pick<Route, 'serviceType'> | null
+): boolean {
+  return Boolean((route && isCommuterRoute(route)) || isElectricEmuTrain(train));
+}
 
 export interface BlockOccupant {
   trainId: string;
@@ -88,13 +107,26 @@ export function getSegmentBlockCount(seg: Pick<TrackSegment, 'isDoubleTrack' | '
  * Canonical directional corridor key for a track segment:
  * - Single track: 'SINGLE' (shared mutually exclusive corridor for both directions)
  * - Double track: 'AB' (fromId -> toId) or 'BA' (toId -> fromId)
+ * - Double-Double Track (DDT Jatinegara-Bekasi): separate independent pairs
+ *   ('AB_KAJJ'/'BA_KAJJ' on North pair vs 'AB_KRL'/'BA_KRL' on South pair!)
  */
 export function getBlockDirectionKey(
-  seg: Pick<TrackSegment, 'fromId' | 'toId' | 'isDoubleTrack'>,
-  fromStId: string
+  seg: Pick<TrackSegment, 'id' | 'fromId' | 'toId' | 'isDoubleTrack' | 'isDoubleDoubleTrack'>,
+  fromStId: string,
+  isKrlTrain?: boolean
 ): BlockDirectionKey {
   if (!seg.isDoubleTrack) return 'SINGLE';
-  return fromStId === seg.fromId ? 'AB' : 'BA';
+  const base = fromStId === seg.fromId ? 'AB' : 'BA';
+  if (isDoubleDoubleTrackSegment(seg)) {
+    return isKrlTrain
+      ? base === 'AB'
+        ? 'AB_KRL'
+        : 'BA_KRL'
+      : base === 'AB'
+        ? 'AB_KAJJ'
+        : 'BA_KAJJ';
+  }
+  return base;
 }
 
 export function getBlockKey(
@@ -169,7 +201,11 @@ export function buildLiveBlockOccupancy(
       const seg = state.segments[segId];
       if (!seg) continue;
       const count = getSegmentBlockCount(seg);
-      const dirs: BlockDirectionKey[] = seg.isDoubleTrack ? ['AB', 'BA'] : ['SINGLE'];
+      const dirs: BlockDirectionKey[] = isDoubleDoubleTrackSegment(seg)
+        ? ['AB_KAJJ', 'BA_KAJJ', 'AB_KRL', 'BA_KRL']
+        : seg.isDoubleTrack
+          ? ['AB', 'BA']
+          : ['SINGLE'];
       for (const dirKey of dirs) {
         for (let b = 0; b < count; b++) {
           const key = getBlockKey(segId, dirKey, b);
@@ -204,7 +240,7 @@ export function buildLiveBlockOccupancy(
     if (!seg) continue;
 
     const blockCount = getSegmentBlockCount(seg);
-    const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+    const dirKey = getBlockDirectionKey(seg, mv.fromStId, isTrainKrlCorridorUser(train, route));
     const prog =
       train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number'
         ? train.signalStopProgress
@@ -277,7 +313,7 @@ export function getTrainSignalQueueKey(
     return `PLAT:${mv.toStId}`;
   }
   const blockCount = getSegmentBlockCount(seg);
-  const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+  const dirKey = getBlockDirectionKey(seg, mv.fromStId, isTrainKrlCorridorUser(train, route));
   const targetBlock =
     typeof train.signalStopProgress === 'number' && train.signalStopProgress > 0.02
       ? Math.min(blockCount - 1, getProgressBlockIndex(train.signalStopProgress, blockCount) + 1)
@@ -453,7 +489,8 @@ export function detectDeadlockedTrains(
 
     const isMidTrack = typeof t.signalStopProgress === 'number' && t.signalStopProgress > 0.02;
     const blockCount = getSegmentBlockCount(seg);
-    const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+    const trainIsKrl = isTrainKrlCorridorUser(t, route);
+    const dirKey = getBlockDirectionKey(seg, mv.fromStId, trainIsKrl);
 
     if (isMidTrack && t.signalHoldReason === 'platform_queue') {
       const destSt = state.stations[mv.toStId];
@@ -464,8 +501,25 @@ export function detectDeadlockedTrains(
       if (reserved) {
         for (const r of reserved) used.add(r);
       }
+      const destDouble = isDoubleTrackStation(state, mv.toStId);
+      const axis = resolveApproachAxisSign(state, mv.fromStId, mv.toStId, t.direction);
+      const forbidden = DDT_SMALL_STATION_IDS.has(mv.toStId)
+        ? getDdtSmallStationPreferredOrder(axis, trainIsKrl, true, false).forbiddenTracks
+        : (() => {
+            const oppMain = destDouble ? getOpposingMainlineTrack(totalPlats, true, axis) : null;
+            return oppMain !== null ? new Set<number>([oppMain]) : new Set<number>();
+          })();
+      let hasFree = false;
+      for (let trk = 1; trk <= totalPlats; trk++) {
+        if (forbidden.has(trk)) continue;
+        if (!used.has(trk)) {
+          hasFree = true;
+          break;
+        }
+      }
       const deps: string[] = [];
-      for (const u of occ.values()) {
+      for (const [trk, u] of occ.entries()) {
+        if (forbidden.has(trk)) continue;
         if (u.id !== t.id) deps.push(u.id);
       }
       waitDeps.push({
@@ -473,7 +527,7 @@ export function detectDeadlockedTrains(
         mode: 'or',
         deps,
         destStId: mv.toStId,
-        hasFreePlatform: used.size < totalPlats,
+        hasFreePlatform: hasFree,
       });
     } else if (isMidTrack) {
       const curIdx = getProgressBlockIndex(t.signalStopProgress!, blockCount);
@@ -591,14 +645,31 @@ export function isDoubleTrackStation(
 /**
  * Determines whether a platform track number requires a diverging (reverse) wesel route.
  * Uses the unified `getStationMainlineMapping` shared with `stationEmplasemen2D.ts` and `engine.ts`:
+ * - DDT 6-track small stations (`KLD, BUA, KLDB, CUK, KRJ`): II & III (North KAJJ express) and V & VI (South KRL) are straight; I & IV diverge.
+ * - Jakarta Kota (`JAKK` 12J): IV–V (Pasar Senen), VIII–IX (Kampung Bandan), XI–XII (Manggarai) are straight corridor tracks; I–III, VI–VII, X diverge.
  * - Double-track: 2J -> I & II straight; 3J-5J -> II & III straight; 6J+ -> III & IV straight.
  * - Single-track: 2J -> I straight; 3J+ -> II straight (center mainline); outer loops diverge.
  */
 export function isPlatformTrackDiverging(
   platformTrack: number,
   doubleTrackStation: boolean,
-  platformCount: number
+  platformCount: number,
+  stationId?: string
 ): boolean {
+  if (stationId && DDT_SMALL_STATION_IDS.has(stationId)) {
+    // II, III (North KAJJ straight) & V, VI (South KRL straight) -> straight; I & IV -> diverging
+    return platformTrack === 1 || platformTrack === 4;
+  }
+  if (stationId === 'JAKK') {
+    return !(
+      platformTrack === 4 ||
+      platformTrack === 5 ||
+      platformTrack === 8 ||
+      platformTrack === 9 ||
+      platformTrack === 11 ||
+      platformTrack === 12
+    );
+  }
   const mapping = getStationMainlineMapping(platformCount, doubleTrackStation);
   return !mapping.mainlineTracks.includes(platformTrack);
 }
@@ -644,15 +715,30 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
     const blockCount = getSegmentBlockCount(seg);
     const isHazard = activeHazardSegIds.has(seg.id);
 
-    const endpoints: Array<{ from: string; to: string; dirKey: BlockDirectionKey }> = seg.isDoubleTrack
+    const isDdt = isDoubleDoubleTrackSegment(seg);
+    const endpoints: Array<{ from: string; to: string; dirKey: BlockDirectionKey; baseDir?: 'AB' | 'BA' }> = isDdt
       ? [
-          { from: seg.fromId, to: seg.toId, dirKey: 'AB' },
-          { from: seg.toId, to: seg.fromId, dirKey: 'BA' },
+          { from: seg.fromId, to: seg.toId, dirKey: 'AB_KAJJ', baseDir: 'AB' },
+          { from: seg.toId, to: seg.fromId, dirKey: 'BA_KAJJ', baseDir: 'BA' },
+          { from: seg.fromId, to: seg.toId, dirKey: 'AB_KRL', baseDir: 'AB' },
+          { from: seg.toId, to: seg.fromId, dirKey: 'BA_KRL', baseDir: 'BA' },
         ]
-      : [
-          { from: seg.fromId, to: seg.toId, dirKey: 'SINGLE' },
-          { from: seg.toId, to: seg.fromId, dirKey: 'SINGLE' },
-        ];
+      : seg.isDoubleTrack
+        ? [
+            { from: seg.fromId, to: seg.toId, dirKey: 'AB' },
+            { from: seg.toId, to: seg.fromId, dirKey: 'BA' },
+          ]
+        : [
+            { from: seg.fromId, to: seg.toId, dirKey: 'SINGLE' },
+            { from: seg.toId, to: seg.fromId, dirKey: 'SINGLE' },
+          ];
+
+    const mergeWorstAspect = (a: SignalAspect | undefined, b: SignalAspect): SignalAspect => {
+      if (!a) return b;
+      if (a === 'red' || b === 'red') return 'red';
+      if (a === 'yellow' || b === 'yellow') return 'yellow';
+      return 'green';
+    };
 
     for (const ep of endpoints) {
       const b0Key = getBlockKey(seg.id, ep.dirKey, 0);
@@ -668,6 +754,10 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
         starterAspect = 'yellow';
       }
       starterSignals.set(`${ep.from}:${seg.id}:${ep.dirKey}`, starterAspect);
+      if (ep.baseDir) {
+        const aliasKey = `${ep.from}:${seg.id}:${ep.baseDir}`;
+        starterSignals.set(aliasKey, mergeWorstAspect(starterSignals.get(aliasKey), starterAspect));
+      }
 
       // Home Signal (entering ep.to from seg.id)
       const freePlats = stationFreePlatforms.get(ep.to) ?? 1;
@@ -680,13 +770,24 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
           if (t && t.approachingPlatformTrack) {
             const dst = state.stations[ep.to];
             const pCount = dst ? getStationPlatformCount(dst) : 2;
-            if (isPlatformTrackDiverging(t.approachingPlatformTrack, Boolean(stationDoubleMap.get(ep.to)), pCount)) {
+            if (
+              isPlatformTrackDiverging(
+                t.approachingPlatformTrack,
+                Boolean(stationDoubleMap.get(ep.to)),
+                pCount,
+                ep.to
+              )
+            ) {
               homeAspect = 'yellow';
             }
           }
         }
       }
       homeSignals.set(`${ep.to}:${seg.id}:${ep.dirKey}`, homeAspect);
+      if (ep.baseDir) {
+        const aliasKey = `${ep.to}:${seg.id}:${ep.baseDir}`;
+        homeSignals.set(aliasKey, mergeWorstAspect(homeSignals.get(aliasKey), homeAspect));
+      }
 
       // Intermediate Automatic Block Signals (ABS) on multi-block double-track segments
       if (seg.isDoubleTrack && blockCount >= 2) {
@@ -703,6 +804,13 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
             absAspect = 'yellow';
           }
           intermediateSignals.set(`${seg.id}:${ep.dirKey}:${b}`, absAspect);
+          if (ep.baseDir) {
+            const aliasKey = `${seg.id}:${ep.baseDir}:${b}`;
+            intermediateSignals.set(
+              aliasKey,
+              mergeWorstAspect(intermediateSignals.get(aliasKey), absAspect)
+            );
+          }
         }
       }
     }
@@ -724,7 +832,7 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
     if (!seg || !seg.unlocked) continue;
 
     const blockCount = getSegmentBlockCount(seg);
-    const dirKey = getBlockDirectionKey(seg, mv.fromStId);
+    const dirKey = getBlockDirectionKey(seg, mv.fromStId, isTrainKrlCorridorUser(train, route));
     const prog =
       train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number'
         ? train.signalStopProgress
@@ -745,7 +853,8 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
       const diverging = isPlatformTrackDiverging(
         platTrack,
         Boolean(stationDoubleMap.get(qStationId)),
-        pCount
+        pCount,
+        qStationId
       );
 
       activeRouteLocks.push({
@@ -780,7 +889,8 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
         const diverging = isPlatformTrackDiverging(
           depTrack,
           fromDouble,
-          pCount
+          pCount,
+          mv.fromStId
         );
         activeRouteLocks.push({
           trainId: train.id,
@@ -811,7 +921,8 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
         const diverging = isPlatformTrackDiverging(
           appTrack,
           toDouble,
-          pCount
+          pCount,
+          mv.toStId
         );
         const hAspect = homeSignals.get(`${mv.toStId}:${mv.segId}:${dirKey}`) ?? 'green';
         activeRouteLocks.push({

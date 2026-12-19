@@ -1490,6 +1490,8 @@ export function RoutePanel() {
 
                         const toggleStopStation = (stationId: string) => {
                           if (stationId === origCode || stationId === destCode) return;
+                          const st = game.stations[stationId];
+                          if (!isCommuterRoute(activeSchedRoute) && st?.krlOnly) return;
                           sfx.click();
                           const next = stopSet.has(stationId)
                             ? currentStops.filter((id) => id !== stationId)
@@ -1648,19 +1650,25 @@ export function RoutePanel() {
                                     const st = game.stations[sid];
                                     const isEndpoint =
                                       idx === 0 || idx === activeSchedRoute.stationIds.length - 1;
-                                    const isStop = isEndpoint || stopSet.has(sid);
+                                    const isKrlOnlyLocked =
+                                      !isEndpoint &&
+                                      !isCommuterRoute(activeSchedRoute) &&
+                                      Boolean(st?.krlOnly);
+                                    const isStop = !isKrlOnlyLocked && (isEndpoint || stopSet.has(sid));
                                     return (
                                       <button
                                         key={sid}
                                         type="button"
-                                        disabled={isEndpoint}
+                                        disabled={isEndpoint || isKrlOnlyLocked}
                                         onClick={() => toggleStopStation(sid)}
                                         title={
                                           isEndpoint
                                             ? `${st?.name ?? sid} (Stasiun Asal/Tujuan — wajib berhenti)`
-                                            : isStop
-                                              ? `${st?.name ?? sid} — Klik agar KERETA LANGSUNG (LS)`
-                                              : `${st?.name ?? sid} — Klik agar KERETA BERHENTI`
+                                            : isKrlOnlyLocked
+                                              ? `${st?.name ?? sid} (Stasiun Kecil Khusus KRL — KA Jarak Jauh melintas langsung lurus / LS)`
+                                              : isStop
+                                                ? `${st?.name ?? sid} — Klik agar KERETA LANGSUNG (LS)`
+                                                : `${st?.name ?? sid} — Klik agar KERETA BERHENTI`
                                         }
                                         style={{
                                           display: 'inline-flex',
@@ -1670,7 +1678,7 @@ export function RoutePanel() {
                                           fontSize: 10,
                                           fontWeight: 800,
                                           borderRadius: 999,
-                                          cursor: isEndpoint ? 'default' : 'pointer',
+                                          cursor: isEndpoint || isKrlOnlyLocked ? 'default' : 'pointer',
                                           border: isStop
                                             ? '1.5px solid var(--cobalt)'
                                             : '1px dashed var(--rule-soft)',
@@ -1680,12 +1688,12 @@ export function RoutePanel() {
                                               ? 'var(--cobalt)'
                                               : 'var(--surface)',
                                           color: isStop ? '#ffffff' : 'var(--muted)',
-                                          opacity: isEndpoint ? 0.92 : 1,
+                                          opacity: isEndpoint ? 0.92 : isKrlOnlyLocked ? 0.65 : 1,
                                         }}
                                       >
                                         <span className="mono">{st?.code ?? sid}</span>
                                         <span style={{ fontSize: 9, fontWeight: 600 }}>
-                                          {isEndpoint ? '★' : isStop ? '●' : 'LS'}
+                                          {isEndpoint ? '★' : isKrlOnlyLocked ? 'KRL·LS' : isStop ? '●' : 'LS'}
                                         </span>
                                       </button>
                                     );
@@ -1796,7 +1804,7 @@ export function RoutePanel() {
                                         style={{ padding: '5px 6px', fontSize: 10 }}
                                         onClick={() => applyPreset('commuter_dense')}
                                       >
-                                        Komuter 12× PP
+                                        Komuter 18× PP
                                       </button>
                                       <button
                                         type="button"
@@ -1804,15 +1812,15 @@ export function RoutePanel() {
                                         style={{ padding: '5px 6px', fontSize: 10, borderColor: '#0284c7', color: '#0369a1' }}
                                         onClick={() => applyPreset('commuter_rush')}
                                       >
-                                        Rush Hour 18× PP
+                                        Rush Hour 24× PP
                                       </button>
                                       <button
                                         type="button"
                                         className="game-btn"
-                                        style={{ padding: '5px 6px', fontSize: 10 }}
-                                        onClick={() => applyPreset('balanced')}
+                                        style={{ padding: '5px 6px', fontSize: 10, borderColor: '#0f766e', color: '#0f766e' }}
+                                        onClick={() => applyPreset('commuter_max')}
                                       >
-                                        Seimbang
+                                        Padat 36× PP
                                       </button>
                                     </>
                                   ) : (
@@ -1956,7 +1964,7 @@ export function RoutePanel() {
                                       type="range"
                                       className="game-slider"
                                       min={1}
-                                      max={isCommuterRoute(activeSchedRoute) ? 24 : 6}
+                                      max={isCommuterRoute(activeSchedRoute) ? 36 : 6}
                                       step={1}
                                       value={currentSched.tripsPerDay}
                                       onChange={(e) => {
@@ -1966,7 +1974,7 @@ export function RoutePanel() {
                                         const bounds = getHeadwayBoundsForTrips(freq, activeSchedRoute.serviceType);
                                         const curTurn = Math.max(isComm ? 6 : 25, analysis.turnaroundMin);
                                         const minCycle = isComm
-                                          ? Math.max(15, Math.floor(1080 / Math.max(1, freq) / 5) * 5)
+                                          ? Math.max(10, Math.floor(1080 / Math.max(1, freq) / 5) * 5)
                                           : oneWayMin * 2 + curTurn + 20;
                                         const stepRound = isComm ? 5 : 15;
                                         const roundedCycle = Math.ceil(minCycle / stepRound) * stepRound;

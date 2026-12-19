@@ -5,9 +5,15 @@ import {
   getSegmentBlockCount,
   type NetworkSignalSnapshot,
 } from '../sim/blockSignaling';
-import { ensureBalaiYasaMap, getStationPlatformOccupancy, stationHasMapDepot } from '../sim/engine';
+import {
+  ensureBalaiYasaMap,
+  getStationPlatformOccupancy,
+  isDoubleDoubleTrackSegment,
+  stationHasMapDepot,
+} from '../sim/engine';
 import type { GameState, SignalAspect } from '../sim/types';
 import {
+  DDT_TRACK_PAIR_OFFSET,
   DOUBLE_TRACK_LANE_OFFSET,
   EMPLASEMEN_DETAIL_MIN_ZOOM,
   EMPLASEMEN_FULL_DETAIL_ZOOM,
@@ -16,6 +22,8 @@ import {
   getAlignedSegmentPolyline,
   getCachedDepoYardLayout,
   getCachedStationEmplasemen,
+  getDdtLateralPairShift,
+  getIncidentSegmentsMap,
   getSignalAspectColor,
   sampleWeselLinePoints,
   selectVisibleEmplasemenStations,
@@ -298,7 +306,11 @@ export function renderVisibleEmplasemens(
       }
       const openPts = poly.openPts;
       if (openPts.length < 2) continue;
-      const tieHalfLen = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET + 0.10 : 0.12;
+      const tieHalfLen = isDoubleDoubleTrackSegment(seg)
+        ? DDT_TRACK_PAIR_OFFSET + DOUBLE_TRACK_LANE_OFFSET + 0.10
+        : seg.isDoubleTrack
+          ? DOUBLE_TRACK_LANE_OFFSET + 0.10
+          : 0.12;
       drawSleepersAlongPoints(g, openPts, tieSpacing, tieHalfLen, tieW, sleeperCol, 0.52);
     }
   }
@@ -661,7 +673,73 @@ export function renderVisibleEmplasemens(
       }
     }
 
-    // F. Elevated 2nd-Level Viaduct Deck (e.g. Stasiun Manggarai Sentral Lt. 2 Layang — Bogor Line!)
+    // E2. Dedicated Manggarai Descending Wesel Ramp (Gambir/Cikini Upper Viaduct -> Ground Level Peron Tingkat Dasar!)
+    // Drawn AFTER ground tracks and BEFORE the upper deck so it visibly descends from the viaduct onto Ground Level!
+    if (layout.upperToGroundRamp && layout.upperToGroundRamp.centerPts.length >= 2) {
+      const ramp = layout.upperToGroundRamp;
+      const rOuterW = Math.max(0.070, Math.min(0.115, layout.lanePitch * 0.28));
+      const halfRampDeck = DOUBLE_TRACK_LANE_OFFSET + 0.16;
+      const leftEdge: number[] = [];
+      const rightEdge: number[] = [];
+      for (const p of ramp.centerPts) {
+        leftEdge.push(p.x - p.nx * halfRampDeck, p.y - p.ny * halfRampDeck);
+      }
+      for (let i = ramp.centerPts.length - 1; i >= 0; i--) {
+        const p = ramp.centerPts[i];
+        rightEdge.push(p.x + p.nx * halfRampDeck, p.y + p.ny * halfRampDeck);
+      }
+      g.poly([...leftEdge, ...rightEdge])
+        .fill({ color: isDarkTheme ? 0x263547 : 0xd5dee8, alpha: 0.90 })
+        .stroke({ color: isDarkTheme ? 0x94a3b8 : 0x475569, width: Math.max(0.018, 0.9 * invScale), alpha: 0.85 });
+
+      if (showSleepers) {
+        drawSleepersAlongPoints(
+          g,
+          ramp.centerPts,
+          Math.max(0.09, rOuterW * 1.15),
+          DOUBLE_TRACK_LANE_OFFSET + 0.08,
+          Math.max(0.014, rOuterW * 0.22),
+          sleeperCol,
+          0.56
+        );
+      }
+
+      for (const railPts of [ramp.railLeftPts, ramp.railRightPts]) {
+        if (railPts.length < 2) continue;
+        g.moveTo(railPts[0].x, railPts[0].y);
+        for (let i = 1; i < railPts.length; i++) g.lineTo(railPts[i].x, railPts[i].y);
+        g.stroke({ color: railBg, width: rOuterW, alpha: 0.94, cap: 'butt', join: 'round' });
+        g.moveTo(railPts[0].x, railPts[0].y);
+        for (let i = 1; i < railPts.length; i++) g.lineTo(railPts[i].x, railPts[i].y);
+        g.stroke({ color: railMain, width: rOuterW * 0.64, alpha: 0.95, cap: 'butt', join: 'round' });
+        g.moveTo(railPts[0].x, railPts[0].y);
+        for (let i = 1; i < railPts.length; i++) g.lineTo(railPts[i].x, railPts[i].y);
+        g.stroke({ color: railSheen, width: rOuterW * 0.28, alpha: 0.88, cap: 'butt', join: 'round' });
+      }
+
+      // Highlight diverging wesel node at top of ramp (Cikini viaduct turnout)
+      g.circle(ramp.upperSwitchPt.x, ramp.upperSwitchPt.y, Math.max(0.06, rOuterW * 0.95))
+        .fill({ color: 0xf59e0b, alpha: 0.92 })
+        .stroke({ color: 0x0f172a, width: Math.max(0.015, 0.7 * invScale), alpha: 0.95 });
+
+      if (showDetailLabels) {
+        const midPt = ramp.centerPts[Math.floor(ramp.centerPts.length * 0.5)];
+        let lblAng = midPt.angle;
+        if (lblAng > Math.PI * 0.5) lblAng -= Math.PI;
+        if (lblAng < -Math.PI * 0.5) lblAng += Math.PI;
+        putPooledLabel(
+          `RAMP_GMR_${st.id}`,
+          ramp.label,
+          midPt.x + midPt.nx * (halfRampDeck + 0.14),
+          midPt.y + midPt.ny * (halfRampDeck + 0.14),
+          lblAng,
+          labelStyleTrack,
+          0.48
+        );
+      }
+    }
+
+    // F. Elevated 2nd-Level Viaduct Deck (e.g. Stasiun Manggarai Sentral Lt. 2 Layang — Jakarta–Bogor Line!)
     // Drawn AFTER the ground level so it visually floats ABOVE the crossing ground tracks!
     if (layout.upperDeck) {
       const upper = layout.upperDeck;
@@ -964,7 +1042,12 @@ export function renderDynamicSignalingLayer(
       }
       if (endS - startS <= 0.12) continue;
 
-      const rightOff = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
+      const midSample = samplePolylineWithNormal(poly, (startS + endS) * 0.5, reversed);
+      const isDdtOcc = isDoubleDoubleTrackSegment(seg);
+      const ddtOff = isDdtOcc
+        ? getDdtLateralPairShift(midSample.nx, midSample.ny, occ.dirKey.endsWith('_KRL'))
+        : 0;
+      const rightOff = (seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + ddtOff;
       const pts = extractPolylineSubRange(
         poly,
         startS / Math.max(0.001, poly.totalLen),
@@ -1050,6 +1133,7 @@ export function renderDynamicSignalingLayer(
 
   // 4. 85%+ Emplasemen Active Wesel Highlights + 3-Aspect Starter (`SK`), Home (`SM`) & Shunt (`SL`) Signals
   if (emplasemenOverlayActive) {
+    const incidentMap = getIncidentSegmentsMap(state.segments);
     const locksByStation = new Map<string, typeof snapshot.activeRouteLocks>();
     for (const lock of snapshot.activeRouteLocks) {
       if (lock.phase !== 'approaching' && lock.phase !== 'departing' && lock.phase !== 'queued') {
@@ -1139,8 +1223,10 @@ export function renderDynamicSignalingLayer(
         let leftHome: SignalAspect = 'green';
         let rightHome: SignalAspect = 'green';
 
-        for (const seg of Object.values(state.segments)) {
-          if (!seg.unlocked || (seg.fromId !== st.id && seg.toId !== st.id)) continue;
+        const incSegs = incidentMap.get(st.id) ?? [];
+        for (let si = 0; si < incSegs.length; si++) {
+          const seg = incSegs[si];
+          if (!seg.unlocked) continue;
           if (upperSegSet) {
             const belongsUpper = upperSegSet.has(seg.id);
             if (isUpper !== belongsUpper) continue;
@@ -1262,6 +1348,8 @@ export function drawDetailedSegmentTrack(
     if (pts.length < 2) return;
   }
 
+  const isDdt = isDoubleDoubleTrackSegment(seg);
+
   // Network view (< 85%): subtle slim 1/3-scale ballast bed with readable screen-pixel minimum!
   // Zoomed-in view (>= 85%): ZERO colored/grey ballast background behind tracks — pure steel rail geometry!
   if (!emplasemenOverlayActive) {
@@ -1273,13 +1361,66 @@ export function drawDetailedSegmentTrack(
     for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
     g.stroke({
       color: ballastColor,
-      width: seg.isDoubleTrack ? doubleGaugeW : singleGaugeW,
+      width: isDdt ? doubleGaugeW * 1.85 : seg.isDoubleTrack ? doubleGaugeW : singleGaugeW,
       cap: 'round',
       join: 'round',
     });
   }
 
-  if (seg.isDoubleTrack) {
+  if (isDdt) {
+    // Jatinegara–Bekasi DOUBLE-DOUBLE TRACK (4 parallel steel rails):
+    // - North pair (-DDT_TRACK_PAIR_OFFSET ± 0.18): dedicated KA Jarak Jauh double track
+    // - South pair (+DDT_TRACK_PAIR_OFFSET ± 0.18): dedicated KRL Commuter Line electrified double track
+    const railBedW = emplasemenOverlayActive
+      ? Math.max(0.075, 1.32 * invScale)
+      : Math.max(0.62 * invScale, Math.max(0.11, 0.26 * railWorldScale));
+    const railSheenW = emplasemenOverlayActive
+      ? Math.max(0.032, 0.62 * invScale)
+      : Math.max(0.28 * invScale, Math.max(0.055, 0.13 * railWorldScale));
+
+    const getPtNormal = (i: number): { nx: number; ny: number } => {
+      const pt = pts[i];
+      if (typeof pt.nx === 'number' && typeof pt.ny === 'number') return { nx: pt.nx, ny: pt.ny };
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      const len = Math.hypot(dx, dy) || 1;
+      return { nx: -dy / len, ny: dx / len };
+    };
+    const midN = getPtNormal(Math.floor(pts.length * 0.5));
+    const krlCenterOff = getDdtLateralPairShift(midN.nx, midN.ny, true);
+    const kajjCenterOff = getDdtLateralPairShift(midN.nx, midN.ny, false);
+
+    const railSpecs: Array<{ off: number; sheen: number }> = [
+      { off: kajjCenterOff - DOUBLE_TRACK_LANE_OFFSET, sheen: 0xf8fafc },
+      { off: kajjCenterOff + DOUBLE_TRACK_LANE_OFFSET, sheen: 0xf8fafc },
+      { off: krlCenterOff - DOUBLE_TRACK_LANE_OFFSET, sheen: 0xbae6fd },
+      { off: krlCenterOff + DOUBLE_TRACK_LANE_OFFSET, sheen: 0xbae6fd },
+    ];
+
+    for (const rs of railSpecs) {
+      const offsetPt = (i: number): { x: number; y: number } => {
+        const pt = pts[i];
+        const n = getPtNormal(i);
+        return { x: pt.x + n.nx * rs.off, y: pt.y + n.ny * rs.off };
+      };
+      const p0 = offsetPt(0);
+      g.moveTo(p0.x, p0.y);
+      for (let i = 1; i < pts.length; i++) {
+        const pi = offsetPt(i);
+        g.lineTo(pi.x, pi.y);
+      }
+      g.stroke({ color: 0x0f172a, width: railBedW, alpha: 0.92, cap: 'butt', join: 'round' });
+
+      g.moveTo(p0.x, p0.y);
+      for (let i = 1; i < pts.length; i++) {
+        const pi = offsetPt(i);
+        g.lineTo(pi.x, pi.y);
+      }
+      g.stroke({ color: rs.sheen, width: railSheenW, alpha: 0.95, cap: 'butt', join: 'round' });
+    }
+  } else if (seg.isDoubleTrack) {
     // TWO clearly separated parallel steel rails (±DOUBLE_TRACK_LANE_OFFSET = ±0.18)
     const railBedW = emplasemenOverlayActive
       ? Math.max(0.085, 1.45 * invScale)
@@ -1346,7 +1487,9 @@ export function isSegmentAnyBlockOccupied(
   isDoubleTrack: boolean,
   blockCount: number
 ): boolean {
-  const dirs = isDoubleTrack ? (['AB', 'BA'] as const) : (['SINGLE'] as const);
+  const dirs = isDoubleTrack
+    ? (['AB', 'BA', 'AB_KAJJ', 'BA_KAJJ', 'AB_KRL', 'BA_KRL'] as const)
+    : (['SINGLE'] as const);
   for (const d of dirs) {
     for (let b = 0; b < blockCount; b++) {
       if (snapshot.occupiedBlocks.has(getBlockKey(segId, d, b))) return true;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Box, Lock, Plus, Zap } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { isFreightCarriageSpec } from '../sim/freight';
@@ -10,9 +10,14 @@ import {
 import type { GameState, LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { NON_KRL_VARIANT_BY_ID } from '../three3d/rollingStockCatalog';
-import { RollingStockPreviewModal } from '../three3d/RollingStockPreviewModal';
 import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
+
+const RollingStockPreviewModal = lazy(() =>
+  import('../three3d/RollingStockPreviewModal').then((m) => ({
+    default: m.RollingStockPreviewModal,
+  }))
+);
 
 export type StockCategoryFilter =
   | 'all'
@@ -262,11 +267,13 @@ export function StandaloneStockCatalog({
         })}
       </div>
       {previewId && (
-        <RollingStockPreviewModal
-          initialVariantId={previewId}
-          game={game}
-          onClose={() => setPreviewId(null)}
-        />
+        <Suspense fallback={null}>
+          <RollingStockPreviewModal
+            initialVariantId={previewId}
+            game={game}
+            onClose={() => setPreviewId(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

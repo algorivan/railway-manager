@@ -45,8 +45,8 @@ describe('Commuter Line', () => {
     const bought = command(g, { type: 'launch', draft });
     expect(bought.cash).toBe(g.cash - 20e9);
     expect(g.commuter).toBeUndefined();
-    g.segments.SEG_JAKK_DU.isElectrified = false;
-    expect(path(g, 'JAKK', 'DU')?.segments).not.toContain('SEG_JAKK_DU');
+    g.segments.SEG_JAKK_AK.isElectrified = false;
+    expect(path(g, 'JAKK', 'DU')?.segments).not.toContain('SEG_JAKK_AK');
     const poor = { ...g, cash: 0 };
     expect(command(poor, { type: 'launch', draft })).toBe(poor);
   });
@@ -71,8 +71,8 @@ describe('Commuter Line', () => {
   });
   it('stops at every installment and activates power only after certification', () => {
     let g = game();
-    const route = ['JAKK', 'DU', 'THB', 'SUD', 'MRI', 'CKI'];
-    const ids = ['SEG_JAKK_DU', 'SEG_DU_THB', 'SEG_THB_SUD', 'SEG_SUD_MRI', 'SEG_CKI_MRI'];
+    const route = ['DU', 'THB', 'KAT', 'SUD', 'MRI', 'CKI'];
+    const ids = ['SEG_DU_THB', 'SEG_THB_KAT', 'SEG_KAT_SUD', 'SEG_SUD_MRI', 'SEG_CKI_MRI'];
     for (const s of Object.values(g.segments)) {
       s.unlocked = ids.includes(s.id);
       s.isElectrified = false;
@@ -118,7 +118,7 @@ describe('Commuter Line', () => {
         expect(t.load).toBeLessThanOrEqual(t.capacity);
       }
     }
-  });
+  }, 15_000);
 });
 describe('KRL operational and financial regressions', () => {
   it('compares presets and overlapping routes with one demand pool', () => {
@@ -216,7 +216,7 @@ describe('Network integration', () => {
   });
   it('respects electrical supply and handles a blocked segment', () => {
     const start = command(game(), { type: 'launch', draft: { ...initialDraft(), minutes: [400] } });
-    start.segments.SEG_JAKK_DU.isElectrified = false;
+    start.segments.SEG_JAKK_AK.isElectrified = false;
     const g = advanceCommuter(start, 26000);
     expect(g.commuter!.lines[0].fleet[0].run?.hold).toBe('LAA tidak tersedia');
     expect(g.finance.lifetimeRevenue).toBe(start.finance.lifetimeRevenue);

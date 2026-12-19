@@ -164,8 +164,8 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
   it('stations Kereta Penolong (NR) at Big Station Depots, dispatches nearest NR, recovers train to default GAPEKA, and returns to depot', () => {
     let g = makeBase();
     g = buyFuelAction(g, 20_000);
-    // Default NR-01 is stationed at GMR
-    expect(g.rescueUnits?.NR_01?.homeDepotStationId).toBe('GMR');
+    // Default NR-01 is stationed at Depo Jatinegara (JNG — Gambir has no depot!)
+    expect(g.rescueUnits?.NR_01?.homeDepotStationId).toBe('JNG');
 
     // Reject placing NR at a non-big / non-depot small station (e.g. KLD)
     const rejectedSmall = buyRescueUnitAction(g, 'KLD');
@@ -231,9 +231,11 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
     expect(g.rescueUnits?.NR_02?.currentStationId).toBe('BD');
     expect(g.rescueUnits?.NR_02?.rescuesCompleted).toBe(1);
 
-    // Relocate NR-02 from BD to GMR
-    const relocated = relocateRescueUnitAction(g, 'NR_02', 'GMR');
-    expect(relocated.rescueUnits?.NR_02?.homeDepotStationId).toBe('GMR');
+    // Relocate NR-02 from BD to Depo Jatinegara (JNG); GMR has no depot so relocating to GMR is ignored
+    const rejectedGmr = relocateRescueUnitAction(g, 'NR_02', 'GMR');
+    expect(rejectedGmr.rescueUnits?.NR_02?.homeDepotStationId).toBe('BD');
+    const relocated = relocateRescueUnitAction(g, 'NR_02', 'JNG');
+    expect(relocated.rescueUnits?.NR_02?.homeDepotStationId).toBe('JNG');
     expect(relocated.rescueUnits?.NR_02?.status).toBe('returning');
   });
 
@@ -284,21 +286,21 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
           breakdownSinceSimSec: g.simTimeSec,
           breakdownFixCost: 220_000_000,
         },
-        // Place a high-priority Luxury train right at GMR ready to depart onto SEG_GMR_GDD
+        // Place a high-priority Luxury train right at JNG ready to depart onto SEG_MRI_JNG (NR-01's exit segment!)
         [otherId]: {
           ...g.trainsets[otherId],
           status: 'boarding',
-          direction: 1,
-          currentSegmentIndex: 0,
+          direction: -1,
+          currentSegmentIndex: mriSegIdx,
           segmentProgress: 0,
-          lastStationId: 'GMR',
+          lastStationId: 'JNG',
           timerSimSec: 5,
           fuelLiters: 3000,
         },
       },
     };
 
-    // NR-01 (at GMR) MUST successfully route through passthrough stations (GDD, CKI, MRI) right onto SEG_MRI_JNG!
+    // NR-01 (at Depo JNG) MUST successfully route right onto SEG_MRI_JNG!
     const est = estimateRescueDispatch(g, brokenId);
     expect(est).not.toBeNull();
     expect(est!.pathSegmentIds).toContain('SEG_MRI_JNG');
@@ -306,7 +308,7 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
     g = dispatchRescueUnitAction(g, brokenId);
     expect(g.rescueUnits?.NR_01?.status).toBe('en_route');
 
-    // First 10s tick: Luxury regular train at GMR yields to NR-01 (Prioritas Utama) instead of blocking it!
+    // First 10s tick: Luxury regular train at JNG yields to NR-01 (Prioritas Utama) instead of blocking it!
     const after10s = tickSimulation(g, 10, 5000, false).state;
     expect(after10s.trainsets[otherId].status).toBe('waiting_signal');
     expect(after10s.trainsets[otherId].signalBlockedByTrain).toContain('NR-01');

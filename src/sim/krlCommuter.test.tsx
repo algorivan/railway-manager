@@ -19,6 +19,8 @@ import {
   createRouteAction,
   electrifyCorridorAction,
   electrifySegmentAction,
+  getRecommendedGapekaPreset,
+  getRouteDepartureTimeSlots,
   getSegmentElectrificationCost,
   tickSimulation,
   triggerTrackHazardAction,
@@ -274,15 +276,19 @@ describe('KRL Commuter Line & LAA 1500V DC Expansion', () => {
     expect(isCommuterRoute(krlRoute!)).toBe(true);
     expect(isRouteFullyElectrified(g, krlRoute!.segmentIds)).toBe(true);
 
-    // High-frequency commuter schedule up to 24x PP & short turnaround
+    // High-frequency commuter schedule up to 36x PP & short turnaround
+    const maxPreset = getRecommendedGapekaPreset(55, 'commuter_max');
+    expect(maxPreset.tripsPerDay).toBe(36);
+    expect(maxPreset.headwayMin).toBe(30);
     g = updateRouteScheduleAction(g, krlRoute!.id, {
       firstDepartureMin: 300,
       returnDepartureMin: 380,
-      tripsPerDay: 18,
-      headwayMin: 40,
+      tripsPerDay: 36,
+      headwayMin: 30,
       configured: true,
     });
-    expect(g.routes[krlRoute!.id].schedule.tripsPerDay).toBe(18);
+    expect(g.routes[krlRoute!.id].schedule.tripsPerDay).toBe(36);
+    expect(getRouteDepartureTimeSlots(g, krlRoute!.id).length).toBe(72);
 
     // Also create a non-electrified intercity route GMR -> BD
     g = createRouteAction(g, {

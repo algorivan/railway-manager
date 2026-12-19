@@ -1148,6 +1148,99 @@ export function computeRouteDistance(state: GameState, segmentIds: string[]): nu
   return segmentIds.reduce((acc, sid) => acc + (state.segments[sid]?.distanceKm ?? 0), 0);
 }
 
+export interface StationCityPopulationProfile {
+  cityName: string;
+  /** Served city / metropolitan catchment population in millions (BPS 2024–2025 reference) */
+  populationMillions: number;
+  /** Demand multiplier for intercity passenger rail (1.00 .. 1.55) */
+  intercityDemandMult: number;
+  /** High-volume urban commuter multiplier specifically for KRL Commuter mode (1.35 .. 3.25) */
+  krlDemandMult: number;
+}
+
+interface MetroPopulationCenter {
+  cityName: string;
+  lat: number;
+  lng: number;
+  radiusDeg: number;
+  populationMillions: number;
+  intercityDemandMult: number;
+  krlDemandMult: number;
+}
+
+const JAVA_METRO_POPULATION_CENTERS: readonly MetroPopulationCenter[] = [
+  { cityName: 'DKI Jakarta', lat: -6.195, lng: 106.835, radiusDeg: 0.16, populationMillions: 11.1, intercityDemandMult: 1.24, krlDemandMult: 3.25 },
+  { cityName: 'Bekasi – Cikarang', lat: -6.245, lng: 107.065, radiusDeg: 0.18, populationMillions: 6.5, intercityDemandMult: 1.18, krlDemandMult: 3.05 },
+  { cityName: 'Depok – Bogor Raya', lat: -6.495, lng: 106.81, radiusDeg: 0.23, populationMillions: 8.7, intercityDemandMult: 1.18, krlDemandMult: 3.10 },
+  { cityName: 'Tangerang Raya', lat: -6.225, lng: 106.625, radiusDeg: 0.20, populationMillions: 6.8, intercityDemandMult: 1.16, krlDemandMult: 2.95 },
+  { cityName: 'Surabaya Raya', lat: -7.285, lng: 112.735, radiusDeg: 0.25, populationMillions: 10.1, intercityDemandMult: 1.22, krlDemandMult: 2.75 },
+  { cityName: 'Bandung Raya', lat: -6.915, lng: 107.61, radiusDeg: 0.24, populationMillions: 8.8, intercityDemandMult: 1.20, krlDemandMult: 2.55 },
+  { cityName: 'Semarang Raya', lat: -6.985, lng: 110.425, radiusDeg: 0.23, populationMillions: 6.0, intercityDemandMult: 1.16, krlDemandMult: 2.25 },
+  { cityName: 'Yogyakarta', lat: -7.79, lng: 110.37, radiusDeg: 0.20, populationMillions: 3.8, intercityDemandMult: 1.18, krlDemandMult: 2.35 },
+  { cityName: 'Solo Raya', lat: -7.565, lng: 110.825, radiusDeg: 0.21, populationMillions: 4.6, intercityDemandMult: 1.15, krlDemandMult: 2.20 },
+  { cityName: 'Malang Raya', lat: -7.975, lng: 112.635, radiusDeg: 0.20, populationMillions: 3.6, intercityDemandMult: 1.14, krlDemandMult: 2.05 },
+  { cityName: 'Serang – Banten', lat: -6.18, lng: 106.16, radiusDeg: 0.22, populationMillions: 3.4, intercityDemandMult: 1.10, krlDemandMult: 2.10 },
+  { cityName: 'Karawang', lat: -6.305, lng: 107.305, radiusDeg: 0.16, populationMillions: 2.5, intercityDemandMult: 1.10, krlDemandMult: 2.20 },
+  { cityName: 'Cirebon Raya', lat: -6.715, lng: 108.555, radiusDeg: 0.18, populationMillions: 2.6, intercityDemandMult: 1.12, krlDemandMult: 1.85 },
+  { cityName: 'Tasikmalaya – Garut', lat: -7.30, lng: 108.15, radiusDeg: 0.24, populationMillions: 2.8, intercityDemandMult: 1.09, krlDemandMult: 1.75 },
+  { cityName: 'Sukabumi', lat: -6.92, lng: 106.93, radiusDeg: 0.18, populationMillions: 2.7, intercityDemandMult: 1.09, krlDemandMult: 1.80 },
+  { cityName: 'Jember', lat: -8.17, lng: 113.70, radiusDeg: 0.20, populationMillions: 2.6, intercityDemandMult: 1.10, krlDemandMult: 1.75 },
+  { cityName: 'Tegal – Brebes', lat: -6.87, lng: 109.10, radiusDeg: 0.18, populationMillions: 2.3, intercityDemandMult: 1.08, krlDemandMult: 1.65 },
+  { cityName: 'Pekalongan', lat: -6.89, lng: 109.67, radiusDeg: 0.16, populationMillions: 2.0, intercityDemandMult: 1.07, krlDemandMult: 1.60 },
+  { cityName: 'Purwokerto – Banyumas', lat: -7.425, lng: 109.23, radiusDeg: 0.18, populationMillions: 1.8, intercityDemandMult: 1.09, krlDemandMult: 1.70 },
+  { cityName: 'Kediri', lat: -7.82, lng: 112.01, radiusDeg: 0.16, populationMillions: 1.9, intercityDemandMult: 1.08, krlDemandMult: 1.65 },
+  { cityName: 'Banyuwangi', lat: -8.21, lng: 114.37, radiusDeg: 0.20, populationMillions: 1.8, intercityDemandMult: 1.08, krlDemandMult: 1.60 },
+  { cityName: 'Madiun', lat: -7.62, lng: 111.52, radiusDeg: 0.16, populationMillions: 1.5, intercityDemandMult: 1.07, krlDemandMult: 1.55 },
+];
+
+const stationPopProfileCache = new WeakMap<Station, StationCityPopulationProfile>();
+
+/**
+ * Resolves the served city/metropolitan population catchment profile for any Java station.
+ * Scales baseline passenger demand & especially KRL Commuter demand by real city population!
+ */
+export function getStationCityPopulationProfile(station: Station): StationCityPopulationProfile {
+  const cached = stationPopProfileCache.get(station);
+  if (cached) return cached;
+
+  let best: MetroPopulationCenter | null = null;
+  let bestScore = -1;
+  for (let i = 0; i < JAVA_METRO_POPULATION_CENTERS.length; i++) {
+    const c = JAVA_METRO_POPULATION_CENTERS[i];
+    const dist = Math.hypot(station.lat - c.lat, station.lng - c.lng);
+    if (dist <= c.radiusDeg) {
+      // Prefer closest high-population metro core
+      const score = c.populationMillions * (1.25 - (dist / c.radiusDeg) * 0.5);
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+  }
+
+  let profile: StationCityPopulationProfile;
+  if (best) {
+    profile = {
+      cityName: best.cityName,
+      populationMillions: best.populationMillions,
+      intercityDemandMult: best.intercityDemandMult,
+      krlDemandMult: best.krlDemandMult,
+    };
+  } else {
+    const clsPop =
+      station.stationClass === 'besar' ? 1.4 : station.stationClass === 'menengah' ? 0.9 : 0.55;
+    profile = {
+      cityName: station.name,
+      populationMillions: clsPop,
+      intercityDemandMult: station.stationClass === 'besar' ? 1.14 : station.stationClass === 'menengah' ? 1.06 : 1.0,
+      krlDemandMult: station.stationClass === 'besar' ? 1.55 : station.stationClass === 'menengah' ? 1.42 : 1.35,
+    };
+  }
+
+  stationPopProfileCache.set(station, profile);
+  return profile;
+}
+
 /**
  * Splits a station's daily passenger demand across Economy, Executive, and Luxury classes
  * based on Station Class ('besar' / 'menengah' / 'kecil') & Terrain ('urban' / 'highland' / 'coastal' / 'valley').
@@ -1203,7 +1296,8 @@ export function getStationDailyDemandByClass(station: Station): StationClassDema
   execShare /= norm;
   luxShare /= norm;
 
-  const total = Math.max(0, Math.round(station.dailyDemand));
+  const popProfile = getStationCityPopulationProfile(station);
+  const total = Math.max(0, Math.round(station.dailyDemand * popProfile.intercityDemandMult));
   const economy = Math.round(total * ecoShare);
   const executive = Math.round(total * execShare);
   const luxury = Math.max(0, total - economy - executive);
@@ -1240,10 +1334,25 @@ export function estimateCorridorClassDemandPerTrip(
   route: Route,
   segmentId?: string
 ): CorridorClassPool {
+  const isCommuter = isCommuterRoute(route);
+  const getScaledStationClass = (st: Station) => {
+    const base = getStationDailyDemandByClass(st);
+    if (!isCommuter) return base;
+    // Commuter KRL receives full city-population urban ridership scaling (up to 3.25x in Jabodetabek!)
+    const pop = getStationCityPopulationProfile(st);
+    const extraKrlRatio = pop.krlDemandMult / Math.max(1, pop.intercityDemandMult);
+    return {
+      ...base,
+      economy: Math.round(base.economy * extraKrlRatio),
+      executive: Math.round(base.executive * extraKrlRatio),
+      luxury: Math.round(base.luxury * extraKrlRatio),
+    };
+  };
+
   const origSt = state.stations[route.stationIds[0]];
   const destSt = state.stations[route.stationIds[route.stationIds.length - 1]];
-  const origD = origSt ? getStationDailyDemandByClass(origSt) : null;
-  const destD = destSt ? getStationDailyDemandByClass(destSt) : null;
+  const origD = origSt ? getScaledStationClass(origSt) : null;
+  const destD = destSt ? getScaledStationClass(destSt) : null;
 
   const endpointEco = origD && destD ? (origD.economy + destD.economy) / 2 : 7000;
   const endpointExec = origD && destD ? (origD.executive + destD.executive) / 2 : 2000;
@@ -1258,8 +1367,8 @@ export function estimateCorridorClassDemandPerTrip(
     const sA = state.stations[seg.fromId];
     const sB = state.stations[seg.toId];
     if (sA && sB) {
-      const dA = getStationDailyDemandByClass(sA);
-      const dB = getStationDailyDemandByClass(sB);
+      const dA = getScaledStationClass(sA);
+      const dB = getScaledStationClass(sB);
       localEco = (dA.economy + dB.economy) / 2;
       localExec = (dA.executive + dB.executive) / 2;
       localLux = (dA.luxury + dB.luxury) / 2;
@@ -1276,7 +1385,7 @@ export function estimateCorridorClassDemandPerTrip(
     for (const sid of activeStops) {
       const st = state.stations[sid];
       if (!st) continue;
-      const d = getStationDailyDemandByClass(st);
+      const d = getScaledStationClass(st);
       eSum += d.economy;
       xSum += d.executive;
       lSum += d.luxury;
@@ -1295,9 +1404,12 @@ export function estimateCorridorClassDemandPerTrip(
 
   const tripsPerDay = Math.max(1, route.schedule?.tripsPerDay ?? 3);
   const freqFactor = calculateFrequencyMultiplier(tripsPerDay);
-  // Effective rail operator market share per one-way departure (scales gently with frequency!)
+  // Effective rail operator market share per one-way departure:
+  // KRL Commuter unlocks much stronger urban modal shift at high frequencies (up to 36x PP)!
   const oneWayTrips = tripsPerDay * 2;
-  const captureRatio = (0.145 * (0.72 + 0.55 * freqFactor)) / Math.pow(oneWayTrips, 0.72);
+  const captureRatio = isCommuter
+    ? (0.21 * (0.78 + 0.58 * freqFactor)) / Math.pow(oneWayTrips, 0.48)
+    : (0.145 * (0.72 + 0.55 * freqFactor)) / Math.pow(oneWayTrips, 0.72);
 
   return {
     dailyEconomy,

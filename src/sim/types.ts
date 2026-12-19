@@ -185,6 +185,8 @@ export interface Station {
   terrain: TerrainType;
   unlocked: boolean;
   isHeritageInactive?: boolean;
+  /** True for dedicated commuter halts served exclusively by KRL Commuter (intercity KA passes straight through LS!) */
+  krlOnly?: boolean;
 }
 
 export interface SegmentUnlockRequirement {
@@ -208,6 +210,8 @@ export interface TrackSegment {
   distanceKm: number;
   maxSpeedKmh: number;
   isDoubleTrack: boolean;
+  /** True on 4-track Double-Double Track (DDT) corridors (e.g. Jatinegara – Bekasi: North KAJJ + South KRL!) */
+  isDoubleDoubleTrack?: boolean;
   isElectrified: boolean;
   isInactive: boolean;
   unlocked: boolean;
@@ -389,6 +393,18 @@ export interface TrainMaintenanceState {
 }
 
 export type JourneyChangeKind = 'depot' | 'divert' | 'blb';
+
+export interface ActiveShuntRun {
+  kind: 'depot_to_station' | 'station_to_depot';
+  fromStationId: string;
+  toStationId: string;
+  pathStationIds: string[];
+  pathSegmentIds: string[];
+  currentPathIndex: number;
+  segmentProgress: number;
+  speedKmh: number;
+  startedSimSec?: number;
+}
 
 export interface TrainPendingTransition {
   kind: 'reassign' | 'maintenance';
@@ -654,6 +670,8 @@ export interface Trainset {
   cleanlinessPct?: number;
   /** Temporary dynamic detour station sequence around a blocked track hazard */
   detourStationIds?: string[];
+  /** Physical live depot shunting run (Langsir Depo <-> Stasiun Keberangkatan 30m pre-departure or end-of-day) */
+  activeShuntRun?: ActiveShuntRun | null;
   /** Temporary dynamic detour segment sequence around a blocked track hazard */
   detourSegmentIds?: string[];
   /** Currently occupied 1-based platform track number (Jalur 1..N) when staged at a station platform */
@@ -700,7 +718,7 @@ export interface RouteSchedule {
   firstDepartureMin: number;
   /** Minutes from 00:00 (e.g. 570 = 09:30) for first return departure from terminus */
   returnDepartureMin: number;
-  /** Round-trip (PP) frequency per day (1..6) */
+  /** Round-trip (PP) frequency per day (1..6 intercity, 1..36 KRL commuter) */
   tripsPerDay: number;
   /** Minutes between successive outbound trips when tripsPerDay > 1 */
   headwayMin: number;

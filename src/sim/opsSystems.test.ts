@@ -333,17 +333,18 @@ describe('Advanced Railway Operations: Multi-Factor Occupancy, BLB, Delays, Acci
     expect(rerouted.trainsets[tid].status).toBe('running');
     expect(rerouted.routes[rid].segmentIds).not.toContain(blockedSegId);
 
-    // BB304 Flood Loco bypass
+    // BB304 Flood Loco bypass (GMR has no depot -> automatically redirects to Depo Jatinegara / JAKK!)
     let gFlood = deployLocoToStationDepotAction(g, 'BB304', 'GMR');
-    expect(gFlood.stationLocoDepots?.GMR?.BB304).toBe(1);
+    expect(gFlood.stationLocoDepots?.GMR).toBeUndefined();
+    expect((gFlood.stationLocoDepots?.JNG?.BB304 ?? 0) + (gFlood.stationLocoDepots?.JAKK?.BB304 ?? 0)).toBe(1);
     gFlood = dispatchFloodLocoAction(gFlood, tid);
     expect(gFlood.trainsets[tid].locoSpecId).toBe('BB304');
     expect(gFlood.trainsets[tid].status).toBe('running');
 
     // Multi-NR parallel work scaling on 12h Landslide
     let gNr = makeBase();
-    gNr = buyRescueUnitAction(gNr, 'GMR');
-    gNr = buyRescueUnitAction(gNr, 'GMR');
+    gNr = buyRescueUnitAction(gNr, 'JNG');
+    gNr = buyRescueUnitAction(gNr, 'JNG');
     const landslideSeg = Object.values(gNr.segments).find((s) => s.unlocked && (s.fromId === 'GMR' || s.toId === 'GMR'))!;
     gNr = triggerTrackHazardAction(gNr, 'landslide', landslideSeg.id);
     const hzId = Object.keys(gNr.trackHazards!)[0];

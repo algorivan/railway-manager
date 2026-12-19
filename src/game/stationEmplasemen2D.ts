@@ -1,10 +1,12 @@
 import {
   getDepotGeoPosition,
   getStationPlatformCount,
+  isDoubleDoubleTrackSegment,
   isDoubleTrackStation,
   stationHasMapDepot,
 } from '../sim/engine';
-import type { GameState, SignalAspect, Station, TrackSegment, Trainset } from '../sim/types';
+import { isTrainKrlCorridorUser } from '../sim/blockSignaling';
+import type { GameState, Route, SignalAspect, Station, TrackSegment, Trainset } from '../sim/types';
 import { geoToIso, type IsoPoint } from './isoProjection';
 import {
   resolveStationLayoutConfig,
@@ -29,6 +31,32 @@ import {
 
 /** Right-hand running lateral offset for Double Track parallel lanes (1/3 scale = 0.18 world px) */
 export const DOUBLE_TRACK_LANE_OFFSET = 0.18;
+
+/** Center-to-center lateral pair offset on Jatinegara–Bekasi Double-Double Track (North KAJJ = -0.36, South KRL = +0.36 -> 4 rails at ±0.54, ±0.18!) */
+export const DDT_TRACK_PAIR_OFFSET = 0.36;
+
+/**
+ * Resolves the signed lateral shift along `(nx, ny)` for a Jatinegara–Bekasi DDT track pair:
+ * - South double track (`+y` screen-south): dedicated KRL Commuter Line
+ * - North double track (`-y` screen-north): dedicated KA Jarak Jauh
+ */
+export function getDdtLateralPairShift(nx: number, ny: number, isKrl: boolean): number {
+  const southSign = Math.abs(ny) >= 0.05 ? (ny >= 0 ? 1 : -1) : nx >= 0 ? 1 : -1;
+  return (isKrl ? southSign : -southSign) * DDT_TRACK_PAIR_OFFSET;
+}
+
+/**
+ * Returns true when a route traversing `SEG_CKI_MRI` (Gambir – Cikini – Manggarai) uses Manggarai's
+ * dedicated descending wesel ramp down to Ground Level (Peron Tingkat Dasar), rather than staying
+ * on the Upper Deck (Lt. 2 Layang — Jakarta–Bogor mainline!).
+ */
+export function isRouteUsingManggaraiGroundRamp(
+  route: Pick<Route, 'segmentIds' | 'serviceType'> | null | undefined
+): boolean {
+  if (!route) return false;
+  if (!route.segmentIds.includes('SEG_CKI_MRI')) return false;
+  return !route.segmentIds.includes('SEG_MRI_TEB');
+}
 
 /** Map camera zoom bounds (logarithmic slider scale) */
 export const MAP_MIN_ZOOM = 0.35;
@@ -158,6 +186,17 @@ export interface EmplasemenUpperDeckLayout {
   signals: EmplasemenSignalHead[];
 }
 
+/** Dedicated descending wesel ramp at Manggarai routing Gambir KA Jarak Jauh from Cikini viaduct down to Ground Level */
+export interface EmplasemenUpperToGroundRamp {
+  label: string;
+  sourceSegId: string;
+  centerPts: Array<{ x: number; y: number; angle: number; nx: number; ny: number }>;
+  railLeftPts: IsoPoint[];
+  railRightPts: IsoPoint[];
+  upperSwitchPt: IsoPoint;
+  groundEntryPt: IsoPoint;
+}
+
 export interface StationEmplasemenLayout {
   stationId: string;
   code: string;
@@ -171,8 +210,10 @@ export interface StationEmplasemenLayout {
   terminusDeadEnd?: 'left' | 'right';
   integratedDepot?: IntegratedDepotSpec;
   integratedBalaiYasa?: IntegratedBalaiYasaSpec;
-  /** Elevated upper deck for multi-level hubs (e.g. Manggarai Bogor Line viaduct!) */
+  /** Elevated upper deck for multi-level hubs (e.g. Manggarai Jakarta–Bogor viaduct!) */
   upperDeck?: EmplasemenUpperDeckLayout;
+  /** Dedicated descending wesel ramp from Upper Deck (`SEG_CKI_MRI`) to Ground Level for Gambir KA Jarak Jauh! */
+  upperToGroundRamp?: EmplasemenUpperToGroundRamp;
   center: IsoPoint;
   /** Corridor orientation angle in world radians (axis +along) */
   angle: number;
@@ -244,12 +285,23 @@ export type EmplasemenDeckFrame = Pick<
 
 /**
  * Resolves the exact deck (ground level vs elevated upper deck) on `layout` that serves `segId`.
- * For Manggarai (`MRI`), `SEG_CKI_MRI` and `SEG_MRI_TEB` resolve to `layout.upperDeck`!
+ * For Manggarai (`MRI`):
+ * - Bogor Line (`SEG_CKI_MRI` <-> `SEG_MRI_TEB`) stays strictly on `layout.upperDeck` (Lt. 2 Layang)!
+ * - Gambir KA Jarak Jauh traversing `SEG_CKI_MRI` without `SEG_MRI_TEB` routes down the dedicated
+ *   descending wesel ramp onto Ground Level (`Peron Tingkat Dasar`)!
  */
 export function resolveStationDeckForSegment(
   layout: StationEmplasemenLayout,
-  segId: string | undefined
+  segId: string | undefined,
+  route?: Pick<Route, 'segmentIds' | 'serviceType'> | null
 ): EmplasemenDeckFrame {
+  if (
+    layout.stationId === 'MRI' &&
+    segId === 'SEG_CKI_MRI' &&
+    isRouteUsingManggaraiGroundRamp(route)
+  ) {
+    return layout;
+  }
   if (segId && layout.upperDeck && layout.upperDeck.segmentIds.includes(segId)) {
     return { ...layout.upperDeck, isUpperDeck: true };
   }
@@ -355,7 +407,7 @@ function getStationIsoPointMap(stations: Record<string, Station>): Map<string, I
   return map;
 }
 
-function getIncidentSegmentsMap(
+export function getIncidentSegmentsMap(
   segments: Record<string, GameState['segments'][string]>
 ): Map<string, Array<GameState['segments'][string]>> {
   let map = incidentSegmentsCache.get(segments);
@@ -845,7 +897,15 @@ export interface AlignedSegmentPolyline {
   trimEndArc: number;
 }
 
-const alignedSegmentPolylineCache = new Map<string, { sig: string; poly: AlignedSegmentPolyline }>();
+const alignedSegmentPolylineCache = new Map<
+  string,
+  {
+    segDouble: boolean;
+    fromLayout: EmplasemenDeckFrame | null;
+    toLayout: EmplasemenDeckFrame | null;
+    poly: AlignedSegmentPolyline;
+  }
+>();
 
 /**
  * Returns the SINGLE canonical aligned polyline for a track segment shared identically by:
@@ -863,10 +923,16 @@ export function getAlignedSegmentPolyline(
   const toRoot = getCachedStationEmplasemen(state, seg.toId);
   const fromLayout = fromRoot ? resolveStationDeckForSegment(fromRoot, seg.id) : null;
   const toLayout = toRoot ? resolveStationDeckForSegment(toRoot, seg.id) : null;
-  const sig = `${seg.isDoubleTrack ? 1 : 0}_${fromLayout ? `${fromLayout.outerThroatHalfLen.toFixed(3)}_${fromLayout.angle.toFixed(4)}_${fromLayout.isDoubleTrack ? 1 : 0}_${fromLayout.isTerminus ? fromLayout.terminusDeadEnd ?? 'L' : '0'}` : '0'}_${toLayout ? `${toLayout.outerThroatHalfLen.toFixed(3)}_${toLayout.angle.toFixed(4)}_${toLayout.isDoubleTrack ? 1 : 0}_${toLayout.isTerminus ? toLayout.terminusDeadEnd ?? 'L' : '0'}` : '0'}`;
 
   const hit = alignedSegmentPolylineCache.get(seg.id);
-  if (hit && hit.sig === sig) return hit.poly;
+  if (
+    hit &&
+    hit.segDouble === seg.isDoubleTrack &&
+    hit.fromLayout === fromLayout &&
+    hit.toLayout === toLayout
+  ) {
+    return hit.poly;
+  }
 
   const openPts = buildAlignedOpenTrackPoints(state, seg, 0.30);
   if (openPts.length < 2) {
@@ -879,7 +945,12 @@ export function getAlignedSegmentPolyline(
       trimStartArc: 0,
       trimEndArc: 0,
     };
-    alignedSegmentPolylineCache.set(seg.id, { sig, poly: fallback });
+    alignedSegmentPolylineCache.set(seg.id, {
+      segDouble: seg.isDoubleTrack,
+      fromLayout,
+      toLayout,
+      poly: fallback,
+    });
     return fallback;
   }
 
@@ -928,7 +999,12 @@ export function getAlignedSegmentPolyline(
     trimStartArc,
     trimEndArc,
   };
-  alignedSegmentPolylineCache.set(seg.id, { sig, poly: built });
+  alignedSegmentPolylineCache.set(seg.id, {
+    segDouble: seg.isDoubleTrack,
+    fromLayout,
+    toLayout,
+    poly: built,
+  });
   return built;
 }
 
@@ -1322,7 +1398,7 @@ export function buildStationEmplasemenLayout(
         ? 1.65
         : 1.20;
   const maxSafeHalfLen = Math.min(nearestDist * 0.34, minSegLen * 0.36);
-  const outerThroatHalfLen = Math.max(0.42, Math.min(desiredOuterHalfLen, maxSafeHalfLen));
+  const outerThroatHalfLen = Math.max(0.24, Math.min(desiredOuterHalfLen, maxSafeHalfLen));
 
   const groundGeom = buildDeckGeometry({
     stationCode: station.code,
@@ -1378,6 +1454,56 @@ export function buildStationEmplasemenLayout(
     };
   }
 
+  // Build Dedicated Descending Wesel Ramp at Manggarai (Gambir/Cikini Upper Viaduct -> Ground Level Peron Tingkat Dasar!)
+  let upperToGroundRamp: EmplasemenUpperToGroundRamp | undefined;
+  if (cfg.upperDeck?.gambirGroundRamp && upperDeck) {
+    const ckiSeg = state.segments.SEG_CKI_MRI;
+    // Find which end of upperDeck faces Cikini (north, smaller y in iso)
+    const ckiSt = state.stations.CKI;
+    const ckiIso = ckiSt ? geoToIso(ckiSt.lat, ckiSt.lng) : { x: center.x, y: center.y - 3 };
+    const uToCkiDot = (ckiIso.x - upperDeck.center.x) * upperDeck.cosA + (ckiIso.y - upperDeck.center.y) * upperDeck.sinA;
+    const uCkiSign: 1 | -1 = uToCkiDot >= 0 ? 1 : -1;
+
+    // Start ramp from a wesel turnout just north of Manggarai Upper Deck along the Cikini viaduct approach
+    const uSwitchAlong = uCkiSign * (upperDeck.outerThroatHalfLen * 1.02);
+    const upperSwitchPt = emplasemenLocalToWorld(upperDeck, uSwitchAlong, 0);
+    // Outward tangent moving from Cikini approach into Manggarai Upper Deck
+    const tStart = { x: -uCkiSign * upperDeck.cosA, y: -uCkiSign * upperDeck.sinA };
+
+    // Land ramp cleanly into Manggarai Ground Level throat (pointing toward Jatinegara / east end!)
+    const jngSt = state.stations.JNG;
+    const jngIso = jngSt ? geoToIso(jngSt.lat, jngSt.lng) : { x: center.x + 3, y: center.y };
+    const gToJngDot = (jngIso.x - center.x) * cosA + (jngIso.y - center.y) * sinA;
+    const gEntrySign: 1 | -1 = gToJngDot >= 0 ? -1 : 1; // enter from west/north throat flowing toward JNG!
+    const groundEntryPt = emplasemenLocalToWorld(
+      { center, cosA, sinA },
+      gEntrySign * (outerThroatHalfLen * 0.94),
+      0
+    );
+    const tEnd = { x: -gEntrySign * cosA, y: -gEntrySign * sinA };
+
+    const rampCenterPts: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
+    appendCubicC1Curve(rampCenterPts, upperSwitchPt, tStart, groundEntryPt, tEnd, 0.14);
+    if (rampCenterPts.length >= 2) {
+      const railLeftPts = rampCenterPts.map((p) => ({
+        x: p.x - p.nx * DOUBLE_TRACK_LANE_OFFSET,
+        y: p.y - p.ny * DOUBLE_TRACK_LANE_OFFSET,
+      }));
+      const railRightPts = rampCenterPts.map((p) => ({
+        x: p.x + p.nx * DOUBLE_TRACK_LANE_OFFSET,
+        y: p.y + p.ny * DOUBLE_TRACK_LANE_OFFSET,
+      }));
+      upperToGroundRamp = {
+        label: 'WESEL GMR→LT.1',
+        sourceSegId: ckiSeg?.id ?? 'SEG_CKI_MRI',
+        centerPts: rampCenterPts,
+        railLeftPts,
+        railRightPts,
+        upperSwitchPt,
+        groundEntryPt,
+      };
+    }
+  }
   // Build DIRECT STRAIGHT throat connectors aligning every unlocked incident petak right into its matching deck throat!
   const throatConnectors: EmplasemenThroatConnector[] = [];
   const incident = getIncidentSegmentsMap(state.segments).get(station.id) ?? [];
@@ -1505,6 +1631,7 @@ export function buildStationEmplasemenLayout(
     integratedDepot: cfg.integratedDepot,
     integratedBalaiYasa: cfg.integratedBalaiYasa,
     upperDeck,
+    upperToGroundRamp,
     center,
     angle,
     cosA,
@@ -1712,7 +1839,18 @@ export function mapEmplasemenAcrossToTravelNormal(
   return dot >= 0 ? laneAcross : -laneAcross;
 }
 
-const emplasemenCache = new Map<string, { sig: string; layout: StationEmplasemenLayout }>();
+const emplasemenCache = new Map<
+  string,
+  {
+    dbl: boolean;
+    pCount: number;
+    unlocked: boolean;
+    hasDepot: boolean;
+    incLen: number;
+    incSig: number;
+    layout: StationEmplasemenLayout;
+  }
+>();
 const depoCache = new Map<string, DepoYardLayout>();
 
 export function getCachedStationEmplasemen(
@@ -1721,19 +1859,38 @@ export function getCachedStationEmplasemen(
 ): StationEmplasemenLayout | null {
   const st = state.stations[stationId];
   if (!st) return null;
-  const dbl = isDoubleTrackStation(state, stationId) ? 1 : 0;
+  const dbl = isDoubleTrackStation(state, stationId);
   const pCount = getStationPlatformCount(st);
+  const unlocked = Boolean(st.unlocked);
+  const hasDepot = Boolean(st.hasDepot);
   const inc = getIncidentSegmentsMap(state.segments).get(stationId) ?? [];
   let incSig = 0;
   for (let i = 0; i < inc.length; i++) {
     const s = inc[i];
     incSig = (incSig * 13 + (s.unlocked ? 1 : 0) + (s.isDoubleTrack ? 2 : 0) + (s.isElectrified ? 4 : 0)) | 0;
   }
-  const sig = `${dbl}_${pCount}_${st.unlocked ? 1 : 0}_${st.hasDepot ? 1 : 0}_${inc.length}_${incSig}`;
   const hit = emplasemenCache.get(stationId);
-  if (hit && hit.sig === sig) return hit.layout;
+  if (
+    hit &&
+    hit.dbl === dbl &&
+    hit.pCount === pCount &&
+    hit.unlocked === unlocked &&
+    hit.hasDepot === hasDepot &&
+    hit.incLen === inc.length &&
+    hit.incSig === incSig
+  ) {
+    return hit.layout;
+  }
   const built = buildStationEmplasemenLayout(state, st);
-  emplasemenCache.set(stationId, { sig, layout: built });
+  emplasemenCache.set(stationId, {
+    dbl,
+    pCount,
+    unlocked,
+    hasDepot,
+    incLen: inc.length,
+    incSig,
+    layout: built,
+  });
   return built;
 }
 
@@ -1764,14 +1921,53 @@ export interface StitchedRouteSegment {
   endArc: number;
 }
 
+interface OrderedRouteArcCacheEntry {
+  segmentsRef: GameState['segments'];
+  stationsRef: GameState['stations'];
+  segLen: number;
+  flagsHash: number;
+  arc: { items: StitchedRouteSegment[]; totalLen: number };
+}
+
+const orderedRouteArcCache = new WeakMap<
+  NonNullable<GameState['routes'][string]>,
+  { dir1?: OrderedRouteArcCacheEntry; dirNeg1?: OrderedRouteArcCacheEntry }
+>();
+
 export function buildOrderedRouteArc(
   game: Pick<GameState, 'stations' | 'segments'>,
   route: NonNullable<GameState['routes'][string]>,
   direction: 1 | -1
 ): { items: StitchedRouteSegment[]; totalLen: number } {
+  const n = route.segmentIds.length;
+  let flagsHash = n;
+  for (let i = 0; i < n; i++) {
+    const s = game.segments[route.segmentIds[i]];
+    if (s) {
+      flagsHash = (flagsHash * 31 + (s.isDoubleTrack ? 2 : 1) + (s.unlocked ? 4 : 0)) | 0;
+    }
+  }
+  for (let i = 0; i < route.stationIds.length; i++) {
+    const st = game.stations[route.stationIds[i]];
+    if (st) {
+      flagsHash = (flagsHash * 17 + (st.unlocked ? 1 : 0) + getStationPlatformCount(st)) | 0;
+    }
+  }
+
+  let routeEntry = orderedRouteArcCache.get(route);
+  const slot = direction === 1 ? routeEntry?.dir1 : routeEntry?.dirNeg1;
+  if (
+    slot &&
+    slot.segmentsRef === game.segments &&
+    slot.stationsRef === game.stations &&
+    slot.segLen === n &&
+    slot.flagsHash === flagsHash
+  ) {
+    return slot.arc;
+  }
+
   const items: StitchedRouteSegment[] = [];
   let acc = 0;
-  const n = route.segmentIds.length;
   for (let step = 0; step < n; step++) {
     const segIdx = direction === 1 ? step : n - 1 - step;
     const segId = route.segmentIds[segIdx];
@@ -1794,7 +1990,21 @@ export function buildOrderedRouteArc(
     });
     acc += poly.totalLen;
   }
-  return { items, totalLen: acc };
+  const arc = { items, totalLen: acc };
+  if (!routeEntry) {
+    routeEntry = {};
+    orderedRouteArcCache.set(route, routeEntry);
+  }
+  const cacheItem: OrderedRouteArcCacheEntry = {
+    segmentsRef: game.segments,
+    stationsRef: game.stations,
+    segLen: n,
+    flagsHash,
+    arc,
+  };
+  if (direction === 1) routeEntry.dir1 = cacheItem;
+  else routeEntry.dirNeg1 = cacheItem;
+  return arc;
 }
 
 /**
@@ -1817,6 +2027,93 @@ export function sampleTrainUnitWithTrackSwitch(
   depoSlotIndex = 0,
   unitLenWorld = 0
 ): { x: number; y: number; angle: number; fitScale: number; lateralShift: number } {
+  // 0. Active Physical Depot <-> Station Shunt Run (`activeShuntRun`: 30m pre-departure or end-of-day return to Depo!)
+  if (train.activeShuntRun && train.activeShuntRun.pathSegmentIds.length > 0) {
+    const shunt = train.activeShuntRun;
+    const shuntItems: StitchedRouteSegment[] = [];
+    let acc = 0;
+    for (let i = 0; i < shunt.pathSegmentIds.length; i++) {
+      const sId = shunt.pathSegmentIds[i];
+      const seg = game.segments[sId];
+      if (!seg) continue;
+      const fromId = shunt.pathStationIds[i] ?? seg.fromId;
+      const toId = shunt.pathStationIds[i + 1] ?? (fromId === seg.fromId ? seg.toId : seg.fromId);
+      const poly = getAlignedSegmentPolyline(game, seg);
+      shuntItems.push({
+        segId: sId,
+        fromStId: fromId,
+        toStId: toId,
+        poly,
+        reversed: isSegmentReversed(seg, fromId),
+        isDoubleTrack: seg.isDoubleTrack,
+        startArc: acc,
+        endArc: acc + poly.totalLen,
+      });
+      acc += poly.totalLen;
+    }
+    if (shuntItems.length > 0 && acc > 0.01) {
+      const idx = Math.max(0, Math.min(shuntItems.length - 1, shunt.currentPathIndex));
+      const activeSh = shuntItems[idx];
+      const progSh = Math.max(
+        0,
+        Math.min(1, overrideProgress !== undefined ? overrideProgress : shunt.segmentProgress)
+      );
+      const rawHead = activeSh.startArc + progSh * (activeSh.endArc - activeSh.startArc);
+      const shFitScale =
+        totalConsistWorldLen > 0 && totalConsistWorldLen > acc * 0.90
+          ? (acc * 0.90) / totalConsistWorldLen
+          : 1;
+      const shTrainIsKrl = isTrainKrlCorridorUser(
+        train,
+        train.routeId ? game.routes[train.routeId] : null
+      );
+      const sampleShuntPt = (arcD: number) => {
+        const d = Math.max(0, Math.min(acc, arcD));
+        let item = shuntItems[shuntItems.length - 1];
+        for (let i = 0; i < shuntItems.length; i++) {
+          if (d <= shuntItems[i].endArc || i === shuntItems.length - 1) {
+            item = shuntItems[i];
+            break;
+          }
+        }
+        const localS = Math.max(0, Math.min(item.poly.totalLen, d - item.startArc));
+        const base = samplePolylineWithNormal(item.poly, localS, item.reversed);
+        const segObj = game.segments[item.segId];
+        const ddtShift = isDoubleDoubleTrackSegment(segObj)
+          ? getDdtLateralPairShift(base.nx, base.ny, shTrainIsKrl)
+          : 0;
+        const shift = (item.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + ddtShift;
+        return {
+          x: base.x + base.nx * shift,
+          y: base.y + base.ny * shift,
+          angle: base.angle,
+          lateralShift: shift,
+        };
+      };
+      const clampedHead = Math.max(
+        Math.min(acc, totalConsistWorldLen * shFitScale),
+        Math.min(acc, rawHead)
+      );
+      const sDist = Math.max(0, Math.min(acc, clampedHead - offsetBehindWorld * shFitScale));
+      const pt = sampleShuntPt(sDist);
+      if (unitLenWorld > 0.01) {
+        const halfBogie = Math.min(unitLenWorld * shFitScale * 0.36, Math.max(0.02, acc * 0.25));
+        const f = sampleShuntPt(Math.min(acc, sDist + halfBogie));
+        const r = sampleShuntPt(Math.max(0, sDist - halfBogie));
+        if (Math.hypot(f.x - r.x, f.y - r.y) > 1e-5) {
+          return {
+            x: (f.x + r.x) * 0.5,
+            y: (f.y + r.y) * 0.5,
+            angle: Math.atan2(f.y - r.y, f.x - r.x),
+            fitScale: shFitScale,
+            lateralShift: pt.lateralShift,
+          };
+        }
+      }
+      return { ...pt, fitScale: shFitScale };
+    }
+  }
+
   // 1A. Stabled in integrated Balai Yasa overhaul hall inside the host station complex!
   if (train.status !== 'running' && train.stablingLocation === 'balai_yasa') {
     const byStationId = train.stablingDepotStationId ?? train.lastStationId;
@@ -1908,7 +2205,7 @@ export function sampleTrainUnitWithTrackSwitch(
     train.signalStopProgress > 0.02
   ) {
     const destRoot = getCachedStationEmplasemen(game, activeItem.toStId);
-    const destLayout = destRoot ? resolveStationDeckForSegment(destRoot, activeItem.segId) : null;
+    const destLayout = destRoot ? resolveStationDeckForSegment(destRoot, activeItem.segId, route) : null;
     if (destLayout && activeItem.poly.totalLen > destLayout.outerThroatHalfLen + 0.35) {
       const homeCapArc = activeItem.endArc - destLayout.outerThroatHalfLen - 0.14;
       rawHeadArc = Math.min(rawHeadArc, homeCapArc);
@@ -1934,7 +2231,7 @@ export function sampleTrainUnitWithTrackSwitch(
 
   if (isStoppedAtPlatform) {
     const stRoot = getCachedStationEmplasemen(game, train.lastStationId);
-    const stLayout = stRoot ? resolveStationDeckForSegment(stRoot, activeItem.segId) : null;
+    const stLayout = stRoot ? resolveStationDeckForSegment(stRoot, activeItem.segId, route) : null;
     if (stLayout) {
       const targetAcross = getLaneAcrossForPlatformTrack(
         stLayout,
@@ -1966,6 +2263,9 @@ export function sampleTrainUnitWithTrackSwitch(
     }
   }
 
+  const trainIsKrlForSample = isTrainKrlCorridorUser(train, route);
+  const usesMriGroundRamp = isRouteUsingManggaraiGroundRamp(route);
+
   const sampleRailPointAtArc = (
     arcDist: number
   ): { x: number; y: number; angle: number; lateralShift: number } => {
@@ -1980,15 +2280,55 @@ export function sampleTrainUnitWithTrackSwitch(
 
     const localS = Math.max(0, Math.min(segItem.poly.totalLen, distClamped - segItem.startArc));
     const basePt = samplePolylineWithNormal(segItem.poly, localS, segItem.reversed);
-    const mainlineOffset = segItem.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
+    const segObj = game.segments[segItem.segId];
+    const isDdtSeg = isDoubleDoubleTrackSegment(segObj);
+    const ddtPairShift = isDdtSeg
+      ? getDdtLateralPairShift(basePt.nx, basePt.ny, trainIsKrlForSample)
+      : 0;
+    const mainlineOffset = (segItem.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + ddtPairShift;
 
     let lateralShift = mainlineOffset;
     let dLateralDS = 0;
 
     const fromRoot = getCachedStationEmplasemen(game, segItem.fromStId);
     const toRoot = getCachedStationEmplasemen(game, segItem.toStId);
-    const fromLayout = fromRoot ? resolveStationDeckForSegment(fromRoot, segItem.segId) : null;
-    const toLayout = toRoot ? resolveStationDeckForSegment(toRoot, segItem.segId) : null;
+    const fromLayout = fromRoot ? resolveStationDeckForSegment(fromRoot, segItem.segId, route) : null;
+    const toLayout = toRoot ? resolveStationDeckForSegment(toRoot, segItem.segId, route) : null;
+
+    // Manggarai Dedicated Descending Wesel Ramp for Gambir KA Jarak Jauh (`SEG_CKI_MRI` -> Ground Level Peron Tingkat Dasar!)
+    if (usesMriGroundRamp && segItem.segId === 'SEG_CKI_MRI') {
+      const mriRoot = segItem.toStId === 'MRI' ? toRoot : segItem.fromStId === 'MRI' ? fromRoot : null;
+      const ramp = mriRoot?.upperToGroundRamp;
+      if (ramp && ramp.centerPts.length >= 2 && mriRoot) {
+        const rampSpan = Math.min(segItem.poly.totalLen * 0.46, mriRoot.outerThroatHalfLen * 1.45);
+        const enteringMri = segItem.toStId === 'MRI';
+        const distFromMri = enteringMri ? segItem.poly.totalLen - localS : localS;
+        if (distFromMri <= rampSpan && distFromMri >= mriRoot.platformHalfLen * 0.65) {
+          const u = Math.max(
+            0,
+            Math.min(1, 1 - (distFromMri - mriRoot.platformHalfLen * 0.65) / Math.max(0.1, rampSpan - mriRoot.platformHalfLen * 0.65))
+          );
+          const idxF = u * (ramp.centerPts.length - 1);
+          const i0 = Math.floor(idxF);
+          const i1 = Math.min(ramp.centerPts.length - 1, i0 + 1);
+          const frac = idxF - i0;
+          const p0 = ramp.centerPts[i0];
+          const p1 = ramp.centerPts[i1];
+          const cx = p0.x + (p1.x - p0.x) * frac;
+          const cy = p0.y + (p1.y - p0.y) * frac;
+          const ang = enteringMri ? p0.angle : p0.angle + Math.PI;
+          const nx = -Math.sin(ang);
+          const ny = Math.cos(ang);
+          const off = DOUBLE_TRACK_LANE_OFFSET;
+          return {
+            x: cx + nx * off,
+            y: cy + ny * off,
+            angle: ang,
+            lateralShift: off,
+          };
+        }
+      }
+    }
 
     // A. Departing throat transition
     const depTrack =

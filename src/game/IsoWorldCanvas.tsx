@@ -162,14 +162,17 @@ export function IsoWorldCanvas() {
     }
 
     const init = async () => {
+      const isMobileLike =
+        typeof window !== 'undefined' &&
+        (window.innerWidth <= 900 || (navigator.maxTouchPoints ?? 0) > 0);
       const initOpts = {
         resizeTo: host,
         backgroundColor: 0x9bd3f5,
         preference: 'webgl' as const,
-        antialias: true,
+        antialias: !isMobileLike,
         powerPreference: 'high-performance' as const,
-        // Crisp Retina/HD rendering up to 2x DPR for sharp OSM tiles, tracks & labels!
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        // Cap mobile DPR at 1.5x (cuts GPU fill-rate by ~44% on 3x Android screens while staying crisp)
+        resolution: Math.min(window.devicePixelRatio || 1, isMobileLike ? 1.5 : 2),
         autoDensity: true,
       };
       try {
@@ -837,7 +840,8 @@ export function IsoWorldCanvas() {
 
       let lastTrackDirtyKey = '';
       let lastEmplasemenDirtyKey = '';
-      let lastStationDirtyKey = '';
+      let lastStationGeomKey = '';
+      let lastStationTransformKey = '';
       let lastFacilityDirtyKey = '';
       let lastHighlightDirtyKey = '';
       let lastLabelStyleKey = '';
@@ -845,9 +849,42 @@ export function IsoWorldCanvas() {
       let lastLightingKey = '';
       let isEmplasemenOverlayActive = false;
       let renderedEmplasemenIds = new Set<string>();
+      let renderedEmplasemenSig = '';
       let appliedTextureVer = -1;
       let lastTrainBadgeGameRef: GameState | null = null;
       const trainBadgeMetaCache = new Map<string, { text: string; isAlert: boolean }>();
+
+      // Cached per-GameState structural hashes (computed 1x per sim tick, NOT 60x/sec!)
+      let lastStructGameRef: GameState | null = null;
+      let cachedStruct = {
+        unlockedSegCount: 0,
+        unlockedSegHash: 0,
+        doubleTrackHash: 0,
+        electrifiedHash: 0,
+        routeSig: '',
+        activeRouteStationIds: new Set<string>(),
+        platCountHash: 0,
+        unlockedStCount: 0,
+        unlockedStHash: 0,
+        depotCountByStation: new Map<string, number>(),
+        depotSig: '',
+        byMapLive: {} as ReturnType<typeof ensureBalaiYasaMap>,
+        byUnlockSig: '',
+        freightSig: '',
+        works: undefined as string[] | undefined,
+        worksSig: 'off',
+      };
+      let lastFrontierKey = '';
+      let cachedFrontierLockedSegIds = new Set<string>();
+      let cachedCanUnlockNowSegIds = new Set<string>();
+
+      // Frame-pacing & interaction throttle state (keeps drag/pinch locked at 60 FPS!)
+      let lastOverlayHidden = false;
+      let lastSignalRenderMs = 0;
+      let lastSignalSnapshotRef: unknown = null;
+      let lastSignalEmpActive = false;
+      let lastInteractRefreshMs = 0;
+      let badgeLeadersHasContent = false;
 
       // Decoupled simulation tick accumulator (4Hz React store updates, 60fps smooth visual interpolation!)
       let simAccumRealSec = 0;
@@ -872,6 +909,12 @@ export function IsoWorldCanvas() {
         const preStore = useGameStore.getState();
         const mapHiddenByOverlay = Boolean(preStore.station3DId || preStore.activePanel !== null);
 
+        // Throttle PixiJS ticker to 6 FPS while a full-page menu covers the map (keeps 2Hz sim ticking while slashing GPU/CPU by 90%!)
+        if (mapHiddenByOverlay !== lastOverlayHidden) {
+          lastOverlayHidden = mapHiddenByOverlay;
+          app.ticker.maxFPS = mapHiddenByOverlay ? 6 : 0;
+        }
+
         // 1. Throttle Zustand/React state updates: 4Hz (250ms) on map, 2Hz (500ms) while full-page menu is open!
         simAccumRealSec += dtRealSec;
         const simTickInterval = mapHiddenByOverlay ? 0.5 : 0.25;
@@ -895,6 +938,13 @@ export function IsoWorldCanvas() {
         const tempoMult =
           getTempoMultiplier(curGame.company.tempoMode) * store.timeSpeedMultiplier;
         const getVisualProgress = (train: Trainset): number => {
+          if (train.activeShuntRun) {
+            const sh = train.activeShuntRun;
+            const shSeg = curGame.segments[sh.pathSegmentIds[sh.currentPathIndex]];
+            const shDist = Math.max(0.4, shSeg?.distanceKm ?? 2.5);
+            const extraKm = ((sh.speedKmh || 45) * (simAccumRealSec * tempoMult)) / 3600;
+            return Math.min(1, sh.segmentProgress + extraKm / shDist);
+          }
           if (train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number') {
             return train.signalStopProgress;
           }
@@ -941,64 +991,173 @@ export function IsoWorldCanvas() {
         const isNight = hour >= 19 || hour < 5;
         const isSunset = (hour >= 17 && hour < 19) || (hour >= 5 && hour < 6);
 
-        // 2. Redraw Curved Tracks ONLY when zoom bucket, unlocked segments, or routes change!
-        let unlockedSegHash = 0;
-        let doubleTrackHash = 0;
-        let electrifiedHash = 0;
-        let unlockedSegCount = 0;
-        let idxBit = 1;
-        for (const seg of Object.values(curGame.segments)) {
-          if (seg.unlocked) {
-            unlockedSegCount++;
-            unlockedSegHash = (unlockedSegHash * 31 + idxBit) | 0;
+        // 2. Refresh structural hashes ONLY when `curGame` reference changes (4Hz instead of 60Hz!)
+        if (curGame !== lastStructGameRef) {
+          lastStructGameRef = curGame;
+          let unlockedSegHash = 0;
+          let doubleTrackHash = 0;
+          let electrifiedHash = 0;
+          let unlockedSegCount = 0;
+          let idxBit = 1;
+          for (const seg of Object.values(curGame.segments)) {
+            if (seg.unlocked) {
+              unlockedSegCount++;
+              unlockedSegHash = (unlockedSegHash * 31 + idxBit) | 0;
+            }
+            if (seg.isDoubleTrack) {
+              doubleTrackHash = (doubleTrackHash * 31 + idxBit) | 0;
+            }
+            if (seg.isElectrified) {
+              electrifiedHash = (electrifiedHash * 31 + idxBit) | 0;
+            }
+            idxBit++;
           }
-          if (seg.isDoubleTrack) {
-            doubleTrackHash = (doubleTrackHash * 31 + idxBit) | 0;
+
+          const activeRouteStationIds = new Set<string>();
+          const routeParts: string[] = [];
+          for (const r of Object.values(curGame.routes)) {
+            routeParts.push(`${r.id}:${r.active ? 1 : 0}`);
+            if (r.active) {
+              for (const sid of r.stationIds) activeRouteStationIds.add(sid);
+            }
           }
-          if (seg.isElectrified) {
-            electrifiedHash = (electrifiedHash * 31 + idxBit) | 0;
+          const routeSig = routeParts.join(',');
+
+          let platCountHash = 0;
+          let unlockedStHash = 0;
+          let unlockedStCount = 0;
+          let stBit = 1;
+          for (const st of Object.values(curGame.stations)) {
+            if (st.unlocked) {
+              unlockedStCount++;
+              unlockedStHash = (unlockedStHash * 31 + stBit) | 0;
+              platCountHash = (platCountHash * 31 + getStationPlatformCount(st)) | 0;
+            }
+            stBit++;
           }
-          idxBit++;
+
+          const depotCountByStation = new Map<string, number>();
+          for (const t of Object.values(curGame.trainsets)) {
+            if (t.stablingLocation === 'depot' || t.status === 'parked') {
+              const physDepId = t.stablingDepotStationId ?? t.lastStationId;
+              depotCountByStation.set(
+                physDepId,
+                (depotCountByStation.get(physDepId) ?? 0) + 1
+              );
+            }
+          }
+          const depotSig =
+            depotCountByStation.size > 0
+              ? Array.from(depotCountByStation.entries())
+                  .map(([k, v]) => `${k}:${v}`)
+                  .sort()
+                  .join(',')
+              : '';
+
+          const byMapLive = ensureBalaiYasaMap(curGame);
+          const byUnlockSig = Object.values(byMapLive)
+            .map((b) => (b.unlocked ? '1' : '0'))
+            .join('');
+
+          const freightSig = Object.entries(curGame.freightTerminals ?? {})
+            .filter(([, ft]) => ft.level >= 1)
+            .map(([id, ft]) => `${id}:${ft.level}`)
+            .sort()
+            .join(',');
+
+          const electric = curGame.commuter?.showElectric;
+          const works = electric
+            ? curGame.commuter?.projects.filter((p) => p.stage < 5).flatMap((p) => p.segments)
+            : undefined;
+          const worksSig = works ? works.join(',') : 'off';
+
+          cachedStruct = {
+            unlockedSegCount,
+            unlockedSegHash,
+            doubleTrackHash,
+            electrifiedHash,
+            routeSig,
+            activeRouteStationIds,
+            platCountHash,
+            unlockedStCount,
+            unlockedStHash,
+            depotCountByStation,
+            depotSig,
+            byMapLive,
+            byUnlockSig,
+            freightSig,
+            works,
+            worksSig,
+          };
         }
-        const routeSig = Object.values(curGame.routes)
-          .map((r) => `${r.id}:${r.active ? 1 : 0}`)
-          .join(',');
+
+        const {
+          unlockedSegCount,
+          unlockedSegHash,
+          doubleTrackHash,
+          electrifiedHash,
+          routeSig,
+          activeRouteStationIds,
+          platCountHash,
+          unlockedStCount,
+          unlockedStHash,
+          depotCountByStation,
+          depotSig,
+          byMapLive,
+          byUnlockSig,
+          freightSig,
+          works,
+          worksSig,
+        } = cachedStruct;
         const selectedSegId = store.selectedSegmentId;
         const electric = curGame.commuter?.showElectric;
-        const works = electric
-          ? curGame.commuter?.projects.filter((p) => p.stage < 5).flatMap((p) => p.segments)
-          : undefined;
+        const isActivelyInteracting = isDragging || isPinching;
+        const allowHeavyRebuild =
+          !isActivelyInteracting || now - lastInteractRefreshMs >= 180;
+        // Logarithmic zoom buckets prevent redrawing all 370 segments on every micro-lerp zoom frame!
+        const zoomBucket = Math.round(Math.log2(Math.max(0.2, camera.scale)) * 4);
         // Anti-flicker hysteresis around 85% zoom threshold (85% enter / 82% exit)
+        const prevEmplasemenActive = isEmplasemenOverlayActive;
         isEmplasemenOverlayActive = resolveEmplasemenOverlayActive(
           camera.scale,
           isEmplasemenOverlayActive
         );
         const isEmplasemenDetail = isEmplasemenOverlayActive;
-        const trackDirtyKey = `${works?.join(',') ?? 'off'}_${Math.round(railWorldScale * 18)}_${Math.round(invScale * 24)}_${isEmplasemenDetail ? 1 : 0}_${currentTheme}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${electrifiedHash}_${routeSig}_${selectedSegId ?? ''}`;
+        const emplasemenToggled = isEmplasemenDetail !== prevEmplasemenActive;
+        const trackDirtyKey = `${worksSig}_${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${currentTheme}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${electrifiedHash}_${routeSig}_${selectedSegId ?? ''}`;
 
-        if (trackDirtyKey !== lastTrackDirtyKey) {
+        if (trackDirtyKey !== lastTrackDirtyKey && (allowHeavyRebuild || emplasemenToggled)) {
           lastTrackDirtyKey = trackDirtyKey;
+          if (isActivelyInteracting) lastInteractRefreshMs = now;
           tracksLayer.clear();
           // 1/3 network stroke scale with crisp readable screen-pixel minimum floor
           const lockedDashW = Math.max(1.0 * invScale, 0.70 * railWorldScale);
 
-          // Resolve frontier locked corridors (connected to an unlocked station) so players spot clickable expansion lines!
-          const frontierLockedSegIds = new Set<string>();
-          const canUnlockNowSegIds = new Set<string>();
-          const visitedLocked = new Set<string>();
-          for (const seg of Object.values(curGame.segments)) {
-            if (seg.unlocked || visitedLocked.has(seg.id)) continue;
-            const bundle = getCorridorBundleForSegment(curGame, seg.id);
-            if (!bundle) continue;
-            for (const sid of bundle.segmentIds) visitedLocked.add(sid);
-            const ev = evaluateSegmentUnlock(curGame, bundle.id);
-            if (ev.isConnected) {
-              for (const sid of bundle.segmentIds) {
-                frontierLockedSegIds.add(sid);
-                if (ev.canUnlock) canUnlockNowSegIds.add(sid);
+          // Resolve frontier locked corridors ONLY when network unlock/cash/rep tier changes (NOT on zoom!)
+          const frontierKey = `${unlockedSegCount}_${unlockedSegHash}_${Math.floor(curGame.cash / 50_000_000)}_${Math.floor(curGame.reputation)}_${curGame.company.gameMode ?? 'career'}`;
+          if (frontierKey !== lastFrontierKey) {
+            lastFrontierKey = frontierKey;
+            const nextFrontier = new Set<string>();
+            const nextCanUnlock = new Set<string>();
+            const visitedLocked = new Set<string>();
+            for (const seg of Object.values(curGame.segments)) {
+              if (seg.unlocked || visitedLocked.has(seg.id)) continue;
+              const bundle = getCorridorBundleForSegment(curGame, seg.id);
+              if (!bundle) continue;
+              for (const sid of bundle.segmentIds) visitedLocked.add(sid);
+              const ev = evaluateSegmentUnlock(curGame, bundle.id);
+              if (ev.isConnected) {
+                for (const sid of bundle.segmentIds) {
+                  nextFrontier.add(sid);
+                  if (ev.canUnlock) nextCanUnlock.add(sid);
+                }
               }
             }
+            cachedFrontierLockedSegIds = nextFrontier;
+            cachedCanUnlockNowSegIds = nextCanUnlock;
           }
+          const frontierLockedSegIds = cachedFrontierLockedSegIds;
+          const canUnlockNowSegIds = cachedCanUnlockNowSegIds;
 
           for (const seg of Object.values(curGame.segments)) {
             const poly = getAlignedSegmentPolyline(curGame, seg);
@@ -1161,15 +1320,7 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // Collect stations participating in active routes (used for both emplasemen & label priority!)
-        const activeRouteStationIds = new Set<string>();
-        for (const r of Object.values(curGame.routes)) {
-          if (!r.active) continue;
-          for (const sid of r.stationIds) activeRouteStationIds.add(sid);
-        }
-
-        // 2b. 85%+ Zoom PPKA Station Emplasemens (zero colored track background, direct straight connectors,
-        //     layout variations, integrated Malang Kota Baru Depo & spatial priority for selected station!)
+        // 2b. 85%+ Zoom PPKA Station Emplasemens (padded bounds & coarser pan bucket for smooth dragging!)
         const halfViewW = (app.screen.width * 0.5) * invScale;
         const halfViewH = (app.screen.height * 0.5) * invScale;
         const viewBounds = {
@@ -1178,18 +1329,21 @@ export function IsoWorldCanvas() {
           minY: camera.y - halfViewH,
           maxY: camera.y + halfViewH,
         };
-        let platCountHash = 0;
-        for (const st of Object.values(curGame.stations)) {
-          if (st.unlocked) {
-            platCountHash = (platCountHash * 31 + getStationPlatformCount(st)) | 0;
-          }
-        }
-        const empZoomBucket = isEmplasemenDetail ? Math.round(camera.scale * 2) : 0;
-        const empPanBucketX = isEmplasemenDetail ? Math.round(camera.x / Math.max(1.5, halfViewW * 0.25)) : 0;
-        const empPanBucketY = isEmplasemenDetail ? Math.round(camera.y / Math.max(1.5, halfViewH * 0.25)) : 0;
+        const empPadW = halfViewW * 0.45;
+        const empPadH = halfViewH * 0.45;
+        const empViewBounds = {
+          minX: viewBounds.minX - empPadW,
+          maxX: viewBounds.maxX + empPadW,
+          minY: viewBounds.minY - empPadH,
+          maxY: viewBounds.maxY + empPadH,
+        };
+        const empZoomBucket = isEmplasemenDetail ? Math.round(Math.log2(Math.max(1, camera.scale)) * 3) : 0;
+        const empPanBucketX = isEmplasemenDetail ? Math.round(camera.x / Math.max(2.0, halfViewW * 0.45)) : 0;
+        const empPanBucketY = isEmplasemenDetail ? Math.round(camera.y / Math.max(2.0, halfViewH * 0.45)) : 0;
         const emplasemenDirtyKey = `${isEmplasemenDetail ? 1 : 0}_${empZoomBucket}_${empPanBucketX}_${empPanBucketY}_${store.selectedStationId ?? ''}_${routeSig}_${currentTheme}_${unlockedSegCount}_${doubleTrackHash}_${platCountHash}`;
-        if (emplasemenDirtyKey !== lastEmplasemenDirtyKey) {
+        if (emplasemenDirtyKey !== lastEmplasemenDirtyKey && (allowHeavyRebuild || emplasemenToggled)) {
           lastEmplasemenDirtyKey = emplasemenDirtyKey;
+          if (isActivelyInteracting) lastInteractRefreshMs = now;
           const isDark = currentTheme === 'dark';
           renderedEmplasemenIds = renderVisibleEmplasemens(
             emplasemenLayer,
@@ -1200,50 +1354,51 @@ export function IsoWorldCanvas() {
             curGame,
             camera.scale,
             isDark,
-            viewBounds,
+            empViewBounds,
             isEmplasemenDetail,
             store.selectedStationId,
             activeRouteStationIds
           );
+          renderedEmplasemenSig = isEmplasemenDetail
+            ? Array.from(renderedEmplasemenIds).sort().join(',')
+            : '';
         }
 
         // Keep cartographic station layer crisp; per-station visibility hides ONLY stations whose 85%+ emplasemen rendered!
         stationsLayer.alpha = 1;
 
         // Live PPKA signaling snapshot (WeakMap-cached per GameState ref -> O(1) at 60fps!)
+        // Throttle vector redraw of dynamic signaling layer to ~15Hz (or on snapshot/mode change) and skip while actively dragging/pinching!
         const signalSnapshot = computeNetworkSignalSnapshot(curGame);
-        renderDynamicSignalingLayer(
-          signalDynamicLayer,
-          curGame,
-          signalSnapshot,
-          camera.scale,
-          now,
-          viewBounds,
-          isEmplasemenDetail,
-          renderedEmplasemenIds
-        );
-
-        // 3. Draw/Update Pooled Stations at 1/3 visual size with readable screen-pixel minimum floor
-        //    (generous 24px mouse/touch hitbox in pointer handler stays unchanged!)
-        let unlockedStHash = 0;
-        let unlockedStCount = 0;
-        let stBit = 1;
-        for (const st of Object.values(curGame.stations)) {
-          if (st.unlocked) {
-            unlockedStCount++;
-            unlockedStHash = (unlockedStHash * 31 + stBit) | 0;
-          }
-          stBit++;
+        const signalDue =
+          signalSnapshot !== lastSignalSnapshotRef ||
+          isEmplasemenDetail !== lastSignalEmpActive ||
+          now - lastSignalRenderMs >= 66;
+        if (signalDue && (!isActivelyInteracting || emplasemenToggled)) {
+          lastSignalRenderMs = now;
+          lastSignalSnapshotRef = signalSnapshot;
+          lastSignalEmpActive = isEmplasemenDetail;
+          renderDynamicSignalingLayer(
+            signalDynamicLayer,
+            curGame,
+            signalSnapshot,
+            camera.scale,
+            now,
+            viewBounds,
+            isEmplasemenDetail,
+            renderedEmplasemenIds
+          );
         }
-        const dotScaleBucket = Math.round(invScale * 24);
-        const empRenderedSig = isEmplasemenDetail
-          ? Array.from(renderedEmplasemenIds).sort().join(',')
-          : '';
-        const stationDirtyKey = `${unlockedStCount}_${unlockedStHash}_${isNight ? 1 : 0}_${dotScaleBucket}_${isEmplasemenDetail ? 1 : 0}_${empRenderedSig}`;
+
+        // 3. Draw Pooled Stations ONCE per structural/night state (NEVER clear & re-tessellate 337 Graphics on zoom!)
+        const stationGeomKey = `${unlockedStCount}_${unlockedStHash}_${isNight ? 1 : 0}`;
+        const stationTransformKey = `${Math.round(invScale * 14)}_${isEmplasemenDetail ? 1 : 0}_${renderedEmplasemenSig}`;
         const labelStyleKey = `${currentTheme}_${isStrategic ? 1 : 0}_${isEmplasemenDetail ? 1 : 0}_${unlockedStCount}_${unlockedStHash}`;
 
-        if (stationDirtyKey !== lastStationDirtyKey) {
-          lastStationDirtyKey = stationDirtyKey;
+        if (stationGeomKey !== lastStationGeomKey) {
+          lastStationGeomKey = stationGeomKey;
+          lastStationTransformKey = '';
+          const strokeColor = isNight ? 0x0f172a : 0xffffff;
           for (const st of Object.values(curGame.stations)) {
             const p = getCachedStationIso(st);
             let sg = stationGraphicsMap.get(st.id);
@@ -1256,12 +1411,6 @@ export function IsoWorldCanvas() {
               sg.clear();
             }
 
-            // Hide cartographic dot ONLY when this station's full 85%+ emplasemen is actively displayed
-            sg.visible = !(isEmplasemenDetail && renderedEmplasemenIds.has(st.id));
-            if (!sg.visible) continue;
-
-            // 1/3 visual symbol size with readable screen-pixel floor (>= 1.35px)
-            sg.scale.set(invScale);
             const isHeritageLocked = Boolean(st.isHeritageInactive && !st.unlocked);
             const isBig = st.stationClass === 'besar';
             const isMed = st.stationClass === 'menengah';
@@ -1275,7 +1424,6 @@ export function IsoWorldCanvas() {
                 : isMed
                   ? 0x184a8c
                   : 0x137347;
-            const strokeColor = isNight ? 0x0f172a : 0xffffff;
 
             if (isBig) {
               sg.circle(0, 0, r + 0.85).fill({ color: strokeColor, alpha: 0.95 });
@@ -1296,38 +1444,20 @@ export function IsoWorldCanvas() {
             }
           }
         }
-
-        // Draw Unified In-Complex Depo Badges + 6 Unified Balai Yasa Markers ONLY when dirty (not 60x/sec!)
-        const depotCountByStation = new Map<string, number>();
-        let depotSig = '';
-        for (const t of Object.values(curGame.trainsets)) {
-          if (t.stablingLocation === 'depot' || t.status === 'parked') {
-            const physDepId = t.stablingDepotStationId ?? t.lastStationId;
-            depotCountByStation.set(
-              physDepId,
-              (depotCountByStation.get(physDepId) ?? 0) + 1
-            );
+        if (stationTransformKey !== lastStationTransformKey) {
+          lastStationTransformKey = stationTransformKey;
+          for (const [stId, sg] of stationGraphicsMap.entries()) {
+            const visible = !(isEmplasemenDetail && renderedEmplasemenIds.has(stId));
+            sg.visible = visible;
+            if (visible) sg.scale.set(invScale);
           }
         }
-        if (depotCountByStation.size > 0) {
-          depotSig = Array.from(depotCountByStation.entries())
-            .map(([k, v]) => `${k}:${v}`)
-            .sort()
-            .join(',');
-        }
-        const byMapLive = ensureBalaiYasaMap(curGame);
-        const byUnlockSig = Object.values(byMapLive)
-          .map((b) => (b.unlocked ? '1' : '0'))
-          .join('');
-        const freightSig = Object.entries(curGame.freightTerminals ?? {})
-          .filter(([, ft]) => ft.level >= 1)
-          .map(([id, ft]) => `${id}:${ft.level}`)
-          .sort()
-          .join(',');
-        const showDepotBadges = camera.scale >= 0.85;
-        const facilityDirtyKey = `${Math.round(railWorldScale * 18)}_${Math.round(invScale * 24)}_${isEmplasemenDetail ? 1 : 0}_${unlockedStCount}_${unlockedStHash}_${showDepotBadges ? 1 : 0}_${byUnlockSig}_${depotSig}_${freightSig}_${camera.scale >= 0.65 ? 1 : 0}_${store.selectedStationId ?? ''}`;
 
-        if (facilityDirtyKey !== lastFacilityDirtyKey) {
+        // Draw Unified In-Complex Depo Badges + 6 Unified Balai Yasa Markers ONLY when dirty (not 60x/sec!)
+        const showDepotBadges = camera.scale >= 0.85;
+        const facilityDirtyKey = `${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${unlockedStCount}_${unlockedStHash}_${showDepotBadges ? 1 : 0}_${byUnlockSig}_${depotSig}_${freightSig}_${camera.scale >= 0.65 ? 1 : 0}_${store.selectedStationId ?? ''}`;
+
+        if (facilityDirtyKey !== lastFacilityDirtyKey && (allowHeavyRebuild || emplasemenToggled)) {
           lastFacilityDirtyKey = facilityDirtyKey;
           facilitiesLayer.clear();
           const usedFacLabelKeys = new Set<string>();
@@ -1529,7 +1659,7 @@ export function IsoWorldCanvas() {
         }
 
         // Draw crisp compact selection indicator around clicked station (ring in network view, subtle frame at 85%+!)
-        const highlightDirtyKey = `${store.selectedStationId ?? ''}_${isEmplasemenDetail ? 1 : 0}_${Math.round(invScale * 24)}`;
+        const highlightDirtyKey = `${store.selectedStationId ?? ''}_${isEmplasemenDetail ? 1 : 0}_${zoomBucket}`;
         if (highlightDirtyKey !== lastHighlightDirtyKey) {
           lastHighlightDirtyKey = highlightDirtyKey;
           stationHighlightLayer.clear();
@@ -1563,10 +1693,10 @@ export function IsoWorldCanvas() {
         // Prioritizes: selected station -> major hubs -> stations on active routes -> menengah -> kecil;
         // hides colliding low-priority labels when crowded and restores them automatically when zoom opens space!
         const styleChanged = labelStyleKey !== lastLabelStyleKey;
-        const lblPanX = Math.round(camera.x / Math.max(4, halfViewW * 0.25));
-        const lblPanY = Math.round(camera.y / Math.max(4, halfViewH * 0.25));
-        const stationLabelLayoutKey = `${labelStyleKey}_${store.selectedStationId ?? ''}_${routeSig}_${Math.round(camera.scale * 12)}_${lblPanX}_${lblPanY}_${empRenderedSig}`;
-        if (styleChanged || stationLabelLayoutKey !== lastStationLabelLayoutKey) {
+        const lblPanX = Math.round(camera.x / Math.max(4, halfViewW * 0.45));
+        const lblPanY = Math.round(camera.y / Math.max(4, halfViewH * 0.45));
+        const stationLabelLayoutKey = `${labelStyleKey}_${store.selectedStationId ?? ''}_${routeSig}_${zoomBucket}_${lblPanX}_${lblPanY}_${renderedEmplasemenSig}`;
+        if ((styleChanged || stationLabelLayoutKey !== lastStationLabelLayoutKey) && (allowHeavyRebuild || styleChanged || emplasemenToggled)) {
           if (styleChanged) lastLabelStyleKey = labelStyleKey;
           lastStationLabelLayoutKey = stationLabelLayoutKey;
           const isDarkMap = currentTheme === 'dark';
@@ -1658,7 +1788,7 @@ export function IsoWorldCanvas() {
         const depoSlotCounterByStation = new Map<string, number>();
 
         for (const train of Object.values(curGame.trainsets)) {
-          if (train.status === 'parked' || train.status === 'maintenance') {
+          if ((train.status === 'parked' && !train.activeShuntRun) || train.status === 'maintenance') {
             const existing = trainPool.get(train.id);
             if (existing) {
               existing.loco.visible = false;
@@ -1814,6 +1944,23 @@ export function IsoWorldCanvas() {
               posOffsetY = fp.y - headSample.y;
             }
           }
+
+          // Off-screen consist culling: skip carriage spline sampling, tinting, smoke & badge work for trains far outside viewport!
+          const trainCullPad = Math.max(30, totalConsistWorldLen * fitScale + 24 * invScale);
+          const headVisX = headSample.x + posOffsetX;
+          const headVisY = headSample.y + posOffsetY;
+          if (
+            headVisX < viewBounds.minX - trainCullPad ||
+            headVisX > viewBounds.maxX + trainCullPad ||
+            headVisY < viewBounds.minY - trainCullPad ||
+            headVisY > viewBounds.maxY + trainCullPad
+          ) {
+            visual.loco.visible = false;
+            if (visual.secondaryLoco) visual.secondaryLoco.visible = false;
+            visual.badge.visible = false;
+            for (let i = 0; i < visual.carriages.length; i++) visual.carriages[i].visible = false;
+            continue;
+          }
           for (let i = 0; i < totalCarriages; i++) {
             const layout = carLayouts[i];
             const cSample = sampleTrainAlongSpline(
@@ -1909,8 +2056,16 @@ export function IsoWorldCanvas() {
                 train.signalQueuePosition && train.signalQueuePosition >= 1
                   ? ` #${train.signalQueuePosition}`
                   : '';
+              const shuntToCode = train.activeShuntRun
+                ? curGame.stations[train.activeShuntRun.toStationId]?.code ??
+                  train.activeShuntRun.toStationId
+                : null;
               const statusText =
-                train.status === 'breakdown'
+                train.activeShuntRun && shuntToCode
+                  ? train.activeShuntRun.kind === 'station_to_depot'
+                    ? `${serviceLabel} • LANGSIR → DEPO ${shuntToCode}`
+                    : `${serviceLabel} • LANGSIR → ${shuntToCode}`
+                  : train.status === 'breakdown'
                   ? `${serviceLabel} • ⚠ BLB`
                   : train.status === 'waiting_fuel'
                     ? `${serviceLabel} • ⛽ BBM HABIS`
@@ -1959,7 +2114,10 @@ export function IsoWorldCanvas() {
         }
 
         // Resolve overlapping train badges so stacked/passing trains remain readable and clickable
-        badgeLeadersLayer.clear();
+        if (badgeLeadersHasContent) {
+          badgeLeadersLayer.clear();
+          badgeLeadersHasContent = false;
+        }
         for (const line of curGame.commuter?.lines ?? []) {
           for (const unit of line.fleet) {
             const run = unit.run;
@@ -1972,6 +2130,7 @@ export function IsoWorldCanvas() {
               const pt = samplePolylineAtDistance(poly, Math.max(0, fraction * poly.totalLen - i * 4 * invScale), reversed);
               badgeLeadersLayer.circle(pt.x, pt.y, (i ? 2.6 : 4) * invScale)
                 .fill(i ? 0xd82442 : 0xffffff).stroke({color: 0x92182d, width: invScale});
+              badgeLeadersHasContent = true;
             }
           }
         }
@@ -1987,6 +2146,7 @@ export function IsoWorldCanvas() {
                 .moveTo(placed.anchorX, placed.anchorY - 5 * invScale)
                 .lineTo(placed.x, placed.y)
                 .stroke({ width: 1.1 * invScale, color: leaderColor, alpha: 0.42 });
+              badgeLeadersHasContent = true;
             }
           }
         }
@@ -2005,6 +2165,7 @@ export function IsoWorldCanvas() {
             .circle(pt.x, pt.y, 5.2 * invScale)
             .fill({ color: 0xf59e0b, alpha: 0.98 })
             .stroke({ width: 1.8 * invScale, color: 0x111827, alpha: 1 });
+          badgeLeadersHasContent = true;
 
           const nrKey = `NR_${ru.id}`;
           activeNrLabelKeys.add(nrKey);
@@ -2063,6 +2224,7 @@ export function IsoWorldCanvas() {
             .moveTo(midPt.x + 2.6 * invScale, midPt.y - 2.6 * invScale)
             .lineTo(midPt.x - 2.6 * invScale, midPt.y + 2.6 * invScale)
             .stroke({ width: 1.6 * invScale, color: 0xffffff, alpha: 0.98 });
+          badgeLeadersHasContent = true;
 
           const accKey = `ACC_${acc.id}`;
           activeAccLabelKeys.add(accKey);
@@ -2105,6 +2267,7 @@ export function IsoWorldCanvas() {
             .circle(midPt.x, midPt.y, 4.8 * invScale)
             .fill({ color: 0xb91c1c, alpha: 0.96 })
             .stroke({ width: 1.5 * invScale, color: 0xffffff, alpha: 0.95 });
+          badgeLeadersHasContent = true;
           const hzKey = `ACC_HZ_${hz.id}`;
           activeAccLabelKeys.add(hzKey);
           let hzLbl = facilityLabelMap.get(hzKey);
@@ -2348,7 +2511,7 @@ export function IsoWorldCanvas() {
             // Station crowd ambience bed + periodic bilingual Safety PA when zoomed near an active station
             for (const st of Object.values(curGame.stations)) {
               if (!st.unlocked) continue;
-              const sp = geoToIso(st.lat, st.lng);
+              const sp = getCachedStationIso(st);
               const distWorld = Math.hypot(sp.x - camera.x, sp.y - camera.y);
               const prox = Math.max(0, 1 - distWorld / 300) * zoomAudioFactor;
               if (prox > stationProximity) stationProximity = prox;

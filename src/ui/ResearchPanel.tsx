@@ -1,7 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Box, CheckCircle2, Lock, Maximize2, Minus, Move, Plus, Sparkles, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import { RollingStockPreviewModal } from '../three3d/RollingStockPreviewModal';
 import {
   CAREER_EXPANSIONS,
   RESEARCH_NODE_MAP,
@@ -18,6 +17,12 @@ import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 import { InfoGuideButton } from './GuidebookPanel';
 import { ResearchComponentThumbnail, ResearchDetailCard } from './ResearchDetailCard';
+
+const RollingStockPreviewModal = lazy(() =>
+  import('../three3d/RollingStockPreviewModal').then((m) => ({
+    default: m.RollingStockPreviewModal,
+  }))
+);
 
 const NODE_WIDTH = 208;
 const NODE_HEIGHT = 108;
@@ -501,12 +506,14 @@ export function ResearchPanel() {
       )}
 
       {previewVariantId && (
-        <RollingStockPreviewModal
-          initialVariantId={previewVariantId}
-          game={game}
-          onClose={() => setPreviewVariantId(null)}
-          onJumpToResearchNode={jumpToNode}
-        />
+        <Suspense fallback={null}>
+          <RollingStockPreviewModal
+            initialVariantId={previewVariantId}
+            game={game}
+            onClose={() => setPreviewVariantId(null)}
+            onJumpToResearchNode={jumpToNode}
+          />
+        </Suspense>
       )}
     </div>
   );

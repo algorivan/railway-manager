@@ -3,6 +3,9 @@ import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
 import { dispatchImportantGameNotifications } from '../utils/androidNotifications';
 import {
+  migrateDaop1InfrastructureAndDepots,
+} from '../sim/facilities';
+import {
   INITIAL_PSO_CONTRACTS,
   INITIAL_SEGMENTS,
   INITIAL_STATIONS,
@@ -692,6 +695,7 @@ function migrateLoadedSave(saved: GameState): GameState {
       if (saved.stations[sid]) saved.stations[sid].unlocked = true;
     }
   }
+  migrateDaop1InfrastructureAndDepots(saved);
   const ringUnlocked = isExpansionUnlocked(saved, 'commuter_electrification');
 
   // Rebuild segments cleanly from INITIAL_SEGMENTS

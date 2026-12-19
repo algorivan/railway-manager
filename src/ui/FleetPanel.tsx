@@ -247,13 +247,38 @@ export function FleetPanel() {
   );
   const [carriageConfigs, setCarriageConfigs] = useState<Array<CarriageCustomConfig | null>>([]);
 
+  // Memoize expensive idle rotation recommendations on structural assignment changes ONLY (NOT every 500ms sim tick!)
+  const idleRecsSig = useMemo(() => {
+    if (!game || tab !== 'list') return '';
+    let sig = '';
+    for (const r of Object.values(game.routes)) {
+      sig += `R:${r.id}:${r.active ? 1 : 0}:${r.schedule?.configured ? 1 : 0}:${r.schedule?.tripsPerDay ?? 0}:${r.schedule?.firstDepartureMin ?? 0}:${r.schedule?.headwayMin ?? 0};`;
+    }
+    for (const t of Object.values(game.trainsets)) {
+      sig += `T:${t.id}:${t.routeId ?? ''}:${t.assignedRouteIds?.join('.') ?? ''}:${t.dispatchMode ?? ''}:${t.assignedSlotId ?? ''}:${t.pinnedSlotIds?.join('.') ?? ''};`;
+    }
+    return sig;
+  }, [game?.routes, game?.trainsets, tab]);
+
   const idleRecs = useMemo(
     () =>
       game && tab === 'list' && Object.keys(game.trainsets).length > 0
         ? getIdleRotationRecommendations(game)
         : null,
-    [game, tab]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [idleRecsSig, tab]
   );
+
+  const requiredTrainsetsByRoute = useMemo(() => {
+    const out: Record<string, number> = {};
+    if (!game) return out;
+    for (const r of Object.values(game.routes)) {
+      if (!r.active) continue;
+      out[r.id] = Math.max(1, getRouteSlotCoverageSummary(game, r.id).requiredTrainsets);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idleRecsSig]);
 
   if (!game) return null;
 
@@ -1406,10 +1431,7 @@ export function FleetPanel() {
                                                 game.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
                                                 r.stationIds[r.stationIds.length - 1];
                                               const assignedCount = assignedCountByRoute[r.id] ?? 0;
-                                              const routeReqCount = Math.max(
-                                                1,
-                                                getRouteSlotCoverageSummary(game, r.id).requiredTrainsets
-                                              );
+                                              const routeReqCount = requiredTrainsetsByRoute[r.id] ?? 1;
                                               const handleSelectRow = () => {
                                                 if (isDisabled) return;
                                                 sfx.click();

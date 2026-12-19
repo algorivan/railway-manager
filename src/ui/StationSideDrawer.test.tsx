@@ -99,8 +99,9 @@ it('renders station identity, peron/jalur controls, Depo singgah, KAI departure 
   expect(markup).toContain('Informasi Keberangkatan KA');
   expect(markup).toContain('08:21');
   expect(markup).toContain('PERON');
-  expect(markup).toContain('+1 Peron');
-  expect(markup).toContain('DEPO PENYIMPANAN');
+  // Jakarta Gambir is fixed at 4 tracks (no depot, max 4/4) -> shows no-depot note & remote Depo JNG!
+  expect(markup).toContain('tanpa depo');
+  expect(markup).toContain('DEPO PENYIMPANAN: DEPO JNG');
   expect(markup).toContain('Argo Parahyangan');
   expect(markup).toContain('Mataram');
   expect(markup).toContain('DELAY');
@@ -111,6 +112,13 @@ it('renders station identity, peron/jalur controls, Depo singgah, KAI departure 
   expect(markup).not.toContain('Lihat Stasiun 3D');
   expect(markup).toContain('Details');
   expect(markup).toContain('Koridor');
+
+  // Expandable Besar hub (Bandung) shows +1 Peron upgrade button cleanly
+  vi.mocked(useGameStore).mockImplementation((select) =>
+    select({ ...store, selectedStationId: 'BD' })
+  );
+  const bdMarkup = renderToStaticMarkup(<StationSideDrawer />);
+  expect(bdMarkup).toContain('+1 Peron');
 
   // Verify Full Station Schedule Modal (Details) renders all trains passing through the station
   const fullBoard = computeStationTimetable(finalGame, 'GMR');
