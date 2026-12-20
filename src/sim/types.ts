@@ -404,6 +404,8 @@ export interface ActiveShuntRun {
   segmentProgress: number;
   speedKmh: number;
   startedSimSec?: number;
+  /** Remaining realistic push-pull cab-change pause (sim sec) at a reversing terminus/station before backing out */
+  reversalPauseSec?: number;
 }
 
 export interface TrainPendingTransition {

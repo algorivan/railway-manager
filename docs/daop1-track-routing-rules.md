@@ -139,12 +139,29 @@ Perakitan rangkaian KRL (EMU) dan parkir/stabling KRL **HANYA diperbolehkan** di
 
 ---
 
-## 9. Hub Daop 1 Lainnya
+## 9. Hub Daop 1 Lainnya (Manggarai, Kampung Bandan, Jatinegara, Tanah Abang, Duri, Gambir, Pasar Senen)
 
-- **Jakarta Gambir (`GMR`)**: 4 jalur tetap (`II–III` sepur lurus ganda, `I` & `IV` sepur samping), **tanpa Depo** (KAJJ stabling di Depo `JAKK` / Depo `JNG` dengan langsir fisik 30 menit sebelum berangkat).
-- **Pasar Senen (`PSE`)**: 6 jalur tetap (`III–IV` sepur lurus ganda, `I–II` kiri, `V–VI` kanan), **tanpa Depo** (KAJJ stabling di Depo `JNG` dengan langsir fisik 30 menit sebelum berangkat).
-- **Jatinegara (`JNG`)**: 6 jalur tetap ber-peron penuh (`I–VI`) + **Depo `JNG`** (KAJJ) terintegrasi; sisi timur tersambung penuh ke 4 rel DDT `SEG_JNG_KLD`.
-- **Manggarai (`MRI`)**: Stasiun 2 tingkat — **Lt. 2 Layang (`IX–XI`)** khusus lintas Jakarta–Bogor (`SEG_CKI_MRI` ↔ `SEG_MRI_TEB`), **Lt. 1 Dasar (`I–VI`)** + **Wesel Ramp Turun khusus KA Jarak Jauh Gambir (`SEG_CKI_MRI` → Lt. 1)**, dengan **Depo MRI** & **Balai Yasa MRI** terpadu di sisi selatan.
+- **Manggarai (`MRI`, 2 Tingkat — 10 Jalur Total)**:
+  - **Jalur Layang Lt. 2 (`L1–L4` / Jalur 7–10, 4 jalur & 2 peron)**: sepur lurus ganda (`L2–L3`) diapit 2 peron dengan masing-masing 1 sepur luar (`L1` & `L4`). Dari kiri: **`L1–L2` khusus arah Bogor**, **`L3–L4` khusus arah Jakarta Kota**.
+  - **Peron Tingkat Bawah Lt. 1 (`I–VI`, 6 jalur, diurutkan Utara → Selatan)**: **`I–II` Jatinegara ↔ Gambir** (terhubung ramp utara `WESEL GMR→LT.1`), **`III–IV` Jatinegara ↔ Tanah Abang**, **`V–VI` Tanah Abang ↔ Bogor / Depo KRL Bukit Duri**.
+  - **Depo KRL Bukit Duri (`BKD`)**: berada di percabangan tenggara dari lintas Manggarai → Tebet (berbelok ke tenggara sebelum Stasiun Tebet).
+  - Kereta bawah yang melintas di bawah jalur layang Manggarai tertutupi overlay jembatan layang (layering Z-order 2 tingkat).
+- **Kampung Bandan (`KPB`, Stasiun 2 Tingkat — 8 Jalur, 2 Peron Bawah + 2 Peron Atas)**:
+  - **Tingkat Bawah (`I–VI`, 2 peron bawah)**: **`I–III` emplasemen stabling**, **`IV–V` sepur lurus ganda Pasar Senen ↔ Angke (`SEG_KPB_RJW` ↔ `SEG_KPB_AK`)**, `VI` sepur belok.
+  - **Tingkat Atas (`VII–VIII`, 2 peron atas)**: khusus rute **Jakarta Kota ↔ Tanjung Priok (`SEG_JAKK_KPB` ↔ `SEG_KPB_AC`)** dengan overlay layang yang menutupi kereta tingkat bawah.
+- **Jatinegara (`JNG`, 6 Jalur + Depo Timur Laut)**:
+  - **`I`**: emplasemen KA Jarak Jauh (terhubung mulus ke **Depo Jatinegara di sebelah Timur Laut**).
+  - **`II–III`**: sepur lurus ganda **KA Jarak Jauh** menyambung lurus **Pasar Senen (`SEG_POK_JNG`) ↔ Bekasi DDT Utara (`SEG_JNG_KLD`)**.
+  - **`IV–V`**: sepur lurus ganda **KRL** menyambung lurus **Matraman (`SEG_MTR_JNG`) ↔ Bekasi DDT Selatan (`SEG_JNG_KLD`)**.
+  - **`VI`**: emplasemen KRL.
+- **Tanah Abang (`THB`, 6 Jalur & 4 Peron, urutan Kiri/Barat → Kanan/Timur)**:
+  - **`I–II`**: kereta arah **Rangkasbitung** (`SEG_THB_PLM`), **`III` & `VI`**: emplasemen/stabling, **`IV–V`**: kereta arah **Angke / Duri ↔ Manggarai**.
+- **Duri (`DU`, 5 Jalur, urutan Kiri/Barat → Kanan/Timur)**:
+  - **`I–II`**: kereta arah **Tangerang** (`SEG_DU_GRG`), **`III–IV`**: sepur lurus ganda arah **Angke ↔ Tanah Abang**, **`V`**: emplasemen/stabling.
+- **Jakarta Gambir (`GMR`)**: 4 jalur tetap (`II–III` sepur lurus ganda, `I` & `IV` sepur samping), **tanpa Depo** (KAJJ stabling di Depo `JAKK` / Depo `JNG`).
+- **Pasar Senen (`PSE`)**: 6 jalur tetap (`III–IV` sepur lurus ganda, `I–II` kiri, `V–VI` kanan), **tanpa Depo** (KAJJ stabling di Depo `JNG`).
+- **Ruas DDT Stasiun Kecil (`KLD, BUA, KLDB, CUK, KRJ`)**: keempat sepur (`I–II` KAJJ utara tanpa peron & `III–IV` KRL selatan dengan 1 peron pulau tengah) seluruhnya **lurus tanpa belokan**.
+- **Berhenti di Ujung Peron & Langsir Realistis Maju–Mundur**: kereta berhenti tepat di ujung peron (`0.90 × platformHalfLen`) agar transisi perlambatan → berhenti mulus tanpa lompat, dan kereta langsir/berbalik arah wajib maju masuk stasiun lalu berhenti singkat dan mundur mengikuti rel abu & wesel (bebas tekukan V/U-turn).
 
 ---
 

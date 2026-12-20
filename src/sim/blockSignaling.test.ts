@@ -471,13 +471,15 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
       }
     }
 
-    // 2. Full simulation tick tests on an intermediate 3J+ station
+    // 2. Full simulation tick tests on a standard intermediate 3J+ station (excluding Daop 1 custom dual-corridor hubs like JNG/BKS/CKR)
+    const customDaop1Hubs = new Set(['JNG', 'BKS', 'CKR', 'MRI', 'KPB', 'THB', 'DU']);
     let { state, routeId, expressId, localId, secondLocalId } = setupCorridorGame();
     const baseRoute = state.routes[routeId];
     const stopIdx = baseRoute.stationIds.findIndex((sid, idx) => {
       if (idx === 0 || idx === baseRoute.stationIds.length - 1) return false;
+      if (customDaop1Hubs.has(sid)) return false;
       const st = state.stations[sid];
-      return st && getStationPlatformCount(st) >= 3;
+      return st && !st.krlOnly && getStationPlatformCount(st) >= 3;
     });
     expect(stopIdx).toBeGreaterThan(0);
     const midStId = baseRoute.stationIds[stopIdx];

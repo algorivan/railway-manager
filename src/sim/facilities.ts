@@ -156,6 +156,10 @@ export const STATION_FIXED_TRACK_CONFIG: Readonly<
   PSE: { defaultCount: 6, maxCount: 6 },
   JNG: { defaultCount: 6, maxCount: 6 },
   JAKK: { defaultCount: 12, maxCount: 12 },
+  MRI: { defaultCount: 10, maxCount: 10 },
+  KPB: { defaultCount: 8, maxCount: 8 },
+  THB: { defaultCount: 6, maxCount: 6 },
+  DU: { defaultCount: 5, maxCount: 5 },
   BKS: { defaultCount: 8, maxCount: 8 },
   CKR: { defaultCount: 8, maxCount: 8 },
   KLD: { defaultCount: 4, maxCount: 4 },
@@ -276,6 +280,13 @@ export function getDepotGeoPosition(
     return {
       lat: Number((station.lat - 0.012).toFixed(5)),
       lng: Number((station.lng - 0.014).toFixed(5)),
+    };
+  }
+  // Depo Jatinegara sits on the NORTHEAST side of Stasiun Jatinegara!
+  if (station.id === 'JNG') {
+    return {
+      lat: Number((station.lat + 0.012).toFixed(5)),
+      lng: Number((station.lng + 0.014).toFixed(5)),
     };
   }
   const coastalNorth = station.terrain === 'coastal';
@@ -573,6 +584,205 @@ export function getJakartaKotaCorridorPreferredOrder(
 }
 
 /**
+ * Authentic Stasiun Manggarai (`MRI`, 10 tracks total = 6 Ground `1–6` + 4 Elevated Layang `7–10` / `L1–L4`):
+ * - Upper Elevated Deck (`L1–L4` = logical tracks `7–10`, Jakarta Kota <-> Bogor):
+ *   - Tracks `7–8` (`L1–L2`, left): Exclusively trains heading toward **Bogor (`TEB -> DP -> BOO`)** (`8` straight mainline, `7` side).
+ *   - Tracks `9–10` (`L3–L4`, right): Exclusively trains heading toward **Jakarta Kota (`CKI -> GMR -> JAKK`)** (`9` straight mainline, `10` side).
+ * - Lower Ground Deck (Tracks `1–6`, ordered North -> South):
+ *   - Tracks `1–2` (North): **Jatinegara (`MTR/JNG`) <-> Gambir (`CKI/GMR`)** (via north descending ramp).
+ *   - Tracks `3–4` (Center): **Jatinegara (`MTR/JNG`) <-> Tanah Abang (`SUD/KAT/THB`)**.
+ *   - Tracks `5–6` (South): **Tanah Abang (`SUD/THB`) <-> Bogor (`TEB/BKD/BOO`)**.
+ */
+export function getManggaraiStationPreferredOrder(
+  isUpperDeck: boolean,
+  travelAxisSign: 1 | -1,
+  corridorSegId: string | undefined,
+  routeStationIds?: readonly string[],
+  nextStationId?: string,
+  mustYield = false
+): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
+  const rs = routeStationIds ?? [];
+  if (isUpperDeck) {
+    // Upper Layang: 7-8 (L1-L2) Bogor; 9-10 (L3-L4) Jakarta Kota
+    const headingBogor =
+      nextStationId === 'TEB' ||
+      nextStationId === 'BKD' ||
+      nextStationId === 'CW' ||
+      corridorSegId === 'SEG_MRI_TEB' ||
+      (rs.length >= 2 &&
+        ((travelAxisSign >= 0 && rs.includes('BOO')) ||
+          (rs.indexOf('MRI') >= 0 && rs.indexOf('TEB') > rs.indexOf('MRI'))));
+    if (headingBogor) {
+      return {
+        preferredOrder: mustYield ? [7, 8] : [8, 7],
+        forbiddenTracks: new Set([1, 2, 3, 4, 5, 6, 9, 10]),
+      };
+    }
+    return {
+      preferredOrder: mustYield ? [10, 9] : [9, 10],
+      forbiddenTracks: new Set([1, 2, 3, 4, 5, 6, 7, 8]),
+    };
+  }
+
+  // Ground Level (North -> South: 1-2 JNG<->GMR, 3-4 JNG<->THB, 5-6 THB<->BOO)
+  const touchesGambir = rs.includes('GMR') || rs.includes('CKI') || corridorSegId === 'SEG_CKI_MRI';
+  const touchesJng = rs.includes('JNG') || rs.includes('MTR') || corridorSegId === 'SEG_MRI_MTR';
+  const touchesThb = rs.includes('SUD') || rs.includes('KAT') || rs.includes('THB') || corridorSegId === 'SEG_SUD_MRI';
+  const touchesBogor = rs.includes('TEB') || rs.includes('BOO') || rs.includes('BKD') || corridorSegId === 'SEG_MRI_TEB' || corridorSegId === 'SEG_MRI_BKD';
+
+  if (touchesGambir && touchesJng) {
+    return {
+      preferredOrder: travelAxisSign >= 0 ? [2, 1, 4, 3] : [1, 2, 3, 4],
+      forbiddenTracks: new Set([7, 8, 9, 10]),
+    };
+  }
+  if (touchesThb && touchesBogor) {
+    return {
+      preferredOrder: travelAxisSign >= 0 ? [6, 5, 4, 3] : [5, 6, 3, 4],
+      forbiddenTracks: new Set([7, 8, 9, 10]),
+    };
+  }
+  return {
+    preferredOrder: travelAxisSign >= 0 ? [4, 3, 2, 1, 6, 5] : [3, 4, 1, 2, 5, 6],
+    forbiddenTracks: new Set([7, 8, 9, 10]),
+  };
+}
+
+/**
+ * Authentic Stasiun Kampung Bandan (`KPB`, 2-Level Crossing Station, 8 tracks):
+ * - Lower Level (Tracks 1–6, 2 platforms):
+ *   - Tracks `4–5`: Straight double track connecting **Pasar Senen (`RJW/KMO/PSE`) <-> Angke (`AK/DU`)**.
+ *   - Track `6`: Lower passing loop.
+ *   - Tracks `1–3`: Stabling / emplasemen sidings.
+ * - Upper Level (Tracks 7–8, 2 platforms):
+ *   - Tracks `7–8`: Elevated line connecting **Jakarta Kota (`JAKK`) <-> Tanjung Priok (`AC/TPK`)**.
+ */
+export function getKampungBandanPreferredOrder(
+  isUpperDeck: boolean,
+  travelAxisSign: 1 | -1,
+  mustYield = false
+): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
+  if (isUpperDeck) {
+    const main = travelAxisSign >= 0 ? 8 : 7;
+    const alt = main === 8 ? 7 : 8;
+    return {
+      preferredOrder: [main, alt],
+      forbiddenTracks: new Set([1, 2, 3, 4, 5, 6]),
+    };
+  }
+  const ownMain = travelAxisSign >= 0 ? 5 : 4;
+  return {
+    preferredOrder: mustYield ? [6, ownMain, 3, 2, 1] : [ownMain, 6, 3, 2, 1],
+    forbiddenTracks: new Set([7, 8]),
+  };
+}
+
+/**
+ * Authentic Stasiun Jatinegara (`JNG`, 6 tracks North -> South):
+ * - Track `1`: Emplasemen / siding KA Jarak Jauh (connected to NE Depo Jatinegara!).
+ * - Tracks `2–3`: Straight double track **KA Jarak Jauh** connecting **Pasar Senen (`SEG_POK_JNG`) <-> Bekasi DDT Utara (`SEG_JNG_KLD`)**.
+ * - Tracks `4–5`: Straight double track **KRL** connecting **Matraman (`SEG_MTR_JNG`) <-> Bekasi DDT Selatan (`SEG_JNG_KLD`)**.
+ * - Track `6`: Emplasemen / siding KRL.
+ */
+export function getJatinegaraPreferredOrder(
+  travelAxisSign: 1 | -1,
+  isKrl: boolean,
+  mustYield: boolean,
+  routeStationIds?: readonly string[],
+  corridorSegId?: string
+): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
+  const rs = routeStationIds ?? [];
+  const viaMatraman =
+    corridorSegId === 'SEG_MTR_JNG' ||
+    (isKrl && (rs.includes('MTR') || rs.includes('MRI') || !rs.includes('PSE')));
+  if (isKrl || viaMatraman) {
+    const mainKrl = travelAxisSign >= 0 ? 5 : 4;
+    const oppKrl = mainKrl === 5 ? 4 : 5;
+    return {
+      preferredOrder: mustYield ? [6, mainKrl] : [mainKrl, 6],
+      forbiddenTracks: new Set([1, 2, 3, oppKrl]),
+    };
+  }
+  const mainKajj = travelAxisSign >= 0 ? 3 : 2;
+  const oppKajj = mainKajj === 3 ? 2 : 3;
+  return {
+    preferredOrder: mustYield ? [1, mainKajj] : [mainKajj, 1],
+    forbiddenTracks: new Set([4, 5, 6, oppKajj]),
+  };
+}
+
+/**
+ * Authentic Stasiun Tanah Abang (`THB`, 6 tracks & 4 platforms, ordered Left/West -> Right/East):
+ * - Tracks `1–2`: Kereta arah **Rangkasbitung / Serpong (`SEG_THB_PLM`)**.
+ * - Track `3`: Emplasemen / stabling.
+ * - Tracks `4–5`: Kereta arah **Angke / Duri (`SEG_DU_THB`) <-> Manggarai (`SEG_THB_KAT`)**.
+ * - Track `6`: Emplasemen / stabling.
+ */
+export function getTanahAbangPreferredOrder(
+  travelAxisSign: 1 | -1,
+  corridorSegId: string | undefined,
+  routeStationIds?: readonly string[],
+  mustYield = false
+): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
+  const rs = routeStationIds ?? [];
+  const isRangkasLine =
+    corridorSegId === 'SEG_THB_PLM' ||
+    rs.includes('PLM') ||
+    rs.includes('KBY') ||
+    rs.includes('SRP') ||
+    rs.includes('RK');
+  if (isRangkasLine) {
+    const main = travelAxisSign >= 0 ? 2 : 1;
+    const alt = main === 2 ? 1 : 2;
+    return {
+      preferredOrder: mustYield ? [alt, main, 3] : [main, alt, 3],
+      forbiddenTracks: new Set([4, 5]),
+    };
+  }
+  const main = travelAxisSign >= 0 ? 5 : 4;
+  const opp = main === 5 ? 4 : 5;
+  return {
+    preferredOrder: mustYield ? [6, 3, main] : [main, 6, 3],
+    forbiddenTracks: new Set([1, 2, opp]),
+  };
+}
+
+/**
+ * Authentic Stasiun Duri (`DU`, 5 tracks, ordered Left/West -> Right/East):
+ * - Tracks `1–2`: Kereta arah **Tangerang (`SEG_DU_GRG`)**.
+ * - Tracks `3–4`: Kereta arah **Angke (`SEG_AK_DU`) <-> Tanah Abang (`SEG_DU_THB`)**.
+ * - Track `5`: Emplasemen / stabling.
+ */
+export function getDuriPreferredOrder(
+  travelAxisSign: 1 | -1,
+  corridorSegId: string | undefined,
+  routeStationIds?: readonly string[],
+  mustYield = false
+): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
+  const rs = routeStationIds ?? [];
+  const isTangerangLine =
+    corridorSegId === 'SEG_DU_GRG' ||
+    rs.includes('GRG') ||
+    rs.includes('PSG') ||
+    rs.includes('TNG') ||
+    rs.includes('BST');
+  if (isTangerangLine) {
+    const main = travelAxisSign >= 0 ? 2 : 1;
+    const alt = main === 2 ? 1 : 2;
+    return {
+      preferredOrder: [main, alt, 5],
+      forbiddenTracks: new Set([3, 4]),
+    };
+  }
+  const main = travelAxisSign >= 0 ? 4 : 3;
+  const opp = main === 4 ? 3 : 4;
+  return {
+    preferredOrder: mustYield ? [5, main] : [main, 5],
+    forbiddenTracks: new Set([1, 2, opp]),
+  };
+}
+
+/**
  * Resolves an exclusive KRL Commuter Depot (ONLY Depok `DP`, Manggarai `MRI`, Bukit Duri `BKD`, Bogor `BOO`).
  * Returns null if none of the 4 KRL depots exist / are unlocked (when `requireUnlocked` is true).
  */
@@ -628,6 +838,23 @@ export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
     state.stations.JAKK.hasDepot = true;
     state.stations.JAKK.platformCount = 12;
     state.stations.JAKK.maxPlatformCount = 12;
+  }
+  if (state.stations.MRI) {
+    state.stations.MRI.hasDepot = true;
+    state.stations.MRI.platformCount = 10;
+    state.stations.MRI.maxPlatformCount = 10;
+  }
+  if (state.stations.KPB) {
+    state.stations.KPB.platformCount = 8;
+    state.stations.KPB.maxPlatformCount = 8;
+  }
+  if (state.stations.THB) {
+    state.stations.THB.platformCount = 6;
+    state.stations.THB.maxPlatformCount = 6;
+  }
+  if (state.stations.DU) {
+    state.stations.DU.platformCount = 5;
+    state.stations.DU.maxPlatformCount = 5;
   }
   if (state.stations.BKS) {
     state.stations.BKS.platformCount = 8;

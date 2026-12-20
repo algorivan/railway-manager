@@ -102,6 +102,10 @@ export type StationLayoutVariantId =
   | 'bks_ckr_4j'
   | 'bks_ddt_hub_8j'
   | 'ckr_hub_8j'
+  | 'jng_hub_6j'
+  | 'thb_hub_6j'
+  | 'du_hub_5j'
+  | 'kpb_multilevel'
   | 'double_hub_4j'
   | 'double_hub_5j'
   | 'double_hub_6j'
@@ -199,12 +203,12 @@ export const STATION_LAYOUT_OVERRIDES: Readonly<Record<string, StationLayoutOver
       hasShed: true,
     },
   },
-  KPB: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  KPB: { variant: 'kpb_multilevel', verification: 'reference', doubleTrackPlatformStyle: 'island' },
   AC: { variant: 'double_island_2j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
   TPK: { variant: 'double_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  DU: { variant: 'double_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  DU: { variant: 'du_hub_5j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
   THB: {
-    variant: 'double_hub_5j',
+    variant: 'thb_hub_6j',
     verification: 'reference',
     doubleTrackPlatformStyle: 'island',
     integratedDepot: {
@@ -242,16 +246,17 @@ export const STATION_LAYOUT_OVERRIDES: Readonly<Record<string, StationLayoutOver
     },
   },
   TEB: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
-  // Jatinegara: upgraded to 6 platformed tracks (I..VI) + integrated Depo Jatinegara!
+  // Jatinegara: 6 platformed tracks (I KAJJ empl., II-III KAJJ lurus PSE<->BKS, IV-V KRL lurus MTR<->BKS, VI KRL empl.)
+  // + integrated Depo Jatinegara on the NORTHEAST (`side: 'top', connectEnd: 'right'`)!
   JNG: {
-    variant: 'double_hub_6j',
+    variant: 'jng_hub_6j',
     verification: 'reference',
     doubleTrackPlatformStyle: 'island',
     integratedDepot: {
       label: 'DEPO JNG',
       connectEnd: 'right',
       sidingLabels: ['D1', 'D2', 'D3', 'D4'],
-      side: 'bottom',
+      side: 'top',
       hasShed: true,
     },
   },
@@ -846,33 +851,25 @@ function resolveBaseStationLayoutConfig(
   }
 
   // 0C. Special Case: Jatinegara – Bekasi DDT 4-Track Small Stations (`KLD, BUA, KLDB, CUK, KRJ`):
-  // - North pair (KA Jarak Jauh, NO PLATFORM, straight express through):
+  // - North pair (KA Jarak Jauh, NO PLATFORM, dead-straight express through):
   //     I  (-1.5 -> -0.54): KAJJ westbound straight express, NO PLATFORM!
   //     II (-0.5 -> -0.18): KAJJ eastbound straight express, NO PLATFORM!
-  // - South pair (KRL Commuter Line, 1 center island platform `PERON_KRL` splitting the double track!):
-  //     III (+0.5 -> +0.18): KRL westbound straight mainline WITH center island platform
-  //     IV  (+2.33 -> +0.84 in platform zone, smoothly splaying back to +1.5 -> +0.54 at BOTH throats!)
+  // - South pair (KRL Commuter Line, 100% DEAD-STRAIGHT double track with 1 slim center island platform `PERON_KRL`!):
+  //     III (+0.5 -> +0.18): KRL westbound dead-straight mainline
+  //     IV  (+1.5 -> +0.54): KRL eastbound dead-straight mainline (ZERO bend!)
   if (override?.variant === 'ddt_small_4j' && isDoubleTrack) {
     const tracks: StationTrackSpec[] = [
       { trackNo: 1, label: 'I', role: 'mainline', slotIndex: -1.5, connectsAt: 'both' },
       { trackNo: 2, label: 'II', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
       { trackNo: 3, label: 'III', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
-      {
-        trackNo: 4,
-        label: 'IV',
-        role: 'mainline',
-        slotIndex: 2.35,
-        connectsAt: 'both',
-        throatLeftSlotIndex: 1.5,
-        throatRightSlotIndex: 1.5,
-      },
+      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: 1.5, connectsAt: 'both' },
     ];
     const platforms: StationPlatformSpec[] = [
       {
         id: 'PERON_KRL',
         kind: 'island',
-        slotCenter: 1.425,
-        widthFactor: 0.78,
+        slotCenter: 1.0,
+        widthFactor: 0.44,
         servesTracks: [3, 4],
       },
     ];
@@ -886,6 +883,191 @@ function resolveBaseStationLayoutConfig(
       tracks,
       platforms,
       wesels: [],
+    };
+  }
+
+  // 0G. Special Case: Stasiun Jatinegara (`JNG`, 6 tracks North -> South + Northeast Depo JNG!):
+  // - I (-2.5): Emplasemen / sepur samping KA Jarak Jauh (tersambung mulus ke Depo JNG Timur Laut)
+  // - II (-1.5) & III (-0.5): Sepur lurus ganda KA Jarak Jauh (Pasar Senen `SEG_POK_JNG` <-> Bekasi DDT Utara `SEG_JNG_KLD`)
+  // - IV (+0.5) & V (+1.5): Sepur lurus ganda KRL (Matraman `SEG_MTR_JNG` <-> Bekasi DDT Selatan `SEG_JNG_KLD`)
+  // - VI (+2.5): Emplasemen / sepur samping KRL
+  if (override?.variant === 'jng_hub_6j' && isDoubleTrack) {
+    const tracks: StationTrackSpec[] = [
+      { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -2.5, connectsAt: 'both', parentSlotIndex: -1.5 },
+      { trackNo: 2, label: 'II', role: 'mainline', slotIndex: -1.5, connectsAt: 'both' },
+      { trackNo: 3, label: 'III', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+      { trackNo: 5, label: 'V', role: 'mainline', slotIndex: 1.5, connectsAt: 'both' },
+      { trackNo: 6, label: 'VI', role: 'passing_loop', slotIndex: 2.5, connectsAt: 'both', parentSlotIndex: 1.5 },
+    ];
+    const platforms: StationPlatformSpec[] = [
+      { id: 'PERON_KAJJ_1', kind: 'island', slotCenter: -2.0, widthFactor: 0.50, servesTracks: [1, 2] },
+      { id: 'PERON_TENGAH', kind: 'island', slotCenter: 0.0, widthFactor: 0.50, servesTracks: [3, 4] },
+      { id: 'PERON_KRL_1', kind: 'island', slotCenter: 2.0, widthFactor: 0.50, servesTracks: [5, 6] },
+    ];
+    const wesels: StationWeselSpec[] = [
+      { id: 'W1A', end: 'left', kind: 'turnout', fromSlot: -1.5, toSlot: -2.5, targetTrackNo: 1, targetLabel: 'I' },
+      { id: 'W1B', end: 'right', kind: 'turnout', fromSlot: -1.5, toSlot: -2.5, targetTrackNo: 1, targetLabel: 'I' },
+      { id: 'W2A', end: 'left', kind: 'turnout', fromSlot: 1.5, toSlot: 2.5, targetTrackNo: 6, targetLabel: 'VI' },
+      { id: 'W2B', end: 'right', kind: 'turnout', fromSlot: 1.5, toSlot: 2.5, targetTrackNo: 6, targetLabel: 'VI' },
+      // Local scissor crossovers per double-track corridor (II<->III KAJJ, IV<->V KRL)
+      { id: 'W3A', end: 'left', kind: 'scissor_upper', fromSlot: -1.5, toSlot: -0.5 },
+      { id: 'W4A', end: 'left', kind: 'scissor_lower', fromSlot: -0.5, toSlot: -1.5 },
+      { id: 'W5A', end: 'right', kind: 'scissor_upper', fromSlot: -1.5, toSlot: -0.5 },
+      { id: 'W6A', end: 'right', kind: 'scissor_lower', fromSlot: -0.5, toSlot: -1.5 },
+      { id: 'W7A', end: 'left', kind: 'scissor_upper', fromSlot: 0.5, toSlot: 1.5 },
+      { id: 'W8A', end: 'left', kind: 'scissor_lower', fromSlot: 1.5, toSlot: 0.5 },
+      { id: 'W9A', end: 'right', kind: 'scissor_upper', fromSlot: 0.5, toSlot: 1.5 },
+      { id: 'W10A', end: 'right', kind: 'scissor_lower', fromSlot: 1.5, toSlot: 0.5 },
+    ];
+    return {
+      id: `${station.id}_jng_hub_6j`,
+      stationId: station.id,
+      variant: 'jng_hub_6j',
+      verification,
+      isDoubleTrack: true,
+      mainlineCount: 2,
+      tracks,
+      platforms,
+      wesels,
+    };
+  }
+
+  // 0H. Special Case: Stasiun Tanah Abang (`THB`, 6 tracks & 4 platforms, Left/West -> Right/East):
+  // - I–II (-2.5, -1.5): Kereta arah Rangkasbitung (`SEG_THB_PLM`)
+  // - III (-0.5): Emplasemen / Stabling kereta
+  // - IV–V (+0.5, +1.5): Sepur lurus ganda arah Angke/Duri (`SEG_DU_THB`) <-> Manggarai (`SEG_THB_KAT`)
+  // - VI (+2.5): Emplasemen / Stabling kereta
+  if (override?.variant === 'thb_hub_6j' && isDoubleTrack) {
+    const tracks: StationTrackSpec[] = [
+      { trackNo: 1, label: 'I', role: 'mainline', slotIndex: -2.5, connectsAt: 'both' },
+      { trackNo: 2, label: 'II', role: 'mainline', slotIndex: -1.5, connectsAt: 'both' },
+      { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: -0.5, connectsAt: 'both', parentSlotIndex: 0.5 },
+      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+      { trackNo: 5, label: 'V', role: 'mainline', slotIndex: 1.5, connectsAt: 'both' },
+      { trackNo: 6, label: 'VI', role: 'passing_loop', slotIndex: 2.5, connectsAt: 'both', parentSlotIndex: 1.5 },
+    ];
+    const platforms: StationPlatformSpec[] = [
+      { id: 'PERON_1', kind: 'side', slotCenter: -3.02, widthFactor: 0.42, servesTracks: [1] },
+      { id: 'PERON_2', kind: 'island', slotCenter: -2.0, widthFactor: 0.48, servesTracks: [1, 2] },
+      { id: 'PERON_3', kind: 'island', slotCenter: 0.0, widthFactor: 0.46, servesTracks: [4] },
+      { id: 'PERON_4', kind: 'island', slotCenter: 1.0, widthFactor: 0.48, servesTracks: [4, 5] },
+    ];
+    const wesels: StationWeselSpec[] = [
+      { id: 'W1A', end: 'left', kind: 'turnout', fromSlot: 0.5, toSlot: -0.5, targetTrackNo: 3, targetLabel: 'III' },
+      { id: 'W1B', end: 'right', kind: 'turnout', fromSlot: 0.5, toSlot: -0.5, targetTrackNo: 3, targetLabel: 'III' },
+      { id: 'W2A', end: 'left', kind: 'turnout', fromSlot: 1.5, toSlot: 2.5, targetTrackNo: 6, targetLabel: 'VI' },
+      { id: 'W2B', end: 'right', kind: 'turnout', fromSlot: 1.5, toSlot: 2.5, targetTrackNo: 6, targetLabel: 'VI' },
+      { id: 'W3A', end: 'left', kind: 'scissor_upper', fromSlot: -2.5, toSlot: -1.5 },
+      { id: 'W4A', end: 'left', kind: 'scissor_lower', fromSlot: -1.5, toSlot: -2.5 },
+      { id: 'W5A', end: 'left', kind: 'scissor_upper', fromSlot: 0.5, toSlot: 1.5 },
+      { id: 'W6A', end: 'left', kind: 'scissor_lower', fromSlot: 1.5, toSlot: 0.5 },
+      { id: 'W7A', end: 'right', kind: 'scissor_upper', fromSlot: 0.5, toSlot: 1.5 },
+      { id: 'W8A', end: 'right', kind: 'scissor_lower', fromSlot: 1.5, toSlot: 0.5 },
+    ];
+    return {
+      id: `${station.id}_thb_hub_6j`,
+      stationId: station.id,
+      variant: 'thb_hub_6j',
+      verification,
+      isDoubleTrack: true,
+      mainlineCount: 2,
+      tracks,
+      platforms,
+      wesels,
+    };
+  }
+
+  // 0I. Special Case: Stasiun Duri (`DU`, 5 tracks, Left/West -> Right/East):
+  // - I–II (-2.5, -1.5): Kereta arah Tangerang (`SEG_DU_GRG`)
+  // - III–IV (-0.5, +0.5): Sepur lurus ganda arah Angke (`SEG_AK_DU`) <-> Tanah Abang (`SEG_DU_THB`)
+  // - V (+1.5): Emplasemen / Stabling kereta
+  if (override?.variant === 'du_hub_5j' && isDoubleTrack) {
+    const tracks: StationTrackSpec[] = [
+      { trackNo: 1, label: 'I', role: 'mainline', slotIndex: -2.5, connectsAt: 'both' },
+      { trackNo: 2, label: 'II', role: 'mainline', slotIndex: -1.5, connectsAt: 'both' },
+      { trackNo: 3, label: 'III', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+      { trackNo: 5, label: 'V', role: 'passing_loop', slotIndex: 1.5, connectsAt: 'both', parentSlotIndex: 0.5 },
+    ];
+    const platforms: StationPlatformSpec[] = [
+      { id: 'PERON_TNG', kind: 'island', slotCenter: -2.0, widthFactor: 0.50, servesTracks: [1, 2] },
+      { id: 'PERON_AK', kind: 'island', slotCenter: 0.0, widthFactor: 0.50, servesTracks: [3, 4] },
+    ];
+    const wesels: StationWeselSpec[] = [
+      { id: 'W1A', end: 'left', kind: 'turnout', fromSlot: 0.5, toSlot: 1.5, targetTrackNo: 5, targetLabel: 'V' },
+      { id: 'W1B', end: 'right', kind: 'turnout', fromSlot: 0.5, toSlot: 1.5, targetTrackNo: 5, targetLabel: 'V' },
+      { id: 'W2A', end: 'left', kind: 'scissor_upper', fromSlot: -0.5, toSlot: 0.5 },
+      { id: 'W3A', end: 'left', kind: 'scissor_lower', fromSlot: 0.5, toSlot: -0.5 },
+      { id: 'W4A', end: 'right', kind: 'scissor_upper', fromSlot: -0.5, toSlot: 0.5 },
+      { id: 'W5A', end: 'right', kind: 'scissor_lower', fromSlot: 0.5, toSlot: -0.5 },
+      { id: 'W6A', end: 'right', kind: 'scissor_upper', fromSlot: -2.5, toSlot: -1.5 },
+      { id: 'W7A', end: 'right', kind: 'scissor_lower', fromSlot: -1.5, toSlot: -2.5 },
+    ];
+    return {
+      id: `${station.id}_du_hub_5j`,
+      stationId: station.id,
+      variant: 'du_hub_5j',
+      verification,
+      isDoubleTrack: true,
+      mainlineCount: 2,
+      tracks,
+      platforms,
+      wesels,
+    };
+  }
+
+  // 0J. Special Case: Stasiun Kampung Bandan (`KPB`) — Authentic 2-Level Crossing Station!
+  // - Ground Level (Tingkat Bawah, 6 tracks `I–VI`, 2 platforms):
+  //   - I–III (-3.5, -2.5, -1.5): Emplasemen / Stabling kereta
+  //   - IV–V (-0.5, +0.5): Sepur lurus ganda Pasar Senen (`SEG_KPB_RJW`) <-> Angke (`SEG_KPB_AK`)
+  //   - VI (+1.5): Sepur belok bawah
+  // - Upper Level (Tingkat Atas / Layang, 2 tracks `VII–VIII`, 2 platforms):
+  //   - VII–VIII (-0.5, +0.5): Kereta arah Jakarta Kota (`SEG_JAKK_KPB`) <-> Tanjung Priok (`SEG_KPB_AC`)
+  if (override?.variant === 'kpb_multilevel' && isDoubleTrack) {
+    const groundTracks: StationTrackSpec[] = [
+      { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -3.5, connectsAt: 'both', parentSlotIndex: -2.5 },
+      { trackNo: 2, label: 'II', role: 'passing_loop', slotIndex: -2.5, connectsAt: 'both', parentSlotIndex: -1.5 },
+      { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: -1.5, connectsAt: 'both', parentSlotIndex: -0.5 },
+      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+      { trackNo: 5, label: 'V', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+      { trackNo: 6, label: 'VI', role: 'passing_loop', slotIndex: 1.5, connectsAt: 'both', parentSlotIndex: 0.5 },
+    ];
+    const groundPlatforms: StationPlatformSpec[] = [
+      { id: 'PERON_BAWAH_1', kind: 'island', slotCenter: -1.0, widthFactor: 0.50, servesTracks: [3, 4] },
+      { id: 'PERON_BAWAH_2', kind: 'island', slotCenter: 1.0, widthFactor: 0.50, servesTracks: [5, 6] },
+    ];
+    const upperTracks: StationTrackSpec[] = [
+      { trackNo: 7, label: 'VII', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+      { trackNo: 8, label: 'VIII', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+    ];
+    const upperPlatforms: StationPlatformSpec[] = [
+      { id: 'PERON_ATAS_1', kind: 'side', slotCenter: -1.08, widthFactor: 0.44, servesTracks: [7] },
+      { id: 'PERON_ATAS_2', kind: 'side', slotCenter: 1.08, widthFactor: 0.44, servesTracks: [8] },
+    ];
+    return {
+      id: `${station.id}_kpb_multilevel`,
+      stationId: station.id,
+      variant: 'kpb_multilevel',
+      verification,
+      isDoubleTrack: true,
+      mainlineCount: 2,
+      tracks: groundTracks,
+      platforms: groundPlatforms,
+      wesels: buildWeselsFromTracks(groundTracks, true, true),
+      upperDeck: {
+        label: 'LT. 2 ATAS (JAKK–PRIOK)',
+        segmentIds: ['SEG_JAKK_KPB', 'SEG_KPB_AC'],
+        gambirGroundRamp: false,
+        tracks: upperTracks,
+        platforms: upperPlatforms,
+        wesels: [
+          { id: 'U_S1', end: 'left', kind: 'scissor_upper', fromSlot: -0.5, toSlot: 0.5 },
+          { id: 'U_S2', end: 'left', kind: 'scissor_lower', fromSlot: 0.5, toSlot: -0.5 },
+          { id: 'U_S3', end: 'right', kind: 'scissor_upper', fromSlot: -0.5, toSlot: 0.5 },
+          { id: 'U_S4', end: 'right', kind: 'scissor_lower', fromSlot: 0.5, toSlot: -0.5 },
+        ],
+      },
     };
   }
 
@@ -1020,152 +1202,42 @@ function resolveBaseStationLayoutConfig(
   }
 
   // 0B. Special Case: Stasiun Manggarai Sentral (`MRI`) — Authentic 2-Level Elevated Hub!
-  // - Ground Level (Tingkat Dasar, Sudirman <-> Jatinegara): 2 main tracks + 2 left tracks + 2 right tracks (6 tracks, 3 platforms)
-  // - Upper Level (Tingkat Atas / Layang, Cikini <-> Tebet / Bogor Line): 2 main tracks + 1 side platform track (3 tracks, island + side platform)
+  // - Ground Level (Tingkat Dasar, 6 tracks ordered North -> South):
+  //   - I–II (-2.5, -1.5, North): Jatinegara <-> Gambir (via descending north ramp `WESEL GMR->LT.1`)
+  //   - III–IV (-0.5, +0.5, Center): Sepur lurus ganda Jatinegara (`SEG_MRI_MTR`) <-> Tanah Abang (`SEG_SUD_MRI`)
+  //   - V–VI (+1.5, +2.5, South): Tanah Abang (`SEG_SUD_MRI`) <-> Bogor (`SEG_MRI_TEB` / `SEG_MRI_BKD`)
+  // - Upper Level (Tingkat Atas / Layang, 4 tracks & 2 platforms, Left/West -> Right/East):
+  //   - Track 7 (L1, -1.5) & Track 8 (L2, -0.5 mainline): Arah **Bogor** (`PERON_L2_BOGOR` between L1 & L2)
+  //   - Track 9 (L3, +0.5 mainline) & Track 10 (L4, +1.5): Arah **Jakarta Kota** (`PERON_L2_JAKK` between L3 & L4)
+  //   (Center straight double track L2 & L3 flanked by 2 platforms with 1 extra track outside each platform!)
   // - South Side (`bottom`): Depo Manggarai (`DEPO MRI`) + Balai Yasa Manggarai (`BY MRI`) unified in 1 complex!
   if (override?.variant === 'manggarai_multilevel' && isDoubleTrack) {
-    const logicalTracks = Math.max(2, Math.min(6, logicalPlatformCount));
-    const map = getStationMainlineMapping(logicalTracks, true);
-
-    const usedNums = new Set<number>(map.mainlineTracks);
-    const leftEntries: Array<{ trackNo?: number; label: string }> = map.negSideTracks
-      .slice(0, 2)
-      .map((tn) => {
-        usedNums.add(tn);
-        return { trackNo: tn, label: toRomanNumeral(tn) };
-      });
-    const rightEntries: Array<{ trackNo?: number; label: string }> = map.posSideTracks
-      .slice(0, 2)
-      .map((tn) => {
-        usedNums.add(tn);
-        return { trackNo: tn, label: toRomanNumeral(tn) };
-      });
-
-    let nextLbl = 1;
-    const allocExtraLabel = (): string => {
-      while (usedNums.has(nextLbl)) nextLbl++;
-      const l = toRomanNumeral(nextLbl);
-      usedNums.add(nextLbl);
-      nextLbl++;
-      return l;
-    };
-    while (leftEntries.length < 2) leftEntries.push({ label: allocExtraLabel() });
-    while (rightEntries.length < 2) rightEntries.push({ label: allocExtraLabel() });
-
     const groundTracks: StationTrackSpec[] = [
-      {
-        ...leftEntries[1],
-        role: 'passing_loop',
-        slotIndex: -2.5,
-        connectsAt: 'both',
-        parentSlotIndex: -1.5,
-      },
-      {
-        ...leftEntries[0],
-        role: 'passing_loop',
-        slotIndex: -1.5,
-        connectsAt: 'both',
-        parentSlotIndex: -0.5,
-      },
-      {
-        trackNo: map.negMainTrack,
-        label: toRomanNumeral(map.negMainTrack),
-        role: 'mainline',
-        slotIndex: -0.5,
-        connectsAt: 'both',
-      },
-      {
-        trackNo: map.posMainTrack,
-        label: toRomanNumeral(map.posMainTrack),
-        role: 'mainline',
-        slotIndex: 0.5,
-        connectsAt: 'both',
-      },
-      {
-        ...rightEntries[0],
-        role: 'passing_loop',
-        slotIndex: 1.5,
-        connectsAt: 'both',
-        parentSlotIndex: 0.5,
-      },
-      {
-        ...rightEntries[1],
-        role: 'passing_loop',
-        slotIndex: 2.5,
-        connectsAt: 'both',
-        parentSlotIndex: 1.5,
-      },
+      { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -2.5, connectsAt: 'both', parentSlotIndex: -1.5 },
+      { trackNo: 2, label: 'II', role: 'passing_loop', slotIndex: -1.5, connectsAt: 'both', parentSlotIndex: -0.5 },
+      { trackNo: 3, label: 'III', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+      { trackNo: 5, label: 'V', role: 'passing_loop', slotIndex: 1.5, connectsAt: 'both', parentSlotIndex: 0.5 },
+      { trackNo: 6, label: 'VI', role: 'passing_loop', slotIndex: 2.5, connectsAt: 'both', parentSlotIndex: 1.5 },
     ];
 
     const groundPlatforms: StationPlatformSpec[] = [
-      {
-        id: 'PERON_L1_KIRI',
-        kind: 'island',
-        slotCenter: -2.0,
-        widthFactor: 0.54,
-        servesTracks: [leftEntries[1].trackNo, leftEntries[0].trackNo].filter(
-          (n): n is number => typeof n === 'number'
-        ),
-      },
-      {
-        id: 'PERON_L1_UTAMA',
-        kind: 'island',
-        slotCenter: 0.0,
-        widthFactor: 0.54,
-        servesTracks: [map.negMainTrack, map.posMainTrack],
-      },
-      {
-        id: 'PERON_L1_KANAN',
-        kind: 'island',
-        slotCenter: 2.0,
-        widthFactor: 0.54,
-        servesTracks: [rightEntries[0].trackNo, rightEntries[1].trackNo].filter(
-          (n): n is number => typeof n === 'number'
-        ),
-      },
+      { id: 'PERON_L1_UTARA', kind: 'island', slotCenter: -2.0, widthFactor: 0.52, servesTracks: [1, 2] },
+      { id: 'PERON_L1_TENGAH', kind: 'island', slotCenter: 0.0, widthFactor: 0.52, servesTracks: [3, 4] },
+      { id: 'PERON_L1_SELATAN', kind: 'island', slotCenter: 2.0, widthFactor: 0.52, servesTracks: [5, 6] },
     ];
 
-    // Elevated Upper Deck (Tingkat Atas / Layang — Jakarta Kota – Cikini <-> Tebet – Bogor):
-    // 2 straight elevated main tracks + 1 side platform passing track!
+    // Elevated Upper Deck (Tingkat Atas / Layang — Jakarta Kota <-> Bogor):
+    // 4 tracks & 2 platforms: [L1] | PERON 1 | [L2 straight] [L3 straight] | PERON 2 | [L4]
     const upperTracks: StationTrackSpec[] = [
-      {
-        trackNo: 1,
-        label: 'IX',
-        role: 'mainline',
-        slotIndex: -0.5,
-        connectsAt: 'both',
-      },
-      {
-        trackNo: 2,
-        label: 'X',
-        role: 'mainline',
-        slotIndex: 0.5,
-        connectsAt: 'both',
-      },
-      {
-        trackNo: 3,
-        label: 'XI',
-        role: 'passing_loop',
-        slotIndex: 1.5,
-        connectsAt: 'both',
-        parentSlotIndex: 0.5,
-      },
+      { trackNo: 7, label: 'L1', role: 'passing_loop', slotIndex: -1.5, connectsAt: 'both', parentSlotIndex: -0.5 },
+      { trackNo: 8, label: 'L2', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+      { trackNo: 9, label: 'L3', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+      { trackNo: 10, label: 'L4', role: 'passing_loop', slotIndex: 1.5, connectsAt: 'both', parentSlotIndex: 0.5 },
     ];
     const upperPlatforms: StationPlatformSpec[] = [
-      {
-        id: 'PERON_L2_UTAMA',
-        kind: 'island',
-        slotCenter: 0.0,
-        widthFactor: 0.52,
-        servesTracks: [1, 2],
-      },
-      {
-        id: 'PERON_L2_SAMPING',
-        kind: 'side',
-        slotCenter: 1.96,
-        widthFactor: 0.42,
-        servesTracks: [3],
-      },
+      { id: 'PERON_L2_BOGOR', kind: 'island', slotCenter: -1.0, widthFactor: 0.50, servesTracks: [7, 8] },
+      { id: 'PERON_L2_JAKK', kind: 'island', slotCenter: 1.0, widthFactor: 0.50, servesTracks: [9, 10] },
     ];
 
     return {

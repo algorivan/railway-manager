@@ -22,7 +22,9 @@ import {
   getSignalAspectColor,
   isRouteUsingManggaraiGroundRamp,
   mapEmplasemenAcrossToTravelNormal,
+  resolveStationDeckForSegment,
   sampleWeselLinePoints,
+  type EmplasemenDeckFrame,
 } from './stationEmplasemen2D';
 
 export interface RouteArrowSample {
@@ -118,7 +120,7 @@ function appendWorldStraight(
 
 function appendLocalStraight(
   out: RouteArrowSample[],
-  layout: NonNullable<ReturnType<typeof getCachedStationEmplasemen>>,
+  layout: EmplasemenDeckFrame,
   alongA: number,
   acrossA: number,
   alongB: number,
@@ -139,21 +141,22 @@ export function buildThroatArrowPath(
   state: GameState,
   lock: ActiveRouteLock
 ): RouteArrowSample[] {
-  const layout = getCachedStationEmplasemen(state, lock.stationId);
+  const rootLayout = getCachedStationEmplasemen(state, lock.stationId);
   const seg = state.segments[lock.segmentId];
-  if (!layout || !seg) return [];
+  if (!rootLayout || !seg) return [];
+
+  const lockTrain = state.trainsets[lock.trainId];
+  const lockRoute = lockTrain?.routeId ? state.routes[lockTrain.routeId] : null;
 
   // Manggarai Dedicated Descending Wesel Ramp arrows for Gambir KA Jarak Jauh (`SEG_CKI_MRI` -> Ground Level!)
   if (
     lock.stationId === 'MRI' &&
     lock.segmentId === 'SEG_CKI_MRI' &&
-    layout.upperToGroundRamp &&
-    layout.upperToGroundRamp.centerPts.length >= 2
+    rootLayout.upperToGroundRamp &&
+    rootLayout.upperToGroundRamp.centerPts.length >= 2
   ) {
-    const train = state.trainsets[lock.trainId];
-    const route = train?.routeId ? state.routes[train.routeId] : null;
-    if (isRouteUsingManggaraiGroundRamp(route)) {
-      const rampPts = layout.upperToGroundRamp.centerPts;
+    if (isRouteUsingManggaraiGroundRamp(lockRoute)) {
+      const rampPts = rootLayout.upperToGroundRamp.centerPts;
       if (lock.phase === 'approaching') {
         return rampPts.map((p) => ({
           x: p.x + p.nx * DOUBLE_TRACK_LANE_OFFSET,
@@ -170,6 +173,8 @@ export function buildThroatArrowPath(
       }
     }
   }
+
+  const layout = resolveStationDeckForSegment(rootLayout, lock.segmentId, lockRoute);
 
   const poly = getAlignedSegmentPolyline(state, seg);
   const reversed = isSegmentReversed(seg, lock.fromStId);
@@ -200,7 +205,7 @@ export function buildThroatArrowPath(
     x: sTrimFromSt.x + travelNxAtThroat * mainOff,
     y: sTrimFromSt.y + travelNyAtThroat * mainOff,
   };
-  const matched = findMatchingThroatConnectorRail(layout, lock.segmentId, targetSegWorldPt);
+  const matched = findMatchingThroatConnectorRail(rootLayout, lock.segmentId, targetSegWorldPt);
 
   const out: RouteArrowSample[] = [];
   const pushCurve = (pts: RouteArrowSample[]) => {

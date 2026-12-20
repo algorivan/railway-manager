@@ -40,6 +40,7 @@ import {
   getCachedStationEmplasemen,
   getIntegratedBalaiYasaWorldCenter,
   getIntegratedDepotWorldCenter,
+  isTrainOnElevatedDeck,
   resolveEmplasemenOverlayActive,
   sampleTrainUnitWithTrackSwitch,
 } from './stationEmplasemen2D';
@@ -75,6 +76,7 @@ interface PooledTrainVisual {
   lastLocoSpecId: string;
   lastSecondaryLocoSpecId: string | null;
   lastCarriageSpecSig: string;
+  isElevated: boolean;
 }
 
 function sampleTrainAlongSpline(
@@ -215,6 +217,9 @@ export function IsoWorldCanvas() {
       const smokeLayer = new Graphics();
       const carriagesLayer = new Container();
       const locomotivesLayer = new Container();
+      const upperDeckEmplasemenLayer = new Graphics();
+      const upperCarriagesLayer = new Container();
+      const upperLocomotivesLayer = new Container();
       const badgeLeadersLayer = new Graphics();
       const trainBadgesLayer = new Container();
       const labelsLayer = new Container();
@@ -235,6 +240,9 @@ export function IsoWorldCanvas() {
         smokeLayer,
         carriagesLayer,
         locomotivesLayer,
+        upperDeckEmplasemenLayer,
+        upperCarriagesLayer,
+        upperLocomotivesLayer,
         badgeLeadersLayer,
         trainBadgesLayer,
         labelsLayer,
@@ -1404,7 +1412,8 @@ export function IsoWorldCanvas() {
             empViewBounds,
             isEmplasemenDetail,
             store.selectedStationId,
-            activeRouteStationIds
+            activeRouteStationIds,
+            upperDeckEmplasemenLayer
           );
           renderedEmplasemenSig = isEmplasemenDetail
             ? Array.from(renderedEmplasemenIds).sort().join(',')
@@ -1878,11 +1887,15 @@ export function IsoWorldCanvas() {
           }
 
           activeTrainIds.add(train.id);
+          const trainOnUpperDeck = isEmplasemenDetail && isTrainOnElevatedDeck(curGame, train);
+          const targetLocoHost = trainOnUpperDeck ? upperLocomotivesLayer : locomotivesLayer;
+          const targetCarHost = trainOnUpperDeck ? upperCarriagesLayer : carriagesLayer;
+
           let visual = trainPool.get(train.id);
           if (!visual) {
             const locoSprite = new Sprite(getLocomotiveTexture(train.locoSpecId));
             locoSprite.anchor.set(0.5);
-            locomotivesLayer.addChild(locoSprite);
+            targetLocoHost.addChild(locoSprite);
 
             const badge = new Text({ text: train.code, style: badgeStyleNormal, resolution: 2 });
             badge.anchor.set(0.5, 1);
@@ -1898,15 +1911,22 @@ export function IsoWorldCanvas() {
               lastLocoSpecId: train.locoSpecId,
               lastSecondaryLocoSpecId: null,
               lastCarriageSpecSig: '',
+              isElevated: trainOnUpperDeck,
             };
             trainPool.set(train.id, visual);
+          } else if (visual.isElevated !== trainOnUpperDeck) {
+            // Smoothly reparent pooled sprites between Ground Layer (under viaduct) and Elevated Layer (over viaduct)!
+            visual.isElevated = trainOnUpperDeck;
+            targetLocoHost.addChild(visual.loco);
+            if (visual.secondaryLoco) targetLocoHost.addChild(visual.secondaryLoco);
+            for (const cs of visual.carriages) targetCarHost.addChild(cs);
           }
 
           const secLocoSpecId = train.secondaryLocoSpecId ?? null;
           if (secLocoSpecId && !visual.secondaryLoco) {
             const secSprite = new Sprite(getLocomotiveTexture(secLocoSpecId));
             secSprite.anchor.set(0.5);
-            locomotivesLayer.addChild(secSprite);
+            targetLocoHost.addChild(secSprite);
             visual.secondaryLoco = secSprite;
             visual.lastSecondaryLocoSpecId = secLocoSpecId;
           } else if (!secLocoSpecId && visual.secondaryLoco) {
@@ -1919,7 +1939,7 @@ export function IsoWorldCanvas() {
             const specAt = train.carriageSpecIds[visual.carriages.length];
             const cs = new Sprite(getCarriageTexture(specAt));
             cs.anchor.set(0.5);
-            carriagesLayer.addChild(cs);
+            targetCarHost.addChild(cs);
             visual.carriages.push(cs);
           }
           for (let i = totalCarriages; i < visual.carriages.length; i++) {

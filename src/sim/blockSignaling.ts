@@ -5,11 +5,16 @@ import {
   getBekasiStationPreferredOrder,
   getCikarangStationPreferredOrder,
   getDdtSmallStationPreferredOrder,
+  getDuriPreferredOrder,
   getJakartaKotaCorridorPreferredOrder,
+  getJatinegaraPreferredOrder,
+  getKampungBandanPreferredOrder,
+  getManggaraiStationPreferredOrder,
   getStationMainlineMapping,
   getStationPlatformCount,
   getStationPlatformOccupancy,
   getStraightMainlineTrack,
+  getTanahAbangPreferredOrder,
   isDoubleDoubleTrackSegment,
   resolveApproachAxisSign,
   resolveDepartureAxisSign,
@@ -685,6 +690,26 @@ export function isPlatformTrackDiverging(
       platformTrack === 12
     );
   }
+  if (stationId === 'JNG') {
+    // II-III (KAJJ lurus PSE<->BKS) & IV-V (KRL lurus MTR<->BKS) straight; I & VI side emplasemen diverge!
+    return platformTrack === 1 || platformTrack === 6;
+  }
+  if (stationId === 'MRI') {
+    // Ground III-IV & Upper L2(8)-L3(9) straight mainlines; I-II, V-VI, L1(7), L4(10) diverge!
+    return !(platformTrack === 3 || platformTrack === 4 || platformTrack === 8 || platformTrack === 9);
+  }
+  if (stationId === 'KPB') {
+    // Lower IV-V & Upper VII-VIII straight mainlines; I-III & VI diverge!
+    return !(platformTrack === 4 || platformTrack === 5 || platformTrack === 7 || platformTrack === 8);
+  }
+  if (stationId === 'THB') {
+    // I-II (Rangkasbitung) & IV-V (Angke/Manggarai) direct corridor tracks; III & VI stabling diverge!
+    return platformTrack === 3 || platformTrack === 6;
+  }
+  if (stationId === 'DU') {
+    // I-II (Tangerang) & III-IV (Angke/THB) direct corridor tracks; V stabling diverges!
+    return platformTrack === 5;
+  }
   const mapping = getStationMainlineMapping(platformCount, doubleTrackStation);
   return !mapping.mainlineTracks.includes(platformTrack);
 }
@@ -884,6 +909,44 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
       }
       if (stId === 'JAKK') {
         return getJakartaKotaCorridorPreferredOrder(corridorSeg, route?.stationIds, true)[0];
+      }
+      if (stId === 'JNG') {
+        return getJatinegaraPreferredOrder(
+          axisSign,
+          trainIsKrlLock,
+          false,
+          route?.stationIds,
+          corridorSeg
+        ).preferredOrder[0];
+      }
+      if (stId === 'MRI') {
+        const isGambirKajj =
+          !trainIsKrlLock &&
+          Boolean(route?.stationIds?.includes('GMR')) &&
+          (corridorSeg === 'SEG_CKI_MRI' || Boolean(route?.stationIds?.includes('JNG')));
+        const isUpper =
+          !isGambirKajj &&
+          (corridorSeg === 'SEG_CKI_MRI' ||
+            (corridorSeg === 'SEG_MRI_TEB' &&
+              !Boolean(route?.stationIds?.includes('SUD') || route?.stationIds?.includes('THB'))));
+        return getManggaraiStationPreferredOrder(
+          isUpper,
+          axisSign,
+          corridorSeg,
+          route?.stationIds,
+          nextSt,
+          false
+        ).preferredOrder[0];
+      }
+      if (stId === 'KPB') {
+        const isUpper = corridorSeg === 'SEG_JAKK_KPB' || corridorSeg === 'SEG_KPB_AC';
+        return getKampungBandanPreferredOrder(isUpper, axisSign, false).preferredOrder[0];
+      }
+      if (stId === 'THB') {
+        return getTanahAbangPreferredOrder(axisSign, corridorSeg, route?.stationIds, false).preferredOrder[0];
+      }
+      if (stId === 'DU') {
+        return getDuriPreferredOrder(axisSign, corridorSeg, route?.stationIds, false).preferredOrder[0];
       }
       return getStraightMainlineTrack(pCount, isDouble, axisSign);
     };

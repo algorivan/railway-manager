@@ -154,7 +154,11 @@ import {
   getBekasiStationPreferredOrder,
   getCikarangStationPreferredOrder,
   getDdtSmallStationPreferredOrder,
+  getDuriPreferredOrder,
   getJakartaKotaCorridorPreferredOrder,
+  getJatinegaraPreferredOrder,
+  getKampungBandanPreferredOrder,
+  getManggaraiStationPreferredOrder,
   getOpposingMainlineTrack,
   getPreferredPlatformOrder,
   getStationMainlineMapping,
@@ -163,6 +167,7 @@ import {
   getStationPlatformOccupancy,
   getStationPlatformUpgradeCost,
   getStraightMainlineTrack,
+  getTanahAbangPreferredOrder,
   isDoubleDoubleTrackSegment,
   isKrlDepotStation,
   migrateDaop1InfrastructureAndDepots,
@@ -189,12 +194,17 @@ export {
   getBekasiStationPreferredOrder,
   getCikarangStationPreferredOrder,
   getDdtSmallStationPreferredOrder,
+  getDuriPreferredOrder,
   getJakartaKotaCorridorPreferredOrder,
+  getJatinegaraPreferredOrder,
+  getKampungBandanPreferredOrder,
+  getManggaraiStationPreferredOrder,
   getOpposingMainlineTrack,
   getPreferredPlatformOrder,
   getStationCorridorAxis,
   getStationMainlineMapping,
   getStraightMainlineTrack,
+  getTanahAbangPreferredOrder,
   isDoubleDoubleTrackSegment,
   isKrlDepotStation,
   migrateDaop1InfrastructureAndDepots,
@@ -7293,6 +7303,59 @@ function resolveStationPlatformPolicy(
     return getCikarangStationPreferredOrder(travelAxisSign, trainIsKrl, isStopping, mustDivert);
   }
 
+  if (st.id === 'JNG') {
+    return getJatinegaraPreferredOrder(
+      travelAxisSign,
+      trainIsKrl,
+      mustDivert,
+      route?.stationIds,
+      corridorSegId
+    );
+  }
+
+  if (st.id === 'MRI') {
+    const isGambirKajj =
+      !trainIsKrl &&
+      Boolean(route?.stationIds?.includes('GMR')) &&
+      (corridorSegId === 'SEG_CKI_MRI' || Boolean(route?.stationIds?.includes('JNG')));
+    const isUpper =
+      !isGambirKajj &&
+      (corridorSegId === 'SEG_CKI_MRI' ||
+        (corridorSegId === 'SEG_MRI_TEB' &&
+          !Boolean(route?.stationIds?.includes('SUD') || route?.stationIds?.includes('THB'))));
+    return getManggaraiStationPreferredOrder(
+      isUpper,
+      travelAxisSign,
+      corridorSegId,
+      route?.stationIds,
+      nextStationId,
+      mustDivert
+    );
+  }
+
+  if (st.id === 'KPB') {
+    const isUpper = corridorSegId === 'SEG_JAKK_KPB' || corridorSegId === 'SEG_KPB_AC';
+    return getKampungBandanPreferredOrder(isUpper, travelAxisSign, mustDivert);
+  }
+
+  if (st.id === 'THB') {
+    return getTanahAbangPreferredOrder(
+      travelAxisSign,
+      corridorSegId,
+      route?.stationIds,
+      mustDivert
+    );
+  }
+
+  if (st.id === 'DU') {
+    return getDuriPreferredOrder(
+      travelAxisSign,
+      corridorSegId,
+      route?.stationIds,
+      mustDivert
+    );
+  }
+
   if (st.id === 'JAKK') {
     return {
       preferredOrder: getJakartaKotaCorridorPreferredOrder(
@@ -7338,6 +7401,9 @@ function getStationHardForbiddenTracks(
   }
   if (st.id === 'BKS' || st.id === 'CKR') {
     return trainIsKrl ? new Set([1, 2, 3, 4]) : new Set([5, 6, 7, 8]);
+  }
+  if (st.id === 'JNG') {
+    return trainIsKrl ? new Set([1, 2, 3]) : new Set([4, 5, 6]);
   }
   return new Set<number>();
 }
@@ -8932,8 +8998,20 @@ export function tickSimulation(
         (train.status === 'waiting_schedule' || train.status === 'turnaround') &&
         train.timerSimSec <= 0;
 
+      // Realistic push-pull cab-change pause when reversing direction at a terminus/junction (maju masuk -> berhenti -> mundur keluar!)
+      if (!needToDockNow && shunt.reversalPauseSec && shunt.reversalPauseSec > 0) {
+        shunt.reversalPauseSec = Math.max(0, shunt.reversalPauseSec - dtSimSec);
+        train.stablingLocation = 'on_track';
+        train.assignedPlatformTrack = null;
+        train.currentSpeedKmh = 0;
+        train.targetSpeedKmh = 0;
+        train.motionPhase = 'stopped';
+        continue;
+      }
+
       let remDistKm = ((shunt.speedKmh || 45) * dtSimSec) / 3600;
       let arrived = needToDockNow || shunt.pathSegmentIds.length === 0;
+      let hitReversalStop = false;
       while (!arrived && remDistKm > 0 && shunt.currentPathIndex < shunt.pathSegmentIds.length) {
         const sSegId = shunt.pathSegmentIds[shunt.currentPathIndex];
         const sSeg = prevState.segments[sSegId];
@@ -8941,15 +9019,47 @@ export function tickSimulation(
         const distLeftKm = (1 - shunt.segmentProgress) * sLenKm;
         if (remDistKm >= distLeftKm) {
           remDistKm -= distLeftKm;
+          const prevIdx = shunt.currentPathIndex;
           shunt.currentPathIndex++;
           shunt.segmentProgress = 0;
           if (shunt.currentPathIndex >= shunt.pathSegmentIds.length) {
             arrived = true;
+          } else {
+            // Check if switching from leg `prevIdx` -> `prevIdx+1` reverses direction (e.g. terminus JAKK or switchback!)
+            const midStId = shunt.pathStationIds[shunt.currentPathIndex];
+            const prevFrom = prevState.stations[shunt.pathStationIds[prevIdx]];
+            const midSt = prevState.stations[midStId];
+            const nextTo = prevState.stations[shunt.pathStationIds[shunt.currentPathIndex + 1]];
+            let isReversal = midStId === 'JAKK';
+            if (!isReversal && prevFrom && midSt && nextTo) {
+              const v1x = midSt.lng - prevFrom.lng;
+              const v1y = midSt.lat - prevFrom.lat;
+              const v2x = nextTo.lng - midSt.lng;
+              const v2y = nextTo.lat - midSt.lat;
+              const l1 = Math.hypot(v1x, v1y);
+              const l2 = Math.hypot(v2x, v2y);
+              if (l1 > 1e-6 && l2 > 1e-6 && (v1x * v2x + v1y * v2y) / (l1 * l2) < 0.15) {
+                isReversal = true;
+              }
+            }
+            if (isReversal) {
+              shunt.reversalPauseSec = 15; // Brief 15s realistic push-pull cab reversal at station platform!
+              hitReversalStop = true;
+              break;
+            }
           }
         } else {
           shunt.segmentProgress = Math.min(1, shunt.segmentProgress + remDistKm / sLenKm);
           remDistKm = 0;
         }
+      }
+      if (hitReversalStop) {
+        train.stablingLocation = 'on_track';
+        train.assignedPlatformTrack = null;
+        train.currentSpeedKmh = 0;
+        train.targetSpeedKmh = 0;
+        train.motionPhase = 'stopped';
+        continue;
       }
 
       if (arrived) {

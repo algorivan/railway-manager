@@ -27,6 +27,7 @@ import {
   getScaleForZoomPercent,
   getZoomPercent,
   isRouteUsingManggaraiGroundRamp,
+  isTrainOnElevatedDeck,
   resolveEmplasemenOverlayActive,
   resolveStationDeckForSegment,
   sampleStationTrackAcrossAtAlong,
@@ -244,9 +245,14 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       const layout = buildStationEmplasemenLayout(g, st);
       const mainLanes = layout.lanes.filter((l) => l.isMainline);
       if (layout.variant === 'ddt_small_4j') {
-        expect(mainLanes.length).toBe(4); // I, II (North KAJJ straight) + III, IV (South KRL split around center island platform)
-      } else if (layout.variant === 'bks_ddt_hub_8j') {
-        expect(mainLanes.length).toBe(4); // II, III (North KAJJ straight) + V, VII (South KRL main)
+        expect(mainLanes.length).toBe(4); // I, II (North KAJJ straight) + III, IV (South KRL straight)
+      } else if (
+        layout.variant === 'bks_ddt_hub_8j' ||
+        layout.variant === 'jng_hub_6j' ||
+        layout.variant === 'thb_hub_6j' ||
+        layout.variant === 'du_hub_5j'
+      ) {
+        expect(mainLanes.length).toBe(4); // Dual corridor straight double-track pairs
       } else if (layout.variant === 'jakarta_kota_terminus') {
         expect(mainLanes.length).toBe(6); // IV-V PSE, XI-XII MRI, VIII-IX KPB/AK (3 independent wings)
       } else if (layout.isDoubleTrack) {
@@ -434,11 +440,11 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(kldLayout.platforms[0].kind).toBe('island');
     expect(kldLayout.platforms[0].tracks).toEqual([3, 4]); // North I & II have NO platform!
     expect(kldLayout.lanes.filter((l) => l.isMainline).map((l) => l.trackNo)).toEqual([1, 2, 3, 4]);
-    // Track IV splays smoothly around the center island platform and fuses back to exact +0.54 at both throats!
+    // ALL 4 tracks (including KRL III & IV) stay 100% straight (zero bend/splay!) with 1 slim island platform between III & IV!
     const kldLane4 = kldLayout.lanes.find((l) => l.trackNo === 4)!;
-    expect(kldLane4.throatLeftAcross).toBeCloseTo(0.54, 4);
-    expect(kldLane4.throatRightAcross).toBeCloseTo(0.54, 4);
-    expect(kldLane4.across).toBeGreaterThan(0.75);
+    expect(kldLane4.throatLeftAcross).toBeUndefined();
+    expect(kldLane4.throatRightAcross).toBeUndefined();
+    expect(kldLane4.across).toBeCloseTo(0.54, 4);
 
     // 1a2. Bekasi – Cikarang Double-Track 4-track small station (`BKST, TB, CIT, MTM`):
     //      4 tracks, 2 island platforms serving 2 tracks each ([1,2] & [3,4]), II & III straight mainlines!
@@ -662,12 +668,12 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
         }
       }
 
-      // 2. Large stations have >= 6 additional tracks besides mainline(s), except fixed authentic Daop 1 hubs (GMR=4J, PSE=6J, JNG=6J, MRI=6J+3J layang, JAKK=12J with 6 corridor mainlines)!
+      // 2. Large stations have >= 6 additional tracks besides mainline(s), except fixed authentic Daop 1 hubs (GMR=4J, PSE=6J, JNG=6J with 4 dual-corridor mainlines + 2 loops, MRI=6J+4J layang, JAKK=12J with 6 corridor mainlines)!
       if (st.stationClass === 'besar') {
         const expectedMinLoops =
-          st.id === 'GMR'
+          st.id === 'GMR' || st.id === 'JNG'
             ? 2
-            : st.id === 'PSE' || st.id === 'JNG' || st.id === 'MRI'
+            : st.id === 'PSE' || st.id === 'MRI'
               ? 4
               : 6;
         expect(
@@ -889,12 +895,12 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       ),
     };
 
-    // 1. DDT 4-track small station KLD: Track IV KRL splays smoothly from +0.54 (throat) -> +0.84 (center island platform)
+    // 1. DDT 4-track small station KLD: ALL 4 tracks (including KRL III & IV) stay 100% DEAD STRAIGHT (zero bend!)
     const kldLayout = getCachedStationEmplasemen(unlockedG, 'KLD')!;
     expect(kldLayout.variant).toBe('ddt_small_4j');
     const kldAtCenter = sampleStationTrackAcrossAtAlong(kldLayout, 4, 'left', 0, 0.54);
     const kldAtThroat = sampleStationTrackAcrossAtAlong(kldLayout, 4, 'left', kldLayout.outerThroatHalfLen, 0.54);
-    expect(kldAtCenter.across).toBeCloseTo(0.846, 2);
+    expect(kldAtCenter.across).toBeCloseTo(0.54, 2);
     expect(kldAtThroat.across).toBeCloseTo(0.54, 2);
 
     const kldArrow = buildThroatArrowPath(unlockedG, {
@@ -1023,5 +1029,136 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const jakkArrowEnd = jakkArrow[jakkArrow.length - 1];
     const jakkTarget = emplasemenLocalToWorld(jakkLayout, 0, getLaneAcrossForPlatformTrack(jakkLayout, 11));
     expect(Math.hypot(jakkArrowEnd.x - jakkTarget.x, jakkArrowEnd.y - jakkTarget.y)).toBeLessThan(0.05);
+
+    // 6. New Daop 1 Hub Overhaul Verifications:
+    // 6a. Matraman (`MTR`) ALWAYS renders visibly even between MRI & JNG (fixes missing Matraman emplasemen visual!)
+    const mtrLayout = getCachedStationEmplasemen(unlockedG, 'MTR')!;
+    const visAroundMtr = selectVisibleEmplasemenStations(
+      unlockedG,
+      {
+        minX: mtrLayout.center.x - 20,
+        maxX: mtrLayout.center.x + 20,
+        minY: mtrLayout.center.y - 20,
+        maxY: mtrLayout.center.y + 20,
+      },
+      null
+    );
+    expect(visAroundMtr.some((l) => l.stationId === 'MTR')).toBe(true);
+
+    // 6b. Depo Jatinegara (`JNG`) sits Northeast (`side: 'top', connectEnd: 'right'`) + 6 tracks (`II-III` KAJJ, `IV-V` KRL)!
+    const jngLayout = getCachedStationEmplasemen(unlockedG, 'JNG')!;
+    expect(jngLayout.variant).toBe('jng_hub_6j');
+    expect(jngLayout.integratedDepot?.side).toBe('top');
+    expect(jngLayout.integratedDepot?.connectEnd).toBe('right');
+    expect(jngLayout.visualTrackCount).toBe(6);
+
+    // 6c. Depo KRL Bukit Duri (`BKD`) branches southeast off MRI -> TEB before Tebet!
+    expect(unlockedG.stations.BKD.lng).toBeGreaterThan(unlockedG.stations.TEB.lng);
+    expect(unlockedG.segments.SEG_MRI_BKD.waypoints.length).toBeGreaterThanOrEqual(1);
+
+    // 6d. Manggarai (`MRI`) Upper Layang = 4 tracks (L1-L4) & 2 platforms + Ground = 6 tracks (I-VI)!
+    const mriL = getCachedStationEmplasemen(unlockedG, 'MRI')!;
+    expect(mriL.visualTrackCount).toBe(6);
+    expect(mriL.upperDeck?.visualTrackCount).toBe(4);
+    expect(mriL.upperDeck?.platforms).toHaveLength(2);
+    expect(mriL.upperDeck?.platforms[0].tracks).toEqual([7, 8]); // Bogor
+    expect(mriL.upperDeck?.platforms[1].tracks).toEqual([9, 10]); // Jakarta Kota
+
+    // 6e. Kampung Bandan (`KPB`) 2-level crossing station: Lower 6 tracks + 2 platforms (IV-V PSE<->AK, I-III stabling), Upper 2 tracks VII-VIII + 2 platforms (JAKK<->TPK)!
+    const kpbL = getCachedStationEmplasemen(unlockedG, 'KPB')!;
+    expect(kpbL.variant).toBe('kpb_multilevel');
+    expect(kpbL.visualTrackCount).toBe(6);
+    expect(kpbL.platforms).toHaveLength(2);
+    expect(kpbL.upperDeck?.visualTrackCount).toBe(2);
+    expect(kpbL.upperDeck?.platforms).toHaveLength(2);
+    expect(kpbL.upperDeck?.segmentIds).toEqual(['SEG_JAKK_KPB', 'SEG_KPB_AC']);
+    expect(unlockedG.segments.SEG_KPB_AK).toBeDefined();
+
+    // 6f. Tanah Abang (`THB`, 6 tracks & 4 platforms) and Duri (`DU`, 5 tracks)!
+    const thbL = getCachedStationEmplasemen(unlockedG, 'THB')!;
+    expect(thbL.variant).toBe('thb_hub_6j');
+    expect(thbL.visualTrackCount).toBe(6);
+    expect(thbL.platforms).toHaveLength(4);
+    const duL = getCachedStationEmplasemen(unlockedG, 'DU')!;
+    expect(duL.variant).toBe('du_hub_5j');
+    expect(duL.visualTrackCount).toBe(5);
+
+    // 6g. Viaduct train occlusion layering (`isTrainOnElevatedDeck`):
+    // Ground train on KPB Bawah (`SEG_KPB_AK`) -> false (occluded under viaduct); Upper train (`SEG_JAKK_KPB`) -> true (rides on top!)
+    const trainStub = Object.values(unlockedG.trainsets)[0];
+    if (trainStub) {
+      const dummyGroundRoute = {
+        id: 'R_KPB_GND',
+        name: 'KRL Bawah',
+        color: '#000',
+        serviceType: 'commuter' as const,
+        stationIds: ['AK', 'KPB', 'RJW'],
+        segmentIds: ['SEG_KPB_AK', 'SEG_KPB_RJW'],
+        totalDistanceKm: 5,
+        fares: { economy: 5000, executive: 5000, luxury: 5000 },
+        localFares: {},
+        schedule: { firstDepartureMin: 300, returnDepartureMin: 360, tripsPerDay: 8, headwayMin: 60, configured: true },
+        psoContractId: null,
+        turnaroundMin: 10,
+        active: true,
+        totalPassengers: 0,
+        totalRevenue: 0,
+      };
+      const dummyUpperRoute = {
+        ...dummyGroundRoute,
+        id: 'R_KPB_UP',
+        stationIds: ['JAKK', 'KPB', 'AC'],
+        segmentIds: ['SEG_JAKK_KPB', 'SEG_KPB_AC'],
+      };
+      const stOccl = {
+        ...unlockedG,
+        routes: { ...unlockedG.routes, R_KPB_GND: dummyGroundRoute, R_KPB_UP: dummyUpperRoute },
+      };
+      expect(
+        isTrainOnElevatedDeck(stOccl, {
+          ...trainStub,
+          status: 'running',
+          routeId: 'R_KPB_GND',
+          currentSegmentIndex: 0,
+          direction: 1,
+          segmentProgress: 0.9,
+        })
+      ).toBe(false);
+      expect(
+        isTrainOnElevatedDeck(stOccl, {
+          ...trainStub,
+          status: 'running',
+          routeId: 'R_KPB_UP',
+          currentSegmentIndex: 0,
+          direction: 1,
+          segmentProgress: 0.9,
+        })
+      ).toBe(true);
+
+      // 6h. Push-pull shunting through terminus `JAKK` NEVER folds carriages into a V-shape!
+      const shuntTrain = {
+        ...trainStub,
+        status: 'waiting_schedule' as const,
+        activeShuntRun: {
+          kind: 'station_to_depot' as const,
+          fromStationId: 'KPB',
+          toStationId: 'JAY',
+          pathStationIds: ['KPB', 'JAKK', 'JAY'],
+          pathSegmentIds: ['SEG_JAKK_KPB', 'SEG_JAKK_JAY'],
+          currentPathIndex: 1,
+          segmentProgress: 0.08,
+          speedKmh: 45,
+        },
+      };
+      const shSamples = [0.1, 0.5, 0.9, 1.3].map((off) =>
+        sampleTrainUnitWithTrackSwitch(stOccl, shuntTrain, off, 0.08, 1.8, 0, 0.35)
+      );
+      for (let i = 1; i < shSamples.length; i++) {
+        let da = shSamples[i].angle - shSamples[i - 1].angle;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        expect(Math.abs(da)).toBeLessThan(0.9); // Zero 180-degree V-fold kink!
+      }
+    }
   });
 });

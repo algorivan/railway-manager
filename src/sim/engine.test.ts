@@ -2302,7 +2302,7 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
       'MRI', 'SUD', 'KAT', 'THB', 'DU', 'GRG', 'PSG', 'TKO', 'BOI', 'RW', 'KDS', 'PI', 'BPR', 'BST',
     ]);
 
-    // Verify ZERO geometric segment crossings across all Jabodetabek lines
+    // Verify ZERO geometric segment polyline crossings across all Jabodetabek lines (using actual waypoints!)
     const jaboSegs = Object.values(state.segments).filter((seg) => {
       const a = state.stations[seg.fromId];
       const b = state.stations[seg.toId];
@@ -2315,6 +2315,11 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
       const o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
       return ((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0));
     };
+    const segPoly = (seg: typeof jaboSegs[number]): [number, number][] => {
+      const a = state.stations[seg.fromId];
+      const b = state.stations[seg.toId];
+      return [[a.lat, a.lng], ...(seg.waypoints ?? []), [b.lat, b.lng]];
+    };
     let jaboCrossings = 0;
     for (let i = 0; i < jaboSegs.length; i++) {
       for (let j = i + 1; j < jaboSegs.length; j++) {
@@ -2323,11 +2328,15 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
         if (s1.fromId === s2.fromId || s1.fromId === s2.toId || s1.toId === s2.fromId || s1.toId === s2.toId) {
           continue;
         }
-        const a = state.stations[s1.fromId], b = state.stations[s1.toId];
-        const c = state.stations[s2.fromId], d = state.stations[s2.toId];
-        if (crosses([a.lat, a.lng], [b.lat, b.lng], [c.lat, c.lng], [d.lat, d.lng])) {
-          jaboCrossings++;
+        const p1 = segPoly(s1);
+        const p2 = segPoly(s2);
+        let hit = false;
+        for (let a = 0; a < p1.length - 1 && !hit; a++) {
+          for (let b = 0; b < p2.length - 1 && !hit; b++) {
+            if (crosses(p1[a], p1[a + 1], p2[b], p2[b + 1])) hit = true;
+          }
         }
+        if (hit) jaboCrossings++;
       }
     }
     expect(jaboCrossings).toBe(0);

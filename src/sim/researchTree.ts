@@ -108,6 +108,7 @@ export const JABODETABEK_RING_SEGMENT_IDS = new Set([
   'SEG_JUA_GMR',
   'SEG_JAKK_KPB',
   'SEG_KPB_RJW',
+  'SEG_KPB_AK',
   'SEG_RJW_KMO',
   'SEG_KMO_PSE',
   'SEG_JAKK_AK',

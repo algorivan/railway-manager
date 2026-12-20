@@ -719,12 +719,15 @@ function migrateLoadedSave(saved: GameState): GameState {
     if (saved.stations['MTR']) saved.stations['MTR'].unlocked = true;
   }
   const nextSegs: GameState['segments'] = {};
+  const forceWaypointSyncIds = new Set(['SEG_MRI_BKD', 'SEG_KPB_AK']);
   for (const def of INITIAL_SEGMENTS) {
     const existing = prevSegs[def.id];
     if (existing) {
       nextSegs[def.id] = {
         ...existing,
-        waypoints: existing.waypoints ?? def.waypoints,
+        waypoints: forceWaypointSyncIds.has(def.id)
+          ? def.waypoints
+          : existing.waypoints ?? def.waypoints,
         unlockReq: def.unlockReq,
         unlockCost: existing.unlocked ? existing.unlockCost : def.unlockCost,
       };
@@ -736,9 +739,11 @@ function migrateLoadedSave(saved: GameState): GameState {
         hadLegacyMriJngUnlocked && (def.id === 'SEG_MRI_MTR' || def.id === 'SEG_MTR_JNG');
       const bkdSpurUnlocked =
         def.id === 'SEG_MRI_BKD' && Boolean(ringUnlocked || saved.stations['MRI']?.unlocked);
+      const kpbAkUnlocked =
+        def.id === 'SEG_KPB_AK' && Boolean(ringUnlocked || (saved.stations['KPB']?.unlocked && saved.stations['AK']?.unlocked));
       nextSegs[def.id] = {
         ...def,
-        unlocked: bothEndpointsUnlocked || legacyMriSplitUnlocked || bkdSpurUnlocked,
+        unlocked: bothEndpointsUnlocked || legacyMriSplitUnlocked || bkdSpurUnlocked || kpbAkUnlocked,
       };
     }
   }

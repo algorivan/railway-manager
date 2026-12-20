@@ -254,9 +254,11 @@ export function renderVisibleEmplasemens(
   viewBounds: ViewBounds,
   emplasemenOverlayActive = cameraScale >= EMPLASEMEN_DETAIL_MIN_ZOOM,
   selectedStationId: string | null = null,
-  activeRouteStationIds?: ReadonlySet<string>
+  activeRouteStationIds?: ReadonlySet<string>,
+  upperDeckGraphics?: Graphics
 ): Set<string> {
   g.clear();
+  upperDeckGraphics?.clear();
   const usedLabels = new Set<string>();
   const renderedStationIds = new Set<string>();
 
@@ -814,14 +816,22 @@ export function renderVisibleEmplasemens(
       }
     }
 
-    // F. Elevated 2nd-Level Viaduct Deck (e.g. Stasiun Manggarai Sentral Lt. 2 Layang — Jakarta–Bogor Line!)
-    // Drawn AFTER the ground level so it visually floats ABOVE the crossing ground tracks!
+    // F. Elevated 2nd-Level Viaduct Deck (Manggarai Sentral Lt. 2 Layang & Kampung Bandan Lt. 2 Atas!)
+    // Drawn onto `upperDeckGraphics` (layered ABOVE ground trains and BELOW elevated trains!)
+    // so ground trains literally pass UNDERNEATH the viaduct overlay while elevated trains ride ON TOP!
     if (layout.upperDeck) {
+      const ug = upperDeckGraphics ?? g;
       const upper = layout.upperDeck;
       const uRailOuterW = Math.max(0.072, Math.min(0.118, upper.lanePitch * 0.29));
       const uTieHalf = uRailOuterW * 0.76;
       const uTieSpace = Math.max(0.09, uRailOuterW * 1.15);
       const uTieW = Math.max(0.014, uRailOuterW * 0.22);
+
+      // Keep elevated concrete bridge slab crisp over the station/crossing footprint so ground wesels outside remain clearly visible!
+      const bridgeDeckHalfLen = Math.min(
+        upper.outerThroatHalfLen * 0.96,
+        Math.max(upper.innerThroatHalfLen * 1.02, upper.platformHalfLen * 1.28)
+      );
 
       // Soft elevated bridge drop shadow offset slightly SE
       const shadowFrame = {
@@ -830,44 +840,44 @@ export function renderVisibleEmplasemens(
         sinA: upper.sinA,
       };
       drawLocalQuad(
-        g,
+        ug,
         shadowFrame,
-        -upper.outerThroatHalfLen,
-        upper.outerThroatHalfLen,
+        -bridgeDeckHalfLen,
+        bridgeDeckHalfLen,
         -upper.totalHalfWidth,
         upper.totalHalfWidth
-      ).fill({ color: 0x0f172a, alpha: isDarkTheme ? 0.42 : 0.22 });
+      ).fill({ color: 0x0f172a, alpha: isDarkTheme ? 0.44 : 0.26 });
 
-      // Elevated concrete viaduct deck slab + parapet walls
+      // Elevated concrete viaduct deck slab + parapet walls (solid enough to genuinely occlude ground trains passing underneath!)
       drawLocalQuad(
-        g,
+        ug,
         upper,
-        -upper.outerThroatHalfLen,
-        upper.outerThroatHalfLen,
+        -bridgeDeckHalfLen,
+        bridgeDeckHalfLen,
         -upper.totalHalfWidth,
         upper.totalHalfWidth
       )
-        .fill({ color: isDarkTheme ? 0x1e293b : 0xdbe3ec, alpha: 0.94 })
-        .stroke({ color: isDarkTheme ? 0x94a3b8 : 0x475569, width: Math.max(0.025, 1.2 * invScale), alpha: 0.92 });
+        .fill({ color: isDarkTheme ? 0x1e293b : 0xdbe3ec, alpha: 0.98 })
+        .stroke({ color: isDarkTheme ? 0x94a3b8 : 0x475569, width: Math.max(0.025, 1.25 * invScale), alpha: 0.96 });
 
-      // Upper-deck concrete PERONs (island between IX & X + outer side peron on XI)
+      // Upper-deck concrete PERONs
       for (const plat of upper.platforms) {
         drawLocalQuad(
-          g,
+          ug,
           upper,
           -plat.halfLen,
           plat.halfLen,
           plat.acrossCenter - plat.width * 0.5,
           plat.acrossCenter + plat.width * 0.5
         )
-          .fill({ color: peronFill, alpha: 0.97 })
-          .stroke({ color: peronStroke, width: Math.max(0.018, 0.75 * invScale), alpha: 0.90 });
+          .fill({ color: peronFill, alpha: 0.98 })
+          .stroke({ color: peronStroke, width: Math.max(0.018, 0.75 * invScale), alpha: 0.92 });
 
         const eA = emplasemenLocalToWorld(upper, -plat.halfLen * 0.90, plat.acrossCenter - plat.width * 0.34);
         const eB = emplasemenLocalToWorld(upper, plat.halfLen * 0.90, plat.acrossCenter - plat.width * 0.34);
-        g.moveTo(eA.x, eA.y)
+        ug.moveTo(eA.x, eA.y)
           .lineTo(eB.x, eB.y)
-          .stroke({ color: 0xd97706, width: Math.max(0.014, 0.65 * invScale), alpha: 0.72 });
+          .stroke({ color: 0xd97706, width: Math.max(0.014, 0.65 * invScale), alpha: 0.74 });
 
         if (showDetailLabels) {
           const pC = emplasemenLocalToWorld(upper, 0, plat.acrossCenter);
@@ -887,21 +897,21 @@ export function renderVisibleEmplasemens(
       for (const w of upper.wesels) {
         const wPts = sampleWeselLinePoints(upper, w.fromLocal, w.toLocal, 6);
         if (showSleepers && wPts.length >= 2) {
-          drawSleepersAlongPoints(g, wPts, uTieSpace, uTieHalf * 0.85, uTieW, sleeperCol, 0.55);
+          drawSleepersAlongPoints(ug, wPts, uTieSpace, uTieHalf * 0.85, uTieW, sleeperCol, 0.55);
         }
-        drawSteelRailPolyline(g, wPts, uRailOuterW * 0.85, railBg, railLoop, railSheen, 0.96);
+        drawSteelRailPolyline(ug, wPts, uRailOuterW * 0.85, railBg, railLoop, railSheen, 0.97);
       }
 
-      // Upper-deck parallel elevated tracks (IX, X mainlines + XI side track)
+      // Upper-deck parallel elevated tracks (Manggarai L1–L4 / Kampung Bandan VII–VIII)
       for (const lane of upper.lanes) {
         const halfSpan = lane.isMainline ? upper.outerThroatHalfLen : lane.platformHalfLen;
         const pStart = emplasemenLocalToWorld(upper, -halfSpan, lane.across);
         const pEnd = emplasemenLocalToWorld(upper, halfSpan, lane.across);
         if (showSleepers) {
-          drawSleepersBetween(g, pStart.x, pStart.y, pEnd.x, pEnd.y, uTieSpace, uTieHalf, uTieW, sleeperCol, 0.62);
+          drawSleepersBetween(ug, pStart.x, pStart.y, pEnd.x, pEnd.y, uTieSpace, uTieHalf, uTieW, sleeperCol, 0.62);
         }
         drawSteelRailSegment(
-          g,
+          ug,
           pStart.x,
           pStart.y,
           pEnd.x,
