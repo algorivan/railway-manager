@@ -125,6 +125,12 @@ export interface EmplasemenTrackLane {
   connectsAt: 'both' | 'left' | 'right';
   /** Half-length of the straight track section (world px) */
   platformHalfLen: number;
+  /** Optional smooth throat arrival offset at -outerThroatHalfLen (e.g. DDT center island platform split or Bekasi DDT transition!) */
+  throatLeftAcross?: number;
+  /** Optional smooth throat arrival offset at +outerThroatHalfLen */
+  throatRightAcross?: number;
+  /** Whether smooth throat splay starts at innerThroatHalfLen (true) vs platformHalfLen (false/default) */
+  splayFromInnerThroat?: boolean;
 }
 
 export interface EmplasemenPlatformSlab {
@@ -341,29 +347,70 @@ export function emplasemenLocalToWorld(
 }
 
 /**
- * Samples readable straight railway turnout geometry between `fromLocal` and `toLocal`
- * (zero wavy decorative curves; clean straight diverging frog segment).
+ * Samples smooth C1 S-curve railway turnout geometry between `fromLocal` and `toLocal`
+ * so transitions between mainlines and passing loops / sidings are tangent-continuous with zero sharp kinks!
  */
 export function sampleWeselLinePoints(
   layout: Pick<StationEmplasemenLayout, 'center' | 'cosA' | 'sinA'>,
   fromLocal: { along: number; across: number },
   toLocal: { along: number; across: number },
-  steps = 4
+  steps = 6
 ): Array<{ x: number; y: number; angle: number }> {
-  const p0 = emplasemenLocalToWorld(layout, fromLocal.along, fromLocal.across);
-  const p1 = emplasemenLocalToWorld(layout, toLocal.along, toLocal.across);
-  const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x);
-  const n = Math.max(1, steps);
-  const out: Array<{ x: number; y: number; angle: number }> = [];
+  const n = Math.max(2, steps);
+  const dAlong = toLocal.along - fromLocal.along;
+  const dAcross = toLocal.across - fromLocal.across;
+  const pts: IsoPoint[] = [];
   for (let i = 0; i <= n; i++) {
     const u = i / n;
+    const ease = sampleSmoothTurnoutEase(u).value;
+    const along = fromLocal.along + dAlong * u;
+    const across = fromLocal.across + dAcross * ease;
+    pts.push(emplasemenLocalToWorld(layout, along, across));
+  }
+  const out: Array<{ x: number; y: number; angle: number }> = [];
+  for (let i = 0; i < pts.length; i++) {
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(pts.length - 1, i + 1)];
     out.push({
-      x: p0.x + (p1.x - p0.x) * u,
-      y: p0.y + (p1.y - p0.y) * u,
-      angle: ang,
+      x: pts[i].x,
+      y: pts[i].y,
+      angle: Math.atan2(next.y - prev.y, next.x - prev.x),
     });
   }
   return out;
+}
+
+/**
+ * Resolves the exact station-local lateral (`across`) throat anchor for an incident segment:
+ * - Jakarta Kota (`JAKK`): each of the 3 corridors exits independently from its own track pair
+ *   (`IV–V` Pasar Senen, `XI–XII` Manggarai, `VIII–IX` Kampung Bandan / Angke) — ZERO pinch stacking!
+ * - Bekasi (`BKS`): West DDT (`SEG_KRJ_BKS`) centers at `0`, East Double Track (`SEG_BKS_BKST`) centers on `II–III` (`-0.36`)!
+ * - All standard stations: `0`.
+ */
+export function getStationSegmentThroatAcross(
+  layout: Pick<EmplasemenDeckFrame, 'lanes'> & { stationId?: string; variant?: StationLayoutVariantId },
+  segId: string | undefined
+): number {
+  if (!segId) return 0;
+  if (layout.variant === 'jakarta_kota_terminus' || layout.stationId === 'JAKK') {
+    const pairCenter = (aNo: number, bNo: number): number | null => {
+      const a = layout.lanes.find((l) => l.trackNo === aNo);
+      const b = layout.lanes.find((l) => l.trackNo === bNo);
+      return a && b ? (a.across + b.across) * 0.5 : null;
+    };
+    if (segId === 'SEG_JAKK_KPB') return pairCenter(4, 5) ?? 0;
+    if (segId === 'SEG_JAKK_JAY') return pairCenter(11, 12) ?? 0;
+    if (segId === 'SEG_JAKK_AK') return pairCenter(8, 9) ?? 0;
+  }
+  if (layout.variant === 'bks_ddt_hub_8j' || layout.stationId === 'BKS') {
+    // East Double Track (`SEG_BKS_BKST`) fuses dead-straight onto North KAJJ mainlines II (-0.54) & III (-0.18) -> center -0.36!
+    if (segId === 'SEG_BKS_BKST') {
+      const l2 = layout.lanes.find((l) => l.trackNo === 2);
+      const l3 = layout.lanes.find((l) => l.trackNo === 3);
+      return l2 && l3 ? (l2.across + l3.across) * 0.5 : -DDT_TRACK_PAIR_OFFSET;
+    }
+  }
+  return 0;
 }
 
 /**
@@ -725,10 +772,14 @@ export function buildAlignedOpenTrackPoints(
       !seg.isDoubleTrack && fromLayout.isDoubleTrack
         ? Math.min(0.32, fromLayout.outerThroatHalfLen * 0.24)
         : 0;
+    const fromThroatAcross = getStationSegmentThroatAcross(
+      fromRoot && fromLayout === fromRoot ? fromRoot : fromLayout,
+      seg.id
+    );
     qStart = emplasemenLocalToWorld(
       fromLayout,
       fromEndSign * (fromLayout.outerThroatHalfLen + fromFork),
-      0
+      fromThroatAcross
     );
     tStart = { x: fromEndSign * fromLayout.cosA, y: fromEndSign * fromLayout.sinA };
   }
@@ -751,10 +802,14 @@ export function buildAlignedOpenTrackPoints(
       !seg.isDoubleTrack && toLayout.isDoubleTrack
         ? Math.min(0.32, toLayout.outerThroatHalfLen * 0.24)
         : 0;
+    const toThroatAcross = getStationSegmentThroatAcross(
+      toRoot && toLayout === toRoot ? toRoot : toLayout,
+      seg.id
+    );
     qEnd = emplasemenLocalToWorld(
       toLayout,
       toEndSign * (toLayout.outerThroatHalfLen + toFork),
-      0
+      toThroatAcross
     );
     // Travelling INTO `toEndSign` means moving along `-toEndSign * axis`
     tEnd = { x: -toEndSign * toLayout.cosA, y: -toEndSign * toLayout.sinA };
@@ -774,8 +829,13 @@ export function buildAlignedOpenTrackPoints(
     : 0;
 
   const out: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
+  // Nearby adjacent stations (short hop <= 10 km or < 18 world px with <= 1 waypoint):
+  // ALWAYS use a SINGLE smooth C1 cubic Hermite curve (at most 2 simple smooth bends, zero zig-zags!)
+  const useSingleSmoothCurve =
+    startBlend + endBlend >= total - 0.15 ||
+    ((total < 18 || seg.distanceKm <= 10) && (seg.waypoints?.length ?? 0) <= 1);
 
-  if (startBlend + endBlend < total - 0.15) {
+  if (!useSingleSmoothCurve) {
     // Long inter-station segment: straight start tail -> C1 curve -> middle spline -> C1 curve -> straight end tail
     const joinStart = sampleRawAtArc(raw, cum, startBlend);
     const joinEnd = sampleRawAtArc(raw, cum, total - endBlend);
@@ -1041,6 +1101,7 @@ export function getSegmentThroatTrimBounds(
  */
 function buildDeckGeometry(params: {
   stationCode: string;
+  variant?: StationLayoutVariantId;
   doubleTrack: boolean;
   outerThroatHalfLen: number;
   nearestDist: number;
@@ -1065,6 +1126,7 @@ function buildDeckGeometry(params: {
 } {
   const {
     stationCode,
+    variant,
     doubleTrack,
     outerThroatHalfLen,
     nearestDist,
@@ -1123,7 +1185,8 @@ function buildDeckGeometry(params: {
     }
   }
 
-  const innerThroatHalfLen = outerThroatHalfLen * (doubleTrack ? 0.88 : 0.94);
+  const hasInnerThroatSplay = trackSpecs.some((s) => s.splayFromInnerThroat);
+  const innerThroatHalfLen = outerThroatHalfLen * (hasInnerThroatSplay ? 0.78 : doubleTrack ? 0.88 : 0.94);
   const minLoopHalfLen =
     outerThroatHalfLen *
     (maxLoopDepth >= 4 ? 0.44 : maxLoopDepth === 3 ? 0.48 : maxLoopDepth === 2 ? 0.54 : 0.62);
@@ -1131,14 +1194,23 @@ function buildDeckGeometry(params: {
   const platformHalfLen = minLoopHalfLen;
 
   // Compact 1/3 lateral gauge: mainlines strictly ±0.18 (double-track) or 0.0 (single-track)!
+  // Lock exact 0.36 rail pitch on DDT stations (`ddt_small_4j`, `bks_ddt_hub_8j`, `JNG`) and `JAKK` independent corridor pairs
+  // so every open-line rail fuses vertex-to-vertex (0.000 px gap) with ZERO cut-off!
   const mainOff = DOUBLE_TRACK_LANE_OFFSET;
   const basePitch = mainOff * 2; // 0.36 world px
-  const densityTighten = nearestDist < 2.2 ? Math.max(0.78, nearestDist / 2.2) : 1.0;
+  const lockExactBasePitch =
+    variant === 'ddt_small_4j' ||
+    variant === 'bks_ddt_hub_8j' ||
+    variant === 'jakarta_kota_terminus' ||
+    stationCode === 'JNG';
+  const densityTighten =
+    lockExactBasePitch ? 1.0 : nearestDist < 2.2 ? Math.max(0.78, nearestDist / 2.2) : 1.0;
   const outerStep = Math.max(0.24, basePitch * densityTighten);
   const lanePitch = doubleTrack ? basePitch : outerStep;
 
   const slotToAcross = (slot: number): number => {
     if (!doubleTrack) return slot * outerStep;
+    if (lockExactBasePitch) return slot * basePitch;
     if (Math.abs(slot) <= 0.5001) return slot * basePitch;
     const sgn = slot >= 0 ? 1 : -1;
     return sgn * (mainOff + (Math.abs(slot) - 0.5) * outerStep);
@@ -1176,6 +1248,13 @@ function buildDeckGeometry(params: {
     isMainline: spec.role === 'mainline',
     connectsAt: spec.connectsAt,
     platformHalfLen: halfLenByIdx[idx],
+    ...(spec.throatLeftSlotIndex !== undefined
+      ? { throatLeftAcross: slotToAcross(spec.throatLeftSlotIndex) }
+      : {}),
+    ...(spec.throatRightSlotIndex !== undefined
+      ? { throatRightAcross: slotToAcross(spec.throatRightSlotIndex) }
+      : {}),
+    ...(spec.splayFromInnerThroat ? { splayFromInnerThroat: true } : {}),
   }));
 
   const passengerLanes = lanes.filter((l) => l.role === 'mainline' || l.role === 'passing_loop');
@@ -1402,6 +1481,7 @@ export function buildStationEmplasemenLayout(
 
   const groundGeom = buildDeckGeometry({
     stationCode: station.code,
+    variant: cfg.variant,
     doubleTrack,
     outerThroatHalfLen,
     nearestDist,
@@ -1568,28 +1648,44 @@ export function buildStationEmplasemenLayout(
 
     const endSign = end === 'right' ? 1 : -1;
     const throatAlong = endSign * deck.outerThroatHalfLen;
-
-    const throatCenterPt = emplasemenLocalToWorld(
-      deck,
-      throatAlong,
-      (deckTopMain.across + deckBotMain.across) * 0.5
+    const anchorAcross = getStationSegmentThroatAcross(
+      { lanes: deck.lanes, stationId: station.id, variant: isUpperSeg ? undefined : cfg.variant },
+      seg.id
     );
+
+    const throatCenterPt = emplasemenLocalToWorld(deck, throatAlong, anchorAcross);
     const centerLine: StraightLine2D = {
       p0: throatCenterPt,
       p1: throatCenterPt,
     };
 
     const rails: StraightLine2D[] = [];
-    if (seg.isDoubleTrack && deck.isDoubleTrack) {
+    if (isDoubleDoubleTrackSegment(seg) && deck.isDoubleTrack) {
+      // 4-track DDT connector: ensure ALL 4 open-line rails (-0.54, -0.18, +0.18, +0.54) connect seamlessly into station tracks!
+      const ddtOffsets = [-0.54, -0.18, 0.18, 0.54];
+      for (const off of ddtOffsets) {
+        const qOuter = emplasemenLocalToWorld(deck, throatAlong, off);
+        // On Jatinegara (`JNG`), Tracks II (-0.54) & V (+0.54) are passing loops ending at `platformHalfLen` -> bridge smoothly to `outerThroatHalfLen`!
+        const matchedLane = deck.lanes.find(
+          (l) => !l.isMainline && Math.abs(l.across - off) < 0.015
+        );
+        if (matchedLane) {
+          const qInner = emplasemenLocalToWorld(deck, endSign * matchedLane.platformHalfLen, matchedLane.across);
+          rails.push({ p0: qInner, p1: qOuter });
+        } else {
+          rails.push({ p0: qOuter, p1: qOuter });
+        }
+      }
+    } else if (seg.isDoubleTrack && deck.isDoubleTrack) {
       const qPlus = emplasemenLocalToWorld(
         deck,
         throatAlong,
-        endSign === 1 ? deckBotMain.across : deckTopMain.across
+        anchorAcross + DOUBLE_TRACK_LANE_OFFSET
       );
       const qMinus = emplasemenLocalToWorld(
         deck,
         throatAlong,
-        endSign === 1 ? deckTopMain.across : deckBotMain.across
+        anchorAcross - DOUBLE_TRACK_LANE_OFFSET
       );
       rails.push({ p0: qPlus, p1: qPlus }, { p0: qMinus, p1: qMinus });
     } else if (!seg.isDoubleTrack && deck.isDoubleTrack && deckTopMain !== deckBotMain) {
@@ -1828,6 +1924,193 @@ export function getLaneAcrossForPlatformTrack(
 }
 
 /**
+ * Collects the ordered chain of turnout wesels connecting the station throat (`end`) to `trackNo`,
+ * ordered outermost (mainline entry) -> innermost (target platform track).
+ * Supports both direct turnouts and multi-step ladder branches (e.g. CKR II/III -> IV -> V..VIII, JAKK wings),
+ * tolerating short straight rail bridges between consecutive ladder turnouts!
+ */
+export function collectStationTurnoutChain(
+  layout: Pick<StationEmplasemenLayout, 'wesels'>,
+  end: 'left' | 'right',
+  trackNo: number | undefined
+): EmplasemenWesel[] {
+  if (typeof trackNo !== 'number') return [];
+  const first = layout.wesels.find(
+    (w) => w.kind === 'turnout' && w.end === end && w.targetTrackNo === trackNo
+  );
+  if (!first) return [];
+  const chain: EmplasemenWesel[] = [first];
+  const visited = new Set<EmplasemenWesel>([first]);
+  let cur = first;
+  for (let guard = 0; guard < 12; guard++) {
+    const curFromAbs = Math.abs(cur.fromLocal.along);
+    let bestParent: EmplasemenWesel | null = null;
+    let bestDeltaAlong = Infinity;
+    for (const w of layout.wesels) {
+      if (w.kind !== 'turnout' || w.end !== end || visited.has(w)) continue;
+      if (Math.abs(w.toLocal.across - cur.fromLocal.across) > 0.015) continue;
+      const candToAbs = Math.abs(w.toLocal.along);
+      const candFromAbs = Math.abs(w.fromLocal.along);
+      // Parent turnout must lie at or outward of the child's branch point (never looping inward!)
+      if (candFromAbs < curFromAbs - 0.02) continue;
+      const dAlong = Math.abs(candToAbs - curFromAbs);
+      if (dAlong < bestDeltaAlong) {
+        bestDeltaAlong = dAlong;
+        bestParent = w;
+      }
+    }
+    if (!bestParent) break;
+    chain.push(bestParent);
+    visited.add(bestParent);
+    cur = bestParent;
+  }
+  return chain.reverse();
+}
+
+/**
+ * Evaluates the exact lateral `across` coordinate & derivative `dAcrossDAlongAbs` for a train or animated
+ * route arrow at longitudinal distance `alongAbs` (`0 .. outerThroatHalfLen`) inside a station emplasemen!
+ * Follows the exact painted steel rails, multi-step wesel turnouts (`sampleSmoothTurnoutEase`),
+ * splaying mainlines (`ddt_small_4j` Track IV, `BKS` Track V/VII), and crossover throats!
+ */
+export function sampleStationTrackAcrossAtAlong(
+  layout: Pick<
+    StationEmplasemenLayout,
+    'lanes' | 'wesels' | 'platformHalfLen' | 'innerThroatHalfLen' | 'outerThroatHalfLen'
+  >,
+  trackNo: number,
+  end: 'left' | 'right',
+  alongAbs: number,
+  throatAcross: number
+): { across: number; dAcrossDAlongAbs: number } {
+  const passengerLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
+  const lane =
+    passengerLanes.find((l) => l.trackNo === trackNo) ??
+    passengerLanes[(Math.max(1, trackNo) - 1) % Math.max(1, passengerLanes.length)] ??
+    layout.lanes[0];
+  const platAcross = lane ? lane.across : getLaneAcrossForPlatformTrack(layout, trackNo);
+  const aClamped = Math.max(0, alongAbs);
+  const outerLen = Math.max(0.2, layout.outerThroatHalfLen);
+
+  const weselChain = collectStationTurnoutChain(layout, end, lane?.trackNo ?? trackNo);
+  if (weselChain.length > 0) {
+    const entryW = weselChain[0];
+    const exitW = weselChain[weselChain.length - 1];
+    const exitInnerAbs = Math.min(Math.abs(exitW.fromLocal.along), Math.abs(exitW.toLocal.along));
+    if (aClamped <= exitInnerAbs) {
+      return { across: platAcross, dAcrossDAlongAbs: 0 };
+    }
+
+    // Check each turnout link in the chain (outermost -> innermost) and any straight bridge between them
+    for (let i = 0; i < weselChain.length; i++) {
+      const w = weselChain[i];
+      const fromAbs = Math.abs(w.fromLocal.along);
+      const toAbs = Math.abs(w.toLocal.along);
+      const aOuter = Math.max(fromAbs, toAbs);
+      const aInner = Math.min(fromAbs, toAbs);
+      const outerAc = fromAbs >= toAbs ? w.fromLocal.across : w.toLocal.across;
+      const innerAc = fromAbs >= toAbs ? w.toLocal.across : w.fromLocal.across;
+
+      if (aClamped >= aInner && aClamped <= aOuter) {
+        const span = Math.max(0.04, aOuter - aInner);
+        const u = (aClamped - aInner) / span;
+        const ease = sampleSmoothTurnoutEase(u);
+        return {
+          across: innerAc + (outerAc - innerAc) * ease.value,
+          dAcrossDAlongAbs: ((outerAc - innerAc) * ease.deriv) / span,
+        };
+      }
+      if (i + 1 < weselChain.length) {
+        const nextW = weselChain[i + 1];
+        const nextOuter = Math.max(Math.abs(nextW.fromLocal.along), Math.abs(nextW.toLocal.along));
+        if (aClamped > nextOuter && aClamped < aInner) {
+          return { across: innerAc, dAcrossDAlongAbs: 0 };
+        }
+      }
+    }
+
+    // Outward of the outermost turnout entry point (`entryW.fromLocal.along` .. `outerLen`)
+    const entryOuterAbs = Math.max(Math.abs(entryW.fromLocal.along), Math.abs(entryW.toLocal.along));
+    const entryOuterAc =
+      Math.abs(entryW.fromLocal.along) >= Math.abs(entryW.toLocal.along)
+        ? entryW.fromLocal.across
+        : entryW.toLocal.across;
+    if (aClamped >= outerLen) {
+      return { across: throatAcross, dAcrossDAlongAbs: 0 };
+    }
+    if (Math.abs(throatAcross - entryOuterAc) > 0.025 && outerLen > entryOuterAbs + 0.04) {
+      const span = Math.max(0.06, outerLen - entryOuterAbs);
+      const u = Math.max(0, Math.min(1, (aClamped - entryOuterAbs) / span));
+      const ease = sampleSmoothTurnoutEase(u);
+      return {
+        across: entryOuterAc + (throatAcross - entryOuterAc) * ease.value,
+        dAcrossDAlongAbs: ((throatAcross - entryOuterAc) * ease.deriv) / span,
+      };
+    }
+    return { across: entryOuterAc, dAcrossDAlongAbs: 0 };
+  }
+
+  // Mainline track (straight or smooth splaying mainline like `ddt_small_4j` Track IV / `BKS` Track V, VII)
+  const laneThroatAc = lane
+    ? end === 'left'
+      ? lane.throatLeftAcross
+      : lane.throatRightAcross
+    : undefined;
+  if (lane && laneThroatAc !== undefined && Math.abs(laneThroatAc - platAcross) > 0.004) {
+    const splayAnchor = lane.splayFromInnerThroat
+      ? layout.innerThroatHalfLen
+      : lane.platformHalfLen;
+    const splayTarget = lane.splayFromInnerThroat
+      ? outerLen
+      : layout.innerThroatHalfLen;
+    if (aClamped <= splayAnchor) {
+      return { across: platAcross, dAcrossDAlongAbs: 0 };
+    }
+    if (aClamped <= splayTarget) {
+      const span = Math.max(0.06, splayTarget - splayAnchor);
+      const u = (aClamped - splayAnchor) / span;
+      const ease = sampleSmoothTurnoutEase(u);
+      return {
+        across: platAcross + (laneThroatAc - platAcross) * ease.value,
+        dAcrossDAlongAbs: ((laneThroatAc - platAcross) * ease.deriv) / span,
+      };
+    }
+    if (aClamped >= outerLen) {
+      return { across: throatAcross, dAcrossDAlongAbs: 0 };
+    }
+    if (Math.abs(throatAcross - laneThroatAc) > 0.025 && outerLen > splayTarget + 0.04) {
+      const span = Math.max(0.06, outerLen - splayTarget);
+      const u = Math.max(0, Math.min(1, (aClamped - splayTarget) / span));
+      const ease = sampleSmoothTurnoutEase(u);
+      return {
+        across: laneThroatAc + (throatAcross - laneThroatAc) * ease.value,
+        dAcrossDAlongAbs: ((throatAcross - laneThroatAc) * ease.deriv) / span,
+      };
+    }
+    return { across: laneThroatAc, dAcrossDAlongAbs: 0 };
+  }
+
+  // Standard straight mainline (with smooth crossover transition only if throatAcross differs via scissor)
+  if (Math.abs(throatAcross - platAcross) > 0.025) {
+    const xStart = Math.min(layout.innerThroatHalfLen, outerLen - 0.12);
+    if (aClamped <= xStart) {
+      return { across: platAcross, dAcrossDAlongAbs: 0 };
+    }
+    if (aClamped >= outerLen) {
+      return { across: throatAcross, dAcrossDAlongAbs: 0 };
+    }
+    const span = Math.max(0.06, outerLen - xStart);
+    const u = Math.max(0, Math.min(1, (aClamped - xStart) / span));
+    const ease = sampleSmoothTurnoutEase(u);
+    return {
+      across: platAcross + (throatAcross - platAcross) * ease.value,
+      dAcrossDAlongAbs: ((throatAcross - platAcross) * ease.deriv) / span,
+    };
+  }
+  return { across: platAcross, dAcrossDAlongAbs: 0 };
+}
+
+/**
  * Maps a station's emplasemen local lateral offset (`across`) into a signed offset relative to a train's travel tangent.
  */
 export function mapEmplasemenAcrossToTravelNormal(
@@ -1914,7 +2197,7 @@ export interface StitchedRouteSegment {
   segId: string;
   fromStId: string;
   toStId: string;
-  poly: ReturnType<typeof getSegmentPolyline>;
+  poly: AlignedSegmentPolyline;
   reversed: boolean;
   isDoubleTrack: boolean;
   startArc: number;
@@ -2330,48 +2613,121 @@ export function sampleTrainUnitWithTrackSwitch(
       }
     }
 
-    // A. Departing throat transition
+    // A. Departing throat transition — exact wesel turning points inside `fromLayout` local coordinates!
     const depTrack =
       segItem.segId === activeItem.segId
         ? train.departingPlatformTrack ?? train.assignedPlatformTrack
         : null;
-    if (fromLayout && depTrack && localS < fromLayout.outerThroatHalfLen) {
-      const targetAcross = getLaneAcrossForPlatformTrack(fromLayout, depTrack);
-      const platShift = mapEmplasemenAcrossToTravelNormal(fromLayout, targetAcross, basePt.angle);
-      if (Math.abs(mainlineOffset - platShift) < 0.015) {
-        lateralShift = mainlineOffset;
-        dLateralDS = 0;
-      } else if (localS <= fromLayout.platformHalfLen) {
-        lateralShift = platShift;
-      } else {
-        const transSpan = Math.max(0.10, fromLayout.outerThroatHalfLen - fromLayout.platformHalfLen);
-        const u = (localS - fromLayout.platformHalfLen) / transSpan;
-        const ease = sampleSmoothTurnoutEase(u);
-        lateralShift = platShift + (mainlineOffset - platShift) * ease.value;
-        dLateralDS = ((mainlineOffset - platShift) * ease.deriv) / transSpan;
-      }
+    const depTrimArc = segItem.reversed ? segItem.poly.trimEndArc : segItem.poly.trimStartArc;
+    const depZoneArc = depTrimArc > 0.08 ? depTrimArc : fromLayout?.outerThroatHalfLen ?? 0;
+    if (fromLayout && depTrack && depZoneArc > 0.08 && localS < depZoneArc) {
+      const openArr = segItem.poly.openPts;
+      const throatRefPt =
+        openArr.length >= 2
+          ? segItem.reversed
+            ? openArr[openArr.length - 1]
+            : openArr[0]
+          : null;
+      const refX = throatRefPt ? throatRefPt.x : basePt.x;
+      const refY = throatRefPt ? throatRefPt.y : basePt.y;
+      const projAlong =
+        (refX - fromLayout.center.x) * fromLayout.cosA +
+        (refY - fromLayout.center.y) * fromLayout.sinA;
+      const endSign: 1 | -1 =
+        fromLayout.isTerminus && fromLayout.terminusDeadEnd
+          ? fromLayout.terminusDeadEnd === 'left'
+            ? 1
+            : -1
+          : projAlong >= 0
+            ? 1
+            : -1;
+      const end: 'left' | 'right' = endSign >= 0 ? 'right' : 'left';
+      const outerSpan = throatRefPt ? Math.max(fromLayout.outerThroatHalfLen, Math.abs(projAlong)) : fromLayout.outerThroatHalfLen;
+      const tnx = throatRefPt ? (segItem.reversed ? -throatRefPt.nx : throatRefPt.nx) : basePt.nx;
+      const tny = throatRefPt ? (segItem.reversed ? -throatRefPt.ny : throatRefPt.ny) : basePt.ny;
+      const throatWorldX = refX + tnx * mainlineOffset;
+      const throatWorldY = refY + tny * mainlineOffset;
+      const throatAcross =
+        -(throatWorldX - fromLayout.center.x) * fromLayout.sinA +
+        (throatWorldY - fromLayout.center.y) * fromLayout.cosA;
+
+      const alongAbs = (localS / depZoneArc) * outerSpan;
+      const sampled = sampleStationTrackAcrossAtAlong(
+        fromLayout,
+        depTrack,
+        end,
+        alongAbs,
+        throatAcross
+      );
+      const wp = emplasemenLocalToWorld(fromLayout, endSign * alongAbs, sampled.across);
+      const dAlong = endSign;
+      const dAcross = sampled.dAcrossDAlongAbs;
+      const tx = dAlong * fromLayout.cosA - dAcross * fromLayout.sinA;
+      const ty = dAlong * fromLayout.sinA + dAcross * fromLayout.cosA;
+      return {
+        x: wp.x,
+        y: wp.y,
+        angle: Math.atan2(ty, tx),
+        lateralShift: sampled.across,
+      };
     }
 
-    // B. Approaching throat transition
+    // B. Approaching throat transition — exact wesel turning points inside `toLayout` local coordinates!
     const distToEnd = segItem.poly.totalLen - localS;
     const appTrack =
       segItem.segId === activeItem.segId ? train.approachingPlatformTrack : null;
-    if (toLayout && appTrack && distToEnd < toLayout.outerThroatHalfLen) {
-      const targetAcross = getLaneAcrossForPlatformTrack(toLayout, appTrack);
-      const platShift = mapEmplasemenAcrossToTravelNormal(toLayout, targetAcross, basePt.angle);
-      if (Math.abs(platShift - mainlineOffset) < 0.015) {
-        lateralShift = mainlineOffset;
-        dLateralDS = 0;
-      } else if (distToEnd <= toLayout.platformHalfLen) {
-        lateralShift = platShift;
-        dLateralDS = 0;
-      } else {
-        const transSpan = Math.max(0.10, toLayout.outerThroatHalfLen - toLayout.platformHalfLen);
-        const u = 1 - (distToEnd - toLayout.platformHalfLen) / transSpan;
-        const ease = sampleSmoothTurnoutEase(u);
-        lateralShift = mainlineOffset + (platShift - mainlineOffset) * ease.value;
-        dLateralDS = ((platShift - mainlineOffset) * ease.deriv) / transSpan;
-      }
+    const appTrimArc = segItem.reversed ? segItem.poly.trimStartArc : segItem.poly.trimEndArc;
+    const appZoneArc = appTrimArc > 0.08 ? appTrimArc : toLayout?.outerThroatHalfLen ?? 0;
+    if (toLayout && appTrack && appZoneArc > 0.08 && distToEnd < appZoneArc) {
+      const openArr = segItem.poly.openPts;
+      const throatRefPt =
+        openArr.length >= 2
+          ? segItem.reversed
+            ? openArr[0]
+            : openArr[openArr.length - 1]
+          : null;
+      const refX = throatRefPt ? throatRefPt.x : basePt.x;
+      const refY = throatRefPt ? throatRefPt.y : basePt.y;
+      const projAlong =
+        (refX - toLayout.center.x) * toLayout.cosA +
+        (refY - toLayout.center.y) * toLayout.sinA;
+      const endSign: 1 | -1 =
+        toLayout.isTerminus && toLayout.terminusDeadEnd
+          ? toLayout.terminusDeadEnd === 'left'
+            ? 1
+            : -1
+          : projAlong >= 0
+            ? 1
+            : -1;
+      const end: 'left' | 'right' = endSign >= 0 ? 'right' : 'left';
+      const outerSpan = throatRefPt ? Math.max(toLayout.outerThroatHalfLen, Math.abs(projAlong)) : toLayout.outerThroatHalfLen;
+      const tnx = throatRefPt ? (segItem.reversed ? -throatRefPt.nx : throatRefPt.nx) : basePt.nx;
+      const tny = throatRefPt ? (segItem.reversed ? -throatRefPt.ny : throatRefPt.ny) : basePt.ny;
+      const throatWorldX = refX + tnx * mainlineOffset;
+      const throatWorldY = refY + tny * mainlineOffset;
+      const throatAcross =
+        -(throatWorldX - toLayout.center.x) * toLayout.sinA +
+        (throatWorldY - toLayout.center.y) * toLayout.cosA;
+
+      const alongAbs = (distToEnd / appZoneArc) * outerSpan;
+      const sampled = sampleStationTrackAcrossAtAlong(
+        toLayout,
+        appTrack,
+        end,
+        alongAbs,
+        throatAcross
+      );
+      const wp = emplasemenLocalToWorld(toLayout, endSign * alongAbs, sampled.across);
+      const dAlong = -endSign;
+      const dAcross = -sampled.dAcrossDAlongAbs;
+      const tx = dAlong * toLayout.cosA - dAcross * toLayout.sinA;
+      const ty = dAlong * toLayout.sinA + dAcross * toLayout.cosA;
+      return {
+        x: wp.x,
+        y: wp.y,
+        angle: Math.atan2(ty, tx),
+        lateralShift: sampled.across,
+      };
     }
 
     const turnoutYaw = Math.atan(Math.max(-0.55, Math.min(0.55, dLateralDS)));

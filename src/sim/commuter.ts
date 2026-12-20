@@ -721,13 +721,16 @@ function board(g: GameState, c: CommuterState, l: Line, r: Run, time: number) {
         (route.stopStationIds ?? route.stationIds).includes(from) &&
         (route.stopStationIds ?? route.stationIds).includes(id),
     );
-    // City population-driven KRL catchment scaling (Jabodetabek/Surabaya/Bandung > smaller cities, while preserving 25-40% KRL operating margins!)
+    // City population-driven KRL catchment scaling + subtle zero-mean daily commuter variation (preserves 25-40% KRL margins!)
     const origPop = getStationCityPopulationProfile(station);
     const destPop = getStationCityPopulationProfile(g.stations[id]);
     const avgKrlPop = (origPop.krlDemandMult + destPop.krlDemandMult) * 0.5;
-    const popCommuterMult = Math.min(0.97, Math.max(0.95, 0.94 + (avgKrlPop - 1.35) * 0.016));
+    const popCommuterMult = Math.min(0.955, Math.max(0.945, 0.942 + (avgKrlPop - 1.35) * 0.008));
+    const dayIdx = Math.floor(time / day);
+    // Gentle zero-mean daily fluctuation (±3.5%, neutral on Day 0 audit preview) so daily KRL ridership varies organically day-to-day
+    const dailyOrganicMult = 1 + 0.035 * Math.sin(dayIdx * 1.91);
     const rate =
-      (station.dailyDemand * 0.85 * popCommuterMult * factor * direction * (competition ? 0.85 : 1)) /
+      (station.dailyDemand * 0.85 * popCommuterMult * dailyOrganicMult * factor * direction * (competition ? 0.85 : 1)) /
       (18 * Math.max(2, destinations.size));
     const retained = q.groups.filter((batch) => batch.since > time - 3600);
     const fresh = Math.floor((rate * elapsed) / 3600);

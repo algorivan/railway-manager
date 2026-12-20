@@ -574,10 +574,19 @@ export function evaluateIntraNetworkCompetition(
     ourComfortByClass?: Partial<Record<SeatClassKey, number>>;
   }
 ): IntraNetworkCompetitionProfile {
-  const activeStops =
+  const rawStops =
     params.stopStationIds && params.stopStationIds.length >= 2
       ? params.stopStationIds
       : params.stationIds;
+  const routeObj = params.routeId ? state.routes[params.routeId] : undefined;
+  const isCommuterEval = routeObj?.serviceType === 'commuter';
+  const activeStops =
+    !params.stopStationIds && !isCommuterEval && rawStops.length > 2
+      ? rawStops.filter((sid, idx) => {
+          if (idx === 0 || idx === rawStops.length - 1) return true;
+          return !state.stations[sid]?.krlOnly;
+        })
+      : rawStops;
   const stopSet = new Set(activeStops);
   const targetSegSet = new Set(params.segmentId ? [params.segmentId] : params.segmentIds);
   const ourComfort: Record<SeatClassKey, number> = {
@@ -801,10 +810,19 @@ export function evaluateCorridorFareMarket(
     params.distanceKm ??
     segIds.reduce((sum, sid) => sum + (state.segments[sid]?.distanceKm ?? 0), 0);
   const distanceKm = Math.max(10, computedDist || 50);
-  const activeStops =
+  const rawStops =
     params.stopStationIds && params.stopStationIds.length >= 2
       ? params.stopStationIds
       : params.stationIds;
+  const routeObj = params.routeId ? state.routes[params.routeId] : undefined;
+  const isCommuterEval = routeObj?.serviceType === 'commuter';
+  const activeStops =
+    !params.stopStationIds && !isCommuterEval && rawStops.length > 2
+      ? rawStops.filter((sid, idx) => {
+          if (idx === 0 || idx === rawStops.length - 1) return true;
+          return !state.stations[sid]?.krlOnly;
+        })
+      : rawStops;
 
   const stopStations = activeStops
     .map((sid) => state.stations[sid])

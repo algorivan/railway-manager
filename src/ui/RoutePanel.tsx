@@ -69,6 +69,7 @@ import {
   getHeadwayBoundsForTrips,
   getInterCityCorridorBundles,
   getRecommendedGapekaPreset,
+  getRouteSlotCoverageSummary,
   getRouteStopStationIds,
   getRouteFinanceDay,
   getRouteTerminusIdleWindows,
@@ -227,8 +228,16 @@ export function RoutePanel() {
   );
 
   const candidateEfficiency = useMemo(
-    () => (game && tab === 'new' && candidatePath ? evaluateCandidateRouteEfficiency(game, candidatePath) : null),
-    [game, tab, candidatePath]
+    () =>
+      game && tab === 'new' && candidatePath
+        ? evaluateCandidateRouteEfficiency(
+            game,
+            candidatePath,
+            newRouteServiceType,
+            candidateStops
+          )
+        : null,
+    [game, tab, candidatePath, newRouteServiceType, candidateStops]
   );
 
   if (!game) return null;
@@ -489,10 +498,17 @@ export function RoutePanel() {
                 getTrainAssignedRouteIds(train).includes(route.id)
               );
               const assignedCount = assignedTrains.length;
-              const sd = evaluateCorridorSupplyDemand(game, route.stationIds, route.stopStationIds);
+              const slotCov = getRouteSlotCoverageSummary(game, route.id);
+              const requiredCount = Math.max(1, slotCov.requiredTrainsets);
+              const sd = evaluateCorridorSupplyDemand(
+                game,
+                route.stationIds,
+                route.stopStationIds,
+                route.serviceType
+              );
               const isConfigured = Boolean(route.schedule?.configured);
               const isDeficit = sd.demandStatus === 'deficit' || sd.demandStatus === 'potential';
-              return { route, assignedTrains, assignedCount, isConfigured, isDeficit };
+              return { route, assignedTrains, assignedCount, requiredCount, remainingNeeded: slotCov.remainingTrainsetsNeeded, isConfigured, isDeficit };
             });
             const query = routeSearch.trim().toLowerCase();
             const filteredMeta = routeMeta.filter(({ route, assignedCount, isConfigured, isDeficit }) => {
@@ -553,7 +569,7 @@ export function RoutePanel() {
                   {filteredMeta.length === 0 && (
                     <div className="game-card">{routes.length ? 'Tidak ada relasi yang cocok.' : 'Belum ada relasi.'}</div>
                   )}
-                  {filteredMeta.map(({ route, assignedTrains, assignedCount }) => {
+                  {filteredMeta.map(({ route, assignedTrains, assignedCount, requiredCount, remainingNeeded }) => {
                     const firstId = route.stationIds[0];
                     const lastId = route.stationIds[route.stationIds.length - 1];
                     const today = getRouteFinanceDay(route, game.lastDailySettlementDay);
@@ -650,9 +666,22 @@ export function RoutePanel() {
                               setExpandedTrainsetsRouteId((prev) => (prev === route.id ? null : route.id));
                             }}
                           >
-                            <strong className="mono">{assignedCount}</strong>
+                            <strong
+                              className="mono"
+                              style={{
+                                color:
+                                  assignedCount >= requiredCount && remainingNeeded === 0
+                                    ? 'var(--emerald)'
+                                    : assignedCount > 0
+                                      ? 'var(--amber)'
+                                      : undefined,
+                              }}
+                            >
+                              {assignedCount}/{requiredCount}
+                            </strong>
                             <span className="route-trainset-trigger-lbl">
-                              Trainset {isTrainsetsOpen ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
+                              {remainingNeeded > 0 ? `Kurang ${remainingNeeded}` : 'Trainset'}{' '}
+                              {isTrainsetsOpen ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
                             </span>
                           </button>
                           <span><strong className="mono">{route.totalPassengers.toLocaleString('id-ID')}</strong>Penumpang terlayani</span>
@@ -807,7 +836,12 @@ export function RoutePanel() {
                       {tab === 'routes' ? (() => {
                         const r = activeSchedRoute;
                         const isLocalExpanded = expandedLocalRouteId === r.id;
-                        const sd = evaluateCorridorSupplyDemand(game, r.stationIds, r.stopStationIds);
+                        const sd = evaluateCorridorSupplyDemand(
+                          game,
+                          r.stationIds,
+                          r.stopStationIds,
+                          r.serviceType
+                        );
                         const originCode = game.stations[r.stationIds[0]]?.code ?? r.stationIds[0];
                         const destCode =
                           game.stations[r.stationIds[r.stationIds.length - 1]]?.code ??
@@ -1731,21 +1765,51 @@ export function RoutePanel() {
                                     {Math.max(0, analysis.turnaroundMin)} mnt
                                   </strong>
                                 </div>
-                                <div className="gapeka-kpi-cell">
-                                  <span className="gapeka-kpi-label">BUTUH KA</span>
-                                  <strong
-                                    className="mono"
-                                    style={{
-                                      fontSize: 12,
-                                      color:
-                                        analysis.minRequiredTrainsets > Math.max(1, analysis.assignedTrainsets)
-                                          ? 'var(--amber)'
-                                          : 'var(--ink)',
-                                    }}
-                                  >
-                                    {analysis.minRequiredTrainsets} Rangk.
-                                  </strong>
-                                </div>
+                                {(() => {
+                                  const routeSlotCov = getRouteSlotCoverageSummary(game, activeSchedRoute.id);
+                                  const idleCount = activeAssignedTrains.filter((tr) => tr.routeId !== activeSchedRoute.id).length;
+                                  const fulfilled =
+                                    analysis.assignedTrainsets >= analysis.minRequiredTrainsets &&
+                                    routeSlotCov.remainingTrainsetsNeeded === 0;
+                                  return (
+                                    <div className="gapeka-kpi-cell">
+                                      <span className="gapeka-kpi-label">ARMADA / BUTUH</span>
+                                      <strong
+                                        className="mono"
+                                        style={{
+                                          fontSize: 12,
+                                          color: fulfilled
+                                            ? 'var(--emerald)'
+                                            : analysis.assignedTrainsets < analysis.minRequiredTrainsets ||
+                                                routeSlotCov.remainingTrainsetsNeeded > 0
+                                              ? 'var(--amber)'
+                                              : 'var(--ink)',
+                                        }}
+                                        title={
+                                          idleCount > 0
+                                            ? `Termasuk ${idleCount} rangkaian rotasi idle · Slot terisi ${routeSlotCov.coveredByOthersSlotIds.length}/${routeSlotCov.totalSlots}`
+                                            : `Slot terisi ${routeSlotCov.coveredByOthersSlotIds.length}/${routeSlotCov.totalSlots}`
+                                        }
+                                      >
+                                        {analysis.assignedTrainsets}/{analysis.minRequiredTrainsets} Rangk.
+                                        {idleCount > 0 ? ` (${idleCount} idle)` : ''}
+                                      </strong>
+                                      {routeSlotCov.totalSlots > 0 && (
+                                        <span
+                                          className="mono"
+                                          style={{
+                                            fontSize: 9,
+                                            color: fulfilled ? 'var(--emerald)' : 'var(--amber)',
+                                          }}
+                                        >
+                                          {fulfilled
+                                            ? `✓ ${routeSlotCov.coveredByOthersSlotIds.length}/${routeSlotCov.totalSlots} slot`
+                                            : `Sisa butuh +${Math.max(routeSlotCov.remainingTrainsetsNeeded, Math.max(0, analysis.minRequiredTrainsets - analysis.assignedTrainsets))} KA`}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </div>
 
                               {/* Idle-Duty Window Snap Bar when configuring a newly created idle route */}
@@ -2632,42 +2696,86 @@ export function RoutePanel() {
                       {newRouteServiceType === 'commuter' && (() => {
                         const laaReady = isRouteFullyElectrified(game, candidatePath.segmentIds);
                         const elecQuote = getCorridorElectrificationQuote(game, candidatePath.segmentIds);
+                        const krlF = candidateEfficiency.krlFeasibility;
                         return (
-                          <div
-                            style={{
-                              marginTop: 6,
-                              padding: '7px 9px',
-                              borderRadius: 8,
-                              border: `1px solid ${laaReady ? 'rgba(2, 132, 199, 0.35)' : 'rgba(217, 119, 6, 0.45)'}`,
-                              background: laaReady ? 'rgba(2, 132, 199, 0.08)' : 'rgba(217, 119, 6, 0.08)',
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              gap: 8,
-                              flexWrap: 'wrap',
-                            }}
-                          >
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: laaReady ? '#0369a1' : '#b45309' }}>
-                              <Zap size={12} />
-                              {laaReady
-                                ? `LAA 1500V Siap · Tarif Ideal ${formatRupiahExact(getRecommendedCommuterFare(candidatePath.distanceKm))}`
-                                : `${elecQuote.count} Petak Belum Ber-LAA 1500V DC`}
-                            </span>
-                            {!laaReady && (
-                              <button
-                                type="button"
-                                className="game-btn primary"
-                                style={{ padding: '4px 8px', fontSize: 10 }}
-                                disabled={!elecQuote.canElectrify}
-                                title={elecQuote.reason}
-                                onClick={() => {
-                                  sfx.click();
-                                  electrifyCorridor(elecQuote.segmentIds);
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                            <div
+                              style={{
+                                padding: '7px 9px',
+                                borderRadius: 8,
+                                border: `1px solid ${laaReady ? 'rgba(2, 132, 199, 0.35)' : 'rgba(217, 119, 6, 0.45)'}`,
+                                background: laaReady ? 'rgba(2, 132, 199, 0.08)' : 'rgba(217, 119, 6, 0.08)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: laaReady ? '#0369a1' : '#b45309' }}>
+                                <Zap size={12} />
+                                {laaReady
+                                  ? `LAA 1500V Siap · Tarif Ideal ${formatRupiahExact(getRecommendedCommuterFare(candidatePath.distanceKm))}`
+                                  : `${elecQuote.count} Petak Belum Ber-LAA 1500V DC`}
+                              </span>
+                              {!laaReady && (
+                                <button
+                                  type="button"
+                                  className="game-btn primary"
+                                  style={{ padding: '4px 8px', fontSize: 10 }}
+                                  disabled={!elecQuote.canElectrify}
+                                  title={elecQuote.reason}
+                                  onClick={() => {
+                                    sfx.click();
+                                    electrifyCorridor(elecQuote.segmentIds);
+                                  }}
+                                >
+                                  <Zap size={11} /> Pasang LAA
+                                  <PriceTag amount={elecQuote.totalCost} tone="price" size="xs" />
+                                </button>
+                              )}
+                            </div>
+
+                            {krlF && (
+                              <div
+                                style={{
+                                  padding: '8px 9px',
+                                  borderRadius: 8,
+                                  background: 'var(--surface-alt)',
+                                  border: '1px solid rgba(2, 132, 199, 0.28)',
+                                  display: 'grid',
+                                  gap: 5,
+                                  fontSize: 10,
                                 }}
                               >
-                                <Zap size={11} /> Pasang LAA
-                                <PriceTag amount={elecQuote.totalCost} tone="price" size="xs" />
-                              </button>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  <strong style={{ color: '#0369a1', fontSize: 10.5 }}>
+                                    Riset Kelayakan KRL (Headway &amp; Jam Kerja)
+                                  </strong>
+                                  <span className="mono" style={{ fontWeight: 800, color: 'var(--ink)' }}>
+                                    Peak {krlF.targetPeakHeadwayMin}m · Off-Peak {krlF.targetOffPeakHeadwayMin}m · {krlF.recommendedPeakFleet} Rangkaian
+                                  </span>
+                                </div>
+                                <div style={{ display: 'grid', gap: 3, color: 'var(--muted)' }}>
+                                  <div>
+                                    <strong style={{ color: 'var(--ink)' }}>
+                                      {game.stations[effectiveFrom]?.code ?? effectiveFrom} ({krlF.originWorkWindow.zoneLabel}):
+                                    </strong>{' '}
+                                    {krlF.originWorkWindow.windowSummary}
+                                  </div>
+                                  <div>
+                                    <strong style={{ color: 'var(--ink)' }}>
+                                      {game.stations[effectiveTo]?.code ?? effectiveTo} ({krlF.destWorkWindow.zoneLabel}):
+                                    </strong>{' '}
+                                    {krlF.destWorkWindow.windowSummary}
+                                  </div>
+                                  <div style={{ color: '#0369a1', fontWeight: 700 }}>
+                                    Saran KA Pertama: ≤ {krlF.recommendedFirstDepartureHHMM} WIB · Depo KRL terdekat:{' '}
+                                    {krlF.nearestUnlockedKrlDepotName ?? 'Belum ada Depo KRL terbuka (DP/MRI/BKD/BOO)'}
+                                  </div>
+                                  <div style={{ lineHeight: 1.35 }}>{krlF.workScheduleTip}</div>
+                                </div>
+                              </div>
                             )}
                           </div>
                         );
@@ -2766,7 +2874,12 @@ export function RoutePanel() {
                   {newRouteServiceType === 'freight' ? (
                     <FreightContractsBoard game={game} />
                   ) : candidatePath ? (() => {
-                    const sd = evaluateCorridorSupplyDemand(game, candidatePath.stationIds, candidateStops);
+                    const sd = evaluateCorridorSupplyDemand(
+                      game,
+                      candidatePath.stationIds,
+                      candidateStops,
+                      newRouteServiceType
+                    );
                     const anchors = new Set([effectiveFrom, effectiveVia, effectiveTo]);
                     const ranked = [...sd.stationBreakdown].sort((a, b) =>
                       Number(anchors.has(b.stationId)) - Number(anchors.has(a.stationId)) ||
@@ -2775,6 +2888,23 @@ export function RoutePanel() {
                     const visibleStations = showAllSdStations ? sd.stationBreakdown : ranked.slice(0, 4);
                     return (
                       <div className={`route-demand-content ${game.tutorialStep === 3 && newRouteRedStep === 4 ? 'tutorial-red-box' : ''}`}>
+                        <div className="ops-line" style={{ marginBottom: 4 }}>
+                          <span
+                            className="ops-chip"
+                            data-tone={
+                              sd.isOvercrowdedCorridor || sd.demandStatus === 'deficit'
+                                ? 'warning'
+                                : sd.demandStatus === 'oversupply'
+                                  ? 'accent'
+                                  : 'positive'
+                            }
+                          >
+                            {sd.demandStatusLabel}
+                          </span>
+                          {sd.dailyVariationLabel && (
+                            <span className="ops-chip mono">{sd.dailyVariationLabel}</span>
+                          )}
+                        </div>
                         <dl className="route-demand-kpis">
                           <div className="ops-inset"><dt>Demand / hari</dt><dd className="mono">{sd.dailyDemandPax.toLocaleString('id-ID')}</dd></div>
                           <div className="ops-inset"><dt>Supply / hari</dt><dd className="mono">{sd.existingDailySupplyPax.toLocaleString('id-ID')}</dd></div>

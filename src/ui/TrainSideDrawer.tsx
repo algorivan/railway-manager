@@ -1054,6 +1054,14 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               </dd>
             </div>
           )}
+          {train.activeShuntRun && (
+            <div className="tsd-ontime-row">
+              <dt>Status Langsir</dt>
+              <dd className="mono" style={{ color: '#0369a1', fontWeight: 800 }}>
+                {telemetry.trackConditionLabel} · {telemetry.effectiveSpeedKmh} km/j
+              </dd>
+            </div>
+          )}
           {origin && telemetry.liveDelayMin === 0 && train.status === 'running' && (
             <div className="tsd-ontime-row">
               <dt>Ketepatan GAPEKA</dt>

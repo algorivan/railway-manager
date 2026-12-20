@@ -210,6 +210,29 @@ function drawSteelRailSegment(
     .stroke({ color: sheenColor, width: outerW * 0.28, alpha: alpha * 0.85, cap: 'butt' });
 }
 
+/** Draws a smooth continuous twin-rail steel polyline (for tangent-continuous C1 S-curve wesel turnouts & DDT splays!). */
+function drawSteelRailPolyline(
+  g: Graphics,
+  pts: ReadonlyArray<{ x: number; y: number }>,
+  outerW: number,
+  baseColor: number,
+  coreColor: number,
+  sheenColor: number,
+  alpha: number
+) {
+  if (pts.length < 2) return;
+  const trace = () => {
+    g.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+  };
+  trace();
+  g.stroke({ color: baseColor, width: outerW, alpha, cap: 'butt', join: 'round' });
+  trace();
+  g.stroke({ color: coreColor, width: outerW * 0.64, alpha, cap: 'butt', join: 'round' });
+  trace();
+  g.stroke({ color: sheenColor, width: outerW * 0.28, alpha: alpha * 0.85, cap: 'butt', join: 'round' });
+}
+
 /**
  * Renders 85%+ zoom PPKA station emplasemens:
  * - ZERO opaque/colored background pads behind tracks (pure crisp steel rail geometry + sleepers + PERONs!)
@@ -560,21 +583,17 @@ export function renderVisibleEmplasemens(
       }
     }
 
-    // D. Straight Readable Wesel Turnouts, Scissor Crossovers, Depo & Balai Yasa Ladder Leads
+    // D. Smooth C1 S-Curve Wesel Turnouts, Scissor Crossovers, Depo & Balai Yasa Ladder Leads
     for (const w of layout.wesels) {
-      const a = emplasemenLocalToWorld(layout, w.fromLocal.along, w.fromLocal.across);
-      const b = emplasemenLocalToWorld(layout, w.toLocal.along, w.toLocal.across);
-      if (showSleepers) {
-        drawSleepersBetween(g, a.x, a.y, b.x, b.y, tieSpace, tieHalf * 0.85, tieW, sleeperCol, 0.55);
+      const wPts = sampleWeselLinePoints(layout, w.fromLocal, w.toLocal, 6);
+      if (showSleepers && wPts.length >= 2) {
+        drawSleepersAlongPoints(g, wPts, tieSpace, tieHalf * 0.85, tieW, sleeperCol, 0.55);
       }
       const isDepotLead = w.kind === 'depot_lead';
       const isByLead = w.kind === 'balai_yasa_lead';
-      drawSteelRailSegment(
+      drawSteelRailPolyline(
         g,
-        a.x,
-        a.y,
-        b.x,
-        b.y,
+        wPts,
         railOuterW * 0.85,
         railBg,
         isDepotLead ? railDepot : isByLead ? (byUnlocked ? railBy : railLoop) : railLoop,
@@ -582,39 +601,51 @@ export function renderVisibleEmplasemens(
         0.94
       );
 
-      if (showSwitchBoxes) {
-        const midX = (a.x + b.x) * 0.5;
-        const midY = (a.y + b.y) * 0.5;
+      if (showSwitchBoxes && wPts.length >= 2) {
+        const midPt = wPts[Math.floor(wPts.length * 0.5)];
         const boxS = Math.max(0.04, 1.9 * invScale);
         const shiftSign = w.toLocal.across < 0 ? -1 : 1;
-        const bx = midX - layout.sinA * (boxS * 1.1 * shiftSign);
-        const by = midY + layout.cosA * (boxS * 1.1 * shiftSign);
+        const bx = midPt.x - layout.sinA * (boxS * 1.1 * shiftSign);
+        const by = midPt.y + layout.cosA * (boxS * 1.1 * shiftSign);
         g.rect(bx - boxS * 0.5, by - boxS * 0.5, boxS, boxS)
           .fill({ color: 0x1e293b, alpha: 0.92 })
           .stroke({ color: 0x94a3b8, width: Math.max(0.01, 0.45 * invScale), alpha: 0.85 });
       }
     }
 
-    // E. Parallel Station Tracks (Mainlines, Passing Loops, Dead-End Stubs, Integrated Depo & Balai Yasa Sidings)
+    // E. Parallel Station Tracks (Mainlines, Smooth Splaying DDT Mainlines, Passing Loops, Dead-End Stubs, Depo & Balai Yasa Sidings)
     for (const lane of layout.lanes) {
-      const leftSpan =
-        lane.isMainline && !(layout.isTerminus && layout.terminusDeadEnd === 'left')
+      const hasLeftSplay =
+        lane.isMainline &&
+        lane.throatLeftAcross !== undefined &&
+        Math.abs(lane.throatLeftAcross - lane.across) > 1e-4 &&
+        !(layout.isTerminus && layout.terminusDeadEnd === 'left');
+      const hasRightSplay =
+        lane.isMainline &&
+        lane.throatRightAcross !== undefined &&
+        Math.abs(lane.throatRightAcross - lane.across) > 1e-4 &&
+        !(layout.isTerminus && layout.terminusDeadEnd === 'right');
+
+      const splayAnchor = lane.splayFromInnerThroat ? layout.innerThroatHalfLen : lane.platformHalfLen;
+      const splayTarget = lane.splayFromInnerThroat ? layout.outerThroatHalfLen : layout.innerThroatHalfLen;
+
+      const leftSpan = hasLeftSplay
+        ? splayAnchor
+        : lane.isMainline && !(layout.isTerminus && layout.terminusDeadEnd === 'left')
           ? layout.outerThroatHalfLen
           : lane.platformHalfLen;
-      const rightSpan =
-        lane.isMainline && !(layout.isTerminus && layout.terminusDeadEnd === 'right')
+      const rightSpan = hasRightSplay
+        ? splayAnchor
+        : lane.isMainline && !(layout.isTerminus && layout.terminusDeadEnd === 'right')
           ? layout.outerThroatHalfLen
           : lane.platformHalfLen;
       const pStart = emplasemenLocalToWorld(layout, -leftSpan, lane.across);
       const pEnd = emplasemenLocalToWorld(layout, rightSpan, lane.across);
 
-      if (showSleepers) {
-        drawSleepersBetween(g, pStart.x, pStart.y, pEnd.x, pEnd.y, tieSpace, tieHalf, tieW, sleeperCol, 0.62);
-      }
-
       const isDepot = lane.role === 'depot_siding';
       const isBy = lane.role === 'balai_yasa_siding';
       const isDeadEnd = lane.role === 'dead_end';
+      const laneW = isDepot || isBy || isDeadEnd ? railOuterW * 0.88 : railOuterW;
       const coreCol = isDepot
         ? railDepot
         : isBy
@@ -636,18 +667,62 @@ export function renderVisibleEmplasemens(
             ? 0xfef3c7
             : railSheen;
 
+      if (showSleepers) {
+        drawSleepersBetween(g, pStart.x, pStart.y, pEnd.x, pEnd.y, tieSpace, tieHalf, tieW, sleeperCol, 0.62);
+      }
+
       drawSteelRailSegment(
         g,
         pStart.x,
         pStart.y,
         pEnd.x,
         pEnd.y,
-        isDepot || isBy || isDeadEnd ? railOuterW * 0.88 : railOuterW,
+        laneW,
         railBg,
         coreCol,
         sheenCol,
         0.96
       );
+
+      // Smooth C1 S-curve throat splay on left (-along) end (e.g. DDT center island platform split or Bekasi DDT transition!)
+      if (hasLeftSplay && lane.throatLeftAcross !== undefined) {
+        const splayPts = sampleWeselLinePoints(
+          layout,
+          { along: -splayAnchor, across: lane.across },
+          { along: -splayTarget, across: lane.throatLeftAcross },
+          6
+        );
+        if (showSleepers) {
+          drawSleepersAlongPoints(g, splayPts, tieSpace, tieHalf, tieW, sleeperCol, 0.60);
+        }
+        drawSteelRailPolyline(g, splayPts, laneW, railBg, coreCol, sheenCol, 0.96);
+        if (splayTarget < layout.outerThroatHalfLen - 1e-4) {
+          const tA = emplasemenLocalToWorld(layout, -splayTarget, lane.throatLeftAcross);
+          const tB = emplasemenLocalToWorld(layout, -layout.outerThroatHalfLen, lane.throatLeftAcross);
+          if (showSleepers) drawSleepersBetween(g, tA.x, tA.y, tB.x, tB.y, tieSpace, tieHalf, tieW, sleeperCol, 0.60);
+          drawSteelRailSegment(g, tA.x, tA.y, tB.x, tB.y, laneW, railBg, coreCol, sheenCol, 0.96);
+        }
+      }
+
+      // Smooth C1 S-curve throat splay on right (+along) end
+      if (hasRightSplay && lane.throatRightAcross !== undefined) {
+        const splayPts = sampleWeselLinePoints(
+          layout,
+          { along: splayAnchor, across: lane.across },
+          { along: splayTarget, across: lane.throatRightAcross },
+          6
+        );
+        if (showSleepers) {
+          drawSleepersAlongPoints(g, splayPts, tieSpace, tieHalf, tieW, sleeperCol, 0.60);
+        }
+        drawSteelRailPolyline(g, splayPts, laneW, railBg, coreCol, sheenCol, 0.96);
+        if (splayTarget < layout.outerThroatHalfLen - 1e-4) {
+          const tA = emplasemenLocalToWorld(layout, splayTarget, lane.throatRightAcross);
+          const tB = emplasemenLocalToWorld(layout, layout.outerThroatHalfLen, lane.throatRightAcross);
+          if (showSleepers) drawSleepersBetween(g, tA.x, tA.y, tB.x, tB.y, tieSpace, tieHalf, tieW, sleeperCol, 0.60);
+          drawSteelRailSegment(g, tA.x, tA.y, tB.x, tB.y, laneW, railBg, coreCol, sheenCol, 0.96);
+        }
+      }
 
       // Red rail buffer stop (badug) on every unconnected dead-end (terminus tracks, stubs, Depo & Balai Yasa sidings!)
       if (lane.connectsAt === 'left' || lane.connectsAt === 'right') {
@@ -808,14 +883,13 @@ export function renderVisibleEmplasemens(
         }
       }
 
-      // Upper-deck straight wesels & scissor crossovers
+      // Upper-deck smooth C1 S-curve wesels & scissor crossovers
       for (const w of upper.wesels) {
-        const a = emplasemenLocalToWorld(upper, w.fromLocal.along, w.fromLocal.across);
-        const b = emplasemenLocalToWorld(upper, w.toLocal.along, w.toLocal.across);
-        if (showSleepers) {
-          drawSleepersBetween(g, a.x, a.y, b.x, b.y, uTieSpace, uTieHalf * 0.85, uTieW, sleeperCol, 0.55);
+        const wPts = sampleWeselLinePoints(upper, w.fromLocal, w.toLocal, 6);
+        if (showSleepers && wPts.length >= 2) {
+          drawSleepersAlongPoints(g, wPts, uTieSpace, uTieHalf * 0.85, uTieW, sleeperCol, 0.55);
         }
-        drawSteelRailSegment(g, a.x, a.y, b.x, b.y, uRailOuterW * 0.85, railBg, railLoop, railSheen, 0.96);
+        drawSteelRailPolyline(g, wPts, uRailOuterW * 0.85, railBg, railLoop, railSheen, 0.96);
       }
 
       // Upper-deck parallel elevated tracks (IX, X mainlines + XI side track)

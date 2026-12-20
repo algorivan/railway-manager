@@ -265,12 +265,13 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
     g = assignTrainsetToRouteAction(g, brokenId, rid);
     g = assignTrainsetToRouteAction(g, otherId, rid);
 
-    // Simulate broken train mid-track right after passthrough locked station MRI (SEG_MRI_JNG, progress 0.55)
+    // Simulate broken train mid-track right after passthrough locked station MTR (SEG_MTR_JNG, progress 0.55)
     const route = g.routes[rid];
-    const mriSegIdx = route.segmentIds.indexOf('SEG_MRI_JNG');
+    const mriSegIdx = route.segmentIds.indexOf('SEG_MTR_JNG');
     expect(mriSegIdx).toBeGreaterThanOrEqual(0);
-    // Confirm MRI is a passthrough station (unlocked: false in Career mode)
+    // Confirm MRI & MTR are passthrough stations (unlocked: false in Career mode)
     expect(g.stations['MRI'].unlocked).toBe(false);
+    expect(g.stations['MTR'].unlocked).toBe(false);
 
     g = {
       ...g,
@@ -281,12 +282,12 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
           status: 'breakdown',
           currentSegmentIndex: mriSegIdx,
           segmentProgress: 0.55,
-          lastStationId: 'MRI',
+          lastStationId: 'MTR',
           blbAtStation: false,
           breakdownSinceSimSec: g.simTimeSec,
           breakdownFixCost: 220_000_000,
         },
-        // Place a high-priority Luxury train right at JNG ready to depart onto SEG_MRI_JNG (NR-01's exit segment!)
+        // Place a high-priority Luxury train right at JNG ready to depart onto SEG_MTR_JNG (NR-01's exit segment!)
         [otherId]: {
           ...g.trainsets[otherId],
           status: 'boarding',
@@ -300,10 +301,10 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
       },
     };
 
-    // NR-01 (at Depo JNG) MUST successfully route right onto SEG_MRI_JNG!
+    // NR-01 (at Depo JNG) MUST successfully route right onto SEG_MTR_JNG!
     const est = estimateRescueDispatch(g, brokenId);
     expect(est).not.toBeNull();
-    expect(est!.pathSegmentIds).toContain('SEG_MRI_JNG');
+    expect(est!.pathSegmentIds).toContain('SEG_MTR_JNG');
 
     g = dispatchRescueUnitAction(g, brokenId);
     expect(g.rescueUnits?.NR_01?.status).toBe('en_route');

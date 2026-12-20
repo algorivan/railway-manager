@@ -280,6 +280,8 @@ interface GameStore {
   activePanel: ActivePanel;
   selectedTrainId: string | null;
   selectedStationId: string | null;
+  /** Active station whose waiting-train map bubble popover is currently open */
+  stationBubbleStationId: string | null;
   selectedSegmentId: string | null;
   /** Active station ID opened in the full-screen 3D Station Diorama viewer */
   station3DId: string | null;
@@ -380,6 +382,7 @@ interface GameStore {
   unassignDiningPresetFromRoute: (routeId: string) => void;
   setSelectedTrainId: (id: string | null) => void;
   setSelectedStationId: (id: string | null) => void;
+  setStationBubbleStationId: (id: string | null) => void;
   openStation3DView: (stationId: string) => void;
   closeStation3DView: () => void;
   openRouteBuilderFromStation: (stationId: string, idleTrainId?: string | null) => void;
@@ -432,6 +435,7 @@ interface GameStore {
     carriageSpecIds: string[];
     carriageConfigs?: Array<CarriageCustomConfig | null>;
     balaiYasaId?: string;
+    krlDepotStationId?: string;
     quantity?: number;
   }) => void;
   duplicateTrainset: (trainsetId: string, quantity?: number) => string | null;
@@ -688,6 +692,12 @@ function migrateLoadedSave(saved: GameState): GameState {
       if (saved.stations[def.id].code !== def.code) {
         saved.stations[def.id].code = def.code;
       }
+      // Always sync canonical station coordinates & krlOnly flags so updated track smoothing & JAKK repositioning apply to loaded saves
+      saved.stations[def.id].lat = def.lat;
+      saved.stations[def.id].lng = def.lng;
+      if (def.krlOnly !== undefined) {
+        saved.stations[def.id].krlOnly = def.krlOnly;
+      }
     }
   }
   if (saved.stations['BD']?.unlocked && saved.stations['CCL']?.unlocked) {
@@ -700,6 +710,14 @@ function migrateLoadedSave(saved: GameState): GameState {
 
   // Rebuild segments cleanly from INITIAL_SEGMENTS
   const prevSegs = saved.segments ?? {};
+  const hadLegacyMriJngUnlocked = Boolean(
+    prevSegs['SEG_MRI_JNG']?.unlocked ||
+      (saved.stations['GMR']?.unlocked && saved.stations['JNG']?.unlocked)
+  );
+  if (ringUnlocked || saved.stations['MRI']?.unlocked) {
+    if (saved.stations['BKD']) saved.stations['BKD'].unlocked = true;
+    if (saved.stations['MTR']) saved.stations['MTR'].unlocked = true;
+  }
   const nextSegs: GameState['segments'] = {};
   for (const def of INITIAL_SEGMENTS) {
     const existing = prevSegs[def.id];
@@ -714,7 +732,14 @@ function migrateLoadedSave(saved: GameState): GameState {
       const bothEndpointsUnlocked = Boolean(
         saved.stations[def.fromId]?.unlocked && saved.stations[def.toId]?.unlocked
       );
-      nextSegs[def.id] = { ...def, unlocked: bothEndpointsUnlocked };
+      const legacyMriSplitUnlocked =
+        hadLegacyMriJngUnlocked && (def.id === 'SEG_MRI_MTR' || def.id === 'SEG_MTR_JNG');
+      const bkdSpurUnlocked =
+        def.id === 'SEG_MRI_BKD' && Boolean(ringUnlocked || saved.stations['MRI']?.unlocked);
+      nextSegs[def.id] = {
+        ...def,
+        unlocked: bothEndpointsUnlocked || legacyMriSplitUnlocked || bkdSpurUnlocked,
+      };
     }
   }
   saved.segments = nextSegs;
@@ -907,6 +932,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   activePanel: null,
   selectedTrainId: null,
   selectedStationId: null,
+  stationBubbleStationId: null,
   selectedSegmentId: null,
   station3DId: null,
   routeDraftFromId: null,
@@ -1718,12 +1744,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
       return;
     }
-    set({ selectedTrainId: id, ...(id ? { selectedStationId: null, selectedSegmentId: null } : {}) });
+    set({
+      selectedTrainId: id,
+      ...(id ? { selectedStationId: null, stationBubbleStationId: null, selectedSegmentId: null } : {}),
+    });
   },
   setSelectedStationId: (id) => {
     set({
       selectedStationId: id,
-      ...(id ? { selectedTrainId: null, selectedSegmentId: null, followTrainId: null } : {}),
+      ...(id
+        ? {
+            selectedTrainId: null,
+            stationBubbleStationId: null,
+            selectedSegmentId: null,
+            followTrainId: null,
+          }
+        : {}),
+    });
+  },
+  setStationBubbleStationId: (id) => {
+    set({
+      stationBubbleStationId: id,
+      ...(id ? { selectedStationId: null, selectedSegmentId: null } : {}),
     });
   },
   openStation3DView: (stationId) => {

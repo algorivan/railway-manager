@@ -45,10 +45,6 @@ import {
 } from './stationEmplasemen2D';
 import { stationHasIntegratedBalaiYasa, stationHasIntegratedDepot } from './stationLayoutConfig';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
-import {
-  isSegmentReversed,
-  samplePolylineAtDistance,
-} from './trackSpline';
 import { resolveTrainLabelPositions, type TrainLabelInput } from './trainLabelLayout';
 import {
   COUPLER_GAP_WORLD_PX,
@@ -222,6 +218,8 @@ export function IsoWorldCanvas() {
       const badgeLeadersLayer = new Graphics();
       const trainBadgesLayer = new Container();
       const labelsLayer = new Container();
+      const stationBubblesLayer = new Graphics();
+      const stationBubbleLabelsLayer = new Container();
       const floatersLayer = new Container();
       const lightingOverlay = new Graphics();
 
@@ -240,9 +238,26 @@ export function IsoWorldCanvas() {
         badgeLeadersLayer,
         trainBadgesLayer,
         labelsLayer,
+        stationBubblesLayer,
+        stationBubbleLabelsLayer,
         floatersLayer
       );
       app.stage.addChild(world, lightingOverlay);
+
+      const stationBubbleHits: Array<{
+        stationId: string;
+        x: number;
+        y: number;
+        hw: number;
+        hh: number;
+      }> = [];
+      const stationBubbleLabelPool = new Map<string, Text>();
+      const stationBubbleStyle = new TextStyle({
+        fontFamily: 'JetBrains Mono, ui-monospace, monospace',
+        fontSize: 10.5,
+        fontWeight: '800',
+        fill: 0xffffff,
+      });
 
       const trainPool = new Map<string, PooledTrainVisual>();
 
@@ -510,6 +525,16 @@ export function IsoWorldCanvas() {
           }
         }
 
+        // 0. Click-on-map Station Waiting-Train Notification Bubble (opens clean waiting-train popover!)
+        for (const bh of stationBubbleHits) {
+          if (Math.abs(wp.x - bh.x) <= bh.hw * 1.15 && Math.abs(wp.y - bh.y) <= bh.hh * 1.25) {
+            sfx.click();
+            const isSame = store.stationBubbleStationId === bh.stationId;
+            store.setStationBubbleStationId(isSame ? null : bh.stationId);
+            return;
+          }
+        }
+
         if (bestTrainId) {
           sfx.horn();
           store.setSelectedTrainId(bestTrainId);
@@ -646,6 +671,7 @@ export function IsoWorldCanvas() {
 
         if (store.selectedTrainId) store.setSelectedTrainId(null);
         if (store.selectedStationId) store.setSelectedStationId(null);
+        if (store.stationBubbleStationId) store.setStationBubbleStationId(null);
         if (store.selectedSegmentId) store.setSelectedSegmentId(null);
       };
 
@@ -1807,9 +1833,40 @@ export function IsoWorldCanvas() {
         const activeSelectedTrainId = store.selectedTrainId;
         const activeFollowTrainId = store.followTrainId;
         const depoSlotCounterByStation = new Map<string, number>();
+        const waitingTrainsByStation = new Map<string, number>();
 
         for (const train of Object.values(curGame.trainsets)) {
           if ((train.status === 'parked' && !train.activeShuntRun) || train.status === 'maintenance') {
+            const existing = trainPool.get(train.id);
+            if (existing) {
+              existing.loco.visible = false;
+              if (existing.secondaryLoco) existing.secondaryLoco.visible = false;
+              existing.badge.visible = false;
+              for (const cs of existing.carriages) cs.visible = false;
+            }
+            continue;
+          }
+
+          // Trains currently stopped at a station waiting for departure/boarding/turnaround are grouped into
+          // a clean per-station notification bubble so overlapping badges & sprites never clutter the map!
+          const isWaitingAtStation =
+            !train.activeShuntRun &&
+            (train.status === 'waiting_schedule' ||
+              train.status === 'turnaround' ||
+              train.status === 'boarding');
+          if (isWaitingAtStation && train.lastStationId) {
+            waitingTrainsByStation.set(
+              train.lastStationId,
+              (waitingTrainsByStation.get(train.lastStationId) ?? 0) + 1
+            );
+          }
+
+          const isSelectedOrFollowed =
+            train.id === activeSelectedTrainId || train.id === activeFollowTrainId;
+
+          // At network zoom (<85%), hide stacked stationary waiting consists on top of station dots (shown via station bubble!);
+          // at 85%+ emplasemen zoom or when explicitly selected, render them cleanly on their assigned tracks/sidings!
+          if (isWaitingAtStation && !isEmplasemenDetail && !isSelectedOrFollowed) {
             const existing = trainPool.get(train.id);
             if (existing) {
               existing.loco.visible = false;
@@ -2043,7 +2100,7 @@ export function IsoWorldCanvas() {
             });
           }
 
-          const showBadge = true;
+          const showBadge = !isWaitingAtStation || isSelectedOrFollowed;
           visual.badge.visible = showBadge;
           if (showBadge) {
             if (curGame !== lastTrainBadgeGameRef) {
@@ -2081,11 +2138,16 @@ export function IsoWorldCanvas() {
                 ? curGame.stations[train.activeShuntRun.toStationId]?.code ??
                   train.activeShuntRun.toStationId
                 : null;
+              const shuntSpeed = Math.round(
+                typeof train.currentSpeedKmh === 'number' && train.currentSpeedKmh > 0
+                  ? train.currentSpeedKmh
+                  : train.activeShuntRun?.speedKmh ?? 45
+              );
               const statusText =
                 train.activeShuntRun && shuntToCode
                   ? train.activeShuntRun.kind === 'station_to_depot'
-                    ? `${serviceLabel} • LANGSIR → DEPO ${shuntToCode}`
-                    : `${serviceLabel} • LANGSIR → ${shuntToCode}`
+                    ? `${serviceLabel} • LANGSIR → DEPO ${shuntToCode} (${shuntSpeed} km/j)`
+                    : `${serviceLabel} • LANGSIR → ${shuntToCode} (${shuntSpeed} km/j)`
                   : train.status === 'breakdown'
                   ? `${serviceLabel} • ⚠ BLB`
                   : train.status === 'waiting_fuel'
@@ -2139,22 +2201,6 @@ export function IsoWorldCanvas() {
           badgeLeadersLayer.clear();
           badgeLeadersHasContent = false;
         }
-        for (const line of curGame.commuter?.lines ?? []) {
-          for (const unit of line.fleet) {
-            const run = unit.run;
-            if (!run?.moving) continue;
-            const seg = curGame.segments[line.segments[Math.min(run.index, run.index + run.dir)]];
-            const poly = getAlignedSegmentPolyline(curGame, seg);
-            const reversed = isSegmentReversed(seg, line.stations[run.index]);
-            const fraction = Math.max(0, Math.min(1, (curGame.simTimeSec - run.start) / (run.at - run.start)));
-            for (let i = line.config.cars.length - 1; i >= 0; i--) {
-              const pt = samplePolylineAtDistance(poly, Math.max(0, fraction * poly.totalLen - i * 4 * invScale), reversed);
-              badgeLeadersLayer.circle(pt.x, pt.y, (i ? 2.6 : 4) * invScale)
-                .fill(i ? 0xd82442 : 0xffffff).stroke({color: 0x92182d, width: invScale});
-              badgeLeadersHasContent = true;
-            }
-          }
-        }
         if (labelInputs.length > 0) {
           const placements = resolveTrainLabelPositions(labelInputs, invScale);
           const leaderColor = isNight ? 0xe2e8f0 : 0x1e293b;
@@ -2170,6 +2216,71 @@ export function IsoWorldCanvas() {
               badgeLeadersHasContent = true;
             }
           }
+        }
+
+        // 4a. Render clickable Station Waiting-Train Notification Bubbles (`🚆 N` pill per station)
+        stationBubblesLayer.clear();
+        stationBubbleHits.length = 0;
+        const activeBubbleIds = new Set<string>();
+        const activeOpenBubbleId = store.stationBubbleStationId;
+        for (const [stId, waitCount] of waitingTrainsByStation.entries()) {
+          if (waitCount <= 0) continue;
+          const st = curGame.stations[stId];
+          if (!st || !st.unlocked) continue;
+          const sp = getCachedStationIso(st);
+          const pad = 28 * invScale;
+          if (
+            sp.x < viewBounds.minX - pad ||
+            sp.x > viewBounds.maxX + pad ||
+            sp.y < viewBounds.minY - pad ||
+            sp.y > viewBounds.maxY + pad
+          ) {
+            continue;
+          }
+          activeBubbleIds.add(stId);
+          const bx = sp.x + 15 * invScale;
+          const by = sp.y - 14 * invScale;
+          const txt = `🚆 ${waitCount}`;
+          const pillW = (waitCount >= 10 ? 34 : 28) * invScale;
+          const pillH = 17 * invScale;
+          const isOpen = activeOpenBubbleId === stId;
+
+          // Pointer tail + crisp high-contrast notification pill
+          stationBubblesLayer
+            .moveTo(sp.x + 4 * invScale, sp.y - 4 * invScale)
+            .lineTo(bx - pillW * 0.25, by + pillH * 0.35)
+            .stroke({ color: isOpen ? 0xf37021 : 0x0f3b78, width: 1.3 * invScale, alpha: 0.85 });
+          stationBubblesLayer
+            .roundRect(bx - pillW * 0.5, by - pillH * 0.5, pillW, pillH, 8.5 * invScale)
+            .fill({ color: isOpen ? 0xf37021 : 0x184a8c, alpha: 0.96 })
+            .stroke({
+              color: isOpen ? 0xffffff : 0x93c5fd,
+              width: (isOpen ? 1.8 : 1.1) * invScale,
+              alpha: 0.96,
+            });
+
+          let bLbl = stationBubbleLabelPool.get(stId);
+          if (!bLbl) {
+            bLbl = new Text({ text: txt, style: stationBubbleStyle, resolution: 2 });
+            bLbl.anchor.set(0.5, 0.5);
+            stationBubbleLabelsLayer.addChild(bLbl);
+            stationBubbleLabelPool.set(stId, bLbl);
+          }
+          if (bLbl.text !== txt) bLbl.text = txt;
+          bLbl.visible = true;
+          bLbl.position.set(bx, by);
+          bLbl.scale.set(invScale);
+
+          stationBubbleHits.push({
+            stationId: stId,
+            x: bx,
+            y: by,
+            hw: pillW * 0.5 + 4 * invScale,
+            hh: pillH * 0.5 + 4 * invScale,
+          });
+        }
+        for (const [stId, bLbl] of stationBubbleLabelPool.entries()) {
+          if (!activeBubbleIds.has(stId)) bLbl.visible = false;
         }
 
         // 4b. Render active Kereta Penolong (NR) units on the rail network with pulsing amber beacon & priority label

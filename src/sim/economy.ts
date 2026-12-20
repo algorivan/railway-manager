@@ -1325,9 +1325,195 @@ export function getStationDailyDemandByClass(station: Station): StationClassDema
   };
 }
 
+export type CommuterCatchmentZone = 'cbd' | 'inner_ring' | 'mid_ring' | 'outer_satellite';
+
+export interface StationCommuterWorkWindow {
+  zone: CommuterCatchmentZone;
+  zoneLabel: string;
+  /** Morning work-departure rush start hour (e.g. 4.5 = 04:30 for Cikarang/Bogor vs 6.25 = 06:15 for Klender/Tebet!) */
+  morningStartHour: number;
+  morningEndHour: number;
+  /** Evening return-home rush window */
+  eveningStartHour: number;
+  eveningEndHour: number;
+  /** Recommended earliest KRL first departure minute-of-day from this station */
+  recommendedFirstDepMin: number;
+  windowSummary: string;
+}
+
+const CBD_WORK_HUB_IDS = new Set([
+  'SUD',
+  'THB',
+  'KAT',
+  'GMR',
+  'MRI',
+  'GDD',
+  'JUA',
+  'CKI',
+  'JAKK',
+  'PSE',
+  'SW',
+  'SGU',
+  'SBI',
+  'BD',
+  'YK',
+  'SMT',
+]);
+
+const METRO_CBD_CORES: readonly { lat: number; lng: number; maxRadiusKm: number }[] = [
+  { lat: -6.195, lng: 106.825, maxRadiusKm: 85 }, // Jakarta CBD (Sudirman / Thamrin / Gambir)
+  { lat: -7.265, lng: 112.752, maxRadiusKm: 55 }, // Surabaya CBD
+  { lat: -6.915, lng: 107.603, maxRadiusKm: 45 }, // Bandung CBD
+  { lat: -7.789, lng: 110.364, maxRadiusKm: 65 }, // Yogyakarta – Solo CBD
+];
+
+function approxKmBetween(latA: number, lngA: number, latB: number, lngB: number): number {
+  const dLatKm = (latA - latB) * 111.0;
+  const dLngKm = (lngA - lngB) * 111.0 * Math.cos((((latA + latB) * 0.5) * Math.PI) / 180);
+  return Math.hypot(dLatKm, dLngKm);
+}
+
+/**
+ * Computes staggered commuter work-departure & return-home windows for any station!
+ * Reflects real Jabodetabek commuter research: workers at outer satellite stations (Cikarang, Bogor, Rangkasbitung)
+ * must depart far earlier (04:30–06:45) than inner urban feeder stations (Klender, Tebet, Matraman: 06:15–08:30),
+ * while CBD job centers (Sudirman, Tanah Abang, Gondangdia, Manggarai) peak sharply during evening return (16:30–19:30).
+ */
+export function getStationCommuterWorkWindow(
+  station: Pick<Station, 'id' | 'lat' | 'lng' | 'stationClass'>
+): StationCommuterWorkWindow {
+  if (CBD_WORK_HUB_IDS.has(station.id)) {
+    return {
+      zone: 'cbd',
+      zoneLabel: 'Pusat Kerja / CBD',
+      morningStartHour: 7.0,
+      morningEndHour: 9.25,
+      eveningStartHour: 16.5,
+      eveningEndHour: 19.5,
+      recommendedFirstDepMin: 300, // 05:00
+      windowSummary: 'Tiba kerja 07:00–09:15 · Pulang kantor 16:30–19:30',
+    };
+  }
+
+  let distKm = 18;
+  for (const core of METRO_CBD_CORES) {
+    const d = approxKmBetween(station.lat, station.lng, core.lat, core.lng);
+    if (d < distKm || distKm === 18) {
+      if (d <= core.maxRadiusKm) distKm = Math.min(distKm, d);
+    }
+  }
+  // Direct closest distance to nearest metro CBD core
+  distKm = Math.min(...METRO_CBD_CORES.map((c) => approxKmBetween(station.lat, station.lng, c.lat, c.lng)));
+
+  if (distKm <= 5.5) {
+    return {
+      zone: 'cbd',
+      zoneLabel: 'Pusat Kerja / CBD',
+      morningStartHour: 7.0,
+      morningEndHour: 9.25,
+      eveningStartHour: 16.5,
+      eveningEndHour: 19.5,
+      recommendedFirstDepMin: 300,
+      windowSummary: 'Tiba kerja 07:00–09:15 · Pulang kantor 16:30–19:30',
+    };
+  }
+  if (distKm <= 14) {
+    return {
+      zone: 'inner_ring',
+      zoneLabel: 'Ring Dalam (Urban)',
+      morningStartHour: 6.25,
+      morningEndHour: 8.5,
+      eveningStartHour: 17.0,
+      eveningEndHour: 19.5,
+      recommendedFirstDepMin: 300, // 05:00
+      windowSummary: 'Berangkat kerja 06:15–08:30 · Pulang 17:00–19:30',
+    };
+  }
+  if (distKm <= 28) {
+    return {
+      zone: 'mid_ring',
+      zoneLabel: 'Sub-urban (Penyangga)',
+      morningStartHour: 5.25,
+      morningEndHour: 7.75,
+      eveningStartHour: 17.5,
+      eveningEndHour: 20.25,
+      recommendedFirstDepMin: 285, // 04:45
+      windowSummary: 'Berangkat kerja 05:15–07:45 · Pulang 17:30–20:15',
+    };
+  }
+  return {
+    zone: 'outer_satellite',
+    zoneLabel: 'Satelit Jauh',
+    morningStartHour: 4.5,
+    morningEndHour: 6.75,
+    eveningStartHour: 18.25,
+    eveningEndHour: 21.0,
+    recommendedFirstDepMin: 260, // 04:20
+    windowSummary: 'Berangkat sangat pagi 04:30–06:45 · Pulang 18:15–21:00',
+  };
+}
+
+/**
+ * Computes day-to-day commuter demand variation so KRL station ridership is higher on office workdays
+ * and genuinely differs from one day to the next (weekday rhythm + deterministic daily organic ripple!).
+ */
+export function getDailyCommuterDemandVariation(
+  simTimeSec: number,
+  stationId?: string
+): { multiplier: number; dayLabel: string; isWorkday: boolean; note: string } {
+  const dayIndex = Math.max(0, Math.floor(simTimeSec / 86400));
+  const dow = dayIndex % 7; // 0 = Senin .. 4 = Jumat, 5 = Sabtu, 6 = Minggu
+  const DOW_LABELS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'] as const;
+  const DOW_MULT = [1.22, 1.14, 1.16, 1.13, 1.20, 0.88, 0.80] as const;
+
+  let stSeed = 0;
+  if (stationId) {
+    for (let i = 0; i < stationId.length; i++) {
+      stSeed = (stSeed * 31 + stationId.charCodeAt(i)) | 0;
+    }
+  }
+  // Deterministic daily organic variation (±7%, different every day!)
+  const hash = Math.sin((dayIndex + 1) * 12.9898 + stSeed * 0.137) * 43758.5453;
+  const frac = hash - Math.floor(hash); // [0..1)
+  const organicRipple = 0.93 + frac * 0.14; // [0.93 .. 1.07]
+
+  const isWorkday = dow < 5;
+  const multiplier = Number((DOW_MULT[dow] * organicRipple).toFixed(3));
+  const dayLabel = DOW_LABELS[dow];
+  const pctDelta = Math.round((multiplier - 1) * 100);
+  const note = isWorkday
+    ? `${dayLabel} · Hari Kerja (${pctDelta >= 0 ? '+' : ''}${pctDelta}%)`
+    : `${dayLabel} · Akhir Pekan (${pctDelta >= 0 ? '+' : ''}${pctDelta}%)`;
+
+  return { multiplier, dayLabel, isWorkday, note };
+}
+
+/** Returns true when a station is served by KRL Commuter Line (krlOnly halt, electrified segment, or active KRL route). */
+export function isStationServedByKrl(
+  state: Pick<GameState, 'stations' | 'segments' | 'routes'>,
+  stationId: string
+): boolean {
+  const st = state.stations[stationId];
+  if (!st) return false;
+  if (st.krlOnly) return true;
+  for (const r of Object.values(state.routes)) {
+    if (r.active && isCommuterRoute(r) && (r.stopStationIds ?? r.stationIds).includes(stationId)) {
+      return true;
+    }
+  }
+  for (const seg of Object.values(state.segments)) {
+    if (seg.unlocked && seg.isElectrified && (seg.fromId === stationId || seg.toId === stationId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Computes effective per-trip demand pool for Economy, Executive, and Luxury on a route or segment,
- * blending local segment station demand (55%) with through-corridor endpoint demand (45%) and GAPEKA frequency.
+ * blending local segment station demand (55%) with through-corridor endpoint demand (45%), GAPEKA frequency,
+ * staggered KRL commuter work-departure hours, daily commuter variation, and active fleet capacity spreading
+ * (so adding more trainsets logically reduces overcrowding!).
  */
 export function estimateCorridorClassDemandPerTrip(
   state: GameState,
@@ -1335,17 +1521,33 @@ export function estimateCorridorClassDemandPerTrip(
   segmentId?: string
 ): CorridorClassPool {
   const isCommuter = isCommuterRoute(route);
+  const dailyVar = isCommuter
+    ? getDailyCommuterDemandVariation(state.simTimeSec, route.stationIds[0])
+    : null;
+  const simHour = ((state.simTimeSec % 86400) + 86400) % 86400 / 3600;
+
   const getScaledStationClass = (st: Station) => {
     const base = getStationDailyDemandByClass(st);
     if (!isCommuter) return base;
     // Commuter KRL receives full city-population urban ridership scaling (up to 3.25x in Jabodetabek!)
+    // plus daily weekday/weekend & organic commuter variation AND station-specific work-commute rush wave!
     const pop = getStationCityPopulationProfile(st);
     const extraKrlRatio = pop.krlDemandMult / Math.max(1, pop.intercityDemandMult);
+    const stDayVar = getDailyCommuterDemandVariation(state.simTimeSec, st.id).multiplier;
+    const workWin = getStationCommuterWorkWindow(st);
+    const inMorningRush = simHour >= workWin.morningStartHour && simHour <= workWin.morningEndHour;
+    const inEveningRush = simHour >= workWin.eveningStartHour && simHour <= workWin.eveningEndHour;
+    const workWaveMult = dailyVar?.isWorkday
+      ? inMorningRush || inEveningRush
+        ? 1.18
+        : 0.94
+      : 0.96;
+    const mult = extraKrlRatio * stDayVar * workWaveMult;
     return {
       ...base,
-      economy: Math.round(base.economy * extraKrlRatio),
-      executive: Math.round(base.executive * extraKrlRatio),
-      luxury: Math.round(base.luxury * extraKrlRatio),
+      economy: Math.round(base.economy * mult),
+      executive: Math.round(base.executive * mult),
+      luxury: Math.round(base.luxury * mult),
     };
   };
 
@@ -1402,14 +1604,33 @@ export function estimateCorridorClassDemandPerTrip(
   const dailyExecutive = Math.round(localExec * 0.55 + endpointExec * 0.45);
   const dailyLuxury = Math.round(localLux * 0.55 + endpointLux * 0.45);
 
+  // Count active non-parked trainsets assigned to this route so adding more trainsets logically relieves per-train overcrowding!
+  let activeFleetCount = 0;
+  for (const ts of Object.values(state.trainsets)) {
+    if (ts.status === 'parked' || ts.status === 'maintenance') continue;
+    if (
+      ts.routeId === route.id ||
+      (ts.assignedRouteIds && ts.assignedRouteIds.includes(route.id))
+    ) {
+      activeFleetCount++;
+    }
+  }
+  const fleetReliefFactor =
+    activeFleetCount <= 1
+      ? 1.0
+      : isCommuter
+        ? 1 / Math.pow(activeFleetCount, 0.36)
+        : 1 / Math.pow(activeFleetCount, 0.34);
+
   const tripsPerDay = Math.max(1, route.schedule?.tripsPerDay ?? 3);
   const freqFactor = calculateFrequencyMultiplier(tripsPerDay);
   // Effective rail operator market share per one-way departure:
   // KRL Commuter unlocks much stronger urban modal shift at high frequencies (up to 36x PP)!
   const oneWayTrips = tripsPerDay * 2;
-  const captureRatio = isCommuter
-    ? (0.21 * (0.78 + 0.58 * freqFactor)) / Math.pow(oneWayTrips, 0.48)
-    : (0.145 * (0.72 + 0.55 * freqFactor)) / Math.pow(oneWayTrips, 0.72);
+  const captureRatio =
+    (isCommuter
+      ? (0.21 * (0.78 + 0.58 * freqFactor)) / Math.pow(oneWayTrips, 0.48)
+      : (0.145 * (0.72 + 0.55 * freqFactor)) / Math.pow(oneWayTrips, 0.72)) * fleetReliefFactor;
 
   return {
     dailyEconomy,
@@ -1423,7 +1644,8 @@ export function estimateCorridorClassDemandPerTrip(
 
 /**
  * Computes live station-level dynamic demand incorporating station archetype,
- * hour-of-day, day-of-week (weekday vs weekend), and operator reputation by class.
+ * hour-of-day, day-of-week (weekday vs weekend), staggered commuter work windows,
+ * daily commuter variation, and operator reputation by class.
  */
 export function getStationDynamicDemand(
   station: Station,
@@ -1438,7 +1660,27 @@ export function getStationDynamicDemand(
   const repAvg = getReputationDemandMultiplier(reputation);
 
   const baseClass = getStationDailyDemandByClass(station);
-  const timeAndDay = ctx.timeMultiplier * ctx.dayOfWeekMultiplier;
+  const isKrlOnlyStation = Boolean(station.krlOnly);
+  const pop = getStationCityPopulationProfile(station);
+  const krlCommuterLift = isKrlOnlyStation
+    ? Math.min(2.2, Math.max(1.15, (pop.krlDemandMult / Math.max(1, pop.intercityDemandMult)) * 0.82))
+    : 1.0;
+  const dailyVarMult = isKrlOnlyStation
+    ? getDailyCommuterDemandVariation(simTimeSec, station.id).multiplier
+    : 1.0;
+
+  let timeMult = ctx.timeMultiplier;
+  if (isKrlOnlyStation && !ctx.isWeekend) {
+    const workWin = getStationCommuterWorkWindow(station);
+    const hourNow = (((simTimeSec % 86400) + 86400) % 86400) / 3600;
+    if (hourNow >= workWin.morningStartHour && hourNow <= workWin.morningEndHour) {
+      timeMult = Math.max(timeMult, 1.88);
+    } else if (hourNow >= workWin.eveningStartHour && hourNow <= workWin.eveningEndHour) {
+      timeMult = Math.max(timeMult, 1.84);
+    }
+  }
+
+  const timeAndDay = timeMult * (isKrlOnlyStation ? dailyVarMult : ctx.dayOfWeekMultiplier) * krlCommuterLift;
   const eco = Math.max(0, Math.round(baseClass.economy * timeAndDay * repEco));
   const exec = Math.max(0, Math.round(baseClass.executive * timeAndDay * repExec));
   const lux = Math.max(0, Math.round(baseClass.luxury * timeAndDay * repLux));
@@ -1455,8 +1697,8 @@ export function getStationDynamicDemand(
     archetype,
     breakdown: {
       totalMultiplier: totalMult,
-      timeMultiplier: ctx.timeMultiplier,
-      dayOfWeekMultiplier: ctx.dayOfWeekMultiplier,
+      timeMultiplier: Number(timeMult.toFixed(2)),
+      dayOfWeekMultiplier: Number((isKrlOnlyStation ? dailyVarMult : ctx.dayOfWeekMultiplier).toFixed(2)),
       reputationMultiplier: repAvg,
       corridorSynergyMultiplier: 1,
       saturationMultiplier: 1,
@@ -1781,13 +2023,15 @@ export function estimateSegmentBoarding(
   }
 
   // Determine effective corridor-equivalent fare ratio:
-  // If player explicitly customized localFares[segmentId], respect that local ratio directly;
-  // otherwise use the route's corridor fare (route.fares) directly.
+  // Only override route corridor fare when player explicitly customized localFares[segmentId]
+  // beyond a single Rp 5.000 roundTo5k quantization step AND >15% deviation from segment default;
+  // otherwise honor the route's corridor fare (route.fares) directly.
   const resolveClassCorridorFare = (cls: 'economy' | 'executive' | 'luxury'): number => {
     const baseCorridorFare = route.fares?.[cls] ?? corridorBenchmark[cls];
     if (localFare && segDefaultMarket && segDefaultMarket[cls] > 0) {
+      const absDiff = Math.abs(localFare[cls] - segDefaultMarket[cls]);
       const localRatio = localFare[cls] / segDefaultMarket[cls];
-      if (Math.abs(localRatio - 1) > 0.025) {
+      if (absDiff > 5_000 && Math.abs(localRatio - 1) > 0.15) {
         return Math.round(corridorBenchmark[cls] * Math.max(0.45, Math.min(2.1, localRatio)));
       }
     }

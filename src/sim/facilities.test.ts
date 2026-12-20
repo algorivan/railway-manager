@@ -1,25 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import {
+  estimateCorridorClassDemandPerTrip,
   getRecommendedFares,
   getStationCityPopulationProfile,
 } from './economy';
 import {
   BALAI_YASA_CATALOG,
+  BKS_CKR_SMALL_STATION_IDS,
   DDT_SEGMENT_IDS,
   DDT_SMALL_STATION_IDS,
   DEPOT_TO_STATION_LEAD_SEC,
+  KRL_DEPOT_STATION_IDS,
+  adaptRouteForIdleTrainAction,
+  addRouteToTrainsetRosterAction,
+  allocateSmartStationPlatformTrack,
   assignTrainsetToRouteAction,
   buyFuelAction,
   buyTrainsetAction,
+  computeTrainLiveTelemetry,
   createNewGame,
   createRouteAction,
   ensureBalaiYasaMap,
+  evaluateCandidateRouteEfficiency,
+  evaluateCorridorSupplyDemand,
+  evaluateRouteGapeka,
   getBalaiYasaGeoPosition,
   getBalaiYasaSlots,
+  getBekasiCikarangSmallStationPreferredOrder,
+  getBekasiStationPreferredOrder,
   getBlockDirectionKey,
+  getCikarangStationPreferredOrder,
   getDdtSmallStationPreferredOrder,
   getDepotGeoPosition,
   getJakartaKotaCorridorPreferredOrder,
+  getRouteSlotCoverageSummary,
   getStationMaxPlatformCount,
   getStationPlatformCount,
   getStationPlatformUpgradeCost,
@@ -33,6 +47,7 @@ import {
   switchTrainPlatformTrackAction,
   tickSimulation,
   unlockBalaiYasaAction,
+  updateRouteScheduleAction,
   upgradeStationPlatformsAction,
 } from './engine';
 
@@ -357,7 +372,7 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     expect(resolveEffectiveDepotStation(g.stations, 'PSE')?.id).toBe('JNG');
 
     // 2. DDT Jatinegara–Bekasi: 6 segments marked isDoubleDoubleTrack, independent KAJJ vs KRL block keys,
-    //    and 5 intermediate 6-track small stations (KLD, BUA, KLDB, CUK, KRJ) with 4 platformed + 2 straight platformless KAJJ tracks!
+    //    and 5 intermediate 4-track small stations (KLD, BUA, KLDB, CUK, KRJ): I-II North KAJJ no-platform + III-IV South KRL center island platform!
     for (const segId of DDT_SEGMENT_IDS) {
       const seg = g.segments[segId];
       expect(seg, `missing DDT segment ${segId}`).toBeDefined();
@@ -369,15 +384,123 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
       const st = g.stations[stId];
       expect(st).toBeDefined();
       expect(st.krlOnly).toBe(true);
-      expect(getStationPlatformCount(st)).toBe(6);
-      // KAJJ pass-through stays dead-straight on platformless II/III (no wesel!), while KRL uses South V/VI!
+      expect(getStationPlatformCount(st)).toBe(4);
+      // KAJJ stays strictly on North I/II (no platform); KRL stays strictly on South III/IV (center island platform)!
       const kajjPassEast = getDdtSmallStationPreferredOrder(1, false, false, false);
-      expect(kajjPassEast.preferredOrder[0]).toBe(3);
-      expect(isPlatformTrackDiverging(3, true, 6, stId)).toBe(false);
+      expect(kajjPassEast.preferredOrder[0]).toBe(2);
+      expect(kajjPassEast.forbiddenTracks.has(3)).toBe(true);
+      expect(kajjPassEast.forbiddenTracks.has(4)).toBe(true);
+      expect(isPlatformTrackDiverging(2, true, 4, stId)).toBe(false);
       const krlEast = getDdtSmallStationPreferredOrder(1, true, true, false);
-      expect(krlEast.preferredOrder[0]).toBe(6);
-      expect(isPlatformTrackDiverging(6, true, 6, stId)).toBe(false);
+      expect(krlEast.preferredOrder[0]).toBe(4);
+      expect(krlEast.forbiddenTracks.has(1)).toBe(true);
+      expect(krlEast.forbiddenTracks.has(2)).toBe(true);
+      expect(isPlatformTrackDiverging(4, true, 4, stId)).toBe(false);
     }
+
+    // 2b. Bekasi – Cikarang Double Track (NOT DDT): 4-track small stations (`BKST, TB, CIT, MTM`), KRL diverts to side loop I/IV when overtaken!
+    for (const segId of ['SEG_BKS_BKST', 'SEG_BKST_TB', 'SEG_TB_CIT', 'SEG_CIT_MTM', 'SEG_MTM_CKR']) {
+      const seg = g.segments[segId];
+      expect(seg).toBeDefined();
+      expect(seg.isDoubleTrack).toBe(true);
+      expect(isDoubleDoubleTrackSegment(seg)).toBe(false);
+    }
+    for (const stId of BKS_CKR_SMALL_STATION_IDS) {
+      const st = g.stations[stId];
+      expect(getStationPlatformCount(st)).toBe(4);
+      const krlNormalEast = getBekasiCikarangSmallStationPreferredOrder(1, true, false);
+      expect(krlNormalEast.preferredOrder[0]).toBe(3); // straight eastbound
+      const krlYieldEast = getBekasiCikarangSmallStationPreferredOrder(1, true, true);
+      expect(krlYieldEast.preferredOrder[0]).toBe(4); // side loop IV when overtaken by KAJJ!
+      expect(isPlatformTrackDiverging(4, true, 4, stId)).toBe(true);
+      expect(isPlatformTrackDiverging(3, true, 4, stId)).toBe(false);
+    }
+
+    // 2c. Bekasi (BKS, 8J): I-IV North KAJJ (II-III LS straight), V-VI KRL Jatinegara, VII-VIII KRL Cikarang!
+    expect(getStationPlatformCount(g.stations.BKS)).toBe(8);
+    expect(getBekasiStationPreferredOrder(1, false, false, false).preferredOrder[0]).toBe(3);
+    expect(getBekasiStationPreferredOrder(-1, false, false, false).preferredOrder[0]).toBe(2);
+    const bksKrlJng = getBekasiStationPreferredOrder(-1, true, true, false, 'KRJ');
+    expect(bksKrlJng.preferredOrder).toEqual([5, 6]);
+    expect(bksKrlJng.forbiddenTracks.has(7)).toBe(true);
+    expect(bksKrlJng.forbiddenTracks.has(1)).toBe(true);
+    const bksKrlCkr = getBekasiStationPreferredOrder(1, true, true, false, 'BKST');
+    expect(bksKrlCkr.preferredOrder).toEqual([7, 8]);
+    expect(bksKrlCkr.forbiddenTracks.has(5)).toBe(true);
+
+    // 2d. Cikarang (CKR, 8J): I-IV North KAJJ (II-III LS), V-VIII South KRL, NO KRL Depot!
+    expect(getStationPlatformCount(g.stations.CKR)).toBe(8);
+    expect(g.stations.CKR.hasDepot).toBe(false);
+    expect(getCikarangStationPreferredOrder(1, false, false, false).preferredOrder[0]).toBe(3);
+    expect(getCikarangStationPreferredOrder(1, true, true, false).preferredOrder[0]).toBe(7);
+
+    // 2e. Exclusive 4 KRL Depots ONLY (DP, MRI, BKD, BOO): assembly & stabling forbidden at KA Jarak Jauh depots!
+    expect(Array.from(KRL_DEPOT_STATION_IDS).sort()).toEqual(['BKD', 'BOO', 'DP', 'MRI']);
+    const beforeKrlCount = Object.keys(g.trainsets).length;
+    // Rejected at KA Jarak Jauh depot JNG / JAKK!
+    const rejectedKrl = buyTrainsetAction(g, {
+      name: 'KRL Ilegal JNG',
+      locoSpecId: 'KRL_205_TC',
+      carriageSpecIds: ['KRL_205_M', 'KRL_205_M', 'KRL_205_M'],
+      krlDepotStationId: 'JNG',
+    });
+    expect(Object.keys(rejectedKrl.trainsets).length).toBe(beforeKrlCount);
+    // Accepted at official Depo KRL Bukit Duri (`BKD`)!
+    g = buyTrainsetAction(g, {
+      name: 'KRL Resmi BKD',
+      locoSpecId: 'KRL_205_TC',
+      carriageSpecIds: ['KRL_205_M', 'KRL_205_M', 'KRL_205_M'],
+      krlDepotStationId: 'BKD',
+    });
+    expect(Object.keys(g.trainsets).length).toBe(beforeKrlCount + 1);
+    const krlBuilt = Object.values(g.trainsets).find((t) => t.name === 'KRL Resmi BKD')!;
+    expect(krlBuilt.homeDepotId).toBe('BKD');
+    expect(resolveEffectiveDepotStation(g.stations, 'CKR', true)?.id).toBeTruthy();
+    expect(KRL_DEPOT_STATION_IDS.has(resolveEffectiveDepotStation(g.stations, 'CKR', true)!.id)).toBe(true);
+    // Shunting (`Langsir`) displays live non-zero speed telemetry!
+    const shuntingTrain = {
+      ...krlBuilt,
+      status: 'waiting_schedule' as const,
+      currentSpeedKmh: 38,
+      targetSpeedKmh: 45,
+      motionPhase: 'accelerating' as const,
+      activeShuntRun: {
+        kind: 'depot_to_station' as const,
+        fromStationId: 'BKD',
+        toStationId: 'MRI',
+        pathStationIds: ['BKD', 'MRI'],
+        pathSegmentIds: ['SEG_MRI_BKD'],
+        currentPathIndex: 0,
+        segmentProgress: 0.4,
+        speedKmh: 45,
+        startedSimSec: g.simTimeSec,
+      },
+    };
+    const shuntTel = computeTrainLiveTelemetry(g, shuntingTrain)!;
+    expect(shuntTel.effectiveSpeedKmh).toBe(38);
+    expect(shuntTel.trackConditionLabel).toContain('Langsir');
+
+    // 2f. Dedicated KRL Feasibility (distinct from KA Jarak Jauh: headway + staggered work-departure hours!)
+    const krlPath = {
+      stationIds: ['CKR', 'MTM', 'CIT', 'TB', 'BKST', 'BKS', 'KRJ', 'CUK', 'KLDB', 'BUA', 'KLD', 'JNG', 'MTR', 'MRI'],
+      segmentIds: ['SEG_MTM_CKR', 'SEG_CIT_MTM', 'SEG_TB_CIT', 'SEG_BKST_TB', 'SEG_BKS_BKST', 'SEG_KRJ_BKS', 'SEG_CUK_KRJ', 'SEG_KLDB_CUK', 'SEG_BUA_KLDB', 'SEG_KLD_BUA', 'SEG_JNG_KLD', 'SEG_MTR_JNG', 'SEG_MRI_MTR'],
+      distanceKm: 36,
+    };
+    const krlEval = evaluateCandidateRouteEfficiency(g, krlPath, 'commuter');
+    const kajjEval = evaluateCandidateRouteEfficiency(g, krlPath, 'passenger');
+    expect(krlEval.krlFeasibility).toBeDefined();
+    expect(kajjEval.krlFeasibility).toBeUndefined();
+    expect(krlEval.krlFeasibility!.originWorkWindow.zone).toBe('outer_satellite');
+    expect(krlEval.krlFeasibility!.destWorkWindow.zone).toBe('cbd');
+    expect(krlEval.krlFeasibility!.recommendedFirstDepartureMin).toBeLessThanOrEqual(270);
+    expect(krlEval.krlFeasibility!.targetPeakHeadwayMin).toBeLessThanOrEqual(12);
+    // KRL daily demand varies day-to-day (Senin workday > Minggu weekend!)
+    const monState = { ...g, simTimeSec: 7 * 3600 }; // Day 0 = Senin
+    const sunState = { ...g, simTimeSec: 6 * 86400 + 7 * 3600 }; // Day 6 = Minggu
+    const sdMon = evaluateCorridorSupplyDemand(monState, krlPath.stationIds, krlPath.stationIds, 'commuter');
+    const sdSun = evaluateCorridorSupplyDemand(sunState, krlPath.stationIds, krlPath.stationIds, 'commuter');
+    expect(sdMon.dailyDemandPax).toBeGreaterThan(sdSun.dailyDemandPax);
+    expect(sdMon.dailyVariationFactor).not.toBe(sdSun.dailyVariationFactor);
 
     // 3. Jakarta Kota (JAKK) 12-track corridor-specific straight mainlines: 4-5 PSE, 8-9 KPB, 11-12 MRI!
     expect(getJakartaKotaCorridorPreferredOrder('SEG_JAKK_KPB', ['JAKK', 'KPB', 'PSE'], true).slice(0, 2)).toEqual([4, 5]);
@@ -416,5 +539,314 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
       expect(kajjRoute.stopStationIds).not.toContain(krlSmall);
       expect(krlRoute.stopStationIds).toContain(krlSmall);
     }
+  });
+
+  it('counts idle-rostered KRL trainsets toward secondary route requirements & slot coverage immediately', () => {
+    let g = makeGame('west');
+    g = {
+      ...g,
+      research: g.research
+        ? { ...g.research, unlockedNodeIds: [...g.research.unlockedNodeIds, 'rd_exp_commuter'] }
+        : undefined,
+      stations: Object.fromEntries(
+        Object.entries(g.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(g.segments).map(([id, seg]) => [
+          id,
+          { ...seg, unlocked: true, isElectrified: true },
+        ])
+      ),
+    };
+
+    // Route 1: KRL MRI -> BOO (morning only, 1 trip -> plenty of afternoon idle window!)
+    g = createRouteAction(g, {
+      name: 'KRL Pagi MRI-BOO',
+      fromId: 'MRI',
+      toId: 'BOO',
+      fares: getRecommendedFares(45),
+      serviceType: 'commuter',
+    });
+    const r1 = Object.values(g.routes).find((r) => r.name === 'KRL Pagi MRI-BOO')!;
+    g = updateRouteScheduleAction(g, r1.id, {
+      tripsPerDay: 1,
+      firstDepartureMin: 360,
+      returnDepartureMin: 460,
+      headwayMin: 180,
+      configured: true,
+    });
+
+    // Route 2: Idle KRL MRI -> BKS (afternoon slot fitting inside Route 1's idle window!)
+    g = createRouteAction(g, {
+      name: 'KRL Siang MRI-BKS',
+      fromId: 'MRI',
+      toId: 'BKS',
+      fares: getRecommendedFares(18),
+      serviceType: 'commuter',
+    });
+    const r2 = Object.values(g.routes).find((r) => r.name === 'KRL Siang MRI-BKS')!;
+    g = updateRouteScheduleAction(g, r2.id, {
+      tripsPerDay: 1,
+      firstDepartureMin: 660,
+      returnDepartureMin: 730,
+      headwayMin: 180,
+      configured: true,
+    });
+
+    // Buy a KRL at official Depo MRI and assign to Route 1
+    g = buyTrainsetAction(g, {
+      name: 'KRL Idle Test 01',
+      locoSpecId: 'KRL_205_TC',
+      carriageSpecIds: ['KRL_205_M', 'KRL_205_M', 'KRL_205_M'],
+      krlDepotStationId: 'MRI',
+    });
+    const krl = Object.values(g.trainsets).find((t) => t.name === 'KRL Idle Test 01')!;
+    g = assignTrainsetToRouteAction(g, krl.id, r1.id, 'origin');
+
+    // Before idle assignment: Route 2 has 0 assigned trainsets & 1 remaining needed
+    expect(evaluateRouteGapeka(g, g.routes[r2.id]).assignedTrainsets).toBe(0);
+    expect(getRouteSlotCoverageSummary(g, r2.id).remainingTrainsetsNeeded).toBe(1);
+
+    // Assign idle KRL to Route 2 via roster (or adapt if needed)
+    let gAfter = addRouteToTrainsetRosterAction(g, krl.id, r2.id);
+    if (evaluateRouteGapeka(gAfter, gAfter.routes[r2.id]).assignedTrainsets === 0) {
+      gAfter = adaptRouteForIdleTrainAction(g, krl.id, r2.id);
+    }
+
+    // After idle assignment: Route 2 MUST count this trainset & drop remaining needed to 0!
+    const gapekaR2 = evaluateRouteGapeka(gAfter, gAfter.routes[r2.id]);
+    const covR2 = getRouteSlotCoverageSummary(gAfter, r2.id);
+    expect(gapekaR2.assignedTrainsets).toBe(1);
+    expect(covR2.assignedOtherTrainsets).toBe(1);
+    expect(covR2.coveredByOthersSlotIds.length).toBeGreaterThanOrEqual(2);
+    expect(covR2.remainingTrainsetsNeeded).toBe(0);
+  });
+
+  it('prevents J1 platform blockage via 4-tier PPKA overflow, idle-train yielding, and anti-oversupply overcrowding guard', () => {
+    let g = makeGame('west');
+    g = {
+      ...g,
+      cash: 100_000_000_000,
+      stations: Object.fromEntries(
+        Object.entries(g.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(g.segments).map(([id, seg]) => [
+          id,
+          { ...seg, unlocked: true, isElectrified: true },
+        ])
+      ),
+    };
+    g = createRouteAction(g, {
+      name: 'KA Uji PPKA GMR-BKS',
+      fromId: 'GMR',
+      toId: 'BKS',
+      fares: getRecommendedFares(28),
+      serviceType: 'passenger',
+    });
+    const r = Object.values(g.routes).find((rt) => rt.name === 'KA Uji PPKA GMR-BKS')!;
+
+    g = buyTrainsetAction(g, {
+      name: 'KA Penghuni J1',
+      locoSpecId: 'CC201',
+      carriageSpecIds: ['K3_STD', 'K3_STD', 'P_POWER'],
+    });
+    g = buyTrainsetAction(g, {
+      name: 'KA Masuk Dinamis',
+      locoSpecId: 'CC201',
+      carriageSpecIds: ['K3_STD', 'K3_STD', 'P_POWER'],
+    });
+    const tOcc = Object.values(g.trainsets).find((t) => t.name === 'KA Penghuni J1')!;
+    const tInc = Object.values(g.trainsets).find((t) => t.name === 'KA Masuk Dinamis')!;
+
+    // Case 1a: Multi-track station TB (4J) has preferred Tracks I & II occupied -> incoming train overflows to free side loop IV (never opposing mainline III!)
+    const tbTrainsets = {
+      ...g.trainsets,
+      [tOcc.id]: {
+        ...tOcc,
+        routeId: r.id,
+        status: 'boarding' as const,
+        lastStationId: 'TB',
+        stablingLocation: 'station_platform' as const,
+        assignedPlatformTrack: 1,
+        timerSimSec: 60,
+      },
+      tb2: {
+        ...tOcc,
+        id: 'tb2',
+        routeId: r.id,
+        status: 'boarding' as const,
+        lastStationId: 'TB',
+        stablingLocation: 'station_platform' as const,
+        assignedPlatformTrack: 2,
+        timerSimSec: 60,
+      },
+      [tInc.id]: {
+        ...tInc,
+        routeId: r.id,
+        status: 'running' as const,
+        lastStationId: 'CIT',
+        stablingLocation: 'on_track' as const,
+      },
+    };
+    const tbTrack = allocateSmartStationPlatformTrack(
+      g,
+      tbTrainsets,
+      g.stations.TB,
+      tbTrainsets[tInc.id],
+      r,
+      -1,
+      'SEG_TB_CIT',
+      true,
+      false,
+      false,
+      undefined,
+      1, // Even if stickyTrack was occupied J1!
+      undefined,
+      true
+    );
+    expect(tbTrack).toBe(4);
+
+    // Case 1b: 2-track terminus MTR has Track 1 (J1) occupied -> terminus admission cleanly uses J2 instead of blocking!
+    const mtrTrainsets = {
+      ...g.trainsets,
+      [tOcc.id]: {
+        ...tOcc,
+        routeId: r.id,
+        status: 'boarding' as const,
+        lastStationId: 'MTR',
+        stablingLocation: 'station_platform' as const,
+        assignedPlatformTrack: 1,
+        timerSimSec: 60,
+      },
+      [tInc.id]: {
+        ...tInc,
+        routeId: r.id,
+        status: 'running' as const,
+        lastStationId: 'MRI',
+        stablingLocation: 'on_track' as const,
+      },
+    };
+    const mtrTrack = allocateSmartStationPlatformTrack(
+      g,
+      mtrTrainsets,
+      g.stations.MTR,
+      mtrTrainsets[tInc.id],
+      r,
+      -1,
+      'SEG_MRI_MTR',
+      true,
+      true,
+      true,
+      undefined,
+      1,
+      undefined,
+      true
+    );
+    expect(mtrTrack).toBe(2);
+
+    // Case 2: All tracks at GMR (4J) occupied by waiting_schedule (>3m) trains -> Tier 3 pulls an idle train to depot & opens a track!
+    const gmrTrainsets: typeof g.trainsets = { ...g.trainsets };
+    for (let trk = 1; trk <= 4; trk++) {
+      gmrTrainsets[`dummy_${trk}`] = {
+        ...tOcc,
+        id: `dummy_${trk}`,
+        name: `KA Tunggu J${trk}`,
+        routeId: r.id,
+        status: 'waiting_schedule',
+        lastStationId: 'GMR',
+        stablingLocation: 'station_platform',
+        assignedPlatformTrack: trk,
+        timerSimSec: 900, // 15 min before departure -> yieldable to remote depot!
+      };
+    }
+    const gmrFreed = allocateSmartStationPlatformTrack(
+      g,
+      gmrTrainsets,
+      g.stations.GMR,
+      tInc,
+      r,
+      -1,
+      'SEG_GMR_CKI',
+      true,
+      true,
+      true,
+      undefined,
+      null,
+      undefined,
+      true
+    );
+    expect(gmrFreed).not.toBeNull();
+    expect(gmrFreed!).toBeGreaterThanOrEqual(1);
+    expect(gmrFreed!).toBeLessThanOrEqual(4);
+    expect(gmrTrainsets[`dummy_${gmrFreed}`].stablingLocation).toBe('depot');
+
+    // Case 3: DDT KLD (4J) hard safety — KRL MUST NEVER overflow onto North KAJJ non-platform tracks I–II!
+    const krlT = { ...tInc, locoSpecId: 'KRL_205_TC' };
+    const kldTrainsets = {
+      ...g.trainsets,
+      [tOcc.id]: {
+        ...krlT,
+        id: tOcc.id,
+        status: 'boarding' as const,
+        lastStationId: 'KLD',
+        stablingLocation: 'station_platform' as const,
+        assignedPlatformTrack: 3,
+      },
+      krl4: {
+        ...krlT,
+        id: 'krl4',
+        status: 'boarding' as const,
+        lastStationId: 'KLD',
+        stablingLocation: 'station_platform' as const,
+        assignedPlatformTrack: 4,
+      },
+    };
+    const kldKrlTrack = allocateSmartStationPlatformTrack(
+      g,
+      kldTrainsets,
+      g.stations.KLD,
+      krlT,
+      { serviceType: 'commuter', stationIds: ['JNG', 'KLD', 'BKS'] },
+      1,
+      'SEG_JNG_KLD',
+      true,
+      false,
+      false,
+      undefined,
+      null,
+      undefined,
+      false
+    );
+    expect(kldKrlTrack).toBeNull(); // Strictly refuses North non-platform Tracks I & II!
+
+    // Case 4: Overcrowded corridor NEVER reports 'oversupply' AND adding a 2nd trainset reduces per-train overcrowding!
+    g = assignTrainsetToRouteAction(g, tOcc.id, r.id, 'origin');
+    const crowdedState = {
+      ...g,
+      trainsets: {
+        ...g.trainsets,
+        [tOcc.id]: {
+          ...g.trainsets[tOcc.id],
+          status: 'running' as const,
+          passengersOnboard: { economy: 240, executive: 0, luxury: 0 }, // >100% of 212 seats!
+        },
+      },
+    };
+    const sdCrowded = evaluateCorridorSupplyDemand(crowdedState, r.stationIds, r.stopStationIds, 'passenger');
+    expect(sdCrowded.demandStatus).not.toBe('oversupply');
+    expect(sdCrowded.isOvercrowdedCorridor).toBe(true);
+
+    const demand1Train = estimateCorridorClassDemandPerTrip(crowdedState, r).perTripEconomy;
+    const with2Trains = assignTrainsetToRouteAction(crowdedState, tInc.id, r.id, 'terminus');
+    const twoRunning = {
+      ...with2Trains,
+      trainsets: {
+        ...with2Trains.trainsets,
+        [tInc.id]: { ...with2Trains.trainsets[tInc.id], status: 'running' as const },
+      },
+    };
+    const demand2Trains = estimateCorridorClassDemandPerTrip(twoRunning, r).perTripEconomy;
+    expect(demand2Trains).toBeLessThan(demand1Train);
   });
 });

@@ -34,6 +34,7 @@ import {
   isRouteFullyElectrified,
 } from '../sim/economy';
 import {
+  KRL_DEPOT_CATALOG,
   ensureBalaiYasaMap,
   evaluateTrainMaintenance,
   evaluateTrainMultiRouteAssignment,
@@ -48,6 +49,7 @@ import {
   getTrainParkingPlan,
   getBatchTrainsetBuildCostBreakdown,
   getUnlockedBalaiYasaList,
+  resolveEffectiveKrlDepotStation,
   resolveNearestUnlockedBalaiYasa,
   requiresInitialGapeka,
 } from '../sim/engine';
@@ -233,6 +235,7 @@ export function FleetPanel() {
   const livery: LiveryStyle = 'modern';
   const [locoId, setLocoId] = useState(() => (game?.tutorialStep === 9 ? 'CC203' : 'CC201'));
   const [builderMode, setBuilderMode] = useState<'passenger' | 'krl' | 'freight'>('passenger');
+  const [selectedKrlDepotId, setSelectedKrlDepotId] = useState<string>('MRI');
   const [secondaryLocoId, setSecondaryLocoId] = useState<string | null>(null);
   const [buyQty, setBuyQty] = useState<number>(1);
   const [dupTargetId, setDupTargetId] = useState<string | null>(null);
@@ -456,9 +459,15 @@ export function FleetPanel() {
 
   const handleBuy = () => {
     const wasStep2 = game.tutorialStep === 2;
+    const isKrlBuild = isElectricEmuLoco(locoId);
     const unlockedBys = getUnlockedBalaiYasaList(game);
     const activeById =
       unlockedBys.find((b) => b.id === selectedBalaiYasaId)?.id ?? unlockedBys[0]?.id;
+    const activeKrlDepotId = isKrlBuild
+      ? (game.stations[selectedKrlDepotId]?.unlocked
+          ? selectedKrlDepotId
+          : resolveEffectiveKrlDepotStation(game.stations, 'MRI', true)?.id)
+      : undefined;
     buyTrainset({
       name: newName,
       livery,
@@ -467,6 +476,7 @@ export function FleetPanel() {
       carriageSpecIds: carriages,
       carriageConfigs: carriageConfigs.length > 0 ? carriageConfigs : undefined,
       balaiYasaId: activeById,
+      ...(isKrlBuild && activeKrlDepotId ? { krlDepotStationId: activeKrlDepotId } : {}),
       quantity: effectiveBuyQty,
     });
     if (useGameStore.getState().game === game) return;
@@ -2242,8 +2252,79 @@ export function FleetPanel() {
                 </div>
               </div>
 
-              {/* Balai Yasa Assembly Workshop Selector (compact, minimal icons) */}
-              {(() => {
+              {/* Workshop / Depo Selector: Exclusive 4 KRL Depots for KRL EMU, Balai Yasa for Intercity/Freight */}
+              {builderMode === 'krl' || metrics.isElectricEmu ? (() => {
+                const unlockedKrlDeps = KRL_DEPOT_CATALOG.filter(
+                  (d) => Boolean(game.stations[d.stationId]?.unlocked)
+                );
+                const activeKrlDepId =
+                  unlockedKrlDeps.find((d) => d.stationId === selectedKrlDepotId)?.stationId ??
+                  unlockedKrlDeps[0]?.stationId ??
+                  '';
+                return (
+                  <div className="game-card" style={{ gap: 6, borderColor: 'rgba(2, 132, 199, 0.35)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <strong style={{ fontSize: 11, color: '#0369a1' }}>
+                        DEPO KRL KHUSUS ({unlockedKrlDeps.length}/{KRL_DEPOT_CATALOG.length} AKTIF)
+                      </strong>
+                      <InfoGuideButton topic="krl" />
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                      Perakitan &amp; stabling KRL hanya diizinkan di Depo KRL Depok, Manggarai, Bukit Duri, dan Bogor (bukan Depo KA Jarak Jauh).
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 5 }}>
+                      {KRL_DEPOT_CATALOG.map((dep) => {
+                        const unlocked = Boolean(game.stations[dep.stationId]?.unlocked);
+                        const isSelected = unlocked && dep.stationId === activeKrlDepId;
+                        return (
+                          <div
+                            key={dep.stationId}
+                            style={{
+                              padding: '6px 8px',
+                              borderRadius: 8,
+                              background: isSelected
+                                ? 'rgba(2, 132, 199, 0.14)'
+                                : unlocked
+                                  ? 'var(--surface-alt)'
+                                  : 'var(--paper)',
+                              border: `1.5px solid ${isSelected ? '#0284c7' : 'var(--rule-soft)'}`,
+                              display: 'grid',
+                              gap: 4,
+                              fontSize: 10,
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                              <strong style={{ color: unlocked ? 'var(--ink)' : 'var(--muted)' }}>
+                                {dep.name}
+                              </strong>
+                              <span className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+                                {dep.stationId}
+                              </span>
+                            </div>
+                            {unlocked ? (
+                              <button
+                                type="button"
+                                className={`game-btn${isSelected ? ' primary' : ''}`}
+                                style={{ padding: '3px 6px', fontSize: 9.5 }}
+                                onClick={() => {
+                                  sfx.click();
+                                  setSelectedKrlDepotId(dep.stationId);
+                                }}
+                              >
+                                {isSelected ? 'Dipilih' : 'Pilih Depo KRL'}
+                              </button>
+                            ) : (
+                              <span style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700 }}>
+                                <Lock size={9} /> Buka Stasiun {dep.stationId}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })() : (() => {
                 const allBys = Object.values(ensureBalaiYasaMap(game));
                 const unlockedBys = allBys.filter((b) => b.unlocked);
                 const activeById =

@@ -75,6 +75,8 @@ export const JABODETABEK_RING_LOCKED_STATION_IDS = new Set([
   'GDD',
   'CKI',
   'MRI',
+  'BKD',
+  'MTR',
   'KPB',
   'RJW',
   'KMO',
@@ -114,6 +116,7 @@ export const JABODETABEK_RING_SEGMENT_IDS = new Set([
   'SEG_THB_KAT',
   'SEG_KAT_SUD',
   'SEG_SUD_MRI',
+  'SEG_MRI_BKD',
 ]);
 
 /** Petak lintas antarkota inti Jabodetabek (GMR/PSE -> JNG -> BKS -> CKR) yang tetap bisa dilalui langsung (LS) */
@@ -121,7 +124,8 @@ export const JABODETABEK_MAINLINE_PASSTHROUGH_SEGMENTS = [
   'SEG_GMR_GDD',
   'SEG_GDD_CKI',
   'SEG_CKI_MRI',
-  'SEG_MRI_JNG',
+  'SEG_MRI_MTR',
+  'SEG_MTR_JNG',
   'SEG_PSE_GST',
   'SEG_GST_KMT',
   'SEG_KMT_POK',

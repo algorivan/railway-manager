@@ -41,16 +41,41 @@ export const STATION_PLATFORM_CONFIG: Record<
   },
 };
 
-/** Stations that physically have NO Depo stabling yard (Gambir -> JAKK/JNG; Pasar Senen -> JNG!) */
+/** Stations that physically have NO Depo stabling yard (Gambir -> JAKK/JNG; Pasar Senen -> JNG; Cikarang -> bukan depo KRL!) */
 export const NO_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['GMR', 'PSE']);
 
-/** Stations that physically have NO Freight Terminal (e.g. Jakarta Gambir — passenger-only executive hub!) */
-export const NO_FREIGHT_TERMINAL_STATION_IDS: ReadonlySet<string> = new Set(['GMR']);
+/** Stations that physically have NO Freight Terminal (e.g. Jakarta Gambir & Depo KRL Bukit Duri) */
+export const NO_FREIGHT_TERMINAL_STATION_IDS: ReadonlySet<string> = new Set(['GMR', 'BKD']);
 
-/** Preferred off-site Depo stations for no-depot termini */
+/** Exclusive KRL Commuter Line Depots (ONLY Depok, Manggarai, Bukit Duri, Bogor — KRL assembly & stabling forbidden elsewhere!) */
+export const KRL_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['DP', 'MRI', 'BKD', 'BOO']);
+
+/** Stations whose depot is exclusively for KRL Commuter Line (KA Jarak Jauh / Freight must NOT stable here!) */
+export const KRL_ONLY_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['BKD']);
+
+export interface KrlDepotDef {
+  stationId: string;
+  code: string;
+  name: string;
+  regionLabel: string;
+}
+
+export const KRL_DEPOT_CATALOG: readonly KrlDepotDef[] = [
+  { stationId: 'MRI', code: 'DEPO KRL MRI', name: 'Depo KRL Manggarai', regionLabel: 'Jakarta Pusat / Selatan' },
+  { stationId: 'BKD', code: 'DEPO KRL BKD', name: 'Depo KRL Bukit Duri', regionLabel: 'Jakarta Selatan (Bukit Duri)' },
+  { stationId: 'DP', code: 'DEPO KRL DP', name: 'Depo KRL Depok', regionLabel: 'Depok (Depo Induk KRL)' },
+  { stationId: 'BOO', code: 'DEPO KRL BOO', name: 'Depo KRL Bogor', regionLabel: 'Bogor (Ujung Lin Bogor)' },
+] as const;
+
+export function isKrlDepotStation(stationId: string | undefined | null): boolean {
+  return Boolean(stationId && KRL_DEPOT_STATION_IDS.has(stationId));
+}
+
+/** Preferred off-site Depo stations for no-depot termini (KA Jarak Jauh) */
 export const REMOTE_DEPOT_FALLBACK_IDS: Readonly<Record<string, readonly string[]>> = {
   GMR: ['JAKK', 'JNG'],
   PSE: ['JNG'],
+  CKR: ['JNG'],
 };
 
 /** Jatinegara – Bekasi 4-track Double-Double Track (DDT) segments (North = KAJJ double track, South = KRL double track!) */
@@ -63,13 +88,57 @@ export const DDT_SEGMENT_IDS: ReadonlySet<string> = new Set([
   'SEG_KRJ_BKS',
 ]);
 
-/** Intermediate small stations along Jatinegara – Bekasi DDT: 6 tracks total (4 platformed + 2 straight platformless KAJJ!) */
+/** Intermediate small stations along Jatinegara – Bekasi DDT: 4 tracks total (North I-II KAJJ no-platform + South III-IV KRL split around 1 center island platform!) */
 export const DDT_SMALL_STATION_IDS: ReadonlySet<string> = new Set([
   'KLD',
   'BUA',
   'KLDB',
   'CUK',
   'KRJ',
+]);
+
+/** Intermediate small stations along Bekasi – Cikarang Double Track: 4 tracks (2 mainlines + 2 overtaking side loops, 2 platforms x 2 tracks each!) */
+export const BKS_CKR_SMALL_STATION_IDS: ReadonlySet<string> = new Set([
+  'BKST',
+  'TB',
+  'CIT',
+  'MTM',
+]);
+
+const BKS_WEST_TARGET_STATIONS: ReadonlySet<string> = new Set([
+  'KRJ',
+  'CUK',
+  'KLDB',
+  'BUA',
+  'KLD',
+  'JNG',
+  'MTR',
+  'MRI',
+  'POK',
+  'KMT',
+  'GST',
+  'PSE',
+  'KMO',
+  'RJW',
+  'KPB',
+  'JAKK',
+  'SUD',
+  'KAT',
+  'THB',
+  'DU',
+  'AK',
+  'GMR',
+]);
+
+const BKS_EAST_TARGET_STATIONS: ReadonlySet<string> = new Set([
+  'BKST',
+  'TB',
+  'CIT',
+  'MTM',
+  'CKR',
+  'LMB',
+  'KRW',
+  'CKP',
 ]);
 
 export function isDoubleDoubleTrackSegment(
@@ -87,11 +156,19 @@ export const STATION_FIXED_TRACK_CONFIG: Readonly<
   PSE: { defaultCount: 6, maxCount: 6 },
   JNG: { defaultCount: 6, maxCount: 6 },
   JAKK: { defaultCount: 12, maxCount: 12 },
-  KLD: { defaultCount: 6, maxCount: 6 },
-  BUA: { defaultCount: 6, maxCount: 6 },
-  KLDB: { defaultCount: 6, maxCount: 6 },
-  CUK: { defaultCount: 6, maxCount: 6 },
-  KRJ: { defaultCount: 6, maxCount: 6 },
+  BKS: { defaultCount: 8, maxCount: 8 },
+  CKR: { defaultCount: 8, maxCount: 8 },
+  KLD: { defaultCount: 4, maxCount: 4 },
+  BUA: { defaultCount: 4, maxCount: 4 },
+  KLDB: { defaultCount: 4, maxCount: 4 },
+  CUK: { defaultCount: 4, maxCount: 4 },
+  KRJ: { defaultCount: 4, maxCount: 4 },
+  BKST: { defaultCount: 4, maxCount: 4 },
+  TB: { defaultCount: 4, maxCount: 4 },
+  CIT: { defaultCount: 4, maxCount: 4 },
+  MTM: { defaultCount: 4, maxCount: 4 },
+  MTR: { defaultCount: 2, maxCount: 2 },
+  BKD: { defaultCount: 2, maxCount: 2 },
 };
 
 /**
@@ -306,42 +383,151 @@ export function getStationMaxPlatformCount(
 }
 
 /**
- * Preferred platform tracks for Jatinegara – Bekasi DDT 6-track small stations (`KLD`, `CUK`, `KRJ`):
- * - Track I: North KAJJ westbound WITH platform (diverting wesel)
- * - Track II: North KAJJ westbound straight express WITHOUT platform (melintas langsung lurus!)
- * - Track III: North KAJJ eastbound straight express WITHOUT platform (melintas langsung lurus!)
- * - Track IV: North KAJJ eastbound WITH platform (diverting wesel)
- * - Track V: South KRL westbound straight mainline WITH platform
- * - Track VI: South KRL eastbound straight mainline WITH platform
+ * Preferred platform tracks for Jatinegara – Bekasi DDT 4-track small stations (`KLD, BUA, KLDB, CUK, KRJ`):
+ * - Track I: North KAJJ westbound straight express WITHOUT platform (melintas langsung lurus!)
+ * - Track II: North KAJJ eastbound straight express WITHOUT platform (melintas langsung lurus!)
+ * - Track III: South KRL westbound WITH 1 center island platform (`PERON_KRL`)
+ * - Track IV: South KRL eastbound WITH 1 center island platform (`PERON_KRL`)
  */
 export function getDdtSmallStationPreferredOrder(
+  travelAxisSign: 1 | -1,
+  isKrl: boolean,
+  _isStopping = false,
+  _mustYield = false
+): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
+  if (isKrl) {
+    // KRL stays strictly on South double track (Track III westbound, Track IV eastbound) — NEVER enters North KAJJ tracks!
+    const ownKrl = travelAxisSign >= 0 ? 4 : 3;
+    const oppKrl = ownKrl === 4 ? 3 : 4;
+    return {
+      preferredOrder: [ownKrl],
+      forbiddenTracks: new Set([1, 2, oppKrl]),
+    };
+  }
+  // KA Jarak Jauh stays strictly on North double track (Track I westbound, Track II eastbound) — NEVER enters South KRL tracks!
+  const ownKajj = travelAxisSign >= 0 ? 2 : 1;
+  const oppKajj = ownKajj === 2 ? 1 : 2;
+  return {
+    preferredOrder: [ownKajj],
+    forbiddenTracks: new Set([3, 4, oppKajj]),
+  };
+}
+
+/**
+ * Preferred tracks for Bekasi – Cikarang Double-Track 4-track small stations (`BKST, TB, CIT, MTM`):
+ * - 2 island platforms serving 2 tracks each: Peron 1 (`I, II`) & Peron 2 (`III, IV`).
+ * - Track II (west) & Track III (east) are straight mainlines; each branches into a side loop (Track I & Track IV).
+ * - When KRL is being overtaken (`mustYield`), KRL stops on side track `I` (west) / `IV` (east) so KAJJ passes straight through `II` / `III`!
+ */
+export function getBekasiCikarangSmallStationPreferredOrder(
+  travelAxisSign: 1 | -1,
+  isKrl: boolean,
+  mustYield: boolean
+): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
+  const straightTrack = travelAxisSign >= 0 ? 3 : 2;
+  const sideTrack = travelAxisSign >= 0 ? 4 : 1;
+  const oppStraight = travelAxisSign >= 0 ? 2 : 3;
+  const oppSide = travelAxisSign >= 0 ? 1 : 4;
+  // KRL yielding for an overtaking KAJJ MUST divert onto its own-direction side track (`I` or `IV`)!
+  const preferSide = mustYield;
+  const preferredOrder = preferSide
+    ? [sideTrack, straightTrack]
+    : isKrl
+      ? [straightTrack, sideTrack]
+      : [straightTrack, sideTrack];
+  return {
+    preferredOrder,
+    forbiddenTracks: new Set([oppStraight, oppSide]),
+  };
+}
+
+/**
+ * Authentic Stasiun Bekasi (`BKS`, 8 tracks North -> South) destination-based routing:
+ * - Tracks 1–4 (North, 2 main platforms): KA Jarak Jauh (`II–III` straight LS pass-through, `I` & `IV` boarding/yielding).
+ * - Tracks 5–6 (South-West KRL): EXCLUSIVELY KRL departing/heading toward Jatinegara (West)!
+ * - Tracks 7–8 (South-East KRL): EXCLUSIVELY KRL departing/heading toward Cikarang (East)!
+ */
+export function getBekasiStationPreferredOrder(
+  travelAxisSign: 1 | -1,
+  isKrl: boolean,
+  isStopping: boolean,
+  mustYield: boolean,
+  nextStationId?: string,
+  routeStationIds?: readonly string[]
+): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
+  if (!isKrl) {
+    const straightKajj = travelAxisSign >= 0 ? 3 : 2;
+    const sideKajj = travelAxisSign >= 0 ? 4 : 1;
+    const oppStraight = travelAxisSign >= 0 ? 2 : 3;
+    const oppSide = travelAxisSign >= 0 ? 1 : 4;
+    const preferredOrder =
+      !isStopping && !mustYield ? [straightKajj, sideKajj] : [sideKajj, straightKajj];
+    return {
+      preferredOrder,
+      forbiddenTracks: new Set([5, 6, 7, 8, oppStraight, oppSide]),
+    };
+  }
+
+  // Determine KRL destination direction at Bekasi: Jatinegara (West -> Tracks 5-6) vs Cikarang (East -> Tracks 7-8)!
+  let headingEastToCikarang: boolean;
+  if (nextStationId && BKS_EAST_TARGET_STATIONS.has(nextStationId)) {
+    headingEastToCikarang = true;
+  } else if (nextStationId && BKS_WEST_TARGET_STATIONS.has(nextStationId)) {
+    headingEastToCikarang = false;
+  } else if (routeStationIds && routeStationIds.length >= 2) {
+    const bksIdx = routeStationIds.indexOf('BKS');
+    const targetEnd = travelAxisSign >= 0 ? routeStationIds[routeStationIds.length - 1] : routeStationIds[0];
+    if (BKS_EAST_TARGET_STATIONS.has(targetEnd)) {
+      headingEastToCikarang = true;
+    } else if (BKS_WEST_TARGET_STATIONS.has(targetEnd)) {
+      headingEastToCikarang = false;
+    } else if (bksIdx === routeStationIds.length - 1) {
+      headingEastToCikarang = false;
+    } else {
+      headingEastToCikarang = travelAxisSign >= 0;
+    }
+  } else {
+    headingEastToCikarang = travelAxisSign >= 0;
+  }
+
+  if (headingEastToCikarang) {
+    return {
+      preferredOrder: mustYield ? [8, 7] : [7, 8],
+      forbiddenTracks: new Set([1, 2, 3, 4, 5, 6]),
+    };
+  }
+  return {
+    preferredOrder: mustYield ? [6, 5] : [5, 6],
+    forbiddenTracks: new Set([1, 2, 3, 4, 7, 8]),
+  };
+}
+
+/**
+ * Authentic Stasiun Cikarang (`CKR`, 8 tracks North -> South) routing:
+ * - Tracks 1–4 (North): KA Jarak Jauh (`II–III` straight LS pass-through, `I` & `IV` boarding/yielding).
+ * - Tracks 5–8 (South): KRL Commuter Line boarding & turnaround (branching cleanly from double track).
+ */
+export function getCikarangStationPreferredOrder(
   travelAxisSign: 1 | -1,
   isKrl: boolean,
   isStopping: boolean,
   mustYield: boolean
 ): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
-  if (isKrl) {
-    // KRL stays strictly on South double track (Track V westbound, Track VI eastbound) — never enters North KAJJ tracks!
-    const ownKrl = travelAxisSign >= 0 ? 6 : 5;
+  if (!isKrl) {
+    const straightKajj = travelAxisSign >= 0 ? 3 : 2;
+    const sideKajj = travelAxisSign >= 0 ? 4 : 1;
+    const oppStraight = travelAxisSign >= 0 ? 2 : 3;
+    const oppSide = travelAxisSign >= 0 ? 1 : 4;
+    const preferredOrder =
+      !isStopping && !mustYield ? [straightKajj, sideKajj] : [sideKajj, straightKajj];
     return {
-      preferredOrder: [ownKrl],
-      forbiddenTracks: new Set([1, 2, 3, 4, ownKrl === 6 ? 5 : 6]),
+      preferredOrder,
+      forbiddenTracks: new Set([5, 6, 7, 8, oppStraight, oppSide]),
     };
   }
-  // KA Jarak Jauh stays strictly on North double track (Tracks I..IV) — never enters South KRL tracks (V, VI)!
-  const straightKajj = travelAxisSign >= 0 ? 3 : 2;
-  const platformKajj = travelAxisSign >= 0 ? 4 : 1;
-  const oppStraightKajj = travelAxisSign >= 0 ? 2 : 3;
-  const oppPlatformKajj = travelAxisSign >= 0 ? 1 : 4;
-  // Pass-through KAJJ stays dead-straight on platformless Track II/III (NO wesel!);
-  // Stopping or yielding KAJJ diverts to its own-direction platformed Track I/IV!
-  const preferredOrder =
-    !isStopping && !mustYield
-      ? [straightKajj, platformKajj]
-      : [platformKajj, straightKajj];
   return {
-    preferredOrder,
-    forbiddenTracks: new Set([5, 6, oppStraightKajj, oppPlatformKajj]),
+    preferredOrder: travelAxisSign >= 0 ? [7, 8, 5, 6] : [5, 6, 7, 8],
+    forbiddenTracks: new Set([1, 2, 3, 4]),
   };
 }
 
@@ -387,8 +573,38 @@ export function getJakartaKotaCorridorPreferredOrder(
 }
 
 /**
+ * Resolves an exclusive KRL Commuter Depot (ONLY Depok `DP`, Manggarai `MRI`, Bukit Duri `BKD`, Bogor `BOO`).
+ * Returns null if none of the 4 KRL depots exist / are unlocked (when `requireUnlocked` is true).
+ */
+export function resolveEffectiveKrlDepotStation(
+  stations: Record<string, Station>,
+  nearStationId?: string,
+  requireUnlocked = true
+): Station | null {
+  if (nearStationId && KRL_DEPOT_STATION_IDS.has(nearStationId)) {
+    const exact = stations[nearStationId];
+    if (exact && (!requireUnlocked || exact.unlocked)) return exact;
+  }
+  const refSt = nearStationId ? stations[nearStationId] : undefined;
+  let best: Station | null = null;
+  let bestDistSq = Infinity;
+  for (const depId of ['MRI', 'BKD', 'DP', 'BOO'] as const) {
+    const cand = stations[depId];
+    if (!cand) continue;
+    if (requireUnlocked && !cand.unlocked) continue;
+    const dSq = refSt ? (cand.lat - refSt.lat) ** 2 + (cand.lng - refSt.lng) ** 2 : 0;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      best = cand;
+    }
+  }
+  return best;
+}
+
+/**
  * Migrates any trainsets, deployed spare locomotives, or rescue units that were previously stabled
- * in a no-depot station (`GMR` -> `JAKK` / `JNG`, `PSE` -> `JNG`) and syncs authentic Daop 1 track limits + DDT flags.
+ * in a no-depot station (`GMR` -> `JAKK` / `JNG`, `PSE` -> `JNG`) or KRL trains in non-KRL depots,
+ * and syncs authentic Daop 1 track limits + DDT/Double-Track flags.
  */
 export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
   // 1. Enforce authentic Daop 1 station track counts & no-depot flags
@@ -413,11 +629,38 @@ export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
     state.stations.JAKK.platformCount = 12;
     state.stations.JAKK.maxPlatformCount = 12;
   }
+  if (state.stations.BKS) {
+    state.stations.BKS.platformCount = 8;
+    state.stations.BKS.maxPlatformCount = 8;
+  }
+  if (state.stations.CKR) {
+    state.stations.CKR.hasDepot = false;
+    state.stations.CKR.platformCount = 8;
+    state.stations.CKR.maxPlatformCount = 8;
+  }
+  if (state.stations.BKD) {
+    state.stations.BKD.hasDepot = true;
+    state.stations.BKD.krlOnly = true;
+    state.stations.BKD.platformCount = 2;
+    state.stations.BKD.maxPlatformCount = 2;
+  }
+  if (state.stations.MTR) {
+    state.stations.MTR.krlOnly = true;
+    state.stations.MTR.platformCount = 2;
+    state.stations.MTR.maxPlatformCount = 2;
+  }
   for (const ddtStId of DDT_SMALL_STATION_IDS) {
     const st = state.stations[ddtStId];
     if (st) {
-      st.platformCount = 6;
-      st.maxPlatformCount = 6;
+      st.platformCount = 4;
+      st.maxPlatformCount = 4;
+    }
+  }
+  for (const bksCkrStId of BKS_CKR_SMALL_STATION_IDS) {
+    const st = state.stations[bksCkrStId];
+    if (st) {
+      st.platformCount = 4;
+      st.maxPlatformCount = 4;
     }
   }
   for (const segId of DDT_SEGMENT_IDS) {
@@ -427,16 +670,50 @@ export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
       seg.isDoubleDoubleTrack = true;
     }
   }
+  for (const segId of ['SEG_BKS_BKST', 'SEG_BKST_TB', 'SEG_TB_CIT', 'SEG_CIT_MTM', 'SEG_MTM_CKR']) {
+    const seg = state.segments[segId];
+    if (seg) {
+      seg.isDoubleTrack = true;
+      seg.isDoubleDoubleTrack = false;
+    }
+  }
 
-  // 2. Relocate any trainsets stuck in GMR / PSE depots to JAKK or JNG (balancing GMR trains between JAKK & JNG!)
+  // 2. Relocate any trainsets stuck in GMR / PSE depots to JAKK or JNG, and KRL EMU trains into exclusive KRL Depots (DP, MRI, BKD, BOO)!
   let gmrAssignIdx = 0;
   for (const ts of Object.values(state.trainsets)) {
+    const isKrlEmu = ts.locoSpecId.startsWith('KRL_');
+    if (isKrlEmu) {
+      const krlDep =
+        resolveEffectiveKrlDepotStation(state.stations, ts.homeDepotId, true) ??
+        resolveEffectiveKrlDepotStation(state.stations, ts.lastStationId, false);
+      if (krlDep) {
+        if (!KRL_DEPOT_STATION_IDS.has(ts.homeDepotId)) {
+          ts.homeDepotId = krlDep.id;
+        }
+        if (ts.stablingDepotStationId && !KRL_DEPOT_STATION_IDS.has(ts.stablingDepotStationId)) {
+          ts.stablingDepotStationId = krlDep.id;
+        }
+        if (
+          (ts.stablingLocation === 'depot' || ts.status === 'parked') &&
+          !KRL_DEPOT_STATION_IDS.has(ts.stablingDepotStationId ?? ts.lastStationId)
+        ) {
+          ts.stablingDepotStationId = krlDep.id;
+          if (ts.status === 'parked') {
+            ts.lastStationId = krlDep.id;
+            ts.stablingLocation = 'depot';
+            ts.assignedPlatformTrack = null;
+          }
+        }
+      }
+      continue;
+    }
+
     const depotRef = ts.stablingDepotStationId;
     const isStabledAtNoDepot =
-      (depotRef && NO_DEPOT_STATION_IDS.has(depotRef)) ||
+      (depotRef && (NO_DEPOT_STATION_IDS.has(depotRef) || KRL_ONLY_DEPOT_STATION_IDS.has(depotRef))) ||
       ((ts.stablingLocation === 'depot' || ts.status === 'parked') &&
-        NO_DEPOT_STATION_IDS.has(ts.lastStationId) &&
-        (!depotRef || NO_DEPOT_STATION_IDS.has(depotRef)));
+        (NO_DEPOT_STATION_IDS.has(ts.lastStationId) || KRL_ONLY_DEPOT_STATION_IDS.has(ts.lastStationId)) &&
+        (!depotRef || NO_DEPOT_STATION_IDS.has(depotRef) || KRL_ONLY_DEPOT_STATION_IDS.has(depotRef)));
     if (isStabledAtNoDepot) {
       const originNoDepot = depotRef && NO_DEPOT_STATION_IDS.has(depotRef) ? depotRef : ts.lastStationId;
       let targetDepotId: string | null = null;
@@ -450,10 +727,10 @@ export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
         } else if (jngOk) {
           targetDepotId = 'JNG';
         } else {
-          targetDepotId = resolveEffectiveDepotStation(state.stations, 'GMR')?.id ?? 'JAKK';
+          targetDepotId = resolveEffectiveDepotStation(state.stations, 'GMR', false)?.id ?? 'JAKK';
         }
       } else {
-        targetDepotId = resolveEffectiveDepotStation(state.stations, originNoDepot)?.id ?? 'JNG';
+        targetDepotId = resolveEffectiveDepotStation(state.stations, originNoDepot, false)?.id ?? 'JNG';
       }
       if (targetDepotId) {
         ts.stablingDepotStationId = targetDepotId;
@@ -470,7 +747,7 @@ export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
     for (const noDepId of NO_DEPOT_STATION_IDS) {
       const moved = state.stationLocoDepots[noDepId];
       if (!moved) continue;
-      const targetId = resolveEffectiveDepotStation(state.stations, noDepId)?.id ?? 'JNG';
+      const targetId = resolveEffectiveDepotStation(state.stations, noDepId, false)?.id ?? 'JNG';
       const bucket = (state.stationLocoDepots[targetId] = {
         ...(state.stationLocoDepots[targetId] ?? {}),
       });
@@ -483,7 +760,7 @@ export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
   if (state.rescueUnits) {
     for (const ru of Object.values(state.rescueUnits)) {
       if (NO_DEPOT_STATION_IDS.has(ru.homeDepotStationId)) {
-        const targetId = resolveEffectiveDepotStation(state.stations, ru.homeDepotStationId)?.id ?? 'JNG';
+        const targetId = resolveEffectiveDepotStation(state.stations, ru.homeDepotStationId, false)?.id ?? 'JNG';
         ru.homeDepotStationId = targetId;
         if (ru.status === 'standby' && NO_DEPOT_STATION_IDS.has(ru.currentStationId)) {
           ru.currentStationId = targetId;
@@ -514,13 +791,17 @@ export function stationUsesRemoteDepot(stationId: string | undefined): boolean {
 /**
  * Whether a station physically has its own Depo stabling yard:
  * Active on stations with `hasDepot`, plus 'besar' & 'menengah' stations,
- * EXCEPT explicit no-depot stations such as Jakarta Gambir (`GMR`).
+ * EXCEPT explicit no-depot stations such as Jakarta Gambir (`GMR`) and Pasar Senen (`PSE`).
  */
 export function stationSupportsDepotStabling(
-  station: Pick<Station, 'id' | 'stationClass' | 'hasDepot'> | undefined
+  station: Pick<Station, 'id' | 'stationClass' | 'hasDepot'> | undefined,
+  isKrlTrain = false
 ): boolean {
   if (!station) return false;
-  if (NO_DEPOT_STATION_IDS.has(station.id)) return false;
+  if (isKrlTrain) {
+    return KRL_DEPOT_STATION_IDS.has(station.id);
+  }
+  if (NO_DEPOT_STATION_IDS.has(station.id) || KRL_ONLY_DEPOT_STATION_IDS.has(station.id)) return false;
   return Boolean(station.hasDepot) || station.stationClass === 'besar' || station.stationClass === 'menengah';
 }
 
@@ -539,32 +820,40 @@ export function stationHasMapDepot(
 
 /**
  * Resolves the physical Depo station where trains from `stationId` are stored when idle:
- * - If `stationId` itself has a Depo (`stationSupportsDepotStabling`), returns that station.
- * - If `stationId` is a no-depot hub like Gambir (`GMR`), returns the best unlocked partner Depo
- *   (`JAKK` Jakarta Kota or `JNG` Jatinegara, falling back to nearest unlocked depot station).
+ * - For KRL EMU trains (`isKrlTrain = true`): STRICTLY returns one of the 4 official KRL Depots
+ *   (`DP`, `MRI`, `BKD`, `BOO`), never a KA Jarak Jauh depot!
+ * - For KA Jarak Jauh / Freight (`isKrlTrain = false`): returns `stationId` if it has a KAJJ depot,
+ *   or the best partner KAJJ depot (excluding KRL-only `BKD`!).
  */
 export function resolveEffectiveDepotStation(
   stations: Record<string, Station>,
-  stationId: string | undefined
+  stationId: string | undefined,
+  isKrlTrain = false
 ): Station | null {
+  if (isKrlTrain) {
+    return (
+      resolveEffectiveKrlDepotStation(stations, stationId, true) ??
+      resolveEffectiveKrlDepotStation(stations, stationId, false)
+    );
+  }
   if (!stationId) return null;
   const st = stations[stationId];
-  if (st && stationSupportsDepotStabling(st)) return st;
+  if (st && stationSupportsDepotStabling(st, false)) return st;
 
   const preferred = REMOTE_DEPOT_FALLBACK_IDS[stationId] ?? [];
   for (const candId of preferred) {
     const cand = stations[candId];
-    if (cand && cand.unlocked && stationSupportsDepotStabling(cand)) return cand;
+    if (cand && cand.unlocked && stationSupportsDepotStabling(cand, false)) return cand;
   }
   for (const candId of preferred) {
     const cand = stations[candId];
-    if (cand && stationSupportsDepotStabling(cand)) return cand;
+    if (cand && stationSupportsDepotStabling(cand, false)) return cand;
   }
 
   let best: Station | null = null;
   let bestDistSq = Infinity;
   for (const cand of Object.values(stations)) {
-    if (!cand.unlocked || !stationSupportsDepotStabling(cand)) continue;
+    if (!cand.unlocked || !stationSupportsDepotStabling(cand, false)) continue;
     const dSq = st ? (cand.lat - st.lat) ** 2 + (cand.lng - st.lng) ** 2 : 0;
     if (dSq < bestDistSq) {
       bestDistSq = dSq;
@@ -948,7 +1237,20 @@ export function shouldTrainBeInDepot(
   simTimeSec: number
 ): boolean {
   if (!station) return false;
-  if (!stationSupportsDepotStabling(station) && !stationUsesRemoteDepot(station.id)) return false;
+  const isKrl = train.locoSpecId.startsWith('KRL_');
+  if (isKrl) {
+    // KRL trains always stable in one of the 4 official KRL Depots (DP, MRI, BKD, BOO) when idle > 30m!
+    if (train.status === 'parked') return true;
+    if (train.status === 'waiting_schedule' || train.status === 'turnaround') {
+      const remainingSec =
+        train.claimedDepartureSimSec !== undefined
+          ? Math.max(0, train.claimedDepartureSimSec - simTimeSec)
+          : Math.max(0, train.timerSimSec);
+      return remainingSec > DEPOT_TO_STATION_LEAD_SEC;
+    }
+    return false;
+  }
+  if (!stationSupportsDepotStabling(station, false) && !stationUsesRemoteDepot(station.id)) return false;
   if (train.status === 'parked') return true;
   if (train.status === 'waiting_schedule' || train.status === 'turnaround') {
     const remainingSec =

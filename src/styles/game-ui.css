@@ -13024,3 +13024,163 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   color: #64748b;
   margin-top: -2px;
 }
+
+/* ============================================================================
+   STATION WAITING-TRAIN BUBBLE POPOVER (DE-CLUTTERED MAP INTERACTION)
+   ============================================================================ */
+.station-bubble-popover {
+  position: fixed;
+  right: 12px;
+  bottom: calc(var(--dock-height, 68px) + 14px);
+  z-index: 42;
+  width: min(350px, calc(100vw - 24px));
+  max-height: min(56vh, 380px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface, #ffffff);
+  color: var(--ink, #0f172a);
+  border: 1.5px solid var(--cobalt, #184a8c);
+  border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.24);
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.sbp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  background: linear-gradient(135deg, rgba(24, 74, 140, 0.1), rgba(243, 112, 33, 0.08));
+  border-bottom: 1px solid var(--rule-soft, #e2e8f0);
+}
+
+.sbp-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sbp-title-group strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.sbp-code {
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: var(--cobalt, #184a8c);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.sbp-sub {
+  font-size: 10px;
+  color: var(--muted, #64748b);
+  font-weight: 600;
+}
+
+.sbp-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sbp-empty {
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted, #64748b);
+  padding: 16px 8px;
+}
+
+.sbp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--surface-alt, #f8fafc);
+  border: 1px solid var(--rule-soft, #e2e8f0);
+}
+
+.sbp-row-info {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sbp-train-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink, #0f172a);
+}
+
+.sbp-train-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sbp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 9.5px;
+  color: var(--muted, #64748b);
+  font-weight: 700;
+}
+
+.sbp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 5px;
+  border-radius: 999px;
+  background: rgba(24, 74, 140, 0.1);
+  color: var(--cobalt, #184a8c);
+  font-weight: 800;
+}
+
+.sbp-pill-loc {
+  background: rgba(243, 112, 33, 0.12);
+  color: #c2410c;
+}
+
+.sbp-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.sbp-footer {
+  padding: 8px 10px;
+  border-top: 1px solid var(--rule-soft, #e2e8f0);
+  background: var(--surface, #ffffff);
+}
+
+@media (max-width: 640px) {
+  .station-bubble-popover {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    bottom: calc(var(--dock-height, 64px) + 10px);
+    max-height: 48vh;
+  }
+}

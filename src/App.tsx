@@ -7,6 +7,7 @@ import { MainMenuScreen } from './ui/MainMenuScreen';
 import { NarrativeCommsBar } from './ui/NarrativeCommsBar';
 import { BootLoadingScreen, NotificationOverlay } from './ui/NotificationOverlay';
 import { OpsTickerBar } from './ui/OpsTickerBar';
+import { StationTrainsBubblePopover } from './ui/StationTrainsBubblePopover';
 import { TopBar } from './ui/TopBar';
 import {
   initAndroidNotifications,
@@ -202,6 +203,10 @@ export function App() {
         st.setSelectedStationId(null);
         return true;
       }
+      if (st.stationBubbleStationId) {
+        st.setStationBubbleStationId(null);
+        return true;
+      }
       if (st.selectedSegmentId) {
         st.setSelectedSegmentId(null);
         return true;
@@ -285,6 +290,7 @@ export function App() {
             <TopBar />
             <OpsTickerBar />
             <ActiveTrainsRail />
+            <StationTrainsBubblePopover />
             <Suspense fallback={null}>
               <TrainSideDrawer />
               <StationSideDrawer />

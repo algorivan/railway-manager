@@ -19,6 +19,7 @@ import {
   buildAlignedOpenTrackPoints,
   buildDepoYardLayout,
   buildStationEmplasemenLayout,
+  collectStationTurnoutChain,
   emplasemenLocalToWorld,
   getAlignedSegmentPolyline,
   getCachedStationEmplasemen,
@@ -28,6 +29,7 @@ import {
   isRouteUsingManggaraiGroundRamp,
   resolveEmplasemenOverlayActive,
   resolveStationDeckForSegment,
+  sampleStationTrackAcrossAtAlong,
   sampleTrainUnitWithTrackSwitch,
   selectVisibleEmplasemenStations,
 } from './stationEmplasemen2D';
@@ -92,7 +94,8 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const pse = g.stations.PSE; // fixed 6J (2 straight + 2 left + 2 right, no depot)
     const jng = g.stations.JNG; // fixed 6J all platformed + DEPO JNG
     const jakk = g.stations.JAKK; // fixed 12J head terminus + DEPO JAKK
-    const bks = g.stations.BKS; // menengah (5J)
+    const bks = g.stations.BKS; // authentic Daop 1 8J hub (DDT west <-> Double Track east)
+    const ckr = g.stations.CKR; // authentic Daop 1 8J hub branching from Double Track
     const plr = g.stations.PLR ?? Object.values(g.stations).find((s) => s.stationClass === 'kecil' && s.unlocked)!;
 
     const bdLayout = buildStationEmplasemenLayout(g, bd);
@@ -101,9 +104,12 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const jngLayout = buildStationEmplasemenLayout(g, jng);
     const jakkLayout = buildStationEmplasemenLayout(g, jakk);
     const bksLayout = buildStationEmplasemenLayout(g, bks);
+    const ckrLayout = buildStationEmplasemenLayout(g, ckr);
     const plrLayout = buildStationEmplasemenLayout(g, plr);
 
-    expect(bdLayout.visualTrackCount).toBeGreaterThan(bksLayout.visualTrackCount);
+    expect(bdLayout.visualTrackCount).toBeGreaterThanOrEqual(8);
+    expect(bksLayout.visualTrackCount).toBe(8);
+    expect(ckrLayout.visualTrackCount).toBe(8);
     expect(bksLayout.visualTrackCount).toBeGreaterThanOrEqual(plrLayout.visualTrackCount);
     expect(gmrLayout.visualTrackCount).toBe(4);
     expect(pseLayout.visualTrackCount).toBe(6);
@@ -112,7 +118,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(jngLayout.platforms.flatMap((p) => p.tracks).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(jngLayout.lanes.filter((l) => l.role === 'depot_siding').length).toBeGreaterThanOrEqual(3);
     expect(jakkLayout.visualTrackCount).toBe(12);
-    expect(jakkLayout.lanes.filter((l) => l.isMainline).map((l) => l.trackNo)).toEqual([4, 5, 8, 9, 11, 12]);
+    expect(jakkLayout.lanes.filter((l) => l.isMainline).map((l) => l.trackNo).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([4, 5, 8, 9, 11, 12]);
     expect(plrLayout.platforms.length).toBeGreaterThanOrEqual(1);
     expect(gmrLayout.platforms.length).toBe(2);
 
@@ -233,14 +239,16 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(EMPLASEMEN_DETAIL_MIN_ZOOM).toBeGreaterThanOrEqual(30);
     expect(EMPLASEMEN_DETAIL_MIN_ZOOM).toBeLessThan(MAP_MAX_ZOOM);
 
-    // Every unlocked station across Java must have exact aligned mainlines (accounting for 4-track DDT & 12-track JAKK)!
+    // Every unlocked station across Java must have exact aligned mainlines (accounting for 4-track DDT, BKS 8J DDT hub & 12-track JAKK)!
     for (const st of Object.values(g.stations)) {
       const layout = buildStationEmplasemenLayout(g, st);
       const mainLanes = layout.lanes.filter((l) => l.isMainline);
-      if (layout.variant === 'ddt_small_6j') {
-        expect(mainLanes.length).toBe(4); // II, III (North KAJJ straight) + V, VI (South KRL straight)
+      if (layout.variant === 'ddt_small_4j') {
+        expect(mainLanes.length).toBe(4); // I, II (North KAJJ straight) + III, IV (South KRL split around center island platform)
+      } else if (layout.variant === 'bks_ddt_hub_8j') {
+        expect(mainLanes.length).toBe(4); // II, III (North KAJJ straight) + V, VII (South KRL main)
       } else if (layout.variant === 'jakarta_kota_terminus') {
-        expect(mainLanes.length).toBe(6); // IV-V PSE, VIII-IX KPB, XI-XII MRI
+        expect(mainLanes.length).toBe(6); // IV-V PSE, XI-XII MRI, VIII-IX KPB/AK (3 independent wings)
       } else if (layout.isDoubleTrack) {
         expect(mainLanes.length).toBe(2);
         expect(mainLanes[0].across).toBeCloseTo(-DOUBLE_TRACK_LANE_OFFSET, 5);
@@ -268,37 +276,37 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     }
 
     // Direct mainline-to-emplasemen connection: buildAlignedOpenTrackPoints MUST terminate directly on
-    // the station's exact throat mainline rail endpoints (±0.18) with ZERO bent connector jog!
-    const bksSeg = Object.values(g.segments).find(
-      (s) => s.unlocked && s.isDoubleTrack && (s.fromId === 'BKS' || s.toId === 'BKS')
+    // the station's exact throat mainline rail endpoints (±0.18 on double track, -0.54/-0.18 on BKS east!)
+    const ckrSeg = Object.values(g.segments).find(
+      (s) => s.unlocked && s.isDoubleTrack && (s.fromId === 'CKR' || s.toId === 'CKR')
     );
-    if (bksSeg) {
-      const aligned = buildAlignedOpenTrackPoints(g, bksSeg, 0.35);
+    if (ckrSeg) {
+      const aligned = buildAlignedOpenTrackPoints(g, ckrSeg, 0.35);
       expect(aligned.length).toBeGreaterThanOrEqual(2);
-      const bksLayout = getCachedStationEmplasemen(g, 'BKS')!;
-      const atBks = bksSeg.fromId === 'BKS' ? aligned[0] : aligned[aligned.length - 1];
+      const ckrLayout = getCachedStationEmplasemen(g, 'CKR')!;
+      const atCkr = ckrSeg.fromId === 'CKR' ? aligned[0] : aligned[aligned.length - 1];
       const railA = {
-        x: atBks.x + atBks.nx * DOUBLE_TRACK_LANE_OFFSET,
-        y: atBks.y + atBks.ny * DOUBLE_TRACK_LANE_OFFSET,
+        x: atCkr.x + atCkr.nx * DOUBLE_TRACK_LANE_OFFSET,
+        y: atCkr.y + atCkr.ny * DOUBLE_TRACK_LANE_OFFSET,
       };
       const railB = {
-        x: atBks.x - atBks.nx * DOUBLE_TRACK_LANE_OFFSET,
-        y: atBks.y - atBks.ny * DOUBLE_TRACK_LANE_OFFSET,
+        x: atCkr.x - atCkr.nx * DOUBLE_TRACK_LANE_OFFSET,
+        y: atCkr.y - atCkr.ny * DOUBLE_TRACK_LANE_OFFSET,
       };
       const endSign =
-        (atBks.x - bksLayout.center.x) * bksLayout.cosA +
-          (atBks.y - bksLayout.center.y) * bksLayout.sinA >=
+        (atCkr.x - ckrLayout.center.x) * ckrLayout.cosA +
+          (atCkr.y - ckrLayout.center.y) * ckrLayout.sinA >=
         0
           ? 1
           : -1;
       const mainTop = emplasemenLocalToWorld(
-        bksLayout,
-        endSign * bksLayout.outerThroatHalfLen,
+        ckrLayout,
+        endSign * ckrLayout.outerThroatHalfLen,
         -DOUBLE_TRACK_LANE_OFFSET
       );
       const mainBot = emplasemenLocalToWorld(
-        bksLayout,
-        endSign * bksLayout.outerThroatHalfLen,
+        ckrLayout,
+        endSign * ckrLayout.outerThroatHalfLen,
         DOUBLE_TRACK_LANE_OFFSET
       );
       const dTop = Math.min(
@@ -416,15 +424,57 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
   it('provides reusable layout variations (island vs outer side double-track, bilateral & >2 one-side small loops, schematic flags) and Malang Kota Baru integrated Depo', () => {
     const { g } = makeMapGame();
 
-    // 1. DDT 6-track small station on Jatinegara–Bekasi (Klender, Buaran, Klender Baru, Cakung, Kranji):
-    //    6 tracks total, 4 platformed (I, IV, V, VI) + 2 straight platformless KAJJ express (II, III)!
+    // 1. DDT 4-track small station on Jatinegara–Bekasi (Klender, Buaran, Klender Baru, Cakung, Kranji):
+    //    4 tracks total: North I & II (KAJJ straight, NO platform!) + South III & IV (KRL split around 1 center island platform!)
     const kldLayout = buildStationEmplasemenLayout(g, g.stations.KLD);
-    expect(kldLayout.variant).toBe('ddt_small_6j');
+    expect(kldLayout.variant).toBe('ddt_small_4j');
     expect(kldLayout.verification).toBe('reference');
-    expect(kldLayout.visualTrackCount).toBe(6);
-    const kldServedTracks = kldLayout.platforms.flatMap((p) => p.tracks).sort((a, b) => a - b);
-    expect(kldServedTracks).toEqual([1, 4, 5, 6]); // II & III have NO platform (straight KAJJ pass-through!)
-    expect(kldLayout.lanes.filter((l) => l.isMainline).map((l) => l.trackNo)).toEqual([2, 3, 5, 6]);
+    expect(kldLayout.visualTrackCount).toBe(4);
+    expect(kldLayout.platforms).toHaveLength(1);
+    expect(kldLayout.platforms[0].kind).toBe('island');
+    expect(kldLayout.platforms[0].tracks).toEqual([3, 4]); // North I & II have NO platform!
+    expect(kldLayout.lanes.filter((l) => l.isMainline).map((l) => l.trackNo)).toEqual([1, 2, 3, 4]);
+    // Track IV splays smoothly around the center island platform and fuses back to exact +0.54 at both throats!
+    const kldLane4 = kldLayout.lanes.find((l) => l.trackNo === 4)!;
+    expect(kldLane4.throatLeftAcross).toBeCloseTo(0.54, 4);
+    expect(kldLane4.throatRightAcross).toBeCloseTo(0.54, 4);
+    expect(kldLane4.across).toBeGreaterThan(0.75);
+
+    // 1a2. Bekasi – Cikarang Double-Track 4-track small station (`BKST, TB, CIT, MTM`):
+    //      4 tracks, 2 island platforms serving 2 tracks each ([1,2] & [3,4]), II & III straight mainlines!
+    const tbLayout = buildStationEmplasemenLayout(g, g.stations.TB);
+    expect(tbLayout.variant).toBe('bks_ckr_4j');
+    expect(tbLayout.visualTrackCount).toBe(4);
+    expect(tbLayout.platforms).toHaveLength(2);
+    expect(tbLayout.platforms[0].tracks).toEqual([1, 2]);
+    expect(tbLayout.platforms[1].tracks).toEqual([3, 4]);
+
+    // 1a3. Stasiun Bekasi (`BKS`, 8 tracks: I–IV KAJJ + V–VI KRL JNG + VII–VIII KRL CKR) & Cikarang (`CKR`, 8 tracks)!
+    const bksLayout = buildStationEmplasemenLayout(g, g.stations.BKS);
+    expect(bksLayout.variant).toBe('bks_ddt_hub_8j');
+    expect(bksLayout.visualTrackCount).toBe(8);
+    expect(bksLayout.platforms.map((p) => p.tracks)).toEqual([[1, 2], [3, 4], [5, 6], [7, 8]]);
+    const ckrLayout = buildStationEmplasemenLayout(g, g.stations.CKR);
+    expect(ckrLayout.variant).toBe('ckr_hub_8j');
+    expect(ckrLayout.visualTrackCount).toBe(8);
+    expect(ckrLayout.platforms.map((p) => p.tracks)).toEqual([[1, 2], [3, 4], [5, 6], [7, 8]]);
+
+    // 1a4. Stasiun Matraman (`MTR`) & Depo KRL Bukit Duri (`BKD`) exist with clean emplasemens!
+    expect(g.stations.MTR).toBeDefined();
+    expect(g.stations.BKD).toBeDefined();
+    const bkdLayout = buildStationEmplasemenLayout(g, g.stations.BKD);
+    expect(bkdLayout.lanes.filter((l) => l.role === 'depot_siding').length).toBeGreaterThanOrEqual(4);
+
+    // 1a5. Jakarta Kota (`JAKK`) independent 3-wing branching exits (ZERO stacking onto one single throat point!)
+    const segKpb = g.segments.SEG_JAKK_KPB;
+    const segJay = g.segments.SEG_JAKK_JAY;
+    const segAk = g.segments.SEG_JAKK_AK;
+    const pKpb = buildAlignedOpenTrackPoints(g, segKpb, 0.3)[0];
+    const pJay = buildAlignedOpenTrackPoints(g, segJay, 0.3)[0];
+    const pAk = buildAlignedOpenTrackPoints(g, segAk, 0.3)[0];
+    expect(Math.hypot(pKpb.x - pJay.x, pKpb.y - pJay.y)).toBeGreaterThan(0.8);
+    expect(Math.hypot(pJay.x - pAk.x, pJay.y - pAk.y)).toBeGreaterThan(0.8);
+    expect(Math.hypot(pKpb.x - pAk.x, pKpb.y - pAk.y)).toBeGreaterThan(1.5);
 
     // 1b. Double-track small station with center island PERON (Kemayoran — standard 2J KRL halt)
     const kmoLayout = buildStationEmplasemenLayout(g, g.stations.KMO);
@@ -444,7 +494,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(mriLayout.upperDeck!.label).toContain('JAKARTA–BOGOR');
     expect(mriLayout.upperToGroundRamp).toBeDefined();
     expect(mriLayout.upperToGroundRamp!.centerPts.length).toBeGreaterThanOrEqual(4);
-    const gmrViaMriRoute = { segmentIds: ['SEG_GMR_GDD', 'SEG_GDD_CKI', 'SEG_CKI_MRI', 'SEG_MRI_JNG'], serviceType: 'passenger' as const };
+    const gmrViaMriRoute = { segmentIds: ['SEG_GMR_GDD', 'SEG_GDD_CKI', 'SEG_CKI_MRI', 'SEG_MRI_MTR', 'SEG_MTR_JNG'], serviceType: 'passenger' as const };
     const bogorLineRoute = { segmentIds: ['SEG_CKI_MRI', 'SEG_MRI_TEB'], serviceType: 'commuter' as const };
     expect(isRouteUsingManggaraiGroundRamp(gmrViaMriRoute)).toBe(true);
     expect(isRouteUsingManggaraiGroundRamp(bogorLineRoute)).toBe(false);
@@ -822,5 +872,156 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       return Math.max(maxDiff, Math.abs(da));
     }, 0);
     expect(angleSpread).toBeGreaterThan(0.02);
+  });
+
+  it('aligns train wesel turning points and animated route arrows precisely across DDT, Bekasi, Cikarang, BKS-CKR & JAKK 3-wing hubs', () => {
+    const { g } = makeMapGame();
+    const unlockedG = {
+      ...g,
+      stations: Object.fromEntries(
+        Object.entries(g.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(g.segments).map(([id, seg]) => [
+          id,
+          { ...seg, unlocked: true, isElectrified: true },
+        ])
+      ),
+    };
+
+    // 1. DDT 4-track small station KLD: Track IV KRL splays smoothly from +0.54 (throat) -> +0.84 (center island platform)
+    const kldLayout = getCachedStationEmplasemen(unlockedG, 'KLD')!;
+    expect(kldLayout.variant).toBe('ddt_small_4j');
+    const kldAtCenter = sampleStationTrackAcrossAtAlong(kldLayout, 4, 'left', 0, 0.54);
+    const kldAtThroat = sampleStationTrackAcrossAtAlong(kldLayout, 4, 'left', kldLayout.outerThroatHalfLen, 0.54);
+    expect(kldAtCenter.across).toBeCloseTo(0.846, 2);
+    expect(kldAtThroat.across).toBeCloseTo(0.54, 2);
+
+    const kldArrow = buildThroatArrowPath(unlockedG, {
+      trainId: 'krl_1',
+      trainName: 'KRL CKR',
+      stationId: 'KLD',
+      segmentId: 'SEG_JNG_KLD',
+      fromStId: 'JNG',
+      toStId: 'KLD',
+      dirKey: 'AB_KRL',
+      platformTrack: 4,
+      weselState: 'normal',
+      phase: 'approaching',
+      aspect: 'green',
+      blockIndex: 0,
+      blockCount: 1,
+      progress: 0.85,
+    });
+    expect(kldArrow.length).toBeGreaterThan(5);
+    const kldArrowEnd = kldArrow[kldArrow.length - 1];
+    const kldTargetCenter = emplasemenLocalToWorld(kldLayout, 0, getLaneAcrossForPlatformTrack(kldLayout, 4));
+    expect(Math.hypot(kldArrowEnd.x - kldTargetCenter.x, kldArrowEnd.y - kldTargetCenter.y)).toBeLessThan(0.05);
+
+    // 2. Bekasi-Cikarang 4-track small station TB: overtaking loop Track IV follows exact wesel turnout chain!
+    const tbLayout = getCachedStationEmplasemen(unlockedG, 'TB')!;
+    expect(tbLayout.variant).toBe('bks_ckr_4j');
+    const tbChainLeft = collectStationTurnoutChain(tbLayout, 'left', 4);
+    expect(tbChainLeft.length).toBeGreaterThanOrEqual(1);
+    const tbArrow = buildThroatArrowPath(unlockedG, {
+      trainId: 'krl_2',
+      trainName: 'KRL TB',
+      stationId: 'TB',
+      segmentId: 'SEG_BKST_TB',
+      fromStId: 'BKST',
+      toStId: 'TB',
+      dirKey: 'AB',
+      platformTrack: 4,
+      weselState: 'reverse',
+      phase: 'approaching',
+      aspect: 'yellow',
+      blockIndex: 0,
+      blockCount: 1,
+      progress: 0.85,
+    });
+    expect(tbArrow.length).toBeGreaterThan(5);
+    const tbEnd = tbArrow[tbArrow.length - 1];
+    const tbTarget = emplasemenLocalToWorld(tbLayout, 0, getLaneAcrossForPlatformTrack(tbLayout, 4));
+    expect(Math.hypot(tbEnd.x - tbTarget.x, tbEnd.y - tbTarget.y)).toBeLessThan(0.05);
+
+    // 3. Cikarang 8-track hub (CKR): West double track branches smoothly through multi-step KRL ladder into Track VIII!
+    const ckrLayout = getCachedStationEmplasemen(unlockedG, 'CKR')!;
+    expect(ckrLayout.variant).toBe('ckr_hub_8j');
+    const ckrChain = collectStationTurnoutChain(ckrLayout, 'left', 8);
+    expect(ckrChain.length).toBeGreaterThanOrEqual(2);
+    const ckrArrow = buildThroatArrowPath(unlockedG, {
+      trainId: 'krl_3',
+      trainName: 'KRL CKR 8',
+      stationId: 'CKR',
+      segmentId: 'SEG_MTM_CKR',
+      fromStId: 'MTM',
+      toStId: 'CKR',
+      dirKey: 'AB',
+      platformTrack: 8,
+      weselState: 'reverse',
+      phase: 'approaching',
+      aspect: 'yellow',
+      blockIndex: 0,
+      blockCount: 1,
+      progress: 0.88,
+    });
+    expect(ckrArrow.length).toBeGreaterThan(8);
+    const ckrEnd = ckrArrow[ckrArrow.length - 1];
+    const ckrTarget = emplasemenLocalToWorld(ckrLayout, 0, getLaneAcrossForPlatformTrack(ckrLayout, 8));
+    expect(Math.hypot(ckrEnd.x - ckrTarget.x, ckrEnd.y - ckrTarget.y)).toBeLessThan(0.05);
+    // Verify smooth step-to-step progression (zero disjoint jumps across multi-step ladder!)
+    for (let i = 1; i < ckrArrow.length; i++) {
+      expect(Math.hypot(ckrArrow[i].x - ckrArrow[i - 1].x, ckrArrow[i].y - ckrArrow[i - 1].y)).toBeLessThan(1.2);
+    }
+
+    // 4. Bekasi 8-track hub (BKS): KRL West (Track V) & KRL East (Track VII) arrows land dead-on target rails!
+    const bksLayout = getCachedStationEmplasemen(unlockedG, 'BKS')!;
+    expect(bksLayout.variant).toBe('bks_ddt_hub_8j');
+    const bksKrlEastArrow = buildThroatArrowPath(unlockedG, {
+      trainId: 'krl_4',
+      trainName: 'KRL BKS-CKR',
+      stationId: 'BKS',
+      segmentId: 'SEG_KRJ_BKS',
+      fromStId: 'KRJ',
+      toStId: 'BKS',
+      dirKey: 'AB_KRL',
+      platformTrack: 7,
+      weselState: 'normal',
+      phase: 'approaching',
+      aspect: 'green',
+      blockIndex: 0,
+      blockCount: 1,
+      progress: 0.88,
+    });
+    expect(bksKrlEastArrow.length).toBeGreaterThan(5);
+    const bksEnd = bksKrlEastArrow[bksKrlEastArrow.length - 1];
+    const bksTarget = emplasemenLocalToWorld(bksLayout, 0, getLaneAcrossForPlatformTrack(bksLayout, 7));
+    expect(Math.hypot(bksEnd.x - bksTarget.x, bksEnd.y - bksTarget.y)).toBeLessThan(0.05);
+
+    // 5. Jakarta Kota (JAKK) 12-track 3-wing terminus: side track I (Pasar Senen wing) & XI (Manggarai wing) arrows align cleanly!
+    const jakkLayout = getCachedStationEmplasemen(unlockedG, 'JAKK')!;
+    expect(jakkLayout.variant).toBe('jakarta_kota_terminus');
+    const jakkEnd = jakkLayout.terminusDeadEnd === 'left' ? 'right' : 'left';
+    expect(collectStationTurnoutChain(jakkLayout, jakkEnd, 1).length).toBeGreaterThanOrEqual(2);
+    const jakkArrow = buildThroatArrowPath(unlockedG, {
+      trainId: 'ka_jakk',
+      trainName: 'KA JAKK',
+      stationId: 'JAKK',
+      segmentId: 'SEG_JAKK_JAY',
+      fromStId: 'JAY',
+      toStId: 'JAKK',
+      dirKey: 'BA',
+      platformTrack: 11,
+      weselState: 'normal',
+      phase: 'approaching',
+      aspect: 'green',
+      blockIndex: 0,
+      blockCount: 1,
+      progress: 0.88,
+    });
+    expect(jakkArrow.length).toBeGreaterThan(4);
+    const jakkArrowEnd = jakkArrow[jakkArrow.length - 1];
+    const jakkTarget = emplasemenLocalToWorld(jakkLayout, 0, getLaneAcrossForPlatformTrack(jakkLayout, 11));
+    expect(Math.hypot(jakkArrowEnd.x - jakkTarget.x, jakkArrowEnd.y - jakkTarget.y)).toBeLessThan(0.05);
   });
 });

@@ -73,11 +73,16 @@ export function getSegmentPolyline(state: Pick<GameState, 'stations'>, seg: Trac
     return { points: [{ x: 0, y: 0 }], cumLen: [0], totalLen: 0 };
   }
 
-  const controls: IsoPoint[] = [
-    geoToIso(fromSt.lat, fromSt.lng),
-    ...(seg.waypoints ?? []).map(([lat, lng]) => geoToIso(lat, lng)),
-    geoToIso(toSt.lat, toSt.lng),
-  ];
+  const pFrom = geoToIso(fromSt.lat, fromSt.lng);
+  const pTo = geoToIso(toSt.lat, toSt.lng);
+  const straightDist = Math.hypot(pTo.x - pFrom.x, pTo.y - pFrom.y);
+  let rawWaypoints = (seg.waypoints ?? []).map(([lat, lng]) => geoToIso(lat, lng));
+  // Smooth nearby adjacent stations: collapse noisy multi-waypoint zig-zags into at most 1 clean gentle control point!
+  if (rawWaypoints.length > 1 && (seg.distanceKm <= 8 || straightDist < 18)) {
+    const mid = rawWaypoints[Math.floor(rawWaypoints.length / 2)];
+    rawWaypoints = [mid];
+  }
+  const controls: IsoPoint[] = [pFrom, ...rawWaypoints, pTo];
 
   const points = sampleCatmullRom(controls, 12);
   const cumLen: number[] = [0];

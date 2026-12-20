@@ -1,7 +1,11 @@
 import {
+  BKS_CKR_SMALL_STATION_IDS,
   DDT_SMALL_STATION_IDS,
+  getBekasiCikarangSmallStationPreferredOrder,
+  getBekasiStationPreferredOrder,
+  getCikarangStationPreferredOrder,
   getDdtSmallStationPreferredOrder,
-  getOpposingMainlineTrack,
+  getJakartaKotaCorridorPreferredOrder,
   getStationMainlineMapping,
   getStationPlatformCount,
   getStationPlatformOccupancy,
@@ -501,14 +505,15 @@ export function detectDeadlockedTrains(
       if (reserved) {
         for (const r of reserved) used.add(r);
       }
-      const destDouble = isDoubleTrackStation(state, mv.toStId);
-      const axis = resolveApproachAxisSign(state, mv.fromStId, mv.toStId, t.direction);
       const forbidden = DDT_SMALL_STATION_IDS.has(mv.toStId)
-        ? getDdtSmallStationPreferredOrder(axis, trainIsKrl, true, false).forbiddenTracks
-        : (() => {
-            const oppMain = destDouble ? getOpposingMainlineTrack(totalPlats, true, axis) : null;
-            return oppMain !== null ? new Set<number>([oppMain]) : new Set<number>();
-          })();
+        ? trainIsKrl
+          ? new Set<number>([1, 2])
+          : new Set<number>([3, 4])
+        : mv.toStId === 'BKS' || mv.toStId === 'CKR'
+          ? trainIsKrl
+            ? new Set<number>([1, 2, 3, 4])
+            : new Set<number>([5, 6, 7, 8])
+          : new Set<number>();
       let hasFree = false;
       for (let trk = 1; trk <= totalPlats; trk++) {
         if (forbidden.has(trk)) continue;
@@ -645,7 +650,9 @@ export function isDoubleTrackStation(
 /**
  * Determines whether a platform track number requires a diverging (reverse) wesel route.
  * Uses the unified `getStationMainlineMapping` shared with `stationEmplasemen2D.ts` and `engine.ts`:
- * - DDT 6-track small stations (`KLD, BUA, KLDB, CUK, KRJ`): II & III (North KAJJ express) and V & VI (South KRL) are straight; I & IV diverge.
+ * - DDT 4-track small stations (`KLD, BUA, KLDB, CUK, KRJ`): I & II (North KAJJ straight) & III & IV (South KRL) are direct alignments.
+ * - Bekasi – Cikarang 4-track small stations (`BKST, TB, CIT, MTM`): II & III are straight mainlines; I & IV are overtaking side loops.
+ * - Bekasi (`BKS`) & Cikarang (`CKR`) 8-track hubs: II & III (North KAJJ straight LS) & V, VII (KRL main) are straight; I, IV, VI, VIII diverge.
  * - Jakarta Kota (`JAKK` 12J): IV–V (Pasar Senen), VIII–IX (Kampung Bandan), XI–XII (Manggarai) are straight corridor tracks; I–III, VI–VII, X diverge.
  * - Double-track: 2J -> I & II straight; 3J-5J -> II & III straight; 6J+ -> III & IV straight.
  * - Single-track: 2J -> I straight; 3J+ -> II straight (center mainline); outer loops diverge.
@@ -657,8 +664,16 @@ export function isPlatformTrackDiverging(
   stationId?: string
 ): boolean {
   if (stationId && DDT_SMALL_STATION_IDS.has(stationId)) {
-    // II, III (North KAJJ straight) & V, VI (South KRL straight) -> straight; I & IV -> diverging
+    // All 4 tracks (I, II North KAJJ + III, IV South KRL around center island platform) are direct alignments!
+    return false;
+  }
+  if (stationId && BKS_CKR_SMALL_STATION_IDS.has(stationId)) {
+    // II & III straight mainlines; I & IV diverging overtaking side loops for KRL when overtaken by KAJJ!
     return platformTrack === 1 || platformTrack === 4;
+  }
+  if (stationId === 'BKS' || stationId === 'CKR') {
+    // II, III (North KAJJ LS straight) & V, VII (South KRL through) are straight; I, IV, VI, VIII diverge!
+    return platformTrack === 1 || platformTrack === 4 || platformTrack === 6 || platformTrack === 8;
   }
   if (stationId === 'JAKK') {
     return !(
@@ -832,27 +847,74 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
     if (!seg || !seg.unlocked) continue;
 
     const blockCount = getSegmentBlockCount(seg);
-    const dirKey = getBlockDirectionKey(seg, mv.fromStId, isTrainKrlCorridorUser(train, route));
+    const trainIsKrlLock = isTrainKrlCorridorUser(train, route);
+    const dirKey = getBlockDirectionKey(seg, mv.fromStId, trainIsKrlLock);
     const prog =
       train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number'
         ? train.signalStopProgress
         : train.segmentProgress;
     const blockIndex = getProgressBlockIndex(prog, blockCount);
 
+    const resolveDefaultTrackForStation = (
+      stId: string,
+      axisSign: 1 | -1,
+      pCount: number,
+      isDouble: boolean,
+      corridorSeg: string,
+      nextSt?: string
+    ): number => {
+      if (DDT_SMALL_STATION_IDS.has(stId)) {
+        return getDdtSmallStationPreferredOrder(axisSign, trainIsKrlLock, true, false).preferredOrder[0];
+      }
+      if (BKS_CKR_SMALL_STATION_IDS.has(stId)) {
+        return getBekasiCikarangSmallStationPreferredOrder(axisSign, trainIsKrlLock, false).preferredOrder[0];
+      }
+      if (stId === 'BKS') {
+        return getBekasiStationPreferredOrder(
+          axisSign,
+          trainIsKrlLock,
+          true,
+          false,
+          nextSt,
+          route?.stationIds
+        ).preferredOrder[0];
+      }
+      if (stId === 'CKR') {
+        return getCikarangStationPreferredOrder(axisSign, trainIsKrlLock, true, false).preferredOrder[0];
+      }
+      if (stId === 'JAKK') {
+        return getJakartaKotaCorridorPreferredOrder(corridorSeg, route?.stationIds, true)[0];
+      }
+      return getStraightMainlineTrack(pCount, isDouble, axisSign);
+    };
+
     if (train.status === 'waiting_signal') {
       const qStationId =
         train.signalHoldReason === 'platform_queue' ? mv.toStId : train.lastStationId;
       stationQueueCounts.set(qStationId, (stationQueueCounts.get(qStationId) ?? 0) + 1);
 
-      const platTrack =
-        train.signalHoldReason === 'platform_queue'
-          ? train.approachingPlatformTrack ?? 1
-          : train.assignedPlatformTrack ?? 1;
       const st = state.stations[qStationId];
       const pCount = st ? getStationPlatformCount(st) : 2;
+      const stDouble = Boolean(stationDoubleMap.get(qStationId));
+      const qAxis =
+        train.signalHoldReason === 'platform_queue'
+          ? resolveApproachAxisSign(state, mv.fromStId, mv.toStId, train.direction)
+          : resolveDepartureAxisSign(state, mv.fromStId, mv.toStId, train.direction);
+      const fallbackQTrack = resolveDefaultTrackForStation(
+        qStationId,
+        qAxis,
+        pCount,
+        stDouble,
+        mv.segId,
+        train.signalHoldReason === 'platform_queue' ? undefined : mv.toStId
+      );
+      const platTrack =
+        train.signalHoldReason === 'platform_queue'
+          ? train.approachingPlatformTrack ?? fallbackQTrack
+          : train.assignedPlatformTrack ?? fallbackQTrack;
       const diverging = isPlatformTrackDiverging(
         platTrack,
-        Boolean(stationDoubleMap.get(qStationId)),
+        stDouble,
         pCount,
         qStationId
       );
@@ -885,7 +947,8 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
         const fromDouble = Boolean(stationDoubleMap.get(mv.fromStId));
         const depAxisSign = resolveDepartureAxisSign(state, mv.fromStId, mv.toStId, train.direction);
         const depTrack =
-          train.departingPlatformTrack ?? getStraightMainlineTrack(pCount, fromDouble, depAxisSign);
+          train.departingPlatformTrack ??
+          resolveDefaultTrackForStation(mv.fromStId, depAxisSign, pCount, fromDouble, mv.segId, mv.toStId);
         const diverging = isPlatformTrackDiverging(
           depTrack,
           fromDouble,
@@ -916,8 +979,21 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
         const pCount = toSt ? getStationPlatformCount(toSt) : 2;
         const toDouble = Boolean(stationDoubleMap.get(mv.toStId));
         const appAxisSign = resolveApproachAxisSign(state, mv.fromStId, mv.toStId, train.direction);
+        const nextMv = resolveTrainSegEndpoints(
+          route,
+          train.currentSegmentIndex + train.direction,
+          train.direction
+        );
         const appTrack =
-          train.approachingPlatformTrack ?? getStraightMainlineTrack(pCount, toDouble, appAxisSign);
+          train.approachingPlatformTrack ??
+          resolveDefaultTrackForStation(
+            mv.toStId,
+            appAxisSign,
+            pCount,
+            toDouble,
+            nextMv?.segId ?? mv.segId,
+            nextMv?.toStId
+          );
         const diverging = isPlatformTrackDiverging(
           appTrack,
           toDouble,
