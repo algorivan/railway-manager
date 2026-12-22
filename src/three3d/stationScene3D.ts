@@ -18,6 +18,7 @@ import { buildGambirStation3D } from './gambirStation3D';
 import { addIndonesianFlora } from './indonesianTrees3D';
 import { buildPasarSenenStation3D } from './pasarSenenStation3D';
 import { addAccurateTrackAssembly, drawPidsBoardCanvas } from './proceduralTextures';
+import { createArchitecturalGlassShaderMaterial, createSceneShaderUpdater } from './shaders3D';
 import { addStationForecourtAndRoadside } from './stationForecourt3D';
 import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
 import {
@@ -25,6 +26,16 @@ import {
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
 import type { CameraPresetId, TrackLayoutSlot } from './types';
+
+/**
+ * Maps dedicated 3D facility scenes (Depo Lokomotif & Balai Yasa) to their
+ * Blender-sculpted `.glb` models under `public/models/facilities/`.
+ */
+export function resolveFacilityGlbPath(mode: 'depo' | 'balai_yasa'): string {
+  return mode === 'balai_yasa'
+    ? 'models/facilities/balai_yasa.glb'
+    : 'models/facilities/depo_lokomotif.glb';
+}
 
 /**
  * Maps every Stasiun Besar (14 major Indonesian stations) to its authentic Blender-sculpted
@@ -59,6 +70,13 @@ export interface StationScene3DHandle {
   updateSignalOccupancy: (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => void;
   setNightFactor: (nightFactor: number) => void;
   updateScheduleBoards?: (game: GameState) => void;
+  /** Optional per-frame GLSL shader uniform updater (anisotropic rails, Fresnel glass, welding arcs, beams) */
+  updateShaders?: (params: {
+    elapsedSec: number;
+    sunDir: THREE.Vector3;
+    nightFactor: number;
+    sunsetFactor: number;
+  }) => void;
   /** Optional station-specific camera presets (e.g. Pasar Senen hero plaza + yard throat views) */
   cameraPresets?: Partial<
     Record<Exclude<CameraPresetId, 'follow'>, { pos: THREE.Vector3; target: THREE.Vector3 }>
@@ -444,13 +462,13 @@ function addPlatformsAndCanopies(
     bridgeRoof.position.set(bridgeCenterX, bridgeY + 2.9, 16);
     root.add(bridgeRoof);
 
-    const glassWallMat = registry.getStdMaterial('st:jpo-glass', {
-      color: '#bae6fd',
-      transparent: true,
-      opacity: 0.42,
-      roughness: 0.15,
-      metalness: 0.4,
-    });
+    const glassWallMat = registry.getMaterial('st:jpo-glass-glsl', () =>
+      createArchitecturalGlassShaderMaterial({
+        baseTint: '#1d4d73',
+        interiorGlow: '#fef08a',
+        opacity: 0.46,
+      })
+    );
     for (const side of [-1, 1]) {
       const wall = new THREE.Mesh(registry.getBox(bridgeW, 2.3, 0.1), glassWallMat);
       wall.position.set(bridgeCenterX, bridgeY + 1.45, 16 + side * 2.15);
@@ -471,53 +489,129 @@ function addDepotWorkshopShed(
   depotTrackX: number,
   isBalaiYasa: boolean
 ): void {
-  const wallMat = registry.getStdMaterial('st:depot-wall', {
-    color: isBalaiYasa ? '#e2e8f0' : '#cbd5e1',
-    roughness: 0.68,
-    metalness: 0.25,
+  const wallMat = registry.getStdMaterial(isBalaiYasa ? 'st:by-wall' : 'st:depot-wall', {
+    color: isBalaiYasa ? '#f1ede3' : '#e2e8f0',
+    roughness: 0.72,
+    metalness: 0.14,
   });
-  const roofMat = registry.getStdMaterial('st:depot-roof', {
-    color: isBalaiYasa ? '#b45309' : '#0f4c81',
+  const brickMat = registry.getStdMaterial('st:by-brick', {
+    color: '#9c4330',
+    roughness: 0.82,
+    metalness: 0.06,
+  });
+  const roofMat = registry.getStdMaterial(isBalaiYasa ? 'st:by-roof' : 'st:depot-roof', {
+    color: isBalaiYasa ? '#9a3412' : '#0f4c81',
     roughness: 0.54,
-    metalness: 0.34,
+    metalness: 0.28,
+  });
+  const steelMat = registry.getStdMaterial('st:depot-steel', {
+    color: '#334155',
+    roughness: 0.48,
+    metalness: 0.62,
   });
   const tankMat = registry.getStdMaterial('st:fuel-tank', {
     color: '#f8fafc',
-    roughness: 0.42,
-    metalness: 0.35,
+    roughness: 0.36,
+    metalness: 0.32,
   });
   const stripeMat = registry.getStdMaterial('st:kai-orange', {
     color: '#ec7d00',
-    roughness: 0.44,
-    metalness: 0.12,
+    roughness: 0.42,
+    metalness: 0.14,
   });
+  const yellowMat = registry.getStdMaterial('st:depot-yellow', {
+    color: '#eab308',
+    roughness: 0.42,
+    metalness: 0.2,
+  });
+  const clerestoryGlassMat = registry.getMaterial('st:depot-glass-glsl', () =>
+    createArchitecturalGlassShaderMaterial({
+      baseTint: '#1e3a5f',
+      interiorGlow: '#fde68a',
+      opacity: 0.54,
+    })
+  );
 
   const shedLen = isBalaiYasa ? 68 : 48;
-  const shedW = 9.2;
-  const shedH = 7.4;
+  const shedW = 10.6;
+  const shedH = isBalaiYasa ? 8.6 : 7.6;
+  const shedZ = -26;
 
-  // Open-ended drive-through workshop walls & corrugated roof
+  // Inspection pit curb lines & side walkways
   for (const side of [-1, 1]) {
-    const wall = new THREE.Mesh(registry.getBox(0.5, shedH, shedLen), wallMat);
-    wall.position.set(depotTrackX + side * (shedW / 2), shedH / 2, -26);
-    wall.castShadow = true;
-    wall.receiveShadow = true;
-    root.add(wall);
+    const walkway = new THREE.Mesh(registry.getBox(2.2, 0.2, shedLen), wallMat);
+    walkway.position.set(depotTrackX + side * 3.4, 0.1, shedZ);
+    walkway.receiveShadow = true;
+    root.add(walkway);
+
+    const curbLine = new THREE.Mesh(registry.getBox(0.14, 0.04, shedLen - 2), yellowMat);
+    curbLine.position.set(depotTrackX + side * 1.35, 0.22, shedZ);
+    root.add(curbLine);
+
+    // Lower wainscot + ribbon glass + upper cladding wall
+    const lowerWall = new THREE.Mesh(
+      registry.getBox(0.45, 2.8, shedLen),
+      isBalaiYasa ? brickMat : wallMat
+    );
+    lowerWall.position.set(depotTrackX + side * (shedW / 2), 1.4, shedZ);
+    lowerWall.castShadow = true;
+    lowerWall.receiveShadow = true;
+    root.add(lowerWall);
+
+    const winRibbon = new THREE.Mesh(registry.getBox(0.28, 2.0, shedLen - 2), clerestoryGlassMat);
+    winRibbon.position.set(depotTrackX + side * (shedW / 2), 3.8, shedZ);
+    root.add(winRibbon);
+
+    const upperWall = new THREE.Mesh(registry.getBox(0.45, shedH - 4.8, shedLen), wallMat);
+    upperWall.position.set(depotTrackX + side * (shedW / 2), 4.8 + (shedH - 4.8) / 2, shedZ);
+    upperWall.castShadow = true;
+    root.add(upperWall);
   }
-  const roof = new THREE.Mesh(registry.getBox(shedW + 1.2, 0.55, shedLen + 1.6), roofMat);
-  roof.position.set(depotTrackX, shedH + 0.25, -26);
-  roof.castShadow = true;
-  root.add(roof);
 
-  // Diesel fuel storage tank next to depot
-  const tank = new THREE.Mesh(registry.getCylinder(2.1, 2.1, 5.4, 14), tankMat);
-  tank.position.set(depotTrackX + 8.5, 2.7, 14);
-  tank.castShadow = true;
-  root.add(tank);
+  // Front & rear portal headers with KAI orange stripe (clear height >= 6.0m)
+  for (const dz of [-shedLen / 2, shedLen / 2]) {
+    const header = new THREE.Mesh(registry.getBox(shedW + 0.8, shedH - 6.0, 0.55), roofMat);
+    header.position.set(depotTrackX, 6.0 + (shedH - 6.0) / 2, shedZ + dz);
+    root.add(header);
+    const band = new THREE.Mesh(registry.getBox(shedW + 0.9, 0.36, 0.62), stripeMat);
+    band.position.set(depotTrackX, 6.18, shedZ + dz);
+    root.add(band);
+  }
 
-  const tankRing = new THREE.Mesh(registry.getCylinder(2.15, 2.15, 0.55, 14), stripeMat);
-  tankRing.position.set(depotTrackX + 8.5, 3.2, 14);
-  root.add(tankRing);
+  // Pitched industrial roof + central clerestory skylight monitor
+  for (const side of [-1, 1]) {
+    const slope = new THREE.Mesh(registry.getBox(shedW * 0.56, 0.28, shedLen + 1.8), roofMat);
+    slope.position.set(depotTrackX + side * (shedW * 0.26), shedH + 0.65, shedZ);
+    slope.rotation.z = side * -0.18;
+    slope.castShadow = true;
+    root.add(slope);
+  }
+  const monitorGlass = new THREE.Mesh(registry.getBox(2.8, 1.15, shedLen - 3), clerestoryGlassMat);
+  monitorGlass.position.set(depotTrackX, shedH + 1.55, shedZ);
+  root.add(monitorGlass);
+  const monitorCap = new THREE.Mesh(registry.getBox(3.4, 0.22, shedLen - 1.5), stripeMat);
+  monitorCap.position.set(depotTrackX, shedH + 2.2, shedZ);
+  root.add(monitorCap);
+
+  // Twin Diesel Fuel Storage Tanks + KAI orange band + sanding tower next to depot
+  for (const tz of [11, 17.5]) {
+    const tank = new THREE.Mesh(registry.getCylinder(2.1, 2.1, 5.6, 14), tankMat);
+    tank.position.set(depotTrackX + 8.6, 2.8, tz);
+    tank.castShadow = true;
+    root.add(tank);
+
+    const tankRing = new THREE.Mesh(registry.getCylinder(2.16, 2.16, 0.62, 14), stripeMat);
+    tankRing.position.set(depotTrackX + 8.6, 3.4, tz);
+    root.add(tankRing);
+  }
+
+  // Sanding tower beside shed
+  const sandSilo = new THREE.Mesh(registry.getCylinder(1.0, 1.0, 2.6, 12), wallMat);
+  sandSilo.position.set(depotTrackX + 7.2, 5.4, -4);
+  root.add(sandSilo);
+  const sandLeg = new THREE.Mesh(registry.getBox(0.35, 4.2, 0.35), steelMat);
+  sandLeg.position.set(depotTrackX + 7.2, 2.1, -4);
+  root.add(sandLeg);
 }
 
 function addElectrifiedCatenary(
@@ -862,6 +956,7 @@ export function buildStationScene3D(
 
   // 8. Apply smooth vertical surface gradients & calibrated PBR lighting across ALL surfaces
   bakeSceneSurfaceGradientsAndLighting(root);
+  const updateShaders = createSceneShaderUpdater(root);
 
   let lastPidsSig = '';
   const updateScheduleBoards = pidsCanvas
@@ -907,5 +1002,6 @@ export function buildStationScene3D(
     updateSignalOccupancy,
     setNightFactor,
     updateScheduleBoards,
+    updateShaders,
   };
 }

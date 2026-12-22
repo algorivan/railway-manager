@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpCircle,
+  Box,
   Crosshair,
   Fuel,
   Lock,
@@ -56,6 +57,8 @@ export function DepotFuelPanel() {
   const depotInitialTargetId = useGameStore((s) => s.depotInitialTargetId);
   const clearDepotInitialState = useGameStore((s) => s.clearDepotInitialState);
   const openFleetAssembly = useGameStore((s) => s.openFleetAssembly);
+  const openDepo3DView = useGameStore((s) => s.openDepo3DView);
+  const openBalaiYasa3DView = useGameStore((s) => s.openBalaiYasa3DView);
   const focusMapLocation = useGameStore((s) => s.focusMapLocation);
 
   const buyFuel = useGameStore((s) => s.buyFuel);
@@ -1136,18 +1139,31 @@ export function DepotFuelPanel() {
                               {activeDepot.daop ?? 'Daop Jawa'} · Kelas {activeDepot.stationClass.toUpperCase()}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            className="game-btn"
-                            style={{ padding: '5px 9px', fontSize: 10.5 }}
-                            onClick={() => {
-                              sfx.click();
-                              focusMapLocation(depGeo.lat, depGeo.lng, 2.5);
-                              setActivePanel(null);
-                            }}
-                          >
-                            <Crosshair size={12} /> Fokus Peta
-                          </button>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="game-btn primary"
+                              style={{ padding: '5px 9px', fontSize: 10.5 }}
+                              onClick={() => {
+                                sfx.click();
+                                openDepo3DView(activeDepot.id);
+                              }}
+                            >
+                              <Box size={12} /> Lihat Depo
+                            </button>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '5px 9px', fontSize: 10.5 }}
+                              onClick={() => {
+                                sfx.click();
+                                focusMapLocation(depGeo.lat, depGeo.lng, 2.5);
+                                setActivePanel(null);
+                              }}
+                            >
+                              <Crosshair size={12} /> Fokus Peta
+                            </button>
+                          </div>
                         </div>
 
                         {/* Platform summary & upgrade */}
@@ -1434,20 +1450,35 @@ export function DepotFuelPanel() {
                               {activeBalaiYasa.regionLabel} · Cabang {activeBalaiYasa.stationId}
                             </div>
                           </div>
-                          {byGeo && (
-                            <button
-                              type="button"
-                              className="game-btn"
-                              style={{ padding: '5px 9px', fontSize: 10.5 }}
-                              onClick={() => {
-                                sfx.click();
-                                focusMapLocation(byGeo.lat, byGeo.lng, 2.5);
-                                setActivePanel(null);
-                              }}
-                            >
-                              <Crosshair size={12} /> Fokus Peta
-                            </button>
-                          )}
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {activeBalaiYasa.unlocked && (
+                              <button
+                                type="button"
+                                className="game-btn primary"
+                                style={{ padding: '5px 9px', fontSize: 10.5 }}
+                                onClick={() => {
+                                  sfx.click();
+                                  openBalaiYasa3DView(activeBalaiYasa.id);
+                                }}
+                              >
+                                <Box size={12} /> Lihat Balai Yasa
+                              </button>
+                            )}
+                            {byGeo && (
+                              <button
+                                type="button"
+                                className="game-btn"
+                                style={{ padding: '5px 9px', fontSize: 10.5 }}
+                                onClick={() => {
+                                  sfx.click();
+                                  focusMapLocation(byGeo.lat, byGeo.lng, 2.5);
+                                  setActivePanel(null);
+                                }}
+                              >
+                                <Crosshair size={12} /> Fokus Peta
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         <div style={{ fontSize: 10.5, color: 'var(--ink)' }}>

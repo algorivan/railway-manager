@@ -4,21 +4,25 @@ import {
   Box,
   Camera,
   Eye,
-  FastForward,
+  Info,
   Maximize2,
-  Pause,
-  Play,
   SlidersHorizontal,
   TrainFront,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import { formatSimClock, getStationPlatformCount } from '../sim/engine';
-import type { Station, StationClass, TerrainType } from '../sim/types';
+import {
+  ensureBalaiYasaMap,
+  getBalaiYasaSlots,
+  getStationPlatformCount,
+} from '../sim/engine';
+import { stationHasMapDepot } from '../sim/facilities';
+import type { BalaiYasaFacility, Station, StationClass, TerrainType } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import type { GraphicsQualityMode } from '../three3d/graphicsProfile';
 import { countStationLiveTrains } from '../three3d/liveTrainSync';
 import type {
   CameraPresetId,
+  Scene3DMode,
   Station3DLoadProgress,
   StationLiveTrainTrackState,
 } from '../three3d/types';
@@ -39,18 +43,35 @@ const TERRAIN_LABEL: Record<TerrainType, string> = {
   valley: 'Lembah Sawah',
 };
 
-const CAMERA_PRESETS: Array<{ id: CameraPresetId; label: string }> = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'platform', label: 'Peron' },
-  { id: 'signal', label: 'Sinyal' },
-  { id: 'aerial', label: 'Udara' },
-];
+const CAMERA_PRESETS_BY_MODE: Record<
+  Scene3DMode,
+  Array<{ id: CameraPresetId; label: string }>
+> = {
+  station: [
+    { id: 'overview', label: 'Overview' },
+    { id: 'platform', label: 'Peron' },
+    { id: 'signal', label: 'Sinyal' },
+    { id: 'aerial', label: 'Udara' },
+  ],
+  depo: [
+    { id: 'overview', label: 'Utama' },
+    { id: 'platform', label: 'Los Dipo' },
+    { id: 'signal', label: 'Meja Putar' },
+    { id: 'aerial', label: 'Udara' },
+  ],
+  balai_yasa: [
+    { id: 'overview', label: 'Utama' },
+    { id: 'platform', label: 'Los PA & Crane' },
+    { id: 'signal', label: 'Traverser' },
+    { id: 'aerial', label: 'Udara' },
+  ],
+};
 
 const INITIAL_PROGRESS: Station3DLoadProgress = {
   stage: 'engine',
   percent: 12,
-  label: 'Memuat Modul 3D Stasiun',
-  detail: 'Menyiapkan pipeline visual Three.js...',
+  label: 'Memuat Modul 3D',
+  detail: 'Menyiapkan pipeline visual Three.js & GLSL Shader...',
 };
 
 export function Station3DLoadingOverlay({
@@ -58,30 +79,71 @@ export function Station3DLoadingOverlay({
   platformCount,
   progress,
   fadingOut,
+  sceneMode = 'station',
+  balaiYasa,
+  facilitySlots,
 }: {
   station: Station;
   platformCount: number;
   progress: Station3DLoadProgress;
   fadingOut: boolean;
+  sceneMode?: Scene3DMode;
+  balaiYasa?: BalaiYasaFacility;
+  facilitySlots?: number;
 }) {
+  const kicker =
+    sceneMode === 'depo'
+      ? 'PEMANDANGAN DEPO LOKOMOTIF 3D'
+      : sceneMode === 'balai_yasa'
+        ? 'PEMANDANGAN BALAI YASA 3D'
+        : 'PEMANDANGAN STASIUN 3D';
+  const title =
+    sceneMode === 'depo'
+      ? `Depo Lokomotif ${station.name}`
+      : sceneMode === 'balai_yasa' && balaiYasa
+        ? balaiYasa.name
+        : station.name;
+  const badgeCode =
+    sceneMode === 'depo'
+      ? `DP ${station.code}`
+      : sceneMode === 'balai_yasa' && balaiYasa
+        ? balaiYasa.code
+        : station.code;
+
   return (
     <div
       className={`st3d-loading-screen${fadingOut ? ' is-fading' : ''}`}
       role="status"
       aria-live="polite"
-      aria-label={`Memuat tampilan 3D ${station.name}`}
+      aria-label={`Memuat tampilan 3D ${title}`}
     >
       <div className="st3d-loading-card">
         <div className="st3d-loading-head">
-          <div className="st3d-code-square mono">{station.code}</div>
+          <div className="st3d-code-square mono">{badgeCode}</div>
           <div className="st3d-loading-title">
-            <span className="st3d-loading-kicker">PEMANDANGAN STASIUN 3D</span>
-            <h2>{station.name}</h2>
+            <span className="st3d-loading-kicker">{kicker}</span>
+            <h2>{title}</h2>
             <div className="st3d-loading-meta">
-              <span className="st3d-meta-chip">{CLASS_LABEL[station.stationClass]}</span>
-              <span className="st3d-meta-chip">DAOP {station.daop}</span>
-              <span className="st3d-meta-chip">{TERRAIN_LABEL[station.terrain]}</span>
-              <span className="st3d-meta-chip mono">{platformCount} Jalur</span>
+              {sceneMode === 'station' ? (
+                <>
+                  <span className="st3d-meta-chip">{CLASS_LABEL[station.stationClass]}</span>
+                  <span className="st3d-meta-chip">DAOP {station.daop}</span>
+                  <span className="st3d-meta-chip">{TERRAIN_LABEL[station.terrain]}</span>
+                  <span className="st3d-meta-chip mono">{platformCount} Jalur</span>
+                </>
+              ) : sceneMode === 'depo' ? (
+                <>
+                  <span className="st3d-meta-chip">Perawatan P1–P12</span>
+                  <span className="st3d-meta-chip">DAOP {station.daop}</span>
+                  <span className="st3d-meta-chip mono">{facilitySlots ?? 2} Bay Servis</span>
+                </>
+              ) : (
+                <>
+                  <span className="st3d-meta-chip">Overhaul Besar PA</span>
+                  <span className="st3d-meta-chip">{balaiYasa?.regionLabel ?? station.daop}</span>
+                  <span className="st3d-meta-chip mono">{facilitySlots ?? 1} Bay PA</span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -107,10 +169,18 @@ export function Station3DLoadingOverlay({
 
 export function Station3DModal() {
   const station3DId = useGameStore((s) => s.station3DId);
+  const scene3DMode = useGameStore((s) => s.scene3DMode);
+  const scene3DBalaiYasaId = useGameStore((s) => s.scene3DBalaiYasaId);
   const game = useGameStore((s) => (s.station3DId ? s.game : null));
-  const timeSpeedMultiplier = useGameStore((s) => s.timeSpeedMultiplier);
+  const selectedStationId = useGameStore((s) => s.selectedStationId);
+  const hasDrawerOpen = useGameStore(
+    (s) => s.activePanel === null && Boolean(s.selectedTrainId || s.selectedStationId)
+  );
+  const setSelectedStationId = useGameStore((s) => s.setSelectedStationId);
   const setTimeSpeedMultiplier = useGameStore((s) => s.setTimeSpeedMultiplier);
   const openStation3DView = useGameStore((s) => s.openStation3DView);
+  const openDepo3DView = useGameStore((s) => s.openDepo3DView);
+  const openBalaiYasa3DView = useGameStore((s) => s.openBalaiYasa3DView);
   const closeStation3DView = useGameStore((s) => s.closeStation3DView);
 
   const [loadProgress, setLoadProgress] = useState<Station3DLoadProgress>(INITIAL_PROGRESS);
@@ -125,7 +195,37 @@ export function Station3DModal() {
 
   const station = station3DId && game ? game.stations[station3DId] : undefined;
 
-  // Reset loading screen cleanly whenever station switches
+  const unlockedStations = useMemo(() => {
+    if (!game) return [];
+    return Object.values(game.stations)
+      .filter((s) => s.unlocked || s.id === station3DId)
+      .sort((a, b) => {
+        if (a.isMajorHub !== b.isMajorHub) return a.isMajorHub ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+  }, [game, station3DId]);
+
+  const unlockedDepotStations = useMemo(
+    () => unlockedStations.filter((s) => stationHasMapDepot(s) || s.id === station3DId),
+    [unlockedStations, station3DId]
+  );
+
+  const unlockedBalaiYasa = useMemo(() => {
+    if (!game) return [];
+    return Object.values(ensureBalaiYasaMap(game)).filter(
+      (b) => b.unlocked || b.id === scene3DBalaiYasaId
+    );
+  }, [game, scene3DBalaiYasaId]);
+
+  const activeBalaiYasa = useMemo(() => {
+    if (!game) return undefined;
+    const byMap = ensureBalaiYasaMap(game);
+    if (scene3DBalaiYasaId && byMap[scene3DBalaiYasaId]) return byMap[scene3DBalaiYasaId];
+    return unlockedBalaiYasa.find((b) => b.stationId === station3DId) ?? unlockedBalaiYasa[0];
+  }, [game, scene3DBalaiYasaId, unlockedBalaiYasa, station3DId]);
+
+  // Reset loading screen cleanly whenever station or 3D scene mode switches
+  // (NOT on live layout upgrades like +1 Peron / +1 Bay so camera orbit stays seamless)
   useEffect(() => {
     if (!station3DId) return;
     setLoadProgress(INITIAL_PROGRESS);
@@ -134,7 +234,7 @@ export function Station3DModal() {
     setCameraPreset('overview');
     setFollowTrainId(null);
     setLiveTrains([]);
-  }, [station3DId]);
+  }, [station3DId, scene3DMode, scene3DBalaiYasaId]);
 
   // Dismiss loading transition smoothly once WebGL scene signals ready
   useEffect(() => {
@@ -145,12 +245,13 @@ export function Station3DModal() {
       window.clearTimeout(tFade);
       window.clearTimeout(tHide);
     };
-  }, [station3DId, loadProgress.stage]);
+  }, [station3DId, scene3DMode, scene3DBalaiYasaId, loadProgress.stage]);
 
   // Desktop keyboard shortcuts inside 3D view: Esc close, 1-4 camera presets, Space pause/play
   useEffect(() => {
     if (!station3DId) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useGameStore.getState().activePanel !== null) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
         return;
@@ -193,32 +294,44 @@ export function Station3DModal() {
     setLiveTrains(next);
   }, []);
 
-  const unlockedStations = useMemo(() => {
-    if (!game) return [];
-    return Object.values(game.stations)
-      .filter((s) => s.unlocked || s.id === station3DId)
-      .sort((a, b) => {
-        if (a.isMajorHub !== b.isMajorHub) return a.isMajorHub ? -1 : 1;
-        return a.name.localeCompare(b.name);
-      });
-  }, [game, station3DId]);
-
   if (!station3DId || !game || !station) return null;
 
   const platformCount = getStationPlatformCount(station);
-  const clock = formatSimClock(game.simTimeSec);
+  const freightLevel = game.freightTerminals?.[station.id]?.level ?? 0;
+  const hasByHere = unlockedBalaiYasa.some((b) => b.stationId === station.id);
+  const paSlots = getBalaiYasaSlots(game);
+  const sceneLayoutKey =
+    scene3DMode === 'depo'
+      ? `depo|${game.fuel.serviceSlots}`
+      : scene3DMode === 'balai_yasa'
+        ? `by|${paSlots}`
+        : `st|${platformCount}|${freightLevel}|${hasByHere ? 1 : 0}|${station.hasDepot ? 1 : 0}`;
+
+  const isDetailOpen = selectedStationId === station.id;
+  const canOpenDepoHere = stationHasMapDepot(station);
+  const preferredBalaiYasa =
+    unlockedBalaiYasa.find((b) => b.stationId === station.id) ?? unlockedBalaiYasa[0];
+  const cameraPresets = CAMERA_PRESETS_BY_MODE[scene3DMode];
+  const sceneAriaLabel =
+    scene3DMode === 'depo'
+      ? `Tampilan 3D Depo Lokomotif ${station.name}`
+      : scene3DMode === 'balai_yasa' && activeBalaiYasa
+        ? `Tampilan 3D ${activeBalaiYasa.name}`
+        : `Tampilan 3D ${station.name}`;
 
   return (
     <div
-      className="st3d-stage"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Tampilan 3D ${station.name}`}
+      className={`st3d-stage${hasDrawerOpen ? ' drawer-shifted' : ''}`}
+      role="region"
+      aria-label={sceneAriaLabel}
     >
       {/* Lazy-Loaded Three.js 3D Canvas */}
       <Suspense fallback={null}>
         <LazyStation3DCanvas
           stationId={station.id}
+          sceneMode={scene3DMode}
+          balaiYasaId={scene3DMode === 'balai_yasa' ? activeBalaiYasa?.id ?? null : null}
+          sceneLayoutKey={sceneLayoutKey}
           qualityMode={qualityMode}
           cameraPreset={cameraPreset}
           cameraPresetNonce={cameraPresetNonce}
@@ -229,7 +342,7 @@ export function Station3DModal() {
         />
       </Suspense>
 
-      {/* Top Floating HUD Bar: Back, Station Selector & Live Sim Speed */}
+      {/* Top Floating HUD Bar: Back to Map, Mode Switcher, Target Selector, Detail Toggle & Graphics Quality */}
       <header className="st3d-topbar">
         <div className="st3d-topbar-left">
           <button
@@ -244,27 +357,118 @@ export function Station3DModal() {
             <span>Peta</span>
           </button>
 
-          <div className="st3d-station-picker">
-            <span className="st3d-picker-code mono">{station.code}</span>
-            <select
-              aria-label="Pilih stasiun 3D"
-              className="st3d-picker-select"
-              value={station.id}
-              onChange={(e) => {
+          {/* Compact Mode Switcher: Stasiun · Depo · Balai Yasa */}
+          <div className="st3d-mode-switch" role="group" aria-label="Mode tampilan 3D">
+            <button
+              type="button"
+              className={`st3d-mode-btn${scene3DMode === 'station' ? ' active' : ''}`}
+              aria-pressed={scene3DMode === 'station'}
+              onClick={() => {
+                if (scene3DMode === 'station') return;
                 sfx.click();
-                openStation3DView(e.target.value);
+                openStation3DView(station.id);
               }}
             >
-              {unlockedStations.map((st) => {
-                const cnt = countStationLiveTrains(game, st.id);
-                return (
-                  <option key={st.id} value={st.id}>
-                    {st.name} ({st.code}){cnt > 0 ? ` · ${cnt} KA` : ''}
-                  </option>
-                );
-              })}
-            </select>
+              Stasiun
+            </button>
+            {canOpenDepoHere && (
+              <button
+                type="button"
+                className={`st3d-mode-btn${scene3DMode === 'depo' ? ' active' : ''}`}
+                aria-pressed={scene3DMode === 'depo'}
+                onClick={() => {
+                  if (scene3DMode === 'depo') return;
+                  sfx.click();
+                  openDepo3DView(station.id);
+                }}
+              >
+                Depo
+              </button>
+            )}
+            {preferredBalaiYasa && (
+              <button
+                type="button"
+                className={`st3d-mode-btn${scene3DMode === 'balai_yasa' ? ' active' : ''}`}
+                aria-pressed={scene3DMode === 'balai_yasa'}
+                onClick={() => {
+                  if (scene3DMode === 'balai_yasa') return;
+                  sfx.click();
+                  openBalaiYasa3DView(preferredBalaiYasa.id);
+                }}
+              >
+                Balai Yasa
+              </button>
+            )}
           </div>
+
+          <div className="st3d-station-picker">
+            <span className="st3d-picker-code mono">
+              {scene3DMode === 'depo'
+                ? `DP ${station.code}`
+                : scene3DMode === 'balai_yasa' && activeBalaiYasa
+                  ? activeBalaiYasa.code
+                  : station.code}
+            </span>
+            {scene3DMode === 'balai_yasa' && activeBalaiYasa ? (
+              <select
+                aria-label="Pilih Balai Yasa 3D"
+                className="st3d-picker-select"
+                value={activeBalaiYasa.id}
+                onChange={(e) => {
+                  sfx.click();
+                  openBalaiYasa3DView(e.target.value);
+                }}
+              >
+                {unlockedBalaiYasa.map((by) => (
+                  <option key={by.id} value={by.id}>
+                    {by.name} ({by.code})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                aria-label={scene3DMode === 'depo' ? 'Pilih Depo 3D' : 'Pilih stasiun 3D'}
+                className="st3d-picker-select"
+                value={station.id}
+                onChange={(e) => {
+                  sfx.click();
+                  const nextId = e.target.value;
+                  if (scene3DMode === 'depo') {
+                    openDepo3DView(nextId);
+                  } else {
+                    openStation3DView(nextId);
+                  }
+                  if (selectedStationId !== null) {
+                    setSelectedStationId(nextId);
+                  }
+                }}
+              >
+                {(scene3DMode === 'depo' ? unlockedDepotStations : unlockedStations).map((st) => {
+                  const cnt = countStationLiveTrains(game, st.id);
+                  return (
+                    <option key={st.id} value={st.id}>
+                      {scene3DMode === 'depo' ? `Depo ${st.name}` : st.name} ({st.code})
+                      {scene3DMode === 'station' && cnt > 0 ? ` · ${cnt} KA` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className={`st3d-back-btn${isDetailOpen ? ' active' : ''}`}
+            aria-pressed={isDetailOpen}
+            title={isDetailOpen ? 'Tutup Detail Stasiun' : 'Buka Detail Stasiun'}
+            onClick={() => {
+              sfx.click();
+              setSelectedStationId(isDetailOpen ? null : station.id);
+            }}
+          >
+            <Info size={14} />
+            <span>Detail</span>
+          </button>
         </div>
 
         <div className="st3d-topbar-right">
@@ -298,37 +502,6 @@ export function Station3DModal() {
           >
             <Maximize2 size={14} />
           </button>
-
-          <div className="st3d-clock-pill mono">
-            <span>Hari {clock.day}</span>
-            <strong>{clock.hhmm}</strong>
-          </div>
-
-          <div className="st3d-speed-group" role="group" aria-label="Kecepatan simulasi">
-            {([0, 1, 5, 20] as const).map((spd) => (
-              <button
-                key={spd}
-                type="button"
-                className={`st3d-speed-btn${timeSpeedMultiplier === spd ? ' active' : ''}`}
-                aria-pressed={timeSpeedMultiplier === spd}
-                onClick={() => {
-                  sfx.click();
-                  setTimeSpeedMultiplier(spd);
-                }}
-              >
-                {spd === 0 ? (
-                  <Pause size={12} />
-                ) : spd === 1 ? (
-                  <Play size={12} />
-                ) : (
-                  <>
-                    <FastForward size={11} />
-                    <span className="mono">{spd}x</span>
-                  </>
-                )}
-              </button>
-            ))}
-          </div>
         </div>
       </header>
 
@@ -338,7 +511,7 @@ export function Station3DModal() {
           <span className="st3d-cam-icon" aria-hidden="true">
             <Camera size={13} />
           </span>
-          {CAMERA_PRESETS.map((preset) => (
+          {cameraPresets.map((preset) => (
             <button
               key={preset.id}
               type="button"
@@ -353,34 +526,52 @@ export function Station3DModal() {
               {preset.label}
             </button>
           ))}
-          <button
-            type="button"
-            className="st3d-cam-btn is-accent"
-            title="Jalankan animasi pratinjau rangkaian KA melintas di Jalur 1"
-            onClick={() => {
-              sfx.horn();
-              setPreviewPassNonce((n) => n + 1);
-            }}
-          >
-            <Box size={12} />
-            <span>Simulasi KA Melintas</span>
-          </button>
+          {scene3DMode === 'station' && (
+            <button
+              type="button"
+              className="st3d-cam-btn is-accent"
+              title="Jalankan animasi pratinjau rangkaian KA melintas di Jalur 1"
+              onClick={() => {
+                sfx.horn();
+                setPreviewPassNonce((n) => n + 1);
+              }}
+            >
+              <Box size={12} />
+              <span>Simulasi KA Melintas</span>
+            </button>
+          )}
           <span className="st3d-desktop-hints mono" aria-hidden="true">
             WASD Geser · 1–4 Kamera · Spasi Jeda · F11 Layar Penuh
           </span>
         </div>
 
-        <div className="st3d-live-rail" aria-label="Kereta aktif di stasiun">
+        <div className="st3d-live-rail" aria-label="Kereta aktif di tampilan 3D">
           {liveTrains.length === 0 ? (
             <div className="st3d-live-empty">
               <TrainFront size={13} />
               <span>
-                Belum ada KA di koridor {station.code}. Percepat simulasi atau klik Simulasi KA Melintas.
+                {scene3DMode === 'depo'
+                  ? `Belum ada KA perawatan, stabling, atau lokomotif cadangan di Depo ${station.code}.`
+                  : scene3DMode === 'balai_yasa' && activeBalaiYasa
+                    ? `Belum ada rangkaian Overhaul PA aktif di ${activeBalaiYasa.name}.`
+                    : `Belum ada KA di koridor ${station.code}. Percepat simulasi atau klik Simulasi KA Melintas.`}
               </span>
             </div>
           ) : (
             liveTrains.map((lt) => {
               const isFocused = followTrainId === lt.trainsetId;
+              const trackBadge =
+                scene3DMode === 'depo'
+                  ? lt.trackIndex <= 3
+                    ? `BAY ${lt.trackIndex}`
+                    : `STAB ${lt.trackIndex - 3}`
+                  : scene3DMode === 'balai_yasa'
+                    ? lt.trackIndex <= 5
+                      ? `PA ${lt.trackIndex}`
+                      : 'UJI'
+                    : lt.isDepotSiding
+                      ? 'DEPO'
+                      : `J${lt.trackIndex}`;
               return (
                 <button
                   key={lt.trainsetId}
@@ -397,9 +588,7 @@ export function Station3DModal() {
                     }
                   }}
                 >
-                  <span className="st3d-live-track mono">
-                    {lt.isDepotSiding ? 'DEPO' : `J${lt.trackIndex}`}
-                  </span>
+                  <span className="st3d-live-track mono">{trackBadge}</span>
                   <span className="st3d-live-info">
                     <strong>{lt.name}</strong>
                     <small>
@@ -422,6 +611,9 @@ export function Station3DModal() {
           platformCount={platformCount}
           progress={loadProgress}
           fadingOut={overlayFading}
+          sceneMode={scene3DMode}
+          balaiYasa={activeBalaiYasa}
+          facilitySlots={scene3DMode === 'depo' ? game.fuel.serviceSlots : paSlots}
         />
       )}
     </div>

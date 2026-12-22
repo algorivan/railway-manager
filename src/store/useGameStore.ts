@@ -285,6 +285,10 @@ interface GameStore {
   selectedSegmentId: string | null;
   /** Active station ID opened in the full-screen 3D Station Diorama viewer */
   station3DId: string | null;
+  /** Active 3D scene mode: passenger station, Depo Lokomotif, or Balai Yasa */
+  scene3DMode: 'station' | 'depo' | 'balai_yasa';
+  /** Active Balai Yasa facility ID when scene3DMode === 'balai_yasa' */
+  scene3DBalaiYasaId: string | null;
   routeDraftFromId: string | null;
   routeDraftIdleTrainId: string | null;
   routeDraftAssignTrainId: string | null;
@@ -384,6 +388,8 @@ interface GameStore {
   setSelectedStationId: (id: string | null) => void;
   setStationBubbleStationId: (id: string | null) => void;
   openStation3DView: (stationId: string) => void;
+  openDepo3DView: (stationId: string) => void;
+  openBalaiYasa3DView: (balaiYasaId: string) => void;
   closeStation3DView: () => void;
   openRouteBuilderFromStation: (stationId: string, idleTrainId?: string | null) => void;
   openNewRouteBuilder: (idleTrainId?: string | null) => void;
@@ -940,6 +946,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   stationBubbleStationId: null,
   selectedSegmentId: null,
   station3DId: null,
+  scene3DMode: 'station',
+  scene3DBalaiYasaId: null,
   routeDraftFromId: null,
   routeDraftIdleTrainId: null,
   routeDraftAssignTrainId: null,
@@ -1776,13 +1784,44 @@ export const useGameStore = create<GameStore>((set, get) => ({
   openStation3DView: (stationId) => {
     set({
       station3DId: stationId,
+      scene3DMode: 'station',
+      scene3DBalaiYasaId: null,
+      activePanel: null,
+      selectedTrainId: null,
+      selectedSegmentId: null,
+    });
+  },
+  openDepo3DView: (stationId) => {
+    set({
+      station3DId: stationId,
+      scene3DMode: 'depo',
+      scene3DBalaiYasaId: null,
+      activePanel: null,
+      selectedTrainId: null,
+      selectedSegmentId: null,
+    });
+  },
+  openBalaiYasa3DView: (balaiYasaId) => {
+    const curGame = get().game;
+    if (!curGame) return;
+    const byMap = ensureBalaiYasaMap(curGame);
+    const by = byMap[balaiYasaId];
+    if (!by) return;
+    set({
+      station3DId: by.stationId,
+      scene3DMode: 'balai_yasa',
+      scene3DBalaiYasaId: balaiYasaId,
       activePanel: null,
       selectedTrainId: null,
       selectedSegmentId: null,
     });
   },
   closeStation3DView: () => {
-    set({ station3DId: null });
+    set({
+      station3DId: null,
+      scene3DMode: 'station',
+      scene3DBalaiYasaId: null,
+    });
   },
   openRouteBuilderFromStation: (stationId, idleTrainId = null) => {
     set({

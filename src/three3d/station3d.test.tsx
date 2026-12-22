@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { getRecommendedFares } from '../sim/economy';
 import { createTerminalState } from '../sim/freight';
@@ -10,6 +11,8 @@ import {
   buyTrainsetAction,
   createNewGame,
   createRouteAction,
+  ensureBalaiYasaMap,
+  ensureTrainMaintenanceState,
   updateRouteScheduleAction,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
@@ -20,16 +23,30 @@ import {
   ROLLING_STOCK_V2_MANIFEST,
 } from '../ui/rollingStockManifest';
 import { AssetRegistry3D } from './assetRegistry';
+import { buildBalaiYasaScene3D } from './balaiYasaScene3D';
+import { buildDepoScene3D } from './depoScene3D';
 import { GAMBIR_VIADUCT_ELEVATION_Y } from './gambirStation3D';
 import { resolveGraphicsProfile } from './graphicsProfile';
-import { computeStationLiveTrains } from './liveTrainSync';
+import {
+  computeBalaiYasaLiveTrains,
+  computeDepoLiveTrains,
+  computeStationLiveTrains,
+} from './liveTrainSync';
 import {
   buildTrainConsist3D,
   verifyRollingStock3DCoverage,
 } from './rollingStock3D';
 import {
+  createAnisotropicRailShaderMaterial,
+  createArchitecturalGlassShaderMaterial,
+  createAtmosphericSkyShaderMaterial,
+  createVolumetricBeamShaderMaterial,
+  createWeldingArcShaderMaterial,
+} from './shaders3D';
+import {
   buildStationScene3D,
   computeStationTrackLayout,
+  resolveFacilityGlbPath,
   resolveMajorStationGlbPath,
 } from './stationScene3D';
 import { computeTropicalSkyLighting } from './surfaceGradientAndLighting';
@@ -529,5 +546,225 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(foundRmg).toBe(true);
 
     registry.dispose();
+  });
+
+  it('dynamically synchronizes Gambir & Pasar Senen 3D geometry when platformCount is upgraded', () => {
+    const { g } = makeTestGame();
+    const registry = new AssetRegistry3D();
+
+    // 1. Gambir is fixed at 4 platforms upstream (STATION_FIXED_TRACK_CONFIG): requests above max are clamped
+    const gmr8 = { ...g.stations.GMR, platformCount: 8 };
+    const mockShell = new THREE.Group();
+    mockShell.name = 'mock-gambir-glb';
+    const gmrHandle = buildStationScene3D(g, gmr8, registry, { blenderShell: mockShell });
+    expect(gmrHandle.trackSlots.has(4)).toBe(true);
+    expect(gmrHandle.trackSlots.has(5)).toBe(false);
+    expect(gmrHandle.signalBulbsByTrack.size).toBe(4);
+    expect(typeof gmrHandle.updateShaders).toBe('function');
+    gmrHandle.updateShaders?.({
+      elapsedSec: 2.5,
+      sunDir: new THREE.Vector3(0.4, 0.7, 0.5).normalize(),
+      nightFactor: 0.2,
+      sunsetFactor: 0.4,
+    });
+
+    // 2. Pasar Senen is fixed at max 6 platforms: requests above max are clamped, J5/J6 still built
+    const pse8 = { ...g.stations.PSE, platformCount: 8 };
+    const pseHandle = buildStationScene3D(g, pse8, registry);
+    expect(pseHandle.trackSlots.has(6)).toBe(true);
+    expect(pseHandle.trackSlots.has(7)).toBe(false);
+    expect(pseHandle.signalBulbsByTrack.size).toBe(6);
+    expect(typeof pseHandle.sampleTrackX).toBe('function');
+    expect(typeof pseHandle.updateShaders).toBe('function');
+
+    registry.dispose();
+  });
+
+  it('builds dedicated 3D Depo Lokomotif & Balai Yasa scenes, syncs live trains/locos, and ships valid facility GLBs', () => {
+    const { g, trainId } = makeTestGame();
+    const registry = new AssetRegistry3D();
+
+    // 1. Validate Blender-exported facility GLB binaries
+    const depoGlbPath = resolveFacilityGlbPath('depo');
+    const byGlbPath = resolveFacilityGlbPath('balai_yasa');
+    for (const rel of [depoGlbPath, byGlbPath]) {
+      const fullPath = resolve(process.cwd(), 'public', rel);
+      expect(existsSync(fullPath), `Missing facility GLB: ${rel}`).toBe(true);
+      const buf = readFileSync(fullPath);
+      expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
+      expect(buf.byteLength).toBeLessThan(1024 * 1024);
+    }
+
+    // 2. Depo Lokomotif 3D scene (serviceSlots 2 vs 5 with annex expansion)
+    const gmr = g.stations.GMR;
+    const depo2 = buildDepoScene3D(
+      { ...g, fuel: { ...g.fuel, serviceSlots: 2 } },
+      gmr,
+      registry
+    );
+    const depo5 = buildDepoScene3D(
+      { ...g, fuel: { ...g.fuel, serviceSlots: 5 } },
+      gmr,
+      registry
+    );
+    expect(depo2.trackSlots.size).toBeGreaterThanOrEqual(6);
+    expect(depo5.root.children.length).toBeGreaterThan(depo2.root.children.length);
+    expect(depo5.cameraPresets?.overview).toBeDefined();
+    expect(depo5.cameraPresets?.signal).toBeDefined();
+    depo5.setNightFactor(0.85);
+    depo5.updateShaders?.({
+      elapsedSec: 1.2,
+      sunDir: new THREE.Vector3(0.3, 0.8, 0.4).normalize(),
+      nightFactor: 0.85,
+      sunsetFactor: 0.1,
+    });
+
+    // 3. Depo live sync: maintenance train + spare locomotive from stationLocoDepots
+    const baseMaint = ensureTrainMaintenanceState(g.trainsets[trainId], g.simTimeSec);
+    const depoGame = {
+      ...g,
+      trainsets: {
+        ...g.trainsets,
+        [trainId]: {
+          ...g.trainsets[trainId],
+          status: 'maintenance' as const,
+          lastStationId: 'GMR',
+          stablingLocation: 'depot' as const,
+          maintenance: {
+            ...baseMaint,
+            activeServiceFacility: 'depot' as const,
+            activeServiceKind: 'P1' as const,
+            serviceRemainingSec: 3600,
+          },
+        },
+      },
+      stationLocoDepots: {
+        GMR: { CC206: 2 },
+      },
+    };
+    const depoLive = computeDepoLiveTrains(depoGame, 'GMR');
+    expect(depoLive.length).toBe(3); // 1 maintenance train + 2 spare CC206 locomotives
+    expect(depoLive[0].trackIndex).toBe(1);
+    expect(depoLive[1].locoSpecId).toBe('CC206');
+
+    // 4. Balai Yasa 3D scene & Overhaul PA live sync
+    const byMap = ensureBalaiYasaMap(g);
+    const firstBy = Object.values(byMap)[0];
+    const hostStation = g.stations[firstBy.stationId] ?? gmr;
+    const byScene = buildBalaiYasaScene3D(g, firstBy, hostStation, registry);
+    expect(byScene.trackSlots.size).toBeGreaterThanOrEqual(6);
+    expect(byScene.cameraPresets?.platform).toBeDefined();
+    byScene.setNightFactor(0.9);
+    byScene.updateShaders?.({
+      elapsedSec: 3.1,
+      sunDir: new THREE.Vector3(0.6, 0.5, 0.3).normalize(),
+      nightFactor: 0.9,
+      sunsetFactor: 0.2,
+    });
+
+    const paGame = {
+      ...g,
+      trainsets: {
+        ...g.trainsets,
+        [trainId]: {
+          ...g.trainsets[trainId],
+          status: 'maintenance' as const,
+          lastStationId: firstBy.stationId,
+          maintenance: {
+            ...baseMaint,
+            activeServiceFacility: 'balai_yasa' as const,
+            activeBalaiYasaName: firstBy.name,
+            activeServiceKind: 'PA' as const,
+            serviceRemainingSec: 18000,
+          },
+        },
+      },
+    };
+    const byLive = computeBalaiYasaLiveTrains(paGame, firstBy.id);
+    expect(byLive.length).toBeGreaterThanOrEqual(1);
+    expect(byLive[0].trackIndex).toBe(1);
+
+    // 5. Loading overlay renders cleanly in Depo & Balai Yasa modes
+    const depoHtml = renderToStaticMarkup(
+      <Station3DLoadingOverlay
+        station={gmr}
+        platformCount={6}
+        sceneMode="depo"
+        facilitySlots={4}
+        progress={{ stage: 'station_env', percent: 76, label: 'Merakit Depo', detail: 'Los Dipo' }}
+        fadingOut={false}
+      />
+    );
+    expect(depoHtml).toContain('PEMANDANGAN DEPO LOKOMOTIF 3D');
+    expect(depoHtml).toContain('4 Bay Servis');
+
+    const byHtml = renderToStaticMarkup(
+      <Station3DLoadingOverlay
+        station={hostStation}
+        platformCount={6}
+        sceneMode="balai_yasa"
+        balaiYasa={firstBy}
+        facilitySlots={3}
+        progress={{ stage: 'station_env', percent: 76, label: 'Merakit BY', detail: 'Overhaul PA' }}
+        fadingOut={false}
+      />
+    );
+    expect(byHtml).toContain('PEMANDANGAN BALAI YASA 3D');
+    expect(byHtml).toContain('3 Bay PA');
+
+    registry.dispose();
+  });
+
+  it('creates valid custom GLSL shaders and resolves adaptive shader profile tiers', () => {
+    const sky = createAtmosphericSkyShaderMaterial(3);
+    expect(sky.material).toBeInstanceOf(THREE.ShaderMaterial);
+    expect(sky.material.fragmentShader).toContain('uSunsetFactor');
+    sky.update({
+      elapsedSec: 5,
+      sunDir: new THREE.Vector3(0.5, 0.7, 0.5).normalize(),
+      topColor: new THREE.Color('#3b82f6'),
+      horizonColor: new THREE.Color('#dbeafe'),
+      groundColor: new THREE.Color('#64748b'),
+      nightFactor: 0.15,
+      sunsetFactor: 0.65,
+    });
+    expect(sky.material.uniforms.uSunsetFactor.value).toBeCloseTo(0.65, 4);
+    sky.material.dispose();
+
+    const beam = createVolumetricBeamShaderMaterial('#fef08a', 0.25);
+    expect(beam).toBeInstanceOf(THREE.ShaderMaterial);
+    expect(beam.uniforms.uOpacity.value).toBeCloseTo(0.25, 4);
+    beam.dispose();
+
+    const glass = createArchitecturalGlassShaderMaterial({ rainIntensity: 0.35 });
+    expect(glass).toBeInstanceOf(THREE.ShaderMaterial);
+    expect(glass.uniforms.uRainIntensity.value).toBeCloseTo(0.35, 4);
+    glass.dispose();
+
+    const rail = createAnisotropicRailShaderMaterial();
+    expect(rail).toBeInstanceOf(THREE.ShaderMaterial);
+    expect(rail.fragmentShader).toContain('anisoSpec');
+    rail.dispose();
+
+    const weld = createWeldingArcShaderMaterial(1.5);
+    expect(weld).toBeInstanceOf(THREE.ShaderMaterial);
+    expect(weld.uniforms.uPhase.value).toBeCloseTo(1.5, 4);
+    weld.dispose();
+
+    const env = { isMobileViewport: false, isDesktopNative: false, devicePixelRatio: 2 };
+    const lowProf = resolveGraphicsProfile('low', env);
+    expect(lowProf.enablePostProcess).toBe(false);
+    expect(lowProf.enableVolumetricShaders).toBe(false);
+    expect(lowProf.cloudShaderOctaves).toBe(2);
+
+    const highProf = resolveGraphicsProfile('high', env);
+    expect(highProf.enablePostProcess).toBe(true);
+    expect(highProf.enableVolumetricShaders).toBe(true);
+    expect(highProf.cloudShaderOctaves).toBe(3);
+
+    const ultraProf = resolveGraphicsProfile('ultra', env);
+    expect(ultraProf.enablePostProcess).toBe(true);
+    expect(ultraProf.enableVolumetricShaders).toBe(true);
+    expect(ultraProf.cloudShaderOctaves).toBe(3);
   });
 });

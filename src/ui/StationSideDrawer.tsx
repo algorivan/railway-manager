@@ -281,7 +281,9 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
   const openFleetAssembly = useGameStore((s) => s.openFleetAssembly);
   const openRouteBuilderFromStation = useGameStore((s) => s.openRouteBuilderFromStation);
   const openCorridorsPanel = useGameStore((s) => s.openCorridorsPanel);
+  const station3DId = useGameStore((s) => s.station3DId);
   const openStation3DView = useGameStore((s) => s.openStation3DView);
+  const closeStation3DView = useGameStore((s) => s.closeStation3DView);
   const upgradeStationPlatforms = useGameStore((s) => s.upgradeStationPlatforms);
   const switchTrainPlatformTrack = useGameStore((s) => s.switchTrainPlatformTrack);
   const shuntTrainBetweenDepotAndPlatform = useGameStore((s) => s.shuntTrainBetweenDepotAndPlatform);
@@ -997,11 +999,15 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             className="game-btn primary"
             onClick={() => {
               sfx.click();
-              openStation3DView(station.id);
+              if (station3DId === station.id) {
+                closeStation3DView();
+              } else {
+                openStation3DView(station.id);
+              }
             }}
           >
             <Box size={13} />
-            Lihat Stasiun
+            {station3DId === station.id ? 'Kembali ke Peta' : 'Lihat Stasiun'}
           </button>
           <button
             type="button"

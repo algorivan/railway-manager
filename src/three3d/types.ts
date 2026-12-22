@@ -14,6 +14,8 @@ export interface Station3DLoadProgress {
   detail: string;
 }
 
+export type Scene3DMode = 'station' | 'depo' | 'balai_yasa';
+
 export type CameraPresetId = 'overview' | 'platform' | 'signal' | 'aerial' | 'follow';
 
 export type StationTrainPhase =

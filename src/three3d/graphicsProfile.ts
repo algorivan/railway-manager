@@ -26,6 +26,9 @@ export interface ResolvedGraphicsProfile {
   fogFar: number;
   enableHeadlightBeams: boolean;
   enableDieselExhaust: boolean;
+  enablePostProcess: boolean;
+  enableVolumetricShaders: boolean;
+  cloudShaderOctaves: 2 | 3;
   maxTrees: number;
 }
 
@@ -65,6 +68,9 @@ export function resolveGraphicsProfile(
       fogFar: 760,
       enableHeadlightBeams: true,
       enableDieselExhaust: true,
+      enablePostProcess: true,
+      enableVolumetricShaders: true,
+      cloudShaderOctaves: 3,
       maxTrees: 88,
     };
   }
@@ -86,6 +92,9 @@ export function resolveGraphicsProfile(
       fogFar: 620,
       enableHeadlightBeams: true,
       enableDieselExhaust: true,
+      enablePostProcess: true,
+      enableVolumetricShaders: true,
+      cloudShaderOctaves: 3,
       maxTrees: 64,
     };
   }
@@ -106,6 +115,9 @@ export function resolveGraphicsProfile(
     fogFar: 480,
     enableHeadlightBeams: false,
     enableDieselExhaust: false,
+    enablePostProcess: false,
+    enableVolumetricShaders: false,
+    cloudShaderOctaves: 2,
     maxTrees: 44,
   };
 }

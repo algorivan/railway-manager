@@ -18,6 +18,7 @@ import {
 } from './proceduralTextures';
 import { addStationForecourtAndRoadside } from './stationForecourt3D';
 import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
+import { createArchitecturalGlassShaderMaterial, createSceneShaderUpdater } from './shaders3D';
 import {
   bakeSceneSurfaceGradientsAndLighting,
   createTropicalGroundGradientTexture,
@@ -328,15 +329,89 @@ export function buildGambirStation3D(
     isElevatedViaduct: true,
   });
   } else {
+    // gambir_station.glb covers the core 4 elevated tracks (X = -15.0 .. +13.6, viaduct east edge X = 19.35).
+    // Whenever platformCount > 4 (or east depot pocket track is active), seamlessly extend the elevated
+    // viaduct deck, concrete double piers, safety parapet, and 1067mm rails eastward so NO track floats!
+    const glbEastEdgeX = 19.35;
+    const neededEastEdgeX = layout.maxX + 5.75;
+    if (neededEastEdgeX > glbEastEdgeX + 0.5) {
+      const extW = neededEastEdgeX - glbEastEdgeX;
+      const extCenterX = glbEastEdgeX + extW / 2;
+
+      const extStationDeck = new THREE.Mesh(
+        registry.getBox(extW, 1.35, platformLengthM + 26),
+        concreteMat
+      );
+      extStationDeck.position.set(extCenterX, elevY - 0.68, 0);
+      extStationDeck.receiveShadow = true;
+      extStationDeck.castShadow = true;
+      root.add(extStationDeck);
+
+      const approachLen = (CORRIDOR_LEN - (platformLengthM + 26)) / 2;
+      for (const dir of [-1, 1]) {
+        const az = dir * ((platformLengthM + 26) / 2 + approachLen / 2);
+        const extSpan = new THREE.Mesh(registry.getBox(extW, 1.45, approachLen), concreteMat);
+        extSpan.position.set(extCenterX, elevY - 0.73, az);
+        extSpan.receiveShadow = true;
+        extSpan.castShadow = true;
+        root.add(extSpan);
+      }
+
+      // East safety parapet + signature lime-green Gambir trim band on the new eastern edge
+      const outerParapet = new THREE.Mesh(
+        registry.getBox(0.6, 1.35, CORRIDOR_LEN),
+        concreteDarkMat
+      );
+      outerParapet.position.set(neededEastEdgeX - 0.3, elevY + 0.65, 0);
+      root.add(outerParapet);
+
+      const outerGreenBand = new THREE.Mesh(
+        registry.getBox(0.66, 0.34, platformLengthM + 26),
+        gambirGreenMat
+      );
+      outerGreenBand.position.set(neededEastEdgeX - 0.28, elevY + 0.22, 0);
+      root.add(outerGreenBand);
+
+      // Supporting concrete piers beneath the extended viaduct every 26m
+      for (let pz = -210; pz <= 210; pz += 26) {
+        const pier = new THREE.Mesh(registry.getBox(1.8, elevY - 1.35, 1.8), concreteMat);
+        pier.position.set(extCenterX, (elevY - 1.35) / 2, pz);
+        pier.castShadow = true;
+        pier.receiveShadow = true;
+        root.add(pier);
+
+        const cap = new THREE.Mesh(registry.getBox(extW - 0.8, 0.9, 2.2), concreteDarkMat);
+        cap.position.set(extCenterX, elevY - 1.65, pz);
+        root.add(cap);
+      }
+
+      // Add Vignoles rails + sleepers + Pandrol clips + guard rails for all extended tracks (> 4 or depot)
+      const extraTrackXs: number[] = [];
+      for (const slot of layout.trackSlots.values()) {
+        if (slot.isDepotSiding || slot.trackIndex > 4) {
+          extraTrackXs.push(slot.x);
+        }
+      }
+      if (extraTrackXs.length > 0) {
+        addAccurateTrackAssembly(root, registry, extraTrackXs, {
+          corridorLen: CORRIDOR_LEN,
+          elevationY: elevY,
+          isElevatedViaduct: true,
+        });
+      }
+    }
+
     // Even with Blender GLB architecture, always mount dynamic illuminated KAI facade signboards
     const facadeTex = createGambirSignboardTexture(
       registry,
       station.code,
       station.name,
-      'STASIUN LAYANG · ELEVASI +8.4M · DAOP 1'
+      `STASIUN LAYANG · ${layout.platformCount} JALUR · DAOP 1`
     );
     if (facadeTex) {
-      const boardMat = registry.getBasicMaterial(`gmr:facade-board`, { map: facadeTex });
+      const boardMat = registry.getBasicMaterial(`gmr:facade-board:${layout.platformCount}`, {
+        map: facadeTex,
+      });
       for (const side of [-1, 1]) {
         const board = new THREE.Mesh(registry.getBox(0.28, 3.4, 16.5), boardMat);
         board.position.set(viaductCenterX + side * ((viaductWidth + 13.0) / 2 + 6.1), 5.6, 0);
@@ -382,13 +457,13 @@ export function buildGambirStation3D(
     roughness: 0.3,
     metalness: 0.72,
   });
-  const escalatorGlassMat = registry.getStdMaterial('gmr:esc-glass', {
-    color: '#bae6fd',
-    transparent: true,
-    opacity: 0.45,
-    roughness: 0.14,
-    metalness: 0.35,
-  });
+  const escalatorGlassMat = registry.getMaterial('gmr:esc-glass-glsl', () =>
+    createArchitecturalGlassShaderMaterial({
+      baseTint: '#1b4965',
+      interiorGlow: '#fef08a',
+      opacity: 0.48,
+    })
+  );
 
   // Shared live-updated PIDS CanvasTexture across all Gambir hanging schedule boards
   let pidsCanvas: HTMLCanvasElement | null = null;
@@ -416,58 +491,77 @@ export function buildGambirStation3D(
   const canopyH = 7.4;
 
   for (const plat of layout.platforms) {
-    if (!hasBlenderShell) {
-    // Raised tiled island platform deck
-    const deck = new THREE.Mesh(registry.getBox(plat.width, platH, platformLengthM), platDeckMat);
-    deck.position.set(plat.x, elevY + platH / 2, 0);
-    deck.receiveShadow = true;
-    deck.castShadow = true;
-    root.add(deck);
+    const isExtendedPlatform = plat.tracks[0] > 4;
+    if (!hasBlenderShell || isExtendedPlatform) {
+      // Raised tiled island platform deck
+      const deck = new THREE.Mesh(registry.getBox(plat.width, platH, platformLengthM), platDeckMat);
+      deck.position.set(plat.x, elevY + platH / 2, 0);
+      deck.receiveShadow = true;
+      deck.castShadow = true;
+      root.add(deck);
 
-    // Side safety curbs + textured yellow tactile warning strips on BOTH edges
-    for (const edge of [-1, 1]) {
-      const curb = new THREE.Mesh(registry.getBox(0.26, platH + 0.03, platformLengthM), curbMat);
-      curb.position.set(plat.x + edge * (plat.width / 2 - 0.13), elevY + platH / 2, 0);
-      root.add(curb);
+      // Side safety curbs + textured yellow tactile warning strips on BOTH edges
+      for (const edge of [-1, 1]) {
+        const curb = new THREE.Mesh(registry.getBox(0.26, platH + 0.03, platformLengthM), curbMat);
+        curb.position.set(plat.x + edge * (plat.width / 2 - 0.13), elevY + platH / 2, 0);
+        root.add(curb);
 
-      const tactile = new THREE.Mesh(registry.getBox(0.46, 0.03, platformLengthM - 2), safetyMat);
-      tactile.position.set(plat.x + edge * (plat.width / 2 - 0.66), elevY + platH + 0.02, 0);
-      root.add(tactile);
-    }
-
-    // Central steel canopy columns + KAI stainless waiting benches + sorted trash bins
-    for (let z = -76; z <= 76; z += 19) {
-      const col = new THREE.Mesh(registry.getCylinder(0.22, 0.26, canopyH - platH, 10), gambirGreenMat);
-      col.position.set(plat.x, elevY + platH + (canopyH - platH) / 2, z);
-      col.castShadow = true;
-      root.add(col);
-
-      // Decorative orange collar band on column
-      const collar = new THREE.Mesh(registry.getCylinder(0.27, 0.27, 0.26, 10), kaiOrangeMat);
-      collar.position.set(plat.x, elevY + platH + 2.4, z);
-      root.add(collar);
-
-      if (Math.abs(z) <= 60) {
-        // Double-sided KAI stainless bench
-        const benchSeat = new THREE.Mesh(registry.getBox(1.15, 0.14, 3.2), benchMat);
-        benchSeat.position.set(plat.x, elevY + platH + 0.48, z + 9.5);
-        root.add(benchSeat);
-        const benchBack = new THREE.Mesh(registry.getBox(0.14, 0.56, 3.2), kaiBlueMat);
-        benchBack.position.set(plat.x, elevY + platH + 0.78, z + 9.5);
-        root.add(benchBack);
+        const tactile = new THREE.Mesh(registry.getBox(0.46, 0.03, platformLengthM - 2), safetyMat);
+        tactile.position.set(plat.x + edge * (plat.width / 2 - 0.66), elevY + platH + 0.02, 0);
+        root.add(tactile);
       }
-    }
 
-    // Escalator & Staircase Glass Enclosure descending to Lantai 2 Concourse
-    for (const ez of [-34, 34]) {
-      const escFrame = new THREE.Mesh(registry.getBox(2.8, 1.35, 11.5), escalatorGlassMat);
-      escFrame.position.set(plat.x, elevY + platH + 0.68, ez);
-      root.add(escFrame);
+      // Central steel canopy columns + KAI stainless waiting benches + sorted trash bins
+      for (let z = -76; z <= 76; z += 19) {
+        const col = new THREE.Mesh(registry.getCylinder(0.22, 0.26, canopyH - platH, 10), gambirGreenMat);
+        col.position.set(plat.x, elevY + platH + (canopyH - platH) / 2, z);
+        col.castShadow = true;
+        root.add(col);
 
-      const escPortal = new THREE.Mesh(registry.getBox(3.0, 0.22, 11.7), steelArchMat);
-      escPortal.position.set(plat.x, elevY + platH + 1.38, ez);
-      root.add(escPortal);
-    }
+        // Decorative orange collar band on column
+        const collar = new THREE.Mesh(registry.getCylinder(0.27, 0.27, 0.26, 10), kaiOrangeMat);
+        collar.position.set(plat.x, elevY + platH + 2.4, z);
+        root.add(collar);
+
+        if (Math.abs(z) <= 60) {
+          // Double-sided KAI stainless bench
+          const benchSeat = new THREE.Mesh(registry.getBox(1.15, 0.14, 3.2), benchMat);
+          benchSeat.position.set(plat.x, elevY + platH + 0.48, z + 9.5);
+          root.add(benchSeat);
+          const benchBack = new THREE.Mesh(registry.getBox(0.14, 0.56, 3.2), kaiBlueMat);
+          benchBack.position.set(plat.x, elevY + platH + 0.78, z + 9.5);
+          root.add(benchBack);
+        }
+      }
+
+      // Escalator & Staircase Glass Enclosure descending to Lantai 2 Concourse
+      for (const ez of [-34, 34]) {
+        const escFrame = new THREE.Mesh(registry.getBox(2.8, 1.35, 11.5), escalatorGlassMat);
+        escFrame.position.set(plat.x, elevY + platH + 0.68, ez);
+        root.add(escFrame);
+
+        const escPortal = new THREE.Mesh(registry.getBox(3.0, 0.22, 11.7), steelArchMat);
+        escPortal.position.set(plat.x, elevY + platH + 1.38, ez);
+        root.add(escPortal);
+      }
+
+      // Dedicated matching green arched canopy + truss roof over extended platforms (> J4) when GLB is mounted
+      if (hasBlenderShell && isExtendedPlatform) {
+        const extCanopyLen = 166;
+        const extCanopyW = plat.width + 6.8;
+        const roof = new THREE.Mesh(
+          registry.getBox(extCanopyW, 0.28, extCanopyLen),
+          gambirGreenMat
+        );
+        roof.position.set(plat.x, elevY + canopyH + 0.6, 0);
+        roof.castShadow = true;
+        root.add(roof);
+        for (let z = -76; z <= 76; z += 19) {
+          const truss = new THREE.Mesh(registry.getBox(extCanopyW - 0.4, 0.4, 0.36), steelArchMat);
+          truss.position.set(plat.x, elevY + canopyH + 0.15, z);
+          root.add(truss);
+        }
+      }
     }
 
     // Rounded-Square Hanging Track Number Markers (PERON LAYANG · JALUR 1..4)
@@ -702,6 +796,7 @@ export function buildGambirStation3D(
 
   // Apply smooth vertical surface gradients & calibrated PBR lighting across ALL Gambir surfaces!
   bakeSceneSurfaceGradientsAndLighting(root);
+  const updateShaders = createSceneShaderUpdater(root);
 
   // Live Updates
   let lastPidsSig = '';
@@ -745,5 +840,6 @@ export function buildGambirStation3D(
     updateSignalOccupancy,
     setNightFactor,
     updateScheduleBoards,
+    updateShaders,
   };
 }

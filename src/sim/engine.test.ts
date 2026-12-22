@@ -2746,4 +2746,93 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     expect(analysis.inactiveCount).toBe(1);
     expect(analysis.estDailyProfit).toBe(analysis.estDailyRevenue - analysis.estDailyCost);
   });
+
+  it('simulates 60 active trainsets in O(N) across Java corridors cleanly within frame budget', () => {
+    let state = createNewGame({ ...TEST_COMPANY, gameMode: 'sandbox' }, 1_700_000_000_000, 99);
+    state = {
+      ...state,
+      cash: 5_000_000_000_000,
+      stations: Object.fromEntries(
+        Object.entries(state.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(state.segments).map(([id, seg]) => [id, { ...seg, unlocked: true }])
+      ),
+    };
+    state = buyFuelAction(state, 500_000);
+
+    const corridorDefs: Array<{ name: string; fromId: string; toId: string }> = [
+      { name: 'Argo Parahyangan Stress', fromId: 'GMR', toId: 'BD' },
+      { name: 'Cirebon Ekspres Stress', fromId: 'GMR', toId: 'CN' },
+      { name: 'Argo Muria Stress', fromId: 'CN', toId: 'SMT' },
+      { name: 'Argo Bromo Stress', fromId: 'SMT', toId: 'SBI' },
+      { name: 'Lodaya Stress', fromId: 'BD', toId: 'YK' },
+      { name: 'Sancaka Stress', fromId: 'YK', toId: 'SGU' },
+    ];
+    const routeIds: string[] = [];
+    for (const def of corridorDefs) {
+      state = createRouteAction(state, {
+        name: def.name,
+        fromId: def.fromId,
+        toId: def.toId,
+        fares: getRecommendedFares(220),
+      });
+      const latestId = Object.keys(state.routes)[Object.keys(state.routes).length - 1];
+      routeIds.push(latestId);
+    }
+    expect(new Set(routeIds).size).toBe(6);
+
+    for (let i = 0; i < 60; i++) {
+      state = buyTrainsetAction(state, {
+        name: `KA Stress ${i + 1}`,
+        livery: i % 2 === 0 ? 'stainless' : 'modern',
+        locoSpecId: i % 3 === 0 ? 'CC206' : 'CC201',
+        carriageSpecIds: ['K1_EXEC', 'K3_STD', 'K3_STD', 'K3_STD', 'P_POWER'],
+      });
+    }
+
+    const trainIds = Object.keys(state.trainsets);
+    expect(trainIds).toHaveLength(60);
+
+    // Assign 10 trains per corridor and stagger positions/directions so all 60 run concurrently
+    const staggered: GameState['trainsets'] = { ...state.trainsets };
+    for (let i = 0; i < trainIds.length; i++) {
+      const tid = trainIds[i];
+      const rid = routeIds[i % routeIds.length];
+      state = assignTrainsetToRouteAction(state, tid, rid, i % 2 === 0 ? 'origin' : 'terminus', 'manual', undefined, true);
+      const route = state.routes[rid];
+      const segCount = Math.max(1, route.segmentIds.length);
+      const segIdx = Math.floor(((i / 6) % segCount));
+      const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      staggered[tid] = {
+        ...state.trainsets[tid],
+        status: 'running',
+        direction: dir,
+        currentSegmentIndex: segIdx,
+        segmentProgress: ((i * 17) % 80) / 100,
+        lastStationId: dir === 1 ? route.stationIds[segIdx] : route.stationIds[segIdx + 1],
+        fuelLiters: 2800,
+      };
+    }
+    state = { ...state, trainsets: staggered };
+
+    const steps = 30;
+    const t0 = performance.now();
+    for (let s = 0; s < steps; s++) {
+      state = tickSimulation(state, 60, 1_700_000_000_000 + (s + 1) * 1000, false).state;
+    }
+    const elapsedMs = performance.now() - t0;
+    const avgMsPerStep = elapsedMs / steps;
+
+    // Verify simulation integrity across all 60 trains (no NaN progress/speed, trains actively moved)
+    let movedCount = 0;
+    for (const ts of Object.values(state.trainsets)) {
+      expect(Number.isFinite(ts.segmentProgress)).toBe(true);
+      expect(Number.isFinite(ts.currentSpeedKmh ?? 0)).toBe(true);
+      if (ts.status === 'running' || ts.tripsCompleted > 0 || ts.totalKm > 0) movedCount++;
+    }
+    expect(movedCount).toBeGreaterThanOrEqual(50);
+    // O(N) indexed simulation should easily stay far below 25ms/step even on loaded CI machines
+    expect(avgMsPerStep).toBeLessThan(25);
+  });
 });

@@ -18,6 +18,7 @@ import {
   drawPidsBoardCanvas,
 } from './proceduralTextures';
 import { addLivelyPlatformProps } from './stationPropsAndSignals';
+import { createArchitecturalGlassShaderMaterial, createSceneShaderUpdater } from './shaders3D';
 import type { StationScene3DHandle } from './stationScene3D';
 import {
   bakeSceneSurfaceGradientsAndLighting,
@@ -1955,6 +1956,90 @@ export function buildPasarSenenStation3D(
     densityScale,
   });
 
+  // 4c. Modular East Skybridge Extension for upgraded platforms beyond Jalur 6 (J7..J12)
+  if (layout.platformCount > 6) {
+    const extPlatforms = layout.platforms.filter((p) => p.x > 36.0);
+    if (extPlatforms.length > 0) {
+      const startX = 39.2;
+      const endX = extPlatforms[extPlatforms.length - 1].x + 2.6;
+      const extSpanW = Math.max(4.0, endX - startX);
+      const extCenterX = startX + extSpanW / 2;
+      const bridgeY = 8.4;
+
+      const sbSteelMat = registry.getStdMaterial('pse:sb-ext-steel', {
+        color: '#475569',
+        roughness: 0.48,
+        metalness: 0.56,
+      });
+      const sbBronzeMat = registry.getStdMaterial('pse:sb-ext-bronze', {
+        color: '#8c6b43',
+        roughness: 0.5,
+        metalness: 0.36,
+      });
+      const sbGlassMat = registry.getMaterial('pse:sb-ext-glass-glsl', () =>
+        createArchitecturalGlassShaderMaterial({
+          baseTint: '#1b3f5e',
+          interiorGlow: '#fde68a',
+          opacity: 0.5,
+        })
+      );
+
+      const deck = new THREE.Mesh(registry.getBox(extSpanW, 0.55, 7.6), sbSteelMat);
+      deck.position.set(extCenterX, bridgeY, SKYBRIDGE_Z);
+      deck.castShadow = true;
+      root.add(deck);
+
+      const roof = new THREE.Mesh(registry.getBox(extSpanW + 0.8, 0.35, 8.2), sbBronzeMat);
+      roof.position.set(extCenterX, bridgeY + 3.6, SKYBRIDGE_Z);
+      roof.castShadow = true;
+      root.add(roof);
+
+      for (const side of [-1, 1]) {
+        const glassWall = new THREE.Mesh(registry.getBox(extSpanW, 3.1, 0.14), sbGlassMat);
+        glassWall.position.set(extCenterX, bridgeY + 1.85, SKYBRIDGE_Z + side * 3.72);
+        root.add(glassWall);
+      }
+
+      for (const plat of extPlatforms) {
+        const stairCore = new THREE.Mesh(registry.getBox(2.4, bridgeY - 1.0, 4.2), sbSteelMat);
+        stairCore.position.set(plat.x, 1.0 + (bridgeY - 1.0) / 2, SKYBRIDGE_Z);
+        root.add(stairCore);
+      }
+    }
+  }
+
+  // 4d. Trackside KAI Depo Inspection Shed on East Siding when station has a Depo
+  if (layout.depotTrackX !== null) {
+    const depX = layout.depotTrackX;
+    const depWallMat = registry.getStdMaterial('pse:dep-wall', { color: '#e2e8f0', roughness: 0.72 });
+    const depBlueMat = registry.getStdMaterial('pse:dep-blue', { color: '#0f4c81', roughness: 0.48, metalness: 0.25 });
+    const depOrangeMat = registry.getStdMaterial('pse:dep-orange', { color: '#ec7d00', roughness: 0.42 });
+    const depGlassMat = registry.getMaterial('pse:dep-glass-glsl', () =>
+      createArchitecturalGlassShaderMaterial({ baseTint: '#1e3a5f', interiorGlow: '#fde68a', opacity: 0.54 })
+    );
+    const shedLen = 46;
+    const shedW = 9.4;
+    const shedZ = 22;
+    for (const side of [-1, 1]) {
+      const wLow = new THREE.Mesh(registry.getBox(0.36, 2.8, shedLen), depWallMat);
+      wLow.position.set(depX + side * (shedW / 2), 1.4, shedZ);
+      root.add(wLow);
+      const wGl = new THREE.Mesh(registry.getBox(0.24, 2.0, shedLen - 2), depGlassMat);
+      wGl.position.set(depX + side * (shedW / 2), 3.8, shedZ);
+      root.add(wGl);
+      const wHi = new THREE.Mesh(registry.getBox(0.36, 2.6, shedLen), depWallMat);
+      wHi.position.set(depX + side * (shedW / 2), 6.1, shedZ);
+      root.add(wHi);
+    }
+    const depRoof = new THREE.Mesh(registry.getBox(shedW + 1.0, 0.35, shedLen + 1.6), depBlueMat);
+    depRoof.position.set(depX, 7.55, shedZ);
+    depRoof.castShadow = true;
+    root.add(depRoof);
+    const depBand = new THREE.Mesh(registry.getBox(shedW + 1.1, 0.34, shedLen + 1.7), depOrangeMat);
+    depBand.position.set(depX, 7.15, shedZ);
+    root.add(depBand);
+  }
+
   // 5. Overhead Galvanized Truss Signal Gantries + Live 3-Aspect Signals + LAA Electrified Catenary
   const { signalBulbsByTrack, updateSignalOccupancy } = addGantrySignalsAndLaaCatenary(
     root,
@@ -2012,6 +2097,7 @@ export function buildPasarSenenStation3D(
 
   // 10. Apply vertical surface gradients & PBR lighting calibration
   bakeSceneSurfaceGradientsAndLighting(root);
+  const updateShaders = createSceneShaderUpdater(root);
 
   const setNightFactor = (nightFactor: number) => {
     const clamped = Math.max(0, Math.min(1, nightFactor));
@@ -2065,6 +2151,7 @@ export function buildPasarSenenStation3D(
     updateSignalOccupancy,
     setNightFactor,
     updateScheduleBoards,
+    updateShaders,
     cameraPresets,
     sampleTrackX: (trackIndex: number, worldZ: number, isDepotSiding = false) =>
       samplePasarSenenTrackX(layout, trackIndex, worldZ, isDepotSiding),

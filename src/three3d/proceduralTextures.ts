@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LiveryStyle } from '../sim/types';
 import type { StationScheduledEvent } from '../sim/engine';
 import { AssetRegistry3D } from './assetRegistry';
+import { createAnisotropicRailShaderMaterial } from './shaders3D';
 
 /**
  * Generates crisp procedural CanvasTextures for ballast gravel, terrazzo platform tiles,
@@ -600,15 +601,18 @@ export function addAccurateTrackAssembly(
     corridorLen: number;
     elevationY: number;
     isElevatedViaduct: boolean;
+    zCenter?: number;
+    shaderMaterials?: THREE.ShaderMaterial[];
   }
 ): void {
-  const { corridorLen, elevationY, isElevatedViaduct } = options;
+  const { corridorLen, elevationY, isElevatedViaduct, zCenter = 0, shaderMaterials } = options;
+  if (trackXPositions.length === 0) return;
   const railGauge = 1.067; // 1067 mm Cape Gauge
 
   // Ballast bed: trapezoidal sloped crushed-andesite prism with diffuse + relief bump texture
   const ballastTex = createBallastTexture(registry);
   const ballastBump = createBallastBumpTexture(registry);
-  const repeatZ = Math.round(corridorLen / 3.6);
+  const repeatZ = Math.max(1, Math.round(corridorLen / 3.6));
   if (ballastTex) {
     ballastTex.wrapS = THREE.ClampToEdgeWrapping;
     ballastTex.wrapT = THREE.RepeatWrapping;
@@ -658,17 +662,18 @@ export function addAccurateTrackAssembly(
     metalness: 0.6,
   });
 
-  // 3-part Vignoles Rail Profile (Foot + Web + Polished Running Head)
+  // 3-part Vignoles Rail Profile (Foot + Web + GLSL Anisotropic Polished Running Head)
   const railFootMat = registry.getStdMaterial('st:rail-foot', {
     color: '#5b4c42', // oxidized iron web/foot
     roughness: 0.68,
     metalness: 0.65,
   });
-  const railHeadMat = registry.getStdMaterial('st:rail-head', {
-    color: '#e2e8f0', // polished bright running surface
-    roughness: 0.2,
-    metalness: 0.92,
-  });
+  const railHeadMat = registry.getMaterial('st:rail-head-glsl', () =>
+    createAnisotropicRailShaderMaterial()
+  );
+  if (shaderMaterials && !shaderMaterials.includes(railHeadMat)) {
+    shaderMaterials.push(railHeadMat);
+  }
 
   // Beveled trapezoidal ballast embankment profile (wider sloped shoulder base -> clean flat crown)
   const ballastGeo = registry.getGeometry(`st:ballast-prism:${corridorLen}`, () => {
@@ -689,7 +694,7 @@ export function addAccurateTrackAssembly(
 
   for (const tx of trackXPositions) {
     const ballast = new THREE.Mesh(ballastGeo, ballastMat);
-    ballast.position.set(tx, elevationY + 0.06, 0);
+    ballast.position.set(tx, elevationY + 0.06, zCenter);
     ballast.receiveShadow = true;
     root.add(ballast);
 
@@ -697,21 +702,21 @@ export function addAccurateTrackAssembly(
       const rx = tx + side * (railGauge / 2);
 
       const foot = new THREE.Mesh(footGeo, railFootMat);
-      foot.position.set(rx, elevationY + 0.195, 0);
+      foot.position.set(rx, elevationY + 0.195, zCenter);
       root.add(foot);
 
       const web = new THREE.Mesh(webGeo, railFootMat);
-      web.position.set(rx, elevationY + 0.24, 0);
+      web.position.set(rx, elevationY + 0.24, zCenter);
       root.add(web);
 
       const head = new THREE.Mesh(headGeo, railHeadMat);
-      head.position.set(rx, elevationY + 0.295, 0);
+      head.position.set(rx, elevationY + 0.295, zCenter);
       root.add(head);
 
       // Inner safety guard rail (rel paksa) on elevated Gambir viaduct!
       if (isElevatedViaduct) {
         const guard = new THREE.Mesh(guardRailGeo, railFootMat);
-        guard.position.set(tx + side * (railGauge / 2 - 0.17), elevationY + 0.25, 0);
+        guard.position.set(tx + side * (railGauge / 2 - 0.17), elevationY + 0.25, zCenter);
         root.add(guard);
       }
     }
@@ -737,7 +742,7 @@ export function addAccurateTrackAssembly(
   let cIdx = 0;
   for (const tx of trackXPositions) {
     for (let i = 0; i < sleepersPerTrack; i++) {
-      const z = -corridorLen / 2 + i * sleeperSpacing + 0.35;
+      const z = zCenter - corridorLen / 2 + i * sleeperSpacing + 0.35;
       dummy.position.set(tx, elevationY + 0.138, z);
       dummy.updateMatrix();
       instSleepers.setMatrixAt(sIdx, dummy.matrix);

@@ -2,32 +2,59 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { ensureBalaiYasaMap } from '../sim/engine';
 import type { LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { isDesktopNativeApp } from '../utils/nativePlatform';
 import { AssetRegistry3D } from './assetRegistry';
+import { buildBalaiYasaScene3D } from './balaiYasaScene3D';
+import { buildDepoScene3D } from './depoScene3D';
 import { preloadRollingStockGlbs, tryLoadBlenderGlb } from './glbLoader';
 import { resolveGraphicsProfile, type GraphicsQualityMode } from './graphicsProfile';
-import { computeStationLiveTrains, STATION_3D_CORRIDOR_HALF_M } from './liveTrainSync';
+import {
+  computeBalaiYasaLiveTrains,
+  computeDepoLiveTrains,
+  computeStationLiveTrains,
+  STATION_3D_CORRIDOR_HALF_M,
+} from './liveTrainSync';
 import {
   ALL_3D_CARRIAGE_IDS,
   ALL_3D_LOCO_IDS,
   buildTrainConsist3D,
   type TrainConsist3DHandle,
 } from './rollingStock3D';
-import { buildStationScene3D, resolveMajorStationGlbPath } from './stationScene3D';
+import {
+  createAtmosphericSkyShaderMaterial,
+  createPostProcessComposer,
+} from './shaders3D';
+import {
+  buildStationScene3D,
+  resolveFacilityGlbPath,
+  resolveMajorStationGlbPath,
+} from './stationScene3D';
 import {
   applyTextureAntialiasing,
   computeTropicalSkyLighting,
 } from './surfaceGradientAndLighting';
 import type {
   CameraPresetId,
+  Scene3DMode,
   Station3DLoadProgress,
   StationLiveTrainTrackState,
 } from './types';
 
+function computeSunsetFactor(simTimeSec: number): number {
+  const hour = (((simTimeSec % 86400) + 86400) % 86400) / 3600;
+  const dawn = Math.max(0, 1 - Math.abs(hour - 6.0) / 1.1);
+  const dusk = Math.max(0, 1 - Math.abs(hour - 17.85) / 1.15);
+  return Math.max(dawn, dusk);
+}
+
 export interface Station3DCanvasProps {
   stationId: string;
+  sceneMode?: Scene3DMode;
+  balaiYasaId?: string | null;
+  sceneLayoutKey?: string;
   qualityMode: GraphicsQualityMode;
   cameraPreset: CameraPresetId;
   cameraPresetNonce: number;
@@ -102,6 +129,9 @@ function getCameraPresetVectors(
 
 export default function Station3DCanvas({
   stationId,
+  sceneMode = 'station',
+  balaiYasaId = null,
+  sceneLayoutKey,
   qualityMode,
   cameraPreset,
   cameraPresetNonce,
@@ -120,6 +150,9 @@ export default function Station3DCanvas({
   const followTrainIdRef = useRef<string | null>(followTrainId);
   const previewPassRef = useRef<PreviewPassState | null>(null);
   const lastPreviewNonceRef = useRef<number>(previewPassNonce);
+  const savedCamRef = useRef<{ sceneKey: string; pos: THREE.Vector3; target: THREE.Vector3 } | null>(
+    null
+  );
   const onLoadProgressRef = useRef(onLoadProgress);
   const onLiveTrainsUpdateRef = useRef(onLiveTrainsUpdate);
 
@@ -161,12 +194,21 @@ export default function Station3DCanvas({
     const container = mountRef.current;
     if (!container) return;
 
+    const curSceneKey = `${sceneMode}:${stationId}:${balaiYasaId ?? ''}`;
+    const isLiveLayoutRebuild = savedCamRef.current?.sceneKey === curSceneKey;
+
     let disposed = false;
     let rafId = 0;
     let renderer: THREE.WebGLRenderer | null = null;
     let controls: OrbitControls | null = null;
     let resizeObserver: ResizeObserver | null = null;
     const registry = new AssetRegistry3D();
+
+    const emitProgress = (progress: Station3DLoadProgress) => {
+      if (!isLiveLayoutRebuild) {
+        onLoadProgressRef.current(progress);
+      }
+    };
 
     const waitFrame = () =>
       new Promise<void>((resolve) => {
@@ -179,11 +221,11 @@ export default function Station3DCanvas({
 
     const boot = async () => {
       try {
-        onLoadProgressRef.current({
+        emitProgress({
           stage: 'engine',
           percent: 18,
-          label: 'Menginisialisasi Engine 3D',
-          detail: 'Menyiapkan WebGL renderer & pencahayaan dinamis...',
+          label: 'Menginisialisasi Engine 3D & GLSL Shader',
+          detail: 'Menyiapkan WebGL renderer, shader atmosfer & pencahayaan dinamis...',
         });
         await waitFrame();
         if (disposed) return;
@@ -199,13 +241,15 @@ export default function Station3DCanvas({
           devicePixelRatio: window.devicePixelRatio || 1,
         });
 
+        const initW = Math.max(1, container.clientWidth);
+        const initH = Math.max(1, container.clientHeight);
         renderer = new THREE.WebGLRenderer({
           antialias: profile.antialias,
           powerPreference: 'high-performance',
           alpha: false,
         });
         renderer.setPixelRatio(profile.pixelRatio);
-        renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+        renderer.setSize(initW, initH);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -241,46 +285,15 @@ export default function Station3DCanvas({
         scene.environment = envRenderTarget.texture;
         pmremGenerator.dispose();
 
-        // Smooth Horizon Atmospheric Sky Gradient Dome blended seamlessly into FogExp2
-        const skyUniforms = {
-          topColor: { value: new THREE.Color('#64b5f6') },
-          horizonColor: { value: new THREE.Color('#d9eaf4') },
-          groundColor: { value: new THREE.Color('#94a3b8') },
-        };
-        const skyDomeGeo = registry.getGeometry('st:sky-dome', () => new THREE.SphereGeometry(780, 20, 14));
-        const skyDomeMat = new THREE.ShaderMaterial({
-          uniforms: skyUniforms,
-          side: THREE.BackSide,
-          depthWrite: false,
-          fog: false,
-          vertexShader: `
-            varying vec3 vWorldPos;
-            void main() {
-              vec4 wp = modelMatrix * vec4(position, 1.0);
-              vWorldPos = wp.xyz;
-              gl_Position = projectionMatrix * viewMatrix * wp;
-            }
-          `,
-          fragmentShader: `
-            uniform vec3 topColor;
-            uniform vec3 horizonColor;
-            uniform vec3 groundColor;
-            varying vec3 vWorldPos;
-            void main() {
-              float h = normalize(vWorldPos).y;
-              vec3 col = h >= 0.0
-                ? mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.55))
-                : mix(horizonColor, groundColor, clamp(-h * 3.0, 0.0, 1.0));
-              gl_FragColor = vec4(col, 1.0);
-            }
-          `,
-        });
-        const skyDome = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+        // Procedural GLSL Atmospheric Sky Dome (Rayleigh/Mie sun halo + FBM clouds + night stars)
+        const skyDomeGeo = registry.getGeometry('st:sky-dome', () => new THREE.SphereGeometry(780, 24, 16));
+        const skyShader = createAtmosphericSkyShaderMaterial(profile.cloudShaderOctaves);
+        const skyDome = new THREE.Mesh(skyDomeGeo, skyShader.material);
         scene.add(skyDome);
 
         const camera = new THREE.PerspectiveCamera(
           46,
-          Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
+          initW / initH,
           0.5,
           profile.cameraFar
         );
@@ -295,7 +308,7 @@ export default function Station3DCanvas({
         controls.panSpeed = 0.85;
 
         // Stage 2: Preload Blender-exported rolling stock .glb assets
-        onLoadProgressRef.current({
+        emitProgress({
           stage: 'rolling_stock',
           percent: 48,
           label: 'Memuat Aset 3D Sarana (Blender GLB)',
@@ -304,25 +317,71 @@ export default function Station3DCanvas({
         await preloadRollingStockGlbs([...ALL_3D_LOCO_IDS, ...ALL_3D_CARRIAGE_IDS]);
         if (disposed) return;
 
-        // Stage 3: Load Blender Station GLB (Gambir or any Stasiun Besar style) & assemble scene
-        onLoadProgressRef.current({
+        // Stage 3: Load Blender Facility/Station GLB & assemble 3D environment
+        const byFacility =
+          sceneMode === 'balai_yasa'
+            ? (balaiYasaId ? ensureBalaiYasaMap(game)[balaiYasaId] : undefined) ??
+              Object.values(ensureBalaiYasaMap(game)).find((b) => b.stationId === station.id) ??
+              Object.values(ensureBalaiYasaMap(game))[0]
+            : undefined;
+
+        const envLabel =
+          sceneMode === 'depo'
+            ? `Merakit Depo Lokomotif ${station.name}`
+            : sceneMode === 'balai_yasa' && byFacility
+              ? `Merakit ${byFacility.name}`
+              : `Merakit ${station.name}`;
+        const envDetail =
+          sceneMode === 'depo'
+            ? 'Memuat Los Dipo, Meja Putar (Turntable), Tangki BBM Solar & jalur stabling...'
+            : sceneMode === 'balai_yasa'
+              ? 'Memuat Los Utama Overhaul PA, Crane 50T, Traverser & jalur uji...'
+              : 'Memuat arsitektur stasiun, rel Vignoles 1067 mm, sinyal & lingkungan kota...';
+
+        emitProgress({
           stage: 'station_env',
           percent: 76,
-          label: `Merakit ${station.name}`,
-          detail: 'Memuat arsitektur stasiun, rel Vignoles 1067 mm, sinyal & lingkungan kota...',
+          label: envLabel,
+          detail: envDetail,
         });
-        const stationGlbPath = resolveMajorStationGlbPath(station);
-        const blenderShell = stationGlbPath ? await tryLoadBlenderGlb(stationGlbPath) : null;
+
+        const glbPath =
+          sceneMode === 'depo'
+            ? resolveFacilityGlbPath('depo')
+            : sceneMode === 'balai_yasa'
+              ? resolveFacilityGlbPath('balai_yasa')
+              : resolveMajorStationGlbPath(station);
+        const blenderShell = glbPath ? await tryLoadBlenderGlb(glbPath) : null;
         if (disposed) return;
 
         const densityScale = profile.tier === 'low' ? 0.55 : profile.tier === 'ultra' ? 1.2 : 1.0;
-        const stationHandle = buildStationScene3D(game, station, registry, {
-          maxTrees: profile.maxTrees,
-          blenderShell,
-          densityScale,
-        });
+        const stationHandle =
+          sceneMode === 'depo'
+            ? buildDepoScene3D(game, station, registry, {
+                maxTrees: profile.maxTrees,
+                blenderShell,
+                densityScale,
+                enableVolumetricShaders: profile.enableVolumetricShaders,
+              })
+            : sceneMode === 'balai_yasa' && byFacility
+              ? buildBalaiYasaScene3D(game, byFacility, station, registry, {
+                  maxTrees: profile.maxTrees,
+                  blenderShell,
+                  densityScale,
+                  enableVolumetricShaders: profile.enableVolumetricShaders,
+                })
+              : buildStationScene3D(game, station, registry, {
+                  maxTrees: profile.maxTrees,
+                  blenderShell,
+                  densityScale,
+                });
         applyTextureAntialiasing(stationHandle.root, effectiveAnisotropy);
         scene.add(stationHandle.root);
+
+        // Adaptive single-pass GLSL Post-Processing (selective bloom + golden/night grading + vignette)
+        const postComposer = profile.enablePostProcess
+          ? createPostProcessComposer(renderer, initW, initH, profile.pixelRatio, profile.tier)
+          : null;
 
         // Balanced 3-Point Tropical Lighting Rig + Warm Station Concourse Fill:
         // 1. Hemisphere Sky/Earth Bounce Light (prevents harsh flat undersides on viaducts & trees)
@@ -354,22 +413,32 @@ export default function Station3DCanvas({
         concourseLight.position.set(0, stationHandle.trackElevationY + 11.5, 0);
         scene.add(concourseLight);
 
-        const initialCam = getCameraPresetVectors(
-          'overview',
-          stationHandle.trackSpanWidth,
-          stationHandle.trackElevationY,
-          stationHandle.cameraPresets
-        );
-        camera.position.copy(initialCam.pos);
-        controls.target.copy(initialCam.target);
+        if (isLiveLayoutRebuild && savedCamRef.current) {
+          camera.position.copy(savedCamRef.current.pos);
+          controls.target.copy(savedCamRef.current.target);
+        } else {
+          const initialCam = getCameraPresetVectors(
+            'overview',
+            stationHandle.trackSpanWidth,
+            stationHandle.trackElevationY,
+            stationHandle.cameraPresets
+          );
+          camera.position.copy(initialCam.pos);
+          controls.target.copy(initialCam.target);
+        }
         controls.update();
 
         // Stage 4: Sync live trains
-        onLoadProgressRef.current({
+        emitProgress({
           stage: 'live_sync',
           percent: 94,
           label: 'Menyinkronkan Lalu Lintas KA',
-          detail: 'Memetakan rangkaian aktif di peron & koridor masuk...',
+          detail:
+            sceneMode === 'depo'
+              ? 'Memetakan KA perawatan P1–P12, stabling & lokomotif cadangan...'
+              : sceneMode === 'balai_yasa'
+                ? 'Memetakan rangkaian Overhaul PA di los Balai Yasa...'
+                : 'Memetakan rangkaian aktif di peron & koridor masuk...',
         });
 
         const trainsGroup = new THREE.Group();
@@ -442,10 +511,13 @@ export default function Station3DCanvas({
         let camLerpGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
         let lastHudPushMs = 0;
         let lastTimeMs = performance.now();
+        let elapsedSec = 0;
         const tmpForward = new THREE.Vector3();
         const tmpRight = new THREE.Vector3();
         const tmpMove = new THREE.Vector3();
         const tmpWorldExhaust = new THREE.Vector3();
+        const tmpSunDir = new THREE.Vector3();
+        const tmpGroundCol = new THREE.Color();
 
         const handleResize = () => {
           if (!renderer || !container) return;
@@ -454,6 +526,7 @@ export default function Station3DCanvas({
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
+          postComposer?.setSize(w, h, profile.pixelRatio);
         };
         resizeObserver = new ResizeObserver(handleResize);
         resizeObserver.observe(container);
@@ -466,13 +539,22 @@ export default function Station3DCanvas({
               ? 0.0026
               : 0.0023;
         const initialLight = computeTropicalSkyLighting(game.simTimeSec);
+        const initialSunset = computeSunsetFactor(game.simTimeSec);
+        tmpSunDir.copy(initialLight.sunPos).normalize();
+        tmpGroundCol.copy(initialLight.fogColor).multiplyScalar(0.75);
         scene.background = initialLight.fogColor;
         scene.fog = new THREE.FogExp2(initialLight.fogColor, baseFogDensity);
         scene.environmentIntensity = initialLight.envIntensity;
         renderer.toneMappingExposure = initialLight.exposure;
-        skyUniforms.topColor.value.copy(initialLight.skyTopColor);
-        skyUniforms.horizonColor.value.copy(initialLight.skyHorizonColor);
-        skyUniforms.groundColor.value.copy(initialLight.fogColor).multiplyScalar(0.75);
+        skyShader.update({
+          elapsedSec: 0,
+          sunDir: tmpSunDir,
+          topColor: initialLight.skyTopColor,
+          horizonColor: initialLight.skyHorizonColor,
+          groundColor: tmpGroundCol,
+          nightFactor: initialLight.nightFactor,
+          sunsetFactor: initialSunset,
+        });
         sunLight.position.copy(initialLight.sunPos);
         sunLight.color.copy(initialLight.sunColor);
         sunLight.intensity = initialLight.sunIntensity;
@@ -484,16 +566,39 @@ export default function Station3DCanvas({
         rimLight.intensity = initialLight.rimIntensity;
         concourseLight.intensity = initialLight.concourseLightIntensity;
         stationHandle.setNightFactor(initialLight.nightFactor);
+        stationHandle.updateShaders?.({
+          elapsedSec: 0,
+          sunDir: tmpSunDir,
+          nightFactor: initialLight.nightFactor,
+          sunsetFactor: initialSunset,
+        });
 
-        renderer.render(scene, camera);
+        if (postComposer) {
+          postComposer.render(scene, camera, {
+            nightFactor: initialLight.nightFactor,
+            sunsetFactor: initialSunset,
+          });
+        } else {
+          renderer.render(scene, camera);
+        }
         await waitFrame();
         if (disposed) return;
 
-        onLoadProgressRef.current({
+        emitProgress({
           stage: 'ready',
           percent: 100,
-          label: 'Stasiun Siap',
-          detail: `${station.name} (${station.code}) aktif`,
+          label:
+            sceneMode === 'depo'
+              ? 'Depo Lokomotif Siap'
+              : sceneMode === 'balai_yasa'
+                ? 'Balai Yasa Siap'
+                : 'Stasiun Siap',
+          detail:
+            sceneMode === 'depo'
+              ? `Depo ${station.name} (${station.code}) aktif`
+              : sceneMode === 'balai_yasa' && byFacility
+                ? `${byFacility.name} aktif`
+                : `${station.name} (${station.code}) aktif`,
         });
 
         const animate = (nowMs: number) => {
@@ -502,18 +607,28 @@ export default function Station3DCanvas({
 
           const dtSec = Math.min(0.08, Math.max(0.001, (nowMs - lastTimeMs) / 1000));
           lastTimeMs = nowMs;
+          elapsedSec += dtSec;
 
           const curGame = useGameStore.getState().game;
           if (!curGame || !curGame.stations[stationId]) return;
 
-          // 1. Update 3-Point Day/Night lighting, IBL intensity, exposure, horizon sky dome & exponential fog
+          // 1. Update 3-Point Day/Night lighting, IBL intensity, exposure, GLSL sky dome, shaders & fog
           const sky = computeTropicalSkyLighting(curGame.simTimeSec);
+          const sunsetFactor = computeSunsetFactor(curGame.simTimeSec);
+          tmpSunDir.copy(sky.sunPos).normalize();
+          tmpGroundCol.copy(sky.fogColor).multiplyScalar(0.75);
           scene.background = sky.fogColor;
           scene.environmentIntensity = sky.envIntensity;
           renderer.toneMappingExposure = sky.exposure;
-          skyUniforms.topColor.value.copy(sky.skyTopColor);
-          skyUniforms.horizonColor.value.copy(sky.skyHorizonColor);
-          skyUniforms.groundColor.value.copy(sky.fogColor).multiplyScalar(0.75);
+          skyShader.update({
+            elapsedSec,
+            sunDir: tmpSunDir,
+            topColor: sky.skyTopColor,
+            horizonColor: sky.skyHorizonColor,
+            groundColor: tmpGroundCol,
+            nightFactor: sky.nightFactor,
+            sunsetFactor,
+          });
           skyDome.position.copy(camera.position);
           if (scene.fog instanceof THREE.FogExp2) {
             scene.fog.color.copy(sky.fogColor);
@@ -530,11 +645,22 @@ export default function Station3DCanvas({
           rimLight.intensity = sky.rimIntensity;
           concourseLight.intensity = sky.concourseLightIntensity;
           stationHandle.setNightFactor(sky.nightFactor);
+          stationHandle.updateShaders?.({
+            elapsedSec,
+            sunDir: tmpSunDir,
+            nightFactor: sky.nightFactor,
+            sunsetFactor,
+          });
 
           // 2. Sync live simulation trains + optional preview pass-by train
-          const liveList = computeStationLiveTrains(curGame, stationId);
+          const liveList =
+            sceneMode === 'depo'
+              ? computeDepoLiveTrains(curGame, stationId)
+              : sceneMode === 'balai_yasa' && byFacility
+                ? computeBalaiYasaLiveTrains(curGame, byFacility.id)
+                : computeStationLiveTrains(curGame, stationId);
           const preview = previewPassRef.current;
-          if (preview && preview.active) {
+          if (sceneMode === 'station' && preview && preview.active) {
             preview.positionZ += preview.directionSign * preview.speedMs * dtSec;
             if (Math.abs(preview.positionZ) > STATION_3D_CORRIDOR_HALF_M + 45) {
               preview.active = false;
@@ -786,7 +912,14 @@ export default function Station3DCanvas({
           ) {
             renderer.shadowMap.needsUpdate = true;
           }
-          renderer.render(scene, camera);
+          if (postComposer) {
+            postComposer.render(scene, camera, {
+              nightFactor: sky.nightFactor,
+              sunsetFactor,
+            });
+          } else {
+            renderer.render(scene, camera);
+          }
 
           // Throttle React HUD & 3D PIDS departure board refreshes to ~4 Hz
           if (nowMs - lastHudPushMs > 250) {
@@ -799,6 +932,11 @@ export default function Station3DCanvas({
         rafId = window.requestAnimationFrame(animate);
 
         return () => {
+          savedCamRef.current = {
+            sceneKey: curSceneKey,
+            pos: camera.position.clone(),
+            target: controls ? controls.target.clone() : new THREE.Vector3(),
+          };
           window.removeEventListener('keydown', onKeyDown);
           window.removeEventListener('keyup', onKeyUp);
           window.removeEventListener('blur', onWindowBlur);
@@ -808,8 +946,18 @@ export default function Station3DCanvas({
             vis.handle.dispose();
           }
           activeVisuals.clear();
+          stationHandle.root.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              if (mat instanceof THREE.ShaderMaterial) {
+                mat.dispose();
+              }
+            }
+          });
+          postComposer?.dispose();
           envRenderTarget.dispose();
-          skyDomeMat.dispose();
+          skyShader.material.dispose();
         };
       } catch (err) {
         if (!disposed) {
@@ -847,7 +995,7 @@ export default function Station3DCanvas({
         }
       }
     };
-  }, [stationId, qualityMode]);
+  }, [stationId, sceneMode, balaiYasaId, sceneLayoutKey, qualityMode]);
 
   if (webglError) {
     return (

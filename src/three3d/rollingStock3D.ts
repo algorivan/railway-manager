@@ -5,6 +5,7 @@ import type { LiveryStyle } from '../sim/types';
 import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
 import { getCachedRollingStockLodBundle } from './glbLoader';
 import { createCoachSideLiveryTexture } from './proceduralTextures';
+import { createVolumetricBeamShaderMaterial } from './shaders3D';
 import { bakeSceneSurfaceGradientsAndLighting } from './surfaceGradientAndLighting';
 
 export const ALL_3D_LOCO_IDS = [
@@ -161,7 +162,7 @@ export interface TrainConsist3DHandle {
   isElectric: boolean;
   wheelSets: THREE.Object3D[];
   headlightMaterials: THREE.MeshBasicMaterial[];
-  headlightBeamMaterials: THREE.MeshBasicMaterial[];
+  headlightBeamMaterials: Array<THREE.ShaderMaterial | THREE.MeshBasicMaterial>;
   windowGlowMaterials: THREE.MeshStandardMaterial[];
   runningTextTextures: THREE.CanvasTexture[];
   exhaustAnchorLocal: THREE.Vector3;
@@ -1223,7 +1224,7 @@ export function buildTrainConsist3D(
   const wheelSets: THREE.Object3D[] = [];
   const reversedWheelSets = new Set<THREE.Object3D>();
   const headlightMaterials: THREE.MeshBasicMaterial[] = [];
-  const headlightBeamMaterials: THREE.MeshBasicMaterial[] = [];
+  const headlightBeamMaterials: Array<THREE.ShaderMaterial | THREE.MeshBasicMaterial> = [];
   const windowGlowMaterials: THREE.MeshStandardMaterial[] = [];
   const runningTextTextures: THREE.CanvasTexture[] = [];
   const displayName = (params.trainLabel || 'KA NUSANTARA EKSPRES').trim();
@@ -1495,19 +1496,12 @@ export function buildTrainConsist3D(
     }
   }
 
-  // Volumetric-style soft headlight beam cone attached to leading locomotive so it aims along switches
+  // GLSL soft-edge Fresnel volumetric headlight beam cone attached to leading locomotive
   const beamGeo = registry.getGeometry(
     'rs:headlight-beam',
-    () => new THREE.ConeGeometry(2.65, 16, 12, 1, true)
+    () => new THREE.ConeGeometry(2.65, 16, 14, 1, true)
   );
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: '#fef08a',
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-  });
+  const beamMat = createVolumetricBeamShaderMaterial('#fef08a', 0);
   headlightBeamMaterials.push(beamMat);
   disposableMaterials.push(beamMat);
   const beamMesh = new THREE.Mesh(beamGeo, beamMat);
@@ -1573,9 +1567,13 @@ export function buildTrainConsist3D(
     for (let i = 0; i < headlightMaterials.length; i++) {
       headlightMaterials[i].color.set(hlColor);
     }
-    const beamOpacity = enableBeams ? Math.max(0, (clamped - 0.18) * 0.24) : 0;
+    const beamOpacity = enableBeams ? Math.max(0, (clamped - 0.14) * 0.42) : 0;
     for (let i = 0; i < headlightBeamMaterials.length; i++) {
-      headlightBeamMaterials[i].opacity = beamOpacity;
+      const bm = headlightBeamMaterials[i];
+      if (bm instanceof THREE.ShaderMaterial && bm.uniforms?.uOpacity) {
+        bm.uniforms.uOpacity.value = beamOpacity;
+      }
+      bm.opacity = beamOpacity;
     }
   };
 

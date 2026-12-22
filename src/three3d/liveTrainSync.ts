@@ -1,4 +1,5 @@
 import {
+  ensureBalaiYasaMap,
   getRouteStopStationIds,
   getStationPlatformCount,
 } from '../sim/engine';
@@ -302,4 +303,180 @@ export function computeStationLiveTrains(
  */
 export function countStationLiveTrains(game: GameState, stationId: string): number {
   return computeStationLiveTrains(game, stationId).length;
+}
+
+/**
+ * Computes every live trainset undergoing Depo servicing (P1-P12 / Habis Dinas),
+ * stabled in the Depo yard, and spare locomotives stored at `stationId` for the 3D Depo diorama.
+ */
+export function computeDepoLiveTrains(
+  game: GameState,
+  stationId: string
+): StationLiveTrainTrackState[] {
+  const station = game.stations[stationId];
+  if (!station) return [];
+
+  const results: StationLiveTrainTrackState[] = [];
+  let bayIdx = 0;
+  let stablingIdx = 0;
+
+  for (const train of Object.values(game.trainsets)) {
+    if (train.lastStationId !== stationId || train.status === 'running') continue;
+
+    const isDepotMaint =
+      train.status === 'maintenance' &&
+      train.maintenance?.activeServiceFacility !== 'balai_yasa';
+    const isStabledInDepo =
+      !isDepotMaint &&
+      (train.stablingLocation === 'depot' || train.status === 'parked');
+
+    if (!isDepotMaint && !isStabledInDepo) continue;
+
+    const route = resolveTrainRoute(game, train);
+    const routeName = route?.name ?? 'Tanpa Relasi';
+    const trackIndex = isDepotMaint
+      ? (bayIdx++ % 3) + 1
+      : 4 + (stablingIdx++ % 3);
+    const zPos = isDepotMaint ? -20 : -24 + Math.floor((stablingIdx - 1) / 3) * 58;
+
+    results.push({
+      trainsetId: train.id,
+      code: train.code,
+      name: train.name,
+      routeName,
+      livery: train.livery,
+      locoSpecId: train.locoSpecId,
+      secondaryLocoSpecId: train.secondaryLocoSpecId ?? null,
+      carriageSpecIds: [...train.carriageSpecIds],
+      status: train.status,
+      trackIndex,
+      isDepotSiding: false,
+      isFreightSiding: false,
+      phase: 'depot',
+      positionZ: Math.max(-95, Math.min(85, zPos)),
+      directionSign: 1,
+      speedKmh: 0,
+      distanceM: 0,
+      isStopping: true,
+      statusLabel: isDepotMaint
+        ? `Servis ${train.maintenance?.activeServiceKind ?? 'Depo'} · Bay ${trackIndex}`
+        : `Stabling · Sepur ${trackIndex}`,
+    });
+  }
+
+  // Render real spare locomotives parked at this station's Depo Lokomotif (capped to 6 visible)
+  const spareMap = game.stationLocoDepots?.[stationId] ?? {};
+  let spareShown = 0;
+  for (const [locoSpecId, qty] of Object.entries(spareMap)) {
+    const count = Math.max(0, Math.floor(qty));
+    for (let k = 0; k < count && spareShown < 6; k++) {
+      const slot = spareShown === 0 ? 0 : 4 + ((stablingIdx + spareShown) % 3);
+      const zPos = spareShown === 0 ? 54 : 38 + Math.floor(spareShown / 2) * 24;
+      results.push({
+        trainsetId: `__spare_loco_${stationId}_${locoSpecId}_${k}`,
+        code: locoSpecId,
+        name: `Loko Cadangan ${locoSpecId} #${k + 1}`,
+        routeName: `Depo ${station.code}`,
+        livery: 'modern',
+        locoSpecId,
+        secondaryLocoSpecId: null,
+        carriageSpecIds: [],
+        status: 'parked',
+        trackIndex: slot,
+        isDepotSiding: slot === 0,
+        isFreightSiding: false,
+        phase: 'depot',
+        positionZ: zPos,
+        directionSign: 1,
+        speedKmh: 0,
+        distanceM: 0,
+        isStopping: true,
+        statusLabel: slot === 0 ? 'Meja Putar · Siap Dinas' : 'Lokomotif Cadangan',
+      });
+      spareShown++;
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Computes every trainset currently undergoing Overhaul PA inside `balaiYasaId`
+ * plus any commissioning/stabled unit on the test track for the 3D Balai Yasa diorama.
+ */
+export function computeBalaiYasaLiveTrains(
+  game: GameState,
+  balaiYasaId: string
+): StationLiveTrainTrackState[] {
+  const byMap = ensureBalaiYasaMap(game);
+  const by = byMap[balaiYasaId];
+  if (!by) return [];
+
+  const results: StationLiveTrainTrackState[] = [];
+  let paBayIdx = 0;
+  let testTrackIdx = 0;
+
+  for (const train of Object.values(game.trainsets)) {
+    const isPaHere =
+      train.status === 'maintenance' &&
+      train.maintenance?.activeServiceFacility === 'balai_yasa' &&
+      (train.maintenance?.activeBalaiYasaName === by.name ||
+        (!train.maintenance?.activeBalaiYasaName && train.lastStationId === by.stationId));
+
+    if (isPaHere) {
+      const route = resolveTrainRoute(game, train);
+      const bayNo = (paBayIdx++ % 5) + 1;
+      results.push({
+        trainsetId: train.id,
+        code: train.code,
+        name: train.name,
+        routeName: route?.name ?? by.name,
+        livery: train.livery,
+        locoSpecId: train.locoSpecId,
+        secondaryLocoSpecId: train.secondaryLocoSpecId ?? null,
+        carriageSpecIds: [...train.carriageSpecIds],
+        status: train.status,
+        trackIndex: bayNo,
+        isDepotSiding: false,
+        isFreightSiding: false,
+        phase: 'depot',
+        positionZ: -34,
+        directionSign: 1,
+        speedKmh: 0,
+        distanceM: 0,
+        isStopping: true,
+        statusLabel: `Overhaul PA · Bay ${bayNo}`,
+      });
+    } else if (
+      train.status === 'parked' &&
+      train.lastStationId === by.stationId &&
+      testTrackIdx < 2
+    ) {
+      const route = resolveTrainRoute(game, train);
+      results.push({
+        trainsetId: train.id,
+        code: train.code,
+        name: train.name,
+        routeName: route?.name ?? by.name,
+        livery: train.livery,
+        locoSpecId: train.locoSpecId,
+        secondaryLocoSpecId: train.secondaryLocoSpecId ?? null,
+        carriageSpecIds: [...train.carriageSpecIds],
+        status: train.status,
+        trackIndex: 6,
+        isDepotSiding: false,
+        isFreightSiding: false,
+        phase: 'depot',
+        positionZ: -25 + testTrackIdx * 64,
+        directionSign: 1,
+        speedKmh: 0,
+        distanceM: 0,
+        isStopping: true,
+        statusLabel: 'Sepur Uji Balai Yasa',
+      });
+      testTrackIdx++;
+    }
+  }
+
+  return results;
 }
