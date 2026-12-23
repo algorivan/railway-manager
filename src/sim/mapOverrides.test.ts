@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { geoToIso, isoToGeo } from '../game/isoProjection';
 import {
   buildStationEmplasemenLayout,
+  getAlignedSegmentPolyline,
+  getSegmentEndpointThroatAnchor,
   getStationSegmentThroatAcross,
   invalidateEmplasemenGeometryCaches,
 } from '../game/stationEmplasemen2D';
@@ -24,15 +26,26 @@ import {
   getPermanentPointSpeedLimit,
   getSegmentPermanentEffectiveSpeedKmh,
   resolveStationPlatformPolicy,
+  tickSimulation,
   updateRouteScheduleAction,
 } from './engine';
-import { stationHasMapDepot } from './facilities';
+import {
+  getEffectiveKrlDepotCatalog,
+  isKrlDepotStation,
+  resolveEffectiveKrlDepotStation,
+  stationHasMapDepot,
+} from './facilities';
 import {
   applyMapOverridesToGameState,
   buildCustomTrackSegment,
+  canServiceStopAtStation,
   createEmptyMapOverrideBundle,
+  createStandaloneDepotNode,
+  detachDepotToStandalone,
+  repairBrokenRoutesAndTrainsets,
   setActiveMapOverrides,
   splitSegmentWithNode,
+  transferDepotFacility,
 } from './mapOverrides';
 import type { Station, TrackSegment, Trainset } from './types';
 
@@ -503,5 +516,478 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
     expect(layout.platforms.length).toBe(1);
     expect(layout.platforms[0].alongCenter).toBeCloseTo(0.25 * layout.platformHalfLen, 4);
     expect(layout.platforms[0].halfLen).toBeCloseTo(0.55 * layout.platformHalfLen, 4);
+  });
+
+  it('creates standalone KRL/KAJJ Depots with auto-connected lead tracks, transfers & detaches Depots, and aligns per-platform throat splines straight', () => {
+    const base = makeTestGame();
+    const unlocked: typeof base = {
+      ...base,
+      stations: Object.fromEntries(
+        Object.entries(base.stations).map(([k, s]) => [k, { ...s, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(base.segments).map(([k, seg]) => [k, { ...seg, unlocked: true }])
+      ),
+    };
+
+    // 1. Standalone KRL Depo created with auto-connect to a mid-track segment (creates junction wesel + electrified lead track!)
+    const segJngKld = unlocked.segments['SEG_JNG_KLD'];
+    const stJng = unlocked.stations['JNG'];
+    const stKld = unlocked.stations['KLD'];
+    const resDepo = createStandaloneDepotNode({
+      state: unlocked,
+      bundle: createEmptyMapOverrideBundle(),
+      geo: { lat: stJng.lat + 0.015, lng: stJng.lng + 0.02 },
+      name: 'Depo KRL Cipinang',
+      code: 'CPN',
+      depotType: 'krl',
+      sidingCount: 5,
+      hasShed: true,
+      autoConnectTarget: {
+        kind: 'segment',
+        segId: segJngKld.id,
+        progress01: 0.45,
+        geo: {
+          lat: (stJng.lat + stKld.lat) * 0.5,
+          lng: (stJng.lng + stKld.lng) * 0.5,
+        },
+      },
+    });
+    expect(resDepo.newDepot.isDepotOnly).toBe(true);
+    expect(resDepo.newDepot.hasDepot).toBe(true);
+    expect(resDepo.newDepot.depotType).toBe('krl');
+    expect(resDepo.newDepot.dailyDemand).toBe(0);
+    expect(canServiceStopAtStation(resDepo.newDepot, 'intercity')).toBe(false);
+    expect(canServiceStopAtStation(resDepo.newDepot, 'commuter')).toBe(false);
+    expect(resDepo.junctionNode?.isJunctionNode).toBe(true);
+    expect(resDepo.leadSegment).not.toBeNull();
+    expect(resDepo.leadSegment!.isElectrified).toBe(true);
+    expect(resDepo.leadSegment!.maxSpeedKmh).toBe(50);
+
+    // Custom KRL Depo is recognized across facilities & KRL catalog
+    expect(isKrlDepotStation(resDepo.newDepot.id, resDepo.nextState.stations)).toBe(true);
+    expect(
+      getEffectiveKrlDepotCatalog(resDepo.nextState.stations).some(
+        (d) => d.stationId === resDepo.newDepot.id
+      )
+    ).toBe(true);
+    expect(
+      resolveEffectiveKrlDepotStation(resDepo.nextState.stations, resDepo.newDepot.id, true)?.id
+    ).toBe(resDepo.newDepot.id);
+
+    // Pure standalone_depot layout: 0 passenger platforms + 5 depot_siding tracks!
+    setActiveMapOverrides(resDepo.nextBundle, false);
+    invalidateEmplasemenGeometryCaches();
+    const depLayout = buildStationEmplasemenLayout(resDepo.nextState, resDepo.newDepot);
+    expect(depLayout.variant).toBe('standalone_depot');
+    expect(depLayout.platforms).toHaveLength(0);
+    expect(depLayout.lanes.filter((l) => l.role === 'depot_siding')).toHaveLength(5);
+
+    // 2. Detach integrated Depo JNG -> freely movable Standalone Depo + auto lead track + trainset migration!
+    const parkedTrain: Trainset = {
+      id: 'TS_JNG_1',
+      code: 'KA 1',
+      name: 'KA Uji JNG',
+      livery: 'modern',
+      locoSpecId: 'CC201',
+      carriageSpecIds: ['K3_STD'],
+      routeId: null,
+      status: 'parked',
+      currentSegmentIndex: 0,
+      segmentProgress: 0,
+      direction: 1,
+      fuelLiters: 2000,
+      lastStationId: 'JNG',
+      homeDepotId: 'JNG',
+      stablingDepotStationId: 'JNG',
+      stablingLocation: 'depot',
+      timerSimSec: 0,
+      condition: 100,
+      totalKm: 0,
+      breakdownFixCost: 0,
+      tripsCompleted: 0,
+      passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+    };
+    const stateWithTrain = {
+      ...unlocked,
+      trainsets: { ...unlocked.trainsets, [parkedTrain.id]: parkedTrain },
+    };
+    const detached = detachDepotToStandalone({
+      state: stateWithTrain,
+      bundle: createEmptyMapOverrideBundle(),
+      sourceStationId: 'JNG',
+    });
+    expect(detached).not.toBeNull();
+    expect(detached!.nextState.stations['JNG'].hasDepot).toBe(false);
+    expect(detached!.newDepot.isDepotOnly).toBe(true);
+    expect(detached!.leadSegment.fromId).toBe('JNG');
+    expect(detached!.leadSegment.toId).toBe(detached!.newDepot.id);
+    expect(detached!.nextState.trainsets[parkedTrain.id].homeDepotId).toBe(detached!.newDepot.id);
+    expect(detached!.nextState.trainsets[parkedTrain.id].stablingDepotStationId).toBe(
+      detached!.newDepot.id
+    );
+    expect(detached!.nextState.trainsets[parkedTrain.id].lastStationId).toBe(detached!.newDepot.id);
+
+    // 3. Transfer Depo facility + parked trainsets cleanly from JNG -> BKS
+    const transferred = transferDepotFacility({
+      state: stateWithTrain,
+      bundle: createEmptyMapOverrideBundle(),
+      fromStationId: 'JNG',
+      toStationId: 'BKS',
+    });
+    expect(transferred).not.toBeNull();
+    expect(transferred!.nextState.stations['JNG'].hasDepot).toBe(false);
+    expect(transferred!.nextState.stations['BKS'].hasDepot).toBe(true);
+    expect(transferred!.nextState.trainsets[parkedTrain.id].homeDepotId).toBe('BKS');
+    expect(transferred!.nextState.trainsets[parkedTrain.id].lastStationId).toBe('BKS');
+
+    // 4. Per-platform throat anchor alignment on JAKK (`SEG_JAKK_JAY`):
+    //    Interior start of aligned polyline stays collinear with Track XI-XII throat (ZERO diagonal kink to JAKK center!)
+    setActiveMapOverrides(createEmptyMapOverrideBundle(), false);
+    invalidateEmplasemenGeometryCaches();
+    const segJakkJay = unlocked.segments['SEG_JAKK_JAY'];
+    const jakkAnchor = getSegmentEndpointThroatAnchor(unlocked, segJakkJay, 'from');
+    expect(jakkAnchor).not.toBeNull();
+    expect(Math.abs(jakkAnchor!.across)).toBeGreaterThan(0.2);
+    const alignedJakkJay = getAlignedSegmentPolyline(unlocked, segJakkJay);
+    const p0 = alignedJakkJay.points[0];
+    const pOpen0 = alignedJakkJay.openPts[0];
+    // Lateral offset of p0 relative to JAKK axis must match pOpen0 (collinear along platform, NOT 0 center!)
+    const latP0 =
+      -(p0.x - jakkAnchor!.layout.center.x) * jakkAnchor!.layout.sinA +
+      (p0.y - jakkAnchor!.layout.center.y) * jakkAnchor!.layout.cosA;
+    const latOpen0 =
+      -(pOpen0.x - jakkAnchor!.layout.center.x) * jakkAnchor!.layout.sinA +
+      (pOpen0.y - jakkAnchor!.layout.center.y) * jakkAnchor!.layout.cosA;
+    expect(Math.abs(latP0 - latOpen0)).toBeLessThan(0.02);
+  });
+
+  it('auto-repairs broken routes & frozen trains after deleting/rebuilding a split track, and honors Layer 3 incoming+outgoing segment & junction-lookahead rules', () => {
+    const base = makeTestGame();
+    const unlocked = {
+      ...base,
+      stations: Object.fromEntries(
+        Object.entries(base.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(base.segments).map(([id, seg]) => [
+          id,
+          { ...seg, unlocked: true, isElectrified: true },
+        ])
+      ),
+    };
+
+    // Build a realistic KRL route CKR -> BKS -> JNG and an Intercity route GMR -> BKS -> CKR
+    let st = createRouteAction(unlocked, {
+      name: 'KRL CKR-JNG',
+      fromId: 'CKR',
+      toId: 'JNG',
+      fares: { economy: 5000, executive: 5000, luxury: 5000 },
+      serviceType: 'commuter',
+    });
+    const krlRouteId = Object.keys(st.routes)[0];
+    const krlRoute = st.routes[krlRouteId];
+    const bksSegIdx = krlRoute.segmentIds.indexOf('SEG_BKS_BKST');
+    expect(bksSegIdx).toBeGreaterThanOrEqual(0);
+
+    // Simulate legacy broken state: route still references old deleted split SEG_BKS_BKST_B_321 / JNC_BKS_BKST_321 / SEG_BKS_BKST_A_321
+    const brokenStations = [
+      ...krlRoute.stationIds.slice(0, bksSegIdx + 1),
+      'JNC_BKS_BKST_321',
+      ...krlRoute.stationIds.slice(bksSegIdx + 1),
+    ];
+    const brokenSegs = [
+      ...krlRoute.segmentIds.slice(0, bksSegIdx),
+      'SEG_BKS_BKST_B_321',
+      'SEG_BKS_BKST_A_321',
+      ...krlRoute.segmentIds.slice(bksSegIdx + 1),
+    ];
+    const brokenTrain: Trainset = {
+      id: 'TS_STUCK_BKS',
+      code: 'KRL-06',
+      name: 'KRL Stuck BKS',
+      livery: 'modern',
+      locoSpecId: 'KRL_JR205',
+      carriageSpecIds: ['K3_KRL_JR205'],
+      routeId: krlRouteId,
+      status: 'boarding',
+      currentSegmentIndex: bksSegIdx + 1, // SEG_BKS_BKST_A_321 (missing!)
+      segmentProgress: 0,
+      direction: -1, // departing BKS -> JNC -> BKST
+      fuelLiters: 0,
+      lastStationId: 'BKS',
+      homeDepotId: 'MRI',
+      stablingLocation: 'station_platform',
+      assignedPlatformTrack: 6,
+      timerSimSec: 15,
+      condition: 100,
+      totalKm: 0,
+      breakdownFixCost: 0,
+      tripsCompleted: 0,
+      passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+    };
+    const brokenTrainAtBkst: Trainset = {
+      ...brokenTrain,
+      id: 'TS_STUCK_BKST',
+      code: 'KRL-05',
+      name: 'KRL Stuck BKST',
+      status: 'running',
+      currentSegmentIndex: bksSegIdx, // SEG_BKS_BKST_B_321 (missing!)
+      direction: 1, // departing BKST -> JNC -> BKS
+      lastStationId: 'BKST',
+      timerSimSec: 0,
+    };
+
+    // Build replacement override bundle: SEG_BKS_BKST deleted, replaced by BKST -> JNC_BKST_BKS_254 -> BKS
+    const bundle = createEmptyMapOverrideBundle();
+    bundle.deletedSegmentIds.push('SEG_BKS_BKST');
+    const jncNode: Station = {
+      id: 'JNC_BKST_BKS_254',
+      code: 'W254',
+      name: 'Wesel BKST–BKS',
+      daop: 'Jakarta I',
+      stationClass: 'kecil',
+      lat: -6.23717,
+      lng: 107.01204,
+      isMajorHub: false,
+      hasDepot: false,
+      platformLengthM: 220,
+      platformCount: 2,
+      maxPlatformCount: 2,
+      dailyDemand: 0,
+      terrain: 'urban',
+      unlocked: true,
+      isJunctionNode: true,
+      stationPolicy: {
+        allowedPassThrough: ['intercity', 'commuter', 'freight'],
+        allowedStopping: [],
+      },
+    };
+    bundle.newStations[jncNode.id] = jncNode;
+    const segA = buildCustomTrackSegment({
+      id: 'SEG_CUSTOM_BKST_BKS_87456_A_254',
+      fromSt: unlocked.stations['BKST'],
+      toSt: jncNode,
+      waypoints: [],
+      isDoubleTrack: true,
+      isElectrified: true,
+      maxSpeedKmh: 100,
+    });
+    const segB = buildCustomTrackSegment({
+      id: 'SEG_CUSTOM_BKST_BKS_87456_B_254',
+      fromSt: jncNode,
+      toSt: unlocked.stations['BKS'],
+      waypoints: [],
+      isDoubleTrack: true,
+      isElectrified: true,
+      maxSpeedKmh: 100,
+    });
+    bundle.newSegments[segA.id] = segA;
+    bundle.newSegments[segB.id] = segB;
+    // Configure the exact Layer 3 BKS routing rules (including incoming segment + nextStationId BKST & stale SEG_BKS_BKST!)
+    bundle.stationLayouts['BKS'] = {
+      trackRoutingRules: [
+        {
+          id: 'RULE_KRL_EAST',
+          label: 'KRL J7-J8',
+          serviceType: 'commuter',
+          stopMode: 'any',
+          preferredTracks: [7, 8],
+          forbiddenTracks: [],
+          segmentId: 'SEG_KRJ_BKS',
+          nextStationId: 'BKST',
+        },
+        {
+          id: 'RULE_KRL_WEST',
+          label: 'KRL J5-J6',
+          serviceType: 'commuter',
+          stopMode: 'any',
+          preferredTracks: [5, 6],
+          forbiddenTracks: [],
+          segmentId: 'SEG_BKS_BKST', // stale deleted segment ID!
+          nextStationId: 'KRJ',
+        },
+        {
+          id: 'RULE_KAJJ_EAST_LS',
+          label: 'KAJJ LS Timur',
+          serviceType: 'all',
+          stopMode: 'any',
+          preferredTracks: [3],
+          forbiddenTracks: [],
+          segmentId: 'SEG_KRJ_BKS',
+          nextStationId: 'JNC_BKST_BKS_254',
+        },
+        {
+          id: 'RULE_KAJJ_EAST_STOP',
+          label: 'KAJJ Stop Timur',
+          serviceType: 'all',
+          stopMode: 'stopping',
+          preferredTracks: [4],
+          forbiddenTracks: [],
+          segmentId: 'SEG_KRJ_BKS',
+          nextStationId: 'JNC_BKST_BKS_254',
+        },
+        {
+          id: 'RULE_KAJJ_WEST_LS',
+          label: 'KAJJ LS Barat',
+          serviceType: 'all',
+          stopMode: 'any',
+          preferredTracks: [2],
+          forbiddenTracks: [],
+          segmentId: segB.id,
+          nextStationId: 'KRJ',
+        },
+        {
+          id: 'RULE_KAJJ_WEST_STOP',
+          label: 'KAJJ Stop Barat',
+          serviceType: 'all',
+          stopMode: 'stopping',
+          preferredTracks: [1],
+          forbiddenTracks: [],
+          segmentId: segB.id,
+          nextStationId: 'KRJ',
+        },
+      ],
+    };
+
+    setActiveMapOverrides(bundle, false);
+    const brokenState = {
+      ...st,
+      routes: {
+        ...st.routes,
+        [krlRouteId]: {
+          ...krlRoute,
+          stationIds: brokenStations,
+          segmentIds: brokenSegs,
+        },
+      },
+      trainsets: {
+        ...st.trainsets,
+        [brokenTrain.id]: brokenTrain,
+        [brokenTrainAtBkst.id]: brokenTrainAtBkst,
+      },
+    };
+
+    // 1. applyMapOverridesToGameState automatically repairs the broken route & remaps frozen trains!
+    const healed = applyMapOverridesToGameState(brokenState, bundle);
+    const healedRoute = healed.routes[krlRouteId];
+    expect(healedRoute.segmentIds).not.toContain('SEG_BKS_BKST_A_321');
+    expect(healedRoute.segmentIds).not.toContain('SEG_BKS_BKST_B_321');
+    expect(healedRoute.segmentIds).toContain(segA.id);
+    expect(healedRoute.segmentIds).toContain(segB.id);
+    expect(healedRoute.stationIds).toContain('JNC_BKST_BKS_254');
+
+    // Every segment of healedRoute must exist in healed.segments!
+    for (const sid of healedRoute.segmentIds) {
+      expect(healed.segments[sid]).toBeDefined();
+    }
+
+    // Frozen trains MUST immediately advance when stepped!
+    const stepped = tickSimulation(healed, 30, Date.now(), false);
+    expect(stepped.state.trainsets[brokenTrainAtBkst.id].segmentProgress).toBeGreaterThan(0);
+    // Boarding train at BKS had timerSimSec=15, so after 30s it departs onto segB!
+    expect(stepped.state.trainsets[brokenTrain.id].status).toBe('running');
+    expect(stepped.state.trainsets[brokenTrain.id].segmentProgress).toBeGreaterThan(0);
+
+    // 2. Verify all 6 Layer 3 BKS routing rules match properly (incomingSegId + junction lookahead + stale seg fallback!)
+    const bksSt = healed.stations['BKS'];
+    const krlEast = resolveStationPlatformPolicy(
+      healed,
+      bksSt,
+      { locoSpecId: 'KRL_JR205' },
+      { serviceType: 'commuter', stationIds: ['KRJ', 'BKS', 'JNC_BKST_BKS_254', 'BKST'] },
+      1,
+      segB.id, // outgoing
+      true,
+      false,
+      false,
+      'JNC_BKST_BKS_254',
+      'SEG_KRJ_BKS', // incoming
+      'BKST'
+    );
+    expect(krlEast.preferredOrder.slice(0, 2)).toEqual([7, 8]);
+
+    const krlWest = resolveStationPlatformPolicy(
+      healed,
+      bksSt,
+      { locoSpecId: 'KRL_JR205' },
+      { serviceType: 'commuter', stationIds: ['BKST', 'JNC_BKST_BKS_254', 'BKS', 'KRJ'] },
+      -1,
+      'SEG_KRJ_BKS', // outgoing
+      true,
+      false,
+      false,
+      'KRJ',
+      segB.id, // incoming
+      'KRJ'
+    );
+    expect(krlWest.preferredOrder.slice(0, 2)).toEqual([5, 6]);
+
+    const kajjEastStop = resolveStationPlatformPolicy(
+      healed,
+      bksSt,
+      { locoSpecId: 'CC206' },
+      { serviceType: 'passenger', stationIds: ['KRJ', 'BKS', 'JNC_BKST_BKS_254', 'BKST'] },
+      1,
+      segB.id,
+      true,
+      false,
+      false,
+      'JNC_BKST_BKS_254',
+      'SEG_KRJ_BKS',
+      'BKST'
+    );
+    expect(kajjEastStop.preferredOrder[0]).toBe(4);
+
+    const kajjEastLs = resolveStationPlatformPolicy(
+      healed,
+      bksSt,
+      { locoSpecId: 'CC206' },
+      { serviceType: 'passenger', stationIds: ['KRJ', 'BKS', 'JNC_BKST_BKS_254', 'BKST'] },
+      1,
+      segB.id,
+      false,
+      false,
+      false,
+      'JNC_BKST_BKS_254',
+      'SEG_KRJ_BKS',
+      'BKST'
+    );
+    expect(kajjEastLs.preferredOrder[0]).toBe(3);
+
+    const kajjWestStop = resolveStationPlatformPolicy(
+      healed,
+      bksSt,
+      { locoSpecId: 'CC206' },
+      { serviceType: 'passenger', stationIds: ['BKST', 'JNC_BKST_BKS_254', 'BKS', 'KRJ'] },
+      -1,
+      'SEG_KRJ_BKS',
+      true,
+      false,
+      false,
+      'KRJ',
+      segB.id,
+      'KRJ'
+    );
+    expect(kajjWestStop.preferredOrder[0]).toBe(1);
+
+    const kajjWestLs = resolveStationPlatformPolicy(
+      healed,
+      bksSt,
+      { locoSpecId: 'CC206' },
+      { serviceType: 'passenger', stationIds: ['BKST', 'JNC_BKST_BKS_254', 'BKS', 'KRJ'] },
+      -1,
+      'SEG_KRJ_BKS',
+      false,
+      false,
+      false,
+      'KRJ',
+      segB.id,
+      'KRJ'
+    );
+    expect(kajjWestLs.preferredOrder[0]).toBe(2);
+
+    // Explicitly verify direct repairBrokenRoutesAndTrainsets idempotency (no-op on healthy state)
+    expect(repairBrokenRoutesAndTrainsets(healed)).toBe(healed);
   });
 });

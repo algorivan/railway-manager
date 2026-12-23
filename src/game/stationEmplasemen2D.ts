@@ -1113,8 +1113,15 @@ export function getAlignedSegmentPolyline(
   let openStartIdx = 0;
 
   if (fromLayout) {
-    const c = fromLayout.center;
     const q = openPts[0];
+    const fromThroatAcross = getStationSegmentThroatAcross(
+      { ...fromLayout, stationId: seg.fromId, variant: fromRoot?.variant },
+      seg.id
+    );
+    const c =
+      Math.abs(fromThroatAcross) > 0.01
+        ? emplasemenLocalToWorld(fromLayout, 0, fromThroatAcross)
+        : fromLayout.center;
     points.push({ x: c.x, y: c.y });
     if (Math.hypot(q.x - c.x, q.y - c.y) > 0.05) {
       points.push({ x: (c.x + q.x) * 0.5, y: (c.y + q.y) * 0.5 });
@@ -1129,7 +1136,14 @@ export function getAlignedSegmentPolyline(
 
   if (toLayout) {
     const q = openPts[openPts.length - 1];
-    const c = toLayout.center;
+    const toThroatAcross = getStationSegmentThroatAcross(
+      { ...toLayout, stationId: seg.toId, variant: toRoot?.variant },
+      seg.id
+    );
+    const c =
+      Math.abs(toThroatAcross) > 0.01
+        ? emplasemenLocalToWorld(toLayout, 0, toThroatAcross)
+        : toLayout.center;
     if (Math.hypot(c.x - q.x, c.y - q.y) > 0.05) {
       points.push({ x: (q.x + c.x) * 0.5, y: (q.y + c.y) * 0.5 });
     }
@@ -1165,6 +1179,47 @@ export function getAlignedSegmentPolyline(
     poly: built,
   });
   return built;
+}
+
+/**
+ * Resolves the exact world-space mouth/throat anchor for endpoint `from` or `to` of `seg`,
+ * used by Track Editor to display & drag per-platform corridor throat handles cleanly.
+ */
+export function getSegmentEndpointThroatAnchor(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  seg: TrackSegment,
+  endpoint: 'from' | 'to'
+): {
+  stationId: string;
+  world: IsoPoint;
+  across: number;
+  maxHalfWidth: number;
+  layout: EmplasemenDeckFrame;
+  rootLayout: StationEmplasemenLayout;
+} | null {
+  const stationId = endpoint === 'from' ? seg.fromId : seg.toId;
+  const rootLayout = getCachedStationEmplasemen(state, stationId);
+  if (!rootLayout) return null;
+  const layout = resolveStationDeckForSegment(rootLayout, seg.id);
+  const poly = getAlignedSegmentPolyline(state, seg);
+  const across = getStationSegmentThroatAcross(
+    { ...layout, stationId, variant: rootLayout.variant },
+    seg.id
+  );
+  const world =
+    poly.openPts.length >= 2
+      ? endpoint === 'from'
+        ? { x: poly.openPts[0].x, y: poly.openPts[0].y }
+        : { x: poly.openPts[poly.openPts.length - 1].x, y: poly.openPts[poly.openPts.length - 1].y }
+      : emplasemenLocalToWorld(layout, 0, across);
+  return {
+    stationId,
+    world,
+    across,
+    maxHalfWidth: Math.max(1.44, Number((rootLayout.totalHalfWidth + 0.18).toFixed(2))),
+    layout,
+    rootLayout,
+  };
 }
 
 /**

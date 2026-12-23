@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowDown,
+  ArrowRightLeft,
   ArrowUp,
   Crosshair,
   Eye,
+  Move,
   Plus,
   RotateCcw,
   Shield,
   Trash2,
   Warehouse,
+  Waypoints,
 } from 'lucide-react';
 import {
   ALL_TRAIN_SERVICE_CATEGORIES,
@@ -28,6 +31,7 @@ import type {
   TrainServiceCategory,
 } from '../sim/types';
 import { resolveStationLayoutConfig } from '../game/stationLayoutConfig';
+import { getCachedStationEmplasemen } from '../game/stationEmplasemen2D';
 import { useGameStore } from '../store/useGameStore';
 
 type EmplasemenSubTab = 'general' | 'policy' | 'tracks_platforms' | 'wesel_signals';
@@ -40,6 +44,10 @@ const SERVICE_META: Array<{ id: TrainServiceCategory; label: string; short: stri
 
 export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
   const [subTab, setSubTab] = useState<EmplasemenSubTab>('general');
+  const [transferTargetId, setTransferTargetId] = useState<string>('');
+  const [weselPickEnd, setWeselPickEnd] = useState<'left' | 'right'>('right');
+  const [weselPickKind, setWeselPickKind] = useState<'auto' | CustomEmplasemenWeselSpec['kind']>('auto');
+  const [weselFromSlot, setWeselFromSlot] = useState<number | null>(null);
   const game = useGameStore((s) => s.game);
   const mapOverrideRev = useGameStore((s) => s.trackEditor.mapOverrideRev);
   const highlightRuleId = useGameStore((s) => s.trackEditor.highlightRuleId);
@@ -48,6 +56,11 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
   const resetStationToDefault = useGameStore((s) => s.resetStationToDefault);
   const deleteCustomStation = useGameStore((s) => s.deleteCustomStation);
   const updateStationEmplasemenOverride = useGameStore((s) => s.updateStationEmplasemenOverride);
+  const transferDepotToStation = useGameStore((s) => s.transferDepotToStation);
+  const detachDepotToStandaloneAction = useGameStore((s) => s.detachDepotToStandaloneAction);
+  const startDepotLeadTrackFrom = useGameStore((s) => s.startDepotLeadTrackFrom);
+  const setTrackEditorTool = useGameStore((s) => s.setTrackEditorTool);
+  const selectEditorSegment = useGameStore((s) => s.selectEditorSegment);
   const focusMapLocation = useGameStore((s) => s.focusMapLocation);
 
   const station = game?.stations[stationId];
@@ -322,6 +335,7 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
             {station.name}{' '}
             <span className="te-badge-code">{station.code}</span>
             {station.isJunctionNode && <span className="te-badge-warn">WESEL</span>}
+            {station.isDepotOnly && <span className="te-badge-code">DEPO MANDIRI</span>}
           </div>
           <div className="te-entity-sub mono">
             {station.lat.toFixed(5)}, {station.lng.toFixed(5)} · {incidentSegments.length} jalur terhubung
@@ -474,6 +488,31 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
             </div>
             {station.hasDepot && (
               <div className="te-card-body">
+                <label className="te-field">
+                  <span>Tipe Layanan Depo</span>
+                  <select
+                    value={
+                      station.depotType ??
+                      (['DP', 'MRI', 'BKD', 'BOO'].includes(station.id)
+                        ? station.id === 'BKD'
+                          ? 'krl'
+                          : 'mixed'
+                        : 'intercity')
+                    }
+                    onChange={(e) =>
+                      updateStationOverride(
+                        station.id,
+                        { depotType: e.target.value as 'intercity' | 'krl' | 'mixed' },
+                        true
+                      )
+                    }
+                  >
+                    <option value="mixed">Campuran (KAJJ + KRL)</option>
+                    <option value="krl">Depo Khusus KRL (LAA 1500V)</option>
+                    <option value="intercity">Depo Lokomotif / KAJJ</option>
+                  </select>
+                </label>
+
                 <div className="te-field-grid">
                   <label className="te-field">
                     <span>Sisi Depo</span>
@@ -500,6 +539,34 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                     </select>
                   </label>
                 </div>
+
+                {!station.isDepotOnly && (
+                  <div className="te-preset-row">
+                    {(
+                      [
+                        ['Barat Laut', 'top', 'left'],
+                        ['Timur Laut', 'top', 'right'],
+                        ['Barat Daya', 'bottom', 'left'],
+                        ['Tenggara', 'bottom', 'right'],
+                      ] as const
+                    ).map(([lbl, side, end]) => (
+                      <button
+                        key={lbl}
+                        type="button"
+                        className={`te-chip ${
+                          (currentDepot?.side ?? 'bottom') === side &&
+                          (currentDepot?.connectEnd ?? 'right') === end
+                            ? 'active'
+                            : ''
+                        }`}
+                        onClick={() => updateDepotConfig({ side, connectEnd: end })}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <label className="te-field">
                   <span>
                     Jumlah Jalur Depo ({currentDepot?.sidingLabels.length ?? 2}:{' '}
@@ -529,6 +596,103 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                     <span>Bangunan Hanggar / Los Depo</span>
                   </label>
                 </div>
+
+                {/* Build New Track Connected to Depo + Relocate / Detach Depo Controls */}
+                <div className="te-action-row" style={{ marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="te-btn-primary"
+                    onClick={() => startDepotLeadTrackFrom(station.id)}
+                  >
+                    <Waypoints size={12} /> + Bangun Jalur ke Depo Ini
+                  </button>
+                </div>
+
+                <div className="te-action-row">
+                  {station.isDepotOnly ? (
+                    <button
+                      type="button"
+                      className="te-btn-ghost"
+                      onClick={() => setTrackEditorTool('move_station')}
+                    >
+                      <Move size={12} /> Geser Lokasi Depo di Peta
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="te-btn-ghost"
+                      onClick={() => detachDepotToStandaloneAction(station.id)}
+                      title="Pisahkan depo dari stasiun ini jadi Depo Mandiri + otomatis buatkan jalur aksesnya agar bisa digeser bebas di peta!"
+                    >
+                      <Move size={12} /> Pisahkan Jadi Depo Mandiri
+                    </button>
+                  )}
+                </div>
+
+                {/* Transfer Depo to Another Station */}
+                <div className="te-item-card" style={{ marginTop: 4 }}>
+                  <div className="te-mini-heading">
+                    <ArrowRightLeft size={11} style={{ verticalAlign: '-1px' }} /> Pindahkan Depo &
+                    Armada ke Stasiun Lain
+                  </div>
+                  <div className="te-action-row">
+                    <select
+                      style={{ flex: 1, minWidth: 0 }}
+                      value={transferTargetId}
+                      onChange={(e) => setTransferTargetId(e.target.value)}
+                    >
+                      <option value="">-- Pilih Stasiun Tujuan --</option>
+                      {Object.values(game.stations)
+                        .filter((s) => s.id !== station.id && !s.isJunctionNode && s.unlocked)
+                        .sort((a, b) => a.name.localeCompare(b.name))
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({s.code}){s.hasDepot ? ' [Sudah ada Depo]' : ''}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="te-mini-btn"
+                      disabled={!transferTargetId}
+                      onClick={() => {
+                        if (!transferTargetId) return;
+                        transferDepotToStation(station.id, transferTargetId);
+                        setTransferTargetId('');
+                      }}
+                    >
+                      Pindah
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quick list of tracks connected to this Depo / Station */}
+                {incidentSegments.length > 0 && (
+                  <div className="te-throat-list">
+                    <div className="te-mini-heading">
+                      Jalur Terhubung ({incidentSegments.length}) — klik untuk ubah kurva
+                    </div>
+                    <div className="te-pill-wrap">
+                      {incidentSegments.map((seg) => {
+                        const otherId = seg.fromId === station.id ? seg.toId : seg.fromId;
+                        const other = game.stations[otherId];
+                        return (
+                          <button
+                            key={seg.id}
+                            type="button"
+                            className="te-track-pill"
+                            onClick={() => {
+                              setTrackEditorTool('reshape');
+                              selectEditorSegment(seg.id);
+                            }}
+                          >
+                            ↔ {other?.code ?? otherId} ({seg.distanceKm}km{seg.isElectrified ? ' ⚡' : ''})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -575,41 +739,45 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                 />
               </label>
 
-              {incidentSegments.length > 0 && (
-                <div className="te-throat-list">
-                  <div className="te-mini-heading">Geser Posisi Throat Cabang (world px)</div>
-                  {incidentSegments.map((seg) => {
-                    const otherId = seg.fromId === station.id ? seg.toId : seg.fromId;
-                    const otherCode = game.stations[otherId]?.code ?? otherId;
-                    const val = layoutOvr.throatAcrossBySegId?.[seg.id] ?? 0;
-                    return (
-                      <label key={seg.id} className="te-field">
-                        <span>
-                          Arah {otherCode} ({val >= 0 ? '+' : ''}
-                          {val.toFixed(2)})
-                        </span>
-                        <input
-                          type="range"
-                          min={-1.44}
-                          max={1.44}
-                          step={0.09}
-                          value={val}
-                          onChange={(e) => {
-                            const nextVal = Number(e.target.value);
-                            mutateLayout((draft) => ({
-                              ...draft,
-                              throatAcrossBySegId: {
-                                ...(draft.throatAcrossBySegId ?? {}),
-                                [seg.id]: nextVal,
-                              },
-                            }));
-                          }}
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
+              {incidentSegments.length > 0 && (() => {
+                const liveEmp = getCachedStationEmplasemen(game, station.id);
+                const maxThroat = Math.max(1.44, Number(((liveEmp?.totalHalfWidth ?? 1.44) + 0.18).toFixed(2)));
+                return (
+                  <div className="te-throat-list">
+                    <div className="te-mini-heading">Geser Posisi Throat Cabang (world px)</div>
+                    {incidentSegments.map((seg) => {
+                      const otherId = seg.fromId === station.id ? seg.toId : seg.fromId;
+                      const otherCode = game.stations[otherId]?.code ?? otherId;
+                      const val = layoutOvr.throatAcrossBySegId?.[seg.id] ?? 0;
+                      return (
+                        <label key={seg.id} className="te-field">
+                          <span>
+                            Arah {otherCode} ({val >= 0 ? '+' : ''}
+                            {val.toFixed(2)})
+                          </span>
+                          <input
+                            type="range"
+                            min={-maxThroat}
+                            max={maxThroat}
+                            step={0.09}
+                            value={Math.max(-maxThroat, Math.min(maxThroat, val))}
+                            onChange={(e) => {
+                              const nextVal = Number(e.target.value);
+                              mutateLayout((draft) => ({
+                                ...draft,
+                                throatAcrossBySegId: {
+                                  ...(draft.throatAcrossBySegId ?? {}),
+                                  [seg.id]: nextVal,
+                                },
+                              }));
+                            }}
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -855,6 +1023,12 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                               }
                             >
                               <option value="">Semua Segmen</option>
+                              {rule.segmentId &&
+                                !incidentSegments.some((s) => s.id === rule.segmentId) && (
+                                  <option value={rule.segmentId}>
+                                    ⚠ Segmen lama ({rule.segmentId} — sudah dihapus)
+                                  </option>
+                                )}
                               {incidentSegments.map((s) => (
                                 <option key={s.id} value={s.id}>
                                   {s.name}
@@ -1249,13 +1423,246 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
       )}
 
       {/* TAB 4: WESEL & SINYAL EMPLASEMEN */}
-      {subTab === 'wesel_signals' && (
+      {subTab === 'wesel_signals' && (() => {
+        const sortedTracks = [...activeTracks].sort((a, b) => a.slotIndex - b.slotIndex);
+        const trackLabelForSlot = (slot: number): string => {
+          const hit = sortedTracks.find((t) => Math.abs(t.slotIndex - slot) < 0.08);
+          return hit ? `${hit.label} (${hit.slotIndex.toFixed(1)})` : `Slot ${slot.toFixed(1)}`;
+        };
+        const handleDiagramTrackClick = (trk: CustomEmplasemenTrackSpec) => {
+          if (weselFromSlot === null) {
+            setWeselFromSlot(trk.slotIndex);
+            return;
+          }
+          if (Math.abs(weselFromSlot - trk.slotIndex) < 0.05) {
+            setWeselFromSlot(null);
+            return;
+          }
+          const fromTrk = sortedTracks.find((t) => Math.abs(t.slotIndex - weselFromSlot) < 0.05);
+          const inferredKind: CustomEmplasemenWeselSpec['kind'] =
+            weselPickKind !== 'auto'
+              ? weselPickKind
+              : trk.role === 'depot_siding' || fromTrk?.role === 'depot_siding'
+                ? 'depot_lead'
+                : trk.role === 'freight_siding' || fromTrk?.role === 'freight_siding'
+                  ? 'freight_lead'
+                  : trk.role === 'balai_yasa_siding' || fromTrk?.role === 'balai_yasa_siding'
+                    ? 'balai_yasa_lead'
+                    : 'turnout';
+          mutateLayout((draft) => {
+            const wesels = [...(draft.wesels ?? [])];
+            wesels.push({
+              id: `W${wesels.length + 1}_${weselPickEnd === 'left' ? 'L' : 'R'}`,
+              end: weselPickEnd,
+              kind: inferredKind,
+              fromSlot: weselFromSlot,
+              toSlot: trk.slotIndex,
+              ...(typeof trk.trackNo === 'number' ? { targetTrackNo: trk.trackNo } : {}),
+              targetLabel: trk.label,
+            });
+            return { ...draft, wesels };
+          }, true);
+          setWeselFromSlot(null);
+        };
+
+        const rowH = 22;
+        const svgH = Math.max(80, sortedTracks.length * rowH + 22);
+        const slotY = (slot: number): number => {
+          const idx = sortedTracks.findIndex((t) => Math.abs(t.slotIndex - slot) < 0.08);
+          if (idx >= 0) return 14 + idx * rowH;
+          if (sortedTracks.length <= 1) return svgH * 0.5;
+          const minS = sortedTracks[0].slotIndex;
+          const maxS = sortedTracks[sortedTracks.length - 1].slotIndex;
+          const span = Math.max(0.5, maxS - minS);
+          return 14 + ((slot - minS) / span) * ((sortedTracks.length - 1) * rowH);
+        };
+
+        return (
         <div className="te-tab-body">
+          {/* Interactive Click-From -> Click-Destination Wesel Diagram (Zero Slot Number Limits!) */}
           <div className="te-card">
             <div className="te-card-head">
-              <span className="te-card-title">Wesel Emplasemen ({activeWesels.length})</span>
+              <span className="te-card-title">Pasang Wesel Cepat (Klik Asal → Klik Tujuan)</span>
+              {weselFromSlot !== null && (
+                <button
+                  type="button"
+                  className="te-mini-btn"
+                  onClick={() => setWeselFromSlot(null)}
+                >
+                  Batal
+                </button>
+              )}
+            </div>
+            <div className="te-card-body">
+              <div className="te-field-grid">
+                <div className="te-seg-control">
+                  <button
+                    type="button"
+                    className={weselPickEnd === 'left' ? 'active' : ''}
+                    onClick={() => setWeselPickEnd('left')}
+                  >
+                    Ujung Kiri
+                  </button>
+                  <button
+                    type="button"
+                    className={weselPickEnd === 'right' ? 'active' : ''}
+                    onClick={() => setWeselPickEnd('right')}
+                  >
+                    Ujung Kanan
+                  </button>
+                </div>
+                <select
+                  value={weselPickKind}
+                  onChange={(e) =>
+                    setWeselPickKind(e.target.value as 'auto' | CustomEmplasemenWeselSpec['kind'])
+                  }
+                >
+                  <option value="auto">Jenis: Otomatis</option>
+                  <option value="turnout">Wesel Belok</option>
+                  <option value="scissor_upper">Inggris Atas</option>
+                  <option value="scissor_lower">Inggris Bawah</option>
+                  <option value="depot_lead">Masuk Depo</option>
+                  <option value="freight_lead">Masuk Barang</option>
+                </select>
+              </div>
+
+              <div className="te-hint" style={{ marginBottom: 4 }}>
+                {weselFromSlot === null ? (
+                  <>
+                    <b>Langkah 1:</b> Klik <b>jalur ASAL</b> pada diagram di bawah (mendukung semua
+                    jalur termasuk 12 jalur &amp; Depo tanpa batas angka slot).
+                  </>
+                ) : (
+                  <>
+                    <b>Langkah 2:</b> Asal terpilih: <b>{trackLabelForSlot(weselFromSlot)}</b> —
+                    sekarang klik <b>jalur TUJUAN</b> untuk memasang wesel di sisi{' '}
+                    <b>{weselPickEnd === 'left' ? 'Kiri' : 'Kanan'}</b>!
+                  </>
+                )}
+              </div>
+
+              <div
+                style={{
+                  background: 'rgba(15, 23, 42, 0.72)',
+                  border: '1px solid rgba(148, 163, 184, 0.25)',
+                  borderRadius: 8,
+                  padding: '4px 2px',
+                  overflowX: 'auto',
+                }}
+              >
+                <svg
+                  viewBox={`0 0 280 ${svgH}`}
+                  style={{ width: '100%', height: Math.min(260, svgH), display: 'block' }}
+                >
+                  {/* Active side throat highlight */}
+                  <rect
+                    x={weselPickEnd === 'left' ? 4 : 212}
+                    y={4}
+                    width={64}
+                    height={svgH - 8}
+                    rx={6}
+                    fill="rgba(56, 189, 248, 0.12)"
+                    stroke="rgba(56, 189, 248, 0.35)"
+                    strokeDasharray="3 3"
+                  />
+
+                  {/* Existing wesels rendered between tracks */}
+                  {activeWesels.map((w, i) => {
+                    const y1 = slotY(w.fromSlot);
+                    const y2 = slotY(w.toSlot);
+                    const xFrom = w.end === 'left' ? 18 : 262;
+                    const xTo = w.end === 'left' ? 58 : 222;
+                    const stroke =
+                      w.kind === 'depot_lead'
+                        ? '#38bdf8'
+                        : w.kind === 'freight_lead'
+                          ? '#f59e0b'
+                          : '#fbbf24';
+                    return (
+                      <line
+                        key={`wsvg_${w.id}_${i}`}
+                        x1={xFrom}
+                        y1={y1}
+                        x2={xTo}
+                        y2={y2}
+                        stroke={stroke}
+                        strokeWidth={2}
+                        strokeOpacity={0.85}
+                      />
+                    );
+                  })}
+
+                  {/* Clickable track rows */}
+                  {sortedTracks.map((trk, idx) => {
+                    const y = 14 + idx * rowH;
+                    const isFrom =
+                      weselFromSlot !== null && Math.abs(weselFromSlot - trk.slotIndex) < 0.05;
+                    const lineColor = isFrom
+                      ? '#22d3ee'
+                      : trk.role === 'mainline'
+                        ? '#e2e8f0'
+                        : trk.role === 'depot_siding'
+                          ? '#38bdf8'
+                          : trk.role === 'freight_siding'
+                            ? '#fb923c'
+                            : '#94a3b8';
+                    return (
+                      <g
+                        key={`tsvg_${trk.label}_${idx}`}
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => handleDiagramTrackClick(trk)}
+                      >
+                        <rect
+                          x={6}
+                          y={y - 9}
+                          width={268}
+                          height={18}
+                          rx={4}
+                          fill={isFrom ? 'rgba(34, 211, 238, 0.22)' : 'transparent'}
+                        />
+                        <line
+                          x1={16}
+                          y1={y}
+                          x2={264}
+                          y2={y}
+                          stroke={lineColor}
+                          strokeWidth={isFrom ? 4 : trk.role === 'mainline' ? 3 : 2.2}
+                          strokeLinecap="round"
+                        />
+                        <rect
+                          x={106}
+                          y={y - 7}
+                          width={68}
+                          height={14}
+                          rx={3}
+                          fill={isFrom ? '#0891b2' : '#1e293b'}
+                          stroke={isFrom ? '#67e8f9' : 'rgba(148,163,184,0.4)'}
+                          strokeWidth={1}
+                        />
+                        <text
+                          x={140}
+                          y={y + 3.5}
+                          textAnchor="middle"
+                          fontSize={9}
+                          fontWeight={700}
+                          fill={isFrom ? '#ffffff' : '#e2e8f0'}
+                          fontFamily="JetBrains Mono, monospace"
+                        >
+                          {isFrom ? `ASAL: ${trk.label}` : trk.label}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <div className="te-card">
+            <div className="te-card-head">
+              <span className="te-card-title">Daftar Wesel Emplasemen ({activeWesels.length})</span>
               <button type="button" className="te-mini-btn" onClick={addWesel}>
-                <Plus size={12} /> Tambah Wesel
+                <Plus size={12} /> Manual
               </button>
             </div>
             <div className="te-card-body">
@@ -1294,6 +1701,7 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                       <option value="scissor_lower">Inggris Bawah</option>
                       <option value="depot_lead">Masuk Depo</option>
                       <option value="freight_lead">Masuk Barang</option>
+                      <option value="balai_yasa_lead">Masuk Balai Yasa</option>
                     </select>
                     <button
                       type="button"
@@ -1310,38 +1718,58 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                   </div>
                   <div className="te-field-grid">
                     <label className="te-field">
-                      <span>Dari Slot ({w.fromSlot.toFixed(1)})</span>
-                      <input
-                        type="range"
-                        min={-4.5}
-                        max={4.5}
-                        step={0.5}
-                        value={w.fromSlot}
-                        onChange={(e) =>
+                      <span>Dari Jalur</span>
+                      <select
+                        value={String(w.fromSlot)}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
                           mutateLayout((draft) => {
                             const list = [...(draft.wesels ?? [])];
-                            list[idx] = { ...list[idx], fromSlot: Number(e.target.value) };
+                            list[idx] = { ...list[idx], fromSlot: val };
                             return { ...draft, wesels: list };
-                          }, true)
-                        }
-                      />
+                          }, true);
+                        }}
+                      >
+                        {!sortedTracks.some((t) => Math.abs(t.slotIndex - w.fromSlot) < 0.05) && (
+                          <option value={String(w.fromSlot)}>Slot {w.fromSlot.toFixed(2)}</option>
+                        )}
+                        {sortedTracks.map((t, ti) => (
+                          <option key={`f_${t.label}_${ti}`} value={String(t.slotIndex)}>
+                            Jalur {t.label} (slot {t.slotIndex.toFixed(1)})
+                          </option>
+                        ))}
+                      </select>
                     </label>
                     <label className="te-field">
-                      <span>Ke Slot ({w.toSlot.toFixed(1)})</span>
-                      <input
-                        type="range"
-                        min={-4.5}
-                        max={4.5}
-                        step={0.5}
-                        value={w.toSlot}
-                        onChange={(e) =>
+                      <span>Ke Jalur</span>
+                      <select
+                        value={String(w.toSlot)}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          const hit = sortedTracks.find((t) => Math.abs(t.slotIndex - val) < 0.05);
                           mutateLayout((draft) => {
                             const list = [...(draft.wesels ?? [])];
-                            list[idx] = { ...list[idx], toSlot: Number(e.target.value) };
+                            list[idx] = {
+                              ...list[idx],
+                              toSlot: val,
+                              ...(typeof hit?.trackNo === 'number'
+                                ? { targetTrackNo: hit.trackNo }
+                                : {}),
+                              ...(hit ? { targetLabel: hit.label } : {}),
+                            };
                             return { ...draft, wesels: list };
-                          }, true)
-                        }
-                      />
+                          }, true);
+                        }}
+                      >
+                        {!sortedTracks.some((t) => Math.abs(t.slotIndex - w.toSlot) < 0.05) && (
+                          <option value={String(w.toSlot)}>Slot {w.toSlot.toFixed(2)}</option>
+                        )}
+                        {sortedTracks.map((t, ti) => (
+                          <option key={`t_${t.label}_${ti}`} value={String(t.slotIndex)}>
+                            Jalur {t.label} (slot {t.slotIndex.toFixed(1)})
+                          </option>
+                        ))}
+                      </select>
                     </label>
                   </div>
                 </div>
@@ -1450,8 +1878,8 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                         <span>Slot Lateral ({sig.acrossSlot.toFixed(2)})</span>
                         <input
                           type="range"
-                          min={-4.5}
-                          max={4.5}
+                          min={-8}
+                          max={8}
                           step={0.1}
                           value={sig.acrossSlot}
                           onChange={(e) =>
@@ -1470,7 +1898,8 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

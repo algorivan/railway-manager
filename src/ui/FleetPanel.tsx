@@ -34,7 +34,7 @@ import {
   isRouteFullyElectrified,
 } from '../sim/economy';
 import {
-  KRL_DEPOT_CATALOG,
+  getEffectiveKrlDepotCatalog,
   ensureBalaiYasaMap,
   evaluateTrainMaintenance,
   evaluateTrainMultiRouteAssignment,
@@ -2254,7 +2254,8 @@ export function FleetPanel() {
 
               {/* Workshop / Depo Selector: Exclusive 4 KRL Depots for KRL EMU, Balai Yasa for Intercity/Freight */}
               {builderMode === 'krl' || metrics.isElectricEmu ? (() => {
-                const unlockedKrlDeps = KRL_DEPOT_CATALOG.filter(
+                const krlCatalog = getEffectiveKrlDepotCatalog(game.stations);
+                const unlockedKrlDeps = krlCatalog.filter(
                   (d) => Boolean(game.stations[d.stationId]?.unlocked)
                 );
                 const activeKrlDepId =
@@ -2265,15 +2266,15 @@ export function FleetPanel() {
                   <div className="game-card" style={{ gap: 6, borderColor: 'rgba(2, 132, 199, 0.35)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                       <strong style={{ fontSize: 11, color: '#0369a1' }}>
-                        DEPO KRL KHUSUS ({unlockedKrlDeps.length}/{KRL_DEPOT_CATALOG.length} AKTIF)
+                        DEPO KRL KHUSUS ({unlockedKrlDeps.length}/{krlCatalog.length} AKTIF)
                       </strong>
                       <InfoGuideButton topic="krl" />
                     </div>
                     <div style={{ fontSize: 10, color: 'var(--muted)' }}>
-                      Perakitan &amp; stabling KRL hanya diizinkan di Depo KRL Depok, Manggarai, Bukit Duri, dan Bogor (bukan Depo KA Jarak Jauh).
+                      Perakitan &amp; stabling KRL dilakukan di Depo KRL aktif (termasuk Depo KRL baru / hasil pemindahan dari Track Editor).
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 5 }}>
-                      {KRL_DEPOT_CATALOG.map((dep) => {
+                      {krlCatalog.map((dep) => {
                         const unlocked = Boolean(game.stations[dep.stationId]?.unlocked);
                         const isSelected = unlocked && dep.stationId === activeKrlDepId;
                         return (

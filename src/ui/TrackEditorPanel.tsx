@@ -37,6 +37,7 @@ import type {
   TrainServiceCategory,
 } from '../sim/types';
 import { computeSegmentMaxBendAngleDeg } from '../game/trackEditorOverlay';
+import { getSegmentEndpointThroatAnchor } from '../game/stationEmplasemen2D';
 import { useGameStore, type TrackEditorTool } from '../store/useGameStore';
 import { EmplasemenLayoutEditor } from './EmplasemenLayoutEditor';
 
@@ -128,6 +129,7 @@ export function TrackEditorPanel() {
   const saveMapOverridesToRepo = useGameStore((s) => s.saveMapOverridesToRepo);
   const setSelectedWaypointIndex = useGameStore((s) => s.setSelectedWaypointIndex);
   const setSelectedEditorSignalId = useGameStore((s) => s.setSelectedEditorSignalId);
+  const updateStationEmplasemenOverride = useGameStore((s) => s.updateStationEmplasemenOverride);
   const pushToast = useGameStore((s) => s.pushToast);
 
   // Global Track Editor keyboard shortcuts (Ctrl+Z, Ctrl+Y, Esc, Delete)
@@ -688,6 +690,27 @@ export function TrackEditorPanel() {
                       >
                         Khusus Barang
                       </button>
+                      <button
+                        type="button"
+                        className={`te-chip ${
+                          !ed.buildDefaults.isDoubleTrack && ed.buildDefaults.maxSpeedKmh <= 55
+                            ? 'active'
+                            : ''
+                        }`}
+                        onClick={() =>
+                          updateDraftBuildOptions({
+                            isDoubleTrack: false,
+                            isDoubleDoubleTrack: false,
+                            isElectrified: true,
+                            maxSpeedKmh: 50,
+                            grade: 'flat',
+                            curveTension: 0.45,
+                            accessPolicy: undefined,
+                          })
+                        }
+                      >
+                        Jalur Akses Depo
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -698,15 +721,40 @@ export function TrackEditorPanel() {
             {ed.tool === 'add_station' && !selSt && (
               <div className="te-card">
                 <div className="te-card-head">
-                  <span className="te-card-title">Preset Stasiun / Depo Baru</span>
+                  <span className="te-card-title">
+                    {ed.addStationPreset.mode === 'depot'
+                      ? 'Buat Depo Mandiri Baru'
+                      : 'Preset Stasiun / Depo Baru'}
+                  </span>
                 </div>
                 <div className="te-card-body">
+                  <div className="te-seg-control">
+                    <button
+                      type="button"
+                      className={ed.addStationPreset.mode === 'station' ? 'active' : ''}
+                      onClick={() => setAddStationPreset({ mode: 'station' })}
+                    >
+                      Stasiun Penumpang
+                    </button>
+                    <button
+                      type="button"
+                      className={ed.addStationPreset.mode === 'depot' ? 'active' : ''}
+                      onClick={() => setAddStationPreset({ mode: 'depot', hasDepot: true })}
+                    >
+                      Depo Mandiri
+                    </button>
+                  </div>
+
                   <div className="te-field-grid">
                     <label className="te-field">
                       <span>Nama (Opsional)</span>
                       <input
                         type="text"
-                        placeholder="Stasiun Baru..."
+                        placeholder={
+                          ed.addStationPreset.mode === 'depot'
+                            ? 'Depo Cipinang...'
+                            : 'Stasiun Baru...'
+                        }
                         value={ed.addStationPreset.name}
                         onChange={(e) => setAddStationPreset({ name: e.target.value })}
                       />
@@ -724,58 +772,137 @@ export function TrackEditorPanel() {
                       />
                     </label>
                   </div>
-                  <div className="te-field-grid">
-                    <label className="te-field">
-                      <span>Kelas</span>
-                      <select
-                        value={ed.addStationPreset.stationClass}
-                        onChange={(e) =>
-                          setAddStationPreset({
-                            stationClass: e.target.value as 'besar' | 'menengah' | 'kecil',
-                          })
-                        }
-                      >
-                        <option value="kecil">Kecil / Halte</option>
-                        <option value="menengah">Menengah</option>
-                        <option value="besar">Besar / Hub</option>
-                      </select>
-                    </label>
-                    <label className="te-field">
-                      <span>Jumlah Peron ({ed.addStationPreset.platformCount})</span>
-                      <input
-                        type="range"
-                        min={2}
-                        max={10}
-                        step={1}
-                        value={ed.addStationPreset.platformCount}
-                        onChange={(e) =>
-                          setAddStationPreset({ platformCount: Number(e.target.value) })
-                        }
-                      />
-                    </label>
-                  </div>
-                  <div className="te-check-row">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={ed.addStationPreset.hasDepot}
-                        onChange={(e) => setAddStationPreset({ hasDepot: e.target.checked })}
-                      />
-                      <span>Sertakan Fasilitas Depo (D1–D2)</span>
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={ed.addStationPreset.krlOnly}
-                        onChange={(e) => setAddStationPreset({ krlOnly: e.target.checked })}
-                      />
-                      <span>Halte Khusus KRL (KAJJ melintas LS)</span>
-                    </label>
-                  </div>
-                  <div className="te-hint">
-                    Klik di atas rel yang ada untuk menyisipkan stasiun di tengah petak, atau klik
-                    di area kosong untuk membuat stasiun mandiri.
-                  </div>
+
+                  {ed.addStationPreset.mode === 'depot' ? (
+                    <>
+                      <div className="te-field-grid">
+                        <label className="te-field">
+                          <span>Tipe Depo</span>
+                          <select
+                            value={ed.addStationPreset.depotType}
+                            onChange={(e) =>
+                              setAddStationPreset({
+                                depotType: e.target.value as 'intercity' | 'krl' | 'mixed',
+                              })
+                            }
+                          >
+                            <option value="mixed">Campuran (KAJJ + KRL)</option>
+                            <option value="krl">Depo Khusus KRL (LAA)</option>
+                            <option value="intercity">Depo Lokomotif / KAJJ</option>
+                          </select>
+                        </label>
+                        <label className="te-field">
+                          <span>
+                            Jalur Depo ({ed.addStationPreset.depotSidingCount}: D1–D
+                            {ed.addStationPreset.depotSidingCount})
+                          </span>
+                          <input
+                            type="range"
+                            min={2}
+                            max={6}
+                            step={1}
+                            value={ed.addStationPreset.depotSidingCount}
+                            onChange={(e) =>
+                              setAddStationPreset({ depotSidingCount: Number(e.target.value) })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="te-check-row">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={ed.addStationPreset.depotHasShed}
+                            onChange={(e) =>
+                              setAddStationPreset({ depotHasShed: e.target.checked })
+                            }
+                          />
+                          <span>Bangunan Hanggar / Los Depo</span>
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={ed.addStationPreset.depotAutoConnect}
+                            onChange={(e) =>
+                              setAddStationPreset({ depotAutoConnect: e.target.checked })
+                            }
+                          />
+                          <span>Otomatis Buat Jalur Akses ke Stasiun / Rel Terdekat</span>
+                        </label>
+                        {ed.addStationPreset.depotAutoConnect && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={ed.addStationPreset.depotDoubleTrackLead}
+                              onChange={(e) =>
+                                setAddStationPreset({ depotDoubleTrackLead: e.target.checked })
+                              }
+                            />
+                            <span>Jalur Akses Ganda (Double Track Lead)</span>
+                          </label>
+                        )}
+                      </div>
+                      <div className="te-hint">
+                        Klik lokasi mana saja di peta untuk menempatkan Depo Mandiri. Jika opsi
+                        sambung otomatis aktif, jalur akses + wesel percabangan langsung terbentuk!
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="te-field-grid">
+                        <label className="te-field">
+                          <span>Kelas</span>
+                          <select
+                            value={ed.addStationPreset.stationClass}
+                            onChange={(e) =>
+                              setAddStationPreset({
+                                stationClass: e.target.value as 'besar' | 'menengah' | 'kecil',
+                              })
+                            }
+                          >
+                            <option value="kecil">Kecil / Halte</option>
+                            <option value="menengah">Menengah</option>
+                            <option value="besar">Besar / Hub</option>
+                          </select>
+                        </label>
+                        <label className="te-field">
+                          <span>Jumlah Peron ({ed.addStationPreset.platformCount})</span>
+                          <input
+                            type="range"
+                            min={2}
+                            max={10}
+                            step={1}
+                            value={ed.addStationPreset.platformCount}
+                            onChange={(e) =>
+                              setAddStationPreset({ platformCount: Number(e.target.value) })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="te-check-row">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={ed.addStationPreset.hasDepot}
+                            onChange={(e) => setAddStationPreset({ hasDepot: e.target.checked })}
+                          />
+                          <span>Sertakan Fasilitas Depo (D1–D2)</span>
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={ed.addStationPreset.krlOnly}
+                            onChange={(e) => setAddStationPreset({ krlOnly: e.target.checked })}
+                          />
+                          <span>Halte Khusus KRL (KAJJ melintas LS)</span>
+                        </label>
+                      </div>
+                      <div className="te-hint">
+                        Klik di atas rel yang ada untuk menyisipkan stasiun di tengah petak, atau
+                        klik di area kosong untuk membuat stasiun mandiri.
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -1057,6 +1184,105 @@ export function TrackEditorPanel() {
                         Luruskan Rel
                       </button>
                     </div>
+                  </div>
+                </div>
+
+                {/* PER-PLATFORM THROAT ANCHOR PICKER (BOTH ENDPOINTS) */}
+                <div className="te-card">
+                  <div className="te-card-head">
+                    <span className="te-card-title">Arah Masuk Peron / Jalur Stasiun</span>
+                  </div>
+                  <div className="te-card-body">
+                    <div className="te-hint">
+                      Pilih jalur peron di stasiun asal/tujuan, atau seret langsung berlian cyan{' '}
+                      <b>PERON</b> di mulut stasiun pada peta agar arah datang kereta lurus sempurna!
+                    </div>
+                    {(['from', 'to'] as const).map((ep) => {
+                      const anc = getSegmentEndpointThroatAnchor(game, selSeg, ep);
+                      const stObj = game.stations[ep === 'from' ? selSeg.fromId : selSeg.toId];
+                      if (!anc || !stObj) return null;
+                      const customVal =
+                        getActiveMapOverrides().stationLayouts[stObj.id]?.throatAcrossBySegId?.[
+                          selSeg.id
+                        ];
+                      const activeAcross = customVal ?? anc.across;
+                      const sortedLanes = [...anc.layout.lanes].sort((a, b) => a.across - b.across);
+                      const pairOptions: Array<{ label: string; across: number }> = [];
+                      for (let i = 0; i < sortedLanes.length; i += 2) {
+                        const a = sortedLanes[i];
+                        const b = sortedLanes[i + 1];
+                        if (b) {
+                          pairOptions.push({
+                            label: `${a.roman}–${b.roman}`,
+                            across: Number(((a.across + b.across) * 0.5).toFixed(3)),
+                          });
+                        } else {
+                          pairOptions.push({
+                            label: a.roman,
+                            across: Number(a.across.toFixed(3)),
+                          });
+                        }
+                      }
+                      const setThroat = (val: number | null, pushUndo = true) => {
+                        updateStationEmplasemenOverride(
+                          stObj.id,
+                          (draft) => {
+                            const nextMap = { ...(draft.throatAcrossBySegId ?? {}) };
+                            if (val === null) delete nextMap[selSeg.id];
+                            else nextMap[selSeg.id] = Number(val.toFixed(3));
+                            return { ...draft, throatAcrossBySegId: nextMap };
+                          },
+                          pushUndo
+                        );
+                      };
+                      return (
+                        <div key={ep} className="te-item-card">
+                          <div className="te-item-top">
+                            <span className="te-mini-label">
+                              {ep === 'from' ? 'Ujung A' : 'Ujung B'}: <b>{stObj.code}</b>
+                            </span>
+                            <span className="te-badge-code">
+                              {activeAcross >= 0 ? '+' : ''}
+                              {activeAcross.toFixed(2)}
+                            </span>
+                            {customVal !== undefined && (
+                              <button
+                                type="button"
+                                className="te-mini-btn"
+                                onClick={() => setThroat(null, true)}
+                              >
+                                Auto
+                              </button>
+                            )}
+                          </div>
+                          {pairOptions.length > 1 && (
+                            <div className="te-pill-wrap">
+                              {pairOptions.map((opt) => {
+                                const isActive = Math.abs(activeAcross - opt.across) < 0.08;
+                                return (
+                                  <button
+                                    key={opt.label}
+                                    type="button"
+                                    className={`te-track-pill ${isActive ? 'is-pref' : ''}`}
+                                    onClick={() => setThroat(opt.across, true)}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          <input
+                            type="range"
+                            min={-anc.maxHalfWidth}
+                            max={anc.maxHalfWidth}
+                            step={0.09}
+                            value={Math.max(-anc.maxHalfWidth, Math.min(anc.maxHalfWidth, activeAcross))}
+                            onChange={(e) => setThroat(Number(e.target.value), false)}
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 

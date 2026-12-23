@@ -139,7 +139,8 @@ export type StationLayoutVariantId =
   | 'single_hub_7j'
   | 'jakarta_kota_terminus'
   | 'manggarai_multilevel'
-  | 'malang_integrated_depot';
+  | 'malang_integrated_depot'
+  | 'standalone_depot';
 
 export interface StationLayoutConfig {
   id: string;
@@ -843,12 +844,56 @@ function attachIntegratedFacilities(
  */
 export function resolveStationLayoutConfig(
   station: Pick<Station, 'id' | 'stationClass' | 'platformCount'> &
-    Partial<Pick<Station, 'hasDepot' | 'code' | 'isJunctionNode'>>,
+    Partial<Pick<Station, 'hasDepot' | 'code' | 'isJunctionNode' | 'isDepotOnly'>>,
   isDoubleTrack: boolean,
   logicalPlatformCount: number,
   freightTerminalLevel = 0
 ): StationLayoutConfig {
   const customLayoutOv = getActiveMapOverrides().stationLayouts[station.id];
+
+  // Standalone Dedicated Depo Yard (`isDepotOnly`): pure stabling & maintenance yard (lead rail + D1..D6 + shed, ZERO passenger platforms!)
+  if (station.isDepotOnly && (!customLayoutOv || !customLayoutOv.tracks || customLayoutOv.tracks.length === 0)) {
+    const depSpec: IntegratedDepotSpec = customLayoutOv?.integratedDepot ?? {
+      label: `DEPO ${station.code ?? station.id}`,
+      connectEnd: 'left',
+      sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+      side: 'bottom',
+      hasShed: true,
+    };
+    const leadEnd = depSpec.connectEnd;
+    const baseTracks: StationTrackSpec[] = isDoubleTrack
+      ? [
+          { trackNo: 1, label: 'L1', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+          { trackNo: 2, label: 'L2', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+        ]
+      : [{ trackNo: 1, label: 'L1', role: 'mainline', slotIndex: 0, connectsAt: 'both' }];
+    const baseDepotConfig: StationLayoutConfig = {
+      id: `${station.id}_standalone_depot`,
+      stationId: station.id,
+      variant: 'standalone_depot',
+      verification: 'reference',
+      isDoubleTrack,
+      mainlineCount: isDoubleTrack ? 2 : 1,
+      ...(customLayoutOv?.angleDegOverride !== undefined
+        ? { angleDegOverride: customLayoutOv.angleDegOverride }
+        : {}),
+      ...(customLayoutOv?.throatAcrossBySegId
+        ? { throatAcrossBySegId: { ...customLayoutOv.throatAcrossBySegId } }
+        : {}),
+      ...(customLayoutOv?.signals
+        ? { customSignals: customLayoutOv.signals.map((s) => ({ ...s })) }
+        : {}),
+      tracks: baseTracks,
+      platforms: [],
+      wesels: [],
+    };
+    return attachIntegratedFacilities(
+      { ...station, hasDepot: true },
+      { verification: 'reference', integratedDepot: { ...depSpec, connectEnd: leadEnd } },
+      baseDepotConfig,
+      0
+    );
+  }
 
   // Pure Track-to-Track Wesel Junction node (`isJunctionNode`): compact platform-less wesel switch!
   if (station.isJunctionNode && !customLayoutOv) {

@@ -237,6 +237,10 @@ export interface Station {
   krlOnly?: boolean;
   /** True for pure track junction / wesel percabangan nodes created in Track Editor (always LS pass-through, no buildings/platforms) */
   isJunctionNode?: boolean;
+  /** True for standalone dedicated Depo yards (pure stabling/maintenance yard with no passenger platforms or demand) */
+  isDepotOnly?: boolean;
+  /** Supported depot traction / service class (default inferred from canonical KRL depots vs KAJJ depots) */
+  depotType?: 'intercity' | 'krl' | 'mixed';
   /** Optional explicit station pass-through & stopping policy per train service category */
   stationPolicy?: StationAccessPolicy;
 }

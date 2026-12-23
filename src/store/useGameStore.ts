@@ -186,11 +186,15 @@ import {
   cloneMapOverrideBundle,
   computeHaversinePolylineKm,
   createEmptyMapOverrideBundle,
+  createStandaloneDepotNode,
+  detachDepotToStandalone,
   getActiveMapOverrides,
   getActiveMapOverridesRev,
   normalizeMapOverrideBundle,
+  repairBrokenRoutesAndTrainsets,
   setActiveMapOverrides,
   splitSegmentWithNode,
+  transferDepotFacility,
   type CustomStationEmplasemenOverride,
   type MapOverrideBundle,
   type SegmentMapOverride,
@@ -313,10 +317,16 @@ export interface TrackEditorDraftBuild {
 }
 
 export interface TrackEditorAddStationPreset {
+  mode: 'station' | 'depot';
   name: string;
   code: string;
   stationClass: Station['stationClass'];
   hasDepot: boolean;
+  depotType: 'intercity' | 'krl' | 'mixed';
+  depotSidingCount: number;
+  depotHasShed: boolean;
+  depotAutoConnect: boolean;
+  depotDoubleTrackLead: boolean;
   platformCount: number;
   krlOnly: boolean;
 }
@@ -741,6 +751,16 @@ interface GameStore {
     nodeKind: 'junction' | 'station'
   ) => void;
   addStandaloneStation: (geo: { lat: number; lng: number }) => void;
+  addStandaloneDepot: (
+    geo: { lat: number; lng: number },
+    autoConnectTarget?:
+      | { kind: 'station'; stationId: string }
+      | { kind: 'segment'; segId: string; progress01: number; geo: { lat: number; lng: number } }
+      | null
+  ) => void;
+  transferDepotToStation: (fromStationId: string, toStationId: string) => void;
+  detachDepotToStandaloneAction: (sourceStationId: string) => void;
+  startDepotLeadTrackFrom: (stationId: string) => void;
   undoTrackEdit: () => void;
   redoTrackEdit: () => void;
   importMapOverridesJson: (jsonStr: string) => boolean;
@@ -922,27 +942,16 @@ function migrateLoadedSave(saved: GameState): GameState {
     }
   }
 
+  // Apply custom Track Editor map overrides BEFORE route repair so deleted/replaced segments
+  // are already resolved and gap-splicing repairs routes onto the real active track graph!
+  const withOverrides = applyMapOverridesToGameState(saved);
+  saved.stations = withOverrides.stations;
+  saved.segments = withOverrides.segments;
+  const repairedLoaded = repairBrokenRoutesAndTrainsets(saved);
+  saved.routes = repairedLoaded.routes;
+  saved.trainsets = repairedLoaded.trainsets;
+
   for (const r of Object.values(saved.routes)) {
-    const hasMissingSeg = r.segmentIds.some((sid) => !saved.segments[sid]);
-    if (hasMissingSeg && r.stationIds.length >= 2) {
-      const orig = r.stationIds[0];
-      const dest = r.stationIds[r.stationIds.length - 1];
-      const rebuilt = findShortestUnlockedPath(saved, orig, dest);
-      if (rebuilt) {
-        r.stationIds = rebuilt.stationIds;
-        r.segmentIds = rebuilt.segmentIds;
-        r.totalDistanceKm = rebuilt.distanceKm;
-        for (const ts of Object.values(saved.trainsets)) {
-          if (ts.routeId === r.id) {
-            ts.currentSegmentIndex = Math.min(
-              ts.currentSegmentIndex,
-              Math.max(0, r.segmentIds.length - 1)
-            );
-            ts.segmentProgress = 0;
-          }
-        }
-      }
-    }
     if (!r.schedule) {
       r.schedule = createDefaultSchedule(r.totalDistanceKm);
     }
@@ -1097,45 +1106,7 @@ function rebuildGameWithMapOverrides(game: GameState, nextBundle: MapOverrideBun
     { ...game, stations: baseStations, segments: baseSegments },
     nextBundle
   );
-
-  // Repair any route whose segment IDs were removed (e.g. after Undo of a split or custom track deletion)
-  let routesChanged = false;
-  const nextRoutes: GameState['routes'] = { ...rebuilt.routes };
-  const nextTrainsets: GameState['trainsets'] = { ...rebuilt.trainsets };
-  for (const [rId, r] of Object.entries(rebuilt.routes)) {
-    const hasMissing =
-      r.segmentIds.some((sid) => !rebuilt.segments[sid]) ||
-      r.stationIds.some((stId) => !rebuilt.stations[stId]);
-    if (!hasMissing || r.stationIds.length < 2) continue;
-    const orig = r.stationIds[0];
-    const dest = r.stationIds[r.stationIds.length - 1];
-    if (!rebuilt.stations[orig] || !rebuilt.stations[dest]) continue;
-    const repaired = findShortestUnlockedPath(rebuilt, orig, dest, r.serviceType);
-    if (repaired) {
-      routesChanged = true;
-      nextRoutes[rId] = {
-        ...r,
-        stationIds: repaired.stationIds,
-        segmentIds: repaired.segmentIds,
-        totalDistanceKm: repaired.distanceKm,
-      };
-      for (const [tId, ts] of Object.entries(nextTrainsets)) {
-        if (ts.routeId === rId) {
-          nextTrainsets[tId] = {
-            ...ts,
-            currentSegmentIndex: Math.min(
-              ts.currentSegmentIndex,
-              Math.max(0, repaired.segmentIds.length - 1)
-            ),
-            segmentProgress: Math.max(0, Math.min(0.99, ts.segmentProgress)),
-          };
-        }
-      }
-    }
-  }
-  return routesChanged
-    ? { ...rebuilt, routes: nextRoutes, trainsets: nextTrainsets }
-    : rebuilt;
+  return repairBrokenRoutesAndTrainsets(rebuilt);
 }
 
 function createInitialTrackEditorState(): TrackEditorState {
@@ -1157,10 +1128,16 @@ function createInitialTrackEditorState(): TrackEditorState {
       curveTension: 0.5,
     },
     addStationPreset: {
+      mode: 'station',
       name: '',
       code: '',
       stationClass: 'menengah',
       hasDepot: false,
+      depotType: 'mixed',
+      depotSidingCount: 4,
+      depotHasShed: true,
+      depotAutoConnect: true,
+      depotDoubleTrackLead: false,
       platformCount: 3,
       krlOnly: false,
     },
@@ -4124,6 +4101,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       if (patch.platformCount !== undefined) target.platformCount = patch.platformCount;
       if (patch.platformLengthM !== undefined) target.platformLengthM = patch.platformLengthM;
       if (patch.hasDepot !== undefined) target.hasDepot = patch.hasDepot;
+      if (patch.isDepotOnly !== undefined) target.isDepotOnly = patch.isDepotOnly;
+      if (patch.depotType !== undefined) target.depotType = patch.depotType;
       if (patch.dailyDemand !== undefined) target.dailyDemand = patch.dailyDemand;
       if (patch.krlOnly !== undefined) target.krlOnly = patch.krlOnly;
       if (patch.isJunctionNode !== undefined) target.isJunctionNode = patch.isJunctionNode;
@@ -4416,10 +4395,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     setActiveMapOverrides(workBundle, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame: GameState = {
+    const nextGame: GameState = repairBrokenRoutesAndTrainsets({
       ...workState,
       segments: { ...workState.segments, [newSeg.id]: newSeg },
-    };
+    });
     persistIfNeeded(nextGame, true);
     sfx.coin();
     set((s) => ({
@@ -4518,10 +4497,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     setActiveMapOverrides(workBundle, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame: GameState = {
+    const nextGame: GameState = repairBrokenRoutesAndTrainsets({
       ...workState,
       segments: { ...workState.segments, [chordSeg.id]: chordSeg },
-    };
+    });
     persistIfNeeded(nextGame, true);
     sfx.coin();
     set((s) => ({
@@ -4660,6 +4639,172 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ? 'Lengkap dengan fasilitas Depo! Sambungkan dengan tool Bangun Rel.'
         : 'Gunakan tool Bangun / Sambung Rel untuk menghubungkan stasiun ini ke jaringan.',
       tone: 'success',
+    });
+  },
+
+  addStandaloneDepot: (geo, autoConnectTarget) => {
+    const { game, trackEditor } = get();
+    if (!game) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const preset = trackEditor.addStationPreset;
+    const res = createStandaloneDepotNode({
+      state: game,
+      bundle: prevBundle,
+      geo,
+      name: preset.name || undefined,
+      code: preset.code || undefined,
+      depotType: preset.depotType,
+      sidingCount: preset.depotSidingCount,
+      hasShed: preset.depotHasShed,
+      isDoubleTrackLead: preset.depotDoubleTrackLead,
+      leadMaxSpeedKmh: 50,
+      autoConnectTarget: preset.depotAutoConnect ? (autoConnectTarget ?? null) : null,
+    });
+
+    setActiveMapOverrides(res.nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    persistIfNeeded(res.nextState, true);
+    sfx.coin();
+    set((s) => ({
+      game: res.nextState,
+      trackEditor: {
+        ...s.trackEditor,
+        selectedStationId: res.newDepot.id,
+        selectedSegmentId: null,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title: `Depo Mandiri ${res.newDepot.name} (${res.newDepot.code}) Dibuat!`,
+      message: res.leadSegment
+        ? `Otomatis tersambung via jalur akses depo ${res.leadSegment.distanceKm} km (${res.leadSegment.isElectrified ? 'LAA KRL' : 'Non-LAA'}).`
+        : 'Klik "+ Bangun Jalur Baru dari Depo" atau tool Bangun Rel untuk menghubungkannya ke lintasan.',
+      tone: 'success',
+    });
+  },
+
+  transferDepotToStation: (fromStationId, toStationId) => {
+    const { game } = get();
+    if (!game || fromStationId === toStationId) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const res = transferDepotFacility({
+      state: game,
+      bundle: prevBundle,
+      fromStationId,
+      toStationId,
+    });
+    if (!res) return;
+
+    setActiveMapOverrides(res.nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    persistIfNeeded(res.nextState, true);
+    sfx.coin();
+    const fromCode = game.stations[fromStationId]?.code ?? fromStationId;
+    const toName = res.nextState.stations[toStationId]?.name ?? toStationId;
+    set((s) => ({
+      game: res.nextState,
+      trackEditor: {
+        ...s.trackEditor,
+        selectedStationId: toStationId,
+        selectedSegmentId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title: `Depo Dipindahkan ke ${toName}`,
+      message: `Fasilitas Depo beserta seluruh armada stabling dari ${fromCode} berhasil dipindahkan.`,
+      tone: 'success',
+    });
+  },
+
+  detachDepotToStandaloneAction: (sourceStationId) => {
+    const { game } = get();
+    if (!game || !game.stations[sourceStationId]) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const res = detachDepotToStandalone({
+      state: game,
+      bundle: prevBundle,
+      sourceStationId,
+    });
+    if (!res) return;
+
+    setActiveMapOverrides(res.nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    persistIfNeeded(res.nextState, true);
+    sfx.coin();
+    set((s) => ({
+      game: res.nextState,
+      trackEditor: {
+        ...s.trackEditor,
+        tool: 'move_station',
+        selectedStationId: res.newDepot.id,
+        selectedSegmentId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title: `${res.newDepot.name} Dipisahkan Jadi Depo Mandiri!`,
+      message: `Jalur akses ${res.leadSegment.distanceKm} km otomatis dibuat. Seret Depo bebas di peta dengan tool Geser!`,
+      tone: 'success',
+    });
+  },
+
+  startDepotLeadTrackFrom: (stationId) => {
+    const { game } = get();
+    if (!game || !game.stations[stationId]) return;
+    const st = game.stations[stationId];
+    const isKrlCapable =
+      st.depotType === 'krl' ||
+      st.depotType === 'mixed' ||
+      Boolean(st.krlOnly) ||
+      ['DP', 'MRI', 'BKD', 'BOO'].includes(st.id);
+    const accessPolicy =
+      st.depotType === 'krl'
+        ? { allowedServices: ['commuter' as const], allowedDirection: 'both' as const }
+        : st.depotType === 'intercity'
+          ? { allowedServices: ['intercity' as const, 'freight' as const], allowedDirection: 'both' as const }
+          : undefined;
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        tool: 'build_track',
+        selectedStationId: null,
+        selectedSegmentId: null,
+        buildDefaults: {
+          ...s.trackEditor.buildDefaults,
+          isDoubleTrack: false,
+          isDoubleDoubleTrack: false,
+          isElectrified: isKrlCapable,
+          maxSpeedKmh: 50,
+          grade: 'flat',
+          accessPolicy,
+        },
+        draftBuild: {
+          fromStationId: stationId,
+          waypoints: [],
+          isDoubleTrack: false,
+          isDoubleDoubleTrack: false,
+          isElectrified: isKrlCapable,
+          maxSpeedKmh: 50,
+          grade: 'flat',
+          curveTension: 0.45,
+          accessPolicy,
+        },
+      },
+    }));
+    sfx.click();
+    get().pushToast({
+      title: `Bangun Jalur Akses dari ${st.name}`,
+      message: 'Klik lahan untuk lengkungan, lalu klik stasiun atau rel eksisting untuk menyambung wesel percabangan.',
+      tone: 'info',
     });
   },
 

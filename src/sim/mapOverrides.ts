@@ -111,6 +111,8 @@ export interface StationMapOverride {
   platformCount?: number;
   platformLengthM?: number;
   hasDepot?: boolean;
+  isDepotOnly?: boolean;
+  depotType?: 'intercity' | 'krl' | 'mixed';
   dailyDemand?: number;
   krlOnly?: boolean;
   isJunctionNode?: boolean;
@@ -314,10 +316,10 @@ export function canServicePassStation(
 
 /** Layer 2b Policy Evaluator: whether a service category may STOP (board/unload) at `station`. */
 export function canServiceStopAtStation(
-  station: Pick<Station, 'isJunctionNode' | 'krlOnly' | 'stationPolicy'>,
+  station: Pick<Station, 'isJunctionNode' | 'isDepotOnly' | 'krlOnly' | 'stationPolicy'>,
   serviceCategory: TrainServiceCategory
 ): boolean {
-  if (station.isJunctionNode) return false;
+  if (station.isJunctionNode || station.isDepotOnly) return false;
   const policy = station.stationPolicy;
   if (policy && Array.isArray(policy.allowedStopping)) {
     return policy.allowedStopping.includes(serviceCategory);
@@ -331,7 +333,11 @@ export function evaluateStationTrackRoutingPolicy(params: {
   stationId: string;
   serviceCategory: TrainServiceCategory;
   corridorSegId?: string;
+  incomingSegId?: string;
+  outgoingSegId?: string;
   nextStationId?: string;
+  nextRealStationId?: string;
+  segments?: Record<string, TrackSegment>;
   travelAxisSign: 1 | -1;
   isStopping: boolean;
   totalPlatforms: number;
@@ -356,14 +362,42 @@ export function evaluateStationTrackRoutingPolicy(params: {
     }
   }
 
+  const candidateSegs = new Set<string>();
+  if (params.corridorSegId) candidateSegs.add(params.corridorSegId);
+  if (params.incomingSegId) candidateSegs.add(params.incomingSegId);
+  if (params.outgoingSegId) candidateSegs.add(params.outgoingSegId);
+
+  const candidateNextStations = new Set<string>();
+  if (params.nextStationId) candidateNextStations.add(params.nextStationId);
+  if (params.nextRealStationId) candidateNextStations.add(params.nextRealStationId);
+
   const rules = layoutOv.trackRoutingRules ?? [];
   let bestRule: StationTrackRoutingRule | null = null;
   let bestScore = -1;
 
   for (const rule of rules) {
     if (rule.serviceType !== 'all' && rule.serviceType !== params.serviceCategory) continue;
-    if (rule.segmentId && rule.segmentId !== params.corridorSegId) continue;
-    if (rule.nextStationId && rule.nextStationId !== params.nextStationId) continue;
+
+    let segMatchedExact = false;
+    let segMatchedStaleFallback = false;
+    if (rule.segmentId) {
+      if (candidateSegs.has(rule.segmentId)) {
+        segMatchedExact = true;
+      } else if (
+        params.segments &&
+        !params.segments[rule.segmentId] &&
+        rule.nextStationId &&
+        candidateNextStations.has(rule.nextStationId)
+      ) {
+        // Stale deleted segment resilience: if a player deleted & rebuilt a corridor track,
+        // keep honoring the rule when its `nextStationId` still matches the live direction!
+        segMatchedStaleFallback = true;
+      } else {
+        continue;
+      }
+    }
+
+    if (rule.nextStationId && !candidateNextStations.has(rule.nextStationId)) continue;
     if (rule.direction && rule.direction !== 'any') {
       const wantSign = rule.direction === 'forward' ? 1 : -1;
       if (wantSign !== params.travelAxisSign) continue;
@@ -374,8 +408,10 @@ export function evaluateStationTrackRoutingPolicy(params: {
     }
 
     let score = 0;
-    if (rule.serviceType !== 'all') score += 4;
-    if (rule.segmentId) score += 8;
+    // Service-specific rules (KRL / KAJJ / Barang) always outrank generic `all` rules
+    if (rule.serviceType !== 'all') score += 12;
+    if (segMatchedExact) score += 8;
+    else if (segMatchedStaleFallback) score += 5;
     if (rule.nextStationId) score += 6;
     if (rule.direction && rule.direction !== 'any') score += 2;
     if (rule.stopMode && rule.stopMode !== 'any') score += 2;
@@ -435,7 +471,408 @@ export function computeHaversinePolylineKm(
   return Math.max(0.5, Number((km * 1.06).toFixed(1)));
 }
 
-/** Applies a `MapOverrideBundle` non-destructively onto a `GameState` (stations + segments). */
+/**
+ * Self-healing Route & Trainset Repair Engine:
+ * Whenever map edits (deleting/rebuilding tracks or junctions, undo/redo, or loading a save with
+ * updated `MapOverrideBundle`) leave any route referencing missing/deleted segment IDs or ghost
+ * junction nodes, this splices ONLY the broken gap with the shortest valid replacement path in the
+ * live track graph — preserving custom via-corridors (e.g. Utara vs Selatan), schedules, and stops —
+ * and remaps every trainset (including frozen `boarding`/`running` trains) & active shunt run cleanly.
+ */
+export function repairBrokenRoutesAndTrainsets<
+  T extends Pick<GameState, 'stations' | 'segments' | 'routes' | 'trainsets'>,
+>(state: T): T {
+  const segmentConnects = (seg: TrackSegment | undefined, stA: string, stB: string): boolean => {
+    if (!seg) return false;
+    return (
+      (seg.fromId === stA && seg.toId === stB) ||
+      (seg.fromId === stB && seg.toId === stA)
+    );
+  };
+
+  // Fast O(N) scan: avoid any graph work or allocations if every route & shunt run is healthy.
+  let needsRepair = false;
+  for (const r of Object.values(state.routes)) {
+    if (r.stationIds.length < 2 || r.segmentIds.length !== r.stationIds.length - 1) {
+      if (r.stationIds.length >= 2) {
+        needsRepair = true;
+        break;
+      }
+      continue;
+    }
+    for (let i = 0; i < r.segmentIds.length; i++) {
+      const seg = state.segments[r.segmentIds[i]];
+      const a = r.stationIds[i];
+      const b = r.stationIds[i + 1];
+      if (!state.stations[a] || !state.stations[b] || !segmentConnects(seg, a, b)) {
+        needsRepair = true;
+        break;
+      }
+    }
+    if (needsRepair) break;
+  }
+  if (!needsRepair) {
+    for (const ts of Object.values(state.trainsets)) {
+      if (
+        ts.activeShuntRun &&
+        ts.activeShuntRun.pathSegmentIds.some((sid) => !state.segments[sid])
+      ) {
+        needsRepair = true;
+        break;
+      }
+    }
+  }
+  if (!needsRepair) return state;
+
+  // Build undirected adjacency list over live valid segments
+  const adj = new Map<string, Array<{ toId: string; seg: TrackSegment }>>();
+  for (const seg of Object.values(state.segments)) {
+    if (!state.stations[seg.fromId] || !state.stations[seg.toId]) continue;
+    let aList = adj.get(seg.fromId);
+    if (!aList) {
+      aList = [];
+      adj.set(seg.fromId, aList);
+    }
+    aList.push({ toId: seg.toId, seg });
+    let bList = adj.get(seg.toId);
+    if (!bList) {
+      bList = [];
+      adj.set(seg.toId, bList);
+    }
+    bList.push({ toId: seg.fromId, seg });
+  }
+
+  const findShortestSubPath = (
+    startId: string,
+    endId: string,
+    serviceCategory: TrainServiceCategory
+  ): { stationIds: string[]; segmentIds: string[] } | null => {
+    if (startId === endId) return { stationIds: [startId], segmentIds: [] };
+    if (!adj.has(startId) || !adj.has(endId)) return null;
+
+    const dist = new Map<string, number>([[startId, 0]]);
+    const prev = new Map<string, { nodeId: string; segId: string }>();
+    const visited = new Set<string>();
+    const queue: Array<{ id: string; cost: number }> = [{ id: startId, cost: 0 }];
+
+    while (queue.length > 0) {
+      let bestIdx = 0;
+      for (let i = 1; i < queue.length; i++) {
+        if (queue[i].cost < queue[bestIdx].cost) bestIdx = i;
+      }
+      const cur = queue.splice(bestIdx, 1)[0];
+      if (visited.has(cur.id)) continue;
+      visited.add(cur.id);
+      if (cur.id === endId) break;
+
+      const neighbors = adj.get(cur.id);
+      if (!neighbors) continue;
+      for (const edge of neighbors) {
+        if (visited.has(edge.toId)) continue;
+        let w = Math.max(0.2, edge.seg.distanceKm || 1);
+        if (serviceCategory === 'commuter' && !edge.seg.isElectrified) w += 10_000;
+        if (!edge.seg.unlocked) w += 5_000;
+        if (!canServiceTraverseSegment(edge.seg, serviceCategory, cur.id)) w += 8_000;
+        const nextCost = cur.cost + w;
+        if (nextCost < (dist.get(edge.toId) ?? Infinity)) {
+          dist.set(edge.toId, nextCost);
+          prev.set(edge.toId, { nodeId: cur.id, segId: edge.seg.id });
+          queue.push({ id: edge.toId, cost: nextCost });
+        }
+      }
+    }
+
+    if (!prev.has(endId)) return null;
+    const revStations: string[] = [endId];
+    const revSegments: string[] = [];
+    let cursor = endId;
+    let guard = 0;
+    while (cursor !== startId && guard++ < 512) {
+      const step = prev.get(cursor);
+      if (!step) return null;
+      revSegments.push(step.segId);
+      revStations.push(step.nodeId);
+      cursor = step.nodeId;
+    }
+    if (cursor !== startId) return null;
+    revStations.reverse();
+    revSegments.reverse();
+    return { stationIds: revStations, segmentIds: revSegments };
+  };
+
+  let changed = false;
+  const nextRoutes: GameState['routes'] = { ...state.routes };
+  const nextTrainsets: GameState['trainsets'] = { ...state.trainsets };
+
+  for (const [rId, route] of Object.entries(state.routes)) {
+    if (route.stationIds.length < 2) continue;
+    const svcCat = toTrainServiceCategory(route.serviceType);
+
+    // Identify broken segment indices
+    const oldSegCount = route.segmentIds.length;
+    const isBrokenSeg: boolean[] = [];
+    let routeHasBroken = oldSegCount !== route.stationIds.length - 1;
+    for (let i = 0; i < oldSegCount; i++) {
+      const a = route.stationIds[i];
+      const b = route.stationIds[i + 1];
+      const ok = Boolean(
+        a &&
+          b &&
+          state.stations[a] &&
+          state.stations[b] &&
+          segmentConnects(state.segments[route.segmentIds[i]], a, b)
+      );
+      isBrokenSeg.push(!ok);
+      if (!ok) routeHasBroken = true;
+    }
+    if (!routeHasBroken) continue;
+
+    // Build maximal contiguous broken runs anchored by surviving stations on both ends
+    interface SpliceRun {
+      oldSegStart: number;
+      oldSegEnd: number; // inclusive
+      newSegStart: number;
+      newSegEnd: number; // inclusive
+    }
+
+    const newStationIds: string[] = [];
+    const newSegmentIds: string[] = [];
+    const runs: SpliceRun[] = [];
+    let repairedAnyRun = false;
+
+    if (oldSegCount !== route.stationIds.length - 1) {
+      // Degenerate length mismatch: repair whole origin -> dest
+      const orig = route.stationIds.find((id) => Boolean(state.stations[id]));
+      const dest = [...route.stationIds].reverse().find((id) => Boolean(state.stations[id]));
+      const full = orig && dest ? findShortestSubPath(orig, dest, svcCat) : null;
+      if (full && full.segmentIds.length > 0) {
+        newStationIds.push(...full.stationIds);
+        newSegmentIds.push(...full.segmentIds);
+        runs.push({
+          oldSegStart: 0,
+          oldSegEnd: Math.max(0, oldSegCount - 1),
+          newSegStart: 0,
+          newSegEnd: full.segmentIds.length - 1,
+        });
+        repairedAnyRun = true;
+      }
+    } else {
+      let i = 0;
+      while (i < oldSegCount) {
+        if (!isBrokenSeg[i]) {
+          if (newStationIds.length === 0) newStationIds.push(route.stationIds[i]);
+          newSegmentIds.push(route.segmentIds[i]);
+          newStationIds.push(route.stationIds[i + 1]);
+          i += 1;
+          continue;
+        }
+
+        // Expand broken run until both bounding stations exist in `state.stations`
+        let runStart = i;
+        while (runStart > 0 && !state.stations[route.stationIds[runStart]]) {
+          runStart -= 1;
+        }
+        let runEnd = i;
+        while (
+          runEnd + 1 < oldSegCount &&
+          (isBrokenSeg[runEnd + 1] || !state.stations[route.stationIds[runEnd + 1]])
+        ) {
+          runEnd += 1;
+        }
+        // If we expanded left into previously emitted segments, roll them back cleanly
+        while (runStart < i && newSegmentIds.length > 0) {
+          newSegmentIds.pop();
+          newStationIds.pop();
+          i -= 1;
+        }
+
+        const leftSt = route.stationIds[runStart];
+        const rightSt = route.stationIds[runEnd + 1];
+        const sub =
+          leftSt && rightSt && state.stations[leftSt] && state.stations[rightSt]
+            ? findShortestSubPath(leftSt, rightSt, svcCat)
+            : null;
+
+        if (sub && sub.segmentIds.length > 0) {
+          const newSegStart = newSegmentIds.length;
+          if (newStationIds.length === 0) {
+            newStationIds.push(sub.stationIds[0]);
+          }
+          for (let k = 0; k < sub.segmentIds.length; k++) {
+            newSegmentIds.push(sub.segmentIds[k]);
+            newStationIds.push(sub.stationIds[k + 1]);
+          }
+          runs.push({
+            oldSegStart: runStart,
+            oldSegEnd: runEnd,
+            newSegStart,
+            newSegEnd: newSegmentIds.length - 1,
+          });
+          repairedAnyRun = true;
+        } else {
+          // No live replacement path exists yet (user deleted track and hasn't reconnected yet)
+          if (newStationIds.length === 0) newStationIds.push(route.stationIds[runStart]);
+          for (let k = runStart; k <= runEnd; k++) {
+            newSegmentIds.push(route.segmentIds[k]);
+            newStationIds.push(route.stationIds[k + 1]);
+          }
+        }
+        i = runEnd + 1;
+      }
+    }
+
+    if (!repairedAnyRun || newSegmentIds.length === 0) continue;
+
+    changed = true;
+    const newStationSet = new Set(newStationIds);
+    const cleanedStops = (route.stopStationIds ?? []).filter((stId) => newStationSet.has(stId));
+    if (cleanedStops.length === 0 || cleanedStops[0] !== newStationIds[0]) {
+      cleanedStops.unshift(newStationIds[0]);
+    }
+    const lastStId = newStationIds[newStationIds.length - 1];
+    if (cleanedStops[cleanedStops.length - 1] !== lastStId) {
+      cleanedStops.push(lastStId);
+    }
+    const totalDistKm = Number(
+      newSegmentIds
+        .reduce((sum, sid) => sum + (state.segments[sid]?.distanceKm ?? 2), 0)
+        .toFixed(1)
+    );
+
+    nextRoutes[rId] = {
+      ...route,
+      stationIds: newStationIds,
+      segmentIds: newSegmentIds,
+      stopStationIds: cleanedStops,
+      totalDistanceKm: totalDistKm > 0 ? totalDistKm : route.totalDistanceKm,
+    };
+
+    // Remap every trainset assigned to this repaired route
+    for (const [tId, ts] of Object.entries(nextTrainsets)) {
+      if (ts.routeId !== rId) continue;
+      const oldIdx = ts.currentSegmentIndex;
+      let newIdx = oldIdx;
+      let newProg = ts.segmentProgress;
+      let newLastSt = ts.lastStationId;
+      let matchedRun: SpliceRun | null = null;
+      let cumulativeDelta = 0;
+
+      for (const run of runs) {
+        if (oldIdx >= run.oldSegStart && oldIdx <= run.oldSegEnd) {
+          matchedRun = run;
+          break;
+        }
+        if (oldIdx > run.oldSegEnd) {
+          const oldLen = run.oldSegEnd - run.oldSegStart + 1;
+          const newLen = run.newSegEnd - run.newSegStart + 1;
+          cumulativeDelta += newLen - oldLen;
+        }
+      }
+
+      if (matchedRun) {
+        const oldLen = matchedRun.oldSegEnd - matchedRun.oldSegStart + 1;
+        const newLen = matchedRun.newSegEnd - matchedRun.newSegStart + 1;
+        const atStation = ts.status !== 'running' || ts.segmentProgress <= 0.001;
+
+        // If train is stationary/boarding at a surviving station inside/bounding the run, anchor directly to it!
+        let anchoredPos = -1;
+        if (atStation && newLastSt && state.stations[newLastSt]) {
+          for (
+            let p = matchedRun.newSegStart;
+            p <= Math.min(newStationIds.length - 1, matchedRun.newSegEnd + 1);
+            p++
+          ) {
+            if (newStationIds[p] === newLastSt) {
+              anchoredPos = p;
+              break;
+            }
+          }
+        }
+
+        if (anchoredPos >= 0) {
+          if (ts.direction === 1) {
+            newIdx = Math.min(newSegmentIds.length - 1, anchoredPos);
+          } else {
+            newIdx = Math.max(0, anchoredPos - 1);
+          }
+          newProg = 0;
+        } else if (oldLen === newLen) {
+          newIdx = matchedRun.newSegStart + (oldIdx - matchedRun.oldSegStart);
+          newProg = Math.max(0, Math.min(0.99, ts.segmentProgress));
+        } else {
+          const relOld = oldIdx - matchedRun.oldSegStart;
+          const u = Math.max(0, Math.min(0.999, (relOld + Math.max(0, Math.min(0.99, ts.segmentProgress))) / oldLen));
+          const scaled = u * newLen;
+          const subIdx = Math.min(newLen - 1, Math.floor(scaled));
+          newIdx = matchedRun.newSegStart + subIdx;
+          newProg = Math.max(0, Math.min(0.99, scaled - subIdx));
+        }
+
+        if (!state.stations[newLastSt]) {
+          newLastSt =
+            ts.direction === 1
+              ? newStationIds[newIdx]
+              : newStationIds[Math.min(newStationIds.length - 1, newIdx + 1)];
+        }
+      } else {
+        newIdx = Math.max(0, Math.min(newSegmentIds.length - 1, oldIdx + cumulativeDelta));
+        if (!state.stations[newLastSt]) {
+          newLastSt =
+            ts.direction === 1
+              ? newStationIds[newIdx]
+              : newStationIds[Math.min(newStationIds.length - 1, newIdx + 1)];
+        }
+      }
+
+      nextTrainsets[tId] = {
+        ...ts,
+        currentSegmentIndex: Math.max(0, Math.min(newSegmentIds.length - 1, newIdx)),
+        segmentProgress: Math.max(0, Math.min(0.99, newProg)),
+        lastStationId: newLastSt,
+      };
+    }
+  }
+
+  // Also heal any active shunt run whose pathSegmentIds includes a deleted segment
+  for (const [tId, ts] of Object.entries(nextTrainsets)) {
+    const shunt = ts.activeShuntRun;
+    if (!shunt || !shunt.pathSegmentIds.some((sid) => !state.segments[sid])) continue;
+    const fromId = state.stations[shunt.fromStationId] ? shunt.fromStationId : ts.lastStationId;
+    const toId = shunt.toStationId;
+    const sub =
+      state.stations[fromId] && state.stations[toId]
+        ? findShortestSubPath(fromId, toId, 'intercity')
+        : null;
+    changed = true;
+    if (sub && sub.segmentIds.length > 0) {
+      nextTrainsets[tId] = {
+        ...ts,
+        activeShuntRun: {
+          ...shunt,
+          fromStationId: fromId,
+          pathStationIds: sub.stationIds,
+          pathSegmentIds: sub.segmentIds,
+          currentPathIndex: Math.min(shunt.currentPathIndex, sub.segmentIds.length - 1),
+          segmentProgress: Math.max(0, Math.min(0.95, shunt.segmentProgress)),
+        },
+      };
+    } else {
+      nextTrainsets[tId] = {
+        ...ts,
+        activeShuntRun: null,
+      };
+    }
+  }
+
+  if (!changed) return state;
+  return {
+    ...state,
+    routes: nextRoutes,
+    trainsets: nextTrainsets,
+  };
+}
+
+/** Applies a `MapOverrideBundle` non-destructively onto a `GameState` (stations + segments, plus auto-healing broken routes). */
 export function applyMapOverridesToGameState<
   T extends Pick<GameState, 'stations' | 'segments'>,
 >(state: T, overrides: MapOverrideBundle = activeMapOverrides): T {
@@ -446,7 +883,15 @@ export function applyMapOverridesToGameState<
     Object.keys(overrides.segments).length > 0 ||
     Object.keys(overrides.newSegments).length > 0 ||
     overrides.deletedSegmentIds.length > 0;
-  if (!hasAny) return state;
+  if (!hasAny) {
+    const maybeFull = state as unknown as Partial<Pick<GameState, 'routes' | 'trainsets'>>;
+    if (maybeFull.routes && maybeFull.trainsets) {
+      return repairBrokenRoutesAndTrainsets(
+        state as unknown as Pick<GameState, 'stations' | 'segments' | 'routes' | 'trainsets'>
+      ) as unknown as T;
+    }
+    return state;
+  }
 
   const stations: Record<string, Station> = { ...state.stations };
   for (const [stId, st] of Object.entries(overrides.newStations)) {
@@ -464,6 +909,8 @@ export function applyMapOverridesToGameState<
     if (patch.platformCount !== undefined) next.platformCount = patch.platformCount;
     if (patch.platformLengthM !== undefined) next.platformLengthM = patch.platformLengthM;
     if (patch.hasDepot !== undefined) next.hasDepot = patch.hasDepot;
+    if (patch.isDepotOnly !== undefined) next.isDepotOnly = patch.isDepotOnly;
+    if (patch.depotType !== undefined) next.depotType = patch.depotType;
     if (patch.dailyDemand !== undefined) next.dailyDemand = patch.dailyDemand;
     if (patch.krlOnly !== undefined) next.krlOnly = patch.krlOnly;
     if (patch.isJunctionNode !== undefined) next.isJunctionNode = patch.isJunctionNode;
@@ -522,11 +969,18 @@ export function applyMapOverridesToGameState<
     delete segments[delSegId];
   }
 
-  return {
+  const nextState: T = {
     ...state,
     stations,
     segments,
   };
+  const maybeFull = nextState as unknown as Partial<Pick<GameState, 'routes' | 'trainsets'>>;
+  if (maybeFull.routes && maybeFull.trainsets) {
+    return repairBrokenRoutesAndTrainsets(
+      nextState as unknown as Pick<GameState, 'stations' | 'segments' | 'routes' | 'trainsets'>
+    ) as unknown as T;
+  }
+  return nextState;
 }
 
 /** Builds a new custom TrackSegment between two stations/junctions. */
@@ -829,6 +1283,401 @@ export function splitSegmentWithNode(params: {
     newNode,
     segA,
     segB,
+  };
+}
+
+/**
+ * Helper to migrate trainsets, deployed spare locomotives, and rescue units
+ * whose home/stabling depot was `fromDepotId` cleanly over to `toDepotId`.
+ */
+function migrateDepotAssets(
+  state: GameState,
+  fromDepotId: string,
+  toDepotId: string
+): Pick<GameState, 'trainsets' | 'rescueUnits' | 'stationLocoDepots'> {
+  let trainsetsChanged = false;
+  const nextTrainsets: GameState['trainsets'] = { ...state.trainsets };
+  for (const [tid, ts] of Object.entries(state.trainsets)) {
+    let changed = false;
+    const copy = { ...ts };
+    if (copy.homeDepotId === fromDepotId) {
+      copy.homeDepotId = toDepotId;
+      changed = true;
+    }
+    if (copy.stablingDepotStationId === fromDepotId) {
+      copy.stablingDepotStationId = toDepotId;
+      changed = true;
+    }
+    if (copy.status === 'parked' && copy.lastStationId === fromDepotId && copy.stablingLocation === 'depot') {
+      copy.lastStationId = toDepotId;
+      changed = true;
+    }
+    if (changed) {
+      nextTrainsets[tid] = copy;
+      trainsetsChanged = true;
+    }
+  }
+
+  let rescueChanged = false;
+  const nextRescue = state.rescueUnits ? { ...state.rescueUnits } : undefined;
+  if (nextRescue) {
+    for (const [ruId, ru] of Object.entries(nextRescue)) {
+      let changed = false;
+      const copy = { ...ru };
+      if (copy.homeDepotStationId === fromDepotId) {
+        copy.homeDepotStationId = toDepotId;
+        changed = true;
+      }
+      if (copy.status === 'standby' && copy.currentStationId === fromDepotId) {
+        copy.currentStationId = toDepotId;
+        changed = true;
+      }
+      if (changed) {
+        nextRescue[ruId] = copy;
+        rescueChanged = true;
+      }
+    }
+  }
+
+  let locosChanged = false;
+  let nextLocoDepots = state.stationLocoDepots;
+  if (state.stationLocoDepots && state.stationLocoDepots[fromDepotId]) {
+    nextLocoDepots = { ...state.stationLocoDepots };
+    const moved = nextLocoDepots[fromDepotId];
+    const destBucket = { ...(nextLocoDepots[toDepotId] ?? {}) };
+    for (const [locoId, qty] of Object.entries(moved)) {
+      if (qty > 0) destBucket[locoId] = (destBucket[locoId] ?? 0) + qty;
+    }
+    nextLocoDepots[toDepotId] = destBucket;
+    delete nextLocoDepots[fromDepotId];
+    locosChanged = true;
+  }
+
+  return {
+    trainsets: trainsetsChanged ? nextTrainsets : state.trainsets,
+    rescueUnits: rescueChanged ? nextRescue : state.rescueUnits,
+    stationLocoDepots: locosChanged ? nextLocoDepots : state.stationLocoDepots,
+  };
+}
+
+/**
+ * Creates a dedicated Standalone Depo node (`isDepotOnly: true`, `hasDepot: true`, `dailyDemand: 0`)
+ * with configurable depot class (`krl` | `intercity` | `mixed`), siding count (`D1..D6`), shed,
+ * and OPTIONAL automatic connecting lead track to an existing station or mid-track junction!
+ */
+export function createStandaloneDepotNode(params: {
+  state: GameState;
+  bundle: MapOverrideBundle;
+  geo: { lat: number; lng: number };
+  name?: string;
+  code?: string;
+  depotType?: 'intercity' | 'krl' | 'mixed';
+  sidingCount?: number;
+  hasShed?: boolean;
+  connectEnd?: 'left' | 'right';
+  isDoubleTrackLead?: boolean;
+  leadMaxSpeedKmh?: number;
+  autoConnectTarget?:
+    | { kind: 'station'; stationId: string }
+    | { kind: 'segment'; segId: string; progress01: number; geo: { lat: number; lng: number } }
+    | null;
+}): {
+  nextState: GameState;
+  nextBundle: MapOverrideBundle;
+  newDepot: Station;
+  leadSegment: TrackSegment | null;
+  junctionNode: Station | null;
+} {
+  let workState = params.state;
+  let workBundle = cloneMapOverrideBundle(params.bundle);
+
+  const depotType = params.depotType ?? 'mixed';
+  const sidingCount = Math.max(2, Math.min(6, Math.round(params.sidingCount ?? 4)));
+  const suffix = Math.floor(100 + ((Date.now() + Object.keys(workState.stations).length * 41) % 899));
+  const rawCode = (params.code ?? '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+  let id = (rawCode ? `DP_${rawCode}` : `DP_${suffix}`).slice(0, 14);
+  while (workState.stations[id]) {
+    id = `${id}_${suffix % 97}`;
+  }
+  const code = (rawCode || `D${suffix}`).slice(0, 5);
+  const typePrefix =
+    depotType === 'krl' ? 'Depo KRL' : depotType === 'intercity' ? 'Depo Loko' : 'Depo';
+  const name = params.name?.trim() || `${typePrefix} ${code}`;
+
+  const newDepot: Station = {
+    id,
+    code,
+    name,
+    daop: 'Jakarta I',
+    stationClass: 'kecil',
+    lat: Number(params.geo.lat.toFixed(5)),
+    lng: Number(params.geo.lng.toFixed(5)),
+    isMajorHub: false,
+    hasDepot: true,
+    isDepotOnly: true,
+    depotType,
+    platformLengthM: 260,
+    platformCount: 2,
+    maxPlatformCount: 2,
+    dailyDemand: 0,
+    terrain: 'urban',
+    unlocked: true,
+    ...(depotType === 'krl' ? { krlOnly: true } : {}),
+    stationPolicy: {
+      allowedPassThrough:
+        depotType === 'krl'
+          ? ['commuter']
+          : depotType === 'intercity'
+            ? ['intercity', 'freight']
+            : ['intercity', 'commuter', 'freight'],
+      allowedStopping: [],
+    },
+  };
+
+  workBundle.newStations[id] = newDepot;
+  workBundle.stationLayouts[id] = {
+    ...(workBundle.stationLayouts[id] ?? {}),
+    integratedDepot: {
+      label: `${typePrefix.toUpperCase()} ${code}`,
+      connectEnd: params.connectEnd ?? 'left',
+      sidingLabels: Array.from({ length: sidingCount }, (_, i) => `D${i + 1}`),
+      side: 'bottom',
+      hasShed: params.hasShed ?? true,
+    },
+  };
+  workState = {
+    ...workState,
+    stations: { ...workState.stations, [id]: newDepot },
+  };
+
+  let leadSegment: TrackSegment | null = null;
+  let junctionNode: Station | null = null;
+
+  if (params.autoConnectTarget) {
+    let connectFromId: string | null = null;
+    if (params.autoConnectTarget.kind === 'station') {
+      if (workState.stations[params.autoConnectTarget.stationId]) {
+        connectFromId = params.autoConnectTarget.stationId;
+      }
+    } else if (params.autoConnectTarget.kind === 'segment') {
+      const splitRes = splitSegmentWithNode({
+        state: workState,
+        bundle: workBundle,
+        segId: params.autoConnectTarget.segId,
+        progress01: params.autoConnectTarget.progress01,
+        geo: params.autoConnectTarget.geo,
+        nodeKind: 'junction',
+      });
+      if (splitRes) {
+        workState = splitRes.nextState;
+        workBundle = splitRes.nextBundle;
+        junctionNode = splitRes.newNode;
+        connectFromId = splitRes.newNode.id;
+      }
+    }
+
+    if (connectFromId && workState.stations[connectFromId]) {
+      const fromSt = workState.stations[connectFromId];
+      const leadAccessPolicy: SegmentAccessPolicy | undefined =
+        depotType === 'krl'
+          ? { allowedServices: ['commuter'], allowedDirection: 'both' }
+          : depotType === 'intercity'
+            ? { allowedServices: ['intercity', 'freight'], allowedDirection: 'both' }
+            : undefined;
+      leadSegment = buildCustomTrackSegment({
+        id: `SEG_DEPO_${fromSt.code}_${code}_${suffix}`,
+        fromSt,
+        toSt: newDepot,
+        waypoints: [],
+        isDoubleTrack: params.isDoubleTrackLead ?? false,
+        isElectrified: depotType !== 'intercity',
+        maxSpeedKmh: params.leadMaxSpeedKmh ?? 50,
+        grade: 'flat',
+        curveTension: 0.45,
+        accessPolicy: leadAccessPolicy,
+      });
+      workBundle.newSegments[leadSegment.id] = leadSegment;
+      workState = {
+        ...workState,
+        segments: { ...workState.segments, [leadSegment.id]: leadSegment },
+      };
+    }
+  }
+
+  return {
+    nextState: workState,
+    nextBundle: workBundle,
+    newDepot,
+    leadSegment,
+    junctionNode,
+  };
+}
+
+/**
+ * Transfers an entire Depo facility (config, type, sidings, shed, AND all stabled trainsets,
+ * spare locomotives, and rescue units) cleanly from `fromStationId` to `toStationId`.
+ */
+export function transferDepotFacility(params: {
+  state: GameState;
+  bundle: MapOverrideBundle;
+  fromStationId: string;
+  toStationId: string;
+}): {
+  nextState: GameState;
+  nextBundle: MapOverrideBundle;
+} | null {
+  const { state, bundle, fromStationId, toStationId } = params;
+  if (fromStationId === toStationId) return null;
+  const fromSt = state.stations[fromStationId];
+  const toSt = state.stations[toStationId];
+  if (!fromSt || !toSt || !fromSt.hasDepot) return null;
+
+  const nextBundle = cloneMapOverrideBundle(bundle);
+  const srcDepotLayout = nextBundle.stationLayouts[fromStationId]?.integratedDepot;
+  const inheritedType: 'intercity' | 'krl' | 'mixed' =
+    fromSt.depotType ?? (fromSt.krlOnly ? 'krl' : 'mixed');
+  const nextDepotSpec: CustomIntegratedDepotSpec = srcDepotLayout
+    ? {
+        ...srcDepotLayout,
+        label: `DEPO ${toSt.code}`,
+      }
+    : {
+        label: `DEPO ${toSt.code}`,
+        connectEnd: 'right',
+        sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+        side: 'bottom',
+        hasShed: true,
+      };
+
+  // Disable depot on source station
+  if (nextBundle.newStations[fromStationId]) {
+    nextBundle.newStations[fromStationId] = {
+      ...nextBundle.newStations[fromStationId],
+      hasDepot: false,
+    };
+  } else {
+    nextBundle.stations[fromStationId] = {
+      ...(nextBundle.stations[fromStationId] ?? {}),
+      hasDepot: false,
+    };
+  }
+  nextBundle.stationLayouts[fromStationId] = {
+    ...(nextBundle.stationLayouts[fromStationId] ?? {}),
+    integratedDepot: null,
+  };
+
+  // Enable depot on destination station
+  if (nextBundle.newStations[toStationId]) {
+    nextBundle.newStations[toStationId] = {
+      ...nextBundle.newStations[toStationId],
+      hasDepot: true,
+      depotType: inheritedType,
+    };
+  } else {
+    nextBundle.stations[toStationId] = {
+      ...(nextBundle.stations[toStationId] ?? {}),
+      hasDepot: true,
+      depotType: inheritedType,
+    };
+  }
+  nextBundle.stationLayouts[toStationId] = {
+    ...(nextBundle.stationLayouts[toStationId] ?? {}),
+    integratedDepot: nextDepotSpec,
+  };
+
+  const applied = applyMapOverridesToGameState(state, nextBundle);
+  const migrated = migrateDepotAssets(applied, fromStationId, toStationId);
+  return {
+    nextState: {
+      ...applied,
+      ...migrated,
+    },
+    nextBundle,
+  };
+}
+
+/**
+ * Detaches an integrated Depo from `sourceStationId` into a freely movable Standalone Depo node
+ * on the map, automatically building a connecting depot lead track (`sourceStationId <-> newDepot`)
+ * and migrating stabled trainsets / locos / rescue units cleanly!
+ */
+export function detachDepotToStandalone(params: {
+  state: GameState;
+  bundle: MapOverrideBundle;
+  sourceStationId: string;
+  targetGeo?: { lat: number; lng: number };
+  depotType?: 'intercity' | 'krl' | 'mixed';
+  sidingCount?: number;
+}): {
+  nextState: GameState;
+  nextBundle: MapOverrideBundle;
+  newDepot: Station;
+  leadSegment: TrackSegment;
+} | null {
+  const { state, bundle, sourceStationId } = params;
+  const srcSt = state.stations[sourceStationId];
+  if (!srcSt || srcSt.isDepotOnly) return null;
+
+  const prevLayout = bundle.stationLayouts[sourceStationId]?.integratedDepot;
+  const sideSign = prevLayout?.side === 'top' ? 1 : -1;
+  const endSign = prevLayout?.connectEnd === 'left' ? -1 : 1;
+  const targetGeo = params.targetGeo ?? {
+    lat: Number((srcSt.lat + sideSign * 0.014).toFixed(5)),
+    lng: Number((srcSt.lng + endSign * 0.016).toFixed(5)),
+  };
+
+  const resolvedType: 'intercity' | 'krl' | 'mixed' =
+    params.depotType ??
+    srcSt.depotType ??
+    (['DP', 'MRI', 'BKD', 'BOO'].includes(srcSt.id) ? 'mixed' : 'intercity');
+  const sidingCount = params.sidingCount ?? prevLayout?.sidingLabels?.length ?? 4;
+
+  // 1. Disable integrated Depo on source station
+  const workBundle = cloneMapOverrideBundle(bundle);
+  if (workBundle.newStations[sourceStationId]) {
+    workBundle.newStations[sourceStationId] = {
+      ...workBundle.newStations[sourceStationId],
+      hasDepot: false,
+    };
+  } else {
+    workBundle.stations[sourceStationId] = {
+      ...(workBundle.stations[sourceStationId] ?? {}),
+      hasDepot: false,
+    };
+  }
+  workBundle.stationLayouts[sourceStationId] = {
+    ...(workBundle.stationLayouts[sourceStationId] ?? {}),
+    integratedDepot: null,
+  };
+  const stateWithoutOldDepot = applyMapOverridesToGameState(state, workBundle);
+
+  // 2. Spawn standalone Depo node & auto-connect lead track from source station
+  const created = createStandaloneDepotNode({
+    state: stateWithoutOldDepot,
+    bundle: workBundle,
+    geo: targetGeo,
+    name: `Depo ${srcSt.name}`,
+    code: `D${srcSt.code}`.slice(0, 5),
+    depotType: resolvedType,
+    sidingCount,
+    hasShed: prevLayout?.hasShed ?? true,
+    connectEnd: endSign > 0 ? 'left' : 'right',
+    isDoubleTrackLead: false,
+    leadMaxSpeedKmh: 50,
+    autoConnectTarget: { kind: 'station', stationId: sourceStationId },
+  });
+  if (!created.leadSegment) return null;
+
+  // 3. Migrate parked trainsets / homeDepotId / rescue units to the detached standalone Depo
+  const migrated = migrateDepotAssets(created.nextState, sourceStationId, created.newDepot.id);
+  return {
+    nextState: {
+      ...created.nextState,
+      ...migrated,
+    },
+    nextBundle: created.nextBundle,
+    newDepot: created.newDepot,
+    leadSegment: created.leadSegment,
   };
 }
 

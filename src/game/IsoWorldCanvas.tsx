@@ -48,6 +48,7 @@ import {
 import { stationHasIntegratedBalaiYasa, stationHasIntegratedDepot } from './stationLayoutConfig';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
 import {
+  findNearestDepotAutoConnectTarget,
   findNearestSegmentProjection,
   findNearestStation,
   hitTestEditorHandle,
@@ -276,6 +277,7 @@ export function IsoWorldCanvas() {
       let editorDragMode:
         | null
         | { kind: 'waypoint'; segId: string; index: number }
+        | { kind: 'throat_anchor'; segId: string; stationId: string; endpoint: 'from' | 'to' }
         | { kind: 'signal'; segId: string; signalId: string }
         | { kind: 'station'; stationId: string } = null;
       let editorDragPointerId: number | null = null;
@@ -404,6 +406,17 @@ export function IsoWorldCanvas() {
             editorDragPointerId = e.pointerId;
             return;
           }
+          if (hit?.kind === 'throat_anchor' && store.trackEditor.tool === 'reshape') {
+            store.pushTrackEditorUndoSnapshot();
+            editorDragMode = {
+              kind: 'throat_anchor',
+              segId: hit.segId,
+              stationId: hit.stationId,
+              endpoint: hit.endpoint,
+            };
+            editorDragPointerId = e.pointerId;
+            return;
+          }
           if (hit?.kind === 'midpoint' && store.trackEditor.tool === 'reshape') {
             const seg = store.game.segments[hit.segId];
             if (seg) {
@@ -526,6 +539,41 @@ export function IsoWorldCanvas() {
                     false
                   );
                 }
+              }
+            } else if (editorDragMode.kind === 'throat_anchor') {
+              const { segId, stationId } = editorDragMode;
+              const rootLayout = getCachedStationEmplasemen(curGame, stationId);
+              if (rootLayout) {
+                const rawAcross =
+                  -(wp.x - rootLayout.center.x) * rootLayout.sinA +
+                  (wp.y - rootLayout.center.y) * rootLayout.cosA;
+                const maxW = Math.max(1.44, rootLayout.totalHalfWidth + 0.18);
+                let snapped = Math.max(-maxW, Math.min(maxW, Math.round(rawAcross / 0.09) * 0.09));
+                // Magnetic snap to nearby track lane or adjacent double-track pair midpoint!
+                const candidates: number[] = [];
+                for (let i = 0; i < rootLayout.lanes.length; i++) {
+                  candidates.push(rootLayout.lanes[i].across);
+                  if (i + 1 < rootLayout.lanes.length) {
+                    candidates.push((rootLayout.lanes[i].across + rootLayout.lanes[i + 1].across) * 0.5);
+                  }
+                }
+                for (const cand of candidates) {
+                  if (Math.abs(rawAcross - cand) < 0.11) {
+                    snapped = Number(cand.toFixed(3));
+                    break;
+                  }
+                }
+                store.updateStationEmplasemenOverride(
+                  stationId,
+                  (draft) => ({
+                    ...draft,
+                    throatAcrossBySegId: {
+                      ...(draft.throatAcrossBySegId ?? {}),
+                      [segId]: Number(snapped.toFixed(3)),
+                    },
+                  }),
+                  false
+                );
               }
             } else if (editorDragMode.kind === 'station') {
               const geo = isoToGeo(wp.x, wp.y);
@@ -751,6 +799,25 @@ export function IsoWorldCanvas() {
           }
 
           if (ed.tool === 'add_station') {
+            if (ed.addStationPreset.mode === 'depot') {
+              const autoHit = ed.addStationPreset.depotAutoConnect
+                ? findNearestDepotAutoConnectTarget(curGame, wp.x, wp.y, Math.max(24, 52 * invZoom))
+                : null;
+              store.addStandaloneDepot(
+                isoToGeo(wp.x, wp.y),
+                autoHit
+                  ? autoHit.kind === 'station'
+                    ? { kind: 'station', stationId: autoHit.stationId }
+                    : {
+                        kind: 'segment',
+                        segId: autoHit.segId,
+                        progress01: autoHit.progress01,
+                        geo: autoHit.geo,
+                      }
+                  : null
+              );
+              return;
+            }
             const snapSeg = findNearestSegmentProjection(curGame, wp.x, wp.y, 16 * invZoom);
             if (snapSeg) {
               store.splitSegmentAtPoint(snapSeg.seg.id, snapSeg.progress01, snapSeg.geo, 'station');

@@ -67,8 +67,46 @@ export const KRL_DEPOT_CATALOG: readonly KrlDepotDef[] = [
   { stationId: 'BOO', code: 'DEPO KRL BOO', name: 'Depo KRL Bogor', regionLabel: 'Bogor (Ujung Lin Bogor)' },
 ] as const;
 
-export function isKrlDepotStation(stationId: string | undefined | null): boolean {
-  return Boolean(stationId && KRL_DEPOT_STATION_IDS.has(stationId));
+export function isKrlDepotStation(
+  stationId: string | undefined | null,
+  stations?: Record<string, Station>
+): boolean {
+  if (!stationId) return false;
+  const st = stations?.[stationId];
+  if (st) {
+    if (st.hasDepot === false) return false;
+    if (st.depotType === 'krl' || st.depotType === 'mixed') return Boolean(st.hasDepot);
+    if (st.depotType === 'intercity') return false;
+  }
+  return KRL_DEPOT_STATION_IDS.has(stationId);
+}
+
+/**
+ * Returns all KRL-capable Depots (canonical DP/MRI/BKD/BOO when still active + any custom/relocated KRL or Mixed Depots!).
+ */
+export function getEffectiveKrlDepotCatalog(stations: Record<string, Station>): KrlDepotDef[] {
+  const seen = new Set<string>();
+  const out: KrlDepotDef[] = [];
+  for (const def of KRL_DEPOT_CATALOG) {
+    const st = stations[def.stationId];
+    if (st && st.hasDepot === false) continue;
+    if (st && st.depotType === 'intercity') continue;
+    seen.add(def.stationId);
+    out.push(def);
+  }
+  for (const st of Object.values(stations)) {
+    if (seen.has(st.id)) continue;
+    if (st.hasDepot && (st.depotType === 'krl' || st.depotType === 'mixed')) {
+      seen.add(st.id);
+      out.push({
+        stationId: st.id,
+        code: `DEPO ${st.code}`,
+        name: st.name.toLowerCase().includes('depo') ? st.name : `Depo KRL ${st.name}`,
+        regionLabel: st.daop || 'Depo KRL Kustom',
+      });
+    }
+  }
+  return out;
 }
 
 /** Preferred off-site Depo stations for no-depot termini (KA Jarak Jauh) */
@@ -795,16 +833,23 @@ export function resolveEffectiveKrlDepotStation(
   nearStationId?: string,
   requireUnlocked = true
 ): Station | null {
-  if (nearStationId && KRL_DEPOT_STATION_IDS.has(nearStationId)) {
+  if (nearStationId && isKrlDepotStation(nearStationId, stations)) {
     const exact = stations[nearStationId];
     if (exact && (!requireUnlocked || exact.unlocked)) return exact;
   }
   const refSt = nearStationId ? stations[nearStationId] : undefined;
   let best: Station | null = null;
   let bestDistSq = Infinity;
-  for (const depId of ['MRI', 'BKD', 'DP', 'BOO'] as const) {
+  const candidateIds = new Set<string>(['MRI', 'BKD', 'DP', 'BOO']);
+  for (const st of Object.values(stations)) {
+    if (st.hasDepot && (st.depotType === 'krl' || st.depotType === 'mixed')) {
+      candidateIds.add(st.id);
+    }
+  }
+  for (const depId of candidateIds) {
     const cand = stations[depId];
     if (!cand) continue;
+    if (!isKrlDepotStation(depId, stations)) continue;
     if (requireUnlocked && !cand.unlocked) continue;
     const dSq = refSt ? (cand.lat - refSt.lat) ** 2 + (cand.lng - refSt.lng) ** 2 : 0;
     if (dSq < bestDistSq) {
@@ -1043,14 +1088,18 @@ export function stationUsesRemoteDepot(stationId: string | undefined): boolean {
  * EXCEPT explicit no-depot stations such as Jakarta Gambir (`GMR`) and Pasar Senen (`PSE`).
  */
 export function stationSupportsDepotStabling(
-  station: Pick<Station, 'id' | 'stationClass' | 'hasDepot'> | undefined,
+  station: Pick<Station, 'id' | 'stationClass' | 'hasDepot' | 'depotType'> | undefined,
   isKrlTrain = false
 ): boolean {
   if (!station) return false;
   if (isKrlTrain) {
+    if (station.hasDepot === false) return false;
+    if (station.depotType === 'krl' || station.depotType === 'mixed') return Boolean(station.hasDepot);
+    if (station.depotType === 'intercity') return false;
     return KRL_DEPOT_STATION_IDS.has(station.id);
   }
-  if ((NO_DEPOT_STATION_IDS.has(station.id) && !station.hasDepot) || KRL_ONLY_DEPOT_STATION_IDS.has(station.id)) return false;
+  if (station.depotType === 'krl') return false;
+  if ((NO_DEPOT_STATION_IDS.has(station.id) && !station.hasDepot) || (KRL_ONLY_DEPOT_STATION_IDS.has(station.id) && station.depotType !== 'intercity' && station.depotType !== 'mixed')) return false;
   return Boolean(station.hasDepot) || station.stationClass === 'besar' || station.stationClass === 'menengah';
 }
 

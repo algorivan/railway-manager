@@ -204,6 +204,7 @@ export {
   NO_DEPOT_STATION_IDS,
   NO_FREIGHT_TERMINAL_STATION_IDS,
   REMOTE_DEPOT_FALLBACK_IDS,
+  getEffectiveKrlDepotCatalog,
   getBekasiCikarangSmallStationPreferredOrder,
   getBekasiStationPreferredOrder,
   getCikarangStationPreferredOrder,
@@ -7358,6 +7359,41 @@ export function getTrainGeoPosition(
  * 5) Jakarta Kota (`JAKK`, 12 tracks): `IV–V` Pasar Senen, `VIII–IX` Kampung Bandan, `XI–XII` Manggarai.
  * 6) Standard single/double-track stations with strict one-way double-track discipline.
  */
+/**
+ * Walks ahead along a route skipping pure junction wesel nodes (`isJunctionNode: true`)
+ * to return the first real station ID after `stationId` (e.g. `BKST` beyond `JNC_BKST_BKS_254`).
+ */
+function findNextRealStationId(
+  state: Pick<GameState, 'stations'>,
+  route: Pick<Route, 'stationIds'> | undefined,
+  fromStationId: string,
+  immediateNextId: string | undefined,
+  direction: 1 | -1
+): string | undefined {
+  if (!immediateNextId) return undefined;
+  if (!state.stations[immediateNextId]?.isJunctionNode) return immediateNextId;
+  if (!route || route.stationIds.length < 2) return immediateNextId;
+  // Locate the pair (fromStationId -> immediateNextId) in route.stationIds matching direction
+  for (let i = 0; i < route.stationIds.length; i++) {
+    const nextIdx = i + direction;
+    if (
+      route.stationIds[i] === fromStationId &&
+      nextIdx >= 0 &&
+      nextIdx < route.stationIds.length &&
+      route.stationIds[nextIdx] === immediateNextId
+    ) {
+      let cursor = nextIdx;
+      while (cursor >= 0 && cursor < route.stationIds.length) {
+        const cand = route.stationIds[cursor];
+        if (!state.stations[cand]?.isJunctionNode) return cand;
+        cursor += direction;
+      }
+      break;
+    }
+  }
+  return immediateNextId;
+}
+
 export function resolveStationPlatformPolicy(
   state: Pick<GameState, 'stations' | 'segments' | 'routes'>,
   st: Station,
@@ -7368,11 +7404,21 @@ export function resolveStationPlatformPolicy(
   isStopping: boolean,
   mustDivert: boolean,
   isTerminus: boolean,
-  nextStationId?: string
+  nextStationId?: string,
+  incomingSegId?: string,
+  nextRealStationId?: string
 ): { preferredOrder: number[]; forbiddenTracks?: ReadonlySet<number> } {
   const isDoubleSt = isDoubleTrackStation(state, st.id);
   const totalPlats = getStationPlatformCount(st);
   const trainIsKrl = isTrainKrlCorridorUser(train, route);
+
+  const resolvedRealNext =
+    nextRealStationId ??
+    (nextStationId && state.stations[nextStationId]?.isJunctionNode && route
+      ? findNextRealStationId(state, route, st.id, nextStationId, 1) !== nextStationId
+        ? findNextRealStationId(state, route, st.id, nextStationId, 1)
+        : findNextRealStationId(state, route, st.id, nextStationId, -1)
+      : nextStationId);
 
   // Layer 3 Track Editor Policy: custom emplasemen track routing rules & per-track allowedServices
   const serviceCategory = toTrainServiceCategory(
@@ -7382,7 +7428,11 @@ export function resolveStationPlatformPolicy(
     stationId: st.id,
     serviceCategory,
     corridorSegId,
+    incomingSegId,
+    outgoingSegId: corridorSegId,
     nextStationId,
+    nextRealStationId: resolvedRealNext,
+    segments: state.segments,
     travelAxisSign,
     isStopping,
     totalPlatforms: totalPlats,
@@ -7401,6 +7451,7 @@ export function resolveStationPlatformPolicy(
 
   if (st.id === 'BKS') {
     const inferredNext =
+      resolvedRealNext ??
       nextStationId ??
       (() => {
         if (!corridorSegId) return undefined;
@@ -7592,7 +7643,9 @@ export function allocateSmartStationPlatformTrack(
   preferredTrack?: number | null,
   nextStationId?: string,
   allowYieldIdleOccupant = false,
-  allowEmergencyCrossMain = false
+  allowEmergencyCrossMain = false,
+  incomingSegId?: string,
+  nextRealStationId?: string
 ): number | null {
   const totalPlats = getStationPlatformCount(st);
   const isDoubleSt = isDoubleTrackStation(state, st.id);
@@ -7606,7 +7659,9 @@ export function allocateSmartStationPlatformTrack(
     isStopping,
     mustDivert,
     isTerminus,
-    nextStationId
+    nextStationId,
+    incomingSegId,
+    nextRealStationId
   );
 
   // Tier 1: Strict directional PPKA track selection
@@ -9729,6 +9784,9 @@ export function tickSimulation(
           const isProlongedPlatformQueue =
             typeof train.signalQueueEnteredSimSec === 'number' &&
             nextSimSec - train.signalQueueEnteredSimSec >= 12 * 60;
+          const nextRealAfterDestQ = destSt
+            ? findNextRealStationId(prevState, route, destSt.id, nextAfterDestQ?.toStId, train.direction)
+            : nextAfterDestQ?.toStId;
           let freePlat = destSt
             ? allocateSmartStationPlatformTrack(
                 prevState,
@@ -9745,7 +9803,9 @@ export function tickSimulation(
                 train.approachingPlatformTrack,
                 nextAfterDestQ?.toStId,
                 true,
-                isProlongedPlatformQueue
+                isProlongedPlatformQueue,
+                currentSegId,
+                nextRealAfterDestQ
               )
             : 1;
           // Preserve an active PPKA emergency passing-loop relief track (> destTotalQ) if still free!
@@ -9945,6 +10005,18 @@ export function tickSimulation(
             const isAtOriginOrTerm =
               curSt.id === route.stationIds[0] ||
               curSt.id === route.stationIds[route.stationIds.length - 1];
+            const prevIntoBoard = getSegEndpoints(
+              route,
+              train.currentSegmentIndex - train.direction,
+              train.direction
+            );
+            const boardRealNext = findNextRealStationId(
+              prevState,
+              route,
+              curSt.id,
+              currentMove.toStId,
+              train.direction
+            );
             const boardPol = resolveStationPlatformPolicy(
               prevState,
               curSt,
@@ -9955,7 +10027,9 @@ export function tickSimulation(
               true,
               isAtOriginOrTerm,
               isAtOriginOrTerm,
-              currentMove.toStId
+              currentMove.toStId,
+              prevIntoBoard?.segId,
+              boardRealNext
             );
             train.assignedPlatformTrack =
               allocateSmartStationPlatformTrack(
@@ -9972,7 +10046,10 @@ export function tickSimulation(
                 tickReservedPlatforms.get(curSt.id),
                 null,
                 currentMove.toStId,
-                true
+                true,
+                false,
+                prevIntoBoard?.segId,
+                boardRealNext
               ) ?? boardPol.preferredOrder[0] ?? 1;
           }
         } else {
@@ -10621,6 +10698,13 @@ export function tickSimulation(
         train.currentSegmentIndex + train.direction,
         train.direction
       );
+      const nextRealAfterDest = findNextRealStationId(
+        prevState,
+        route,
+        destStApproach.id,
+        nextAfterDestMove?.toStId,
+        train.direction
+      );
       const appPol = resolveStationPlatformPolicy(
         prevState,
         destStApproach,
@@ -10631,7 +10715,9 @@ export function tickSimulation(
         willStopAtNext,
         mustDivertToSide,
         isNextTerminus,
-        nextAfterDestMove?.toStId
+        nextAfterDestMove?.toStId,
+        currentSegId,
+        nextRealAfterDest
       );
       const forbiddenTracks = appPol.forbiddenTracks;
       const prefOrder = appPol.preferredOrder;
@@ -10671,7 +10757,10 @@ export function tickSimulation(
         tickReservedPlatforms.get(destStApproach.id),
         stickyTrack,
         nextAfterDestMove?.toStId,
-        train.segmentProgress >= 0.78
+        train.segmentProgress >= 0.78,
+        false,
+        currentSegId,
+        nextRealAfterDest
       );
       // Preserve an active PPKA emergency passing-loop relief track (> destTotalPlats) if still free!
       if (chosenTrack === null && prevApproachTrack && prevApproachTrack > destTotalPlats) {
@@ -13563,7 +13652,7 @@ export function buyTrainsetAction(
     // KRL Commuter Line assembly & stabling MUST take place exclusively at 1 of the 4 official KRL Depots:
     // Depok (DP), Manggarai (MRI), Bukit Duri (BKD), or Bogor (BOO) — NEVER at KA Jarak Jauh depots!
     if (payload.krlDepotStationId) {
-      if (!isKrlDepotStation(payload.krlDepotStationId)) return state;
+      if (!isKrlDepotStation(payload.krlDepotStationId, state.stations)) return state;
       const krlSt = state.stations[payload.krlDepotStationId];
       if (!krlSt || !krlSt.unlocked) return state;
       homeDepotId = krlSt.id;

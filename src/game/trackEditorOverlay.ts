@@ -10,6 +10,7 @@ import {
   emplasemenLocalToWorld,
   getAlignedSegmentPolyline,
   getCachedStationEmplasemen,
+  getSegmentEndpointThroatAnchor,
 } from './stationEmplasemen2D';
 import {
   getSegmentPolyline,
@@ -40,6 +41,14 @@ export interface StationHit {
 export type EditorHandleHit =
   | { kind: 'waypoint'; segId: string; index: number; x: number; y: number }
   | {
+      kind: 'throat_anchor';
+      segId: string;
+      stationId: string;
+      endpoint: 'from' | 'to';
+      x: number;
+      y: number;
+    }
+  | {
       kind: 'midpoint';
       segId: string;
       insertIndex: number;
@@ -49,6 +58,56 @@ export type EditorHandleHit =
     }
   | { kind: 'signal'; segId: string; signalId: string; x: number; y: number }
   | { kind: 'station'; stationId: string; x: number; y: number };
+
+export type DepotAutoConnectHit =
+  | { kind: 'station'; stationId: string; label: string; x: number; y: number; dist: number }
+  | {
+      kind: 'segment';
+      segId: string;
+      label: string;
+      progress01: number;
+      geo: { lat: number; lng: number };
+      x: number;
+      y: number;
+      dist: number;
+    };
+
+/**
+ * Finds the best nearby station or track segment to auto-connect a newly placed Standalone Depo
+ * via a dedicated depot lead track (prefers a station when roughly as close as a mid-track split).
+ */
+export function findNearestDepotAutoConnectTarget(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  wx: number,
+  wy: number,
+  maxWorldDist: number
+): DepotAutoConnectHit | null {
+  const stHit = findNearestStation(state, wx, wy, maxWorldDist);
+  const segHit = findNearestSegmentProjection(state, wx, wy, maxWorldDist);
+  if (stHit && (!segHit || stHit.dist <= segHit.dist * 1.25)) {
+    return {
+      kind: 'station',
+      stationId: stHit.station.id,
+      label: stHit.station.code,
+      x: stHit.x,
+      y: stHit.y,
+      dist: stHit.dist,
+    };
+  }
+  if (segHit) {
+    return {
+      kind: 'segment',
+      segId: segHit.seg.id,
+      label: segHit.seg.name,
+      progress01: segHit.progress01,
+      geo: segHit.geo,
+      x: segHit.x,
+      y: segHit.y,
+      dist: segHit.dist,
+    };
+  }
+  return null;
+}
 
 /** Projects a world coordinate `(wx, wy)` onto a segment's canonical aligned polyline. */
 export function projectPointOntoSegment(
@@ -176,7 +235,7 @@ export function hitTestEditorHandle(
   const handleR = 14 * inv;
   const selSeg = editorState.selectedSegmentId ? state.segments[editorState.selectedSegmentId] : null;
 
-  // 1. Existing waypoints of selected segment (reshape tool)
+  // 1. Existing waypoints & draggable per-platform throat anchors of selected segment (reshape tool)
   if (selSeg && editorState.tool === 'reshape') {
     for (let i = 0; i < selSeg.waypoints.length; i++) {
       const [lat, lng] = selSeg.waypoints[i];
@@ -186,14 +245,37 @@ export function hitTestEditorHandle(
       }
     }
 
-    // 2. '+' midpoint handles between consecutive control points (fromSt -> wps -> toSt)
+    const fromAnchor = getSegmentEndpointThroatAnchor(state, selSeg, 'from');
+    const toAnchor = getSegmentEndpointThroatAnchor(state, selSeg, 'to');
+    if (fromAnchor && Math.hypot(wx - fromAnchor.world.x, wy - fromAnchor.world.y) <= handleR) {
+      return {
+        kind: 'throat_anchor',
+        segId: selSeg.id,
+        stationId: fromAnchor.stationId,
+        endpoint: 'from',
+        x: fromAnchor.world.x,
+        y: fromAnchor.world.y,
+      };
+    }
+    if (toAnchor && Math.hypot(wx - toAnchor.world.x, wy - toAnchor.world.y) <= handleR) {
+      return {
+        kind: 'throat_anchor',
+        segId: selSeg.id,
+        stationId: toAnchor.stationId,
+        endpoint: 'to',
+        x: toAnchor.world.x,
+        y: toAnchor.world.y,
+      };
+    }
+
+    // 2. '+' midpoint handles between consecutive control points (fromThroat -> wps -> toThroat)
     const fromSt = state.stations[selSeg.fromId];
     const toSt = state.stations[selSeg.toId];
     if (fromSt && toSt) {
       const ctrl: IsoPoint[] = [
-        geoToIso(fromSt.lat, fromSt.lng),
+        fromAnchor ? fromAnchor.world : geoToIso(fromSt.lat, fromSt.lng),
         ...selSeg.waypoints.map(([la, ln]) => geoToIso(la, ln)),
-        geoToIso(toSt.lat, toSt.lng),
+        toAnchor ? toAnchor.world : geoToIso(toSt.lat, toSt.lng),
       ];
       for (let i = 0; i < ctrl.length - 1; i++) {
         const mx = (ctrl[i].x + ctrl[i + 1].x) * 0.5;
@@ -467,15 +549,19 @@ export function renderTrackEditorOverlay(
       );
     }
 
-    // Waypoint handles & '+' midpoint handles (Reshape tool)
+    // Waypoint handles, draggable per-platform Throat Anchors & '+' midpoint handles (Reshape tool)
     if (editorState.tool === 'reshape') {
       const fromSt = state.stations[selSeg.fromId];
       const toSt = state.stations[selSeg.toId];
       if (fromSt && toSt) {
+        const fromAnchor = getSegmentEndpointThroatAnchor(state, selSeg, 'from');
+        const toAnchor = getSegmentEndpointThroatAnchor(state, selSeg, 'to');
+        const startPt = fromAnchor ? fromAnchor.world : geoToIso(fromSt.lat, fromSt.lng);
+        const endPt = toAnchor ? toAnchor.world : geoToIso(toSt.lat, toSt.lng);
         const ctrl: IsoPoint[] = [
-          geoToIso(fromSt.lat, fromSt.lng),
+          startPt,
           ...selSeg.waypoints.map(([la, ln]) => geoToIso(la, ln)),
-          geoToIso(toSt.lat, toSt.lng),
+          endPt,
         ];
         for (let i = 0; i < ctrl.length - 1; i++) {
           strokeDashedLine(
@@ -503,6 +589,34 @@ export function renderTrackEditorOverlay(
             .moveTo(mx, my - arm)
             .lineTo(mx, my + arm)
             .stroke({ color: 0xffffff, width: 1.4 * inv, alpha: 1 });
+        }
+
+        // Draggable Throat Anchor diamond handles (drag laterally across station platforms!)
+        for (const [tag, anc, stObj] of [
+          ['A', fromAnchor, fromSt],
+          ['B', toAnchor, toSt],
+        ] as const) {
+          if (!anc) continue;
+          const r = 6.8 * inv;
+          g.poly([
+            anc.world.x,
+            anc.world.y - r,
+            anc.world.x + r,
+            anc.world.y,
+            anc.world.x,
+            anc.world.y + r,
+            anc.world.x - r,
+            anc.world.y,
+          ])
+            .fill({ color: 0x06b6d4, alpha: 0.92 })
+            .stroke({ color: 0xfef08a, width: 1.8 * inv, alpha: 1 });
+          putLabel(
+            `throat_${tag}`,
+            anc.world.x,
+            anc.world.y - 10 * inv,
+            `PERON ${stObj.code}`,
+            0x67e8f9
+          );
         }
 
         // Draggable waypoint dots
@@ -652,7 +766,7 @@ export function renderTrackEditorOverlay(
             .stroke({ color: ringColor, width: 2.2 * inv, alpha: 1 });
 
           const snapLabel = snapSt
-            ? `SAMBUNG → ${snapSt.station.code} (${previewKm} km)`
+            ? `${snapSt.station.isDepotOnly ? 'SAMBUNG KE DEPO' : 'SAMBUNG →'} ${snapSt.station.code} (${previewKm} km)`
             : snapSeg
               ? `BELOKAN KE REL (${previewKm} km)`
               : `TITIK KURVA (${previewKm} km)`;
@@ -684,22 +798,68 @@ export function renderTrackEditorOverlay(
         );
       }
     } else if (editorState.tool === 'add_station') {
-      const snapSeg = findNearestSegmentProjection(state, hoverWorld.x, hoverWorld.y, 16 * inv);
-      const px = snapSeg ? snapSeg.x : hoverWorld.x;
-      const py = snapSeg ? snapSeg.y : hoverWorld.y;
-      g.circle(px, py, 9 * inv)
-        .fill({ color: snapSeg ? 0x14b8a6 : 0x3b82f6, alpha: 0.35 })
-        .stroke({ color: 0xffffff, width: 2.0 * inv, alpha: 1 });
-      const depTag = editorState.addStationPreset.hasDepot ? ' + DEPO' : '';
-      putLabel(
-        'addst_hint',
-        px,
-        py - 12 * inv,
-        snapSeg
-          ? `SISIPKAN STASIUN${depTag} DI REL`
-          : `+ STASIUN BARU${depTag}`,
-        0x99f6e4
-      );
+      const isDepotMode = editorState.addStationPreset.mode === 'depot';
+      if (isDepotMode) {
+        const px = hoverWorld.x;
+        const py = hoverWorld.y;
+        const autoTarget = editorState.addStationPreset.depotAutoConnect
+          ? findNearestDepotAutoConnectTarget(state, px, py, Math.max(24, 52 * inv))
+          : null;
+        if (autoTarget) {
+          strokeDashedLine(
+            g,
+            px,
+            py,
+            autoTarget.x,
+            autoTarget.y,
+            6 * inv,
+            4 * inv,
+            0x38bdf8,
+            2.2 * inv,
+            0.9
+          );
+          g.circle(autoTarget.x, autoTarget.y, 8 * inv)
+            .fill({ color: 0x38bdf8, alpha: 0.3 })
+            .stroke({ color: 0x7dd3fc, width: 2.0 * inv, alpha: 1 });
+        }
+        const bw = 13 * inv;
+        const bh = 8.5 * inv;
+        g.rect(px - bw, py - bh, bw * 2, bh * 2)
+          .fill({ color: 0x0284c7, alpha: 0.35 })
+          .stroke({ color: 0x7dd3fc, width: 2.2 * inv, alpha: 1 });
+        const depKindLabel =
+          editorState.addStationPreset.depotType === 'krl'
+            ? 'DEPO KRL'
+            : editorState.addStationPreset.depotType === 'intercity'
+              ? 'DEPO LOKO'
+              : 'DEPO BARU';
+        putLabel(
+          'addst_hint',
+          px,
+          py - 14 * inv,
+          autoTarget
+            ? `+ ${depKindLabel} (D1–D${editorState.addStationPreset.depotSidingCount}) → SAMBUNG ${autoTarget.label}`
+            : `+ ${depKindLabel} MANDIRI (D1–D${editorState.addStationPreset.depotSidingCount})`,
+          0x7dd3fc
+        );
+      } else {
+        const snapSeg = findNearestSegmentProjection(state, hoverWorld.x, hoverWorld.y, 16 * inv);
+        const px = snapSeg ? snapSeg.x : hoverWorld.x;
+        const py = snapSeg ? snapSeg.y : hoverWorld.y;
+        g.circle(px, py, 9 * inv)
+          .fill({ color: snapSeg ? 0x14b8a6 : 0x3b82f6, alpha: 0.35 })
+          .stroke({ color: 0xffffff, width: 2.0 * inv, alpha: 1 });
+        const depTag = editorState.addStationPreset.hasDepot ? ' + DEPO' : '';
+        putLabel(
+          'addst_hint',
+          px,
+          py - 12 * inv,
+          snapSeg
+            ? `SISIPKAN STASIUN${depTag} DI REL`
+            : `+ STASIUN BARU${depTag}`,
+          0x99f6e4
+        );
+      }
     } else if (editorState.tool === 'signal') {
       const targetSeg =
         selSeg ?? findNearestSegmentProjection(state, hoverWorld.x, hoverWorld.y, 16 * inv)?.seg ?? null;
@@ -728,7 +888,15 @@ export function renderTrackEditorOverlay(
           .moveTo(snapSt.x, snapSt.y - r * 1.3)
           .lineTo(snapSt.x, snapSt.y + r * 1.3)
           .stroke({ color: 0xf0abfc, width: 1.4 * inv, alpha: 0.9 });
-        putLabel('move_hint', snapSt.x, snapSt.y - 15 * inv, `GESER ${snapSt.station.code}`, 0xf5d0fe);
+        putLabel(
+          'move_hint',
+          snapSt.x,
+          snapSt.y - 15 * inv,
+          snapSt.station.isDepotOnly
+            ? `GESER DEPO ${snapSt.station.code}`
+            : `GESER ${snapSt.station.code}`,
+          0xf5d0fe
+        );
       }
     }
   }
