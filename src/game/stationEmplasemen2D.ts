@@ -12,6 +12,11 @@ import {
   isFreightTrainset,
   stationAllowsFreightTerminal,
 } from '../sim/freight';
+import {
+  getActiveMapOverrides,
+  getActiveMapOverridesRev,
+  type CustomEmplasemenSignalSpec,
+} from '../sim/mapOverrides';
 import type { GameState, Route, SignalAspect, Station, TrackSegment, Trainset } from '../sim/types';
 import { geoToIso, type IsoPoint } from './isoProjection';
 import {
@@ -31,6 +36,7 @@ import {
 import {
   extractPolylineSubRange,
   getSegmentPolyline,
+  invalidateTrackSplineCache,
   isSegmentReversed,
   samplePolylineWithNormal,
   sampleSmoothTurnoutEase,
@@ -145,6 +151,8 @@ export interface EmplasemenPlatformSlab {
   kind: 'island' | 'side';
   /** Center lateral coordinate across the station frame (world px) */
   acrossCenter: number;
+  /** Optional longitudinal center offset along the station axis (world px, default 0) */
+  alongCenter?: number;
   /** Thickness perpendicular to tracks (world px) */
   width: number;
   /** Half-length along the station axis (world px) */
@@ -431,6 +439,13 @@ export function getStationSegmentThroatAcross(
   segId: string | undefined
 ): number {
   if (!segId) return 0;
+  if (layout.stationId) {
+    const customThroat =
+      getActiveMapOverrides().stationLayouts[layout.stationId]?.throatAcrossBySegId?.[segId];
+    if (typeof customThroat === 'number' && Number.isFinite(customThroat)) {
+      return customThroat;
+    }
+  }
   const pairCenter = (aNo: number, bNo: number): number | null => {
     const a = layout.lanes.find((l) => l.trackNo === aNo);
     const b = layout.lanes.find((l) => l.trackNo === bNo);
@@ -726,7 +741,8 @@ function appendCubicC1Curve(
   t0: { x: number; y: number },
   p1: { x: number; y: number },
   t1: { x: number; y: number },
-  stepWorldPx: number
+  stepWorldPx: number,
+  curveTension = 0.5
 ) {
   const chord = Math.hypot(p1.x - p0.x, p1.y - p0.y);
   if (chord < 1e-4) {
@@ -734,7 +750,9 @@ function appendCubicC1Curve(
     return;
   }
   // Keep curves between closely spaced urban stations (e.g. SUD-KAT, MRI-MTR) compact and whip-free!
-  const h = chord * (chord < 6.0 ? 0.25 : 0.31);
+  // At default curveTension=0.5 this evaluates to exact 0.25 (< 6.0) / 0.31 (>= 6.0).
+  const t = Math.max(0, Math.min(1, Number.isFinite(curveTension) ? curveTension : 0.5));
+  const h = chord * (chord < 6.0 ? 0.14 + t * 0.22 : 0.18 + t * 0.26);
   const c1x = p0.x + t0.x * h;
   const c1y = p0.y + t0.y * h;
   const c2x = p1.x - t1.x * h;
@@ -887,11 +905,15 @@ export function buildAlignedOpenTrackPoints(
     : 0;
 
   const out: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
+  const curveTension = seg.curveTension ?? 0.5;
+  const hasExplicitMultiWaypoints = Boolean(seg.preserveWaypoints) && (seg.waypoints?.length ?? 0) >= 1;
   // Nearby adjacent stations (short hop <= 10 km or < 18 world px with <= 1 waypoint):
-  // ALWAYS use a SINGLE smooth C1 cubic Hermite curve (at most 2 simple smooth bends, zero zig-zags!)
+  // ALWAYS use a SINGLE smooth C1 cubic Hermite curve unless explicit Track Editor waypoints are pinned!
   const useSingleSmoothCurve =
     startBlend + endBlend >= total - 0.15 ||
-    ((total < 18 || seg.distanceKm <= 10) && (seg.waypoints?.length ?? 0) <= 1);
+    (!hasExplicitMultiWaypoints &&
+      (total < 18 || seg.distanceKm <= 10) &&
+      (seg.waypoints?.length ?? 0) <= 1);
 
   if (!useSingleSmoothCurve) {
     // Long inter-station segment: straight start tail -> C1 curve -> middle spline -> C1 curve -> straight end tail
@@ -924,7 +946,8 @@ export function buildAlignedOpenTrackPoints(
         tStart,
         { x: joinStart.x, y: joinStart.y },
         { x: joinStart.tx, y: joinStart.ty },
-        stepWorldPx
+        stepWorldPx,
+        curveTension
       );
     } else {
       appendAlignedPoint(out, qStart.x, qStart.y, tStart.x, tStart.y, true);
@@ -944,7 +967,8 @@ export function buildAlignedOpenTrackPoints(
         { x: joinEnd.tx, y: joinEnd.ty },
         pEndTail,
         tEnd,
-        stepWorldPx
+        stepWorldPx,
+        curveTension
       );
       appendStraightTail(out, pEndTail, qEnd, tEnd.x, tEnd.y, stepWorldPx, false, true);
     } else {
@@ -975,7 +999,7 @@ export function buildAlignedOpenTrackPoints(
     } else {
       appendAlignedPoint(out, qStart.x, qStart.y, tStart.x, tStart.y, true);
     }
-    appendCubicC1Curve(out, pStartTail, tStart, pEndTail, tEnd, stepWorldPx);
+    appendCubicC1Curve(out, pStartTail, tStart, pEndTail, tEnd, stepWorldPx, curveTension);
     if (toLayout) {
       appendStraightTail(out, pEndTail, qEnd, tEnd.x, tEnd.y, stepWorldPx, false, true);
     } else {
@@ -1019,6 +1043,10 @@ const alignedSegmentPolylineCache = new Map<
   string,
   {
     segDouble: boolean;
+    overrideRev: number;
+    waypointsRef: TrackSegment['waypoints'];
+    curveTension: number | undefined;
+    preserveWaypoints: boolean | undefined;
     fromLayout: EmplasemenDeckFrame | null;
     toLayout: EmplasemenDeckFrame | null;
     poly: AlignedSegmentPolyline;
@@ -1041,11 +1069,16 @@ export function getAlignedSegmentPolyline(
   const toRoot = getCachedStationEmplasemen(state, seg.toId);
   const fromLayout = fromRoot ? resolveStationDeckForSegment(fromRoot, seg.id) : null;
   const toLayout = toRoot ? resolveStationDeckForSegment(toRoot, seg.id) : null;
+  const overrideRev = getActiveMapOverridesRev();
 
   const hit = alignedSegmentPolylineCache.get(seg.id);
   if (
     hit &&
     hit.segDouble === seg.isDoubleTrack &&
+    hit.overrideRev === overrideRev &&
+    hit.waypointsRef === seg.waypoints &&
+    hit.curveTension === seg.curveTension &&
+    hit.preserveWaypoints === seg.preserveWaypoints &&
     hit.fromLayout === fromLayout &&
     hit.toLayout === toLayout
   ) {
@@ -1065,6 +1098,10 @@ export function getAlignedSegmentPolyline(
     };
     alignedSegmentPolylineCache.set(seg.id, {
       segDouble: seg.isDoubleTrack,
+      overrideRev,
+      waypointsRef: seg.waypoints,
+      curveTension: seg.curveTension,
+      preserveWaypoints: seg.preserveWaypoints,
       fromLayout,
       toLayout,
       poly: fallback,
@@ -1119,6 +1156,10 @@ export function getAlignedSegmentPolyline(
   };
   alignedSegmentPolylineCache.set(seg.id, {
     segDouble: seg.isDoubleTrack,
+    overrideRev,
+    waypointsRef: seg.waypoints,
+    curveTension: seg.curveTension,
+    preserveWaypoints: seg.preserveWaypoints,
     fromLayout,
     toLayout,
     poly: built,
@@ -1170,6 +1211,7 @@ function buildDeckGeometry(params: {
   integratedDepot?: IntegratedDepotSpec;
   integratedBalaiYasa?: IntegratedBalaiYasaSpec;
   integratedFreight?: IntegratedFreightSpec;
+  customSignals?: CustomEmplasemenSignalSpec[];
   signalPrefix?: string;
 }): {
   visualTrackCount: number;
@@ -1196,6 +1238,7 @@ function buildDeckGeometry(params: {
     integratedDepot,
     integratedBalaiYasa,
     integratedFreight,
+    customSignals,
     signalPrefix = '',
   } = params;
 
@@ -1331,12 +1374,18 @@ function buildDeckGeometry(params: {
       .filter((l): l is EmplasemenTrackLane => Boolean(l))
       .map((l) => (l.isMainline ? innerThroatHalfLen : l.platformHalfLen));
     const platMax = servedHalfLens.length > 0 ? Math.min(...servedHalfLens) : platformHalfLen;
+    const lenFactor = Math.max(0.30, Math.min(1.25, p.lengthFactor ?? 0.90));
+    const alongCenter =
+      p.alongOffset !== undefined && Number.isFinite(p.alongOffset)
+        ? Math.max(-0.6, Math.min(0.6, p.alongOffset)) * platformHalfLen
+        : undefined;
     return {
       id: p.id,
       kind: p.kind,
       acrossCenter: slotToAcross(p.slotCenter),
+      ...(alongCenter !== undefined && Math.abs(alongCenter) > 1e-4 ? { alongCenter } : {}),
       width: Math.min(lanePitch, outerStep) * p.widthFactor,
-      halfLen: Math.min(platMax, platformHalfLen) * 0.90,
+      halfLen: Math.min(platMax, platformHalfLen) * lenFactor,
       tracks: [...p.servesTracks],
     };
   });
@@ -1518,6 +1567,24 @@ function buildDeckGeometry(params: {
     }
   }
 
+  // Append Track Editor custom station signals (SK / SM / SL)
+  if (customSignals && customSignals.length > 0) {
+    for (const cs of customSignals) {
+      signals.push({
+        id: `${signalPrefix}${cs.id}`,
+        label: cs.label,
+        kind: cs.kind,
+        end: cs.end,
+        trackNo: cs.trackNo,
+        local: {
+          along: cs.alongRatio * platformHalfLen,
+          across: slotToAcross(cs.acrossSlot),
+        },
+        facingSign: cs.facingSign,
+      });
+    }
+  }
+
   const maxAcross = Math.max(
     ...lanes.map((l) => Math.abs(l.across)),
     ...platforms.map((p) => Math.abs(p.acrossCenter) + p.width * 0.5)
@@ -1574,24 +1641,31 @@ export function buildStationEmplasemenLayout(
           return true;
         }
       : undefined;
-  const { angle, minSegLen } = computeStationCorridorAngle(
+  const { angle: autoAngle, minSegLen } = computeStationCorridorAngle(
     state,
     station,
     groundAngleFilter,
     Boolean(cfg.isTerminus)
   );
+  const angle =
+    cfg.angleDegOverride !== undefined && Number.isFinite(cfg.angleDegOverride)
+      ? (cfg.angleDegOverride * Math.PI) / 180
+      : autoAngle;
   const cosA = Math.cos(angle);
   const sinA = Math.sin(angle);
 
   // 1/3 compact emplasemen footprint leaving wide clear open rail between adjacent urban stations!
-  const desiredOuterHalfLen =
-    station.stationClass === 'besar'
+  const desiredOuterHalfLen = station.isJunctionNode
+    ? 0.34
+    : station.stationClass === 'besar'
       ? 2.35
       : station.stationClass === 'menengah'
         ? 1.65
         : 1.20;
   const maxSafeHalfLen = Math.min(nearestDist * 0.34, minSegLen * 0.36);
-  const outerThroatHalfLen = Math.max(0.24, Math.min(desiredOuterHalfLen, maxSafeHalfLen));
+  const outerThroatHalfLen = station.isJunctionNode
+    ? Math.max(0.18, Math.min(0.42, maxSafeHalfLen))
+    : Math.max(0.24, Math.min(desiredOuterHalfLen, maxSafeHalfLen));
 
   const groundGeom = buildDeckGeometry({
     stationCode: station.code,
@@ -1606,6 +1680,7 @@ export function buildStationEmplasemenLayout(
     integratedDepot: cfg.integratedDepot,
     integratedBalaiYasa: cfg.integratedBalaiYasa,
     integratedFreight: cfg.integratedFreight,
+    customSignals: cfg.customSignals,
   });
 
   // Build Elevated Upper Deck (e.g. Stasiun Manggarai Lt. 2 Layang — Cikini <-> Tebet / Bogor Line!)
@@ -2404,10 +2479,28 @@ const emplasemenCache = new Map<
     freightLevel: number;
     incLen: number;
     incSig: number;
+    lat: number;
+    lng: number;
+    overrideRev: number;
     layout: StationEmplasemenLayout;
   }
 >();
 const depoCache = new Map<string, DepoYardLayout>();
+
+/**
+ * Clears cached emplasemen, aligned segment polyline, depo yard, and track spline geometries
+ * whenever the Track Editor edits stations, segments, waypoints, or emplasemen layouts.
+ */
+export function invalidateEmplasemenGeometryCaches(segId?: string): void {
+  if (segId) {
+    alignedSegmentPolylineCache.delete(segId);
+  } else {
+    alignedSegmentPolylineCache.clear();
+  }
+  emplasemenCache.clear();
+  depoCache.clear();
+  invalidateTrackSplineCache(segId);
+}
 
 export function getCachedStationEmplasemen(
   state: EmplasemenStateInput,
@@ -2420,6 +2513,7 @@ export function getCachedStationEmplasemen(
   const unlocked = Boolean(st.unlocked);
   const hasDepot = Boolean(st.hasDepot);
   const freightLevel = resolveStationFreightLevel(state, stationId);
+  const overrideRev = getActiveMapOverridesRev();
   const inc = getIncidentSegmentsMap(state.segments).get(stationId) ?? [];
   let incSig = 0;
   for (let i = 0; i < inc.length; i++) {
@@ -2435,7 +2529,10 @@ export function getCachedStationEmplasemen(
     hit.hasDepot === hasDepot &&
     hit.freightLevel === freightLevel &&
     hit.incLen === inc.length &&
-    hit.incSig === incSig
+    hit.incSig === incSig &&
+    hit.lat === st.lat &&
+    hit.lng === st.lng &&
+    hit.overrideRev === overrideRev
   ) {
     return hit.layout;
   }
@@ -2448,6 +2545,9 @@ export function getCachedStationEmplasemen(
     freightLevel,
     incLen: inc.length,
     incSig,
+    lat: st.lat,
+    lng: st.lng,
+    overrideRev,
     layout: built,
   });
   return built;
@@ -2461,7 +2561,8 @@ export function getCachedDepoYardLayout(
   if (!st) return null;
   if (stationHasIntegratedDepot(stationId, st)) return null;
   const stEmp = getCachedStationEmplasemen(state, stationId);
-  const key = `${stationId}_${stEmp ? stEmp.outerThroatHalfLen.toFixed(2) : '0'}_${stEmp?.visualTrackCount ?? 0}`;
+  const overrideRev = getActiveMapOverridesRev();
+  const key = `${stationId}_${stEmp ? stEmp.outerThroatHalfLen.toFixed(2) : '0'}_${stEmp?.visualTrackCount ?? 0}_${overrideRev}`;
   const hit = depoCache.get(key);
   if (hit) return hit;
   const built = buildDepoYardLayout(state, st);
@@ -2499,7 +2600,7 @@ export function buildOrderedRouteArc(
   direction: 1 | -1
 ): { items: StitchedRouteSegment[]; totalLen: number } {
   const n = route.segmentIds.length;
-  let flagsHash = n;
+  let flagsHash = (n ^ (getActiveMapOverridesRev() * 2654435761)) | 0;
   for (let i = 0; i < n; i++) {
     const s = game.segments[route.segmentIds[i]];
     if (s) {

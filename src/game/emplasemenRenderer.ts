@@ -2,6 +2,8 @@ import { Graphics, Text, TextStyle, type Container } from 'pixi.js';
 import {
   getBlockDirectionKey,
   getBlockKey,
+  getBlockProgressBoundsForSegment,
+  getSegmentBlockBoundaries,
   getSegmentBlockCount,
   type NetworkSignalSnapshot,
 } from '../sim/blockSignaling';
@@ -633,25 +635,34 @@ export function renderVisibleEmplasemens(
 
     // C. Concrete Passenger Platforms (PERON — island OR outer side per layout variation; NEVER on Depo/BY/Freight sidings!)
     for (const plat of layout.platforms) {
+      const platAlong = plat.alongCenter ?? 0;
       drawLocalQuad(
         g,
         layout,
-        -plat.halfLen,
-        plat.halfLen,
+        platAlong - plat.halfLen,
+        platAlong + plat.halfLen,
         plat.acrossCenter - plat.width * 0.5,
         plat.acrossCenter + plat.width * 0.5
       )
         .fill({ color: peronFill, alpha: 0.95 })
         .stroke({ color: peronStroke, width: Math.max(0.018, 0.75 * invScale), alpha: 0.88 });
 
-      const edgeA = emplasemenLocalToWorld(layout, -plat.halfLen * 0.90, plat.acrossCenter - plat.width * 0.36);
-      const edgeB = emplasemenLocalToWorld(layout, plat.halfLen * 0.90, plat.acrossCenter - plat.width * 0.36);
+      const edgeA = emplasemenLocalToWorld(
+        layout,
+        platAlong - plat.halfLen * 0.90,
+        plat.acrossCenter - plat.width * 0.36
+      );
+      const edgeB = emplasemenLocalToWorld(
+        layout,
+        platAlong + plat.halfLen * 0.90,
+        plat.acrossCenter - plat.width * 0.36
+      );
       g.moveTo(edgeA.x, edgeA.y)
         .lineTo(edgeB.x, edgeB.y)
         .stroke({ color: 0xd97706, width: Math.max(0.014, 0.65 * invScale), alpha: 0.68 });
 
       if (showDetailLabels) {
-        const pCenter = emplasemenLocalToWorld(layout, 0, plat.acrossCenter);
+        const pCenter = emplasemenLocalToWorld(layout, platAlong, plat.acrossCenter);
         putPooledLabel(
           `PER_${st.id}_${plat.id}`,
           'PERON',
@@ -1232,10 +1243,10 @@ export function renderDynamicSignalingLayer(
         continue;
       }
 
-      const blockCount = getSegmentBlockCount(seg);
       const reversed = isSegmentReversed(seg, occ.fromStId);
-      let startS = (occ.blockIndex / blockCount) * poly.totalLen;
-      let endS = ((occ.blockIndex + 1) / blockCount) * poly.totalLen;
+      const blkBounds = getBlockProgressBoundsForSegment(seg, occ.blockIndex, reversed);
+      let startS = blkBounds.start * poly.totalLen;
+      let endS = blkBounds.end * poly.totalLen;
       if (emplasemenOverlayActive) {
         const fromTrim = reversed ? poly.trimEndArc : poly.trimStartArc;
         const toTrim = reversed ? poly.trimStartArc : poly.trimEndArc;
@@ -1287,11 +1298,14 @@ export function renderDynamicSignalingLayer(
     emplasemenOverlayActive
   );
 
-  // 3. Intermediate Automatic Block Signals (ABS) on multi-block double-track segments (`scale >= 2.2`)
-  if (cameraScale >= 2.2) {
+  // 3. Intermediate Automatic Block Signals (ABS) — supports both standard multi-block AND Track Editor custom signals!
+  if (cameraScale >= 1.6) {
     const absUnit = Math.max(0.055, Math.min(0.35, 1.8 * invScale));
     for (const seg of Object.values(state.segments)) {
-      if (!seg.unlocked || !seg.isDoubleTrack) continue;
+      if (!seg.unlocked) continue;
+      const hasCustomSignals = Boolean(seg.customBlockSignals && seg.customBlockSignals.length > 0);
+      if (!seg.isDoubleTrack && !hasCustomSignals) continue;
+      if (!hasCustomSignals && cameraScale < 2.2) continue;
       const blockCount = getSegmentBlockCount(seg);
       if (blockCount < 2) continue;
       const poly = getAlignedSegmentPolyline(state, seg);
@@ -1308,15 +1322,21 @@ export function renderDynamicSignalingLayer(
         continue;
       }
 
-      for (const dirInfo of [
-        { dirKey: 'AB' as const, reversed: false },
-        { dirKey: 'BA' as const, reversed: true },
-      ]) {
+      const dirList = seg.isDoubleTrack
+        ? [
+            { dirKey: 'AB' as const, reversed: false },
+            { dirKey: 'BA' as const, reversed: true },
+          ]
+        : [{ dirKey: 'SINGLE' as const, reversed: false }];
+
+      for (const dirInfo of dirList) {
+        const bounds = getSegmentBlockBoundaries(seg, dirInfo.reversed);
         for (let b = 1; b < blockCount; b++) {
-          const frac = b / blockCount;
+          const frac = bounds[b] ?? b / blockCount;
           const s = samplePolylineWithNormal(poly, frac * poly.totalLen, dirInfo.reversed);
-          const mastX = s.x + s.nx * (DOUBLE_TRACK_LANE_OFFSET + absUnit * 1.9);
-          const mastY = s.y + s.ny * (DOUBLE_TRACK_LANE_OFFSET + absUnit * 1.9);
+          const laneShift = seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0;
+          const mastX = s.x + s.nx * (laneShift + absUnit * 1.9);
+          const mastY = s.y + s.ny * (laneShift + absUnit * 1.9);
           const aspect = snapshot.intermediateSignals.get(`${seg.id}:${dirInfo.dirKey}:${b}`) ?? 'green';
 
           if (emplasemenOverlayActive) {

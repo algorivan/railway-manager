@@ -1050,20 +1050,20 @@ export function stationSupportsDepotStabling(
   if (isKrlTrain) {
     return KRL_DEPOT_STATION_IDS.has(station.id);
   }
-  if (NO_DEPOT_STATION_IDS.has(station.id) || KRL_ONLY_DEPOT_STATION_IDS.has(station.id)) return false;
+  if ((NO_DEPOT_STATION_IDS.has(station.id) && !station.hasDepot) || KRL_ONLY_DEPOT_STATION_IDS.has(station.id)) return false;
   return Boolean(station.hasDepot) || station.stationClass === 'besar' || station.stationClass === 'menengah';
 }
 
 /**
  * Whether a station displays a visual Depo facility on the map:
  * Always shown on stations with `hasDepot` or 'besar' class,
- * EXCEPT explicit no-depot stations such as Jakarta Gambir (`GMR`).
+ * EXCEPT explicit no-depot stations such as Jakarta Gambir (`GMR`) unless explicitly enabled via Track Editor.
  */
 export function stationHasMapDepot(
   station: Pick<Station, 'id' | 'stationClass' | 'hasDepot'> | undefined
 ): boolean {
   if (!station) return false;
-  if (NO_DEPOT_STATION_IDS.has(station.id)) return false;
+  if (NO_DEPOT_STATION_IDS.has(station.id) && !station.hasDepot) return false;
   return station.stationClass === 'besar' || Boolean(station.hasDepot);
 }
 

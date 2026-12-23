@@ -4,7 +4,8 @@ import {
   getStationMainlineMapping,
   stationHasMapDepot,
 } from '../sim/facilities';
-import type { Station } from '../sim/types';
+import { getActiveMapOverrides, type CustomEmplasemenSignalSpec } from '../sim/mapOverrides';
+import type { Station, TrainServiceCategory } from '../sim/types';
 
 export type EmplasemenVerificationStatus = 'reference' | 'schematic';
 
@@ -41,15 +42,21 @@ export interface StationTrackSpec {
   throatRightSlotIndex?: number;
   /** Whether a mainline's smooth throat splay starts at platformHalfLen (default) or innerThroatHalfLen (when child wesels attach at innerThroat) */
   splayFromInnerThroat?: boolean;
+  /** Optional Track Editor per-track allowed service categories */
+  allowedServices?: TrainServiceCategory[];
 }
 
 export interface StationPlatformSpec {
   id: string;
   kind: 'island' | 'side';
-  /** Lateral slot position of platform center */
+  /** Lateral slot position of platform center (adjustable in Track Editor) */
   slotCenter: number;
-  /** Platform width as a multiplier of base track pitch */
+  /** Platform width as a multiplier of base track pitch (adjustable in Track Editor) */
   widthFactor: number;
+  /** Optional relative platform length factor against platformHalfLen (0.35..1.25, default 0.90) */
+  lengthFactor?: number;
+  /** Optional longitudinal shift along station axis (-0.50..+0.50 of platformHalfLen, default 0) */
+  alongOffset?: number;
   /** Passenger track numbers served by this platform (NEVER includes depot_siding, balai_yasa_siding, or freight_siding!) */
   servesTracks: number[];
 }
@@ -154,6 +161,12 @@ export interface StationLayoutConfig {
   integratedFreight?: IntegratedFreightSpec;
   /** Elevated upper deck configuration for multi-level hubs (e.g. Stasiun Manggarai Sentral!) */
   upperDeck?: UpperDeckSpec;
+  /** Optional Track Editor corridor axis override in degrees (-90..+90) */
+  angleDegOverride?: number;
+  /** Optional Track Editor per-segment lateral throat anchor overrides */
+  throatAcrossBySegId?: Record<string, number>;
+  /** Optional Track Editor custom emplasemen signal heads */
+  customSignals?: CustomEmplasemenSignalSpec[];
   tracks: StationTrackSpec[];
   platforms: StationPlatformSpec[];
   wesels: StationWeselSpec[];
@@ -829,14 +842,91 @@ function attachIntegratedFacilities(
  * - Integrates Depo (`D1..D3/D4`), Balai Yasa (`BY1..BY3`), and traversable Terminal Barang (`K1..K3`) inside the complex!
  */
 export function resolveStationLayoutConfig(
-  station: Pick<Station, 'id' | 'stationClass' | 'platformCount'> & Partial<Pick<Station, 'hasDepot' | 'code'>>,
+  station: Pick<Station, 'id' | 'stationClass' | 'platformCount'> &
+    Partial<Pick<Station, 'hasDepot' | 'code' | 'isJunctionNode'>>,
   isDoubleTrack: boolean,
   logicalPlatformCount: number,
   freightTerminalLevel = 0
 ): StationLayoutConfig {
+  const customLayoutOv = getActiveMapOverrides().stationLayouts[station.id];
+
+  // Pure Track-to-Track Wesel Junction node (`isJunctionNode`): compact platform-less wesel switch!
+  if (station.isJunctionNode && !customLayoutOv) {
+    const tracks: StationTrackSpec[] = isDoubleTrack
+      ? [
+          { trackNo: 1, label: 'I', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+          { trackNo: 2, label: 'II', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+        ]
+      : [{ trackNo: 1, label: 'I', role: 'mainline', slotIndex: 0, connectsAt: 'both' }];
+    return {
+      id: `${station.id}_junction`,
+      stationId: station.id,
+      variant: isDoubleTrack ? 'double_island_2j' : 'small_bilateral_4j',
+      verification: 'reference',
+      isDoubleTrack,
+      mainlineCount: isDoubleTrack ? 2 : 1,
+      tracks,
+      platforms: [],
+      wesels: [],
+    };
+  }
+
   const override = STATION_LAYOUT_OVERRIDES[station.id];
   const base = resolveBaseStationLayoutConfig(station, override, isDoubleTrack, logicalPlatformCount);
-  return attachIntegratedFacilities(station, override, base, freightTerminalLevel);
+
+  if (!customLayoutOv) {
+    return attachIntegratedFacilities(station, override, base, freightTerminalLevel);
+  }
+
+  const effectiveOverride: StationLayoutOverride | undefined =
+    customLayoutOv.integratedDepot !== undefined
+      ? {
+          ...(override ?? { verification: 'reference' }),
+          integratedDepot: customLayoutOv.integratedDepot ?? undefined,
+        }
+      : override;
+
+  const mergedBase: StationLayoutConfig = {
+    ...base,
+    verification: 'reference',
+    ...(customLayoutOv.isTerminus !== undefined ? { isTerminus: customLayoutOv.isTerminus } : {}),
+    ...(customLayoutOv.terminusDeadEnd !== undefined
+      ? { terminusDeadEnd: customLayoutOv.terminusDeadEnd }
+      : {}),
+    ...(customLayoutOv.angleDegOverride !== undefined
+      ? { angleDegOverride: customLayoutOv.angleDegOverride }
+      : {}),
+    ...(customLayoutOv.throatAcrossBySegId
+      ? { throatAcrossBySegId: { ...customLayoutOv.throatAcrossBySegId } }
+      : {}),
+    ...(customLayoutOv.signals
+      ? { customSignals: customLayoutOv.signals.map((s) => ({ ...s })) }
+      : {}),
+    ...(Array.isArray(customLayoutOv.tracks) && customLayoutOv.tracks.length > 0
+      ? { tracks: customLayoutOv.tracks.map((t) => ({ ...t })) }
+      : {}),
+    ...(Array.isArray(customLayoutOv.platforms)
+      ? { platforms: customLayoutOv.platforms.map((p) => ({ ...p, servesTracks: [...p.servesTracks] })) }
+      : {}),
+    ...(Array.isArray(customLayoutOv.wesels)
+      ? { wesels: customLayoutOv.wesels.map((w) => ({ ...w })) }
+      : {}),
+  };
+
+  // If user explicitly disabled integratedDepot (`null`), ensure attachIntegratedFacilities does not auto-attach one
+  const effectiveStation =
+    customLayoutOv.integratedDepot === null
+      ? { ...station, hasDepot: false, stationClass: 'kecil' as const }
+      : customLayoutOv.integratedDepot
+        ? { ...station, hasDepot: true }
+        : station;
+
+  return attachIntegratedFacilities(
+    effectiveStation,
+    effectiveOverride,
+    mergedBase,
+    freightTerminalLevel
+  );
 }
 
 function resolveBaseStationLayoutConfig(

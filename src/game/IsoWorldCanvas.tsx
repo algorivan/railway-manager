@@ -29,7 +29,7 @@ import {
   renderDynamicSignalingLayer,
   renderVisibleEmplasemens,
 } from './emplasemenRenderer';
-import { WORLD_HEIGHT, WORLD_WIDTH, geoToIso } from './isoProjection';
+import { WORLD_HEIGHT, WORLD_WIDTH, geoToIso, isoToGeo } from './isoProjection';
 import {
   DOUBLE_TRACK_LANE_OFFSET,
   EMPLASEMEN_FULL_DETAIL_ZOOM,
@@ -47,6 +47,13 @@ import {
 } from './stationEmplasemen2D';
 import { stationHasIntegratedBalaiYasa, stationHasIntegratedDepot } from './stationLayoutConfig';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
+import {
+  findNearestSegmentProjection,
+  findNearestStation,
+  hitTestEditorHandle,
+  projectPointOntoSegment,
+  renderTrackEditorOverlay,
+} from './trackEditorOverlay';
 import { resolveTrainLabelPositions, type TrainLabelInput } from './trainLabelLayout';
 import {
   COUPLER_GAP_WORLD_PX,
@@ -259,8 +266,19 @@ export function IsoWorldCanvas() {
       const labelsLayer = new Container();
       const stationBubblesLayer = new Graphics();
       const stationBubbleLabelsLayer = new Container();
+      const trackEditorLayer = new Graphics();
+      const trackEditorLabelsLayer = new Container();
+      const trackEditorLabelPool = new Map<string, Text>();
       const floatersLayer = new Container();
       const lightingOverlay = new Graphics();
+
+      let editorHoverWorld: { x: number; y: number } | null = null;
+      let editorDragMode:
+        | null
+        | { kind: 'waypoint'; segId: string; index: number }
+        | { kind: 'signal'; segId: string; signalId: string }
+        | { kind: 'station'; stationId: string } = null;
+      let editorDragPointerId: number | null = null;
 
       world.addChild(
         terrainHost,
@@ -282,6 +300,8 @@ export function IsoWorldCanvas() {
         labelsLayer,
         stationBubblesLayer,
         stationBubbleLabelsLayer,
+        trackEditorLayer,
+        trackEditorLabelsLayer,
         floatersLayer
       );
       app.stage.addChild(world, lightingOverlay);
@@ -345,10 +365,15 @@ export function IsoWorldCanvas() {
         isPinching = false;
         dragPointerId = null;
         lastPinchDist = 0;
+        editorDragMode = null;
+        editorDragPointerId = null;
       };
 
       const onPointerDown = (e: PointerEvent) => {
         sfx.unlockAndPreload();
+        const store = useGameStore.getState();
+        if (e.button === 2 && store.trackEditor.active) return;
+
         // A mouse cannot multi-touch pinch; clear any stale pointer entries so pan can NEVER lock!
         if (e.pointerType === 'mouse') {
           activePointers.clear();
@@ -358,6 +383,63 @@ export function IsoWorldCanvas() {
           app.canvas.setPointerCapture(e.pointerId);
         } catch {
           // Ignore browsers that reject capture on synthetic events
+        }
+
+        // Track Editor interactive handle dragging (waypoints, '+' midpoints, ABS signals, move station)
+        if (
+          store.trackEditor.active &&
+          e.button === 0 &&
+          activePointers.size === 1 &&
+          store.game &&
+          !store.station3DId
+        ) {
+          const rect = app.canvas.getBoundingClientRect();
+          const wp = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+          editorHoverWorld = wp;
+          const hit = hitTestEditorHandle(store.game, store.trackEditor, wp.x, wp.y, camera.scale);
+          if (hit?.kind === 'waypoint' && store.trackEditor.tool === 'reshape') {
+            store.pushTrackEditorUndoSnapshot();
+            store.setSelectedWaypointIndex(hit.index);
+            editorDragMode = { kind: 'waypoint', segId: hit.segId, index: hit.index };
+            editorDragPointerId = e.pointerId;
+            return;
+          }
+          if (hit?.kind === 'midpoint' && store.trackEditor.tool === 'reshape') {
+            const seg = store.game.segments[hit.segId];
+            if (seg) {
+              const nextWps = [...seg.waypoints];
+              nextWps.splice(hit.insertIndex, 0, [
+                Number(hit.geo.lat.toFixed(5)),
+                Number(hit.geo.lng.toFixed(5)),
+              ]);
+              store.updateSegmentOverride(
+                hit.segId,
+                { waypoints: nextWps, preserveWaypoints: true },
+                true
+              );
+              store.setSelectedWaypointIndex(hit.insertIndex);
+              editorDragMode = { kind: 'waypoint', segId: hit.segId, index: hit.insertIndex };
+              editorDragPointerId = e.pointerId;
+              return;
+            }
+          }
+          if (
+            hit?.kind === 'signal' &&
+            (store.trackEditor.tool === 'signal' || store.trackEditor.tool === 'reshape')
+          ) {
+            store.pushTrackEditorUndoSnapshot();
+            store.setSelectedEditorSignalId(hit.signalId);
+            editorDragMode = { kind: 'signal', segId: hit.segId, signalId: hit.signalId };
+            editorDragPointerId = e.pointerId;
+            return;
+          }
+          if (hit?.kind === 'station' && store.trackEditor.tool === 'move_station') {
+            store.pushTrackEditorUndoSnapshot();
+            store.selectEditorStation(hit.stationId);
+            editorDragMode = { kind: 'station', stationId: hit.stationId };
+            editorDragPointerId = e.pointerId;
+            return;
+          }
         }
 
         if (activePointers.size === 1) {
@@ -384,6 +466,75 @@ export function IsoWorldCanvas() {
       };
 
       const onPointerMove = (e: PointerEvent) => {
+        const store = useGameStore.getState();
+        if (store.trackEditor.active) {
+          const rect = app.canvas.getBoundingClientRect();
+          if (
+            e.clientX >= rect.left &&
+            e.clientX <= rect.right &&
+            e.clientY >= rect.top &&
+            e.clientY <= rect.bottom
+          ) {
+            editorHoverWorld = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+          }
+        } else if (editorHoverWorld) {
+          editorHoverWorld = null;
+        }
+
+        if (editorDragMode && e.pointerId === editorDragPointerId) {
+          if (e.pointerType === 'mouse' && e.buttons === 0) {
+            editorDragMode = null;
+            editorDragPointerId = null;
+            activePointers.clear();
+            return;
+          }
+          const curGame = store.game;
+          if (curGame) {
+            const rect = app.canvas.getBoundingClientRect();
+            const wp = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+            editorHoverWorld = wp;
+            if (editorDragMode.kind === 'waypoint') {
+              const dragIdx = editorDragMode.index;
+              const seg = curGame.segments[editorDragMode.segId];
+              if (seg && dragIdx >= 0 && dragIdx < seg.waypoints.length) {
+                const geo = isoToGeo(wp.x, wp.y);
+                const nextWps = seg.waypoints.map((pt, idx) =>
+                  idx === dragIdx
+                    ? ([Number(geo.lat.toFixed(5)), Number(geo.lng.toFixed(5))] as [number, number])
+                    : pt
+                );
+                store.updateSegmentOverride(
+                  editorDragMode.segId,
+                  { waypoints: nextWps, preserveWaypoints: true },
+                  false
+                );
+              }
+            } else if (editorDragMode.kind === 'signal') {
+              const seg = curGame.segments[editorDragMode.segId];
+              if (seg && seg.customBlockSignals) {
+                const proj = projectPointOntoSegment(curGame, seg, wp.x, wp.y);
+                if (proj) {
+                  const sigId = editorDragMode.signalId;
+                  const nextSigs = seg.customBlockSignals.map((s) =>
+                    s.id === sigId
+                      ? { ...s, progress01: Number(proj.progress01.toFixed(3)) }
+                      : s
+                  );
+                  store.updateSegmentOverride(
+                    editorDragMode.segId,
+                    { customBlockSignals: nextSigs },
+                    false
+                  );
+                }
+              }
+            } else if (editorDragMode.kind === 'station') {
+              const geo = isoToGeo(wp.x, wp.y);
+              store.moveStationCoords(editorDragMode.stationId, geo.lat, geo.lng, false);
+            }
+          }
+          return;
+        }
+
         if (e.pointerType === 'mouse' && e.buttons === 0 && activePointers.size > 0) {
           resetPointerState();
           return;
@@ -442,7 +593,54 @@ export function IsoWorldCanvas() {
         );
       };
 
+      const onContextMenu = (e: MouseEvent) => {
+        const store = useGameStore.getState();
+        if (!store.trackEditor.active || !store.game) return;
+        e.preventDefault();
+        if (store.trackEditor.draftBuild) {
+          store.popDraftTrackWaypoint();
+          return;
+        }
+        const rect = app.canvas.getBoundingClientRect();
+        const wp = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+        const hit = hitTestEditorHandle(store.game, store.trackEditor, wp.x, wp.y, camera.scale);
+        if (hit?.kind === 'waypoint') {
+          const seg = store.game.segments[hit.segId];
+          if (seg) {
+            const nextWps = seg.waypoints.filter((_, idx) => idx !== hit.index);
+            store.updateSegmentOverride(
+              hit.segId,
+              { waypoints: nextWps, preserveWaypoints: true },
+              true
+            );
+            store.setSelectedWaypointIndex(null);
+            sfx.click();
+          }
+        } else if (hit?.kind === 'signal') {
+          const seg = store.game.segments[hit.segId];
+          if (seg && seg.customBlockSignals) {
+            const nextSigs = seg.customBlockSignals.filter((s) => s.id !== hit.signalId);
+            store.updateSegmentOverride(hit.segId, { customBlockSignals: nextSigs }, true);
+            store.setSelectedEditorSignalId(null);
+            sfx.click();
+          }
+        }
+      };
+
       const onPointerUp = (e: PointerEvent) => {
+        if (editorDragMode && e.pointerId === editorDragPointerId) {
+          editorDragMode = null;
+          editorDragPointerId = null;
+          activePointers.delete(e.pointerId);
+          try {
+            if (app.canvas.hasPointerCapture(e.pointerId)) {
+              app.canvas.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // Ignore
+          }
+          return;
+        }
         if (!activePointers.has(e.pointerId)) return;
         activePointers.delete(e.pointerId);
         try {
@@ -490,6 +688,116 @@ export function IsoWorldCanvas() {
         if (!curGame || store.station3DId) return;
 
         const invZoom = 1 / Math.max(0.35, camera.scale);
+
+        // === TRACK EDITOR CLICK DISPATCH ===
+        if (store.trackEditor.active) {
+          const ed = store.trackEditor;
+          if (ed.tool === 'reshape') {
+            const stHit = findNearestStation(curGame, wp.x, wp.y, 15 * invZoom);
+            if (stHit) {
+              sfx.click();
+              store.selectEditorStation(stHit.station.id);
+              return;
+            }
+            const segHit = findNearestSegmentProjection(curGame, wp.x, wp.y, 16 * invZoom);
+            if (segHit) {
+              sfx.click();
+              store.selectEditorSegment(segHit.seg.id);
+              return;
+            }
+            store.selectEditorSegment(null);
+            store.selectEditorStation(null);
+            return;
+          }
+
+          if (ed.tool === 'build_track') {
+            const snapSt = findNearestStation(curGame, wp.x, wp.y, 18 * invZoom);
+            const snapSeg = snapSt
+              ? null
+              : findNearestSegmentProjection(curGame, wp.x, wp.y, 15 * invZoom);
+            if (!ed.draftBuild) {
+              if (snapSt) {
+                store.startDraftTrackFromStation(snapSt.station.id);
+              } else if (snapSeg) {
+                store.startDraftTrackFromSegmentSplit(
+                  snapSeg.seg.id,
+                  snapSeg.progress01,
+                  snapSeg.geo
+                );
+              }
+            } else {
+              if (snapSt) {
+                store.commitDraftTrackToStation(snapSt.station.id);
+              } else if (snapSeg) {
+                store.commitDraftTrackToSegmentSplit(
+                  snapSeg.seg.id,
+                  snapSeg.progress01,
+                  snapSeg.geo
+                );
+              } else {
+                sfx.click();
+                store.addDraftTrackWaypoint(isoToGeo(wp.x, wp.y));
+              }
+            }
+            return;
+          }
+
+          if (ed.tool === 'split_junction') {
+            const snapSeg = findNearestSegmentProjection(curGame, wp.x, wp.y, 16 * invZoom);
+            if (snapSeg) {
+              store.splitSegmentAtPoint(snapSeg.seg.id, snapSeg.progress01, snapSeg.geo, 'junction');
+            }
+            return;
+          }
+
+          if (ed.tool === 'add_station') {
+            const snapSeg = findNearestSegmentProjection(curGame, wp.x, wp.y, 16 * invZoom);
+            if (snapSeg) {
+              store.splitSegmentAtPoint(snapSeg.seg.id, snapSeg.progress01, snapSeg.geo, 'station');
+            } else {
+              store.addStandaloneStation(isoToGeo(wp.x, wp.y));
+            }
+            return;
+          }
+
+          if (ed.tool === 'signal') {
+            const selSeg = ed.selectedSegmentId ? curGame.segments[ed.selectedSegmentId] : null;
+            let proj = selSeg ? projectPointOntoSegment(curGame, selSeg, wp.x, wp.y) : null;
+            if (!proj || proj.dist > 22 * invZoom) {
+              proj = findNearestSegmentProjection(curGame, wp.x, wp.y, 16 * invZoom);
+            }
+            if (proj) {
+              const targetSeg = proj.seg;
+              store.selectEditorSegment(targetSeg.id);
+              const existing = targetSeg.customBlockSignals ?? [];
+              const nextNum = existing.length + 1;
+              const newSigId = `SIG_${targetSeg.id}_${Date.now() % 10000}`;
+              const nextSigs = [
+                ...existing,
+                {
+                  id: newSigId,
+                  progress01: Number(proj.progress01.toFixed(3)),
+                  label: `S${nextNum}`,
+                },
+              ];
+              store.updateSegmentOverride(targetSeg.id, { customBlockSignals: nextSigs }, true);
+              store.setSelectedEditorSignalId(newSigId);
+              sfx.click();
+            }
+            return;
+          }
+
+          if (ed.tool === 'move_station' || ed.tool === 'emplasemen') {
+            const stHit = findNearestStation(curGame, wp.x, wp.y, 18 * invZoom);
+            if (stHit) {
+              sfx.click();
+              store.selectEditorStation(stHit.station.id);
+            }
+            return;
+          }
+          return;
+        }
+
         const unitPadWorld = 10 * invZoom; // generous ~10px screen padding around every locomotive & carriage
         const minUnitHitWorld = 14 * invZoom; // easy touch target even when zoomed far out
         let bestTrainId: string | null = null;
@@ -773,6 +1081,7 @@ export function IsoWorldCanvas() {
       };
 
       app.canvas.addEventListener('pointerdown', onPointerDown);
+      app.canvas.addEventListener('contextmenu', onContextMenu);
       app.canvas.addEventListener('lostpointercapture', onPointerUp);
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
@@ -961,6 +1270,7 @@ export function IsoWorldCanvas() {
       };
 
       let lastTrackDirtyKey = '';
+      let lastMapOverrideRev = -1;
       let lastEmplasemenDirtyKey = '';
       let lastStationGeomKey = '';
       let lastStationTransformKey = '';
@@ -1231,12 +1541,25 @@ export function IsoWorldCanvas() {
         } = cachedStruct;
         const selectedSegId = store.selectedSegmentId;
         const electric = curGame.commuter?.showElectric;
+        const curOverrideRev = store.trackEditor.mapOverrideRev;
+        const mapOverrideChanged = curOverrideRev !== lastMapOverrideRev;
+        if (mapOverrideChanged) {
+          lastMapOverrideRev = curOverrideRev;
+          stationIsoCache.clear();
+          lastTrackDirtyKey = '';
+          lastEmplasemenDirtyKey = '';
+          lastStationGeomKey = '';
+          lastStationTransformKey = '';
+          lastFacilityDirtyKey = '';
+          lastHighlightDirtyKey = '';
+          lastStationLabelLayoutKey = '';
+        }
         const zoomDeltaRatio =
           Math.abs(camera.targetScale - camera.scale) / Math.max(0.1, camera.scale);
         const isActivelyZooming = now - lastWheelMs < 180 || zoomDeltaRatio > 0.012;
         const isActivelyInteracting = isDragging || isPinching || isActivelyZooming;
         const allowHeavyRebuild =
-          !isActivelyInteracting || now - lastInteractRefreshMs >= 320;
+          mapOverrideChanged || !isActivelyInteracting || now - lastInteractRefreshMs >= 320;
         let heavyRebuiltThisFrame = false;
 
         // Viewport bounds shared across tracks culling, emplasemen culling, signaling, and trains
@@ -1282,11 +1605,11 @@ export function IsoWorldCanvas() {
         );
         const isEmplasemenDetail = isEmplasemenOverlayActive;
         const emplasemenToggled = isEmplasemenDetail !== prevEmplasemenActive;
-        const trackDirtyKey = `${worksSig}_${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${cullTracksToView ? 1 : 0}_${trackPanBucketX}_${trackPanBucketY}_${currentTheme}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${electrifiedHash}_${routeSig}_${selectedSegId ?? ''}`;
+        const trackDirtyKey = `${worksSig}_${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${cullTracksToView ? 1 : 0}_${trackPanBucketX}_${trackPanBucketY}_${currentTheme}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${electrifiedHash}_${routeSig}_${selectedSegId ?? ''}_${curOverrideRev}`;
 
         if (trackDirtyKey !== lastTrackDirtyKey && (allowHeavyRebuild || emplasemenToggled)) {
           lastTrackDirtyKey = trackDirtyKey;
-          heavyRebuiltThisFrame = true;
+          if (!mapOverrideChanged) heavyRebuiltThisFrame = true;
           if (isActivelyInteracting) lastInteractRefreshMs = now;
           tracksLayer.clear();
           // 1/3 network stroke scale with crisp readable screen-pixel minimum floor
@@ -1496,14 +1819,14 @@ export function IsoWorldCanvas() {
         const empZoomBucket = isEmplasemenDetail ? Math.round(Math.log2(Math.max(1, camera.scale)) * 2) : 0;
         const empPanBucketX = isEmplasemenDetail ? Math.round(camera.x / Math.max(2.0, halfViewW * 0.55)) : 0;
         const empPanBucketY = isEmplasemenDetail ? Math.round(camera.y / Math.max(2.0, halfViewH * 0.55)) : 0;
-        const emplasemenDirtyKey = `${isEmplasemenDetail ? 1 : 0}_${empZoomBucket}_${empPanBucketX}_${empPanBucketY}_${store.selectedStationId ?? ''}_${routeSig}_${currentTheme}_${unlockedSegCount}_${doubleTrackHash}_${platCountHash}_${freightSig}`;
+        const emplasemenDirtyKey = `${isEmplasemenDetail ? 1 : 0}_${empZoomBucket}_${empPanBucketX}_${empPanBucketY}_${store.selectedStationId ?? ''}_${store.trackEditor.selectedStationId ?? ''}_${routeSig}_${currentTheme}_${unlockedSegCount}_${doubleTrackHash}_${platCountHash}_${freightSig}_${curOverrideRev}`;
         if (
           emplasemenDirtyKey !== lastEmplasemenDirtyKey &&
-          !heavyRebuiltThisFrame &&
+          (!heavyRebuiltThisFrame || mapOverrideChanged) &&
           (allowHeavyRebuild || emplasemenToggled)
         ) {
           lastEmplasemenDirtyKey = emplasemenDirtyKey;
-          heavyRebuiltThisFrame = true;
+          if (!mapOverrideChanged) heavyRebuiltThisFrame = true;
           if (isActivelyInteracting) lastInteractRefreshMs = now;
           const isDark = currentTheme === 'dark';
           renderedEmplasemenIds = renderVisibleEmplasemens(
@@ -1517,7 +1840,7 @@ export function IsoWorldCanvas() {
             isDark,
             empViewBounds,
             isEmplasemenDetail,
-            store.selectedStationId,
+            store.trackEditor.active ? store.trackEditor.selectedStationId : store.selectedStationId,
             activeRouteStationIds,
             upperDeckEmplasemenLayer
           );
@@ -1533,10 +1856,11 @@ export function IsoWorldCanvas() {
         // Throttle vector redraw of dynamic signaling layer to ~15Hz (or on snapshot/mode change) and skip while actively dragging/pinching/zooming!
         const signalSnapshot = computeNetworkSignalSnapshot(curGame);
         const signalDue =
+          mapOverrideChanged ||
           signalSnapshot !== lastSignalSnapshotRef ||
           isEmplasemenDetail !== lastSignalEmpActive ||
           now - lastSignalRenderMs >= 66;
-        if (signalDue && (!isActivelyInteracting || emplasemenToggled)) {
+        if (signalDue && (!isActivelyInteracting || emplasemenToggled || mapOverrideChanged)) {
           lastSignalRenderMs = now;
           lastSignalSnapshotRef = signalSnapshot;
           lastSignalEmpActive = isEmplasemenDetail;
@@ -1553,15 +1877,29 @@ export function IsoWorldCanvas() {
         }
 
         // 3. Draw Pooled Stations ONCE per structural/night state (NEVER clear & re-tessellate 337 Graphics on zoom!)
-        const stationGeomKey = `${unlockedStCount}_${unlockedStHash}_${isNight ? 1 : 0}`;
-        const stationTransformKey = `${Math.round(invScale * 5)}_${isEmplasemenDetail ? 1 : 0}_${renderedEmplasemenSig}`;
-        const labelStyleKey = `${currentTheme}_${isStrategic ? 1 : 0}_${isEmplasemenDetail ? 1 : 0}_${unlockedStCount}_${unlockedStHash}`;
+        const stationGeomKey = `${unlockedStCount}_${unlockedStHash}_${isNight ? 1 : 0}_${curOverrideRev}`;
+        const stationTransformKey = `${Math.round(invScale * 5)}_${isEmplasemenDetail ? 1 : 0}_${renderedEmplasemenSig}_${curOverrideRev}`;
+        const labelStyleKey = `${currentTheme}_${isStrategic ? 1 : 0}_${isEmplasemenDetail ? 1 : 0}_${unlockedStCount}_${unlockedStHash}_${curOverrideRev}`;
 
         if (stationGeomKey !== lastStationGeomKey) {
           lastStationGeomKey = stationGeomKey;
           lastStationTransformKey = '';
           const strokeColor = isNight ? 0x0f172a : 0xffffff;
+          for (const [stId, sg] of stationGraphicsMap.entries()) {
+            if (!curGame.stations[stId]) {
+              sg.clear();
+              sg.visible = false;
+            }
+          }
           for (const st of Object.values(curGame.stations)) {
+            if (st.isJunctionNode) {
+              const oldSg = stationGraphicsMap.get(st.id);
+              if (oldSg) {
+                oldSg.clear();
+                oldSg.visible = false;
+              }
+              continue;
+            }
             const p = getCachedStationIso(st);
             let sg = stationGraphicsMap.get(st.id);
             if (!sg) {
@@ -1571,6 +1909,7 @@ export function IsoWorldCanvas() {
               stationGraphicsMap.set(st.id, sg);
             } else {
               sg.clear();
+              sg.position.set(p.x, p.y);
             }
 
             const isHeritageLocked = Boolean(st.isHeritageInactive && !st.unlocked);
@@ -1609,7 +1948,10 @@ export function IsoWorldCanvas() {
         if (stationTransformKey !== lastStationTransformKey && !isActivelyZooming) {
           lastStationTransformKey = stationTransformKey;
           for (const [stId, sg] of stationGraphicsMap.entries()) {
-            const visible = !(isEmplasemenDetail && renderedEmplasemenIds.has(stId));
+            const st = curGame.stations[stId];
+            const visible =
+              Boolean(st && !st.isJunctionNode) &&
+              !(isEmplasemenDetail && renderedEmplasemenIds.has(stId));
             sg.visible = visible;
             if (visible) sg.scale.set(invScale);
           }
@@ -1617,7 +1959,7 @@ export function IsoWorldCanvas() {
 
         // Draw Unified In-Complex Depo Badges + 6 Unified Balai Yasa Markers ONLY when dirty (not 60x/sec!)
         const showDepotBadges = camera.scale >= 0.85;
-        const facilityDirtyKey = `${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${unlockedStCount}_${unlockedStHash}_${showDepotBadges ? 1 : 0}_${byUnlockSig}_${depotSig}_${freightSig}_${camera.scale >= 0.65 ? 1 : 0}_${store.selectedStationId ?? ''}`;
+        const facilityDirtyKey = `${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${unlockedStCount}_${unlockedStHash}_${showDepotBadges ? 1 : 0}_${byUnlockSig}_${depotSig}_${freightSig}_${camera.scale >= 0.65 ? 1 : 0}_${store.selectedStationId ?? ''}_${curOverrideRev}`;
 
         if (
           facilityDirtyKey !== lastFacilityDirtyKey &&
@@ -1872,18 +2214,26 @@ export function IsoWorldCanvas() {
         const stationLabelLayoutKey = `${labelStyleKey}_${store.selectedStationId ?? ''}_${routeSig}_${zoomBucket}_${lblPanX}_${lblPanY}_${renderedEmplasemenSig}`;
         if (
           (styleChanged || stationLabelLayoutKey !== lastStationLabelLayoutKey) &&
-          !heavyRebuiltThisFrame &&
+          (!heavyRebuiltThisFrame || mapOverrideChanged) &&
           (allowHeavyRebuild || styleChanged || emplasemenToggled)
         ) {
           if (styleChanged) lastLabelStyleKey = labelStyleKey;
           lastStationLabelLayoutKey = stationLabelLayoutKey;
-          heavyRebuiltThisFrame = true;
+          if (!mapOverrideChanged) heavyRebuiltThisFrame = true;
           const isDarkMap = currentTheme === 'dark';
 
           const labelCandidates: StationLabelInput[] = [];
           const labelAnchorBySt = new Map<string, { x: number; y: number; text: string }>();
 
+          for (const [stId, lbl] of stationLabelMap.entries()) {
+            const stObj = curGame.stations[stId];
+            if (!stObj || stObj.isJunctionNode) {
+              lbl.visible = false;
+            }
+          }
+
           for (const st of Object.values(curGame.stations)) {
+            if (st.isJunctionNode) continue;
             const p = getCachedStationIso(st);
             const labelOffsetPx = st.stationClass === 'besar' ? 4.8 : st.stationClass === 'menengah' ? 3.8 : 3.0;
             const ax = p.x + labelOffsetPx * 0.72 * invScale;
@@ -1917,6 +2267,7 @@ export function IsoWorldCanvas() {
           });
 
           for (const st of Object.values(curGame.stations)) {
+            if (st.isJunctionNode) continue;
             const anchor = labelAnchorBySt.get(st.id)!;
             let label = stationLabelMap.get(st.id);
             if (!label) {
@@ -2875,6 +3226,26 @@ export function IsoWorldCanvas() {
             stationProximity,
           });
         }
+
+        // 7. Interactive SimCity Track Editor Overlay (zero cost when inactive!)
+        if (store.trackEditor.active) {
+          trackEditorLayer.visible = true;
+          trackEditorLabelsLayer.visible = true;
+          renderTrackEditorOverlay(
+            trackEditorLayer,
+            trackEditorLabelsLayer,
+            trackEditorLabelPool,
+            curGame,
+            store.trackEditor,
+            camera.scale,
+            editorHoverWorld
+          );
+        } else if (trackEditorLayer.visible) {
+          trackEditorLayer.visible = false;
+          trackEditorLabelsLayer.visible = false;
+          trackEditorLayer.clear();
+          for (const lbl of trackEditorLabelPool.values()) lbl.visible = false;
+        }
         } catch (tickErr) {
           // Never allow an uncaught frame error to kill PixiJS's RAF ticker loop!
           console.error('[IsoWorldCanvas tick]', tickErr);
@@ -2896,6 +3267,7 @@ export function IsoWorldCanvas() {
         unsubMode();
         document.removeEventListener('visibilitychange', onTabVisibility);
         app.canvas.removeEventListener('pointerdown', onPointerDown);
+        app.canvas.removeEventListener('contextmenu', onContextMenu);
         app.canvas.removeEventListener('lostpointercapture', onPointerUp);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);

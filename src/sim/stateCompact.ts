@@ -1,4 +1,5 @@
 import { INITIAL_SEGMENTS, INITIAL_STATIONS } from './javaData';
+import { applyMapOverridesToGameState } from './mapOverrides';
 import type { GameState, Station, TrackSegment } from './types';
 
 const INITIAL_STATION_MAP: Record<string, Station> = Object.fromEntries(
@@ -102,7 +103,7 @@ export function expandGameState(raw: unknown): GameState | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   if (obj.__cloudCompact !== 1) {
-    return raw as GameState;
+    return applyMapOverridesToGameState(raw as GameState);
   }
   const stDeltas = (obj.__stationDeltas ?? {}) as Record<string, Partial<Station>>;
   const stExtras = (obj.__stationExtras ?? {}) as Record<string, Station>;
@@ -138,9 +139,9 @@ export function expandGameState(raw: unknown): GameState | null {
     ...rest
   } = obj;
 
-  return {
+  return applyMapOverridesToGameState({
     ...(rest as Omit<GameState, 'stations' | 'segments'>),
     stations,
     segments,
-  };
+  });
 }

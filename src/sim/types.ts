@@ -160,6 +160,54 @@ export interface BalaiYasaFacility {
   unlocked: boolean;
 }
 
+export type TrainServiceCategory = 'intercity' | 'commuter' | 'freight';
+
+export interface SegmentAccessPolicy {
+  /** Service categories allowed to traverse this segment (default: all) */
+  allowedServices: TrainServiceCategory[];
+  /** Optional directional restriction: 'both' (default), 'AB' (fromId->toId only), or 'BA' (toId->fromId only) */
+  allowedDirection?: 'both' | 'AB' | 'BA';
+}
+
+export interface StationAccessPolicy {
+  /** Service categories allowed to pass through this station */
+  allowedPassThrough: TrainServiceCategory[];
+  /** Service categories allowed to stop at this station (others pass through LS!) */
+  allowedStopping: TrainServiceCategory[];
+}
+
+export interface CustomBlockSignalSpec {
+  id: string;
+  /** Fractional position along segment fromId -> toId (0.08..0.92) */
+  progress01: number;
+  label?: string;
+}
+
+export interface CustomSpeedZoneSpec {
+  id: string;
+  /** Fractional start along segment (0..1) */
+  startFrac: number;
+  /** Fractional end along segment (0..1) */
+  endFrac: number;
+  /** Maximum speed inside this zone (km/h) */
+  limitKmh: number;
+  label?: string;
+}
+
+export interface StationTrackRoutingRule {
+  id: string;
+  label?: string;
+  serviceType: 'all' | TrainServiceCategory;
+  segmentId?: string;
+  nextStationId?: string;
+  direction?: 'any' | 'forward' | 'backward';
+  stopMode?: 'any' | 'stopping' | 'pass_through';
+  /** Priority-ordered logical track numbers (e.g. [1, 2]) */
+  preferredTracks: number[];
+  /** Explicitly forbidden logical track numbers */
+  forbiddenTracks?: number[];
+}
+
 export interface Station {
   id: string;
   code: string;
@@ -187,6 +235,10 @@ export interface Station {
   isHeritageInactive?: boolean;
   /** True for dedicated commuter halts served exclusively by KRL Commuter (intercity KA passes straight through LS!) */
   krlOnly?: boolean;
+  /** True for pure track junction / wesel percabangan nodes created in Track Editor (always LS pass-through, no buildings/platforms) */
+  isJunctionNode?: boolean;
+  /** Optional explicit station pass-through & stopping policy per train service category */
+  stationPolicy?: StationAccessPolicy;
 }
 
 export interface SegmentUnlockRequirement {
@@ -225,6 +277,16 @@ export interface TrackSegment {
   waypoints: Array<[number, number]>;
   /** Progressive licensing conditions before player can open this corridor */
   unlockReq?: SegmentUnlockRequirement;
+  /** Spline curve tension/smoothness (0.0 = tight/straight, 0.5 = standard Catmull-Rom, 1.0 = wide sweeping curve) */
+  curveTension?: number;
+  /** Keep multi-waypoint geometry verbatim even on short urban segments (<= 8 km) */
+  preserveWaypoints?: boolean;
+  /** Explicit train service & directional access policy on this track segment */
+  accessPolicy?: SegmentAccessPolicy;
+  /** Custom intermediate ABS block signals placed along the segment (defines real simulation block boundaries!) */
+  customBlockSignals?: CustomBlockSignalSpec[];
+  /** Custom TASPAT permanent speed restriction zones along fractional ranges of this segment */
+  customSpeedZones?: CustomSpeedZoneSpec[];
 }
 
 export interface LocoSpec {

@@ -144,6 +144,77 @@ function sepurAiDevProxyPlugin(mode: string): Plugin {
   };
 }
 
+/**
+ * Local dev-only endpoint for the SimCity-style Track & Emplasemen Editor:
+ * - GET  /__dev/map-editor-status      -> { ok: true, devWritable: true }
+ * - POST /__dev/save-map-overrides     -> validates & writes src/sim/mapOverrides.json atomically
+ */
+function sepurMapEditorDevPlugin(): Plugin {
+  return {
+    name: 'sepur-map-editor-dev-writer',
+    configureServer(server) {
+      const targetPath = resolve(process.cwd(), 'src/sim/mapOverrides.json');
+
+      server.middlewares.use('/__dev/map-editor-status', (_req, res) => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, devWritable: true, file: 'src/sim/mapOverrides.json' }));
+      });
+
+      server.middlewares.use('/__dev/save-map-overrides', (req, res, next) => {
+        if (req.method !== 'POST') {
+          next();
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        req.on('data', (chunk: Buffer) => {
+          totalBytes += chunk.length;
+          if (totalBytes <= 5 * 1024 * 1024) chunks.push(chunk);
+        });
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          if (totalBytes > 5 * 1024 * 1024) {
+            res.statusCode = 413;
+            res.end(JSON.stringify({ ok: false, error: 'Payload terlalu besar (> 5 MB).' }));
+            return;
+          }
+          try {
+            const parsed = JSON.parse(Buffer.concat(chunks).toString('utf-8')) as {
+              version?: number;
+              stations?: Record<string, unknown>;
+              segments?: Record<string, unknown>;
+            };
+            if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ ok: false, error: 'Format MapOverrideBundle tidak valid.' }));
+              return;
+            }
+            const { writeFileSync } = await import('node:fs');
+            writeFileSync(targetPath, `${JSON.stringify(parsed, null, 2)}\n`, 'utf-8');
+            res.statusCode = 200;
+            res.end(
+              JSON.stringify({
+                ok: true,
+                savedAt: new Date().toISOString(),
+                file: 'src/sim/mapOverrides.json',
+              })
+            );
+          } catch (err) {
+            res.statusCode = 500;
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: err instanceof Error ? err.message : 'Gagal menulis mapOverrides.json.',
+              })
+            );
+          }
+        });
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   base: basePath,
   define: {
@@ -152,6 +223,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     sepurAiDevProxyPlugin(mode),
+    sepurMapEditorDevPlugin(),
     VitePWA({
       disable: isNativeBuild,
       registerType: 'prompt',

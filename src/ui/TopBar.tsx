@@ -1,4 +1,4 @@
-import { Bell, BookOpen, Fuel, Moon, Save, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet } from 'lucide-react';
+import { Bell, BookOpen, Fuel, Moon, Save, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet, Wrench } from 'lucide-react';
 import { formatSimClock, getTempoMultiplier } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -8,13 +8,15 @@ export function TopBar() {
   const muted = useGameStore((s) => s.muted);
   const timeSpeedMultiplier = useGameStore((s) => s.timeSpeedMultiplier);
   const dialogueMinimized = useGameStore((s) => s.dialogueMinimized);
+  const trackEditorActive = useGameStore((s) => s.trackEditor.active);
   const toggleMute = useGameStore((s) => s.toggleMute);
+  const toggleTrackEditor = useGameStore((s) => s.toggleTrackEditor);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openFinanceBankTab = useGameStore((s) => s.openFinanceBankTab);
   const setDialogueMinimized = useGameStore((s) => s.setDialogueMinimized);
   const setPhoneApp = useGameStore((s) => s.setPhoneApp);
 
-  if (!game) return null;
+  if (!game || trackEditorActive) return null;
 
   const { day, hhmm, hour } = formatSimClock(game.simTimeSec);
   const effectiveTempo = getTempoMultiplier(game.company.tempoMode) * timeSpeedMultiplier;
@@ -190,6 +192,16 @@ export function TopBar() {
             aria-label="Buka Guidebook Utama"
           >
             <BookOpen size={14} />
+          </button>
+
+          <button
+            type="button"
+            className="topbar-icon-btn"
+            onClick={() => toggleTrackEditor(true)}
+            title="Editor Rel, Stasiun, Depo, Sinyal & Policy Peta (SimCity Mode)"
+            aria-label="Buka Editor Rel dan Peta"
+          >
+            <Wrench size={14} />
           </button>
 
           <button

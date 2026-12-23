@@ -116,7 +116,9 @@ import {
   detectDeadlockedTrains,
   getBlockDirectionKey,
   getBlockKey,
+  getBlockProgressBoundsForSegment,
   getProgressBlockIndex,
+  getProgressBlockIndexForSegment,
   getReservedApproachingPlatformsByStation,
   getSegmentBlockCount,
   isDoubleTrackStation,
@@ -131,7 +133,10 @@ export {
   getBlockDirectionKey,
   getBlockKey,
   getBlockProgressBounds,
+  getBlockProgressBoundsForSegment,
   getProgressBlockIndex,
+  getProgressBlockIndexForSegment,
+  getSegmentBlockBoundaries,
   getSegmentBlockCount,
   isDoubleTrackStation,
   isPlatformTrackDiverging,
@@ -140,6 +145,14 @@ export {
   type BlockOccupant,
   type NetworkSignalSnapshot,
 } from './blockSignaling';
+import {
+  applyMapOverridesToGameState,
+  canServicePassStation,
+  canServiceStopAtStation,
+  canServiceTraverseSegment,
+  evaluateStationTrackRoutingPolicy,
+  toTrainServiceCategory,
+} from './mapOverrides';
 import {
   BKS_CKR_SMALL_STATION_IDS,
   DDT_SMALL_STATION_IDS,
@@ -2280,7 +2293,7 @@ const INITIAL_STATIONS_BY_ID: Record<string, Station> = Object.fromEntries(
   INITIAL_STATIONS.map((s) => [s.id, s])
 );
 
-function getPermanentPointSpeedLimit(
+export function getPermanentPointSpeedLimit(
   seg: TrackSegment,
   fromSt: Station | undefined,
   toSt: Station | undefined,
@@ -2339,6 +2352,21 @@ function getPermanentPointSpeedLimit(
     }
   }
 
+  // 3. Track Editor custom permanent speed restriction zones (TASPAT)
+  if (seg.customSpeedZones && seg.customSpeedZones.length > 0) {
+    for (const zone of seg.customSpeedZones) {
+      const zMin = Math.min(zone.startFrac, zone.endFrac);
+      const zMax = Math.max(zone.startFrac, zone.endFrac);
+      if (progress01 === undefined || (p >= zMin && p <= zMax)) {
+        if (zone.limitKmh < limit) {
+          limit = zone.limitKmh;
+          restrictionKind = 'curve';
+          restrictionLabel = zone.label?.trim() || `TASPAT ${zone.limitKmh} km/j`;
+        }
+      }
+    }
+  }
+
   return {
     effectiveLimitKmh: Math.max(10, Math.round(limit)),
     restrictionKind,
@@ -2359,7 +2387,11 @@ export function getSegmentPermanentEffectiveSpeedKmh(
   fromSt?: Station,
   toSt?: Station
 ): number {
-  const cacheKey = `${seg.id}|${seg.maxSpeedKmh}|${seg.isDoubleTrack ? 1 : 0}|${seg.grade}|${seg.waypoints?.length ?? 0}|${fromSt?.id ?? ''}|${toSt?.id ?? ''}`;
+  const wpSig = (seg.waypoints ?? []).map(([la, ln]) => `${la.toFixed(4)},${ln.toFixed(4)}`).join(';');
+  const zoneSig = (seg.customSpeedZones ?? [])
+    .map((z) => `${z.startFrac.toFixed(2)}-${z.endFrac.toFixed(2)}:${z.limitKmh}`)
+    .join(';');
+  const cacheKey = `${seg.id}|${seg.maxSpeedKmh}|${seg.curveSpeedLimitKmh ?? ''}|${seg.curveTension ?? ''}|${seg.isDoubleTrack ? 1 : 0}|${seg.grade}|${wpSig}|${zoneSig}|${fromSt?.id ?? ''}:${fromSt?.lat.toFixed(4) ?? ''}|${toSt?.id ?? ''}:${toSt?.lat.toFixed(4) ?? ''}`;
   const cached = segmentPermSpeedCache.get(cacheKey);
   if (cached !== undefined) return cached;
 
@@ -6080,10 +6112,11 @@ export function createNewGame(
   };
 
   migrateDaop1InfrastructureAndDepots(initialState);
+  const overriddenState = applyMapOverridesToGameState(initialState);
 
   return {
-    ...initialState,
-    staff: syncStaffQuotaToNeeds(initialState),
+    ...overriddenState,
+    staff: syncStaffQuotaToNeeds(overriddenState),
   };
 }
 
@@ -6132,7 +6165,8 @@ function runFastDijkstra(
   adj: UnlockedAdjMap,
   fromId: string,
   toId: string,
-  skipSegId?: string
+  skipSegId?: string,
+  edgeAllowed?: (currId: string, nextId: string, segId: string) => boolean
 ): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
   const distMap = new Map<string, number>();
   const prev = new Map<string, { station: string; segId: string }>();
@@ -6193,6 +6227,7 @@ function runFastDijkstra(
       const edge = edges[i];
       if (skipSegId && edge.segId === skipSegId) continue;
       if (visited.has(edge.next)) continue;
+      if (edgeAllowed && !edgeAllowed(curr, edge.next, edge.segId)) continue;
       const nd = best + edge.dist;
       const prevDist = distMap.get(edge.next);
       if (prevDist === undefined || nd < prevDist) {
@@ -6224,12 +6259,25 @@ function runFastDijkstra(
 export function findShortestUnlockedPath(
   state: GameState,
   fromId: string,
-  toId: string
+  toId: string,
+  serviceType?: ServiceType
 ): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
   if (fromId === toId) return null;
   if (!state.stations[fromId]?.unlocked || !state.stations[toId]?.unlocked) return null;
   const adj = getUnlockedAdjacency(state.segments);
-  return runFastDijkstra(adj, fromId, toId);
+  const serviceCat = serviceType ? toTrainServiceCategory(serviceType) : null;
+  const edgeAllowed = serviceCat
+    ? (currId: string, nextId: string, segId: string) => {
+        const seg = state.segments[segId];
+        if (!seg || !canServiceTraverseSegment(seg, serviceCat, currId)) return false;
+        if (nextId !== toId) {
+          const nextSt = state.stations[nextId];
+          if (nextSt && !canServicePassStation(nextSt, serviceCat)) return false;
+        }
+        return true;
+      }
+    : undefined;
+  return runFastDijkstra(adj, fromId, toId, undefined, edgeAllowed);
 }
 
 /**
@@ -6261,13 +6309,14 @@ export function findPathViaStation(
   state: GameState,
   fromId: string,
   viaId: string | undefined,
-  toId: string
+  toId: string,
+  serviceType?: ServiceType
 ): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
   if (!viaId || viaId === fromId || viaId === toId) {
-    return findShortestUnlockedPath(state, fromId, toId);
+    return findShortestUnlockedPath(state, fromId, toId, serviceType);
   }
-  const legA = findShortestUnlockedPath(state, fromId, viaId);
-  const legB = findShortestUnlockedPath(state, viaId, toId);
+  const legA = findShortestUnlockedPath(state, fromId, viaId, serviceType);
+  const legB = findShortestUnlockedPath(state, viaId, toId, serviceType);
   if (!legA || !legB) return null;
 
   // Reject backtracking over identical segments
@@ -7309,7 +7358,7 @@ export function getTrainGeoPosition(
  * 5) Jakarta Kota (`JAKK`, 12 tracks): `IV–V` Pasar Senen, `VIII–IX` Kampung Bandan, `XI–XII` Manggarai.
  * 6) Standard single/double-track stations with strict one-way double-track discipline.
  */
-function resolveStationPlatformPolicy(
+export function resolveStationPlatformPolicy(
   state: Pick<GameState, 'stations' | 'segments' | 'routes'>,
   st: Station,
   train: Pick<Trainset, 'locoSpecId'>,
@@ -7324,6 +7373,23 @@ function resolveStationPlatformPolicy(
   const isDoubleSt = isDoubleTrackStation(state, st.id);
   const totalPlats = getStationPlatformCount(st);
   const trainIsKrl = isTrainKrlCorridorUser(train, route);
+
+  // Layer 3 Track Editor Policy: custom emplasemen track routing rules & per-track allowedServices
+  const serviceCategory = toTrainServiceCategory(
+    route?.serviceType ?? (trainIsKrl ? 'commuter' : 'passenger')
+  );
+  const customRouting = evaluateStationTrackRoutingPolicy({
+    stationId: st.id,
+    serviceCategory,
+    corridorSegId,
+    nextStationId,
+    travelAxisSign,
+    isStopping,
+    totalPlatforms: totalPlats,
+  });
+  if (customRouting) {
+    return customRouting;
+  }
 
   if (DDT_SMALL_STATION_IDS.has(st.id)) {
     return getDdtSmallStationPreferredOrder(travelAxisSign, trainIsKrl, isStopping, mustDivert);
@@ -10467,21 +10533,30 @@ export function tickSimulation(
 
     // Block Signaling & Station Approach Platform Reservation (Strict 1-Train-Per-Directional-Block + Home Signal)
     const runBlockCount = getSegmentBlockCount(currentSeg);
+    const runReversed = currentMove.fromStId === currentSeg.toId;
     const runDirKey = getBlockDirectionKey(
       currentSeg,
       currentMove.fromStId,
       isTrainKrlCorridorUser(train, route)
     );
-    const prevBlockIdx = getProgressBlockIndex(train.segmentProgress, runBlockCount);
+    const prevBlockIdx = getProgressBlockIndexForSegment(
+      currentSeg,
+      train.segmentProgress,
+      runReversed
+    );
     train.currentBlockIndex = prevBlockIdx;
     let activeAspect: Trainset['activeSignalAspect'] = 'green';
     let midBlockStopCapProg: number | null = null;
     let midBlockStopHold: { reason: NonNullable<Trainset['signalHoldReason']>; blockedBy: string } | null = null;
 
-    // 2a. Intermediate Block Signal (ABS) lookahead on multi-block double-track segments
+    // 2a. Intermediate Block Signal (ABS) lookahead on multi-block or custom-signaled segments
     if (runBlockCount >= 2 && prevBlockIdx < runBlockCount - 1) {
       const nextBlockIdx = prevBlockIdx + 1;
-      const nextBoundary = nextBlockIdx / runBlockCount;
+      const nextBoundary = getBlockProgressBoundsForSegment(
+        currentSeg,
+        nextBlockIdx,
+        runReversed
+      ).start;
       const nextBlockOcc = tickOccupiedBlocks.get(getBlockKey(currentSegId, runDirKey, nextBlockIdx));
       if (nextBlockOcc && nextBlockOcc.trainId !== train.id) {
         activeAspect = 'red';
@@ -13721,12 +13796,13 @@ export function getDefaultRouteStops(
 ): string[] {
   if (stationIds.length <= 2) return [...stationIds];
   const isCommuter = serviceType === 'commuter';
+  const serviceCat = toTrainServiceCategory(serviceType);
   const unlockedAll = stationIds.filter((id, index) => {
     if (index === 0 || index === stationIds.length - 1) return true;
     const st = state.stations[id];
     if (!st || !st.unlocked) return false;
-    // KRL-only small commuter stations are skipped (Melintas Langsung / LS) by KA Jarak Jauh & Freight!
-    if (!isCommuter && st.krlOnly) return false;
+    // Layer 2 Station Stopping Policy (handles isJunctionNode, stationPolicy.allowedStopping & krlOnly!)
+    if (!canServiceStopAtStation(st, serviceCat)) return false;
     return true;
   });
   if (isCommuter) return unlockedAll;
@@ -13763,13 +13839,20 @@ export function createRouteAction(
 ): GameState {
   const isFreight = payload.serviceType === 'freight';
   if (isFreight && !isExpansionUnlocked(state, 'freight')) return state;
-  const path = findPathViaStation(state, payload.fromId, payload.viaId, payload.toId);
-  if (!path) return state;
   const serviceType: ServiceType = isFreight
     ? 'freight'
     : payload.serviceType === 'commuter'
       ? 'commuter'
       : 'passenger';
+  const serviceCat = toTrainServiceCategory(serviceType);
+  const fromSt = state.stations[payload.fromId];
+  const toSt = state.stations[payload.toId];
+  if (!fromSt || !toSt) return state;
+  if (!canServiceStopAtStation(fromSt, serviceCat) || !canServiceStopAtStation(toSt, serviceCat)) {
+    return state;
+  }
+  const path = findPathViaStation(state, payload.fromId, payload.viaId, payload.toId, serviceType);
+  if (!path) return state;
   const isCommuter = serviceType === 'commuter';
   // Commuter KRL routes strictly require 100% electrified 1500V DC LAA segments!
   if (isCommuter && !isRouteFullyElectrified(state, path.segmentIds)) {
@@ -13797,10 +13880,12 @@ export function createRouteAction(
   const stopStationIds = isFreight
     ? [payload.fromId, payload.toId]
     : isCommuter
-      ? path.stationIds.filter(
-          (sid, index) => index === 0 || index === path.stationIds.length - 1 || Boolean(state.stations[sid]?.unlocked)
-        )
-      : getDefaultRouteStops(state, path.stationIds);
+      ? path.stationIds.filter((sid, index) => {
+          if (index === 0 || index === path.stationIds.length - 1) return true;
+          const st = state.stations[sid];
+          return Boolean(st?.unlocked && canServiceStopAtStation(st, 'commuter'));
+        })
+      : getDefaultRouteStops(state, path.stationIds, serviceType);
   const baseRoute: Route = {
     id,
     name: payload.name.trim() || defaultRouteName,
@@ -13887,12 +13972,13 @@ export function updateRouteScheduleAction(
   const route = state.routes[routeId];
   if (!route) return state;
   const rawNextStops = getRouteStopStationIds(route, stopStationIds);
-  const nextStops = isCommuterRoute(route)
-    ? rawNextStops
-    : rawNextStops.filter((sid, idx) => {
-        if (idx === 0 || idx === rawNextStops.length - 1) return true;
-        return !state.stations[sid]?.krlOnly;
-      });
+  const routeServiceCat = toTrainServiceCategory(route.serviceType);
+  const nextStops = rawNextStops.filter((sid, idx) => {
+    if (idx === 0 || idx === rawNextStops.length - 1) return true;
+    const st = state.stations[sid];
+    if (!st) return false;
+    return canServiceStopAtStation(st, routeServiceCat);
+  });
   // Players are ALWAYS allowed to save a GAPEKA schedule even when overlapping existing services:
   // conflicting newly saved schedules yield to existing GAPEKA routes via live crossings (persilangan)
   // and station overtakes (penyusulan) rather than blocking schedule confirmation!

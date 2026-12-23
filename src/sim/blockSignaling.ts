@@ -104,13 +104,41 @@ export interface NetworkSignalSnapshot {
 
 /**
  * Returns the number of sequential directional blocks on a segment.
- * - Single Track: ALWAYS 1 absolute token block (mutual exclusion across both directions).
- * - Double Track: 1 block per direction for standard petak (<18 km), or 2..4 ABS blocks (~12 km each) on long corridors.
+ * - Custom ABS signals (`seg.customBlockSignals`): ALWAYS creates `customBlockSignals.length + 1` real blocks!
+ * - Single Track (default): 1 absolute token block (mutual exclusion across both directions).
+ * - Double Track (default): 1 block per direction for standard petak (<18 km), or 2..4 ABS blocks (~12 km each) on long corridors.
  */
-export function getSegmentBlockCount(seg: Pick<TrackSegment, 'isDoubleTrack' | 'distanceKm'>): number {
+export function getSegmentBlockCount(
+  seg: Pick<TrackSegment, 'isDoubleTrack' | 'distanceKm' | 'customBlockSignals'>
+): number {
+  if (seg.customBlockSignals && seg.customBlockSignals.length > 0) {
+    return seg.customBlockSignals.length + 1;
+  }
   if (!seg.isDoubleTrack) return 1;
   if (seg.distanceKm < 18) return 1;
   return Math.max(2, Math.min(4, Math.ceil(seg.distanceKm / 12)));
+}
+
+/**
+ * Returns ordered fractional block boundaries `[0, ...internalSignalPositions, 1]` along the travel direction.
+ * When `reversed` is true (traveling `toId -> fromId`), custom signal positions are mirrored (`1 - p`) so
+ * trains in both directions obey the exact physical lamp positions on the map!
+ */
+export function getSegmentBlockBoundaries(
+  seg: Pick<TrackSegment, 'isDoubleTrack' | 'distanceKm' | 'customBlockSignals'>,
+  reversed = false
+): number[] {
+  if (seg.customBlockSignals && seg.customBlockSignals.length > 0) {
+    const internal = seg.customBlockSignals
+      .map((s) => Math.max(0.06, Math.min(0.94, s.progress01)))
+      .sort((a, b) => a - b);
+    const oriented = reversed ? internal.map((p) => 1 - p).reverse() : internal;
+    return [0, ...oriented, 1];
+  }
+  const n = getSegmentBlockCount(seg);
+  const out: number[] = [];
+  for (let i = 0; i <= n; i++) out.push(i / n);
+  return out;
 }
 
 /**
@@ -153,6 +181,19 @@ export function getProgressBlockIndex(progress: number, blockCount: number): num
   return Math.max(0, Math.min(n - 1, Math.floor(clamped * n)));
 }
 
+export function getProgressBlockIndexForSegment(
+  seg: Pick<TrackSegment, 'isDoubleTrack' | 'distanceKm' | 'customBlockSignals'>,
+  progress: number,
+  reversed = false
+): number {
+  const bounds = getSegmentBlockBoundaries(seg, reversed);
+  const clamped = Math.max(0, Math.min(0.999999, progress));
+  for (let i = 0; i < bounds.length - 1; i++) {
+    if (clamped < bounds[i + 1]) return i;
+  }
+  return Math.max(0, bounds.length - 2);
+}
+
 export function getBlockProgressBounds(
   blockIndex: number,
   blockCount: number
@@ -160,6 +201,17 @@ export function getBlockProgressBounds(
   const n = Math.max(1, blockCount);
   const idx = Math.max(0, Math.min(n - 1, blockIndex));
   return { start: idx / n, end: (idx + 1) / n };
+}
+
+export function getBlockProgressBoundsForSegment(
+  seg: Pick<TrackSegment, 'isDoubleTrack' | 'distanceKm' | 'customBlockSignals'>,
+  blockIndex: number,
+  reversed = false
+): { start: number; end: number } {
+  const bounds = getSegmentBlockBoundaries(seg, reversed);
+  const maxIdx = Math.max(0, bounds.length - 2);
+  const idx = Math.max(0, Math.min(maxIdx, blockIndex));
+  return { start: bounds[idx], end: bounds[idx + 1] };
 }
 
 export function resolveTrainSegEndpoints(
@@ -277,13 +329,13 @@ export function buildLiveBlockOccupancy(
     const seg = state.segments[mv.segId];
     if (!seg) continue;
 
-    const blockCount = getSegmentBlockCount(seg);
+    const reversed = mv.fromStId === seg.toId;
     const dirKey = getBlockDirectionKey(seg, mv.fromStId, isTrainKrlCorridorUser(train, route));
     const prog =
       train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number'
         ? train.signalStopProgress
         : train.segmentProgress;
-    const blockIdx = getProgressBlockIndex(prog, blockCount);
+    const blockIdx = getProgressBlockIndexForSegment(seg, prog, reversed);
     const key = getBlockKey(mv.segId, dirKey, blockIdx);
 
     if (!occupied.has(key)) {
@@ -351,10 +403,14 @@ export function getTrainSignalQueueKey(
     return `PLAT:${mv.toStId}`;
   }
   const blockCount = getSegmentBlockCount(seg);
+  const reversed = mv.fromStId === seg.toId;
   const dirKey = getBlockDirectionKey(seg, mv.fromStId, isTrainKrlCorridorUser(train, route));
   const targetBlock =
     typeof train.signalStopProgress === 'number' && train.signalStopProgress > 0.02
-      ? Math.min(blockCount - 1, getProgressBlockIndex(train.signalStopProgress, blockCount) + 1)
+      ? Math.min(
+          blockCount - 1,
+          getProgressBlockIndexForSegment(seg, train.signalStopProgress, reversed) + 1
+        )
       : 0;
   return `BLK:${getBlockKey(mv.segId, dirKey, targetBlock)}`;
 }
@@ -881,7 +937,7 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
       }
 
       // Intermediate Automatic Block Signals (ABS) on multi-block double-track segments
-      if (seg.isDoubleTrack && blockCount >= 2) {
+      if (blockCount >= 2) {
         for (let b = 1; b < blockCount; b++) {
           const nextOcc = occupiedBlocks.get(getBlockKey(seg.id, ep.dirKey, b));
           const aheadOcc =
@@ -922,14 +978,14 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
     const seg = state.segments[mv.segId];
     if (!seg || !seg.unlocked) continue;
 
-    const blockCount = getSegmentBlockCount(seg);
     const trainIsKrlLock = isTrainKrlCorridorUser(train, route);
     const dirKey = getBlockDirectionKey(seg, mv.fromStId, trainIsKrlLock);
     const prog =
       train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number'
         ? train.signalStopProgress
         : train.segmentProgress;
-    const blockIndex = getProgressBlockIndex(prog, blockCount);
+    const blockCount = getSegmentBlockCount(seg);
+    const blockIndex = getProgressBlockIndexForSegment(seg, prog, mv.fromStId === seg.toId);
 
     const resolveDefaultTrackForStation = (
       stId: string,

@@ -54,6 +54,18 @@ export function worldToMercator(wx: number, wy: number): { mx: number; my: numbe
   };
 }
 
+/** Exact inverse of `geoToIso`: world pixel -> geographic GPS coordinates (lat, lng) */
+export function isoToGeo(wx: number, wy: number): { lat: number; lng: number } {
+  const { mx, my } = worldToMercator(wx, wy);
+  const lng = mx * 360 - 180;
+  const n = Math.PI - 2 * Math.PI * my;
+  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return {
+    lat: Number(lat.toFixed(5)),
+    lng: Number(lng.toFixed(5)),
+  };
+}
+
 /** Exact world rectangle for a standard slippy map tile (z, tx, ty) */
 export function tileToWorldRect(
   z: number,

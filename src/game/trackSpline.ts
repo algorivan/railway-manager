@@ -20,11 +20,13 @@ export interface PolylineCache {
 }
 
 /**
- * Generates a smooth Catmull-Rom curve passing through all control points.
+ * Generates a smooth Cardinal / Catmull-Rom curve passing through all control points.
+ * `tension` in [0..1]: 0.0 = tight straight corners, 0.5 = standard Catmull-Rom (default), 1.0 = wide sweeping arc.
  */
-function sampleCatmullRom(controls: IsoPoint[], subdivisionsPerSpan = 10): IsoPoint[] {
+function sampleCatmullRom(controls: IsoPoint[], subdivisionsPerSpan = 10, tension = 0.5): IsoPoint[] {
   if (controls.length <= 2) return controls;
   const result: IsoPoint[] = [];
+  const scale = Math.max(0, Math.min(1, tension));
 
   for (let i = 0; i < controls.length - 1; i++) {
     const p0 = controls[Math.max(0, i - 1)];
@@ -32,25 +34,24 @@ function sampleCatmullRom(controls: IsoPoint[], subdivisionsPerSpan = 10): IsoPo
     const p2 = controls[i + 1];
     const p3 = controls[Math.min(controls.length - 1, i + 2)];
 
+    const m1x = scale * (p2.x - p0.x);
+    const m1y = scale * (p2.y - p0.y);
+    const m2x = scale * (p3.x - p1.x);
+    const m2y = scale * (p3.y - p1.y);
+
     for (let s = 0; s < subdivisionsPerSpan; s++) {
       const t = s / subdivisionsPerSpan;
       const t2 = t * t;
       const t3 = t2 * t;
+      const h00 = 2 * t3 - 3 * t2 + 1;
+      const h10 = t3 - 2 * t2 + t;
+      const h01 = -2 * t3 + 3 * t2;
+      const h11 = t3 - t2;
 
-      const x =
-        0.5 *
-        (2 * p1.x +
-          (-p0.x + p2.x) * t +
-          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
-          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
-      const y =
-        0.5 *
-        (2 * p1.y +
-          (-p0.y + p2.y) * t +
-          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
-          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
-
-      result.push({ x, y });
+      result.push({
+        x: h00 * p1.x + h10 * m1x + h01 * p2.x + h11 * m2x,
+        y: h00 * p1.y + h10 * m1y + h01 * p2.y + h11 * m2y,
+      });
     }
   }
   result.push(controls[controls.length - 1]);
@@ -58,6 +59,12 @@ function sampleCatmullRom(controls: IsoPoint[], subdivisionsPerSpan = 10): IsoPo
 }
 
 const segmentCache = new Map<string, PolylineCache>();
+
+/** Invalidates cached segment polylines (all or a specific segment) after Track Editor modifications. */
+export function invalidateTrackSplineCache(segId?: string): void {
+  if (segId) segmentCache.delete(segId);
+  else segmentCache.clear();
+}
 
 /**
  * Returns a cached high-resolution smooth isometric polyline for a track segment
@@ -78,9 +85,10 @@ export function getSegmentPolyline(state: Pick<GameState, 'stations'>, seg: Trac
   const straightDist = Math.hypot(pTo.x - pFrom.x, pTo.y - pFrom.y);
   let rawWaypoints = (seg.waypoints ?? []).map(([lat, lng]) => geoToIso(lat, lng));
   // Smooth nearby adjacent stations: collapse noisy multi-waypoint zig-zags into at most 1 clean gentle control point,
-  // EXCEPT deliberate urban bypass arcs (e.g. SEG_KPB_AK routing cleanly around Jakarta Kota station complex)!
+  // EXCEPT deliberate urban bypass arcs (e.g. SEG_KPB_AK) or segments explicitly shaped in Track Editor (`preserveWaypoints`)!
   if (
     rawWaypoints.length > 1 &&
+    !seg.preserveWaypoints &&
     seg.id !== 'SEG_KPB_AK' &&
     (seg.distanceKm <= 8 || straightDist < 18)
   ) {
@@ -89,7 +97,8 @@ export function getSegmentPolyline(state: Pick<GameState, 'stations'>, seg: Trac
   }
   const controls: IsoPoint[] = [pFrom, ...rawWaypoints, pTo];
 
-  const points = sampleCatmullRom(controls, 12);
+  const tension = typeof seg.curveTension === 'number' ? seg.curveTension : 0.5;
+  const points = sampleCatmullRom(controls, 12, tension);
   const cumLen: number[] = [0];
   let total = 0;
   for (let i = 1; i < points.length; i++) {

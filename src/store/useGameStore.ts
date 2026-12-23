@@ -179,6 +179,24 @@ import {
   setActiveSaveSlotId,
   type SaveSlotMeta,
 } from '../sim/storage';
+import {
+  applyMapOverridesToGameState,
+  buildCustomTrackSegment,
+  clearLocalDraftOverrides,
+  cloneMapOverrideBundle,
+  computeHaversinePolylineKm,
+  createEmptyMapOverrideBundle,
+  getActiveMapOverrides,
+  getActiveMapOverridesRev,
+  normalizeMapOverrideBundle,
+  setActiveMapOverrides,
+  splitSegmentWithNode,
+  type CustomStationEmplasemenOverride,
+  type MapOverrideBundle,
+  type SegmentMapOverride,
+  type StationMapOverride,
+} from '../sim/mapOverrides';
+import { invalidateEmplasemenGeometryCaches } from '../game/stationEmplasemen2D';
 import type {
   CarriageCustomConfig,
   CoachBlueprint,
@@ -198,8 +216,11 @@ import type {
   RouteFares,
   RouteSchedule,
   SaveSlotId,
+  SegmentAccessPolicy,
   ServiceType,
+  Station,
   TrackHazardKind,
+  TrackSegment,
   TrainDispatchMode,
 } from '../sim/types';
 
@@ -265,10 +286,73 @@ export interface AiChatMessage {
   source?: 'deepseek' | 'guardrail' | 'offline_fallback';
 }
 
+export type TrackEditorTool =
+  | 'reshape'
+  | 'build_track'
+  | 'split_junction'
+  | 'add_station'
+  | 'signal'
+  | 'move_station'
+  | 'emplasemen';
+
+export interface TrackEditorDraftBuild {
+  fromStationId?: string;
+  fromSplit?: {
+    segId: string;
+    progress01: number;
+    geo: { lat: number; lng: number };
+  };
+  waypoints: Array<[number, number]>;
+  isDoubleTrack: boolean;
+  isDoubleDoubleTrack: boolean;
+  isElectrified: boolean;
+  maxSpeedKmh: number;
+  grade: 'flat' | 'mountain';
+  curveTension: number;
+  accessPolicy?: SegmentAccessPolicy;
+}
+
+export interface TrackEditorAddStationPreset {
+  name: string;
+  code: string;
+  stationClass: Station['stationClass'];
+  hasDepot: boolean;
+  platformCount: number;
+  krlOnly: boolean;
+}
+
+export interface TrackEditorState {
+  active: boolean;
+  tool: TrackEditorTool;
+  selectedSegmentId: string | null;
+  selectedStationId: string | null;
+  selectedWaypointIndex: number | null;
+  selectedSignalId: string | null;
+  highlightRuleId: string | null;
+  draftBuild: TrackEditorDraftBuild | null;
+  buildDefaults: {
+    isDoubleTrack: boolean;
+    isDoubleDoubleTrack: boolean;
+    isElectrified: boolean;
+    maxSpeedKmh: number;
+    grade: 'flat' | 'mountain';
+    curveTension: number;
+    accessPolicy?: SegmentAccessPolicy;
+  };
+  addStationPreset: TrackEditorAddStationPreset;
+  undoStack: MapOverrideBundle[];
+  redoStack: MapOverrideBundle[];
+  mapOverrideRev: number;
+  devWritable: boolean;
+  savingToRepo: boolean;
+  lastSavedAt: string | null;
+}
+
 interface GameStore {
   game: GameState | null;
   loading: boolean;
   showMainMenu: boolean;
+  trackEditor: TrackEditorState;
   activeSaveSlotId: SaveSlotId;
   saveSlots: Record<SaveSlotId, SaveSlotMeta | null>;
   /** Firebase Cloud Auth & Multi-Device 4-Slot Cloud Save state */
@@ -601,6 +685,67 @@ interface GameStore {
   }) => void;
   dismissToast: (id: string) => void;
   flashActionLoading: (label: string, durationMs?: number) => void;
+
+  // === Track, Station, Depo & Emplasemen Dev Map Editor ===
+  toggleTrackEditor: (force?: boolean) => void;
+  setTrackEditorTool: (tool: TrackEditorTool) => void;
+  selectEditorSegment: (segId: string | null) => void;
+  selectEditorStation: (stationId: string | null) => void;
+  setSelectedWaypointIndex: (index: number | null) => void;
+  setSelectedEditorSignalId: (signalId: string | null) => void;
+  setHighlightRuleId: (ruleId: string | null) => void;
+  pushTrackEditorUndoSnapshot: () => void;
+  updateSegmentOverride: (
+    segId: string,
+    patch: Partial<SegmentMapOverride>,
+    pushUndo?: boolean
+  ) => void;
+  resetSegmentToDefault: (segId: string) => void;
+  deleteCustomSegment: (segId: string) => void;
+  updateStationOverride: (
+    stationId: string,
+    patch: Partial<StationMapOverride>,
+    pushUndo?: boolean
+  ) => void;
+  resetStationToDefault: (stationId: string) => void;
+  deleteCustomStation: (stationId: string) => void;
+  moveStationCoords: (stationId: string, lat: number, lng: number, pushUndo?: boolean) => void;
+  updateStationEmplasemenOverride: (
+    stationId: string,
+    updater: (prev: CustomStationEmplasemenOverride) => CustomStationEmplasemenOverride | null,
+    pushUndo?: boolean
+  ) => void;
+  setAddStationPreset: (patch: Partial<TrackEditorAddStationPreset>) => void;
+  updateDraftBuildOptions: (
+    patch: Partial<TrackEditorState['buildDefaults']>
+  ) => void;
+  startDraftTrackFromStation: (stationId: string) => void;
+  startDraftTrackFromSegmentSplit: (
+    segId: string,
+    progress01: number,
+    geo: { lat: number; lng: number }
+  ) => void;
+  addDraftTrackWaypoint: (geo: { lat: number; lng: number }) => void;
+  popDraftTrackWaypoint: () => void;
+  commitDraftTrackToStation: (toStationId: string) => void;
+  commitDraftTrackToSegmentSplit: (
+    toSegId: string,
+    progress01: number,
+    geo: { lat: number; lng: number }
+  ) => void;
+  cancelDraftTrack: () => void;
+  splitSegmentAtPoint: (
+    segId: string,
+    progress01: number,
+    geo: { lat: number; lng: number },
+    nodeKind: 'junction' | 'station'
+  ) => void;
+  addStandaloneStation: (geo: { lat: number; lng: number }) => void;
+  undoTrackEdit: () => void;
+  redoTrackEdit: () => void;
+  importMapOverridesJson: (jsonStr: string) => boolean;
+  resetAllMapOverrides: () => void;
+  saveMapOverridesToRepo: () => Promise<boolean>;
 }
 
 let lastAutoSaveMs = 0;
@@ -928,13 +1073,111 @@ function migrateLoadedSave(saved: GameState): GameState {
     delete saved.freightTerminals.GMR;
   }
   saved.balaiYasa = ensureBalaiYasaMap(saved);
-  return saved;
+  return applyMapOverridesToGameState(saved);
+}
+
+function rebuildGameWithMapOverrides(game: GameState, nextBundle: MapOverrideBundle): GameState {
+  const baseStations: Record<string, Station> = {};
+  for (const def of INITIAL_STATIONS) {
+    const cur = game.stations[def.id];
+    baseStations[def.id] = {
+      ...def,
+      unlocked: cur ? cur.unlocked : def.unlocked,
+    };
+  }
+  const baseSegments: Record<string, TrackSegment> = {};
+  for (const def of INITIAL_SEGMENTS) {
+    const cur = game.segments[def.id];
+    baseSegments[def.id] = {
+      ...def,
+      unlocked: cur ? cur.unlocked : def.unlocked,
+    };
+  }
+  const rebuilt = applyMapOverridesToGameState(
+    { ...game, stations: baseStations, segments: baseSegments },
+    nextBundle
+  );
+
+  // Repair any route whose segment IDs were removed (e.g. after Undo of a split or custom track deletion)
+  let routesChanged = false;
+  const nextRoutes: GameState['routes'] = { ...rebuilt.routes };
+  const nextTrainsets: GameState['trainsets'] = { ...rebuilt.trainsets };
+  for (const [rId, r] of Object.entries(rebuilt.routes)) {
+    const hasMissing =
+      r.segmentIds.some((sid) => !rebuilt.segments[sid]) ||
+      r.stationIds.some((stId) => !rebuilt.stations[stId]);
+    if (!hasMissing || r.stationIds.length < 2) continue;
+    const orig = r.stationIds[0];
+    const dest = r.stationIds[r.stationIds.length - 1];
+    if (!rebuilt.stations[orig] || !rebuilt.stations[dest]) continue;
+    const repaired = findShortestUnlockedPath(rebuilt, orig, dest, r.serviceType);
+    if (repaired) {
+      routesChanged = true;
+      nextRoutes[rId] = {
+        ...r,
+        stationIds: repaired.stationIds,
+        segmentIds: repaired.segmentIds,
+        totalDistanceKm: repaired.distanceKm,
+      };
+      for (const [tId, ts] of Object.entries(nextTrainsets)) {
+        if (ts.routeId === rId) {
+          nextTrainsets[tId] = {
+            ...ts,
+            currentSegmentIndex: Math.min(
+              ts.currentSegmentIndex,
+              Math.max(0, repaired.segmentIds.length - 1)
+            ),
+            segmentProgress: Math.max(0, Math.min(0.99, ts.segmentProgress)),
+          };
+        }
+      }
+    }
+  }
+  return routesChanged
+    ? { ...rebuilt, routes: nextRoutes, trainsets: nextTrainsets }
+    : rebuilt;
+}
+
+function createInitialTrackEditorState(): TrackEditorState {
+  return {
+    active: false,
+    tool: 'reshape',
+    selectedSegmentId: null,
+    selectedStationId: null,
+    selectedWaypointIndex: null,
+    selectedSignalId: null,
+    highlightRuleId: null,
+    draftBuild: null,
+    buildDefaults: {
+      isDoubleTrack: true,
+      isDoubleDoubleTrack: false,
+      isElectrified: false,
+      maxSpeedKmh: 100,
+      grade: 'flat',
+      curveTension: 0.5,
+    },
+    addStationPreset: {
+      name: '',
+      code: '',
+      stationClass: 'menengah',
+      hasDepot: false,
+      platformCount: 3,
+      krlOnly: false,
+    },
+    undoStack: [],
+    redoStack: [],
+    mapOverrideRev: getActiveMapOverridesRev(),
+    devWritable: false,
+    savingToRepo: false,
+    lastSavedAt: getActiveMapOverrides().updatedAt ?? null,
+  };
 }
 
 export const useGameStore = create<GameStore>((set, get) => ({
   game: null,
   loading: true,
   showMainMenu: true,
+  trackEditor: createInitialTrackEditorState(),
   activeSaveSlotId: getActiveSaveSlotId(),
   saveSlots: { slot_1: null, slot_2: null, slot_3: null, slot_4: null },
   cloudUser: null,
@@ -3600,5 +3843,990 @@ export const useGameStore = create<GameStore>((set, get) => ({
       actionLoadingTimer = null;
       set((s) => (s.actionLoading?.id === id ? { actionLoading: null } : s));
     }, durationMs);
+  },
+
+  // === Track, Station, Depo & Emplasemen Dev Map Editor ===
+  toggleTrackEditor: (force) => {
+    const cur = get().trackEditor;
+    const nextActive = force !== undefined ? force : !cur.active;
+    sfx.click();
+    if (nextActive) {
+      // Pause simulation while editing tracks/stations so trains stay safe; clear regular popups
+      set((s) => ({
+        timeSpeedMultiplier: 0,
+        activePanel: null,
+        selectedTrainId: null,
+        selectedStationId: null,
+        selectedSegmentId: null,
+        stationBubbleStationId: null,
+        routeDraftFromId: null,
+        trackEditor: {
+          ...s.trackEditor,
+          active: true,
+          draftBuild: null,
+          mapOverrideRev: getActiveMapOverridesRev(),
+        },
+      }));
+      // Probe Vite dev middleware availability for 1-click permanent repo saving
+      if (typeof fetch === 'function') {
+        void fetch('/__dev/map-editor-status')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: { writable?: boolean } | null) => {
+            if (data && typeof data.writable === 'boolean') {
+              set((s) => ({
+                trackEditor: { ...s.trackEditor, devWritable: Boolean(data.writable) },
+              }));
+            }
+          })
+          .catch(() => {
+            set((s) => ({
+              trackEditor: { ...s.trackEditor, devWritable: false },
+            }));
+          });
+      }
+    } else {
+      set((s) => ({
+        trackEditor: {
+          ...s.trackEditor,
+          active: false,
+          draftBuild: null,
+          selectedWaypointIndex: null,
+          selectedSignalId: null,
+          highlightRuleId: null,
+        },
+      }));
+    }
+  },
+
+  setTrackEditorTool: (tool) => {
+    sfx.click();
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        tool,
+        draftBuild: tool === 'build_track' ? s.trackEditor.draftBuild : null,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+      },
+    }));
+  },
+
+  selectEditorSegment: (segId) => {
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        selectedSegmentId: segId,
+        selectedStationId: segId ? null : s.trackEditor.selectedStationId,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        highlightRuleId: null,
+      },
+    }));
+  },
+
+  selectEditorStation: (stationId) => {
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        selectedStationId: stationId,
+        selectedSegmentId: stationId ? null : s.trackEditor.selectedSegmentId,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        highlightRuleId: null,
+      },
+    }));
+  },
+
+  setSelectedWaypointIndex: (index) => {
+    set((s) => ({
+      trackEditor: { ...s.trackEditor, selectedWaypointIndex: index },
+    }));
+  },
+
+  setSelectedEditorSignalId: (signalId) => {
+    set((s) => ({
+      trackEditor: { ...s.trackEditor, selectedSignalId: signalId },
+    }));
+  },
+
+  setHighlightRuleId: (ruleId) => {
+    set((s) => ({
+      trackEditor: { ...s.trackEditor, highlightRuleId: ruleId },
+    }));
+  },
+
+  pushTrackEditorUndoSnapshot: () => {
+    const snap = cloneMapOverrideBundle(getActiveMapOverrides());
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), snap],
+        redoStack: [],
+      },
+    }));
+  },
+
+  updateSegmentOverride: (segId, patch, pushUndo = true) => {
+    const { game } = get();
+    if (!game || !game.segments[segId]) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const nextBundle = cloneMapOverrideBundle(prevBundle);
+    const curSeg = game.segments[segId];
+
+    const normalizedPatch: Partial<SegmentMapOverride> = { ...patch };
+    if (normalizedPatch.isDoubleDoubleTrack === true) {
+      normalizedPatch.isDoubleTrack = true;
+    } else if (normalizedPatch.isDoubleTrack === false) {
+      normalizedPatch.isDoubleDoubleTrack = false;
+    }
+    if (normalizedPatch.waypoints !== undefined && normalizedPatch.distanceKm === undefined) {
+      const fromSt = game.stations[curSeg.fromId];
+      const toSt = game.stations[curSeg.toId];
+      if (fromSt && toSt) {
+        normalizedPatch.distanceKm = computeHaversinePolylineKm(
+          fromSt,
+          normalizedPatch.waypoints,
+          toSt
+        );
+      }
+    }
+
+    if (nextBundle.newSegments[segId]) {
+      const target = { ...nextBundle.newSegments[segId] };
+      if (normalizedPatch.waypoints !== undefined) {
+        target.waypoints = normalizedPatch.waypoints.map(([a, b]) => [a, b] as [number, number]);
+      }
+      if (normalizedPatch.curveTension !== undefined) target.curveTension = normalizedPatch.curveTension;
+      if (normalizedPatch.preserveWaypoints !== undefined) {
+        target.preserveWaypoints = normalizedPatch.preserveWaypoints;
+      }
+      if (normalizedPatch.distanceKm !== undefined) target.distanceKm = normalizedPatch.distanceKm;
+      if (normalizedPatch.maxSpeedKmh !== undefined) target.maxSpeedKmh = normalizedPatch.maxSpeedKmh;
+      if (normalizedPatch.curveSpeedLimitKmh === null) delete target.curveSpeedLimitKmh;
+      else if (normalizedPatch.curveSpeedLimitKmh !== undefined) {
+        target.curveSpeedLimitKmh = normalizedPatch.curveSpeedLimitKmh;
+      }
+      if (normalizedPatch.isDoubleTrack !== undefined) target.isDoubleTrack = normalizedPatch.isDoubleTrack;
+      if (normalizedPatch.isDoubleDoubleTrack !== undefined) {
+        target.isDoubleDoubleTrack = normalizedPatch.isDoubleDoubleTrack;
+      }
+      if (normalizedPatch.isElectrified !== undefined) target.isElectrified = normalizedPatch.isElectrified;
+      if (normalizedPatch.grade !== undefined) target.grade = normalizedPatch.grade;
+      if (normalizedPatch.unlocked !== undefined) target.unlocked = normalizedPatch.unlocked;
+      if (normalizedPatch.accessPolicy === null) delete target.accessPolicy;
+      else if (normalizedPatch.accessPolicy !== undefined) target.accessPolicy = normalizedPatch.accessPolicy;
+      if (normalizedPatch.customBlockSignals !== undefined) {
+        target.customBlockSignals = normalizedPatch.customBlockSignals
+          .map((s) => ({ ...s }))
+          .sort((a, b) => a.progress01 - b.progress01);
+      }
+      if (normalizedPatch.customSpeedZones !== undefined) {
+        target.customSpeedZones = normalizedPatch.customSpeedZones.map((z) => ({ ...z }));
+      }
+      nextBundle.newSegments[segId] = target;
+    } else {
+      nextBundle.segments[segId] = {
+        ...(nextBundle.segments[segId] ?? {}),
+        ...normalizedPatch,
+      };
+    }
+
+    setActiveMapOverrides(nextBundle, true);
+    invalidateEmplasemenGeometryCaches(segId);
+    const nextGame = applyMapOverridesToGameState(game, nextBundle);
+    persistIfNeeded(nextGame, false);
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        undoStack: pushUndo
+          ? [...s.trackEditor.undoStack.slice(-49), prevBundle]
+          : s.trackEditor.undoStack,
+        redoStack: pushUndo ? [] : s.trackEditor.redoStack,
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+  },
+
+  resetSegmentToDefault: (segId) => {
+    const { game } = get();
+    if (!game) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const nextBundle = cloneMapOverrideBundle(prevBundle);
+    delete nextBundle.segments[segId];
+    setActiveMapOverrides(nextBundle, true);
+    invalidateEmplasemenGeometryCaches(segId);
+    const nextGame = rebuildGameWithMapOverrides(game, nextBundle);
+    persistIfNeeded(nextGame, false);
+    sfx.click();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+  },
+
+  deleteCustomSegment: (segId) => {
+    const { game } = get();
+    if (!game || !game.segments[segId]) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const nextBundle = cloneMapOverrideBundle(prevBundle);
+    if (nextBundle.newSegments[segId]) {
+      delete nextBundle.newSegments[segId];
+    } else if (!nextBundle.deletedSegmentIds.includes(segId)) {
+      nextBundle.deletedSegmentIds.push(segId);
+    }
+    delete nextBundle.segments[segId];
+    setActiveMapOverrides(nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame = rebuildGameWithMapOverrides(game, nextBundle);
+    persistIfNeeded(nextGame, true);
+    sfx.click();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        selectedSegmentId:
+          s.trackEditor.selectedSegmentId === segId ? null : s.trackEditor.selectedSegmentId,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title: 'Petak Jalur Dihapus',
+      message: `Segmen ${segId} telah dihapus dari peta aktif (Ctrl+Z untuk batalkan).`,
+      tone: 'info',
+    });
+  },
+
+  updateStationOverride: (stationId, patch, pushUndo = true) => {
+    const { game } = get();
+    if (!game || !game.stations[stationId]) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const nextBundle = cloneMapOverrideBundle(prevBundle);
+
+    if (nextBundle.newStations[stationId]) {
+      const target = { ...nextBundle.newStations[stationId] };
+      if (patch.lat !== undefined) target.lat = patch.lat;
+      if (patch.lng !== undefined) target.lng = patch.lng;
+      if (patch.name !== undefined) target.name = patch.name;
+      if (patch.code !== undefined) target.code = patch.code;
+      if (patch.stationClass !== undefined) target.stationClass = patch.stationClass;
+      if (patch.platformCount !== undefined) target.platformCount = patch.platformCount;
+      if (patch.platformLengthM !== undefined) target.platformLengthM = patch.platformLengthM;
+      if (patch.hasDepot !== undefined) target.hasDepot = patch.hasDepot;
+      if (patch.dailyDemand !== undefined) target.dailyDemand = patch.dailyDemand;
+      if (patch.krlOnly !== undefined) target.krlOnly = patch.krlOnly;
+      if (patch.isJunctionNode !== undefined) target.isJunctionNode = patch.isJunctionNode;
+      if (patch.stationPolicy === null) delete target.stationPolicy;
+      else if (patch.stationPolicy !== undefined) target.stationPolicy = patch.stationPolicy;
+      nextBundle.newStations[stationId] = target;
+    } else {
+      nextBundle.stations[stationId] = {
+        ...(nextBundle.stations[stationId] ?? {}),
+        ...patch,
+      };
+    }
+
+    setActiveMapOverrides(nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame = applyMapOverridesToGameState(game, nextBundle);
+    persistIfNeeded(nextGame, false);
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        undoStack: pushUndo
+          ? [...s.trackEditor.undoStack.slice(-49), prevBundle]
+          : s.trackEditor.undoStack,
+        redoStack: pushUndo ? [] : s.trackEditor.redoStack,
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+  },
+
+  resetStationToDefault: (stationId) => {
+    const { game } = get();
+    if (!game) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const nextBundle = cloneMapOverrideBundle(prevBundle);
+    delete nextBundle.stations[stationId];
+    delete nextBundle.stationLayouts[stationId];
+    setActiveMapOverrides(nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame = rebuildGameWithMapOverrides(game, nextBundle);
+    persistIfNeeded(nextGame, false);
+    sfx.click();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        highlightRuleId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+  },
+
+  deleteCustomStation: (stationId) => {
+    const { game } = get();
+    if (!game || !game.stations[stationId]) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const nextBundle = cloneMapOverrideBundle(prevBundle);
+    // Remove incident segments first so no dangling segment remains
+    for (const seg of Object.values(game.segments)) {
+      if (seg.fromId === stationId || seg.toId === stationId) {
+        if (nextBundle.newSegments[seg.id]) delete nextBundle.newSegments[seg.id];
+        else if (!nextBundle.deletedSegmentIds.includes(seg.id)) {
+          nextBundle.deletedSegmentIds.push(seg.id);
+        }
+        delete nextBundle.segments[seg.id];
+      }
+    }
+    if (nextBundle.newStations[stationId]) {
+      delete nextBundle.newStations[stationId];
+    } else if (!nextBundle.deletedStationIds.includes(stationId)) {
+      nextBundle.deletedStationIds.push(stationId);
+    }
+    delete nextBundle.stations[stationId];
+    delete nextBundle.stationLayouts[stationId];
+
+    setActiveMapOverrides(nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame = rebuildGameWithMapOverrides(game, nextBundle);
+    persistIfNeeded(nextGame, true);
+    sfx.click();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        selectedStationId:
+          s.trackEditor.selectedStationId === stationId ? null : s.trackEditor.selectedStationId,
+        highlightRuleId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title: 'Simpul / Stasiun Dihapus',
+      message: `Stasiun ${stationId} dan segmen terkait telah dihapus (Ctrl+Z untuk batalkan).`,
+      tone: 'info',
+    });
+  },
+
+  moveStationCoords: (stationId, lat, lng, pushUndo = false) => {
+    const roundedLat = Number(lat.toFixed(5));
+    const roundedLng = Number(lng.toFixed(5));
+    get().updateStationOverride(stationId, { lat: roundedLat, lng: roundedLng }, pushUndo);
+  },
+
+  updateStationEmplasemenOverride: (stationId, updater, pushUndo = true) => {
+    const { game } = get();
+    if (!game || !game.stations[stationId]) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const nextBundle = cloneMapOverrideBundle(prevBundle);
+    const curLayout: CustomStationEmplasemenOverride = nextBundle.stationLayouts[stationId]
+      ? JSON.parse(JSON.stringify(nextBundle.stationLayouts[stationId]))
+      : {};
+    const updated = updater(curLayout);
+    if (updated === null || Object.keys(updated).length === 0) {
+      delete nextBundle.stationLayouts[stationId];
+    } else {
+      nextBundle.stationLayouts[stationId] = updated;
+    }
+    setActiveMapOverrides(nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    // Clone stations map reference so React/Pixi consumers notice layout revision
+    const nextGame: GameState = {
+      ...game,
+      stations: { ...game.stations },
+    };
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        undoStack: pushUndo
+          ? [...s.trackEditor.undoStack.slice(-49), prevBundle]
+          : s.trackEditor.undoStack,
+        redoStack: pushUndo ? [] : s.trackEditor.redoStack,
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+  },
+
+  setAddStationPreset: (patch) => {
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        addStationPreset: { ...s.trackEditor.addStationPreset, ...patch },
+      },
+    }));
+  },
+
+  updateDraftBuildOptions: (patch) => {
+    set((s) => {
+      const nextDefaults = { ...s.trackEditor.buildDefaults, ...patch };
+      if (patch.isDoubleDoubleTrack === true) nextDefaults.isDoubleTrack = true;
+      if (patch.isDoubleTrack === false) nextDefaults.isDoubleDoubleTrack = false;
+      const nextDraft = s.trackEditor.draftBuild
+        ? {
+            ...s.trackEditor.draftBuild,
+            isDoubleTrack: nextDefaults.isDoubleTrack,
+            isDoubleDoubleTrack: nextDefaults.isDoubleDoubleTrack,
+            isElectrified: nextDefaults.isElectrified,
+            maxSpeedKmh: nextDefaults.maxSpeedKmh,
+            grade: nextDefaults.grade,
+            curveTension: nextDefaults.curveTension,
+            accessPolicy: nextDefaults.accessPolicy,
+          }
+        : null;
+      return {
+        trackEditor: {
+          ...s.trackEditor,
+          buildDefaults: nextDefaults,
+          draftBuild: nextDraft,
+        },
+      };
+    });
+  },
+
+  startDraftTrackFromStation: (stationId) => {
+    const { game, trackEditor } = get();
+    if (!game || !game.stations[stationId]) return;
+    sfx.click();
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: {
+          fromStationId: stationId,
+          waypoints: [],
+          ...trackEditor.buildDefaults,
+        },
+      },
+    }));
+  },
+
+  startDraftTrackFromSegmentSplit: (segId, progress01, geo) => {
+    const { game, trackEditor } = get();
+    if (!game || !game.segments[segId]) return;
+    sfx.click();
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: {
+          fromSplit: { segId, progress01, geo },
+          waypoints: [],
+          ...trackEditor.buildDefaults,
+        },
+      },
+    }));
+  },
+
+  addDraftTrackWaypoint: (geo) => {
+    set((s) => {
+      if (!s.trackEditor.draftBuild) return s;
+      return {
+        trackEditor: {
+          ...s.trackEditor,
+          draftBuild: {
+            ...s.trackEditor.draftBuild,
+            waypoints: [
+              ...s.trackEditor.draftBuild.waypoints,
+              [Number(geo.lat.toFixed(5)), Number(geo.lng.toFixed(5))],
+            ],
+          },
+        },
+      };
+    });
+  },
+
+  popDraftTrackWaypoint: () => {
+    set((s) => {
+      if (!s.trackEditor.draftBuild) return s;
+      if (s.trackEditor.draftBuild.waypoints.length === 0) {
+        return { trackEditor: { ...s.trackEditor, draftBuild: null } };
+      }
+      return {
+        trackEditor: {
+          ...s.trackEditor,
+          draftBuild: {
+            ...s.trackEditor.draftBuild,
+            waypoints: s.trackEditor.draftBuild.waypoints.slice(0, -1),
+          },
+        },
+      };
+    });
+  },
+
+  commitDraftTrackToStation: (toStationId) => {
+    const { game, trackEditor } = get();
+    const draft = trackEditor.draftBuild;
+    if (!game || !draft || !game.stations[toStationId]) return;
+    if (draft.fromStationId === toStationId) return;
+
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    let workState = game;
+    let workBundle = cloneMapOverrideBundle(prevBundle);
+    let fromId = draft.fromStationId;
+
+    if (!fromId && draft.fromSplit) {
+      const splitRes = splitSegmentWithNode({
+        state: workState,
+        bundle: workBundle,
+        segId: draft.fromSplit.segId,
+        progress01: draft.fromSplit.progress01,
+        geo: draft.fromSplit.geo,
+        nodeKind: 'junction',
+      });
+      if (!splitRes) return;
+      workState = splitRes.nextState;
+      workBundle = splitRes.nextBundle;
+      fromId = splitRes.newNode.id;
+    }
+    if (!fromId || fromId === toStationId) return;
+
+    const fromSt = workState.stations[fromId];
+    const toSt = workState.stations[toStationId];
+    if (!fromSt || !toSt) return;
+
+    const newSeg = buildCustomTrackSegment({
+      fromSt,
+      toSt,
+      waypoints: draft.waypoints,
+      isDoubleTrack: draft.isDoubleTrack,
+      isDoubleDoubleTrack: draft.isDoubleDoubleTrack,
+      isElectrified: draft.isElectrified,
+      maxSpeedKmh: draft.maxSpeedKmh,
+      grade: draft.grade,
+      curveTension: draft.curveTension,
+      accessPolicy: draft.accessPolicy,
+    });
+    workBundle.newSegments[newSeg.id] = newSeg;
+
+    setActiveMapOverrides(workBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame: GameState = {
+      ...workState,
+      segments: { ...workState.segments, [newSeg.id]: newSeg },
+    };
+    persistIfNeeded(nextGame, true);
+    sfx.coin();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: null,
+        selectedSegmentId: newSeg.id,
+        selectedStationId: null,
+        selectedWaypointIndex: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title: 'Jalur Baru Tersambung!',
+      message: `${fromSt.code} – ${toSt.code} (${newSeg.distanceKm} km) siap dilalui kereta.`,
+      tone: 'success',
+    });
+  },
+
+  commitDraftTrackToSegmentSplit: (toSegId, progress01, geo) => {
+    const { game, trackEditor } = get();
+    const draft = trackEditor.draftBuild;
+    if (!game || !draft || !game.segments[toSegId]) return;
+
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    let workState = game;
+    let workBundle = cloneMapOverrideBundle(prevBundle);
+    let fromId = draft.fromStationId;
+    let targetSegId = toSegId;
+    let targetProg = progress01;
+
+    // 1. If started on Track 1 mid-point, split Track 1 first with a pure junction wesel!
+    if (!fromId && draft.fromSplit) {
+      const split1 = splitSegmentWithNode({
+        state: workState,
+        bundle: workBundle,
+        segId: draft.fromSplit.segId,
+        progress01: draft.fromSplit.progress01,
+        geo: draft.fromSplit.geo,
+        nodeKind: 'junction',
+      });
+      if (!split1) return;
+      workState = split1.nextState;
+      workBundle = split1.nextBundle;
+      fromId = split1.newNode.id;
+
+      // Edge case: connecting two points on the SAME original segment (bypass loop!)
+      if (targetSegId === draft.fromSplit.segId) {
+        const t1 = Math.max(0.06, Math.min(0.94, draft.fromSplit.progress01));
+        if (Math.abs(targetProg - t1) < 0.05) return;
+        if (targetProg < t1) {
+          targetSegId = split1.segA.id;
+          targetProg = Math.max(0.08, Math.min(0.92, targetProg / t1));
+        } else {
+          targetSegId = split1.segB.id;
+          targetProg = Math.max(0.08, Math.min(0.92, (targetProg - t1) / Math.max(0.05, 1 - t1)));
+        }
+      }
+    }
+    if (!fromId) return;
+
+    // 2. Split Track 2 with a pure junction wesel (no bulky station/platforms!)
+    const split2 = splitSegmentWithNode({
+      state: workState,
+      bundle: workBundle,
+      segId: targetSegId,
+      progress01: targetProg,
+      geo,
+      nodeKind: 'junction',
+    });
+    if (!split2) return;
+    workState = split2.nextState;
+    workBundle = split2.nextBundle;
+    const toId = split2.newNode.id;
+    const fromSt = workState.stations[fromId];
+    const toSt = workState.stations[toId];
+    if (!fromSt || !toSt) return;
+
+    // 3. Build the connecting curve chord ("belokan jalur saja") between the two junctions
+    const chordSeg = buildCustomTrackSegment({
+      fromSt,
+      toSt,
+      waypoints: draft.waypoints,
+      isDoubleTrack: draft.isDoubleTrack,
+      isDoubleDoubleTrack: draft.isDoubleDoubleTrack,
+      isElectrified: draft.isElectrified,
+      maxSpeedKmh: draft.maxSpeedKmh,
+      grade: draft.grade,
+      curveTension: draft.curveTension,
+      accessPolicy: draft.accessPolicy,
+    });
+    workBundle.newSegments[chordSeg.id] = chordSeg;
+
+    setActiveMapOverrides(workBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame: GameState = {
+      ...workState,
+      segments: { ...workState.segments, [chordSeg.id]: chordSeg },
+    };
+    persistIfNeeded(nextGame, true);
+    sfx.coin();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: null,
+        selectedSegmentId: chordSeg.id,
+        selectedStationId: null,
+        selectedWaypointIndex: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title: 'Jalur Belokan / Penghubung Terbentuk!',
+      message: `Percabangan ${fromSt.code} ↔ ${toSt.code} (${chordSeg.distanceKm} km) tersambung otomatis.`,
+      tone: 'success',
+    });
+  },
+
+  cancelDraftTrack: () => {
+    set((s) => ({
+      trackEditor: { ...s.trackEditor, draftBuild: null },
+    }));
+  },
+
+  splitSegmentAtPoint: (segId, progress01, geo, nodeKind) => {
+    const { game, trackEditor } = get();
+    if (!game || !game.segments[segId]) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const preset = trackEditor.addStationPreset;
+    const res = splitSegmentWithNode({
+      state: game,
+      bundle: prevBundle,
+      segId,
+      progress01,
+      geo,
+      nodeKind,
+      stationOptions:
+        nodeKind === 'station'
+          ? {
+              name: preset.name || undefined,
+              code: preset.code || undefined,
+              stationClass: preset.stationClass,
+              hasDepot: preset.hasDepot,
+              platformCount: preset.platformCount,
+              krlOnly: preset.krlOnly,
+            }
+          : undefined,
+    });
+    if (!res) return;
+
+    setActiveMapOverrides(res.nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    persistIfNeeded(res.nextState, true);
+    sfx.coin();
+    set((s) => ({
+      game: res.nextState,
+      trackEditor: {
+        ...s.trackEditor,
+        selectedStationId: res.newNode.id,
+        selectedSegmentId: null,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title:
+        nodeKind === 'junction'
+          ? `Wesel Percabangan ${res.newNode.code} Dibuat`
+          : `Stasiun ${res.newNode.name} Disisipkan di Rel`,
+      message: `Segmen terbelah menjadi ${res.segA.distanceKm} km + ${res.segB.distanceKm} km tanpa memutus rute aktif.`,
+      tone: 'success',
+    });
+  },
+
+  addStandaloneStation: (geo) => {
+    const { game, trackEditor } = get();
+    if (!game) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const nextBundle = cloneMapOverrideBundle(prevBundle);
+    const preset = trackEditor.addStationPreset;
+    const suffix = Math.floor(100 + ((Date.now() + Object.keys(game.stations).length * 29) % 899));
+    let id = (preset.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '') || `ST_${suffix}`).slice(0, 12);
+    while (game.stations[id]) {
+      id = `${id}_${suffix % 97}`;
+    }
+    const code = (preset.code.trim().toUpperCase() || id.slice(0, 4)).slice(0, 5);
+    const stClass = preset.stationClass;
+    const newStation: Station = {
+      id,
+      code,
+      name: preset.name.trim() || `Stasiun ${code}`,
+      daop: 'Jakarta I',
+      stationClass: stClass,
+      lat: Number(geo.lat.toFixed(5)),
+      lng: Number(geo.lng.toFixed(5)),
+      isMajorHub: stClass === 'besar',
+      hasDepot: preset.hasDepot,
+      platformLengthM: stClass === 'besar' ? 360 : stClass === 'menengah' ? 280 : 220,
+      platformCount: Math.max(2, Math.min(12, preset.platformCount)),
+      maxPlatformCount: stClass === 'besar' ? 12 : stClass === 'menengah' ? 6 : 4,
+      dailyDemand: stClass === 'besar' ? 18000 : stClass === 'menengah' ? 6500 : 2200,
+      terrain: 'urban',
+      unlocked: true,
+      ...(preset.krlOnly ? { krlOnly: true } : {}),
+    };
+    nextBundle.newStations[id] = newStation;
+    setActiveMapOverrides(nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame: GameState = {
+      ...game,
+      stations: { ...game.stations, [id]: newStation },
+    };
+    persistIfNeeded(nextGame, true);
+    sfx.coin();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        selectedStationId: id,
+        selectedSegmentId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title: `Stasiun Baru ${newStation.name} (${newStation.code})`,
+      message: newStation.hasDepot
+        ? 'Lengkap dengan fasilitas Depo! Sambungkan dengan tool Bangun Rel.'
+        : 'Gunakan tool Bangun / Sambung Rel untuk menghubungkan stasiun ini ke jaringan.',
+      tone: 'success',
+    });
+  },
+
+  undoTrackEdit: () => {
+    const { game, trackEditor } = get();
+    if (!game || trackEditor.undoStack.length === 0) return;
+    const currentSnap = cloneMapOverrideBundle(getActiveMapOverrides());
+    const targetSnap = trackEditor.undoStack[trackEditor.undoStack.length - 1];
+    setActiveMapOverrides(targetSnap, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame = rebuildGameWithMapOverrides(game, targetSnap);
+    persistIfNeeded(nextGame, false);
+    sfx.click();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: null,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        undoStack: s.trackEditor.undoStack.slice(0, -1),
+        redoStack: [...s.trackEditor.redoStack.slice(-49), currentSnap],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+  },
+
+  redoTrackEdit: () => {
+    const { game, trackEditor } = get();
+    if (!game || trackEditor.redoStack.length === 0) return;
+    const currentSnap = cloneMapOverrideBundle(getActiveMapOverrides());
+    const targetSnap = trackEditor.redoStack[trackEditor.redoStack.length - 1];
+    setActiveMapOverrides(targetSnap, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame = rebuildGameWithMapOverrides(game, targetSnap);
+    persistIfNeeded(nextGame, false);
+    sfx.click();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: null,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), currentSnap],
+        redoStack: s.trackEditor.redoStack.slice(0, -1),
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+  },
+
+  importMapOverridesJson: (jsonStr) => {
+    const { game } = get();
+    if (!game) return false;
+    try {
+      const parsed = JSON.parse(jsonStr);
+      const normalized = normalizeMapOverrideBundle(parsed);
+      const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+      setActiveMapOverrides(normalized, true);
+      invalidateEmplasemenGeometryCaches();
+      const nextGame = rebuildGameWithMapOverrides(game, normalized);
+      persistIfNeeded(nextGame, true);
+      sfx.milestone();
+      set((s) => ({
+        game: nextGame,
+        trackEditor: {
+          ...s.trackEditor,
+          draftBuild: null,
+          selectedSegmentId: null,
+          selectedStationId: null,
+          selectedWaypointIndex: null,
+          selectedSignalId: null,
+          undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+          redoStack: [],
+          mapOverrideRev: getActiveMapOverridesRev(),
+        },
+      }));
+      get().pushToast({
+        title: 'Override Peta Berhasil Diimpor!',
+        message: 'Seluruh perubahan rel, stasiun, sinyal, dan policy langsung aktif.',
+        tone: 'success',
+      });
+      return true;
+    } catch {
+      get().pushToast({
+        title: 'Format JSON Tidak Valid',
+        message: 'Pastikan isi file sesuai skema mapOverrides.json (v1).',
+        tone: 'danger',
+      });
+      return false;
+    }
+  },
+
+  resetAllMapOverrides: () => {
+    const { game } = get();
+    if (!game) return;
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    clearLocalDraftOverrides();
+    const empty = createEmptyMapOverrideBundle();
+    setActiveMapOverrides(empty, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame = rebuildGameWithMapOverrides(game, empty);
+    persistIfNeeded(nextGame, true);
+    sfx.click();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: null,
+        selectedSegmentId: null,
+        selectedStationId: null,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        highlightRuleId: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+    get().pushToast({
+      title: 'Peta Direset ke Default',
+      message: 'Semua editan draft dibersihkan (tekan Ctrl+Z jika ingin mengembalikan).',
+      tone: 'info',
+    });
+  },
+
+  saveMapOverridesToRepo: async () => {
+    const bundle = getActiveMapOverrides();
+    set((s) => ({ trackEditor: { ...s.trackEditor, savingToRepo: true } }));
+    try {
+      const res = await fetch('/__dev/save-map-overrides', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bundle),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(errText || `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { ok?: boolean; updatedAt?: string };
+      const savedAt = data.updatedAt ?? new Date().toISOString();
+      sfx.milestone();
+      set((s) => ({
+        trackEditor: {
+          ...s.trackEditor,
+          savingToRepo: false,
+          devWritable: true,
+          lastSavedAt: savedAt,
+        },
+      }));
+      get().pushToast({
+        title: 'Tersimpan Permanen ke Repo!',
+        message: 'src/sim/mapOverrides.json berhasil diperbarui dan siap di-commit.',
+        tone: 'success',
+      });
+      return true;
+    } catch {
+      set((s) => ({
+        trackEditor: { ...s.trackEditor, savingToRepo: false, devWritable: false },
+      }));
+      get().pushToast({
+        title: 'Mode Dev Server Tidak Terdeteksi',
+        message:
+          'Perubahan tetap aman di Draft Browser. Gunakan tombol Export JSON lalu salin ke src/sim/mapOverrides.json.',
+        tone: 'warning',
+      });
+      return false;
+    }
   },
 }));

@@ -61,6 +61,9 @@ const MissionPsoPanel = lazy(() =>
 const OfflineReportModal = lazy(() =>
   import('./ui/OfflineReportModal').then((m) => ({ default: m.OfflineReportModal }))
 );
+const TrackEditorPanel = lazy(() =>
+  import('./ui/TrackEditorPanel').then((m) => ({ default: m.TrackEditorPanel }))
+);
 const ReputationPanel = lazy(() =>
   loadReputationPanel().then((m) => ({ default: m.ReputationPanel }))
 );
@@ -137,6 +140,7 @@ export function App() {
   const showMainMenu = useGameStore((s) => s.showMainMenu);
   const loading = useGameStore((s) => s.loading);
   const activePanel = useGameStore((s) => s.activePanel);
+  const trackEditorActive = useGameStore((s) => s.trackEditor.active);
   const hydrate = useGameStore((s) => s.hydrate);
 
   useEffect(() => {
@@ -183,6 +187,14 @@ export function App() {
     // Native Capacitor Android hardware back button & StatusBar/SplashScreen lifecycle
     const cleanupNative = initNativeShell(() => {
       const st = useGameStore.getState();
+      if (st.trackEditor.active) {
+        if (st.trackEditor.draftBuild) {
+          st.cancelDraftTrack();
+        } else {
+          st.toggleTrackEditor(false);
+        }
+        return true;
+      }
       if (st.station3DId) {
         st.closeStation3DView();
         return true;
@@ -287,36 +299,44 @@ export function App() {
               <IsoWorldCanvas />
             </Suspense>
 
-            <TopBar />
-            <OpsTickerBar />
-            <ActiveTrainsRail />
-            <StationTrainsBubblePopover />
-            <Suspense fallback={null}>
-              <TrainSideDrawer />
-              <StationSideDrawer />
-              <Station3DModal />
-              <CorridorUnlockDrawer />
-            </Suspense>
-            <NarrativeCommsBar />
-            <BottomDock />
+            {trackEditorActive ? (
+              <Suspense fallback={null}>
+                <TrackEditorPanel />
+              </Suspense>
+            ) : (
+              <>
+                <TopBar />
+                <OpsTickerBar />
+                <ActiveTrainsRail />
+                <StationTrainsBubblePopover />
+                <Suspense fallback={null}>
+                  <TrainSideDrawer />
+                  <StationSideDrawer />
+                  <Station3DModal />
+                  <CorridorUnlockDrawer />
+                </Suspense>
+                <NarrativeCommsBar />
+                <BottomDock />
 
-            <Suspense fallback={activePanel ? <PanelLoadingShell /> : null}>
-              {activePanel === 'commuter' && <CommuterPanel />}
-              {activePanel === 'fleet' && <FleetPanel />}
-              {activePanel === 'routes' && <RoutePanel />}
-              {activePanel === 'timetable' && <TimetableBoardPanel />}
-              {activePanel === 'depot' && <DepotFuelPanel />}
-              {activePanel === 'staff' && <StaffFinancePanel />}
-              {activePanel === 'research' && <ResearchPanel />}
-              {activePanel === 'saves' && <SaveSlotsPanel />}
-              {activePanel === 'guidebook' && <GuidebookPanel />}
-              {activePanel === 'missions' && <MissionPsoPanel initialTab="career" />}
-              {activePanel === 'news' && <MissionPsoPanel initialTab="news" />}
-              {activePanel === 'reputation' && <ReputationPanel />}
-              {activePanel === 'cheat' && <CheatPanel />}
+                <Suspense fallback={activePanel ? <PanelLoadingShell /> : null}>
+                  {activePanel === 'commuter' && <CommuterPanel />}
+                  {activePanel === 'fleet' && <FleetPanel />}
+                  {activePanel === 'routes' && <RoutePanel />}
+                  {activePanel === 'timetable' && <TimetableBoardPanel />}
+                  {activePanel === 'depot' && <DepotFuelPanel />}
+                  {activePanel === 'staff' && <StaffFinancePanel />}
+                  {activePanel === 'research' && <ResearchPanel />}
+                  {activePanel === 'saves' && <SaveSlotsPanel />}
+                  {activePanel === 'guidebook' && <GuidebookPanel />}
+                  {activePanel === 'missions' && <MissionPsoPanel initialTab="career" />}
+                  {activePanel === 'news' && <MissionPsoPanel initialTab="news" />}
+                  {activePanel === 'reputation' && <ReputationPanel />}
+                  {activePanel === 'cheat' && <CheatPanel />}
 
-              <OfflineReportModal />
-            </Suspense>
+                  <OfflineReportModal />
+                </Suspense>
+              </>
+            )}
             <NotificationOverlay />
           </>
         )}
