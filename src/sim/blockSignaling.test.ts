@@ -10,6 +10,7 @@ import {
 } from './blockSignaling';
 import { getRecommendedFares } from './economy';
 import {
+  allocateSmartStationPlatformTrack,
   assignTrainsetToRouteAction,
   buyFuelAction,
   buyTrainsetAction,
@@ -21,7 +22,11 @@ import {
   getStationPlatformCount,
   getStraightMainlineTrack,
   isDoubleTrackStation,
+  ppkaEmergencyReleaseTrainAction,
   resolveApproachAxisSign,
+  shortTurnTrainAction,
+  shuntTrainBetweenDepotAndPlatformAction,
+  switchTrainPlatformTrackAction,
   tickSimulation,
   updateRouteScheduleAction,
 } from './engine';
@@ -843,5 +848,173 @@ describe('Strict 1-Train-Per-Directional-Block Signaling & Queueing', () => {
     // Multiple previously deadlocked trains MUST have escaped waiting_signal and progressed (running, boarding, or reached terminus)!
     const movedCount = allIds.filter((id) => cur.trainsets[id].status !== 'waiting_signal').length;
     expect(movedCount).toBeGreaterThanOrEqual(2);
+  });
+
+  it('mitigates double-track BLB chain reactions via cross-platform fallback, wrong-line working, and manual PPKA controls', () => {
+    let { state, routeId, expressId, localId, secondLocalId } = setupCorridorGame();
+    const route = state.routes[routeId];
+    const segIdx = 0;
+    const segId = route.segmentIds[segIdx];
+    const fromSt = route.stationIds[segIdx];
+    const destStId = route.stationIds[segIdx + 1];
+
+    // Configure 2-track double-track intermediate station (like Pondok Cina / Depok Baru on JAKK-BOO)
+    state = {
+      ...state,
+      segments: {
+        ...state.segments,
+        [segId]: {
+          ...state.segments[segId],
+          isDoubleTrack: true,
+        },
+      },
+      stations: {
+        ...state.stations,
+        [destStId]: {
+          ...state.stations[destStId],
+          platformCount: 2,
+        },
+      },
+    };
+    const axis = resolveApproachAxisSign(state, fromSt, destStId, 1);
+    const ownMain = getStraightMainlineTrack(2, true, axis);
+    const oppMain = getOpposingMainlineTrack(2, true, axis)!;
+
+    // 1. BLB train occupies the ONLY southbound track (ownMain) at 2-track station ->
+    //    trailing train MUST safely cross-admit onto free oppMain when no opposing train approaches!
+    const blbAtStationState: GameState = {
+      ...state,
+      trainsets: {
+        ...state.trainsets,
+        [localId]: {
+          ...state.trainsets[localId],
+          status: 'breakdown',
+          blbAtStation: true,
+          stablingLocation: 'station_platform',
+          lastStationId: destStId,
+          assignedPlatformTrack: ownMain,
+        },
+        [expressId]: {
+          ...state.trainsets[expressId],
+          status: 'running',
+          currentSegmentIndex: segIdx,
+          direction: 1,
+          segmentProgress: 0.88,
+          lastStationId: fromSt,
+        },
+        [secondLocalId]: {
+          ...state.trainsets[secondLocalId],
+          status: 'parked',
+          stablingLocation: 'depot',
+          assignedPlatformTrack: null,
+        },
+      },
+    };
+    const fallbackTrack = allocateSmartStationPlatformTrack(
+      blbAtStationState,
+      blbAtStationState.trainsets,
+      blbAtStationState.stations[destStId],
+      blbAtStationState.trainsets[expressId],
+      route,
+      axis,
+      segId,
+      true,
+      false,
+      false
+    );
+    expect(fallbackTrack).toBe(oppMain);
+
+    // 2. Manual PPKA track switch MUST allow shifting a station BLB (`blbAtStation`) off the mainline onto a free track!
+    const shiftedBlb = switchTrainPlatformTrackAction(blbAtStationState, localId, oppMain);
+    expect(shiftedBlb.trainsets[localId].assignedPlatformTrack).toBe(oppMain);
+
+    // 3. Manual PPKA track pull MUST release a mid-track `platform_queue` train directly onto a chosen free track!
+    const queuedState: GameState = {
+      ...blbAtStationState,
+      trainsets: {
+        ...blbAtStationState.trainsets,
+        [expressId]: {
+          ...blbAtStationState.trainsets[expressId],
+          status: 'waiting_signal',
+          signalHoldReason: 'platform_queue',
+          signalStopProgress: 0.93,
+          segmentProgress: 0.93,
+          approachingPlatformTrack: null,
+        },
+      },
+    };
+    const pulled = switchTrainPlatformTrackAction(queuedState, expressId, oppMain);
+    expect(pulled.trainsets[expressId].status).toBe('running');
+    expect(pulled.trainsets[expressId].approachingPlatformTrack).toBe(oppMain);
+    expect(pulled.trainsets[expressId].signalStopProgress).toBeNull();
+
+    // 4. Manual PPKA emergency release (Semboyan 6) unsticks waiting_signal train cleanly
+    const released = ppkaEmergencyReleaseTrainAction(queuedState, expressId);
+    expect(released.trainsets[expressId].status).toBe('running');
+    expect(released.trainsets[expressId].activeSignalAspect).toBe('yellow');
+    expect(released.trainsets[expressId].approachingPlatformTrack).not.toBeNull();
+
+    // 5. Manual Short-Turn (Putar Balik) reverses travel direction cleanly
+    const turned = shortTurnTrainAction(queuedState, expressId);
+    expect(turned.trainsets[expressId].direction).toBe(-1);
+    expect(turned.trainsets[expressId].status).toBe('running');
+    expect(turned.trainsets[expressId].signalHoldReason).toBeUndefined();
+
+    // 6. Manual emergency shunt to Depo works even for a waiting_signal train at a depot-capable hub
+    const atOriginHeld: GameState = {
+      ...state,
+      trainsets: {
+        ...state.trainsets,
+        [expressId]: {
+          ...state.trainsets[expressId],
+          status: 'waiting_signal',
+          signalHoldReason: 'crossing',
+          lastStationId: fromSt,
+          stablingLocation: 'station_platform',
+          assignedPlatformTrack: 1,
+          signalStopProgress: null,
+        },
+      },
+    };
+    const shuntedDepot = shuntTrainBetweenDepotAndPlatformAction(atOriginHeld, expressId, 'depot');
+    expect(shuntedDepot.trainsets[expressId].stablingLocation).toBe('depot');
+    expect(shuntedDepot.trainsets[expressId].assignedPlatformTrack).toBeNull();
+    expect(shuntedDepot.trainsets[expressId].status).toBe('waiting_schedule');
+
+    // 7. Wrong-Line Single-Track Working: BLB sitting in block 0 of double-track allows trailing train at station starter
+    //    to bypass via clear opposing lane instead of locking in `blb_block` forever!
+    const blbBlock0State: GameState = {
+      ...state,
+      trainsets: {
+        ...state.trainsets,
+        [localId]: {
+          ...state.trainsets[localId],
+          status: 'breakdown',
+          blbAtStation: false,
+          currentSegmentIndex: segIdx,
+          direction: 1,
+          segmentProgress: 0.12,
+          lastStationId: fromSt,
+        },
+        [expressId]: {
+          ...state.trainsets[expressId],
+          status: 'boarding',
+          currentSegmentIndex: segIdx,
+          direction: 1,
+          segmentProgress: 0,
+          timerSimSec: 1,
+          lastStationId: fromSt,
+          assignedPlatformTrack: 1,
+          fuelLiters: 2500,
+        },
+        [secondLocalId]: {
+          ...state.trainsets[secondLocalId],
+          status: 'parked',
+          stablingLocation: 'depot',
+        },
+      },
+    };
+    const afterWrongLine = tickSimulation(blbBlock0State, 15, 1_700_000_050_000, false).state;
+    expect(afterWrongLine.trainsets[expressId].status).toBe('running');
   });
 });

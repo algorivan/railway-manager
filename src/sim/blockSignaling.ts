@@ -10,6 +10,7 @@ import {
   getJatinegaraPreferredOrder,
   getKampungBandanPreferredOrder,
   getManggaraiStationPreferredOrder,
+  getOpposingMainlineTrack,
   getStationMainlineMapping,
   getStationPlatformCount,
   getStationPlatformOccupancy,
@@ -192,6 +193,25 @@ export function isTrainPhysicallyOnBlock(train: Trainset): boolean {
 }
 
 /**
+ * Checks whether a double-track segment can run emergency Wrong-Line Working (Operasi Jalur Tunggal Darurat)
+ * on the healthy opposing lane when the train's own directional lane is blocked by a BLB train.
+ */
+export function isWrongLineSingleTrackAvailable(
+  occupied: ReadonlyMap<string, BlockOccupant>,
+  seg: Pick<TrackSegment, 'id' | 'isDoubleTrack' | 'isDoubleDoubleTrack' | 'distanceKm'>,
+  ownDirKey: BlockDirectionKey
+): boolean {
+  if (!seg.isDoubleTrack || isDoubleDoubleTrackSegment(seg)) return false;
+  if (ownDirKey !== 'AB' && ownDirKey !== 'BA') return false;
+  const oppDirKey: BlockDirectionKey = ownDirKey === 'AB' ? 'BA' : 'AB';
+  const blockCount = getSegmentBlockCount(seg);
+  for (let b = 0; b < blockCount; b++) {
+    if (occupied.has(getBlockKey(seg.id, oppDirKey, b))) return false;
+  }
+  return true;
+}
+
+/**
  * Builds the authoritative strict 1-train-per-directional-block occupancy map from current state.
  */
 export function buildLiveBlockOccupancy(
@@ -199,21 +219,30 @@ export function buildLiveBlockOccupancy(
 ): Map<string, BlockOccupant> {
   const occupied = new Map<string, BlockOccupant>();
 
-  // 1. Active Kereta Penolong (NR) claims its current and immediate next block with #1 priority
+  // 1. Active Kereta Penolong (NR) claims its current and immediate next block with #1 priority.
+  //    On intermediate double-track segments, claim ONLY NR's own directional lane so opposing KRL traffic
+  //    does not freeze across the entire corridor; lock both lanes only on the final incident segment.
   for (const ru of Object.values(state.rescueUnits ?? {})) {
     if (ru.status !== 'en_route') continue;
-    const segIds = [
-      ru.pathSegmentIds[ru.currentPathIndex],
-      ru.pathSegmentIds[ru.currentPathIndex + 1],
-    ].filter(Boolean);
-    for (const segId of segIds) {
+    const pathIndices = [ru.currentPathIndex, ru.currentPathIndex + 1].filter(
+      (idx) => idx >= 0 && idx < ru.pathSegmentIds.length
+    );
+    const lastPathIdx = ru.pathSegmentIds.length - 1;
+    for (const pIdx of pathIndices) {
+      const segId = ru.pathSegmentIds[pIdx];
       const seg = state.segments[segId];
       if (!seg) continue;
       const count = getSegmentBlockCount(seg);
+      const nrFrom = ru.pathStationIds[pIdx] ?? seg.fromId;
+      const isFinalTargetSeg = pIdx === lastPathIdx;
       const dirs: BlockDirectionKey[] = isDoubleDoubleTrackSegment(seg)
-        ? ['AB_KAJJ', 'BA_KAJJ', 'AB_KRL', 'BA_KRL']
+        ? isFinalTargetSeg
+          ? ['AB_KAJJ', 'BA_KAJJ', 'AB_KRL', 'BA_KRL']
+          : [getBlockDirectionKey(seg, nrFrom, false)]
         : seg.isDoubleTrack
-          ? ['AB', 'BA']
+          ? isFinalTargetSeg
+            ? ['AB', 'BA']
+            : [getBlockDirectionKey(seg, nrFrom, false)]
           : ['SINGLE'];
       for (const dirKey of dirs) {
         for (let b = 0; b < count; b++) {
@@ -224,8 +253,8 @@ export function buildLiveBlockOccupancy(
               trainName: `${ru.code} (Prioritas Utama)`,
               segId,
               dirKey,
-              fromStId: seg.fromId,
-              toStId: seg.toId,
+              fromStId: nrFrom,
+              toStId: ru.pathStationIds[pIdx + 1] ?? seg.toId,
               blockIndex: b,
               progress: 0.5,
               isBlb: false,
@@ -501,6 +530,31 @@ export function detectDeadlockedTrains(
     const trainIsKrl = isTrainKrlCorridorUser(t, route);
     const dirKey = getBlockDirectionKey(seg, mv.fromStId, trainIsKrl);
 
+    const computeForbiddenDestTracks = (destId: string, totalPlats: number): Set<number> => {
+      const forb = DDT_SMALL_STATION_IDS.has(destId)
+        ? trainIsKrl
+          ? new Set<number>([1, 2])
+          : new Set<number>([3, 4])
+        : destId === 'BKS' || destId === 'CKR'
+          ? trainIsKrl
+            ? new Set<number>([1, 2, 3, 4])
+            : new Set<number>([5, 6, 7, 8])
+          : destId === 'JNG'
+            ? trainIsKrl
+              ? new Set<number>([1, 2, 3])
+              : new Set<number>([4, 5, 6])
+            : new Set<number>();
+      const isTerminusDest =
+        (t.direction === 1 && t.currentSegmentIndex >= route.segmentIds.length - 1) ||
+        (t.direction === -1 && t.currentSegmentIndex <= 0);
+      if (!isTerminusDest && isDoubleTrackStation(state, destId)) {
+        const axis = resolveApproachAxisSign(state, mv.fromStId, destId, t.direction);
+        const oppMain = getOpposingMainlineTrack(totalPlats, true, axis);
+        if (oppMain !== null) forb.add(oppMain);
+      }
+      return forb;
+    };
+
     if (isMidTrack && t.signalHoldReason === 'platform_queue') {
       const destSt = state.stations[mv.toStId];
       const totalPlats = destSt ? getStationPlatformCount(destSt) : 2;
@@ -510,15 +564,7 @@ export function detectDeadlockedTrains(
       if (reserved) {
         for (const r of reserved) used.add(r);
       }
-      const forbidden = DDT_SMALL_STATION_IDS.has(mv.toStId)
-        ? trainIsKrl
-          ? new Set<number>([1, 2])
-          : new Set<number>([3, 4])
-        : mv.toStId === 'BKS' || mv.toStId === 'CKR'
-          ? trainIsKrl
-            ? new Set<number>([1, 2, 3, 4])
-            : new Set<number>([5, 6, 7, 8])
-          : new Set<number>();
+      const forbidden = computeForbiddenDestTracks(mv.toStId, totalPlats);
       let hasFree = false;
       for (let trk = 1; trk <= totalPlats; trk++) {
         if (forbidden.has(trk)) continue;
@@ -570,16 +616,21 @@ export function detectDeadlockedTrains(
         const destSt = state.stations[mv.toStId];
         const totalPlats = destSt ? getStationPlatformCount(destSt) : 2;
         const occ = getOcc(mv.toStId);
+        const forbidden = computeForbiddenDestTracks(mv.toStId, totalPlats);
         const deps: string[] = [];
-        for (const u of occ.values()) {
-          if (u.id !== t.id) deps.push(u.id);
+        let hasFree = false;
+        for (let trk = 1; trk <= totalPlats; trk++) {
+          if (forbidden.has(trk)) continue;
+          const u = occ.get(trk);
+          if (!u) hasFree = true;
+          else if (u.id !== t.id) deps.push(u.id);
         }
         waitDeps.push({
           train: t,
           mode: 'or',
           deps,
           destStId: mv.toStId,
-          hasFreePlatform: occ.size < totalPlats && t.signalHoldReason !== 'platform_queue',
+          hasFreePlatform: hasFree && t.signalHoldReason !== 'platform_queue',
         });
       } else {
         // Block 0 is empty and no destination platform block -> will move cleanly on next evaluation

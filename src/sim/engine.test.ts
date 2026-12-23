@@ -5,6 +5,7 @@ import {
   addRouteToTrainsetRosterAction,
   advanceTutorialIntroAction,
   applyOfflineCatchup,
+  applyOfflineCatchupAsync,
   assignTrainsetToRouteAction,
   attachCarriageFromInventoryAction,
   buyFuelAction,
@@ -2834,5 +2835,24 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     expect(movedCount).toBeGreaterThanOrEqual(50);
     // O(N) indexed simulation should easily stay far below 25ms/step even on loaded CI machines
     expect(avgMsPerStep).toBeLessThan(25);
+  });
+
+  it('completes 72-hour offline catch-up asynchronously with progress updates without blocking the main thread', async () => {
+    const base = setupActiveTrainGame();
+    const after72hMs = base.lastSavedRealMs + 72 * 3600 * 1000;
+    const progressValues: number[] = [];
+    const t0 = performance.now();
+    const { state: caughtUp, report } = await applyOfflineCatchupAsync(base, after72hMs, (pct) => {
+      progressValues.push(pct);
+    });
+    const wallMs = performance.now() - t0;
+
+    expect(report).not.toBeNull();
+    expect(report!.elapsedSimMin).toBeGreaterThan(0);
+    expect(caughtUp.simTimeSec).toBeGreaterThan(base.simTimeSec);
+    expect(caughtUp.lastSavedRealMs).toBe(after72hMs);
+    expect(progressValues[progressValues.length - 1]).toBe(100);
+    // Wall-clock budget guard guarantees even 72h catchup never hangs the browser tab
+    expect(wallMs).toBeLessThan(8500);
   });
 });

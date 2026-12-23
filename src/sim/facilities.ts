@@ -173,6 +173,10 @@ export const STATION_FIXED_TRACK_CONFIG: Readonly<
   MTM: { defaultCount: 4, maxCount: 4 },
   MTR: { defaultCount: 2, maxCount: 2 },
   BKD: { defaultCount: 2, maxCount: 2 },
+  PSM: { defaultCount: 4, maxCount: 4 },
+  DP: { defaultCount: 4, maxCount: 6 },
+  CTA: { defaultCount: 4, maxCount: 4 },
+  BOO: { defaultCount: 8, maxCount: 8 },
 };
 
 /**
@@ -875,6 +879,24 @@ export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
     state.stations.MTR.krlOnly = true;
     state.stations.MTR.platformCount = 2;
     state.stations.MTR.maxPlatformCount = 2;
+  }
+  if (state.stations.PSM) {
+    state.stations.PSM.platformCount = Math.max(4, state.stations.PSM.platformCount ?? 4);
+    state.stations.PSM.maxPlatformCount = 4;
+  }
+  if (state.stations.DP) {
+    state.stations.DP.hasDepot = true;
+    state.stations.DP.platformCount = Math.max(4, state.stations.DP.platformCount ?? 4);
+    state.stations.DP.maxPlatformCount = 6;
+  }
+  if (state.stations.CTA) {
+    state.stations.CTA.platformCount = Math.max(4, state.stations.CTA.platformCount ?? 4);
+    state.stations.CTA.maxPlatformCount = 4;
+  }
+  if (state.stations.BOO) {
+    state.stations.BOO.hasDepot = true;
+    state.stations.BOO.platformCount = Math.max(8, state.stations.BOO.platformCount ?? 8);
+    state.stations.BOO.maxPlatformCount = 8;
   }
   for (const ddtStId of DDT_SMALL_STATION_IDS) {
     const st = state.stations[ddtStId];

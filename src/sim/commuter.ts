@@ -523,9 +523,11 @@ function makeLine(p: Path, d: Draft, departures: number[], time: number, id: str
   };
 }
 function nextSlot(minutes: number[], time: number) {
+  if (!minutes || minutes.length === 0) return time + day;
   const midnight = Math.floor(time / day) * day;
   const next = minutes.find((m) => midnight + m * 60 >= time);
-  return midnight + (next === undefined ? day + minutes[0] * 60 : next * 60);
+  const fallbackFirst = Number.isFinite(minutes[0]) ? minutes[0] : 0;
+  return midnight + (next === undefined ? day + fallbackFirst * 60 : next * 60);
 }
 function service(c: CommuterState, l: Line, u: Unit, now: number) {
   const busy = c.lines
@@ -831,11 +833,11 @@ function blocked(g: GameState, c: CommuterState, s: TrackSegment, from: string, 
 // serve their local junction. Upgrades apply to all tracks sharing a feeder.
 function feeder(g: GameState, c: CommuterState, id: string) {
   const p = c.projects.find((x) => x.stage === 5 && x.segments.includes(id));
-  if (!p) return g.segments[id].fromId;
+  if (!p) return g.segments[id]?.fromId ?? id;
   let km = 0;
   for (const segment of p.segments) {
     if (segment === id) break;
-    km += g.segments[segment].distanceKm;
+    km += g.segments[segment]?.distanceKm ?? 0;
   }
   return p.segments[0] + '-' + Math.floor(km / 20);
 }
@@ -866,7 +868,7 @@ function move(g: GameState, c: CommuterState, l: Line, u: Unit, time: number) {
     const earliest = (c.lastEntry[key] ?? -day) + interval;
     if (time < earliest) {
       r.hold = 'Jarak waktu antarkereta';
-      r.at = earliest;
+      r.at = Math.max(time + 1, earliest);
       return;
     }
     if (r.hold) {
@@ -876,10 +878,11 @@ function move(g: GameState, c: CommuterState, l: Line, u: Unit, time: number) {
     c.lastEntry[key] = time;
     board(g, c, l, r, time);
     const { load, capacity } = supply(g, c, s.id);
-    const ratio = Math.max(1, (load + l.config.cars.length / 8) / capacity);
+    const ratio = Math.max(1, (load + l.config.cars.length / 8) / Math.max(0.1, capacity));
     r.start = time;
     r.moving = true;
-    r.at = time + Math.ceil(travel(g, l.config, s.id) * ratio);
+    const legSec = Math.ceil(travel(g, l.config, s.id) * ratio);
+    r.at = time + Math.max(1, Number.isFinite(legSec) ? legSec : 60);
     if (ratio > 1) r.hold = 'Daya gardu terbatas';
     const expense = costs(l.config, s.distanceKm);
     const loading = r.onboard.reduce((n, o) => n + o.count, 0) / (l.config.cars.length * 160);
@@ -889,7 +892,7 @@ function move(g: GameState, c: CommuterState, l: Line, u: Unit, time: number) {
     );
     // Allocate one terminal preparation charge across the leg, plus a smaller
     // handling charge per stop. Splitting a line cannot avoid terminal costs.
-    expense.service += Math.round(l.config.cars.length * (35000 + 680000 / l.segments.length) * cycle);
+    expense.service += Math.round(l.config.cars.length * (35000 + 680000 / Math.max(1, l.segments.length)) * cycle);
     post(g, l, expense);
     return;
   }
@@ -913,11 +916,12 @@ function move(g: GameState, c: CommuterState, l: Line, u: Unit, time: number) {
       r.at = time + 480;
       r.scheduled = r.at;
     }
-  } else
-    r.at =
-      time +
+  } else {
+    const stopSec =
       dwell(g, to) +
       (r.onboard.reduce((n, x) => n + x.count, 0) > l.config.cars.length * 136 ? 20 : 0);
+    r.at = time + Math.max(1, Number.isFinite(stopSec) ? stopSec : 30);
+  }
 }
 
 function closeDay(g: GameState, c: CommuterState, time: number) {
@@ -1006,17 +1010,19 @@ export function advanceCommuter(state: GameState, end: number): GameState {
     }
   }
   let boundary = midnight;
-  while (true) {
+  let eventGuard = 0;
+  const maxEvents = 50_000;
+  while (eventGuard++ < maxEvents) {
     let time = boundary,
       action = () => {
         closeDay(g, c, boundary);
         boundary += day;
       };
     for (const l of c.lines) {
-      if (!l.paused && l.next < time) {
+      if (!l.paused && Number.isFinite(l.next) && l.next < time) {
         time = l.next;
         action = () => {
-          l.next = nextSlot(l.departures, time + 1);
+          l.next = Math.max(time + 1, nextSlot(l.departures, time + 1));
           for (const u of l.fleet) if (l.config.autoService && u.km >= u.nextService) service(c, l, u, time);
           const u = l.fleet.find((x) => !x.run && x.serviceUntil <= time && x.km < x.nextService);
           if (u)
@@ -1024,7 +1030,7 @@ export function advanceCommuter(state: GameState, end: number): GameState {
         };
       }
       for (const u of l.fleet)
-        if (u.run && u.run.at < time) {
+        if (u.run && Number.isFinite(u.run.at) && u.run.at < time) {
           time = u.run.at;
           action = () => move(g, c, l, u, time);
         }

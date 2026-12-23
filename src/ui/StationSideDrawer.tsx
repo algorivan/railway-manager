@@ -583,6 +583,33 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                   </button>
                 );
               })}
+              {switchingTrainId && game.trainsets[switchingTrainId] && (() => {
+                const swTrain = game.trainsets[switchingTrainId];
+                const swIsKrl = swTrain.locoSpecId.startsWith('KRL_');
+                const canDepotHere =
+                  swIsKrl || stationSupportsDepotStabling(station, false) || stationUsesRemoteDepot(station.id);
+                if (!canDepotHere) return null;
+                return (
+                  <button
+                    type="button"
+                    className="game-btn"
+                    style={{
+                      padding: '2px 6px',
+                      fontSize: 9.5,
+                      background: 'var(--amber-soft)',
+                      color: '#b45309',
+                      border: '1px solid var(--amber)',
+                    }}
+                    title="Langsir darurat rangkaian terpilih masuk Depo agar jalur utama kosong"
+                    onClick={() => {
+                      shuntTrainBetweenDepotAndPlatform(switchingTrainId, 'depot');
+                      setSwitchingTrainId(null);
+                    }}
+                  >
+                    → Langsir Depo
+                  </button>
+                );
+              })()}
             </div>
             {(() => {
               const queuedOutside = Object.values(game.trainsets)
@@ -612,12 +639,31 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                     fontWeight: 700,
                   }}
                 >
-                  <span>🚦 Antrean Masuk:</span>
-                  {queuedOutside.map((qt) => (
-                    <span key={qt.id} className="mono">
-                      #{qt.signalQueuePosition ?? 1} {qt.code}
-                    </span>
-                  ))}
+                  <span>🚦 Antrean Masuk (klik lalu pilih jalur kosong):</span>
+                  {queuedOutside.map((qt) => {
+                    const isPickedQ = switchingTrainId === qt.id;
+                    return (
+                      <button
+                        key={qt.id}
+                        type="button"
+                        className="game-btn mono"
+                        style={{
+                          padding: '1px 6px',
+                          fontSize: 9,
+                          background: isPickedQ ? 'var(--kai-orange)' : 'var(--vermilion-soft)',
+                          color: isPickedQ ? '#fff' : 'var(--vermilion)',
+                          border: `1px solid ${isPickedQ ? 'var(--kai-orange)' : 'var(--vermilion)'}`,
+                        }}
+                        title={`Klik lalu pilih jalur kosong J1..J${platformCount} untuk menarik ${qt.name} masuk`}
+                        onClick={() => {
+                          sfx.click();
+                          setSwitchingTrainId(isPickedQ ? null : qt.id);
+                        }}
+                      >
+                        #{qt.signalQueuePosition ?? 1} {qt.code}
+                      </button>
+                    );
+                  })}
                 </div>
               );
             })()}

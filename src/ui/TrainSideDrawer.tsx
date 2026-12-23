@@ -16,6 +16,8 @@ import {
   Play,
   Plus,
   Repeat,
+  RotateCcw,
+  ShieldAlert,
   TrainFront,
   UtensilsCrossed,
   X,
@@ -42,6 +44,8 @@ import {
   getBatchTrainsetBuildCostBreakdown,
   getTrainsetEditCostBreakdown,
   resolveNearestUnlockedBalaiYasa,
+  stationSupportsDepotStabling,
+  stationUsesRemoteDepot,
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import {
@@ -744,6 +748,9 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
   const switchTrainPlatformTrack = useGameStore((s) => s.switchTrainPlatformTrack);
+  const shuntTrainBetweenDepotAndPlatform = useGameStore((s) => s.shuntTrainBetweenDepotAndPlatform);
+  const shortTurnTrain = useGameStore((s) => s.shortTurnTrain);
+  const ppkaEmergencyReleaseTrain = useGameStore((s) => s.ppkaEmergencyReleaseTrain);
   const dispatchRescueUnit = useGameStore((s) => s.dispatchRescueUnit);
   const repairBreakdown = useGameStore((s) => s.repairBreakdown);
   const resolveStationBlbPassengers = useGameStore((s) => s.resolveStationBlbPassengers);
@@ -1276,8 +1283,6 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
           )}
         </div>
 
-        <TrainJourneyPlan game={game} train={train} />
-
         {/* 3-row Maintenance Status + unified Kebersihan & Langsir container */}
         <FleetMaintenanceDetail
           game={game}
@@ -1287,9 +1292,22 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
           showCleanliness
         />
 
-        {/* Posisi Stasiun & Peron (Rounded-Square Visuals, no slash separators) + Terminus Loco Swap */}
+        {/* Integrated Compact Manual Control Hub: Emplasemen/Pindah Jalur + Aksi PPKA + Ubah Perjalanan + Penanganan Gangguan/BLB */}
         {(() => {
           const curRoute = train.routeId ? game.routes[train.routeId] : null;
+          const isMidTrackQueued =
+            train.status === 'waiting_signal' &&
+            typeof train.signalStopProgress === 'number' &&
+            train.signalStopProgress > 0.02;
+          const queuedDestStId =
+            isMidTrackQueued && curRoute
+              ? train.direction === 1
+                ? curRoute.stationIds[train.currentSegmentIndex + 1]
+                : curRoute.stationIds[train.currentSegmentIndex]
+              : null;
+          const controlStId = queuedDestStId && game.stations[queuedDestStId] ? queuedDestStId : train.lastStationId;
+          const controlSt = game.stations[controlStId];
+
           const terminusId = curRoute
             ? train.direction === 1
               ? curRoute.stationIds[curRoute.stationIds.length - 1]
@@ -1305,249 +1323,340 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
           const readySpareLocoId = spareAtTerminus?.[0] ?? spareAtCurrent?.[0] ?? null;
 
           const showPosition =
-            train.status !== 'running' &&
+            Boolean(controlSt) &&
             train.status !== 'maintenance' &&
-            train.status !== 'breakdown' &&
-            Boolean(game.stations[train.lastStationId]);
+            (isMidTrackQueued ||
+              (train.status !== 'running' && (train.status !== 'breakdown' || Boolean(train.blbAtStation))));
           const showLocoSwap =
             evaluateTrainMaintenance(train, game.simTimeSec).isDueOrOverdue &&
             train.status !== 'breakdown';
+          const showDisturbance =
+            train.status === 'breakdown' ||
+            train.signalHoldReason === 'hazard' ||
+            (train.delayMin ?? 0) >= 120;
 
-          if (!showPosition && !showLocoSwap) return null;
+          const canEmergencyRelease =
+            train.status === 'waiting_signal' && train.signalHoldReason !== 'hazard' && Boolean(curRoute);
+          const canShortTurn =
+            Boolean(curRoute) &&
+            train.status !== 'maintenance' &&
+            train.status !== 'breakdown' &&
+            train.status !== 'parked';
+          const trainIsKrl = isElectricEmuTrain(train);
+          const canQuickDepot =
+            Boolean(controlSt) &&
+            train.stablingLocation !== 'depot' &&
+            train.status !== 'running' &&
+            train.status !== 'maintenance' &&
+            (train.status !== 'breakdown' || Boolean(train.blbAtStation)) &&
+            (trainIsKrl ||
+              stationSupportsDepotStabling(controlSt, false) ||
+              stationUsesRemoteDepot(controlSt.id));
+
+          const assignedRu = train.assignedRescueUnitId
+            ? game.rescueUnits?.[train.assignedRescueUnitId]
+            : null;
+          const est =
+            train.status === 'breakdown' && !assignedRu
+              ? estimateRescueDispatch(game, train.id)
+              : null;
+          const blockingHazard = Object.values(game.trackHazards ?? {}).find(
+            (h) =>
+              !h.resolved &&
+              (h.segmentIds.includes(train.signalBlockedSegId ?? '') || train.blbReason === h.kind)
+          );
+          const hasBbLocoReady = Object.values(game.stationLocoDepots ?? {}).some((m) =>
+            Object.entries(m).some(([lid, qty]) => qty > 0 && Boolean(LOCO_CATALOG[lid]?.floodCapable))
+          );
+          const paxCount =
+            train.passengersOnboard.economy +
+            train.passengersOnboard.executive +
+            train.passengersOnboard.luxury;
 
           return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {showPosition &&
-                (() => {
-                  const st = game.stations[train.lastStationId];
-                  const platCount = getStationPlatformCount(st);
-                  const occ = getStationPlatformOccupancy(game.trainsets, st.id, train.id);
-                  const inDepot = train.stablingLocation === 'depot';
-                  const inBalaiYasa = train.stablingLocation === 'balai_yasa';
-                  const locKind = inBalaiYasa ? 'balai_yasa' : inDepot ? 'depot' : 'platform';
-                  const locLabel = inBalaiYasa
-                    ? 'BALAI YASA'
-                    : inDepot
-                      ? 'DEPO SINGGAH'
-                      : `PERON J${train.assignedPlatformTrack ?? 1}`;
-                  return (
-                    <div className="tsd-position-card" aria-label="Posisi stasiun dan peron">
-                      <div className="tsd-pos-head">
-                        <span className="tsd-pos-square mono" data-kind={locKind}>
-                          {st.code}
-                        </span>
-                        <div className="tsd-pos-meta">
-                          <strong>{st.name}</strong>
-                          <span className="tsd-pos-badge mono" data-kind={locKind}>
-                            {locLabel}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="tsd-pos-tracks">
-                        <span className="tsd-pos-tracks-label">Pindah Jalur</span>
-                        <div className="tsd-track-grid">
-                          {Array.from({ length: platCount }, (_, i) => i + 1).map((tNo) => {
-                            const busy = occ.has(tNo);
-                            const isCurrent = !inDepot && !inBalaiYasa && train.assignedPlatformTrack === tNo;
-                            return (
-                              <button
-                                key={tNo}
-                                type="button"
-                                className={`tsd-track-tile mono${isCurrent ? ' active' : ''}`}
-                                disabled={busy || isCurrent}
-                                onClick={() => switchTrainPlatformTrack(train.id, tNo)}
-                              >
-                                J{tNo}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
+            <div
+              className="ops-inset tsd-manual-hub"
+              aria-label="Kontrol manual PPKA dan perjalanan"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '7px 8px',
+                borderColor: showDisturbance ? 'var(--vermilion)' : undefined,
+              }}
+            >
+              <div
+                className="ops-section-heading"
+                style={{ marginBottom: 0, gap: 6, alignItems: 'center' }}
+              >
+                <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5 }}>
+                  <ShieldAlert
+                    size={12}
+                    aria-hidden="true"
+                    style={{ color: showDisturbance ? 'var(--vermilion)' : 'var(--cobalt)' }}
+                  />
+                  Kontrol PPKA &amp; Perjalanan
+                </h3>
+                {train.status === 'breakdown' ? (
+                  <span className="ops-chip mono" data-tone="danger">BLB</span>
+                ) : train.status === 'waiting_signal' ? (
+                  <span className="ops-chip mono" data-tone="warning">ANTRE SINYAL</span>
+                ) : null}
+              </div>
 
-              {showLocoSwap && (
+              {/* Compact BLB & Disturbance Handling inside the unified control hub */}
+              {showDisturbance && (
                 <div
                   style={{
-                    padding: '7px 8px',
-                    borderRadius: 11,
-                    background: 'var(--kai-orange-soft)',
-                    border: '1.5px solid var(--kai-orange)',
+                    padding: '6px 7px',
+                    borderRadius: 9,
+                    background: 'var(--vermilion-soft)',
+                    border: '1px solid var(--vermilion)',
                     display: 'grid',
                     gap: 5,
                   }}
                 >
-                  <div className="mono" style={{ fontSize: 10, fontWeight: 800, color: '#b45309' }}>
-                    Ganti Lokomotif di Depo {terminusSt?.code ?? terminusId}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 4,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span className="mono" style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--vermilion)' }}>
+                      {train.status === 'breakdown' ? 'Penanganan BLB' : 'Penanganan Gangguan'}
+                    </span>
+                    {est && (
+                      <span className="mono" style={{ fontSize: 9, color: 'var(--ink)', fontWeight: 700 }}>
+                        {est.rescueUnit.code} · ~{est.etaMin}m · {formatRupiahCompact(est.dispatchFee)}
+                      </span>
+                    )}
                   </div>
-                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                    {!readySpareLocoId ? (
-                      <button
-                        type="button"
-                        className="game-btn primary"
-                        style={{ flex: 1, fontSize: 10, padding: '5px 7px' }}
-                        onClick={() => deployLocoToStationDepot(train.locoSpecId, terminusId)}
-                      >
-                        1. Taruh {LOCO_CATALOG[train.locoSpecId]?.code ?? train.locoSpecId} di{' '}
-                        {terminusSt?.code ?? terminusId}
-                      </button>
-                    ) : (
+                  {train.blbSummary && (
+                    <div style={{ fontSize: 9.5, color: 'var(--ink)', lineHeight: 1.25 }}>
+                      {train.blbSummary}
+                    </div>
+                  )}
+                  {assignedRu && assignedRu.status !== 'standby' && (
+                    <div className="mono" style={{ fontSize: 9.5, color: 'var(--ink)', fontWeight: 700 }}>
+                      {assignedRu.code}:{' '}
+                      {assignedRu.status === 'recovering'
+                        ? `Evakuasi (~${Math.max(1, Math.ceil(assignedRu.timerSimSec / 60))} mnt)`
+                        : `Menuju lokasi dari Depo ${game.stations[assignedRu.homeDepotStationId]?.code ?? assignedRu.homeDepotStationId}`}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    {(train.blbReason === 'flood' || blockingHazard?.kind === 'flood') && (
                       <button
                         type="button"
                         className="game-btn success"
-                        style={{ flex: 1, fontSize: 10, padding: '5px 7px' }}
-                        onClick={() => swapTrainsetLocoAtTerminus(train.id, readySpareLocoId)}
+                        style={{ fontSize: 9.5, padding: '4px 6px' }}
+                        disabled={!hasBbLocoReady}
+                        onClick={() => dispatchFloodLoco(train.id)}
                       >
-                        2. Ganti {LOCO_CATALOG[readySpareLocoId]?.code ?? readySpareLocoId} (Siklus Segar)
+                        {hasBbLocoReady ? 'Kirim Loko BB' : 'Butuh Loko BB'}
                       </button>
                     )}
+                    {blockingHazard && !blockingHazard.autoClearAtSimSec && (
+                      <button
+                        type="button"
+                        className="game-btn primary"
+                        style={{ fontSize: 9.5, padding: '4px 6px' }}
+                        onClick={() => dispatchRescueToHazard(blockingHazard.id)}
+                      >
+                        Kirim NR ({blockingHazard.assignedRescueIds.length})
+                      </button>
+                    )}
+                    {train.status === 'breakdown' && !assignedRu && est && (
+                      <button
+                        type="button"
+                        className="game-btn primary"
+                        style={{ fontSize: 9.5, padding: '4px 6px' }}
+                        disabled={game.cash < est.dispatchFee}
+                        onClick={() => dispatchRescueUnit(train.id)}
+                      >
+                        Kirim {est.rescueUnit.code}
+                      </button>
+                    )}
+                    {train.status === 'breakdown' && (
+                      <button
+                        type="button"
+                        className="game-btn danger"
+                        style={{ fontSize: 9.5, padding: '4px 6px' }}
+                        disabled={game.cash < train.breakdownFixCost}
+                        onClick={() => repairBreakdown(train.id)}
+                      >
+                        Evakuasi ({formatRupiahCompact(train.breakdownFixCost)})
+                      </button>
+                    )}
+                    {(train.blbPendingPaxResolution || ((train.delayMin ?? 0) >= 120 && paxCount > 0)) && (
+                      <>
+                        <button
+                          type="button"
+                          className="game-btn success"
+                          style={{ fontSize: 9.5, padding: '4px 6px' }}
+                          onClick={() => resolveStationBlbPassengers(train.id, 'transfer')}
+                        >
+                          Pindah KA Lain
+                        </button>
+                        <button
+                          type="button"
+                          className="game-btn"
+                          style={{ fontSize: 9.5, padding: '4px 6px' }}
+                          onClick={() => resolveStationBlbPassengers(train.id, 'refund_bus')}
+                        >
+                          Refund + Bus
+                        </button>
+                      </>
+                    )}
                   </div>
+                </div>
+              )}
+
+              {/* Compact Emplasemen & Track Switcher (works at station, station BLB, and mid-track ANTRE PERON!) */}
+              {showPosition && controlSt && (() => {
+                const platCount = getStationPlatformCount(controlSt);
+                const occ = getStationPlatformOccupancy(game.trainsets, controlSt.id, train.id);
+                const inDepot = train.stablingLocation === 'depot' && !isMidTrackQueued;
+                const inBalaiYasa = train.stablingLocation === 'balai_yasa' && !isMidTrackQueued;
+                const locKind = inBalaiYasa ? 'balai_yasa' : inDepot ? 'depot' : 'platform';
+                const locLabel = isMidTrackQueued
+                  ? `ANTRE MASUK ${controlSt.code}`
+                  : inBalaiYasa
+                    ? 'BALAI YASA'
+                    : inDepot
+                      ? 'DEPO SINGGAH'
+                      : `PERON J${train.assignedPlatformTrack ?? 1}`;
+                return (
+                  <div className="tsd-position-card" aria-label="Posisi stasiun dan peron" style={{ padding: '5px 7px' }}>
+                    <div className="tsd-pos-head">
+                      <span className="tsd-pos-square mono" data-kind={locKind}>
+                        {controlSt.code}
+                      </span>
+                      <div className="tsd-pos-meta">
+                        <strong>{controlSt.name}</strong>
+                        <span className="tsd-pos-badge mono" data-kind={locKind}>
+                          {locLabel}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="tsd-pos-tracks">
+                      <span className="tsd-pos-tracks-label">
+                        {isMidTrackQueued ? 'Tarik ke Jalur' : 'Pindah Jalur'}
+                      </span>
+                      <div className="tsd-track-grid">
+                        {Array.from({ length: platCount }, (_, i) => i + 1).map((tNo) => {
+                          const busy = occ.has(tNo);
+                          const isCurrent =
+                            !isMidTrackQueued && !inDepot && !inBalaiYasa && train.assignedPlatformTrack === tNo;
+                          return (
+                            <button
+                              key={tNo}
+                              type="button"
+                              className={`tsd-track-tile mono${isCurrent ? ' active' : ''}`}
+                              disabled={busy || isCurrent}
+                              title={
+                                busy
+                                  ? `Jalur ${tNo} terisi`
+                                  : isMidTrackQueued
+                                    ? `Tarik rangkaian masuk ke Jalur ${tNo} ${controlSt.code}`
+                                    : `Pindahkan rangkaian ke Jalur ${tNo}`
+                              }
+                              onClick={() => switchTrainPlatformTrack(train.id, tNo)}
+                            >
+                              J{tNo}
+                            </button>
+                          );
+                        })}
+                        {canQuickDepot && (
+                          <button
+                            type="button"
+                            className="tsd-track-tile mono"
+                            style={{ borderColor: 'var(--amber)', color: '#b45309' }}
+                            title="Langsir darurat ke Depo agar jalur utama kosong"
+                            onClick={() => shuntTrainBetweenDepotAndPlatform(train.id, 'depot')}
+                          >
+                            Depo
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Compact PPKA Quick-Intervention Row + Ubah Rencana Perjalanan */}
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                {canEmergencyRelease && (
+                  <button
+                    type="button"
+                    className="game-btn success"
+                    style={{ fontSize: 9.5, padding: '4px 7px' }}
+                    title="Berikan Semboyan 6 (Izin Berjalan Hati-Hati) untuk mengurai antrean sinyal/peron"
+                    onClick={() => ppkaEmergencyReleaseTrain(train.id)}
+                  >
+                    <Play size={11} /> Izin Hati-Hati (S6)
+                  </button>
+                )}
+                {canShortTurn && (
+                  <button
+                    type="button"
+                    className="game-btn"
+                    style={{ fontSize: 9.5, padding: '4px 7px' }}
+                    title="Rekayasa pola operasi: putar balik arah rangkaian di posisi/stasiun saat ini"
+                    onClick={() => shortTurnTrain(train.id)}
+                  >
+                    <RotateCcw size={11} /> Putar Balik
+                  </button>
+                )}
+                <div style={{ flex: '1 1 100%' }}>
+                  <TrainJourneyPlan game={game} train={train} compact />
+                </div>
+              </div>
+
+              {showLocoSwap && (
+                <div
+                  style={{
+                    padding: '6px 7px',
+                    borderRadius: 9,
+                    background: 'var(--kai-orange-soft)',
+                    border: '1px solid var(--kai-orange)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span className="mono" style={{ fontSize: 9.5, fontWeight: 800, color: '#b45309' }}>
+                    Loko {terminusSt?.code ?? terminusId}
+                  </span>
+                  {!readySpareLocoId ? (
+                    <button
+                      type="button"
+                      className="game-btn primary"
+                      style={{ fontSize: 9.5, padding: '4px 7px' }}
+                      onClick={() => deployLocoToStationDepot(train.locoSpecId, terminusId)}
+                    >
+                      1. Taruh {LOCO_CATALOG[train.locoSpecId]?.code ?? train.locoSpecId}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="game-btn success"
+                      style={{ fontSize: 9.5, padding: '4px 7px' }}
+                      onClick={() => swapTrainsetLocoAtTerminus(train.id, readySpareLocoId)}
+                    >
+                      2. Ganti {LOCO_CATALOG[readySpareLocoId]?.code ?? readySpareLocoId}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           );
         })()}
-
-        {(train.status === 'breakdown' || train.signalHoldReason === 'hazard' || (train.delayMin ?? 0) >= 120) &&
-          (() => {
-            const assignedRu = train.assignedRescueUnitId
-              ? game.rescueUnits?.[train.assignedRescueUnitId]
-              : null;
-            const est =
-              train.status === 'breakdown' && !assignedRu
-                ? estimateRescueDispatch(game, train.id)
-                : null;
-            const blockingHazard = Object.values(game.trackHazards ?? {}).find(
-              (h) =>
-                !h.resolved &&
-                (h.segmentIds.includes(train.signalBlockedSegId ?? '') || train.blbReason === h.kind)
-            );
-            const hasBbLocoReady = Object.values(game.stationLocoDepots ?? {}).some((m) =>
-              Object.entries(m).some(([lid, qty]) => qty > 0 && Boolean(LOCO_CATALOG[lid]?.floodCapable))
-            );
-            const paxCount =
-              train.passengersOnboard.economy +
-              train.passengersOnboard.executive +
-              train.passengersOnboard.luxury;
-
-            return (
-              <div
-                style={{
-                  padding: '8px 9px',
-                  borderRadius: 12,
-                  background: 'var(--vermilion-soft)',
-                  border: '1.5px solid var(--vermilion)',
-                  display: 'grid',
-                  gap: 6,
-                }}
-              >
-                <div className="mono" style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--vermilion)' }}>
-                  {train.status === 'breakdown' ? 'Penanganan BLB' : 'Penanganan Gangguan'}
-                </div>
-                {train.blbSummary && (
-                  <div style={{ fontSize: 10, color: 'var(--ink)', lineHeight: 1.3 }}>
-                    {train.blbSummary}
-                  </div>
-                )}
-
-                {assignedRu && assignedRu.status !== 'standby' && (
-                  <div className="mono" style={{ fontSize: 10, color: 'var(--ink)', fontWeight: 700 }}>
-                    {assignedRu.code}:{' '}
-                    {assignedRu.status === 'recovering'
-                      ? `Evakuasi (~${Math.max(1, Math.ceil(assignedRu.timerSimSec / 60))} mnt)`
-                      : `Menuju lokasi dari Depo ${game.stations[assignedRu.homeDepotStationId]?.code ?? assignedRu.homeDepotStationId}`}
-                  </div>
-                )}
-
-                {est && (
-                  <div className="tsd-editor-cap-chips">
-                    <span className="ops-chip mono">{est.rescueUnit.code}</span>
-                    <span className="ops-chip mono">~{est.etaMin} mnt</span>
-                    <span className="ops-chip mono">{formatRupiahCompact(est.dispatchFee)}</span>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                  {(train.blbReason === 'flood' || blockingHazard?.kind === 'flood') && (
-                    <button
-                      type="button"
-                      className="game-btn success"
-                      style={{ fontSize: 10, padding: '5px 7px' }}
-                      disabled={!hasBbLocoReady}
-                      onClick={() => dispatchFloodLoco(train.id)}
-                    >
-                      {hasBbLocoReady ? 'Kirim Loko BB (Banjir)' : 'Butuh Loko BB di Depo'}
-                    </button>
-                  )}
-
-                  {blockingHazard && !blockingHazard.autoClearAtSimSec && (
-                    <button
-                      type="button"
-                      className="game-btn primary"
-                      style={{ fontSize: 10, padding: '5px 7px' }}
-                      onClick={() => dispatchRescueToHazard(blockingHazard.id)}
-                    >
-                      Kirim NR ke Hambatan ({blockingHazard.assignedRescueIds.length} aktif)
-                    </button>
-                  )}
-
-                  {train.status === 'breakdown' && !assignedRu && est && (
-                    <button
-                      type="button"
-                      className="game-btn primary"
-                      style={{ fontSize: 10, padding: '5px 7px' }}
-                      disabled={game.cash < est.dispatchFee}
-                      onClick={() => dispatchRescueUnit(train.id)}
-                    >
-                      Kirim {est.rescueUnit.code}
-                    </button>
-                  )}
-
-                  {train.status === 'breakdown' && (
-                    <button
-                      type="button"
-                      className="game-btn danger"
-                      style={{ fontSize: 10, padding: '5px 7px' }}
-                      disabled={game.cash < train.breakdownFixCost}
-                      onClick={() => repairBreakdown(train.id)}
-                    >
-                      Evakuasi Darurat ({formatRupiahCompact(train.breakdownFixCost)})
-                    </button>
-                  )}
-                </div>
-
-                {(train.blbPendingPaxResolution || ((train.delayMin ?? 0) >= 120 && paxCount > 0)) && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: 5,
-                      flexWrap: 'wrap',
-                      borderTop: '1px dashed rgba(200,30,43,0.3)',
-                      paddingTop: 5,
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="game-btn success"
-                      style={{ flex: 1, fontSize: 9.5, padding: '4px 6px' }}
-                      onClick={() => resolveStationBlbPassengers(train.id, 'transfer')}
-                    >
-                      Pindahkan ke KA Lain
-                    </button>
-                    <button
-                      type="button"
-                      className="game-btn"
-                      style={{ flex: 1, fontSize: 9.5, padding: '4px 6px' }}
-                      onClick={() => resolveStationBlbPassengers(train.id, 'refund_bus')}
-                    >
-                      Refund 100% + Bus 75%
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
 
         {seats.hasDining && (() => {
           const diningSummary = computeTrainDiningSummary(game, train);

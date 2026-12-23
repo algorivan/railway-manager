@@ -54,7 +54,15 @@ export function JourneyConfirmation({
   );
 }
 
-export function TrainJourneyPlan({ game, train }: { game: GameState; train: Trainset }) {
+export function TrainJourneyPlan({
+  game,
+  train,
+  compact = false,
+}: {
+  game: GameState;
+  train: Trainset;
+  compact?: boolean;
+}) {
   const changeJourney = useGameStore((store) => store.changeTrainJourney);
   const cancelTransition = useGameStore((store) => store.cancelPendingTransition);
   const rerouteAroundHazard = useGameStore((store) => store.rerouteTrainAroundHazard);
@@ -68,10 +76,16 @@ export function TrainJourneyPlan({ game, train }: { game: GameState; train: Trai
     train.signalHoldReason === 'hazard');
 
   return (
-    <div className="ops-inset journey-plan">
+    <div className={compact ? 'journey-plan is-compact' : 'ops-inset journey-plan'}>
       <div className="ops-section-heading">
-        <button type="button" className="game-btn primary" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <RouteIcon size={15} /> Ubah Rencana Perjalanan
+        <button
+          type="button"
+          className={compact ? 'game-btn' : 'game-btn primary'}
+          style={compact ? { fontSize: 10, padding: '4px 8px' } : undefined}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <RouteIcon size={compact ? 12 : 15} /> Ubah Rencana Perjalanan
         </button>
         {train.manualStopAtStation && <span className="ops-chip" data-tone="warning">BLB / Dinas dihentikan</span>}
       </div>

@@ -33,7 +33,7 @@ import {
   adjustStaffAction,
   advanceTutorialIntroAction,
   applyDiningPresetToTrainsetAction,
-  applyOfflineCatchup,
+  applyOfflineCatchupAsync,
   assignDiningPresetToRouteAction,
   assignTrainsetToRouteAction,
   attachCarriageFromInventoryAction,
@@ -92,10 +92,12 @@ import {
   resyncFleetToGapekaScheduleAction,
   scheduleBulkMaintenanceAction,
   sendToMaintenanceAction,
+  ppkaEmergencyReleaseTrainAction,
   setMaintenanceAutoScheduleAction,
   setSalaryAndTrainingAction,
   setTrainsetDiningMenuAction,
   setTrainsetDispatchModeAction,
+  shortTurnTrainAction,
   shuntTrainBetweenDepotAndPlatformAction,
   signDiningVendorAction,
   skipTutorialAction,
@@ -169,6 +171,7 @@ import { dispatchSimWorkerTick } from '../sim/simWorkerClient';
 import {
   clearGameState,
   deleteSaveSlot,
+  extractSaveSlotMeta,
   getActiveSaveSlotId,
   listAllSaveSlots,
   loadGameFromSlot,
@@ -423,6 +426,8 @@ interface GameStore {
     target: 'depot' | 'station_platform',
     preferredTrackNo?: number
   ) => void;
+  shortTurnTrain: (trainsetId: string) => void;
+  ppkaEmergencyReleaseTrain: (trainsetId: string) => void;
   unlockBalaiYasa: (balaiYasaId: string) => void;
   setMaintenanceAutoSchedule: (payload: {
     autoSchedulePeriodic?: boolean;
@@ -1188,56 +1193,101 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   loadSaveSlot: async (slotId) => {
-    set({ actionLoading: { id: `load_${Date.now()}`, label: 'Memuat data penyimpanan...' } });
-    const raw = await loadGameFromSlot(slotId);
-    if (!raw || !raw.initialized) {
+    const loadId = `load_${Date.now()}`;
+    const yieldFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    set({ actionLoading: { id: loadId, label: 'Memuat data penyimpanan...' } });
+    try {
+      await yieldFrame();
+      const raw = await loadGameFromSlot(slotId);
+      if (!raw || !raw.initialized) {
+        set({ actionLoading: null });
+        get().pushToast({
+          title: 'Slot Kosong',
+          message: 'Belum ada data permainan pada slot ini.',
+          tone: 'warning',
+        });
+        return;
+      }
+      setActiveSaveSlotId(slotId);
+      set({ actionLoading: { id: loadId, label: 'Memverifikasi jaringan & armada...' } });
+      await yieldFrame();
+      const migrated = migrateLoadedSave(raw);
+
+      let lastPct = -1;
+      const { state: caughtUp, report } = await applyOfflineCatchupAsync(
+        migrated,
+        Date.now(),
+        (pct) => {
+          if (pct !== lastPct) {
+            lastPct = pct;
+            set({
+              actionLoading: {
+                id: loadId,
+                label: `Menyinkronkan simulasi offline... ${pct}%`,
+              },
+            });
+          }
+        }
+      );
+
+      let state = caughtUp;
+      if (caughtUp.gapekaSyncedVersion !== 2) {
+        set({ actionLoading: { id: loadId, label: 'Menyelaraskan jadwal GAPEKA...' } });
+        await yieldFrame();
+        state = resyncFleetToGapekaScheduleAction(caughtUp);
+      }
+
+      set({ actionLoading: { id: loadId, label: 'Menyiapkan tampilan peta...' } });
+      await yieldFrame();
+      let meta = extractSaveSlotMeta(slotId, state);
+      try {
+        meta = await saveGameToSlot(slotId, state, true);
+      } catch {
+        // Non-fatal: keep loaded state playable even if storage quota is temporarily tight
+      }
+      const hasUrgentChat =
+        state.tutorialStep !== 'done' ||
+        Boolean(state.activeScenarioId) ||
+        Boolean(state.activeStoryBeat);
+      sfx.click();
+      set((s) => ({
+        game: state,
+        activeSaveSlotId: slotId,
+        saveSlots: { ...s.saveSlots, [slotId]: meta },
+        showMainMenu: false,
+        activePanel: null,
+        actionLoading: null,
+        offlineReport: report,
+        dialogueMinimized: !hasUrgentChat,
+        phoneApp: hasUrgentChat ? 'chat' : 'home',
+        selectedTrainId: null,
+        selectedStationId: null,
+        selectedSegmentId: null,
+      }));
+      get().pushToast({
+        title: `Memuat ${state.company.name}`,
+        message: `Slot ${slotId.replace('slot_', '')} (${state.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'}) berhasil dimuat.`,
+        tone: 'success',
+      });
+      trackGameEvent('save_loaded', {
+        slot: slotId,
+        mode: state.company.gameMode ?? 'career',
+        day: meta.day,
+        fleet_count: meta.fleetCount,
+        route_count: meta.routeCount,
+      });
+    } catch (err) {
+      captureAppError(err, 'loadSaveSlot');
       set({ actionLoading: null });
       get().pushToast({
-        title: 'Slot Kosong',
-        message: 'Belum ada data permainan pada slot ini.',
+        title: 'Gagal Memuat Penyimpanan',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Terjadi kesalahan saat membaca data slot ini.',
         tone: 'warning',
       });
-      return;
     }
-    setActiveSaveSlotId(slotId);
-    const migrated = migrateLoadedSave(raw);
-    const { state: caughtUp, report } = applyOfflineCatchup(migrated, Date.now());
-    const state =
-      caughtUp.gapekaSyncedVersion !== 2
-        ? resyncFleetToGapekaScheduleAction(caughtUp)
-        : caughtUp;
-    const meta = await saveGameToSlot(slotId, state, true);
-    const hasUrgentChat =
-      state.tutorialStep !== 'done' ||
-      Boolean(state.activeScenarioId) ||
-      Boolean(state.activeStoryBeat);
-    sfx.click();
-    set((s) => ({
-      game: state,
-      activeSaveSlotId: slotId,
-      saveSlots: { ...s.saveSlots, [slotId]: meta },
-      showMainMenu: false,
-      activePanel: null,
-      actionLoading: null,
-      offlineReport: report,
-      dialogueMinimized: !hasUrgentChat,
-      phoneApp: hasUrgentChat ? 'chat' : 'home',
-      selectedTrainId: null,
-      selectedStationId: null,
-      selectedSegmentId: null,
-    }));
-    get().pushToast({
-      title: `Memuat ${state.company.name}`,
-      message: `Slot ${slotId.replace('slot_', '')} (${state.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'}) berhasil dimuat.`,
-      tone: 'success',
-    });
-    trackGameEvent('save_loaded', {
-      slot: slotId,
-      mode: state.company.gameMode ?? 'career',
-      day: meta.day,
-      fleet_count: meta.fleetCount,
-      route_count: meta.routeCount,
-    });
   },
 
   saveToSlot: async (slotId) => {
@@ -2084,6 +2134,38 @@ export const useGameStore = create<GameStore>((set, get) => ({
         title: target === 'depot' ? 'Langsir ke Depo' : `Langsir ke Jalur ${ts?.assignedPlatformTrack ?? 1}`,
         message: `${ts?.name ?? 'Kereta'} berhasil dipindah posisi.`,
         tone: 'info',
+      });
+    }
+  },
+  shortTurnTrain: (trainsetId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = shortTurnTrainAction(game, trainsetId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      const ts = next.trainsets[trainsetId];
+      get().pushToast({
+        title: 'Putar Balik Darurat',
+        message: `${ts?.name ?? 'Kereta'} dibalik arahnya untuk mengurai kepadatan koridor.`,
+        tone: 'info',
+      });
+    }
+  },
+  ppkaEmergencyReleaseTrain: (trainsetId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = ppkaEmergencyReleaseTrainAction(game, trainsetId);
+    if (next !== game) {
+      sfx.whistle();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      const ts = next.trainsets[trainsetId];
+      get().pushToast({
+        title: 'Izin PPKA (Semboyan 6)',
+        message: `${ts?.name ?? 'Kereta'} dilepas berjalan hati-hati untuk mengurai antrean.`,
+        tone: 'success',
       });
     }
   },
