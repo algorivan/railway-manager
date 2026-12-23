@@ -6,6 +6,12 @@ import {
   stationHasMapDepot,
 } from '../sim/engine';
 import { isTrainKrlCorridorUser } from '../sim/blockSignaling';
+import {
+  getStationFreightTerminal,
+  isFreightRoute,
+  isFreightTrainset,
+  stationAllowsFreightTerminal,
+} from '../sim/freight';
 import type { GameState, Route, SignalAspect, Station, TrackSegment, Trainset } from '../sim/types';
 import { geoToIso, type IsoPoint } from './isoProjection';
 import {
@@ -16,6 +22,7 @@ import {
   type EmplasemenVerificationStatus,
   type IntegratedBalaiYasaSpec,
   type IntegratedDepotSpec,
+  type IntegratedFreightSpec,
   type StationLayoutVariantId,
   type StationPlatformSpec,
   type StationTrackSpec,
@@ -151,7 +158,13 @@ export interface EmplasemenWesel {
   label: string;
   /** Side of station emplasemen ('left' = -along, 'right' = +along) */
   end: 'left' | 'right';
-  kind: 'turnout' | 'scissor_upper' | 'scissor_lower' | 'depot_lead' | 'balai_yasa_lead';
+  kind:
+    | 'turnout'
+    | 'scissor_upper'
+    | 'scissor_lower'
+    | 'depot_lead'
+    | 'balai_yasa_lead'
+    | 'freight_lead';
   /** Local (along, across) endpoints of the straight readable turnout switch leg */
   fromLocal: { along: number; across: number };
   toLocal: { along: number; across: number };
@@ -216,6 +229,7 @@ export interface StationEmplasemenLayout {
   terminusDeadEnd?: 'left' | 'right';
   integratedDepot?: IntegratedDepotSpec;
   integratedBalaiYasa?: IntegratedBalaiYasaSpec;
+  integratedFreight?: IntegratedFreightSpec;
   /** Elevated upper deck for multi-level hubs (e.g. Manggarai Jakarta–Bogor viaduct!) */
   upperDeck?: EmplasemenUpperDeckLayout;
   /** Dedicated descending wesel ramp from Upper Deck (`SEG_CKI_MRI`) to Ground Level for Gambir KA Jarak Jauh! */
@@ -330,6 +344,31 @@ export function getIntegratedBalaiYasaWorldCenter(layout: StationEmplasemenLayou
   return emplasemenLocalToWorld(layout, 0, avgAcross);
 }
 
+/** Returns the world center of a station's integrated Freight Terminal zone (`freight_siding` lanes), or null if none. */
+export function getIntegratedFreightWorldCenter(layout: StationEmplasemenLayout): IsoPoint | null {
+  const freightLanes = layout.lanes.filter((l) => l.role === 'freight_siding');
+  if (freightLanes.length === 0) return null;
+  const avgAcross = freightLanes.reduce((s, l) => s + l.across, 0) / freightLanes.length;
+  return emplasemenLocalToWorld(layout, 0, avgAcross);
+}
+
+type EmplasemenStateInput = Pick<GameState, 'stations' | 'segments'> &
+  Partial<Pick<GameState, 'freightTerminals' | 'company'>>;
+
+function resolveStationFreightLevel(state: EmplasemenStateInput, stationId: string): number {
+  if (!stationAllowsFreightTerminal(stationId)) return 0;
+  if (state.freightTerminals) {
+    return state.freightTerminals[stationId]?.level ?? 0;
+  }
+  if (state.company) {
+    return getStationFreightTerminal(
+      { freightTerminals: state.freightTerminals, company: state.company },
+      stationId
+    ).level;
+  }
+  return 0;
+}
+
 export function toRomanTrack(n: number): string {
   return toRomanNumeral(n);
 }
@@ -414,13 +453,13 @@ export function getStationSegmentThroatAcross(
     if (segId === 'SEG_MTR_JNG') return pairCenter(4, 5) ?? DDT_TRACK_PAIR_OFFSET;
   }
   if (layout.variant === 'thb_hub_6j' || layout.stationId === 'THB') {
-    // Tanah Abang: I-II Rangkasbitung (`SEG_THB_PLM`), IV-V Angke/Manggarai (`SEG_DU_THB` <-> `SEG_THB_KAT`)!
-    if (segId === 'SEG_THB_PLM') return pairCenter(1, 2) ?? -0.72;
-    if (segId === 'SEG_DU_THB' || segId === 'SEG_THB_KAT') return pairCenter(4, 5) ?? 0.36;
+    // Tanah Abang: I-II Rangkasbitung on WEST (+across, `SEG_THB_PLM`), IV-V Angke/Manggarai on EAST (-across, `SEG_DU_THB` <-> `SEG_THB_KAT`)!
+    if (segId === 'SEG_THB_PLM') return pairCenter(1, 2) ?? 0.72;
+    if (segId === 'SEG_DU_THB' || segId === 'SEG_THB_KAT') return pairCenter(4, 5) ?? -0.36;
   }
   if (layout.variant === 'du_hub_5j' || layout.stationId === 'DU') {
-    // Duri: I-II Tangerang (`SEG_DU_GRG`), III-IV Angke <-> Tanah Abang (`SEG_AK_DU` <-> `SEG_DU_THB`)!
-    if (segId === 'SEG_DU_GRG') return pairCenter(1, 2) ?? -0.72;
+    // Duri: I-II Tangerang on WEST (+across at +82.5 deg axis, `SEG_DU_GRG`), III-IV Angke <-> Tanah Abang (`SEG_AK_DU` <-> `SEG_DU_THB`)!
+    if (segId === 'SEG_DU_GRG') return pairCenter(1, 2) ?? 0.72;
     if (segId === 'SEG_AK_DU' || segId === 'SEG_DU_THB') return pairCenter(3, 4) ?? 0;
   }
   if (layout.variant === 'manggarai_multilevel' || layout.stationId === 'MRI') {
@@ -700,7 +739,7 @@ function appendCubicC1Curve(
   const c1y = p0.y + t0.y * h;
   const c2x = p1.x - t1.x * h;
   const c2y = p1.y - t1.y * h;
-  const steps = Math.max(4, Math.min(40, Math.ceil((chord * 1.15) / Math.max(0.16, stepWorldPx))));
+  const steps = Math.max(8, Math.min(40, Math.ceil((chord * 1.15) / Math.max(0.14, stepWorldPx))));
 
   for (let i = 0; i <= steps; i++) {
     const u = i / steps;
@@ -1130,6 +1169,7 @@ function buildDeckGeometry(params: {
   terminusDeadEnd?: 'left' | 'right';
   integratedDepot?: IntegratedDepotSpec;
   integratedBalaiYasa?: IntegratedBalaiYasaSpec;
+  integratedFreight?: IntegratedFreightSpec;
   signalPrefix?: string;
 }): {
   visualTrackCount: number;
@@ -1155,6 +1195,7 @@ function buildDeckGeometry(params: {
     terminusDeadEnd,
     integratedDepot,
     integratedBalaiYasa,
+    integratedFreight,
     signalPrefix = '',
   } = params;
 
@@ -1445,6 +1486,38 @@ function buildDeckGeometry(params: {
     }
   }
 
+  if (integratedFreight) {
+    const firstFreightLane = lanes.find((l) => l.role === 'freight_siding');
+    if (firstFreightLane) {
+      if (integratedFreight.connectEnd === 'left' || integratedFreight.connectEnd === 'both') {
+        signals.push({
+          id: `SL-BRG-${stationCode}-R`,
+          label: 'SL-BRG',
+          kind: 'shunt',
+          end: 'left',
+          local: {
+            along: -(firstFreightLane.platformHalfLen * 1.04),
+            across: firstFreightLane.across,
+          },
+          facingSign: -1,
+        });
+      }
+      if (integratedFreight.connectEnd === 'right' || integratedFreight.connectEnd === 'both') {
+        signals.push({
+          id: `SL-BRG-${stationCode}-T`,
+          label: 'SL-BRG',
+          kind: 'shunt',
+          end: 'right',
+          local: {
+            along: firstFreightLane.platformHalfLen * 1.04,
+            across: firstFreightLane.across,
+          },
+          facingSign: 1,
+        });
+      }
+    }
+  }
+
   const maxAcross = Math.max(
     ...lanes.map((l) => Math.abs(l.across)),
     ...platforms.map((p) => Math.abs(p.acrossCenter) + p.width * 0.5)
@@ -1468,26 +1541,43 @@ function buildDeckGeometry(params: {
  * Builds the compact (1/3 scale), data-driven, non-overlapping PPKA Station Emplasemen geometry.
  * - Uses `resolveStationLayoutConfig` separating mainlines, platforms (island vs outer side),
  *   small-station bilateral / one-side loops, Jabodetabek KRL 2J halts, Jakarta Kota head terminus,
- *   Manggarai 2-level elevated viaduct hub, and universal in-complex Depo & Balai Yasa yards!
+ *   Manggarai 2-level elevated viaduct hub, and universal in-complex Depo, Balai Yasa & Terminal Barang yards!
  * - Double-track mainlines ALWAYS stay continuous & locked to exact ±DOUBLE_TRACK_LANE_OFFSET (±0.18).
  * - Single-track mainline ALWAYS stays continuous & locked to exact 0.0.
  * - Connects open-line petaks directly to matching deck throat entry/exit points!
  */
 export function buildStationEmplasemenLayout(
-  state: Pick<GameState, 'stations' | 'segments'>,
+  state: EmplasemenStateInput,
   station: Station
 ): StationEmplasemenLayout {
   const center = geoToIso(station.lat, station.lng);
   const doubleTrack = isDoubleTrackStation(state, station.id);
   const nearestDist = computeNearestStationDist(state.stations, station);
   const logicalPlatformCount = getStationPlatformCount(station);
-  const cfg = resolveStationLayoutConfig(station, doubleTrack, logicalPlatformCount);
+  const freightLevel = resolveStationFreightLevel(state, station.id);
+  const cfg = resolveStationLayoutConfig(station, doubleTrack, logicalPlatformCount, freightLevel);
 
   const upperSegSet = cfg.upperDeck ? new Set(cfg.upperDeck.segmentIds) : null;
+  const hasBranchAngleExclusion =
+    station.id === 'MRI' ||
+    station.id === 'THB' ||
+    station.id === 'DU' ||
+    station.id === 'AK';
+  const groundAngleFilter =
+    upperSegSet || hasBranchAngleExclusion
+      ? (seg: TrackSegment) => {
+          if (upperSegSet?.has(seg.id)) return false;
+          if (station.id === 'MRI' && seg.id === 'SEG_MRI_BKD') return false;
+          if (station.id === 'THB' && seg.id === 'SEG_THB_PLM') return false;
+          if (station.id === 'DU' && seg.id === 'SEG_DU_GRG') return false;
+          if (station.id === 'AK' && seg.id === 'SEG_KPB_AK') return false;
+          return true;
+        }
+      : undefined;
   const { angle, minSegLen } = computeStationCorridorAngle(
     state,
     station,
-    upperSegSet ? (seg) => !upperSegSet.has(seg.id) : undefined,
+    groundAngleFilter,
     Boolean(cfg.isTerminus)
   );
   const cosA = Math.cos(angle);
@@ -1515,6 +1605,7 @@ export function buildStationEmplasemenLayout(
     terminusDeadEnd: cfg.terminusDeadEnd,
     integratedDepot: cfg.integratedDepot,
     integratedBalaiYasa: cfg.integratedBalaiYasa,
+    integratedFreight: cfg.integratedFreight,
   });
 
   // Build Elevated Upper Deck (e.g. Stasiun Manggarai Lt. 2 Layang — Cikini <-> Tebet / Bogor Line!)
@@ -1568,10 +1659,10 @@ export function buildStationEmplasemenLayout(
     const uToCkiDot = (ckiIso.x - upperDeck.center.x) * upperDeck.cosA + (ckiIso.y - upperDeck.center.y) * upperDeck.sinA;
     const uCkiSign: 1 | -1 = uToCkiDot >= 0 ? 1 : -1;
 
-    // Start ramp from a wesel turnout just north of Manggarai Upper Deck along the Cikini viaduct approach
-    const uSwitchAlong = uCkiSign * (upperDeck.outerThroatHalfLen * 1.02);
+    // Start ramp cleanly outside the north viaduct throat along the Cikini approach (eliminates tight S-bend!)
+    const uSwitchAlong = uCkiSign * (upperDeck.outerThroatHalfLen + 1.35);
     const upperSwitchPt = emplasemenLocalToWorld(upperDeck, uSwitchAlong, 0);
-    // Outward tangent moving from Cikini approach into Manggarai Upper Deck
+    // Outward tangent moving from Cikini approach smoothly down into Manggarai Ground Level
     const tStart = { x: -uCkiSign * upperDeck.cosA, y: -uCkiSign * upperDeck.sinA };
 
     // Land ramp cleanly into Manggarai Ground Level NORTH pair (Tracks I–II, Jatinegara <-> Gambir!) without crossing III–VI!
@@ -1584,13 +1675,13 @@ export function buildStationEmplasemenLayout(
     const northPairAcross = l1 && l2 ? (l1.across + l2.across) * 0.5 : -0.72;
     const groundEntryPt = emplasemenLocalToWorld(
       { center, cosA, sinA },
-      gEntrySign * (outerThroatHalfLen * 0.96),
+      gEntrySign * (outerThroatHalfLen * 1.02),
       northPairAcross
     );
     const tEnd = { x: -gEntrySign * cosA, y: -gEntrySign * sinA };
 
     const rampCenterPts: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
-    appendCubicC1Curve(rampCenterPts, upperSwitchPt, tStart, groundEntryPt, tEnd, 0.14);
+    appendCubicC1Curve(rampCenterPts, upperSwitchPt, tStart, groundEntryPt, tEnd, 0.08);
     if (rampCenterPts.length >= 2) {
       const railLeftPts = rampCenterPts.map((p) => ({
         x: p.x - p.nx * DOUBLE_TRACK_LANE_OFFSET,
@@ -1753,6 +1844,7 @@ export function buildStationEmplasemenLayout(
     terminusDeadEnd: cfg.terminusDeadEnd,
     integratedDepot: cfg.integratedDepot,
     integratedBalaiYasa: cfg.integratedBalaiYasa,
+    integratedFreight: cfg.integratedFreight,
     upperDeck,
     upperToGroundRamp,
     center,
@@ -2155,6 +2247,142 @@ export function sampleStationTrackAcrossAtAlong(
 }
 
 /**
+ * Collects the ordered chain of wesels connecting the station throat (`end`) to a Freight Terminal siding (`K1..K3`),
+ * walking outward across `freight_lead` and parent passenger `turnout` wesels, ordered outermost -> innermost!
+ */
+export function collectFreightTurnoutChain(
+  layout: Pick<StationEmplasemenLayout, 'wesels'>,
+  end: 'left' | 'right',
+  targetLabel: string
+): EmplasemenWesel[] {
+  const first = layout.wesels.find(
+    (w) => w.kind === 'freight_lead' && w.end === end && w.targetLabel === targetLabel
+  );
+  if (!first) return [];
+  const chain: EmplasemenWesel[] = [first];
+  const visited = new Set<EmplasemenWesel>([first]);
+  let cur = first;
+  for (let guard = 0; guard < 16; guard++) {
+    const curFromAbs = Math.abs(cur.fromLocal.along);
+    let bestParent: EmplasemenWesel | null = null;
+    let bestDeltaAlong = Infinity;
+    for (const w of layout.wesels) {
+      if ((w.kind !== 'freight_lead' && w.kind !== 'turnout') || w.end !== end || visited.has(w)) {
+        continue;
+      }
+      if (Math.abs(w.toLocal.across - cur.fromLocal.across) > 0.015) continue;
+      const candToAbs = Math.abs(w.toLocal.along);
+      const candFromAbs = Math.abs(w.fromLocal.along);
+      if (candFromAbs < curFromAbs - 0.02) continue;
+      const dAlong = Math.abs(candToAbs - curFromAbs);
+      if (dAlong < bestDeltaAlong) {
+        bestDeltaAlong = dAlong;
+        bestParent = w;
+      }
+    }
+    if (!bestParent) break;
+    chain.push(bestParent);
+    visited.add(bestParent);
+    cur = bestParent;
+  }
+  return chain.reverse();
+}
+
+/**
+ * Evaluates the exact lateral `across` coordinate & derivative `dAcrossDAlongAbs` for a freight train
+ * traversing the physical mainline -> loop -> `freight_lead` wesel chain into/out of Freight Terminal sidings (`K1..K3`).
+ */
+export function sampleStationFreightAcrossAtAlong(
+  layout: Pick<
+    StationEmplasemenLayout,
+    'lanes' | 'wesels' | 'platformHalfLen' | 'innerThroatHalfLen' | 'outerThroatHalfLen'
+  >,
+  freightSlot1Based: number,
+  end: 'left' | 'right',
+  alongAbs: number,
+  throatAcross: number
+): { across: number; dAcrossDAlongAbs: number } {
+  const freightLanes = layout.lanes.filter((l) => l.role === 'freight_siding');
+  if (freightLanes.length === 0) {
+    return { across: throatAcross, dAcrossDAlongAbs: 0 };
+  }
+  const siding = freightLanes[(Math.max(1, freightSlot1Based) - 1) % freightLanes.length];
+  const aClamped = Math.max(0, alongAbs);
+  const outerLen = Math.max(0.2, layout.outerThroatHalfLen);
+
+  const weselChain = collectFreightTurnoutChain(layout, end, siding.roman);
+  if (weselChain.length > 0) {
+    const entryW = weselChain[0];
+    const exitW = weselChain[weselChain.length - 1];
+    const exitInnerAbs = Math.min(Math.abs(exitW.fromLocal.along), Math.abs(exitW.toLocal.along));
+    if (aClamped <= exitInnerAbs) {
+      return { across: siding.across, dAcrossDAlongAbs: 0 };
+    }
+
+    for (let i = 0; i < weselChain.length; i++) {
+      const w = weselChain[i];
+      const fromAbs = Math.abs(w.fromLocal.along);
+      const toAbs = Math.abs(w.toLocal.along);
+      const aOuter = Math.max(fromAbs, toAbs);
+      const aInner = Math.min(fromAbs, toAbs);
+      const outerAc = fromAbs >= toAbs ? w.fromLocal.across : w.toLocal.across;
+      const innerAc = fromAbs >= toAbs ? w.toLocal.across : w.fromLocal.across;
+
+      if (aClamped >= aInner && aClamped <= aOuter) {
+        const span = Math.max(0.04, aOuter - aInner);
+        const u = (aClamped - aInner) / span;
+        const ease = sampleSmoothTurnoutEase(u);
+        return {
+          across: innerAc + (outerAc - innerAc) * ease.value,
+          dAcrossDAlongAbs: ((outerAc - innerAc) * ease.deriv) / span,
+        };
+      }
+      if (i + 1 < weselChain.length) {
+        const nextW = weselChain[i + 1];
+        const nextOuter = Math.max(Math.abs(nextW.fromLocal.along), Math.abs(nextW.toLocal.along));
+        if (aClamped > nextOuter && aClamped < aInner) {
+          return { across: innerAc, dAcrossDAlongAbs: 0 };
+        }
+      }
+    }
+
+    const entryOuterAbs = Math.max(Math.abs(entryW.fromLocal.along), Math.abs(entryW.toLocal.along));
+    const entryOuterAc =
+      Math.abs(entryW.fromLocal.along) >= Math.abs(entryW.toLocal.along)
+        ? entryW.fromLocal.across
+        : entryW.toLocal.across;
+    if (aClamped >= outerLen) {
+      return { across: throatAcross, dAcrossDAlongAbs: 0 };
+    }
+    if (Math.abs(throatAcross - entryOuterAc) > 0.025 && outerLen > entryOuterAbs + 0.04) {
+      const span = Math.max(0.06, outerLen - entryOuterAbs);
+      const u = Math.max(0, Math.min(1, (aClamped - entryOuterAbs) / span));
+      const ease = sampleSmoothTurnoutEase(u);
+      return {
+        across: entryOuterAc + (throatAcross - entryOuterAc) * ease.value,
+        dAcrossDAlongAbs: ((throatAcross - entryOuterAc) * ease.deriv) / span,
+      };
+    }
+    return { across: entryOuterAc, dAcrossDAlongAbs: 0 };
+  }
+
+  // Fallback smooth turnout ease when no explicit chain exists on `end`
+  if (aClamped <= siding.platformHalfLen) {
+    return { across: siding.across, dAcrossDAlongAbs: 0 };
+  }
+  if (aClamped >= outerLen) {
+    return { across: throatAcross, dAcrossDAlongAbs: 0 };
+  }
+  const span = Math.max(0.06, outerLen - siding.platformHalfLen);
+  const u = Math.max(0, Math.min(1, (aClamped - siding.platformHalfLen) / span));
+  const ease = sampleSmoothTurnoutEase(u);
+  return {
+    across: siding.across + (throatAcross - siding.across) * ease.value,
+    dAcrossDAlongAbs: ((throatAcross - siding.across) * ease.deriv) / span,
+  };
+}
+
+/**
  * Maps a station's emplasemen local lateral offset (`across`) into a signed offset relative to a train's travel tangent.
  */
 export function mapEmplasemenAcrossToTravelNormal(
@@ -2173,6 +2401,7 @@ const emplasemenCache = new Map<
     pCount: number;
     unlocked: boolean;
     hasDepot: boolean;
+    freightLevel: number;
     incLen: number;
     incSig: number;
     layout: StationEmplasemenLayout;
@@ -2181,7 +2410,7 @@ const emplasemenCache = new Map<
 const depoCache = new Map<string, DepoYardLayout>();
 
 export function getCachedStationEmplasemen(
-  state: Pick<GameState, 'stations' | 'segments'>,
+  state: EmplasemenStateInput,
   stationId: string
 ): StationEmplasemenLayout | null {
   const st = state.stations[stationId];
@@ -2190,6 +2419,7 @@ export function getCachedStationEmplasemen(
   const pCount = getStationPlatformCount(st);
   const unlocked = Boolean(st.unlocked);
   const hasDepot = Boolean(st.hasDepot);
+  const freightLevel = resolveStationFreightLevel(state, stationId);
   const inc = getIncidentSegmentsMap(state.segments).get(stationId) ?? [];
   let incSig = 0;
   for (let i = 0; i < inc.length; i++) {
@@ -2203,6 +2433,7 @@ export function getCachedStationEmplasemen(
     hit.pCount === pCount &&
     hit.unlocked === unlocked &&
     hit.hasDepot === hasDepot &&
+    hit.freightLevel === freightLevel &&
     hit.incLen === inc.length &&
     hit.incSig === incSig
   ) {
@@ -2214,6 +2445,7 @@ export function getCachedStationEmplasemen(
     pCount,
     unlocked,
     hasDepot,
+    freightLevel,
     incLen: inc.length,
     incSig,
     layout: built,
@@ -2777,7 +3009,19 @@ export function sampleTrainUnitWithTrackSwitch(
       : 1;
   const effectiveConsistLen = totalConsistWorldLen * fitScale;
 
-  // Stopped at a passenger platform: place dead-straight centered strictly inside the matching deck's PERON!
+  const isFreightTrain = isFreightTrainset(train) || isFreightRoute(route);
+  const routeStopSet =
+    route.stopStationIds && route.stopStationIds.length >= 2
+      ? new Set(route.stopStationIds)
+      : null;
+  const isScheduledStopAt = (stId: string): boolean => {
+    if (stId === route.stationIds[0] || stId === route.stationIds[route.stationIds.length - 1]) {
+      return true;
+    }
+    return routeStopSet ? routeStopSet.has(stId) : true;
+  };
+
+  // Stopped at a passenger platform or integrated Freight Terminal siding: place dead-straight centered strictly inside the track!
   const isStoppedAtPlatform =
     train.status !== 'running' &&
     !(train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number' && train.signalStopProgress > 0.02);
@@ -2786,10 +3030,19 @@ export function sampleTrainUnitWithTrackSwitch(
     const stRoot = getCachedStationEmplasemen(game, train.lastStationId);
     const stLayout = stRoot ? resolveStationDeckForSegment(stRoot, activeItem.segId, route) : null;
     if (stLayout) {
-      const targetAcross = getLaneAcrossForPlatformTrack(
-        stLayout,
-        train.assignedPlatformTrack ?? 1
-      );
+      const freightLanes = stLayout.lanes.filter((l) => l.role === 'freight_siding');
+      const useFreightStopped =
+        freightLanes.length > 0 &&
+        (Boolean(train.assignedFreightSidingSlot) || isFreightTrain);
+      const freightSiding = useFreightStopped
+        ? freightLanes[(Math.max(1, train.assignedFreightSidingSlot ?? 1) - 1) % freightLanes.length]
+        : null;
+      const targetAcross = freightSiding
+        ? freightSiding.across
+        : getLaneAcrossForPlatformTrack(stLayout, train.assignedPlatformTrack ?? 1);
+      const effectiveHalfLen = freightSiding
+        ? freightSiding.platformHalfLen
+        : stLayout.platformHalfLen;
       const refSample =
         train.lastStationId === activeItem.fromStId
           ? samplePolylineWithNormal(activeItem.poly, 0, activeItem.reversed)
@@ -2797,14 +3050,14 @@ export function sampleTrainUnitWithTrackSwitch(
       const faceDot = Math.cos(refSample.angle) * stLayout.cosA + Math.sin(refSample.angle) * stLayout.sinA;
       const faceSign: 1 | -1 = faceDot >= 0 ? 1 : -1;
 
-      const maxPlatConsistLen = Math.max(0.32, stLayout.platformHalfLen * 1.76);
+      const maxPlatConsistLen = Math.max(0.32, effectiveHalfLen * 1.76);
       const platFitScale =
         totalConsistWorldLen > 0 && totalConsistWorldLen > maxPlatConsistLen
           ? maxPlatConsistLen / totalConsistWorldLen
           : fitScale;
-      // Stop right at the forward END of the platform (ujung peron = 0.90 * platformHalfLen)
+      // Stop right at the forward END of the platform or cargo siding (0.90 * halfLen)
       // so approaching trains decelerate smoothly to 0 km/j and stay at the EXACT same pixel with zero snap!
-      const headAlong = faceSign * (stLayout.platformHalfLen * 0.90);
+      const headAlong = faceSign * (effectiveHalfLen * 0.90);
       const unitAlong = headAlong - faceSign * (offsetBehindWorld * platFitScale);
       const wp = emplasemenLocalToWorld(stLayout, unitAlong, targetAcross);
       return {
@@ -2885,13 +3138,21 @@ export function sampleTrainUnitWithTrackSwitch(
     }
 
     // A. Departing throat transition — exact wesel turning points inside `fromLayout` local coordinates!
+    const fromFreightLanes = fromLayout
+      ? fromLayout.lanes.filter((l) => l.role === 'freight_siding')
+      : [];
+    const useFreightDep =
+      Boolean(fromLayout) &&
+      isFreightTrain &&
+      isScheduledStopAt(segItem.fromStId) &&
+      fromFreightLanes.length > 0;
     const depTrack =
       segItem.segId === activeItem.segId
         ? train.departingPlatformTrack ?? train.assignedPlatformTrack
         : null;
     const depTrimArc = segItem.reversed ? segItem.poly.trimEndArc : segItem.poly.trimStartArc;
     const depZoneArc = depTrimArc > 0.08 ? depTrimArc : fromLayout?.outerThroatHalfLen ?? 0;
-    if (fromLayout && depTrack && depZoneArc > 0.08 && localS < depZoneArc) {
+    if (fromLayout && (useFreightDep || depTrack) && depZoneArc > 0.08 && localS < depZoneArc) {
       const openArr = segItem.poly.openPts;
       const throatRefPt =
         openArr.length >= 2
@@ -2923,15 +3184,22 @@ export function sampleTrainUnitWithTrackSwitch(
         (throatWorldY - fromLayout.center.y) * fromLayout.cosA;
 
       const uDep = localS / depZoneArc;
-      const depStartAlong = fromLayout.platformHalfLen * 0.90;
+      const freightSlot = Math.max(1, train.assignedFreightSidingSlot ?? 1);
+      const depFreightSiding = useFreightDep
+        ? fromFreightLanes[(freightSlot - 1) % fromFreightLanes.length]
+        : null;
+      const depStartAlong =
+        (depFreightSiding ? depFreightSiding.platformHalfLen : fromLayout.platformHalfLen) * 0.90;
       const alongAbs = depStartAlong + uDep * Math.max(0.05, outerSpan - depStartAlong);
-      const sampled = sampleStationTrackAcrossAtAlong(
-        fromLayout,
-        depTrack,
-        end,
-        alongAbs,
-        throatAcross
-      );
+      const sampled = useFreightDep
+        ? sampleStationFreightAcrossAtAlong(fromLayout, freightSlot, end, alongAbs, throatAcross)
+        : sampleStationTrackAcrossAtAlong(
+            fromLayout,
+            depTrack ?? 1,
+            end,
+            alongAbs,
+            throatAcross
+          );
       const wp = emplasemenLocalToWorld(fromLayout, endSign * alongAbs, sampled.across);
       const dAlong = endSign;
       const dAcross = sampled.dAcrossDAlongAbs;
@@ -2945,13 +3213,21 @@ export function sampleTrainUnitWithTrackSwitch(
       };
     }
 
-    // B. Approaching throat transition — smoothly guides train along exact wesels all the way to forward ujung peron!
+    // B. Approaching throat transition — smoothly guides train along exact wesels all the way to forward ujung peron / K1..K3!
     const distToEnd = segItem.poly.totalLen - localS;
+    const toFreightLanes = toLayout
+      ? toLayout.lanes.filter((l) => l.role === 'freight_siding')
+      : [];
+    const useFreightApp =
+      Boolean(toLayout) &&
+      isFreightTrain &&
+      isScheduledStopAt(segItem.toStId) &&
+      toFreightLanes.length > 0;
     const appTrack =
       segItem.segId === activeItem.segId ? train.approachingPlatformTrack : null;
     const appTrimArc = segItem.reversed ? segItem.poly.trimStartArc : segItem.poly.trimEndArc;
     const appZoneArc = appTrimArc > 0.08 ? appTrimArc : toLayout?.outerThroatHalfLen ?? 0;
-    if (toLayout && appTrack && appZoneArc > 0.08 && distToEnd < appZoneArc) {
+    if (toLayout && (useFreightApp || appTrack) && appZoneArc > 0.08 && distToEnd < appZoneArc) {
       const openArr = segItem.poly.openPts;
       const throatRefPt =
         openArr.length >= 2
@@ -2983,18 +3259,26 @@ export function sampleTrainUnitWithTrackSwitch(
         (throatWorldY - toLayout.center.y) * toLayout.cosA;
 
       // Map [distToEnd: appZoneArc -> 0] smoothly from entry throat (`endSign * outerSpan`)
-      // right up to the forward platform end (`-endSign * 0.90 * platformHalfLen`, matching stopped nose 1-to-1!)
+      // right up to the forward platform or cargo siding end (`-endSign * 0.90 * halfLen`, matching stopped nose 1-to-1!)
       const uArr = 1 - distToEnd / appZoneArc;
-      const stopAlong = -endSign * (toLayout.platformHalfLen * 0.90);
+      const freightSlot = Math.max(1, train.assignedFreightSidingSlot ?? 1);
+      const appFreightSiding = useFreightApp
+        ? toFreightLanes[(freightSlot - 1) % toFreightLanes.length]
+        : null;
+      const stopAlong =
+        -endSign *
+        ((appFreightSiding ? appFreightSiding.platformHalfLen : toLayout.platformHalfLen) * 0.90);
       const alongSigned = endSign * outerSpan + uArr * (stopAlong - endSign * outerSpan);
       const alongAbs = Math.max(0, alongSigned * endSign);
-      const sampled = sampleStationTrackAcrossAtAlong(
-        toLayout,
-        appTrack,
-        end,
-        alongAbs,
-        throatAcross
-      );
+      const sampled = useFreightApp
+        ? sampleStationFreightAcrossAtAlong(toLayout, freightSlot, end, alongAbs, throatAcross)
+        : sampleStationTrackAcrossAtAlong(
+            toLayout,
+            appTrack ?? 1,
+            end,
+            alongAbs,
+            throatAcross
+          );
       const wp = emplasemenLocalToWorld(toLayout, alongSigned, sampled.across);
       const dAlong = -endSign;
       const dAcross = alongSigned * endSign > 0 ? -sampled.dAcrossDAlongAbs : 0;

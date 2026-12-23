@@ -77,8 +77,13 @@ export function getSegmentPolyline(state: Pick<GameState, 'stations'>, seg: Trac
   const pTo = geoToIso(toSt.lat, toSt.lng);
   const straightDist = Math.hypot(pTo.x - pFrom.x, pTo.y - pFrom.y);
   let rawWaypoints = (seg.waypoints ?? []).map(([lat, lng]) => geoToIso(lat, lng));
-  // Smooth nearby adjacent stations: collapse noisy multi-waypoint zig-zags into at most 1 clean gentle control point!
-  if (rawWaypoints.length > 1 && (seg.distanceKm <= 8 || straightDist < 18)) {
+  // Smooth nearby adjacent stations: collapse noisy multi-waypoint zig-zags into at most 1 clean gentle control point,
+  // EXCEPT deliberate urban bypass arcs (e.g. SEG_KPB_AK routing cleanly around Jakarta Kota station complex)!
+  if (
+    rawWaypoints.length > 1 &&
+    seg.id !== 'SEG_KPB_AK' &&
+    (seg.distanceKm <= 8 || straightDist < 18)
+  ) {
     const mid = rawWaypoints[Math.floor(rawWaypoints.length / 2)];
     rawWaypoints = [mid];
   }

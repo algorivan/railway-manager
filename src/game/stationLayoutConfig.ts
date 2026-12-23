@@ -13,19 +13,20 @@ export type EmplasemenTrackRole =
   | 'passing_loop'
   | 'dead_end'
   | 'depot_siding'
-  | 'balai_yasa_siding';
+  | 'balai_yasa_siding'
+  | 'freight_siding';
 
 export interface StationTrackSpec {
-  /** Logical 1-based passenger track number (omitted for depot_siding, balai_yasa_siding & non-passenger dead-end stubs) */
+  /** Logical 1-based passenger track number (omitted for depot_siding, balai_yasa_siding, freight_siding & non-passenger stubs) */
   trackNo?: number;
-  /** Display label ('I', 'II', ... for passenger tracks; 'D1'..'D4' for depot sidings; 'BY1'..'BY3' for Balai Yasa; 'B1' for stabling stubs) */
+  /** Display label ('I', 'II', ... for passenger tracks; 'D1'..'D4' for depot; 'BY1'..'BY3' for Balai Yasa; 'K1'..'K3' for Terminal Barang) */
   label: string;
   role: EmplasemenTrackRole;
   /**
    * Lateral slot position around station axis 0:
    * - Double-track straight mainlines ALWAYS sit at exact -0.5 and +0.5 (continuous, never split!)
    * - Single-track straight mainline ALWAYS sits at exact 0.0
-   * - Side passing loops & depot/Balai Yasa/stub sidings branch outside the mainlines
+   * - Side passing loops & depot/Balai Yasa/freight/stub sidings branch outside the mainlines
    */
   slotIndex: number;
   /** 'both' = rejoins mainline at left & right throats; 'left' | 'right' = dead-end stub/terminus track connected at one end */
@@ -49,14 +50,20 @@ export interface StationPlatformSpec {
   slotCenter: number;
   /** Platform width as a multiplier of base track pitch */
   widthFactor: number;
-  /** Passenger track numbers served by this platform (NEVER includes depot_siding or balai_yasa_siding!) */
+  /** Passenger track numbers served by this platform (NEVER includes depot_siding, balai_yasa_siding, or freight_siding!) */
   servesTracks: number[];
 }
 
 export interface StationWeselSpec {
   id: string;
   end: 'left' | 'right';
-  kind: 'turnout' | 'scissor_upper' | 'scissor_lower' | 'depot_lead' | 'balai_yasa_lead';
+  kind:
+    | 'turnout'
+    | 'scissor_upper'
+    | 'scissor_lower'
+    | 'depot_lead'
+    | 'balai_yasa_lead'
+    | 'freight_lead';
   fromSlot: number;
   toSlot: number;
   targetTrackNo?: number;
@@ -77,6 +84,14 @@ export interface IntegratedBalaiYasaSpec {
   code: string;
   label: string;
   connectEnd: 'left' | 'right';
+  sidingLabels: string[];
+  side: 'top' | 'bottom';
+}
+
+export interface IntegratedFreightSpec {
+  level: 1 | 2 | 3;
+  label: string;
+  connectEnd: 'left' | 'right' | 'both';
   sidingLabels: string[];
   side: 'top' | 'bottom';
 }
@@ -135,6 +150,8 @@ export interface StationLayoutConfig {
   integratedDepot?: IntegratedDepotSpec;
   /** Present whenever this station houses a Balai Yasa integrated inside the same station complex! */
   integratedBalaiYasa?: IntegratedBalaiYasaSpec;
+  /** Present whenever this station has a built Freight Terminal (Lv 1–3) with traversable cargo sidings K1..K3! */
+  integratedFreight?: IntegratedFreightSpec;
   /** Elevated upper deck configuration for multi-level hubs (e.g. Stasiun Manggarai Sentral!) */
   upperDeck?: UpperDeckSpec;
   tracks: StationTrackSpec[];
@@ -215,7 +232,7 @@ export const STATION_LAYOUT_OVERRIDES: Readonly<Record<string, StationLayoutOver
       label: 'DEPO THB',
       connectEnd: 'right',
       sidingLabels: ['D1', 'D2', 'D3'],
-      side: 'bottom',
+      side: 'top',
       hasShed: true,
     },
   },
@@ -545,7 +562,9 @@ function buildWeselsFromTracks(
         ? 'depot_lead'
         : t.role === 'balai_yasa_siding'
           ? 'balai_yasa_lead'
-          : 'turnout';
+          : t.role === 'freight_siding'
+            ? 'freight_lead'
+            : 'turnout';
 
     if (t.connectsAt === 'both' || t.connectsAt === 'left') {
       wesels.push({
@@ -617,15 +636,15 @@ function buildWeselsFromTracks(
 }
 
 /**
- * Attaches integrated in-complex Depo sidings (`D1..D3/D4`) and/or unified Balai Yasa overhaul sidings (`BY1..BY3`)
- * directly into any station's `StationLayoutConfig` using strictly connected ladder wesels (zero floating tracks!).
- * - When a station has BOTH Depo and Balai Yasa on the same side (e.g. Manggarai SOUTH complex!),
- *   Balai Yasa chains cleanly outward from the Depo ladder on the exact same side with zero overlap!
+ * Attaches integrated in-complex Depo sidings (`D1..D3/D4`), unified Balai Yasa overhaul sidings (`BY1..BY3`),
+ * and traversable Freight Terminal cargo tracks (`K1..K3`) directly into any station's `StationLayoutConfig`
+ * using strictly connected ladder wesels (zero floating tracks!).
  */
 function attachIntegratedFacilities(
   station: Pick<Station, 'id' | 'stationClass' | 'platformCount'> & Partial<Pick<Station, 'hasDepot' | 'code'>>,
   override: StationLayoutOverride | undefined,
-  base: StationLayoutConfig
+  base: StationLayoutConfig,
+  freightTerminalLevel = 0
 ): StationLayoutConfig {
   const code = station.code ?? station.id;
 
@@ -663,40 +682,72 @@ function attachIntegratedFacilities(
     }
   }
 
-  if (!dep && !bySpec) return base;
+  // Resolve integrated Freight Terminal & traversable cargo tracks (`K1`..`K3`) whenever Lv 1–3 is built!
+  let freightSpec: IntegratedFreightSpec | undefined;
+  if (freightTerminalLevel >= 1) {
+    const lv = (freightTerminalLevel >= 3 ? 3 : freightTerminalLevel === 2 ? 2 : 1) as 1 | 2 | 3;
+    const freightSide: 'top' | 'bottom' =
+      dep?.side === 'bottom' && bySpec?.side !== 'top'
+        ? 'top'
+        : dep?.side === 'top' && bySpec?.side !== 'bottom'
+          ? 'bottom'
+          : bySpec?.side === 'top'
+            ? 'bottom'
+            : 'top';
+    const freightConnectEnd: 'left' | 'right' | 'both' =
+      base.isTerminus && base.terminusDeadEnd
+        ? base.terminusDeadEnd === 'left'
+          ? 'right'
+          : 'left'
+        : 'both';
+    freightSpec = {
+      level: lv,
+      label: `TERMINAL BARANG ${code} LV ${lv}`,
+      connectEnd: freightConnectEnd,
+      sidingLabels: Array.from({ length: lv }, (_, i) => `K${i + 1}`),
+      side: freightSide,
+    };
+  }
+
+  if (!dep && !bySpec && !freightSpec) return base;
 
   const tracks = [...base.tracks];
 
   const addedFacilityTracks: StationTrackSpec[] = [];
   const appendLadderYard = (
-    role: 'depot_siding' | 'balai_yasa_siding',
+    role: 'depot_siding' | 'balai_yasa_siding' | 'freight_siding',
     side: 'top' | 'bottom',
-    connectEnd: 'left' | 'right',
+    connectEnd: 'left' | 'right' | 'both',
     sidingLabels: string[],
     lengthFactor: number
   ) => {
     const sign = side === 'top' ? -1 : 1;
     // Anchor onto the outermost existing track on `side` that reaches `connectEnd`
-    const eligible = tracks.filter(
-      (t) =>
-        t.role === 'mainline' ||
+    const eligible = tracks.filter((t) => {
+      if (connectEnd === 'both') {
+        return t.connectsAt === 'both';
+      }
+      return (
+        (t.role === 'mainline' && t.connectsAt !== (connectEnd === 'left' ? 'right' : 'left')) ||
         t.connectsAt === 'both' ||
         t.connectsAt === connectEnd
-    );
+      );
+    });
+    const anchorPool = eligible.length > 0 ? eligible : tracks;
     const anchorSlot =
       sign > 0
-        ? Math.max(...eligible.map((t) => t.slotIndex))
-        : Math.min(...eligible.map((t) => t.slotIndex));
+        ? Math.max(...anchorPool.map((t) => t.slotIndex))
+        : Math.min(...anchorPool.map((t) => t.slotIndex));
     const extremeSlotOnSide =
       sign > 0
         ? Math.max(...tracks.map((t) => t.slotIndex))
         : Math.min(...tracks.map((t) => t.slotIndex));
-    const baseGap = Math.abs(extremeSlotOnSide - anchorSlot) < 0.01 ? 1.05 : 1.05;
+    const baseGap = role === 'freight_siding' ? 1.15 : 1.05;
     const baseSlot = extremeSlotOnSide + sign * baseGap;
 
     let prevSlot = anchorSlot;
     sidingLabels.forEach((lbl, idx) => {
-      const slot = baseSlot + sign * (idx * 0.72);
+      const slot = baseSlot + sign * (idx * (role === 'freight_siding' ? 0.78 : 0.72));
       const spec: StationTrackSpec = {
         label: lbl,
         role,
@@ -717,13 +768,26 @@ function attachIntegratedFacilities(
   if (bySpec && !tracks.some((t) => t.role === 'balai_yasa_siding')) {
     appendLadderYard('balai_yasa_siding', bySpec.side, bySpec.connectEnd, bySpec.sidingLabels, 0.88);
   }
+  if (freightSpec && !tracks.some((t) => t.role === 'freight_siding')) {
+    appendLadderYard(
+      'freight_siding',
+      freightSpec.side,
+      freightSpec.connectEnd,
+      freightSpec.sidingLabels,
+      freightSpec.level >= 3 ? 0.96 : 0.92
+    );
+  }
 
   // Preserve custom wesels from `base.wesels` (e.g. Jakarta Kota's 3 independent wing scissors!) and append only facility ladder leads!
   const nextWesels: StationWeselSpec[] = [...base.wesels];
   let leadIdx = nextWesels.length + 1;
   for (const ft of addedFacilityTracks) {
     const kind: StationWeselSpec['kind'] =
-      ft.role === 'depot_siding' ? 'depot_lead' : 'balai_yasa_lead';
+      ft.role === 'depot_siding'
+        ? 'depot_lead'
+        : ft.role === 'balai_yasa_siding'
+          ? 'balai_yasa_lead'
+          : 'freight_lead';
     if (ft.connectsAt === 'left' || ft.connectsAt === 'both') {
       nextWesels.push({
         id: `WD${leadIdx++}A`,
@@ -750,6 +814,7 @@ function attachIntegratedFacilities(
     ...base,
     integratedDepot: dep,
     integratedBalaiYasa: bySpec,
+    integratedFreight: freightSpec,
     tracks,
     wesels: nextWesels,
   };
@@ -761,18 +826,17 @@ function attachIntegratedFacilities(
  * - Falls back to deterministic schematic generic layouts separating mainlines, platforms, and wesels.
  * - Strictly preserves continuous parallel mainlines (±0.5 on double-track, 0.0 on single-track) and aligns
  *   passenger track numbers with `getStationMainlineMapping`!
- * - Integrates Depo (`D1..D3/D4`) inside EVERY station complex that has a Depo (excluding Gambir),
- *   and integrates Balai Yasa (`BY1..BY3`) inside all 6 Balai Yasa host stations (with Manggarai's
- *   Depo + Balai Yasa unified on the SOUTH side of the complex!).
+ * - Integrates Depo (`D1..D3/D4`), Balai Yasa (`BY1..BY3`), and traversable Terminal Barang (`K1..K3`) inside the complex!
  */
 export function resolveStationLayoutConfig(
   station: Pick<Station, 'id' | 'stationClass' | 'platformCount'> & Partial<Pick<Station, 'hasDepot' | 'code'>>,
   isDoubleTrack: boolean,
-  logicalPlatformCount: number
+  logicalPlatformCount: number,
+  freightTerminalLevel = 0
 ): StationLayoutConfig {
   const override = STATION_LAYOUT_OVERRIDES[station.id];
   const base = resolveBaseStationLayoutConfig(station, override, isDoubleTrack, logicalPlatformCount);
-  return attachIntegratedFacilities(station, override, base);
+  return attachIntegratedFacilities(station, override, base, freightTerminalLevel);
 }
 
 function resolveBaseStationLayoutConfig(
@@ -933,37 +997,40 @@ function resolveBaseStationLayoutConfig(
     };
   }
 
-  // 0H. Special Case: Stasiun Tanah Abang (`THB`, 6 tracks & 4 platforms, Left/West -> Right/East):
-  // - I–II (-2.5, -1.5): Kereta arah Rangkasbitung (`SEG_THB_PLM`)
-  // - III (-0.5): Emplasemen / Stabling kereta
-  // - IV–V (+0.5, +1.5): Sepur lurus ganda arah Angke/Duri (`SEG_DU_THB`) <-> Manggarai (`SEG_THB_KAT`)
-  // - VI (+2.5): Emplasemen / Stabling kereta
+  // 0H. Special Case: Stasiun Tanah Abang (`THB`, 6 tracks & 4 platforms; corridor angle ~+72° SSE so +slot = WEST, -slot = EAST!):
+  // - VI (-2.5): Emplasemen / Stabling timur (terhubung ke Depo THB di sisi timur)
+  // - IV–V (-0.5, -1.5): Sepur lurus ganda arah Angke/Duri (`SEG_DU_THB`) <-> Manggarai (`SEG_THB_KAT`) di sisi TIMUR
+  // - III (+0.5): Emplasemen / Stabling tengah + penghubung antar sayap
+  // - I–II (+2.5, +1.5): Kereta & peron arah Rangkasbitung (`SEG_THB_PLM`) di sisi BARAT -> ZERO crossing dengan jalur Manggarai!
   if (override?.variant === 'thb_hub_6j' && isDoubleTrack) {
     const tracks: StationTrackSpec[] = [
-      { trackNo: 1, label: 'I', role: 'mainline', slotIndex: -2.5, connectsAt: 'both' },
-      { trackNo: 2, label: 'II', role: 'mainline', slotIndex: -1.5, connectsAt: 'both' },
-      { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: -0.5, connectsAt: 'both', parentSlotIndex: 0.5 },
-      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
-      { trackNo: 5, label: 'V', role: 'mainline', slotIndex: 1.5, connectsAt: 'both' },
-      { trackNo: 6, label: 'VI', role: 'passing_loop', slotIndex: 2.5, connectsAt: 'both', parentSlotIndex: 1.5 },
+      { trackNo: 6, label: 'VI', role: 'passing_loop', slotIndex: -2.5, connectsAt: 'both', parentSlotIndex: -1.5 },
+      { trackNo: 5, label: 'V', role: 'mainline', slotIndex: -1.5, connectsAt: 'both' },
+      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+      { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: 0.5, connectsAt: 'both', parentSlotIndex: -0.5 },
+      { trackNo: 2, label: 'II', role: 'mainline', slotIndex: 1.5, connectsAt: 'right' },
+      { trackNo: 1, label: 'I', role: 'mainline', slotIndex: 2.5, connectsAt: 'right' },
     ];
     const platforms: StationPlatformSpec[] = [
-      { id: 'PERON_1', kind: 'side', slotCenter: -3.02, widthFactor: 0.42, servesTracks: [1] },
-      { id: 'PERON_2', kind: 'island', slotCenter: -2.0, widthFactor: 0.48, servesTracks: [1, 2] },
-      { id: 'PERON_3', kind: 'island', slotCenter: 0.0, widthFactor: 0.46, servesTracks: [4] },
-      { id: 'PERON_4', kind: 'island', slotCenter: 1.0, widthFactor: 0.48, servesTracks: [4, 5] },
+      { id: 'PERON_4', kind: 'island', slotCenter: -1.0, widthFactor: 0.48, servesTracks: [4, 5] },
+      { id: 'PERON_3', kind: 'island', slotCenter: 0.0, widthFactor: 0.46, servesTracks: [3, 4] },
+      { id: 'PERON_2', kind: 'island', slotCenter: 2.0, widthFactor: 0.48, servesTracks: [1, 2] },
+      { id: 'PERON_1', kind: 'side', slotCenter: 3.02, widthFactor: 0.42, servesTracks: [1] },
     ];
     const wesels: StationWeselSpec[] = [
-      { id: 'W1A', end: 'left', kind: 'turnout', fromSlot: 0.5, toSlot: -0.5, targetTrackNo: 3, targetLabel: 'III' },
-      { id: 'W1B', end: 'right', kind: 'turnout', fromSlot: 0.5, toSlot: -0.5, targetTrackNo: 3, targetLabel: 'III' },
-      { id: 'W2A', end: 'left', kind: 'turnout', fromSlot: 1.5, toSlot: 2.5, targetTrackNo: 6, targetLabel: 'VI' },
-      { id: 'W2B', end: 'right', kind: 'turnout', fromSlot: 1.5, toSlot: 2.5, targetTrackNo: 6, targetLabel: 'VI' },
-      { id: 'W3A', end: 'left', kind: 'scissor_upper', fromSlot: -2.5, toSlot: -1.5 },
-      { id: 'W4A', end: 'left', kind: 'scissor_lower', fromSlot: -1.5, toSlot: -2.5 },
-      { id: 'W5A', end: 'left', kind: 'scissor_upper', fromSlot: 0.5, toSlot: 1.5 },
-      { id: 'W6A', end: 'left', kind: 'scissor_lower', fromSlot: 1.5, toSlot: 0.5 },
-      { id: 'W7A', end: 'right', kind: 'scissor_upper', fromSlot: 0.5, toSlot: 1.5 },
-      { id: 'W8A', end: 'right', kind: 'scissor_lower', fromSlot: 1.5, toSlot: 0.5 },
+      { id: 'W1A', end: 'left', kind: 'turnout', fromSlot: -0.5, toSlot: 0.5, targetTrackNo: 3, targetLabel: 'III' },
+      { id: 'W1B', end: 'right', kind: 'turnout', fromSlot: -0.5, toSlot: 0.5, targetTrackNo: 3, targetLabel: 'III' },
+      { id: 'W2A', end: 'left', kind: 'turnout', fromSlot: -1.5, toSlot: -2.5, targetTrackNo: 6, targetLabel: 'VI' },
+      { id: 'W2B', end: 'right', kind: 'turnout', fromSlot: -1.5, toSlot: -2.5, targetTrackNo: 6, targetLabel: 'VI' },
+      // South Rangkasbitung scissor crossover (I <-> II) + compact connector turnout (II -> III)
+      { id: 'W3B', end: 'right', kind: 'scissor_upper', fromSlot: 1.5, toSlot: 2.5 },
+      { id: 'W4B', end: 'right', kind: 'scissor_lower', fromSlot: 2.5, toSlot: 1.5 },
+      { id: 'W9B', end: 'right', kind: 'turnout', fromSlot: 1.5, toSlot: 0.5, targetTrackNo: 3, targetLabel: 'III' },
+      // Mainline Angke <-> Manggarai scissors (IV <-> V) at both throats
+      { id: 'W5A', end: 'left', kind: 'scissor_upper', fromSlot: -1.5, toSlot: -0.5 },
+      { id: 'W6A', end: 'left', kind: 'scissor_lower', fromSlot: -0.5, toSlot: -1.5 },
+      { id: 'W7A', end: 'right', kind: 'scissor_upper', fromSlot: -1.5, toSlot: -0.5 },
+      { id: 'W8A', end: 'right', kind: 'scissor_lower', fromSlot: -0.5, toSlot: -1.5 },
     ];
     return {
       id: `${station.id}_thb_hub_6j`,
@@ -978,31 +1045,35 @@ function resolveBaseStationLayoutConfig(
     };
   }
 
-  // 0I. Special Case: Stasiun Duri (`DU`, 5 tracks, Left/West -> Right/East):
-  // - I–II (-2.5, -1.5): Kereta arah Tangerang (`SEG_DU_GRG`)
-  // - III–IV (-0.5, +0.5): Sepur lurus ganda arah Angke (`SEG_AK_DU`) <-> Tanah Abang (`SEG_DU_THB`)
-  // - V (+1.5): Emplasemen / Stabling kereta
+  // 0I. Special Case: Stasiun Duri (`DU`, 5 tracks; corridor angle ~+82.5° S so +slot = WEST toward Tangerang, -slot = EAST, left = NORTH toward AK, right = SOUTH toward THB/GRG!):
+  // - V (-1.5): Emplasemen / Stabling timur
+  // - III–IV (+0.5, -0.5): Sepur lurus ganda arah Angke (`SEG_AK_DU`) <-> Tanah Abang (`SEG_DU_THB`)
+  // - I–II (+2.5, +1.5): Kereta & peron arah Tangerang (`SEG_DU_GRG`) di sisi BARAT, tersambung ke Angke (utara/left) & Tanah Abang (selatan/right) lewat wesel belok kecil!
   if (override?.variant === 'du_hub_5j' && isDoubleTrack) {
     const tracks: StationTrackSpec[] = [
-      { trackNo: 1, label: 'I', role: 'mainline', slotIndex: -2.5, connectsAt: 'both' },
-      { trackNo: 2, label: 'II', role: 'mainline', slotIndex: -1.5, connectsAt: 'both' },
-      { trackNo: 3, label: 'III', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
-      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
-      { trackNo: 5, label: 'V', role: 'passing_loop', slotIndex: 1.5, connectsAt: 'both', parentSlotIndex: 0.5 },
+      { trackNo: 5, label: 'V', role: 'passing_loop', slotIndex: -1.5, connectsAt: 'both', parentSlotIndex: -0.5 },
+      { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+      { trackNo: 3, label: 'III', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+      { trackNo: 2, label: 'II', role: 'mainline', slotIndex: 1.5, connectsAt: 'right' },
+      { trackNo: 1, label: 'I', role: 'mainline', slotIndex: 2.5, connectsAt: 'right' },
     ];
     const platforms: StationPlatformSpec[] = [
-      { id: 'PERON_TNG', kind: 'island', slotCenter: -2.0, widthFactor: 0.50, servesTracks: [1, 2] },
       { id: 'PERON_AK', kind: 'island', slotCenter: 0.0, widthFactor: 0.50, servesTracks: [3, 4] },
+      { id: 'PERON_TNG', kind: 'island', slotCenter: 2.0, widthFactor: 0.50, servesTracks: [1, 2] },
     ];
     const wesels: StationWeselSpec[] = [
-      { id: 'W1A', end: 'left', kind: 'turnout', fromSlot: 0.5, toSlot: 1.5, targetTrackNo: 5, targetLabel: 'V' },
-      { id: 'W1B', end: 'right', kind: 'turnout', fromSlot: 0.5, toSlot: 1.5, targetTrackNo: 5, targetLabel: 'V' },
+      { id: 'W1A', end: 'left', kind: 'turnout', fromSlot: -0.5, toSlot: -1.5, targetTrackNo: 5, targetLabel: 'V' },
+      { id: 'W1B', end: 'right', kind: 'turnout', fromSlot: -0.5, toSlot: -1.5, targetTrackNo: 5, targetLabel: 'V' },
       { id: 'W2A', end: 'left', kind: 'scissor_upper', fromSlot: -0.5, toSlot: 0.5 },
       { id: 'W3A', end: 'left', kind: 'scissor_lower', fromSlot: 0.5, toSlot: -0.5 },
       { id: 'W4A', end: 'right', kind: 'scissor_upper', fromSlot: -0.5, toSlot: 0.5 },
       { id: 'W5A', end: 'right', kind: 'scissor_lower', fromSlot: 0.5, toSlot: -0.5 },
-      { id: 'W6A', end: 'right', kind: 'scissor_upper', fromSlot: -2.5, toSlot: -1.5 },
-      { id: 'W7A', end: 'right', kind: 'scissor_lower', fromSlot: -1.5, toSlot: -2.5 },
+      // South Tangerang scissor crossover (I <-> II) toward Grogol/Tangerang (`right` = south throat)
+      { id: 'W6A', end: 'right', kind: 'scissor_upper', fromSlot: 1.5, toSlot: 2.5 },
+      { id: 'W7A', end: 'right', kind: 'scissor_lower', fromSlot: 2.5, toSlot: 1.5 },
+      // Small curved turnout connectors (wesel belok kecil) linking Tangerang (II) <-> BOTH Angke (North/left) & Tanah Abang (South/right)!
+      { id: 'W8A', end: 'left', kind: 'turnout', fromSlot: 0.5, toSlot: 1.5, targetTrackNo: 2, targetLabel: 'II' },
+      { id: 'W8B', end: 'right', kind: 'turnout', fromSlot: 0.5, toSlot: 1.5, targetTrackNo: 2, targetLabel: 'II' },
     ];
     return {
       id: `${station.id}_du_hub_5j`,

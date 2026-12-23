@@ -142,6 +142,7 @@ export default function Station3DCanvas({
 }: Station3DCanvasProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const cameraPresetRef = useRef<{ preset: CameraPresetId; nonce: number }>({
     preset: cameraPreset,
@@ -194,6 +195,7 @@ export default function Station3DCanvas({
     const container = mountRef.current;
     if (!container) return;
 
+    setWebglError(null);
     const curSceneKey = `${sceneMode}:${stationId}:${balaiYasaId ?? ''}`;
     const isLiveLayoutRebuild = savedCamRef.current?.sceneKey === curSceneKey;
 
@@ -243,11 +245,20 @@ export default function Station3DCanvas({
 
         const initW = Math.max(1, container.clientWidth);
         const initH = Math.max(1, container.clientHeight);
-        renderer = new THREE.WebGLRenderer({
-          antialias: profile.antialias,
-          powerPreference: 'high-performance',
-          alpha: false,
-        });
+        try {
+          renderer = new THREE.WebGLRenderer({
+            antialias: profile.antialias,
+            powerPreference: 'high-performance',
+            alpha: false,
+          });
+        } catch {
+          // Fallback for software/constrained WebGL contexts that reject MSAA or high-performance hints
+          renderer = new THREE.WebGLRenderer({
+            antialias: false,
+            powerPreference: 'default',
+            alpha: false,
+          });
+        }
         renderer.setPixelRatio(profile.pixelRatio);
         renderer.setSize(initW, initH);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -267,7 +278,9 @@ export default function Station3DCanvas({
         const onContextLost = (e: Event) => {
           e.preventDefault();
           if (!disposed) {
-            setWebglError('Konteks GPU WebGL terputus sementara (mode hemat/sleep). Silakan tutup dan buka kembali Stasiun 3D.');
+            setWebglError(
+              'Konteks GPU WebGL terputus sementara (mode hemat/sleep). Tekan Muat Ulang 3D.'
+            );
           }
         };
         const onContextRestored = () => {
@@ -280,10 +293,15 @@ export default function Station3DCanvas({
 
         // Lightweight procedural PMREM environment map (~1ms once) so gleaming INKA stainless steel
         // (metallic 0.92), glossy KAI clearcoat paint, and polished R54 steel rails reflect true light!
-        const pmremGenerator = new THREE.PMREMGenerator(renderer);
-        const envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-        scene.environment = envRenderTarget.texture;
-        pmremGenerator.dispose();
+        let envRenderTarget: THREE.WebGLRenderTarget | null = null;
+        try {
+          const pmremGenerator = new THREE.PMREMGenerator(renderer);
+          envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+          scene.environment = envRenderTarget.texture;
+          pmremGenerator.dispose();
+        } catch {
+          envRenderTarget = null;
+        }
 
         // Procedural GLSL Atmospheric Sky Dome (Rayleigh/Mie sun halo + FBM clouds + night stars)
         const skyDomeGeo = registry.getGeometry('st:sky-dome', () => new THREE.SphereGeometry(780, 24, 16));
@@ -378,10 +396,21 @@ export default function Station3DCanvas({
         applyTextureAntialiasing(stationHandle.root, effectiveAnisotropy);
         scene.add(stationHandle.root);
 
-        // Adaptive single-pass GLSL Post-Processing (selective bloom + golden/night grading + vignette)
-        const postComposer = profile.enablePostProcess
-          ? createPostProcessComposer(renderer, initW, initH, profile.pixelRatio, profile.tier)
-          : null;
+        // Adaptive single-pass GLSL Post-Processing (graceful fallback to direct render if FBO/shader unsupported)
+        let postComposer: ReturnType<typeof createPostProcessComposer> | null = null;
+        if (profile.enablePostProcess) {
+          try {
+            postComposer = createPostProcessComposer(
+              renderer,
+              initW,
+              initH,
+              profile.pixelRatio,
+              profile.tier
+            );
+          } catch {
+            postComposer = null;
+          }
+        }
 
         // Balanced 3-Point Tropical Lighting Rig + Warm Station Concourse Fill:
         // 1. Hemisphere Sky/Earth Bounce Light (prevents harsh flat undersides on viaducts & trees)
@@ -956,7 +985,7 @@ export default function Station3DCanvas({
             }
           });
           postComposer?.dispose();
-          envRenderTarget.dispose();
+          envRenderTarget?.dispose();
           skyShader.material.dispose();
         };
       } catch (err) {
@@ -989,22 +1018,40 @@ export default function Station3DCanvas({
       controls?.dispose();
       registry.dispose();
       if (renderer) {
+        try {
+          renderer.forceContextLoss();
+        } catch {
+          // Ignore environments where WEBGL_lose_context extension is unavailable
+        }
         renderer.dispose();
         if (renderer.domElement.parentNode === container) {
           container.removeChild(renderer.domElement);
         }
       }
     };
-  }, [stationId, sceneMode, balaiYasaId, sceneLayoutKey, qualityMode]);
+  }, [stationId, sceneMode, balaiYasaId, sceneLayoutKey, qualityMode, retryNonce]);
 
-  if (webglError) {
-    return (
-      <div className="st3d-error-fallback" role="alert">
-        <strong>Tampilan 3D Tidak Tersedia</strong>
-        <p>{webglError}</p>
-      </div>
-    );
-  }
-
-  return <div ref={mountRef} className="st3d-canvas-host" />;
+  return (
+    <div className="st3d-canvas-host">
+      <div ref={mountRef} className="st3d-canvas-host" />
+      {webglError && (
+        <div
+          className="st3d-error-fallback"
+          role="alert"
+          style={{ position: 'absolute', inset: 0, zIndex: 20 }}
+        >
+          <strong>Tampilan 3D Tidak Tersedia</strong>
+          <p>{webglError}</p>
+          <button
+            type="button"
+            className="game-btn primary"
+            style={{ marginTop: 10 }}
+            onClick={() => setRetryNonce((n) => n + 1)}
+          >
+            Muat Ulang 3D
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }

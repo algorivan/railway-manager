@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
   ArrowLeft,
@@ -68,7 +68,7 @@ function formatElapsed(totalMin: number): string {
   return h > 0 ? `${h} j ${m} mnt` : `${m} mnt`;
 }
 
-function ConsistCarousel({
+const ConsistCarousel = memo(function ConsistCarousel({
   train,
   editMode = false,
   onMoveCarriage,
@@ -278,7 +278,17 @@ function ConsistCarousel({
       )}
     </div>
   );
-}
+}, (prev, next) => {
+  if (prev.editMode || next.editMode) return false;
+  return (
+    prev.train.id === next.train.id &&
+    prev.train.locoSpecId === next.train.locoSpecId &&
+    prev.train.secondaryLocoSpecId === next.train.secondaryLocoSpecId &&
+    prev.train.livery === next.train.livery &&
+    prev.train.carriageSpecIds.length === next.train.carriageSpecIds.length &&
+    prev.train.carriageSpecIds.every((id, i) => id === next.train.carriageSpecIds[i])
+  );
+});
 
 export interface TrainsetEditDraft {
   name: string;
@@ -764,7 +774,13 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
   const [showDuplicateBar, setShowDuplicateBar] = useState(false);
   const [dupQty, setDupQty] = useState(1);
   const [showIdleDuty, setShowIdleDuty] = useState(false);
-  const telemetry = computeTrainLiveTelemetry(game, train);
+  const telemetry = useMemo(() => computeTrainLiveTelemetry(game, train), [game, train]);
+  const carriageSig = train.carriageSpecIds.join(',');
+  const seats = useMemo(
+    () => computeConsistMetrics(train.locoSpecId, train.carriageSpecIds),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [train.locoSpecId, carriageSig]
+  );
   if (!telemetry) return null;
 
   const showEditor = editDraft !== null;
@@ -783,7 +799,6 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
   const destination = stops.at(-1);
   const { economy, executive, luxury } = train.passengersOnboard;
   const passengers = economy + executive + luxury;
-  const seats = computeConsistMetrics(train.locoSpecId, train.carriageSpecIds);
   const { elapsedTripMin, onboardFuelPct } = telemetry;
   const progress = telemetry.overallProgressPct / 100;
   const isStationIdle = train.status === 'waiting_schedule' || train.status === 'turnaround';
@@ -1373,25 +1388,17 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
             train.passengersOnboard.executive +
             train.passengersOnboard.luxury;
 
+          const quickActionCount = (canEmergencyRelease ? 1 : 0) + (canShortTurn ? 1 : 0);
+
           return (
             <div
-              className="ops-inset tsd-manual-hub"
+              className={`ops-inset tsd-manual-hub tsd-ppka-card${showDisturbance ? ' has-disturbance' : ''}`}
               aria-label="Kontrol manual PPKA dan perjalanan"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                padding: '7px 8px',
-                borderColor: showDisturbance ? 'var(--vermilion)' : undefined,
-              }}
             >
-              <div
-                className="ops-section-heading"
-                style={{ marginBottom: 0, gap: 6, alignItems: 'center' }}
-              >
-                <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5 }}>
+              <div className="tsd-ppka-head">
+                <h3>
                   <ShieldAlert
-                    size={12}
+                    size={13}
                     aria-hidden="true"
                     style={{ color: showDisturbance ? 'var(--vermilion)' : 'var(--cobalt)' }}
                   />
@@ -1406,25 +1413,8 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
 
               {/* Compact BLB & Disturbance Handling inside the unified control hub */}
               {showDisturbance && (
-                <div
-                  style={{
-                    padding: '6px 7px',
-                    borderRadius: 9,
-                    background: 'var(--vermilion-soft)',
-                    border: '1px solid var(--vermilion)',
-                    display: 'grid',
-                    gap: 5,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 4,
-                      flexWrap: 'wrap',
-                    }}
-                  >
+                <div className="tsd-ppka-disturbance">
+                  <div className="tsd-ppka-head">
                     <span className="mono" style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--vermilion)' }}>
                       {train.status === 'breakdown' ? 'Penanganan BLB' : 'Penanganan Gangguan'}
                     </span>
@@ -1435,7 +1425,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                     )}
                   </div>
                   {train.blbSummary && (
-                    <div style={{ fontSize: 9.5, color: 'var(--ink)', lineHeight: 1.25 }}>
+                    <div style={{ fontSize: 9.5, color: 'var(--ink)', lineHeight: 1.3 }}>
                       {train.blbSummary}
                     </div>
                   )}
@@ -1447,12 +1437,11 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                         : `Menuju lokasi dari Depo ${game.stations[assignedRu.homeDepotStationId]?.code ?? assignedRu.homeDepotStationId}`}
                     </div>
                   )}
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  <div className="tsd-ppka-disturbance-actions">
                     {(train.blbReason === 'flood' || blockingHazard?.kind === 'flood') && (
                       <button
                         type="button"
                         className="game-btn success"
-                        style={{ fontSize: 9.5, padding: '4px 6px' }}
                         disabled={!hasBbLocoReady}
                         onClick={() => dispatchFloodLoco(train.id)}
                       >
@@ -1463,7 +1452,6 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                       <button
                         type="button"
                         className="game-btn primary"
-                        style={{ fontSize: 9.5, padding: '4px 6px' }}
                         onClick={() => dispatchRescueToHazard(blockingHazard.id)}
                       >
                         Kirim NR ({blockingHazard.assignedRescueIds.length})
@@ -1473,7 +1461,6 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                       <button
                         type="button"
                         className="game-btn primary"
-                        style={{ fontSize: 9.5, padding: '4px 6px' }}
                         disabled={game.cash < est.dispatchFee}
                         onClick={() => dispatchRescueUnit(train.id)}
                       >
@@ -1484,7 +1471,6 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                       <button
                         type="button"
                         className="game-btn danger"
-                        style={{ fontSize: 9.5, padding: '4px 6px' }}
                         disabled={game.cash < train.breakdownFixCost}
                         onClick={() => repairBreakdown(train.id)}
                       >
@@ -1496,7 +1482,6 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                         <button
                           type="button"
                           className="game-btn success"
-                          style={{ fontSize: 9.5, padding: '4px 6px' }}
                           onClick={() => resolveStationBlbPassengers(train.id, 'transfer')}
                         >
                           Pindah KA Lain
@@ -1504,7 +1489,6 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                         <button
                           type="button"
                           className="game-btn"
-                          style={{ fontSize: 9.5, padding: '4px 6px' }}
                           onClick={() => resolveStationBlbPassengers(train.id, 'refund_bus')}
                         >
                           Refund + Bus
@@ -1530,7 +1514,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                       ? 'DEPO SINGGAH'
                       : `PERON J${train.assignedPlatformTrack ?? 1}`;
                 return (
-                  <div className="tsd-position-card" aria-label="Posisi stasiun dan peron" style={{ padding: '5px 7px' }}>
+                  <div className="tsd-position-card" aria-label="Posisi stasiun dan peron">
                     <div className="tsd-pos-head">
                       <span className="tsd-pos-square mono" data-kind={locKind}>
                         {controlSt.code}
@@ -1573,8 +1557,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                         {canQuickDepot && (
                           <button
                             type="button"
-                            className="tsd-track-tile mono"
-                            style={{ borderColor: 'var(--amber)', color: '#b45309' }}
+                            className="tsd-track-tile mono is-depot"
                             title="Langsir darurat ke Depo agar jalur utama kosong"
                             onClick={() => shuntTrainBetweenDepotAndPlatform(train.id, 'depot')}
                           >
@@ -1587,47 +1570,46 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                 );
               })()}
 
-              {/* Compact PPKA Quick-Intervention Row + Ubah Rencana Perjalanan */}
-              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                {canEmergencyRelease && (
-                  <button
-                    type="button"
-                    className="game-btn success"
-                    style={{ fontSize: 9.5, padding: '4px 7px' }}
-                    title="Berikan Semboyan 6 (Izin Berjalan Hati-Hati) untuk mengurai antrean sinyal/peron"
-                    onClick={() => ppkaEmergencyReleaseTrain(train.id)}
-                  >
-                    <Play size={11} /> Izin Hati-Hati (S6)
-                  </button>
-                )}
-                {canShortTurn && (
-                  <button
-                    type="button"
-                    className="game-btn"
-                    style={{ fontSize: 9.5, padding: '4px 7px' }}
-                    title="Rekayasa pola operasi: putar balik arah rangkaian di posisi/stasiun saat ini"
-                    onClick={() => shortTurnTrain(train.id)}
-                  >
-                    <RotateCcw size={11} /> Putar Balik
-                  </button>
-                )}
-                <div style={{ flex: '1 1 100%' }}>
-                  <TrainJourneyPlan game={game} train={train} compact />
+              {/* Symmetrical 2-Column PPKA Quick-Intervention Row */}
+              {quickActionCount > 0 && (
+                <div className={`tsd-ppka-actions${quickActionCount === 1 ? ' is-single' : ''}`}>
+                  {canEmergencyRelease && (
+                    <button
+                      type="button"
+                      className="game-btn success"
+                      title="Berikan Semboyan 6 (Izin Berjalan Hati-Hati) untuk mengurai antrean sinyal/peron"
+                      onClick={() => ppkaEmergencyReleaseTrain(train.id)}
+                    >
+                      <Play size={11} /> Izin Hati-Hati (S6)
+                    </button>
+                  )}
+                  {canShortTurn && (
+                    <button
+                      type="button"
+                      className="game-btn"
+                      title="Rekayasa pola operasi: putar balik arah rangkaian di posisi/stasiun saat ini"
+                      onClick={() => shortTurnTrain(train.id)}
+                    >
+                      <RotateCcw size={11} /> Putar Balik
+                    </button>
+                  )}
                 </div>
-              </div>
+              )}
+
+              {/* Full-Width Centered Journey Plan Control */}
+              <TrainJourneyPlan game={game} train={train} compact />
 
               {showLocoSwap && (
                 <div
                   style={{
-                    padding: '6px 7px',
-                    borderRadius: 9,
+                    padding: '7px 9px',
+                    borderRadius: 10,
                     background: 'var(--kai-orange-soft)',
                     border: '1px solid var(--kai-orange)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: 6,
-                    flexWrap: 'wrap',
+                    gap: 8,
                   }}
                 >
                   <span className="mono" style={{ fontSize: 9.5, fontWeight: 800, color: '#b45309' }}>
@@ -1637,7 +1619,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                     <button
                       type="button"
                       className="game-btn primary"
-                      style={{ fontSize: 9.5, padding: '4px 7px' }}
+                      style={{ fontSize: 9.5, padding: '4px 9px' }}
                       onClick={() => deployLocoToStationDepot(train.locoSpecId, terminusId)}
                     >
                       1. Taruh {LOCO_CATALOG[train.locoSpecId]?.code ?? train.locoSpecId}
@@ -1646,7 +1628,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                     <button
                       type="button"
                       className="game-btn success"
-                      style={{ fontSize: 9.5, padding: '4px 7px' }}
+                      style={{ fontSize: 9.5, padding: '4px 9px' }}
                       onClick={() => swapTrainsetLocoAtTerminus(train.id, readySpareLocoId)}
                     >
                       2. Ganti {LOCO_CATALOG[readySpareLocoId]?.code ?? readySpareLocoId}

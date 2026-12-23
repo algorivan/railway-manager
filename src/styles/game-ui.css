@@ -505,8 +505,37 @@ body,
   color: #fca5a5;
 }
 
+.hud-ops-ticker.has-plh {
+  background: #450a0a;
+  border-bottom-color: rgba(248, 113, 113, 0.45);
+}
+
+.ops-ticker-badge.is-plh {
+  background: #dc2626;
+  animation: opsTickerPlhPulse 1.4s ease-in-out infinite;
+}
+
+.ops-ticker-badge.is-plh:hover {
+  background: #b91c1c;
+}
+
+.ops-ticker-text.tone-plh,
+.ops-ticker-btn.tone-plh {
+  color: #fef08a;
+  font-weight: 800;
+}
+
+@keyframes opsTickerPlhPulse {
+  0%, 100% {
+    background: #dc2626;
+  }
+  50% {
+    background: #991b1b;
+  }
+}
+
 .ops-ticker-sep {
-  margin: 0 12px;
+  margin: 0 14px;
   font-size: 7px;
   color: #64748b;
 }
@@ -4428,6 +4457,211 @@ body,
   background: var(--surface);
 }
 
+/* Station Side Drawer — Concise KPI Strip, Symmetrical Peron Grid & Facility Cards */
+.ssd-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ssd-kpi-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--rule-soft);
+  min-width: 0;
+}
+
+.ssd-kpi-label {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.ssd-kpi-val {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ssd-kpi-sub {
+  font-size: 9px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ssd-ops-stack {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ssd-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ssd-block-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+}
+
+.ssd-count-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--rule-soft);
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.ssd-track-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
+  gap: 5px;
+}
+
+.ssd-track-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 28px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  font-size: 9.5px;
+  font-weight: 700;
+  border: 1px solid var(--rule-soft);
+  background: var(--surface-alt);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.ssd-track-btn:hover {
+  border-color: var(--cobalt);
+}
+
+.ssd-track-btn[data-state='occupied'] {
+  background: var(--cobalt-soft);
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+.ssd-track-btn[data-state='incoming'] {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: #f59e0b;
+  color: #b45309;
+}
+
+.ssd-track-btn[data-state='target'] {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+  color: var(--emerald);
+}
+
+.ssd-track-btn[data-state='source'] {
+  background: var(--kai-orange);
+  border-color: var(--kai-orange);
+  color: #ffffff;
+}
+
+.ssd-track-btn[data-state='depot-shunt'] {
+  background: var(--amber-soft);
+  border-color: var(--amber);
+  color: #b45309;
+}
+
+.ssd-helper-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--amber-soft);
+  border: 1px solid var(--amber);
+  font-size: 9.5px;
+}
+
+.ssd-queue-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--vermilion-soft);
+  border: 1px solid var(--vermilion);
+  font-size: 9.5px;
+  color: var(--vermilion);
+  font-weight: 700;
+}
+
+.ssd-facility-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--rule-soft);
+}
+
+.ssd-facility-card[data-tone='orange'] {
+  background: var(--kai-orange-soft);
+  border-color: var(--kai-orange);
+}
+
+.ssd-facility-card[data-tone='amber'] {
+  background: rgba(217, 119, 6, 0.08);
+  border-color: #d97706;
+}
+
+.ssd-facility-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ssd-facility-note {
+  font-size: 9.2px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.ssd-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .ssd-actions-bar {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4440,6 +4674,7 @@ body,
 .ssd-actions-bar > button {
   padding: 7px 10px;
   font-size: 11px;
+  justify-content: center;
 }
 
 .ssd-actions-bar > button:first-child {
@@ -10431,25 +10666,26 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .tsd-track-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+  gap: 6px;
 }
 
 .tsd-track-tile {
   display: grid;
   place-items: center;
-  min-width: 32px;
-  height: 30px;
-  padding: 0 7px;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
   border-radius: 9px;
   border: 1.5px solid var(--rule-soft);
-  background: #ffffff;
+  background: var(--surface, #ffffff);
   color: var(--ink);
   font-size: 10px;
   font-weight: 800;
   cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
 }
 
 .tsd-track-tile:hover:not(:disabled) {
@@ -10466,6 +10702,110 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 .tsd-track-tile:disabled:not(.active) {
   opacity: 0.42;
   cursor: not-allowed;
+}
+
+.tsd-track-tile.is-depot {
+  border-color: var(--amber);
+  color: #b45309;
+}
+
+/* Unified Symmetrical Kontrol PPKA & Perjalanan Card */
+.tsd-ppka-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 13px;
+}
+
+.tsd-ppka-card.has-disturbance {
+  border-color: var(--vermilion);
+}
+
+.tsd-ppka-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tsd-ppka-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.tsd-ppka-disturbance {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  background: var(--vermilion-soft);
+  border: 1px solid var(--vermilion);
+}
+
+.tsd-ppka-disturbance-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 6px;
+}
+
+.tsd-ppka-disturbance-actions > button {
+  width: 100%;
+  justify-content: center;
+  font-size: 9.5px;
+  padding: 5px 8px;
+}
+
+.tsd-ppka-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tsd-ppka-actions.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tsd-ppka-actions > button {
+  width: 100%;
+  min-height: 31px;
+  padding: 5px 8px;
+  font-size: 10px;
+  justify-content: center;
+}
+
+.journey-plan.is-compact .ops-section-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  margin-bottom: 0;
+}
+
+.journey-plan.is-compact .tsd-journey-trigger {
+  width: 100%;
+  min-height: 31px;
+  padding: 5px 10px;
+  font-size: 10px;
+  justify-content: center;
+}
+
+.journey-plan.is-compact .ops-action-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.journey-plan.is-compact .ops-action-row > button {
+  width: 100%;
+  justify-content: center;
 }
 
 /* Extended Visual Editor Drawer */

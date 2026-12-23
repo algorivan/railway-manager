@@ -6238,8 +6238,8 @@ export const INITIAL_STATIONS: Station[] = [
     name: 'Angke',
     daop: 'Jakarta I',
     stationClass: 'kecil',
-    lat: -6.1475,
-    lng: 106.8050,
+    lat: -6.1445,
+    lng: 106.8018,
     isMajorHub: false,
     hasDepot: false,
     platformLengthM: 245,
@@ -6812,8 +6812,10 @@ export const INITIAL_SEGMENTS: TrackSegment[] = [
     electrificationCost: 0,
     grade: 'flat',
     waypoints: [
-      [-6.1230, 106.8170],
-      [-6.1295, 106.7975]
+      [-6.1180, 106.8215],
+      [-6.1125, 106.8050],
+      [-6.1225, 106.7875],
+      [-6.1415, 106.7885]
     ]
   },
   {
@@ -13768,7 +13770,7 @@ export const INITIAL_SEGMENTS: TrackSegment[] = [
     doubleTrackCost: 0,
     electrificationCost: 0,
     grade: 'flat',
-    waypoints: [[-6.2174, 106.8548]]
+    waypoints: [[-6.2162, 106.8587]]
   },
   // === Lintas Maos – Cilacap (DAOP V Purwokerto) ===
   {

@@ -365,59 +365,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 {classLabel} · <span className="mono">{station.code}</span>
                 {statusTag && <span className="ssd-lock-tag">{statusTag}</span>}
               </p>
-              <div
-                className="mono"
-                style={{
-                  marginTop: 5,
-                  display: 'flex',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 5,
-                  fontSize: 10,
-                  color: 'var(--muted)',
-                }}
-              >
-                <strong style={{ color: demandTone }}>
-                  Demand ×{stationDemand.breakdown.totalMultiplier.toFixed(2)}
-                </strong>
-                <span>·</span>
-                <span>
-                  {stationDemand.breakdown.dayLabel} · {stationDemand.breakdown.windowLabel}
-                </span>
-                <span>·</span>
-                <span>Rep ×{stationDemand.breakdown.reputationMultiplier.toFixed(2)}</span>
-              </div>
-              <div
-                className="mono"
-                style={{
-                  marginTop: 3,
-                  display: 'flex',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 5,
-                  fontSize: 9.5,
-                  color: 'var(--muted)',
-                }}
-              >
-                <span>
-                  Daya Beli <strong style={{ color: 'var(--cobalt)' }}>{stationMarket.wtpLabel} ×{stationMarket.wtpIndex.toFixed(2)}</strong>
-                </span>
-                <span>·</span>
-                <span style={{ color: compTone, fontWeight: 700 }}>
-                  {stationMarket.modalRivalLabel}
-                </span>
-              </div>
             </div>
-            {commuterLines.length > 0 && (
-              <div className="game-card">
-                <strong>Commuter Line · {waiting.toLocaleString('id-ID')} menunggu</strong>
-                {commuterLines.map(line => (
-                  <button key={line.id} className="game-btn" onClick={() => setActivePanel('commuter')}>
-                    {line.id} · {line.config.from}–{line.config.to} · {line.paused ? 'Dijeda' : line.departures.length + ' PP'}
-                  </button>
-                ))}
-              </div>
-            )}
             <div className="tsd-actions">
               <button
                 className="game-btn"
@@ -466,21 +414,72 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             </div>
           </div>
 
-          {/* Emplasemen Peron (Jalur 1..N), Pindah Jalur, Depo Singgah & Balai Yasa */}
-          <div
-            style={{
-              marginTop: 8,
-              paddingTop: 8,
-              borderTop: '1px dashed var(--rule-soft)',
-              display: 'grid',
-              gap: 6,
-              fontSize: 10,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <span className="mono" style={{ fontWeight: 800, color: 'var(--ink)' }}>
-                  PERON ({platformOcc.size}/{platformCount} · MAKS {maxPlatformCount})
+          {/* Concise 3-Column Market & Demand Snapshot */}
+          <div className="ssd-kpi-strip" aria-label="Ringkasan pasar stasiun">
+            <div
+              className="ssd-kpi-tile"
+              title={`${stationDemand.breakdown.dayLabel} · ${stationDemand.breakdown.windowLabel} · Reputasi ×${stationDemand.breakdown.reputationMultiplier.toFixed(2)}`}
+            >
+              <span className="ssd-kpi-label">Demand</span>
+              <span className="ssd-kpi-val mono" style={{ color: demandTone }}>
+                ×{stationDemand.breakdown.totalMultiplier.toFixed(2)}
+              </span>
+              <span className="ssd-kpi-sub">{stationDemand.breakdown.windowLabel}</span>
+            </div>
+            <div
+              className="ssd-kpi-tile"
+              title={`Daya beli penumpang ${stationMarket.wtpLabel} (×${stationMarket.wtpIndex.toFixed(2)})`}
+            >
+              <span className="ssd-kpi-label">Daya Beli</span>
+              <span className="ssd-kpi-val mono" style={{ color: 'var(--cobalt)' }}>
+                ×{stationMarket.wtpIndex.toFixed(2)}
+              </span>
+              <span className="ssd-kpi-sub">{stationMarket.wtpLabel}</span>
+            </div>
+            <div className="ssd-kpi-tile" title={stationMarket.modalRivalLabel}>
+              <span className="ssd-kpi-label">Rivalitas</span>
+              <span className="ssd-kpi-val" style={{ color: compTone, textTransform: 'capitalize' }}>
+                {stationMarket.competitionLevel}
+              </span>
+              <span className="ssd-kpi-sub">
+                Rep ×{stationDemand.breakdown.reputationMultiplier.toFixed(2)}
+              </span>
+            </div>
+          </div>
+
+          {commuterLines.length > 0 && (
+            <div className="ssd-facility-card" style={{ marginTop: 8 }}>
+              <div className="ssd-facility-row">
+                <strong style={{ fontSize: 10, color: 'var(--ink)' }}>Commuter Line</strong>
+                <span className="ssd-count-pill mono">{waiting.toLocaleString('id-ID')} antre</span>
+              </div>
+              <div className="ssd-chip-row">
+                {commuterLines.map((line) => (
+                  <button
+                    key={line.id}
+                    type="button"
+                    className="game-btn"
+                    style={{ padding: '2px 7px', fontSize: 9.5 }}
+                    onClick={() => setActivePanel('commuter')}
+                  >
+                    {line.config.from}–{line.config.to} ·{' '}
+                    {line.paused ? 'Dijeda' : `${line.departures.length} PP`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Emplasemen Peron (Jalur 1..N), Pindah Jalur, Depo & Fasilitas */}
+          <div className="ssd-ops-stack">
+            <div className="ssd-block-head">
+              <div className="ssd-block-title">
+                <span className="mono">PERON</span>
+                <span
+                  className="ssd-count-pill mono"
+                  title={`Terisi ${platformOcc.size} dari ${platformCount} jalur (Maks ${maxPlatformCount})`}
+                >
+                  {platformOcc.size}/{platformCount}
                 </span>
                 <InfoGuideButton topic="platforms" />
               </div>
@@ -488,7 +487,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 <button
                   type="button"
                   className="game-btn"
-                  style={{ padding: '2px 7px', fontSize: 9.5 }}
+                  style={{ padding: '3px 8px', fontSize: 9.5 }}
                   disabled={game.cash < platformUpgradeCost}
                   onClick={() => upgradeStationPlatforms(station.id)}
                 >
@@ -497,8 +496,8 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               )}
             </div>
 
-            {/* Interactive Platform Track Chips (click occupied track to Pindah Jalur) */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {/* Symmetrical Platform Track Grid (click occupied track to Pindah Jalur) */}
+            <div className="ssd-track-grid">
               {Array.from({ length: platformCount }, (_, i) => i + 1).map((trackNo) => {
                 const occTrain = platformOcc.get(trackNo);
                 const incomingTrain = !occTrain
@@ -515,44 +514,21 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                   : undefined;
                 const isPickingTarget = Boolean(switchingTrainId);
                 const isSource = Boolean(occTrain && occTrain.id === switchingTrainId);
+                const stateAttr = isSource
+                  ? 'source'
+                  : occTrain
+                    ? 'occupied'
+                    : incomingTrain
+                      ? 'incoming'
+                      : isPickingTarget
+                        ? 'target'
+                        : 'free';
                 return (
                   <button
                     key={trackNo}
                     type="button"
-                    className="game-btn"
-                    style={{
-                      padding: '2px 6px',
-                      fontSize: 9.5,
-                      background: isSource
-                        ? 'var(--kai-orange)'
-                        : occTrain
-                          ? 'var(--cobalt-soft)'
-                          : incomingTrain
-                            ? 'rgba(245, 158, 11, 0.14)'
-                            : isPickingTarget
-                              ? 'var(--emerald-soft)'
-                              : 'var(--surface-alt)',
-                      color: isSource
-                        ? '#fff'
-                        : occTrain
-                          ? 'var(--cobalt)'
-                          : incomingTrain
-                            ? '#b45309'
-                            : isPickingTarget
-                              ? 'var(--emerald)'
-                              : 'var(--muted)',
-                      border: `1px solid ${
-                        isSource
-                          ? 'var(--kai-orange)'
-                          : occTrain
-                            ? 'var(--cobalt)'
-                            : incomingTrain
-                              ? '#f59e0b'
-                              : isPickingTarget
-                                ? 'var(--emerald)'
-                                : 'var(--rule-soft)'
-                      }`,
-                    }}
+                    className="ssd-track-btn"
+                    data-state={stateAttr}
                     title={
                       occTrain
                         ? `${formatTrainServiceLabel(game, occTrain)} di Jalur ${trackNo} — klik untuk Pindah Jalur`
@@ -573,13 +549,13 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                     }}
                   >
                     <strong className="mono">J{trackNo}</strong>
-                    {occTrain
-                      ? ` · ${occTrain.code}`
-                      : incomingTrain
-                        ? ` → ${incomingTrain.code}`
-                        : isPickingTarget
-                          ? ' · Pindah Sini'
-                          : ''}
+                    {occTrain ? (
+                      <span className="mono">· {occTrain.code}</span>
+                    ) : incomingTrain ? (
+                      <span className="mono">→ {incomingTrain.code}</span>
+                    ) : isPickingTarget ? (
+                      <span>Pilih</span>
+                    ) : null}
                   </button>
                 );
               })}
@@ -592,25 +568,20 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 return (
                   <button
                     type="button"
-                    className="game-btn"
-                    style={{
-                      padding: '2px 6px',
-                      fontSize: 9.5,
-                      background: 'var(--amber-soft)',
-                      color: '#b45309',
-                      border: '1px solid var(--amber)',
-                    }}
+                    className="ssd-track-btn"
+                    data-state="depot-shunt"
                     title="Langsir darurat rangkaian terpilih masuk Depo agar jalur utama kosong"
                     onClick={() => {
                       shuntTrainBetweenDepotAndPlatform(switchingTrainId, 'depot');
                       setSwitchingTrainId(null);
                     }}
                   >
-                    → Langsir Depo
+                    → Depo
                   </button>
                 );
               })()}
             </div>
+
             {(() => {
               const queuedOutside = Object.values(game.trainsets)
                 .filter((ts) => {
@@ -628,18 +599,8 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 .sort((a, b) => (a.signalQueuePosition ?? 99) - (b.signalQueuePosition ?? 99));
               if (queuedOutside.length === 0) return null;
               return (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: 4,
-                    alignItems: 'center',
-                    fontSize: 9.5,
-                    color: 'var(--vermilion)',
-                    fontWeight: 700,
-                  }}
-                >
-                  <span>🚦 Antrean Masuk (klik lalu pilih jalur kosong):</span>
+                <div className="ssd-queue-bar">
+                  <span>Antrean Masuk:</span>
                   {queuedOutside.map((qt) => {
                     const isPickedQ = switchingTrainId === qt.id;
                     return (
@@ -648,9 +609,9 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                         type="button"
                         className="game-btn mono"
                         style={{
-                          padding: '1px 6px',
+                          padding: '2px 7px',
                           fontSize: 9,
-                          background: isPickedQ ? 'var(--kai-orange)' : 'var(--vermilion-soft)',
+                          background: isPickedQ ? 'var(--kai-orange)' : 'var(--surface)',
                           color: isPickedQ ? '#fff' : 'var(--vermilion)',
                           border: `1px solid ${isPickedQ ? 'var(--kai-orange)' : 'var(--vermilion)'}`,
                         }}
@@ -669,21 +630,9 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             })()}
 
             {switchingTrainId && game.trainsets[switchingTrainId] && (
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '4px 7px',
-                  borderRadius: 7,
-                  background: 'var(--amber-soft)',
-                  border: '1px solid var(--amber)',
-                  fontSize: 9.5,
-                }}
-              >
+              <div className="ssd-helper-bar">
                 <span>
-                  Pindah Jalur <strong>{game.trainsets[switchingTrainId].code}</strong>: pilih jalur kosong di atas
+                  Pindah <strong>{game.trainsets[switchingTrainId].code}</strong> → pilih jalur kosong
                 </span>
                 <div style={{ display: 'flex', gap: 4 }}>
                   {(supportsDepot || usesRemoteDepot) && (
@@ -697,7 +646,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                       }}
                     >
                       {usesRemoteDepot && effectivePartnerDepot
-                        ? `Ke Depo ${effectivePartnerDepot.code}`
+                        ? `Depo ${effectivePartnerDepot.code}`
                         : 'Ke Depo'}
                     </button>
                   )}
@@ -713,43 +662,37 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               </div>
             )}
 
-            {/* Depo Stabling Yard Summary (Integrated Depo OR Partner Depo Notice for Gambir!) */}
+            {/* Depo Stabling Yard Summary */}
             {(supportsDepot || usesRemoteDepot) && station.unlocked && (
-              <div
-                style={{
-                  padding: '5px 7px',
-                  borderRadius: 7,
-                  background: 'var(--surface-alt)',
-                  border: '1px solid var(--rule-soft)',
-                  display: 'grid',
-                  gap: 4,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ color: 'var(--cobalt)' }}>
+              <div className="ssd-facility-card">
+                <div className="ssd-facility-row">
+                  <strong className="mono" style={{ fontSize: 10, color: 'var(--cobalt)' }}>
                     {usesRemoteDepot
-                      ? `DEPO PENYIMPANAN: ${effectivePartnerDepot ? `DEPO ${effectivePartnerDepot.code}` : 'JNG / JAKK'} (${depotTrains.length} KA)`
-                      : `DEPO SINGGAH (${depotTrains.length} KA)`}
+                      ? `DEPO PENYIMPANAN: ${effectivePartnerDepot ? `DEPO ${effectivePartnerDepot.code}` : 'JNG / JAKK'}`
+                      : 'DEPO SINGGAH'}
                   </strong>
-                  <InfoGuideButton topic="depo_by" />
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span className="ssd-count-pill mono">{depotTrains.length} KA</span>
+                    <InfoGuideButton topic="depo_by" />
+                  </div>
                 </div>
                 {usesRemoteDepot && (
-                  <div className="mono" style={{ fontSize: 8.8, color: 'var(--muted)' }}>
-                    {station.name} khusus penumpang (tanpa depo &amp; terminal barang) — rangkaian disimpan di Depo Jakarta Kota (JAKK) / Jatinegara (JNG).
+                  <div className="ssd-facility-note">
+                    Khusus penumpang (tanpa depo) · simpan di Depo JAKK / JNG.
                   </div>
                 )}
                 {depotTrains.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  <div className="ssd-chip-row">
                     {depotTrains.map((dt) => (
                       <button
                         key={dt.id}
                         type="button"
                         className="game-btn"
-                        style={{ padding: '2px 6px', fontSize: 9 }}
+                        style={{ padding: '2px 7px', fontSize: 9 }}
                         title="Klik untuk langsir manual ke peron kosong"
                         onClick={() => shuntTrainBetweenDepotAndPlatform(dt.id, 'station_platform')}
                       >
-                        {dt.code} · Langsir ke Peron
+                        {dt.code} → Peron
                       </button>
                     ))}
                   </div>
@@ -760,48 +703,48 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             {/* Balai Yasa Workshop Banner (on the 6 BY stations) */}
             {balaiYasaHere && (
               <div
-                style={{
-                  padding: '6px 8px',
-                  borderRadius: 8,
-                  background: balaiYasaHere.unlocked ? 'var(--kai-orange-soft)' : 'var(--surface-alt)',
-                  border: `1.5px solid ${balaiYasaHere.unlocked ? 'var(--kai-orange)' : 'var(--rule-soft)'}`,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
+                className="ssd-facility-card"
+                data-tone={balaiYasaHere.unlocked ? 'orange' : undefined}
               >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 800, color: balaiYasaHere.unlocked ? '#b45309' : 'var(--ink)' }}>
-                    {balaiYasaHere.name}
+                <div className="ssd-facility-row">
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 800,
+                        fontSize: 10.5,
+                        color: balaiYasaHere.unlocked ? '#b45309' : 'var(--ink)',
+                      }}
+                    >
+                      {balaiYasaHere.name}
+                    </div>
+                    <div className="ssd-facility-note mono">
+                      {balaiYasaHere.unlocked ? 'Aktif · Perakitan & PA' : 'Terkunci'}
+                    </div>
                   </div>
-                  <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
-                    {balaiYasaHere.unlocked ? 'Aktif · Perakitan & PA' : 'Terkunci'}
-                  </div>
+                  {balaiYasaHere.unlocked ? (
+                    <button
+                      type="button"
+                      className="game-btn primary"
+                      style={{ padding: '4px 10px', fontSize: 9.5, flexShrink: 0 }}
+                      onClick={() => {
+                        sfx.click();
+                        openFleetAssembly(balaiYasaHere.id);
+                      }}
+                    >
+                      Rakit
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="game-btn primary"
+                      style={{ padding: '4px 9px', fontSize: 9.5, flexShrink: 0 }}
+                      disabled={!canUnlockByHere}
+                      onClick={() => unlockBalaiYasa(balaiYasaHere.id)}
+                    >
+                      <Lock size={10} /> Buka ({formatRupiahCompact(balaiYasaHere.unlockCost)})
+                    </button>
+                  )}
                 </div>
-                {balaiYasaHere.unlocked ? (
-                  <button
-                    type="button"
-                    className="game-btn primary"
-                    style={{ padding: '4px 8px', fontSize: 9.5, flexShrink: 0 }}
-                    onClick={() => {
-                      sfx.click();
-                      openFleetAssembly(balaiYasaHere.id);
-                    }}
-                  >
-                    Rakit
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="game-btn primary"
-                    style={{ padding: '4px 8px', fontSize: 9.5, flexShrink: 0 }}
-                    disabled={!canUnlockByHere}
-                    onClick={() => unlockBalaiYasa(balaiYasaHere.id)}
-                  >
-                    <Lock size={10} /> Buka ({formatRupiahCompact(balaiYasaHere.unlockCost)})
-                  </button>
-                )}
               </div>
             )}
 
@@ -821,31 +764,30 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 const topSupply = (Object.entries(profile.dailyTonsByCommodity) as [FreightCommodityId, number | undefined][])
                   .filter(([, t]) => (t ?? 0) > 0)
                   .sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0))
-                  .slice(0, 4);
-                const topDemand: typeof topSupply = [];
+                  .slice(0, 3);
 
                 return (
                   <div
-                    style={{
-                      padding: '6px 8px',
-                      borderRadius: 8,
-                      background: ft.level >= 1 ? 'rgba(217,119,6,0.09)' : 'var(--surface-alt)',
-                      border: `1.5px solid ${ft.level >= 1 ? '#d97706' : 'var(--rule-soft)'}`,
-                      display: 'grid',
-                      gap: 5,
-                    }}
+                    className="ssd-facility-card"
+                    data-tone={ft.level >= 1 ? 'amber' : undefined}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                    <div className="ssd-facility-row">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                         <FreightTerminalIcon size={14} />
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 800, fontSize: 10.5, color: ft.level >= 1 ? '#b45309' : 'var(--ink)' }}>
-                            Terminal Barang {ft.level >= 1 ? `Lv ${ft.level}` : '(Belum Ada)'}
+                          <div
+                            style={{
+                              fontWeight: 800,
+                              fontSize: 10.5,
+                              color: ft.level >= 1 ? '#b45309' : 'var(--ink)',
+                            }}
+                          >
+                            Terminal Barang {ft.level >= 1 ? `Lv ${ft.level}` : ''}
                           </div>
-                          <div className="mono" style={{ fontSize: 8.8, color: 'var(--muted)' }}>
+                          <div className="ssd-facility-note mono">
                             {ft.level >= 1
-                              ? `${ftCfg.shortLabel} · ${ftCfg.slots} slot · ${ftCfg.sidingLengthM}m`
-                              : `${profile.roleLabel} · butuh Lv 1 untuk KA Barang`}
+                              ? `${ftCfg.slots} slot · ${ftCfg.sidingLengthM}m`
+                              : `${profile.roleLabel} · Lv 1 untuk kargo`}
                           </div>
                         </div>
                       </div>
@@ -853,20 +795,20 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                         <button
                           type="button"
                           className="game-btn"
-                          style={{ padding: '3px 7px', fontSize: 9, flexShrink: 0 }}
+                          style={{ padding: '3px 8px', fontSize: 9, flexShrink: 0 }}
                           onClick={() => {
                             sfx.click();
                             setActivePanel('research');
                           }}
                         >
-                          <Lock size={9} /> Riset R&D
+                          <Lock size={9} /> R&amp;D
                         </button>
                       ) : nextLevel ? (
                         blockedByLv3Rd ? (
                           <button
                             type="button"
                             className="game-btn"
-                            style={{ padding: '3px 7px', fontSize: 9, flexShrink: 0 }}
+                            style={{ padding: '3px 8px', fontSize: 9, flexShrink: 0 }}
                             onClick={() => {
                               sfx.click();
                               setActivePanel('research');
@@ -878,28 +820,27 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                           <button
                             type="button"
                             className="game-btn primary"
-                            style={{ padding: '3px 7px', fontSize: 9, flexShrink: 0 }}
+                            style={{ padding: '3px 8px', fontSize: 9, flexShrink: 0 }}
                             disabled={game.cash < upgradeCost}
                             onClick={() => {
                               sfx.click();
                               buildOrUpgradeFreightTerminal(station.id);
                             }}
                           >
-                            {ft.level === 0 ? `Bangun Lv 1` : `Upgrade Lv ${nextLevel}`} ({formatRupiahCompact(upgradeCost)})
+                            {ft.level === 0 ? 'Bangun Lv 1' : `Lv ${nextLevel}`} ({formatRupiahCompact(upgradeCost)})
                           </button>
                         )
                       ) : (
-                        <span className="mono" style={{ fontSize: 9, fontWeight: 800, color: '#047857' }}>
-                          MAKS LV 3
+                        <span className="ssd-count-pill mono" style={{ color: '#047857' }}>
+                          MAKS
                         </span>
                       )}
                     </div>
 
-                    {(topSupply.length > 0 || topDemand.length > 0) && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: 8.8 }}>
+                    {topSupply.length > 0 && (
+                      <div className="ssd-chip-row" style={{ fontSize: 8.8 }}>
                         {topSupply.map(([cid, tons]) => {
-                          const cId = cid;
-                          const cSpec = FREIGHT_COMMODITY_CATALOG[cId];
+                          const cSpec = FREIGHT_COMMODITY_CATALOG[cid];
                           if (!cSpec) return null;
                           return (
                             <span
@@ -910,39 +851,14 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: 3,
-                                padding: '1px 5px',
-                                borderRadius: 4,
+                                padding: '2px 6px',
+                                borderRadius: 5,
                                 background: 'var(--surface)',
                                 border: '1px solid var(--rule-soft)',
                               }}
                             >
-                              <FreightCommodityIcon commodityId={cId} size={11} />
-                              <span>↑{cSpec.shortName} {tons}t</span>
-                            </span>
-                          );
-                        })}
-                        {topDemand.map(([cid, tons]) => {
-                          const cId = cid;
-                          const cSpec = FREIGHT_COMMODITY_CATALOG[cId];
-                          if (!cSpec) return null;
-                          return (
-                            <span
-                              key={`dem_${cid}`}
-                              className="mono"
-                              title={`Kebutuhan harian: ${tons} ton/hr`}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 3,
-                                padding: '1px 5px',
-                                borderRadius: 4,
-                                background: 'var(--surface)',
-                                border: '1px solid var(--rule-soft)',
-                                color: 'var(--cobalt)',
-                              }}
-                            >
-                              <FreightCommodityIcon commodityId={cId} size={11} />
-                              <span>↓{cSpec.shortName} {tons}t</span>
+                              <FreightCommodityIcon commodityId={cid} size={11} />
+                              <span>{cSpec.shortName} {tons}t</span>
                             </span>
                           );
                         })}

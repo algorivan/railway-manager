@@ -80,14 +80,17 @@ export function TrainJourneyPlan({
       <div className="ops-section-heading">
         <button
           type="button"
-          className={compact ? 'game-btn' : 'game-btn primary'}
-          style={compact ? { fontSize: 10, padding: '4px 8px' } : undefined}
+          className={compact ? 'game-btn tsd-journey-trigger' : 'game-btn primary'}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
           <RouteIcon size={compact ? 12 : 15} /> Ubah Rencana Perjalanan
         </button>
-        {train.manualStopAtStation && <span className="ops-chip" data-tone="warning">BLB / Dinas dihentikan</span>}
+        {train.manualStopAtStation && (
+          <span className="ops-chip" data-tone="warning" style={compact ? { alignSelf: 'center' } : undefined}>
+            BLB / Dinas dihentikan
+          </span>
+        )}
       </div>
       {pending && (
         <div className="ops-line">

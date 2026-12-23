@@ -278,6 +278,7 @@ export function renderVisibleEmplasemens(
   const railMain = isDarkTheme ? 0xe2e8f0 : 0x334155;
   const railLoop = isDarkTheme ? 0x94a3b8 : 0x475569;
   const railDepot = isDarkTheme ? 0x38bdf8 : 0x0369a1;
+  const railFreight = isDarkTheme ? 0xf59e0b : 0xd97706;
   const railSheen = isDarkTheme ? 0xf8fafc : 0xe2e8f0;
   const railSingle = isDarkTheme ? 0xfbbf24 : 0xd97706;
   const sleeperCol = isDarkTheme ? 0x475569 : 0x94a3b8;
@@ -513,6 +514,84 @@ export function renderVisibleEmplasemens(
       }
     }
 
+    // B2b. Integrated Freight Terminal Yard Complex (traversable K1..K3 cargo tracks, loading apron, containers & gantry cranes!)
+    if (layout.integratedFreight) {
+      const freightLanes = layout.lanes.filter((l) => l.role === 'freight_siding');
+      if (freightLanes.length > 0) {
+        const minAc = Math.min(...freightLanes.map((l) => l.across)) - layout.lanePitch * 0.34;
+        const maxAc = Math.max(...freightLanes.map((l) => l.across)) + layout.lanePitch * 0.34;
+        const maxHalfL = Math.max(...freightLanes.map((l) => l.platformHalfLen));
+        const isBottomSide = layout.integratedFreight.side === 'bottom';
+        const apronInner = isBottomSide ? maxAc + layout.lanePitch * 0.04 : minAc - layout.lanePitch * 0.44;
+        const apronOuter = isBottomSide ? maxAc + layout.lanePitch * 0.44 : minAc - layout.lanePitch * 0.04;
+
+        // Outer yard boundary enclosing tracks + cargo loading apron
+        const frameMinAc = Math.min(minAc, apronInner);
+        const frameMaxAc = Math.max(maxAc, apronOuter);
+        drawLocalQuad(g, layout, -maxHalfL * 1.08, maxHalfL * 1.08, frameMinAc, frameMaxAc)
+          .stroke({ color: 0xd97706, width: Math.max(0.022, 1.2 * invScale), alpha: 0.90 });
+
+        // Concrete cargo loading apron on outer margin (never obscures traversable K1..K3 rails!)
+        drawLocalQuad(g, layout, -maxHalfL * 0.86, maxHalfL * 0.86, apronInner, apronOuter)
+          .fill({ color: isDarkTheme ? 0x3b2f1e : 0xfef3c7, alpha: isDarkTheme ? 0.78 : 0.86 })
+          .stroke({ color: 0xd97706, width: Math.max(0.015, 0.7 * invScale), alpha: 0.88 });
+
+        // Container stacks / logistics warehouse blocks on apron scaled by terminal level (Lv 1..3)
+        const blockCount = layout.integratedFreight.level;
+        const blockColors = [0x0284c7, 0xd97706, 0x059669];
+        const blockSpan = maxHalfL * 1.44;
+        const blockLen = (blockSpan / Math.max(1, blockCount)) * 0.68;
+        const apronPad = (apronOuter - apronInner) * 0.16;
+        for (let bi = 0; bi < blockCount; bi++) {
+          const cx =
+            blockCount === 1
+              ? 0
+              : -blockSpan * 0.5 + ((bi + 0.5) / blockCount) * blockSpan;
+          drawLocalQuad(
+            g,
+            layout,
+            cx - blockLen * 0.5,
+            cx + blockLen * 0.5,
+            apronInner + apronPad,
+            apronOuter - apronPad
+          )
+            .fill({ color: blockColors[bi % blockColors.length], alpha: 0.92 })
+            .stroke({ color: 0xfef3c7, width: Math.max(0.012, 0.55 * invScale), alpha: 0.90 });
+        }
+
+        // Gantry crane overhead girder beams spanning across K1..Kn on Lv 2 & Lv 3 terminals
+        if (layout.integratedFreight.level >= 2) {
+          const cranePositions =
+            layout.integratedFreight.level >= 3
+              ? [-maxHalfL * 0.42, 0, maxHalfL * 0.42]
+              : [-maxHalfL * 0.28, maxHalfL * 0.28];
+          const beamHalfL = Math.max(0.032, layout.lanePitch * 0.12);
+          for (const alongC of cranePositions) {
+            drawLocalQuad(g, layout, alongC - beamHalfL, alongC + beamHalfL, frameMinAc, frameMaxAc)
+              .fill({ color: 0xf59e0b, alpha: 0.58 })
+              .stroke({ color: 0x78350f, width: Math.max(0.012, 0.5 * invScale), alpha: 0.85 });
+          }
+        }
+
+        if (showDetailLabels) {
+          const ftLabelPt = emplasemenLocalToWorld(
+            layout,
+            0,
+            isBottomSide ? frameMaxAc + 0.16 : frameMinAc - 0.16
+          );
+          putPooledLabel(
+            `FT_INT_${st.id}`,
+            layout.integratedFreight.label,
+            ftLabelPt.x,
+            ftLabelPt.y,
+            layout.angle,
+            labelStyleTrack,
+            0.54
+          );
+        }
+      }
+    }
+
     // B3. Terminus Head Concourse Building (e.g. Stasiun Jakarta Kota / Beos dead-end head hall!)
     if (layout.isTerminus && layout.terminusDeadEnd) {
       const passLanes = layout.lanes.filter((l) => l.role === 'mainline' || l.role === 'passing_loop');
@@ -552,7 +631,7 @@ export function renderVisibleEmplasemens(
       }
     }
 
-    // C. Concrete Passenger Platforms (PERON — island OR outer side per layout variation; NEVER on Depo/BY sidings!)
+    // C. Concrete Passenger Platforms (PERON — island OR outer side per layout variation; NEVER on Depo/BY/Freight sidings!)
     for (const plat of layout.platforms) {
       drawLocalQuad(
         g,
@@ -585,7 +664,7 @@ export function renderVisibleEmplasemens(
       }
     }
 
-    // D. Smooth C1 S-Curve Wesel Turnouts, Scissor Crossovers, Depo & Balai Yasa Ladder Leads
+    // D. Smooth C1 S-Curve Wesel Turnouts, Scissor Crossovers, Depo, Balai Yasa & Freight Terminal Ladder Leads
     for (const w of layout.wesels) {
       const wPts = sampleWeselLinePoints(layout, w.fromLocal, w.toLocal, 6);
       if (showSleepers && wPts.length >= 2) {
@@ -593,13 +672,30 @@ export function renderVisibleEmplasemens(
       }
       const isDepotLead = w.kind === 'depot_lead';
       const isByLead = w.kind === 'balai_yasa_lead';
+      const isFreightLead = w.kind === 'freight_lead';
       drawSteelRailPolyline(
         g,
         wPts,
         railOuterW * 0.85,
         railBg,
-        isDepotLead ? railDepot : isByLead ? (byUnlocked ? railBy : railLoop) : railLoop,
-        isDepotLead ? 0xbae6fd : isByLead ? (byUnlocked ? 0xffedd5 : railSheen) : railSheen,
+        isDepotLead
+          ? railDepot
+          : isByLead
+            ? byUnlocked
+              ? railBy
+              : railLoop
+            : isFreightLead
+              ? railFreight
+              : railLoop,
+        isDepotLead
+          ? 0xbae6fd
+          : isByLead
+            ? byUnlocked
+              ? 0xffedd5
+              : railSheen
+            : isFreightLead
+              ? 0xfef3c7
+              : railSheen,
         0.94
       );
 
@@ -615,7 +711,7 @@ export function renderVisibleEmplasemens(
       }
     }
 
-    // E. Parallel Station Tracks (Mainlines, Smooth Splaying DDT Mainlines, Passing Loops, Dead-End Stubs, Depo & Balai Yasa Sidings)
+    // E. Parallel Station Tracks (Mainlines, Smooth Splaying DDT Mainlines, Passing Loops, Dead-End Stubs, Depo, Balai Yasa & Freight Sidings)
     for (const lane of layout.lanes) {
       const hasLeftSplay =
         lane.isMainline &&
@@ -633,12 +729,16 @@ export function renderVisibleEmplasemens(
 
       const leftSpan = hasLeftSplay
         ? splayAnchor
-        : lane.isMainline && !(layout.isTerminus && layout.terminusDeadEnd === 'left')
+        : lane.isMainline &&
+            lane.connectsAt !== 'right' &&
+            !(layout.isTerminus && layout.terminusDeadEnd === 'left')
           ? layout.outerThroatHalfLen
           : lane.platformHalfLen;
       const rightSpan = hasRightSplay
         ? splayAnchor
-        : lane.isMainline && !(layout.isTerminus && layout.terminusDeadEnd === 'right')
+        : lane.isMainline &&
+            lane.connectsAt !== 'left' &&
+            !(layout.isTerminus && layout.terminusDeadEnd === 'right')
           ? layout.outerThroatHalfLen
           : lane.platformHalfLen;
       const pStart = emplasemenLocalToWorld(layout, -leftSpan, lane.across);
@@ -646,28 +746,37 @@ export function renderVisibleEmplasemens(
 
       const isDepot = lane.role === 'depot_siding';
       const isBy = lane.role === 'balai_yasa_siding';
+      const isFreight = lane.role === 'freight_siding';
       const isDeadEnd = lane.role === 'dead_end';
-      const laneW = isDepot || isBy || isDeadEnd ? railOuterW * 0.88 : railOuterW;
+      const laneW = isFreight
+        ? railOuterW * 0.94
+        : isDepot || isBy || isDeadEnd
+          ? railOuterW * 0.88
+          : railOuterW;
       const coreCol = isDepot
         ? railDepot
         : isBy
           ? byUnlocked
             ? railBy
             : railLoop
-          : !layout.isDoubleTrack && lane.isMainline
-            ? railSingle
-            : lane.isMainline
-              ? railMain
-              : railLoop;
+          : isFreight
+            ? railFreight
+            : !layout.isDoubleTrack && lane.isMainline
+              ? railSingle
+              : lane.isMainline
+                ? railMain
+                : railLoop;
       const sheenCol = isDepot
         ? 0xbae6fd
         : isBy
           ? byUnlocked
             ? 0xffedd5
             : railSheen
-          : !layout.isDoubleTrack && lane.isMainline
+          : isFreight
             ? 0xfef3c7
-            : railSheen;
+            : !layout.isDoubleTrack && lane.isMainline
+              ? 0xfef3c7
+              : railSheen;
 
       if (showSleepers) {
         drawSleepersBetween(g, pStart.x, pStart.y, pEnd.x, pEnd.y, tieSpace, tieHalf, tieW, sleeperCol, 0.62);
@@ -726,14 +835,23 @@ export function renderVisibleEmplasemens(
         }
       }
 
-      // Red rail buffer stop (badug) on every unconnected dead-end (terminus tracks, stubs, Depo & Balai Yasa sidings!)
+      // Red rail buffer stop (badug) on every unconnected dead-end (skip if a curved turnout wesel joins that end!)
       if (lane.connectsAt === 'left' || lane.connectsAt === 'right') {
-        const bufAlong = lane.connectsAt === 'left' ? rightSpan : -leftSpan;
-        const bA = emplasemenLocalToWorld(layout, bufAlong, lane.across - railOuterW * 0.95);
-        const bB = emplasemenLocalToWorld(layout, bufAlong, lane.across + railOuterW * 0.95);
-        g.moveTo(bA.x, bA.y)
-          .lineTo(bB.x, bB.y)
-          .stroke({ color: 0xd9381e, width: Math.max(0.03, railOuterW * 0.62), alpha: 0.96 });
+        const closedEnd: 'left' | 'right' = lane.connectsAt === 'left' ? 'right' : 'left';
+        const hasTurnoutAtClosedEnd = layout.wesels.some(
+          (w) =>
+            w.end === closedEnd &&
+            w.kind === 'turnout' &&
+            Math.abs(w.toLocal.across - lane.across) < 1e-3
+        );
+        if (!hasTurnoutAtClosedEnd) {
+          const bufAlong = lane.connectsAt === 'left' ? rightSpan : -leftSpan;
+          const bA = emplasemenLocalToWorld(layout, bufAlong, lane.across - railOuterW * 0.95);
+          const bB = emplasemenLocalToWorld(layout, bufAlong, lane.across + railOuterW * 0.95);
+          g.moveTo(bA.x, bA.y)
+            .lineTo(bB.x, bB.y)
+            .stroke({ color: 0xd9381e, width: Math.max(0.03, railOuterW * 0.62), alpha: 0.96 });
+        }
       }
 
       if (showDetailLabels) {
@@ -745,7 +863,7 @@ export function renderVisibleEmplasemens(
           numPt.y,
           layout.angle,
           labelStyleTrack,
-          isDepot || isBy || isDeadEnd ? 0.52 : 0.60
+          isFreight ? 0.54 : isDepot || isBy || isDeadEnd ? 0.52 : 0.60
         );
       }
     }

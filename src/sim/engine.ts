@@ -3956,8 +3956,51 @@ export interface TrainLiveTelemetry {
   stops: TrainStopScheduleItem[];
 }
 
-/** Computes complete live telemetry for the Train Side Inspector Drawer */
+interface TrainTelemetryCacheEntry {
+  trainRef: Trainset;
+  simTimeSec: number;
+  status: Trainset['status'];
+  progress: number;
+  track: number | null | undefined;
+  result: TrainLiveTelemetry | null;
+}
+
+const trainLiveTelemetryCache = new WeakMap<GameState, Map<string, TrainTelemetryCacheEntry>>();
+
+/** Computes complete live telemetry for the Train Side Inspector Drawer (WeakMap-cached per GameState) */
 export function computeTrainLiveTelemetry(
+  state: GameState,
+  train: Trainset
+): TrainLiveTelemetry | null {
+  let byTrain = trainLiveTelemetryCache.get(state);
+  if (!byTrain) {
+    byTrain = new Map();
+    trainLiveTelemetryCache.set(state, byTrain);
+  }
+  const hit = byTrain.get(train.id);
+  if (
+    hit &&
+    hit.trainRef === train &&
+    hit.simTimeSec === state.simTimeSec &&
+    hit.status === train.status &&
+    hit.progress === train.segmentProgress &&
+    hit.track === train.assignedPlatformTrack
+  ) {
+    return hit.result;
+  }
+  const result = computeTrainLiveTelemetryUncached(state, train);
+  byTrain.set(train.id, {
+    trainRef: train,
+    simTimeSec: state.simTimeSec,
+    status: train.status,
+    progress: train.segmentProgress,
+    track: train.assignedPlatformTrack,
+    result,
+  });
+  return result;
+}
+
+function computeTrainLiveTelemetryUncached(
   state: GameState,
   train: Trainset
 ): TrainLiveTelemetry | null {

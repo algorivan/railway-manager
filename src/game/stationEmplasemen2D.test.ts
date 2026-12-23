@@ -9,6 +9,7 @@ import {
   createRouteAction,
   updateRouteScheduleAction,
 } from '../sim/engine';
+import { createTerminalState } from '../sim/freight';
 import { buildThroatArrowPath } from './routeArrowsRenderer';
 import {
   DOUBLE_TRACK_LANE_OFFSET,
@@ -19,10 +20,12 @@ import {
   buildAlignedOpenTrackPoints,
   buildDepoYardLayout,
   buildStationEmplasemenLayout,
+  collectFreightTurnoutChain,
   collectStationTurnoutChain,
   emplasemenLocalToWorld,
   getAlignedSegmentPolyline,
   getCachedStationEmplasemen,
+  getIntegratedFreightWorldCenter,
   getLaneAcrossForPlatformTrack,
   getScaleForZoomPercent,
   getZoomPercent,
@@ -30,6 +33,7 @@ import {
   isTrainOnElevatedDeck,
   resolveEmplasemenOverlayActive,
   resolveStationDeckForSegment,
+  sampleStationFreightAcrossAtAlong,
   sampleStationTrackAcrossAtAlong,
   sampleTrainUnitWithTrackSwitch,
   selectVisibleEmplasemenStations,
@@ -683,7 +687,13 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       }
 
       // 3. Perfect track-end & wesel connectivity across EVERY station!
-      const turnouts = layout.wesels.filter((w) => w.kind === 'turnout' || w.kind === 'depot_lead' || w.kind === 'balai_yasa_lead');
+      const turnouts = layout.wesels.filter(
+        (w) =>
+          w.kind === 'turnout' ||
+          w.kind === 'depot_lead' ||
+          w.kind === 'balai_yasa_lead' ||
+          w.kind === 'freight_lead'
+      );
       for (const lane of layout.lanes) {
         if (lane.isMainline) continue;
         const requiredEnds: Array<'left' | 'right'> =
@@ -1052,19 +1062,41 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(jngLayout.integratedDepot?.connectEnd).toBe('right');
     expect(jngLayout.visualTrackCount).toBe(6);
 
-    // 6c. Depo KRL Bukit Duri (`BKD`) branches southeast off MRI -> TEB before Tebet!
+    // 6c. Depo KRL Bukit Duri (`BKD`) branches cleanly straight SE off Manggarai East of `SEG_MRI_TEB` (zero X-tangle!)
     expect(unlockedG.stations.BKD.lng).toBeGreaterThan(unlockedG.stations.TEB.lng);
     expect(unlockedG.segments.SEG_MRI_BKD.waypoints.length).toBeGreaterThanOrEqual(1);
+    const bkdOpen = getAlignedSegmentPolyline(unlockedG, unlockedG.segments.SEG_MRI_BKD).openPts;
+    const tebOpen = getAlignedSegmentPolyline(unlockedG, unlockedG.segments.SEG_MRI_TEB).openPts;
+    expect(bkdOpen.length).toBeGreaterThanOrEqual(2);
+    expect(tebOpen.length).toBeGreaterThanOrEqual(2);
+    // Midpoint of SEG_MRI_BKD must sit strictly east (+x) of SEG_MRI_TEB midpoint
+    expect(bkdOpen[Math.floor(bkdOpen.length / 2)].x).toBeGreaterThan(
+      tebOpen[Math.floor(tebOpen.length / 2)].x + 0.5
+    );
 
-    // 6d. Manggarai (`MRI`) Upper Layang = 4 tracks (L1-L4) & 2 platforms + Ground = 6 tracks (I-VI)!
+    // 6d. Manggarai (`MRI`) Upper Layang = 4 tracks (L1-L4) & 2 platforms + Ground = 6 tracks (I-VI) + smooth non-kinked north ramp!
     const mriL = getCachedStationEmplasemen(unlockedG, 'MRI')!;
     expect(mriL.visualTrackCount).toBe(6);
     expect(mriL.upperDeck?.visualTrackCount).toBe(4);
     expect(mriL.upperDeck?.platforms).toHaveLength(2);
     expect(mriL.upperDeck?.platforms[0].tracks).toEqual([7, 8]); // Bogor
     expect(mriL.upperDeck?.platforms[1].tracks).toEqual([9, 10]); // Jakarta Kota
+    expect(mriL.upperToGroundRamp).toBeDefined();
+    const rampPts = mriL.upperToGroundRamp!.centerPts;
+    const rampChord = Math.hypot(
+      rampPts[rampPts.length - 1].x - rampPts[0].x,
+      rampPts[rampPts.length - 1].y - rampPts[0].y
+    );
+    expect(rampChord).toBeGreaterThan(0.6);
+    // Adjacent ramp tangents must never reverse direction (eliminates the old north S-pretzel)
+    for (let i = 1; i < rampPts.length; i++) {
+      const dot =
+        Math.cos(rampPts[i - 1].angle) * Math.cos(rampPts[i].angle) +
+        Math.sin(rampPts[i - 1].angle) * Math.sin(rampPts[i].angle);
+      expect(dot).toBeGreaterThan(0.75);
+    }
 
-    // 6e. Kampung Bandan (`KPB`) 2-level crossing station: Lower 6 tracks + 2 platforms (IV-V PSE<->AK, I-III stabling), Upper 2 tracks VII-VIII + 2 platforms (JAKK<->TPK)!
+    // 6e. Kampung Bandan (`KPB`) 2-level crossing station + `SEG_KPB_AK` cleanly clears Jakarta Kota (`JAKK`)!
     const kpbL = getCachedStationEmplasemen(unlockedG, 'KPB')!;
     expect(kpbL.variant).toBe('kpb_multilevel');
     expect(kpbL.visualTrackCount).toBe(6);
@@ -1073,6 +1105,13 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(kpbL.upperDeck?.platforms).toHaveLength(2);
     expect(kpbL.upperDeck?.segmentIds).toEqual(['SEG_JAKK_KPB', 'SEG_KPB_AC']);
     expect(unlockedG.segments.SEG_KPB_AK).toBeDefined();
+    const kpbAkPts = getAlignedSegmentPolyline(unlockedG, unlockedG.segments.SEG_KPB_AK).points;
+    let minKpbAkDistToJakk = Infinity;
+    for (const pt of kpbAkPts) {
+      const d = Math.hypot(pt.x - jakkLayout.center.x, pt.y - jakkLayout.center.y);
+      if (d < minKpbAkDistToJakk) minKpbAkDistToJakk = d;
+    }
+    expect(minKpbAkDistToJakk).toBeGreaterThan(jakkLayout.outerThroatHalfLen + 1.5);
 
     // 6f. Tanah Abang (`THB`, 6 tracks & 4 platforms) and Duri (`DU`, 5 tracks)!
     const thbL = getCachedStationEmplasemen(unlockedG, 'THB')!;
@@ -1160,5 +1199,208 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
         expect(Math.abs(da)).toBeLessThan(0.9); // Zero 180-degree V-fold kink!
       }
     }
+  });
+
+  it('places Tanah Abang (THB) Rangkasbitung tracks west of Manggarai/Angke mainlines with zero south crossing, and connects Duri (DU) Tangerang tracks to both Angke and Tanah Abang with a smooth DU-AK curve', () => {
+    const { g } = makeMapGame();
+    const unlockedG = {
+      ...g,
+      stations: Object.fromEntries(
+        Object.entries(g.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(g.segments).map(([id, seg]) => [id, { ...seg, unlocked: true }])
+      ),
+    };
+
+    // 1. Stasiun Tanah Abang (THB): tracks I-II (Rangkasbitung) sit strictly WEST (smaller world X) than tracks IV-V (Angke/Manggarai)
+    const thb = getCachedStationEmplasemen(unlockedG, 'THB')!;
+    const thbT1 = thb.lanes.find((l) => l.trackNo === 1)!;
+    const thbT2 = thb.lanes.find((l) => l.trackNo === 2)!;
+    const thbT4 = thb.lanes.find((l) => l.trackNo === 4)!;
+    const thbT5 = thb.lanes.find((l) => l.trackNo === 5)!;
+    const pT1 = emplasemenLocalToWorld(thb, 0, thbT1.across);
+    const pT2 = emplasemenLocalToWorld(thb, 0, thbT2.across);
+    const pT4 = emplasemenLocalToWorld(thb, 0, thbT4.across);
+    const pT5 = emplasemenLocalToWorld(thb, 0, thbT5.across);
+    expect(Math.max(pT1.x, pT2.x)).toBeLessThan(Math.min(pT4.x, pT5.x));
+
+    // South throat anchors: SEG_THB_PLM exits strictly west of SEG_THB_KAT (no crossing!)
+    const segPlm = unlockedG.segments.SEG_THB_PLM;
+    const segKat = unlockedG.segments.SEG_THB_KAT;
+    const plmPts = buildAlignedOpenTrackPoints(unlockedG, segPlm, 0.25);
+    const katPts = buildAlignedOpenTrackPoints(unlockedG, segKat, 0.25);
+    const plmAtThb = segPlm.fromId === 'THB' ? plmPts[0] : plmPts[plmPts.length - 1];
+    const katAtThb = segKat.fromId === 'THB' ? katPts[0] : katPts[katPts.length - 1];
+    expect(plmAtThb.x).toBeLessThan(katAtThb.x);
+
+    // 2. Stasiun Duri (DU): Tangerang tracks I-II sit strictly WEST of Angke-THB mainlines III-IV
+    const du = getCachedStationEmplasemen(unlockedG, 'DU')!;
+    const duT1 = du.lanes.find((l) => l.trackNo === 1)!;
+    const duT2 = du.lanes.find((l) => l.trackNo === 2)!;
+    const duT3 = du.lanes.find((l) => l.trackNo === 3)!;
+    const duT4 = du.lanes.find((l) => l.trackNo === 4)!;
+    const pDu1 = emplasemenLocalToWorld(du, 0, duT1.across);
+    const pDu2 = emplasemenLocalToWorld(du, 0, duT2.across);
+    const pDu3 = emplasemenLocalToWorld(du, 0, duT3.across);
+    const pDu4 = emplasemenLocalToWorld(du, 0, duT4.across);
+    expect(Math.max(pDu1.x, pDu2.x)).toBeLessThan(Math.min(pDu3.x, pDu4.x));
+
+    // Small curved turnouts W8A (left/north -> Angke) & W8B (right/south -> Tanah Abang) connect Tangerang track II to mainline III at BOTH ends!
+    const w8a = du.wesels.find((w) => w.id === 'W8A' && w.end === 'left' && w.kind === 'turnout');
+    const w8b = du.wesels.find((w) => w.id === 'W8B' && w.end === 'right' && w.kind === 'turnout');
+    expect(w8a).toBeDefined();
+    expect(w8b).toBeDefined();
+    expect(w8a!.fromLocal.across).toBeCloseTo(duT3.across, 4);
+    expect(w8a!.toLocal.across).toBeCloseTo(duT2.across, 4);
+    expect(w8b!.fromLocal.across).toBeCloseTo(duT3.across, 4);
+    expect(w8b!.toLocal.across).toBeCloseTo(duT2.across, 4);
+
+    // SEG_DU_GRG exits strictly WEST of SEG_DU_THB at Duri (no crossing!)
+    const segGrg = unlockedG.segments.SEG_DU_GRG;
+    const segDuThb = unlockedG.segments.SEG_DU_THB;
+    const grgPts = buildAlignedOpenTrackPoints(unlockedG, segGrg, 0.25);
+    const duThbPts = buildAlignedOpenTrackPoints(unlockedG, segDuThb, 0.25);
+    const grgAtDu = segGrg.fromId === 'DU' ? grgPts[0] : grgPts[grgPts.length - 1];
+    const thbAtDu = segDuThb.fromId === 'DU' ? duThbPts[0] : duThbPts[duThbPts.length - 1];
+    expect(grgAtDu.x).toBeLessThan(thbAtDu.x);
+
+    // 3. Smooth Duri <-> Angke (`SEG_AK_DU`) curve: zero sharp kinks along aligned open points!
+    const segAkDu = unlockedG.segments.SEG_AK_DU;
+    const akDuPts = buildAlignedOpenTrackPoints(unlockedG, segAkDu, 0.25);
+    expect(akDuPts.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i < akDuPts.length; i++) {
+      const dot =
+        Math.cos(akDuPts[i - 1].angle) * Math.cos(akDuPts[i].angle) +
+        Math.sin(akDuPts[i - 1].angle) * Math.sin(akDuPts[i].angle);
+      expect(dot).toBeGreaterThan(0.92);
+    }
+  });
+
+  it('builds real traversable Freight Terminal K1..K3 tracks with freight_lead wesels and guides freight trains physically onto/off cargo sidings', () => {
+    const { g } = makeMapGame();
+    const freightGame = {
+      ...g,
+      stations: Object.fromEntries(
+        Object.entries(g.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(g.segments).map(([id, seg]) => [id, { ...seg, unlocked: true }])
+      ),
+      freightTerminals: {
+        ...(g.freightTerminals ?? {}),
+        BD: createTerminalState('BD', 2),
+        CN: createTerminalState('CN', 3),
+        JAKK: createTerminalState('JAKK', 2),
+      },
+    };
+
+    // Through station BD Lv 2 -> 2 traversable cargo tracks K1, K2 connected at BOTH ends
+    const bdLayout = getCachedStationEmplasemen(freightGame, 'BD')!;
+    expect(bdLayout.integratedFreight?.level).toBe(2);
+    const bdFreightLanes = bdLayout.lanes.filter((l) => l.role === 'freight_siding');
+    expect(bdFreightLanes.map((l) => l.roman)).toEqual(['K1', 'K2']);
+    expect(bdFreightLanes.every((l) => l.connectsAt === 'both')).toBe(true);
+    expect(getIntegratedFreightWorldCenter(bdLayout)).not.toBeNull();
+    // Both left & right throats have connected turnout chains all the way to K1 and K2
+    expect(collectFreightTurnoutChain(bdLayout, 'left', 'K1').length).toBeGreaterThanOrEqual(1);
+    expect(collectFreightTurnoutChain(bdLayout, 'right', 'K2').length).toBeGreaterThanOrEqual(2);
+
+    // Terminus JAKK Lv 2 -> K1, K2 connected exclusively on open throat ('right')
+    const jakkLayout = getCachedStationEmplasemen(freightGame, 'JAKK')!;
+    expect(jakkLayout.integratedFreight?.level).toBe(2);
+    const jakkFreightLanes = jakkLayout.lanes.filter((l) => l.role === 'freight_siding');
+    expect(jakkFreightLanes.map((l) => l.roman)).toEqual(['K1', 'K2']);
+    expect(jakkFreightLanes.every((l) => l.connectsAt === 'right')).toBe(true);
+    expect(collectFreightTurnoutChain(jakkLayout, 'right', 'K1').length).toBeGreaterThanOrEqual(1);
+
+    // Every freight_lead wesel on BD, CN, JAKK connects strictly vertex-to-vertex onto its parent rail
+    for (const stId of ['BD', 'CN', 'JAKK']) {
+      const l = getCachedStationEmplasemen(freightGame, stId)!;
+      const leads = l.wesels.filter((w) => w.kind === 'freight_lead');
+      expect(leads.length).toBeGreaterThan(0);
+      for (const w of leads) {
+        const parent = l.lanes.find((ln) => Math.abs(ln.across - w.fromLocal.across) < 1e-4);
+        const child = l.lanes.find((ln) => Math.abs(ln.across - w.toLocal.across) < 1e-4);
+        expect(parent).toBeDefined();
+        expect(child?.role).toBe('freight_siding');
+        expect(Math.abs(w.fromLocal.along)).toBeGreaterThan(Math.abs(w.toLocal.along) - 1e-6);
+      }
+    }
+
+    // Physical freight train placement & wesel traversal into/out of BD Freight Terminal K2
+    const k1 = bdFreightLanes[0];
+    const k2 = bdFreightLanes[1];
+    const sampledStraight = sampleStationFreightAcrossAtAlong(bdLayout, 2, 'left', k2.platformHalfLen * 0.5, 0);
+    expect(sampledStraight.across).toBeCloseTo(k2.across, 4);
+    expect(sampledStraight.dAcrossDAlongAbs).toBeCloseTo(0, 4);
+
+    // Build a freight route terminating at BD (KAC <-> BD) and sample stopped, departing, and approaching positions
+    const baseTrain = Object.values(freightGame.trainsets)[0];
+    const segBdKac = Object.values(freightGame.segments).find(
+      (s) => (s.fromId === 'BD' && s.toId === 'KAC') || (s.fromId === 'KAC' && s.toId === 'BD')
+    )!;
+    const freightRoute = {
+      id: 'R_FRT_TEST',
+      name: 'KA Barang Peti Kemas KAC–BD',
+      color: '#d97706',
+      serviceType: 'freight' as const,
+      stationIds: ['KAC', 'BD'],
+      stopStationIds: ['KAC', 'BD'],
+      segmentIds: [segBdKac.id],
+      totalDistanceKm: segBdKac.distanceKm,
+      fares: { economy: 0, executive: 0, luxury: 0 },
+      localFares: {},
+      schedule: { firstDepartureMin: 300, returnDepartureMin: 420, tripsPerDay: 2, headwayMin: 120, configured: true },
+      psoContractId: null,
+      turnaroundMin: 20,
+      active: true,
+      totalPassengers: 0,
+      totalRevenue: 0,
+    };
+    const testGame = {
+      ...freightGame,
+      routes: { ...freightGame.routes, [freightRoute.id]: freightRoute },
+    };
+    const stoppedFreightTrain = {
+      ...baseTrain,
+      routeId: freightRoute.id,
+      carriageSpecIds: ['GD_FLAT', 'GD_FLAT', 'GD_FLAT'],
+      status: 'boarding' as const,
+      stablingLocation: 'station_platform' as const,
+      lastStationId: 'BD',
+      currentSegmentIndex: 0,
+      direction: -1 as const,
+      segmentProgress: 0,
+      assignedPlatformTrack: null,
+      assignedFreightSidingSlot: 1,
+    };
+    const stoppedSample = sampleTrainUnitWithTrackSwitch(testGame, stoppedFreightTrain, 0, 0, 1.2, 0, 0.3);
+    expect(stoppedSample.lateralShift).toBeCloseTo(k1.across, 3);
+
+    const approachingFreightTrain = {
+      ...stoppedFreightTrain,
+      status: 'running' as const,
+      lastStationId: 'KAC',
+      direction: 1 as const,
+      segmentProgress: 0.995,
+      assignedFreightSidingSlot: 1,
+    };
+    const approachEndSample = sampleTrainUnitWithTrackSwitch(testGame, approachingFreightTrain, 0, 0.999, 1.2, 0, 0.3);
+    expect(approachEndSample.lateralShift).toBeCloseTo(k1.across, 2);
+
+    const departingFreightTrain = {
+      ...stoppedFreightTrain,
+      status: 'running' as const,
+      lastStationId: 'BD',
+      direction: -1 as const,
+      segmentProgress: 0.002,
+      assignedFreightSidingSlot: 1,
+    };
+    // Rear wagon stays on K1 while lead locomotive physically transitions out across the freight_lead wesel toward mainline!
+    const departRearSample = sampleTrainUnitWithTrackSwitch(testGame, departingFreightTrain, 1.18, 0.001, 1.2, 0, 0.3);
+    const departLeadSample = sampleTrainUnitWithTrackSwitch(testGame, departingFreightTrain, 0, 0.001, 1.2, 0, 0.3);
+    expect(departRearSample.lateralShift).toBeCloseTo(k1.across, 2);
+    expect(Math.abs(departLeadSample.lateralShift)).toBeLessThan(Math.abs(k1.across));
   });
 });

@@ -40,6 +40,7 @@ import {
   getCachedStationEmplasemen,
   getIntegratedBalaiYasaWorldCenter,
   getIntegratedDepotWorldCenter,
+  getIntegratedFreightWorldCenter,
   isTrainOnElevatedDeck,
   resolveEmplasemenOverlayActive,
   sampleTrainUnitWithTrackSwitch,
@@ -73,10 +74,42 @@ interface PooledTrainVisual {
   badge: Text;
   lastBadgeText: string;
   lastBadgeAlert: boolean;
+  cachedBadgeLocalW: number;
+  cachedBadgeLocalH: number;
+  badgeOffsetX: number;
+  badgeOffsetY: number;
   lastLocoSpecId: string;
   lastSecondaryLocoSpecId: string | null;
   lastCarriageSpecSig: string;
   isElevated: boolean;
+}
+
+interface PolyBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+const polyBoundsCache = new WeakMap<ReadonlyArray<{ x: number; y: number }>, PolyBounds>();
+
+function getPolylineBounds(pts: ReadonlyArray<{ x: number; y: number }>): PolyBounds {
+  const cached = polyBoundsCache.get(pts);
+  if (cached) return cached;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const b = { minX, maxX, minY, maxY };
+  polyBoundsCache.set(pts, b);
+  return b;
 }
 
 function sampleTrainAlongSpline(
@@ -139,6 +172,7 @@ export function IsoWorldCanvas() {
     let isDragging = false;
     let dragPointerId: number | null = null;
     let isPinching = false;
+    let lastWheelMs = 0;
     let dragStartX = 0;
     let dragStartY = 0;
     let dragMoved = false;
@@ -484,9 +518,11 @@ export function IsoWorldCanvas() {
           if (train.status === 'parked' || train.status === 'maintenance') continue;
           const visual = trainPool.get(train.id);
           if (!visual || !visual.badge.visible) continue;
-          const bHalfW = Math.max(visual.badge.width * 0.5 + 4 * invZoom, 18 * invZoom);
-          const bHalfH = Math.max(visual.badge.height * 0.5 + 1.5 * invZoom, 6 * invZoom);
-          const bCenterY = visual.badge.y - visual.badge.height * 0.5;
+          const bW = visual.cachedBadgeLocalW * invZoom;
+          const bH = visual.cachedBadgeLocalH * invZoom;
+          const bHalfW = Math.max(bW * 0.5 + 4 * invZoom, 18 * invZoom);
+          const bHalfH = Math.max(bH * 0.5 + 1.5 * invZoom, 6 * invZoom);
+          const bCenterY = visual.badge.y - bH * 0.5;
           if (
             Math.abs(wp.x - visual.badge.x) <= bHalfW &&
             Math.abs(wp.y - bCenterY) <= bHalfH
@@ -508,23 +544,26 @@ export function IsoWorldCanvas() {
         for (const train of Object.values(curGame.trainsets)) {
           if (train.status === 'parked' || train.status === 'maintenance') continue;
           const visual = trainPool.get(train.id);
+          if (!visual || !visual.loco.visible) continue;
           let trainHitDist: number | null = null;
 
-          if (visual && visual.loco.visible) {
-            // 1. Test full coupled consist length: locomotive + EVERY visible carriage along the curved spline!
-            const locoHit = testOrientedSpriteHit(visual.loco);
-            if (locoHit !== null) trainHitDist = locoHit;
+          // Test full coupled consist length: locomotive + every visible carriage along the curved spline!
+          const locoHit = testOrientedSpriteHit(visual.loco);
+          if (locoHit !== null) trainHitDist = locoHit;
 
-            for (let i = 0; i < train.carriageSpecIds.length && i < visual.carriages.length; i++) {
-              const cHit = testOrientedSpriteHit(visual.carriages[i]);
-              if (cHit !== null && (trainHitDist === null || cHit < trainHitDist)) {
-                trainHitDist = cHit;
-              }
+          for (let i = 0; i < train.carriageSpecIds.length && i < visual.carriages.length; i++) {
+            const cSprite = visual.carriages[i];
+            if (!cSprite.visible) continue;
+            const cHit = testOrientedSpriteHit(cSprite);
+            if (cHit !== null && (trainHitDist === null || cHit < trainHitDist)) {
+              trainHitDist = cHit;
             }
-          } else {
-            const tp = sampleTrainAlongSpline(curGame, train, 0);
-            const d = Math.hypot(wp.x - tp.x, wp.y - tp.y);
-            if (d < 32 * invZoom) trainHitDist = d;
+          }
+          if (visual.secondaryLoco && visual.secondaryLoco.visible) {
+            const sHit = testOrientedSpriteHit(visual.secondaryLoco);
+            if (sHit !== null && (trainHitDist === null || sHit < trainHitDist)) {
+              trainHitDist = sHit;
+            }
           }
 
           if (trainHitDist !== null && trainHitDist < bestTrainDist) {
@@ -620,13 +659,22 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // Click-on-map Freight Terminal markers (amber T1/T2/T3 yard nodes)
+        // Click-on-map Freight Terminal markers (unified in-complex K1..K3 yard at 85%+ zoom, amber yard badge below!)
         for (const st of Object.values(curGame.stations)) {
           if (!st.unlocked) continue;
           const ft = getStationFreightTerminal(curGame, st.id);
           if (ft.level < 1) continue;
-          const ftGeo = getFreightTerminalGeoPosition(st);
-          const fp = geoToIso(ftGeo.lat, ftGeo.lng);
+          let fp: { x: number; y: number } | null = null;
+          if (clickEmplasemenDetail) {
+            const stLayout = getCachedStationEmplasemen(curGame, st.id);
+            if (stLayout?.integratedFreight) {
+              fp = getIntegratedFreightWorldCenter(stLayout);
+            }
+          }
+          if (!fp) {
+            const ftGeo = getFreightTerminalGeoPosition(st);
+            fp = geoToIso(ftGeo.lat, ftGeo.lng);
+          }
           if (Math.hypot(wp.x - fp.x, wp.y - fp.y) < facHitRadius) {
             sfx.click();
             store.setSelectedStationId(st.id);
@@ -654,6 +702,15 @@ export function IsoWorldCanvas() {
         for (const seg of Object.values(curGame.segments)) {
           const pts = getAlignedSegmentPolyline(curGame, seg).points;
           if (pts.length < 2) continue;
+          const segBounds = getPolylineBounds(pts);
+          if (
+            wp.x < segBounds.minX - segHitRadius ||
+            wp.x > segBounds.maxX + segHitRadius ||
+            wp.y < segBounds.minY - segHitRadius ||
+            wp.y > segBounds.maxY + segHitRadius
+          ) {
+            continue;
+          }
           let minD = Infinity;
           for (let i = 0; i < pts.length - 1; i++) {
             const d = distPointToSegment(wp.x, wp.y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
@@ -685,6 +742,7 @@ export function IsoWorldCanvas() {
 
       const onWheel = (e: WheelEvent) => {
         e.preventDefault();
+        lastWheelMs = performance.now();
         const zoomFactor = e.deltaY < 0 ? 1.18 : 0.85;
         const oldScale = camera.targetScale;
         const newScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, oldScale * zoomFactor));
@@ -735,6 +793,7 @@ export function IsoWorldCanvas() {
         }
         if (s.cameraMode !== prevCameraMode) {
           prevCameraMode = s.cameraMode;
+          lastWheelMs = performance.now();
           if (s.cameraMode === 'strategic') {
             camera.targetScale = 0.44;
             camera.targetX = WORLD_WIDTH * 0.5;
@@ -745,6 +804,7 @@ export function IsoWorldCanvas() {
         }
         if (s.zoomCommand && s.zoomCommand.nonce !== prevZoomNonce) {
           prevZoomNonce = s.zoomCommand.nonce;
+          lastWheelMs = performance.now();
           const factor = s.zoomCommand.dir === 1 ? 1.52 : 0.66;
           camera.targetScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.targetScale * factor));
           const nextMode = camera.targetScale < 0.72 ? 'strategic' : 'isometric';
@@ -755,6 +815,7 @@ export function IsoWorldCanvas() {
         }
         if (s.mapFocusCommand && s.mapFocusCommand.nonce !== prevFocusNonce) {
           prevFocusNonce = s.mapFocusCommand.nonce;
+          lastWheelMs = performance.now();
           const targetPt = geoToIso(s.mapFocusCommand.lat, s.mapFocusCommand.lng);
           camera.targetX = targetPt.x;
           camera.targetY = targetPt.y;
@@ -939,12 +1000,16 @@ export function IsoWorldCanvas() {
       let cachedFrontierLockedSegIds = new Set<string>();
       let cachedCanUnlockNowSegIds = new Set<string>();
 
-      // Frame-pacing & interaction throttle state (keeps drag/pinch locked at 60 FPS!)
+      // Frame-pacing & interaction throttle state (keeps drag/pinch/wheel zoom locked at 60 FPS!)
       let lastSignalRenderMs = 0;
       let lastSignalSnapshotRef: unknown = null;
       let lastSignalEmpActive = false;
       let lastInteractRefreshMs = 0;
       let badgeLeadersHasContent = false;
+      let lastBubbleDirtyKey = '';
+      let lastBadgeLayoutMs = 0;
+      let lastBadgeLayoutCount = -1;
+      let lastBadgeLayoutZoomBucket = -999;
 
       // Decoupled simulation tick accumulator (4Hz React store updates, 60fps smooth visual interpolation!)
       let simAccumRealSec = 0;
@@ -1166,11 +1231,49 @@ export function IsoWorldCanvas() {
         } = cachedStruct;
         const selectedSegId = store.selectedSegmentId;
         const electric = curGame.commuter?.showElectric;
-        const isActivelyInteracting = isDragging || isPinching;
+        const zoomDeltaRatio =
+          Math.abs(camera.targetScale - camera.scale) / Math.max(0.1, camera.scale);
+        const isActivelyZooming = now - lastWheelMs < 180 || zoomDeltaRatio > 0.012;
+        const isActivelyInteracting = isDragging || isPinching || isActivelyZooming;
         const allowHeavyRebuild =
-          !isActivelyInteracting || now - lastInteractRefreshMs >= 180;
-        // Logarithmic zoom buckets prevent redrawing all 370 segments on every micro-lerp zoom frame!
-        const zoomBucket = Math.round(Math.log2(Math.max(0.2, camera.scale)) * 4);
+          !isActivelyInteracting || now - lastInteractRefreshMs >= 320;
+        let heavyRebuiltThisFrame = false;
+
+        // Viewport bounds shared across tracks culling, emplasemen culling, signaling, and trains
+        const halfViewW = (app.screen.width * 0.5) * invScale;
+        const halfViewH = (app.screen.height * 0.5) * invScale;
+        const viewBounds = {
+          minX: camera.x - halfViewW,
+          maxX: camera.x + halfViewW,
+          minY: camera.y - halfViewH,
+          maxY: camera.y + halfViewH,
+        };
+        const empPadW = halfViewW * 0.45;
+        const empPadH = halfViewH * 0.45;
+        const empViewBounds = {
+          minX: viewBounds.minX - empPadW,
+          maxX: viewBounds.maxX + empPadW,
+          minY: viewBounds.minY - empPadH,
+          maxY: viewBounds.maxY + empPadH,
+        };
+        const cullTracksToView = camera.scale >= 1.35;
+        const trackPadW = halfViewW * 0.85;
+        const trackPadH = halfViewH * 0.85;
+        const trackViewBounds = {
+          minX: viewBounds.minX - trackPadW,
+          maxX: viewBounds.maxX + trackPadW,
+          minY: viewBounds.minY - trackPadH,
+          maxY: viewBounds.maxY + trackPadH,
+        };
+        const trackPanBucketX = cullTracksToView
+          ? Math.round(camera.x / Math.max(4.0, halfViewW * 0.65))
+          : 0;
+        const trackPanBucketY = cullTracksToView
+          ? Math.round(camera.y / Math.max(4.0, halfViewH * 0.65))
+          : 0;
+
+        // Coarser logarithmic zoom buckets (~41% step) eliminate redundant redraws during zoom
+        const zoomBucket = Math.round(Math.log2(Math.max(0.2, camera.scale)) * 2);
         // Anti-flicker hysteresis around 85% zoom threshold (85% enter / 82% exit)
         const prevEmplasemenActive = isEmplasemenOverlayActive;
         isEmplasemenOverlayActive = resolveEmplasemenOverlayActive(
@@ -1179,10 +1282,11 @@ export function IsoWorldCanvas() {
         );
         const isEmplasemenDetail = isEmplasemenOverlayActive;
         const emplasemenToggled = isEmplasemenDetail !== prevEmplasemenActive;
-        const trackDirtyKey = `${worksSig}_${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${currentTheme}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${electrifiedHash}_${routeSig}_${selectedSegId ?? ''}`;
+        const trackDirtyKey = `${worksSig}_${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${cullTracksToView ? 1 : 0}_${trackPanBucketX}_${trackPanBucketY}_${currentTheme}_${isStrategic ? 1 : 0}_${unlockedSegCount}_${unlockedSegHash}_${doubleTrackHash}_${electrifiedHash}_${routeSig}_${selectedSegId ?? ''}`;
 
         if (trackDirtyKey !== lastTrackDirtyKey && (allowHeavyRebuild || emplasemenToggled)) {
           lastTrackDirtyKey = trackDirtyKey;
+          heavyRebuiltThisFrame = true;
           if (isActivelyInteracting) lastInteractRefreshMs = now;
           tracksLayer.clear();
           // 1/3 network stroke scale with crisp readable screen-pixel minimum floor
@@ -1214,10 +1318,22 @@ export function IsoWorldCanvas() {
           const frontierLockedSegIds = cachedFrontierLockedSegIds;
           const canUnlockNowSegIds = cachedCanUnlockNowSegIds;
 
+          const segIntersectsTrackView = (pts: ReadonlyArray<{ x: number; y: number }>): boolean => {
+            if (!cullTracksToView) return true;
+            const b = getPolylineBounds(pts);
+            return !(
+              b.maxX < trackViewBounds.minX ||
+              b.minX > trackViewBounds.maxX ||
+              b.maxY < trackViewBounds.minY ||
+              b.minY > trackViewBounds.maxY
+            );
+          };
+
           for (const seg of Object.values(curGame.segments)) {
             const poly = getAlignedSegmentPolyline(curGame, seg);
             const pts = poly.points;
             if (pts.length < 2) continue;
+            if (!segIntersectsTrackView(pts)) continue;
 
             if (!seg.unlocked) {
               const isFrontier = frontierLockedSegIds.has(seg.id);
@@ -1305,8 +1421,10 @@ export function IsoWorldCanvas() {
             for (const segId of route.segmentIds) {
               const seg = curGame.segments[segId];
               if (!seg) continue;
+              const poly = getAlignedSegmentPolyline(curGame, seg);
+              if (!segIntersectsTrackView(poly.points)) continue;
               if (isEmplasemenDetail) {
-                const aligned = getAlignedSegmentPolyline(curGame, seg).openPts;
+                const aligned = poly.openPts;
                 if (aligned.length < 2) continue;
                 const sideOff = (seg.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + 0.14;
                 tracksLayer.moveTo(aligned[0].x + aligned[0].nx * sideOff, aligned[0].y + aligned[0].ny * sideOff);
@@ -1321,7 +1439,6 @@ export function IsoWorldCanvas() {
                   join: 'round',
                 });
               } else {
-                const poly = getAlignedSegmentPolyline(curGame, seg);
                 const pts = poly.points;
                 if (pts.length < 2) continue;
                 tracksLayer.moveTo(pts[0].x, pts[0].y);
@@ -1375,29 +1492,18 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // 2b. 85%+ Zoom PPKA Station Emplasemens (padded bounds & coarser pan bucket for smooth dragging!)
-        const halfViewW = (app.screen.width * 0.5) * invScale;
-        const halfViewH = (app.screen.height * 0.5) * invScale;
-        const viewBounds = {
-          minX: camera.x - halfViewW,
-          maxX: camera.x + halfViewW,
-          minY: camera.y - halfViewH,
-          maxY: camera.y + halfViewH,
-        };
-        const empPadW = halfViewW * 0.45;
-        const empPadH = halfViewH * 0.45;
-        const empViewBounds = {
-          minX: viewBounds.minX - empPadW,
-          maxX: viewBounds.maxX + empPadW,
-          minY: viewBounds.minY - empPadH,
-          maxY: viewBounds.maxY + empPadH,
-        };
-        const empZoomBucket = isEmplasemenDetail ? Math.round(Math.log2(Math.max(1, camera.scale)) * 3) : 0;
-        const empPanBucketX = isEmplasemenDetail ? Math.round(camera.x / Math.max(2.0, halfViewW * 0.45)) : 0;
-        const empPanBucketY = isEmplasemenDetail ? Math.round(camera.y / Math.max(2.0, halfViewH * 0.45)) : 0;
-        const emplasemenDirtyKey = `${isEmplasemenDetail ? 1 : 0}_${empZoomBucket}_${empPanBucketX}_${empPanBucketY}_${store.selectedStationId ?? ''}_${routeSig}_${currentTheme}_${unlockedSegCount}_${doubleTrackHash}_${platCountHash}`;
-        if (emplasemenDirtyKey !== lastEmplasemenDirtyKey && (allowHeavyRebuild || emplasemenToggled)) {
+        // 2b. 85%+ Zoom PPKA Station Emplasemens (padded bounds, staggered so tracks+emplasemen never spike on the same frame!)
+        const empZoomBucket = isEmplasemenDetail ? Math.round(Math.log2(Math.max(1, camera.scale)) * 2) : 0;
+        const empPanBucketX = isEmplasemenDetail ? Math.round(camera.x / Math.max(2.0, halfViewW * 0.55)) : 0;
+        const empPanBucketY = isEmplasemenDetail ? Math.round(camera.y / Math.max(2.0, halfViewH * 0.55)) : 0;
+        const emplasemenDirtyKey = `${isEmplasemenDetail ? 1 : 0}_${empZoomBucket}_${empPanBucketX}_${empPanBucketY}_${store.selectedStationId ?? ''}_${routeSig}_${currentTheme}_${unlockedSegCount}_${doubleTrackHash}_${platCountHash}_${freightSig}`;
+        if (
+          emplasemenDirtyKey !== lastEmplasemenDirtyKey &&
+          !heavyRebuiltThisFrame &&
+          (allowHeavyRebuild || emplasemenToggled)
+        ) {
           lastEmplasemenDirtyKey = emplasemenDirtyKey;
+          heavyRebuiltThisFrame = true;
           if (isActivelyInteracting) lastInteractRefreshMs = now;
           const isDark = currentTheme === 'dark';
           renderedEmplasemenIds = renderVisibleEmplasemens(
@@ -1424,7 +1530,7 @@ export function IsoWorldCanvas() {
         stationsLayer.alpha = 1;
 
         // Live PPKA signaling snapshot (WeakMap-cached per GameState ref -> O(1) at 60fps!)
-        // Throttle vector redraw of dynamic signaling layer to ~15Hz (or on snapshot/mode change) and skip while actively dragging/pinching!
+        // Throttle vector redraw of dynamic signaling layer to ~15Hz (or on snapshot/mode change) and skip while actively dragging/pinching/zooming!
         const signalSnapshot = computeNetworkSignalSnapshot(curGame);
         const signalDue =
           signalSnapshot !== lastSignalSnapshotRef ||
@@ -1448,7 +1554,7 @@ export function IsoWorldCanvas() {
 
         // 3. Draw Pooled Stations ONCE per structural/night state (NEVER clear & re-tessellate 337 Graphics on zoom!)
         const stationGeomKey = `${unlockedStCount}_${unlockedStHash}_${isNight ? 1 : 0}`;
-        const stationTransformKey = `${Math.round(invScale * 14)}_${isEmplasemenDetail ? 1 : 0}_${renderedEmplasemenSig}`;
+        const stationTransformKey = `${Math.round(invScale * 5)}_${isEmplasemenDetail ? 1 : 0}_${renderedEmplasemenSig}`;
         const labelStyleKey = `${currentTheme}_${isStrategic ? 1 : 0}_${isEmplasemenDetail ? 1 : 0}_${unlockedStCount}_${unlockedStHash}`;
 
         if (stationGeomKey !== lastStationGeomKey) {
@@ -1500,7 +1606,7 @@ export function IsoWorldCanvas() {
             }
           }
         }
-        if (stationTransformKey !== lastStationTransformKey) {
+        if (stationTransformKey !== lastStationTransformKey && !isActivelyZooming) {
           lastStationTransformKey = stationTransformKey;
           for (const [stId, sg] of stationGraphicsMap.entries()) {
             const visible = !(isEmplasemenDetail && renderedEmplasemenIds.has(stId));
@@ -1513,8 +1619,13 @@ export function IsoWorldCanvas() {
         const showDepotBadges = camera.scale >= 0.85;
         const facilityDirtyKey = `${zoomBucket}_${isEmplasemenDetail ? 1 : 0}_${unlockedStCount}_${unlockedStHash}_${showDepotBadges ? 1 : 0}_${byUnlockSig}_${depotSig}_${freightSig}_${camera.scale >= 0.65 ? 1 : 0}_${store.selectedStationId ?? ''}`;
 
-        if (facilityDirtyKey !== lastFacilityDirtyKey && (allowHeavyRebuild || emplasemenToggled)) {
+        if (
+          facilityDirtyKey !== lastFacilityDirtyKey &&
+          !heavyRebuiltThisFrame &&
+          (allowHeavyRebuild || emplasemenToggled)
+        ) {
           lastFacilityDirtyKey = facilityDirtyKey;
+          heavyRebuiltThisFrame = true;
           facilitiesLayer.clear();
           const usedFacLabelKeys = new Set<string>();
 
@@ -1660,11 +1771,18 @@ export function IsoWorldCanvas() {
             }
           }
 
-          // 3. Dedicated Freight Terminal Siding Spurs & Amber Yard Nodes (T1 / T2 / T3)
+          // 3. Dedicated Freight Terminal Siding Spurs & Amber Yard Nodes (T1 / T2 / T3; integrated traversable K1..K3 tracks at >=85%!)
           for (const st of Object.values(curGame.stations)) {
             if (!st.unlocked) continue;
             const ft = getStationFreightTerminal(curGame, st.id);
             if (ft.level < 1) continue;
+            if (isEmplasemenDetail) {
+              const stLayout = getCachedStationEmplasemen(curGame, st.id);
+              if (stLayout?.integratedFreight) {
+                // At 85%+ zoom, `emplasemenRenderer` draws the complete traversable K1..K3 yard, loading apron & gantry cranes!
+                continue;
+              }
+            }
             const sp = getCachedStationIso(st);
             const ftGeo = getFreightTerminalGeoPosition(st);
             const fp = geoToIso(ftGeo.lat, ftGeo.lng);
@@ -1749,12 +1867,17 @@ export function IsoWorldCanvas() {
         // Prioritizes: selected station -> major hubs -> stations on active routes -> menengah -> kecil;
         // hides colliding low-priority labels when crowded and restores them automatically when zoom opens space!
         const styleChanged = labelStyleKey !== lastLabelStyleKey;
-        const lblPanX = Math.round(camera.x / Math.max(4, halfViewW * 0.45));
-        const lblPanY = Math.round(camera.y / Math.max(4, halfViewH * 0.45));
+        const lblPanX = Math.round(camera.x / Math.max(4, halfViewW * 0.55));
+        const lblPanY = Math.round(camera.y / Math.max(4, halfViewH * 0.55));
         const stationLabelLayoutKey = `${labelStyleKey}_${store.selectedStationId ?? ''}_${routeSig}_${zoomBucket}_${lblPanX}_${lblPanY}_${renderedEmplasemenSig}`;
-        if ((styleChanged || stationLabelLayoutKey !== lastStationLabelLayoutKey) && (allowHeavyRebuild || styleChanged || emplasemenToggled)) {
+        if (
+          (styleChanged || stationLabelLayoutKey !== lastStationLabelLayoutKey) &&
+          !heavyRebuiltThisFrame &&
+          (allowHeavyRebuild || styleChanged || emplasemenToggled)
+        ) {
           if (styleChanged) lastLabelStyleKey = labelStyleKey;
           lastStationLabelLayoutKey = stationLabelLayoutKey;
+          heavyRebuiltThisFrame = true;
           const isDarkMap = currentTheme === 'dark';
 
           const labelCandidates: StationLabelInput[] = [];
@@ -1908,6 +2031,10 @@ export function IsoWorldCanvas() {
               badge,
               lastBadgeText: train.code,
               lastBadgeAlert: false,
+              cachedBadgeLocalW: badge.width,
+              cachedBadgeLocalH: badge.height,
+              badgeOffsetX: 0,
+              badgeOffsetY: -6,
               lastLocoSpecId: train.locoSpecId,
               lastSecondaryLocoSpecId: null,
               lastCarriageSpecSig: '',
@@ -2030,16 +2157,22 @@ export function IsoWorldCanvas() {
           );
           const fitScale = headSample.fitScale;
 
-          // Visual offset for Freight Terminal siding when stopped at a freight yard node
+          // Visual offset for Freight Terminal siding ONLY on legacy stations without integrated traversable K1..K3 tracks
           let posOffsetX = 0;
           let posOffsetY = 0;
           if (train.status !== 'running' && train.assignedFreightSidingSlot) {
             const hostSt = curGame.stations[train.lastStationId];
             if (hostSt) {
-              const ftGeo = getFreightTerminalGeoPosition(hostSt);
-              const fp = geoToIso(ftGeo.lat, ftGeo.lng);
-              posOffsetX = fp.x - headSample.x;
-              posOffsetY = fp.y - headSample.y;
+              const hostLayout = getCachedStationEmplasemen(curGame, hostSt.id);
+              const hasIntegratedFreightTrack = Boolean(
+                hostLayout?.lanes.some((l) => l.role === 'freight_siding')
+              );
+              if (!hasIntegratedFreightTrack) {
+                const ftGeo = getFreightTerminalGeoPosition(hostSt);
+                const fp = geoToIso(ftGeo.lat, ftGeo.lng);
+                posOffsetX = fp.x - headSample.x;
+                posOffsetY = fp.y - headSample.y;
+              }
             }
           }
 
@@ -2059,53 +2192,63 @@ export function IsoWorldCanvas() {
             for (let i = 0; i < visual.carriages.length; i++) visual.carriages[i].visible = false;
             continue;
           }
-          for (let i = 0; i < totalCarriages; i++) {
-            const layout = carLayouts[i];
-            const cSample = sampleTrainAlongSpline(
-              curGame,
-              train,
-              layout.centerOffset,
-              visualProg,
-              totalConsistWorldLen,
-              depoSlotIdx,
-              layout.w
-            );
-            const cSprite = visual.carriages[i];
-            cSprite.visible = true;
-            cSprite.width = layout.w * fitScale;
-            cSprite.height = layout.h * fitScale;
-            cSprite.tint = getUnitTint(layout.specId, train.livery, isNight);
-            cSprite.position.set(cSample.x + posOffsetX, cSample.y + posOffsetY);
-            cSprite.rotation = cSample.angle;
-          }
+          const renderDetailedCarriages = !isStrategic || isSelectedOrFollowed;
+          if (renderDetailedCarriages) {
+            for (let i = 0; i < totalCarriages; i++) {
+              const layout = carLayouts[i];
+              const cSample = sampleTrainAlongSpline(
+                curGame,
+                train,
+                layout.centerOffset,
+                visualProg,
+                totalConsistWorldLen,
+                depoSlotIdx,
+                layout.w
+              );
+              const cSprite = visual.carriages[i];
+              cSprite.visible = true;
+              cSprite.width = layout.w * fitScale;
+              cSprite.height = layout.h * fitScale;
+              cSprite.tint = getUnitTint(layout.specId, train.livery, isNight);
+              cSprite.position.set(cSample.x + posOffsetX, cSample.y + posOffsetY);
+              cSprite.rotation = cSample.angle;
+            }
 
-          if (visual.secondaryLoco && secLocoLayout) {
-            const sSample = sampleTrainAlongSpline(
-              curGame,
-              train,
-              secLocoLayout.centerOffset,
-              visualProg,
-              totalConsistWorldLen,
-              depoSlotIdx,
-              secLocoLayout.w
-            );
-            visual.secondaryLoco.visible = true;
-            visual.secondaryLoco.width = secLocoLayout.w * fitScale;
-            visual.secondaryLoco.height = secLocoLayout.h * fitScale;
-            visual.secondaryLoco.tint = getUnitTint(secLocoLayout.specId, train.livery, isNight);
-            visual.secondaryLoco.position.set(sSample.x + posOffsetX, sSample.y + posOffsetY);
-            visual.secondaryLoco.rotation = sSample.angle + Math.PI;
+            if (visual.secondaryLoco && secLocoLayout) {
+              const sSample = sampleTrainAlongSpline(
+                curGame,
+                train,
+                secLocoLayout.centerOffset,
+                visualProg,
+                totalConsistWorldLen,
+                depoSlotIdx,
+                secLocoLayout.w
+              );
+              visual.secondaryLoco.visible = true;
+              visual.secondaryLoco.width = secLocoLayout.w * fitScale;
+              visual.secondaryLoco.height = secLocoLayout.h * fitScale;
+              visual.secondaryLoco.tint = getUnitTint(secLocoLayout.specId, train.livery, isNight);
+              visual.secondaryLoco.position.set(sSample.x + posOffsetX, sSample.y + posOffsetY);
+              visual.secondaryLoco.rotation = sSample.angle + Math.PI;
+            }
+          } else {
+            // Strategic Java-wide zoom LOD: skip per-carriage spline sampling for distant sub-pixel coaches!
+            for (let i = 0; i < visual.carriages.length; i++) {
+              visual.carriages[i].visible = false;
+            }
+            if (visual.secondaryLoco) visual.secondaryLoco.visible = false;
           }
 
           visual.loco.visible = true;
-          visual.loco.width = locoW * fitScale;
-          visual.loco.height = locoH * fitScale;
+          visual.loco.width = (renderDetailedCarriages ? locoW : Math.max(locoW * 1.45, 5.2)) * fitScale;
+          visual.loco.height = (renderDetailedCarriages ? locoH : Math.max(locoH * 1.3, 2.4)) * fitScale;
           visual.loco.tint = getUnitTint(train.locoSpecId, train.livery, isNight);
           visual.loco.position.set(headSample.x + posOffsetX, headSample.y + posOffsetY);
           visual.loco.rotation = headSample.angle;
 
           if (
             spawnSmoke &&
+            !isStrategic &&
             locoSpec.tractionType !== 'electric_emu' &&
             smokeParticles.length < 36 &&
             (train.status === 'running' || train.status === 'breakdown')
@@ -2190,13 +2333,21 @@ export function IsoWorldCanvas() {
               trainBadgeMetaCache.set(train.id, badgeMeta);
             }
             const { text: statusText, isAlert } = badgeMeta;
+            let badgeMeasuredDirty = false;
             if (statusText !== visual.lastBadgeText) {
               visual.badge.text = statusText;
               visual.lastBadgeText = statusText;
+              badgeMeasuredDirty = true;
             }
             if (isAlert !== visual.lastBadgeAlert) {
               visual.badge.style = isAlert ? badgeStyleAlert : badgeStyleNormal;
               visual.lastBadgeAlert = isAlert;
+              badgeMeasuredDirty = true;
+            }
+            if (badgeMeasuredDirty) {
+              visual.badge.scale.set(1);
+              visual.cachedBadgeLocalW = visual.badge.width;
+              visual.cachedBadgeLocalH = visual.badge.height;
             }
             visual.badge.scale.set(invScale);
             const priority =
@@ -2209,40 +2360,63 @@ export function IsoWorldCanvas() {
               id: train.id,
               anchorX: headSample.x,
               anchorY: headSample.y,
-              width: visual.badge.width,
-              height: visual.badge.height,
+              width: visual.cachedBadgeLocalW * invScale,
+              height: visual.cachedBadgeLocalH * invScale,
               priority,
             });
           }
         }
 
-        // Resolve overlapping train badges so stacked/passing trains remain readable and clickable
-        if (badgeLeadersHasContent) {
-          badgeLeadersLayer.clear();
-          badgeLeadersHasContent = false;
-        }
-        if (labelInputs.length > 0) {
-          const placements = resolveTrainLabelPositions(labelInputs, invScale);
-          const leaderColor = isNight ? 0xe2e8f0 : 0x1e293b;
-          for (const placed of placements) {
-            const visual = trainPool.get(placed.id);
-            if (!visual) continue;
-            visual.badge.position.set(placed.x, placed.y);
-            if (placed.displaced) {
-              badgeLeadersLayer
-                .moveTo(placed.anchorX, placed.anchorY - 5 * invScale)
-                .lineTo(placed.x, placed.y)
-                .stroke({ width: 1.1 * invScale, color: leaderColor, alpha: 0.42 });
-              badgeLeadersHasContent = true;
+        // Resolve overlapping train badges (~14Hz or on count/zoom change) while keeping every badge anchored at 60 FPS!
+        const badgeLayoutIntervalMs = isActivelyInteracting ? 120 : 72;
+        const shouldRunBadgeLayout =
+          labelInputs.length !== lastBadgeLayoutCount ||
+          zoomBucket !== lastBadgeLayoutZoomBucket ||
+          now - lastBadgeLayoutMs >= badgeLayoutIntervalMs;
+
+        if (shouldRunBadgeLayout) {
+          lastBadgeLayoutMs = now;
+          lastBadgeLayoutCount = labelInputs.length;
+          lastBadgeLayoutZoomBucket = zoomBucket;
+          if (badgeLeadersHasContent) {
+            badgeLeadersLayer.clear();
+            badgeLeadersHasContent = false;
+          }
+          if (labelInputs.length > 0) {
+            const placements = resolveTrainLabelPositions(labelInputs, invScale);
+            const leaderColor = isNight ? 0xe2e8f0 : 0x1e293b;
+            for (const placed of placements) {
+              const visual = trainPool.get(placed.id);
+              if (!visual) continue;
+              visual.badgeOffsetX = (placed.x - placed.anchorX) / invScale;
+              visual.badgeOffsetY = (placed.y - placed.anchorY) / invScale;
+              visual.badge.position.set(placed.x, placed.y);
+              if (placed.displaced) {
+                badgeLeadersLayer
+                  .moveTo(placed.anchorX, placed.anchorY - 5 * invScale)
+                  .lineTo(placed.x, placed.y)
+                  .stroke({ width: 1.1 * invScale, color: leaderColor, alpha: 0.42 });
+                badgeLeadersHasContent = true;
+              }
             }
+          }
+        } else {
+          for (let i = 0; i < labelInputs.length; i++) {
+            const inp = labelInputs[i];
+            const visual = trainPool.get(inp.id);
+            if (!visual) continue;
+            visual.badge.position.set(
+              inp.anchorX + visual.badgeOffsetX * invScale,
+              inp.anchorY + visual.badgeOffsetY * invScale
+            );
           }
         }
 
-        // 4a. Render clickable Station Waiting-Train Notification Bubbles (`🚆 N` pill per station)
-        stationBubblesLayer.clear();
-        stationBubbleHits.length = 0;
-        const activeBubbleIds = new Set<string>();
+        // 4a. Render clickable Station Waiting-Train Notification Bubbles (`🚆 N` pill per station) — dirty-checked!
         const activeOpenBubbleId = store.stationBubbleStationId;
+        const bubbleScaleKey = Math.round(invScale * 8);
+        const visibleBubbles: Array<{ stId: string; waitCount: number; sp: { x: number; y: number } }> = [];
+        let bubbleSigParts = `${activeOpenBubbleId ?? ''}_${bubbleScaleKey}`;
         for (const [stId, waitCount] of waitingTrainsByStation.entries()) {
           if (waitCount <= 0) continue;
           const st = curGame.stations[stId];
@@ -2257,50 +2431,60 @@ export function IsoWorldCanvas() {
           ) {
             continue;
           }
-          activeBubbleIds.add(stId);
-          const bx = sp.x + 15 * invScale;
-          const by = sp.y - 14 * invScale;
-          const txt = `🚆 ${waitCount}`;
-          const pillW = (waitCount >= 10 ? 34 : 28) * invScale;
-          const pillH = 17 * invScale;
-          const isOpen = activeOpenBubbleId === stId;
-
-          // Pointer tail + crisp high-contrast notification pill
-          stationBubblesLayer
-            .moveTo(sp.x + 4 * invScale, sp.y - 4 * invScale)
-            .lineTo(bx - pillW * 0.25, by + pillH * 0.35)
-            .stroke({ color: isOpen ? 0xf37021 : 0x0f3b78, width: 1.3 * invScale, alpha: 0.85 });
-          stationBubblesLayer
-            .roundRect(bx - pillW * 0.5, by - pillH * 0.5, pillW, pillH, 8.5 * invScale)
-            .fill({ color: isOpen ? 0xf37021 : 0x184a8c, alpha: 0.96 })
-            .stroke({
-              color: isOpen ? 0xffffff : 0x93c5fd,
-              width: (isOpen ? 1.8 : 1.1) * invScale,
-              alpha: 0.96,
-            });
-
-          let bLbl = stationBubbleLabelPool.get(stId);
-          if (!bLbl) {
-            bLbl = new Text({ text: txt, style: stationBubbleStyle, resolution: 2 });
-            bLbl.anchor.set(0.5, 0.5);
-            stationBubbleLabelsLayer.addChild(bLbl);
-            stationBubbleLabelPool.set(stId, bLbl);
-          }
-          if (bLbl.text !== txt) bLbl.text = txt;
-          bLbl.visible = true;
-          bLbl.position.set(bx, by);
-          bLbl.scale.set(invScale);
-
-          stationBubbleHits.push({
-            stationId: stId,
-            x: bx,
-            y: by,
-            hw: pillW * 0.5 + 4 * invScale,
-            hh: pillH * 0.5 + 4 * invScale,
-          });
+          visibleBubbles.push({ stId, waitCount, sp });
+          bubbleSigParts += `|${stId}:${waitCount}`;
         }
-        for (const [stId, bLbl] of stationBubbleLabelPool.entries()) {
-          if (!activeBubbleIds.has(stId)) bLbl.visible = false;
+        if (bubbleSigParts !== lastBubbleDirtyKey) {
+          lastBubbleDirtyKey = bubbleSigParts;
+          stationBubblesLayer.clear();
+          stationBubbleHits.length = 0;
+          const activeBubbleIds = new Set<string>();
+          for (const { stId, waitCount, sp } of visibleBubbles) {
+            activeBubbleIds.add(stId);
+            const bx = sp.x + 15 * invScale;
+            const by = sp.y - 14 * invScale;
+            const txt = `🚆 ${waitCount}`;
+            const pillW = (waitCount >= 10 ? 34 : 28) * invScale;
+            const pillH = 17 * invScale;
+            const isOpen = activeOpenBubbleId === stId;
+
+            // Pointer tail + crisp high-contrast notification pill
+            stationBubblesLayer
+              .moveTo(sp.x + 4 * invScale, sp.y - 4 * invScale)
+              .lineTo(bx - pillW * 0.25, by + pillH * 0.35)
+              .stroke({ color: isOpen ? 0xf37021 : 0x0f3b78, width: 1.3 * invScale, alpha: 0.85 });
+            stationBubblesLayer
+              .roundRect(bx - pillW * 0.5, by - pillH * 0.5, pillW, pillH, 8.5 * invScale)
+              .fill({ color: isOpen ? 0xf37021 : 0x184a8c, alpha: 0.96 })
+              .stroke({
+                color: isOpen ? 0xffffff : 0x93c5fd,
+                width: (isOpen ? 1.8 : 1.1) * invScale,
+                alpha: 0.96,
+              });
+
+            let bLbl = stationBubbleLabelPool.get(stId);
+            if (!bLbl) {
+              bLbl = new Text({ text: txt, style: stationBubbleStyle, resolution: 2 });
+              bLbl.anchor.set(0.5, 0.5);
+              stationBubbleLabelsLayer.addChild(bLbl);
+              stationBubbleLabelPool.set(stId, bLbl);
+            }
+            if (bLbl.text !== txt) bLbl.text = txt;
+            bLbl.visible = true;
+            bLbl.position.set(bx, by);
+            bLbl.scale.set(invScale);
+
+            stationBubbleHits.push({
+              stationId: stId,
+              x: bx,
+              y: by,
+              hw: pillW * 0.5 + 4 * invScale,
+              hh: pillH * 0.5 + 4 * invScale,
+            });
+          }
+          for (const [stId, bLbl] of stationBubbleLabelPool.entries()) {
+            if (!activeBubbleIds.has(stId)) bLbl.visible = false;
+          }
         }
 
         // 4b. Render active Kereta Penolong (NR) units on the rail network with pulsing amber beacon & priority label
