@@ -224,6 +224,10 @@ export interface EmplasemenUpperToGroundRamp {
   groundBridgeRails: StraightLine2D[];
   upperSwitchPt: IsoPoint;
   groundEntryPt: IsoPoint;
+  /** Exact arc distance from Manggarai center to `upperSwitchPt` along `sourceSegId` */
+  switchArcFromStation?: number;
+  /** Exact arc distance from Manggarai center to `groundEntryPt` along Ground Level */
+  groundEntryArcFromStation?: number;
 }
 
 export interface StationEmplasemenLayout {
@@ -804,23 +808,143 @@ function appendCubicC1Curve(
 }
 
 /**
+ * Appends a railway-grade tangent + constant-curvature circular-arc fillet curve from `(p0, t0)` to `(p1, t1)`
+ * whenever the two rays intersect cleanly with a generous radius (`R >= minFilletRadius`), guaranteeing
+ * strictly monotonic turning angle, zero S-hook, and zero offset-rail cusp/self-intersection.
+ * Falls back gracefully to a smooth C1 cubic Hermite curve for collinear or S-bend custom layouts.
+ */
+function appendSmoothTangentArcCurve(
+  out: Array<{ x: number; y: number; angle: number; nx: number; ny: number }>,
+  p0: { x: number; y: number },
+  t0: { x: number; y: number },
+  p1: { x: number; y: number },
+  t1: { x: number; y: number },
+  stepWorldPx: number,
+  minFilletRadius = 0.50
+) {
+  const det = t0.x * t1.y - t0.y * t1.x;
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  if (Math.abs(det) > 1e-4) {
+    const s = (dx * t1.y - dy * t1.x) / det;
+    const u = (t0.x * dy - t0.y * dx) / det;
+    const dAng = Math.atan2(det, t0.x * t1.x + t0.y * t1.y);
+    const absAng = Math.abs(dAng);
+    if (s > 0.10 && u > 0.10 && absAng > 0.03 && absAng < Math.PI * 0.85) {
+      const L = Math.min(s, u) * 0.98;
+      const R = L / Math.tan(absAng * 0.5);
+      if (R >= minFilletRadius) {
+        const ix = p0.x + s * t0.x;
+        const iy = p0.y + s * t0.y;
+        const arcStart = { x: ix - L * t0.x, y: iy - L * t0.y };
+        const arcEnd = { x: ix + L * t1.x, y: iy + L * t1.y };
+        const turnSign = dAng >= 0 ? 1 : -1;
+        // Center lies along right-hand normal of t0 scaled by turnSign * R
+        const cx = arcStart.x + (-t0.y) * turnSign * R;
+        const cy = arcStart.y + t0.x * turnSign * R;
+        const phi0 = Math.atan2(arcStart.y - cy, arcStart.x - cx);
+
+        if (s - L > 0.015) {
+          appendStraightTail(out, p0, arcStart, t0.x, t0.y, stepWorldPx, true, false);
+        } else {
+          appendAlignedPoint(out, p0.x, p0.y, t0.x, t0.y, true);
+        }
+
+        const arcLen = R * absAng;
+        const arcSteps = Math.max(12, Math.min(48, Math.ceil(arcLen / Math.max(0.06, stepWorldPx))));
+        for (let i = 0; i <= arcSteps; i++) {
+          const frac = i / arcSteps;
+          const phi = phi0 + frac * dAng;
+          const px = cx + Math.cos(phi) * R;
+          const py = cy + Math.sin(phi) * R;
+          const tx = -Math.sin(phi) * turnSign;
+          const ty = Math.cos(phi) * turnSign;
+          appendAlignedPoint(out, px, py, tx, ty, i === arcSteps && u - L <= 0.015);
+        }
+
+        if (u - L > 0.015) {
+          appendStraightTail(out, arcEnd, p1, t1.x, t1.y, stepWorldPx, false, true);
+        }
+        if (out.length >= 2) {
+          out[0] = { x: p0.x, y: p0.y, angle: Math.atan2(t0.y, t0.x), nx: -t0.y, ny: t0.x };
+          out[out.length - 1] = { x: p1.x, y: p1.y, angle: Math.atan2(t1.y, t1.x), nx: -t1.y, ny: t1.x };
+        }
+        return;
+      }
+    }
+  }
+  appendCubicC1Curve(out, p0, t0, p1, t1, stepWorldPx, 0.55);
+}
+
+/**
  * Extracts open-line track centerline samples between `fromId` and `toId` trimmed right to each station's
  * `outerThroatHalfLen`, extending a crisp STRAIGHT tangent tail collinear with each station's main axis
  * as a connector before curving smoothly (C1 cubic Hermite) into the open-line corridor!
  */
-export function buildAlignedOpenTrackPoints(
+function buildAlignedOpenTrackPointsWithRoots(
   state: Pick<GameState, 'stations' | 'segments'>,
   seg: TrackSegment,
+  fromRoot: Pick<StationEmplasemenLayout, 'stationId' | 'variant' | 'center' | 'angle' | 'cosA' | 'sinA' | 'isDoubleTrack' | 'isTerminus' | 'terminusDeadEnd' | 'outerThroatHalfLen' | 'lanes' | 'upperDeck'> | null,
+  toRoot: Pick<StationEmplasemenLayout, 'stationId' | 'variant' | 'center' | 'angle' | 'cosA' | 'sinA' | 'isDoubleTrack' | 'isTerminus' | 'terminusDeadEnd' | 'outerThroatHalfLen' | 'lanes' | 'upperDeck'> | null,
   stepWorldPx = 0.35
 ): Array<{ x: number; y: number; angle: number; nx: number; ny: number }> {
   const poly = getSegmentPolyline(state, seg);
   if (poly.points.length < 2 || poly.totalLen <= 0.05) return [];
 
-  const fromRoot = getCachedStationEmplasemen(state, seg.fromId);
-  const toRoot = getCachedStationEmplasemen(state, seg.toId);
-  const fromLayout = fromRoot ? resolveStationDeckForSegment(fromRoot, seg.id) : null;
-  const toLayout = toRoot ? resolveStationDeckForSegment(toRoot, seg.id) : null;
-  const { trimStart, trimEnd } = getSegmentThroatTrimBounds(state, seg);
+  const resolveDeckLite = (
+    root: typeof fromRoot
+  ): EmplasemenDeckFrame | null => {
+    if (!root) return null;
+    if (root.upperDeck && root.upperDeck.segmentIds.includes(seg.id)) {
+      return {
+        center: root.upperDeck.center,
+        angle: root.upperDeck.angle,
+        cosA: root.upperDeck.cosA,
+        sinA: root.upperDeck.sinA,
+        isDoubleTrack: root.upperDeck.isDoubleTrack,
+        lanePitch: root.upperDeck.lanePitch,
+        outerThroatHalfLen: root.upperDeck.outerThroatHalfLen,
+        innerThroatHalfLen: root.upperDeck.innerThroatHalfLen,
+        platformHalfLen: root.upperDeck.platformHalfLen,
+        lanes: root.upperDeck.lanes,
+        platforms: root.upperDeck.platforms,
+        wesels: root.upperDeck.wesels,
+        signals: root.upperDeck.signals,
+        isUpperDeck: true,
+        isTerminus: false,
+        terminusDeadEnd: undefined,
+      };
+    }
+    return {
+      center: root.center,
+      angle: root.angle,
+      cosA: root.cosA,
+      sinA: root.sinA,
+      isDoubleTrack: root.isDoubleTrack,
+      lanePitch: 0.36,
+      outerThroatHalfLen: root.outerThroatHalfLen,
+      innerThroatHalfLen: root.outerThroatHalfLen,
+      platformHalfLen: root.outerThroatHalfLen,
+      lanes: root.lanes,
+      platforms: [],
+      wesels: [],
+      signals: [],
+      isUpperDeck: false,
+      isTerminus: root.isTerminus,
+      terminusDeadEnd: root.terminusDeadEnd,
+    };
+  };
+
+  const fromLayout = resolveDeckLite(fromRoot);
+  const toLayout = resolveDeckLite(toRoot);
+  const calcEndTrim = (layout: EmplasemenDeckFrame | null, reversed: boolean): number => {
+    if (!layout) return 0;
+    const probe = samplePolylineWithNormal(poly, Math.min(poly.totalLen * 0.22, 2.0), reversed);
+    const absDot = Math.min(1, Math.abs(Math.cos(probe.angle) * layout.cosA + Math.sin(probe.angle) * layout.sinA));
+    return computeStationSegmentTrimDistance(poly.totalLen, layout.outerThroatHalfLen, Math.acos(absDot));
+  };
+  const trimStart = calcEndTrim(fromLayout, false);
+  const trimEnd = calcEndTrim(toLayout, true);
   const openLen = poly.totalLen - trimStart - trimEnd;
   if (openLen <= 0.05) return [];
 
@@ -865,7 +989,7 @@ export function buildAlignedOpenTrackPoints(
         ? Math.min(0.32, fromLayout.outerThroatHalfLen * 0.24)
         : 0;
     const fromThroatAcross = getStationSegmentThroatAcross(
-      fromRoot && fromLayout === fromRoot ? fromRoot : fromLayout,
+      fromRoot && !fromLayout.isUpperDeck ? fromRoot : fromLayout,
       seg.id
     );
     qStart = emplasemenLocalToWorld(
@@ -895,7 +1019,7 @@ export function buildAlignedOpenTrackPoints(
         ? Math.min(0.32, toLayout.outerThroatHalfLen * 0.24)
         : 0;
     const toThroatAcross = getStationSegmentThroatAcross(
-      toRoot && toLayout === toRoot ? toRoot : toLayout,
+      toRoot && !toLayout.isUpperDeck ? toRoot : toLayout,
       seg.id
     );
     qEnd = emplasemenLocalToWorld(
@@ -1041,6 +1165,16 @@ export function buildAlignedOpenTrackPoints(
     };
   }
   return out;
+}
+
+export function buildAlignedOpenTrackPoints(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  seg: TrackSegment,
+  stepWorldPx = 0.35
+): Array<{ x: number; y: number; angle: number; nx: number; ny: number }> {
+  const fromRoot = getCachedStationEmplasemen(state, seg.fromId);
+  const toRoot = getCachedStationEmplasemen(state, seg.toId);
+  return buildAlignedOpenTrackPointsWithRoots(state, seg, fromRoot, toRoot, stepWorldPx);
 }
 
 export interface AlignedSegmentPolyline {
@@ -1877,27 +2011,8 @@ export function buildStationEmplasemenLayout(
     }
 
     if (northApproachSeg) {
-      // Sample the exact start point & inward tangent DIRECTLY on the live north approach segment polyline (zero floating gap!)
-      const segPoly = getSegmentPolyline(state, northApproachSeg);
-      const revFromStation = northApproachSeg.toId === station.id;
-      let upperSwitchPt: IsoPoint;
-      let tStart: { x: number; y: number };
-      if (segPoly.totalLen > upperDeck.outerThroatHalfLen + 0.35) {
-        const switchArc = Math.min(
-          segPoly.totalLen * 0.42,
-          upperDeck.outerThroatHalfLen + 1.35
-        );
-        const sp = samplePolylineWithNormal(segPoly, switchArc, revFromStation);
-        upperSwitchPt = { x: sp.x, y: sp.y };
-        // `sp.angle` points outward from station; moving back toward station = opposite direction
-        tStart = { x: -Math.cos(sp.angle), y: -Math.sin(sp.angle) };
-      } else {
-        const uSwitchAlong = uCkiSign * (upperDeck.outerThroatHalfLen + 0.8);
-        upperSwitchPt = emplasemenLocalToWorld(upperDeck, uSwitchAlong, 0);
-        tStart = { x: -uCkiSign * upperDeck.cosA, y: -uCkiSign * upperDeck.sinA };
-      }
-
-      // Land ramp cleanly into Manggarai Ground Level NORTH pair (Tracks I–II) and bridge seamlessly to their endpoints!
+      // Land ramp cleanly into Manggarai Ground Level NORTH pair (Tracks I–II) right at Track I's west platform end
+      // so the descending arc sweeps smoothly in ONE monotonic curve under the NW edge of the upper viaduct (zero kink!)
       const jngSt = state.stations.JNG;
       const jngIso = jngSt ? geoToIso(jngSt.lat, jngSt.lng) : { x: center.x + 3, y: center.y };
       const gToJngDot = (jngIso.x - center.x) * cosA + (jngIso.y - center.y) * sinA;
@@ -1905,7 +2020,12 @@ export function buildStationEmplasemenLayout(
       const l1 = groundGeom.lanes.find((l) => l.trackNo === 1);
       const l2 = groundGeom.lanes.find((l) => l.trackNo === 2);
       const northPairAcross = l1 && l2 ? (l1.across + l2.across) * 0.5 : -0.72;
-      const groundEntryAlong = gEntrySign * outerThroatHalfLen;
+      const minPairHalfLen = Math.min(
+        l1?.platformHalfLen ?? outerThroatHalfLen,
+        l2?.platformHalfLen ?? outerThroatHalfLen,
+        outerThroatHalfLen
+      );
+      const groundEntryAlong = gEntrySign * minPairHalfLen;
       const groundEntryPt = emplasemenLocalToWorld(
         { center, cosA, sinA },
         groundEntryAlong,
@@ -1913,8 +2033,113 @@ export function buildStationEmplasemenLayout(
       );
       const tEnd = { x: -gEntrySign * cosA, y: -gEntrySign * sinA };
 
+      // Build the EXACT rendered aligned open-line polyline of `northApproachSeg` (without circular cache recursion!)
+      const selfLiteRoot = {
+        stationId: station.id,
+        variant: cfg.variant,
+        center,
+        angle,
+        cosA,
+        sinA,
+        isDoubleTrack: doubleTrack,
+        isTerminus: cfg.isTerminus,
+        terminusDeadEnd: cfg.terminusDeadEnd,
+        outerThroatHalfLen,
+        lanes: groundGeom.lanes,
+        upperDeck,
+      };
+      const otherStId =
+        northApproachSeg.fromId === station.id ? northApproachSeg.toId : northApproachSeg.fromId;
+      const otherRoot =
+        otherStId !== station.id ? getCachedStationEmplasemen(state, otherStId) : null;
+      const rawAlignedOpen = buildAlignedOpenTrackPointsWithRoots(
+        state,
+        northApproachSeg,
+        northApproachSeg.fromId === station.id ? selfLiteRoot : otherRoot,
+        northApproachSeg.toId === station.id ? selfLiteRoot : otherRoot,
+        0.30
+      );
+      // Orient openPts in travel direction TOWARD Manggarai
+      const segPtsTowardMri =
+        northApproachSeg.toId === station.id
+          ? rawAlignedOpen
+          : [...rawAlignedOpen].reverse().map((p) => ({
+              x: p.x,
+              y: p.y,
+              angle: p.angle + Math.PI,
+              nx: -p.nx,
+              ny: -p.ny,
+            }));
+
+      let upperSwitchPt: IsoPoint;
+      let tStart: { x: number; y: number };
+      let switchArcFromStation = upperDeck.outerThroatHalfLen + 1.4;
+
+      if (segPtsTowardMri.length >= 4) {
+        // Pick the turnout point directly on the rendered SEG_CKI_MRI curve that yields the widest,
+        // strictly convex monotonic fillet arc (`R >> halfRampDeck`, zero S-hook, zero pinch!)
+        let bestIdx = Math.min(2, segPtsTowardMri.length - 3);
+        let bestScore = -Infinity;
+        const maxCandIdx = Math.max(1, segPtsTowardMri.length - 3);
+        for (let i = 0; i <= maxCandIdx; i++) {
+          const cand = segPtsTowardMri[i];
+          const tx = Math.cos(cand.angle);
+          const ty = Math.sin(cand.angle);
+          const det = tx * tEnd.y - ty * tEnd.x;
+          if (Math.abs(det) < 1e-4) continue;
+          const dx = groundEntryPt.x - cand.x;
+          const dy = groundEntryPt.y - cand.y;
+          const s = (dx * tEnd.y - dy * tEnd.x) / det;
+          const u = (tx * dy - ty * dx) / det;
+          const absAng = Math.abs(Math.atan2(det, tx * tEnd.x + ty * tEnd.y));
+          if (s <= 0.25 || u <= 0.25 || absAng < 0.05 || absAng > Math.PI * 0.78) continue;
+          const L = Math.min(s, u) * 0.98;
+          const R = L / Math.tan(absAng * 0.5);
+          if (R < 0.70) continue;
+          // Prefer generous fillet radius (up to ~1.9 px) while keeping turnout ~18%..48% away from Cikini throat
+          const frac = i / Math.max(1, segPtsTowardMri.length - 1);
+          const posBonus = 1 - Math.abs(frac - 0.22) * 1.4;
+          const score = Math.min(2.2, R) * 1.8 + posBonus;
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = i;
+          }
+        }
+        const chosen = segPtsTowardMri[bestIdx];
+        upperSwitchPt = { x: chosen.x, y: chosen.y };
+        tStart = { x: Math.cos(chosen.angle), y: Math.sin(chosen.angle) };
+
+        // Compute exact arc distance from MRI center to chosen turnout along `northApproachSeg`
+        let arcToThroat = 0;
+        for (let i = bestIdx + 1; i < segPtsTowardMri.length; i++) {
+          arcToThroat += Math.hypot(
+            segPtsTowardMri[i].x - segPtsTowardMri[i - 1].x,
+            segPtsTowardMri[i].y - segPtsTowardMri[i - 1].y
+          );
+        }
+        const throatPt = segPtsTowardMri[segPtsTowardMri.length - 1];
+        switchArcFromStation =
+          arcToThroat + Math.hypot(throatPt.x - upperDeck.center.x, throatPt.y - upperDeck.center.y);
+      } else {
+        const segPoly = getSegmentPolyline(state, northApproachSeg);
+        const revFromStation = northApproachSeg.toId === station.id;
+        if (segPoly.totalLen > upperDeck.outerThroatHalfLen + 0.35) {
+          switchArcFromStation = Math.min(
+            segPoly.totalLen * 0.58,
+            upperDeck.outerThroatHalfLen + 1.85
+          );
+          const sp = samplePolylineWithNormal(segPoly, switchArcFromStation, revFromStation);
+          upperSwitchPt = { x: sp.x, y: sp.y };
+          tStart = { x: -Math.cos(sp.angle), y: -Math.sin(sp.angle) };
+        } else {
+          const uSwitchAlong = uCkiSign * (upperDeck.outerThroatHalfLen + 0.8);
+          upperSwitchPt = emplasemenLocalToWorld(upperDeck, uSwitchAlong, 0);
+          tStart = { x: -uCkiSign * upperDeck.cosA, y: -uCkiSign * upperDeck.sinA };
+        }
+      }
+
       const rampCenterPts: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
-      appendCubicC1Curve(rampCenterPts, upperSwitchPt, tStart, groundEntryPt, tEnd, 0.08);
+      appendSmoothTangentArcCurve(rampCenterPts, upperSwitchPt, tStart, groundEntryPt, tEnd, 0.08, 0.52);
       if (rampCenterPts.length >= 2) {
         const railLeftPts = rampCenterPts.map((p) => ({
           x: p.x - p.nx * DOUBLE_TRACK_LANE_OFFSET,
@@ -1924,7 +2149,7 @@ export function buildStationEmplasemenLayout(
           x: p.x + p.nx * DOUBLE_TRACK_LANE_OFFSET,
           y: p.y + p.ny * DOUBLE_TRACK_LANE_OFFSET,
         }));
-        // Bridge both ramp rails directly onto the actual endpoints of Ground Tracks I & II (0.000 px gap!)
+        // Bridge both ramp rails collinearly onto Ground Tracks I & II (0.000 px gap, seamless overlap!)
         const groundBridgeRails: StraightLine2D[] = [];
         for (const targetLane of [l1, l2]) {
           if (!targetLane || targetLane.isMainline) continue;
@@ -1933,9 +2158,10 @@ export function buildStationEmplasemenLayout(
             groundEntryAlong,
             targetLane.across
           );
+          const innerTargetAlong = gEntrySign * Math.min(minPairHalfLen * 0.65, targetLane.platformHalfLen * 0.72);
           const pInner = emplasemenLocalToWorld(
             { center, cosA, sinA },
-            gEntrySign * targetLane.platformHalfLen,
+            innerTargetAlong,
             targetLane.across
           );
           if (Math.hypot(pOuter.x - pInner.x, pOuter.y - pInner.y) > 0.01) {
@@ -1951,6 +2177,8 @@ export function buildStationEmplasemenLayout(
           groundBridgeRails,
           upperSwitchPt,
           groundEntryPt,
+          switchArcFromStation,
+          groundEntryArcFromStation: Math.abs(groundEntryAlong),
         };
       }
     }
@@ -3403,13 +3631,17 @@ export function sampleTrainUnitWithTrackSwitch(
       const mriRoot = segItem.toStId === 'MRI' ? toRoot : segItem.fromStId === 'MRI' ? fromRoot : null;
       const ramp = mriRoot?.upperToGroundRamp;
       if (ramp && ramp.centerPts.length >= 2 && mriRoot) {
-        const rampSpan = Math.min(segItem.poly.totalLen * 0.46, mriRoot.outerThroatHalfLen * 1.45);
+        const rampSpan = Math.min(
+          segItem.poly.totalLen * 0.78,
+          ramp.switchArcFromStation ?? mriRoot.outerThroatHalfLen * 1.45
+        );
+        const rampEndArc = ramp.groundEntryArcFromStation ?? mriRoot.platformHalfLen * 0.65;
         const enteringMri = segItem.toStId === 'MRI';
         const distFromMri = enteringMri ? segItem.poly.totalLen - localS : localS;
-        if (distFromMri <= rampSpan && distFromMri >= mriRoot.platformHalfLen * 0.65) {
+        if (distFromMri <= rampSpan && distFromMri >= rampEndArc) {
           const u = Math.max(
             0,
-            Math.min(1, 1 - (distFromMri - mriRoot.platformHalfLen * 0.65) / Math.max(0.1, rampSpan - mriRoot.platformHalfLen * 0.65))
+            Math.min(1, 1 - (distFromMri - rampEndArc) / Math.max(0.1, rampSpan - rampEndArc))
           );
           const idxF = u * (ramp.centerPts.length - 1);
           const i0 = Math.floor(idxF);

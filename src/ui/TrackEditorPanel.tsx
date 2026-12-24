@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowUpCircle,
   Building2,
   ChevronRight,
+  Compass,
   Copy,
   Crosshair,
   Download,
@@ -12,6 +14,10 @@ import {
   History,
   Layers,
   LayoutGrid,
+  Link2,
+  Magnet,
+  Maximize2,
+  Minus,
   MousePointerClick,
   Move,
   Pause,
@@ -19,6 +25,7 @@ import {
   Plus,
   Redo2,
   RotateCcw,
+  Ruler,
   Save,
   Shield,
   Spline,
@@ -28,6 +35,7 @@ import {
   Upload,
   Waypoints,
   X,
+  Zap,
 } from 'lucide-react';
 import { getSegmentBlockCount } from '../sim/blockSignaling';
 import { getStationPlatformCount, isDoubleTrackStation } from '../sim/engine';
@@ -53,9 +61,11 @@ import {
   useGameStore,
   type EmplasemenCanvasMode,
   type EmplasemenWeselKindOption,
+  type TrackBuildMode,
   type TrackEditorTool,
 } from '../store/useGameStore';
 import { EmplasemenLayoutEditor } from './EmplasemenLayoutEditor';
+import { StationVduEditor } from './StationVduEditor';
 
 const TOOLS: Array<{
   id: TrackEditorTool;
@@ -73,9 +83,9 @@ const TOOLS: Array<{
   },
   {
     id: 'build_track',
-    label: 'Bangun / Sambung Rel',
+    label: 'Bangun Rel (Cities: Skylines)',
     short: 'Bangun Rel',
-    hint: 'Klik stasiun ATAU titik tengah rel untuk mulai → klik lahan untuk lengkungan → klik stasiun/rel tujuan untuk menyambung (belokan jalur). Klik kanan = mundur.',
+    hint: 'Klik titik akhir rel/stasiun/lahan untuk mulai → gerakkan mouse untuk atur panjang & sudut → klik untuk memasang & menyambung terus. Mode: [1] Lurus [2] Lengkung [3] Bebas [4] Upgrade [5] Hapus.',
     icon: Waypoints,
   },
   {
@@ -108,9 +118,9 @@ const TOOLS: Array<{
   },
   {
     id: 'emplasemen',
-    label: 'Emplasemen & Policy',
+    label: 'Emplasemen & Policy (VDU)',
     short: 'Emplasemen',
-    hint: 'Klik stasiun untuk mengatur track emplasemen, posisi/ukuran peron, Depo, wesel, policy berhenti, dan prioritas jalur KA.',
+    hint: 'Klik stasiun untuk membuka Meja VDU layar penuh — edit jalur, peron, wesel, sinyal, Depo, dan policy langsung di layar VDU.',
     icon: LayoutGrid,
   },
 ];
@@ -137,6 +147,8 @@ export function TrackEditorPanel() {
   const deleteCustomSegment = useGameStore((s) => s.deleteCustomSegment);
   const setAddStationPreset = useGameStore((s) => s.setAddStationPreset);
   const updateDraftBuildOptions = useGameStore((s) => s.updateDraftBuildOptions);
+  const setTrackBuildMode = useGameStore((s) => s.setTrackBuildMode);
+  const toggleTrackBuildSnap = useGameStore((s) => s.toggleTrackBuildSnap);
   const popDraftTrackWaypoint = useGameStore((s) => s.popDraftTrackWaypoint);
   const cancelDraftTrack = useGameStore((s) => s.cancelDraftTrack);
   const undoTrackEdit = useGameStore((s) => s.undoTrackEdit);
@@ -154,6 +166,7 @@ export function TrackEditorPanel() {
   const setEmplasemenToolOption = useGameStore((s) => s.setEmplasemenToolOption);
   const setWeselDraft = useGameStore((s) => s.setWeselDraft);
   const setSelectedEmplasemenItem = useGameStore((s) => s.setSelectedEmplasemenItem);
+  const openStationVdu = useGameStore((s) => s.openStationVdu);
   const focusMapLocation = useGameStore((s) => s.focusMapLocation);
   const pushToast = useGameStore((s) => s.pushToast);
 
@@ -183,6 +196,36 @@ export function TrackEditorPanel() {
         e.preventDefault();
         redoTrackEdit();
         return;
+      }
+      // Fullscreen Station VDU handles Escape & Delete directly
+      if (ed.vduOpen) return;
+      // Cities: Skylines Track Build Mode hotkeys (1-5)
+      if (ed.tool === 'build_track' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === '1') {
+          e.preventDefault();
+          setTrackBuildMode('straight');
+          return;
+        }
+        if (e.key === '2') {
+          e.preventDefault();
+          setTrackBuildMode('curve');
+          return;
+        }
+        if (e.key === '3') {
+          e.preventDefault();
+          setTrackBuildMode('freeform');
+          return;
+        }
+        if (e.key === '4') {
+          e.preventDefault();
+          setTrackBuildMode('upgrade');
+          return;
+        }
+        if (e.key === '5') {
+          e.preventDefault();
+          setTrackBuildMode('bulldoze');
+          return;
+        }
       }
       if (e.key === 'Escape') {
         if (ed.weselDraft) {
@@ -311,6 +354,7 @@ export function TrackEditorPanel() {
   }, [
     ed.active,
     ed.tool,
+    ed.vduOpen,
     ed.draftBuild,
     ed.weselDraft,
     ed.emplasemenCanvasMode,
@@ -321,6 +365,7 @@ export function TrackEditorPanel() {
     ed.selectedSignalId,
     undoTrackEdit,
     redoTrackEdit,
+    setTrackBuildMode,
     cancelDraftTrack,
     setWeselDraft,
     setEmplasemenCanvasMode,
@@ -358,7 +403,21 @@ export function TrackEditorPanel() {
             : ed.emplasemenCanvasMode === 'place_signal'
               ? 'Mode Pasang Sinyal: klik di titik rel emplasemen untuk memasang sinyal SK/SM/SL.'
               : 'Klik wesel, jalur, peron, sinyal, atau ramp langsung di kanvas untuk menggeser/mengedit. Klik kanan pada item = hapus cepat.'
-      : activeToolMeta.hint;
+      : ed.tool === 'build_track'
+        ? ed.buildMode === 'upgrade'
+          ? 'Mode UPGRADE [4]: Klik petak jalur manapun untuk langsung mengubah tipe rel (1T/2T/4T), LAA ⚡, dan batas kecepatan sesuai preset.'
+          : ed.buildMode === 'bulldoze'
+            ? 'Mode HAPUS [5]: Klik petak jalur atau simpul ujung rel untuk membongkar (Ctrl+Z untuk batalkan).'
+            : ed.draftBuild
+              ? ed.buildMode === 'curve'
+                ? ed.draftBuild.curvePivotGeo
+                  ? 'Mode LENGKUNG [2] (Tahap 2/2): Arahkan mouse untuk melengkungkan rel ke titik tujuan, lalu klik untuk memasang & lanjut. Klik kanan = ulang titik lengkung.'
+                  : 'Mode LENGKUNG [2] (Tahap 1/2): Arahkan mouse untuk menetapkan arah & titik lengkung (P1), lalu klik. Klik kanan = selesai.'
+                : ed.buildMode === 'freeform'
+                  ? 'Mode BEBAS [3]: Rel melengkung halus otomatis mengikuti mouse dari titik akhir. Klik untuk memasang & lanjut terus. Klik kanan = selesai.'
+                  : 'Mode LURUS [1]: Gerakkan mouse untuk mengatur panjang (km) & sudut (0°/90°/15°), klik untuk memasang & sambung terus. Klik kanan = selesai.'
+              : 'Klik ujung rel, stasiun, tengah rel (cabang Y), atau lahan kosong untuk mulai menarik jalur. Hotkey: [1] Lurus · [2] Lengkung · [3] Bebas · [4] Upgrade · [5] Hapus.'
+        : activeToolMeta.hint;
 
   const handleExportJson = () => {
     const bundle = getActiveMapOverrides();
@@ -632,10 +691,152 @@ export function TrackEditorPanel() {
         </div>
       </div>
 
-      {/* FLOATING ON-CANVAS EMPLASEMEN DIRECT-EDITING HUD */}
-      {ed.tool === 'emplasemen' && selSt && selStResolved && (
+      {/* FLOATING CITIES: SKYLINES TRACK BUILDER HUD */}
+      {ed.tool === 'build_track' && !ed.vduOpen && (
+        <div
+          className="te-canvas-hud"
+          role="toolbar"
+          aria-label="Toolbar Bangun Rel Gaya Cities Skylines"
+        >
+          <div className="te-hud-row">
+            {(
+              [
+                ['straight', '1 Lurus', Minus],
+                ['curve', '2 Lengkung', Spline],
+                ['freeform', '3 Bebas', Waypoints],
+                ['upgrade', '4 Upgrade', ArrowUpCircle],
+                ['bulldoze', '5 Hapus', Trash2],
+              ] as Array<[TrackBuildMode, string, typeof Spline]>
+            ).map(([mId, lbl, Icon]) => (
+              <button
+                key={mId}
+                type="button"
+                className={`te-hud-btn ${ed.buildMode === mId ? (mId === 'bulldoze' ? 'active is-danger' : 'active') : ''}`}
+                onClick={() => setTrackBuildMode(mId)}
+              >
+                <Icon size={12} /> {lbl}
+              </button>
+            ))}
+
+            <span className="te-hud-divider" />
+
+            {/* Cities: Skylines Snap Toggles */}
+            <button
+              type="button"
+              className={`te-hud-btn ${ed.buildSnapping.snapAngle ? 'is-on' : ''}`}
+              title="Snap Sudut (0° Lurus, 90° Tegak Lurus, kelipatan 15°)"
+              onClick={() => toggleTrackBuildSnap('snapAngle')}
+            >
+              <Compass size={12} /> Sudut
+            </button>
+            <button
+              type="button"
+              className={`te-hud-btn ${ed.buildSnapping.snapLength ? 'is-on' : ''}`}
+              title="Snap Panjang Modular (kelipatan 0.5 km)"
+              onClick={() => toggleTrackBuildSnap('snapLength')}
+            >
+              <Ruler size={12} /> 0.5km
+            </button>
+            <button
+              type="button"
+              className={`te-hud-btn ${ed.buildSnapping.snapGeometry ? 'is-on' : ''}`}
+              title="Magnetik ke Ujung Rel, Stasiun, & Cabang Tengah Rel"
+              onClick={() => toggleTrackBuildSnap('snapGeometry')}
+            >
+              <Magnet size={12} /> Magnet
+            </button>
+            <button
+              type="button"
+              className={`te-hud-btn ${ed.buildSnapping.autoChain ? 'is-on' : ''}`}
+              title="Sambung Terus dari Titik Akhir Baru (Cities: Skylines)"
+              onClick={() => toggleTrackBuildSnap('autoChain')}
+            >
+              <Link2 size={12} /> Lanjut
+            </button>
+
+            {ed.draftBuild && (
+              <>
+                <span className="te-hud-divider" />
+                <button
+                  type="button"
+                  className="te-hud-btn is-danger"
+                  title="Lepas / Selesai menarik jalur saat ini (Esc / Klik Kanan)"
+                  onClick={() => cancelDraftTrack()}
+                >
+                  <X size={12} /> Selesai Tarik
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Row 2: Quick Track Type, Electrification & Speed Presets */}
+          <div className="te-hud-row is-sub">
+            <span className="te-hud-tag">Tipe:</span>
+            <button
+              type="button"
+              className={`te-chip ${!ed.buildDefaults.isDoubleTrack && !ed.buildDefaults.isDoubleDoubleTrack ? 'active' : ''}`}
+              onClick={() =>
+                updateDraftBuildOptions({ isDoubleTrack: false, isDoubleDoubleTrack: false })
+              }
+            >
+              1T Single
+            </button>
+            <button
+              type="button"
+              className={`te-chip ${ed.buildDefaults.isDoubleTrack && !ed.buildDefaults.isDoubleDoubleTrack ? 'active' : ''}`}
+              onClick={() =>
+                updateDraftBuildOptions({ isDoubleTrack: true, isDoubleDoubleTrack: false })
+              }
+            >
+              2T Double
+            </button>
+            <button
+              type="button"
+              className={`te-chip ${ed.buildDefaults.isDoubleDoubleTrack ? 'active' : ''}`}
+              onClick={() =>
+                updateDraftBuildOptions({ isDoubleTrack: true, isDoubleDoubleTrack: true })
+              }
+            >
+              4T DDT
+            </button>
+            <button
+              type="button"
+              className={`te-chip ${ed.buildDefaults.isElectrified ? 'active' : ''}`}
+              onClick={() =>
+                updateDraftBuildOptions({ isElectrified: !ed.buildDefaults.isElectrified })
+              }
+            >
+              <Zap size={10} /> LAA
+            </button>
+            <span className="te-hud-divider" />
+            <span className="te-hud-tag">Vmax:</span>
+            {[80, 100, 120, 160].map((spd) => (
+              <button
+                key={spd}
+                type="button"
+                className={`te-chip ${ed.buildDefaults.maxSpeedKmh === spd ? 'active' : ''}`}
+                onClick={() => updateDraftBuildOptions({ maxSpeedKmh: spd })}
+              >
+                {spd}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* FLOATING ON-CANVAS EMPLASEMEN DIRECT-EDITING HUD (hidden while Fullscreen VDU is open) */}
+      {ed.tool === 'emplasemen' && selSt && selStResolved && !ed.vduOpen && (
         <div className="te-canvas-hud" role="toolbar" aria-label="Mode Editing Emplasemen di Kanvas">
           <div className="te-hud-row">
+            <button
+              type="button"
+              className="te-hud-btn active"
+              title="Buka Editor Stasiun Layar Penuh (Meja VDU)"
+              onClick={() => openStationVdu(selSt.id)}
+            >
+              <Maximize2 size={12} /> Meja VDU (Layar Penuh)
+            </button>
+            <span className="te-hud-divider" />
             {/* Multi-level Deck Switcher (e.g. Manggarai Lt.1 J1-J6 vs Lt.2 Layang J7-J10) */}
             {selStResolved.upperDeck && (
               <>
@@ -1918,6 +2119,9 @@ export function TrackEditorPanel() {
           </span>
         )}
       </div>
+
+      {/* FULLSCREEN VDU STATION EMPLASEMEN EDITOR */}
+      {ed.vduOpen && selSt && <StationVduEditor stationId={selSt.id} />}
 
       {/* RESET ALL CONFIRMATION DIALOG (Prevents accidental data wipe!) */}
       {confirmResetOpen && (() => {

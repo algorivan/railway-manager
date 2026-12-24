@@ -891,26 +891,38 @@ export function renderVisibleEmplasemens(
     if (layout.upperToGroundRamp && layout.upperToGroundRamp.centerPts.length >= 2) {
       const ramp = layout.upperToGroundRamp;
       const rOuterW = Math.max(0.070, Math.min(0.115, layout.lanePitch * 0.28));
-      const halfRampDeck = DOUBLE_TRACK_LANE_OFFSET + 0.16;
+      const baseHalfRampDeck = DOUBLE_TRACK_LANE_OFFSET + 0.14;
+      const lastIdx = ramp.centerPts.length - 1;
       const leftEdge: number[] = [];
       const rightEdge: number[] = [];
-      for (const p of ramp.centerPts) {
-        leftEdge.push(p.x - p.nx * halfRampDeck, p.y - p.ny * halfRampDeck);
-      }
-      for (let i = ramp.centerPts.length - 1; i >= 0; i--) {
+      // Taper concrete deck edges cleanly at the upper turnout & ground landing so no blunt slab juts across SEG_CKI_MRI!
+      const deckHalfWidthAt = (idx: number): number => {
+        const frac = lastIdx > 0 ? idx / lastIdx : 0.5;
+        const startFade = Math.min(1, frac / 0.16);
+        const endFade = Math.min(1, (1 - frac) / 0.14);
+        const taper = 0.28 + 0.72 * Math.min(startFade, endFade);
+        return DOUBLE_TRACK_LANE_OFFSET + 0.03 + (baseHalfRampDeck - (DOUBLE_TRACK_LANE_OFFSET + 0.03)) * taper;
+      };
+      for (let i = 0; i <= lastIdx; i++) {
         const p = ramp.centerPts[i];
-        rightEdge.push(p.x + p.nx * halfRampDeck, p.y + p.ny * halfRampDeck);
+        const hw = deckHalfWidthAt(i);
+        leftEdge.push(p.x - p.nx * hw, p.y - p.ny * hw);
+      }
+      for (let i = lastIdx; i >= 0; i--) {
+        const p = ramp.centerPts[i];
+        const hw = deckHalfWidthAt(i);
+        rightEdge.push(p.x + p.nx * hw, p.y + p.ny * hw);
       }
       g.poly([...leftEdge, ...rightEdge])
-        .fill({ color: isDarkTheme ? 0x263547 : 0xd5dee8, alpha: 0.90 })
-        .stroke({ color: isDarkTheme ? 0x94a3b8 : 0x475569, width: Math.max(0.018, 0.9 * invScale), alpha: 0.85 });
+        .fill({ color: isDarkTheme ? 0x263547 : 0xd5dee8, alpha: 0.88 })
+        .stroke({ color: isDarkTheme ? 0x94a3b8 : 0x475569, width: Math.max(0.016, 0.85 * invScale), alpha: 0.82 });
 
       if (showSleepers) {
         drawSleepersAlongPoints(
           g,
           ramp.centerPts,
           Math.max(0.09, rOuterW * 1.15),
-          DOUBLE_TRACK_LANE_OFFSET + 0.08,
+          DOUBLE_TRACK_LANE_OFFSET + 0.07,
           Math.max(0.014, rOuterW * 0.22),
           sleeperCol,
           0.56
@@ -961,23 +973,23 @@ export function renderVisibleEmplasemens(
       }
 
       // Highlight diverging wesel node at top of ramp (Cikini viaduct turnout)
-      g.circle(ramp.upperSwitchPt.x, ramp.upperSwitchPt.y, Math.max(0.06, rOuterW * 0.95))
+      g.circle(ramp.upperSwitchPt.x, ramp.upperSwitchPt.y, Math.max(0.048, rOuterW * 0.72))
         .fill({ color: 0xf59e0b, alpha: 0.92 })
-        .stroke({ color: 0x0f172a, width: Math.max(0.015, 0.7 * invScale), alpha: 0.95 });
+        .stroke({ color: 0x0f172a, width: Math.max(0.014, 0.65 * invScale), alpha: 0.95 });
 
       if (showDetailLabels) {
-        const midPt = ramp.centerPts[Math.floor(ramp.centerPts.length * 0.5)];
+        const midPt = ramp.centerPts[Math.floor(ramp.centerPts.length * 0.52)];
         let lblAng = midPt.angle;
         if (lblAng > Math.PI * 0.5) lblAng -= Math.PI;
         if (lblAng < -Math.PI * 0.5) lblAng += Math.PI;
         putPooledLabel(
           `RAMP_GMR_${st.id}`,
           ramp.label,
-          midPt.x + midPt.nx * (halfRampDeck + 0.14),
-          midPt.y + midPt.ny * (halfRampDeck + 0.14),
+          midPt.x + midPt.nx * (baseHalfRampDeck + 0.14),
+          midPt.y + midPt.ny * (baseHalfRampDeck + 0.14),
           lblAng,
           labelStyleTrack,
-          0.48
+          0.46
         );
       }
     }

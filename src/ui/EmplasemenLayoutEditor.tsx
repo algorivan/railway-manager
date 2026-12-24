@@ -8,6 +8,7 @@ import {
   GitBranch,
   Layers,
   LayoutGrid,
+  Maximize2,
   Move,
   Plus,
   RotateCcw,
@@ -78,6 +79,7 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
   const setActiveEmplasemenDeck = useGameStore((s) => s.setActiveEmplasemenDeck);
   const setEmplasemenCanvasMode = useGameStore((s) => s.setEmplasemenCanvasMode);
   const setSelectedEmplasemenItem = useGameStore((s) => s.setSelectedEmplasemenItem);
+  const openStationVdu = useGameStore((s) => s.openStationVdu);
   const updateStationOverride = useGameStore((s) => s.updateStationOverride);
   const resetStationToDefault = useGameStore((s) => s.resetStationToDefault);
   const deleteCustomStation = useGameStore((s) => s.deleteCustomStation);
@@ -899,6 +901,74 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
         >
           <Crosshair size={13} />
         </button>
+      </div>
+
+      {/* Full-Screen Meja VDU Station Editor Launcher */}
+      <div className="te-card is-accent">
+        <div className="te-card-head">
+          <span className="te-card-title">
+            <Maximize2 size={13} /> Meja VDU Editor (Layar Penuh)
+          </span>
+        </div>
+        <div className="te-card-body">
+          <div className="te-hint">
+            Edit jalur, peron, wesel (pick &amp; snap), sinyal, Depo, dan Policy stasiun secara
+            leluasa di layar penuh bergaya VDU PPKA.
+          </div>
+          <button
+            type="button"
+            className="te-btn-primary"
+            onClick={() => openStationVdu(station.id, 'none')}
+          >
+            <Maximize2 size={13} /> Buka Layar Penuh VDU ({station.code})
+          </button>
+          <div className="te-preset-row">
+            <button
+              type="button"
+              className="te-chip"
+              onClick={() => {
+                setEmplasemenCanvasMode('select');
+                openStationVdu(station.id, 'none');
+              }}
+            >
+              Jalur &amp; Peron
+            </button>
+            <button
+              type="button"
+              className="te-chip"
+              onClick={() => {
+                setEmplasemenCanvasMode('place_wesel');
+                openStationVdu(station.id, 'none');
+              }}
+            >
+              + Wesel Snap
+            </button>
+            <button
+              type="button"
+              className="te-chip"
+              onClick={() => {
+                setEmplasemenCanvasMode('place_signal');
+                openStationVdu(station.id, 'none');
+              }}
+            >
+              + Sinyal
+            </button>
+            <button
+              type="button"
+              className="te-chip"
+              onClick={() => openStationVdu(station.id, 'depo')}
+            >
+              Depo
+            </button>
+            <button
+              type="button"
+              className="te-chip"
+              onClick={() => openStationVdu(station.id, 'policy')}
+            >
+              Policy ({activeRules.length})
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Contextual Selected Canvas Item Card (always accessible right at top!) */}

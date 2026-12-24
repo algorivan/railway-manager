@@ -60,6 +60,10 @@ import {
   resolveEmplasemenDeckContext,
   snapWorldToEmplasemenGrid,
 } from './trackEditorOverlay';
+import {
+  resolveCitiesTrackPreview,
+  resolveCitiesTrackStartAnchor,
+} from './trackBuildGeometry';
 import type {
   CustomEmplasemenPlatformSpec,
   CustomEmplasemenSignalSpec,
@@ -1130,33 +1134,105 @@ export function IsoWorldCanvas() {
           }
 
           if (ed.tool === 'build_track') {
-            const snapSt = findNearestStation(curGame, wp.x, wp.y, 18 * invZoom);
-            const snapSeg = snapSt
-              ? null
-              : findNearestSegmentProjection(curGame, wp.x, wp.y, 15 * invZoom);
-            if (!ed.draftBuild) {
-              if (snapSt) {
-                store.startDraftTrackFromStation(snapSt.station.id);
-              } else if (snapSeg) {
-                store.startDraftTrackFromSegmentSplit(
-                  snapSeg.seg.id,
-                  snapSeg.progress01,
-                  snapSeg.geo
-                );
+            const bMode = ed.buildMode;
+            const bSnap = ed.buildSnapping;
+
+            // Cities: Skylines UPGRADE ("!") click: instantly upgrade segment to active buildDefaults
+            if (bMode === 'upgrade') {
+              const snapSeg = findNearestSegmentProjection(curGame, wp.x, wp.y, 18 * invZoom);
+              if (snapSeg) {
+                store.upgradeSegmentWithBuildDefaults(snapSeg.seg.id);
               }
-            } else {
-              if (snapSt) {
-                store.commitDraftTrackToStation(snapSt.station.id);
-              } else if (snapSeg) {
-                store.commitDraftTrackToSegmentSplit(
-                  snapSeg.seg.id,
-                  snapSeg.progress01,
-                  snapSeg.geo
+              return;
+            }
+
+            // Cities: Skylines BULLDOZE click: delete segment or orphan junction endpoint
+            if (bMode === 'bulldoze') {
+              const snapSeg = findNearestSegmentProjection(curGame, wp.x, wp.y, 18 * invZoom);
+              if (snapSeg) {
+                store.deleteCustomSegment(snapSeg.seg.id);
+                return;
+              }
+              const snapSt = findNearestStation(curGame, wp.x, wp.y, 16 * invZoom);
+              if (snapSt && snapSt.station.isJunctionNode) {
+                store.deleteCustomStation(snapSt.station.id);
+              }
+              return;
+            }
+
+            // Cities: Skylines STRAIGHT / 2-STEP CURVE / FREEFORM continuous click-chain builder
+            if (!ed.draftBuild) {
+              const anchor = resolveCitiesTrackStartAnchor(curGame, wp, bSnap, invZoom);
+              if ((anchor.kind === 'endpoint' || anchor.kind === 'station') && anchor.stationId) {
+                store.startDraftTrackFromStation(anchor.stationId, anchor.tangentIso);
+              } else if (anchor.kind === 'segment' && anchor.segId && anchor.progress01 !== undefined) {
+                store.startDraftTrackFromSegmentSplit(
+                  anchor.segId,
+                  anchor.progress01,
+                  anchor.geo,
+                  anchor.tangentIso
                 );
               } else {
-                sfx.click();
-                store.addDraftTrackWaypoint(isoToGeo(wp.x, wp.y));
+                store.startDraftTrackFromPoint(anchor.geo);
               }
+              return;
+            }
+
+            const preview = resolveCitiesTrackPreview({
+              state: curGame,
+              draft: ed.draftBuild,
+              hoverWorld: wp,
+              mode: bMode,
+              snapping: bSnap,
+              invZoom,
+            });
+            if (!preview || preview.severity === 'too_short') return;
+
+            // Curve Step 1 -> Lock pivot point P1
+            if (preview.isPivotStep) {
+              store.setDraftCurvePivot(preview.target.geo);
+              return;
+            }
+
+            // Block impossible hairpin angles with friendly CS-style feedback
+            if (preview.severity === 'too_sharp') {
+              sfx.click();
+              store.pushToast({
+                title: 'Belokan Terlalu Tajam!',
+                message: 'Perlebar radius lengkungan atau gunakan mode Lengkung (2) agar kereta bisa melintas halus.',
+                tone: 'warning',
+              });
+              return;
+            }
+
+            if (
+              (preview.target.kind === 'station' || preview.target.kind === 'endpoint') &&
+              preview.target.station
+            ) {
+              store.commitDraftTrackToStation(
+                preview.target.station.id,
+                preview.commitWaypoints,
+                preview.exitTangentIso
+              );
+            } else if (
+              preview.target.kind === 'segment' &&
+              preview.target.seg &&
+              preview.target.progress01 !== undefined
+            ) {
+              store.commitDraftTrackToSegmentSplit(
+                preview.target.seg.id,
+                preview.target.progress01,
+                preview.target.geo,
+                preview.commitWaypoints,
+                preview.exitTangentIso
+              );
+            } else {
+              // End on open land -> creates seamless endpoint node & auto-chains from it!
+              store.commitDraftTrackToPoint(
+                preview.target.geo,
+                preview.commitWaypoints,
+                preview.exitTangentIso
+              );
             }
             return;
           }

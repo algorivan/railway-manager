@@ -338,6 +338,10 @@ export interface SelectedEmplasemenItem {
   deck: 'ground' | 'upper';
 }
 
+import type { TrackBuildMode, TrackBuildSnapping } from '../game/trackBuildGeometry';
+
+export type { TrackBuildMode, TrackBuildSnapping };
+
 export interface TrackEditorDraftBuild {
   fromStationId?: string;
   fromSplit?: {
@@ -345,6 +349,9 @@ export interface TrackEditorDraftBuild {
     progress01: number;
     geo: { lat: number; lng: number };
   };
+  fromFreeGeo?: { lat: number; lng: number };
+  fromTangentIso?: { x: number; y: number };
+  curvePivotGeo?: { lat: number; lng: number };
   waypoints: Array<[number, number]>;
   isDoubleTrack: boolean;
   isDoubleDoubleTrack: boolean;
@@ -370,6 +377,8 @@ export interface TrackEditorAddStationPreset {
   krlOnly: boolean;
 }
 
+export type VduEditorSidePanel = 'none' | 'policy' | 'depo' | 'station';
+
 export interface TrackEditorState {
   active: boolean;
   tool: TrackEditorTool;
@@ -378,6 +387,8 @@ export interface TrackEditorState {
   selectedWaypointIndex: number | null;
   selectedSignalId: string | null;
   highlightRuleId: string | null;
+  vduOpen: boolean;
+  vduPanel: VduEditorSidePanel;
   activeEmplasemenDeck: 'ground' | 'upper';
   emplasemenCanvasMode: EmplasemenCanvasMode;
   emplasemenShowGrid: boolean;
@@ -387,6 +398,8 @@ export interface TrackEditorState {
   emplasemenSignalKind: 'starter' | 'home' | 'shunt';
   weselDraft: EmplasemenWeselDraft | null;
   selectedEmplasemenItem: SelectedEmplasemenItem | null;
+  buildMode: TrackBuildMode;
+  buildSnapping: TrackBuildSnapping;
   draftBuild: TrackEditorDraftBuild | null;
   buildDefaults: {
     isDoubleTrack: boolean;
@@ -769,6 +782,9 @@ interface GameStore {
   ) => void;
   setWeselDraft: (draft: EmplasemenWeselDraft | null) => void;
   setSelectedEmplasemenItem: (item: SelectedEmplasemenItem | null) => void;
+  openStationVdu: (stationId?: string, panel?: VduEditorSidePanel) => void;
+  closeStationVdu: () => void;
+  setVduPanel: (panel: VduEditorSidePanel) => void;
   syncDepotLayoutAndLeadTrack: (
     stationId: string,
     options: {
@@ -803,20 +819,43 @@ interface GameStore {
   updateDraftBuildOptions: (
     patch: Partial<TrackEditorState['buildDefaults']>
   ) => void;
-  startDraftTrackFromStation: (stationId: string) => void;
+  setTrackBuildMode: (mode: TrackBuildMode) => void;
+  toggleTrackBuildSnap: (key: keyof TrackBuildSnapping) => void;
+  startDraftTrackFromStation: (
+    stationId: string,
+    tangentIso?: { x: number; y: number }
+  ) => void;
   startDraftTrackFromSegmentSplit: (
     segId: string,
     progress01: number,
-    geo: { lat: number; lng: number }
+    geo: { lat: number; lng: number },
+    tangentIso?: { x: number; y: number }
   ) => void;
+  startDraftTrackFromPoint: (
+    geo: { lat: number; lng: number },
+    tangentIso?: { x: number; y: number }
+  ) => void;
+  setDraftCurvePivot: (geo: { lat: number; lng: number } | null) => void;
   addDraftTrackWaypoint: (geo: { lat: number; lng: number }) => void;
   popDraftTrackWaypoint: () => void;
-  commitDraftTrackToStation: (toStationId: string) => void;
+  commitDraftTrackToStation: (
+    toStationId: string,
+    overrideWaypoints?: Array<[number, number]>,
+    exitTangentIso?: { x: number; y: number }
+  ) => void;
   commitDraftTrackToSegmentSplit: (
     toSegId: string,
     progress01: number,
-    geo: { lat: number; lng: number }
+    geo: { lat: number; lng: number },
+    overrideWaypoints?: Array<[number, number]>,
+    exitTangentIso?: { x: number; y: number }
   ) => void;
+  commitDraftTrackToPoint: (
+    geo: { lat: number; lng: number },
+    overrideWaypoints?: Array<[number, number]>,
+    exitTangentIso?: { x: number; y: number }
+  ) => void;
+  upgradeSegmentWithBuildDefaults: (segId: string) => void;
   cancelDraftTrack: () => void;
   splitSegmentAtPoint: (
     segId: string,
@@ -1261,6 +1300,8 @@ function createInitialTrackEditorState(): TrackEditorState {
     selectedWaypointIndex: null,
     selectedSignalId: null,
     highlightRuleId: null,
+    vduOpen: false,
+    vduPanel: 'none',
     activeEmplasemenDeck: 'ground',
     emplasemenCanvasMode: 'select',
     emplasemenShowGrid: true,
@@ -1270,6 +1311,14 @@ function createInitialTrackEditorState(): TrackEditorState {
     emplasemenSignalKind: 'starter',
     weselDraft: null,
     selectedEmplasemenItem: null,
+    buildMode: 'straight',
+    buildSnapping: {
+      snapAngle: true,
+      snapLength: true,
+      snapGeometry: true,
+      snapGuidelines: true,
+      autoChain: true,
+    },
     draftBuild: null,
     buildDefaults: {
       isDoubleTrack: true,
@@ -4051,6 +4100,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
           selectedWaypointIndex: null,
           selectedSignalId: null,
           highlightRuleId: null,
+          vduOpen: false,
+          vduPanel: 'none',
           weselDraft: null,
           selectedEmplasemenItem: null,
           emplasemenCanvasMode: 'select',
@@ -4068,6 +4119,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         draftBuild: tool === 'build_track' ? s.trackEditor.draftBuild : null,
         selectedWaypointIndex: null,
         selectedSignalId: null,
+        vduOpen: tool === 'emplasemen' ? Boolean(s.trackEditor.selectedStationId) : false,
         weselDraft: tool === 'emplasemen' ? s.trackEditor.weselDraft : null,
         selectedEmplasemenItem: tool === 'emplasemen' ? s.trackEditor.selectedEmplasemenItem : null,
       },
@@ -4083,6 +4135,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedWaypointIndex: null,
         selectedSignalId: null,
         highlightRuleId: null,
+        vduOpen: segId ? false : s.trackEditor.vduOpen,
         weselDraft: null,
         selectedEmplasemenItem: null,
       },
@@ -4092,6 +4145,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectEditorStation: (stationId) => {
     set((s) => {
       const changed = s.trackEditor.selectedStationId !== stationId;
+      const autoOpenVdu = Boolean(stationId) && s.trackEditor.tool === 'emplasemen';
       return {
         trackEditor: {
           ...s.trackEditor,
@@ -4100,6 +4154,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           selectedWaypointIndex: null,
           selectedSignalId: null,
           highlightRuleId: null,
+          vduOpen: autoOpenVdu ? true : stationId ? s.trackEditor.vduOpen : false,
           ...(changed
             ? {
                 activeEmplasemenDeck: 'ground' as const,
@@ -4110,6 +4165,53 @@ export const useGameStore = create<GameStore>((set, get) => ({
         },
       };
     });
+  },
+
+  openStationVdu: (stationId, panel) => {
+    sfx.click();
+    set((s) => {
+      const targetId = stationId ?? s.trackEditor.selectedStationId;
+      if (!targetId) return s;
+      const changed = s.trackEditor.selectedStationId !== targetId;
+      return {
+        trackEditor: {
+          ...s.trackEditor,
+          selectedStationId: targetId,
+          selectedSegmentId: null,
+          vduOpen: true,
+          vduPanel: panel !== undefined ? panel : s.trackEditor.vduPanel,
+          ...(changed
+            ? {
+                activeEmplasemenDeck: 'ground' as const,
+                weselDraft: null,
+                selectedEmplasemenItem: null,
+                highlightRuleId: null,
+              }
+            : {}),
+        },
+      };
+    });
+  },
+
+  closeStationVdu: () => {
+    sfx.click();
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        vduOpen: false,
+        weselDraft: null,
+      },
+    }));
+  },
+
+  setVduPanel: (panel) => {
+    sfx.click();
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        vduPanel: s.trackEditor.vduPanel === panel ? 'none' : panel,
+      },
+    }));
   },
 
   setSelectedWaypointIndex: (index) => {
@@ -4720,7 +4822,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  startDraftTrackFromStation: (stationId) => {
+  setTrackBuildMode: (mode) => {
+    sfx.click();
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        buildMode: mode,
+        draftBuild:
+          mode === 'upgrade' || mode === 'bulldoze'
+            ? null
+            : s.trackEditor.draftBuild
+              ? { ...s.trackEditor.draftBuild, curvePivotGeo: undefined }
+              : null,
+      },
+    }));
+  },
+
+  toggleTrackBuildSnap: (key) => {
+    sfx.click();
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        buildSnapping: {
+          ...s.trackEditor.buildSnapping,
+          [key]: !s.trackEditor.buildSnapping[key],
+        },
+      },
+    }));
+  },
+
+  startDraftTrackFromStation: (stationId, tangentIso) => {
     const { game, trackEditor } = get();
     if (!game || !game.stations[stationId]) return;
     sfx.click();
@@ -4729,6 +4860,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ...s.trackEditor,
         draftBuild: {
           fromStationId: stationId,
+          ...(tangentIso ? { fromTangentIso: tangentIso } : {}),
           waypoints: [],
           ...trackEditor.buildDefaults,
         },
@@ -4736,7 +4868,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }));
   },
 
-  startDraftTrackFromSegmentSplit: (segId, progress01, geo) => {
+  startDraftTrackFromSegmentSplit: (segId, progress01, geo, tangentIso) => {
     const { game, trackEditor } = get();
     if (!game || !game.segments[segId]) return;
     sfx.click();
@@ -4745,11 +4877,47 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ...s.trackEditor,
         draftBuild: {
           fromSplit: { segId, progress01, geo },
+          ...(tangentIso ? { fromTangentIso: tangentIso } : {}),
           waypoints: [],
           ...trackEditor.buildDefaults,
         },
       },
     }));
+  },
+
+  startDraftTrackFromPoint: (geo, tangentIso) => {
+    const { game, trackEditor } = get();
+    if (!game) return;
+    sfx.click();
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: {
+          fromFreeGeo: { lat: Number(geo.lat.toFixed(5)), lng: Number(geo.lng.toFixed(5)) },
+          ...(tangentIso ? { fromTangentIso: tangentIso } : {}),
+          waypoints: [],
+          ...trackEditor.buildDefaults,
+        },
+      },
+    }));
+  },
+
+  setDraftCurvePivot: (geo) => {
+    sfx.click();
+    set((s) => {
+      if (!s.trackEditor.draftBuild) return s;
+      return {
+        trackEditor: {
+          ...s.trackEditor,
+          draftBuild: {
+            ...s.trackEditor.draftBuild,
+            curvePivotGeo: geo
+              ? { lat: Number(geo.lat.toFixed(5)), lng: Number(geo.lng.toFixed(5)) }
+              : undefined,
+          },
+        },
+      };
+    });
   },
 
   addDraftTrackWaypoint: (geo) => {
@@ -4772,23 +4940,32 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   popDraftTrackWaypoint: () => {
     set((s) => {
-      if (!s.trackEditor.draftBuild) return s;
-      if (s.trackEditor.draftBuild.waypoints.length === 0) {
+      const draft = s.trackEditor.draftBuild;
+      if (!draft) return s;
+      if (draft.curvePivotGeo) {
+        return {
+          trackEditor: {
+            ...s.trackEditor,
+            draftBuild: { ...draft, curvePivotGeo: undefined },
+          },
+        };
+      }
+      if (draft.waypoints.length === 0) {
         return { trackEditor: { ...s.trackEditor, draftBuild: null } };
       }
       return {
         trackEditor: {
           ...s.trackEditor,
           draftBuild: {
-            ...s.trackEditor.draftBuild,
-            waypoints: s.trackEditor.draftBuild.waypoints.slice(0, -1),
+            ...draft,
+            waypoints: draft.waypoints.slice(0, -1),
           },
         },
       };
     });
   },
 
-  commitDraftTrackToStation: (toStationId) => {
+  commitDraftTrackToStation: (toStationId, overrideWaypoints, _exitTangentIso) => {
     const { game, trackEditor } = get();
     const draft = trackEditor.draftBuild;
     if (!game || !draft || !game.stations[toStationId]) return;
@@ -4812,6 +4989,35 @@ export const useGameStore = create<GameStore>((set, get) => ({
       workState = splitRes.nextState;
       workBundle = splitRes.nextBundle;
       fromId = splitRes.newNode.id;
+    } else if (!fromId && draft.fromFreeGeo) {
+      const suffix = String(Math.floor(Date.now() % 100_000)).padStart(3, '0');
+      let startNodeId = `JNC_END_${suffix}`;
+      while (workState.stations[startNodeId]) startNodeId = `${startNodeId}_A`;
+      const startNode: Station = {
+        id: startNodeId,
+        code: `U${suffix.slice(-3)}`,
+        name: `Ujung Rel ${suffix.slice(-3)}`,
+        daop: workState.stations[toStationId]?.daop ?? 'Jakarta I',
+        stationClass: 'kecil',
+        lat: Number(draft.fromFreeGeo.lat.toFixed(5)),
+        lng: Number(draft.fromFreeGeo.lng.toFixed(5)),
+        isMajorHub: false,
+        hasDepot: false,
+        platformLengthM: 220,
+        platformCount: 2,
+        maxPlatformCount: 2,
+        dailyDemand: 0,
+        terrain: 'urban',
+        unlocked: true,
+        isJunctionNode: true,
+        stationPolicy: {
+          allowedPassThrough: ['intercity', 'commuter', 'freight'],
+          allowedStopping: [],
+        },
+      };
+      workBundle.newStations[startNode.id] = startNode;
+      workState = { ...workState, stations: { ...workState.stations, [startNode.id]: startNode } };
+      fromId = startNode.id;
     }
     if (!fromId || fromId === toStationId) return;
 
@@ -4819,10 +5025,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const toSt = workState.stations[toStationId];
     if (!fromSt || !toSt) return;
 
+    const finalWaypoints = overrideWaypoints ?? draft.waypoints;
     const newSeg = buildCustomTrackSegment({
       fromSt,
       toSt,
-      waypoints: draft.waypoints,
+      waypoints: finalWaypoints,
       isDoubleTrack: draft.isDoubleTrack,
       isDoubleDoubleTrack: draft.isDoubleDoubleTrack,
       isElectrified: draft.isElectrified,
@@ -4905,7 +5112,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  commitDraftTrackToSegmentSplit: (toSegId, progress01, geo) => {
+  commitDraftTrackToSegmentSplit: (toSegId, progress01, geo, overrideWaypoints, _exitTangentIso) => {
     const { game, trackEditor } = get();
     const draft = trackEditor.draftBuild;
     if (!game || !draft || !game.segments[toSegId]) return;
@@ -4944,6 +5151,35 @@ export const useGameStore = create<GameStore>((set, get) => ({
           targetProg = Math.max(0.08, Math.min(0.92, (targetProg - t1) / Math.max(0.05, 1 - t1)));
         }
       }
+    } else if (!fromId && draft.fromFreeGeo) {
+      const suffix = String(Math.floor(Date.now() % 100_000)).padStart(3, '0');
+      let startNodeId = `JNC_END_${suffix}`;
+      while (workState.stations[startNodeId]) startNodeId = `${startNodeId}_A`;
+      const startNode: Station = {
+        id: startNodeId,
+        code: `U${suffix.slice(-3)}`,
+        name: `Ujung Rel ${suffix.slice(-3)}`,
+        daop: 'Jakarta I',
+        stationClass: 'kecil',
+        lat: Number(draft.fromFreeGeo.lat.toFixed(5)),
+        lng: Number(draft.fromFreeGeo.lng.toFixed(5)),
+        isMajorHub: false,
+        hasDepot: false,
+        platformLengthM: 220,
+        platformCount: 2,
+        maxPlatformCount: 2,
+        dailyDemand: 0,
+        terrain: 'urban',
+        unlocked: true,
+        isJunctionNode: true,
+        stationPolicy: {
+          allowedPassThrough: ['intercity', 'commuter', 'freight'],
+          allowedStopping: [],
+        },
+      };
+      workBundle.newStations[startNode.id] = startNode;
+      workState = { ...workState, stations: { ...workState.stations, [startNode.id]: startNode } };
+      fromId = startNode.id;
     }
     if (!fromId) return;
 
@@ -4965,10 +5201,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!fromSt || !toSt) return;
 
     // 3. Build the connecting curve chord ("belokan jalur saja") between the two junctions
+    const finalWaypoints = overrideWaypoints ?? draft.waypoints;
     const chordSeg = buildCustomTrackSegment({
       fromSt,
       toSt,
-      waypoints: draft.waypoints,
+      waypoints: finalWaypoints,
       isDoubleTrack: draft.isDoubleTrack,
       isDoubleDoubleTrack: draft.isDoubleDoubleTrack,
       isElectrified: draft.isElectrified,
@@ -5007,6 +5244,174 @@ export const useGameStore = create<GameStore>((set, get) => ({
     get().pushToast({
       title: 'Jalur Belokan / Penghubung Terbentuk!',
       message: `Percabangan ${fromSt.code} ↔ ${toSt.code} (${chordSeg.distanceKm} km) tersambung otomatis.`,
+      tone: 'success',
+    });
+  },
+
+  commitDraftTrackToPoint: (geo, overrideWaypoints, exitTangentIso) => {
+    const { game, trackEditor } = get();
+    const draft = trackEditor.draftBuild;
+    if (!game || !draft) return;
+
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    let workState = game;
+    let workBundle = cloneMapOverrideBundle(prevBundle);
+    let fromId = draft.fromStationId;
+
+    if (!fromId && draft.fromSplit) {
+      const splitRes = splitSegmentWithNode({
+        state: workState,
+        bundle: workBundle,
+        segId: draft.fromSplit.segId,
+        progress01: draft.fromSplit.progress01,
+        geo: draft.fromSplit.geo,
+        nodeKind: 'junction',
+      });
+      if (!splitRes) return;
+      workState = splitRes.nextState;
+      workBundle = splitRes.nextBundle;
+      fromId = splitRes.newNode.id;
+    } else if (!fromId && draft.fromFreeGeo) {
+      const sfxId = String(Math.floor(Date.now() % 100_000)).padStart(3, '0');
+      let startNodeId = `JNC_START_${sfxId}`;
+      while (workState.stations[startNodeId]) startNodeId = `${startNodeId}_A`;
+      const startNode: Station = {
+        id: startNodeId,
+        code: `U${sfxId.slice(-3)}`,
+        name: `Ujung Rel ${sfxId.slice(-3)}`,
+        daop: 'Jakarta I',
+        stationClass: 'kecil',
+        lat: Number(draft.fromFreeGeo.lat.toFixed(5)),
+        lng: Number(draft.fromFreeGeo.lng.toFixed(5)),
+        isMajorHub: false,
+        hasDepot: false,
+        platformLengthM: 220,
+        platformCount: 2,
+        maxPlatformCount: 2,
+        dailyDemand: 0,
+        terrain: 'urban',
+        unlocked: true,
+        isJunctionNode: true,
+        stationPolicy: {
+          allowedPassThrough: ['intercity', 'commuter', 'freight'],
+          allowedStopping: [],
+        },
+      };
+      workBundle.newStations[startNode.id] = startNode;
+      workState = { ...workState, stations: { ...workState.stations, [startNode.id]: startNode } };
+      fromId = startNode.id;
+    }
+    if (!fromId) return;
+
+    const fromSt = workState.stations[fromId];
+    if (!fromSt) return;
+
+    // Create a clean track-endpoint node at `geo` so the player can immediately continue chaining from it!
+    const endSuffix = String(Math.floor((Date.now() + 17) % 100_000)).padStart(3, '0');
+    let endNodeId = `JNC_END_${endSuffix}`;
+    while (workState.stations[endNodeId]) endNodeId = `${endNodeId}_B`;
+    const endNode: Station = {
+      id: endNodeId,
+      code: `U${endSuffix.slice(-3)}`,
+      name: `Ujung Rel ${endSuffix.slice(-3)}`,
+      daop: fromSt.daop || 'Jakarta I',
+      stationClass: 'kecil',
+      lat: Number(geo.lat.toFixed(5)),
+      lng: Number(geo.lng.toFixed(5)),
+      isMajorHub: false,
+      hasDepot: false,
+      platformLengthM: 220,
+      platformCount: 2,
+      maxPlatformCount: 2,
+      dailyDemand: 0,
+      terrain: fromSt.terrain || 'urban',
+      unlocked: true,
+      isJunctionNode: true,
+      stationPolicy: {
+        allowedPassThrough: ['intercity', 'commuter', 'freight'],
+        allowedStopping: [],
+      },
+    };
+    workBundle.newStations[endNode.id] = endNode;
+    workState = { ...workState, stations: { ...workState.stations, [endNode.id]: endNode } };
+
+    const finalWaypoints = overrideWaypoints ?? draft.waypoints;
+    const newSeg = buildCustomTrackSegment({
+      fromSt,
+      toSt: endNode,
+      waypoints: finalWaypoints,
+      isDoubleTrack: draft.isDoubleTrack,
+      isDoubleDoubleTrack: draft.isDoubleDoubleTrack,
+      isElectrified: draft.isElectrified,
+      maxSpeedKmh: draft.maxSpeedKmh,
+      grade: draft.grade,
+      curveTension: draft.curveTension,
+      accessPolicy: draft.accessPolicy,
+    });
+    workBundle.newSegments[newSeg.id] = newSeg;
+
+    setActiveMapOverrides(workBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame: GameState = ensureDevNetworkUnlocked(
+      repairBrokenRoutesAndTrainsets({
+        ...workState,
+        segments: { ...workState.segments, [newSeg.id]: newSeg },
+      }),
+      workBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
+    persistIfNeeded(nextGame, true);
+    sfx.click();
+
+    const shouldChain = trackEditor.buildSnapping.autoChain;
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: shouldChain
+          ? {
+              fromStationId: endNode.id,
+              ...(exitTangentIso ? { fromTangentIso: exitTangentIso } : {}),
+              waypoints: [],
+              ...s.trackEditor.buildDefaults,
+            }
+          : null,
+        selectedSegmentId: newSeg.id,
+        selectedStationId: null,
+        selectedWaypointIndex: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
+    }));
+  },
+
+  upgradeSegmentWithBuildDefaults: (segId) => {
+    const { game, trackEditor } = get();
+    const seg = game?.segments[segId];
+    if (!game || !seg) return;
+    const def = trackEditor.buildDefaults;
+    get().updateSegmentOverride(
+      segId,
+      {
+        isDoubleTrack: def.isDoubleDoubleTrack ? true : def.isDoubleTrack,
+        isDoubleDoubleTrack: def.isDoubleDoubleTrack,
+        isElectrified: def.isElectrified,
+        maxSpeedKmh: def.maxSpeedKmh,
+        grade: def.grade,
+        ...(def.accessPolicy !== undefined ? { accessPolicy: def.accessPolicy } : {}),
+      },
+      true
+    );
+    sfx.coin();
+    const trackLabel = def.isDoubleDoubleTrack
+      ? '4T DDT'
+      : def.isDoubleTrack
+        ? '2T Double'
+        : '1T Single';
+    get().pushToast({
+      title: `Jalur Di-Upgrade (${seg.name})`,
+      message: `${trackLabel}${def.isElectrified ? ' · ⚡ LAA' : ''} · ${def.maxSpeedKmh} km/j`,
       tone: 'success',
     });
   },

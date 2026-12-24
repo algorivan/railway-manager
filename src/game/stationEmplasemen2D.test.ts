@@ -1430,10 +1430,56 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     try {
       clearLocalDraftOverrides();
 
-      // 1. Manggarai ramp has seamless bridge rails to Ground Tracks I & II, and SEG_MRI_BKD bridges Tracks V & VI!
+      // 1. Manggarai ramp has seamless bridge rails to Ground Tracks I & II, monotonic smooth curve (zero kink/cusp),
+      //    exact alignment with rendered SEG_CKI_MRI curve, and SEG_MRI_BKD bridges Tracks V & VI!
       const mriLayout = buildStationEmplasemenLayout(unlockedG, unlockedG.stations.MRI);
       expect(mriLayout.upperToGroundRamp).toBeDefined();
-      expect(mriLayout.upperToGroundRamp!.groundBridgeRails.length).toBe(2);
+      const ramp = mriLayout.upperToGroundRamp!;
+      expect(ramp.groundBridgeRails.length).toBe(2);
+      const ckiAligned = getAlignedSegmentPolyline(unlockedG, unlockedG.segments.SEG_CKI_MRI);
+      const closestCki = ckiAligned.openPts.reduce(
+        (best, p) => {
+          const d = Math.hypot(p.x - ramp.upperSwitchPt.x, p.y - ramp.upperSwitchPt.y);
+          return d < best.dist ? { dist: d, angle: p.angle } : best;
+        },
+        { dist: Infinity, angle: 0 }
+      );
+      expect(closestCki.dist).toBeLessThan(0.05);
+      const wrapDeg = (rad: number) => {
+        let a = rad;
+        while (a > Math.PI) a -= Math.PI * 2;
+        while (a < -Math.PI) a += Math.PI * 2;
+        return Math.abs((a * 180) / Math.PI);
+      };
+      expect(wrapDeg(ramp.centerPts[0].angle - closestCki.angle)).toBeLessThan(3);
+      expect(wrapDeg(ramp.centerPts[ramp.centerPts.length - 1].angle - mriLayout.angle)).toBeLessThan(3);
+      // Every step turns smoothly & monotonically without folding back on the inner concrete edge!
+      const totalDelta = ramp.centerPts[ramp.centerPts.length - 1].angle - ramp.centerPts[0].angle;
+      for (let i = 1; i < ramp.centerPts.length; i++) {
+        const prev = ramp.centerPts[i - 1];
+        const cur = ramp.centerPts[i];
+        let da = cur.angle - prev.angle;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        expect(Math.abs((da * 180) / Math.PI)).toBeLessThan(8);
+        expect(da * totalDelta).toBeGreaterThanOrEqual(-1e-4);
+        // Inner edge offset by 0.34 must strictly advance forward (zero cusp/self-intersection)
+        const ex = cur.x - cur.nx * 0.34 - (prev.x - prev.nx * 0.34);
+        const ey = cur.y - cur.ny * 0.34 - (prev.y - prev.ny * 0.34);
+        expect(ex * Math.cos(prev.angle) + ey * Math.sin(prev.angle)).toBeGreaterThan(0);
+      }
+      expect(
+        Math.hypot(
+          ramp.railLeftPts[ramp.railLeftPts.length - 1].x - ramp.groundBridgeRails[0].p0.x,
+          ramp.railLeftPts[ramp.railLeftPts.length - 1].y - ramp.groundBridgeRails[0].p0.y
+        )
+      ).toBeLessThan(0.02);
+      expect(
+        Math.hypot(
+          ramp.railRightPts[ramp.railRightPts.length - 1].x - ramp.groundBridgeRails[1].p0.x,
+          ramp.railRightPts[ramp.railRightPts.length - 1].y - ramp.groundBridgeRails[1].p0.y
+        )
+      ).toBeLessThan(0.02);
       const bkdConn = mriLayout.throatConnectors.find((c) => c.segId === 'SEG_MRI_BKD');
       expect(bkdConn).toBeDefined();
       expect(bkdConn!.rails.length).toBe(2);

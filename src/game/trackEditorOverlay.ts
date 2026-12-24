@@ -2,7 +2,6 @@ import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { getStationPlatformCount, isDoubleTrackStation } from '../sim/engine';
 import { getStationFreightTerminal } from '../sim/freight';
 import {
-  computeHaversinePolylineKm,
   getActiveMapOverrides,
   type CustomEmplasemenSignalSpec,
 } from '../sim/mapOverrides';
@@ -31,6 +30,10 @@ import {
   samplePolylineWithNormal,
   type PolylineCache,
 } from './trackSpline';
+import {
+  resolveCitiesTrackPreview,
+  resolveCitiesTrackStartAnchor,
+} from './trackBuildGeometry';
 
 function samplePolylineAtFraction(poly: PolylineCache, frac: number) {
   return samplePolylineWithNormal(poly, Math.max(0, Math.min(1, frac)) * poly.totalLen, false);
@@ -822,38 +825,6 @@ export function computeSegmentMaxBendAngleDeg(
   return Math.round(maxDeg);
 }
 
-/** Lightweight Cardinal spline sampler for live SimCity track-building preview. */
-function samplePreviewSpline(pts: IsoPoint[], tension = 0.5): IsoPoint[] {
-  if (pts.length <= 2) return pts;
-  const out: IsoPoint[] = [pts[0]];
-  const scale = Math.max(0, Math.min(1, tension)) * 0.5;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    const m1x = (p2.x - p0.x) * scale;
-    const m1y = (p2.y - p0.y) * scale;
-    const m2x = (p3.x - p1.x) * scale;
-    const m2y = (p3.y - p1.y) * scale;
-    const steps = 14;
-    for (let s = 1; s <= steps; s++) {
-      const t = s / steps;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const h00 = 2 * t3 - 3 * t2 + 1;
-      const h10 = t3 - 2 * t2 + t;
-      const h01 = -2 * t3 + 3 * t2;
-      const h11 = t3 - t2;
-      out.push({
-        x: h00 * p1.x + h10 * m1x + h01 * p2.x + h11 * m2x,
-        y: h00 * p1.y + h10 * m1y + h01 * p2.y + h11 * m2y,
-      });
-    }
-  }
-  return out;
-}
-
 function strokeIsoPolyline(
   g: Graphics,
   pts: ReadonlyArray<IsoPoint>,
@@ -1533,95 +1504,243 @@ export function renderTrackEditorOverlay(
     }
   }
 
-  // 4. Interactive Tool Hover & Live SimCity Construction Previews
+  // 4. Interactive Tool Hover & Live Cities: Skylines Construction Previews
   if (hoverWorld) {
     if (editorState.tool === 'build_track') {
-      const snapSt = findNearestStation(state, hoverWorld.x, hoverWorld.y, 18 * inv);
-      const snapSeg = snapSt
-        ? null
-        : findNearestSegmentProjection(state, hoverWorld.x, hoverWorld.y, 15 * inv);
-      const targetIso: IsoPoint = snapSt
-        ? { x: snapSt.x, y: snapSt.y }
-        : snapSeg
-          ? { x: snapSeg.x, y: snapSeg.y }
-          : hoverWorld;
+      const bMode = editorState.buildMode;
+      const bSnap = editorState.buildSnapping;
 
-      const draft = editorState.draftBuild;
-      if (!draft) {
-        if (snapSt) {
-          g.circle(snapSt.x, snapSt.y, 12 * inv)
-            .fill({ color: 0x22c55e, alpha: 0.25 })
-            .stroke({ color: 0x4ade80, width: 2.4 * inv, alpha: 1 });
-          putLabel(
-            'build_hint',
-            snapSt.x,
-            snapSt.y - 14 * inv,
-            `MULAI DARI ${snapSt.station.code}`,
-            0x86efac
-          );
-        } else if (snapSeg) {
-          g.circle(snapSeg.x, snapSeg.y, 10 * inv)
-            .fill({ color: 0xf59e0b, alpha: 0.28 })
-            .stroke({ color: 0xfbbf24, width: 2.4 * inv, alpha: 1 });
+      // Cities: Skylines UPGRADE ("!") mode hover highlight
+      if (bMode === 'upgrade') {
+        const snapSeg = findNearestSegmentProjection(state, hoverWorld.x, hoverWorld.y, 18 * inv);
+        if (snapSeg) {
+          const poly = getAlignedSegmentPolyline(state, snapSeg.seg);
+          strokeIsoPolyline(g, poly.points, 0x38bdf8, 8.5 * inv, 0.36);
+          strokeIsoPolyline(g, poly.points, 0x22d3ee, 3.0 * inv, 0.96);
+          const def = editorState.buildDefaults;
+          const targetSpec = `${def.isDoubleDoubleTrack ? '4T DDT' : def.isDoubleTrack ? '2T' : '1T'}${def.isElectrified ? ' ⚡' : ''} · ${def.maxSpeedKmh} km/j`;
           putLabel(
             'build_hint',
             snapSeg.x,
             snapSeg.y - 13 * inv,
-            `CABANG DARI REL (${Math.round(snapSeg.progress01 * 100)}%)`,
-            0xfde68a
+            `UPGRADE ${snapSeg.seg.name} → ${targetSpec}`,
+            0x7dd3fc
           );
         }
-      } else {
-        const startGeo = draft.fromStationId
-          ? state.stations[draft.fromStationId]
-          : draft.fromSplit?.geo;
-        if (startGeo) {
-          const startIso = geoToIso(startGeo.lat, startGeo.lng);
-          const wpIso = draft.waypoints.map(([la, ln]) => geoToIso(la, ln));
-          const previewPts = samplePreviewSpline(
-            [startIso, ...wpIso, targetIso],
-            draft.curveTension
+      } else if (bMode === 'bulldoze') {
+        // Cities: Skylines BULLDOZE mode hover highlight
+        const snapSeg = findNearestSegmentProjection(state, hoverWorld.x, hoverWorld.y, 18 * inv);
+        const snapSt = !snapSeg ? findNearestStation(state, hoverWorld.x, hoverWorld.y, 16 * inv) : null;
+        if (snapSeg) {
+          const poly = getAlignedSegmentPolyline(state, snapSeg.seg);
+          strokeIsoPolyline(g, poly.points, 0xef4444, 8.5 * inv, 0.42);
+          strokeIsoPolyline(g, poly.points, 0xfca5a5, 2.8 * inv, 0.98);
+          putLabel(
+            'build_hint',
+            snapSeg.x,
+            snapSeg.y - 13 * inv,
+            `HAPUS JALUR: ${snapSeg.seg.name}`,
+            0xfca5a5
           );
-          const color = draft.isDoubleDoubleTrack
-            ? 0xa855f7
-            : draft.isElectrified
-              ? 0x38bdf8
-              : draft.isDoubleTrack
-                ? 0x22c55e
-                : 0xf59e0b;
-
-          // Blueprint outer glow + track centerline preview
-          strokeIsoPolyline(g, previewPts, color, (draft.isDoubleDoubleTrack ? 7.5 : draft.isDoubleTrack ? 5.2 : 3.4) * inv, 0.35);
-          strokeIsoPolyline(g, previewPts, color, 2.2 * inv, 0.96);
-
-          // Start anchor & placed waypoints
-          g.circle(startIso.x, startIso.y, 7.5 * inv)
-            .fill({ color: 0x22c55e, alpha: 0.95 })
-            .stroke({ color: 0xffffff, width: 2 * inv });
-          for (const wp of wpIso) {
-            g.circle(wp.x, wp.y, 5.5 * inv)
-              .fill({ color: 0xf97316, alpha: 0.95 })
-              .stroke({ color: 0xffffff, width: 1.6 * inv });
-          }
-
-          // Destination snap ring
-          const endGeo = snapSt
-            ? { lat: snapSt.station.lat, lng: snapSt.station.lng }
-            : snapSeg
-              ? snapSeg.geo
-              : isoToGeo(targetIso.x, targetIso.y);
-          const previewKm = computeHaversinePolylineKm(startGeo, draft.waypoints, endGeo);
-          const ringColor = snapSt ? 0x4ade80 : snapSeg ? 0xfbbf24 : 0x38bdf8;
-          g.circle(targetIso.x, targetIso.y, 11 * inv)
+        } else if (snapSt && snapSt.station.isJunctionNode) {
+          g.circle(snapSt.x, snapSt.y, 11 * inv)
+            .fill({ color: 0xef4444, alpha: 0.35 })
+            .stroke({ color: 0xf87171, width: 2.4 * inv, alpha: 1 });
+          putLabel('build_hint', snapSt.x, snapSt.y - 14 * inv, `HAPUS UJUNG ${snapSt.station.code}`, 0xfca5a5);
+        }
+      } else {
+        // Cities: Skylines STRAIGHT / 2-STEP CURVE / FREEFORM continuous track builder!
+        const draft = editorState.draftBuild;
+        if (!draft) {
+          const startAnchor = resolveCitiesTrackStartAnchor(state, hoverWorld, bSnap, inv);
+          const ringColor =
+            startAnchor.kind === 'endpoint'
+              ? 0x22d3ee
+              : startAnchor.kind === 'station'
+                ? 0x4ade80
+                : startAnchor.kind === 'segment'
+                  ? 0xfbbf24
+                  : 0x94a3b8;
+          g.circle(startAnchor.iso.x, startAnchor.iso.y, (startAnchor.kind === 'free' ? 7.5 : 12) * inv)
             .fill({ color: ringColor, alpha: 0.25 })
             .stroke({ color: ringColor, width: 2.2 * inv, alpha: 1 });
 
-          const snapLabel = snapSt
-            ? `${snapSt.station.isDepotOnly ? 'SAMBUNG KE DEPO' : 'SAMBUNG →'} ${snapSt.station.code} (${previewKm} km)`
-            : snapSeg
-              ? `BELOKAN KE REL (${previewKm} km)`
-              : `TITIK KURVA (${previewKm} km)`;
-          putLabel('build_hint', targetIso.x, targetIso.y - 14 * inv, snapLabel, 0xf8fafc);
+          // Show outgoing continuation ray if hovering a dead-end track endpoint!
+          if (startAnchor.tangentIso && bSnap.snapGuidelines) {
+            const tx = startAnchor.tangentIso.x;
+            const ty = startAnchor.tangentIso.y;
+            strokeDashedLine(
+              g,
+              startAnchor.iso.x,
+              startAnchor.iso.y,
+              startAnchor.iso.x + tx * 22 * inv,
+              startAnchor.iso.y + ty * 22 * inv,
+              5 * inv,
+              4 * inv,
+              0x22d3ee,
+              1.6 * inv,
+              0.8
+            );
+          }
+
+          putLabel(
+            'build_hint',
+            startAnchor.iso.x,
+            startAnchor.iso.y - 14 * inv,
+            startAnchor.badge,
+            startAnchor.kind === 'endpoint'
+              ? 0x67e8f9
+              : startAnchor.kind === 'station'
+                ? 0x86efac
+                : 0xfde68a
+          );
+        } else {
+          const preview = resolveCitiesTrackPreview({
+            state,
+            draft,
+            hoverWorld,
+            mode: bMode,
+            snapping: bSnap,
+            invZoom: inv,
+          });
+          if (preview) {
+            // 1. Cities: Skylines dashed alignment & angle snap guidelines!
+            for (const gl of preview.guidelines) {
+              strokeDashedLine(
+                g,
+                gl.p0.x,
+                gl.p0.y,
+                gl.p1.x,
+                gl.p1.y,
+                6 * inv,
+                4 * inv,
+                gl.color,
+                1.5 * inv,
+                0.78
+              );
+            }
+
+            // 2. Track blueprint color responds live to curvature validity (CS red/amber/cyan!)
+            const baseColor = draft.isDoubleDoubleTrack
+              ? 0xa855f7
+              : draft.isElectrified
+                ? 0x38bdf8
+                : draft.isDoubleTrack
+                  ? 0x22c55e
+                  : 0xf59e0b;
+            const color =
+              preview.severity === 'too_sharp'
+                ? 0xef4444
+                : preview.severity === 'sharp'
+                  ? 0xf59e0b
+                  : baseColor;
+
+            if (preview.isPivotStep) {
+              // Curve Mode Step 1: dashed tangent guide ray to Pivot P1
+              strokeDashedLine(
+                g,
+                preview.startIso.x,
+                preview.startIso.y,
+                preview.target.iso.x,
+                preview.target.iso.y,
+                7 * inv,
+                5 * inv,
+                0x38bdf8,
+                2.6 * inv,
+                0.95
+              );
+            } else {
+              // Parallel blueprint outer corridor + crisp track centerline + sleeper ticks
+              const outerW =
+                (draft.isDoubleDoubleTrack ? 9.0 : draft.isDoubleTrack ? 6.0 : 3.8) * inv;
+              strokeIsoPolyline(g, preview.previewPts, color, outerW, 0.34);
+              strokeIsoPolyline(g, preview.previewPts, color, 2.5 * inv, 0.98);
+              if (draft.isDoubleTrack && preview.previewPts.length >= 2) {
+                // Draw subtle twin parallel rails on preview!
+                const off = 1.6 * inv;
+                const leftRail: IsoPoint[] = [];
+                const rightRail: IsoPoint[] = [];
+                for (let i = 0; i < preview.previewPts.length; i++) {
+                  const pPrev = preview.previewPts[Math.max(0, i - 1)];
+                  const pNext = preview.previewPts[Math.min(preview.previewPts.length - 1, i + 1)];
+                  const dl = Math.max(1e-4, Math.hypot(pNext.x - pPrev.x, pNext.y - pPrev.y));
+                  const nx = -(pNext.y - pPrev.y) / dl;
+                  const ny = (pNext.x - pPrev.x) / dl;
+                  leftRail.push({
+                    x: preview.previewPts[i].x - nx * off,
+                    y: preview.previewPts[i].y - ny * off,
+                  });
+                  rightRail.push({
+                    x: preview.previewPts[i].x + nx * off,
+                    y: preview.previewPts[i].y + ny * off,
+                  });
+                }
+                strokeIsoPolyline(g, leftRail, 0xffffff, 1.0 * inv, 0.72);
+                strokeIsoPolyline(g, rightRail, 0xffffff, 1.0 * inv, 0.72);
+              }
+            }
+
+            // 3. Start anchor + Curve Pivot P1 diamond (if locked)
+            g.circle(preview.startIso.x, preview.startIso.y, 7.2 * inv)
+              .fill({ color: 0x22c55e, alpha: 0.95 })
+              .stroke({ color: 0xffffff, width: 2 * inv });
+
+            if (preview.pivotIso) {
+              const r = 6.8 * inv;
+              const px = preview.pivotIso.x;
+              const py = preview.pivotIso.y;
+              g.poly([px, py - r, px + r, py, px, py + r, px - r, py])
+                .fill({ color: 0xf97316, alpha: 0.95 })
+                .stroke({ color: 0xffffff, width: 1.8 * inv });
+              putLabel('build_pivot', px, py - 10 * inv, 'TITIK LENGKUNG (P1)', 0xfdba74);
+            }
+
+            // 4. Target ring + floating Cities: Skylines live telemetry (Length, Angle, Snap, Curvature!)
+            const ringColor =
+              preview.severity === 'too_sharp'
+                ? 0xef4444
+                : preview.target.kind === 'station'
+                  ? 0x4ade80
+                  : preview.target.kind === 'endpoint'
+                    ? 0x22d3ee
+                    : preview.target.kind === 'segment'
+                      ? 0xfbbf24
+                      : 0x38bdf8;
+            g.circle(preview.target.iso.x, preview.target.iso.y, 10.5 * inv)
+              .fill({ color: ringColor, alpha: 0.26 })
+              .stroke({ color: ringColor, width: 2.2 * inv, alpha: 1 });
+
+            // Midpoint length & angle callout (Cities: Skylines signature!)
+            const midPt = preview.previewPts[Math.floor(preview.previewPts.length * 0.5)];
+            const angText = `${preview.angleDeg >= 0 ? '+' : ''}${preview.angleDeg}°`;
+            putLabel(
+              'build_len',
+              midPt.x,
+              midPt.y - 10 * inv,
+              `${preview.lengthKm.toFixed(1)} km · ${angText}`,
+              preview.severity === 'too_sharp'
+                ? 0xfca5a5
+                : preview.severity === 'sharp'
+                  ? 0xfde68a
+                  : 0x7dd3fc
+            );
+
+            const statusTag =
+              preview.isPivotStep
+                ? `KLIK TETAPKAN TITIK LENGKUNG · ${preview.snapBadge ?? `${preview.lengthKm.toFixed(1)} km`}`
+                : preview.severity === 'too_sharp'
+                  ? `⚠ BELOKAN TERLALU TAJAM (${Math.round(preview.maxBendDeg)}°)`
+                  : preview.snapBadge
+                    ? `${preview.snapBadge}${preview.severity === 'sharp' ? ' · ⚠ TAJAM' : ''}`
+                    : `${bMode === 'curve' ? 'PASANG LENGKUNG' : bMode === 'freeform' ? 'PASANG BEBAS' : 'PASANG LURUS'} (${preview.lengthKm.toFixed(1)} km)`;
+            putLabel(
+              'build_hint',
+              preview.target.iso.x,
+              preview.target.iso.y - 15 * inv,
+              statusTag,
+              preview.severity === 'too_sharp' ? 0xfca5a5 : 0xf8fafc
+            );
+          }
         }
       }
     } else if (editorState.tool === 'split_junction') {

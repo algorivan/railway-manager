@@ -14356,6 +14356,19 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   color: #7dd3fc;
 }
 
+.te-hud-btn.is-danger {
+  border-color: rgba(248, 113, 113, 0.6);
+  background: rgba(185, 28, 28, 0.35);
+  color: #fecaca;
+}
+
+.te-hud-btn.is-danger.active,
+.te-hud-btn.is-danger:hover {
+  background: linear-gradient(135deg, #b91c1c, #dc2626);
+  border-color: #fca5a5;
+  color: #ffffff;
+}
+
 .te-hud-divider {
   width: 1px;
   height: 18px;
@@ -14580,6 +14593,635 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
     top: 54px;
   }
   .te-hintbar-saved {
+    display: none;
+  }
+}
+
+/* ============================================================================
+   FULLSCREEN KAI MEJA VDU STATION EMPLASEMEN EDITOR
+   ============================================================================ */
+.vdu-fullscreen {
+  pointer-events: auto;
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: #03060c;
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  font-family: inherit;
+}
+
+.vdu-topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 5px 12px;
+  background: linear-gradient(180deg, #111827 0%, #0b1120 100%);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.85);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.vdu-topbar-left,
+.vdu-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vdu-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+}
+
+.vdu-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+}
+
+.vdu-station-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 7px;
+  background: #060a12;
+  border: 1px solid rgba(71, 85, 105, 0.5);
+}
+
+.vdu-st-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-family: monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.vdu-st-tab:hover {
+  background: rgba(30, 41, 59, 0.85);
+  color: #f8fafc;
+}
+
+.vdu-st-tab.is-active {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.vdu-st-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #4ade80;
+}
+
+.vdu-deck-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 7px;
+  background: #090e19;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+.vdu-deck-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.vdu-deck-switch button.is-active {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.vdu-zoom-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #060a12;
+  border: 1px solid rgba(51, 65, 85, 0.7);
+}
+
+.vdu-zoom-pct {
+  font-size: 11px;
+  font-weight: 800;
+  color: #cbd5e1;
+  min-width: 38px;
+  text-align: center;
+}
+
+.vdu-icon-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid rgba(71, 85, 105, 0.65);
+  background: #111827;
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.vdu-icon-key:hover:not(:disabled) {
+  background: #1e293b;
+  border-color: #38bdf8;
+}
+
+.vdu-icon-key:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.vdu-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  border: 1px solid rgba(100, 116, 139, 0.6);
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.vdu-top-btn.is-save {
+  background: #15803d;
+  border-color: #22c55e;
+}
+
+.vdu-top-btn.is-save:hover {
+  background: #16a34a;
+}
+
+.vdu-top-btn.is-close {
+  background: #991b1b;
+  border-color: #ef4444;
+}
+
+.vdu-top-btn.is-close:hover {
+  background: #dc2626;
+}
+
+.vdu-station-popover {
+  position: absolute;
+  top: 46px;
+  left: 96px;
+  z-index: 40;
+  width: 260px;
+  background: #0f172a;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  border-radius: 9px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vdu-station-popover input {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #020617;
+  color: #f8fafc;
+  font-size: 11.5px;
+}
+
+.vdu-station-popover-list {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vdu-station-popover-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vdu-station-popover-list button:hover,
+.vdu-station-popover-list button.is-current {
+  background: rgba(2, 132, 199, 0.35);
+  color: #ffffff;
+}
+
+.vdu-station-popover-list button .mono {
+  min-width: 44px;
+  font-weight: 800;
+  color: #38bdf8;
+}
+
+/* Modular VDU Console Strip (framed authentic PPKA button groups) */
+.vdu-console-strip {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background: #0b1220;
+  border-bottom: 1px solid #1e293b;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.vdu-module {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 8px 3px;
+  border-radius: 6px;
+  background: #060a13;
+  border: 1px solid #334155;
+}
+
+.vdu-module.is-blue {
+  border-color: rgba(59, 130, 246, 0.65);
+}
+
+.vdu-module.is-cyan {
+  border-color: rgba(6, 182, 212, 0.6);
+}
+
+.vdu-module.is-green {
+  border-color: rgba(34, 197, 94, 0.6);
+}
+
+.vdu-module.is-amber {
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+.vdu-module-keys {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.vdu-module-label {
+  text-align: center;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #94a3b8;
+}
+
+.vdu-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 4px;
+  border: 1px solid #334155;
+  background: #172033;
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.vdu-key:hover:not(:disabled) {
+  background: #24324c;
+  color: #ffffff;
+}
+
+.vdu-key:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.vdu-key.is-blue {
+  background: #1d4ed8;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.vdu-key.is-cyan {
+  background: #0e7490;
+  border-color: #22d3ee;
+  color: #ffffff;
+}
+
+.vdu-key.is-green {
+  background: #15803d;
+  border-color: #4ade80;
+  color: #ffffff;
+}
+
+.vdu-key.is-amber {
+  background: #b45309;
+  border-color: #fbbf24;
+  color: #ffffff;
+}
+
+.vdu-key.is-red,
+.vdu-key.is-danger {
+  background: #b91c1c;
+  border-color: #f87171;
+  color: #ffffff;
+}
+
+.vdu-counters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vdu-counter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 36px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #020617;
+  border: 1px solid #334155;
+}
+
+.vdu-counter-val {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #f8fafc;
+  line-height: 1.1;
+}
+
+.vdu-counter-lbl {
+  font-size: 8px;
+  font-weight: 800;
+  color: #94a3b8;
+  letter-spacing: 0.06em;
+}
+
+/* Workspace: Pure Black VDU Schematic Stage + Collapsible Drawer */
+.vdu-workspace {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  background: #020408;
+}
+
+.vdu-canvas-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: radial-gradient(circle at 50% 45%, #060b14 0%, #020408 75%);
+  overflow: hidden;
+}
+
+.vdu-canvas-stage.is-crosshair-cursor {
+  cursor: crosshair;
+}
+
+.vdu-canvas-stage.is-delete-cursor {
+  cursor: not-allowed;
+}
+
+.vdu-station-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.vdu-station-title {
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #f8fafc;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+}
+
+.vdu-station-sub {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.vdu-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.vdu-clickable {
+  cursor: pointer;
+}
+
+/* Floating Bottom Contextual Bar for Selected VDU Item */
+.vdu-float-inspector {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(11, 18, 32, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(8px);
+}
+
+.vdu-fi-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.vdu-fi-badge {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.vdu-fi-badge.is-blue {
+  background: #1d4ed8;
+}
+
+.vdu-fi-badge.is-amber {
+  background: #b45309;
+}
+
+.vdu-fi-badge.is-red {
+  background: #b91c1c;
+}
+
+.vdu-fi-sub {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.vdu-fi-input {
+  width: 78px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: 1px solid #38bdf8;
+  background: #020617;
+  color: #ffffff;
+  font-family: monospace;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.vdu-fi-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vdu-fi-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+  border-right: 1px solid rgba(71, 85, 105, 0.45);
+}
+
+/* Collapsible Right Slide-Over Drawer (Policy / Depo / Station Info) */
+.vdu-side-drawer {
+  width: 356px;
+  max-width: 92vw;
+  height: 100%;
+  background: #0b1220;
+  border-left: 1px solid #1e293b;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  z-index: 15;
+}
+
+.vdu-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid #1e293b;
+  font-size: 12px;
+  color: #f8fafc;
+}
+
+.vdu-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+/* Bottom Authentic VDU Status Bar */
+.vdu-bottombar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+  padding: 4px 12px;
+  background: #090e18;
+  border-top: 1px solid #1e293b;
+  font-size: 11px;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.vdu-status-msg {
+  color: #cbd5e1;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vdu-status-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 10px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+@media (max-width: 820px) {
+  .vdu-side-drawer {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    box-shadow: -10px 0 30px rgba(0, 0, 0, 0.7);
+  }
+  .vdu-status-meta {
     display: none;
   }
 }
