@@ -362,14 +362,16 @@ export function renderVisibleEmplasemens(
     const tieW = Math.max(0.015, railOuterW * 0.22);
 
     // A. Throat Y-Forks ONLY where needed (e.g. single-track meeting double-track; direct rails already fuse seamlessly!)
+    // Draw elevated viaduct throat connectors (`conn.isUpperDeck`) onto `upperDeckGraphics` so elevated rails stay ABOVE ground tracks!
     for (const conn of layout.throatConnectors) {
+      const connG = conn.isUpperDeck && upperDeckGraphics ? upperDeckGraphics : g;
       const centerLen = Math.hypot(
         conn.centerLine.p1.x - conn.centerLine.p0.x,
         conn.centerLine.p1.y - conn.centerLine.p0.y
       );
       if (showSleepers && centerLen > 0.02) {
         drawSleepersBetween(
-          g,
+          connG,
           conn.centerLine.p0.x,
           conn.centerLine.p0.y,
           conn.centerLine.p1.x,
@@ -386,7 +388,7 @@ export function renderVisibleEmplasemens(
         if (Math.hypot(railSeg.p1.x - railSeg.p0.x, railSeg.p1.y - railSeg.p0.y) < 0.01) continue;
         if (conn.isDoubleTrack || layout.isDoubleTrack) {
           drawSteelRailSegment(
-            g,
+            connG,
             railSeg.p0.x,
             railSeg.p0.y,
             railSeg.p1.x,
@@ -399,7 +401,7 @@ export function renderVisibleEmplasemens(
           );
         } else {
           drawSteelRailSegment(
-            g,
+            connG,
             railSeg.p0.x,
             railSeg.p0.y,
             railSeg.p1.x,
@@ -414,7 +416,7 @@ export function renderVisibleEmplasemens(
       }
 
       if (conn.isElectrified && centerLen > 0.02) {
-        g.moveTo(conn.centerLine.p0.x, conn.centerLine.p0.y)
+        connG.moveTo(conn.centerLine.p0.x, conn.centerLine.p0.y)
           .lineTo(conn.centerLine.p1.x, conn.centerLine.p1.y)
           .stroke({ color: catenaryCol, width: Math.max(0.02, railOuterW * 0.28), alpha: 0.65 });
       }
@@ -1012,6 +1014,7 @@ export function renderVisibleEmplasemens(
       );
 
       // Soft elevated bridge drop shadow offset slightly SE
+      const isManggaraiUpper = st.id === 'MRI';
       const shadowFrame = {
         center: { x: upper.center.x + 0.14, y: upper.center.y + 0.18 },
         cosA: upper.cosA,
@@ -1024,9 +1027,20 @@ export function renderVisibleEmplasemens(
         bridgeDeckHalfLen,
         -upper.totalHalfWidth,
         upper.totalHalfWidth
-      ).fill({ color: 0x0f172a, alpha: isDarkTheme ? 0.44 : 0.26 });
+      ).fill({
+        color: 0x0f172a,
+        alpha: isManggaraiUpper ? (isDarkTheme ? 0.28 : 0.16) : isDarkTheme ? 0.44 : 0.26,
+      });
 
-      // Elevated concrete viaduct deck slab + parapet walls (solid enough to genuinely occlude ground trains passing underneath!)
+      // Elevated concrete viaduct deck slab + parapet walls:
+      // At Manggarai (`MRI`), render the viaduct slab slightly translucent so the underlying ground wesel
+      // transitions & descending Gambir ramp remain clearly readable beneath the elevated tracks!
+      const deckFillAlpha = isManggaraiUpper
+        ? isDarkTheme
+          ? 0.56
+          : 0.52
+        : 0.94;
+      const peronUpperAlpha = isManggaraiUpper ? 0.74 : 0.96;
       drawLocalQuad(
         ug,
         upper,
@@ -1035,8 +1049,8 @@ export function renderVisibleEmplasemens(
         -upper.totalHalfWidth,
         upper.totalHalfWidth
       )
-        .fill({ color: isDarkTheme ? 0x1e293b : 0xdbe3ec, alpha: 0.98 })
-        .stroke({ color: isDarkTheme ? 0x94a3b8 : 0x475569, width: Math.max(0.025, 1.25 * invScale), alpha: 0.96 });
+        .fill({ color: isDarkTheme ? 0x1e293b : 0xdbe3ec, alpha: deckFillAlpha })
+        .stroke({ color: isDarkTheme ? 0x94a3b8 : 0x475569, width: Math.max(0.025, 1.25 * invScale), alpha: 0.94 });
 
       // Upper-deck concrete PERONs
       for (const plat of upper.platforms) {
@@ -1048,8 +1062,8 @@ export function renderVisibleEmplasemens(
           plat.acrossCenter - plat.width * 0.5,
           plat.acrossCenter + plat.width * 0.5
         )
-          .fill({ color: peronFill, alpha: 0.98 })
-          .stroke({ color: peronStroke, width: Math.max(0.018, 0.75 * invScale), alpha: 0.92 });
+          .fill({ color: peronFill, alpha: peronUpperAlpha })
+          .stroke({ color: peronStroke, width: Math.max(0.018, 0.75 * invScale), alpha: 0.90 });
 
         const eA = emplasemenLocalToWorld(upper, -plat.halfLen * 0.90, plat.acrossCenter - plat.width * 0.34);
         const eB = emplasemenLocalToWorld(upper, plat.halfLen * 0.90, plat.acrossCenter - plat.width * 0.34);

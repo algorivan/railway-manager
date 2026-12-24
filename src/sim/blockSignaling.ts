@@ -1064,8 +1064,30 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
       pCount: number,
       isDouble: boolean,
       corridorSeg: string,
-      nextSt?: string
+      nextSt?: string,
+      incomingSeg?: string,
+      isStopping = true
     ): number => {
+      const customPol = evaluateStationTrackRoutingPolicy({
+        stationId: stId,
+        serviceCategory: toTrainServiceCategory(
+          route?.serviceType ?? (trainIsKrlLock ? 'commuter' : 'passenger')
+        ),
+        corridorSegId: corridorSeg,
+        incomingSegId: incomingSeg,
+        outgoingSegId: corridorSeg,
+        nextStationId: nextSt,
+        segments: state.segments,
+        travelAxisSign: axisSign,
+        isStopping,
+        totalPlatforms: pCount,
+      });
+      if (customPol?.isStrictUserPolicy && customPol.preferredOrder.length > 0) {
+        return customPol.preferredOrder[0];
+      }
+      if (state.stations[stId]?.isJunctionNode && isDoubleDoubleTrackSegment(seg)) {
+        return getDdtSmallStationPreferredOrder(axisSign, trainIsKrlLock, false, false).preferredOrder[0];
+      }
       if (DDT_SMALL_STATION_IDS.has(stId)) {
         return getDdtSmallStationPreferredOrder(axisSign, trainIsKrlLock, true, false).preferredOrder[0];
       }
@@ -1233,7 +1255,9 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
             pCount,
             toDouble,
             nextMv?.segId ?? mv.segId,
-            nextMv?.toStId
+            nextMv?.toStId,
+            mv.segId,
+            !toSt?.isJunctionNode
           );
         const diverging = isPlatformTrackDiverging(
           appTrack,

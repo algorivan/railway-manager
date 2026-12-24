@@ -635,12 +635,144 @@ export function computeHaversinePolylineKm(
 }
 
 /**
+ * Detects illegal back-and-forth looping or repeated-station detours in a route while preserving
+ * legitimate circular / lollipop round-trip routes (`origin === dest` with zero U-turns).
+ */
+export function hasIllegalRouteLoop(stationIds: string[], segmentIds: string[]): boolean {
+  if (stationIds.length < 3) return false;
+  // 1. Immediate back-and-forth U-turn (`A -> B -> A`) or immediately repeated segment is ALWAYS illegal!
+  for (let i = 0; i + 2 < stationIds.length; i++) {
+    if (stationIds[i] === stationIds[i + 2]) return true;
+  }
+  for (let i = 0; i + 1 < segmentIds.length; i++) {
+    if (segmentIds[i] === segmentIds[i + 1]) return true;
+  }
+
+  const origin = stationIds[0];
+  const dest = stationIds[stationIds.length - 1];
+
+  // 2. Point-to-point route (`origin !== dest`): EVERY station must be unique (simple path, zero loops!)
+  if (origin !== dest) {
+    const seen = new Set<string>();
+    for (const sid of stationIds) {
+      if (seen.has(sid)) return true;
+      seen.add(sid);
+    }
+    return false;
+  }
+
+  // 3. Round-trip / Circular Loop (`origin === dest`):
+  //    Origin must NOT reappear in the interior (`1 .. n-2`), and any shared prefix/suffix bridge stem
+  //    must be strictly symmetric around a simple cycle whose interior stations are all unique!
+  const n = stationIds.length;
+  for (let i = 1; i < n - 1; i++) {
+    if (stationIds[i] === origin) return true;
+  }
+  let stem = 0;
+  while (stem + 1 < n - 1 - stem && stationIds[stem + 1] === stationIds[n - 2 - stem]) {
+    stem += 1;
+  }
+  const cycleStart = stem;
+  const cycleEnd = n - 1 - stem; // exclusive of closing stem anchor
+  if (cycleEnd - cycleStart < 3) return true;
+  const seenCycle = new Set<string>();
+  for (let i = cycleStart; i < cycleEnd; i++) {
+    if (seenCycle.has(stationIds[i])) return true;
+    seenCycle.add(stationIds[i]);
+  }
+  return false;
+}
+
+/**
+ * Erases illegal back-and-forth / repeated-station loops from a connected route in O(N),
+ * preserving every surviving corridor segment and respecting valid round-trip loops (`origin === dest`).
+ */
+export function eraseIllegalRouteLoops(
+  stationIds: string[],
+  segmentIds: string[]
+): { stationIds: string[]; segmentIds: string[]; erased: boolean } {
+  if (stationIds.length < 3 || segmentIds.length !== stationIds.length - 1) {
+    return { stationIds: [...stationIds], segmentIds: [...segmentIds], erased: false };
+  }
+  if (!hasIllegalRouteLoop(stationIds, segmentIds)) {
+    return { stationIds: [...stationIds], segmentIds: [...segmentIds], erased: false };
+  }
+
+  const eraseSimplePath = (
+    stList: string[],
+    segList: string[]
+  ): { stationIds: string[]; segmentIds: string[]; erased: boolean } => {
+    const outSt: string[] = [];
+    const outSeg: string[] = [];
+    const posMap = new Map<string, number>();
+    let erased = false;
+    for (let i = 0; i < stList.length; i++) {
+      const sid = stList[i];
+      const prevIdx = posMap.get(sid);
+      if (prevIdx !== undefined) {
+        for (let k = prevIdx + 1; k < outSt.length; k++) {
+          posMap.delete(outSt[k]);
+        }
+        outSt.length = prevIdx + 1;
+        outSeg.length = prevIdx;
+        erased = true;
+      } else {
+        if (i > 0) outSeg.push(segList[i - 1]);
+        posMap.set(sid, outSt.length);
+        outSt.push(sid);
+      }
+    }
+    return { stationIds: outSt, segmentIds: outSeg, erased };
+  };
+
+  const origin = stationIds[0];
+  const dest = stationIds[stationIds.length - 1];
+
+  // Point-to-point route: classic stack loop-erasure removes all yo-yo detours & self-loops cleanly!
+  if (origin !== dest) {
+    return eraseSimplePath(stationIds, segmentIds);
+  }
+
+  // Round-trip / Circular Loop (`origin === dest`):
+  // First strip all immediate U-turn spikes (`A -> B -> A`), then loop-erase outbound & return halves around midpoint!
+  const spikeSt: string[] = [];
+  const spikeSeg: string[] = [];
+  let erased = false;
+  for (let i = 0; i < stationIds.length; i++) {
+    const sid = stationIds[i];
+    if (spikeSt.length >= 2 && spikeSt[spikeSt.length - 2] === sid) {
+      spikeSt.pop();
+      spikeSeg.pop();
+      erased = true;
+    } else {
+      if (i > 0 && spikeSt.length > 0) spikeSeg.push(segmentIds[i - 1]);
+      spikeSt.push(sid);
+    }
+  }
+
+  if (!hasIllegalRouteLoop(spikeSt, spikeSeg) && spikeSt.length >= 4) {
+    return { stationIds: spikeSt, segmentIds: spikeSeg, erased };
+  }
+
+  const midIdx = Math.max(1, Math.min(spikeSt.length - 2, Math.floor(spikeSt.length / 2)));
+  const halfA = eraseSimplePath(spikeSt.slice(0, midIdx + 1), spikeSeg.slice(0, midIdx));
+  const halfB = eraseSimplePath(spikeSt.slice(midIdx), spikeSeg.slice(midIdx));
+  const mergedSt = [...halfA.stationIds, ...halfB.stationIds.slice(1)];
+  const mergedSeg = [...halfA.segmentIds, ...halfB.segmentIds];
+  return {
+    stationIds: mergedSt,
+    segmentIds: mergedSeg,
+    erased: erased || halfA.erased || halfB.erased || mergedSt.length !== stationIds.length,
+  };
+}
+
+/**
  * Self-healing Route & Trainset Repair Engine:
  * Whenever map edits (deleting/rebuilding tracks or junctions, undo/redo, or loading a save with
- * updated `MapOverrideBundle`) leave any route referencing missing/deleted segment IDs or ghost
- * junction nodes, this splices ONLY the broken gap with the shortest valid replacement path in the
- * live track graph — preserving custom via-corridors (e.g. Utara vs Selatan), schedules, and stops —
- * and remaps every trainset (including frozen `boarding`/`running` trains) & active shunt run cleanly.
+ * updated `MapOverrideBundle`) leave any route referencing missing/deleted segment IDs, ghost
+ * junction nodes, or illegal back-and-forth looping detours, this splices broken gaps with the
+ * shortest non-looping replacement path, erases illegal loops (while preserving valid round-trip
+ * loops & via corridors), and remaps every trainset & active shunt run cleanly.
  */
 export function repairBrokenRoutesAndTrainsets<
   T extends Pick<GameState, 'stations' | 'segments' | 'routes' | 'trainsets'>,
@@ -653,7 +785,7 @@ export function repairBrokenRoutesAndTrainsets<
     );
   };
 
-  // Fast O(N) scan: avoid any graph work or allocations if every route & shunt run is healthy.
+  // Fast O(N) scan: avoid any graph work or allocations if every route & shunt run is healthy & loop-free.
   let needsRepair = false;
   for (const r of Object.values(state.routes)) {
     if (r.stationIds.length < 2 || r.segmentIds.length !== r.stationIds.length - 1) {
@@ -662,6 +794,10 @@ export function repairBrokenRoutesAndTrainsets<
         break;
       }
       continue;
+    }
+    if (hasIllegalRouteLoop(r.stationIds, r.segmentIds)) {
+      needsRepair = true;
+      break;
     }
     for (let i = 0; i < r.segmentIds.length; i++) {
       const seg = state.segments[r.segmentIds[i]];
@@ -708,7 +844,10 @@ export function repairBrokenRoutesAndTrainsets<
   const findShortestSubPath = (
     startId: string,
     endId: string,
-    serviceCategory: TrainServiceCategory
+    serviceCategory: TrainServiceCategory,
+    penalizedStations?: ReadonlySet<string>,
+    forbiddenSegIds?: ReadonlySet<string>,
+    forbiddenStations?: ReadonlySet<string>
   ): { stationIds: string[]; segmentIds: string[] } | null => {
     if (startId === endId) return { stationIds: [startId], segmentIds: [] };
     if (!adj.has(startId) || !adj.has(endId)) return null;
@@ -732,10 +871,13 @@ export function repairBrokenRoutesAndTrainsets<
       if (!neighbors) continue;
       for (const edge of neighbors) {
         if (visited.has(edge.toId)) continue;
+        if (forbiddenSegIds?.has(edge.seg.id)) continue;
+        if (edge.toId !== endId && forbiddenStations?.has(edge.toId)) continue;
         let w = Math.max(0.2, edge.seg.distanceKm || 1);
         if (serviceCategory === 'commuter' && !edge.seg.isElectrified) w += 10_000;
         if (!edge.seg.unlocked) w += 5_000;
         if (!canServiceTraverseSegment(edge.seg, serviceCategory, cur.id)) w += 8_000;
+        if (edge.toId !== endId && penalizedStations?.has(edge.toId)) w += 4_000;
         const nextCost = cur.cost + w;
         if (nextCost < (dist.get(edge.toId) ?? Infinity)) {
           dist.set(edge.toId, nextCost);
@@ -788,7 +930,8 @@ export function repairBrokenRoutesAndTrainsets<
       isBrokenSeg.push(!ok);
       if (!ok) routeHasBroken = true;
     }
-    if (!routeHasBroken) continue;
+    const routeHasLoop = !routeHasBroken && hasIllegalRouteLoop(route.stationIds, route.segmentIds);
+    if (!routeHasBroken && !routeHasLoop) continue;
 
     // Build maximal contiguous broken runs anchored by surviving stations on both ends
     interface SpliceRun {
@@ -798,13 +941,16 @@ export function repairBrokenRoutesAndTrainsets<
       newSegEnd: number; // inclusive
     }
 
-    const newStationIds: string[] = [];
-    const newSegmentIds: string[] = [];
+    let newStationIds: string[] = [];
+    let newSegmentIds: string[] = [];
     const runs: SpliceRun[] = [];
     let repairedAnyRun = false;
 
-    if (oldSegCount !== route.stationIds.length - 1) {
-      // Degenerate length mismatch: repair whole origin -> dest
+    if (!routeHasBroken) {
+      newStationIds = [...route.stationIds];
+      newSegmentIds = [...route.segmentIds];
+    } else if (oldSegCount !== route.stationIds.length - 1) {
+      // Degenerate length mismatch: repair whole origin -> (via) -> dest
       const orig = route.stationIds.find((id) => Boolean(state.stations[id]));
       const dest = [...route.stationIds].reverse().find((id) => Boolean(state.stations[id]));
       const full = orig && dest ? findShortestSubPath(orig, dest, svcCat) : null;
@@ -851,9 +997,16 @@ export function repairBrokenRoutesAndTrainsets<
 
         const leftSt = route.stationIds[runStart];
         const rightSt = route.stationIds[runEnd + 1];
+        // Penalize walking back across already-emitted or surviving outer stations to avoid introducing loops
+        const avoidBacktrack = new Set<string>(newStationIds);
+        for (let k = runEnd + 2; k < route.stationIds.length; k++) {
+          avoidBacktrack.add(route.stationIds[k]);
+        }
+        avoidBacktrack.delete(leftSt);
+        avoidBacktrack.delete(rightSt);
         const sub =
           leftSt && rightSt && state.stations[leftSt] && state.stations[rightSt]
-            ? findShortestSubPath(leftSt, rightSt, svcCat)
+            ? findShortestSubPath(leftSt, rightSt, svcCat, avoidBacktrack)
             : null;
 
         if (sub && sub.segmentIds.length > 0) {
@@ -884,17 +1037,101 @@ export function repairBrokenRoutesAndTrainsets<
       }
     }
 
-    if (!repairedAnyRun || newSegmentIds.length === 0) continue;
+    // Eliminate any illegal back-and-forth / repeated-station loops (both pre-existing and splice-induced!)
+    let erasedLoops = false;
+    if (newStationIds.length >= 3 && newSegmentIds.length === newStationIds.length - 1) {
+      const cleaned = eraseIllegalRouteLoops(newStationIds, newSegmentIds);
+      if (cleaned.erased && cleaned.segmentIds.length > 0) {
+        newStationIds = cleaned.stationIds;
+        newSegmentIds = cleaned.segmentIds;
+        erasedLoops = true;
+      }
+    }
+
+    // If a route explicitly declared `viaStationId` and loop-erasure or broken-segment repair lost it
+    // (or a round-trip route still has an illegal loop), rebuild the clean shortest path via `viaStationId`!
+    const origSt = newStationIds[0];
+    const destSt = newStationIds[newStationIds.length - 1];
+    const viaId = route.viaStationId;
+    if (
+      (erasedLoops || repairedAnyRun) &&
+      origSt &&
+      destSt &&
+      state.stations[origSt] &&
+      state.stations[destSt]
+    ) {
+      const isRoundTrip = origSt === destSt;
+      const missingVia = Boolean(viaId && state.stations[viaId] && !newStationIds.includes(viaId));
+      const stillLooping = hasIllegalRouteLoop(newStationIds, newSegmentIds);
+      if (missingVia || stillLooping) {
+        if (!isRoundTrip && viaId && state.stations[viaId] && viaId !== origSt && viaId !== destSt) {
+          const legA = findShortestSubPath(origSt, viaId, svcCat, undefined, undefined, new Set([destSt]));
+          const legB = legA
+            ? findShortestSubPath(
+                viaId,
+                destSt,
+                svcCat,
+                undefined,
+                new Set(legA.segmentIds),
+                new Set(legA.stationIds.slice(0, -1))
+              )
+            : null;
+          if (legA && legB && legA.segmentIds.length > 0 && legB.segmentIds.length > 0) {
+            newStationIds = [...legA.stationIds, ...legB.stationIds.slice(1)];
+            newSegmentIds = [...legA.segmentIds, ...legB.segmentIds];
+            erasedLoops = true;
+          }
+        } else if (isRoundTrip && viaId && state.stations[viaId] && viaId !== origSt) {
+          const legA = findShortestSubPath(origSt, viaId, svcCat);
+          const legB = legA
+            ? findShortestSubPath(
+                viaId,
+                origSt,
+                svcCat,
+                undefined,
+                new Set(legA.segmentIds),
+                new Set(legA.stationIds.slice(1, -1))
+              ) ??
+              findShortestSubPath(
+                viaId,
+                origSt,
+                svcCat,
+                new Set(legA.stationIds.slice(1, -1)),
+                new Set([legA.segmentIds[legA.segmentIds.length - 1]])
+              )
+            : null;
+          if (legA && legB && legA.segmentIds.length > 0 && legB.segmentIds.length > 0) {
+            newStationIds = [...legA.stationIds, ...legB.stationIds.slice(1)];
+            newSegmentIds = [...legA.segmentIds, ...legB.segmentIds];
+            erasedLoops = true;
+          }
+        } else if (!isRoundTrip && stillLooping) {
+          const direct = findShortestSubPath(origSt, destSt, svcCat);
+          if (direct && direct.segmentIds.length > 0) {
+            newStationIds = direct.stationIds;
+            newSegmentIds = direct.segmentIds;
+            erasedLoops = true;
+          }
+        }
+      }
+    }
+
+    if ((!repairedAnyRun && !erasedLoops) || newSegmentIds.length === 0) continue;
 
     changed = true;
     const newStationSet = new Set(newStationIds);
-    const cleanedStops = (route.stopStationIds ?? []).filter((stId) => newStationSet.has(stId));
-    if (cleanedStops.length === 0 || cleanedStops[0] !== newStationIds[0]) {
-      cleanedStops.unshift(newStationIds[0]);
+    const cleanedStops: string[] = [];
+    const oldStopSet = new Set(route.stopStationIds ?? []);
+    for (let idxSt = 0; idxSt < newStationIds.length; idxSt++) {
+      const stId = newStationIds[idxSt];
+      const isEnd = idxSt === 0 || idxSt === newStationIds.length - 1;
+      if (isEnd || (oldStopSet.has(stId) && !state.stations[stId]?.isJunctionNode)) {
+        if (!isEnd && cleanedStops.includes(stId) && origSt !== destSt) continue;
+        cleanedStops.push(stId);
+      }
     }
-    const lastStId = newStationIds[newStationIds.length - 1];
-    if (cleanedStops[cleanedStops.length - 1] !== lastStId) {
-      cleanedStops.push(lastStId);
+    if (cleanedStops.length === 0 && newStationIds.length > 0) {
+      cleanedStops.push(newStationIds[0], newStationIds[newStationIds.length - 1]);
     }
     const totalDistKm = Number(
       newSegmentIds
@@ -910,9 +1147,61 @@ export function repairBrokenRoutesAndTrainsets<
       totalDistanceKm: totalDistKm > 0 ? totalDistKm : route.totalDistanceKm,
     };
 
-    // Remap every trainset assigned to this repaired route
+    // Remap every trainset assigned to this repaired/de-looped route
     for (const [tId, ts] of Object.entries(nextTrainsets)) {
       if (ts.routeId !== rId) continue;
+
+      if (erasedLoops) {
+        const oldSegId = route.segmentIds[ts.currentSegmentIndex];
+        const exactSegIdx = oldSegId ? newSegmentIds.indexOf(oldSegId) : -1;
+        if (exactSegIdx >= 0) {
+          const validLast = newStationSet.has(ts.lastStationId)
+            ? ts.lastStationId
+            : ts.direction === 1
+              ? newStationIds[exactSegIdx]
+              : newStationIds[exactSegIdx + 1];
+          nextTrainsets[tId] = {
+            ...ts,
+            currentSegmentIndex: exactSegIdx,
+            segmentProgress: Math.max(0, Math.min(0.99, ts.segmentProgress)),
+            lastStationId: validLast,
+          };
+          continue;
+        }
+        // Train was inside an erased loop or shifted index: anchor cleanly to its station (or nearest surviving station)
+        let anchorIdx = newStationIds.indexOf(ts.lastStationId);
+        if (anchorIdx < 0) {
+          const lostSt = state.stations[ts.lastStationId];
+          anchorIdx = 0;
+          if (lostSt) {
+            let bestDist = Infinity;
+            for (let k = 0; k < newStationIds.length; k++) {
+              const candSt = state.stations[newStationIds[k]];
+              if (!candSt) continue;
+              const d = computeHaversineKm(lostSt.lat, lostSt.lng, candSt.lat, candSt.lng);
+              if (d < bestDist) {
+                bestDist = d;
+                anchorIdx = k;
+              }
+            }
+          }
+        }
+        const safeSegIdx =
+          ts.direction === 1
+            ? Math.min(newSegmentIds.length - 1, anchorIdx)
+            : Math.max(0, anchorIdx - 1);
+        nextTrainsets[tId] = {
+          ...ts,
+          currentSegmentIndex: Math.max(0, Math.min(newSegmentIds.length - 1, safeSegIdx)),
+          segmentProgress: 0,
+          lastStationId: newStationIds[anchorIdx] ?? newStationIds[0],
+          signalStopProgress: null,
+          approachingPlatformTrack: null,
+          departingPlatformTrack: null,
+        };
+        continue;
+      }
+
       const oldIdx = ts.currentSegmentIndex;
       let newIdx = oldIdx;
       let newProg = ts.segmentProgress;

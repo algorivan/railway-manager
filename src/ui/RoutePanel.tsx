@@ -104,6 +104,7 @@ export function RoutePanel() {
   const applyMarketFaresToRoute = useGameStore((s) => s.applyMarketFaresToRoute);
   const updateRouteLocalFare = useGameStore((s) => s.updateRouteLocalFare);
   const updateRouteSchedule = useGameStore((s) => s.updateRouteSchedule);
+  const rerouteRouteVia = useGameStore((s) => s.rerouteRouteVia);
   const renameRoute = useGameStore((s) => s.renameRoute);
   const deleteRoute = useGameStore((s) => s.deleteRoute);
   const createRoute = useGameStore((s) => s.createRoute);
@@ -192,6 +193,7 @@ export function RoutePanel() {
   const [selectedScheduleRouteId, setSelectedScheduleRouteId] = useState('');
   const [draftSched, setDraftSched] = useState<RouteSchedule | null>(null);
   const [draftStops, setDraftStops] = useState<string[] | null>(null);
+  const [draftRouteViaId, setDraftRouteViaId] = useState<string | null>(null);
   const routeDetailRef = useRef<HTMLDivElement>(null);
   const [scheduleView, setScheduleView] = useState<'gapeka' | 'blocks'>('gapeka');
   const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
@@ -216,11 +218,20 @@ export function RoutePanel() {
     viaId && viaId !== effectiveFrom && viaId !== effectiveTo ? viaId : undefined;
 
   // Lazy-gate pathfinding & corridor efficiency strictly to the "Tambah Relasi" tab
+  // Supports both shortest non-looping point-to-point AND Round-Trip / Circular Loop (`from === to` with `via`)!
+  const isCandidateRoundTrip = Boolean(effectiveFrom && effectiveTo && effectiveFrom === effectiveTo);
   const candidatePath = useMemo(() => {
     if (!game || tab !== 'new') return null;
-    if (!effectiveFrom || !effectiveTo || effectiveFrom === effectiveTo) return null;
-    return findPathViaStation(game, effectiveFrom, effectiveVia, effectiveTo);
-  }, [game?.segments, game?.stations, tab, effectiveFrom, effectiveVia, effectiveTo]);
+    if (!effectiveFrom || !effectiveTo) return null;
+    if (effectiveFrom === effectiveTo && !effectiveVia) return null;
+    return findPathViaStation(
+      game,
+      effectiveFrom,
+      effectiveVia,
+      effectiveTo,
+      newRouteServiceType
+    );
+  }, [game?.segments, game?.stations, tab, effectiveFrom, effectiveVia, effectiveTo, newRouteServiceType]);
 
   const candidateStops = useMemo(
     () => (game && candidatePath ? getDefaultRouteStops(game, candidatePath.stationIds) : []),
@@ -581,6 +592,7 @@ export function RoutePanel() {
                         setSelectedScheduleRouteId(route.id);
                         setDraftSched(null);
                         setDraftStops(null);
+                        setDraftRouteViaId(null);
                         setEditingRouteId(null);
                         setConfirmDeleteRouteId(null);
                         setShowDetailTrainsets(false);
@@ -670,7 +682,7 @@ export function RoutePanel() {
                               className="mono"
                               style={{
                                 color:
-                                  assignedCount >= requiredCount && remainingNeeded === 0
+                                  assignedCount > 0 && remainingNeeded === 0
                                     ? 'var(--emerald)'
                                     : assignedCount > 0
                                       ? 'var(--amber)'
@@ -1643,14 +1655,76 @@ export function RoutePanel() {
                                 )}
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                   <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--ink)' }}>
-                                    STASIUN PEMBERHENTIAN ({currentStops.length}/{activeSchedRoute.stationIds.length})
+                                    STASIUN PEMBERHENTIAN ({currentStops.filter((sid) => !game.stations[sid]?.isJunctionNode).length}/{activeSchedRoute.stationIds.filter((sid) => !game.stations[sid]?.isJunctionNode).length})
                                   </span>
                                   <span className="mono" style={{ fontSize: 10, color: savedMinutes > 0 ? 'var(--emerald)' : 'var(--muted)', fontWeight: 800 }}>
                                     {savedMinutes > 0
-                                      ? `⚡ Hemat ${savedMinutes} mnt (${oneWayMin} mnt/arah)`
+                                      ? `Hemat ${savedMinutes} mnt (${oneWayMin} mnt/arah)`
                                       : `Semua Stop (${oneWayMin} mnt/arah)`}
                                   </span>
                                 </div>
+
+                                {(() => {
+                                  const rOrig = activeSchedRoute.stationIds[0];
+                                  const rDest = activeSchedRoute.stationIds[activeSchedRoute.stationIds.length - 1];
+                                  const isLoopRoute = rOrig === rDest;
+                                  const currentViaVal = draftRouteViaId ?? activeSchedRoute.viaStationId ?? '';
+                                  const viaPreview = findPathViaStation(
+                                    game,
+                                    rOrig,
+                                    currentViaVal || undefined,
+                                    rDest,
+                                    activeSchedRoute.serviceType
+                                  );
+                                  const pathDiffers = Boolean(
+                                    viaPreview &&
+                                      (viaPreview.segmentIds.join(',') !== activeSchedRoute.segmentIds.join(',') ||
+                                        (currentViaVal || undefined) !== activeSchedRoute.viaStationId)
+                                  );
+                                  return (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>
+                                        {isLoopRoute ? 'VIA LINGKAR' : 'VIA JALUR'}
+                                      </span>
+                                      <select
+                                        className="game-input"
+                                        style={{ flex: 1, minWidth: 130, padding: '3px 6px', fontSize: 10.5 }}
+                                        value={currentViaVal}
+                                        onChange={(e) => setDraftRouteViaId(e.target.value)}
+                                        aria-label="Pilih Stasiun Via"
+                                      >
+                                        {!isLoopRoute && <option value="">Otomatis (Jarak Terdekat)</option>}
+                                        {unlockedStations
+                                          .filter((s) => !s.isJunctionNode && s.id !== rOrig && s.id !== rDest)
+                                          .map((s) => (
+                                            <option key={s.id} value={s.id}>
+                                              {s.code} · {s.name}
+                                            </option>
+                                          ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        className="game-btn"
+                                        style={{ padding: '4px 8px', fontSize: 10 }}
+                                        disabled={!viaPreview || !pathDiffers}
+                                        title={
+                                          viaPreview
+                                            ? `Perbarui jalur terpendek (${viaPreview.distanceKm} km · ${viaPreview.stationIds.filter((sid) => !game.stations[sid]?.isJunctionNode).length} stasiun)`
+                                            : 'Jalur via stasiun tersebut belum tersambung'
+                                        }
+                                        onClick={() => {
+                                          rerouteRouteVia(activeSchedRoute.id, currentViaVal || undefined);
+                                          setDraftRouteViaId(null);
+                                          setDraftStops(null);
+                                        }}
+                                      >
+                                        {pathDiffers && viaPreview
+                                          ? `Terapkan (${viaPreview.distanceKm} km)`
+                                          : 'Jalur Optimal'}
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
 
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
                                   <button
@@ -1682,6 +1756,7 @@ export function RoutePanel() {
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                                   {activeSchedRoute.stationIds.map((sid, idx) => {
                                     const st = game.stations[sid];
+                                    if (st?.isJunctionNode) return null;
                                     const isEndpoint =
                                       idx === 0 || idx === activeSchedRoute.stationIds.length - 1;
                                     const isKrlOnlyLocked =
@@ -1691,7 +1766,7 @@ export function RoutePanel() {
                                     const isStop = !isKrlOnlyLocked && (isEndpoint || stopSet.has(sid));
                                     return (
                                       <button
-                                        key={sid}
+                                        key={`${sid}-${idx}`}
                                         type="button"
                                         disabled={isEndpoint || isKrlOnlyLocked}
                                         onClick={() => toggleStopStation(sid)}
@@ -1768,9 +1843,14 @@ export function RoutePanel() {
                                 {(() => {
                                   const routeSlotCov = getRouteSlotCoverageSummary(game, activeSchedRoute.id);
                                   const idleCount = activeAssignedTrains.filter((tr) => tr.routeId !== activeSchedRoute.id).length;
-                                  const fulfilled =
-                                    analysis.assignedTrainsets >= analysis.minRequiredTrainsets &&
+                                  const allSlotsCovered =
+                                    routeSlotCov.totalSlots > 0 &&
+                                    routeSlotCov.uncoveredSlotIds.length === 0 &&
                                     routeSlotCov.remainingTrainsetsNeeded === 0;
+                                  const fulfilled =
+                                    allSlotsCovered ||
+                                    (analysis.assignedTrainsets >= analysis.minRequiredTrainsets &&
+                                      routeSlotCov.remainingTrainsetsNeeded === 0);
                                   return (
                                     <div className="gapeka-kpi-cell">
                                       <span className="gapeka-kpi-label">ARMADA / BUTUH</span>
@@ -1780,8 +1860,7 @@ export function RoutePanel() {
                                           fontSize: 12,
                                           color: fulfilled
                                             ? 'var(--emerald)'
-                                            : analysis.assignedTrainsets < analysis.minRequiredTrainsets ||
-                                                routeSlotCov.remainingTrainsetsNeeded > 0
+                                            : !fulfilled
                                               ? 'var(--amber)'
                                               : 'var(--ink)',
                                         }}
@@ -1804,7 +1883,7 @@ export function RoutePanel() {
                                         >
                                           {fulfilled
                                             ? `✓ ${routeSlotCov.coveredByOthersSlotIds.length}/${routeSlotCov.totalSlots} slot`
-                                            : `Sisa butuh +${Math.max(routeSlotCov.remainingTrainsetsNeeded, Math.max(0, analysis.minRequiredTrainsets - analysis.assignedTrainsets))} KA`}
+                                            : `Sisa butuh +${Math.max(routeSlotCov.remainingTrainsetsNeeded, 1)} KA`}
                                         </span>
                                       )}
                                     </div>
@@ -2633,18 +2712,27 @@ export function RoutePanel() {
                   {unlockedStations.length >= 4 && (
                     <div>
                       <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
-                        VIA (OPSIONAL)
+                        {isCandidateRoundTrip ? 'VIA LINGKAR (WAJIB UNTUK ROUND TRIP)' : 'VIA (OPSIONAL)'}
                       </label>
                       <StationSearchSelect
                         stations={unlockedStations.filter(
-                          (s) => s.id !== effectiveFrom && s.id !== effectiveTo
+                          (s) => !s.isJunctionNode && s.id !== effectiveFrom && s.id !== effectiveTo
                         )}
                         inlineOptions
                         ariaLabel="Via"
                         value={effectiveVia ?? ''}
                         onChange={(sid) => setViaId(sid)}
-                        emptyOptionLabel="Otomatis (Jalur Terpendek)"
+                        emptyOptionLabel={
+                          isCandidateRoundTrip
+                            ? 'Pilih stasiun VIA untuk relasi melingkar...'
+                            : 'Otomatis (Jalur Terpendek)'
+                        }
                       />
+                      {isCandidateRoundTrip && !effectiveVia && (
+                        <p style={{ margin: '4px 0 0', fontSize: 10.5, color: 'var(--cobalt)', fontWeight: 700 }}>
+                          Skema Round Trip aktif ({game.stations[effectiveFrom]?.code} ↻ {game.stations[effectiveTo]?.code}) — pilih stasiun VIA (mis. Kampung Bandan) untuk membentuk lintasan melingkar terpendek.
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -2682,7 +2770,9 @@ export function RoutePanel() {
                   {candidatePath && candidateEfficiency ? (
                     <div className={`ops-inset ${game.tutorialStep === 3 && newRouteRedStep === 3 ? 'tutorial-red-box' : ''}`}>
                       <div className="ops-line">
-                        <span className="ops-chip">{candidateEfficiency.corridorTag}</span>
+                        <span className="ops-chip">
+                          {isCandidateRoundTrip ? 'Lingkar · Round Trip' : candidateEfficiency.corridorTag}
+                        </span>
                         <span className="ops-chip mono" data-tone={candidateEfficiency.score >= 80 ? 'positive' : 'accent'}>
                           Efisiensi {candidateEfficiency.grade} / {candidateEfficiency.score}
                         </span>

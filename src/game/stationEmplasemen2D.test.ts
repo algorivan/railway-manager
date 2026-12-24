@@ -29,6 +29,7 @@ import {
   getLaneAcrossForPlatformTrack,
   getScaleForZoomPercent,
   getZoomPercent,
+  invalidateEmplasemenGeometryCaches,
   isRouteUsingManggaraiGroundRamp,
   isTrainOnElevatedDeck,
   resolveEmplasemenOverlayActive,
@@ -46,9 +47,11 @@ import {
 } from './stationLayoutConfig';
 import { snapWorldToEmplasemenGrid } from './trackEditorOverlay';
 import {
+  applyMapOverridesToGameState,
   clearLocalDraftOverrides,
   createEmptyMapOverrideBundle,
   setActiveMapOverrides,
+  splitSegmentWithNode,
 } from '../sim/mapOverrides';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
 
@@ -486,16 +489,13 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const bkdLayout = buildStationEmplasemenLayout(g, g.stations.BKD);
     expect(bkdLayout.lanes.filter((l) => l.role === 'depot_siding').length).toBeGreaterThanOrEqual(4);
 
-    // 1a5. Jakarta Kota (`JAKK`) independent 3-wing branching exits (ZERO stacking onto one single throat point!)
+    // 1a5. Jakarta Kota (`JAKK`) independent wing exits: SEG_JAKK_KPB (Pasar Senen / Priok) & SEG_JAKK_JAY (Khusus JAKK–GMR–MRI)!
     const segKpb = g.segments.SEG_JAKK_KPB;
     const segJay = g.segments.SEG_JAKK_JAY;
-    const segAk = g.segments.SEG_JAKK_AK;
+    expect(g.segments.SEG_JAKK_AK).toBeDefined();
     const pKpb = buildAlignedOpenTrackPoints(g, segKpb, 0.3)[0];
     const pJay = buildAlignedOpenTrackPoints(g, segJay, 0.3)[0];
-    const pAk = buildAlignedOpenTrackPoints(g, segAk, 0.3)[0];
     expect(Math.hypot(pKpb.x - pJay.x, pKpb.y - pJay.y)).toBeGreaterThan(0.8);
-    expect(Math.hypot(pJay.x - pAk.x, pJay.y - pAk.y)).toBeGreaterThan(0.8);
-    expect(Math.hypot(pKpb.x - pAk.x, pKpb.y - pAk.y)).toBeGreaterThan(1.5);
 
     // 1b. Double-track small station with center island PERON (Kemayoran — standard 2J KRL halt)
     const kmoLayout = buildStationEmplasemenLayout(g, g.stations.KMO);
@@ -1408,9 +1408,12 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       segmentProgress: 0.002,
       assignedFreightSidingSlot: 1,
     };
-    // Rear wagon stays on K1 while lead locomotive physically transitions out across the freight_lead wesel toward mainline!
-    const departRearSample = sampleTrainUnitWithTrackSwitch(testGame, departingFreightTrain, 1.18, 0.001, 1.2, 0, 0.3);
-    const departLeadSample = sampleTrainUnitWithTrackSwitch(testGame, departingFreightTrain, 0, 0.001, 1.2, 0, 0.3);
+    // Zero teleport at initial departure (prog = 0.001 stays locked to K1 stopped position),
+    // and as train pulls out (prog = 0.08), rear wagon stays on K1 while lead loco glides off across freight_lead wesel!
+    const departStartSample = sampleTrainUnitWithTrackSwitch(testGame, departingFreightTrain, 0, 0.001, 1.2, 0, 0.3);
+    expect(departStartSample.lateralShift).toBeCloseTo(k1.across, 2);
+    const departRearSample = sampleTrainUnitWithTrackSwitch(testGame, departingFreightTrain, 1.18, 0.08, 1.2, 0, 0.3);
+    const departLeadSample = sampleTrainUnitWithTrackSwitch(testGame, departingFreightTrain, 0, 0.08, 1.2, 0, 0.3);
     expect(departRearSample.lateralShift).toBeCloseTo(k1.across, 2);
     expect(Math.abs(departLeadSample.lateralShift)).toBeLessThan(Math.abs(k1.across));
   });
@@ -1591,6 +1594,134 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       expect(rebuilt.wesels.some((w) => w.id === 'W_USER_1')).toBe(true);
     } finally {
       clearLocalDraftOverrides();
+    }
+  });
+
+  it('keeps trainsets straight on policy track without unwanted wesel diversion and preserves tight carriage spacing across stations & DDT junctions', () => {
+    const { g } = makeMapGame();
+    let testGame = {
+      ...g,
+      stations: Object.fromEntries(
+        Object.entries(g.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(g.segments).map(([id, seg]) => [
+          id,
+          { ...seg, unlocked: true, isElectrified: true },
+        ])
+      ),
+    };
+
+    try {
+      // Split SEG_JNG_KLD with a 4-track DDT wesel junction node (like W841!) having turnouts & scissors between III & IV
+      const baseBundle = createEmptyMapOverrideBundle();
+      const jngSt = testGame.stations.JNG;
+      const kldSt = testGame.stations.KLD;
+      const splitRes = splitSegmentWithNode({
+        state: testGame,
+        bundle: baseBundle,
+        segId: 'SEG_JNG_KLD',
+        progress01: 0.5,
+        geo: { lat: (jngSt.lat + kldSt.lat) / 2, lng: (jngSt.lng + kldSt.lng) / 2 },
+        nodeKind: 'junction',
+        stationOptions: { code: 'W841', name: 'Wesel JNG-KLD (W841)' },
+      });
+      expect(splitRes).not.toBeNull();
+      const wId = splitRes!.newNode.id;
+      const wBundle = {
+        ...splitRes!.nextBundle,
+        stationLayouts: {
+          ...splitRes!.nextBundle.stationLayouts,
+          [wId]: {
+            tracks: [
+              { trackNo: 1, label: 'I', role: 'mainline' as const, slotIndex: -1.5, connectsAt: 'both' as const },
+              { trackNo: 2, label: 'II', role: 'mainline' as const, slotIndex: -0.5, connectsAt: 'both' as const },
+              { trackNo: 3, label: 'III', role: 'mainline' as const, slotIndex: 0.5, connectsAt: 'both' as const },
+              { trackNo: 4, label: 'IV', role: 'mainline' as const, slotIndex: 1.5, connectsAt: 'both' as const },
+            ],
+            platforms: [],
+            wesels: [
+              // Add turnouts targeting Track III from Track IV on both throats (exact reproducer of W841 bug!)
+              { id: 'W1', end: 'left' as const, kind: 'turnout' as const, fromSlot: 1.5, toSlot: 0.5, targetTrackNo: 3 },
+              { id: 'W2', end: 'right' as const, kind: 'turnout' as const, fromSlot: 1.5, toSlot: 0.5, targetTrackNo: 3 },
+              { id: 'WX1', end: 'right' as const, kind: 'scissor_upper' as const, fromSlot: 0.5, toSlot: 1.5 },
+              { id: 'WX2', end: 'right' as const, kind: 'scissor_lower' as const, fromSlot: 1.5, toSlot: 0.5 },
+            ],
+            trackRoutingRules: [
+              {
+                id: 'r_krl_west',
+                serviceType: 'commuter' as const,
+                direction: 'backward' as const,
+                preferredTracks: [3],
+                forbiddenTracks: [1, 2, 4],
+              },
+            ],
+          },
+        },
+      };
+      setActiveMapOverrides(wBundle);
+      invalidateEmplasemenGeometryCaches();
+      testGame = applyMapOverridesToGameState(testGame, wBundle);
+
+      const wLayout = buildStationEmplasemenLayout(testGame, testGame.stations[wId]);
+      const lane3 = wLayout.lanes.find((l) => l.trackNo === 3)!;
+      expect(lane3).toBeDefined();
+
+      // 1. Direct sampleStationTrackAcrossAtAlong on Track III with straight throatAcross stays dead-straight (zero detour onto Track IV!)
+      for (let step = 0; step <= 10; step++) {
+        const alongAbs = (wLayout.outerThroatHalfLen * step) / 10;
+        const s = sampleStationTrackAcrossAtAlong(wLayout, 3, 'right', alongAbs, lane3.across);
+        expect(Math.abs(s.across - lane3.across)).toBeLessThan(0.01);
+        expect(Math.abs(s.dAcrossDAlongAbs)).toBeLessThan(0.01);
+      }
+
+      // 2. 10-car KRL shunt run westbound across W841 (KLD -> W841 -> JNG):
+      //    Zero lateral jump onto Track IV, zero backward flip, and tight constant inter-carriage spacing!
+      const segAId = splitRes!.segA.id;
+      const segBId = splitRes!.segB.id;
+      const krlShuntTrain = {
+        ...Object.values(testGame.trainsets)[0],
+        locoSpecId: 'KRL_JR205',
+        carriageSpecIds: Array(9).fill('KRL_JR205_CAR'),
+        status: 'waiting_schedule' as const,
+        routeId: null,
+        activeShuntRun: {
+          kind: 'station_to_depot' as const,
+          fromStationId: 'KLD',
+          toStationId: 'JNG',
+          pathStationIds: ['KLD', wId, 'JNG'],
+          pathSegmentIds: [segBId, segAId],
+          currentPathIndex: 0,
+          segmentProgress: 0.96,
+          speedKmh: 45,
+        },
+      };
+
+      const carW = 0.24;
+      const gapW = 0.03;
+      const totalLen = 10 * carW + 9 * gapW;
+      const offsets = Array.from({ length: 10 }, (_, i) => i * (carW + gapW) + carW * 0.5);
+
+      for (const prog of [0.85, 0.92, 0.98, 1.0]) {
+        const pts = offsets.map((off) =>
+          sampleTrainUnitWithTrackSwitch(testGame, krlShuntTrain, off, prog, totalLen, 0, carW)
+        );
+        const spacings: number[] = [];
+        for (let i = 1; i < pts.length; i++) {
+          const dist = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+          spacings.push(dist);
+          // Zero backward carriage flip between adjacent coaches
+          const dAng = Math.abs(Math.atan2(Math.sin(pts[i].angle - pts[i - 1].angle), Math.cos(pts[i].angle - pts[i - 1].angle)));
+          expect(dAng).toBeLessThan(0.35);
+        }
+        const minSp = Math.min(...spacings);
+        const maxSp = Math.max(...spacings);
+        // Tight coupling across junction throat: zero "memuai" stretching (ratio < 1.15!)
+        expect(maxSp / Math.max(1e-5, minSp)).toBeLessThan(1.15);
+      }
+    } finally {
+      clearLocalDraftOverrides();
+      invalidateEmplasemenGeometryCaches();
     }
   });
 });

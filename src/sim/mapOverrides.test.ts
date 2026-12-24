@@ -18,14 +18,20 @@ import {
   getSegmentBlockCount,
 } from './blockSignaling';
 import {
+  addRouteToTrainsetRosterAction,
   allocateSmartStationPlatformTrack,
+  assignTrainsetToRouteAction,
+  buyTrainsetAction,
   createDefaultSchedule,
   createNewGame,
   createRouteAction,
+  findPathViaStation,
   findShortestRescuePath,
   findShortestUnlockedPath,
   getDefaultRouteStops,
   getPermanentPointSpeedLimit,
+  getRouteSlotCoverageSummary,
+  getRouteUnfulfilledSlotInfo,
   getSegmentPermanentEffectiveSpeedKmh,
   resolveStationPlatformPolicy,
   tickSimulation,
@@ -46,8 +52,10 @@ import {
   createEmptyMapOverrideBundle,
   createStandaloneDepotNode,
   detachDepotToStandalone,
+  eraseIllegalRouteLoops,
   evaluateStationTrackRoutingPolicy,
   hasAnyMapOverrides,
+  hasIllegalRouteLoop,
   loadMapOverridesBackup,
   repairBrokenRoutesAndTrainsets,
   saveMapOverridesBackup,
@@ -1388,5 +1396,184 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
       clearLocalDraftOverrides();
       clearMapOverridesBackup();
     }
+  });
+
+  it('eliminates looping routes, builds shortest via & circular MRI-MRI via KPB round trips, enforces JAKK dedicated MRI-GMR tracks, and counts idle roster fleet coverage accurately', () => {
+    const base = makeTestGame();
+    let unlocked = {
+      ...base,
+      cash: 1e12,
+      stations: Object.fromEntries(
+        Object.entries(base.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(base.segments).map(([id, seg]) => [
+          id,
+          { ...seg, unlocked: true, isElectrified: true },
+        ])
+      ),
+    };
+
+    // 1. JAKK <-> MRI via GMR uses dedicated Tracks 10–12 (forbidding 1–9), while SEG_JAKK_AK remains
+    //    only for legacy save compatibility (the JAKK–MRI via DU/THB template is removed from Commuter templates).
+    expect(unlocked.segments['SEG_JAKK_AK']).toBeDefined();
+    const jakkToMri = findPathViaStation(unlocked, 'JAKK', 'GMR', 'MRI', 'commuter');
+    expect(jakkToMri).not.toBeNull();
+    expect(jakkToMri!.stationIds[0]).toBe('JAKK');
+    expect(jakkToMri!.stationIds[jakkToMri!.stationIds.length - 1]).toBe('MRI');
+    expect(jakkToMri!.stationIds).toContain('GMR');
+    expect(new Set(jakkToMri!.stationIds).size).toBe(jakkToMri!.stationIds.length);
+
+    const jakkPol = resolveStationPlatformPolicy(
+      unlocked,
+      unlocked.stations.JAKK,
+      { locoSpecId: 'KRL_JR205' },
+      { serviceType: 'commuter', stationIds: jakkToMri!.stationIds },
+      1,
+      'SEG_JAKK_JAY',
+      true,
+      false,
+      true
+    );
+    expect(jakkPol.preferredOrder).toEqual([11, 12, 10]);
+    expect(jakkPol.forbiddenTracks?.has(1)).toBe(true);
+    expect(jakkPol.forbiddenTracks?.has(9)).toBe(true);
+
+    // 2. Circular Round-Trip: MRI -> MRI via KPB builds a valid loop with zero immediate U-turns!
+    const mriLoop = findPathViaStation(unlocked, 'MRI', 'KPB', 'MRI', 'commuter');
+    expect(mriLoop).not.toBeNull();
+    expect(mriLoop!.stationIds[0]).toBe('MRI');
+    expect(mriLoop!.stationIds[mriLoop!.stationIds.length - 1]).toBe('MRI');
+    expect(mriLoop!.stationIds).toContain('KPB');
+    expect(mriLoop!.stationIds).toContain('THB');
+    expect(hasIllegalRouteLoop(mriLoop!.stationIds, mriLoop!.segmentIds)).toBe(false);
+
+    // 3. Auto-heal a corrupted looping point-to-point route (like PSE -> GST -> KMT -> GST -> PSE -> ... -> MRI -> MTR -> MRI -> TEB)
+    const dirtyStations = ['PSE', 'GST', 'KMT', 'GST', 'PSE', 'GST', 'KMT', 'POK', 'JNG', 'MTR', 'MRI', 'MTR', 'MRI', 'TEB'];
+    const dirtySegments = [
+      'SEG_PSE_GST',
+      'SEG_GST_KMT',
+      'SEG_GST_KMT',
+      'SEG_PSE_GST',
+      'SEG_PSE_GST',
+      'SEG_GST_KMT',
+      'SEG_KMT_POK',
+      'SEG_POK_JNG',
+      'SEG_MTR_JNG',
+      'SEG_MRI_MTR',
+      'SEG_MRI_MTR',
+      'SEG_MRI_MTR',
+      'SEG_MRI_TEB',
+    ];
+    expect(hasIllegalRouteLoop(dirtyStations, dirtySegments)).toBe(true);
+    const cleaned = eraseIllegalRouteLoops(dirtyStations, dirtySegments);
+    expect(cleaned.erased).toBe(true);
+    expect(cleaned.stationIds).toEqual(['PSE', 'GST', 'KMT', 'POK', 'JNG', 'MTR', 'MRI', 'TEB']);
+    expect(hasIllegalRouteLoop(cleaned.stationIds, cleaned.segmentIds)).toBe(false);
+
+    const dirtyState = {
+      ...unlocked,
+      routes: {
+        ...unlocked.routes,
+        R_LOOP_DIRTY: {
+          id: 'R_LOOP_DIRTY',
+          name: 'KA Uji Looping',
+          color: '#0284c7',
+          serviceType: 'passenger' as const,
+          stationIds: dirtyStations,
+          segmentIds: dirtySegments,
+          stopStationIds: ['PSE', 'MRI', 'TEB'],
+          totalDistanceKm: 40,
+          fares: { economy: 10000, executive: 20000, luxury: 30000 },
+          localFares: {},
+          schedule: createDefaultSchedule(12),
+          turnaroundMin: 20,
+          active: true,
+          psoContractId: null,
+          totalRevenue: 0,
+          totalPassengers: 0,
+        },
+      },
+    };
+    const healedState = repairBrokenRoutesAndTrainsets(dirtyState);
+    expect(healedState.routes.R_LOOP_DIRTY.stationIds).toEqual([
+      'PSE',
+      'GST',
+      'KMT',
+      'POK',
+      'JNG',
+      'MTR',
+      'MRI',
+      'TEB',
+    ]);
+
+    // 4. Idle-rotation fleet allocation: when idle trainsets cover all slots of a secondary route,
+    //    both `remainingTrainsetsNeeded === 0` and `hasUnfulfilledNeed === false` (even when train is actively running its secondary route!)
+    let gIdle = createRouteAction(unlocked, {
+      name: 'KA Utama GMR-BD',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: { economy: 80000, executive: 150000, luxury: 250000 },
+    });
+    const rMainId = Object.keys(gIdle.routes).find((id) => gIdle.routes[id].name === 'KA Utama GMR-BD')!;
+    gIdle = updateRouteScheduleAction(gIdle, rMainId, {
+      ...gIdle.routes[rMainId].schedule,
+      configured: true,
+      tripsPerDay: 1,
+      firstDepartureMin: 18 * 60,
+      returnDepartureMin: 23 * 60,
+      headwayMin: 360,
+    });
+
+    gIdle = createRouteAction(gIdle, {
+      name: 'KA Idle GMR-BKS',
+      fromId: 'GMR',
+      toId: 'BKS',
+      fares: { economy: 25000, executive: 45000, luxury: 75000 },
+    });
+    const rSecId = Object.keys(gIdle.routes).find((id) => gIdle.routes[id].name === 'KA Idle GMR-BKS')!;
+    gIdle = updateRouteScheduleAction(gIdle, rSecId, {
+      ...gIdle.routes[rSecId].schedule,
+      configured: true,
+      tripsPerDay: 1,
+      firstDepartureMin: 9 * 60,
+      returnDepartureMin: 10 * 60 + 30,
+      headwayMin: 240,
+    });
+
+    gIdle = buyTrainsetAction(gIdle, {
+      name: 'TS Idle Test',
+      livery: 'stainless',
+      locoSpecId: 'CC206',
+      carriageSpecIds: ['K1_GEN2', 'K1_GEN2', 'K1_GEN2', 'P_POWER'],
+    });
+    const tsId = Object.keys(gIdle.trainsets).find((id) => gIdle.trainsets[id].name === 'TS Idle Test')!;
+    gIdle = assignTrainsetToRouteAction(gIdle, tsId, rMainId, 'origin');
+    gIdle = addRouteToTrainsetRosterAction(gIdle, tsId, rSecId);
+
+    // Check while resting on primary route
+    const covResting = getRouteSlotCoverageSummary(gIdle, rSecId);
+    const needResting = getRouteUnfulfilledSlotInfo(gIdle, rSecId);
+    expect(covResting.remainingTrainsetsNeeded).toBe(0);
+    expect(covResting.uncoveredSlotIds).toHaveLength(0);
+    expect(needResting.hasUnfulfilledNeed).toBe(false);
+
+    // Check while train is actively running the secondary route (ts.routeId === rSecId)
+    const gRunningSec = {
+      ...gIdle,
+      trainsets: {
+        ...gIdle.trainsets,
+        [tsId]: {
+          ...gIdle.trainsets[tsId],
+          routeId: rSecId,
+          status: 'running' as const,
+          assignedSlotId: 'out_1',
+        },
+      },
+    };
+    const covMainWhileSecActive = getRouteSlotCoverageSummary(gRunningSec, rMainId);
+    const covSecWhileSecActive = getRouteSlotCoverageSummary(gRunningSec, rSecId);
+    expect(covMainWhileSecActive.remainingTrainsetsNeeded).toBe(0);
+    expect(covSecWhileSecActive.remainingTrainsetsNeeded).toBe(0);
   });
 });

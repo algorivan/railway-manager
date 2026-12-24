@@ -166,15 +166,20 @@ function Editor({
           <h2>Pilih wilayah operasi</h2>
           {templates.map(([a, b, v], i) => {
             const p = path(g, a, b, v);
+            const isLoop = a === b;
+            const viaName = v ? g.stations[v]?.name ?? v : '';
+            const diffLabels = ['Mudah', 'Menengah', 'Mudah', 'Menengah', 'Menantang'];
             return (
               <button
-                key={a + b}
+                key={`${a}-${b}-${v}`}
                 className="kl-option"
                 aria-pressed={a === d.from && b === d.to && v === d.via}
                 onClick={() => choose(a, b, v)}
               >
                 <strong>
-                  {g.stations[a]?.name} → {g.stations[b]?.name}
+                  {isLoop
+                    ? `${g.stations[a]?.name} ↻ ${g.stations[b]?.name} (Lingkar via ${viaName})`
+                    : `${g.stations[a]?.name} → ${g.stations[b]?.name}${viaName ? ` (via ${viaName})` : ''}`}
                 </strong>
                 <small>
                   {p
@@ -182,7 +187,7 @@ function Editor({
                       ' km · ' +
                       p.stations.length +
                       ' stasiun · ' +
-                      ['Mudah', 'Mudah', 'Menengah', 'Menantang'][i]
+                      (diffLabels[i] ?? 'Menengah')
                     : 'Buka rel, semua stasiun dan LAA terlebih dahulu'}
                 </small>
               </button>
@@ -637,7 +642,9 @@ export function CommuterPanel() {
               <section className="kl-card">
                 <h2>KRL dalam lima langkah</h2>
                 <ol>
-                  <li>Pilih lintas berlistrik. Lingkar Barat sepanjang 13 km cocok untuk mulai.</li>
+                  <li>
+                    Pilih lintas berlistrik. Lintas Layang Jakarta Kota – Gambir – Manggarai atau Lingkar Manggarai via Kampung Bandan cocok untuk mulai.
+                  </li>
                   <li>Pilih depo untuk menyimpan dan merawat armada.</li>
                   <li>
                     Gunakan seri 205 dengan 8 kereta. Setiap kereta menampung 48 orang duduk dan 112 berdiri.

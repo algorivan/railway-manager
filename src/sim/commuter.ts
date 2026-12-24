@@ -146,7 +146,8 @@ export const depotCapacity = [0, 4, 10, 20];
 const billion = 1e9;
 const day = 86400;
 export const templates = [
-  ['JAKK', 'MRI', 'DU'],
+  ['JAKK', 'MRI', 'GMR'],
+  ['MRI', 'MRI', 'KPB'],
   ['YK', 'SLO', ''],
   ['JAKK', 'BOO', 'MRI'],
   ['THB', 'RK', ''],
@@ -194,42 +195,92 @@ export function tariff(km: number) {
   return { fare: 3000 + 1000 * extra, subsidy: Math.min(8000, 3500 + 500 * extra) };
 }
 // Use only active links. A shorter diesel shortcut must never mask a viable electric path.
+// Supports both shortest non-looping point-to-point via routing AND circular round-trip loops (`from === to` with `via`, e.g. MRI -> MRI via KPB)!
 export function path(g: GameState, from: string, to: string, via = '', electric = true): Path | undefined {
-  if (!g.stations[from]?.unlocked || !g.stations[to]?.unlocked || from === to) return;
-  if (via && via !== from && via !== to) {
-    const a = path(g, from, via, '', electric),
-      b = path(g, via, to, '', electric);
-    if (!a || !b || b.stations.slice(1).some((id) => a.stations.includes(id))) return;
-    return {
-      stations: a.stations.concat(b.stations.slice(1)),
-      segments: a.segments.concat(b.segments),
-      km: a.km + b.km,
-    };
-  }
+  if (!g.stations[from]?.unlocked || !g.stations[to]?.unlocked) return;
   const links: Record<string, TrackSegment[]> = {};
   for (const s of Object.values(g.segments)) {
     if (!s.unlocked || s.isInactive || (electric && !s.isElectrified)) continue;
     for (const id of [s.fromId, s.toId]) (links[id] ??= []).push(s);
   }
-  const queue: Path[] = [{ stations: [from], segments: [], km: 0 }],
-    seen = new Set<string>();
-  while (queue.length) {
-    queue.sort((a, b) => b.km - a.km);
-    const p = queue.pop()!,
-      u = p.stations.at(-1)!;
-    if (seen.has(u)) continue;
-    if (u === to) return p;
-    seen.add(u);
-    for (const s of links[u] ?? []) {
-      const v = s.fromId === u ? s.toId : s.fromId;
-      if (!seen.has(v) && (!electric || g.stations[v]?.unlocked))
+  const runShortest = (
+    start: string,
+    end: string,
+    forbSegs?: ReadonlySet<string>,
+    forbStations?: ReadonlySet<string>
+  ): Path | undefined => {
+    if (start === end) return;
+    const queue: Path[] = [{ stations: [start], segments: [], km: 0 }];
+    const seen = new Set<string>();
+    while (queue.length) {
+      queue.sort((a, b) => b.km - a.km);
+      const p = queue.pop()!;
+      const u = p.stations.at(-1)!;
+      if (seen.has(u)) continue;
+      if (u === end) return p;
+      seen.add(u);
+      for (const s of links[u] ?? []) {
+        if (forbSegs?.has(s.id)) continue;
+        const v = s.fromId === u ? s.toId : s.fromId;
+        if (seen.has(v)) continue;
+        if (v !== end && forbStations?.has(v)) continue;
+        if (electric && !g.stations[v]?.unlocked) continue;
         queue.push({
           stations: [...p.stations, v],
           segments: [...p.segments, s.id],
-          km: p.km + s.distanceKm,
+          km: Number((p.km + s.distanceKm).toFixed(1)),
         });
+      }
     }
+  };
+
+  // Circular Round-Trip Loop (`from === to`, requires `via !== from`, e.g. MRI -> MRI via KPB!)
+  if (from === to) {
+    if (!via || via === from || !g.stations[via]?.unlocked) return;
+    const a = runShortest(from, via);
+    if (!a || a.segments.length === 0) return;
+    const b = runShortest(via, from, new Set(a.segments), new Set(a.stations.slice(1, -1)));
+    if (b && b.segments.length > 0) {
+      return {
+        stations: a.stations.concat(b.stations.slice(1)),
+        segments: a.segments.concat(b.segments),
+        km: Number((a.km + b.km).toFixed(1)),
+      };
+    }
+    return;
   }
+
+  if (via && via !== from && via !== to) {
+    if (!g.stations[via]?.unlocked) return;
+    const cands: Path[] = [];
+    const a1 = runShortest(from, via, undefined, new Set([to]));
+    const b1 = a1
+      ? runShortest(via, to, new Set(a1.segments), new Set(a1.stations.slice(0, -1)))
+      : undefined;
+    if (a1 && b1) {
+      cands.push({
+        stations: a1.stations.concat(b1.stations.slice(1)),
+        segments: a1.segments.concat(b1.segments),
+        km: Number((a1.km + b1.km).toFixed(1)),
+      });
+    }
+    const b2 = runShortest(via, to, undefined, new Set([from]));
+    const a2 = b2
+      ? runShortest(from, via, new Set(b2.segments), new Set(b2.stations.slice(1)))
+      : undefined;
+    if (a2 && b2) {
+      cands.push({
+        stations: a2.stations.concat(b2.stations.slice(1)),
+        segments: a2.segments.concat(b2.segments),
+        km: Number((a2.km + b2.km).toFixed(1)),
+      });
+    }
+    if (cands.length === 0) return;
+    cands.sort((x, y) => x.km - y.km);
+    return cands[0];
+  }
+
+  return runShortest(from, to);
 }
 export const phases = ['Survei & desain', 'Gardu traksi', 'Pemasangan LAA', 'Persinyalan', 'Sertifikasi'];
 export const installment = (p: Project) => Math.round(p.cost * [0.1, 0.25, 0.4, 0.15, 0.1][p.stage]);

@@ -12,6 +12,7 @@ import {
   stats,
   advanceCommuter,
   net,
+  templates,
   upkeep,
 } from './commuter';
 import { FINANCIAL_CYCLE_DAYS } from './economy';
@@ -38,6 +39,15 @@ describe('Commuter Line', () => {
       draft = initialDraft();
     expect(inspect(g, draft).errors).toEqual([]);
     expect(path(g, 'JAKK', 'MRI', 'DU')?.km).toBe(13);
+    expect(path(g, 'JAKK', 'MRI', 'GMR')?.stations).toContain('GMR');
+    const mriLoop = path(g, 'MRI', 'MRI', 'KPB');
+    expect(mriLoop).toBeDefined();
+    expect(mriLoop!.stations[0]).toBe('MRI');
+    expect(mriLoop!.stations[mriLoop!.stations.length - 1]).toBe('MRI');
+    expect(mriLoop!.stations).toContain('KPB');
+    expect(templates).toContainEqual(['JAKK', 'MRI', 'GMR']);
+    expect(templates).toContainEqual(['MRI', 'MRI', 'KPB']);
+    expect(templates).not.toContainEqual(['JAKK', 'MRI', 'DU']);
     expect(formationError('205', formation(12))).toBe('');
     expect(formationError('205', formation(10))).toBe('');
     expect(formationError('205', formation(8).reverse())).toBe('');

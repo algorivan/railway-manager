@@ -356,7 +356,9 @@ export function buildAiGameSnapshot(
   const routeEntries = Object.values(game.routes).map((route) => {
     const originSt = game.stations[route.stationIds[0]];
     const destSt = game.stations[route.stationIds[route.stationIds.length - 1]];
-    const activeTrains = Object.values(game.trainsets).filter((t) => t.routeId === route.id).length;
+    const activeTrains = Object.values(game.trainsets).filter(
+      (t) => t.routeId === route.id || Boolean(t.assignedRouteIds?.includes(route.id))
+    ).length;
     const marketFares = getMarketRecommendedFares(game, route.stationIds, {
       stopStationIds: route.stopStationIds,
       segmentIds: route.segmentIds,

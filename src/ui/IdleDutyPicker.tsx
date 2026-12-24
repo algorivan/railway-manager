@@ -82,8 +82,9 @@ export function IdleRouteSlotSelector({
   const eligibleSlots = hubMatched.length > 0 ? hubMatched : tripMatched.length > 0 ? tripMatched : allSlots;
 
   const [selectedIds, setSelectedIds] = useState<string[]>(() => {
-    const firstFree = eligibleSlots.find((s) => s.isAvailable) ?? eligibleSlots[0];
-    return firstFree ? [firstFree.slotId] : [];
+    const freeSlots = eligibleSlots.filter((s) => s.isAvailable);
+    if (freeSlots.length > 0) return freeSlots.map((s) => s.slotId);
+    return eligibleSlots[0] ? [eligibleSlots[0].slotId] : [];
   });
 
   const toggleSlot = (slotId: string) => {

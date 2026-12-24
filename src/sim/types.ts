@@ -811,6 +811,8 @@ export interface Route {
   /** Optional active B2B FreightContract ID paired with this freight route */
   freightContractId?: string | null;
   stationIds: string[];
+  /** Optional user-selected intermediate via station used for shortest-path routing and circular round-trips */
+  viaStationId?: string;
   /** Subset of stationIds where trains actually stop to board/alight (always includes origin & terminus). Defaults to all stationIds. */
   stopStationIds?: string[];
   segmentIds: string[];

@@ -1175,25 +1175,25 @@ function resolveBaseStationLayoutConfig(
   const verification: EmplasemenVerificationStatus = override?.verification ?? 'schematic';
   const h = hashStationId(station.id);
 
-  // 0A. Special Case: Stasiun Jakarta Kota / Beos (`JAKK`) — Authentic 12-Track Head Terminus with 3 Independent Branching Corridor Wings!
+  // 0A. Special Case: Stasiun Jakarta Kota / Beos (`JAKK`) — Authentic 12-Track Head Terminus with Dedicated JAKK–GMR–MRI Wing!
   // - NO cross-wing scissor or shared single pinch point: each destination corridor branches independently from its own track group!
   //   - Wing 1 (NE, -across, `SEG_JAKK_KPB` Pasar Senen): Tracks I–VI (`IV–V` straight mainlines + local `I, II, III, VI` loops)
-  //   - Wing 2 (Center-SE, `SEG_JAKK_JAY` Manggarai): Tracks X–XII (`XI–XII` straight mainlines + local `X` loop)
-  //   - Wing 3 (SW, +across, `SEG_JAKK_AK` Kampung Bandan / Angke): Tracks VII–IX (`VIII–IX` straight mainlines + local `VII` loop)
+  //   - Wing 2 (Center-SE, `SEG_JAKK_JAY` Khusus Relasi Layang JAKK–GMR–MRI / Bogor): Tracks X–XII (`XI–XII` mainlines + `X` loop, dedicated `PERON_JAKK_MRI_GMR`!)
+  //   - Wing 3 (SW, +across, `SEG_JAKK_KPB` Kampung Bandan / Tanjung Priok): Tracks VII–IX (`VIII–IX` straight mainlines + local `VII` loop)
   if (override?.variant === 'jakarta_kota_terminus' && isDoubleTrack) {
     const tracks: StationTrackSpec[] = [
-      // Wing 1 (NE): Pasar Senen (`IV–V` mainlines at -2.5, -1.5)
+      // Wing 1 (NE): Pasar Senen via KPB (`IV–V` mainlines at -2.5, -1.5)
       { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -5.5, connectsAt: 'right', parentSlotIndex: -4.5 },
       { trackNo: 2, label: 'II', role: 'passing_loop', slotIndex: -4.5, connectsAt: 'right', parentSlotIndex: -3.5 },
       { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: -3.5, connectsAt: 'right', parentSlotIndex: -2.5 },
       { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: -2.5, connectsAt: 'right' },
       { trackNo: 5, label: 'V', role: 'mainline', slotIndex: -1.5, connectsAt: 'right' },
       { trackNo: 6, label: 'VI', role: 'passing_loop', slotIndex: -0.5, connectsAt: 'right', parentSlotIndex: -1.5 },
-      // Wing 2 (Center-SE): Manggarai (`XI–XII` mainlines at +1.5, +2.5)
+      // Wing 2 (Center-SE): Khusus Relasi JAKK <-> MRI via Gambir (`X–XII`, dedicated `SEG_JAKK_JAY` platform & tracks!)
       { trackNo: 10, label: 'X', role: 'passing_loop', slotIndex: 0.5, connectsAt: 'right', parentSlotIndex: 1.5 },
       { trackNo: 11, label: 'XI', role: 'mainline', slotIndex: 1.5, connectsAt: 'right' },
       { trackNo: 12, label: 'XII', role: 'mainline', slotIndex: 2.5, connectsAt: 'right' },
-      // Wing 3 (SW): Kampung Bandan / Angke (`VIII–IX` mainlines at +4.5, +5.5)
+      // Wing 3 (SW): Kampung Bandan / Tanjung Priok (`VII–IX`)
       { trackNo: 7, label: 'VII', role: 'passing_loop', slotIndex: 3.5, connectsAt: 'right', parentSlotIndex: 4.5 },
       { trackNo: 8, label: 'VIII', role: 'mainline', slotIndex: 4.5, connectsAt: 'right' },
       { trackNo: 9, label: 'IX', role: 'mainline', slotIndex: 5.5, connectsAt: 'right' },
@@ -1203,8 +1203,10 @@ function resolveBaseStationLayoutConfig(
     for (let i = 0; i + 1 < tracks.length; i += 2) {
       const a = tracks[i];
       const b = tracks[i + 1];
+      const isDedicatedMriGmr =
+        a.trackNo !== undefined && b.trackNo !== undefined && a.trackNo >= 10 && b.trackNo >= 10;
       platforms.push({
-        id: `PERON_${platforms.length + 1}`,
+        id: isDedicatedMriGmr ? 'PERON_JAKK_MRI_GMR' : `PERON_${platforms.length + 1}`,
         kind: 'island',
         slotCenter: (a.slotIndex + b.slotIndex) * 0.5,
         widthFactor: 0.54,

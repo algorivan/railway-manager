@@ -170,6 +170,7 @@ import {
   getCikarangStationPreferredOrder,
   getDdtSmallStationPreferredOrder,
   getDuriPreferredOrder,
+  getJakartaKotaCorridorForbiddenTracks,
   getJakartaKotaCorridorPreferredOrder,
   getJatinegaraPreferredOrder,
   getKampungBandanPreferredOrder,
@@ -211,6 +212,7 @@ export {
   getCikarangStationPreferredOrder,
   getDdtSmallStationPreferredOrder,
   getDuriPreferredOrder,
+  getJakartaKotaCorridorForbiddenTracks,
   getJakartaKotaCorridorPreferredOrder,
   getJatinegaraPreferredOrder,
   getKampungBandanPreferredOrder,
@@ -818,13 +820,15 @@ export function getRouteUnfulfilledSlotInfo(
   const extraTripNos = new Set((route.schedule?.extraIdleSlots ?? []).map((e) => e.tripNo));
   const hasFreeExtraIdleSlot = freeTripNos.some((tn) => extraTripNos.has(tn));
 
-  const hasFullSlotCoverage = uncoveredSlotCount === 0 && assignedOthers.length >= requiredTrainsets;
+  const coveredSlotIdsNow = new Set(slots.filter((s) => !s.isAvailable).map((s) => s.slotId));
+  const remainingCyclesNow = countRemainingCyclesNeeded(route, blocks, coveredSlotIdsNow);
+  const hasFullSlotCoverage =
+    slots.length > 0 && uncoveredSlotCount === 0 && remainingCyclesNow === 0;
 
   const hasUnfulfilledNeed =
     assignedOthers.length === 0 ||
-    assignedOthers.length < requiredTrainsets ||
     hasFreeExtraIdleSlot ||
-    (!hasFullSlotCoverage && uncoveredSlotCount > 0);
+    (!hasFullSlotCoverage && (uncoveredSlotCount > 0 || assignedOthers.length < requiredTrainsets));
 
   return {
     requiredTrainsets,
@@ -2031,11 +2035,16 @@ export function getRouteDepartureTimeSlots(
     lockedTrainIdsBySlotId.set(slotId, ids);
   };
 
-  // Process pinned/explicit slots first, then auto-pool circulation cycles in deterministic order
+  // Process pinned/explicit slots first, then secondary idle-rotation slots, then primary auto-pool cycles
+  const isPrimaryForRoute = (t: Trainset) => {
+    const rostered = getTrainAssignedRouteIds(t);
+    return rostered.length > 0 ? rostered[0] === routeId : t.routeId === routeId;
+  };
   const orderedTrains = [...trainsOnRoute].sort((a, b) => {
     const rank = (t: Trainset) => {
-      if (t.routeId === routeId && t.dispatchMode === 'pinned_slot' && (t.pinnedSlotIds?.length ?? 0) > 0) return 0;
-      if (t.routeId !== routeId) return 1;
+      const primary = isPrimaryForRoute(t);
+      if (primary && t.dispatchMode === 'pinned_slot' && (t.pinnedSlotIds?.length ?? 0) > 0) return 0;
+      if (!primary) return 1;
       return 2;
     };
     const rDiff = rank(a) - rank(b);
@@ -2051,14 +2060,15 @@ export function getRouteDepartureTimeSlots(
 
   for (const t of orderedTrains) {
     const label = formatTrainServiceLabel(state, t);
-    if (t.routeId === routeId) {
+    if (isPrimaryForRoute(t)) {
       if (t.dispatchMode === 'pinned_slot' && t.pinnedSlotIds && t.pinnedSlotIds.length > 0) {
         for (const sid of expandSlotIdsWithPairs(t.pinnedSlotIds)) {
           addSlotLock(sid, t.id, label);
         }
       } else {
         const activeSid =
-          t.assignedSlotId ?? `${t.direction === 1 ? 'out' : 'ret'}_${t.currentTripNo ?? 1}`;
+          (t.routeId === routeId ? t.assignedSlotId : undefined) ??
+          `${t.direction === 1 ? 'out' : 'ret'}_${t.currentTripNo ?? 1}`;
         // Preserve dedicated extraIdleSlots for idle-rotation trainsets unless this train explicitly starts on one
         const cycleBlocked = new Set<string>(lockedSlotIds);
         if (!extraIdleSlotIds.has(activeSid)) {
@@ -2070,7 +2080,7 @@ export function getRouteDepartureTimeSlots(
         }
       }
     } else {
-      // Secondary idle-rotation trainset serving this route
+      // Secondary idle-rotation trainset serving this route (keep consistent whether currently resting or running it!)
       const idleSids = t.idleRouteSlotIds?.[routeId];
       if (idleSids && idleSids.length > 0) {
         for (const sid of expandSlotIdsWithPairs(idleSids)) {
@@ -2189,12 +2199,10 @@ export function getStopPresetIds(
   preset: StopPresetId
 ): string[] {
   if (preset === 'all' || route.stationIds.length <= 2) return [...route.stationIds];
-  const origin = route.stationIds[0];
-  const dest = route.stationIds[route.stationIds.length - 1];
-  return route.stationIds.filter((sid) => {
-    if (sid === origin || sid === dest) return true;
+  return route.stationIds.filter((sid, idx) => {
+    if (idx === 0 || idx === route.stationIds.length - 1) return true;
     const st = state.stations[sid];
-    if (!st) return false;
+    if (!st || st.isJunctionNode) return false;
     if (preset === 'express') return st.stationClass === 'besar';
     return st.stationClass === 'besar' || st.stationClass === 'menengah';
   });
@@ -3167,7 +3175,7 @@ export function evaluateRouteGapeka(
 
     let assignedCount = 0;
     for (const t of Object.values(state.trainsets)) {
-      if (t.routeId === route.id) assignedCount++;
+      if (getTrainAssignedRouteIds(t).includes(route.id)) assignedCount++;
     }
     const structKey = `${route.id}|${assignedCount}|${getGapekaNetworkSignature(state)}`;
     const structHit = routeGapekaStructCache.get(structKey);
@@ -5202,9 +5210,10 @@ export function computeStationTimetable(
       const slotKey = `${direction === 1 ? 'out' : 'ret'}_${tripNo}`;
       const exactTrain = routeTrains.find(
         (t) =>
-          t.routeId === route.id &&
-          (t.assignedSlotId === slotKey ||
-            (!t.assignedSlotId && t.direction === direction && (t.currentTripNo ?? 1) === tripNo))
+          (t.routeId === route.id &&
+            (t.assignedSlotId === slotKey ||
+              (!t.assignedSlotId && t.direction === direction && (t.currentTripNo ?? 1) === tripNo))) ||
+          Boolean(t.idleRouteSlotIds?.[route.id]?.includes(slotKey))
       );
 
       if (exactTrain) {
@@ -6168,10 +6177,11 @@ function runFastDijkstra(
   fromId: string,
   toId: string,
   skipSegId?: string,
-  edgeAllowed?: (currId: string, nextId: string, segId: string) => boolean
+  edgeAllowed?: (currId: string, nextId: string, segId: string) => boolean,
+  extraEdgeCost?: (currId: string, nextId: string, segId: string) => number
 ): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
   const distMap = new Map<string, number>();
-  const prev = new Map<string, { station: string; segId: string }>();
+  const prev = new Map<string, { station: string; segId: string; dist: number }>();
   const visited = new Set<string>();
   distMap.set(fromId, 0);
 
@@ -6230,11 +6240,12 @@ function runFastDijkstra(
       if (skipSegId && edge.segId === skipSegId) continue;
       if (visited.has(edge.next)) continue;
       if (edgeAllowed && !edgeAllowed(curr, edge.next, edge.segId)) continue;
-      const nd = best + edge.dist;
+      const penalty = extraEdgeCost ? extraEdgeCost(curr, edge.next, edge.segId) : 0;
+      const nd = best + edge.dist + penalty;
       const prevDist = distMap.get(edge.next);
       if (prevDist === undefined || nd < prevDist) {
         distMap.set(edge.next, nd);
-        prev.set(edge.next, { station: curr, segId: edge.segId });
+        prev.set(edge.next, { station: curr, segId: edge.segId, dist: edge.dist });
         pushHeap(nd, edge.next);
       }
     }
@@ -6245,17 +6256,19 @@ function runFastDijkstra(
 
   const stationIds: string[] = [toId];
   const segmentIds: string[] = [];
+  let trueDistKm = 0;
   let walk = toId;
   while (walk !== fromId) {
     const p = prev.get(walk);
     if (!p) return null;
     segmentIds.push(p.segId);
     stationIds.push(p.station);
+    trueDistKm += p.dist;
     walk = p.station;
   }
   stationIds.reverse();
   segmentIds.reverse();
-  return { stationIds, segmentIds, distanceKm: finalDist };
+  return { stationIds, segmentIds, distanceKm: Number(trueDistKm.toFixed(1)) };
 }
 
 export function findShortestUnlockedPath(
@@ -6304,8 +6317,14 @@ export function findShortestRescuePath(
 }
 
 /**
- * Finds an unlocked corridor path from `fromId` to `toId`, optionally routing through `viaId`
- * (allowing creative Pantura vs Selatan / regional loop schemes!).
+ * Finds the SHORTEST non-looping unlocked corridor path from `fromId` to `toId`, optionally routing
+ * through `viaId`, supporting BOTH:
+ * 1. Point-to-point routes (`fromId !== toId`): guaranteed 100% simple path (zero repeated stations or segments),
+ *    picking the shortest total distance passing through `viaId` (Pantura vs Selatan, branch corridors, etc.).
+ * 2. Circular / Lollipop Round-Trip routes (`fromId === toId`, requires `viaId`):
+ *    - Tier 1: True shortest simple cycle (`from -> via -> from` with zero repeated segments & zero repeated interior stations).
+ *    - Tier 2: Stem-plus-loop round trip (e.g. KRL Cikarang Loop Line `CKR -> BKS -> JNG -> PSE -> KPB -> THB -> MRI -> JNG -> BKS -> CKR`),
+ *      strictly forbidding immediate `A -> B -> A` U-turns while minimizing shared stem segments.
  */
 export function findPathViaStation(
   state: GameState,
@@ -6314,24 +6333,171 @@ export function findPathViaStation(
   toId: string,
   serviceType?: ServiceType
 ): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
+  if (!state.stations[fromId]?.unlocked || !state.stations[toId]?.unlocked) return null;
+  const adj = getUnlockedAdjacency(state.segments);
+  const serviceCat = serviceType ? toTrainServiceCategory(serviceType) : null;
+
+  const runConstrained = (
+    startId: string,
+    endId: string,
+    forbiddenSegs?: ReadonlySet<string>,
+    forbiddenStations?: ReadonlySet<string>,
+    penaltySegs?: ReadonlySet<string>,
+    penaltyStations?: ReadonlySet<string>
+  ): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null => {
+    if (startId === endId) return null;
+    if (!state.stations[startId]?.unlocked || !state.stations[endId]?.unlocked) return null;
+    const edgeAllowed = (currId: string, nextId: string, segId: string) => {
+      if (forbiddenSegs?.has(segId)) return false;
+      if (nextId !== endId && forbiddenStations?.has(nextId)) return false;
+      if (serviceCat) {
+        const seg = state.segments[segId];
+        if (!seg || !canServiceTraverseSegment(seg, serviceCat, currId)) return false;
+        if (nextId !== endId) {
+          const nextSt = state.stations[nextId];
+          if (nextSt && !canServicePassStation(nextSt, serviceCat)) return false;
+        }
+      }
+      return true;
+    };
+    const extraCost =
+      penaltySegs || penaltyStations
+        ? (_currId: string, nextId: string, segId: string) => {
+            let extra = 0;
+            if (penaltySegs?.has(segId)) extra += 500;
+            if (nextId !== endId && penaltyStations?.has(nextId)) extra += 250;
+            return extra;
+          }
+        : undefined;
+    return runFastDijkstra(adj, startId, endId, undefined, edgeAllowed, extraCost);
+  };
+
+  // 1. Round-Trip / Circular Loop Scheme (`fromId === toId`, requires `viaId !== fromId`)
+  if (fromId === toId) {
+    if (!viaId || viaId === fromId || !state.stations[viaId]?.unlocked) return null;
+    const baseLegA = runConstrained(fromId, viaId);
+    if (!baseLegA || baseLegA.segmentIds.length === 0) return null;
+
+    const simpleCandidates: Array<{ stationIds: string[]; segmentIds: string[]; distanceKm: number }> = [];
+    const trySimplePair = (legA: { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null) => {
+      if (!legA || legA.segmentIds.length === 0) return;
+      const forbSegs = new Set(legA.segmentIds);
+      const forbInterior = new Set(legA.stationIds.slice(1, -1));
+      const legB = runConstrained(viaId, fromId, forbSegs, forbInterior);
+      if (!legB || legB.segmentIds.length === 0) return;
+      const combinedStations = [...legA.stationIds, ...legB.stationIds.slice(1)];
+      const combinedSegments = [...legA.segmentIds, ...legB.segmentIds];
+      // Verify zero immediate U-turns and unique interior stations
+      if (combinedStations.length < 4) return;
+      const interior = combinedStations.slice(1, -1);
+      if (new Set(interior).size !== interior.length) return;
+      if (new Set(combinedSegments).size !== combinedSegments.length) return;
+      simpleCandidates.push({
+        stationIds: combinedStations,
+        segmentIds: combinedSegments,
+        distanceKm: Number((legA.distanceKm + legB.distanceKm).toFixed(1)),
+      });
+    };
+
+    trySimplePair(baseLegA);
+    // Also probe alternate first/last-edge splits so a choke edge on `baseLegA` cannot hide a valid simple loop!
+    if (simpleCandidates.length === 0 && baseLegA.segmentIds.length >= 2) {
+      const altA1 = runConstrained(fromId, viaId, new Set([baseLegA.segmentIds[0]]));
+      trySimplePair(altA1);
+      const altA2 = runConstrained(
+        fromId,
+        viaId,
+        new Set([baseLegA.segmentIds[baseLegA.segmentIds.length - 1]])
+      );
+      trySimplePair(altA2);
+    }
+
+    if (simpleCandidates.length > 0) {
+      simpleCandidates.sort((a, b) => a.distanceKm - b.distanceKm);
+      return simpleCandidates[0];
+    }
+
+    // Tier 2: Lollipop / Stem-plus-Loop Round Trip (e.g. CKR -> BKS -> JNG -> PSE -> KPB -> THB -> MRI -> JNG -> BKS -> CKR)
+    // Strictly forbids immediate U-turn at `viaId` and heavily penalizes reusing `baseLegA` so it uses a real loop!
+    const lastIncomingSeg = baseLegA.segmentIds[baseLegA.segmentIds.length - 1];
+    const legBLoop = runConstrained(
+      viaId,
+      fromId,
+      new Set([lastIncomingSeg]),
+      undefined,
+      new Set(baseLegA.segmentIds),
+      new Set(baseLegA.stationIds.slice(1, -1))
+    );
+    if (!legBLoop || legBLoop.segmentIds.length === 0) return null;
+    const lollipopStations = [...baseLegA.stationIds, ...legBLoop.stationIds.slice(1)];
+    const lollipopSegments = [...baseLegA.segmentIds, ...legBLoop.segmentIds];
+    // Reject any immediate `A -> B -> A` U-turn or pure reverse-only out-and-back with zero new loop segments
+    for (let i = 0; i + 2 < lollipopStations.length; i++) {
+      if (lollipopStations[i] === lollipopStations[i + 2]) return null;
+    }
+    const legASegSet = new Set(baseLegA.segmentIds);
+    const hasDistinctReturnSeg = legBLoop.segmentIds.some((sid) => !legASegSet.has(sid));
+    if (!hasDistinctReturnSeg) return null;
+    return {
+      stationIds: lollipopStations,
+      segmentIds: lollipopSegments,
+      distanceKm: Number((baseLegA.distanceKm + legBLoop.distanceKm).toFixed(1)),
+    };
+  }
+
+  // 2. Point-to-Point Direct (no via): shortest simple unlocked path
   if (!viaId || viaId === fromId || viaId === toId) {
     return findShortestUnlockedPath(state, fromId, toId, serviceType);
   }
-  const legA = findShortestUnlockedPath(state, fromId, viaId, serviceType);
-  const legB = findShortestUnlockedPath(state, viaId, toId, serviceType);
-  if (!legA || !legB) return null;
+  if (!state.stations[viaId]?.unlocked) return null;
 
-  // Reject backtracking over identical segments
-  const used = new Set(legA.segmentIds);
-  for (const s of legB.segmentIds) {
-    if (used.has(s)) return null;
+  // 3. Point-to-Point via `viaId`: evaluate BOTH constrained orders and return the SHORTEST simple path
+  //    (zero repeated stations, zero repeated segments — NEVER loops!)
+  const candidates: Array<{ stationIds: string[]; segmentIds: string[]; distanceKm: number }> = [];
+
+  const combineSimple = (
+    legA: { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null,
+    legB: { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null
+  ) => {
+    if (!legA || !legB || legA.segmentIds.length === 0 || legB.segmentIds.length === 0) return;
+    const stationIds = [...legA.stationIds, ...legB.stationIds.slice(1)];
+    const segmentIds = [...legA.segmentIds, ...legB.segmentIds];
+    if (new Set(stationIds).size !== stationIds.length) return;
+    if (new Set(segmentIds).size !== segmentIds.length) return;
+    candidates.push({
+      stationIds,
+      segmentIds,
+      distanceKm: Number((legA.distanceKm + legB.distanceKm).toFixed(1)),
+    });
+  };
+
+  // Order 1: shortest `from -> via` (excluding `to`), then shortest disjoint `via -> to`
+  const legA1 = runConstrained(fromId, viaId, undefined, new Set([toId]));
+  if (legA1) {
+    const legB1 = runConstrained(
+      viaId,
+      toId,
+      new Set(legA1.segmentIds),
+      new Set(legA1.stationIds.slice(0, -1))
+    );
+    combineSimple(legA1, legB1);
   }
 
-  return {
-    stationIds: [...legA.stationIds, ...legB.stationIds.slice(1)],
-    segmentIds: [...legA.segmentIds, ...legB.segmentIds],
-    distanceKm: legA.distanceKm + legB.distanceKm,
-  };
+  // Order 2: shortest `via -> to` (excluding `from`), then shortest disjoint `from -> via`
+  const legB2 = runConstrained(viaId, toId, undefined, new Set([fromId]));
+  if (legB2) {
+    const legA2 = runConstrained(
+      fromId,
+      viaId,
+      new Set(legB2.segmentIds),
+      new Set(legB2.stationIds.slice(1))
+    );
+    combineSimple(legA2, legB2);
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.distanceKm - b.distanceKm);
+  return candidates[0];
 }
 
 export interface StationCorridorSupplyDemand {
@@ -7566,13 +7732,14 @@ export function resolveStationPlatformPolicy(
   }
 
   if (st.id === 'JAKK') {
+    const jakkForb = getJakartaKotaCorridorForbiddenTracks(corridorSegId, route?.stationIds);
     return mergeWithSoftUserHint({
       preferredOrder: getJakartaKotaCorridorPreferredOrder(
         corridorSegId,
         route?.stationIds,
         !mustDivert
       ),
-      forbiddenTracks: undefined,
+      forbiddenTracks: jakkForb.size > 0 ? jakkForb : undefined,
     });
   }
 
@@ -7602,7 +7769,8 @@ export function resolveStationPlatformPolicy(
 function getStationHardForbiddenTracks(
   st: Station,
   train: Pick<Trainset, 'locoSpecId'>,
-  route: Pick<Route, 'serviceType'> | undefined
+  route: Pick<Route, 'serviceType' | 'stationIds'> | undefined,
+  corridorSegId?: string
 ): ReadonlySet<number> {
   const trainIsKrl = isTrainKrlCorridorUser(train, route);
   if (DDT_SMALL_STATION_IDS.has(st.id)) {
@@ -7613,6 +7781,9 @@ function getStationHardForbiddenTracks(
   }
   if (st.id === 'JNG') {
     return trainIsKrl ? new Set([1, 2, 3]) : new Set([4, 5, 6]);
+  }
+  if (st.id === 'JAKK') {
+    return getJakartaKotaCorridorForbiddenTracks(corridorSegId, route?.stationIds);
   }
   return new Set<number>();
 }
@@ -7721,7 +7892,7 @@ export function allocateSmartStationPlatformTrack(
   //   one direction NEVER invades the opposite direction's track (eliminates bidirectional deadlock!).
   const hardForbidden = pol.isStrictUserPolicy
     ? new Set<number>()
-    : getStationHardForbiddenTracks(st, train, route);
+    : getStationHardForbiddenTracks(st, train, route, corridorSegId);
   const effectiveForbidden = new Set<number>(pol.forbiddenTracks ?? []);
   for (const hf of hardForbidden) effectiveForbidden.add(hf);
 
@@ -10954,7 +11125,53 @@ export function tickSimulation(
     //   onto a side platform (`peron samping`).
     // - Strict One-Way Double-Track Rule: trains NEVER stop on the opposite direction's mainline!
     const destStApproach = prevState.stations[currentMove.toStId];
-    if (destStApproach && !destStApproach.isJunctionNode && train.segmentProgress >= 0.65) {
+    if (destStApproach && destStApproach.isJunctionNode && train.segmentProgress >= 0.65) {
+      const approachAxisSign = resolveApproachAxisSign(
+        prevState,
+        currentMove.fromStId,
+        currentMove.toStId,
+        train.direction
+      );
+      const nextAfterDestMove = getSegEndpoints(
+        route,
+        train.currentSegmentIndex + train.direction,
+        train.direction
+      );
+      const nextRealAfterDest = findNextRealStationId(
+        prevState,
+        route,
+        destStApproach.id,
+        nextAfterDestMove?.toStId,
+        train.direction
+      );
+      const juncPol = resolveStationPlatformPolicy(
+        prevState,
+        destStApproach,
+        train,
+        route,
+        approachAxisSign,
+        nextAfterDestMove?.segId ?? currentSegId,
+        false,
+        false,
+        false,
+        nextAfterDestMove?.toStId,
+        currentSegId,
+        nextRealAfterDest
+      );
+      if (juncPol.isStrictUserPolicy && juncPol.preferredOrder.length > 0) {
+        train.approachingPlatformTrack = juncPol.preferredOrder[0];
+      } else if (isDoubleDoubleTrackSegment(prevState.segments[currentSegId])) {
+        const ddtOrd = getDdtSmallStationPreferredOrder(
+          approachAxisSign,
+          isTrainKrlCorridorUser(train, route),
+          false,
+          false
+        );
+        train.approachingPlatformTrack = ddtOrd.preferredOrder[0] ?? null;
+      } else {
+        train.approachingPlatformTrack = null;
+      }
+    } else if (destStApproach && !destStApproach.isJunctionNode && train.segmentProgress >= 0.65) {
       const destDouble = isDoubleTrackStation(prevState, destStApproach.id);
       const destTotalPlats = getStationPlatformCount(destStApproach);
       const approachAxisSign = resolveApproachAxisSign(
@@ -11016,9 +11233,11 @@ export function tickSimulation(
         prevStillPhysicallyFree &&
         prevApproachTrack != null &&
         !prevForbidden &&
-        (preferMainline
-          ? prevApproachTrack === prefOrder[0]
-          : isPlatformTrackDiverging(prevApproachTrack, destDouble, destTotalPlats, destStApproach.id));
+        (appPol.isStrictUserPolicy
+          ? prefOrder.includes(prevApproachTrack)
+          : preferMainline
+            ? prevApproachTrack === prefOrder[0]
+            : isPlatformTrackDiverging(prevApproachTrack, destDouble, destTotalPlats, destStApproach.id));
       const stickyTrack =
         prevStillPhysicallyFree && !prevForbidden && (train.segmentProgress >= 0.86 || prevMatchesRole)
           ? prevApproachTrack
@@ -12210,7 +12429,16 @@ export function tickSimulation(
                 }
                 enterSignalHold(nextSegId, arrivedStationId, lsSigHold);
               } else {
-                // Non-stop pass-through (Melintas Langsung / LS): stay strictly on straight exit mainline (NO wesel switch!)
+                // Non-stop pass-through (Melintas Langsung / LS): strictly honor Layer 3 policy or stay on straight exit mainline!
+                const nextRealAfterLs = arrStObj
+                  ? findNextRealStationId(
+                      prevState,
+                      route,
+                      arrStObj.id,
+                      nextMove.toStId,
+                      train.direction
+                    )
+                  : nextMove.toStId;
                 const straightPol = arrStObj
                   ? resolveStationPlatformPolicy(
                       prevState,
@@ -12221,22 +12449,49 @@ export function tickSimulation(
                       nextSegId,
                       false,
                       false,
-                      false
+                      false,
+                      nextMove.toStId,
+                      currentSegId,
+                      nextRealAfterLs
                     )
                   : null;
-                const straightExitTrack =
-                  straightPol?.preferredOrder[0] ??
-                  getStraightMainlineTrack(arrPlats, arrDouble, depAxisSign);
-                train.departingPlatformTrack =
-                  train.assignedPlatformTrack &&
-                  !isPlatformTrackDiverging(
-                    train.assignedPlatformTrack,
-                    arrDouble,
-                    arrPlats,
-                    arrStObj?.id
-                  )
-                    ? train.assignedPlatformTrack
-                    : straightExitTrack;
+                if (straightPol?.isStrictUserPolicy && straightPol.preferredOrder.length > 0) {
+                  train.departingPlatformTrack =
+                    train.assignedPlatformTrack &&
+                    straightPol.preferredOrder.includes(train.assignedPlatformTrack)
+                      ? train.assignedPlatformTrack
+                      : straightPol.preferredOrder[0];
+                } else if (arrStObj?.isJunctionNode) {
+                  if (
+                    isDoubleDoubleTrackSegment(nextSeg) ||
+                    isDoubleDoubleTrackSegment(prevState.segments[currentSegId])
+                  ) {
+                    const ddtOrd = getDdtSmallStationPreferredOrder(
+                      depAxisSign,
+                      isTrainKrlCorridorUser(train, route),
+                      false,
+                      false
+                    );
+                    train.departingPlatformTrack =
+                      train.assignedPlatformTrack ?? ddtOrd.preferredOrder[0] ?? null;
+                  } else {
+                    train.departingPlatformTrack = train.assignedPlatformTrack ?? null;
+                  }
+                } else {
+                  const straightExitTrack =
+                    straightPol?.preferredOrder[0] ??
+                    getStraightMainlineTrack(arrPlats, arrDouble, depAxisSign);
+                  train.departingPlatformTrack =
+                    train.assignedPlatformTrack &&
+                    !isPlatformTrackDiverging(
+                      train.assignedPlatformTrack,
+                      arrDouble,
+                      arrPlats,
+                      arrStObj?.id
+                    )
+                      ? train.assignedPlatformTrack
+                      : straightExitTrack;
+                }
                 train.assignedPlatformTrack = null;
                 train.status = 'running';
                 train.timerSimSec = 0;
@@ -14255,9 +14510,13 @@ export function createRouteAction(
   const benchmarkFreightRate = commodityId
     ? getFreightMarketBenchmarkRate(commodityId, path.distanceKm)
     : undefined;
+  const isRoundTripLoop = payload.fromId === payload.toId;
+  const viaCode = payload.viaId ? state.stations[payload.viaId]?.code ?? payload.viaId : null;
   const defaultRouteName = isFreight
     ? `KA Barang ${FREIGHT_COMMODITY_CATALOG[commodityId ?? 'container'].shortName} ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`
-    : `${isCommuter ? 'KRL' : 'KA'} ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`;
+    : isRoundTripLoop
+      ? `${isCommuter ? 'KRL' : 'KA'} Lingkar ${state.stations[payload.fromId].code}${viaCode ? ` via ${viaCode}` : ''}`
+      : `${isCommuter ? 'KRL' : 'KA'} ${state.stations[payload.fromId].code}–${state.stations[payload.toId].code}`;
   const stopStationIds = isFreight
     ? [payload.fromId, payload.toId]
     : isCommuter
@@ -14284,6 +14543,7 @@ export function createRouteAction(
         }
       : { serviceType }),
     stationIds: path.stationIds,
+    ...(payload.viaId ? { viaStationId: payload.viaId } : {}),
     stopStationIds,
     segmentIds: path.segmentIds,
     totalDistanceKm: path.distanceKm,
@@ -14341,6 +14601,91 @@ export function createRouteAction(
       `${route.stationIds.join(' → ')} (${route.totalDistanceKm} km). Atur jadwal GAPEKA di tab Jadwal.`,
       'good'
     ),
+  };
+}
+
+/**
+ * Re-computes an existing route along the shortest valid non-looping path through an optional `viaId`
+ * (supporting both point-to-point and circular round-trip routes), preserving schedule & stops and
+ * cleanly remapping assigned trainsets.
+ */
+export function rerouteRouteViaAction(
+  state: GameState,
+  routeId: string,
+  viaId?: string
+): GameState {
+  const route = state.routes[routeId];
+  if (!route || route.stationIds.length < 2) return state;
+  const origId = route.stationIds[0];
+  const destId = route.stationIds[route.stationIds.length - 1];
+  const cleanVia = viaId && viaId !== origId && viaId !== destId ? viaId : undefined;
+  const path = findPathViaStation(state, origId, cleanVia, destId, route.serviceType);
+  if (!path || path.segmentIds.length === 0) return state;
+  if (isCommuterRoute(route) && !isRouteFullyElectrified(state, path.segmentIds)) return state;
+
+  const oldStopSet = new Set(route.stopStationIds ?? []);
+  const newStops: string[] = [];
+  for (let i = 0; i < path.stationIds.length; i++) {
+    const sid = path.stationIds[i];
+    const isEnd = i === 0 || i === path.stationIds.length - 1;
+    const st = state.stations[sid];
+    if (isEnd || (oldStopSet.has(sid) && !st?.isJunctionNode)) {
+      if (!isEnd && origId !== destId && newStops.includes(sid)) continue;
+      newStops.push(sid);
+    }
+  }
+  const defaultLocal = createDefaultLocalFares(state, path.segmentIds, route.id);
+  const nextLocalFares: Record<string, RouteFares> = {};
+  for (const sid of path.segmentIds) {
+    nextLocalFares[sid] = route.localFares[sid] ?? defaultLocal[sid];
+  }
+
+  const updatedRoute: Route = {
+    ...route,
+    stationIds: path.stationIds,
+    segmentIds: path.segmentIds,
+    stopStationIds: newStops,
+    totalDistanceKm: path.distanceKm,
+    localFares: nextLocalFares,
+    viaStationId: cleanVia,
+  };
+
+  const nextTrainsets: GameState['trainsets'] = { ...state.trainsets };
+  for (const [tId, ts] of Object.entries(state.trainsets)) {
+    if (ts.routeId !== routeId) continue;
+    const oldSegId = route.segmentIds[ts.currentSegmentIndex];
+    const exactSegIdx = oldSegId ? path.segmentIds.indexOf(oldSegId) : -1;
+    if (exactSegIdx >= 0) {
+      nextTrainsets[tId] = {
+        ...ts,
+        currentSegmentIndex: exactSegIdx,
+        segmentProgress: Math.max(0, Math.min(0.99, ts.segmentProgress)),
+      };
+      continue;
+    }
+    const anchorPos = Math.max(0, path.stationIds.indexOf(ts.lastStationId));
+    const safeSegIdx =
+      ts.direction === 1
+        ? Math.min(path.segmentIds.length - 1, anchorPos)
+        : Math.max(0, anchorPos - 1);
+    nextTrainsets[tId] = {
+      ...ts,
+      currentSegmentIndex: Math.max(0, Math.min(path.segmentIds.length - 1, safeSegIdx)),
+      segmentProgress: 0,
+      lastStationId: path.stationIds[anchorPos] ?? path.stationIds[0],
+      signalStopProgress: null,
+      approachingPlatformTrack: null,
+      departingPlatformTrack: null,
+    };
+  }
+
+  return {
+    ...state,
+    routes: {
+      ...state.routes,
+      [routeId]: updatedRoute,
+    },
+    trainsets: nextTrainsets,
   };
 }
 
@@ -14981,7 +15326,7 @@ export function assignTrainsetToRouteAction(
     const existingOnRoute = Object.values(state.trainsets).filter(
       (t) =>
         t.id !== trainsetId &&
-        t.routeId === routeId &&
+        getTrainAssignedRouteIds(t).includes(routeId) &&
         t.status !== 'parked' &&
         t.status !== 'maintenance' &&
         t.status !== 'breakdown'
@@ -15269,7 +15614,7 @@ export function resyncFleetToGapekaScheduleAction(
     const oneWayMin = estimateRouteOneWayMinutes(r, state.stations);
     const activeCountOnRoute = Object.values(state.trainsets).filter(
       (t) =>
-        t.routeId === r.id &&
+        getTrainAssignedRouteIds(t).includes(r.id) &&
         t.status !== 'parked' &&
         t.status !== 'maintenance' &&
         t.status !== 'breakdown'

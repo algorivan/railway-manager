@@ -586,43 +586,90 @@ export function getCikarangStationPreferredOrder(
 
 /**
  * Authentic Jakarta Kota (Beos, 12 tracks I..XII) corridor-to-platform mapping:
- * - Tracks 4–5 (IV–V): Sepur lurus ganda arah Pasar Senen
- * - Tracks 8–9 (VIII–IX): Sepur lurus ganda arah Kampung Bandan
- * - Tracks 11–12 (XI–XII): Sepur lurus ganda arah Manggarai
- * - Tracks 1, 2, 3, 6, 7, 10: Sepur belok untuk kedatangan & keberangkatan
+ * - Tracks 4–5 (IV–V): Sepur lurus ganda arah Pasar Senen (via KPB)
+ * - Tracks 8–9 (VIII–IX): Sepur lurus ganda arah Kampung Bandan / Tanjung Priok
+ * - Tracks 10–12 (X–XII): Jalur & peron KHUSUS melayani relasi layang JAKK <-> MRI via Gambir (Bogor Line / `SEG_JAKK_JAY`)!
+ * - Tracks 1, 2, 3, 6, 7: Sepur belok untuk kedatangan & keberangkatan koridor Pasar Senen & Kampung Bandan
  */
+export function isJakartaKotaManggaraiGambirWing(
+  corridorSegId: string | undefined,
+  routeStationIds?: readonly string[]
+): boolean {
+  return (
+    corridorSegId === 'SEG_JAKK_JAY' ||
+    corridorSegId === 'SEG_JAKK_MGB' ||
+    Boolean(
+      routeStationIds &&
+        (routeStationIds.includes('JAY') ||
+          routeStationIds.includes('MGB') ||
+          routeStationIds.includes('GMR') ||
+          routeStationIds.includes('MRI'))
+    )
+  );
+}
+
+/**
+ * Enforces strict track/platform isolation at Jakarta Kota (`JAKK`) so:
+ * - Dedicated `JAKK <-> MRI via GMR` (`SEG_JAKK_JAY`) trains exclusively use Tracks 10–12 (X–XII) and their dedicated platforms.
+ * - `KPB` / `PSE` / `TPK` trains exclusively use Tracks 1–9 (I–IX) and never intrude into Tracks 10–12!
+ */
+export function getJakartaKotaCorridorForbiddenTracks(
+  corridorSegId: string | undefined,
+  routeStationIds?: readonly string[]
+): ReadonlySet<number> {
+  const isManggaraiLine = isJakartaKotaManggaraiGambirWing(corridorSegId, routeStationIds);
+  if (isManggaraiLine) {
+    return new Set([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  }
+  const isKpbOrPseLine =
+    corridorSegId === 'SEG_JAKK_KPB' ||
+    Boolean(
+      routeStationIds &&
+        (routeStationIds.includes('KPB') ||
+          routeStationIds.includes('PSE') ||
+          routeStationIds.includes('KMO') ||
+          routeStationIds.includes('RJW') ||
+          routeStationIds.includes('AC') ||
+          routeStationIds.includes('TPK'))
+    );
+  if (isKpbOrPseLine) {
+    return new Set([10, 11, 12]);
+  }
+  return new Set<number>();
+}
+
 export function getJakartaKotaCorridorPreferredOrder(
   corridorSegId: string | undefined,
   routeStationIds?: readonly string[],
   preferMainline = true
 ): number[] {
-  const isManggaraiLine =
-    corridorSegId === 'SEG_JAKK_JAY' ||
-    corridorSegId === 'SEG_JAKK_MGB' ||
-    Boolean(routeStationIds && (routeStationIds.includes('JAY') || routeStationIds.includes('MGB') || routeStationIds.includes('GMR') || routeStationIds.includes('MRI')));
+  const isManggaraiLine = isJakartaKotaManggaraiGambirWing(corridorSegId, routeStationIds);
   const isPasarSenenLine =
     !isManggaraiLine &&
     Boolean(routeStationIds && (routeStationIds.includes('PSE') || routeStationIds.includes('KMO') || routeStationIds.includes('RJW')));
   const isKampungBandanLine =
     !isManggaraiLine &&
     !isPasarSenenLine &&
-    (corridorSegId === 'SEG_JAKK_KPB' || corridorSegId === 'SEG_JAKK_AK' || corridorSegId === 'SEG_JAKK_DU');
+    corridorSegId === 'SEG_JAKK_KPB';
 
-  const sideTracks = [1, 2, 3, 6, 7, 10];
-  let corridorMains: number[];
   if (isManggaraiLine) {
-    corridorMains = [11, 12];
-  } else if (isPasarSenenLine) {
+    // Dedicated wing strictly serving JAKK <-> MRI via GMR (Tracks X–XII: XI–XII mainlines + X side platform)
+    return preferMainline ? [11, 12, 10] : [10, 11, 12];
+  }
+
+  const sideTracks = [1, 2, 3, 6, 7];
+  let corridorMains: number[];
+  if (isPasarSenenLine) {
     corridorMains = [4, 5];
   } else if (isKampungBandanLine) {
     corridorMains = [8, 9];
   } else {
-    corridorMains = [8, 9, 4, 5, 11, 12];
+    corridorMains = [8, 9, 4, 5];
   }
 
   const base = preferMainline ? [...corridorMains, ...sideTracks] : [...sideTracks, ...corridorMains];
-  const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-  return [...base, ...all.filter((t) => !base.includes(t))];
+  const nonMriAll = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  return [...base, ...nonMriAll.filter((t) => !base.includes(t))];
 }
 
 /**

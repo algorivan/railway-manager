@@ -11,10 +11,10 @@ import {
 import {
   DOUBLE_TRACK_LANE_OFFSET,
   EMPLASEMEN_DETAIL_MIN_ZOOM,
-  collectStationTurnoutChain,
   computeStationSegmentTrimDistance,
   emplasemenLocalToWorld,
   findMatchingThroatConnectorRail,
+  findStationWeselPath,
   getAlignedSegmentPolyline,
   getCachedStationEmplasemen,
   getDdtLateralPairShift,
@@ -224,18 +224,25 @@ export function buildThroatArrowPath(
 
       const throatAcross =
         -(rail.p0.x - layout.center.x) * layout.sinA + (rail.p0.y - layout.center.y) * layout.cosA;
-      const weselChain = collectStationTurnoutChain(layout, connector.end, targetLane.trackNo);
+      const laneThroatAc =
+        connector.end === 'left' ? targetLane.throatLeftAcross : targetLane.throatRightAcross;
+      const hasLaneSplay =
+        laneThroatAc !== undefined && Math.abs(laneThroatAc - platAcross) > 0.004;
+      const weselSteps =
+        !hasLaneSplay && Math.abs(throatAcross - platAcross) > 0.035
+          ? findStationWeselPath(layout, connector.end, throatAcross, platAcross, targetLane.trackNo)
+          : [];
 
-      if (weselChain.length > 0) {
-        const entryWesel = weselChain[0];
-        const exitWesel = weselChain[weselChain.length - 1];
-        if (Math.abs(throatAcross - entryWesel.fromLocal.across) > 0.025) {
-          const xMidAlong = endSign * ((outerLen + Math.abs(entryWesel.fromLocal.along)) * 0.5);
+      if (weselSteps.length > 0) {
+        const entryStep = weselSteps[0];
+        const exitStep = weselSteps[weselSteps.length - 1];
+        if (Math.abs(throatAcross - entryStep.outerAc) > 0.025) {
+          const xMidAlong = endSign * ((outerLen + entryStep.aOuter) * 0.5);
           pushCurve(
             sampleWeselLinePoints(
               layout,
               { along: endSign * outerLen, across: throatAcross },
-              { along: xMidAlong, across: entryWesel.fromLocal.across },
+              { along: xMidAlong, across: entryStep.outerAc },
               6
             )
           );
@@ -243,9 +250,9 @@ export function buildThroatArrowPath(
             out,
             layout,
             xMidAlong,
-            entryWesel.fromLocal.across,
-            entryWesel.fromLocal.along,
-            entryWesel.fromLocal.across,
+            entryStep.outerAc,
+            endSign * entryStep.aOuter,
+            entryStep.outerAc,
             3
           );
         } else {
@@ -253,35 +260,40 @@ export function buildThroatArrowPath(
             out,
             layout,
             endSign * outerLen,
-            entryWesel.fromLocal.across,
-            entryWesel.fromLocal.along,
-            entryWesel.fromLocal.across,
+            entryStep.outerAc,
+            endSign * entryStep.aOuter,
+            entryStep.outerAc,
             3
           );
         }
-        for (let i = 0; i < weselChain.length; i++) {
-          const w = weselChain[i];
+        for (let i = 0; i < weselSteps.length; i++) {
+          const st = weselSteps[i];
           if (i > 0) {
-            const prevW = weselChain[i - 1];
-            if (Math.abs(prevW.toLocal.along - w.fromLocal.along) > 0.01) {
+            const prevSt = weselSteps[i - 1];
+            if (Math.abs(prevSt.aInner - st.aOuter) > 0.01) {
               appendLocalStraight(
                 out,
                 layout,
-                prevW.toLocal.along,
-                prevW.toLocal.across,
-                w.fromLocal.along,
-                w.fromLocal.across,
+                endSign * prevSt.aInner,
+                prevSt.innerAc,
+                endSign * st.aOuter,
+                st.outerAc,
                 3
               );
             }
           }
-          pushCurve(sampleWeselLinePoints(layout, w.fromLocal, w.toLocal, 6));
+          pushCurve(
+            sampleWeselLinePoints(
+              layout,
+              { along: endSign * st.aOuter, across: st.outerAc },
+              { along: endSign * st.aInner, across: st.innerAc },
+              6
+            )
+          );
         }
-        appendLocalStraight(out, layout, exitWesel.toLocal.along, platAcross, 0, platAcross, 4);
+        appendLocalStraight(out, layout, endSign * exitStep.aInner, platAcross, 0, platAcross, 4);
       } else {
-        const laneThroatAc =
-          connector.end === 'left' ? targetLane.throatLeftAcross : targetLane.throatRightAcross;
-        if (laneThroatAc !== undefined && Math.abs(laneThroatAc - platAcross) > 0.004) {
+        if (hasLaneSplay && laneThroatAc !== undefined) {
           const splayAnchor = targetLane.splayFromInnerThroat
             ? layout.innerThroatHalfLen
             : targetLane.platformHalfLen;
@@ -363,45 +375,59 @@ export function buildThroatArrowPath(
       const endSign = connector.end === 'right' ? 1 : -1;
       const throatAcross =
         -(rail.p0.x - layout.center.x) * layout.sinA + (rail.p0.y - layout.center.y) * layout.cosA;
-      const weselChain = collectStationTurnoutChain(layout, connector.end, targetLane.trackNo);
+      const laneThroatAc =
+        connector.end === 'left' ? targetLane.throatLeftAcross : targetLane.throatRightAcross;
+      const hasLaneSplay =
+        laneThroatAc !== undefined && Math.abs(laneThroatAc - platAcross) > 0.004;
+      const weselSteps =
+        !hasLaneSplay && Math.abs(throatAcross - platAcross) > 0.035
+          ? findStationWeselPath(layout, connector.end, throatAcross, platAcross, targetLane.trackNo)
+          : [];
 
-      if (weselChain.length > 0) {
-        const entryWesel = weselChain[0];
-        const exitWesel = weselChain[weselChain.length - 1];
-        appendLocalStraight(out, layout, 0, platAcross, exitWesel.toLocal.along, platAcross, 4);
-        for (let i = weselChain.length - 1; i >= 0; i--) {
-          const w = weselChain[i];
-          pushCurve(sampleWeselLinePoints(layout, w.toLocal, w.fromLocal, 6));
+      if (weselSteps.length > 0) {
+        const entryStep = weselSteps[0];
+        const exitStep = weselSteps[weselSteps.length - 1];
+        appendLocalStraight(out, layout, 0, platAcross, endSign * exitStep.aInner, platAcross, 4);
+        for (let i = weselSteps.length - 1; i >= 0; i--) {
+          const st = weselSteps[i];
+          pushCurve(
+            sampleWeselLinePoints(
+              layout,
+              { along: endSign * st.aInner, across: st.innerAc },
+              { along: endSign * st.aOuter, across: st.outerAc },
+              6
+            )
+          );
           if (i > 0) {
-            const outerW = weselChain[i - 1];
-            if (Math.abs(w.fromLocal.along - outerW.toLocal.along) > 0.01) {
+            const outerSt = weselSteps[i - 1];
+            if (Math.abs(st.aOuter - outerSt.aInner) > 0.01) {
               appendLocalStraight(
                 out,
                 layout,
-                w.fromLocal.along,
-                w.fromLocal.across,
-                outerW.toLocal.along,
-                outerW.toLocal.across,
+                endSign * st.aOuter,
+                st.outerAc,
+                endSign * outerSt.aInner,
+                outerSt.innerAc,
                 3
               );
             }
           }
         }
-        if (Math.abs(throatAcross - entryWesel.fromLocal.across) > 0.025) {
-          const xMidAlong = endSign * ((outerLen + Math.abs(entryWesel.fromLocal.along)) * 0.5);
+        if (Math.abs(throatAcross - entryStep.outerAc) > 0.025) {
+          const xMidAlong = endSign * ((outerLen + entryStep.aOuter) * 0.5);
           appendLocalStraight(
             out,
             layout,
-            entryWesel.fromLocal.along,
-            entryWesel.fromLocal.across,
+            endSign * entryStep.aOuter,
+            entryStep.outerAc,
             xMidAlong,
-            entryWesel.fromLocal.across,
+            entryStep.outerAc,
             3
           );
           pushCurve(
             sampleWeselLinePoints(
               layout,
-              { along: xMidAlong, across: entryWesel.fromLocal.across },
+              { along: xMidAlong, across: entryStep.outerAc },
               { along: endSign * outerLen, across: throatAcross },
               6
             )
@@ -410,17 +436,15 @@ export function buildThroatArrowPath(
           appendLocalStraight(
             out,
             layout,
-            entryWesel.fromLocal.along,
-            entryWesel.fromLocal.across,
+            endSign * entryStep.aOuter,
+            entryStep.outerAc,
             endSign * outerLen,
-            entryWesel.fromLocal.across,
+            entryStep.outerAc,
             3
           );
         }
       } else {
-        const laneThroatAc =
-          connector.end === 'left' ? targetLane.throatLeftAcross : targetLane.throatRightAcross;
-        if (laneThroatAc !== undefined && Math.abs(laneThroatAc - platAcross) > 0.004) {
+        if (hasLaneSplay && laneThroatAc !== undefined) {
           const splayAnchor = targetLane.splayFromInnerThroat
             ? layout.innerThroatHalfLen
             : targetLane.platformHalfLen;

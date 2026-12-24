@@ -82,6 +82,7 @@ import {
   relocateRescueUnitAction,
   renameRouteAction,
   renameTrainsetAction,
+  rerouteRouteViaAction,
   rerouteTrainAroundHazardAction,
   resolveStationBlbPassengersAction,
   updateFinancialPolicyAction,
@@ -629,6 +630,7 @@ interface GameStore {
     schedule: RouteSchedule,
     stopStationIds?: string[]
   ) => void;
+  rerouteRouteVia: (routeId: string, viaId?: string) => void;
   assignTrainsetToRoute: (
     trainsetId: string,
     routeId: string | null,
@@ -2822,6 +2824,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
         message: wasStep4
           ? 'Sertifikasi GAPEKA lulus! Hibah +Rp 12 Miliar cair.'
           : `${schedule.tripsPerDay}× PP/hari aktif berlaku pada jaringan.`,
+        tone: 'success',
+      });
+    }
+  },
+  rerouteRouteVia: (routeId, viaId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = rerouteRouteViaAction(game, routeId, viaId);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      const r = next.routes[routeId];
+      get().pushToast({
+        title: `Jalur ${r?.name ?? 'Relasi'} Dioptimalkan`,
+        message: `${r?.stationIds.length ?? 0} stasiun · ${r?.totalDistanceKm ?? 0} km${viaId && next.stations[viaId] ? ` via ${next.stations[viaId].name}` : ' (Jalur Terpendek)'}.`,
         tone: 'success',
       });
     }
