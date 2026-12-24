@@ -191,8 +191,11 @@ import {
   detachDepotToStandalone,
   getActiveMapOverrides,
   getActiveMapOverridesRev,
+  hasAnyMapOverrides,
+  loadMapOverridesBackup,
   normalizeMapOverrideBundle,
   repairBrokenRoutesAndTrainsets,
+  saveMapOverridesBackup,
   setActiveMapOverrides,
   splitSegmentWithNode,
   transferDepotFacility,
@@ -401,6 +404,7 @@ export interface TrackEditorState {
   devWritable: boolean;
   savingToRepo: boolean;
   lastSavedAt: string | null;
+  backupUpdatedAt: string | null;
 }
 
 interface GameStore {
@@ -835,6 +839,7 @@ interface GameStore {
   redoTrackEdit: () => void;
   importMapOverridesJson: (jsonStr: string) => boolean;
   resetAllMapOverrides: () => void;
+  restoreMapOverridesBackup: () => boolean;
   saveMapOverridesToRepo: () => Promise<boolean>;
 }
 
@@ -1294,6 +1299,7 @@ function createInitialTrackEditorState(): TrackEditorState {
     devWritable: false,
     savingToRepo: false,
     lastSavedAt: getActiveMapOverrides().updatedAt ?? null,
+    backupUpdatedAt: loadMapOverridesBackup()?.updatedAt ?? null,
   };
 }
 
@@ -1576,6 +1582,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
         return;
       }
       setActiveSaveSlotId(slotId);
+      // Restore slot-embedded Track Editor overrides (if present) so local & cloud slots keep their custom maps!
+      let restoredSlotOverrides = false;
+      if (hasAnyMapOverrides(raw.embeddedMapOverrides)) {
+        const curActive = getActiveMapOverrides();
+        if (hasAnyMapOverrides(curActive)) {
+          saveMapOverridesBackup(curActive);
+        }
+        setActiveMapOverrides(raw.embeddedMapOverrides!, true);
+        invalidateEmplasemenGeometryCaches();
+        restoredSlotOverrides = true;
+      }
       set({ actionLoading: { id: loadId, label: 'Memverifikasi jaringan & armada...' } });
       await yieldFrame();
       const migrated = migrateLoadedSave(raw);
@@ -1630,10 +1647,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedTrainId: null,
         selectedStationId: null,
         selectedSegmentId: null,
+        trackEditor: {
+          ...s.trackEditor,
+          mapOverrideRev: getActiveMapOverridesRev(),
+          lastSavedAt: getActiveMapOverrides().updatedAt ?? s.trackEditor.lastSavedAt,
+          backupUpdatedAt: loadMapOverridesBackup()?.updatedAt ?? s.trackEditor.backupUpdatedAt,
+        },
       }));
       get().pushToast({
         title: `Memuat ${state.company.name}`,
-        message: `Slot ${slotId.replace('slot_', '')} (${state.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'}) berhasil dimuat.`,
+        message: restoredSlotOverrides
+          ? `Slot ${slotId.replace('slot_', '')} berhasil dimuat beserta data Track Editor tersimpan.`
+          : `Slot ${slotId.replace('slot_', '')} (${state.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'}) berhasil dimuat.`,
         tone: 'success',
       });
       trackGameEvent('save_loaded', {
@@ -4637,11 +4662,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     setActiveMapOverrides(nextBundle, true);
     invalidateEmplasemenGeometryCaches();
-    // Clone stations map reference so React/Pixi consumers notice layout revision
+    // Clone stations map reference so React/Pixi consumers notice layout revision & persist slot-embedded overrides!
     const nextGame: GameState = {
       ...game,
       stations: { ...game.stations },
+      embeddedMapOverrides: hasAnyMapOverrides(nextBundle)
+        ? cloneMapOverrideBundle(nextBundle)
+        : undefined,
     };
+    persistIfNeeded(nextGame, false);
     set((s) => ({
       game: nextGame,
       trackEditor: {
@@ -5356,13 +5385,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const parsed = JSON.parse(jsonStr);
       const normalized = normalizeMapOverrideBundle(parsed);
       const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+      saveMapOverridesBackup(prevBundle);
       setActiveMapOverrides(normalized, true);
       invalidateEmplasemenGeometryCaches();
-      const nextGame = rebuildGameWithMapOverrides(
+      const rebuilt = rebuildGameWithMapOverrides(
         game,
         normalized,
         isDevEditorEnvironment(get().trackEditor.devWritable)
       );
+      const nextGame: GameState = {
+        ...rebuilt,
+        embeddedMapOverrides: hasAnyMapOverrides(normalized)
+          ? cloneMapOverrideBundle(normalized)
+          : undefined,
+      };
       persistIfNeeded(nextGame, true);
       sfx.milestone();
       set((s) => ({
@@ -5377,6 +5413,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
           undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
           redoStack: [],
           mapOverrideRev: getActiveMapOverridesRev(),
+          lastSavedAt: getActiveMapOverrides().updatedAt ?? null,
+          backupUpdatedAt: loadMapOverridesBackup()?.updatedAt ?? s.trackEditor.backupUpdatedAt,
         },
       }));
       get().pushToast({
@@ -5399,15 +5437,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game } = get();
     if (!game) return;
     const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const backedUp = saveMapOverridesBackup(prevBundle);
     clearLocalDraftOverrides();
     const empty = createEmptyMapOverrideBundle();
     setActiveMapOverrides(empty, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame = rebuildGameWithMapOverrides(
+    const rebuilt = rebuildGameWithMapOverrides(
       game,
       empty,
       isDevEditorEnvironment(get().trackEditor.devWritable)
     );
+    const nextGame: GameState = {
+      ...rebuilt,
+      embeddedMapOverrides: undefined,
+    };
     persistIfNeeded(nextGame, true);
     sfx.click();
     set((s) => ({
@@ -5420,16 +5463,72 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedWaypointIndex: null,
         selectedSignalId: null,
         highlightRuleId: null,
+        weselDraft: null,
+        selectedEmplasemenItem: null,
         undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
         redoStack: [],
         mapOverrideRev: getActiveMapOverridesRev(),
+        backupUpdatedAt: loadMapOverridesBackup()?.updatedAt ?? s.trackEditor.backupUpdatedAt,
       },
     }));
     get().pushToast({
       title: 'Peta Direset ke Default',
-      message: 'Semua editan draft dibersihkan (tekan Ctrl+Z jika ingin mengembalikan).',
+      message: backedUp
+        ? 'Backup otomatis tersimpan! Klik "Pulihkan Backup" atau tekan Ctrl+Z kapan saja untuk mengembalikan.'
+        : 'Semua editan draft dibersihkan (tekan Ctrl+Z jika ingin mengembalikan).',
       tone: 'info',
     });
+  },
+
+  restoreMapOverridesBackup: () => {
+    const { game } = get();
+    if (!game) return false;
+    const backup = loadMapOverridesBackup();
+    if (!backup) {
+      get().pushToast({
+        title: 'Belum Ada Backup Tersimpan',
+        message: 'Backup otomatis dibuat sebelum Anda melakukan Reset atau Import JSON.',
+        tone: 'warning',
+      });
+      return false;
+    }
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    setActiveMapOverrides(backup, true);
+    invalidateEmplasemenGeometryCaches();
+    const rebuilt = rebuildGameWithMapOverrides(
+      game,
+      backup,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
+    const nextGame: GameState = {
+      ...rebuilt,
+      embeddedMapOverrides: cloneMapOverrideBundle(backup),
+    };
+    persistIfNeeded(nextGame, true);
+    sfx.milestone();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        draftBuild: null,
+        selectedSegmentId: null,
+        selectedStationId: null,
+        selectedWaypointIndex: null,
+        selectedSignalId: null,
+        weselDraft: null,
+        selectedEmplasemenItem: null,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+        lastSavedAt: getActiveMapOverrides().updatedAt ?? null,
+      },
+    }));
+    get().pushToast({
+      title: 'Backup Track Editor Dipulihkan!',
+      message: 'Seluruh jalur, stasiun, depo, wesel, dan policy dari backup terakhir kembali aktif.',
+      tone: 'success',
+    });
+    return true;
   },
 
   saveMapOverridesToRepo: async () => {

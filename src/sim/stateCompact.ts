@@ -1,5 +1,12 @@
 import { INITIAL_SEGMENTS, INITIAL_STATIONS } from './javaData';
-import { applyMapOverridesToGameState } from './mapOverrides';
+import {
+  applyMapOverridesToGameState,
+  cloneMapOverrideBundle,
+  getActiveMapOverrides,
+  hasAnyMapOverrides,
+  normalizeMapOverrideBundle,
+  type MapOverrideBundle,
+} from './mapOverrides';
 import type { GameState, Station, TrackSegment } from './types';
 
 const INITIAL_STATION_MAP: Record<string, Station> = Object.fromEntries(
@@ -68,22 +75,25 @@ function diffRecordAgainstBase<T extends { id: string }>(
   return { deltas, extras };
 }
 
-export interface CompactGameState extends Omit<GameState, 'stations' | 'segments'> {
+export interface CompactGameState extends Omit<GameState, 'stations' | 'segments' | 'embeddedMapOverrides'> {
   __cloudCompact: 1;
   __stationDeltas: Record<string, Partial<Station>>;
   __stationExtras?: Record<string, Station>;
   __segmentDeltas: Record<string, Partial<TrackSegment>>;
   __segmentExtras?: Record<string, TrackSegment>;
+  /** Full Track Editor MapOverrideBundle embedded per save slot (local & cloud) */
+  __mapOverrides?: MapOverrideBundle;
 }
 
 /**
  * Losslessly compacts static INITIAL_STATIONS & INITIAL_SEGMENTS (including ~160 KB of static
- * waypoint arrays) into minimal per-field deltas. Cuts ~260+ KB from every local & cloud save.
+ * waypoint arrays) into minimal per-field deltas. Cuts ~260+ KB from every local & cloud save,
+ * while embedding any active Track Editor `MapOverrideBundle` right inside each Save Slot.
  */
 export function compactGameState(state: GameState): CompactGameState {
   const stDiff = diffRecordAgainstBase(state.stations, INITIAL_STATION_MAP);
   const segDiff = diffRecordAgainstBase(state.segments, INITIAL_SEGMENT_MAP);
-  const { stations: _s, segments: _g, ...rest } = state;
+  const { stations: _s, segments: _g, embeddedMapOverrides, ...rest } = state;
   const compacted: CompactGameState = {
     ...rest,
     __cloudCompact: 1,
@@ -92,6 +102,12 @@ export function compactGameState(state: GameState): CompactGameState {
   };
   if (Object.keys(stDiff.extras).length > 0) compacted.__stationExtras = stDiff.extras;
   if (Object.keys(segDiff.extras).length > 0) compacted.__segmentExtras = segDiff.extras;
+  const effectiveOverrides = hasAnyMapOverrides(embeddedMapOverrides)
+    ? embeddedMapOverrides
+    : getActiveMapOverrides();
+  if (hasAnyMapOverrides(effectiveOverrides)) {
+    compacted.__mapOverrides = cloneMapOverrideBundle(effectiveOverrides!);
+  }
   return compacted;
 }
 
@@ -103,12 +119,22 @@ export function expandGameState(raw: unknown): GameState | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   if (obj.__cloudCompact !== 1) {
-    return applyMapOverridesToGameState(raw as GameState);
+    const legacy = raw as GameState;
+    const effective = hasAnyMapOverrides(legacy.embeddedMapOverrides)
+      ? legacy.embeddedMapOverrides
+      : getActiveMapOverrides();
+    return applyMapOverridesToGameState(legacy, effective);
   }
   const stDeltas = (obj.__stationDeltas ?? {}) as Record<string, Partial<Station>>;
   const stExtras = (obj.__stationExtras ?? {}) as Record<string, Station>;
   const segDeltas = (obj.__segmentDeltas ?? {}) as Record<string, Partial<TrackSegment>>;
   const segExtras = (obj.__segmentExtras ?? {}) as Record<string, TrackSegment>;
+  const embeddedOverrides = obj.__mapOverrides
+    ? normalizeMapOverrideBundle(obj.__mapOverrides)
+    : undefined;
+  const effectiveOverrides = hasAnyMapOverrides(embeddedOverrides)
+    ? embeddedOverrides!
+    : getActiveMapOverrides();
 
   const stations: Record<string, Station> = {};
   for (const base of INITIAL_STATIONS) {
@@ -136,12 +162,16 @@ export function expandGameState(raw: unknown): GameState | null {
     __stationExtras: _se,
     __segmentDeltas: _gd,
     __segmentExtras: _ge,
+    __mapOverrides: _mo,
     ...rest
   } = obj;
 
-  return applyMapOverridesToGameState({
+  const expanded: GameState = {
     ...(rest as Omit<GameState, 'stations' | 'segments'>),
     stations,
     segments,
-  });
+    ...(hasAnyMapOverrides(embeddedOverrides) ? { embeddedMapOverrides: embeddedOverrides } : {}),
+  };
+
+  return applyMapOverridesToGameState(expanded, effectiveOverrides);
 }

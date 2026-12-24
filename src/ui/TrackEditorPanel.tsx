@@ -9,6 +9,7 @@ import {
   GitBranch,
   Grid3x3,
   HardDriveDownload,
+  History,
   Layers,
   LayoutGrid,
   MousePointerClick,
@@ -122,6 +123,7 @@ const SERVICE_ITEMS: Array<{ id: TrainServiceCategory; short: string; label: str
 
 export function TrackEditorPanel() {
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const game = useGameStore((s) => s.game);
@@ -141,6 +143,7 @@ export function TrackEditorPanel() {
   const redoTrackEdit = useGameStore((s) => s.redoTrackEdit);
   const importMapOverridesJson = useGameStore((s) => s.importMapOverridesJson);
   const resetAllMapOverrides = useGameStore((s) => s.resetAllMapOverrides);
+  const restoreMapOverridesBackup = useGameStore((s) => s.restoreMapOverridesBackup);
   const saveMapOverridesToRepo = useGameStore((s) => s.saveMapOverridesToRepo);
   const setSelectedWaypointIndex = useGameStore((s) => s.setSelectedWaypointIndex);
   const setSelectedEditorSignalId = useGameStore((s) => s.setSelectedEditorSignalId);
@@ -596,11 +599,21 @@ export function TrackEditorPanel() {
           >
             <Copy size={14} />
           </button>
+          {ed.backupUpdatedAt && (
+            <button
+              type="button"
+              className="te-icon-btn is-backup"
+              title={`Pulihkan Backup Terakhir (${new Date(ed.backupUpdatedAt).toLocaleString('id-ID')})`}
+              onClick={() => restoreMapOverridesBackup()}
+            >
+              <History size={14} />
+            </button>
+          )}
           <button
             type="button"
             className="te-icon-btn danger"
-            title="Reset Semua Perubahan Peta ke Default"
-            onClick={resetAllMapOverrides}
+            title="Reset Semua Perubahan Peta ke Default (memerlukan konfirmasi)"
+            onClick={() => setConfirmResetOpen(true)}
           >
             <RotateCcw size={14} />
           </button>
@@ -1905,6 +1918,61 @@ export function TrackEditorPanel() {
           </span>
         )}
       </div>
+
+      {/* RESET ALL CONFIRMATION DIALOG (Prevents accidental data wipe!) */}
+      {confirmResetOpen && (() => {
+        const cur = getActiveMapOverrides();
+        const customStCount = Object.keys(cur.newStations).length;
+        const customSegCount = Object.keys(cur.newSegments).length;
+        const layoutCount = Object.keys(cur.stationLayouts).length;
+        const editedCount = Object.keys(cur.stations).length + Object.keys(cur.segments).length;
+        return (
+          <div
+            className="te-confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Konfirmasi Reset Semua Perubahan Peta"
+            onClick={() => setConfirmResetOpen(false)}
+          >
+            <div className="te-confirm-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="te-confirm-title">Reset Semua Perubahan Track Editor?</div>
+              <div className="te-confirm-body">
+                Anda akan mengembalikan seluruh peta ke kondisi bawaan:
+                <ul>
+                  <li><b>{customStCount}</b> stasiun / depo buatan baru</li>
+                  <li><b>{customSegCount}</b> jalur rel baru</li>
+                  <li><b>{layoutCount}</b> layout emplasemen / wesel / policy</li>
+                  <li><b>{editedCount}</b> ubahan stasiun &amp; segmen eksisting</li>
+                </ul>
+                <div className="te-confirm-note">
+                  Tenang: sistem otomatis menyimpan <b>Backup Terakhir</b> sebelum reset. Anda tetap
+                  bisa memulihkannya lewat tombol <b>Pulihkan Backup (ikon jam)</b> di toolbar atau{' '}
+                  <b>Ctrl+Z</b>.
+                </div>
+              </div>
+              <div className="te-action-row">
+                <button
+                  type="button"
+                  className="te-btn-ghost"
+                  onClick={() => setConfirmResetOpen(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  className="te-btn-danger"
+                  onClick={() => {
+                    setConfirmResetOpen(false);
+                    resetAllMapOverrides();
+                  }}
+                >
+                  <RotateCcw size={12} /> Ya, Reset Semua
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

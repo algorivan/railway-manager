@@ -169,6 +169,59 @@ export interface MapOverrideBundle {
 }
 
 export const MAP_OVERRIDES_STORAGE_KEY = 'sepur_map_overrides_draft_v1';
+export const MAP_OVERRIDES_BACKUP_STORAGE_KEY = 'sepur_map_overrides_backup_v1';
+
+export function hasAnyMapOverrides(bundle: MapOverrideBundle | null | undefined): boolean {
+  if (!bundle) return false;
+  return (
+    Object.keys(bundle.stations ?? {}).length > 0 ||
+    Object.keys(bundle.newStations ?? {}).length > 0 ||
+    (bundle.deletedStationIds?.length ?? 0) > 0 ||
+    Object.keys(bundle.segments ?? {}).length > 0 ||
+    Object.keys(bundle.newSegments ?? {}).length > 0 ||
+    (bundle.deletedSegmentIds?.length ?? 0) > 0 ||
+    Object.keys(bundle.stationLayouts ?? {}).length > 0
+  );
+}
+
+/** Saves a durable localStorage backup snapshot (used automatically before Reset / Import / Slot Switch). */
+export function saveMapOverridesBackup(bundle: MapOverrideBundle): boolean {
+  if (!hasAnyMapOverrides(bundle)) return false;
+  const copy = cloneMapOverrideBundle(normalizeMapOverrideBundle(bundle));
+  copy.updatedAt = copy.updatedAt ?? new Date().toISOString();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MAP_OVERRIDES_BACKUP_STORAGE_KEY, JSON.stringify(copy));
+      return true;
+    }
+  } catch {
+    // Ignore quota errors in restricted environments
+  }
+  return false;
+}
+
+/** Loads the last non-empty Track Editor backup snapshot from localStorage, if available. */
+export function loadMapOverridesBackup(): MapOverrideBundle | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(MAP_OVERRIDES_BACKUP_STORAGE_KEY);
+    if (!raw) return null;
+    const normalized = normalizeMapOverrideBundle(JSON.parse(raw));
+    return hasAnyMapOverrides(normalized) ? normalized : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearMapOverridesBackup(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(MAP_OVERRIDES_BACKUP_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function createEmptyMapOverrideBundle(): MapOverrideBundle {
   return {

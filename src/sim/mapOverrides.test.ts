@@ -42,15 +42,20 @@ import {
   buildCustomTrackSegment,
   canServiceStopAtStation,
   clearLocalDraftOverrides,
+  clearMapOverridesBackup,
   createEmptyMapOverrideBundle,
   createStandaloneDepotNode,
   detachDepotToStandalone,
   evaluateStationTrackRoutingPolicy,
+  hasAnyMapOverrides,
+  loadMapOverridesBackup,
   repairBrokenRoutesAndTrainsets,
+  saveMapOverridesBackup,
   setActiveMapOverrides,
   splitSegmentWithNode,
   transferDepotFacility,
 } from './mapOverrides';
+import { compactGameState, expandGameState } from './stateCompact';
 import type { Station, TrackSegment, Trainset } from './types';
 
 function makeTestGame() {
@@ -1298,6 +1303,90 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
       expect(depCfg.wesels.some((w) => w.kind === 'scissor_upper')).toBe(true);
     } finally {
       clearLocalDraftOverrides();
+    }
+  });
+
+  it('embeds Track Editor overrides inside per-slot compactGameState/expandGameState and preserves auto-backups across resets', () => {
+    const base = makeTestGame();
+    const unlocked = {
+      ...base,
+      stations: Object.fromEntries(
+        Object.entries(base.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(base.segments).map(([id, seg]) => [id, { ...seg, unlocked: true }])
+      ),
+    };
+
+    try {
+      clearLocalDraftOverrides();
+      clearMapOverridesBackup();
+
+      const depRes = createStandaloneDepotNode({
+        state: unlocked,
+        bundle: createEmptyMapOverrideBundle(),
+        geo: { lat: -6.142, lng: 106.824 },
+        name: 'Depo Slot 3 Test',
+        code: 'DS3',
+        depotType: 'krl',
+        sidingCount: 4,
+        hasShed: true,
+        connectEnd: 'left',
+        isDoubleTrackLead: true,
+        autoConnectTarget: { kind: 'station', stationId: 'JAKK' },
+      });
+      depRes.nextBundle.stationLayouts.MRI = {
+        upperDeck: { gambirGroundRamp: false },
+      };
+      setActiveMapOverrides(depRes.nextBundle, false);
+      expect(hasAnyMapOverrides(depRes.nextBundle)).toBe(true);
+      expect(hasAnyMapOverrides(createEmptyMapOverrideBundle())).toBe(false);
+
+      // Save into compacted slot snapshot (same path used by local slots & Firebase Cloud Save!)
+      const compacted = compactGameState(depRes.nextState);
+      expect(compacted.__mapOverrides).toBeDefined();
+      expect(compacted.__mapOverrides!.newStations[depRes.newDepot.id]).toBeDefined();
+      expect(compacted.__mapOverrides!.stationLayouts.MRI?.upperDeck?.gambirGroundRamp).toBe(false);
+
+      // Simulate accidental Reset wiping global active overrides!
+      clearLocalDraftOverrides();
+      expect(hasAnyMapOverrides(createEmptyMapOverrideBundle())).toBe(false);
+
+      // Expanding the saved slot STILL restores the embedded overrides, standalone depot, lead segment & MRI layout!
+      const restored = expandGameState(JSON.parse(JSON.stringify(compacted)));
+      expect(restored).not.toBeNull();
+      expect(restored!.embeddedMapOverrides?.newStations[depRes.newDepot.id]).toBeDefined();
+      expect(restored!.embeddedMapOverrides?.stationLayouts.MRI?.upperDeck?.gambirGroundRamp).toBe(false);
+      expect(restored!.stations[depRes.newDepot.id]?.isDepotOnly).toBe(true);
+      expect(restored!.segments[depRes.leadSegment!.id]?.isDoubleTrack).toBe(true);
+
+      // Verify auto-backup guard refuses to overwrite a valid backup with an empty bundle
+      const lsMap = new Map<string, string>();
+      const origLs = globalThis.localStorage;
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+          getItem: (k: string) => lsMap.get(k) ?? null,
+          setItem: (k: string, v: string) => lsMap.set(k, v),
+          removeItem: (k: string) => lsMap.delete(k),
+        },
+      });
+      try {
+        expect(saveMapOverridesBackup(depRes.nextBundle)).toBe(true);
+        // Trying to save an empty bundle must NOT erase the good backup!
+        expect(saveMapOverridesBackup(createEmptyMapOverrideBundle())).toBe(false);
+        const loadedBackup = loadMapOverridesBackup();
+        expect(loadedBackup?.newStations[depRes.newDepot.id]).toBeDefined();
+        expect(loadedBackup?.stationLayouts.MRI?.upperDeck?.gambirGroundRamp).toBe(false);
+      } finally {
+        Object.defineProperty(globalThis, 'localStorage', {
+          configurable: true,
+          value: origLs,
+        });
+      }
+    } finally {
+      clearLocalDraftOverrides();
+      clearMapOverridesBackup();
     }
   });
 });

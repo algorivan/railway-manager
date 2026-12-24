@@ -1325,6 +1325,8 @@ export interface GameState {
   otpPercent: number; // 0..100 On-Time Performance
   stations: Record<string, Station>;
   segments: Record<string, TrackSegment>;
+  /** Embedded Track Editor map overrides snapshot saved per-slot (local & cloud) so custom layouts survive resets/device switches */
+  embeddedMapOverrides?: import('./mapOverrides').MapOverrideBundle;
   trainsets: Record<string, Trainset>;
   /** Depot rolling stock inventory storing detached / idle locomotives & carriages */
   depotInventory?: DepotInventory;
