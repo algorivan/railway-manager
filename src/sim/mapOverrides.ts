@@ -342,12 +342,18 @@ export function evaluateStationTrackRoutingPolicy(params: {
   isStopping: boolean;
   totalPlatforms: number;
   overrides?: MapOverrideBundle;
-}): { preferredOrder: number[]; forbiddenTracks?: ReadonlySet<number> } | null {
+}): {
+  preferredOrder: number[];
+  forbiddenTracks?: ReadonlySet<number>;
+  isStrictUserPolicy: boolean;
+  isCatchAllHint?: boolean;
+} | null {
   const bundle = params.overrides ?? activeMapOverrides;
   const layoutOv = bundle.stationLayouts[params.stationId];
   if (!layoutOv) return null;
 
   const forbidden = new Set<number>();
+  let hasTrackServiceRestriction = false;
   // Apply per-track allowedServices restrictions if configured
   if (Array.isArray(layoutOv.tracks)) {
     for (const trk of layoutOv.tracks) {
@@ -358,6 +364,7 @@ export function evaluateStationTrackRoutingPolicy(params: {
         !trk.allowedServices.includes(params.serviceCategory)
       ) {
         forbidden.add(trk.trackNo);
+        hasTrackServiceRestriction = true;
       }
     }
   }
@@ -372,10 +379,15 @@ export function evaluateStationTrackRoutingPolicy(params: {
   if (params.nextRealStationId) candidateNextStations.add(params.nextRealStationId);
 
   const rules = layoutOv.trackRoutingRules ?? [];
-  let bestRule: StationTrackRoutingRule | null = null;
-  let bestScore = -1;
+  const matchedTargeted: Array<{ rule: StationTrackRoutingRule; score: number }> = [];
+  const matchedCatchAll: StationTrackRoutingRule[] = [];
 
   for (const rule of rules) {
+    const hasPref = Array.isArray(rule.preferredTracks) && rule.preferredTracks.length > 0;
+    const hasForb = Array.isArray(rule.forbiddenTracks) && rule.forbiddenTracks.length > 0;
+    // Ignore unfinished empty rules (e.g. freshly clicked "+ Tambah Rule" with zero tracks selected)
+    if (!hasPref && !hasForb) continue;
+
     if (rule.serviceType !== 'all' && rule.serviceType !== params.serviceCategory) continue;
 
     let segMatchedExact = false;
@@ -407,6 +419,19 @@ export function evaluateStationTrackRoutingPolicy(params: {
       if (rule.stopMode === 'pass_through' && params.isStopping) continue;
     }
 
+    const isTargeted =
+      rule.serviceType !== 'all' ||
+      Boolean(rule.segmentId) ||
+      Boolean(rule.nextStationId) ||
+      Boolean(rule.direction && rule.direction !== 'any') ||
+      Boolean(rule.stopMode && rule.stopMode !== 'any') ||
+      hasForb;
+
+    if (!isTargeted) {
+      matchedCatchAll.push(rule);
+      continue;
+    }
+
     let score = 0;
     // Service-specific rules (KRL / KAJJ / Barang) always outrank generic `all` rules
     if (rule.serviceType !== 'all') score += 12;
@@ -416,32 +441,95 @@ export function evaluateStationTrackRoutingPolicy(params: {
     if (rule.direction && rule.direction !== 'any') score += 2;
     if (rule.stopMode && rule.stopMode !== 'any') score += 2;
 
-    if (score > bestScore) {
-      bestScore = score;
-      bestRule = rule;
-    }
+    matchedTargeted.push({ rule, score });
   }
 
-  if (!bestRule && forbidden.size === 0) return null;
-
-  if (bestRule?.forbiddenTracks) {
-    for (const t of bestRule.forbiddenTracks) forbidden.add(t);
+  if (matchedTargeted.length === 0 && matchedCatchAll.length === 0 && !hasTrackServiceRestriction) {
+    return null;
   }
 
   const allTracks = Array.from({ length: Math.max(1, params.totalPlatforms) }, (_, i) => i + 1);
-  const preferredBase = bestRule?.preferredTracks?.length
-    ? bestRule.preferredTracks.filter((t) => t >= 1 && !forbidden.has(t))
-    : [];
-  const remainder = allTracks.filter((t) => !forbidden.has(t) && !preferredBase.includes(t));
-  const preferredOrder = [...preferredBase, ...remainder];
-  if (preferredOrder.length === 0) {
-    // Safeguard against total deadlock: fall back to all tracks if every track was forbidden
-    return { preferredOrder: allTracks, forbiddenTracks: undefined };
+
+  // 1. Targeted User Policy Rules: strictly prioritized — merge matching rules in descending specificity
+  //    order (e.g. KAJJ Stopping [4] + KAJJ Any [3] => [4, 3]) and forbid all non-specified tracks so
+  //    trains NEVER spill into tracks belonging to another service or opposite direction!
+  if (matchedTargeted.length > 0) {
+    matchedTargeted.sort((a, b) => b.score - a.score);
+    // Keep rules matching the highest service specificity tier so a specific `commuter` rule is never
+    // polluted by a lower-tier `all` rule unless both belong to the same service category.
+    const topHasServiceFilter = matchedTargeted[0].rule.serviceType !== 'all';
+    const effectiveMatches = topHasServiceFilter
+      ? matchedTargeted.filter((m) => m.rule.serviceType !== 'all')
+      : matchedTargeted;
+
+    for (const { rule } of effectiveMatches) {
+      if (rule.forbiddenTracks) {
+        for (const t of rule.forbiddenTracks) forbidden.add(t);
+      }
+    }
+
+    const preferredMerged: number[] = [];
+    for (const { rule } of effectiveMatches) {
+      for (const t of rule.preferredTracks ?? []) {
+        if (t >= 1 && t <= params.totalPlatforms && !forbidden.has(t) && !preferredMerged.includes(t)) {
+          preferredMerged.push(t);
+        }
+      }
+    }
+
+    if (preferredMerged.length > 0) {
+      const strictForbidden = new Set<number>(forbidden);
+      for (const t of allTracks) {
+        if (!preferredMerged.includes(t)) strictForbidden.add(t);
+      }
+      return {
+        preferredOrder: preferredMerged,
+        forbiddenTracks: strictForbidden.size > 0 ? strictForbidden : undefined,
+        isStrictUserPolicy: true,
+      };
+    }
+
+    // Targeted rule only specified forbiddenTracks (no preferredTracks): forbid them & allow the rest
+    const allowedRest = allTracks.filter((t) => !forbidden.has(t));
+    if (allowedRest.length === 0) {
+      return { preferredOrder: allTracks, forbiddenTracks: undefined, isStrictUserPolicy: false };
+    }
+    return {
+      preferredOrder: allowedRest,
+      forbiddenTracks: forbidden.size > 0 ? forbidden : undefined,
+      isStrictUserPolicy: true,
+    };
   }
 
+  // 2. Unfiltered catch-all rule (e.g. single default rule with `serviceType: 'all'` & no direction/segment filters):
+  //    return as a soft priority hint so built-in directional separation is preserved instead of cramming both directions onto 1 track!
+  if (matchedCatchAll.length > 0) {
+    const hintTracks: number[] = [];
+    for (const rule of matchedCatchAll) {
+      for (const t of rule.preferredTracks ?? []) {
+        if (t >= 1 && t <= params.totalPlatforms && !forbidden.has(t) && !hintTracks.includes(t)) {
+          hintTracks.push(t);
+        }
+      }
+    }
+    return {
+      preferredOrder: hintTracks,
+      forbiddenTracks: forbidden.size > 0 ? forbidden : undefined,
+      isStrictUserPolicy: false,
+      isCatchAllHint: true,
+    };
+  }
+
+  // 3. Per-track `allowedServices` restrictions only (no trackRoutingRules matched):
+  const allowedByTrackSvc = allTracks.filter((t) => !forbidden.has(t));
+  if (allowedByTrackSvc.length === 0) {
+    return { preferredOrder: allTracks, forbiddenTracks: undefined, isStrictUserPolicy: false };
+  }
   return {
-    preferredOrder,
+    preferredOrder: allowedByTrackSvc,
     forbiddenTracks: forbidden.size > 0 ? forbidden : undefined,
+    isStrictUserPolicy: false,
+    isCatchAllHint: true,
   };
 }
 

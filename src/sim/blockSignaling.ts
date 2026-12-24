@@ -21,6 +21,10 @@ import {
   resolveDepartureAxisSign,
 } from './facilities';
 import { isCommuterRoute, isElectricEmuTrain } from './economy';
+import {
+  evaluateStationTrackRoutingPolicy,
+  toTrainServiceCategory,
+} from './mapOverrides';
 import type {
   GameState,
   Route,
@@ -587,24 +591,83 @@ export function detectDeadlockedTrains(
     const dirKey = getBlockDirectionKey(seg, mv.fromStId, trainIsKrl);
 
     const computeForbiddenDestTracks = (destId: string, totalPlats: number): Set<number> => {
-      const forb = DDT_SMALL_STATION_IDS.has(destId)
-        ? trainIsKrl
-          ? new Set<number>([1, 2])
-          : new Set<number>([3, 4])
-        : destId === 'BKS' || destId === 'CKR'
-          ? trainIsKrl
-            ? new Set<number>([1, 2, 3, 4])
-            : new Set<number>([5, 6, 7, 8])
-          : destId === 'JNG'
-            ? trainIsKrl
-              ? new Set<number>([1, 2, 3])
-              : new Set<number>([4, 5, 6])
-            : new Set<number>();
+      const axis = resolveApproachAxisSign(state, mv.fromStId, destId, t.direction);
+      const nextAfterDest = resolveTrainSegEndpoints(
+        route,
+        t.currentSegmentIndex + t.direction,
+        t.direction
+      );
+      let nextRealId = nextAfterDest?.toStId;
+      if (nextRealId && state.stations[nextRealId]?.isJunctionNode) {
+        const startIdx = t.currentSegmentIndex + t.direction;
+        let cur = startIdx + (t.direction === 1 ? 1 : 0);
+        while (cur >= 0 && cur < route.stationIds.length) {
+          const cand = route.stationIds[cur];
+          if (!state.stations[cand]?.isJunctionNode) {
+            nextRealId = cand;
+            break;
+          }
+          cur += t.direction;
+        }
+      }
       const isTerminusDest =
         (t.direction === 1 && t.currentSegmentIndex >= route.segmentIds.length - 1) ||
         (t.direction === -1 && t.currentSegmentIndex <= 0);
+      const willStopDest =
+        isTerminusDest ||
+        (route.stopStationIds ? route.stopStationIds.includes(destId) : true);
+      const serviceCategory = toTrainServiceCategory(
+        route.serviceType ?? (trainIsKrl ? 'commuter' : 'passenger')
+      );
+      const userPol = evaluateStationTrackRoutingPolicy({
+        stationId: destId,
+        serviceCategory,
+        corridorSegId: nextAfterDest?.segId ?? mv.segId,
+        incomingSegId: mv.segId,
+        outgoingSegId: nextAfterDest?.segId ?? mv.segId,
+        nextStationId: nextAfterDest?.toStId,
+        nextRealStationId: nextRealId,
+        segments: state.segments,
+        travelAxisSign: axis,
+        isStopping: willStopDest,
+        totalPlatforms: totalPlats,
+      });
+      if (userPol?.isStrictUserPolicy) {
+        return new Set<number>(userPol.forbiddenTracks ?? []);
+      }
+
+      if (DDT_SMALL_STATION_IDS.has(destId)) {
+        const ddt = getDdtSmallStationPreferredOrder(axis, trainIsKrl, willStopDest, false);
+        return new Set<number>(ddt.forbiddenTracks);
+      }
+      if (destId === 'BKS') {
+        const bks = getBekasiStationPreferredOrder(
+          axis,
+          trainIsKrl,
+          willStopDest,
+          false,
+          nextRealId ?? nextAfterDest?.toStId,
+          route.stationIds
+        );
+        return new Set<number>(bks.forbiddenTracks);
+      }
+      if (destId === 'CKR') {
+        const ckr = getCikarangStationPreferredOrder(axis, trainIsKrl, willStopDest, false);
+        return new Set<number>(ckr.forbiddenTracks);
+      }
+      if (BKS_CKR_SMALL_STATION_IDS.has(destId)) {
+        const bcs = getBekasiCikarangSmallStationPreferredOrder(axis, trainIsKrl, false);
+        return new Set<number>(bcs.forbiddenTracks);
+      }
+      const forb = destId === 'JNG'
+        ? trainIsKrl
+          ? new Set<number>([1, 2, 3])
+          : new Set<number>([4, 5, 6])
+        : new Set<number>();
+      if (userPol?.forbiddenTracks) {
+        for (const f of userPol.forbiddenTracks) forb.add(f);
+      }
       if (!isTerminusDest && isDoubleTrackStation(state, destId)) {
-        const axis = resolveApproachAxisSign(state, mv.fromStId, destId, t.direction);
         const oppMain = getOpposingMainlineTrack(totalPlats, true, axis);
         if (oppMain !== null) forb.add(oppMain);
       }
@@ -613,6 +676,10 @@ export function detectDeadlockedTrains(
 
     if (isMidTrack && t.signalHoldReason === 'platform_queue') {
       const destSt = state.stations[mv.toStId];
+      if (destSt?.isJunctionNode) {
+        canProgress.add(t.id);
+        continue;
+      }
       const totalPlats = destSt ? getStationPlatformCount(destSt) : 2;
       const occ = getOcc(mv.toStId);
       const reserved = reservedByStation?.get(mv.toStId);
@@ -670,6 +737,10 @@ export function detectDeadlockedTrains(
       } else if (t.signalHoldReason === 'crossing' || t.signalHoldReason === 'platform_queue') {
         // Block 0 is empty, but train is held by anti-deadlock / downstream platform admission interlock at mv.toStId
         const destSt = state.stations[mv.toStId];
+        if (destSt?.isJunctionNode) {
+          canProgress.add(t.id);
+          continue;
+        }
         const totalPlats = destSt ? getStationPlatformCount(destSt) : 2;
         const occ = getOcc(mv.toStId);
         const forbidden = computeForbiddenDestTracks(mv.toStId, totalPlats);

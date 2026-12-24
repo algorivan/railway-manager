@@ -17,6 +17,7 @@ import {
   getSegmentBlockCount,
 } from './blockSignaling';
 import {
+  allocateSmartStationPlatformTrack,
   createDefaultSchedule,
   createNewGame,
   createRouteAction,
@@ -989,5 +990,204 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
 
     // Explicitly verify direct repairBrokenRoutesAndTrainsets idempotency (no-op on healthy state)
     expect(repairBrokenRoutesAndTrainsets(healed)).toBe(healed);
+  });
+
+  it('strictly prioritizes User Layer 3 policies without spilling into other services/directions and prevents DDT bidirectional platform deadlocks', () => {
+    const base = makeTestGame();
+    const unlocked = {
+      ...base,
+      stations: Object.fromEntries(
+        Object.entries(base.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(base.segments).map(([id, seg]) => [
+          id,
+          { ...seg, unlocked: true, isElectrified: true },
+        ])
+      ),
+    };
+
+    const bundle = createEmptyMapOverrideBundle();
+    // User configures strict BKS Layer 3 rules: KRL West -> [5, 6], KAJJ East -> [3, 4], plus a custom override at GMR giving KRL Track 1!
+    bundle.stationLayouts['BKS'] = {
+      trackRoutingRules: [
+        {
+          id: 'R_KRL_W',
+          label: 'KRL J5-J6',
+          serviceType: 'commuter',
+          stopMode: 'any',
+          preferredTracks: [5, 6],
+          forbiddenTracks: [],
+          segmentId: 'SEG_BKS_BKST',
+          nextStationId: 'KRJ',
+        },
+        {
+          id: 'R_KAJJ_E_LS',
+          label: 'KAJJ LS J3',
+          serviceType: 'intercity',
+          stopMode: 'any',
+          preferredTracks: [3],
+          forbiddenTracks: [],
+          segmentId: 'SEG_KRJ_BKS',
+          nextStationId: 'BKST',
+        },
+        {
+          id: 'R_KAJJ_E_STOP',
+          label: 'KAJJ Stop J4',
+          serviceType: 'intercity',
+          stopMode: 'stopping',
+          preferredTracks: [4],
+          forbiddenTracks: [],
+          segmentId: 'SEG_KRJ_BKS',
+          nextStationId: 'BKST',
+        },
+      ],
+    };
+    // Explicit user override putting KRL onto BKS Track 2 when heading East (must override built-in getStationHardForbiddenTracks!)
+    bundle.stationLayouts['CKR'] = {
+      trackRoutingRules: [
+        {
+          id: 'R_CKR_USER_KRL_J2',
+          label: 'User Custom KRL -> J2',
+          serviceType: 'commuter',
+          stopMode: 'any',
+          preferredTracks: [2],
+          forbiddenTracks: [],
+        },
+      ],
+    };
+    // Empty unfinished rule on MRI & unfiltered catch-all rule on BKST must NOT break directional safety
+    bundle.stationLayouts['MRI'] = {
+      trackRoutingRules: [
+        {
+          id: 'R_EMPTY',
+          label: 'Empty Rule',
+          serviceType: 'all',
+          stopMode: 'any',
+          preferredTracks: [],
+          forbiddenTracks: [],
+        },
+      ],
+    };
+    setActiveMapOverrides(bundle, false);
+
+    const makeKrl = (id: string, stationId: string, trk: number | null): Trainset => ({
+      id,
+      code: id,
+      name: id,
+      livery: 'modern',
+      locoSpecId: 'KRL_JR205',
+      carriageSpecIds: ['K3_KRL_JR205'],
+      routeId: 'R_TEST',
+      status: 'waiting_signal',
+      currentSegmentIndex: 0,
+      segmentProgress: 0,
+      direction: -1,
+      fuelLiters: 0,
+      lastStationId: stationId,
+      homeDepotId: 'MRI',
+      stablingLocation: trk ? 'station_platform' : 'on_track',
+      assignedPlatformTrack: trk,
+      timerSimSec: 0,
+      condition: 100,
+      totalKm: 0,
+      breakdownFixCost: 0,
+      tripsCompleted: 0,
+      passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+    });
+
+    // 1. BKS tracks 5 & 6 both occupied by Westbound KRL -> 3rd Westbound KRL MUST NOT spill into KAJJ tracks 1..4 or Eastbound 7..8!
+    const trainsetsBks: Record<string, Trainset> = {
+      K1: makeKrl('K1', 'BKS', 5),
+      K2: makeKrl('K2', 'BKS', 6),
+      K3: makeKrl('K3', 'BKST', null),
+    };
+    const krlWestTrack = allocateSmartStationPlatformTrack(
+      unlocked,
+      trainsetsBks,
+      unlocked.stations['BKS'],
+      trainsetsBks.K3,
+      { serviceType: 'commuter', stationIds: ['BKST', 'BKS', 'KRJ'] },
+      -1,
+      'SEG_KRJ_BKS',
+      true,
+      false,
+      false,
+      undefined,
+      null,
+      'KRJ',
+      false,
+      true,
+      'SEG_BKS_BKST',
+      'KRJ'
+    );
+    expect(krlWestTrack).toBeNull();
+
+    // Meanwhile KAJJ Eastbound stopping still gets its exact merged user policy order [4, 3]!
+    const kajjPol = resolveStationPlatformPolicy(
+      unlocked,
+      unlocked.stations['BKS'],
+      { locoSpecId: 'CC206' },
+      { serviceType: 'passenger', stationIds: ['KRJ', 'BKS', 'BKST'] },
+      1,
+      'SEG_BKS_BKST',
+      true,
+      false,
+      false,
+      'BKST',
+      'SEG_KRJ_BKS',
+      'BKST'
+    );
+    expect(kajjPol.preferredOrder).toEqual([4, 3]);
+    expect(kajjPol.isStrictUserPolicy).toBe(true);
+    expect(kajjPol.forbiddenTracks?.has(1)).toBe(true);
+    expect(kajjPol.forbiddenTracks?.has(5)).toBe(true);
+
+    // 2. Explicit user policy putting KRL onto CKR Track 2 MUST override built-in hard KRL zone restriction (5..8)!
+    const krlCkrTrack = allocateSmartStationPlatformTrack(
+      unlocked,
+      {},
+      unlocked.stations['CKR'],
+      trainsetsBks.K3,
+      { serviceType: 'commuter', stationIds: ['MTM', 'CKR'] },
+      1,
+      'SEG_MTM_CKR',
+      true,
+      false,
+      true,
+      undefined,
+      null,
+      undefined,
+      false,
+      false,
+      'SEG_MTM_CKR'
+    );
+    expect(krlCkrTrack).toBe(2);
+
+    // 3. DDT small station (CUK): when Eastbound KRL Track 4 is occupied, 2nd Eastbound KRL MUST NOT invade Westbound Track 3!
+    const trainsetsCuk: Record<string, Trainset> = {
+      E1: makeKrl('E1', 'CUK', 4),
+      E2: makeKrl('E2', 'KLDB', null),
+    };
+    const cukEastTrack = allocateSmartStationPlatformTrack(
+      unlocked,
+      trainsetsCuk,
+      unlocked.stations['CUK'],
+      trainsetsCuk.E2,
+      { serviceType: 'commuter', stationIds: ['KLDB', 'CUK', 'KRJ'] },
+      1,
+      'SEG_CUK_KRJ',
+      true,
+      false,
+      false,
+      undefined,
+      null,
+      'KRJ',
+      false,
+      true, // even under prolonged queue, NEVER invade opposing Track 3 without BLB!
+      'SEG_KLDB_CUK',
+      'KRJ'
+    );
+    expect(cukEastTrack).toBeNull();
   });
 });

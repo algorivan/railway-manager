@@ -151,6 +151,7 @@ import {
   canServiceStopAtStation,
   canServiceTraverseSegment,
   evaluateStationTrackRoutingPolicy,
+  getActiveMapOverrides,
   toTrainServiceCategory,
 } from './mapOverrides';
 import {
@@ -7407,7 +7408,11 @@ export function resolveStationPlatformPolicy(
   nextStationId?: string,
   incomingSegId?: string,
   nextRealStationId?: string
-): { preferredOrder: number[]; forbiddenTracks?: ReadonlySet<number> } {
+): {
+  preferredOrder: number[];
+  forbiddenTracks?: ReadonlySet<number>;
+  isStrictUserPolicy?: boolean;
+} {
   const isDoubleSt = isDoubleTrackStation(state, st.id);
   const totalPlats = getStationPlatformCount(st);
   const trainIsKrl = isTrainKrlCorridorUser(train, route);
@@ -7421,6 +7426,7 @@ export function resolveStationPlatformPolicy(
       : nextStationId);
 
   // Layer 3 Track Editor Policy: custom emplasemen track routing rules & per-track allowedServices
+  // User-configured targeted policies take strict top priority over built-in station routing!
   const serviceCategory = toTrainServiceCategory(
     route?.serviceType ?? (trainIsKrl ? 'commuter' : 'passenger')
   );
@@ -7437,16 +7443,43 @@ export function resolveStationPlatformPolicy(
     isStopping,
     totalPlatforms: totalPlats,
   });
-  if (customRouting) {
+  if (customRouting?.isStrictUserPolicy) {
     return customRouting;
   }
 
+  const mergeWithSoftUserHint = (base: {
+    preferredOrder: number[];
+    forbiddenTracks?: ReadonlySet<number>;
+  }): {
+    preferredOrder: number[];
+    forbiddenTracks?: ReadonlySet<number>;
+    isStrictUserPolicy?: boolean;
+  } => {
+    if (!customRouting) return base;
+    const mergedForb = new Set<number>(base.forbiddenTracks ?? []);
+    if (customRouting.forbiddenTracks) {
+      for (const t of customRouting.forbiddenTracks) mergedForb.add(t);
+    }
+    const hintPref = customRouting.preferredOrder.filter((t) => !mergedForb.has(t));
+    const basePref = base.preferredOrder.filter((t) => !mergedForb.has(t) && !hintPref.includes(t));
+    const combined = [...hintPref, ...basePref];
+    return {
+      preferredOrder: combined.length > 0 ? combined : base.preferredOrder,
+      forbiddenTracks: mergedForb.size > 0 ? mergedForb : undefined,
+      isStrictUserPolicy: false,
+    };
+  };
+
   if (DDT_SMALL_STATION_IDS.has(st.id)) {
-    return getDdtSmallStationPreferredOrder(travelAxisSign, trainIsKrl, isStopping, mustDivert);
+    return mergeWithSoftUserHint(
+      getDdtSmallStationPreferredOrder(travelAxisSign, trainIsKrl, isStopping, mustDivert)
+    );
   }
 
   if (BKS_CKR_SMALL_STATION_IDS.has(st.id)) {
-    return getBekasiCikarangSmallStationPreferredOrder(travelAxisSign, trainIsKrl, mustDivert);
+    return mergeWithSoftUserHint(
+      getBekasiCikarangSmallStationPreferredOrder(travelAxisSign, trainIsKrl, mustDivert)
+    );
   }
 
   if (st.id === 'BKS') {
@@ -7461,27 +7494,33 @@ export function resolveStationPlatformPolicy(
         if (seg.toId === 'BKS') return seg.fromId;
         return undefined;
       })();
-    return getBekasiStationPreferredOrder(
-      travelAxisSign,
-      trainIsKrl,
-      isStopping,
-      mustDivert,
-      inferredNext,
-      route?.stationIds
+    return mergeWithSoftUserHint(
+      getBekasiStationPreferredOrder(
+        travelAxisSign,
+        trainIsKrl,
+        isStopping,
+        mustDivert,
+        inferredNext,
+        route?.stationIds
+      )
     );
   }
 
   if (st.id === 'CKR') {
-    return getCikarangStationPreferredOrder(travelAxisSign, trainIsKrl, isStopping, mustDivert);
+    return mergeWithSoftUserHint(
+      getCikarangStationPreferredOrder(travelAxisSign, trainIsKrl, isStopping, mustDivert)
+    );
   }
 
   if (st.id === 'JNG') {
-    return getJatinegaraPreferredOrder(
-      travelAxisSign,
-      trainIsKrl,
-      mustDivert,
-      route?.stationIds,
-      corridorSegId
+    return mergeWithSoftUserHint(
+      getJatinegaraPreferredOrder(
+        travelAxisSign,
+        trainIsKrl,
+        mustDivert,
+        route?.stationIds,
+        corridorSegId
+      )
     );
   }
 
@@ -7495,48 +7534,46 @@ export function resolveStationPlatformPolicy(
       (corridorSegId === 'SEG_CKI_MRI' ||
         (corridorSegId === 'SEG_MRI_TEB' &&
           !Boolean(route?.stationIds?.includes('SUD') || route?.stationIds?.includes('THB'))));
-    return getManggaraiStationPreferredOrder(
-      isUpper,
-      travelAxisSign,
-      corridorSegId,
-      route?.stationIds,
-      nextStationId,
-      mustDivert
+    return mergeWithSoftUserHint(
+      getManggaraiStationPreferredOrder(
+        isUpper,
+        travelAxisSign,
+        corridorSegId,
+        route?.stationIds,
+        nextStationId,
+        mustDivert
+      )
     );
   }
 
   if (st.id === 'KPB') {
     const isUpper = corridorSegId === 'SEG_JAKK_KPB' || corridorSegId === 'SEG_KPB_AC';
-    return getKampungBandanPreferredOrder(isUpper, travelAxisSign, mustDivert);
+    return mergeWithSoftUserHint(
+      getKampungBandanPreferredOrder(isUpper, travelAxisSign, mustDivert)
+    );
   }
 
   if (st.id === 'THB') {
-    return getTanahAbangPreferredOrder(
-      travelAxisSign,
-      corridorSegId,
-      route?.stationIds,
-      mustDivert
+    return mergeWithSoftUserHint(
+      getTanahAbangPreferredOrder(travelAxisSign, corridorSegId, route?.stationIds, mustDivert)
     );
   }
 
   if (st.id === 'DU') {
-    return getDuriPreferredOrder(
-      travelAxisSign,
-      corridorSegId,
-      route?.stationIds,
-      mustDivert
+    return mergeWithSoftUserHint(
+      getDuriPreferredOrder(travelAxisSign, corridorSegId, route?.stationIds, mustDivert)
     );
   }
 
   if (st.id === 'JAKK') {
-    return {
+    return mergeWithSoftUserHint({
       preferredOrder: getJakartaKotaCorridorPreferredOrder(
         corridorSegId,
         route?.stationIds,
         !mustDivert
       ),
       forbiddenTracks: undefined,
-    };
+    });
   }
 
   const mapping = getStationMainlineMapping(totalPlats, isDoubleSt);
@@ -7545,7 +7582,7 @@ export function resolveStationPlatformPolicy(
     isDoubleSt && !allowOpp
       ? getOpposingMainlineTrack(totalPlats, true, travelAxisSign)
       : null;
-  return {
+  return mergeWithSoftUserHint({
     preferredOrder: getPreferredPlatformOrder(
       totalPlats,
       isDoubleSt,
@@ -7554,7 +7591,7 @@ export function resolveStationPlatformPolicy(
       allowOpp
     ),
     forbiddenTracks: opp !== null ? new Set<number>([opp]) : undefined,
-  };
+  });
 }
 
 /**
@@ -7643,7 +7680,7 @@ export function allocateSmartStationPlatformTrack(
   preferredTrack?: number | null,
   nextStationId?: string,
   allowYieldIdleOccupant = false,
-  allowEmergencyCrossMain = false,
+  _allowEmergencyCrossMain = false,
   incomingSegId?: string,
   nextRealStationId?: string
 ): number | null {
@@ -7664,7 +7701,7 @@ export function allocateSmartStationPlatformTrack(
     nextRealStationId
   );
 
-  // Tier 1: Strict directional PPKA track selection
+  // Tier 1: Strict directional & user-policy PPKA track selection
   const strict = findAvailablePlatformTrack(
     st,
     trainsets,
@@ -7676,55 +7713,89 @@ export function allocateSmartStationPlatformTrack(
   );
   if (strict !== null) return strict;
 
-  const hardForbidden = getStationHardForbiddenTracks(st, train, route);
+  // Effective forbidden tracks:
+  // - When user configured a strict Layer 3 policy at this station (`pol.isStrictUserPolicy`),
+  //   USER POLICY WINS EXCLUSIVELY (never spill into non-policy tracks in Tier 2, and never let
+  //   built-in `getStationHardForbiddenTracks` override what the user explicitly configured!).
+  // - Otherwise combine built-in hard zone restrictions + directional `pol.forbiddenTracks` so
+  //   one direction NEVER invades the opposite direction's track (eliminates bidirectional deadlock!).
+  const hardForbidden = pol.isStrictUserPolicy
+    ? new Set<number>()
+    : getStationHardForbiddenTracks(st, train, route);
+  const effectiveForbidden = new Set<number>(pol.forbiddenTracks ?? []);
+  for (const hf of hardForbidden) effectiveForbidden.add(hf);
+
   const occ = getStationPlatformOccupancy(trainsets, st.id, train.id);
-  const isTrackFree = (trk: number) =>
-    trk >= 1 &&
-    trk <= totalPlats &&
-    !hardForbidden.has(trk) &&
-    !occ.has(trk) &&
-    !(reservedTracks && reservedTracks.has(trk));
 
-  // Tier 2: Utilize ALL remaining free tracks at the station (side loops first, then safe cross-platform)
-  const oppMain = isDoubleSt ? getOpposingMainlineTrack(totalPlats, true, travelAxisSign) : null;
-  const sideCandidates: number[] = [];
-  const crossCandidates: number[] = [];
-  for (let trk = 1; trk <= totalPlats; trk++) {
-    if (!isTrackFree(trk)) continue;
-    const isDiverging = isPlatformTrackDiverging(trk, isDoubleSt, totalPlats, st.id);
-    if (isDiverging && trk !== oppMain) {
-      sideCandidates.push(trk);
-    } else {
-      crossCandidates.push(trk);
+  // Tier 2: Only for non-strict-user-policy stations, use remaining LEGAL free side/spare tracks
+  // while strictly preserving directional separation on DDT/BKS/CKR/JNG and opposing straight mainlines!
+  if (!pol.isStrictUserPolicy) {
+    const strictZoneStation =
+      DDT_SMALL_STATION_IDS.has(st.id) ||
+      st.id === 'BKS' ||
+      st.id === 'CKR' ||
+      st.id === 'JNG';
+    const oppMain = isDoubleSt ? getOpposingMainlineTrack(totalPlats, true, travelAxisSign) : null;
+    const sideCandidates: number[] = [];
+    const crossCandidates: number[] = [];
+    for (let trk = 1; trk <= totalPlats; trk++) {
+      if (hardForbidden.has(trk)) continue;
+      if (occ.has(trk) || (reservedTracks && reservedTracks.has(trk))) continue;
+      const isDiverging = isPlatformTrackDiverging(trk, isDoubleSt, totalPlats, st.id);
+      // On DDT/BKS/CKR/JNG hubs, NEVER bypass `pol.forbiddenTracks` (prevents bidirectional DDT deadlock
+      // and KRL/KAJJ zone violations!). On standard passing-loop stations (e.g. TB/CIT), free diverging
+      // side loops (`isDiverging && trk !== oppMain`) remain available for PPKA overflow.
+      if (strictZoneStation && effectiveForbidden.has(trk)) continue;
+      if (isDiverging && trk !== oppMain) {
+        sideCandidates.push(trk);
+      } else if (!effectiveForbidden.has(trk)) {
+        crossCandidates.push(trk);
+      }
     }
-  }
-  if (sideCandidates.length > 0) return sideCandidates[0];
+    if (sideCandidates.length > 0) return sideCandidates[0];
 
-  if (crossCandidates.length > 0) {
-    // Strict 1-way double-track discipline on through stations (`isDoubleSt && !isTerminus`):
-    // Normally NEVER divert onto the opposing straight mainline (`oppMain`) at an intermediate double-track station.
-    // Emergency PPKA Fallback: allow safe wrong-line cross-platform entry onto `oppMain` when
-    // (a) a BLB (`breakdown`) train occupies a platform here, OR (b) prolonged `platform_queue` jam is active,
-    // AND no opposing-direction train is approaching this station!
-    const nonOppMain = crossCandidates.find((t) => t !== oppMain);
-    if (nonOppMain !== undefined) return nonOppMain;
+    if (crossCandidates.length > 0) {
+      const nonOppMain = crossCandidates.find((t) => t !== oppMain);
+      if (nonOppMain !== undefined) return nonOppMain;
 
-    const hasBlbOnPlatform = Array.from(occ.values()).some((u) => u.status === 'breakdown');
-    if (isTerminus || !isDoubleSt || hasBlbOnPlatform || allowEmergencyCrossMain) {
+      const hasBlbOnPlatform = Array.from(occ.values()).some((u) => u.status === 'breakdown');
+      if (isTerminus || !isDoubleSt || hasBlbOnPlatform) {
+        const opposingApproaching =
+          !isTerminus &&
+          hasOpposingTrainApproachingStation(state, trainsets, st.id, train.id, travelAxisSign, 0.45);
+        if (!opposingApproaching) {
+          return crossCandidates[0];
+        }
+      }
+    }
+
+    // Genuine BLB-only emergency wrong-line single-track working (when a broken-down train blocks our own
+    // directional track at a non-user-policy station and zero opposing trains are approaching!)
+    const hasBlbBlockingOwn = Array.from(occ.entries()).some(
+      ([trk, u]) => u.status === 'breakdown' && !effectiveForbidden.has(trk)
+    );
+    if (hasBlbBlockingOwn) {
       const opposingApproaching =
         !isTerminus &&
         hasOpposingTrainApproachingStation(state, trainsets, st.id, train.id, travelAxisSign, 0.45);
       if (!opposingApproaching) {
-        return crossCandidates[0];
+        for (let trk = 1; trk <= totalPlats; trk++) {
+          if (hardForbidden.has(trk)) continue;
+          if (!occ.has(trk) && !(reservedTracks && reservedTracks.has(trk))) {
+            return trk;
+          }
+        }
       }
     }
   }
 
   // Tier 3: Active Idle-Occupant Yielding ("Geser Jalur Samping / Langsir Depo Cepat")
+  // Respects BOTH incoming train's policy (`effectiveForbidden`) AND occupant's own policy when relocating!
   if (allowYieldIdleOccupant) {
     const yieldableEntries = Array.from(occ.entries())
       .filter(([trk, occupant]) => {
-        if (hardForbidden.has(trk)) return false;
+        if (trk < 1 || trk > totalPlats) return false;
+        if (effectiveForbidden.has(trk)) return false;
         if (occupant.id === train.id) return false;
         if (occupant.status === 'parked') return true;
         if (
@@ -7739,11 +7810,40 @@ export function allocateSmartStationPlatformTrack(
 
     for (const [occTrack, occupant] of yieldableEntries) {
       const occRoute = occupant.routeId ? state.routes[occupant.routeId] : undefined;
-      const occHardForbidden = getStationHardForbiddenTracks(st, occupant, occRoute);
-      // 3a. Shift idle occupant onto any free non-conflicting side/spare track first
-      for (let alt = 1; alt <= totalPlats; alt++) {
-        if (alt === occTrack) continue;
-        if (occHardForbidden.has(alt)) continue;
+      const occSegId = occRoute?.segmentIds[occupant.currentSegmentIndex];
+      const occFromId = occRoute
+        ? occupant.direction === 1
+          ? occRoute.stationIds[occupant.currentSegmentIndex]
+          : occRoute.stationIds[occupant.currentSegmentIndex + 1]
+        : undefined;
+      const occToId = occRoute
+        ? occupant.direction === 1
+          ? occRoute.stationIds[occupant.currentSegmentIndex + 1]
+          : occRoute.stationIds[occupant.currentSegmentIndex]
+        : undefined;
+      const occAxis: 1 | -1 =
+        occFromId && occToId
+          ? resolveDepartureAxisSign(state, occFromId, occToId, occupant.direction)
+          : occupant.direction;
+      const occPol = resolveStationPlatformPolicy(
+        state,
+        st,
+        occupant,
+        occRoute,
+        occAxis,
+        occSegId,
+        true,
+        true,
+        true,
+        occToId
+      );
+      const occHardForbidden = occPol.isStrictUserPolicy
+        ? new Set<number>()
+        : getStationHardForbiddenTracks(st, occupant, occRoute);
+      // 3a. Shift idle occupant onto a free track permitted by the occupant's OWN policy
+      for (const alt of occPol.preferredOrder) {
+        if (alt === occTrack || alt < 1 || alt > totalPlats) continue;
+        if (occHardForbidden.has(alt) || occPol.forbiddenTracks?.has(alt)) continue;
         if (!occ.has(alt) && !(reservedTracks && reservedTracks.has(alt))) {
           occupant.assignedPlatformTrack = alt;
           return occTrack;
@@ -8594,13 +8694,14 @@ export function tickSimulation(
       }
     }
 
-    // 1c. Double-Track Directional Platform Admission Interlock:
-    // Prevents one travel direction from consuming ALL platforms at an intermediate double-track station
-    // (which starves the opposite direction and triggers bidirectional ANTRE BLOK <-> ANTRE PERON gridlock!)
+    // 1c. Policy-Aware Double-Track Platform Admission Interlock:
+    // Checks ONLY this train's legal/user-policy tracks at `destSt` (never counting tracks reserved for
+    // other services or the opposite direction!), and skips pure junction nodes (`isJunctionNode`).
     if (seg.isDoubleTrack && selfTrain?.routeId && !deadlockBypassTrainIds.has(selfId)) {
+      const fromSt = prevState.stations[fromStId];
       const destSt = prevState.stations[toStId];
       const selfRoute = routes[selfTrain.routeId];
-      if (destSt && selfRoute) {
+      if (destSt && !destSt.isJunctionNode && !fromSt?.isJunctionNode && selfRoute) {
         const totalPlats = getStationPlatformCount(destSt);
         const isSelfTerm =
           (selfTrain.direction === 1 && selfTrain.currentSegmentIndex >= selfRoute.segmentIds.length - 1) ||
@@ -8608,25 +8709,23 @@ export function tickSimulation(
         const selfStops = new Set(getRouteStopStationIds(selfRoute));
         const willStopAtDest = isSelfTerm || selfStops.has(toStId);
 
+        const nextAfterDest = getSegEndpoints(
+          selfRoute,
+          selfTrain.currentSegmentIndex + selfTrain.direction,
+          selfTrain.direction
+        );
         let nextBeyondBlocked = false;
-        if (!willStopAtDest) {
-          const nextMove = getSegEndpoints(
-            selfRoute,
-            selfTrain.currentSegmentIndex + selfTrain.direction,
-            selfTrain.direction
-          );
-          if (nextMove) {
-            const nextSeg = prevState.segments[nextMove.segId];
-            if (nextSeg) {
-              const nextDirKey = getBlockDirectionKey(
-                nextSeg,
-                nextMove.fromStId,
-                selfIsKrlForSeg
-              );
-              const nextOcc = tickOccupiedBlocks.get(getBlockKey(nextMove.segId, nextDirKey, 0));
-              if (nextOcc && nextOcc.trainId !== selfId) {
-                nextBeyondBlocked = true;
-              }
+        if (!willStopAtDest && nextAfterDest) {
+          const nextSeg = prevState.segments[nextAfterDest.segId];
+          if (nextSeg) {
+            const nextDirKey = getBlockDirectionKey(
+              nextSeg,
+              nextAfterDest.fromStId,
+              selfIsKrlForSeg
+            );
+            const nextOcc = tickOccupiedBlocks.get(getBlockKey(nextAfterDest.segId, nextDirKey, 0));
+            if (nextOcc && nextOcc.trainId !== selfId) {
+              nextBeyondBlocked = true;
             }
           }
         }
@@ -8645,39 +8744,59 @@ export function tickSimulation(
           }
 
           const selfAxis = resolveApproachAxisSign(prevState, fromStId, toStId, selfTrain.direction);
-          const hardForbiddenDest = getStationHardForbiddenTracks(destSt, selfTrain, selfRoute);
-          let freeOwnTracks = 0;
-          for (let trk = 1; trk <= totalPlats; trk++) {
-            if (hardForbiddenDest.has(trk)) continue;
-            if (!usedTracks.has(trk)) freeOwnTracks++;
+          const nextRealAfterDest = findNextRealStationId(
+            prevState,
+            selfRoute,
+            destSt.id,
+            nextAfterDest?.toStId,
+            selfTrain.direction
+          );
+          const destPol = resolveStationPlatformPolicy(
+            prevState,
+            destSt,
+            selfTrain,
+            selfRoute,
+            selfAxis,
+            nextAfterDest?.segId ?? segId,
+            willStopAtDest,
+            false,
+            isSelfTerm,
+            nextAfterDest?.toStId,
+            segId,
+            nextRealAfterDest
+          );
+          const destForbidden = new Set<number>(destPol.forbiddenTracks ?? []);
+          if (!destPol.isStrictUserPolicy) {
+            for (const hf of getStationHardForbiddenTracks(destSt, selfTrain, selfRoute)) {
+              destForbidden.add(hf);
+            }
+          }
+          const legalTracks = destPol.preferredOrder.filter(
+            (trk) => trk >= 1 && trk <= totalPlats && !destForbidden.has(trk)
+          );
+          const tracksToCheck =
+            legalTracks.length > 0
+              ? legalTracks
+              : Array.from({ length: totalPlats }, (_, i) => i + 1).filter(
+                  (trk) => !destForbidden.has(trk)
+                );
+
+          let freeLegalTracks = 0;
+          for (const trk of tracksToCheck) {
+            if (!usedTracks.has(trk)) freeLegalTracks++;
           }
 
-          if (freeOwnTracks === 0) {
-            // Destination has zero free legal tracks -> hold at current station rather than blocking open-line rail at 0.93!
-            const anyWaitingOnOwnTracks = Array.from(occAtDest.entries()).some(
-              ([trk, u]) =>
-                u.status === 'waiting_signal' && !hardForbiddenDest.has(trk)
-            );
-            if (anyWaitingOnOwnTracks) {
+          if (freeLegalTracks === 0) {
+            // Destination has zero free legal/policy tracks -> hold at current station rather than
+            // clogging open-line rail at 0.93 ONLY if an occupant on those exact legal tracks is stalled!
+            const anyWaitingOnLegalTracks = tracksToCheck.some((trk) => {
+              const occU = occAtDest.get(trk);
+              return Boolean(occU && occU.status === 'waiting_signal');
+            });
+            if (anyWaitingOnLegalTracks) {
               return {
                 reason: 'platform_queue',
                 blockedBy: `Peron ${destSt.code} penuh (Anti-Macet)`,
-              };
-            }
-          } else if (!isSelfTerm && totalPlats >= 3 && usedTracks.size >= totalPlats - 1) {
-            // Protect the last platform for opposing traffic so same-direction holding trains never starve the other lane!
-            let sameDirHeldCount = 0;
-            for (const u of occAtDest.values()) {
-              if (u.status !== 'waiting_signal' || !u.routeId || !routes[u.routeId]) continue;
-              const uMv = getSegEndpoints(routes[u.routeId], u.currentSegmentIndex, u.direction);
-              if (!uMv) continue;
-              const uAxis = resolveDepartureAxisSign(prevState, uMv.fromStId, uMv.toStId, u.direction);
-              if (uAxis === selfAxis) sameDirHeldCount++;
-            }
-            if (sameDirHeldCount >= totalPlats - 1) {
-              return {
-                reason: 'platform_queue',
-                blockedBy: `Peron ${destSt.code} padat searah (Anti-Macet)`,
               };
             }
           }
@@ -8900,10 +9019,100 @@ export function tickSimulation(
     return true;
   };
 
+  // Step 0: Self-Healing Wrong-Track / Junction-Stack Reconciler (User-Policy-First!)
+  // Automatically cleans up any stationary `waiting_signal` train left sitting on a track that violates
+  // the user's Layer 3 policy, violates directional/service separation, exceeds station track count
+  // (legacy phantom Track 5), or was stacked on a pure junction wesel (`isJunctionNode: true`).
+  const evacuatedDirKeys = new Set<string>();
+  for (const t of allTrainValues) {
+    if (
+      t.status !== 'waiting_signal' ||
+      (typeof t.signalStopProgress === 'number' && t.signalStopProgress > 0.02) ||
+      !t.routeId ||
+      !routes[t.routeId]
+    ) {
+      continue;
+    }
+    const curSt = prevState.stations[t.lastStationId];
+    if (!curSt) continue;
+    const tRoute = routes[t.routeId];
+    const mv = getSegEndpoints(tRoute, t.currentSegmentIndex, t.direction);
+    const seg = mv ? prevState.segments[mv.segId] : undefined;
+    if (!mv || !seg) continue;
+
+    // 0a. Train stuck stationary at a pure junction wesel (e.g. JNC_BKST_BKS_254): clear immediately when block 0 is free!
+    if (curSt.isJunctionNode) {
+      const dKey = getBlockDirectionKey(seg, mv.fromStId, isTrainKrlCorridorUser(t, tRoute));
+      const blk0 = tickOccupiedBlocks.get(getBlockKey(mv.segId, dKey, 0));
+      const k = `${mv.segId}:${dKey}`;
+      if ((!blk0 || blk0.trainId === t.id) && !evacuatedDirKeys.has(k)) {
+        deadlockBypassTrainIds.add(t.id);
+        evacuatedDirKeys.add(k);
+      }
+      continue;
+    }
+
+    const assignedTrk = t.assignedPlatformTrack;
+    if (assignedTrk == null) continue;
+    const totalPlats = getStationPlatformCount(curSt);
+    const prevInto = getSegEndpoints(tRoute, t.currentSegmentIndex - t.direction, t.direction);
+    const realNext = findNextRealStationId(prevState, tRoute, curSt.id, mv.toStId, t.direction);
+    const depAxis = resolveDepartureAxisSign(prevState, mv.fromStId, mv.toStId, t.direction);
+    const curPol = resolveStationPlatformPolicy(
+      prevState,
+      curSt,
+      t,
+      tRoute,
+      depAxis,
+      mv.segId,
+      true,
+      false,
+      curSt.id === tRoute.stationIds[0] || curSt.id === tRoute.stationIds[tRoute.stationIds.length - 1],
+      mv.toStId,
+      prevInto?.segId,
+      realNext
+    );
+    const hardForb = curPol.isStrictUserPolicy
+      ? new Set<number>()
+      : getStationHardForbiddenTracks(curSt, t, tRoute);
+    const onWrongTrack =
+      assignedTrk > totalPlats ||
+      assignedTrk < 1 ||
+      Boolean(curPol.forbiddenTracks?.has(assignedTrk)) ||
+      hardForb.has(assignedTrk);
+    if (!onWrongTrack) continue;
+
+    // Try shifting onto a free legal track at the SAME station first (zero teleport, strict policy compliance!)
+    const occCur = getStationPlatformOccupancy(trainsets, curSt.id, t.id);
+    const resCur = tickReservedPlatforms.get(curSt.id);
+    let shiftedTrack: number | null = null;
+    for (const legal of curPol.preferredOrder) {
+      if (legal < 1 || legal > totalPlats) continue;
+      if (curPol.forbiddenTracks?.has(legal) || hardForb.has(legal)) continue;
+      if (!occCur.has(legal) && !(resCur && resCur.has(legal))) {
+        shiftedTrack = legal;
+        break;
+      }
+    }
+    if (shiftedTrack !== null) {
+      t.assignedPlatformTrack = shiftedTrack;
+      continue;
+    }
+
+    // Otherwise if the outgoing forward block 0 is clear, evacuate OFF the stolen track immediately
+    // (releases blocked tracks for the rightful service/direction in 1 tick!).
+    const dKey = getBlockDirectionKey(seg, mv.fromStId, isTrainKrlCorridorUser(t, tRoute));
+    const blk0 = tickOccupiedBlocks.get(getBlockKey(mv.segId, dKey, 0));
+    const k = `${mv.segId}:${dKey}`;
+    if ((!blk0 || blk0.trainId === t.id) && !evacuatedDirKeys.has(k)) {
+      deadlockBypassTrainIds.add(t.id);
+      evacuatedDirKeys.add(k);
+    }
+  }
+
   // Automatic PPKA Deadlock Resolver (AND/OR Wait-For Graph):
   // Detects genuine mutual lock cycles (e.g., ANTRE BLOK <-> ANTRE PERON across single/double-track corridors)
-  // and resolves them cleanly & physically (shunting idle depot trains, or clearing a stalled home-signal train
-  // onto an empty station passing-loop / siding track so open-line blocks unwind immediately without teleportation!).
+  // and resolves them cleanly & physically while strictly honoring User Layer 3 Policies & directional tracks!
   const deadlockedTrainIds = detectDeadlockedTrains(
     { stations: prevState.stations, segments: prevState.segments, routes, trainsets },
     tickOccupiedBlocks,
@@ -8925,8 +9134,6 @@ export function tickSimulation(
     }
   }
   if (deadlockedTrainIds.size > 0) {
-    let resolvedCount = 0;
-
     // Step 1: Shunt any idle `waiting_schedule` (>3m) or `parked` train occupying a platform at a station
     // targeted by a deadlocked train back to Depo if that station supports Depo stabling.
     const congestedTargetStations = new Set<string>();
@@ -8952,13 +9159,13 @@ export function tickSimulation(
           occupant.stablingLocation = 'depot';
           occupant.stablingDepotStationId = effDepot.id !== st.id ? effDepot.id : null;
           occupant.assignedPlatformTrack = null;
-          resolvedCount++;
         }
       }
     }
 
-    // Step 2: Grant emergency PPKA passing-loop entry to deadlocked mid-track `platform_queue` trains
-    // blocking open-line rails so they pull cleanly into a spare station passing loop (e.g. Track III / IV)!
+    // Step 2: Grant policy-compliant entry to deadlocked mid-track `platform_queue` trains ONLY onto
+    // a free track permitted by User Layer 3 Policy & directional separation (NEVER steal another
+    // service's or opposite direction's track, and NEVER create phantom Track > totalPlats!).
     const stalledHomeTrains = Array.from(deadlockedTrainIds)
       .map((id) => trainsets[id])
       .filter(
@@ -8980,19 +9187,88 @@ export function tickSimulation(
       );
 
     for (const stalled of stalledHomeTrains) {
-      const mv = getSegEndpoints(routes[stalled.routeId!], stalled.currentSegmentIndex, stalled.direction);
+      const stRoute = routes[stalled.routeId!];
+      const mv = getSegEndpoints(stRoute, stalled.currentSegmentIndex, stalled.direction);
       if (!mv) continue;
       const destSt = prevState.stations[mv.toStId];
       if (!destSt) continue;
+      if (destSt.isJunctionNode) {
+        stalled.status = 'running';
+        stalled.signalHoldReason = undefined;
+        stalled.signalBlockedByTrain = undefined;
+        stalled.signalBlockedSegId = undefined;
+        stalled.signalStopProgress = null;
+        stalled.signalQueueEnteredSimSec = undefined;
+        stalled.signalQueuePosition = undefined;
+        stalled.activeSignalAspect = 'green';
+        stalled.motionPhase = 'accelerating';
+        continue;
+      }
       const totalPlats = getStationPlatformCount(destSt);
-      const occ = getStationPlatformOccupancy(trainsets, destSt.id, stalled.id);
-      const reserved = tickReservedPlatforms.get(destSt.id);
-      const maxEmergencyTrack = Math.max(totalPlats + 4, 8);
-      let reliefTrack: number | null = null;
-      for (let trk = 1; trk <= maxEmergencyTrack; trk++) {
-        if (!occ.has(trk) && !(reserved && reserved.has(trk))) {
-          reliefTrack = trk;
-          break;
+      const nextAfter = getSegEndpoints(stRoute, stalled.currentSegmentIndex + stalled.direction, stalled.direction);
+      const nextReal = findNextRealStationId(prevState, stRoute, destSt.id, nextAfter?.toStId, stalled.direction);
+      const appAxis = resolveApproachAxisSign(prevState, mv.fromStId, mv.toStId, stalled.direction);
+      const isTermStalled =
+        (stalled.direction === 1 && stalled.currentSegmentIndex >= stRoute.segmentIds.length - 1) ||
+        (stalled.direction === -1 && stalled.currentSegmentIndex <= 0);
+      const willStopStalled =
+        isTermStalled || getRouteStopStationIds(stRoute).includes(destSt.id);
+      let reliefTrack = allocateSmartStationPlatformTrack(
+        prevState,
+        trainsets,
+        destSt,
+        stalled,
+        stRoute,
+        appAxis,
+        nextAfter?.segId ?? mv.segId,
+        willStopStalled,
+        true,
+        isTermStalled,
+        tickReservedPlatforms.get(destSt.id),
+        null,
+        nextAfter?.toStId,
+        true,
+        false,
+        mv.segId,
+        nextReal
+      );
+      // Last-resort emergency passing-siding relief (`trk > totalPlats`, NEVER stealing another
+      // service's or user-policy real platform `1..totalPlats`!) ONLY when a genuine mutual gridlock
+      // fills 100% of a non-strict-user-policy station AND blocks both open-line directions!
+      if (reliefTrack === null) {
+        const stalledPol = resolveStationPlatformPolicy(
+          prevState,
+          destSt,
+          stalled,
+          stRoute,
+          appAxis,
+          nextAfter?.segId ?? mv.segId,
+          willStopStalled,
+          true,
+          isTermStalled,
+          nextAfter?.toStId,
+          mv.segId,
+          nextReal
+        );
+        const hasAnyUserLayoutRules = Boolean(
+          getActiveMapOverrides().stationLayouts[destSt.id]?.trackRoutingRules?.some(
+            (r) => (r.preferredTracks?.length ?? 0) > 0 || (r.forbiddenTracks?.length ?? 0) > 0
+          )
+        );
+        const isFixedZoneHub =
+          DDT_SMALL_STATION_IDS.has(destSt.id) ||
+          destSt.id === 'BKS' ||
+          destSt.id === 'CKR' ||
+          destSt.id === 'JNG';
+        if (!stalledPol.isStrictUserPolicy && !hasAnyUserLayoutRules && !isFixedZoneHub) {
+          const occDest = getStationPlatformOccupancy(trainsets, destSt.id, stalled.id);
+          const resDest = tickReservedPlatforms.get(destSt.id);
+          for (let trk = totalPlats + 1; trk <= Math.max(totalPlats + 4, 8); trk++) {
+            if (!occDest.has(trk) && !(resDest && resDest.has(trk))) {
+              reliefTrack = trk;
+              break;
+            }
+          }
         }
       }
       if (reliefTrack !== null) {
@@ -9012,44 +9288,45 @@ export function tickSimulation(
           const blkIdx = getProgressBlockIndex(stalled.segmentProgress, getSegmentBlockCount(segObj));
           claimTickBlock(stalled, mv.segId, mv.fromStId, mv.toStId, blkIdx, stalled.segmentProgress);
         }
-        resolvedCount++;
       }
     }
 
-    // Step 3: If deadlock is a pure station-to-station mutual hold with an empty entry block,
-    // allow the longest-waiting deadlocked train to bypass admission/anti-deadlock interlock once to break symmetry!
-    if (resolvedCount === 0) {
-      const stationHeld = Array.from(deadlockedTrainIds)
-        .map((id) => trainsets[id])
-        .filter(
-          (t): t is Trainset =>
-            Boolean(
-              t &&
-                t.status === 'waiting_signal' &&
-                !(typeof t.signalStopProgress === 'number' && t.signalStopProgress > 0.02) &&
-                t.routeId &&
-                routes[t.routeId]
-            )
-        )
-        .sort(
-          (a, b) =>
-            (a.signalQueueEnteredSimSec ?? nextSimSec) - (b.signalQueueEnteredSimSec ?? nextSimSec) ||
-            getTrainPriority(b) - getTrainPriority(a)
-        );
-      for (const cand of stationHeld) {
-        const mv = getSegEndpoints(routes[cand.routeId!], cand.currentSegmentIndex, cand.direction);
-        const seg = mv ? prevState.segments[mv.segId] : undefined;
-        if (!mv || !seg) continue;
-        const dirKey = getBlockDirectionKey(
-          seg,
-          mv.fromStId,
-          isTrainKrlCorridorUser(cand, routes[cand.routeId!])
-        );
-        const occ = tickOccupiedBlocks.get(getBlockKey(mv.segId, dirKey, 0));
-        if (!occ || occ.trainId === cand.id) {
-          deadlockBypassTrainIds.add(cand.id);
-          break;
-        }
+    // Step 3: Multi-corridor bidirectional station-to-station deadlock breaker:
+    // For EVERY distinct `(segId, dirKey)` where a deadlocked stationary train is held while its
+    // outgoing block 0 is clear, grant 1 bypass per direction so mutual lock cycles unwind cleanly
+    // in parallel (never gated on Step 1/2)!
+    const stationHeld = Array.from(deadlockedTrainIds)
+      .map((id) => trainsets[id])
+      .filter(
+        (t): t is Trainset =>
+          Boolean(
+            t &&
+              t.status === 'waiting_signal' &&
+              !(typeof t.signalStopProgress === 'number' && t.signalStopProgress > 0.02) &&
+              t.routeId &&
+              routes[t.routeId]
+          )
+      )
+      .sort(
+        (a, b) =>
+          (a.signalQueueEnteredSimSec ?? nextSimSec) - (b.signalQueueEnteredSimSec ?? nextSimSec) ||
+          getTrainPriority(b) - getTrainPriority(a)
+      );
+    for (const cand of stationHeld) {
+      const mv = getSegEndpoints(routes[cand.routeId!], cand.currentSegmentIndex, cand.direction);
+      const seg = mv ? prevState.segments[mv.segId] : undefined;
+      if (!mv || !seg) continue;
+      const dirKey = getBlockDirectionKey(
+        seg,
+        mv.fromStId,
+        isTrainKrlCorridorUser(cand, routes[cand.routeId!])
+      );
+      const bypassKey = `${mv.segId}:${dirKey}`;
+      if (evacuatedDirKeys.has(bypassKey)) continue;
+      const occ = tickOccupiedBlocks.get(getBlockKey(mv.segId, dirKey, 0));
+      if (!occ || occ.trainId === cand.id) {
+        deadlockBypassTrainIds.add(cand.id);
+        evacuatedDirKeys.add(bypassKey);
       }
     }
   }
@@ -9065,6 +9342,9 @@ export function tickSimulation(
     const pb = getPhaseOrder(b);
     if (pa !== pb) return pa - pb;
     if (pa === 1) {
+      const ba = deadlockBypassTrainIds.has(a.id) ? 0 : 1;
+      const bb = deadlockBypassTrainIds.has(b.id) ? 0 : 1;
+      if (ba !== bb) return ba - bb;
       const qa = tickSignalQueues.get(a.id)?.position ?? 999;
       const qb = tickSignalQueues.get(b.id)?.position ?? 999;
       if (qa !== qb) return qa - qb;
@@ -10674,7 +10954,7 @@ export function tickSimulation(
     //   onto a side platform (`peron samping`).
     // - Strict One-Way Double-Track Rule: trains NEVER stop on the opposite direction's mainline!
     const destStApproach = prevState.stations[currentMove.toStId];
-    if (destStApproach && train.segmentProgress >= 0.65) {
+    if (destStApproach && !destStApproach.isJunctionNode && train.segmentProgress >= 0.65) {
       const destDouble = isDoubleTrackStation(prevState, destStApproach.id);
       const destTotalPlats = getStationPlatformCount(destStApproach);
       const approachAxisSign = resolveApproachAxisSign(
@@ -11231,6 +11511,15 @@ export function tickSimulation(
             train.currentSegmentIndex + train.direction,
             train.direction
           );
+          const nextRealAfterArr = arrStGuard
+            ? findNextRealStationId(
+                prevState,
+                route,
+                arrStGuard.id,
+                nextSegAfterArr?.toStId,
+                train.direction
+              )
+            : nextSegAfterArr?.toStId;
           const altArrivalTrack = arrStGuard
             ? allocateSmartStationPlatformTrack(
                 prevState,
@@ -11246,7 +11535,10 @@ export function tickSimulation(
                 tickReservedPlatforms.get(arrivedStationId),
                 null,
                 nextSegAfterArr?.toStId,
-                true
+                true,
+                false,
+                currentSegId,
+                nextRealAfterArr
               )
             : null;
           train.assignedPlatformTrack = altArrivalTrack ?? lockedArrivalTrack;
