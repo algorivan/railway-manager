@@ -713,3 +713,170 @@ export function resolveCitiesTrackPreview(params: {
     guidelines,
   };
 }
+
+export interface RelativeStationNode {
+  stationId: string;
+  code: string;
+  name: string;
+  side: 'left' | 'current' | 'right';
+}
+
+export interface RelativeCorridorSequence {
+  /** Ordered far-left -> near-left along the station's -along corridor */
+  leftChain: RelativeStationNode[];
+  current: RelativeStationNode;
+  /** Ordered near-right -> far-right along the station's +along corridor */
+  rightChain: RelativeStationNode[];
+  /** Secondary branch neighbors off either throat (e.g. BKD off MRI, PSE off JNG) */
+  branches: Array<RelativeStationNode & { side: 'left' | 'right' }>;
+}
+
+/**
+ * Computes the relative left-to-right station sequence centered on `stationId` (and active deck `ground`/`upper`),
+ * walking up to `maxHopsPerSide` passenger/depot stations in each direction following the straightest corridor continuation
+ * while transparently traversing pure `isJunctionNode` nodes.
+ */
+export function buildRelativeCorridorSequence(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  stationId: string,
+  deck: 'ground' | 'upper' = 'ground',
+  maxHopsPerSide = 3
+): RelativeCorridorSequence | null {
+  const centerSt = state.stations[stationId];
+  if (!centerSt) return null;
+
+  const emp = getCachedStationEmplasemen(state, stationId);
+  const wantUpper = deck === 'upper' && Boolean(emp?.upperDeck);
+  const deckFrame = wantUpper && emp?.upperDeck ? emp.upperDeck : emp;
+  const axisX = deckFrame?.cosA ?? 1;
+  const axisY = deckFrame?.sinA ?? 0;
+
+  // Classify immediate incident segments into left (-along) vs right (+along) on the active deck
+  const incident = getStationIncidentSegments(state, stationId);
+  const deckUpperIds = new Set(emp?.upperDeck?.segmentIds ?? []);
+  const deckSegs = emp?.upperDeck
+    ? incident.filter((s) => (wantUpper ? deckUpperIds.has(s.id) : !deckUpperIds.has(s.id)))
+    : incident;
+
+  const connEndBySeg = new Map<string, 'left' | 'right'>();
+  if (emp) {
+    for (const c of emp.throatConnectors) {
+      if (Boolean(c.isUpperDeck) === wantUpper) connEndBySeg.set(c.segId, c.end);
+    }
+  }
+
+  const centerIso = geoToIso(centerSt.lat, centerSt.lng);
+  const leftCands: Array<{ seg: TrackSegment; align: number; neighborId: string }> = [];
+  const rightCands: Array<{ seg: TrackSegment; align: number; neighborId: string }> = [];
+
+  for (const seg of deckSegs) {
+    const otherId = seg.fromId === stationId ? seg.toId : seg.fromId;
+    const otherSt = state.stations[otherId];
+    if (!otherSt) continue;
+    const oIso = geoToIso(otherSt.lat, otherSt.lng);
+    const dir = normalizeVec(oIso.x - centerIso.x, oIso.y - centerIso.y);
+    const dot = dir ? dir.x * axisX + dir.y * axisY : 0;
+    const end = connEndBySeg.get(seg.id) ?? (dot >= 0 ? 'right' : 'left');
+    // Prefer straightest non-depot main corridor candidate first
+    const align = Math.abs(dot) + (otherSt.isDepotOnly ? -0.35 : 0);
+    if (end === 'left') leftCands.push({ seg, align, neighborId: otherId });
+    else rightCands.push({ seg, align, neighborId: otherId });
+  }
+
+  leftCands.sort((a, b) => b.align - a.align);
+  rightCands.sort((a, b) => b.align - a.align);
+
+  // Follow straightest corridor continuation through optional junction nodes
+  const walkDirection = (
+    firstNeighborId: string,
+    side: 'left' | 'right',
+    visitedGlobal: Set<string>
+  ): RelativeStationNode[] => {
+    const out: RelativeStationNode[] = [];
+    let prevId = stationId;
+    let curId = firstNeighborId;
+    let prevIso = centerIso;
+    let guard = 0;
+
+    while (out.length < maxHopsPerSide && guard < 12) {
+      guard++;
+      if (visitedGlobal.has(curId)) break;
+      const curSt = state.stations[curId];
+      if (!curSt) break;
+      visitedGlobal.add(curId);
+      const curIso = geoToIso(curSt.lat, curSt.lng);
+      const inVec = normalizeVec(curIso.x - prevIso.x, curIso.y - prevIso.y);
+
+      if (!curSt.isJunctionNode) {
+        out.push({
+          stationId: curSt.id,
+          code: curSt.code,
+          name: curSt.name,
+          side,
+        });
+      }
+
+      // Find straightest outgoing segment from `curId` (excluding `prevId`)
+      const nextSegs = getStationIncidentSegments(state, curId);
+      let bestNext: { id: string; score: number } | null = null;
+      for (const s of nextSegs) {
+        const candId = s.fromId === curId ? s.toId : s.fromId;
+        if (candId === prevId || visitedGlobal.has(candId)) continue;
+        const candSt = state.stations[candId];
+        if (!candSt) continue;
+        const candIso = geoToIso(candSt.lat, candSt.lng);
+        const outVec = normalizeVec(candIso.x - curIso.x, candIso.y - curIso.y);
+        const straightDot = inVec && outVec ? inVec.x * outVec.x + inVec.y * outVec.y : 0;
+        const score = straightDot + (candSt.isDepotOnly ? -0.45 : 0);
+        if (!bestNext || score > bestNext.score) {
+          bestNext = { id: candId, score };
+        }
+      }
+      if (!bestNext || bestNext.score < -0.25) break;
+      prevId = curId;
+      prevIso = curIso;
+      curId = bestNext.id;
+    }
+    return out;
+  };
+
+  const visited = new Set<string>([stationId]);
+  const leftWalk = leftCands[0] ? walkDirection(leftCands[0].neighborId, 'left', visited) : [];
+  const rightWalk = rightCands[0] ? walkDirection(rightCands[0].neighborId, 'right', visited) : [];
+
+  // Any remaining secondary throat neighbors become clean branch quick-jumps
+  const branches: Array<RelativeStationNode & { side: 'left' | 'right' }> = [];
+  const addBranch = (candId: string, side: 'left' | 'right') => {
+    // Resolve past single junction node if needed
+    let cur = state.stations[candId];
+    if (cur?.isJunctionNode) {
+      const next = getStationIncidentSegments(state, cur.id)
+        .map((s) => (s.fromId === cur!.id ? s.toId : s.fromId))
+        .find((id) => id !== stationId && !state.stations[id]?.isJunctionNode);
+      if (next) cur = state.stations[next];
+    }
+    if (!cur || cur.isJunctionNode || visited.has(cur.id)) return;
+    visited.add(cur.id);
+    branches.push({
+      stationId: cur.id,
+      code: cur.code,
+      name: cur.name,
+      side,
+    });
+  };
+
+  for (const c of leftCands.slice(1)) addBranch(c.neighborId, 'left');
+  for (const c of rightCands.slice(1)) addBranch(c.neighborId, 'right');
+
+  return {
+    leftChain: leftWalk.reverse(), // ordered far-left -> near-left!
+    current: {
+      stationId: centerSt.id,
+      code: centerSt.code,
+      name: centerSt.name,
+      side: 'current',
+    },
+    rightChain: rightWalk, // ordered near-right -> far-right!
+    branches,
+  };
+}

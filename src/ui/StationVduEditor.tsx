@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowRightLeft,
   ArrowUp,
+  ChevronRight,
   Eye,
   GitBranch,
   Grid3x3,
+  Info,
   Layers,
   LayoutGrid,
   Maximize2,
@@ -15,6 +20,7 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  Search,
   Settings2,
   Shield,
   Spline,
@@ -24,6 +30,7 @@ import {
   Warehouse,
   Waypoints,
   X,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -52,17 +59,38 @@ import {
   type EmplasemenTrackLane,
   type EmplasemenWesel,
 } from '../game/stationEmplasemen2D';
+import { buildRelativeCorridorSequence } from '../game/trackBuildGeometry';
 import {
   useGameStore,
-  type EmplasemenCanvasMode,
   type EmplasemenWeselKindOption,
 } from '../store/useGameStore';
+import {
+  VduPlatIslandIllus,
+  VduPlatSideIllus,
+  VduRoleBalaiYasaIllus,
+  VduRoleDeadEndIllus,
+  VduRoleDepotIllus,
+  VduRoleFreightIllus,
+  VduRoleLoopIllus,
+  VduRoleMainlineIllus,
+  VduSignalIllus,
+  VduTrackLenIllus,
+  VduWeselScissorIllus,
+  VduWeselTurnoutIllus,
+} from './TrackEditorIllustrations';
 
-// Coordinate constants for VDU schematic SVG space
-const VDU_HALF_SPAN_X = 430; // normalized alongRatio [-1..+1] maps to [-430..+430]
-const VDU_SLOT_PITCH_Y = 74; // 1.0 slotIndex = 74 SVG px vertically
+const VDU_HALF_SPAN_X = 430;
+const VDU_SLOT_PITCH_Y = 74;
 const VDU_VIEW_W = 1140;
-const VDU_VIEW_H = 640;
+const VDU_VIEW_H = 620;
+
+type VduUnifiedTool =
+  | 'select'
+  | 'place_track'
+  | 'place_platform'
+  | 'place_wesel'
+  | 'place_signal'
+  | 'delete';
 
 const SERVICE_META: Array<{ id: TrainServiceCategory; label: string; short: string }> = [
   { id: 'intercity', label: 'KA Jarak Jauh', short: 'KAJJ' },
@@ -70,13 +98,36 @@ const SERVICE_META: Array<{ id: TrainServiceCategory; label: string; short: stri
   { id: 'freight', label: 'KA Barang', short: 'BRG' },
 ];
 
-const TRACK_ROLE_META: Array<{ id: CustomEmplasemenTrackSpec['role']; short: string }> = [
-  { id: 'mainline', short: 'Utama' },
-  { id: 'passing_loop', short: 'Loop' },
-  { id: 'dead_end', short: 'Buntu' },
-  { id: 'depot_siding', short: 'Depo' },
-  { id: 'freight_siding', short: 'Kargo' },
-  { id: 'balai_yasa_siding', short: 'BY' },
+const TRACK_ROLE_META: Array<{
+  id: CustomEmplasemenTrackSpec['role'];
+  short: string;
+  renderIllus: () => React.ReactNode;
+}> = [
+  { id: 'mainline', short: 'Utama', renderIllus: () => <VduRoleMainlineIllus size={28} /> },
+  { id: 'passing_loop', short: 'Loop', renderIllus: () => <VduRoleLoopIllus size={28} /> },
+  { id: 'dead_end', short: 'Buntu', renderIllus: () => <VduRoleDeadEndIllus size={28} /> },
+  { id: 'depot_siding', short: 'Depo', renderIllus: () => <VduRoleDepotIllus size={28} /> },
+  { id: 'freight_siding', short: 'Kargo', renderIllus: () => <VduRoleFreightIllus size={28} /> },
+  { id: 'balai_yasa_siding', short: 'Balai Yasa', renderIllus: () => <VduRoleBalaiYasaIllus size={28} /> },
+];
+
+const TRACK_LENGTH_PRESETS: Array<{ factor: number; label: string }> = [
+  { factor: 0.55, label: '55%' },
+  { factor: 0.75, label: '75%' },
+  { factor: 1.0, label: '100%' },
+  { factor: 1.25, label: '125%' },
+];
+
+const PLATFORM_LENGTH_PRESETS: Array<{ factor: number; label: string }> = [
+  { factor: 0.6, label: '60%' },
+  { factor: 0.9, label: '90%' },
+  { factor: 1.15, label: '115%' },
+];
+
+const PLATFORM_WIDTH_PRESETS: Array<{ factor: number; label: string }> = [
+  { factor: 0.36, label: 'Ramping' },
+  { factor: 0.54, label: 'Standar' },
+  { factor: 0.78, label: 'Lebar' },
 ];
 
 const WESEL_KIND_META: Array<{ id: CustomEmplasemenWeselSpec['kind']; short: string }> = [
@@ -85,7 +136,7 @@ const WESEL_KIND_META: Array<{ id: CustomEmplasemenWeselSpec['kind']; short: str
   { id: 'scissor_lower', short: 'Inggris B' },
   { id: 'depot_lead', short: 'Depo' },
   { id: 'freight_lead', short: 'Kargo' },
-  { id: 'balai_yasa_lead', short: 'BY' },
+  { id: 'balai_yasa_lead', short: 'Balai Yasa' },
 ];
 
 interface VduSnapPoint {
@@ -100,7 +151,8 @@ interface VduSnapPoint {
 type VduDragState =
   | { kind: 'pan'; startClientX: number; startClientY: number; startPanX: number; startPanY: number }
   | { kind: 'wesel_endpoint'; index: number; endPart: 'from' | 'to' }
-  | { kind: 'track'; index: number }
+  | { kind: 'track_move'; index: number }
+  | { kind: 'track_resize'; index: number; edge: 'left' | 'right' }
   | { kind: 'platform_move'; index: number }
   | { kind: 'platform_resize'; index: number; edge: 'left' | 'right' }
   | { kind: 'signal'; index: number };
@@ -133,7 +185,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   const ed = useGameStore((s) => s.trackEditor);
   const mapOverrideRev = ed.mapOverrideRev;
   const activeDeck = ed.activeEmplasemenDeck;
-  const canvasMode = ed.emplasemenCanvasMode;
   const showGrid = ed.emplasemenShowGrid;
   const selectedItem = ed.selectedEmplasemenItem;
   const weselDraft = ed.weselDraft;
@@ -166,22 +217,64 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   const pushTrackEditorUndoSnapshot = useGameStore((s) => s.pushTrackEditorUndoSnapshot);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  // Single unified mutually-exclusive VDU tool (zero conflicting deleteMode vs canvasMode!)
+  const [vduTool, setVduToolState] = useState<VduUnifiedTool>(ed.emplasemenCanvasMode);
+  // Rich placement options for +Jalur, +Peron, +Sinyal
+  const [newTrackRole, setNewTrackRole] = useState<CustomEmplasemenTrackSpec['role']>(
+    ed.emplasemenTrackRole
+  );
+  const [newTrackLenFactor, setNewTrackLenFactor] = useState<number>(1.0);
+  const [newTrackConnectsAt, setNewTrackConnectsAt] = useState<'left' | 'both' | 'right'>('both');
+  const [newTrackServices, setNewTrackServices] = useState<TrainServiceCategory[]>([
+    ...ALL_TRAIN_SERVICE_CATEGORIES,
+  ]);
+  const [newPlatLenFactor, setNewPlatLenFactor] = useState<number>(0.9);
+  const [newPlatWidthFactor, setNewPlatWidthFactor] = useState<number>(0.54);
+  const [newSignalFacing, setNewSignalFacing] = useState<1 | -1>(1);
+
   const [zoom, setZoom] = useState(1.0);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hoverSnap, setHoverSnap] = useState<VduSnapPoint | null>(null);
   const [dragState, setDragState] = useState<VduDragState | null>(null);
-  const [deleteMode, setDeleteMode] = useState(false);
   const [transferTargetId, setTransferTargetId] = useState('');
   const [stationPickerOpen, setStationPickerOpen] = useState(false);
   const [stationSearch, setStationSearch] = useState('');
+  const [infoOpen, setInfoOpen] = useState(false);
 
-  // Reset camera & local states when switching station or deck
+  const selectVduTool = useCallback(
+    (next: VduUnifiedTool) => {
+      setVduToolState(next);
+      setWeselDraft(null);
+      if (next !== 'select') setSelectedEmplasemenItem(null);
+      if (next !== 'delete') {
+        setEmplasemenCanvasMode(next);
+      } else {
+        setEmplasemenCanvasMode('select');
+      }
+    },
+    [setWeselDraft, setSelectedEmplasemenItem, setEmplasemenCanvasMode]
+  );
+
+  // Auto-sync connectsAt when switching track role to dead-end / depot / mainline
+  const chooseNewTrackRole = (role: CustomEmplasemenTrackSpec['role']) => {
+    setNewTrackRole(role);
+    if (role !== 'balai_yasa_siding') {
+      setEmplasemenToolOption({ emplasemenTrackRole: role });
+    }
+    if (role === 'mainline' || role === 'passing_loop' || role === 'freight_siding') {
+      setNewTrackConnectsAt('both');
+    } else {
+      setNewTrackConnectsAt('right');
+    }
+  };
+
   useEffect(() => {
     setZoom(1.0);
     setPan({ x: 0, y: 0 });
     setHoverSnap(null);
     setDragState(null);
-    setDeleteMode(false);
+    setInfoOpen(false);
   }, [stationId, activeDeck]);
 
   const station = game?.stations[stationId];
@@ -222,7 +315,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     return getCachedStationEmplasemen(game, station.id);
   }, [game, station, mapOverrideRev]);
 
-  // All editable stations for quick VDU dropdown switcher
   const allStationsSorted = useMemo(() => {
     if (!game) return [];
     return Object.values(game.stations)
@@ -238,6 +330,12 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   const hasUpperDeck = Boolean(resolvedLayout?.upperDeck);
   const effectiveDeck: 'ground' | 'upper' =
     hasUpperDeck && activeDeck === 'upper' ? 'upper' : 'ground';
+
+  // Relative corridor station sequence centered on current station & active deck!
+  const relativeSeq = useMemo(() => {
+    if (!game || !station) return null;
+    return buildRelativeCorridorSequence(game, station.id, effectiveDeck, 3);
+  }, [game, station, effectiveDeck, mapOverrideRev]);
 
   const activeDeckFrame: EmplasemenDeckFrame | null = useMemo(() => {
     if (!empLayout) return null;
@@ -296,7 +394,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   const activeOuterHalf = Math.max(0.24, activeDeckFrame?.outerThroatHalfLen ?? 1.1);
   const activePlatHalf = Math.max(0.18, activeDeckFrame?.platformHalfLen ?? 0.6);
 
-  // Ground vs Upper deck specs
   const groundTracks: CustomEmplasemenTrackSpec[] = useMemo(
     () =>
       resolvedLayout
@@ -380,7 +477,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   const activeDeckPassengerTrackNos =
     effectiveDeck === 'upper' ? upperPassengerTrackNos : groundPassengerTrackNos;
 
-  // Vertical slot range & centering
   const slotBounds = useMemo(() => {
     let minS = -1.5;
     let maxS = 1.5;
@@ -392,13 +488,16 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       if (p.slotCenter - 0.5 < minS) minS = p.slotCenter - 0.5;
       if (p.slotCenter + 0.5 > maxS) maxS = p.slotCenter + 0.5;
     }
-    return { minSlot: Math.floor(minS) - 1, maxSlot: Math.ceil(maxS) + 1, midSlot: (minS + maxS) * 0.5 };
+    return {
+      minSlot: Math.floor(minS) - 1,
+      maxSlot: Math.ceil(maxS) + 1,
+      midSlot: (minS + maxS) * 0.5,
+    };
   }, [activeTracks, activePlatforms]);
 
-  // Dynamic vertical pitch so huge stations (e.g. Manggarai 12 rows including Depo+BY) fit effortlessly!
   const effectiveSlotPitchY = useMemo(() => {
     const span = Math.max(4, slotBounds.maxSlot - slotBounds.minSlot);
-    return Math.min(VDU_SLOT_PITCH_Y, Math.max(40, (VDU_VIEW_H - 135) / span));
+    return Math.min(VDU_SLOT_PITCH_Y, Math.max(40, (VDU_VIEW_H - 125) / span));
   }, [slotBounds]);
 
   const toVduX = useCallback((alongRatio: number) => VDU_VIEW_W * 0.5 + alongRatio * VDU_HALF_SPAN_X, []);
@@ -412,28 +511,36 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     [slotBounds.midSlot, effectiveSlotPitchY]
   );
 
-  // Resolve visual endpoints of every track in normalized [-1..+1] alongRatio
+  const platSpanRatio = clamp(activePlatHalf / activeOuterHalf, 0.36, 0.85);
+
   const resolvedTrackRanges = useMemo(() => {
-    const platRatio = clamp(activePlatHalf / activeOuterHalf, 0.36, 0.85);
     return activeTracks.map((trk, idx) => {
-      // Match compiled EmplasemenTrackLane when available for exact 1:1 parity!
       const matchedLane: EmplasemenTrackLane | undefined = activeDeckFrame?.lanes.find(
         (l) =>
           l.roman === trk.label ||
           Math.abs(l.across / activeLanePitch - trk.slotIndex) < 0.08
       );
-      let leftRatio = -platRatio;
-      let rightRatio = platRatio;
+      let leftRatio = -platSpanRatio;
+      let rightRatio = platSpanRatio;
       if (trk.role === 'mainline') {
-        leftRatio = activeDeckFrame?.isTerminus && activeDeckFrame.terminusDeadEnd === 'left' ? -platRatio : -1.0;
-        rightRatio = activeDeckFrame?.isTerminus && activeDeckFrame.terminusDeadEnd === 'right' ? platRatio : 1.0;
+        leftRatio =
+          activeDeckFrame?.isTerminus && activeDeckFrame.terminusDeadEnd === 'left'
+            ? -platSpanRatio
+            : -1.0;
+        rightRatio =
+          activeDeckFrame?.isTerminus && activeDeckFrame.terminusDeadEnd === 'right'
+            ? platSpanRatio
+            : 1.0;
+      } else if (typeof trk.lengthFactor === 'number' && Number.isFinite(trk.lengthFactor)) {
+        const hr = clamp(platSpanRatio * trk.lengthFactor, 0.18, 0.96);
+        leftRatio = -hr;
+        rightRatio = hr;
       } else if (matchedLane) {
-        const laneHalfRatio = clamp(matchedLane.platformHalfLen / activeOuterHalf, 0.25, 0.96);
+        const laneHalfRatio = clamp(matchedLane.platformHalfLen / activeOuterHalf, 0.22, 0.96);
         leftRatio = -laneHalfRatio;
         rightRatio = laneHalfRatio;
       } else {
-        const lf = trk.lengthFactor ?? (trk.role === 'passing_loop' ? 0.85 : 0.72);
-        const hr = clamp(platRatio * lf, 0.24, 0.92);
+        const hr = clamp(platSpanRatio * (trk.role === 'passing_loop' ? 0.88 : 0.72), 0.22, 0.92);
         leftRatio = -hr;
         rightRatio = hr;
       }
@@ -445,11 +552,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         rightRatio,
       };
     });
-  }, [activeTracks, activeDeckFrame, activeLanePitch, activeOuterHalf, activePlatHalf]);
+  }, [activeTracks, activeDeckFrame, activeLanePitch, activeOuterHalf, platSpanRatio]);
 
-  // Resolve visual endpoints of every wesel in normalized [-1..+1] alongRatio & slot
   const resolvedWeselGeom = useMemo(() => {
-    const platRatio = clamp(activePlatHalf / activeOuterHalf, 0.36, 0.85);
     return activeWesels.map((w, idx) => {
       const compiled: EmplasemenWesel | undefined = activeDeckFrame?.wesels[idx];
       let fromAlong = w.fromAlongRatio;
@@ -462,7 +567,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
           const sign = w.end === 'right' ? 1 : -1;
           const isScissor = w.kind === 'scissor_upper' || w.kind === 'scissor_lower';
           fromAlong = sign * (isScissor ? 0.94 : 0.84);
-          toAlong = sign * (isScissor ? 0.80 : platRatio);
+          toAlong = sign * (isScissor ? 0.8 : platSpanRatio);
         }
       }
       return {
@@ -474,13 +579,26 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         toSlot: w.toSlot,
       };
     });
-  }, [activeWesels, activeDeckFrame, activeOuterHalf, activePlatHalf]);
+  }, [activeWesels, activeDeckFrame, activeOuterHalf, platSpanRatio]);
 
-  // Neighbor corridor block gates on Left & Right edges of the VDU (authentic KAI VDU!)
   const neighborGates = useMemo(() => {
-    if (!game || !station || !empLayout) return { left: [] as Array<{ segId: string; code: string; name: string; stationId: string; slot: number; isDouble: boolean; isElec: boolean }>, right: [] as Array<{ segId: string; code: string; name: string; stationId: string; slot: number; isDouble: boolean; isElec: boolean }> };
-    const left: Array<{ segId: string; code: string; name: string; stationId: string; slot: number; isDouble: boolean; isElec: boolean }> = [];
-    const right: Array<{ segId: string; code: string; name: string; stationId: string; slot: number; isDouble: boolean; isElec: boolean }> = [];
+    const left: Array<{
+      segId: string;
+      code: string;
+      stationId: string;
+      slot: number;
+      isDouble: boolean;
+      isElec: boolean;
+    }> = [];
+    const right: Array<{
+      segId: string;
+      code: string;
+      stationId: string;
+      slot: number;
+      isDouble: boolean;
+      isElec: boolean;
+    }> = [];
+    if (!game || !station || !empLayout) return { left, right };
     const wantUpper = effectiveDeck === 'upper';
     for (const conn of empLayout.throatConnectors) {
       if (Boolean(conn.isUpperDeck) !== wantUpper) continue;
@@ -497,7 +615,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       const entry = {
         segId: seg.id,
         code: other.code,
-        name: other.name,
         stationId: other.id,
         slot,
         isDouble: seg.isDoubleTrack,
@@ -509,13 +626,11 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     return { left, right };
   }, [game, station, empLayout, effectiveDeck, activeLanePitch]);
 
-  // Active highlighted policy rule (for live emerald/red glow directly on the VDU tracks!)
   const highlightedRule = useMemo(
     () => (highlightRuleId ? activeRules.find((r) => r.id === highlightRuleId) ?? null : null),
     [highlightRuleId, activeRules]
   );
 
-  // Mutation helpers (100% unified with mapOverrides store!)
   const mutateLayout = useCallback(
     (
       fn: (draft: CustomStationEmplasemenOverride) => CustomStationEmplasemenOverride | null,
@@ -597,7 +712,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     [station, resolvedLayout, effectiveDeck, updateStationEmplasemenOverride]
   );
 
-  // Convert client mouse event to SVG VDU viewBox coords (accounting for zoom + pan)
   const clientToVduSvg = useCallback(
     (clientX: number, clientY: number): { vx: number; vy: number } | null => {
       const svg = svgRef.current;
@@ -608,7 +722,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       const vbH = VDU_VIEW_H / zoom;
       const vbX = (VDU_VIEW_W - vbW) * 0.5 - pan.x;
       const vbY = (VDU_VIEW_H - vbH) * 0.5 - pan.y;
-      // Preserve aspect ratio xMidYMid meet math
       const scale = Math.min(rect.width / vbW, rect.height / vbH);
       const renderedW = vbW * scale;
       const renderedH = vbH * scale;
@@ -621,13 +734,12 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     [zoom, pan]
   );
 
-  // Magnetic snap resolver: prioritizes Track Endpoints -> Track Lines -> 0.5-Slot / 0.1-Along Grid
   const resolveVduSnap = useCallback(
     (vx: number, vy: number, preferTrack = true): VduSnapPoint => {
       const rawAlong = clamp(fromVduX(vx), -1.0, 1.0);
       const rawSlot = fromVduY(vy);
 
-      // 1. Magnetic snap to any Track Endpoint (left/right ends) within 22 SVG px!
+      // 1. Magnetic snap to any Track Endpoint within 22 SVG px
       let bestEnd: VduSnapPoint | null = null;
       let bestEndDist = 22 / Math.max(0.75, zoom);
       for (const tr of resolvedTrackRanges) {
@@ -653,7 +765,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       }
       if (bestEnd) return bestEnd;
 
-      // 2. Snap onto nearest existing Track line when close vertically (useful for wesel & signals!)
       const snappedAlong = Number((Math.round(rawAlong * 20) / 20).toFixed(2));
       if (preferTrack) {
         let bestTrack: (typeof resolvedTrackRanges)[number] | null = null;
@@ -680,7 +791,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         }
       }
 
-      // 3. Snap to clean 0.5-slot VDU grid
       const snappedSlot = Number((Math.round(rawSlot * 2) / 2).toFixed(2));
       return {
         slot: clamp(snappedSlot, slotBounds.minSlot - 1, slotBounds.maxSlot + 1),
@@ -692,7 +802,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     [fromVduX, fromVduY, toVduX, toVduY, resolvedTrackRanges, effectiveSlotPitchY, zoom, slotBounds]
   );
 
-  // Delete currently selected item (for Delete / Backspace key & toolbar)
   const deleteSelectedItem = useCallback(() => {
     if (!selectedItem) return;
     if (selectedItem.kind === 'ramp') {
@@ -733,7 +842,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     setSelectedEmplasemenItem(null);
   }, [selectedItem, effectiveDeck, mutateLayout, mutateActiveDeck, setSelectedEmplasemenItem]);
 
-  // Keyboard shortcuts inside VDU (Esc closes draft/mode/VDU, Delete removes selected item)
+  // Keyboard shortcuts inside VDU
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -749,12 +858,12 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        if (weselDraft) {
+        if (infoOpen) {
+          setInfoOpen(false);
+        } else if (weselDraft) {
           setWeselDraft(null);
-        } else if (deleteMode) {
-          setDeleteMode(false);
-        } else if (canvasMode !== 'select') {
-          setEmplasemenCanvasMode('select');
+        } else if (vduTool !== 'select') {
+          selectVduTool('select');
         } else if (selectedItem) {
           setSelectedEmplasemenItem(null);
         } else {
@@ -771,12 +880,12 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
+    infoOpen,
     weselDraft,
-    deleteMode,
-    canvasMode,
+    vduTool,
     selectedItem,
     setWeselDraft,
-    setEmplasemenCanvasMode,
+    selectVduTool,
     setSelectedEmplasemenItem,
     closeStationVdu,
     deleteSelectedItem,
@@ -787,7 +896,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   const sortedTracks = [...activeTracks].sort((a, b) => a.slotIndex - b.slotIndex);
   const trackLabelForSlot = (slot: number): string => {
     const hit = sortedTracks.find((t) => Math.abs(t.slotIndex - slot) < 0.08);
-    return hit ? hit.label : `Slot ${slot.toFixed(1)}`;
+    return hit ? hit.label : `S${slot.toFixed(1)}`;
   };
 
   // Pointer handlers on SVG canvas
@@ -808,8 +917,8 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     const pt = clientToVduSvg(e.clientX, e.clientY);
     if (!pt) return;
     const preferTrack =
-      canvasMode === 'place_wesel' ||
-      canvasMode === 'place_signal' ||
+      vduTool === 'place_wesel' ||
+      vduTool === 'place_signal' ||
       dragState?.kind === 'wesel_endpoint' ||
       dragState?.kind === 'signal';
     const snap = resolveVduSnap(pt.vx, pt.vy, preferTrack);
@@ -836,7 +945,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
           0.5;
         w.end = mid >= 0 ? 'right' : 'left';
       }, false);
-    } else if (dragState.kind === 'track') {
+    } else if (dragState.kind === 'track_move') {
       const nextSlot = Number((Math.round(fromVduY(pt.vy) * 2) / 2).toFixed(2));
       mutateActiveDeck((b) => {
         const trk = b.tracks[dragState.index];
@@ -848,11 +957,20 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
           if (Math.abs(w.toSlot - oldSlot) < 0.04) w.toSlot = nextSlot;
         }
       }, false);
+    } else if (dragState.kind === 'track_resize') {
+      const rawHalfRatio = Math.abs(fromVduX(pt.vx));
+      const nextLenFactor = Number(
+        clamp(Math.round((rawHalfRatio / platSpanRatio) * 20) / 20, 0.35, 1.45).toFixed(2)
+      );
+      mutateActiveDeck((b) => {
+        const trk = b.tracks[dragState.index];
+        if (!trk || trk.role === 'mainline') return;
+        trk.lengthFactor = nextLenFactor;
+      }, false);
     } else if (dragState.kind === 'platform_move') {
       const nextSlot = Number((Math.round(fromVduY(pt.vy) * 2) / 2).toFixed(2));
-      const platRatio = Math.max(0.35, activePlatHalf / activeOuterHalf);
       const nextOffset = Number(
-        clamp(Math.round((fromVduX(pt.vx) / platRatio) * 10) / 10, -0.75, 0.75).toFixed(2)
+        clamp(Math.round((fromVduX(pt.vx) / platSpanRatio) * 10) / 10, -0.75, 0.75).toFixed(2)
       );
       mutateActiveDeck((b) => {
         const p = b.platforms[dragState.index];
@@ -861,18 +979,16 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         p.alongOffset = nextOffset;
       }, false);
     } else if (dragState.kind === 'platform_resize') {
-      const platRatio = Math.max(0.35, activePlatHalf / activeOuterHalf);
       mutateActiveDeck((b) => {
         const p = b.platforms[dragState.index];
         if (!p) return;
-        const centerAlong = (p.alongOffset ?? 0) * platRatio;
-        const rawHalf = Math.abs(fromVduX(pt.vx) - centerAlong) / platRatio;
+        const centerAlong = (p.alongOffset ?? 0) * platSpanRatio;
+        const rawHalf = Math.abs(fromVduX(pt.vx) - centerAlong) / platSpanRatio;
         p.lengthFactor = Number(clamp(Math.round(rawHalf * 20) / 20, 0.35, 1.35).toFixed(2));
       }, false);
     } else if (dragState.kind === 'signal') {
-      const platRatio = Math.max(0.35, activePlatHalf / activeOuterHalf);
       const sigAlongRatio = Number(
-        clamp(Math.round((snap.alongRatio / platRatio) * 10) / 10, -1.65, 1.65).toFixed(2)
+        clamp(Math.round((snap.alongRatio / platSpanRatio) * 10) / 10, -1.65, 1.65).toFixed(2)
       );
       mutateActiveDeck((b) => {
         const sig = b.signals[dragState.index];
@@ -889,7 +1005,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   };
 
   const handleSvgPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    // Middle click or Shift+LeftClick -> pan
     if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
       e.preventDefault();
       setDragState({
@@ -906,10 +1021,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     const pt = clientToVduSvg(e.clientX, e.clientY);
     if (!pt) return;
 
-    // 1. Place Track mode: click any slot row to add a new track!
-    if (canvasMode === 'place_track') {
+    if (vduTool === 'place_track') {
       const snap = resolveVduSnap(pt.vx, pt.vy, false);
-      const role = ed.emplasemenTrackRole;
+      const role = newTrackRole;
       mutateActiveDeck((b) => {
         const existingMaxNo = b.tracks.reduce(
           (mx, t) => (typeof t.trackNo === 'number' && t.trackNo > mx ? t.trackNo : mx),
@@ -926,34 +1040,35 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             ? `D${b.tracks.filter((t) => t.role === 'depot_siding').length + 1}`
             : role === 'freight_siding'
               ? `K${b.tracks.filter((t) => t.role === 'freight_siding').length + 1}`
-              : role === 'dead_end'
-                ? `S${b.tracks.filter((t) => t.role === 'dead_end').length + 1}`
-                : effectiveDeck === 'upper'
-                  ? `L${b.tracks.length + 1}`
-                  : toRomanShort(nextNo ?? b.tracks.length + 1);
+              : role === 'balai_yasa_siding'
+                ? `BY${b.tracks.filter((t) => t.role === 'balai_yasa_siding').length + 1}`
+                : role === 'dead_end'
+                  ? `S${b.tracks.filter((t) => t.role === 'dead_end').length + 1}`
+                  : effectiveDeck === 'upper'
+                    ? `L${b.tracks.length + 1}`
+                    : toRomanShort(nextNo ?? b.tracks.length + 1);
         b.tracks.push({
           ...(nextNo !== undefined ? { trackNo: nextNo } : {}),
           label,
           role,
           slotIndex: slot,
-          connectsAt: role === 'dead_end' || role === 'depot_siding' ? 'right' : 'both',
+          connectsAt: role === 'mainline' ? 'both' : newTrackConnectsAt,
+          ...(role !== 'mainline' ? { lengthFactor: newTrackLenFactor } : {}),
+          ...(newTrackServices.length < 3 ? { allowedServices: [...newTrackServices] } : {}),
         });
       });
       return;
     }
 
-    // 2. Place Platform mode: click any slot row to insert an island or side platform!
-    if (canvasMode === 'place_platform') {
+    if (vduTool === 'place_platform') {
       const snap = resolveVduSnap(pt.vx, pt.vy, false);
-      const platRatio = Math.max(0.35, activePlatHalf / activeOuterHalf);
       const alongOffset = Number(
-        clamp(Math.round((snap.alongRatio / platRatio) * 10) / 10, -0.6, 0.6).toFixed(2)
+        clamp(Math.round((snap.alongRatio / platSpanRatio) * 10) / 10, -0.6, 0.6).toFixed(2)
       );
       mutateActiveDeck((b) => {
         const nearbyTrackNos = b.tracks
           .filter(
-            (t) =>
-              t.trackNo !== undefined && Math.abs(t.slotIndex - snap.slot) <= 0.85
+            (t) => t.trackNo !== undefined && Math.abs(t.slotIndex - snap.slot) <= 0.85
           )
           .map((t) => t.trackNo!)
           .sort((a, c) => a - c);
@@ -961,8 +1076,8 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
           id: `PERON_${Date.now() % 100000}`,
           kind: ed.emplasemenPlatformKind,
           slotCenter: snap.slot,
-          widthFactor: ed.emplasemenPlatformKind === 'island' ? 0.54 : 0.42,
-          lengthFactor: 0.9,
+          widthFactor: newPlatWidthFactor,
+          lengthFactor: newPlatLenFactor,
           alongOffset,
           servesTracks: nearbyTrackNos,
         });
@@ -970,8 +1085,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       return;
     }
 
-    // 3. Place Wesel mode (2-Step Pick-Point A -> Snap-to-Endpoint/Grid B!)
-    if (canvasMode === 'place_wesel') {
+    if (vduTool === 'place_wesel') {
       const snap = resolveVduSnap(pt.vx, pt.vy, true);
       if (!weselDraft) {
         const fromWorld = activeDeckFrame
@@ -991,12 +1105,11 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
           deck: effectiveDeck,
           fromSlot: snap.slot,
           fromAlongRatio: snap.alongRatio,
-          fromLabel: snap.trackLabel ?? `Slot ${snap.slot.toFixed(1)}`,
+          fromLabel: snap.trackLabel ?? `S${snap.slot.toFixed(1)}`,
           fromWorld,
         });
         return;
       }
-      // Step 2: commit wesel from weselDraft -> snap!
       if (
         Math.abs(weselDraft.fromSlot - snap.slot) < 0.08 &&
         Math.abs(weselDraft.fromAlongRatio - snap.alongRatio) < 0.08
@@ -1059,16 +1172,14 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       return;
     }
 
-    // 4. Place Signal mode: click any track point to add a VDU signal!
-    if (canvasMode === 'place_signal') {
+    if (vduTool === 'place_signal') {
       const snap = resolveVduSnap(pt.vx, pt.vy, true);
-      const platRatio = Math.max(0.35, activePlatHalf / activeOuterHalf);
       const alongRatio = Number(
-        clamp(Math.round((snap.alongRatio / platRatio) * 10) / 10, -1.65, 1.65).toFixed(2)
+        clamp(Math.round((snap.alongRatio / platSpanRatio) * 10) / 10, -1.65, 1.65).toFixed(2)
       );
       const kind = ed.emplasemenSignalKind;
       const prefix = kind === 'home' ? 'M' : kind === 'shunt' ? 'SL' : 'K';
-      const suffix = alongRatio >= 0 ? 'T' : 'B';
+      const suffix = newSignalFacing >= 0 ? 'T' : 'B';
       mutateActiveDeck((b) => {
         const idxNo = b.signals.length + 1;
         b.signals.push({
@@ -1078,14 +1189,13 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
           end: alongRatio >= 0 ? 'right' : 'left',
           alongRatio,
           acrossSlot: snap.slot,
-          facingSign: alongRatio >= 0 ? 1 : -1,
+          facingSign: newSignalFacing,
         });
       });
       return;
     }
 
-    // Background click in select mode clears selection
-    if (canvasMode === 'select') {
+    if (vduTool === 'select') {
       setSelectedEmplasemenItem(null);
     }
   };
@@ -1096,7 +1206,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     setZoom((z) => clamp(Number((z * factor).toFixed(2)), 0.55, 2.8));
   };
 
-  // Current effective Layer 2 stationPolicy
+  // Layer 2 & 3 Policy helpers
   const effectivePolicy: StationAccessPolicy = station.stationPolicy ?? {
     allowedPassThrough: [...ALL_TRAIN_SERVICE_CATEGORIES],
     allowedStopping:
@@ -1141,7 +1251,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     const defaultTrack = allPassengerTrackNos[0] ?? 1;
     const rule: StationTrackRoutingRule = {
       id: newId,
-      label: `Aturan Jalur #${activeRules.length + 1}`,
+      label: `Aturan #${activeRules.length + 1}`,
       serviceType: 'all',
       stopMode: 'any',
       preferredTracks: [defaultTrack],
@@ -1192,31 +1302,10 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   const depotSidingCount = currentDepot?.sidingLabels.length ?? 4;
   const isManggaraiRampActive = Boolean(resolvedLayout.upperDeck?.gambirGroundRamp);
 
-  // Dynamic viewBox for zoom & pan
   const vbW = VDU_VIEW_W / zoom;
   const vbH = VDU_VIEW_H / zoom;
   const vbX = (VDU_VIEW_W - vbW) * 0.5 - pan.x;
   const vbY = (VDU_VIEW_H - vbH) * 0.5 - pan.y;
-
-  // Dynamic status banner prompt
-  const statusPrompt = deleteMode
-    ? 'Mode HAPUS aktif: Klik jalur, peron, wesel, atau sinyal pada layar VDU untuk menghapus instan.'
-    : canvasMode === 'place_wesel'
-      ? weselDraft
-        ? `Pasang Wesel (Langkah 2/2): Titik A terkunci di ${weselDraft.fromLabel}. Arahkan & klik jalur/ujung TUJUAN (B).`
-        : 'Pasang Wesel (Langkah 1/2): Klik titik ASAL (A) pada jalur atau ujung rel (snap magnetik aktif).'
-      : canvasMode === 'place_track'
-        ? `Mode + Jalur (${TRACK_ROLE_META.find((r) => r.id === ed.emplasemenTrackRole)?.short}): Klik baris grid VDU untuk menambahkan jalur baru.`
-        : canvasMode === 'place_platform'
-          ? `Mode + Peron (${ed.emplasemenPlatformKind === 'island' ? 'Pulau' : 'Sisi'}): Klik posisi antar jalur untuk memasang peron.`
-          : canvasMode === 'place_signal'
-            ? `Mode + Sinyal (${ed.emplasemenSignalKind.toUpperCase()}): Klik pada batang rel untuk memasang lampu sinyal VDU.`
-            : 'Meja VDU siap · Klik elemen untuk edit, seret handle untuk pindah/snap, klik kanan untuk hapus cepat · Scroll = Zoom · Shift+Drag = Geser.';
-
-  const activateTool = (mode: EmplasemenCanvasMode) => {
-    setDeleteMode(false);
-    setEmplasemenCanvasMode(mode);
-  };
 
   const renderTrackPillGroup = (
     selectedList: number[],
@@ -1224,7 +1313,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     onToggle: (tn: number) => void
   ) => {
     const renderRow = (nums: number[], prefix?: string) => (
-      <div className="te-pill-wrap" style={{ marginTop: prefix ? 2 : 0 }}>
+      <div className="te-pill-wrap" style={{ marginTop: prefix ? 3 : 0 }}>
         {prefix && <span className="te-deck-pill">{prefix}</span>}
         {nums.map((tn) => {
           const active = selectedList.includes(tn);
@@ -1252,16 +1341,13 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     return renderRow(allPassengerTrackNos);
   };
 
-  // Compute grid slots & longitudinal ticks
   const gridSlots: number[] = [];
   for (let s = slotBounds.minSlot; s <= slotBounds.maxSlot; s += 0.5) {
     gridSlots.push(Number(s.toFixed(2)));
   }
   const gridAlongTicks = [-1.0, -0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8, 1.0];
 
-  const platSpanRatio = clamp(activePlatHalf / activeOuterHalf, 0.36, 0.85);
-
-  // Helper to render selected item floating bottom bar
+  // Compact Floating Bottom Inspector for Selected VDU Item (zero wordy text, zero slashes!)
   const renderSelectedBottomInspector = () => {
     if (!selectedItem) return null;
 
@@ -1269,14 +1355,15 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       return (
         <div className="vdu-float-inspector">
           <div className="vdu-fi-head">
-            <span className="vdu-fi-badge is-amber">RAMP</span>
-            <strong>Ramp Turun WESEL GMR→LT.1</strong>
-            <span className="vdu-fi-sub">SEG_CKI_MRI (Lt.2) → Jalur I–II (Lt.1)</span>
+            <span className="vdu-fi-badge is-orange">RAMP</span>
+            <strong>WESEL GMR→LT.1</strong>
+            <span className="vdu-fi-pill mono">SEG_CKI_MRI</span>
+            <span className="vdu-fi-pill mono">J1–J2</span>
           </div>
           <div className="vdu-fi-controls">
             <button
               type="button"
-              className="vdu-key is-danger"
+              className="vdu-opt-btn is-danger"
               onClick={() => {
                 mutateLayout((draft) => ({
                   ...draft,
@@ -1289,10 +1376,10 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             </button>
             <button
               type="button"
-              className="vdu-key"
+              className="vdu-opt-btn"
               onClick={() => setSelectedEmplasemenItem(null)}
             >
-              Tutup
+              <X size={12} />
             </button>
           </div>
         </div>
@@ -1304,6 +1391,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     if (selectedItem.kind === 'track') {
       const trk = activeTracks[selectedItem.index];
       if (!trk) return null;
+      const curLenPct = Math.round((trk.lengthFactor ?? 1.0) * 100);
       return (
         <div className="vdu-float-inspector">
           <div className="vdu-fi-head">
@@ -1318,7 +1406,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 })
               }
             />
-            <span className="vdu-fi-sub mono">Slot {trk.slotIndex.toFixed(1)}</span>
+            <span className="vdu-fi-pill mono">S{trk.slotIndex.toFixed(1)}</span>
           </div>
           <div className="vdu-fi-controls">
             <div className="vdu-fi-group">
@@ -1326,10 +1414,13 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 <button
                   key={rm.id}
                   type="button"
-                  className={`vdu-key ${trk.role === rm.id ? 'is-blue' : ''}`}
+                  className={`vdu-opt-btn ${trk.role === rm.id ? 'is-active' : ''}`}
                   onClick={() =>
                     mutateActiveDeck((b) => {
-                      if (b.tracks[selectedItem.index]) b.tracks[selectedItem.index].role = rm.id;
+                      const t = b.tracks[selectedItem.index];
+                      if (!t) return;
+                      t.role = rm.id;
+                      if (rm.id === 'mainline') t.connectsAt = 'both';
                     })
                   }
                 >
@@ -1337,28 +1428,67 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 </button>
               ))}
             </div>
-            <div className="vdu-fi-group">
-              {(
-                [
-                  ['left', 'Kiri'],
-                  ['both', 'Tembus'],
-                  ['right', 'Kanan'],
-                ] as const
-              ).map(([ev, lbl]) => (
-                <button
-                  key={ev}
-                  type="button"
-                  className={`vdu-key ${trk.connectsAt === ev ? 'is-cyan' : ''}`}
-                  onClick={() =>
-                    mutateActiveDeck((b) => {
-                      if (b.tracks[selectedItem.index]) b.tracks[selectedItem.index].connectsAt = ev;
-                    })
-                  }
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
+            {trk.role !== 'mainline' && (
+              <>
+                <div className="vdu-fi-group">
+                  <button
+                    type="button"
+                    className="vdu-opt-btn"
+                    onClick={() =>
+                      mutateActiveDeck((b) => {
+                        const t = b.tracks[selectedItem.index];
+                        if (t) {
+                          t.lengthFactor = Number(
+                            clamp((t.lengthFactor ?? 1.0) - 0.1, 0.35, 1.45).toFixed(2)
+                          );
+                        }
+                      })
+                    }
+                  >
+                    −
+                  </button>
+                  <span className="vdu-fi-pill mono">{curLenPct}%</span>
+                  <button
+                    type="button"
+                    className="vdu-opt-btn"
+                    onClick={() =>
+                      mutateActiveDeck((b) => {
+                        const t = b.tracks[selectedItem.index];
+                        if (t) {
+                          t.lengthFactor = Number(
+                            clamp((t.lengthFactor ?? 1.0) + 0.1, 0.35, 1.45).toFixed(2)
+                          );
+                        }
+                      })
+                    }
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="vdu-fi-group">
+                  {(
+                    [
+                      ['left', 'Kiri'],
+                      ['both', 'Tembus'],
+                      ['right', 'Kanan'],
+                    ] as const
+                  ).map(([ev, lbl]) => (
+                    <button
+                      key={ev}
+                      type="button"
+                      className={`vdu-opt-btn ${trk.connectsAt === ev ? 'is-orange' : ''}`}
+                      onClick={() =>
+                        mutateActiveDeck((b) => {
+                          if (b.tracks[selectedItem.index]) b.tracks[selectedItem.index].connectsAt = ev;
+                        })
+                      }
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="vdu-fi-group">
               {SERVICE_META.map((svc) => {
                 const curAllowed = trk.allowedServices ?? [...ALL_TRAIN_SERVICE_CATEGORIES];
@@ -1367,7 +1497,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                   <button
                     key={svc.id}
                     type="button"
-                    className={`vdu-key ${on ? 'is-green' : ''}`}
+                    className={`vdu-opt-btn ${on ? 'is-green' : ''}`}
                     onClick={() =>
                       mutateActiveDeck((b) => {
                         const t = b.tracks[selectedItem.index];
@@ -1386,7 +1516,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             </div>
             <button
               type="button"
-              className="vdu-key is-danger"
+              className="vdu-opt-btn is-danger"
               disabled={activeTracks.length <= 1}
               onClick={deleteSelectedItem}
             >
@@ -1403,11 +1533,10 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       return (
         <div className="vdu-float-inspector">
           <div className="vdu-fi-head">
-            <span className="vdu-fi-badge is-blue">WESEL {w.id}</span>
-            <strong>
-              {trackLabelForSlot(w.fromSlot)} → {trackLabelForSlot(w.toSlot)}
-            </strong>
-            <span className="vdu-fi-sub">Seret titik oranye (A) / cyan (B) untuk snap</span>
+            <span className="vdu-fi-badge">{w.id}</span>
+            <span className="vdu-fi-pill mono">{trackLabelForSlot(w.fromSlot)}</span>
+            <ArrowRight size={12} />
+            <span className="vdu-fi-pill mono">{trackLabelForSlot(w.toSlot)}</span>
           </div>
           <div className="vdu-fi-controls">
             <div className="vdu-fi-group">
@@ -1415,7 +1544,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 <button
                   key={km.id}
                   type="button"
-                  className={`vdu-key ${w.kind === km.id ? 'is-blue' : ''}`}
+                  className={`vdu-opt-btn ${w.kind === km.id ? 'is-active' : ''}`}
                   onClick={() =>
                     mutateActiveDeck((b) => {
                       if (b.wesels[selectedItem.index]) b.wesels[selectedItem.index].kind = km.id;
@@ -1428,7 +1557,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             </div>
             <button
               type="button"
-              className="vdu-key"
+              className="vdu-opt-btn"
               onClick={() =>
                 mutateActiveDeck((b) => {
                   const cur = b.wesels[selectedItem.index];
@@ -1442,9 +1571,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 })
               }
             >
-              <ArrowRightLeft size={12} /> Tukar A↔B
+              <ArrowRightLeft size={12} /> Tukar A ↔ B
             </button>
-            <button type="button" className="vdu-key is-danger" onClick={deleteSelectedItem}>
+            <button type="button" className="vdu-opt-btn is-danger" onClick={deleteSelectedItem}>
               <Trash2 size={12} /> Hapus
             </button>
           </div>
@@ -1458,16 +1587,15 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
       return (
         <div className="vdu-float-inspector">
           <div className="vdu-fi-head">
-            <span className="vdu-fi-badge is-amber">PERON #{selectedItem.index + 1}</span>
-            <span className="vdu-fi-sub">
-              Slot {p.slotCenter.toFixed(1)} · Panjang {Math.round((p.lengthFactor ?? 0.9) * 100)}%
-            </span>
+            <span className="vdu-fi-badge is-orange">PERON {selectedItem.index + 1}</span>
+            <span className="vdu-fi-pill mono">S{p.slotCenter.toFixed(1)}</span>
+            <span className="vdu-fi-pill mono">{Math.round((p.lengthFactor ?? 0.9) * 100)}%</span>
           </div>
           <div className="vdu-fi-controls">
             <div className="vdu-fi-group">
               <button
                 type="button"
-                className={`vdu-key ${p.kind === 'island' ? 'is-amber' : ''}`}
+                className={`vdu-opt-btn ${p.kind === 'island' ? 'is-orange' : ''}`}
                 onClick={() =>
                   mutateActiveDeck((b) => {
                     if (b.platforms[selectedItem.index]) b.platforms[selectedItem.index].kind = 'island';
@@ -1478,7 +1606,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
               </button>
               <button
                 type="button"
-                className={`vdu-key ${p.kind === 'side' ? 'is-amber' : ''}`}
+                className={`vdu-opt-btn ${p.kind === 'side' ? 'is-orange' : ''}`}
                 onClick={() =>
                   mutateActiveDeck((b) => {
                     if (b.platforms[selectedItem.index]) b.platforms[selectedItem.index].kind = 'side';
@@ -1491,7 +1619,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             <div className="vdu-fi-group">
               <button
                 type="button"
-                className="vdu-key"
+                className="vdu-opt-btn"
                 onClick={() =>
                   mutateActiveDeck((b) => {
                     const pl = b.platforms[selectedItem.index];
@@ -1503,7 +1631,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
               </button>
               <button
                 type="button"
-                className="vdu-key"
+                className="vdu-opt-btn"
                 onClick={() =>
                   mutateActiveDeck((b) => {
                     const pl = b.platforms[selectedItem.index];
@@ -1521,7 +1649,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                   <button
                     key={tn}
                     type="button"
-                    className={`vdu-key ${on ? 'is-green' : ''}`}
+                    className={`vdu-opt-btn ${on ? 'is-green' : ''}`}
                     onClick={() =>
                       mutateActiveDeck((b) => {
                         const pl = b.platforms[selectedItem.index];
@@ -1537,7 +1665,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 );
               })}
             </div>
-            <button type="button" className="vdu-key is-danger" onClick={deleteSelectedItem}>
+            <button type="button" className="vdu-opt-btn is-danger" onClick={deleteSelectedItem}>
               <Trash2 size={12} /> Hapus
             </button>
           </div>
@@ -1567,15 +1695,15 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             <div className="vdu-fi-group">
               {(
                 [
-                  ['starter', 'SK (Keluar)'],
-                  ['home', 'SM (Masuk)'],
-                  ['shunt', 'SL (Langsir)'],
+                  ['starter', 'SK'],
+                  ['home', 'SM'],
+                  ['shunt', 'SL'],
                 ] as const
               ).map(([k, lbl]) => (
                 <button
                   key={k}
                   type="button"
-                  className={`vdu-key ${sig.kind === k ? 'is-red' : ''}`}
+                  className={`vdu-opt-btn ${sig.kind === k ? 'is-active' : ''}`}
                   onClick={() =>
                     mutateActiveDeck((b) => {
                       if (b.signals[selectedItem.index]) b.signals[selectedItem.index].kind = k;
@@ -1588,7 +1716,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             </div>
             <button
               type="button"
-              className="vdu-key"
+              className="vdu-opt-btn"
               onClick={() =>
                 mutateActiveDeck((b) => {
                   const s = b.signals[selectedItem.index];
@@ -1596,9 +1724,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 })
               }
             >
-              Balik Arah
+              <ArrowRightLeft size={12} /> Arah
             </button>
-            <button type="button" className="vdu-key is-danger" onClick={deleteSelectedItem}>
+            <button type="button" className="vdu-opt-btn is-danger" onClick={deleteSelectedItem}>
               <Trash2 size={12} /> Hapus
             </button>
           </div>
@@ -1610,39 +1738,80 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
 
   return (
     <div className="vdu-fullscreen" onContextMenu={(e) => e.preventDefault()}>
-      {/* ROW 1: TOP STATION & SYSTEM BAR */}
+      {/* ROW 1: KAI OCEAN BLUE TOPBAR + RELATIVE CORRIDOR STATION SEQUENCE */}
       <header className="vdu-topbar">
         <div className="vdu-topbar-left">
-          <div className="vdu-brand">
+          <button type="button" className="vdu-back-btn" onClick={closeStationVdu}>
+            <ArrowLeft size={14} /> Peta
+          </button>
+
+          <div className="vdu-brand-pill">
             <span className="vdu-live-dot" />
             <span>MEJA VDU</span>
           </div>
 
-          {/* Station Quick-Switch Tabs (just like KAI Meja VDU!) */}
-          <div className="vdu-station-tabs">
-            <button
-              type="button"
-              className="vdu-st-tab is-active"
-              onClick={() => setStationPickerOpen((v) => !v)}
-              title="Klik untuk pindah ke stasiun lain"
-            >
-              <span className="vdu-st-dot" />
-              <span>{station.code}</span>
-            </button>
-            {adjacentStations.slice(0, 5).map((adj) => (
-              <button
-                key={adj.id}
-                type="button"
-                className="vdu-st-tab"
-                title={`Pindah VDU ke ${adj.name} (${adj.code})`}
-                onClick={() => openStationVdu(adj.id)}
-              >
-                {adj.code}
-              </button>
-            ))}
-          </div>
+          {/* Relative Corridor Station Sequence (Left -> Current -> Right + Branches) */}
+          {relativeSeq && (
+            <nav className="vdu-seq-strip" aria-label="Urutan Relatif Stasiun Koridor">
+              {relativeSeq.leftChain.map((node) => (
+                <span key={node.stationId} className="vdu-seq-item">
+                  <button
+                    type="button"
+                    className="vdu-seq-node"
+                    title={node.name}
+                    onClick={() => openStationVdu(node.stationId)}
+                  >
+                    {node.code}
+                  </button>
+                  <ChevronRight size={11} className="vdu-seq-sep" />
+                </span>
+              ))}
 
-          {/* Multi-Level Deck Switcher (Manggarai / Kampung Bandan) */}
+              <button
+                type="button"
+                className="vdu-seq-node is-current"
+                title={`${relativeSeq.current.name} — klik untuk cari stasiun lain`}
+                onClick={() => setStationPickerOpen((v) => !v)}
+              >
+                <span className="vdu-st-dot" />
+                <span>{relativeSeq.current.code}</span>
+                <Search size={10} />
+              </button>
+
+              {relativeSeq.rightChain.map((node) => (
+                <span key={node.stationId} className="vdu-seq-item">
+                  <ChevronRight size={11} className="vdu-seq-sep" />
+                  <button
+                    type="button"
+                    className="vdu-seq-node"
+                    title={node.name}
+                    onClick={() => openStationVdu(node.stationId)}
+                  >
+                    {node.code}
+                  </button>
+                </span>
+              ))}
+
+              {relativeSeq.branches.length > 0 && (
+                <div className="vdu-seq-branches">
+                  <GitBranch size={11} className="vdu-seq-sep" />
+                  {relativeSeq.branches.map((br) => (
+                    <button
+                      key={br.stationId}
+                      type="button"
+                      className="vdu-seq-node is-branch"
+                      title={`Cabang ${br.name}`}
+                      onClick={() => openStationVdu(br.stationId)}
+                    >
+                      {br.code}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </nav>
+          )}
+
+          {/* Multi-Level Deck Switcher (Manggarai & Kampung Bandan) */}
           {hasUpperDeck && (
             <div className="vdu-deck-switch">
               <button
@@ -1650,15 +1819,14 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 className={effectiveDeck === 'ground' ? 'is-active' : ''}
                 onClick={() => setActiveEmplasemenDeck('ground')}
               >
-                <Layers size={11} /> LT. 1 DASAR (J1–J{groundPassengerTrackNos.length})
+                <Layers size={11} /> Lt. 1
               </button>
               <button
                 type="button"
                 className={effectiveDeck === 'upper' ? 'is-active' : ''}
                 onClick={() => setActiveEmplasemenDeck('upper')}
               >
-                <Layers size={11} /> LT. 2 LAYANG (J{upperPassengerTrackNos[0] ?? 7}–J
-                {upperPassengerTrackNos[upperPassengerTrackNos.length - 1] ?? 10})
+                <Layers size={11} /> Lt. 2
               </button>
             </div>
           )}
@@ -1668,7 +1836,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
           <div className="vdu-zoom-strip">
             <button
               type="button"
-              className="vdu-icon-key"
+              className="vdu-top-icon"
               title="Perkecil"
               onClick={() => setZoom((z) => clamp(Number((z - 0.15).toFixed(2)), 0.55, 2.8))}
             >
@@ -1677,7 +1845,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             <span className="vdu-zoom-pct mono">{Math.round(zoom * 100)}%</span>
             <button
               type="button"
-              className="vdu-icon-key"
+              className="vdu-top-icon"
               title="Perbesar"
               onClick={() => setZoom((z) => clamp(Number((z + 0.15).toFixed(2)), 0.55, 2.8))}
             >
@@ -1685,8 +1853,8 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             </button>
             <button
               type="button"
-              className="vdu-icon-key"
-              title="Reset Posisi & Zoom (100%)"
+              className="vdu-top-icon"
+              title="Reset Tampilan"
               onClick={() => {
                 setZoom(1.0);
                 setPan({ x: 0, y: 0 });
@@ -1698,7 +1866,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
 
           <button
             type="button"
-            className="vdu-icon-key"
+            className="vdu-top-icon"
             disabled={ed.undoStack.length === 0}
             title="Undo (Ctrl+Z)"
             onClick={undoTrackEdit}
@@ -1707,7 +1875,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
           </button>
           <button
             type="button"
-            className="vdu-icon-key"
+            className="vdu-top-icon"
             disabled={ed.redoStack.length === 0}
             title="Redo (Ctrl+Y)"
             onClick={redoTrackEdit}
@@ -1715,28 +1883,51 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
             <Redo2 size={13} />
           </button>
 
+          <button
+            type="button"
+            className={`vdu-top-icon ${infoOpen ? 'is-active' : ''}`}
+            title="Panduan Meja VDU"
+            onClick={() => setInfoOpen((v) => !v)}
+          >
+            <Info size={13} />
+          </button>
+
           {ed.devWritable && (
             <button
               type="button"
-              className="vdu-top-btn is-save"
+              className="vdu-save-cta"
               disabled={ed.savingToRepo}
               onClick={() => void saveMapOverridesToRepo()}
             >
-              <Save size={13} /> {ed.savingToRepo ? 'Menyimpan...' : 'Simpan'}
+              <Save size={13} /> {ed.savingToRepo ? 'Menyimpan' : 'Simpan'}
             </button>
           )}
-
-          <button type="button" className="vdu-top-btn is-close" onClick={closeStationVdu}>
-            <X size={13} /> Kembali ke Peta
-          </button>
         </div>
 
-        {/* Station quick jump popover */}
+        {/* On-Demand Info Popover (per design.md non-wordy rule!) */}
+        {infoOpen && (
+          <div className="vdu-info-popover">
+            <div className="vdu-info-head">
+              <strong>Panduan Singkat Meja VDU</strong>
+              <button type="button" className="vdu-opt-btn" onClick={() => setInfoOpen(false)}>
+                <X size={12} />
+              </button>
+            </div>
+            <ul>
+              <li><b>Pilih</b>: klik elemen untuk ubah, seret ujung jalur atau peron untuk ubah panjang, seret handle A/B untuk snap wesel.</li>
+              <li><b>+ Jalur</b>: pilih peran, atur panjang (55%–125%), ujung sambung, dan layanan lalu klik slot grid.</li>
+              <li><b>+ Wesel</b>: klik Titik Asal (A) lalu klik Titik Tujuan (B) dengan snap magnetik ujung jalur.</li>
+              <li><b>Klik Kanan</b> elemen untuk hapus cepat · <b>Scroll</b> zoom · <b>Shift+Drag</b> geser kanvas · <b>Esc</b> tutup.</li>
+            </ul>
+          </div>
+        )}
+
+        {/* Station Search Popover */}
         {stationPickerOpen && (
           <div className="vdu-station-popover">
             <input
               type="text"
-              placeholder="Cari nama / kode stasiun..."
+              placeholder="Cari nama atau kode stasiun"
               value={stationSearch}
               autoFocus
               onChange={(e) => setStationSearch(e.target.value)}
@@ -1760,7 +1951,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                       setStationSearch('');
                     }}
                   >
-                    <span className="mono">{s.code}</span>
+                    <span className="vdu-code-sq mono">{s.code}</span>
                     <span>{s.name}</span>
                   </button>
                 ))}
@@ -1769,258 +1960,340 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         )}
       </header>
 
-      {/* ROW 2: AUTHENTIC KAI VDU MODULAR COMMAND CONSOLE */}
+      {/* ROW 2: KAI CLEAN CONSOLE STRIP WITH ILLUSTRATED CITIES: SKYLINES OPTION TILES */}
       <div className="vdu-console-strip">
-        {/* MODULE 1: ALAT EDIT KANVAS (BLUE) */}
-        <div className="vdu-module is-blue">
-          <div className="vdu-module-keys">
-            <button
-              type="button"
-              className={`vdu-key ${canvasMode === 'select' && !deleteMode ? 'is-blue' : ''}`}
-              onClick={() => activateTool('select')}
-            >
-              <MousePointerClick size={12} /> PILIH
-            </button>
-            <button
-              type="button"
-              className={`vdu-key ${canvasMode === 'place_track' && !deleteMode ? 'is-blue' : ''}`}
-              onClick={() => activateTool('place_track')}
-            >
-              <Spline size={12} /> + JALUR
-            </button>
-            <button
-              type="button"
-              className={`vdu-key ${canvasMode === 'place_platform' && !deleteMode ? 'is-blue' : ''}`}
-              onClick={() => activateTool('place_platform')}
-            >
-              <LayoutGrid size={12} /> + PERON
-            </button>
-            <button
-              type="button"
-              className={`vdu-key ${canvasMode === 'place_wesel' && !deleteMode ? 'is-blue' : ''}`}
-              onClick={() => activateTool('place_wesel')}
-            >
-              <GitBranch size={12} /> + WESEL
-            </button>
-            <button
-              type="button"
-              className={`vdu-key ${canvasMode === 'place_signal' && !deleteMode ? 'is-blue' : ''}`}
-              onClick={() => activateTool('place_signal')}
-            >
-              <TrafficCone size={12} /> + SINYAL
-            </button>
-            <button
-              type="button"
-              className={`vdu-key ${deleteMode ? 'is-red' : ''}`}
-              onClick={() => {
-                const next = !deleteMode;
-                setDeleteMode(next);
-                if (next) {
-                  setEmplasemenCanvasMode('select');
-                  setWeselDraft(null);
-                }
-              }}
-            >
-              <Trash2 size={12} /> HAPUS
-            </button>
+        {/* MODULE 1: MUTUALLY EXCLUSIVE TOOLS */}
+        <div className="vdu-module">
+          <div className="vdu-module-title">ALAT VDU</div>
+          <div className="vdu-module-row">
+            {(
+              [
+                ['select', 'Pilih', MousePointerClick],
+                ['place_track', 'Jalur', Spline],
+                ['place_platform', 'Peron', LayoutGrid],
+                ['place_wesel', 'Wesel', GitBranch],
+                ['place_signal', 'Sinyal', TrafficCone],
+                ['delete', 'Hapus', Trash2],
+              ] as Array<[VduUnifiedTool, string, typeof Spline]>
+            ).map(([tId, lbl, Icon]) => (
+              <button
+                key={tId}
+                type="button"
+                className={`vdu-tool-tile ${vduTool === tId ? (tId === 'delete' ? 'is-danger' : 'is-active') : ''}`}
+                onClick={() => selectVduTool(tId)}
+              >
+                <Icon size={14} />
+                <span>{lbl}</span>
+              </button>
+            ))}
           </div>
-          <div className="vdu-module-label">ALAT EDIT VDU</div>
         </div>
 
-        {/* MODULE 2: OPSI ALAT AKTIF (AMBER / CYAN) */}
-        <div className="vdu-module is-cyan">
-          <div className="vdu-module-keys">
-            {canvasMode === 'place_wesel' ? (
-              (
-                [
-                  ['auto', 'OTOMATIS'],
-                  ['turnout', 'BELOK'],
-                  ['scissor', 'INGGRIS (X)'],
-                  ['depot_lead', 'DEPO'],
-                ] as Array<[EmplasemenWeselKindOption, string]>
-              ).map(([wk, lbl]) => (
-                <button
-                  key={wk}
-                  type="button"
-                  className={`vdu-key ${ed.emplasemenWeselKind === wk ? 'is-cyan' : ''}`}
-                  onClick={() => setEmplasemenToolOption({ emplasemenWeselKind: wk })}
-                >
-                  {lbl}
-                </button>
-              ))
-            ) : canvasMode === 'place_track' ? (
-              (
-                [
-                  ['passing_loop', 'LOOP'],
-                  ['mainline', 'UTAMA'],
-                  ['dead_end', 'BUNTU'],
-                  ['depot_siding', 'DEPO'],
-                  ['freight_siding', 'KARGO'],
-                ] as const
-              ).map(([rk, lbl]) => (
-                <button
-                  key={rk}
-                  type="button"
-                  className={`vdu-key ${ed.emplasemenTrackRole === rk ? 'is-cyan' : ''}`}
-                  onClick={() => setEmplasemenToolOption({ emplasemenTrackRole: rk })}
-                >
-                  {lbl}
-                </button>
-              ))
-            ) : canvasMode === 'place_platform' ? (
+        {/* MODULE 2: STRICTLY CONTEXTUAL TOOL OPTIONS (ZERO OVERLAP!) */}
+        <div className="vdu-module is-grow">
+          <div className="vdu-module-title">
+            {vduTool === 'place_track'
+              ? 'OPSI TAMBAH JALUR'
+              : vduTool === 'place_platform'
+                ? 'OPSI TAMBAH PERON'
+                : vduTool === 'place_wesel'
+                  ? 'OPSI PASANG WESEL'
+                  : vduTool === 'place_signal'
+                    ? 'OPSI PASANG SINYAL'
+                    : 'TAMPILAN & TELEMETRI'}
+          </div>
+          <div className="vdu-module-row">
+            {vduTool === 'place_track' && (
               <>
-                <button
-                  type="button"
-                  className={`vdu-key ${ed.emplasemenPlatformKind === 'island' ? 'is-cyan' : ''}`}
-                  onClick={() => setEmplasemenToolOption({ emplasemenPlatformKind: 'island' })}
-                >
-                  PERON PULAU
-                </button>
-                <button
-                  type="button"
-                  className={`vdu-key ${ed.emplasemenPlatformKind === 'side' ? 'is-cyan' : ''}`}
-                  onClick={() => setEmplasemenToolOption({ emplasemenPlatformKind: 'side' })}
-                >
-                  PERON SISI
-                </button>
+                <div className="vdu-opt-cluster">
+                  {TRACK_ROLE_META.map((rm) => (
+                    <button
+                      key={rm.id}
+                      type="button"
+                      className={`vdu-illus-btn ${newTrackRole === rm.id ? 'is-active' : ''}`}
+                      onClick={() => chooseNewTrackRole(rm.id)}
+                    >
+                      {rm.renderIllus()}
+                      <span>{rm.short}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {newTrackRole !== 'mainline' && (
+                  <>
+                    <div className="vdu-opt-cluster">
+                      {TRACK_LENGTH_PRESETS.map((lp) => (
+                        <button
+                          key={lp.factor}
+                          type="button"
+                          className={`vdu-illus-btn is-compact ${Math.abs(newTrackLenFactor - lp.factor) < 0.04 ? 'is-orange' : ''}`}
+                          onClick={() => setNewTrackLenFactor(lp.factor)}
+                        >
+                          <VduTrackLenIllus factor={lp.factor} />
+                          <span className="mono">{lp.label}</span>
+                        </button>
+                      ))}
+                      <div className="vdu-mini-stepper">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewTrackLenFactor((v) => Number(clamp(v - 0.1, 0.35, 1.45).toFixed(2)))
+                          }
+                        >
+                          −
+                        </button>
+                        <span className="mono">{Math.round(newTrackLenFactor * 100)}%</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewTrackLenFactor((v) => Number(clamp(v + 0.1, 0.35, 1.45).toFixed(2)))
+                          }
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="vdu-opt-cluster">
+                      {(
+                        [
+                          ['left', 'Kiri'],
+                          ['both', 'Tembus'],
+                          ['right', 'Kanan'],
+                        ] as const
+                      ).map(([ce, lbl]) => (
+                        <button
+                          key={ce}
+                          type="button"
+                          className={`vdu-opt-btn ${newTrackConnectsAt === ce ? 'is-active' : ''}`}
+                          onClick={() => setNewTrackConnectsAt(ce)}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                <div className="vdu-opt-cluster">
+                  {SERVICE_META.map((svc) => {
+                    const on = newTrackServices.includes(svc.id);
+                    return (
+                      <button
+                        key={svc.id}
+                        type="button"
+                        className={`vdu-opt-btn ${on ? 'is-green' : ''}`}
+                        onClick={() =>
+                          setNewTrackServices((prev) =>
+                            on ? prev.filter((x) => x !== svc.id) : [...prev, svc.id]
+                          )
+                        }
+                      >
+                        {svc.short}
+                      </button>
+                    );
+                  })}
+                </div>
               </>
-            ) : canvasMode === 'place_signal' ? (
-              (
-                [
-                  ['starter', 'SK KELUAR'],
-                  ['home', 'SM MASUK'],
-                  ['shunt', 'SL LANGSIR'],
-                ] as const
-              ).map(([sk, lbl]) => (
-                <button
-                  key={sk}
-                  type="button"
-                  className={`vdu-key ${ed.emplasemenSignalKind === sk ? 'is-red' : ''}`}
-                  onClick={() => setEmplasemenToolOption({ emplasemenSignalKind: sk })}
-                >
-                  {lbl}
-                </button>
-              ))
-            ) : (
+            )}
+
+            {vduTool === 'place_platform' && (
+              <>
+                <div className="vdu-opt-cluster">
+                  <button
+                    type="button"
+                    className={`vdu-illus-btn ${ed.emplasemenPlatformKind === 'island' ? 'is-active' : ''}`}
+                    onClick={() => setEmplasemenToolOption({ emplasemenPlatformKind: 'island' })}
+                  >
+                    <VduPlatIslandIllus size={28} />
+                    <span>Pulau</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`vdu-illus-btn ${ed.emplasemenPlatformKind === 'side' ? 'is-active' : ''}`}
+                    onClick={() => setEmplasemenToolOption({ emplasemenPlatformKind: 'side' })}
+                  >
+                    <VduPlatSideIllus size={28} />
+                    <span>Sisi</span>
+                  </button>
+                </div>
+                <div className="vdu-opt-cluster">
+                  {PLATFORM_LENGTH_PRESETS.map((lp) => (
+                    <button
+                      key={lp.factor}
+                      type="button"
+                      className={`vdu-opt-btn ${Math.abs(newPlatLenFactor - lp.factor) < 0.04 ? 'is-orange' : ''}`}
+                      onClick={() => setNewPlatLenFactor(lp.factor)}
+                    >
+                      P {lp.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="vdu-opt-cluster">
+                  {PLATFORM_WIDTH_PRESETS.map((wp) => (
+                    <button
+                      key={wp.factor}
+                      type="button"
+                      className={`vdu-opt-btn ${Math.abs(newPlatWidthFactor - wp.factor) < 0.04 ? 'is-active' : ''}`}
+                      onClick={() => setNewPlatWidthFactor(wp.factor)}
+                    >
+                      {wp.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {vduTool === 'place_wesel' && (
+              <>
+                <div className="vdu-opt-cluster">
+                  {(
+                    [
+                      ['auto', 'Otomatis', <VduWeselTurnoutIllus key="a" size={26} />],
+                      ['turnout', 'Belok', <VduWeselTurnoutIllus key="t" size={26} />],
+                      ['scissor', 'Inggris', <VduWeselScissorIllus key="s" size={26} />],
+                      ['depot_lead', 'Depo', <VduRoleDepotIllus key="d" size={26} />],
+                      ['freight_lead', 'Kargo', <VduRoleFreightIllus key="f" size={26} />],
+                    ] as Array<[EmplasemenWeselKindOption, string, React.ReactNode]>
+                  ).map(([wk, lbl, illus]) => (
+                    <button
+                      key={wk}
+                      type="button"
+                      className={`vdu-illus-btn ${ed.emplasemenWeselKind === wk ? 'is-active' : ''}`}
+                      onClick={() => setEmplasemenToolOption({ emplasemenWeselKind: wk })}
+                    >
+                      {illus}
+                      <span>{lbl}</span>
+                    </button>
+                  ))}
+                </div>
+                <span className={`vdu-step-badge ${weselDraft ? 'is-step2' : ''}`}>
+                  {weselDraft ? `Titik A: ${weselDraft.fromLabel} → Pilih B` : 'Langkah 1: Pilih Titik A'}
+                </span>
+              </>
+            )}
+
+            {vduTool === 'place_signal' && (
+              <>
+                <div className="vdu-opt-cluster">
+                  {(
+                    [
+                      ['starter', 'SK Keluar'],
+                      ['home', 'SM Masuk'],
+                      ['shunt', 'SL Langsir'],
+                    ] as const
+                  ).map(([sk, lbl]) => (
+                    <button
+                      key={sk}
+                      type="button"
+                      className={`vdu-illus-btn ${ed.emplasemenSignalKind === sk ? 'is-active' : ''}`}
+                      onClick={() => setEmplasemenToolOption({ emplasemenSignalKind: sk })}
+                    >
+                      <VduSignalIllus kind={sk} size={26} />
+                      <span>{lbl}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="vdu-opt-cluster">
+                  <button
+                    type="button"
+                    className={`vdu-opt-btn ${newSignalFacing === -1 ? 'is-orange' : ''}`}
+                    onClick={() => setNewSignalFacing(-1)}
+                  >
+                    <ArrowLeft size={12} /> Kiri
+                  </button>
+                  <button
+                    type="button"
+                    className={`vdu-opt-btn ${newSignalFacing === 1 ? 'is-orange' : ''}`}
+                    onClick={() => setNewSignalFacing(1)}
+                  >
+                    Kanan <ArrowRight size={12} />
+                  </button>
+                </div>
+              </>
+            )}
+
+            {(vduTool === 'select' || vduTool === 'delete') && (
               <>
                 <button
                   type="button"
-                  className={`vdu-key ${showGrid ? 'is-cyan' : ''}`}
+                  className={`vdu-opt-btn ${showGrid ? 'is-active' : ''}`}
                   onClick={() => setEmplasemenShowGrid(!showGrid)}
                 >
-                  <Grid3x3 size={12} /> GRID SNAP
+                  <Grid3x3 size={12} /> Grid Snap
                 </button>
-                {station.isDepotOnly && (
-                  <button
-                    type="button"
-                    className={`vdu-key ${depotMainlineIsDouble ? 'is-amber' : ''}`}
-                    onClick={() =>
-                      syncDepotLayoutAndLeadTrack(station.id, {
-                        depotMainlineMode: depotMainlineIsDouble ? 'single' : 'double',
-                        syncConnectedSegments: true,
-                      })
-                    }
-                  >
-                    {depotMainlineIsDouble ? 'DEPO 2T (L1–L2)' : 'DEPO 1T (L1)'}
-                  </button>
-                )}
-                {resolvedLayout.variant === 'manggarai_multilevel' && (
-                  <button
-                    type="button"
-                    className={`vdu-key ${isManggaraiRampActive ? 'is-amber' : ''}`}
-                    onClick={() =>
-                      mutateLayout((draft) => ({
-                        ...draft,
-                        upperDeck: {
-                          ...(draft.upperDeck ?? {}),
-                          gambirGroundRamp: !isManggaraiRampActive,
-                        },
-                      }))
-                    }
-                  >
-                    RAMP GMR: {isManggaraiRampActive ? 'ON' : 'OFF'}
-                  </button>
-                )}
+                <div className="vdu-metrics-strip">
+                  <span className="vdu-metric-box">
+                    <b className="mono">{activeTracks.length}</b>
+                    <small>Jalur</small>
+                  </span>
+                  <span className="vdu-metric-box">
+                    <b className="mono">{activePlatforms.length}</b>
+                    <small>Peron</small>
+                  </span>
+                  <span className="vdu-metric-box">
+                    <b className="mono">{activeWesels.length}</b>
+                    <small>Wesel</small>
+                  </span>
+                  <span className="vdu-metric-box">
+                    <b className="mono">{activeDeckSignals.length + activeSignals.length}</b>
+                    <small>Sinyal</small>
+                  </span>
+                </div>
               </>
             )}
           </div>
-          <div className="vdu-module-label">
-            {canvasMode === 'select' ? 'BANTUAN & STRUKTUR' : 'PARAMETER ALAT'}
-          </div>
         </div>
 
-        {/* MODULE 3: POLICY, DEPO & DETAIL STASIUN (GREEN) */}
-        <div className="vdu-module is-green">
-          <div className="vdu-module-keys">
+        {/* MODULE 3: SIDE DRAWERS (POLICY, DEPO, INFO STASIUN) */}
+        <div className="vdu-module">
+          <div className="vdu-module-title">PANEL STASIUN</div>
+          <div className="vdu-module-row">
             <button
               type="button"
-              className={`vdu-key ${vduPanel === 'policy' ? 'is-green' : ''}`}
+              className={`vdu-opt-btn ${vduPanel === 'policy' ? 'is-orange' : ''}`}
               onClick={() => setVduPanel('policy')}
             >
-              <Shield size={12} /> POLICY ({activeRules.length})
+              <Shield size={12} /> Policy
+              <span className="vdu-count-pill mono">{activeRules.length}</span>
             </button>
             <button
               type="button"
-              className={`vdu-key ${vduPanel === 'depo' ? 'is-green' : ''}`}
+              className={`vdu-opt-btn ${vduPanel === 'depo' ? 'is-orange' : ''}`}
               onClick={() => setVduPanel('depo')}
             >
-              <Warehouse size={12} /> DEPO &amp; FASILITAS
+              <Warehouse size={12} /> Depo
             </button>
             <button
               type="button"
-              className={`vdu-key ${vduPanel === 'station' ? 'is-green' : ''}`}
+              className={`vdu-opt-btn ${vduPanel === 'station' ? 'is-orange' : ''}`}
               onClick={() => setVduPanel('station')}
             >
-              <Settings2 size={12} /> INFO STASIUN
+              <Settings2 size={12} /> Stasiun
             </button>
           </div>
-          <div className="vdu-module-label">PANEL &amp; POLICY</div>
-        </div>
-
-        {/* MODULE 4: INDIKATOR EMPLASEMEN (AMBER COUNTERS) */}
-        <div className="vdu-module is-amber">
-          <div className="vdu-counters">
-            <div className="vdu-counter">
-              <span className="vdu-counter-val mono">{activeTracks.length}</span>
-              <span className="vdu-counter-lbl">JLR</span>
-            </div>
-            <div className="vdu-counter">
-              <span className="vdu-counter-val mono">{activePlatforms.length}</span>
-              <span className="vdu-counter-lbl">PRN</span>
-            </div>
-            <div className="vdu-counter">
-              <span className="vdu-counter-val mono">{activeWesels.length}</span>
-              <span className="vdu-counter-lbl">WSL</span>
-            </div>
-            <div className="vdu-counter">
-              <span className="vdu-counter-val mono">
-                {activeDeckSignals.length + activeSignals.length}
-              </span>
-              <span className="vdu-counter-lbl">SNY</span>
-            </div>
-          </div>
-          <div className="vdu-module-label">TELEMETRI</div>
         </div>
       </div>
 
-      {/* MAIN FULLSCREEN VDU CANVAS + OPTIONAL SLIDE-OVER DRAWER */}
+      {/* WORKSPACE: HIGH-CONTRAST DARK VDU MONITOR + KAI LIGHT DRAWER */}
       <div className="vdu-workspace">
         <div
-          className={`vdu-canvas-stage ${deleteMode ? 'is-delete-cursor' : canvasMode !== 'select' ? 'is-crosshair-cursor' : ''}`}
+          className={`vdu-canvas-stage ${vduTool === 'delete' ? 'is-delete-cursor' : vduTool !== 'select' ? 'is-crosshair-cursor' : ''}`}
         >
-          {/* Authentic Centered VDU Station Title */}
+          {/* Crisp VDU Station Title */}
           <div className="vdu-station-banner">
             <div className="vdu-station-title">{station.name.toUpperCase()}</div>
-            <div className="vdu-station-sub mono">
-              {station.code}
-              {hasUpperDeck
-                ? effectiveDeck === 'upper'
-                  ? ' · LT. 2 LAYANG'
-                  : ' · LT. 1 TINGKAT DASAR'
-                : ''}
-              {' · '}
-              {allPassengerTrackNos.length} JALUR PENUMPANG
-              {station.hasDepot ? ` · DEPO (${depotSidingCount}J)` : ''}
+            <div className="vdu-station-badges">
+              <span className="vdu-dark-chip mono">{station.code}</span>
+              {hasUpperDeck && (
+                <span className="vdu-dark-chip is-orange">
+                  {effectiveDeck === 'upper' ? 'LT. 2 LAYANG' : 'LT. 1 DASAR'}
+                </span>
+              )}
+              <span className="vdu-dark-chip mono">{allPassengerTrackNos.length} JALUR</span>
+              {station.hasDepot && (
+                <span className="vdu-dark-chip is-blue mono">DEPO D1–D{depotSidingCount}</span>
+              )}
             </div>
           </div>
 
@@ -2046,7 +2319,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 patternUnits="userSpaceOnUse"
                 patternTransform="rotate(45)"
               >
-                <line x1="0" y1="0" x2="0" y2="8" stroke="#f59e0b" strokeOpacity="0.22" strokeWidth="2" />
+                <line x1="0" y1="0" x2="0" y2="8" stroke="#ec7d00" strokeOpacity="0.24" strokeWidth="2" />
               </pattern>
               <pattern
                 id="vduWeselStripe"
@@ -2060,9 +2333,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
               </pattern>
             </defs>
 
-            {/* 1. SNAP BLUEPRINT GRID */}
+            {/* 1. SNAP GRID */}
             {showGrid && (
-              <g className="vdu-grid-layer" pointerEvents="none">
+              <g pointerEvents="none">
                 {gridSlots.map((slot) => {
                   const y = toVduY(slot);
                   const isMajor = Math.abs(slot - Math.round(slot)) < 0.05;
@@ -2102,8 +2375,8 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                       y1={toVduY(slotBounds.minSlot)}
                       x2={x}
                       y2={toVduY(slotBounds.maxSlot)}
-                      stroke={isCenter ? '#1d4ed8' : '#0f172a'}
-                      strokeOpacity={isCenter ? 0.45 : 0.85}
+                      stroke={isCenter ? '#005a9c' : '#0f172a'}
+                      strokeOpacity={isCenter ? 0.55 : 0.85}
                       strokeWidth={isCenter ? 1.2 : 0.8}
                       strokeDasharray={isCenter ? '5 4' : '3 5'}
                     />
@@ -2112,7 +2385,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
               </g>
             )}
 
-            {/* 2. INTEGRATED DEPO / BALAI YASA BOUNDARY BOXES */}
+            {/* 2. DEPO & BALAI YASA BOUNDARY BOXES */}
             {effectiveDeck === 'ground' &&
               (() => {
                 const renderYardBox = (
@@ -2122,8 +2395,12 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 ) => {
                   const yardTracks = resolvedTrackRanges.filter((r) => r.track.role === role);
                   if (yardTracks.length === 0) return null;
-                  const minY = Math.min(...yardTracks.map((r) => toVduY(r.track.slotIndex))) - effectiveSlotPitchY * 0.42;
-                  const maxY = Math.max(...yardTracks.map((r) => toVduY(r.track.slotIndex))) + effectiveSlotPitchY * 0.42;
+                  const minY =
+                    Math.min(...yardTracks.map((r) => toVduY(r.track.slotIndex))) -
+                    effectiveSlotPitchY * 0.42;
+                  const maxY =
+                    Math.max(...yardTracks.map((r) => toVduY(r.track.slotIndex))) +
+                    effectiveSlotPitchY * 0.42;
                   const minX = Math.min(...yardTracks.map((r) => toVduX(r.leftRatio))) - 18;
                   const maxX = Math.max(...yardTracks.map((r) => toVduX(r.rightRatio))) + 18;
                   return (
@@ -2135,7 +2412,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                         height={Math.max(30, maxY - minY)}
                         rx={6}
                         fill={color}
-                        fillOpacity={0.07}
+                        fillOpacity={0.08}
                         stroke={color}
                         strokeOpacity={0.55}
                         strokeWidth={1.4}
@@ -2157,19 +2434,23 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 };
                 return (
                   <>
-                    {renderYardBox('depot_siding', currentDepot?.label ?? `DEPO ${station.code}`, '#38bdf8')}
-                    {renderYardBox('balai_yasa_siding', `BALAI YASA ${station.code}`, '#fb923c')}
+                    {renderYardBox(
+                      'depot_siding',
+                      currentDepot?.label ?? `DEPO ${station.code}`,
+                      '#38bdf8'
+                    )}
+                    {renderYardBox('balai_yasa_siding', `BALAI YASA ${station.code}`, '#ec7d00')}
                   </>
                 );
               })()}
 
-            {/* 3. MANGGARAI DESCENDING RAMP SCHEMATIC (WHEN ACTIVE ON MRI) */}
+            {/* 3. MANGGARAI DESCENDING RAMP SCHEMATIC */}
             {resolvedLayout.variant === 'manggarai_multilevel' && isManggaraiRampActive && (
               <g
                 className="vdu-clickable"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (deleteMode) {
+                  if (vduTool === 'delete') {
                     mutateLayout((draft) => ({
                       ...draft,
                       upperDeck: { ...(draft.upperDeck ?? {}), gambirGroundRamp: false },
@@ -2199,12 +2480,12 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                       <path
                         d={`M ${x0} ${y0} C ${x0 + 85} ${y0}, ${x1 - 85} ${y1}, ${x1} ${y1}`}
                         fill="none"
-                        stroke={isSel ? '#38bdf8' : '#f59e0b'}
+                        stroke={isSel ? '#38bdf8' : '#ec7d00'}
                         strokeWidth={isSel ? 9 : 6}
                         strokeDasharray="12 6"
                         strokeLinecap="round"
                       />
-                      <circle cx={x0} cy={y0} r={7} fill="#f59e0b" stroke="#020617" strokeWidth={2} />
+                      <circle cx={x0} cy={y0} r={7} fill="#ec7d00" stroke="#020617" strokeWidth={2} />
                       <text
                         x={x0 + 12}
                         y={y0 - 8}
@@ -2213,7 +2494,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                         fontWeight="800"
                         fontFamily="monospace"
                       >
-                        WESEL RAMP GMR→LT.1 (KLIK / KLIK KANAN HAPUS)
+                        RAMP GMR→LT.1
                       </text>
                     </>
                   );
@@ -2238,9 +2519,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                   key={plat.id}
                   className="vdu-clickable"
                   onPointerDown={(e) => {
-                    if (e.button !== 0 || canvasMode !== 'select') return;
+                    if (e.button !== 0 || (vduTool !== 'select' && vduTool !== 'delete')) return;
                     e.stopPropagation();
-                    if (deleteMode) {
+                    if (vduTool === 'delete') {
                       mutateActiveDeck((b) => {
                         b.platforms.splice(idx, 1);
                       });
@@ -2266,7 +2547,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     height={h}
                     rx={4}
                     fill="url(#vduPlatHatch)"
-                    stroke={isSel ? '#38bdf8' : '#b45309'}
+                    stroke={isSel ? '#38bdf8' : '#ec7d00'}
                     strokeWidth={isSel ? 2.2 : 1.2}
                     strokeOpacity={isSel ? 1 : 0.72}
                   />
@@ -2280,12 +2561,11 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     textAnchor="middle"
                     pointerEvents="none"
                   >
-                    PERON {idx + 1} ({plat.kind === 'island' ? 'PULAU' : 'SISI'})
+                    PERON {idx + 1} · {plat.kind === 'island' ? 'PULAU' : 'SISI'}
                     {plat.servesTracks.length > 0
-                      ? ` · ${plat.servesTracks.map((n) => `J${n}`).join('/')}`
+                      ? ` · ${plat.servesTracks.map((n) => `J${n}`).join(' ')}`
                       : ''}
                   </text>
-                  {/* Resize handles on selected platform */}
                   {isSel && (
                     <>
                       <rect
@@ -2326,7 +2606,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
               );
             })}
 
-            {/* 5. DIAGONAL VDU WESELS / TURNOUTS (DRAWN BEFORE TRACK BADGES, AUTHENTIC YELLOW/WHITE!) */}
+            {/* 5. DIAGONAL VDU WESELS */}
             {resolvedWeselGeom.map((wg) => {
               const isSel =
                 selectedItem?.kind === 'wesel' &&
@@ -2351,9 +2631,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                   key={`w_${wg.wesel.id}_${wg.index}`}
                   className="vdu-clickable"
                   onPointerDown={(e) => {
-                    if (e.button !== 0 || canvasMode !== 'select') return;
+                    if (e.button !== 0 || (vduTool !== 'select' && vduTool !== 'delete')) return;
                     e.stopPropagation();
-                    if (deleteMode) {
+                    if (vduTool === 'delete') {
                       mutateActiveDeck((b) => {
                         b.wesels.splice(wg.index, 1);
                       });
@@ -2370,53 +2650,25 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     if (isSel) setSelectedEmplasemenItem(null);
                   }}
                 >
-                  {/* Generous transparent hit line */}
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke="transparent"
-                    strokeWidth={18}
-                  />
-                  {/* Dark outer casing */}
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke="#020617"
-                    strokeWidth={11}
-                    strokeLinecap="butt"
-                  />
-                  {/* Diagonal VDU turnout bar */}
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={strokeCol}
-                    strokeWidth={isSel ? 8.5 : 7}
-                    strokeLinecap="butt"
-                  />
-                  {/* Turnout yellow point markers at frog/switch */}
+                  <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={18} />
+                  <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#020617" strokeWidth={11} />
+                  <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={strokeCol} strokeWidth={isSel ? 8.5 : 7} />
                   <circle cx={x1} cy={y1} r={3.8} fill="#facc15" />
                   <circle cx={x2} cy={y2} r={3.8} fill="#facc15" />
 
-                  {/* Authentic KAI VDU Blue Square Wesel Indicator Box */}
-                  <g transform={`translate(${mx - 11}, ${my - 11})`}>
+                  <g transform={`translate(${mx - 12}, ${my - 9})`}>
                     <rect
                       x={0}
                       y={0}
-                      width={22}
+                      width={24}
                       height={16}
-                      rx={2}
-                      fill={isSel ? '#0284c7' : '#1d4ed8'}
+                      rx={3}
+                      fill={isSel ? '#0284c7' : '#005a9c'}
                       stroke={isSel ? '#7dd3fc' : '#60a5fa'}
                       strokeWidth={1.3}
                     />
                     <text
-                      x={11}
+                      x={12}
                       y={11}
                       fill="#ffffff"
                       fontSize="8.5"
@@ -2428,7 +2680,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     </text>
                   </g>
 
-                  {/* Draggable Endpoint Handles A (Orange) & B (Cyan) when selected */}
                   {isSel && (
                     <>
                       <g
@@ -2439,8 +2690,8 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                           setDragState({ kind: 'wesel_endpoint', index: wg.index, endPart: 'from' });
                         }}
                       >
-                        <circle cx={x1} cy={y1} r={10} fill="#f97316" fillOpacity={0.28} />
-                        <circle cx={x1} cy={y1} r={6.5} fill="#f97316" stroke="#ffffff" strokeWidth={2} />
+                        <circle cx={x1} cy={y1} r={10} fill="#ec7d00" fillOpacity={0.28} />
+                        <circle cx={x1} cy={y1} r={6.5} fill="#ec7d00" stroke="#ffffff" strokeWidth={2} />
                         <text x={x1} y={y1 + 3} fill="#fff" fontSize="8" fontWeight="900" textAnchor="middle">
                           A
                         </text>
@@ -2465,7 +2716,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
               );
             })}
 
-            {/* 6. HORIZONTAL VDU TRACK CIRCUITS (JALUR) */}
+            {/* 6. HORIZONTAL VDU TRACK CIRCUITS (WITH DRAGGABLE LENGTH HANDLES!) */}
             {resolvedTrackRanges.map((tr) => {
               const { track, index, leftRatio, rightRatio } = tr;
               const isSel =
@@ -2494,12 +2745,10 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     : track.role === 'depot_siding'
                       ? '#38bdf8'
                       : track.role === 'balai_yasa_siding'
-                        ? '#fb923c'
+                        ? '#ec7d00'
                         : track.role === 'freight_siding'
                           ? '#f59e0b'
-                          : track.role === 'dead_end'
-                            ? '#cbd5e1'
-                            : '#e2e8f0';
+                          : '#e2e8f0';
 
               const isDeadLeft =
                 (track.role === 'dead_end' ||
@@ -2513,7 +2762,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 track.connectsAt === 'left';
 
               const showEndpoints =
-                canvasMode === 'place_wesel' || dragState?.kind === 'wesel_endpoint' || isSel;
+                vduTool === 'place_wesel' || dragState?.kind === 'wesel_endpoint';
               const circuitNo = track.trackNo !== undefined ? `${track.trackNo * 10 + 1}T` : track.label;
 
               return (
@@ -2521,9 +2770,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                   key={`trk_${track.label}_${index}`}
                   className="vdu-clickable"
                   onPointerDown={(e) => {
-                    if (e.button !== 0 || canvasMode !== 'select') return;
+                    if (e.button !== 0 || (vduTool !== 'select' && vduTool !== 'delete')) return;
                     e.stopPropagation();
-                    if (deleteMode) {
+                    if (vduTool === 'delete') {
                       if (activeTracks.length <= 1) return;
                       mutateActiveDeck((b) => {
                         const rem = b.tracks[index];
@@ -2540,7 +2789,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     }
                     setSelectedEmplasemenItem({ kind: 'track', deck: effectiveDeck, index });
                     pushTrackEditorUndoSnapshot();
-                    setDragState({ kind: 'track', index });
+                    setDragState({ kind: 'track_move', index });
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();
@@ -2560,10 +2809,8 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     if (isSel) setSelectedEmplasemenItem(null);
                   }}
                 >
-                  {/* Wide hit zone */}
                   <line x1={x0} y1={y} x2={x1} y2={y} stroke="transparent" strokeWidth={20} />
 
-                  {/* Policy glow halo */}
                   {(isPolicyPref || isPolicyForb || isSel) && (
                     <line
                       x1={x0}
@@ -2577,7 +2824,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     />
                   )}
 
-                  {/* Authentic thick VDU track circuit bar */}
                   <line
                     x1={x0}
                     y1={y}
@@ -2585,10 +2831,8 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     y2={y}
                     stroke={trackColor}
                     strokeWidth={track.role === 'mainline' ? 8 : 6.5}
-                    strokeLinecap="butt"
                   />
 
-                  {/* Subtle dark insulation joints (track circuit blocks) */}
                   {[-0.42, 0.42].map((joint) => {
                     const jx = toVduX(joint * platSpanRatio);
                     if (jx <= x0 + 28 || jx >= x1 - 28) return null;
@@ -2605,7 +2849,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     );
                   })}
 
-                  {/* Red buffer stop bars for dead-end / depot sidings */}
                   {isDeadLeft && (
                     <path
                       d={`M ${x0 - 2} ${y - 10} L ${x0 - 2} ${y + 10} M ${x0 - 2} ${y - 10} L ${x0 + 6} ${y - 10} M ${x0 - 2} ${y + 10} L ${x0 + 6} ${y + 10}`}
@@ -2623,16 +2866,16 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     />
                   )}
 
-                  {/* Authentic KAI VDU Track Number Box centered on track (dark red frame + crisp white Roman numeral!) */}
+                  {/* Rounded-Square Track Number Badge */}
                   <g transform={`translate(${VDU_VIEW_W * 0.5}, ${y})`}>
                     <rect
                       x={-16}
                       y={-11}
                       width={32}
                       height={22}
-                      rx={2}
-                      fill={isSel ? '#0c4a6e' : '#1f0b12'}
-                      stroke={isSel ? '#38bdf8' : isPolicyPref ? '#22c55e' : '#dc2626'}
+                      rx={4}
+                      fill={isSel ? '#005a9c' : '#1f0b12'}
+                      stroke={isSel ? '#38bdf8' : isPolicyPref ? '#22c55e' : '#c81e2b'}
                       strokeWidth={1.8}
                     />
                     <text
@@ -2659,10 +2902,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     </text>
                   </g>
 
-                  {/* Allowed service badge when customized */}
                   {track.allowedServices && track.allowedServices.length < 3 && (
                     <text
-                      x={VDU_VIEW_W * 0.5 + 26}
+                      x={VDU_VIEW_W * 0.5 + 24}
                       y={y - 9}
                       fill="#38bdf8"
                       fontSize="8.5"
@@ -2673,38 +2915,59 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                         ? 'TUTUP'
                         : track.allowedServices
                             .map((s) => SERVICE_META.find((m) => m.id === s)?.short ?? s)
-                            .join('/')}
+                            .join(' · ')}
                     </text>
                   )}
 
-                  {/* Endpoint Snap Rings (highlighted when placing or dragging wesels!) */}
+                  {/* Draggable Track Length Handles when selected (non-mainline tracks!) */}
+                  {isSel && track.role !== 'mainline' && (
+                    <>
+                      <rect
+                        x={x0 - 5}
+                        y={y - 9}
+                        width={10}
+                        height={18}
+                        rx={3}
+                        fill="#ec7d00"
+                        stroke="#ffffff"
+                        strokeWidth={1.5}
+                        style={{ cursor: 'ew-resize' }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          pushTrackEditorUndoSnapshot();
+                          setDragState({ kind: 'track_resize', index, edge: 'left' });
+                        }}
+                      />
+                      <rect
+                        x={x1 - 5}
+                        y={y - 9}
+                        width={10}
+                        height={18}
+                        rx={3}
+                        fill="#ec7d00"
+                        stroke="#ffffff"
+                        strokeWidth={1.5}
+                        style={{ cursor: 'ew-resize' }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          pushTrackEditorUndoSnapshot();
+                          setDragState({ kind: 'track_resize', index, edge: 'right' });
+                        }}
+                      />
+                    </>
+                  )}
+
                   {showEndpoints && (
                     <>
-                      <circle
-                        cx={x0}
-                        cy={y}
-                        r={5}
-                        fill="#020617"
-                        stroke="#22d3ee"
-                        strokeWidth={1.8}
-                        pointerEvents="none"
-                      />
-                      <circle
-                        cx={x1}
-                        cy={y}
-                        r={5}
-                        fill="#020617"
-                        stroke="#22d3ee"
-                        strokeWidth={1.8}
-                        pointerEvents="none"
-                      />
+                      <circle cx={x0} cy={y} r={5} fill="#020617" stroke="#22d3ee" strokeWidth={1.8} pointerEvents="none" />
+                      <circle cx={x1} cy={y} r={5} fill="#020617" stroke="#22d3ee" strokeWidth={1.8} pointerEvents="none" />
                     </>
                   )}
                 </g>
               );
             })}
 
-            {/* 7. STANDARD AUTO VDU SIGNAL HEADS (AUTHENTIC KAI VDU LAMP SYMBOLS!) */}
+            {/* 7. AUTO VDU SIGNALS */}
             {activeDeckSignals.map((sig) => {
               const sx = toVduX(clamp(sig.local.along / activeOuterHalf, -1.02, 1.02));
               const sy = toVduY(sig.local.across / activeLanePitch);
@@ -2713,16 +2976,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
               return (
                 <g key={`asig_${sig.id}`} pointerEvents="none" opacity={0.9}>
                   <line x1={sx} y1={sy + (above < 0 ? -4 : 4)} x2={sx} y2={sy + above} stroke="#94a3b8" strokeWidth={1.5} />
-                  <rect
-                    x={sx - 12}
-                    y={sy + above - 6}
-                    width={24}
-                    height={12}
-                    rx={6}
-                    fill="#0f172a"
-                    stroke="#cbd5e1"
-                    strokeWidth={1.2}
-                  />
+                  <rect x={sx - 12} y={sy + above - 6} width={24} height={12} rx={6} fill="#0f172a" stroke="#cbd5e1" strokeWidth={1.2} />
                   <circle cx={sx - 5} cy={sy + above} r={3.2} fill={isHome ? '#ef4444' : '#22c55e'} />
                   <circle cx={sx + 5} cy={sy + above} r={3.2} fill={isHome ? '#facc15' : '#ef4444'} opacity={0.45} />
                   <text
@@ -2740,7 +2994,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
               );
             })}
 
-            {/* 8. CUSTOM INTERACTIVE VDU SIGNALS (CLICKABLE, DRAGGABLE, DELETABLE!) */}
+            {/* 8. CUSTOM EDITABLE VDU SIGNALS */}
             {activeSignals.map((sig, idx) => {
               const isSel =
                 selectedItem?.kind === 'signal' &&
@@ -2754,9 +3008,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                   key={sig.id}
                   className="vdu-clickable"
                   onPointerDown={(e) => {
-                    if (e.button !== 0 || canvasMode !== 'select') return;
+                    if (e.button !== 0 || (vduTool !== 'select' && vduTool !== 'delete')) return;
                     e.stopPropagation();
-                    if (deleteMode) {
+                    if (vduTool === 'delete') {
                       mutateActiveDeck((b) => {
                         b.signals.splice(idx, 1);
                       });
@@ -2783,7 +3037,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     height={14}
                     rx={7}
                     fill="#0f172a"
-                    stroke={isSel ? '#38bdf8' : '#facc15'}
+                    stroke={isSel ? '#38bdf8' : '#ec7d00'}
                     strokeWidth={isSel ? 2.2 : 1.5}
                   />
                   <circle
@@ -2808,10 +3062,13 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
               );
             })}
 
-            {/* 9. NEIGHBOR CORRIDOR ARROW GATES (LEFT & RIGHT EDGES, JUST LIKE KAI VDU!) */}
+            {/* 9. NEIGHBOR CORRIDOR GATES (LEFT & RIGHT EDGES) */}
             {neighborGates.left.map((gate, i) => {
               const gx = toVduX(-1.14);
-              const gy = toVduY(clamp(gate.slot, slotBounds.minSlot, slotBounds.maxSlot)) + i * 28 - (neighborGates.left.length - 1) * 14;
+              const gy =
+                toVduY(clamp(gate.slot, slotBounds.minSlot, slotBounds.maxSlot)) +
+                i * 28 -
+                (neighborGates.left.length - 1) * 14;
               return (
                 <g
                   key={`gl_${gate.segId}`}
@@ -2822,20 +3079,23 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     openStationVdu(gate.stationId);
                   }}
                 >
-                  <rect x={-30} y={-13} width={28} height={26} rx={3} fill="#0f172a" stroke="#64748b" strokeWidth={1.3} />
+                  <rect x={-30} y={-13} width={28} height={26} rx={4} fill="#0f172a" stroke="#64748b" strokeWidth={1.3} />
                   <polygon points="-10,-6 -22,0 -10,6" fill="#cbd5e1" />
                   <text x={-16} y={-18} fill="#e2e8f0" fontSize="10" fontWeight="800" fontFamily="monospace" textAnchor="middle">
                     {gate.code}
                   </text>
                   <text x={-16} y={24} fill="#64748b" fontSize="8" fontFamily="monospace" textAnchor="middle">
-                    {gate.isDouble ? '2T' : '1T'}{gate.isElec ? '⚡' : ''}
+                    {gate.isDouble ? '2T' : '1T'}{gate.isElec ? ' LAA' : ''}
                   </text>
                 </g>
               );
             })}
             {neighborGates.right.map((gate, i) => {
               const gx = toVduX(1.14);
-              const gy = toVduY(clamp(gate.slot, slotBounds.minSlot, slotBounds.maxSlot)) + i * 28 - (neighborGates.right.length - 1) * 14;
+              const gy =
+                toVduY(clamp(gate.slot, slotBounds.minSlot, slotBounds.maxSlot)) +
+                i * 28 -
+                (neighborGates.right.length - 1) * 14;
               return (
                 <g
                   key={`gr_${gate.segId}`}
@@ -2846,23 +3106,22 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     openStationVdu(gate.stationId);
                   }}
                 >
-                  <rect x={2} y={-13} width={28} height={26} rx={3} fill="#0f172a" stroke="#64748b" strokeWidth={1.3} />
+                  <rect x={2} y={-13} width={28} height={26} rx={4} fill="#0f172a" stroke="#64748b" strokeWidth={1.3} />
                   <polygon points="10,-6 22,0 10,6" fill="#cbd5e1" />
                   <text x={16} y={-18} fill="#e2e8f0" fontSize="10" fontWeight="800" fontFamily="monospace" textAnchor="middle">
                     {gate.code}
                   </text>
                   <text x={16} y={24} fill="#64748b" fontSize="8" fontFamily="monospace" textAnchor="middle">
-                    {gate.isDouble ? '2T' : '1T'}{gate.isElec ? '⚡' : ''}
+                    {gate.isDouble ? '2T' : '1T'}{gate.isElec ? ' LAA' : ''}
                   </text>
                 </g>
               );
             })}
 
-            {/* 10. LIVE PLACEMENT & 2-STEP WESEL PICK/SNAP PREVIEW */}
-            {hoverSnap && canvasMode !== 'select' && !deleteMode && (
+            {/* 10. LIVE PLACEMENT PREVIEW (LENGTH-ACCURATE TRACK / PLATFORM / WESEL!) */}
+            {hoverSnap && vduTool !== 'select' && vduTool !== 'delete' && (
               <g pointerEvents="none">
-                {/* Live Wesel Step 2 Diagonal Preview */}
-                {canvasMode === 'place_wesel' && weselDraft && (
+                {vduTool === 'place_wesel' && weselDraft && (
                   <>
                     {(() => {
                       const ax = toVduX(weselDraft.fromAlongRatio);
@@ -2873,126 +3132,129 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                       const valid =
                         Math.abs(weselDraft.fromSlot - hoverSnap.slot) >= 0.08 ||
                         Math.abs(weselDraft.fromAlongRatio - hoverSnap.alongRatio) >= 0.08;
-                      const col = !valid ? '#ef4444' : isScissor ? '#f59e0b' : '#22d3ee';
+                      const col = !valid ? '#ef4444' : isScissor ? '#ec7d00' : '#22d3ee';
                       return (
                         <>
-                          <line
-                            x1={ax}
-                            y1={ay}
-                            x2={bx}
-                            y2={by}
-                            stroke={col}
-                            strokeWidth={7}
-                            strokeDasharray="10 6"
-                          />
+                          <line x1={ax} y1={ay} x2={bx} y2={by} stroke={col} strokeWidth={7} strokeDasharray="10 6" />
                           {isScissor && (
-                            <line
-                              x1={ax}
-                              y1={by}
-                              x2={bx}
-                              y2={ay}
-                              stroke={col}
-                              strokeWidth={6}
-                              strokeDasharray="10 6"
-                              opacity={0.85}
-                            />
+                            <line x1={ax} y1={by} x2={bx} y2={ay} stroke={col} strokeWidth={6} strokeDasharray="10 6" opacity={0.85} />
                           )}
-                          <circle cx={ax} cy={ay} r={9} fill="#f97316" fillOpacity={0.35} />
-                          <circle cx={ax} cy={ay} r={5.5} fill="#f97316" stroke="#fff" strokeWidth={1.8} />
+                          <circle cx={ax} cy={ay} r={9} fill="#ec7d00" fillOpacity={0.35} />
+                          <circle cx={ax} cy={ay} r={5.5} fill="#ec7d00" stroke="#fff" strokeWidth={1.8} />
                         </>
                       );
                     })()}
                   </>
                 )}
 
-                {/* Live Track Preview */}
-                {canvasMode === 'place_track' && (
-                  <line
-                    x1={toVduX(-platSpanRatio)}
-                    y1={toVduY(hoverSnap.slot)}
-                    x2={toVduX(platSpanRatio)}
-                    y2={toVduY(hoverSnap.slot)}
-                    stroke="#38bdf8"
-                    strokeWidth={7}
-                    strokeDasharray="12 6"
-                    opacity={0.75}
-                  />
-                )}
+                {vduTool === 'place_track' && (() => {
+                  const previewHalf =
+                    newTrackRole === 'mainline'
+                      ? 1.0
+                      : clamp(platSpanRatio * newTrackLenFactor, 0.18, 0.96);
+                  const px0 = toVduX(-previewHalf);
+                  const px1 = toVduX(previewHalf);
+                  const py = toVduY(hoverSnap.slot);
+                  return (
+                    <>
+                      <line
+                        x1={px0}
+                        y1={py}
+                        x2={px1}
+                        y2={py}
+                        stroke="#38bdf8"
+                        strokeWidth={7}
+                        strokeDasharray="12 6"
+                        opacity={0.85}
+                      />
+                      {newTrackRole !== 'mainline' && newTrackConnectsAt === 'right' && (
+                        <line x1={px0} y1={py - 10} x2={px0} y2={py + 10} stroke="#ef4444" strokeWidth={3} />
+                      )}
+                      {newTrackRole !== 'mainline' && newTrackConnectsAt === 'left' && (
+                        <line x1={px1} y1={py - 10} x2={px1} y2={py + 10} stroke="#ef4444" strokeWidth={3} />
+                      )}
+                    </>
+                  );
+                })()}
 
-                {/* Live Platform Preview */}
-                {canvasMode === 'place_platform' && (
-                  <rect
-                    x={toVduX(hoverSnap.alongRatio - platSpanRatio * 0.7)}
-                    y={toVduY(hoverSnap.slot) - 11}
-                    width={Math.abs(toVduX(platSpanRatio * 0.7) - toVduX(-platSpanRatio * 0.7))}
-                    height={22}
-                    rx={4}
-                    fill="#f59e0b"
-                    fillOpacity={0.22}
-                    stroke="#facc15"
-                    strokeWidth={1.6}
-                    strokeDasharray="6 4"
-                  />
-                )}
+                {vduTool === 'place_platform' && (() => {
+                  const half = platSpanRatio * newPlatLenFactor;
+                  const h = Math.max(14, newPlatWidthFactor * effectiveSlotPitchY * 0.56);
+                  const x0 = toVduX(hoverSnap.alongRatio - half);
+                  const x1 = toVduX(hoverSnap.alongRatio + half);
+                  return (
+                    <rect
+                      x={x0}
+                      y={toVduY(hoverSnap.slot) - h * 0.5}
+                      width={Math.max(24, x1 - x0)}
+                      height={h}
+                      rx={4}
+                      fill="#ec7d00"
+                      fillOpacity={0.22}
+                      stroke="#fbbf24"
+                      strokeWidth={1.6}
+                      strokeDasharray="6 4"
+                    />
+                  );
+                })()}
 
-                {/* Magnetic Snap Cursor Ring + Coordinate Readout */}
+                {/* Magnetic Snap Cursor Ring */}
                 <g transform={`translate(${toVduX(hoverSnap.alongRatio)}, ${toVduY(hoverSnap.slot)})`}>
                   <circle
                     cx={0}
                     cy={0}
                     r={hoverSnap.snappedTo === 'endpoint' ? 11 : 8}
-                    fill={hoverSnap.snappedTo === 'endpoint' ? '#22d3ee' : '#f59e0b'}
+                    fill={hoverSnap.snappedTo === 'endpoint' ? '#22d3ee' : '#ec7d00'}
                     fillOpacity={0.22}
-                    stroke={hoverSnap.snappedTo === 'endpoint' ? '#22d3ee' : '#facc15'}
+                    stroke={hoverSnap.snappedTo === 'endpoint' ? '#22d3ee' : '#fbbf24'}
                     strokeWidth={1.8}
                   />
                   <circle cx={0} cy={0} r={3.5} fill="#ffffff" />
-                  <rect x={12} y={-22} width={145} height={18} rx={3} fill="#0f172a" stroke="#334155" strokeWidth={1} />
+                  <rect x={12} y={-22} width={144} height={18} rx={4} fill="#0f172a" stroke="#334155" strokeWidth={1} />
                   <text x={18} y={-10} fill="#e2e8f0" fontSize="9" fontFamily="monospace" fontWeight="700">
                     {hoverSnap.snappedTo === 'endpoint'
-                      ? `SNAP UJUNG ${hoverSnap.trackLabel ?? ''}`
+                      ? `UJUNG ${hoverSnap.trackLabel ?? ''}`
                       : hoverSnap.trackLabel
-                        ? `JALUR ${hoverSnap.trackLabel} (${hoverSnap.alongRatio.toFixed(2)})`
-                        : `GRID S:${hoverSnap.slot.toFixed(1)} X:${hoverSnap.alongRatio.toFixed(2)}`}
+                        ? `J${hoverSnap.trackLabel} · ${hoverSnap.alongRatio.toFixed(2)}`
+                        : `S:${hoverSnap.slot.toFixed(1)} X:${hoverSnap.alongRatio.toFixed(2)}`}
                   </text>
                 </g>
               </g>
             )}
           </svg>
 
-          {/* Floating Bottom Inspector for Selected VDU Element */}
           {renderSelectedBottomInspector()}
         </div>
 
-        {/* OPTIONAL COLLAPSIBLE RIGHT DRAWER (POLICY / DEPO / INFO STASIUN) */}
+        {/* COLLAPSIBLE KAI LIGHT SLIDE-OVER DRAWER (POLICY, DEPO, INFO STASIUN) */}
         {vduPanel !== 'none' && (
           <aside className="vdu-side-drawer">
             <div className="vdu-drawer-head">
               <strong>
                 {vduPanel === 'policy'
-                  ? `Policy Stasiun & Jalur (${allPassengerTrackNos.length}J)`
+                  ? `Policy (${allPassengerTrackNos.length} Jalur)`
                   : vduPanel === 'depo'
-                    ? 'Depo, Hanggar & Multi-Level'
-                    : 'Info & Pengaturan Stasiun'}
+                    ? 'Depo & Fasilitas'
+                    : 'Info Stasiun'}
               </strong>
               <button
                 type="button"
-                className="vdu-icon-key"
+                className="vdu-opt-btn"
                 onClick={() => setVduPanel('none')}
-                title="Tutup panel samping"
+                title="Tutup"
               >
                 <X size={13} />
               </button>
             </div>
 
             <div className="vdu-drawer-body">
-              {/* DRAWER: POLICY (LAYER 2 + LAYER 3) */}
+              {/* POLICY DRAWER */}
               {vduPanel === 'policy' && (
                 <div className="te-tab-body">
                   <div className="te-card">
                     <div className="te-card-head">
                       <span className="te-card-title">
-                        <Shield size={13} /> Layer 2: Akses &amp; Berhenti Stasiun
+                        <Shield size={13} /> Layer 2 · Akses Stasiun
                       </span>
                     </div>
                     <div className="te-card-body">
@@ -3019,7 +3281,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                             })
                           }
                         >
-                          Stop KRL Saja
+                          Stop KRL
                         </button>
                         <button
                           type="button"
@@ -3043,12 +3305,12 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                             })
                           }
                         >
-                          Melintas (LS)
+                          Melintas LS
                         </button>
                       </div>
                       <div className="te-policy-matrix">
                         <div className="te-policy-head">
-                          <span>Jenis KA</span>
+                          <span>Layanan</span>
                           <span>Melintas</span>
                           <span>Berhenti</span>
                         </div>
@@ -3074,7 +3336,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                   <div className="te-card">
                     <div className="te-card-head">
                       <span className="te-card-title">
-                        Layer 3: Prioritas Jalur ({allPassengerTrackNos.length}J)
+                        Layer 3 · Prioritas Jalur
                       </span>
                       <button type="button" className="te-mini-btn" onClick={addNewRoutingRule}>
                         <Plus size={12} /> Rule
@@ -3082,10 +3344,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                     </div>
                     <div className="te-card-body">
                       {activeRules.length === 0 ? (
-                        <div className="te-empty-hint">
-                          Belum ada aturan jalur. Klik <b>+ Rule</b> lalu klik ikon mata untuk
-                          menyorot jalur hijau/merah langsung di layar VDU!
-                        </div>
+                        <div className="te-empty-hint">Belum ada aturan jalur.</div>
                       ) : (
                         <div className="te-rule-list">
                           {activeRules.map((rule, idx) => {
@@ -3106,7 +3365,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                     <button
                                       type="button"
                                       className={`te-tiny-btn ${isHi ? 'active' : ''}`}
-                                      title="Sorot jalur hijau/merah di layar VDU"
+                                      title="Sorot di VDU"
                                       onClick={() => setHighlightRuleId(isHi ? null : rule.id)}
                                     >
                                       <Eye size={11} />
@@ -3154,7 +3413,6 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                       {lbl}
                                     </button>
                                   ))}
-                                  <span style={{ opacity: 0.35 }}>|</span>
                                   {(
                                     [
                                       ['any', 'Semua'],
@@ -3174,7 +3432,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                 </div>
                                 <div className="te-field-grid">
                                   <label className="te-field">
-                                    <span>Dari/Ke Segmen</span>
+                                    <span>Segmen</span>
                                     <select
                                       value={rule.segmentId ?? ''}
                                       onChange={(e) =>
@@ -3192,7 +3450,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                     </select>
                                   </label>
                                   <label className="te-field">
-                                    <span>Tujuan Berikutnya</span>
+                                    <span>Tujuan</span>
                                     <select
                                       value={rule.nextStationId ?? ''}
                                       onChange={(e) =>
@@ -3211,9 +3469,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                   </label>
                                 </div>
                                 <div className="te-track-picker">
-                                  <span className="te-mini-heading">
-                                    Prioritas (Hijau): {rule.preferredTracks.join(' → ') || '-'}
-                                  </span>
+                                  <span className="te-mini-heading">Prioritas</span>
                                   {renderTrackPillGroup(rule.preferredTracks, 'pref', (tn) => {
                                     const active = rule.preferredTracks.includes(tn);
                                     const nextPref = active
@@ -3229,9 +3485,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                   })}
                                 </div>
                                 <div className="te-track-picker">
-                                  <span className="te-mini-heading">
-                                    Terlarang (Merah): {(rule.forbiddenTracks ?? []).join(', ') || '-'}
-                                  </span>
+                                  <span className="te-mini-heading">Terlarang</span>
                                   {renderTrackPillGroup(rule.forbiddenTracks ?? [], 'forb', (tn) => {
                                     const curForb = rule.forbiddenTracks ?? [];
                                     const active = curForb.includes(tn);
@@ -3255,17 +3509,40 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 </div>
               )}
 
-              {/* DRAWER: DEPO & MULTI-LEVEL */}
+              {/* DEPO & MULTI-LEVEL DRAWER (SINGLE CANONICAL HOME FOR DEPO & RAMP!) */}
               {vduPanel === 'depo' && (
                 <div className="te-tab-body">
                   {hasUpperDeck && resolvedLayout.upperDeck && (
                     <div className="te-card is-accent">
                       <div className="te-card-head">
                         <span className="te-card-title">
-                          <Layers size={13} /> Lantai Koneksi Segmen
+                          <Layers size={13} /> Stasiun Bertingkat
                         </span>
                       </div>
                       <div className="te-card-body">
+                        {resolvedLayout.variant === 'manggarai_multilevel' && (
+                          <div className="te-compact-row">
+                            <span style={{ fontSize: 11, fontWeight: 700 }}>
+                              Ramp GMR→LT.1
+                            </span>
+                            <button
+                              type="button"
+                              className={isManggaraiRampActive ? 'te-btn-danger' : 'te-btn-primary'}
+                              style={{ flex: 'none', padding: '4px 9px', fontSize: 10.5 }}
+                              onClick={() =>
+                                mutateLayout((draft) => ({
+                                  ...draft,
+                                  upperDeck: {
+                                    ...(draft.upperDeck ?? {}),
+                                    gambirGroundRamp: !isManggaraiRampActive,
+                                  },
+                                }))
+                              }
+                            >
+                              {isManggaraiRampActive ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                          </div>
+                        )}
                         {incidentSegments.map((seg) => {
                           const otherId = seg.fromId === station.id ? seg.toId : seg.fromId;
                           const otherCode = game.stations[otherId]?.code ?? otherId;
@@ -3273,9 +3550,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                           const isOnUpper = upperSegIds.includes(seg.id);
                           return (
                             <div key={seg.id} className="te-compact-row">
-                              <span style={{ fontSize: 11, fontWeight: 700, color: '#e2e8f0' }}>
-                                ↔ {otherCode}
-                              </span>
+                              <span className="te-badge-code">{otherCode}</span>
                               <div className="te-btn-group">
                                 <button
                                   type="button"
@@ -3338,7 +3613,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                       <div className="te-card-body">
                         {station.isDepotOnly && (
                           <div className="te-field">
-                            <span>Jalur Utama Depo (Sinkron Jalur Akses)</span>
+                            <span>Jalur Akses Depo</span>
                             <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
                               <button
                                 type="button"
@@ -3350,7 +3625,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                   })
                                 }
                               >
-                                1 Single (L1)
+                                Single (L1)
                               </button>
                               <button
                                 type="button"
@@ -3362,14 +3637,14 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                   })
                                 }
                               >
-                                2 Double (L1–L2)
+                                Double (L1–L2)
                               </button>
                             </div>
                           </div>
                         )}
 
                         <div className="te-field">
-                          <span>Jumlah Jalur Depo (otomatis + tangga wesel)</span>
+                          <span>Jumlah Jalur Depo</span>
                           <div className="te-stepper">
                             <button
                               type="button"
@@ -3388,9 +3663,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                             >
                               −
                             </button>
-                            <span>
-                              {depotSidingCount} Jalur (D1–D{depotSidingCount})
-                            </span>
+                            <span className="mono">D1–D{depotSidingCount}</span>
                             <button
                               type="button"
                               disabled={depotSidingCount >= 8}
@@ -3423,7 +3696,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                 })
                               }
                             >
-                              Atas / Utara
+                              Utara
                             </button>
                             <button
                               type="button"
@@ -3436,13 +3709,13 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                 })
                               }
                             >
-                              Bawah / Selatan
+                              Selatan
                             </button>
                           </div>
                         </div>
 
                         <div className="te-field">
-                          <span>Ujung Sambung Tangga Wesel</span>
+                          <span>Sambungan Wesel Depo</span>
                           <div className="te-seg-control">
                             {(
                               [
@@ -3478,7 +3751,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                 })
                               }
                             />
-                            <span>Bangunan Hanggar / Los Depo</span>
+                            <span>Hanggar Depo</span>
                           </label>
                         </div>
 
@@ -3491,7 +3764,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                               startDepotLeadTrackFrom(station.id);
                             }}
                           >
-                            <Waypoints size={12} /> + Bangun Jalur ke Depo
+                            <Waypoints size={12} /> Bangun Jalur Depo
                           </button>
                         </div>
 
@@ -3501,13 +3774,13 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                             className="te-btn-ghost"
                             onClick={() => detachDepotToStandaloneAction(station.id)}
                           >
-                            <Move size={12} /> Pisahkan Jadi Depo Mandiri
+                            <Move size={12} /> Pisah Depo Mandiri
                           </button>
                         )}
 
                         <div className="te-item-card">
                           <div className="te-mini-heading">
-                            <ArrowRightLeft size={11} /> Pindahkan Depo &amp; Armada
+                            <ArrowRightLeft size={11} /> Pindahkan Depo
                           </div>
                           <div className="te-action-row">
                             <select
@@ -3515,12 +3788,12 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                               value={transferTargetId}
                               onChange={(e) => setTransferTargetId(e.target.value)}
                             >
-                              <option value="">-- Pilih Stasiun Tujuan --</option>
+                              <option value="">Pilih Stasiun Tujuan</option>
                               {allStationsSorted
                                 .filter((s) => s.id !== station.id && s.unlocked)
                                 .map((s) => (
                                   <option key={s.id} value={s.id}>
-                                    {s.name} ({s.code})
+                                    {s.code} · {s.name}
                                   </option>
                                 ))}
                             </select>
@@ -3544,12 +3817,12 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                 </div>
               )}
 
-              {/* DRAWER: STATION INFO */}
+              {/* STATION INFO DRAWER */}
               {vduPanel === 'station' && (
                 <div className="te-tab-body">
                   <div className="te-card">
                     <div className="te-card-head">
-                      <span className="te-card-title">Identitas &amp; Orientasi Peta</span>
+                      <span className="te-card-title">Identitas Stasiun</span>
                       {layoutOvr.angleDegOverride !== undefined && (
                         <button
                           type="button"
@@ -3596,13 +3869,13 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
 
                       {!station.isDepotOnly && (
                         <div className="te-field">
-                          <span>Kelas Stasiun</span>
+                          <span>Kelas</span>
                           <div className="te-seg-control">
                             {(
                               [
                                 ['kecil', 'Kecil'],
                                 ['menengah', 'Menengah'],
-                                ['besar', 'Besar / Hub'],
+                                ['besar', 'Besar'],
                               ] as const
                             ).map(([cls, lbl]) => (
                               <button
@@ -3622,7 +3895,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
 
                       <label className="te-field">
                         <span>
-                          Sudut Koridor di Peta Iso:{' '}
+                          Sudut Peta:{' '}
                           {layoutOvr.angleDegOverride !== undefined
                             ? `${Math.round(layoutOvr.angleDegOverride)}°`
                             : 'Otomatis'}
@@ -3644,9 +3917,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
 
                       {incidentSegments.length > 0 && (
                         <div className="te-throat-list">
-                          <div className="te-mini-heading">
-                            Segmen Terhubung — klik untuk edit kurva di peta
-                          </div>
+                          <div className="te-mini-heading">Segmen Terhubung</div>
                           <div className="te-pill-wrap">
                             {incidentSegments.map((seg) => {
                               const otherId = seg.fromId === station.id ? seg.toId : seg.fromId;
@@ -3662,8 +3933,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                                     selectEditorSegment(seg.id);
                                   }}
                                 >
-                                  ↔ {other?.code ?? otherId} ({seg.isDoubleTrack ? '2T' : '1T'}
-                                  {seg.isElectrified ? ' ⚡' : ''})
+                                  <span>{other?.code ?? otherId}</span>
+                                  <span>{seg.isDoubleTrack ? '2T' : '1T'}</span>
+                                  {seg.isElectrified && <Zap size={10} />}
                                 </button>
                               );
                             })}
@@ -3679,7 +3951,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                       className="te-btn-ghost"
                       onClick={() => resetStationToDefault(station.id)}
                     >
-                      <RotateCcw size={12} /> Reset Stasiun
+                      <RotateCcw size={12} /> Reset
                     </button>
                     <button
                       type="button"
@@ -3688,11 +3960,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                         closeStationVdu();
                         deleteCustomStation(station.id);
                       }}
-                      title={
-                        isCustomStation
-                          ? 'Hapus stasiun/depo buatan ini'
-                          : 'Hapus stasiun & segmen terkait'
-                      }
+                      title={isCustomStation ? 'Hapus stasiun' : 'Hapus dari peta'}
                     >
                       <Trash2 size={12} /> Hapus
                     </button>
@@ -3704,16 +3972,37 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         )}
       </div>
 
-      {/* BOTTOM AUTHENTIC VDU STATUS BAR */}
+      {/* COMPACT NON-WORDY METRIC FOOTER */}
       <footer className="vdu-bottombar">
-        <div className="vdu-status-msg">{statusPrompt}</div>
-        <div className="vdu-status-meta mono">
+        <div className="vdu-status-chips">
+          <span className="vdu-foot-chip is-blue">
+            {vduTool === 'select'
+              ? 'PILIH'
+              : vduTool === 'place_track'
+                ? 'TAMBAH JALUR'
+                : vduTool === 'place_platform'
+                  ? 'TAMBAH PERON'
+                  : vduTool === 'place_wesel'
+                    ? 'PASANG WESEL'
+                    : vduTool === 'place_signal'
+                      ? 'PASANG SINYAL'
+                      : 'HAPUS'}
+          </span>
           {hoverSnap && (
-            <span>
-              SLOT {hoverSnap.slot.toFixed(1)} · POS {hoverSnap.alongRatio.toFixed(2)}
+            <span className="vdu-foot-chip mono">
+              S {hoverSnap.slot.toFixed(1)} · X {hoverSnap.alongRatio.toFixed(2)}
             </span>
           )}
-          <span>Ctrl+Z Undo · Del Hapus · Esc Tutup VDU</span>
+          {vduTool === 'delete' && (
+            <span className="vdu-foot-chip is-red">
+              <AlertTriangle size={11} /> KLIK ELEMEN UNTUK HAPUS
+            </span>
+          )}
+        </div>
+        <div className="vdu-status-chips mono">
+          <span className="vdu-foot-chip">Ctrl+Z Undo</span>
+          <span className="vdu-foot-chip">Del Hapus</span>
+          <span className="vdu-foot-chip">Esc Tutup</span>
         </div>
       </footer>
     </div>

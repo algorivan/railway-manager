@@ -1541,15 +1541,26 @@ function buildDeckGeometry(params: {
     if (spec.role === 'mainline') {
       halfLenByIdx[idx] = platformHalfLen;
     } else if (spec.role === 'passing_loop') {
-      halfLenByIdx[idx] = Math.max(minLoopHalfLen * 0.85, innerThroatHalfLen - d * loopStepAlong);
+      const baseHalf = Math.max(minLoopHalfLen * 0.85, innerThroatHalfLen - d * loopStepAlong);
+      halfLenByIdx[idx] =
+        typeof spec.lengthFactor === 'number' && Number.isFinite(spec.lengthFactor)
+          ? Math.max(
+              outerThroatHalfLen * 0.18,
+              Math.min(outerThroatHalfLen * 0.94, platformHalfLen * spec.lengthFactor)
+            )
+          : baseHalf;
     } else {
       const pIdx = getParentSpecIndex(idx);
       const pSpec = pIdx >= 0 ? trackSpecs[pIdx] : undefined;
       const parentAnchorAlong =
         !pSpec || pSpec.role === 'mainline' ? innerThroatHalfLen : halfLenByIdx[pIdx];
       const stubStep = Math.max(0.022, Math.min(loopStepAlong * 0.42, parentAnchorAlong * 0.10));
-      const maxDesired = platformHalfLen * (spec.lengthFactor ?? 0.90);
-      halfLenByIdx[idx] = Math.max(0.08, Math.min(parentAnchorAlong - stubStep, maxDesired));
+      const hasCustomLen =
+        typeof spec.lengthFactor === 'number' && Number.isFinite(spec.lengthFactor);
+      const maxDesired = platformHalfLen * (hasCustomLen ? spec.lengthFactor! : 0.90);
+      halfLenByIdx[idx] = hasCustomLen
+        ? Math.max(0.08, Math.min(outerThroatHalfLen * 0.94, maxDesired))
+        : Math.max(0.08, Math.min(parentAnchorAlong - stubStep, maxDesired));
     }
   }
 

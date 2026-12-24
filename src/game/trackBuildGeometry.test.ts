@@ -4,11 +4,14 @@ import { buildCustomTrackSegment } from '../sim/mapOverrides';
 import type { GameState, Station } from '../sim/types';
 import { geoToIso, isoToGeo } from './isoProjection';
 import {
+  buildRelativeCorridorSequence,
   resolveCitiesTrackPreview,
   resolveCitiesTrackStartAnchor,
   resolveNodeOutgoingTangent,
   type TrackBuildSnapping,
 } from './trackBuildGeometry';
+import { buildStationEmplasemenLayout } from './stationEmplasemen2D';
+import { clearLocalDraftOverrides, createEmptyMapOverrideBundle, setActiveMapOverrides } from '../sim/mapOverrides';
 
 const DEFAULT_SNAP: TrackBuildSnapping = {
   snapAngle: true,
@@ -248,5 +251,46 @@ describe('Cities: Skylines Track Build Geometry Engine', () => {
       invZoom: 1,
     });
     expect(hairpin?.severity).toBe('too_sharp');
+  });
+
+  it('computes relative corridor station sequence for Manggarai Ground vs Upper Deck and honors custom track lengthFactor', () => {
+    const g = makeMiniTestState();
+
+    // 1. Manggarai Ground Deck relative sequence: SUD (left) -> MRI -> MTR -> JNG (right), plus BKD branch!
+    const mriGround = buildRelativeCorridorSequence(g, 'MRI', 'ground', 3);
+    expect(mriGround).not.toBeNull();
+    expect(mriGround!.current.code).toBe('MRI');
+    expect(mriGround!.leftChain.map((n) => n.code)).toContain('SUD');
+    expect(mriGround!.rightChain.map((n) => n.code)).toContain('MTR');
+    expect(mriGround!.rightChain.map((n) => n.code)).toContain('JNG');
+    expect(mriGround!.branches.map((n) => n.code)).toContain('BKD');
+
+    // 2. Manggarai Upper Deck relative sequence: GMR -> GDD -> CKI (left) -> MRI -> TEB -> CW (right)!
+    const mriUpper = buildRelativeCorridorSequence(g, 'MRI', 'upper', 3);
+    expect(mriUpper).not.toBeNull();
+    expect(mriUpper!.leftChain.map((n) => n.code)).toContain('CKI');
+    expect(mriUpper!.leftChain.map((n) => n.code)).toContain('GDD');
+    expect(mriUpper!.rightChain.map((n) => n.code)).toContain('TEB');
+
+    // 3. Custom lengthFactor on a passing_loop track scales physical lane.platformHalfLen 1-to-1!
+    try {
+      clearLocalDraftOverrides();
+      const ov = createEmptyMapOverrideBundle();
+      ov.stationLayouts.BKS = {
+        tracks: [
+          { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -1.5, connectsAt: 'both', lengthFactor: 0.55 },
+          { trackNo: 2, label: 'II', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+          { trackNo: 3, label: 'III', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+          { trackNo: 4, label: 'IV', role: 'passing_loop', slotIndex: 1.5, connectsAt: 'both', lengthFactor: 1.25 },
+        ],
+      };
+      setActiveMapOverrides(ov, false);
+      const bksEmp = buildStationEmplasemenLayout(g, g.stations.BKS);
+      const lShort = bksEmp.lanes.find((l) => l.trackNo === 1)!;
+      const lLong = bksEmp.lanes.find((l) => l.trackNo === 4)!;
+      expect(lLong.platformHalfLen).toBeGreaterThan(lShort.platformHalfLen * 1.7);
+    } finally {
+      clearLocalDraftOverrides();
+    }
   });
 });

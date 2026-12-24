@@ -1,31 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUpCircle,
   Building2,
+  Check,
   ChevronRight,
-  Compass,
   Copy,
-  Crosshair,
   Download,
   Gauge,
   GitBranch,
-  Grid3x3,
-  HardDriveDownload,
   History,
-  Layers,
+  Info,
   LayoutGrid,
-  Link2,
-  Magnet,
   Maximize2,
-  Minus,
-  MousePointerClick,
   Move,
   Pause,
   Play,
   Plus,
   Redo2,
   RotateCcw,
-  Ruler,
   Save,
   Shield,
   Spline,
@@ -35,11 +26,8 @@ import {
   Upload,
   Waypoints,
   X,
-  Zap,
 } from 'lucide-react';
 import { getSegmentBlockCount } from '../sim/blockSignaling';
-import { getStationPlatformCount, isDoubleTrackStation } from '../sim/engine';
-import { getStationFreightTerminal } from '../sim/freight';
 import {
   ALL_TRAIN_SERVICE_CATEGORIES,
   exportMapOverridesAsTypeScriptSnippet,
@@ -56,73 +44,45 @@ import {
   resolveEmplasemenDeckContext,
 } from '../game/trackEditorOverlay';
 import { getSegmentEndpointThroatAnchor } from '../game/stationEmplasemen2D';
-import { resolveStationLayoutConfig } from '../game/stationLayoutConfig';
 import {
   useGameStore,
-  type EmplasemenCanvasMode,
-  type EmplasemenWeselKindOption,
   type TrackBuildMode,
   type TrackEditorTool,
 } from '../store/useGameStore';
 import { EmplasemenLayoutEditor } from './EmplasemenLayoutEditor';
 import { StationVduEditor } from './StationVduEditor';
+import {
+  CsBulldozeIllus,
+  CsCurveIllus,
+  CsFreeformIllus,
+  CsStraightIllus,
+  CsUpgradeIllus,
+  GradeFlatIllus,
+  GradeMountainIllus,
+  SnapAngleIllus,
+  SnapChainIllus,
+  SnapGuideIllus,
+  SnapLengthIllus,
+  SnapMagnetIllus,
+  Track1TIllus,
+  Track2TIllus,
+  Track4TIllus,
+  TrackLaaIllus,
+} from './TrackEditorIllustrations';
 
 const TOOLS: Array<{
   id: TrackEditorTool;
   label: string;
   short: string;
-  hint: string;
   icon: typeof Spline;
 }> = [
-  {
-    id: 'reshape',
-    label: 'Ubah Kurva',
-    short: 'Kurva',
-    hint: 'Klik rel untuk memilih → seret titik oranye, klik (+) untuk tambah titik, klik kanan titik untuk hapus.',
-    icon: Spline,
-  },
-  {
-    id: 'build_track',
-    label: 'Bangun Rel (Cities: Skylines)',
-    short: 'Bangun Rel',
-    hint: 'Klik titik akhir rel/stasiun/lahan untuk mulai → gerakkan mouse untuk atur panjang & sudut → klik untuk memasang & menyambung terus. Mode: [1] Lurus [2] Lengkung [3] Bebas [4] Upgrade [5] Hapus.',
-    icon: Waypoints,
-  },
-  {
-    id: 'split_junction',
-    label: 'Pasang Percabangan',
-    short: 'Cabang',
-    hint: 'Klik titik mana saja di sepanjang rel untuk menyisipkan simpul wesel percabangan tanpa memutus rute aktif.',
-    icon: GitBranch,
-  },
-  {
-    id: 'add_station',
-    label: 'Stasiun & Depo Baru',
-    short: 'Stasiun',
-    hint: 'Klik di atas rel untuk menyisipkan stasiun baru di lintasan, atau klik lahan kosong untuk membuat stasiun/depo baru.',
-    icon: Building2,
-  },
-  {
-    id: 'signal',
-    label: 'Lampu Persinyalan',
-    short: 'Sinyal',
-    hint: 'Klik di sepanjang rel untuk memasang lampu sinyal blok ABS baru, atau seret sinyal hijau untuk geser posisi. Klik kanan = hapus.',
-    icon: TrafficCone,
-  },
-  {
-    id: 'move_station',
-    label: 'Geser Stasiun',
-    short: 'Geser',
-    hint: 'Klik & seret stasiun atau simpul wesel ke posisi koordinat peta yang baru.',
-    icon: Move,
-  },
-  {
-    id: 'emplasemen',
-    label: 'Emplasemen & Policy (VDU)',
-    short: 'Emplasemen',
-    hint: 'Klik stasiun untuk membuka Meja VDU layar penuh — edit jalur, peron, wesel, sinyal, Depo, dan policy langsung di layar VDU.',
-    icon: LayoutGrid,
-  },
+  { id: 'reshape', label: 'Kurva Rel', short: 'Kurva', icon: Spline },
+  { id: 'build_track', label: 'Bangun Rel', short: 'Bangun Rel', icon: Waypoints },
+  { id: 'split_junction', label: 'Percabangan', short: 'Cabang', icon: GitBranch },
+  { id: 'add_station', label: 'Stasiun & Depo', short: 'Stasiun', icon: Building2 },
+  { id: 'signal', label: 'Sinyal Blok', short: 'Sinyal', icon: TrafficCone },
+  { id: 'move_station', label: 'Geser Stasiun', short: 'Geser', icon: Move },
+  { id: 'emplasemen', label: 'VDU Stasiun', short: 'VDU Stasiun', icon: LayoutGrid },
 ];
 
 const SERVICE_ITEMS: Array<{ id: TrainServiceCategory; short: string; label: string }> = [
@@ -131,9 +91,23 @@ const SERVICE_ITEMS: Array<{ id: TrainServiceCategory; short: string; label: str
   { id: 'freight', short: 'BRG', label: 'KA Barang' },
 ];
 
+const CS_BUILD_MODES: Array<{
+  id: TrackBuildMode;
+  keyNum: string;
+  label: string;
+  renderIllus: () => React.ReactNode;
+}> = [
+  { id: 'straight', keyNum: '1', label: 'Lurus', renderIllus: () => <CsStraightIllus size={26} /> },
+  { id: 'curve', keyNum: '2', label: 'Lengkung', renderIllus: () => <CsCurveIllus size={26} /> },
+  { id: 'freeform', keyNum: '3', label: 'Bebas', renderIllus: () => <CsFreeformIllus size={26} /> },
+  { id: 'upgrade', keyNum: '4', label: 'Upgrade', renderIllus: () => <CsUpgradeIllus size={26} /> },
+  { id: 'bulldoze', keyNum: '5', label: 'Hapus', renderIllus: () => <CsBulldozeIllus size={26} /> },
+];
+
 export function TrackEditorPanel() {
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [infoPopoverOpen, setInfoPopoverOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const game = useGameStore((s) => s.game);
@@ -160,17 +134,13 @@ export function TrackEditorPanel() {
   const setSelectedWaypointIndex = useGameStore((s) => s.setSelectedWaypointIndex);
   const setSelectedEditorSignalId = useGameStore((s) => s.setSelectedEditorSignalId);
   const updateStationEmplasemenOverride = useGameStore((s) => s.updateStationEmplasemenOverride);
-  const setActiveEmplasemenDeck = useGameStore((s) => s.setActiveEmplasemenDeck);
   const setEmplasemenCanvasMode = useGameStore((s) => s.setEmplasemenCanvasMode);
-  const setEmplasemenShowGrid = useGameStore((s) => s.setEmplasemenShowGrid);
-  const setEmplasemenToolOption = useGameStore((s) => s.setEmplasemenToolOption);
   const setWeselDraft = useGameStore((s) => s.setWeselDraft);
   const setSelectedEmplasemenItem = useGameStore((s) => s.setSelectedEmplasemenItem);
   const openStationVdu = useGameStore((s) => s.openStationVdu);
-  const focusMapLocation = useGameStore((s) => s.focusMapLocation);
   const pushToast = useGameStore((s) => s.pushToast);
 
-  // Global Track Editor keyboard shortcuts (Ctrl+Z, Ctrl+Y, Esc, Delete)
+  // Global Track Editor keyboard shortcuts
   useEffect(() => {
     if (!ed.active) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -197,9 +167,8 @@ export function TrackEditorPanel() {
         redoTrackEdit();
         return;
       }
-      // Fullscreen Station VDU handles Escape & Delete directly
       if (ed.vduOpen) return;
-      // Cities: Skylines Track Build Mode hotkeys (1-5)
+
       if (ed.tool === 'build_track' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.key === '1') {
           e.preventDefault();
@@ -228,6 +197,11 @@ export function TrackEditorPanel() {
         }
       }
       if (e.key === 'Escape') {
+        if (infoPopoverOpen) {
+          e.preventDefault();
+          setInfoPopoverOpen(false);
+          return;
+        }
         if (ed.weselDraft) {
           e.preventDefault();
           setWeselDraft(null);
@@ -248,7 +222,6 @@ export function TrackEditorPanel() {
         const curGame = useGameStore.getState().game;
         if (!curGame) return;
 
-        // Delete selected on-canvas Emplasemen item (ramp / wesel / platform / track / signal)
         if (ed.tool === 'emplasemen' && ed.selectedStationId && ed.selectedEmplasemenItem) {
           const item = ed.selectedEmplasemenItem;
           e.preventDefault();
@@ -262,11 +235,6 @@ export function TrackEditorPanel() {
               true
             );
             setSelectedEmplasemenItem(null);
-            pushToast({
-              title: 'Ramp GMR→LT.1 Dihapus',
-              message: 'Tekan Ctrl+Z untuk membatalkan.',
-              tone: 'info',
-            });
             return;
           }
           const ctx = resolveEmplasemenDeckContext(curGame, ed.selectedStationId, item.deck);
@@ -363,6 +331,7 @@ export function TrackEditorPanel() {
     ed.selectedSegmentId,
     ed.selectedWaypointIndex,
     ed.selectedSignalId,
+    infoPopoverOpen,
     undoTrackEdit,
     redoTrackEdit,
     setTrackBuildMode,
@@ -374,7 +343,6 @@ export function TrackEditorPanel() {
     updateStationEmplasemenOverride,
     setSelectedWaypointIndex,
     setSelectedEditorSignalId,
-    pushToast,
   ]);
 
   if (!ed.active || !game) return null;
@@ -382,42 +350,17 @@ export function TrackEditorPanel() {
   const activeToolMeta = TOOLS.find((t) => t.id === ed.tool) ?? TOOLS[0];
   const selSeg = ed.selectedSegmentId ? game.segments[ed.selectedSegmentId] : null;
   const selSt = ed.selectedStationId ? game.stations[ed.selectedStationId] : null;
-  const selStResolved = selSt
-    ? resolveStationLayoutConfig(
-        selSt,
-        isDoubleTrackStation(game, selSt.id),
-        getStationPlatformCount(selSt),
-        (getStationFreightTerminal(game, selSt.id)?.level ?? 0) as 0 | 1 | 2 | 3
-      )
-    : null;
-  const liveHintText =
-    ed.tool === 'emplasemen' && selSt
-      ? ed.emplasemenCanvasMode === 'place_wesel'
-        ? ed.weselDraft
-          ? `Titik Asal (${ed.weselDraft.fromLabel}) terkunci → arahkan & snap ke jalur/ujung tujuan, klik untuk pasang wesel. Klik kanan / Esc = batal.`
-          : 'Mode Pasang Wesel Snap: arahkan ke titik ujung/grid jalur di kanvas lalu klik untuk memilih Titik Asal.'
-        : ed.emplasemenCanvasMode === 'place_track'
-          ? 'Mode Tambah Jalur: arahkan kursor ke slot grid kosong di kanvas lalu klik untuk menempatkan rel baru (+ wesel otomatis).'
-          : ed.emplasemenCanvasMode === 'place_platform'
-            ? 'Mode Tambah Peron: arahkan ke slot grid antara jalur di kanvas lalu klik untuk memasang peron.'
-            : ed.emplasemenCanvasMode === 'place_signal'
-              ? 'Mode Pasang Sinyal: klik di titik rel emplasemen untuk memasang sinyal SK/SM/SL.'
-              : 'Klik wesel, jalur, peron, sinyal, atau ramp langsung di kanvas untuk menggeser/mengedit. Klik kanan pada item = hapus cepat.'
-      : ed.tool === 'build_track'
-        ? ed.buildMode === 'upgrade'
-          ? 'Mode UPGRADE [4]: Klik petak jalur manapun untuk langsung mengubah tipe rel (1T/2T/4T), LAA ⚡, dan batas kecepatan sesuai preset.'
-          : ed.buildMode === 'bulldoze'
-            ? 'Mode HAPUS [5]: Klik petak jalur atau simpul ujung rel untuk membongkar (Ctrl+Z untuk batalkan).'
-            : ed.draftBuild
-              ? ed.buildMode === 'curve'
-                ? ed.draftBuild.curvePivotGeo
-                  ? 'Mode LENGKUNG [2] (Tahap 2/2): Arahkan mouse untuk melengkungkan rel ke titik tujuan, lalu klik untuk memasang & lanjut. Klik kanan = ulang titik lengkung.'
-                  : 'Mode LENGKUNG [2] (Tahap 1/2): Arahkan mouse untuk menetapkan arah & titik lengkung (P1), lalu klik. Klik kanan = selesai.'
-                : ed.buildMode === 'freeform'
-                  ? 'Mode BEBAS [3]: Rel melengkung halus otomatis mengikuti mouse dari titik akhir. Klik untuk memasang & lanjut terus. Klik kanan = selesai.'
-                  : 'Mode LURUS [1]: Gerakkan mouse untuk mengatur panjang (km) & sudut (0°/90°/15°), klik untuk memasang & sambung terus. Klik kanan = selesai.'
-              : 'Klik ujung rel, stasiun, tengah rel (cabang Y), atau lahan kosong untuk mulai menarik jalur. Hotkey: [1] Lurus · [2] Lengkung · [3] Bebas · [4] Upgrade · [5] Hapus.'
-        : activeToolMeta.hint;
+
+  const isDrawingMode =
+    ed.buildMode === 'straight' || ed.buildMode === 'curve' || ed.buildMode === 'freeform';
+  const showTrackSpecRow = ed.buildMode !== 'bulldoze';
+
+  // Determine whether right inspector has meaningful contextual content (no empty welcome box!)
+  const hasBuildPolicyPanel =
+    ed.tool === 'build_track' && !selSt && !selSeg && ed.buildMode !== 'bulldoze';
+  const hasAddStationPanel = ed.tool === 'add_station' && !selSt;
+  const shouldShowInspector =
+    !ed.vduOpen && Boolean(selSt || selSeg || hasBuildPolicyPanel || hasAddStationPanel);
 
   const handleExportJson = () => {
     const bundle = getActiveMapOverrides();
@@ -429,28 +372,16 @@ export function TrackEditorPanel() {
     a.download = 'mapOverrides.json';
     a.click();
     URL.revokeObjectURL(url);
-    pushToast({
-      title: 'JSON Override Diunduh',
-      message: 'Simpan ke src/sim/mapOverrides.json untuk menerapkannya permanen.',
-      tone: 'success',
-    });
+    pushToast({ title: 'JSON Diunduh', message: 'mapOverrides.json siap digunakan.', tone: 'success' });
   };
 
   const handleCopyTsSnippet = async () => {
     const snippet = exportMapOverridesAsTypeScriptSnippet(getActiveMapOverrides());
     try {
       await navigator.clipboard.writeText(snippet);
-      pushToast({
-        title: 'Snippet Tersalin ke Clipboard',
-        message: 'Siap ditempelkan untuk dokumentasi atau patching manual.',
-        tone: 'success',
-      });
+      pushToast({ title: 'Snippet Tersalin', tone: 'success' });
     } catch {
-      pushToast({
-        title: 'Gagal Menyalin Otomatis',
-        message: 'Gunakan tombol Export JSON sebagai alternatif.',
-        tone: 'warning',
-      });
+      pushToast({ title: 'Gagal Menyalin', message: 'Gunakan tombol Export JSON.', tone: 'warning' });
     }
   };
 
@@ -467,7 +398,6 @@ export function TrackEditorPanel() {
     e.target.value = '';
   };
 
-  // Segment policy helpers
   const effectiveSegPolicy: SegmentAccessPolicy = selSeg?.accessPolicy ?? {
     allowedServices: [...ALL_TRAIN_SERVICE_CATEGORIES],
     allowedDirection: 'both',
@@ -507,7 +437,7 @@ export function TrackEditorPanel() {
   const addBlockSignal = () => {
     if (!selSeg) return;
     const sigs = selSeg.customBlockSignals ?? [];
-    const frac = Number((((sigs.length + 1) / (sigs.length + 2))).toFixed(2));
+    const frac = Number(((sigs.length + 1) / (sigs.length + 2)).toFixed(2));
     const nextSig: CustomBlockSignalSpec = {
       id: `SIG_${selSeg.id}_${Date.now() % 10000}`,
       progress01: Math.max(0.1, Math.min(0.9, frac)),
@@ -543,7 +473,6 @@ export function TrackEditorPanel() {
 
   return (
     <div className="track-editor-root" role="region" aria-label="Editor Rel dan Peta">
-      {/* Hidden JSON import input */}
       <input
         ref={fileInputRef}
         type="file"
@@ -552,14 +481,14 @@ export function TrackEditorPanel() {
         onChange={handleImportFile}
       />
 
-      {/* TOP SIMCITY FLOATING TOOLBAR */}
+      {/* TOP KAI OCEAN BLUE TOOLBAR */}
       <div className="te-toolbar">
         <div className="te-brand">
           <span className="te-brand-dot" />
           <span className="te-brand-title">TRACK EDITOR</span>
         </div>
 
-        <div className="te-tool-strip" role="toolbar" aria-label="Alat Editor Rel">
+        <div className="te-tool-strip" role="tablist" aria-label="Alat Editor">
           {TOOLS.map((t) => {
             const Icon = t.icon;
             const active = ed.tool === t.id;
@@ -567,9 +496,11 @@ export function TrackEditorPanel() {
               <button
                 key={t.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 className={`te-tool-btn ${active ? 'active' : ''}`}
-                title={`${t.label} — ${t.hint}`}
                 onClick={() => setTrackEditorTool(t.id)}
+                title={t.label}
               >
                 <Icon size={14} />
                 <span>{t.short}</span>
@@ -578,13 +509,13 @@ export function TrackEditorPanel() {
           })}
         </div>
 
-        <div className="te-toolbar-actions">
+        <div className="te-actions-strip">
           <button
             type="button"
             className="te-icon-btn"
             disabled={ed.undoStack.length === 0}
-            title="Urungkan (Ctrl+Z)"
-            onClick={undoTrackEdit}
+            title="Undo (Ctrl+Z)"
+            onClick={() => undoTrackEdit()}
           >
             <Undo2 size={14} />
           </button>
@@ -592,8 +523,8 @@ export function TrackEditorPanel() {
             type="button"
             className="te-icon-btn"
             disabled={ed.redoStack.length === 0}
-            title="Ulangi (Ctrl+Y)"
-            onClick={redoTrackEdit}
+            title="Redo (Ctrl+Y)"
+            onClick={() => redoTrackEdit()}
           >
             <Redo2 size={14} />
           </button>
@@ -603,11 +534,7 @@ export function TrackEditorPanel() {
           <button
             type="button"
             className={`te-icon-btn ${timeSpeedMultiplier > 0 ? 'is-running' : ''}`}
-            title={
-              timeSpeedMultiplier > 0
-                ? 'Jeda Simulasi saat mengedit'
-                : 'Jalankan Simulasi (1×) untuk uji coba rel'
-            }
+            title={timeSpeedMultiplier > 0 ? 'Jeda Simulasi' : 'Jalankan Simulasi'}
             onClick={() => setTimeSpeedMultiplier(timeSpeedMultiplier > 0 ? 0 : 1)}
           >
             {timeSpeedMultiplier > 0 ? <Pause size={14} /> : <Play size={14} />}
@@ -615,37 +542,30 @@ export function TrackEditorPanel() {
 
           <button
             type="button"
-            className={`te-save-btn ${ed.devWritable ? 'is-dev' : ''}`}
-            disabled={ed.savingToRepo}
-            title={
-              ed.devWritable
-                ? 'Simpan permanen langsung ke src/sim/mapOverrides.json di repository'
-                : 'Simpan permanen (memerlukan Vite Dev Server) — Draft browser selalu tersimpan otomatis'
-            }
-            onClick={() => void saveMapOverridesToRepo()}
+            className={`te-icon-btn ${infoPopoverOpen ? 'is-active' : ''}`}
+            title="Panduan Editor"
+            onClick={() => setInfoPopoverOpen((v) => !v)}
           >
-            <Save size={13} />
-            <span>
-              {ed.savingToRepo
-                ? 'Menyimpan...'
-                : ed.devWritable
-                  ? 'Simpan ke Repo'
-                  : 'Simpan Permanen'}
-            </span>
+            <Info size={14} />
           </button>
 
           <button
             type="button"
-            className="te-icon-btn"
-            title="Export JSON (mapOverrides.json)"
-            onClick={handleExportJson}
+            className={`te-save-btn ${ed.devWritable ? 'is-dev' : ''}`}
+            disabled={ed.savingToRepo}
+            onClick={() => void saveMapOverridesToRepo()}
           >
+            <Save size={13} />
+            <span>{ed.savingToRepo ? 'Menyimpan' : ed.devWritable ? 'Simpan Repo' : 'Simpan'}</span>
+          </button>
+
+          <button type="button" className="te-icon-btn" title="Export JSON" onClick={handleExportJson}>
             <Download size={14} />
           </button>
           <button
             type="button"
             className="te-icon-btn"
-            title="Import JSON Override"
+            title="Import JSON"
             onClick={() => fileInputRef.current?.click()}
           >
             <Upload size={14} />
@@ -662,7 +582,7 @@ export function TrackEditorPanel() {
             <button
               type="button"
               className="te-icon-btn is-backup"
-              title={`Pulihkan Backup Terakhir (${new Date(ed.backupUpdatedAt).toLocaleString('id-ID')})`}
+              title="Pulihkan Backup Terakhir"
               onClick={() => restoreMapOverridesBackup()}
             >
               <History size={14} />
@@ -671,7 +591,7 @@ export function TrackEditorPanel() {
           <button
             type="button"
             className="te-icon-btn danger"
-            title="Reset Semua Perubahan Peta ke Default (memerlukan konfirmasi)"
+            title="Reset Semua Perubahan"
             onClick={() => setConfirmResetOpen(true)}
           >
             <RotateCcw size={14} />
@@ -682,7 +602,6 @@ export function TrackEditorPanel() {
           <button
             type="button"
             className="te-close-btn"
-            title="Tutup Track Editor"
             onClick={() => toggleTrackEditor(false)}
           >
             <X size={14} />
@@ -691,747 +610,498 @@ export function TrackEditorPanel() {
         </div>
       </div>
 
-      {/* FLOATING CITIES: SKYLINES TRACK BUILDER HUD */}
+      {/* ON-DEMAND INFO GUIDE POPOVER (design.md: no permanent wordy hint walls!) */}
+      {infoPopoverOpen && !ed.vduOpen && (
+        <div className="te-info-popover">
+          <div className="te-info-head">
+            <strong>Panduan Track Editor</strong>
+            <button type="button" className="te-tiny-btn" onClick={() => setInfoPopoverOpen(false)}>
+              <X size={12} />
+            </button>
+          </div>
+          <ul>
+            <li><b>Bangun Rel (1–5)</b>: klik ujung rel, stasiun, atau lahan kosong lalu atur panjang &amp; sudut mengikuti kursor. Klik kanan melepas tarikan.</li>
+            <li><b>Kurva</b>: klik rel lalu seret titik oranye, klik (+) untuk tambah titik, klik kanan titik untuk hapus.</li>
+            <li><b>VDU Stasiun</b>: klik stasiun untuk membuka layar penuh Meja VDU (jalur, peron, wesel, sinyal, depo, dan policy).</li>
+            <li><b>Simpan</b>: perubahan otomatis masuk draft browser + backup terakhir. <b>Ctrl+Z</b> Undo, <b>Ctrl+Y</b> Redo.</li>
+          </ul>
+        </div>
+      )}
+
+      {/* CITIES: SKYLINES ILLUSTRATED FLOATING BUILD DOCK (ONLY IN BUILD_TRACK!) */}
       {ed.tool === 'build_track' && !ed.vduOpen && (
         <div
-          className="te-canvas-hud"
+          className="te-cs-dock"
           role="toolbar"
-          aria-label="Toolbar Bangun Rel Gaya Cities Skylines"
+          aria-label="Toolbar Bangun Rel Cities Skylines"
         >
-          <div className="te-hud-row">
-            {(
-              [
-                ['straight', '1 Lurus', Minus],
-                ['curve', '2 Lengkung', Spline],
-                ['freeform', '3 Bebas', Waypoints],
-                ['upgrade', '4 Upgrade', ArrowUpCircle],
-                ['bulldoze', '5 Hapus', Trash2],
-              ] as Array<[TrackBuildMode, string, typeof Spline]>
-            ).map(([mId, lbl, Icon]) => (
-              <button
-                key={mId}
-                type="button"
-                className={`te-hud-btn ${ed.buildMode === mId ? (mId === 'bulldoze' ? 'active is-danger' : 'active') : ''}`}
-                onClick={() => setTrackBuildMode(mId)}
-              >
-                <Icon size={12} /> {lbl}
-              </button>
-            ))}
+          {/* Row 1: Illustrated Build Modes + Strictly Relevant Snap Toggles */}
+          <div className="te-cs-row">
+            <div className="te-cs-group">
+              {CS_BUILD_MODES.map((m) => {
+                const active = ed.buildMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`te-illus-tile ${active ? (m.id === 'bulldoze' ? 'is-danger' : 'is-active') : ''}`}
+                    onClick={() => setTrackBuildMode(m.id)}
+                  >
+                    <span className="te-hotkey-tag mono">{m.keyNum}</span>
+                    {m.renderIllus()}
+                    <span>{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-            <span className="te-hud-divider" />
-
-            {/* Cities: Skylines Snap Toggles */}
-            <button
-              type="button"
-              className={`te-hud-btn ${ed.buildSnapping.snapAngle ? 'is-on' : ''}`}
-              title="Snap Sudut (0° Lurus, 90° Tegak Lurus, kelipatan 15°)"
-              onClick={() => toggleTrackBuildSnap('snapAngle')}
-            >
-              <Compass size={12} /> Sudut
-            </button>
-            <button
-              type="button"
-              className={`te-hud-btn ${ed.buildSnapping.snapLength ? 'is-on' : ''}`}
-              title="Snap Panjang Modular (kelipatan 0.5 km)"
-              onClick={() => toggleTrackBuildSnap('snapLength')}
-            >
-              <Ruler size={12} /> 0.5km
-            </button>
-            <button
-              type="button"
-              className={`te-hud-btn ${ed.buildSnapping.snapGeometry ? 'is-on' : ''}`}
-              title="Magnetik ke Ujung Rel, Stasiun, & Cabang Tengah Rel"
-              onClick={() => toggleTrackBuildSnap('snapGeometry')}
-            >
-              <Magnet size={12} /> Magnet
-            </button>
-            <button
-              type="button"
-              className={`te-hud-btn ${ed.buildSnapping.autoChain ? 'is-on' : ''}`}
-              title="Sambung Terus dari Titik Akhir Baru (Cities: Skylines)"
-              onClick={() => toggleTrackBuildSnap('autoChain')}
-            >
-              <Link2 size={12} /> Lanjut
-            </button>
+            {isDrawingMode && (
+              <>
+                <span className="te-hud-divider" />
+                <div className="te-cs-group">
+                  <button
+                    type="button"
+                    className={`te-snap-tile ${ed.buildSnapping.snapAngle ? 'is-on' : ''}`}
+                    title="Snap Sudut (0°, 90°, 15°)"
+                    onClick={() => toggleTrackBuildSnap('snapAngle')}
+                  >
+                    <SnapAngleIllus size={18} />
+                    <span>Sudut</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`te-snap-tile ${ed.buildSnapping.snapLength ? 'is-on' : ''}`}
+                    title="Snap Panjang Modular 0.5 km"
+                    onClick={() => toggleTrackBuildSnap('snapLength')}
+                  >
+                    <SnapLengthIllus size={18} />
+                    <span>0.5 km</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`te-snap-tile ${ed.buildSnapping.snapGeometry ? 'is-on' : ''}`}
+                    title="Magnet Ujung Rel & Stasiun"
+                    onClick={() => toggleTrackBuildSnap('snapGeometry')}
+                  >
+                    <SnapMagnetIllus size={18} />
+                    <span>Magnet</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`te-snap-tile ${ed.buildSnapping.snapGuidelines ? 'is-on' : ''}`}
+                    title="Garis Bantu Arah"
+                    onClick={() => toggleTrackBuildSnap('snapGuidelines')}
+                  >
+                    <SnapGuideIllus size={18} />
+                    <span>Panduan</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`te-snap-tile ${ed.buildSnapping.autoChain ? 'is-on' : ''}`}
+                    title="Sambung Terus dari Titik Akhir"
+                    onClick={() => toggleTrackBuildSnap('autoChain')}
+                  >
+                    <SnapChainIllus size={18} />
+                    <span>Lanjut</span>
+                  </button>
+                </div>
+              </>
+            )}
 
             {ed.draftBuild && (
               <>
                 <span className="te-hud-divider" />
-                <button
-                  type="button"
-                  className="te-hud-btn is-danger"
-                  title="Lepas / Selesai menarik jalur saat ini (Esc / Klik Kanan)"
-                  onClick={() => cancelDraftTrack()}
-                >
-                  <X size={12} /> Selesai Tarik
-                </button>
-              </>
-            )}
-          </div>
-
-          {/* Row 2: Quick Track Type, Electrification & Speed Presets */}
-          <div className="te-hud-row is-sub">
-            <span className="te-hud-tag">Tipe:</span>
-            <button
-              type="button"
-              className={`te-chip ${!ed.buildDefaults.isDoubleTrack && !ed.buildDefaults.isDoubleDoubleTrack ? 'active' : ''}`}
-              onClick={() =>
-                updateDraftBuildOptions({ isDoubleTrack: false, isDoubleDoubleTrack: false })
-              }
-            >
-              1T Single
-            </button>
-            <button
-              type="button"
-              className={`te-chip ${ed.buildDefaults.isDoubleTrack && !ed.buildDefaults.isDoubleDoubleTrack ? 'active' : ''}`}
-              onClick={() =>
-                updateDraftBuildOptions({ isDoubleTrack: true, isDoubleDoubleTrack: false })
-              }
-            >
-              2T Double
-            </button>
-            <button
-              type="button"
-              className={`te-chip ${ed.buildDefaults.isDoubleDoubleTrack ? 'active' : ''}`}
-              onClick={() =>
-                updateDraftBuildOptions({ isDoubleTrack: true, isDoubleDoubleTrack: true })
-              }
-            >
-              4T DDT
-            </button>
-            <button
-              type="button"
-              className={`te-chip ${ed.buildDefaults.isElectrified ? 'active' : ''}`}
-              onClick={() =>
-                updateDraftBuildOptions({ isElectrified: !ed.buildDefaults.isElectrified })
-              }
-            >
-              <Zap size={10} /> LAA
-            </button>
-            <span className="te-hud-divider" />
-            <span className="te-hud-tag">Vmax:</span>
-            {[80, 100, 120, 160].map((spd) => (
-              <button
-                key={spd}
-                type="button"
-                className={`te-chip ${ed.buildDefaults.maxSpeedKmh === spd ? 'active' : ''}`}
-                onClick={() => updateDraftBuildOptions({ maxSpeedKmh: spd })}
-              >
-                {spd}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* FLOATING ON-CANVAS EMPLASEMEN DIRECT-EDITING HUD (hidden while Fullscreen VDU is open) */}
-      {ed.tool === 'emplasemen' && selSt && selStResolved && !ed.vduOpen && (
-        <div className="te-canvas-hud" role="toolbar" aria-label="Mode Editing Emplasemen di Kanvas">
-          <div className="te-hud-row">
-            <button
-              type="button"
-              className="te-hud-btn active"
-              title="Buka Editor Stasiun Layar Penuh (Meja VDU)"
-              onClick={() => openStationVdu(selSt.id)}
-            >
-              <Maximize2 size={12} /> Meja VDU (Layar Penuh)
-            </button>
-            <span className="te-hud-divider" />
-            {/* Multi-level Deck Switcher (e.g. Manggarai Lt.1 J1-J6 vs Lt.2 Layang J7-J10) */}
-            {selStResolved.upperDeck && (
-              <>
-                <div className="te-deck-switcher" role="group" aria-label="Pilih Lantai Stasiun">
+                <div className="te-cs-group">
                   <button
                     type="button"
-                    className={ed.activeEmplasemenDeck === 'ground' ? 'active' : ''}
-                    onClick={() => setActiveEmplasemenDeck('ground')}
+                    className="te-snap-tile"
+                    onClick={() => popDraftTrackWaypoint()}
                   >
-                    <Layers size={11} /> Lt. 1 (J1–J
-                    {selStResolved.tracks.filter((t) => typeof t.trackNo === 'number').length})
+                    <RotateCcw size={13} />
+                    <span>Mundur</span>
                   </button>
                   <button
                     type="button"
-                    className={ed.activeEmplasemenDeck === 'upper' ? 'active is-upper' : ''}
-                    onClick={() => setActiveEmplasemenDeck('upper')}
+                    className="te-snap-tile is-danger"
+                    onClick={() => cancelDraftTrack()}
                   >
-                    <Layers size={11} /> Lt. 2 Layang (J
-                    {selStResolved.upperDeck.tracks.find((t) => typeof t.trackNo === 'number')?.trackNo ?? 7}–J
-                    {Math.max(
-                      ...selStResolved.upperDeck.tracks.map((t) => t.trackNo ?? 0),
-                      10
-                    )})
+                    <X size={13} />
+                    <span>Lepas</span>
                   </button>
                 </div>
-                <span className="te-hud-divider" />
               </>
             )}
-
-            {(
-              [
-                ['select', 'Pilih & Geser', MousePointerClick],
-                ['place_wesel', '+ Wesel Snap', GitBranch],
-                ['place_track', '+ Jalur', Spline],
-                ['place_platform', '+ Peron', LayoutGrid],
-                ['place_signal', '+ Sinyal', TrafficCone],
-              ] as Array<[EmplasemenCanvasMode, string, typeof MousePointerClick]>
-            ).map(([modeId, lbl, Icon]) => (
-              <button
-                key={modeId}
-                type="button"
-                className={`te-hud-btn ${ed.emplasemenCanvasMode === modeId ? 'active' : ''}`}
-                onClick={() => setEmplasemenCanvasMode(modeId)}
-              >
-                <Icon size={12} />
-                <span>{lbl}</span>
-              </button>
-            ))}
-
-            <span className="te-hud-divider" />
-
-            <button
-              type="button"
-              className={`te-hud-btn ${ed.emplasemenShowGrid ? 'is-on' : ''}`}
-              title="Tampilkan / sembunyikan grid snap lokal stasiun"
-              onClick={() => setEmplasemenShowGrid(!ed.emplasemenShowGrid)}
-            >
-              <Grid3x3 size={12} />
-              <span>Grid</span>
-            </button>
-            <button
-              type="button"
-              className="te-hud-btn"
-              title="Fokus & Zoom ke Emplasemen"
-              onClick={() => focusMapLocation(selSt.lat, selSt.lng, 18)}
-            >
-              <Crosshair size={12} />
-            </button>
           </div>
 
-          {/* Contextual Sub-Options Strip (Chip-based, Zero Dropdowns!) */}
-          {ed.emplasemenCanvasMode === 'place_wesel' && (
-            <div className="te-hud-row is-sub">
-              <span className="te-hud-tag">Jenis:</span>
-              {(
-                [
-                  ['auto', 'Otomatis'],
-                  ['turnout', 'Belok'],
-                  ['scissor', 'Inggris (X)'],
-                  ['depot_lead', 'Depo'],
-                  ['freight_lead', 'Kargo'],
-                ] as Array<[EmplasemenWeselKindOption, string]>
-              ).map(([k, lbl]) => (
+          {/* Row 2: Visual Track Specifications (Hidden in Bulldoze so ZERO irrelevant options show!) */}
+          {showTrackSpecRow && (
+            <div className="te-cs-row is-sub">
+              <div className="te-cs-group">
                 <button
-                  key={k}
                   type="button"
-                  className={`te-chip ${ed.emplasemenWeselKind === k ? 'active' : ''}`}
-                  onClick={() => setEmplasemenToolOption({ emplasemenWeselKind: k })}
+                  className={`te-spec-tile ${!ed.buildDefaults.isDoubleTrack && !ed.buildDefaults.isDoubleDoubleTrack ? 'is-active' : ''}`}
+                  onClick={() =>
+                    updateDraftBuildOptions({ isDoubleTrack: false, isDoubleDoubleTrack: false })
+                  }
                 >
-                  {lbl}
+                  <Track1TIllus size={30} />
+                  <span>1T Single</span>
                 </button>
-              ))}
-              {ed.weselDraft ? (
-                <span className="te-hud-step is-step2">
-                  Asal: <b>{ed.weselDraft.fromLabel}</b> → Klik titik tujuan
+                <button
+                  type="button"
+                  className={`te-spec-tile ${ed.buildDefaults.isDoubleTrack && !ed.buildDefaults.isDoubleDoubleTrack ? 'is-active' : ''}`}
+                  onClick={() =>
+                    updateDraftBuildOptions({ isDoubleTrack: true, isDoubleDoubleTrack: false })
+                  }
+                >
+                  <Track2TIllus size={30} />
+                  <span>2T Double</span>
+                </button>
+                <button
+                  type="button"
+                  className={`te-spec-tile ${ed.buildDefaults.isDoubleDoubleTrack ? 'is-active' : ''}`}
+                  onClick={() =>
+                    updateDraftBuildOptions({ isDoubleTrack: true, isDoubleDoubleTrack: true })
+                  }
+                >
+                  <Track4TIllus size={30} />
+                  <span>4T DDT</span>
+                </button>
+              </div>
+
+              <span className="te-hud-divider" />
+
+              <div className="te-cs-group">
+                <button
+                  type="button"
+                  className={`te-spec-tile ${ed.buildDefaults.isElectrified ? 'is-orange' : ''}`}
+                  onClick={() =>
+                    updateDraftBuildOptions({ isElectrified: !ed.buildDefaults.isElectrified })
+                  }
+                >
+                  <TrackLaaIllus size={24} />
+                  <span>LAA KRL</span>
+                </button>
+                <button
+                  type="button"
+                  className={`te-spec-tile ${ed.buildDefaults.grade === 'flat' ? 'is-active' : ''}`}
+                  onClick={() => updateDraftBuildOptions({ grade: 'flat' })}
+                >
+                  <GradeFlatIllus size={24} />
+                  <span>Datar</span>
+                </button>
+                <button
+                  type="button"
+                  className={`te-spec-tile ${ed.buildDefaults.grade === 'mountain' ? 'is-orange' : ''}`}
+                  onClick={() => updateDraftBuildOptions({ grade: 'mountain' })}
+                >
+                  <GradeMountainIllus size={24} />
+                  <span>Gunung</span>
+                </button>
+              </div>
+
+              <span className="te-hud-divider" />
+
+              <div className="te-cs-group">
+                <span className="te-hud-tag mono">VMAX</span>
+                {[80, 100, 120, 160].map((spd) => (
                   <button
+                    key={spd}
                     type="button"
-                    className="te-mini-btn"
-                    onClick={() => setWeselDraft(null)}
+                    className={`te-chip mono ${ed.buildDefaults.maxSpeedKmh === spd ? 'active' : ''}`}
+                    onClick={() => updateDraftBuildOptions({ maxSpeedKmh: spd })}
                   >
-                    Batal
+                    {spd}
                   </button>
-                </span>
-              ) : (
-                <span className="te-hud-step">1. Klik titik asal di jalur / ujung rel</span>
-              )}
-            </div>
-          )}
-
-          {ed.emplasemenCanvasMode === 'place_track' && (
-            <div className="te-hud-row is-sub">
-              <span className="te-hud-tag">Tipe Jalur:</span>
-              {(
-                [
-                  ['passing_loop', 'Belok (Loop)'],
-                  ['mainline', 'Utama'],
-                  ['dead_end', 'Buntu'],
-                  ['depot_siding', 'Depo'],
-                  ['freight_siding', 'Kargo'],
-                ] as const
-              ).map(([role, lbl]) => (
-                <button
-                  key={role}
-                  type="button"
-                  className={`te-chip ${ed.emplasemenTrackRole === role ? 'active' : ''}`}
-                  onClick={() => setEmplasemenToolOption({ emplasemenTrackRole: role })}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {ed.emplasemenCanvasMode === 'place_platform' && (
-            <div className="te-hud-row is-sub">
-              <span className="te-hud-tag">Tipe Peron:</span>
-              {(
-                [
-                  ['island', 'Peron Pulau (Tengah)'],
-                  ['side', 'Peron Sisi (Pinggir)'],
-                ] as const
-              ).map(([kind, lbl]) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className={`te-chip ${ed.emplasemenPlatformKind === kind ? 'active' : ''}`}
-                  onClick={() => setEmplasemenToolOption({ emplasemenPlatformKind: kind })}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {ed.emplasemenCanvasMode === 'place_signal' && (
-            <div className="te-hud-row is-sub">
-              <span className="te-hud-tag">Sinyal:</span>
-              {(
-                [
-                  ['starter', 'SK (Keluar)'],
-                  ['home', 'SM (Masuk)'],
-                  ['shunt', 'SL (Langsir)'],
-                ] as const
-              ).map(([kind, lbl]) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className={`te-chip ${ed.emplasemenSignalKind === kind ? 'active' : ''}`}
-                  onClick={() => setEmplasemenToolOption({ emplasemenSignalKind: kind })}
-                >
-                  {lbl}
-                </button>
-              ))}
+                ))}
+              </div>
             </div>
           )}
         </div>
       )}
 
-      {/* CONTEXTUAL RIGHT INSPECTOR */}
-      <aside className={`te-inspector ${inspectorCollapsed ? 'is-collapsed' : ''}`}>
-        <div className="te-inspector-head">
-          <span className="te-inspector-title">
-            {selSt
-              ? `Stasiun / Emplasemen: ${selSt.code}`
-              : selSeg
-                ? `Petak Jalur: ${game.stations[selSeg.fromId]?.code ?? selSeg.fromId} – ${game.stations[selSeg.toId]?.code ?? selSeg.toId}`
-                : activeToolMeta.label}
-          </span>
+      {/* COMPACT VDU RE-OPEN PILL (ONLY when emplasemen tool active & VDU temporarily closed) */}
+      {ed.tool === 'emplasemen' && selSt && !ed.vduOpen && (
+        <div className="te-vdu-reopen-pill">
+          <span className="te-code-square mono">{selSt.code}</span>
+          <strong>{selSt.name}</strong>
           <button
             type="button"
-            className="te-tiny-btn"
-            title={inspectorCollapsed ? 'Buka Inspector' : 'Ciutkan Inspector'}
-            onClick={() => setInspectorCollapsed((v) => !v)}
+            className="te-btn-primary"
+            style={{ flex: 'none', padding: '5px 12px' }}
+            onClick={() => openStationVdu(selSt.id)}
           >
-            <ChevronRight
-              size={13}
-              style={{
-                transform: inspectorCollapsed ? 'rotate(180deg)' : 'rotate(0deg)',
-                transition: 'transform 160ms ease',
-              }}
-            />
+            <Maximize2 size={12} /> Buka Meja VDU
           </button>
         </div>
+      )}
 
-        {!inspectorCollapsed && (
-          <div className="te-inspector-scroll">
-            {/* 1. BUILD TRACK / CONNECT TRACK PRESET & ACTIVE DRAFT */}
-            {ed.tool === 'build_track' && !selSt && !selSeg && (
-              <div className="te-section-stack">
-                {ed.draftBuild && (
-                  <div className="te-card is-accent">
+      {/* CONTEXTUAL RIGHT INSPECTOR (Shown ONLY when meaningful entity or preset exists!) */}
+      {shouldShowInspector && (
+        <aside className={`te-inspector ${inspectorCollapsed ? 'is-collapsed' : ''}`}>
+          <div className="te-inspector-head">
+            <span className="te-inspector-title">
+              {selSt
+                ? `Stasiun · ${selSt.code}`
+                : selSeg
+                  ? `Petak · ${game.stations[selSeg.fromId]?.code ?? selSeg.fromId} – ${game.stations[selSeg.toId]?.code ?? selSeg.toId}`
+                  : ed.tool === 'build_track'
+                    ? 'Policy Jalur Baru'
+                    : 'Buat Baru'}
+            </span>
+            <button
+              type="button"
+              className="te-tiny-btn"
+              title={inspectorCollapsed ? 'Buka' : 'Ciutkan'}
+              onClick={() => setInspectorCollapsed((v) => !v)}
+            >
+              <ChevronRight
+                size={13}
+                style={{
+                  transform: inspectorCollapsed ? 'rotate(180deg)' : 'rotate(0deg)',
+                  transition: 'transform 160ms ease',
+                }}
+              />
+            </button>
+          </div>
+
+          {!inspectorCollapsed && (
+            <div className="te-inspector-scroll">
+              {/* 1. BUILD TRACK POLICY ONLY (ZERO duplicate track-type/speed sliders!) */}
+              {hasBuildPolicyPanel && (
+                <div className="te-section-stack">
+                  <div className="te-card">
                     <div className="te-card-head">
-                      <span className="te-card-title">Sedang Menarik Jalur...</span>
+                      <span className="te-card-title">
+                        <Shield size={13} /> Layer 1 · Akses Jalur Baru
+                      </span>
                     </div>
                     <div className="te-card-body">
-                      <div className="te-hint">
-                        Mulai:{' '}
-                        <b>
-                          {ed.draftBuild.fromStationId
-                            ? game.stations[ed.draftBuild.fromStationId]?.name
-                            : `Cabang di Rel (${Math.round((ed.draftBuild.fromSplit?.progress01 ?? 0.5) * 100)}%)`}
-                        </b>
-                        <br />
-                        Titik kurva: <b>{ed.draftBuild.waypoints.length}</b>. Klik stasiun tujuan
-                        atau klik rel lain untuk menyambung belokan jalur!
-                      </div>
-                      <div className="te-action-row">
+                      <div className="te-preset-row">
                         <button
                           type="button"
-                          className="te-btn-ghost"
-                          onClick={popDraftTrackWaypoint}
+                          className={`te-chip ${!ed.buildDefaults.accessPolicy ? 'active' : ''}`}
+                          onClick={() => updateDraftBuildOptions({ accessPolicy: undefined })}
                         >
-                          Mundur 1 Titik
+                          Semua KA
                         </button>
-                        <button type="button" className="te-btn-danger" onClick={cancelDraftTrack}>
-                          Batal (Esc)
+                        <button
+                          type="button"
+                          className={`te-chip ${
+                            ed.buildDefaults.accessPolicy?.allowedServices.length === 1 &&
+                            ed.buildDefaults.accessPolicy.allowedServices[0] === 'commuter'
+                              ? 'active'
+                              : ''
+                          }`}
+                          onClick={() =>
+                            updateDraftBuildOptions({
+                              accessPolicy: {
+                                allowedServices: ['commuter'],
+                                allowedDirection: 'both',
+                              },
+                              isElectrified: true,
+                            })
+                          }
+                        >
+                          Khusus KRL
+                        </button>
+                        <button
+                          type="button"
+                          className={`te-chip ${
+                            ed.buildDefaults.accessPolicy?.allowedServices.length === 1 &&
+                            ed.buildDefaults.accessPolicy.allowedServices[0] === 'freight'
+                              ? 'active'
+                              : ''
+                          }`}
+                          onClick={() =>
+                            updateDraftBuildOptions({
+                              accessPolicy: {
+                                allowedServices: ['freight'],
+                                allowedDirection: 'both',
+                              },
+                            })
+                          }
+                        >
+                          Khusus Barang
                         </button>
                       </div>
                     </div>
                   </div>
-                )}
+                </div>
+              )}
 
+              {/* 2. ADD STATION OR DEPOT PRESET */}
+              {hasAddStationPanel && (
                 <div className="te-card">
                   <div className="te-card-head">
-                    <span className="te-card-title">Konfigurasi Jalur Baru</span>
+                    <span className="te-card-title">
+                      <Building2 size={13} />{' '}
+                      {ed.addStationPreset.mode === 'depot' ? 'Depo Mandiri' : 'Stasiun Baru'}
+                    </span>
                   </div>
                   <div className="te-card-body">
-                    <div className="te-seg-control">
+                    <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
                       <button
                         type="button"
-                        className={
-                          !ed.buildDefaults.isDoubleTrack && !ed.buildDefaults.isDoubleDoubleTrack
-                            ? 'active'
-                            : ''
-                        }
-                        onClick={() =>
-                          updateDraftBuildOptions({
-                            isDoubleTrack: false,
-                            isDoubleDoubleTrack: false,
-                          })
-                        }
+                        className={ed.addStationPreset.mode === 'station' ? 'active' : ''}
+                        onClick={() => setAddStationPreset({ mode: 'station' })}
                       >
-                        1 Single
+                        Stasiun
                       </button>
                       <button
                         type="button"
-                        className={
-                          ed.buildDefaults.isDoubleTrack && !ed.buildDefaults.isDoubleDoubleTrack
-                            ? 'active'
-                            : ''
-                        }
-                        onClick={() =>
-                          updateDraftBuildOptions({
-                            isDoubleTrack: true,
-                            isDoubleDoubleTrack: false,
-                          })
-                        }
+                        className={ed.addStationPreset.mode === 'depot' ? 'active' : ''}
+                        onClick={() => setAddStationPreset({ mode: 'depot', hasDepot: true })}
                       >
-                        2 Double
-                      </button>
-                      <button
-                        type="button"
-                        className={ed.buildDefaults.isDoubleDoubleTrack ? 'active' : ''}
-                        onClick={() =>
-                          updateDraftBuildOptions({
-                            isDoubleTrack: true,
-                            isDoubleDoubleTrack: true,
-                          })
-                        }
-                      >
-                        4 DDT
+                        Depo Mandiri
                       </button>
                     </div>
 
-                    <div className="te-check-row">
-                      <label>
+                    <div className="te-field-grid">
+                      <label className="te-field">
+                        <span>Nama</span>
                         <input
-                          type="checkbox"
-                          checked={ed.buildDefaults.isElectrified}
+                          type="text"
+                          placeholder={
+                            ed.addStationPreset.mode === 'depot' ? 'Depo Baru' : 'Stasiun Baru'
+                          }
+                          value={ed.addStationPreset.name}
+                          onChange={(e) => setAddStationPreset({ name: e.target.value })}
+                        />
+                      </label>
+                      <label className="te-field">
+                        <span>Kode</span>
+                        <input
+                          type="text"
+                          maxLength={5}
+                          placeholder="AUTO"
+                          value={ed.addStationPreset.code}
                           onChange={(e) =>
-                            updateDraftBuildOptions({ isElectrified: e.target.checked })
+                            setAddStationPreset({ code: e.target.value.toUpperCase() })
                           }
                         />
-                        <span>Elektrifikasi LAA (KRL)</span>
                       </label>
                     </div>
 
-                    <label className="te-field">
-                      <span>Batas Kecepatan ({ed.buildDefaults.maxSpeedKmh} km/h)</span>
-                      <input
-                        type="range"
-                        min={40}
-                        max={160}
-                        step={5}
-                        value={ed.buildDefaults.maxSpeedKmh}
-                        onChange={(e) =>
-                          updateDraftBuildOptions({ maxSpeedKmh: Number(e.target.value) })
-                        }
-                      />
-                    </label>
-
-                    <label className="te-field">
-                      <span>
-                        Besar Lengkungan ({Math.round(ed.buildDefaults.curveTension * 100)}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={ed.buildDefaults.curveTension}
-                        onChange={(e) =>
-                          updateDraftBuildOptions({ curveTension: Number(e.target.value) })
-                        }
-                      />
-                    </label>
-
-                    <label className="te-field">
-                      <span>Profil Medan</span>
-                      <select
-                        value={ed.buildDefaults.grade}
-                        onChange={(e) =>
-                          updateDraftBuildOptions({
-                            grade: e.target.value as 'flat' | 'mountain',
-                          })
-                        }
-                      >
-                        <option value="flat">Datar (Flat)</option>
-                        <option value="mountain">Pegunungan / Tanjakan</option>
-                      </select>
-                    </label>
-
-                    <div className="te-mini-heading">Policy Akses Jalur Baru</div>
-                    <div className="te-preset-row">
-                      <button
-                        type="button"
-                        className={`te-chip ${!ed.buildDefaults.accessPolicy ? 'active' : ''}`}
-                        onClick={() => updateDraftBuildOptions({ accessPolicy: undefined })}
-                      >
-                        Semua KA
-                      </button>
-                      <button
-                        type="button"
-                        className={`te-chip ${
-                          ed.buildDefaults.accessPolicy?.allowedServices.length === 1 &&
-                          ed.buildDefaults.accessPolicy.allowedServices[0] === 'commuter'
-                            ? 'active'
-                            : ''
-                        }`}
-                        onClick={() =>
-                          updateDraftBuildOptions({
-                            accessPolicy: {
-                              allowedServices: ['commuter'],
-                              allowedDirection: 'both',
-                            },
-                            isElectrified: true,
-                          })
-                        }
-                      >
-                        Khusus KRL
-                      </button>
-                      <button
-                        type="button"
-                        className={`te-chip ${
-                          ed.buildDefaults.accessPolicy?.allowedServices.length === 1 &&
-                          ed.buildDefaults.accessPolicy.allowedServices[0] === 'freight'
-                            ? 'active'
-                            : ''
-                        }`}
-                        onClick={() =>
-                          updateDraftBuildOptions({
-                            accessPolicy: {
-                              allowedServices: ['freight'],
-                              allowedDirection: 'both',
-                            },
-                          })
-                        }
-                      >
-                        Khusus Barang
-                      </button>
-                      <button
-                        type="button"
-                        className={`te-chip ${
-                          !ed.buildDefaults.isDoubleTrack && ed.buildDefaults.maxSpeedKmh <= 55
-                            ? 'active'
-                            : ''
-                        }`}
-                        onClick={() =>
-                          updateDraftBuildOptions({
-                            isDoubleTrack: false,
-                            isDoubleDoubleTrack: false,
-                            isElectrified: true,
-                            maxSpeedKmh: 50,
-                            grade: 'flat',
-                            curveTension: 0.45,
-                            accessPolicy: undefined,
-                          })
-                        }
-                      >
-                        Jalur Akses Depo
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* 2. ADD STATION / DEPO PRESET */}
-            {ed.tool === 'add_station' && !selSt && (
-              <div className="te-card">
-                <div className="te-card-head">
-                  <span className="te-card-title">
-                    {ed.addStationPreset.mode === 'depot'
-                      ? 'Buat Depo Mandiri Baru'
-                      : 'Preset Stasiun / Depo Baru'}
-                  </span>
-                </div>
-                <div className="te-card-body">
-                  <div className="te-seg-control">
-                    <button
-                      type="button"
-                      className={ed.addStationPreset.mode === 'station' ? 'active' : ''}
-                      onClick={() => setAddStationPreset({ mode: 'station' })}
-                    >
-                      Stasiun Penumpang
-                    </button>
-                    <button
-                      type="button"
-                      className={ed.addStationPreset.mode === 'depot' ? 'active' : ''}
-                      onClick={() => setAddStationPreset({ mode: 'depot', hasDepot: true })}
-                    >
-                      Depo Mandiri
-                    </button>
-                  </div>
-
-                  <div className="te-field-grid">
-                    <label className="te-field">
-                      <span>Nama (Opsional)</span>
-                      <input
-                        type="text"
-                        placeholder={
-                          ed.addStationPreset.mode === 'depot'
-                            ? 'Depo Cipinang...'
-                            : 'Stasiun Baru...'
-                        }
-                        value={ed.addStationPreset.name}
-                        onChange={(e) => setAddStationPreset({ name: e.target.value })}
-                      />
-                    </label>
-                    <label className="te-field">
-                      <span>Kode (3-5 huruf)</span>
-                      <input
-                        type="text"
-                        maxLength={5}
-                        placeholder="AUTO"
-                        value={ed.addStationPreset.code}
-                        onChange={(e) =>
-                          setAddStationPreset({ code: e.target.value.toUpperCase() })
-                        }
-                      />
-                    </label>
-                  </div>
-
-                  {ed.addStationPreset.mode === 'depot' ? (
-                    <>
-                      <div className="te-field">
-                        <span>Tipe Depo</span>
-                        <div className="te-preset-row">
-                          {(
-                            [
-                              ['mixed', 'Campuran'],
-                              ['krl', 'Khusus KRL'],
-                              ['intercity', 'Loko / KAJJ'],
-                            ] as const
-                          ).map(([dt, lbl]) => (
+                    {ed.addStationPreset.mode === 'depot' ? (
+                      <>
+                        <div className="te-field">
+                          <span>Tipe Depo</span>
+                          <div className="te-seg-control">
+                            {(
+                              [
+                                ['mixed', 'Campuran'],
+                                ['krl', 'KRL'],
+                                ['intercity', 'KAJJ'],
+                              ] as const
+                            ).map(([dt, lbl]) => (
+                              <button
+                                key={dt}
+                                type="button"
+                                className={ed.addStationPreset.depotType === dt ? 'active' : ''}
+                                onClick={() => setAddStationPreset({ depotType: dt })}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="te-field">
+                          <span>Jalur Stabling</span>
+                          <div className="te-stepper">
                             <button
-                              key={dt}
                               type="button"
-                              className={`te-chip ${ed.addStationPreset.depotType === dt ? 'active' : ''}`}
-                              onClick={() => setAddStationPreset({ depotType: dt })}
+                              disabled={ed.addStationPreset.depotSidingCount <= 1}
+                              onClick={() =>
+                                setAddStationPreset({
+                                  depotSidingCount: Math.max(
+                                    1,
+                                    ed.addStationPreset.depotSidingCount - 1
+                                  ),
+                                })
+                              }
                             >
-                              {lbl}
+                              −
                             </button>
-                          ))}
+                            <span className="mono">D1–D{ed.addStationPreset.depotSidingCount}</span>
+                            <button
+                              type="button"
+                              disabled={ed.addStationPreset.depotSidingCount >= 8}
+                              onClick={() =>
+                                setAddStationPreset({
+                                  depotSidingCount: Math.min(
+                                    8,
+                                    ed.addStationPreset.depotSidingCount + 1
+                                  ),
+                                })
+                              }
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                      <div className="te-field">
-                        <span>
-                          Jumlah Jalur Depo (D1–D{ed.addStationPreset.depotSidingCount})
-                        </span>
-                        <div className="te-stepper">
-                          <button
-                            type="button"
-                            disabled={ed.addStationPreset.depotSidingCount <= 1}
-                            onClick={() =>
-                              setAddStationPreset({
-                                depotSidingCount: Math.max(1, ed.addStationPreset.depotSidingCount - 1),
-                              })
-                            }
-                          >
-                            −
-                          </button>
-                          <span>{ed.addStationPreset.depotSidingCount} Jalur</span>
-                          <button
-                            type="button"
-                            disabled={ed.addStationPreset.depotSidingCount >= 8}
-                            onClick={() =>
-                              setAddStationPreset({
-                                depotSidingCount: Math.min(8, ed.addStationPreset.depotSidingCount + 1),
-                              })
-                            }
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-                      <div className="te-check-row">
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={ed.addStationPreset.depotHasShed}
-                            onChange={(e) =>
-                              setAddStationPreset({ depotHasShed: e.target.checked })
-                            }
-                          />
-                          <span>Bangunan Hanggar / Los Depo</span>
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={ed.addStationPreset.depotAutoConnect}
-                            onChange={(e) =>
-                              setAddStationPreset({ depotAutoConnect: e.target.checked })
-                            }
-                          />
-                          <span>Otomatis Buat Jalur Akses ke Stasiun / Rel Terdekat</span>
-                        </label>
-                        {ed.addStationPreset.depotAutoConnect && (
+                        <div className="te-check-row">
                           <label>
                             <input
                               type="checkbox"
-                              checked={ed.addStationPreset.depotDoubleTrackLead}
+                              checked={ed.addStationPreset.depotHasShed}
                               onChange={(e) =>
-                                setAddStationPreset({ depotDoubleTrackLead: e.target.checked })
+                                setAddStationPreset({ depotHasShed: e.target.checked })
                               }
                             />
-                            <span>Jalur Akses Ganda (Double Track Lead)</span>
+                            <span>Hanggar Depo</span>
                           </label>
-                        )}
-                      </div>
-                      <div className="te-hint">
-                        Klik lokasi mana saja di peta untuk menempatkan Depo Mandiri. Jika opsi
-                        sambung otomatis aktif, jalur akses + wesel percabangan langsung terbentuk!
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="te-field-grid">
-                        <label className="te-field">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={ed.addStationPreset.depotAutoConnect}
+                              onChange={(e) =>
+                                setAddStationPreset({ depotAutoConnect: e.target.checked })
+                              }
+                            />
+                            <span>Sambung Rel Otomatis</span>
+                          </label>
+                          {ed.addStationPreset.depotAutoConnect && (
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={ed.addStationPreset.depotDoubleTrackLead}
+                                onChange={(e) =>
+                                  setAddStationPreset({ depotDoubleTrackLead: e.target.checked })
+                                }
+                              />
+                              <span>Akses Double Track</span>
+                            </label>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="te-field">
                           <span>Kelas</span>
-                          <select
-                            value={ed.addStationPreset.stationClass}
-                            onChange={(e) =>
-                              setAddStationPreset({
-                                stationClass: e.target.value as 'besar' | 'menengah' | 'kecil',
-                              })
-                            }
-                          >
-                            <option value="kecil">Kecil / Halte</option>
-                            <option value="menengah">Menengah</option>
-                            <option value="besar">Besar / Hub</option>
-                          </select>
-                        </label>
+                          <div className="te-seg-control">
+                            {(
+                              [
+                                ['kecil', 'Kecil'],
+                                ['menengah', 'Menengah'],
+                                ['besar', 'Besar'],
+                              ] as const
+                            ).map(([cls, lbl]) => (
+                              <button
+                                key={cls}
+                                type="button"
+                                className={
+                                  ed.addStationPreset.stationClass === cls ? 'active' : ''
+                                }
+                                onClick={() => setAddStationPreset({ stationClass: cls })}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                         <label className="te-field">
-                          <span>Jumlah Peron ({ed.addStationPreset.platformCount})</span>
+                          <span>Peron ({ed.addStationPreset.platformCount})</span>
                           <input
                             type="range"
                             min={2}
@@ -1443,538 +1113,524 @@ export function TrackEditorPanel() {
                             }
                           />
                         </label>
-                      </div>
-                      <div className="te-check-row">
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={ed.addStationPreset.hasDepot}
-                            onChange={(e) => setAddStationPreset({ hasDepot: e.target.checked })}
-                          />
-                          <span>Sertakan Fasilitas Depo (D1–D2)</span>
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={ed.addStationPreset.krlOnly}
-                            onChange={(e) => setAddStationPreset({ krlOnly: e.target.checked })}
-                          />
-                          <span>Halte Khusus KRL (KAJJ melintas LS)</span>
-                        </label>
-                      </div>
-                      <div className="te-hint">
-                        Klik di atas rel yang ada untuk menyisipkan stasiun di tengah petak, atau
-                        klik di area kosong untuk membuat stasiun mandiri.
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* 3. STATION / DEPO / EMPLASEMEN INSPECTOR */}
-            {selSt && <EmplasemenLayoutEditor stationId={selSt.id} />}
-
-            {/* 4. SEGMENT INSPECTOR */}
-            {selSeg && !selSt && (
-              <div className="te-section-stack">
-                <div className="te-entity-header">
-                  <div>
-                    <div className="te-entity-title">{selSeg.name}</div>
-                    <div className="te-entity-sub mono">
-                      {selSeg.id} · {selSeg.distanceKm} km · {blockCount} blok
-                    </div>
+                        <div className="te-check-row">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={ed.addStationPreset.hasDepot}
+                              onChange={(e) => setAddStationPreset({ hasDepot: e.target.checked })}
+                            />
+                            <span>Fasilitas Depo</span>
+                          </label>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={ed.addStationPreset.krlOnly}
+                              onChange={(e) => setAddStationPreset({ krlOnly: e.target.checked })}
+                            />
+                            <span>Khusus KRL</span>
+                          </label>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
+              )}
 
-                {/* LAYER 1: SEGMENT ACCESS POLICY */}
-                <div className="te-card">
-                  <div className="te-card-head">
-                    <span className="te-card-title">
-                      <Shield size={13} /> Layer 1: Policy Akses Jalur
-                    </span>
-                  </div>
-                  <div className="te-card-body">
-                    <div className="te-preset-row">
-                      <button
-                        type="button"
-                        className="te-chip"
-                        onClick={() => updateSegmentOverride(selSeg.id, { accessPolicy: null }, true)}
-                      >
-                        Semua KA
-                      </button>
-                      <button
-                        type="button"
-                        className="te-chip"
-                        onClick={() =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            {
-                              accessPolicy: {
-                                allowedServices: ['commuter'],
-                                allowedDirection: effectiveSegPolicy.allowedDirection ?? 'both',
-                              },
-                            },
-                            true
-                          )
-                        }
-                      >
-                        Khusus KRL
-                      </button>
-                      <button
-                        type="button"
-                        className="te-chip"
-                        onClick={() =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            {
-                              accessPolicy: {
-                                allowedServices: ['intercity', 'freight'],
-                                allowedDirection: effectiveSegPolicy.allowedDirection ?? 'both',
-                              },
-                            },
-                            true
-                          )
-                        }
-                      >
-                        Tanpa KRL
-                      </button>
-                      <button
-                        type="button"
-                        className="te-chip"
-                        onClick={() =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            {
-                              accessPolicy: {
-                                allowedServices: ['freight'],
-                                allowedDirection: effectiveSegPolicy.allowedDirection ?? 'both',
-                              },
-                            },
-                            true
-                          )
-                        }
-                      >
-                        Khusus Barang
-                      </button>
+              {/* 3. STATION SUMMARY & VDU LAUNCHER */}
+              {selSt && <EmplasemenLayoutEditor stationId={selSt.id} />}
+
+              {/* 4. SEGMENT INSPECTOR */}
+              {selSeg && !selSt && (
+                <div className="te-section-stack">
+                  <div className="te-entity-header">
+                    <div>
+                      <div className="te-entity-title">{selSeg.name}</div>
+                      <div className="te-metric-row">
+                        <span className="te-metric-chip mono">{selSeg.distanceKm} km</span>
+                        <span className="te-metric-chip mono">{blockCount} Blok</span>
+                        <span className="te-metric-chip mono">{selSeg.maxSpeedKmh} kmj</span>
+                      </div>
                     </div>
-
-                    <div className="te-pill-wrap">
-                      {SERVICE_ITEMS.map((svc) => {
-                        const allowed = effectiveSegPolicy.allowedServices.includes(svc.id);
-                        return (
-                          <button
-                            key={svc.id}
-                            type="button"
-                            className={`te-track-pill ${allowed ? 'is-pref' : 'is-forb'}`}
-                            onClick={() => toggleSegService(svc.id)}
-                          >
-                            {allowed ? '✓' : '✕'} {svc.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <label className="te-field">
-                      <span>Arah Operasi Jalur</span>
-                      <select
-                        value={effectiveSegPolicy.allowedDirection ?? 'both'}
-                        onChange={(e) =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            {
-                              accessPolicy: {
-                                allowedServices: [...effectiveSegPolicy.allowedServices],
-                                allowedDirection: e.target.value as 'both' | 'AB' | 'BA',
-                              },
-                            },
-                            true
-                          )
-                        }
-                      >
-                        <option value="both">Dua Arah (Bolak-balik)</option>
-                        <option value="AB">
-                          Searah: {game.stations[selSeg.fromId]?.code ?? selSeg.fromId} →{' '}
-                          {game.stations[selSeg.toId]?.code ?? selSeg.toId}
-                        </option>
-                        <option value="BA">
-                          Searah: {game.stations[selSeg.toId]?.code ?? selSeg.toId} →{' '}
-                          {game.stations[selSeg.fromId]?.code ?? selSeg.fromId}
-                        </option>
-                      </select>
-                    </label>
                   </div>
-                </div>
 
-                {/* TRACK COUNT & ELECTRIFICATION */}
-                <div className="te-card">
-                  <div className="te-card-head">
-                    <span className="te-card-title">Jumlah Track & Infrastruktur</span>
-                  </div>
-                  <div className="te-card-body">
-                    <div className="te-seg-control">
-                      <button
-                        type="button"
-                        className={trackCountMode === 1 ? 'active' : ''}
-                        onClick={() =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            { isDoubleTrack: false, isDoubleDoubleTrack: false },
-                            true
-                          )
-                        }
-                      >
-                        1 Single
-                      </button>
-                      <button
-                        type="button"
-                        className={trackCountMode === 2 ? 'active' : ''}
-                        onClick={() =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            { isDoubleTrack: true, isDoubleDoubleTrack: false },
-                            true
-                          )
-                        }
-                      >
-                        2 Double
-                      </button>
-                      <button
-                        type="button"
-                        className={trackCountMode === 4 ? 'active' : ''}
-                        onClick={() =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            { isDoubleTrack: true, isDoubleDoubleTrack: true },
-                            true
-                          )
-                        }
-                      >
-                        4 DDT
-                      </button>
+                  {/* LAYER 1 POLICY */}
+                  <div className="te-card">
+                    <div className="te-card-head">
+                      <span className="te-card-title">
+                        <Shield size={13} /> Layer 1 · Policy Jalur
+                      </span>
                     </div>
-
-                    <div className="te-check-row">
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={selSeg.isElectrified}
-                          onChange={(e) =>
+                    <div className="te-card-body">
+                      <div className="te-preset-row">
+                        <button
+                          type="button"
+                          className="te-chip"
+                          onClick={() => updateSegmentOverride(selSeg.id, { accessPolicy: null }, true)}
+                        >
+                          Semua KA
+                        </button>
+                        <button
+                          type="button"
+                          className="te-chip"
+                          onClick={() =>
                             updateSegmentOverride(
                               selSeg.id,
-                              { isElectrified: e.target.checked },
+                              {
+                                accessPolicy: {
+                                  allowedServices: ['commuter'],
+                                  allowedDirection: effectiveSegPolicy.allowedDirection ?? 'both',
+                                },
+                              },
                               true
                             )
                           }
-                        />
-                        <span>Elektrifikasi LAA (KRL)</span>
-                      </label>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={selSeg.unlocked}
-                          onChange={(e) =>
-                            updateSegmentOverride(selSeg.id, { unlocked: e.target.checked }, true)
-                          }
-                        />
-                        <span>Jalur Aktif / Terbuka</span>
-                      </label>
-                    </div>
-
-                    <label className="te-field">
-                      <span>Profil Medan</span>
-                      <select
-                        value={selSeg.grade}
-                        onChange={(e) =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            { grade: e.target.value as 'flat' | 'mountain' },
-                            true
-                          )
-                        }
-                      >
-                        <option value="flat">Datar (Flat)</option>
-                        <option value="mountain">Pegunungan / Tanjakan</option>
-                      </select>
-                    </label>
-                  </div>
-                </div>
-
-                {/* CURVE SIZE & WAYPOINTS */}
-                <div className="te-card">
-                  <div className="te-card-head">
-                    <span className="te-card-title">Besar Lengkungan & Titik Kurva</span>
-                    <span className="te-badge-code">{maxBendDeg}°</span>
-                  </div>
-                  <div className="te-card-body">
-                    <label className="te-field">
-                      <span>
-                        Tension Lengkungan ({Math.round((selSeg.curveTension ?? 0.5) * 100)}%)
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={selSeg.curveTension ?? 0.5}
-                        onChange={(e) =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            { curveTension: Number(e.target.value), preserveWaypoints: true },
-                            false
-                          )
-                        }
-                      />
-                    </label>
-                    <div className="te-hint">
-                      Titik lengkung aktif: <b>{selSeg.waypoints.length}</b> · 0% = tajam/lurus,
-                      50% = standar, 100% = lengkung lebar.
-                    </div>
-                    <div className="te-action-row">
-                      <button type="button" className="te-btn-ghost" onClick={insertMidWaypoint}>
-                        <Plus size={12} /> Titik Tengah
-                      </button>
-                      <button
-                        type="button"
-                        className="te-btn-ghost"
-                        disabled={selSeg.waypoints.length === 0}
-                        onClick={() =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            { waypoints: [], preserveWaypoints: true },
-                            true
-                          )
-                        }
-                      >
-                        Luruskan Rel
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* PER-PLATFORM THROAT ANCHOR PICKER (BOTH ENDPOINTS) */}
-                <div className="te-card">
-                  <div className="te-card-head">
-                    <span className="te-card-title">Arah Masuk Peron / Jalur Stasiun</span>
-                  </div>
-                  <div className="te-card-body">
-                    <div className="te-hint">
-                      Pilih jalur peron di stasiun asal/tujuan, atau seret langsung berlian cyan{' '}
-                      <b>PERON</b> di mulut stasiun pada peta agar arah datang kereta lurus sempurna!
-                    </div>
-                    {(['from', 'to'] as const).map((ep) => {
-                      const anc = getSegmentEndpointThroatAnchor(game, selSeg, ep);
-                      const stObj = game.stations[ep === 'from' ? selSeg.fromId : selSeg.toId];
-                      if (!anc || !stObj) return null;
-                      const customVal =
-                        getActiveMapOverrides().stationLayouts[stObj.id]?.throatAcrossBySegId?.[
-                          selSeg.id
-                        ];
-                      const activeAcross = customVal ?? anc.across;
-                      const sortedLanes = [...anc.layout.lanes].sort((a, b) => a.across - b.across);
-                      const pairOptions: Array<{ label: string; across: number }> = [];
-                      for (let i = 0; i < sortedLanes.length; i += 2) {
-                        const a = sortedLanes[i];
-                        const b = sortedLanes[i + 1];
-                        if (b) {
-                          pairOptions.push({
-                            label: `${a.roman}–${b.roman}`,
-                            across: Number(((a.across + b.across) * 0.5).toFixed(3)),
-                          });
-                        } else {
-                          pairOptions.push({
-                            label: a.roman,
-                            across: Number(a.across.toFixed(3)),
-                          });
-                        }
-                      }
-                      const setThroat = (val: number | null, pushUndo = true) => {
-                        updateStationEmplasemenOverride(
-                          stObj.id,
-                          (draft) => {
-                            const nextMap = { ...(draft.throatAcrossBySegId ?? {}) };
-                            if (val === null) delete nextMap[selSeg.id];
-                            else nextMap[selSeg.id] = Number(val.toFixed(3));
-                            return { ...draft, throatAcrossBySegId: nextMap };
-                          },
-                          pushUndo
-                        );
-                      };
-                      return (
-                        <div key={ep} className="te-item-card">
-                          <div className="te-item-top">
-                            <span className="te-mini-label">
-                              {ep === 'from' ? 'Ujung A' : 'Ujung B'}: <b>{stObj.code}</b>
-                            </span>
-                            <span className="te-badge-code">
-                              {activeAcross >= 0 ? '+' : ''}
-                              {activeAcross.toFixed(2)}
-                            </span>
-                            {customVal !== undefined && (
-                              <button
-                                type="button"
-                                className="te-mini-btn"
-                                onClick={() => setThroat(null, true)}
-                              >
-                                Auto
-                              </button>
-                            )}
-                          </div>
-                          {pairOptions.length > 1 && (
-                            <div className="te-pill-wrap">
-                              {pairOptions.map((opt) => {
-                                const isActive = Math.abs(activeAcross - opt.across) < 0.08;
-                                return (
-                                  <button
-                                    key={opt.label}
-                                    type="button"
-                                    className={`te-track-pill ${isActive ? 'is-pref' : ''}`}
-                                    onClick={() => setThroat(opt.across, true)}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                          <input
-                            type="range"
-                            min={-anc.maxHalfWidth}
-                            max={anc.maxHalfWidth}
-                            step={0.09}
-                            value={Math.max(-anc.maxHalfWidth, Math.min(anc.maxHalfWidth, activeAcross))}
-                            onChange={(e) => setThroat(Number(e.target.value), false)}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* SPEED LIMITS & TASPAT ZONES */}
-                <div className="te-card">
-                  <div className="te-card-head">
-                    <span className="te-card-title">
-                      <Gauge size={13} /> Batas Kecepatan & TASPAT
-                    </span>
-                    <button type="button" className="te-mini-btn" onClick={addSpeedZone}>
-                      + TASPAT
-                    </button>
-                  </div>
-                  <div className="te-card-body">
-                    <label className="te-field">
-                      <span>Vmax Jalur ({selSeg.maxSpeedKmh} km/h)</span>
-                      <input
-                        type="range"
-                        min={30}
-                        max={160}
-                        step={5}
-                        value={selSeg.maxSpeedKmh}
-                        onChange={(e) =>
-                          updateSegmentOverride(
-                            selSeg.id,
-                            { maxSpeedKmh: Number(e.target.value) },
-                            false
-                          )
-                        }
-                      />
-                    </label>
-
-                    <label className="te-field">
-                      <span>
-                        Batas Kecepatan Lengkung:{' '}
-                        {selSeg.curveSpeedLimitKmh
-                          ? `${selSeg.curveSpeedLimitKmh} km/h`
-                          : 'Otomatis'}
-                      </span>
-                      <div className="te-inline-slider">
-                        <input
-                          type="range"
-                          min={25}
-                          max={120}
-                          step={5}
-                          value={selSeg.curveSpeedLimitKmh ?? 80}
-                          onChange={(e) =>
+                        >
+                          Khusus KRL
+                        </button>
+                        <button
+                          type="button"
+                          className="te-chip"
+                          onClick={() =>
                             updateSegmentOverride(
                               selSeg.id,
-                              { curveSpeedLimitKmh: Number(e.target.value) },
-                              false
+                              {
+                                accessPolicy: {
+                                  allowedServices: ['intercity', 'freight'],
+                                  allowedDirection: effectiveSegPolicy.allowedDirection ?? 'both',
+                                },
+                              },
+                              true
                             )
                           }
-                        />
-                        {selSeg.curveSpeedLimitKmh !== undefined && (
-                          <button
-                            type="button"
-                            className="te-mini-btn"
-                            onClick={() =>
-                              updateSegmentOverride(selSeg.id, { curveSpeedLimitKmh: null }, true)
-                            }
-                          >
-                            Auto
-                          </button>
-                        )}
+                        >
+                          Tanpa KRL
+                        </button>
+                        <button
+                          type="button"
+                          className="te-chip"
+                          onClick={() =>
+                            updateSegmentOverride(
+                              selSeg.id,
+                              {
+                                accessPolicy: {
+                                  allowedServices: ['freight'],
+                                  allowedDirection: effectiveSegPolicy.allowedDirection ?? 'both',
+                                },
+                              },
+                              true
+                            )
+                          }
+                        >
+                          Barang
+                        </button>
                       </div>
-                    </label>
 
-                    {(selSeg.customSpeedZones ?? []).map((z, idx) => (
-                      <div key={z.id} className="te-item-card">
-                        <div className="te-item-top">
-                          <span className="te-badge-warn">{z.limitKmh} km/h</span>
-                          <span className="te-mini-label">
-                            {Math.round(z.startFrac * 100)}% – {Math.round(z.endFrac * 100)}%
-                          </span>
+                      <div className="te-pill-wrap">
+                        {SERVICE_ITEMS.map((svc) => {
+                          const allowed = effectiveSegPolicy.allowedServices.includes(svc.id);
+                          return (
+                            <button
+                              key={svc.id}
+                              type="button"
+                              className={`te-track-pill ${allowed ? 'is-pref' : 'is-forb'}`}
+                              onClick={() => toggleSegService(svc.id)}
+                            >
+                              {allowed ? <Check size={10} /> : <X size={10} />}
+                              <span>{svc.short}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="te-seg-control">
+                        {(
+                          [
+                            ['both', '2 Arah'],
+                            ['AB', `${game.stations[selSeg.fromId]?.code ?? 'A'} → ${game.stations[selSeg.toId]?.code ?? 'B'}`],
+                            ['BA', `${game.stations[selSeg.toId]?.code ?? 'B'} → ${game.stations[selSeg.fromId]?.code ?? 'A'}`],
+                          ] as const
+                        ).map(([dir, lbl]) => (
                           <button
+                            key={dir}
                             type="button"
-                            className="te-tiny-btn danger"
+                            className={(effectiveSegPolicy.allowedDirection ?? 'both') === dir ? 'active' : ''}
                             onClick={() =>
                               updateSegmentOverride(
                                 selSeg.id,
                                 {
-                                  customSpeedZones: (selSeg.customSpeedZones ?? []).filter(
-                                    (x) => x.id !== z.id
-                                  ),
+                                  accessPolicy: {
+                                    allowedServices: [...effectiveSegPolicy.allowedServices],
+                                    allowedDirection: dir,
+                                  },
                                 },
                                 true
                               )
                             }
                           >
-                            <Trash2 size={11} />
+                            {lbl}
                           </button>
-                        </div>
-                        <div className="te-field-grid">
-                          <label className="te-field">
-                            <span>Mulai ({Math.round(z.startFrac * 100)}%)</span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* TRACK SPEC WITH ILLUSTRATIONS */}
+                  <div className="te-card">
+                    <div className="te-card-head">
+                      <span className="te-card-title">Infrastruktur Rel</span>
+                    </div>
+                    <div className="te-card-body">
+                      <div className="te-illus-grid-3">
+                        <button
+                          type="button"
+                          className={`te-illus-card ${trackCountMode === 1 ? 'is-active' : ''}`}
+                          onClick={() =>
+                            updateSegmentOverride(
+                              selSeg.id,
+                              { isDoubleTrack: false, isDoubleDoubleTrack: false },
+                              true
+                            )
+                          }
+                        >
+                          <Track1TIllus size={30} />
+                          <span>1T Single</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`te-illus-card ${trackCountMode === 2 ? 'is-active' : ''}`}
+                          onClick={() =>
+                            updateSegmentOverride(
+                              selSeg.id,
+                              { isDoubleTrack: true, isDoubleDoubleTrack: false },
+                              true
+                            )
+                          }
+                        >
+                          <Track2TIllus size={30} />
+                          <span>2T Double</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`te-illus-card ${trackCountMode === 4 ? 'is-active' : ''}`}
+                          onClick={() =>
+                            updateSegmentOverride(
+                              selSeg.id,
+                              { isDoubleTrack: true, isDoubleDoubleTrack: true },
+                              true
+                            )
+                          }
+                        >
+                          <Track4TIllus size={30} />
+                          <span>4T DDT</span>
+                        </button>
+                      </div>
+
+                      <div className="te-illus-grid-3">
+                        <button
+                          type="button"
+                          className={`te-illus-card ${selSeg.isElectrified ? 'is-orange' : ''}`}
+                          onClick={() =>
+                            updateSegmentOverride(
+                              selSeg.id,
+                              { isElectrified: !selSeg.isElectrified },
+                              true
+                            )
+                          }
+                        >
+                          <TrackLaaIllus size={24} />
+                          <span>LAA KRL</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`te-illus-card ${selSeg.grade === 'flat' ? 'is-active' : ''}`}
+                          onClick={() => updateSegmentOverride(selSeg.id, { grade: 'flat' }, true)}
+                        >
+                          <GradeFlatIllus size={24} />
+                          <span>Datar</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`te-illus-card ${selSeg.grade === 'mountain' ? 'is-orange' : ''}`}
+                          onClick={() =>
+                            updateSegmentOverride(selSeg.id, { grade: 'mountain' }, true)
+                          }
+                        >
+                          <GradeMountainIllus size={24} />
+                          <span>Gunung</span>
+                        </button>
+                      </div>
+
+                      <div className="te-check-row">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={selSeg.unlocked}
+                            onChange={(e) =>
+                              updateSegmentOverride(selSeg.id, { unlocked: e.target.checked }, true)
+                            }
+                          />
+                          <span>Jalur Aktif</span>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* CURVE TENSION & WAYPOINTS */}
+                  <div className="te-card">
+                    <div className="te-card-head">
+                      <span className="te-card-title">Kurva &amp; Titik Lengkung</span>
+                      <span className="te-metric-chip mono">{maxBendDeg}°</span>
+                    </div>
+                    <div className="te-card-body">
+                      <label className="te-field">
+                        <span>Tension ({Math.round((selSeg.curveTension ?? 0.5) * 100)}%)</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={selSeg.curveTension ?? 0.5}
+                          onChange={(e) =>
+                            updateSegmentOverride(
+                              selSeg.id,
+                              { curveTension: Number(e.target.value), preserveWaypoints: true },
+                              false
+                            )
+                          }
+                        />
+                      </label>
+                      <div className="te-action-row">
+                        <button type="button" className="te-btn-ghost" onClick={insertMidWaypoint}>
+                          <Plus size={12} /> Titik ({selSeg.waypoints.length})
+                        </button>
+                        <button
+                          type="button"
+                          className="te-btn-ghost"
+                          disabled={selSeg.waypoints.length === 0}
+                          onClick={() =>
+                            updateSegmentOverride(
+                              selSeg.id,
+                              { waypoints: [], preserveWaypoints: true },
+                              true
+                            )
+                          }
+                        >
+                          Luruskan
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* THROAT ANCHORS */}
+                  <div className="te-card">
+                    <div className="te-card-head">
+                      <span className="te-card-title">Mulut Masuk Stasiun</span>
+                    </div>
+                    <div className="te-card-body">
+                      {(['from', 'to'] as const).map((ep) => {
+                        const anc = getSegmentEndpointThroatAnchor(game, selSeg, ep);
+                        const stObj = game.stations[ep === 'from' ? selSeg.fromId : selSeg.toId];
+                        if (!anc || !stObj) return null;
+                        const customVal =
+                          getActiveMapOverrides().stationLayouts[stObj.id]?.throatAcrossBySegId?.[
+                            selSeg.id
+                          ];
+                        const activeAcross = customVal ?? anc.across;
+                        const sortedLanes = [...anc.layout.lanes].sort((a, b) => a.across - b.across);
+                        const pairOptions: Array<{ label: string; across: number }> = [];
+                        for (let i = 0; i < sortedLanes.length; i += 2) {
+                          const a = sortedLanes[i];
+                          const b = sortedLanes[i + 1];
+                          if (b) {
+                            pairOptions.push({
+                              label: `${a.roman}–${b.roman}`,
+                              across: Number(((a.across + b.across) * 0.5).toFixed(3)),
+                            });
+                          } else {
+                            pairOptions.push({
+                              label: a.roman,
+                              across: Number(a.across.toFixed(3)),
+                            });
+                          }
+                        }
+                        const setThroat = (val: number | null, pushUndo = true) => {
+                          updateStationEmplasemenOverride(
+                            stObj.id,
+                            (draft) => {
+                              const nextMap = { ...(draft.throatAcrossBySegId ?? {}) };
+                              if (val === null) delete nextMap[selSeg.id];
+                              else nextMap[selSeg.id] = Number(val.toFixed(3));
+                              return { ...draft, throatAcrossBySegId: nextMap };
+                            },
+                            pushUndo
+                          );
+                        };
+                        return (
+                          <div key={ep} className="te-item-card">
+                            <div className="te-item-top">
+                              <span className="te-code-square is-sm mono">{stObj.code}</span>
+                              <span className="te-metric-chip mono">
+                                {activeAcross >= 0 ? '+' : ''}
+                                {activeAcross.toFixed(2)}
+                              </span>
+                              {customVal !== undefined && (
+                                <button
+                                  type="button"
+                                  className="te-mini-btn"
+                                  onClick={() => setThroat(null, true)}
+                                >
+                                  Auto
+                                </button>
+                              )}
+                            </div>
+                            {pairOptions.length > 1 && (
+                              <div className="te-pill-wrap">
+                                {pairOptions.map((opt) => (
+                                  <button
+                                    key={opt.label}
+                                    type="button"
+                                    className={`te-track-pill ${Math.abs(activeAcross - opt.across) < 0.08 ? 'is-pref' : ''}`}
+                                    onClick={() => setThroat(opt.across, true)}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                             <input
                               type="range"
-                              min={0.05}
-                              max={Math.max(0.1, z.endFrac - 0.05)}
-                              step={0.05}
-                              value={z.startFrac}
-                              onChange={(e) => {
-                                const next = [...(selSeg.customSpeedZones ?? [])];
-                                next[idx] = { ...z, startFrac: Number(e.target.value) };
-                                updateSegmentOverride(selSeg.id, { customSpeedZones: next }, false);
-                              }}
+                              min={-anc.maxHalfWidth}
+                              max={anc.maxHalfWidth}
+                              step={0.09}
+                              value={Math.max(-anc.maxHalfWidth, Math.min(anc.maxHalfWidth, activeAcross))}
+                              onChange={(e) => setThroat(Number(e.target.value), false)}
                             />
-                          </label>
-                          <label className="te-field">
-                            <span>Akhir ({Math.round(z.endFrac * 100)}%)</span>
-                            <input
-                              type="range"
-                              min={Math.min(0.95, z.startFrac + 0.05)}
-                              max={0.95}
-                              step={0.05}
-                              value={z.endFrac}
-                              onChange={(e) => {
-                                const next = [...(selSeg.customSpeedZones ?? [])];
-                                next[idx] = { ...z, endFrac: Number(e.target.value) };
-                                updateSegmentOverride(selSeg.id, { customSpeedZones: next }, false);
-                              }}
-                            />
-                          </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* SPEED & TASPAT */}
+                  <div className="te-card">
+                    <div className="te-card-head">
+                      <span className="te-card-title">
+                        <Gauge size={13} /> Kecepatan &amp; TASPAT
+                      </span>
+                      <button type="button" className="te-mini-btn" onClick={addSpeedZone}>
+                        <Plus size={11} /> TASPAT
+                      </button>
+                    </div>
+                    <div className="te-card-body">
+                      <label className="te-field">
+                        <span>Vmax ({selSeg.maxSpeedKmh})</span>
+                        <input
+                          type="range"
+                          min={30}
+                          max={160}
+                          step={5}
+                          value={selSeg.maxSpeedKmh}
+                          onChange={(e) =>
+                            updateSegmentOverride(
+                              selSeg.id,
+                              { maxSpeedKmh: Number(e.target.value) },
+                              false
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="te-field">
+                        <span>
+                          Lengkung:{' '}
+                          {selSeg.curveSpeedLimitKmh ? `${selSeg.curveSpeedLimitKmh}` : 'Auto'}
+                        </span>
+                        <div className="te-inline-slider">
+                          <input
+                            type="range"
+                            min={25}
+                            max={120}
+                            step={5}
+                            value={selSeg.curveSpeedLimitKmh ?? 80}
+                            onChange={(e) =>
+                              updateSegmentOverride(
+                                selSeg.id,
+                                { curveSpeedLimitKmh: Number(e.target.value) },
+                                false
+                              )
+                            }
+                          />
+                          {selSeg.curveSpeedLimitKmh !== undefined && (
+                            <button
+                              type="button"
+                              className="te-mini-btn"
+                              onClick={() =>
+                                updateSegmentOverride(selSeg.id, { curveSpeedLimitKmh: null }, true)
+                              }
+                            >
+                              Auto
+                            </button>
+                          )}
                         </div>
-                        <label className="te-field">
-                          <span>Batas TASPAT ({z.limitKmh} km/h)</span>
+                      </label>
+
+                      {(selSeg.customSpeedZones ?? []).map((z, idx) => (
+                        <div key={z.id} className="te-item-card">
+                          <div className="te-item-top">
+                            <span className="te-metric-chip is-orange mono">{z.limitKmh}</span>
+                            <span className="te-mini-label mono">
+                              {Math.round(z.startFrac * 100)}% – {Math.round(z.endFrac * 100)}%
+                            </span>
+                            <button
+                              type="button"
+                              className="te-tiny-btn danger"
+                              onClick={() =>
+                                updateSegmentOverride(
+                                  selSeg.id,
+                                  {
+                                    customSpeedZones: (selSeg.customSpeedZones ?? []).filter(
+                                      (x) => x.id !== z.id
+                                    ),
+                                  },
+                                  true
+                                )
+                              }
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                          <div className="te-field-grid">
+                            <label className="te-field">
+                              <span>Mulai</span>
+                              <input
+                                type="range"
+                                min={0.05}
+                                max={Math.max(0.1, z.endFrac - 0.05)}
+                                step={0.05}
+                                value={z.startFrac}
+                                onChange={(e) => {
+                                  const next = [...(selSeg.customSpeedZones ?? [])];
+                                  next[idx] = { ...z, startFrac: Number(e.target.value) };
+                                  updateSegmentOverride(selSeg.id, { customSpeedZones: next }, false);
+                                }}
+                              />
+                            </label>
+                            <label className="te-field">
+                              <span>Akhir</span>
+                              <input
+                                type="range"
+                                min={Math.min(0.95, z.startFrac + 0.05)}
+                                max={0.95}
+                                step={0.05}
+                                value={z.endFrac}
+                                onChange={(e) => {
+                                  const next = [...(selSeg.customSpeedZones ?? [])];
+                                  next[idx] = { ...z, endFrac: Number(e.target.value) };
+                                  updateSegmentOverride(selSeg.id, { customSpeedZones: next }, false);
+                                }}
+                              />
+                            </label>
+                          </div>
                           <input
                             type="range"
                             min={15}
@@ -1987,39 +1643,72 @@ export function TrackEditorPanel() {
                               updateSegmentOverride(selSeg.id, { customSpeedZones: next }, false);
                             }}
                           />
-                        </label>
-                      </div>
-                    ))}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
 
-                {/* BLOCK SIGNALS (ABS) */}
-                <div className="te-card">
-                  <div className="te-card-head">
-                    <span className="te-card-title">
-                      <TrafficCone size={13} /> Lampu Sinyal Blok ABS ({selSeg.customBlockSignals?.length ?? 0})
-                    </span>
-                    <button type="button" className="te-mini-btn" onClick={addBlockSignal}>
-                      + Sinyal
-                    </button>
-                  </div>
-                  <div className="te-card-body">
-                    {(selSeg.customBlockSignals ?? []).length === 0 ? (
-                      <div className="te-empty-hint">
-                        Menggunakan pembagian blok otomatis ({blockCount} blok). Tambahkan sinyal
-                        ABS untuk mengatur titik berhenti & jarak blok presisi!
-                      </div>
-                    ) : (
-                      (selSeg.customBlockSignals ?? []).map((sig, idx) => (
-                        <div key={sig.id} className="te-item-card">
-                          <div className="te-item-top">
+                  {/* BLOCK SIGNALS */}
+                  <div className="te-card">
+                    <div className="te-card-head">
+                      <span className="te-card-title">
+                        <TrafficCone size={13} /> Sinyal Blok ABS
+                      </span>
+                      <button type="button" className="te-mini-btn" onClick={addBlockSignal}>
+                        <Plus size={11} /> Sinyal
+                      </button>
+                    </div>
+                    <div className="te-card-body">
+                      {(selSeg.customBlockSignals ?? []).length === 0 ? (
+                        <div className="te-empty-hint mono">Blok otomatis · {blockCount} blok</div>
+                      ) : (
+                        (selSeg.customBlockSignals ?? []).map((sig, idx) => (
+                          <div key={sig.id} className="te-item-card">
+                            <div className="te-item-top">
+                              <input
+                                type="text"
+                                className="te-short-input"
+                                value={sig.label ?? `S${idx + 1}`}
+                                onChange={(e) => {
+                                  const next = [...(selSeg.customBlockSignals ?? [])];
+                                  next[idx] = { ...sig, label: e.target.value };
+                                  updateSegmentOverride(
+                                    selSeg.id,
+                                    { customBlockSignals: next },
+                                    false
+                                  );
+                                }}
+                              />
+                              <span className="te-metric-chip mono">
+                                {Math.round(sig.progress01 * 100)}%
+                              </span>
+                              <button
+                                type="button"
+                                className="te-tiny-btn danger"
+                                onClick={() =>
+                                  updateSegmentOverride(
+                                    selSeg.id,
+                                    {
+                                      customBlockSignals: (selSeg.customBlockSignals ?? []).filter(
+                                        (s) => s.id !== sig.id
+                                      ),
+                                    },
+                                    true
+                                  )
+                                }
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </div>
                             <input
-                              type="text"
-                              className="te-short-input"
-                              value={sig.label ?? `S${idx + 1}`}
+                              type="range"
+                              min={0.08}
+                              max={0.92}
+                              step={0.01}
+                              value={sig.progress01}
                               onChange={(e) => {
                                 const next = [...(selSeg.customBlockSignals ?? [])];
-                                next[idx] = { ...sig, label: e.target.value };
+                                next[idx] = { ...sig, progress01: Number(e.target.value) };
                                 updateSegmentOverride(
                                   selSeg.id,
                                   { customBlockSignals: next },
@@ -2027,103 +1716,63 @@ export function TrackEditorPanel() {
                                 );
                               }}
                             />
-                            <span className="te-badge-code">
-                              {Math.round(sig.progress01 * 100)}%
-                            </span>
-                            <button
-                              type="button"
-                              className="te-tiny-btn danger"
-                              onClick={() =>
-                                updateSegmentOverride(
-                                  selSeg.id,
-                                  {
-                                    customBlockSignals: (selSeg.customBlockSignals ?? []).filter(
-                                      (s) => s.id !== sig.id
-                                    ),
-                                  },
-                                  true
-                                )
-                              }
-                            >
-                              <Trash2 size={11} />
-                            </button>
                           </div>
-                          <input
-                            type="range"
-                            min={0.08}
-                            max={0.92}
-                            step={0.01}
-                            value={sig.progress01}
-                            onChange={(e) => {
-                              const next = [...(selSeg.customBlockSignals ?? [])];
-                              next[idx] = { ...sig, progress01: Number(e.target.value) };
-                              updateSegmentOverride(
-                                selSeg.id,
-                                { customBlockSignals: next },
-                                false
-                              );
-                            }}
-                          />
-                        </div>
-                      ))
-                    )}
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="te-action-row">
+                    <button
+                      type="button"
+                      className="te-btn-ghost"
+                      onClick={() => resetSegmentToDefault(selSeg.id)}
+                    >
+                      <RotateCcw size={12} /> Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="te-btn-danger"
+                      onClick={() => deleteCustomSegment(selSeg.id)}
+                    >
+                      <Trash2 size={12} /> Hapus
+                    </button>
                   </div>
                 </div>
+              )}
+            </div>
+          )}
+        </aside>
+      )}
 
-                <div className="te-action-row">
-                  <button
-                    type="button"
-                    className="te-btn-ghost"
-                    onClick={() => resetSegmentToDefault(selSeg.id)}
-                  >
-                    <RotateCcw size={12} /> Reset Petak
-                  </button>
-                  <button
-                    type="button"
-                    className="te-btn-danger"
-                    onClick={() => deleteCustomSegment(selSeg.id)}
-                  >
-                    <Trash2 size={12} /> Hapus Jalur
-                  </button>
-                </div>
-              </div>
-            )}
+      {/* COMPACT NON-WORDY TELEMETRY FOOTER (design.md compliant!) */}
+      {!ed.vduOpen && (
+        <div className="te-status-strip">
+          <span className="te-status-pill is-blue">{activeToolMeta.label}</span>
+          {ed.tool === 'build_track' && (
+            <span className="te-status-pill is-orange">
+              {CS_BUILD_MODES.find((m) => m.id === ed.buildMode)?.label}
+            </span>
+          )}
+          {ed.draftBuild && (
+            <span className="te-status-pill mono">
+              {ed.draftBuild.curvePivotGeo ? 'Lengkung 2' : 'Aktif'}
+            </span>
+          )}
+          <span className="te-status-spacer" />
+          <span className="te-status-pill mono">Undo {ed.undoStack.length}</span>
+          {ed.lastSavedAt && (
+            <span className="te-status-pill is-green mono">
+              Tersimpan {new Date(ed.lastSavedAt).toLocaleTimeString('id-ID')}
+            </span>
+          )}
+        </div>
+      )}
 
-            {/* Empty-selection welcome card */}
-            {!selSeg && !selSt && ed.tool !== 'build_track' && ed.tool !== 'add_station' && (
-              <div className="te-card">
-                <div className="te-card-head">
-                  <span className="te-card-title">Panduan Cepat</span>
-                </div>
-                <div className="te-card-body">
-                  <div className="te-hint">{activeToolMeta.hint}</div>
-                  <div className="te-hint">
-                    <HardDriveDownload size={12} style={{ verticalAlign: '-2px' }} /> Perubahan
-                    otomatis tersimpan di Draft Browser. Klik <b>Simpan ke Repo</b> kapan saja untuk
-                    menyimpan permanen ke <code>src/sim/mapOverrides.json</code>.
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </aside>
-
-      {/* BOTTOM CONTEXTUAL HINT BAR */}
-      <div className="te-hintbar">
-        <span className="te-hintbar-badge">{activeToolMeta.label}</span>
-        <span className="te-hintbar-text">{liveHintText}</span>
-        {ed.lastSavedAt && (
-          <span className="te-hintbar-saved">
-            Tersimpan: {new Date(ed.lastSavedAt).toLocaleTimeString('id-ID')}
-          </span>
-        )}
-      </div>
-
-      {/* FULLSCREEN VDU STATION EMPLASEMEN EDITOR */}
+      {/* FULLSCREEN MEJA VDU STATION EDITOR */}
       {ed.vduOpen && selSt && <StationVduEditor stationId={selSt.id} />}
 
-      {/* RESET ALL CONFIRMATION DIALOG (Prevents accidental data wipe!) */}
+      {/* RESET ALL CONFIRMATION MODAL */}
       {confirmResetOpen && (() => {
         const cur = getActiveMapOverrides();
         const customStCount = Object.keys(cur.newStations).length;
@@ -2135,24 +1784,19 @@ export function TrackEditorPanel() {
             className="te-confirm-backdrop"
             role="dialog"
             aria-modal="true"
-            aria-label="Konfirmasi Reset Semua Perubahan Peta"
+            aria-label="Konfirmasi Reset"
             onClick={() => setConfirmResetOpen(false)}
           >
             <div className="te-confirm-modal" onClick={(e) => e.stopPropagation()}>
-              <div className="te-confirm-title">Reset Semua Perubahan Track Editor?</div>
-              <div className="te-confirm-body">
-                Anda akan mengembalikan seluruh peta ke kondisi bawaan:
-                <ul>
-                  <li><b>{customStCount}</b> stasiun / depo buatan baru</li>
-                  <li><b>{customSegCount}</b> jalur rel baru</li>
-                  <li><b>{layoutCount}</b> layout emplasemen / wesel / policy</li>
-                  <li><b>{editedCount}</b> ubahan stasiun &amp; segmen eksisting</li>
-                </ul>
-                <div className="te-confirm-note">
-                  Tenang: sistem otomatis menyimpan <b>Backup Terakhir</b> sebelum reset. Anda tetap
-                  bisa memulihkannya lewat tombol <b>Pulihkan Backup (ikon jam)</b> di toolbar atau{' '}
-                  <b>Ctrl+Z</b>.
-                </div>
+              <div className="te-confirm-title">Reset Semua Perubahan Peta?</div>
+              <div className="te-confirm-metrics">
+                <span className="te-metric-chip mono">{customStCount} Stasiun Baru</span>
+                <span className="te-metric-chip mono">{customSegCount} Jalur Baru</span>
+                <span className="te-metric-chip mono">{layoutCount} Emplasemen</span>
+                <span className="te-metric-chip mono">{editedCount} Ubahan</span>
+              </div>
+              <div className="te-confirm-note">
+                Backup otomatis tersimpan sebelum reset (tombol jam di toolbar atau Ctrl+Z).
               </div>
               <div className="te-action-row">
                 <button
@@ -2170,7 +1814,7 @@ export function TrackEditorPanel() {
                     resetAllMapOverrides();
                   }}
                 >
-                  <RotateCcw size={12} /> Ya, Reset Semua
+                  <RotateCcw size={12} /> Reset Semua
                 </button>
               </div>
             </div>

@@ -1311,6 +1311,13 @@ export function IsoWorldCanvas() {
           }
 
           if (ed.tool === 'emplasemen') {
+            // Clicking any station in VDU Stasiun mode opens the Fullscreen Meja VDU directly (zero map/VDU overlap!)
+            const stDirect = findNearestStation(curGame, wp.x, wp.y, 18 * invZoom);
+            if (stDirect && !ed.vduOpen) {
+              sfx.click();
+              store.openStationVdu(stDirect.station.id);
+              return;
+            }
             const selId = ed.selectedStationId;
             if (selId && curGame.stations[selId]) {
               const ctx = resolveEmplasemenDeckContext(curGame, selId, ed.activeEmplasemenDeck);
