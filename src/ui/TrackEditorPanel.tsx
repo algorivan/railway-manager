@@ -3,11 +3,15 @@ import {
   Building2,
   ChevronRight,
   Copy,
+  Crosshair,
   Download,
   Gauge,
   GitBranch,
+  Grid3x3,
   HardDriveDownload,
+  Layers,
   LayoutGrid,
+  MousePointerClick,
   Move,
   Pause,
   Play,
@@ -25,6 +29,8 @@ import {
   X,
 } from 'lucide-react';
 import { getSegmentBlockCount } from '../sim/blockSignaling';
+import { getStationPlatformCount, isDoubleTrackStation } from '../sim/engine';
+import { getStationFreightTerminal } from '../sim/freight';
 import {
   ALL_TRAIN_SERVICE_CATEGORIES,
   exportMapOverridesAsTypeScriptSnippet,
@@ -36,9 +42,18 @@ import type {
   SegmentAccessPolicy,
   TrainServiceCategory,
 } from '../sim/types';
-import { computeSegmentMaxBendAngleDeg } from '../game/trackEditorOverlay';
+import {
+  computeSegmentMaxBendAngleDeg,
+  resolveEmplasemenDeckContext,
+} from '../game/trackEditorOverlay';
 import { getSegmentEndpointThroatAnchor } from '../game/stationEmplasemen2D';
-import { useGameStore, type TrackEditorTool } from '../store/useGameStore';
+import { resolveStationLayoutConfig } from '../game/stationLayoutConfig';
+import {
+  useGameStore,
+  type EmplasemenCanvasMode,
+  type EmplasemenWeselKindOption,
+  type TrackEditorTool,
+} from '../store/useGameStore';
 import { EmplasemenLayoutEditor } from './EmplasemenLayoutEditor';
 
 const TOOLS: Array<{
@@ -130,6 +145,13 @@ export function TrackEditorPanel() {
   const setSelectedWaypointIndex = useGameStore((s) => s.setSelectedWaypointIndex);
   const setSelectedEditorSignalId = useGameStore((s) => s.setSelectedEditorSignalId);
   const updateStationEmplasemenOverride = useGameStore((s) => s.updateStationEmplasemenOverride);
+  const setActiveEmplasemenDeck = useGameStore((s) => s.setActiveEmplasemenDeck);
+  const setEmplasemenCanvasMode = useGameStore((s) => s.setEmplasemenCanvasMode);
+  const setEmplasemenShowGrid = useGameStore((s) => s.setEmplasemenShowGrid);
+  const setEmplasemenToolOption = useGameStore((s) => s.setEmplasemenToolOption);
+  const setWeselDraft = useGameStore((s) => s.setWeselDraft);
+  const setSelectedEmplasemenItem = useGameStore((s) => s.setSelectedEmplasemenItem);
+  const focusMapLocation = useGameStore((s) => s.focusMapLocation);
   const pushToast = useGameStore((s) => s.pushToast);
 
   // Global Track Editor keyboard shortcuts (Ctrl+Z, Ctrl+Y, Esc, Delete)
@@ -160,6 +182,16 @@ export function TrackEditorPanel() {
         return;
       }
       if (e.key === 'Escape') {
+        if (ed.weselDraft) {
+          e.preventDefault();
+          setWeselDraft(null);
+          return;
+        }
+        if (ed.tool === 'emplasemen' && ed.emplasemenCanvasMode !== 'select') {
+          e.preventDefault();
+          setEmplasemenCanvasMode('select');
+          return;
+        }
         if (ed.draftBuild) {
           e.preventDefault();
           cancelDraftTrack();
@@ -168,7 +200,94 @@ export function TrackEditorPanel() {
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         const curGame = useGameStore.getState().game;
-        if (!curGame || !ed.selectedSegmentId) return;
+        if (!curGame) return;
+
+        // Delete selected on-canvas Emplasemen item (ramp / wesel / platform / track / signal)
+        if (ed.tool === 'emplasemen' && ed.selectedStationId && ed.selectedEmplasemenItem) {
+          const item = ed.selectedEmplasemenItem;
+          e.preventDefault();
+          if (item.kind === 'ramp') {
+            updateStationEmplasemenOverride(
+              ed.selectedStationId,
+              (prev) => ({
+                ...prev,
+                upperDeck: { ...(prev.upperDeck ?? {}), gambirGroundRamp: false },
+              }),
+              true
+            );
+            setSelectedEmplasemenItem(null);
+            pushToast({
+              title: 'Ramp GMR→LT.1 Dihapus',
+              message: 'Tekan Ctrl+Z untuk membatalkan.',
+              tone: 'info',
+            });
+            return;
+          }
+          const ctx = resolveEmplasemenDeckContext(curGame, ed.selectedStationId, item.deck);
+          if (!ctx) return;
+          updateStationEmplasemenOverride(
+            ed.selectedStationId,
+            (prev) => {
+              const next = { ...prev };
+              const applyDel = (bucket: {
+                tracks: typeof ctx.trackSpecs;
+                platforms: typeof ctx.platformSpecs;
+                wesels: typeof ctx.weselSpecs;
+                signals: typeof ctx.customSignals;
+              }) => {
+                if (item.kind === 'wesel') bucket.wesels.splice(item.index, 1);
+                else if (item.kind === 'platform') bucket.platforms.splice(item.index, 1);
+                else if (item.kind === 'signal') bucket.signals.splice(item.index, 1);
+                else if (item.kind === 'track' && bucket.tracks.length > 1) {
+                  const rem = bucket.tracks[item.index];
+                  bucket.tracks.splice(item.index, 1);
+                  if (rem) {
+                    bucket.wesels = bucket.wesels.filter(
+                      (w) =>
+                        Math.abs(w.fromSlot - rem.slotIndex) > 0.04 &&
+                        Math.abs(w.toSlot - rem.slotIndex) > 0.04
+                    );
+                  }
+                }
+              };
+              if (item.deck === 'upper') {
+                const u = { ...(next.upperDeck ?? {}) };
+                const bucket = {
+                  tracks: (u.tracks ?? ctx.trackSpecs).map((t) => ({ ...t })),
+                  platforms: (u.platforms ?? ctx.platformSpecs).map((p) => ({
+                    ...p,
+                    servesTracks: [...p.servesTracks],
+                  })),
+                  wesels: (u.wesels ?? ctx.weselSpecs).map((w) => ({ ...w })),
+                  signals: (u.signals ?? ctx.customSignals).map((s) => ({ ...s })),
+                };
+                applyDel(bucket);
+                next.upperDeck = { ...u, ...bucket };
+              } else {
+                const bucket = {
+                  tracks: (next.tracks ?? ctx.trackSpecs).map((t) => ({ ...t })),
+                  platforms: (next.platforms ?? ctx.platformSpecs).map((p) => ({
+                    ...p,
+                    servesTracks: [...p.servesTracks],
+                  })),
+                  wesels: (next.wesels ?? ctx.weselSpecs).map((w) => ({ ...w })),
+                  signals: (next.signals ?? ctx.customSignals).map((s) => ({ ...s })),
+                };
+                applyDel(bucket);
+                next.tracks = bucket.tracks;
+                next.platforms = bucket.platforms;
+                next.wesels = bucket.wesels;
+                next.signals = bucket.signals;
+              }
+              return next;
+            },
+            true
+          );
+          setSelectedEmplasemenItem(null);
+          return;
+        }
+
+        if (!ed.selectedSegmentId) return;
         const seg = curGame.segments[ed.selectedSegmentId];
         if (!seg) return;
         if (ed.selectedWaypointIndex !== null && seg.waypoints[ed.selectedWaypointIndex]) {
@@ -188,16 +307,26 @@ export function TrackEditorPanel() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     ed.active,
+    ed.tool,
     ed.draftBuild,
+    ed.weselDraft,
+    ed.emplasemenCanvasMode,
+    ed.selectedStationId,
+    ed.selectedEmplasemenItem,
     ed.selectedSegmentId,
     ed.selectedWaypointIndex,
     ed.selectedSignalId,
     undoTrackEdit,
     redoTrackEdit,
     cancelDraftTrack,
+    setWeselDraft,
+    setEmplasemenCanvasMode,
+    setSelectedEmplasemenItem,
     updateSegmentOverride,
+    updateStationEmplasemenOverride,
     setSelectedWaypointIndex,
     setSelectedEditorSignalId,
+    pushToast,
   ]);
 
   if (!ed.active || !game) return null;
@@ -205,6 +334,28 @@ export function TrackEditorPanel() {
   const activeToolMeta = TOOLS.find((t) => t.id === ed.tool) ?? TOOLS[0];
   const selSeg = ed.selectedSegmentId ? game.segments[ed.selectedSegmentId] : null;
   const selSt = ed.selectedStationId ? game.stations[ed.selectedStationId] : null;
+  const selStResolved = selSt
+    ? resolveStationLayoutConfig(
+        selSt,
+        isDoubleTrackStation(game, selSt.id),
+        getStationPlatformCount(selSt),
+        (getStationFreightTerminal(game, selSt.id)?.level ?? 0) as 0 | 1 | 2 | 3
+      )
+    : null;
+  const liveHintText =
+    ed.tool === 'emplasemen' && selSt
+      ? ed.emplasemenCanvasMode === 'place_wesel'
+        ? ed.weselDraft
+          ? `Titik Asal (${ed.weselDraft.fromLabel}) terkunci → arahkan & snap ke jalur/ujung tujuan, klik untuk pasang wesel. Klik kanan / Esc = batal.`
+          : 'Mode Pasang Wesel Snap: arahkan ke titik ujung/grid jalur di kanvas lalu klik untuk memilih Titik Asal.'
+        : ed.emplasemenCanvasMode === 'place_track'
+          ? 'Mode Tambah Jalur: arahkan kursor ke slot grid kosong di kanvas lalu klik untuk menempatkan rel baru (+ wesel otomatis).'
+          : ed.emplasemenCanvasMode === 'place_platform'
+            ? 'Mode Tambah Peron: arahkan ke slot grid antara jalur di kanvas lalu klik untuk memasang peron.'
+            : ed.emplasemenCanvasMode === 'place_signal'
+              ? 'Mode Pasang Sinyal: klik di titik rel emplasemen untuk memasang sinyal SK/SM/SL.'
+              : 'Klik wesel, jalur, peron, sinyal, atau ramp langsung di kanvas untuk menggeser/mengedit. Klik kanan pada item = hapus cepat.'
+      : activeToolMeta.hint;
 
   const handleExportJson = () => {
     const bundle = getActiveMapOverrides();
@@ -467,6 +618,188 @@ export function TrackEditorPanel() {
           </button>
         </div>
       </div>
+
+      {/* FLOATING ON-CANVAS EMPLASEMEN DIRECT-EDITING HUD */}
+      {ed.tool === 'emplasemen' && selSt && selStResolved && (
+        <div className="te-canvas-hud" role="toolbar" aria-label="Mode Editing Emplasemen di Kanvas">
+          <div className="te-hud-row">
+            {/* Multi-level Deck Switcher (e.g. Manggarai Lt.1 J1-J6 vs Lt.2 Layang J7-J10) */}
+            {selStResolved.upperDeck && (
+              <>
+                <div className="te-deck-switcher" role="group" aria-label="Pilih Lantai Stasiun">
+                  <button
+                    type="button"
+                    className={ed.activeEmplasemenDeck === 'ground' ? 'active' : ''}
+                    onClick={() => setActiveEmplasemenDeck('ground')}
+                  >
+                    <Layers size={11} /> Lt. 1 (J1–J
+                    {selStResolved.tracks.filter((t) => typeof t.trackNo === 'number').length})
+                  </button>
+                  <button
+                    type="button"
+                    className={ed.activeEmplasemenDeck === 'upper' ? 'active is-upper' : ''}
+                    onClick={() => setActiveEmplasemenDeck('upper')}
+                  >
+                    <Layers size={11} /> Lt. 2 Layang (J
+                    {selStResolved.upperDeck.tracks.find((t) => typeof t.trackNo === 'number')?.trackNo ?? 7}–J
+                    {Math.max(
+                      ...selStResolved.upperDeck.tracks.map((t) => t.trackNo ?? 0),
+                      10
+                    )})
+                  </button>
+                </div>
+                <span className="te-hud-divider" />
+              </>
+            )}
+
+            {(
+              [
+                ['select', 'Pilih & Geser', MousePointerClick],
+                ['place_wesel', '+ Wesel Snap', GitBranch],
+                ['place_track', '+ Jalur', Spline],
+                ['place_platform', '+ Peron', LayoutGrid],
+                ['place_signal', '+ Sinyal', TrafficCone],
+              ] as Array<[EmplasemenCanvasMode, string, typeof MousePointerClick]>
+            ).map(([modeId, lbl, Icon]) => (
+              <button
+                key={modeId}
+                type="button"
+                className={`te-hud-btn ${ed.emplasemenCanvasMode === modeId ? 'active' : ''}`}
+                onClick={() => setEmplasemenCanvasMode(modeId)}
+              >
+                <Icon size={12} />
+                <span>{lbl}</span>
+              </button>
+            ))}
+
+            <span className="te-hud-divider" />
+
+            <button
+              type="button"
+              className={`te-hud-btn ${ed.emplasemenShowGrid ? 'is-on' : ''}`}
+              title="Tampilkan / sembunyikan grid snap lokal stasiun"
+              onClick={() => setEmplasemenShowGrid(!ed.emplasemenShowGrid)}
+            >
+              <Grid3x3 size={12} />
+              <span>Grid</span>
+            </button>
+            <button
+              type="button"
+              className="te-hud-btn"
+              title="Fokus & Zoom ke Emplasemen"
+              onClick={() => focusMapLocation(selSt.lat, selSt.lng, 18)}
+            >
+              <Crosshair size={12} />
+            </button>
+          </div>
+
+          {/* Contextual Sub-Options Strip (Chip-based, Zero Dropdowns!) */}
+          {ed.emplasemenCanvasMode === 'place_wesel' && (
+            <div className="te-hud-row is-sub">
+              <span className="te-hud-tag">Jenis:</span>
+              {(
+                [
+                  ['auto', 'Otomatis'],
+                  ['turnout', 'Belok'],
+                  ['scissor', 'Inggris (X)'],
+                  ['depot_lead', 'Depo'],
+                  ['freight_lead', 'Kargo'],
+                ] as Array<[EmplasemenWeselKindOption, string]>
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`te-chip ${ed.emplasemenWeselKind === k ? 'active' : ''}`}
+                  onClick={() => setEmplasemenToolOption({ emplasemenWeselKind: k })}
+                >
+                  {lbl}
+                </button>
+              ))}
+              {ed.weselDraft ? (
+                <span className="te-hud-step is-step2">
+                  Asal: <b>{ed.weselDraft.fromLabel}</b> → Klik titik tujuan
+                  <button
+                    type="button"
+                    className="te-mini-btn"
+                    onClick={() => setWeselDraft(null)}
+                  >
+                    Batal
+                  </button>
+                </span>
+              ) : (
+                <span className="te-hud-step">1. Klik titik asal di jalur / ujung rel</span>
+              )}
+            </div>
+          )}
+
+          {ed.emplasemenCanvasMode === 'place_track' && (
+            <div className="te-hud-row is-sub">
+              <span className="te-hud-tag">Tipe Jalur:</span>
+              {(
+                [
+                  ['passing_loop', 'Belok (Loop)'],
+                  ['mainline', 'Utama'],
+                  ['dead_end', 'Buntu'],
+                  ['depot_siding', 'Depo'],
+                  ['freight_siding', 'Kargo'],
+                ] as const
+              ).map(([role, lbl]) => (
+                <button
+                  key={role}
+                  type="button"
+                  className={`te-chip ${ed.emplasemenTrackRole === role ? 'active' : ''}`}
+                  onClick={() => setEmplasemenToolOption({ emplasemenTrackRole: role })}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {ed.emplasemenCanvasMode === 'place_platform' && (
+            <div className="te-hud-row is-sub">
+              <span className="te-hud-tag">Tipe Peron:</span>
+              {(
+                [
+                  ['island', 'Peron Pulau (Tengah)'],
+                  ['side', 'Peron Sisi (Pinggir)'],
+                ] as const
+              ).map(([kind, lbl]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={`te-chip ${ed.emplasemenPlatformKind === kind ? 'active' : ''}`}
+                  onClick={() => setEmplasemenToolOption({ emplasemenPlatformKind: kind })}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {ed.emplasemenCanvasMode === 'place_signal' && (
+            <div className="te-hud-row is-sub">
+              <span className="te-hud-tag">Sinyal:</span>
+              {(
+                [
+                  ['starter', 'SK (Keluar)'],
+                  ['home', 'SM (Masuk)'],
+                  ['shunt', 'SL (Langsir)'],
+                ] as const
+              ).map(([kind, lbl]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={`te-chip ${ed.emplasemenSignalKind === kind ? 'active' : ''}`}
+                  onClick={() => setEmplasemenToolOption({ emplasemenSignalKind: kind })}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* CONTEXTUAL RIGHT INSPECTOR */}
       <aside className={`te-inspector ${inspectorCollapsed ? 'is-collapsed' : ''}`}>
@@ -775,38 +1108,56 @@ export function TrackEditorPanel() {
 
                   {ed.addStationPreset.mode === 'depot' ? (
                     <>
-                      <div className="te-field-grid">
-                        <label className="te-field">
-                          <span>Tipe Depo</span>
-                          <select
-                            value={ed.addStationPreset.depotType}
-                            onChange={(e) =>
+                      <div className="te-field">
+                        <span>Tipe Depo</span>
+                        <div className="te-preset-row">
+                          {(
+                            [
+                              ['mixed', 'Campuran'],
+                              ['krl', 'Khusus KRL'],
+                              ['intercity', 'Loko / KAJJ'],
+                            ] as const
+                          ).map(([dt, lbl]) => (
+                            <button
+                              key={dt}
+                              type="button"
+                              className={`te-chip ${ed.addStationPreset.depotType === dt ? 'active' : ''}`}
+                              onClick={() => setAddStationPreset({ depotType: dt })}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="te-field">
+                        <span>
+                          Jumlah Jalur Depo (D1–D{ed.addStationPreset.depotSidingCount})
+                        </span>
+                        <div className="te-stepper">
+                          <button
+                            type="button"
+                            disabled={ed.addStationPreset.depotSidingCount <= 1}
+                            onClick={() =>
                               setAddStationPreset({
-                                depotType: e.target.value as 'intercity' | 'krl' | 'mixed',
+                                depotSidingCount: Math.max(1, ed.addStationPreset.depotSidingCount - 1),
                               })
                             }
                           >
-                            <option value="mixed">Campuran (KAJJ + KRL)</option>
-                            <option value="krl">Depo Khusus KRL (LAA)</option>
-                            <option value="intercity">Depo Lokomotif / KAJJ</option>
-                          </select>
-                        </label>
-                        <label className="te-field">
-                          <span>
-                            Jalur Depo ({ed.addStationPreset.depotSidingCount}: D1–D
-                            {ed.addStationPreset.depotSidingCount})
-                          </span>
-                          <input
-                            type="range"
-                            min={2}
-                            max={6}
-                            step={1}
-                            value={ed.addStationPreset.depotSidingCount}
-                            onChange={(e) =>
-                              setAddStationPreset({ depotSidingCount: Number(e.target.value) })
+                            −
+                          </button>
+                          <span>{ed.addStationPreset.depotSidingCount} Jalur</span>
+                          <button
+                            type="button"
+                            disabled={ed.addStationPreset.depotSidingCount >= 8}
+                            onClick={() =>
+                              setAddStationPreset({
+                                depotSidingCount: Math.min(8, ed.addStationPreset.depotSidingCount + 1),
+                              })
                             }
-                          />
-                        </label>
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
                       <div className="te-check-row">
                         <label>
@@ -1547,7 +1898,7 @@ export function TrackEditorPanel() {
       {/* BOTTOM CONTEXTUAL HINT BAR */}
       <div className="te-hintbar">
         <span className="te-hintbar-badge">{activeToolMeta.label}</span>
-        <span className="te-hintbar-text">{activeToolMeta.hint}</span>
+        <span className="te-hintbar-text">{liveHintText}</span>
         {ed.lastSavedAt && (
           <span className="te-hintbar-saved">
             Tersimpan: {new Date(ed.lastSavedAt).toLocaleTimeString('id-ID')}

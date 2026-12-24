@@ -846,14 +846,21 @@ export function renderVisibleEmplasemens(
         }
       }
 
-      // Red rail buffer stop (badug) on every unconnected dead-end (skip if a curved turnout wesel joins that end!)
+      // Red rail buffer stop (badug) on every unconnected dead-end (skip if a turnout/lead wesel joins that end!)
       if (lane.connectsAt === 'left' || lane.connectsAt === 'right') {
         const closedEnd: 'left' | 'right' = lane.connectsAt === 'left' ? 'right' : 'left';
+        const closedAlong = closedEnd === 'right' ? rightSpan : -leftSpan;
         const hasTurnoutAtClosedEnd = layout.wesels.some(
           (w) =>
-            w.end === closedEnd &&
-            w.kind === 'turnout' &&
-            Math.abs(w.toLocal.across - lane.across) < 1e-3
+            (w.end === closedEnd ||
+              Math.abs(w.toLocal.along - closedAlong) < 0.14 ||
+              Math.abs(w.fromLocal.along - closedAlong) < 0.14) &&
+            (w.kind === 'turnout' ||
+              w.kind === 'depot_lead' ||
+              w.kind === 'freight_lead' ||
+              w.kind === 'balai_yasa_lead') &&
+            (Math.abs(w.toLocal.across - lane.across) < 1e-3 ||
+              Math.abs(w.fromLocal.across - lane.across) < 1e-3)
         );
         if (!hasTurnoutAtClosedEnd) {
           const bufAlong = lane.connectsAt === 'left' ? rightSpan : -leftSpan;
@@ -921,6 +928,36 @@ export function renderVisibleEmplasemens(
         g.moveTo(railPts[0].x, railPts[0].y);
         for (let i = 1; i < railPts.length; i++) g.lineTo(railPts[i].x, railPts[i].y);
         g.stroke({ color: railSheen, width: rOuterW * 0.28, alpha: 0.88, cap: 'butt', join: 'round' });
+      }
+
+      // Seamless bridge rails connecting ramp ground entry directly onto Ground Tracks I & II (zero floating gap!)
+      for (const br of ramp.groundBridgeRails ?? []) {
+        if (showSleepers) {
+          drawSleepersBetween(
+            g,
+            br.p0.x,
+            br.p0.y,
+            br.p1.x,
+            br.p1.y,
+            tieSpace,
+            tieHalf,
+            tieW,
+            sleeperCol,
+            0.56
+          );
+        }
+        drawSteelRailSegment(
+          g,
+          br.p0.x,
+          br.p0.y,
+          br.p1.x,
+          br.p1.y,
+          rOuterW,
+          railBg,
+          railMain,
+          railSheen,
+          0.96
+        );
       }
 
       // Highlight diverging wesel node at top of ramp (Cikini viaduct turnout)
@@ -1406,9 +1443,34 @@ export function renderDynamicSignalingLayer(
         }
       }
 
-      // Highlight occupied passenger platform track rails cleanly
+      // Highlight occupied passenger platform track rails cleanly across BOTH Ground Level and Upper Deck!
       const passengerLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
+      const upperPassengerLanes = (layout.upperDeck?.lanes ?? []).filter(
+        (l) => typeof l.trackNo === 'number'
+      );
       for (const trackNo of occPlats.keys()) {
+        const upperLane = upperPassengerLanes.find((l) => l.trackNo === trackNo);
+        if (upperLane && layout.upperDeck) {
+          const a = emplasemenLocalToWorld(
+            layout.upperDeck,
+            -upperLane.platformHalfLen * 0.92,
+            upperLane.across
+          );
+          const b = emplasemenLocalToWorld(
+            layout.upperDeck,
+            upperLane.platformHalfLen * 0.92,
+            upperLane.across
+          );
+          g.moveTo(a.x, a.y)
+            .lineTo(b.x, b.y)
+            .stroke({
+              color: 0xef4444,
+              width: Math.max(0.055, layout.upperDeck.lanePitch * 0.20),
+              alpha: 0.48,
+              cap: 'round',
+            });
+          continue;
+        }
         const lane =
           passengerLanes.find((l) => l.trackNo === trackNo) ??
           passengerLanes[(trackNo - 1) % Math.max(1, passengerLanes.length)];

@@ -5,10 +5,15 @@ import {
   ArrowUp,
   Crosshair,
   Eye,
+  GitBranch,
+  Layers,
+  LayoutGrid,
   Move,
   Plus,
   RotateCcw,
   Shield,
+  Spline,
+  TrafficCone,
   Trash2,
   Warehouse,
   Waypoints,
@@ -31,7 +36,6 @@ import type {
   TrainServiceCategory,
 } from '../sim/types';
 import { resolveStationLayoutConfig } from '../game/stationLayoutConfig';
-import { getCachedStationEmplasemen } from '../game/stationEmplasemen2D';
 import { useGameStore } from '../store/useGameStore';
 
 type EmplasemenSubTab = 'general' | 'policy' | 'tracks_platforms' | 'wesel_signals';
@@ -42,20 +46,43 @@ const SERVICE_META: Array<{ id: TrainServiceCategory; label: string; short: stri
   { id: 'freight', label: 'KA Barang', short: 'BRG' },
 ];
 
+const TRACK_ROLE_META: Array<{ id: CustomEmplasemenTrackSpec['role']; short: string }> = [
+  { id: 'mainline', short: 'Utama' },
+  { id: 'passing_loop', short: 'Loop' },
+  { id: 'dead_end', short: 'Buntu' },
+  { id: 'depot_siding', short: 'Depo' },
+  { id: 'freight_siding', short: 'Kargo' },
+  { id: 'balai_yasa_siding', short: 'BY' },
+];
+
+const WESEL_KIND_META: Array<{ id: CustomEmplasemenWeselSpec['kind']; short: string }> = [
+  { id: 'turnout', short: 'Belok' },
+  { id: 'scissor_upper', short: 'Inggris A' },
+  { id: 'scissor_lower', short: 'Inggris B' },
+  { id: 'depot_lead', short: 'Depo' },
+  { id: 'freight_lead', short: 'Kargo' },
+  { id: 'balai_yasa_lead', short: 'BY' },
+];
+
 export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
   const [subTab, setSubTab] = useState<EmplasemenSubTab>('general');
   const [transferTargetId, setTransferTargetId] = useState<string>('');
-  const [weselPickEnd, setWeselPickEnd] = useState<'left' | 'right'>('right');
-  const [weselPickKind, setWeselPickKind] = useState<'auto' | CustomEmplasemenWeselSpec['kind']>('auto');
-  const [weselFromSlot, setWeselFromSlot] = useState<number | null>(null);
   const game = useGameStore((s) => s.game);
-  const mapOverrideRev = useGameStore((s) => s.trackEditor.mapOverrideRev);
-  const highlightRuleId = useGameStore((s) => s.trackEditor.highlightRuleId);
+  const ed = useGameStore((s) => s.trackEditor);
+  const mapOverrideRev = ed.mapOverrideRev;
+  const highlightRuleId = ed.highlightRuleId;
+  const activeDeck = ed.activeEmplasemenDeck;
+  const selectedItem = ed.selectedEmplasemenItem;
+
   const setHighlightRuleId = useGameStore((s) => s.setHighlightRuleId);
+  const setActiveEmplasemenDeck = useGameStore((s) => s.setActiveEmplasemenDeck);
+  const setEmplasemenCanvasMode = useGameStore((s) => s.setEmplasemenCanvasMode);
+  const setSelectedEmplasemenItem = useGameStore((s) => s.setSelectedEmplasemenItem);
   const updateStationOverride = useGameStore((s) => s.updateStationOverride);
   const resetStationToDefault = useGameStore((s) => s.resetStationToDefault);
   const deleteCustomStation = useGameStore((s) => s.deleteCustomStation);
   const updateStationEmplasemenOverride = useGameStore((s) => s.updateStationEmplasemenOverride);
+  const syncDepotLayoutAndLeadTrack = useGameStore((s) => s.syncDepotLayoutAndLeadTrack);
   const transferDepotToStation = useGameStore((s) => s.transferDepotToStation);
   const detachDepotToStandaloneAction = useGameStore((s) => s.detachDepotToStandaloneAction);
   const startDepotLeadTrackFrom = useGameStore((s) => s.startDepotLeadTrackFrom);
@@ -101,8 +128,52 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
   const overrides = getActiveMapOverrides();
   const layoutOvr: CustomStationEmplasemenOverride = overrides.stationLayouts[station.id] ?? {};
   const isCustomStation = Boolean(overrides.newStations[station.id]);
+  const hasUpperDeck = Boolean(resolvedLayout.upperDeck);
+  const effectiveDeck: 'ground' | 'upper' = hasUpperDeck && activeDeck === 'upper' ? 'upper' : 'ground';
 
-  // Snapshot resolved layout into override before mutating tracks/platforms/wesels
+  // Ground vs Upper deck tracks/platforms/wesels/signals
+  const groundTracks: CustomEmplasemenTrackSpec[] =
+    layoutOvr.tracks ?? resolvedLayout.tracks.map((t) => ({ ...t }));
+  const groundPlatforms: CustomEmplasemenPlatformSpec[] =
+    layoutOvr.platforms ??
+    resolvedLayout.platforms.map((p) => ({ ...p, servesTracks: [...p.servesTracks] }));
+  const groundWesels: CustomEmplasemenWeselSpec[] =
+    layoutOvr.wesels ?? resolvedLayout.wesels.map((w) => ({ ...w }));
+  const groundSignals: CustomEmplasemenSignalSpec[] = layoutOvr.signals ?? [];
+
+  const upperTracks: CustomEmplasemenTrackSpec[] = resolvedLayout.upperDeck
+    ? (layoutOvr.upperDeck?.tracks ?? resolvedLayout.upperDeck.tracks.map((t) => ({ ...t })))
+    : [];
+  const upperPlatforms: CustomEmplasemenPlatformSpec[] = resolvedLayout.upperDeck
+    ? (layoutOvr.upperDeck?.platforms ??
+      resolvedLayout.upperDeck.platforms.map((p) => ({ ...p, servesTracks: [...p.servesTracks] })))
+    : [];
+  const upperWesels: CustomEmplasemenWeselSpec[] = resolvedLayout.upperDeck
+    ? (layoutOvr.upperDeck?.wesels ?? resolvedLayout.upperDeck.wesels.map((w) => ({ ...w })))
+    : [];
+  const upperSignals: CustomEmplasemenSignalSpec[] = layoutOvr.upperDeck?.signals ?? [];
+
+  const activeTracks = effectiveDeck === 'upper' ? upperTracks : groundTracks;
+  const activePlatforms = effectiveDeck === 'upper' ? upperPlatforms : groundPlatforms;
+  const activeWesels = effectiveDeck === 'upper' ? upperWesels : groundWesels;
+  const activeSignals = effectiveDeck === 'upper' ? upperSignals : groundSignals;
+  const activeRules: StationTrackRoutingRule[] = layoutOvr.trackRoutingRules ?? [];
+
+  const groundPassengerTrackNos = groundTracks
+    .filter((t) => (t.role === 'mainline' || t.role === 'passing_loop') && t.trackNo !== undefined)
+    .map((t) => t.trackNo!)
+    .sort((a, b) => a - b);
+  const upperPassengerTrackNos = upperTracks
+    .filter((t) => (t.role === 'mainline' || t.role === 'passing_loop') && t.trackNo !== undefined)
+    .map((t) => t.trackNo!)
+    .sort((a, b) => a - b);
+  const allPassengerTrackNos = Array.from(
+    new Set([...groundPassengerTrackNos, ...upperPassengerTrackNos])
+  ).sort((a, b) => a - b);
+  const activeDeckPassengerTrackNos =
+    effectiveDeck === 'upper' ? upperPassengerTrackNos : groundPassengerTrackNos;
+
+  // Snapshot resolved layout into override before mutating
   const mutateLayout = (
     fn: (draft: CustomStationEmplasemenOverride) => CustomStationEmplasemenOverride | null,
     seedFromResolved = false
@@ -110,38 +181,82 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
     updateStationEmplasemenOverride(station.id, (prev) => {
       const next: CustomStationEmplasemenOverride = { ...prev };
       if (seedFromResolved) {
-        if (!next.tracks) {
-          next.tracks = resolvedLayout.tracks.map((t) => ({ ...t }));
-        }
+        if (!next.tracks) next.tracks = resolvedLayout.tracks.map((t) => ({ ...t }));
         if (!next.platforms) {
           next.platforms = resolvedLayout.platforms.map((p) => ({
             ...p,
             servesTracks: [...p.servesTracks],
           }));
         }
-        if (!next.wesels) {
-          next.wesels = resolvedLayout.wesels.map((w) => ({ ...w }));
-        }
+        if (!next.wesels) next.wesels = resolvedLayout.wesels.map((w) => ({ ...w }));
       }
       return fn(next);
+    });
+  };
+
+  // Mutates either ground deck OR upper deck transparently based on `effectiveDeck`!
+  const mutateActiveDeck = (
+    mutator: (bucket: {
+      tracks: CustomEmplasemenTrackSpec[];
+      platforms: CustomEmplasemenPlatformSpec[];
+      wesels: CustomEmplasemenWeselSpec[];
+      signals: CustomEmplasemenSignalSpec[];
+    }) => void
+  ) => {
+    updateStationEmplasemenOverride(station.id, (prev) => {
+      const next: CustomStationEmplasemenOverride = { ...prev };
+      if (effectiveDeck === 'upper' && resolvedLayout.upperDeck) {
+        const u = { ...(next.upperDeck ?? {}) };
+        const bucket = {
+          tracks: (u.tracks ?? resolvedLayout.upperDeck.tracks).map((t) => ({ ...t })),
+          platforms: (u.platforms ?? resolvedLayout.upperDeck.platforms).map((p) => ({
+            ...p,
+            servesTracks: [...p.servesTracks],
+          })),
+          wesels: (u.wesels ?? resolvedLayout.upperDeck.wesels).map((w) => ({ ...w })),
+          signals: (u.signals ?? []).map((s) => ({ ...s })),
+        };
+        mutator(bucket);
+        next.upperDeck = { ...u, ...bucket };
+      } else {
+        const bucket = {
+          tracks: (next.tracks ?? resolvedLayout.tracks).map((t) => ({ ...t })),
+          platforms: (next.platforms ?? resolvedLayout.platforms).map((p) => ({
+            ...p,
+            servesTracks: [...p.servesTracks],
+          })),
+          wesels: (next.wesels ?? resolvedLayout.wesels).map((w) => ({ ...w })),
+          signals: (next.signals ?? []).map((s) => ({ ...s })),
+        };
+        mutator(bucket);
+        next.tracks = bucket.tracks;
+        next.platforms = bucket.platforms;
+        next.wesels = bucket.wesels;
+        next.signals = bucket.signals;
+      }
+      return next;
     });
   };
 
   // Current effective Layer 2 stationPolicy
   const effectivePolicy: StationAccessPolicy = station.stationPolicy ?? {
     allowedPassThrough: [...ALL_TRAIN_SERVICE_CATEGORIES],
-    allowedStopping: station.isJunctionNode
-      ? []
-      : station.krlOnly
-        ? ['commuter']
-        : [...ALL_TRAIN_SERVICE_CATEGORIES],
+    allowedStopping:
+      station.isJunctionNode || station.isDepotOnly
+        ? []
+        : station.krlOnly
+          ? ['commuter']
+          : [...ALL_TRAIN_SERVICE_CATEGORIES],
   };
 
   const setStationPolicy = (nextPol: StationAccessPolicy | null) => {
     updateStationOverride(station.id, { stationPolicy: nextPol }, true);
   };
 
-  const toggleStationService = (field: 'allowedPassThrough' | 'allowedStopping', cat: TrainServiceCategory) => {
+  const toggleStationService = (
+    field: 'allowedPassThrough' | 'allowedStopping',
+    cat: TrainServiceCategory
+  ) => {
     const passSet = new Set(effectivePolicy.allowedPassThrough);
     const stopSet = new Set(effectivePolicy.allowedStopping);
     if (field === 'allowedPassThrough') {
@@ -169,41 +284,19 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
     layoutOvr.integratedDepot !== undefined
       ? layoutOvr.integratedDepot
       : resolvedLayout.integratedDepot
-        ? { ...resolvedLayout.integratedDepot, sidingLabels: [...resolvedLayout.integratedDepot.sidingLabels] }
+        ? {
+            ...resolvedLayout.integratedDepot,
+            sidingLabels: [...resolvedLayout.integratedDepot.sidingLabels],
+          }
         : null;
 
-  const updateDepotConfig = (patch: Partial<CustomIntegratedDepotSpec>) => {
-    const base: CustomIntegratedDepotSpec = currentDepot ?? {
-      label: `Depo ${station.code}`,
-      connectEnd: 'right',
-      sidingLabels: ['D1', 'D2'],
-      side: 'bottom',
-      hasShed: true,
-    };
-    const nextDepot: CustomIntegratedDepotSpec = { ...base, ...patch };
-    if (!station.hasDepot) {
-      updateStationOverride(station.id, { hasDepot: true }, false);
-    }
-    mutateLayout((draft) => ({ ...draft, integratedDepot: nextDepot }));
-  };
-
-  const activeTracks: CustomEmplasemenTrackSpec[] =
-    layoutOvr.tracks ?? resolvedLayout.tracks.map((t) => ({ ...t }));
-  const activePlatforms: CustomEmplasemenPlatformSpec[] =
-    layoutOvr.platforms ?? resolvedLayout.platforms.map((p) => ({ ...p, servesTracks: [...p.servesTracks] }));
-  const activeWesels: CustomEmplasemenWeselSpec[] =
-    layoutOvr.wesels ?? resolvedLayout.wesels.map((w) => ({ ...w }));
-  const activeSignals: CustomEmplasemenSignalSpec[] = layoutOvr.signals ?? [];
-  const activeRules: StationTrackRoutingRule[] = layoutOvr.trackRoutingRules ?? [];
-
-  const passengerTrackNos = activeTracks
-    .filter((t) => (t.role === 'mainline' || t.role === 'passing_loop') && t.trackNo !== undefined)
-    .map((t) => t.trackNo!)
-    .sort((a, b) => a - b);
+  const depotMainlineIsDouble = resolvedLayout.mainlineCount >= 2;
+  const depotSidingCount = currentDepot?.sidingLabels.length ?? 4;
+  const isManggaraiRampActive = Boolean(resolvedLayout.upperDeck?.gambirGroundRamp);
 
   const addNewRoutingRule = () => {
     const newId = `RULE_${Date.now() % 100000}`;
-    const defaultTrack = passengerTrackNos[0] ?? 1;
+    const defaultTrack = allPassengerTrackNos[0] ?? 1;
     const rule: StationTrackRoutingRule = {
       id: newId,
       label: `Aturan Jalur #${activeRules.length + 1}`,
@@ -247,83 +340,538 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
     }));
   };
 
-  const addTrack = (role: CustomEmplasemenTrackSpec['role']) => {
-    mutateLayout((draft) => {
-      const tracks = [...(draft.tracks ?? [])];
-      const maxSlot = tracks.reduce((m, t) => Math.max(m, Math.abs(t.slotIndex)), 0.5);
-      const nextSlot = Number((maxSlot + 1.0).toFixed(2));
-      const isPass = role === 'mainline' || role === 'passing_loop';
-      const maxTrackNo = tracks.reduce((m, t) => Math.max(m, t.trackNo ?? 0), 0);
-      const nextNo = isPass ? maxTrackNo + 1 : undefined;
-      const prefix =
-        role === 'depot_siding'
-          ? 'D'
-          : role === 'freight_siding'
-            ? 'K'
-            : role === 'balai_yasa_siding'
-              ? 'BY'
-              : role === 'dead_end'
-                ? 'B'
-                : 'J';
-      const label = isPass
-        ? String(nextNo)
-        : `${prefix}${tracks.filter((t) => t.role === role).length + 1}`;
-      tracks.push({
-        ...(nextNo !== undefined ? { trackNo: nextNo } : {}),
-        label,
-        role,
-        slotIndex: nextSlot,
-        connectsAt: role === 'dead_end' || role === 'depot_siding' ? 'right' : 'both',
-      });
-      return { ...draft, tracks };
-    }, true);
+  const sortedTracks = [...activeTracks].sort((a, b) => a.slotIndex - b.slotIndex);
+  const trackLabelForSlot = (slot: number): string => {
+    const hit = sortedTracks.find((t) => Math.abs(t.slotIndex - slot) < 0.08);
+    return hit ? hit.label : `Slot ${slot.toFixed(1)}`;
   };
 
-  const addPlatform = (kind: 'island' | 'side') => {
-    mutateLayout((draft) => {
-      const platforms = [...(draft.platforms ?? [])];
-      platforms.push({
-        id: `P_CUSTOM_${Date.now() % 10000}`,
-        kind,
-        slotCenter: 0,
-        widthFactor: kind === 'island' ? 0.56 : 0.42,
-        lengthFactor: 0.9,
-        alongOffset: 0,
-        servesTracks: passengerTrackNos.slice(0, kind === 'island' ? 2 : 1),
-      });
-      return { ...draft, platforms };
-    }, true);
+  const renderTrackPillGroup = (
+    selectedList: number[],
+    tone: 'pref' | 'forb',
+    onToggle: (tn: number) => void
+  ) => {
+    const renderRow = (nums: number[], prefix?: string) => (
+      <div className="te-pill-wrap" style={{ marginTop: prefix ? 2 : 0 }}>
+        {prefix && <span className="te-deck-pill">{prefix}</span>}
+        {nums.map((tn) => {
+          const active = selectedList.includes(tn);
+          return (
+            <button
+              key={tn}
+              type="button"
+              className={`te-track-pill ${active ? (tone === 'pref' ? 'is-pref' : 'is-forb') : ''}`}
+              onClick={() => onToggle(tn)}
+            >
+              J{tn}
+            </button>
+          );
+        })}
+      </div>
+    );
+    if (hasUpperDeck && upperPassengerTrackNos.length > 0) {
+      return (
+        <>
+          {renderRow(groundPassengerTrackNos, 'Lt.1')}
+          {renderRow(upperPassengerTrackNos, 'Lt.2')}
+        </>
+      );
+    }
+    return renderRow(allPassengerTrackNos);
   };
 
-  const addWesel = () => {
-    mutateLayout((draft) => {
-      const wesels = [...(draft.wesels ?? [])];
-      wesels.push({
-        id: `W${wesels.length + 1}`,
-        end: 'right',
-        kind: 'turnout',
-        fromSlot: 0.5,
-        toSlot: 1.5,
-      });
-      return { ...draft, wesels };
-    }, true);
-  };
+  // Contextual Inspector for item selected directly on the canvas (Wesel / Ramp / Track / Platform / Signal)
+  const renderSelectedCanvasItemCard = () => {
+    if (!selectedItem) return null;
 
-  const addStationSignal = (kind: CustomEmplasemenSignalSpec['kind']) => {
-    mutateLayout((draft) => {
-      const signals = [...(draft.signals ?? [])];
-      const prefix = kind === 'home' ? 'SM' : kind === 'shunt' ? 'SL' : 'SK';
-      signals.push({
-        id: `CSIG_${Date.now() % 10000}`,
-        label: `${prefix}-${signals.length + 1}`,
-        kind,
-        end: 'right',
-        alongRatio: kind === 'home' ? 1.15 : 0.9,
-        acrossSlot: 0.8,
-        facingSign: kind === 'home' ? -1 : 1,
-      });
-      return { ...draft, signals };
-    });
+    if (selectedItem.kind === 'ramp') {
+      return (
+        <div className="te-card te-selected-card">
+          <div className="te-card-head">
+            <span className="te-card-title">Terpilih: Ramp Turun GMR→LT.1</span>
+            <button
+              type="button"
+              className="te-mini-btn"
+              onClick={() => setSelectedEmplasemenItem(null)}
+            >
+              Tutup
+            </button>
+          </div>
+          <div className="te-card-body">
+            <div className="te-hint">
+              Ramp layang Cikini/Gambir menuju Jalur I–II Lt. 1. Klik tombol di bawah atau klik
+              kanan langsung di kanvas untuk menghapusnya.
+            </div>
+            <button
+              type="button"
+              className="te-btn-danger"
+              onClick={() => {
+                mutateLayout((draft) => ({
+                  ...draft,
+                  upperDeck: { ...(draft.upperDeck ?? {}), gambirGroundRamp: false },
+                }));
+                setSelectedEmplasemenItem(null);
+              }}
+            >
+              <Trash2 size={12} /> Hapus Ramp GMR→LT.1
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedItem.deck !== effectiveDeck) return null;
+
+    if (selectedItem.kind === 'wesel') {
+      const w = activeWesels[selectedItem.index];
+      if (!w) return null;
+      return (
+        <div className="te-card te-selected-card">
+          <div className="te-card-head">
+            <span className="te-card-title">
+              Wesel {w.id} · {trackLabelForSlot(w.fromSlot)} → {trackLabelForSlot(w.toSlot)}
+            </span>
+            <button
+              type="button"
+              className="te-tiny-btn danger"
+              title="Hapus Wesel"
+              onClick={() => {
+                mutateActiveDeck((b) => {
+                  b.wesels.splice(selectedItem.index, 1);
+                });
+                setSelectedEmplasemenItem(null);
+              }}
+            >
+              <Trash2 size={11} />
+            </button>
+          </div>
+          <div className="te-card-body">
+            <div className="te-hint">
+              Seret titik <b>oranye (A)</b> atau <b>cyan (B)</b> langsung di kanvas untuk memindah
+              &amp; snap ke ujung/grid jalur mana saja.
+            </div>
+            <div className="te-preset-row">
+              {WESEL_KIND_META.map((km) => (
+                <button
+                  key={km.id}
+                  type="button"
+                  className={`te-chip ${w.kind === km.id ? 'active' : ''}`}
+                  onClick={() =>
+                    mutateActiveDeck((b) => {
+                      if (b.wesels[selectedItem.index]) b.wesels[selectedItem.index].kind = km.id;
+                    })
+                  }
+                >
+                  {km.short}
+                </button>
+              ))}
+            </div>
+            <div className="te-action-row">
+              <button
+                type="button"
+                className="te-btn-ghost"
+                onClick={() =>
+                  mutateActiveDeck((b) => {
+                    const cur = b.wesels[selectedItem.index];
+                    if (!cur) return;
+                    const tmpSlot = cur.fromSlot;
+                    cur.fromSlot = cur.toSlot;
+                    cur.toSlot = tmpSlot;
+                    const tmpAlong = cur.fromAlongRatio;
+                    cur.fromAlongRatio = cur.toAlongRatio;
+                    cur.toAlongRatio = tmpAlong;
+                  })
+                }
+              >
+                <ArrowRightLeft size={11} /> Tukar A ↔ B
+              </button>
+              <button
+                type="button"
+                className="te-btn-ghost"
+                onClick={() =>
+                  mutateActiveDeck((b) => {
+                    const cur = b.wesels[selectedItem.index];
+                    if (!cur) return;
+                    cur.end = cur.end === 'left' ? 'right' : 'left';
+                    if (cur.fromAlongRatio !== undefined) cur.fromAlongRatio = -cur.fromAlongRatio;
+                    if (cur.toAlongRatio !== undefined) cur.toAlongRatio = -cur.toAlongRatio;
+                  })
+                }
+              >
+                Balik Kiri/Kanan
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedItem.kind === 'track') {
+      const trk = activeTracks[selectedItem.index];
+      if (!trk) return null;
+      return (
+        <div className="te-card te-selected-card">
+          <div className="te-card-head">
+            <span className="te-card-title">Jalur Terpilih: {trk.label}</span>
+            <button
+              type="button"
+              className="te-tiny-btn danger"
+              disabled={activeTracks.length <= 1}
+              title="Hapus Jalur"
+              onClick={() => {
+                mutateActiveDeck((b) => {
+                  if (b.tracks.length <= 1) return;
+                  const rem = b.tracks[selectedItem.index];
+                  b.tracks.splice(selectedItem.index, 1);
+                  if (rem) {
+                    b.wesels = b.wesels.filter(
+                      (w) =>
+                        Math.abs(w.fromSlot - rem.slotIndex) > 0.04 &&
+                        Math.abs(w.toSlot - rem.slotIndex) > 0.04
+                    );
+                  }
+                });
+                setSelectedEmplasemenItem(null);
+              }}
+            >
+              <Trash2 size={11} />
+            </button>
+          </div>
+          <div className="te-card-body">
+            <div className="te-item-top">
+              <input
+                type="text"
+                className="te-short-input"
+                value={trk.label}
+                onChange={(e) =>
+                  mutateActiveDeck((b) => {
+                    if (b.tracks[selectedItem.index]) {
+                      b.tracks[selectedItem.index].label = e.target.value;
+                    }
+                  })
+                }
+              />
+              <div className="te-stepper" style={{ flex: 1 }}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateActiveDeck((b) => {
+                      const t = b.tracks[selectedItem.index];
+                      if (!t) return;
+                      const oldS = t.slotIndex;
+                      const nextS = Number((oldS - 0.5).toFixed(2));
+                      t.slotIndex = nextS;
+                      for (const w of b.wesels) {
+                        if (Math.abs(w.fromSlot - oldS) < 0.04) w.fromSlot = nextS;
+                        if (Math.abs(w.toSlot - oldS) < 0.04) w.toSlot = nextS;
+                      }
+                    })
+                  }
+                >
+                  −
+                </button>
+                <span>Slot {trk.slotIndex.toFixed(2)}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateActiveDeck((b) => {
+                      const t = b.tracks[selectedItem.index];
+                      if (!t) return;
+                      const oldS = t.slotIndex;
+                      const nextS = Number((oldS + 0.5).toFixed(2));
+                      t.slotIndex = nextS;
+                      for (const w of b.wesels) {
+                        if (Math.abs(w.fromSlot - oldS) < 0.04) w.fromSlot = nextS;
+                        if (Math.abs(w.toSlot - oldS) < 0.04) w.toSlot = nextS;
+                      }
+                    })
+                  }
+                >
+                  +
+                </button>
+              </div>
+            </div>
+
+            <div className="te-preset-row">
+              {TRACK_ROLE_META.map((rm) => (
+                <button
+                  key={rm.id}
+                  type="button"
+                  className={`te-chip ${trk.role === rm.id ? 'active' : ''}`}
+                  onClick={() =>
+                    mutateActiveDeck((b) => {
+                      if (b.tracks[selectedItem.index]) b.tracks[selectedItem.index].role = rm.id;
+                    })
+                  }
+                >
+                  {rm.short}
+                </button>
+              ))}
+            </div>
+
+            <div className="te-seg-control">
+              {(
+                [
+                  ['left', 'Ujung Kiri'],
+                  ['both', 'Kiri & Kanan'],
+                  ['right', 'Ujung Kanan'],
+                ] as const
+              ).map(([endVal, lbl]) => (
+                <button
+                  key={endVal}
+                  type="button"
+                  className={trk.connectsAt === endVal ? 'active' : ''}
+                  onClick={() =>
+                    mutateActiveDeck((b) => {
+                      if (b.tracks[selectedItem.index]) {
+                        b.tracks[selectedItem.index].connectsAt = endVal;
+                      }
+                    })
+                  }
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            <div className="te-pill-wrap">
+              <span className="te-mini-label">Boleh KA:</span>
+              {SERVICE_META.map((svc) => {
+                const curAllowed = trk.allowedServices ?? [...ALL_TRAIN_SERVICE_CATEGORIES];
+                const active = curAllowed.includes(svc.id);
+                return (
+                  <button
+                    key={svc.id}
+                    type="button"
+                    className={`te-track-pill ${active ? 'is-pref' : ''}`}
+                    onClick={() =>
+                      mutateActiveDeck((b) => {
+                        const t = b.tracks[selectedItem.index];
+                        if (!t) return;
+                        const base = t.allowedServices ?? [...ALL_TRAIN_SERVICE_CATEGORIES];
+                        t.allowedServices = active
+                          ? base.filter((x) => x !== svc.id)
+                          : [...base, svc.id];
+                      })
+                    }
+                  >
+                    {svc.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedItem.kind === 'platform') {
+      const plat = activePlatforms[selectedItem.index];
+      if (!plat) return null;
+      return (
+        <div className="te-card te-selected-card">
+          <div className="te-card-head">
+            <span className="te-card-title">Peron #{selectedItem.index + 1} Terpilih</span>
+            <button
+              type="button"
+              className="te-tiny-btn danger"
+              onClick={() => {
+                mutateActiveDeck((b) => {
+                  b.platforms.splice(selectedItem.index, 1);
+                });
+                setSelectedEmplasemenItem(null);
+              }}
+            >
+              <Trash2 size={11} />
+            </button>
+          </div>
+          <div className="te-card-body">
+            <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              <button
+                type="button"
+                className={plat.kind === 'island' ? 'active' : ''}
+                onClick={() =>
+                  mutateActiveDeck((b) => {
+                    if (b.platforms[selectedItem.index]) {
+                      b.platforms[selectedItem.index].kind = 'island';
+                    }
+                  })
+                }
+              >
+                Pulau (Island)
+              </button>
+              <button
+                type="button"
+                className={plat.kind === 'side' ? 'active' : ''}
+                onClick={() =>
+                  mutateActiveDeck((b) => {
+                    if (b.platforms[selectedItem.index]) {
+                      b.platforms[selectedItem.index].kind = 'side';
+                    }
+                  })
+                }
+              >
+                Sisi (Side)
+              </button>
+            </div>
+            <div className="te-field-grid">
+              <div className="te-field">
+                <span>Lebar ({Math.round(plat.widthFactor * 100)}%)</span>
+                <div className="te-stepper">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutateActiveDeck((b) => {
+                        const p = b.platforms[selectedItem.index];
+                        if (p) p.widthFactor = Number(Math.max(0.25, p.widthFactor - 0.08).toFixed(2));
+                      })
+                    }
+                  >
+                    −
+                  </button>
+                  <span>{Math.round(plat.widthFactor * 100)}%</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutateActiveDeck((b) => {
+                        const p = b.platforms[selectedItem.index];
+                        if (p) p.widthFactor = Number(Math.min(1.4, p.widthFactor + 0.08).toFixed(2));
+                      })
+                    }
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <div className="te-field">
+                <span>Panjang ({Math.round((plat.lengthFactor ?? 0.9) * 100)}%)</span>
+                <div className="te-stepper">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutateActiveDeck((b) => {
+                        const p = b.platforms[selectedItem.index];
+                        if (p) {
+                          p.lengthFactor = Number(
+                            Math.max(0.35, (p.lengthFactor ?? 0.9) - 0.1).toFixed(2)
+                          );
+                        }
+                      })
+                    }
+                  >
+                    −
+                  </button>
+                  <span>{Math.round((plat.lengthFactor ?? 0.9) * 100)}%</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutateActiveDeck((b) => {
+                        const p = b.platforms[selectedItem.index];
+                        if (p) {
+                          p.lengthFactor = Number(
+                            Math.min(1.25, (p.lengthFactor ?? 0.9) + 0.1).toFixed(2)
+                          );
+                        }
+                      })
+                    }
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="te-pill-wrap">
+              <span className="te-mini-label">Melayani:</span>
+              {activeDeckPassengerTrackNos.map((tn) => {
+                const active = plat.servesTracks.includes(tn);
+                return (
+                  <button
+                    key={tn}
+                    type="button"
+                    className={`te-track-pill ${active ? 'is-pref' : ''}`}
+                    onClick={() =>
+                      mutateActiveDeck((b) => {
+                        const p = b.platforms[selectedItem.index];
+                        if (!p) return;
+                        p.servesTracks = active
+                          ? p.servesTracks.filter((x) => x !== tn)
+                          : [...p.servesTracks, tn].sort((a, c) => a - c);
+                      })
+                    }
+                  >
+                    J{tn}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedItem.kind === 'signal') {
+      const sig = activeSignals[selectedItem.index];
+      if (!sig) return null;
+      return (
+        <div className="te-card te-selected-card">
+          <div className="te-card-head">
+            <span className="te-card-title">Sinyal {sig.label}</span>
+            <button
+              type="button"
+              className="te-tiny-btn danger"
+              onClick={() => {
+                mutateActiveDeck((b) => {
+                  b.signals.splice(selectedItem.index, 1);
+                });
+                setSelectedEmplasemenItem(null);
+              }}
+            >
+              <Trash2 size={11} />
+            </button>
+          </div>
+          <div className="te-card-body">
+            <div className="te-item-top">
+              <input
+                type="text"
+                className="te-short-input"
+                value={sig.label}
+                onChange={(e) =>
+                  mutateActiveDeck((b) => {
+                    if (b.signals[selectedItem.index]) {
+                      b.signals[selectedItem.index].label = e.target.value;
+                    }
+                  })
+                }
+              />
+              <div className="te-preset-row">
+                {(
+                  [
+                    ['starter', 'SK'],
+                    ['home', 'SM'],
+                    ['shunt', 'SL'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`te-chip ${sig.kind === k ? 'active' : ''}`}
+                    onClick={() =>
+                      mutateActiveDeck((b) => {
+                        if (b.signals[selectedItem.index]) b.signals[selectedItem.index].kind = k;
+                      })
+                    }
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="te-hint">Seret langsung lampu sinyal di kanvas untuk memindah posisi.</div>
+          </div>
+        </div>
+      );
+    }
+    return null;
   };
 
   return (
@@ -332,13 +880,15 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
       <div className="te-entity-header">
         <div>
           <div className="te-entity-title">
-            {station.name}{' '}
-            <span className="te-badge-code">{station.code}</span>
+            {station.name} <span className="te-badge-code">{station.code}</span>
             {station.isJunctionNode && <span className="te-badge-warn">WESEL</span>}
             {station.isDepotOnly && <span className="te-badge-code">DEPO MANDIRI</span>}
           </div>
           <div className="te-entity-sub mono">
-            {station.lat.toFixed(5)}, {station.lng.toFixed(5)} · {incidentSegments.length} jalur terhubung
+            {hasUpperDeck
+              ? `${allPassengerTrackNos.length} Jalur (Lt.1: ${groundPassengerTrackNos.length} · Lt.2: ${upperPassengerTrackNos.length})`
+              : `${allPassengerTrackNos.length} Jalur`}{' '}
+            · {incidentSegments.length} segmen terhubung
           </div>
         </div>
         <button
@@ -351,6 +901,9 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
         </button>
       </div>
 
+      {/* Contextual Selected Canvas Item Card (always accessible right at top!) */}
+      {renderSelectedCanvasItemCard()}
+
       {/* Sub-tabs */}
       <div className="te-subtabs">
         <button
@@ -358,107 +911,154 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
           className={subTab === 'general' ? 'active' : ''}
           onClick={() => setSubTab('general')}
         >
-          Umum & Depo
+          Umum &amp; Depo
         </button>
         <button
           type="button"
           className={subTab === 'policy' ? 'active' : ''}
           onClick={() => setSubTab('policy')}
         >
-          Policy & Jalur
+          Policy ({allPassengerTrackNos.length}J)
         </button>
         <button
           type="button"
           className={subTab === 'tracks_platforms' ? 'active' : ''}
           onClick={() => setSubTab('tracks_platforms')}
         >
-          Track & Peron
+          Jalur &amp; Peron
         </button>
         <button
           type="button"
           className={subTab === 'wesel_signals' ? 'active' : ''}
           onClick={() => setSubTab('wesel_signals')}
         >
-          Wesel & Sinyal
+          Wesel ({activeWesels.length})
         </button>
       </div>
 
       {/* TAB 1: UMUM & DEPO */}
       {subTab === 'general' && (
         <div className="te-tab-body">
-          <div className="te-field-grid">
-            <label className="te-field">
-              <span>Nama Stasiun / Simpul</span>
-              <input
-                type="text"
-                value={station.name}
-                onChange={(e) => updateStationOverride(station.id, { name: e.target.value }, false)}
-              />
-            </label>
-            <label className="te-field">
-              <span>Kode</span>
-              <input
-                type="text"
-                maxLength={6}
-                value={station.code}
-                onChange={(e) =>
-                  updateStationOverride(station.id, { code: e.target.value.toUpperCase() }, false)
-                }
-              />
-            </label>
-          </div>
+          {/* Multi-Level Deck & Ramp Controls (Manggarai, Kampung Bandan) */}
+          {hasUpperDeck && resolvedLayout.upperDeck && (
+            <div className="te-card is-accent">
+              <div className="te-card-head">
+                <span className="te-card-title">
+                  <Layers size={13} /> Stasiun Bertingkat (Lt. 1 &amp; Lt. 2 Layang)
+                </span>
+              </div>
+              <div className="te-card-body">
+                <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                  <button
+                    type="button"
+                    className={effectiveDeck === 'ground' ? 'active' : ''}
+                    onClick={() => setActiveEmplasemenDeck('ground')}
+                  >
+                    Lt. 1 Dasar (J1–J{groundPassengerTrackNos.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={effectiveDeck === 'upper' ? 'active' : ''}
+                    onClick={() => setActiveEmplasemenDeck('upper')}
+                  >
+                    Lt. 2 Layang (J{upperPassengerTrackNos[0] ?? 7}–J
+                    {upperPassengerTrackNos[upperPassengerTrackNos.length - 1] ?? 10})
+                  </button>
+                </div>
 
-          <div className="te-field-grid">
-            <label className="te-field">
-              <span>Kelas Stasiun</span>
-              <select
-                value={station.stationClass}
-                onChange={(e) =>
-                  updateStationOverride(
-                    station.id,
-                    { stationClass: e.target.value as 'besar' | 'menengah' | 'kecil' },
-                    true
-                  )
-                }
-              >
-                <option value="kecil">Kecil / Halte</option>
-                <option value="menengah">Menengah</option>
-                <option value="besar">Besar / Hub</option>
-              </select>
-            </label>
-            <label className="te-field">
-              <span>Jumlah Jalur Peron ({station.platformCount ?? 2})</span>
-              <input
-                type="range"
-                min={2}
-                max={12}
-                step={1}
-                value={station.platformCount ?? 2}
-                onChange={(e) =>
-                  updateStationOverride(station.id, { platformCount: Number(e.target.value) }, true)
-                }
-              />
-            </label>
-          </div>
+                {/* Manggarai descending ramp toggle / delete */}
+                {resolvedLayout.variant === 'manggarai_multilevel' && (
+                  <div className="te-compact-row">
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: '#f8fafc' }}>
+                        Ramp Turun WESEL GMR→LT.1
+                      </div>
+                      <div className="te-mini-heading">
+                        {isManggaraiRampActive
+                          ? 'Aktif (tersambung ke Jalur I–II & SEG_CKI_MRI)'
+                          : 'Dihapus / Nonaktif'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={isManggaraiRampActive ? 'te-btn-danger' : 'te-btn-primary'}
+                      style={{ flex: 'none', padding: '4px 8px', fontSize: 10 }}
+                      onClick={() =>
+                        mutateLayout((draft) => ({
+                          ...draft,
+                          upperDeck: {
+                            ...(draft.upperDeck ?? {}),
+                            gambirGroundRamp: !isManggaraiRampActive,
+                          },
+                        }))
+                      }
+                    >
+                      {isManggaraiRampActive ? 'Hapus Ramp' : 'Aktifkan'}
+                    </button>
+                  </div>
+                )}
 
-          <div className="te-check-row">
-            <label>
-              <input
-                type="checkbox"
-                checked={Boolean(station.isJunctionNode)}
-                onChange={(e) =>
-                  updateStationOverride(station.id, { isJunctionNode: e.target.checked }, true)
-                }
-              />
-              <span>Simpul Wesel Murni (tanpa peron / selalu LS)</span>
-            </label>
-          </div>
+                {/* Per-segment deck assignment chips (Lt.1 vs Lt.2) */}
+                {incidentSegments.length > 0 && (
+                  <div className="te-throat-list">
+                    <div className="te-mini-heading">Lantai Koneksi Segmen Terhubung</div>
+                    {incidentSegments.map((seg) => {
+                      const otherId = seg.fromId === station.id ? seg.toId : seg.fromId;
+                      const otherCode = game.stations[otherId]?.code ?? otherId;
+                      const upperSegIds = resolvedLayout.upperDeck?.segmentIds ?? [];
+                      const isOnUpper = upperSegIds.includes(seg.id);
+                      return (
+                        <div key={seg.id} className="te-compact-row">
+                          <span style={{ fontSize: 10.5, fontWeight: 700, color: '#e2e8f0' }}>
+                            ↔ {otherCode}
+                          </span>
+                          <div className="te-btn-group">
+                            <button
+                              type="button"
+                              className={`te-chip ${!isOnUpper ? 'active' : ''}`}
+                              onClick={() =>
+                                mutateLayout((draft) => ({
+                                  ...draft,
+                                  upperDeck: {
+                                    ...(draft.upperDeck ?? {}),
+                                    segmentIds: upperSegIds.filter((x) => x !== seg.id),
+                                  },
+                                }))
+                              }
+                            >
+                              Lt. 1
+                            </button>
+                            <button
+                              type="button"
+                              className={`te-chip ${isOnUpper ? 'active' : ''}`}
+                              onClick={() =>
+                                mutateLayout((draft) => ({
+                                  ...draft,
+                                  upperDeck: {
+                                    ...(draft.upperDeck ?? {}),
+                                    segmentIds: Array.from(new Set([...upperSegIds, seg.id])),
+                                  },
+                                }))
+                              }
+                            >
+                              Lt. 2
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
-          {/* Depo Configuration */}
+          {/* Depo Configuration — Friendly Visual Controls + Auto-Sync */}
           <div className="te-card">
             <div className="te-card-head">
               <span className="te-card-title">
-                <Warehouse size={13} /> Fasilitas Depo Stabling
+                <Warehouse size={13} />{' '}
+                {station.isDepotOnly ? 'Konfigurasi Depo Mandiri' : 'Fasilitas Depo Stabling'}
               </span>
               <label className="te-switch">
                 <input
@@ -466,21 +1066,9 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                   checked={Boolean(station.hasDepot)}
                   onChange={(e) => {
                     const enabled = e.target.checked;
-                    updateStationOverride(station.id, { hasDepot: enabled }, true);
-                    if (enabled && !currentDepot) {
-                      mutateLayout((draft) => ({
-                        ...draft,
-                        integratedDepot: {
-                          label: `Depo ${station.code}`,
-                          connectEnd: 'right',
-                          sidingLabels: ['D1', 'D2'],
-                          side: 'bottom',
-                          hasShed: true,
-                        },
-                      }));
-                    } else if (!enabled) {
-                      mutateLayout((draft) => ({ ...draft, integratedDepot: null }));
-                    }
+                    syncDepotLayoutAndLeadTrack(station.id, {
+                      disableDepot: !enabled,
+                    });
                   }}
                 />
                 <span>{station.hasDepot ? 'Aktif' : 'Nonaktif'}</span>
@@ -488,116 +1076,179 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
             </div>
             {station.hasDepot && (
               <div className="te-card-body">
-                <label className="te-field">
-                  <span>Tipe Layanan Depo</span>
-                  <select
-                    value={
-                      station.depotType ??
-                      (['DP', 'MRI', 'BKD', 'BOO'].includes(station.id)
-                        ? station.id === 'BKD'
-                          ? 'krl'
-                          : 'mixed'
-                        : 'intercity')
-                    }
-                    onChange={(e) =>
-                      updateStationOverride(
-                        station.id,
-                        { depotType: e.target.value as 'intercity' | 'krl' | 'mixed' },
-                        true
-                      )
-                    }
-                  >
-                    <option value="mixed">Campuran (KAJJ + KRL)</option>
-                    <option value="krl">Depo Khusus KRL (LAA 1500V)</option>
-                    <option value="intercity">Depo Lokomotif / KAJJ</option>
-                  </select>
-                </label>
+                {/* Standalone Depo Mainline Count (Single vs Double Track) + Bidirectional Lead Sync! */}
+                {station.isDepotOnly && (
+                  <div className="te-field">
+                    <span>Jalur Utama / Akses Depo (Sinkron 2 Arah dgn Jalur Penghubung)</span>
+                    <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                      <button
+                        type="button"
+                        className={!depotMainlineIsDouble ? 'active' : ''}
+                        onClick={() =>
+                          syncDepotLayoutAndLeadTrack(station.id, {
+                            depotMainlineMode: 'single',
+                            syncConnectedSegments: true,
+                          })
+                        }
+                      >
+                        1 Single Track (L1)
+                      </button>
+                      <button
+                        type="button"
+                        className={depotMainlineIsDouble ? 'active' : ''}
+                        onClick={() =>
+                          syncDepotLayoutAndLeadTrack(station.id, {
+                            depotMainlineMode: 'double',
+                            syncConnectedSegments: true,
+                          })
+                        }
+                      >
+                        2 Double Track (L1–L2)
+                      </button>
+                    </div>
+                    <div className="te-hint">
+                      Mengubah Single ↔ Double otomatis menyamakan segmen akses terhubung + memasang
+                      wesel crossover <b>L1↔L2</b> &amp; tangga wesel <b>D1–D{depotSidingCount}</b>.
+                    </div>
+                  </div>
+                )}
 
-                <div className="te-field-grid">
-                  <label className="te-field">
-                    <span>Sisi Depo</span>
-                    <select
-                      value={currentDepot?.side ?? 'bottom'}
-                      onChange={(e) =>
-                        updateDepotConfig({ side: e.target.value as 'top' | 'bottom' })
-                      }
+                {/* Depo Siding Count Stepper (auto-syncs tracks & ladder wesels!) */}
+                <div className="te-field">
+                  <span>Jumlah Jalur Depo (otomatis + wesel penghubungnya)</span>
+                  <div className="te-stepper">
+                    <button
+                      type="button"
+                      disabled={depotSidingCount <= 1}
+                      onClick={() => {
+                        const nextCnt = Math.max(1, depotSidingCount - 1);
+                        syncDepotLayoutAndLeadTrack(station.id, {
+                          depotPatch: {
+                            sidingLabels: Array.from({ length: nextCnt }, (_, i) => `D${i + 1}`),
+                          },
+                        });
+                      }}
                     >
-                      <option value="top">Atas / Utara</option>
-                      <option value="bottom">Bawah / Selatan</option>
-                    </select>
-                  </label>
-                  <label className="te-field">
-                    <span>Ujung Sambung</span>
-                    <select
-                      value={currentDepot?.connectEnd ?? 'right'}
-                      onChange={(e) =>
-                        updateDepotConfig({ connectEnd: e.target.value as 'left' | 'right' })
-                      }
+                      −
+                    </button>
+                    <span>
+                      {depotSidingCount} Jalur (D1–D{depotSidingCount})
+                    </span>
+                    <button
+                      type="button"
+                      disabled={depotSidingCount >= 8}
+                      onClick={() => {
+                        const nextCnt = Math.min(8, depotSidingCount + 1);
+                        syncDepotLayoutAndLeadTrack(station.id, {
+                          depotPatch: {
+                            sidingLabels: Array.from({ length: nextCnt }, (_, i) => `D${i + 1}`),
+                          },
+                        });
+                      }}
                     >
-                      <option value="left">Kiri / Barat</option>
-                      <option value="right">Kanan / Timur</option>
-                    </select>
-                  </label>
+                      +
+                    </button>
+                  </div>
                 </div>
 
-                {!station.isDepotOnly && (
-                  <div className="te-preset-row">
+                {/* Tipe Layanan Depo (Chips, zero dropdown) */}
+                <div className="te-field">
+                  <span>Tipe Layanan Depo</span>
+                  <div className="te-seg-control">
                     {(
                       [
-                        ['Barat Laut', 'top', 'left'],
-                        ['Timur Laut', 'top', 'right'],
-                        ['Barat Daya', 'bottom', 'left'],
-                        ['Tenggara', 'bottom', 'right'],
+                        ['mixed', 'Campuran'],
+                        ['krl', 'KRL (LAA)'],
+                        ['intercity', 'KAJJ / Loko'],
                       ] as const
-                    ).map(([lbl, side, end]) => (
+                    ).map(([dt, lbl]) => {
+                      const curType =
+                        station.depotType ??
+                        (['DP', 'MRI', 'BKD', 'BOO'].includes(station.id)
+                          ? station.id === 'BKD'
+                            ? 'krl'
+                            : 'mixed'
+                          : 'intercity');
+                      return (
+                        <button
+                          key={dt}
+                          type="button"
+                          className={curType === dt ? 'active' : ''}
+                          onClick={() => updateStationOverride(station.id, { depotType: dt }, true)}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Sisi & Ujung Sambung (Visual Chips, supports Kiri / Kanan / Tembus!) */}
+                <div className="te-field">
+                  <span>Sisi Depo</span>
+                  <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                    <button
+                      type="button"
+                      className={(currentDepot?.side ?? 'bottom') === 'top' ? 'active' : ''}
+                      onClick={() =>
+                        syncDepotLayoutAndLeadTrack(station.id, { depotPatch: { side: 'top' } })
+                      }
+                    >
+                      Atas / Utara
+                    </button>
+                    <button
+                      type="button"
+                      className={(currentDepot?.side ?? 'bottom') === 'bottom' ? 'active' : ''}
+                      onClick={() =>
+                        syncDepotLayoutAndLeadTrack(station.id, { depotPatch: { side: 'bottom' } })
+                      }
+                    >
+                      Bawah / Selatan
+                    </button>
+                  </div>
+                </div>
+
+                <div className="te-field">
+                  <span>Ujung Sambung Tangga Wesel Depo</span>
+                  <div className="te-seg-control">
+                    {(
+                      [
+                        ['left', 'Kiri'],
+                        ['both', 'Tembus (2 Ujung)'],
+                        ['right', 'Kanan'],
+                      ] as const
+                    ).map(([ce, lbl]) => (
                       <button
-                        key={lbl}
+                        key={ce}
                         type="button"
-                        className={`te-chip ${
-                          (currentDepot?.side ?? 'bottom') === side &&
-                          (currentDepot?.connectEnd ?? 'right') === end
-                            ? 'active'
-                            : ''
-                        }`}
-                        onClick={() => updateDepotConfig({ side, connectEnd: end })}
+                        className={(currentDepot?.connectEnd ?? 'right') === ce ? 'active' : ''}
+                        onClick={() =>
+                          syncDepotLayoutAndLeadTrack(station.id, {
+                            depotPatch: { connectEnd: ce },
+                          })
+                        }
                       >
                         {lbl}
                       </button>
                     ))}
                   </div>
-                )}
+                </div>
 
-                <label className="te-field">
-                  <span>
-                    Jumlah Jalur Depo ({currentDepot?.sidingLabels.length ?? 2}:{' '}
-                    {(currentDepot?.sidingLabels ?? ['D1', 'D2']).join(', ')})
-                  </span>
-                  <input
-                    type="range"
-                    min={1}
-                    max={6}
-                    step={1}
-                    value={currentDepot?.sidingLabels.length ?? 2}
-                    onChange={(e) => {
-                      const cnt = Number(e.target.value);
-                      updateDepotConfig({
-                        sidingLabels: Array.from({ length: cnt }, (_, i) => `D${i + 1}`),
-                      });
-                    }}
-                  />
-                </label>
                 <div className="te-check-row">
                   <label>
                     <input
                       type="checkbox"
                       checked={currentDepot?.hasShed ?? true}
-                      onChange={(e) => updateDepotConfig({ hasShed: e.target.checked })}
+                      onChange={(e) =>
+                        syncDepotLayoutAndLeadTrack(station.id, {
+                          depotPatch: { hasShed: e.target.checked },
+                        })
+                      }
                     />
                     <span>Bangunan Hanggar / Los Depo</span>
                   </label>
                 </div>
 
-                {/* Build New Track Connected to Depo + Relocate / Detach Depo Controls */}
                 <div className="te-action-row" style={{ marginTop: 4 }}>
                   <button
                     type="button"
@@ -615,25 +1266,24 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                       className="te-btn-ghost"
                       onClick={() => setTrackEditorTool('move_station')}
                     >
-                      <Move size={12} /> Geser Lokasi Depo di Peta
+                      <Move size={12} /> Geser Lokasi Depo
                     </button>
                   ) : (
                     <button
                       type="button"
                       className="te-btn-ghost"
                       onClick={() => detachDepotToStandaloneAction(station.id)}
-                      title="Pisahkan depo dari stasiun ini jadi Depo Mandiri + otomatis buatkan jalur aksesnya agar bisa digeser bebas di peta!"
                     >
                       <Move size={12} /> Pisahkan Jadi Depo Mandiri
                     </button>
                   )}
                 </div>
 
-                {/* Transfer Depo to Another Station */}
+                {/* Transfer Depo */}
                 <div className="te-item-card" style={{ marginTop: 4 }}>
                   <div className="te-mini-heading">
-                    <ArrowRightLeft size={11} style={{ verticalAlign: '-1px' }} /> Pindahkan Depo &
-                    Armada ke Stasiun Lain
+                    <ArrowRightLeft size={11} style={{ verticalAlign: '-1px' }} /> Pindahkan Depo &amp;
+                    Armada
                   </div>
                   <div className="te-action-row">
                     <select
@@ -647,7 +1297,8 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                         .sort((a, b) => a.name.localeCompare(b.name))
                         .map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.name} ({s.code}){s.hasDepot ? ' [Sudah ada Depo]' : ''}
+                            {s.name} ({s.code})
+                            {s.hasDepot ? ' [Sudah ada Depo]' : ''}
                           </option>
                         ))}
                     </select>
@@ -665,42 +1316,14 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                     </button>
                   </div>
                 </div>
-
-                {/* Quick list of tracks connected to this Depo / Station */}
-                {incidentSegments.length > 0 && (
-                  <div className="te-throat-list">
-                    <div className="te-mini-heading">
-                      Jalur Terhubung ({incidentSegments.length}) — klik untuk ubah kurva
-                    </div>
-                    <div className="te-pill-wrap">
-                      {incidentSegments.map((seg) => {
-                        const otherId = seg.fromId === station.id ? seg.toId : seg.fromId;
-                        const other = game.stations[otherId];
-                        return (
-                          <button
-                            key={seg.id}
-                            type="button"
-                            className="te-track-pill"
-                            onClick={() => {
-                              setTrackEditorTool('reshape');
-                              selectEditorSegment(seg.id);
-                            }}
-                          >
-                            ↔ {other?.code ?? otherId} ({seg.distanceKm}km{seg.isElectrified ? ' ⚡' : ''})
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
               </div>
             )}
           </div>
 
-          {/* Corridor orientation & per-segment throat offsets */}
+          {/* Identity & Basic Station Settings */}
           <div className="te-card">
             <div className="te-card-head">
-              <span className="te-card-title">Orientasi & Sambungan Percabangan</span>
+              <span className="te-card-title">Identitas &amp; Orientasi</span>
               {layoutOvr.angleDegOverride !== undefined && (
                 <button
                   type="button"
@@ -712,14 +1335,68 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                     })
                   }
                 >
-                  Auto
+                  Auto Sudut
                 </button>
               )}
             </div>
             <div className="te-card-body">
+              <div className="te-field-grid">
+                <label className="te-field">
+                  <span>Nama</span>
+                  <input
+                    type="text"
+                    value={station.name}
+                    onChange={(e) =>
+                      updateStationOverride(station.id, { name: e.target.value }, false)
+                    }
+                  />
+                </label>
+                <label className="te-field">
+                  <span>Kode</span>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={station.code}
+                    onChange={(e) =>
+                      updateStationOverride(
+                        station.id,
+                        { code: e.target.value.toUpperCase() },
+                        false
+                      )
+                    }
+                  />
+                </label>
+              </div>
+
+              {!station.isDepotOnly && (
+                <div className="te-field">
+                  <span>Kelas Stasiun</span>
+                  <div className="te-seg-control">
+                    {(
+                      [
+                        ['kecil', 'Kecil'],
+                        ['menengah', 'Menengah'],
+                        ['besar', 'Besar / Hub'],
+                      ] as const
+                    ).map(([cls, lbl]) => (
+                      <button
+                        key={cls}
+                        type="button"
+                        className={station.stationClass === cls ? 'active' : ''}
+                        onClick={() =>
+                          updateStationOverride(station.id, { stationClass: cls }, true)
+                        }
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <label className="te-field">
                 <span>
-                  Sudut Koridor Emplasemen:{' '}
+                  Sudut Koridor:{' '}
                   {layoutOvr.angleDegOverride !== undefined
                     ? `${Math.round(layoutOvr.angleDegOverride)}°`
                     : 'Otomatis'}
@@ -739,45 +1416,33 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                 />
               </label>
 
-              {incidentSegments.length > 0 && (() => {
-                const liveEmp = getCachedStationEmplasemen(game, station.id);
-                const maxThroat = Math.max(1.44, Number(((liveEmp?.totalHalfWidth ?? 1.44) + 0.18).toFixed(2)));
-                return (
-                  <div className="te-throat-list">
-                    <div className="te-mini-heading">Geser Posisi Throat Cabang (world px)</div>
+              {incidentSegments.length > 0 && (
+                <div className="te-throat-list">
+                  <div className="te-mini-heading">
+                    Jalur Terhubung ({incidentSegments.length}) — klik untuk edit kurva
+                  </div>
+                  <div className="te-pill-wrap">
                     {incidentSegments.map((seg) => {
                       const otherId = seg.fromId === station.id ? seg.toId : seg.fromId;
-                      const otherCode = game.stations[otherId]?.code ?? otherId;
-                      const val = layoutOvr.throatAcrossBySegId?.[seg.id] ?? 0;
+                      const other = game.stations[otherId];
                       return (
-                        <label key={seg.id} className="te-field">
-                          <span>
-                            Arah {otherCode} ({val >= 0 ? '+' : ''}
-                            {val.toFixed(2)})
-                          </span>
-                          <input
-                            type="range"
-                            min={-maxThroat}
-                            max={maxThroat}
-                            step={0.09}
-                            value={Math.max(-maxThroat, Math.min(maxThroat, val))}
-                            onChange={(e) => {
-                              const nextVal = Number(e.target.value);
-                              mutateLayout((draft) => ({
-                                ...draft,
-                                throatAcrossBySegId: {
-                                  ...(draft.throatAcrossBySegId ?? {}),
-                                  [seg.id]: nextVal,
-                                },
-                              }));
-                            }}
-                          />
-                        </label>
+                        <button
+                          key={seg.id}
+                          type="button"
+                          className="te-track-pill"
+                          onClick={() => {
+                            setTrackEditorTool('reshape');
+                            selectEditorSegment(seg.id);
+                          }}
+                        >
+                          ↔ {other?.code ?? otherId} ({seg.isDoubleTrack ? '2T' : '1T'}
+                          {seg.isElectrified ? ' ⚡' : ''})
+                        </button>
                       );
                     })}
                   </div>
-                );
-              })()}
+                </div>
+              )}
             </div>
           </div>
 
@@ -795,7 +1460,7 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
               onClick={() => deleteCustomStation(station.id)}
               title={
                 isCustomStation
-                  ? 'Hapus stasiun/wesel buatan ini'
+                  ? 'Hapus stasiun/depo buatan ini'
                   : 'Hapus stasiun & segmen terkait dari peta aktif'
               }
             >
@@ -805,14 +1470,14 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
         </div>
       )}
 
-      {/* TAB 2: POLICY & JALUR KA (LAYER 2 + LAYER 3) */}
+      {/* TAB 2: POLICY & JALUR KA (LAYER 2 + LAYER 3 — ALL TRACKS J1..J10!) */}
       {subTab === 'policy' && (
         <div className="te-tab-body">
           {/* Layer 2 */}
           <div className="te-card">
             <div className="te-card-head">
               <span className="te-card-title">
-                <Shield size={13} /> Layer 2: Akses & Pemberhentian Stasiun
+                <Shield size={13} /> Layer 2: Akses &amp; Pemberhentian Stasiun
               </span>
             </div>
             <div className="te-card-body">
@@ -905,26 +1570,24 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                   );
                 })}
               </div>
-              <div className="te-hint">
-                Jika <b>Melintas</b> aktif namun <b>Berhenti</b> nonaktif, kereta otomatis berjalan
-                langsung (<b>LS</b>).
-              </div>
             </div>
           </div>
 
-          {/* Layer 3 */}
+          {/* Layer 3 — Detects BOTH Ground (J1-J6) and Upper Deck (J7-J10) */}
           <div className="te-card">
             <div className="te-card-head">
-              <span className="te-card-title">Layer 3: Aturan Jalur Emplasemen</span>
+              <span className="te-card-title">
+                Layer 3: Aturan Jalur ({allPassengerTrackNos.length} Jalur Terdeteksi)
+              </span>
               <button type="button" className="te-mini-btn" onClick={addNewRoutingRule}>
-                <Plus size={12} /> Tambah Rule
+                <Plus size={12} /> Rule
               </button>
             </div>
             <div className="te-card-body">
               {activeRules.length === 0 ? (
                 <div className="te-empty-hint">
-                  Belum ada aturan jalur khusus. Tambahkan rule untuk menentukan jalur prioritas /
-                  terlarang per jenis KA, arah datang, atau tujuan berikutnya!
+                  Belum ada aturan jalur khusus. Mendukung seluruh jalur (
+                  {allPassengerTrackNos.map((n) => `J${n}`).join(', ')}).
                 </div>
               ) : (
                 <div className="te-rule-list">
@@ -977,38 +1640,42 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                           </div>
                         </div>
 
-                        <div className="te-field-grid">
-                          <label className="te-field">
-                            <span>Layanan</span>
-                            <select
-                              value={rule.serviceType ?? 'all'}
-                              onChange={(e) =>
-                                updateRule(rule.id, {
-                                  serviceType: e.target.value as 'all' | TrainServiceCategory,
-                                })
-                              }
+                        {/* Service & StopMode Chips (no dropdowns!) */}
+                        <div className="te-preset-row">
+                          {(
+                            [
+                              ['all', 'Semua'],
+                              ['intercity', 'KAJJ'],
+                              ['commuter', 'KRL'],
+                              ['freight', 'BRG'],
+                            ] as const
+                          ).map(([sv, lbl]) => (
+                            <button
+                              key={sv}
+                              type="button"
+                              className={`te-chip ${(rule.serviceType ?? 'all') === sv ? 'active' : ''}`}
+                              onClick={() => updateRule(rule.id, { serviceType: sv })}
                             >
-                              <option value="all">Semua KA</option>
-                              <option value="intercity">KAJJ</option>
-                              <option value="commuter">KRL</option>
-                              <option value="freight">Barang</option>
-                            </select>
-                          </label>
-                          <label className="te-field">
-                            <span>Mode Singgah</span>
-                            <select
-                              value={rule.stopMode ?? 'any'}
-                              onChange={(e) =>
-                                updateRule(rule.id, {
-                                  stopMode: e.target.value as 'any' | 'stopping' | 'pass_through',
-                                })
-                              }
+                              {lbl}
+                            </button>
+                          ))}
+                          <span style={{ opacity: 0.35 }}>|</span>
+                          {(
+                            [
+                              ['any', 'Semua'],
+                              ['stopping', 'Stop'],
+                              ['pass_through', 'LS'],
+                            ] as const
+                          ).map(([sm, lbl]) => (
+                            <button
+                              key={sm}
+                              type="button"
+                              className={`te-chip ${(rule.stopMode ?? 'any') === sm ? 'active' : ''}`}
+                              onClick={() => updateRule(rule.id, { stopMode: sm })}
                             >
-                              <option value="any">Semua</option>
-                              <option value="stopping">Berhenti</option>
-                              <option value="pass_through">Melintas (LS)</option>
-                            </select>
-                          </label>
+                              {lbl}
+                            </button>
+                          ))}
                         </div>
 
                         <div className="te-field-grid">
@@ -1026,7 +1693,7 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                               {rule.segmentId &&
                                 !incidentSegments.some((s) => s.id === rule.segmentId) && (
                                   <option value={rule.segmentId}>
-                                    ⚠ Segmen lama ({rule.segmentId} — sudah dihapus)
+                                    ⚠ Segmen lama ({rule.segmentId})
                                   </option>
                                 )}
                               {incidentSegments.map((s) => (
@@ -1060,64 +1727,35 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
                           <span className="te-mini-heading">
                             Jalur Prioritas (Hijau): {rule.preferredTracks.join(' → ') || '-'}
                           </span>
-                          <div className="te-pill-wrap">
-                            {passengerTrackNos.map((tn) => {
-                              const active = rule.preferredTracks.includes(tn);
-                              return (
-                                <button
-                                  key={tn}
-                                  type="button"
-                                  className={`te-track-pill ${active ? 'is-pref' : ''}`}
-                                  onClick={() => {
-                                    const nextPref = active
-                                      ? rule.preferredTracks.filter((x) => x !== tn)
-                                      : [...rule.preferredTracks, tn];
-                                    const nextForb = (rule.forbiddenTracks ?? []).filter(
-                                      (x) => x !== tn
-                                    );
-                                    updateRule(rule.id, {
-                                      preferredTracks: nextPref,
-                                      forbiddenTracks: nextForb,
-                                    });
-                                  }}
-                                >
-                                  J{tn}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          {renderTrackPillGroup(rule.preferredTracks, 'pref', (tn) => {
+                            const active = rule.preferredTracks.includes(tn);
+                            const nextPref = active
+                              ? rule.preferredTracks.filter((x) => x !== tn)
+                              : [...rule.preferredTracks, tn];
+                            const nextForb = (rule.forbiddenTracks ?? []).filter((x) => x !== tn);
+                            updateRule(rule.id, {
+                              preferredTracks: nextPref,
+                              forbiddenTracks: nextForb,
+                            });
+                          })}
                         </div>
 
                         <div className="te-track-picker">
                           <span className="te-mini-heading">
-                            Jalur Terlarang (Merah):{' '}
-                            {(rule.forbiddenTracks ?? []).join(', ') || '-'}
+                            Jalur Terlarang (Merah): {(rule.forbiddenTracks ?? []).join(', ') || '-'}
                           </span>
-                          <div className="te-pill-wrap">
-                            {passengerTrackNos.map((tn) => {
-                              const active = (rule.forbiddenTracks ?? []).includes(tn);
-                              return (
-                                <button
-                                  key={tn}
-                                  type="button"
-                                  className={`te-track-pill ${active ? 'is-forb' : ''}`}
-                                  onClick={() => {
-                                    const curForb = rule.forbiddenTracks ?? [];
-                                    const nextForb = active
-                                      ? curForb.filter((x) => x !== tn)
-                                      : [...curForb, tn];
-                                    const nextPref = rule.preferredTracks.filter((x) => x !== tn);
-                                    updateRule(rule.id, {
-                                      preferredTracks: nextPref,
-                                      forbiddenTracks: nextForb,
-                                    });
-                                  }}
-                                >
-                                  J{tn}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          {renderTrackPillGroup(rule.forbiddenTracks ?? [], 'forb', (tn) => {
+                            const curForb = rule.forbiddenTracks ?? [];
+                            const active = curForb.includes(tn);
+                            const nextForb = active
+                              ? curForb.filter((x) => x !== tn)
+                              : [...curForb, tn];
+                            const nextPref = rule.preferredTracks.filter((x) => x !== tn);
+                            updateRule(rule.id, {
+                              preferredTracks: nextPref,
+                              forbiddenTracks: nextForb,
+                            });
+                          })}
                         </div>
                       </div>
                     );
@@ -1129,777 +1767,327 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
         </div>
       )}
 
-      {/* TAB 3: TRACK & PERON ADJUSTABLE */}
+      {/* TAB 3: JALUR & PERON (CANVAS-FIRST + COMPACT CLICKABLE LIST) */}
       {subTab === 'tracks_platforms' && (
         <div className="te-tab-body">
-          {/* Emplasemen Tracks */}
+          <div className="te-action-row">
+            <button
+              type="button"
+              className="te-btn-primary"
+              onClick={() => setEmplasemenCanvasMode('place_track')}
+            >
+              <Spline size={12} /> + Tambah Jalur di Kanvas
+            </button>
+            <button
+              type="button"
+              className="te-btn-ghost"
+              onClick={() => setEmplasemenCanvasMode('place_platform')}
+            >
+              <LayoutGrid size={12} /> + Peron
+            </button>
+          </div>
+
           <div className="te-card">
             <div className="te-card-head">
-              <span className="te-card-title">Jalur Emplasemen ({activeTracks.length})</span>
-              <div className="te-btn-group">
-                <button type="button" className="te-mini-btn" onClick={() => addTrack('passing_loop')}>
-                  + Loop
-                </button>
-                <button type="button" className="te-mini-btn" onClick={() => addTrack('dead_end')}>
-                  + Buntu
-                </button>
-                <button type="button" className="te-mini-btn" onClick={() => addTrack('freight_siding')}>
-                  + Kargo
-                </button>
-              </div>
+              <span className="te-card-title">
+                Jalur {effectiveDeck === 'upper' ? 'Lt. 2 Layang' : 'Lt. 1'} ({activeTracks.length})
+              </span>
+              <span className="te-mini-heading">Klik untuk pilih &amp; seret di kanvas</span>
             </div>
             <div className="te-card-body">
-              {activeTracks.map((trk, idx) => (
-                <div key={`${trk.label}_${idx}`} className="te-item-card">
-                  <div className="te-item-top">
-                    <input
-                      type="text"
-                      className="te-short-input"
-                      value={trk.label}
-                      onChange={(e) =>
-                        mutateLayout((draft) => {
-                          const list = [...(draft.tracks ?? [])];
-                          list[idx] = { ...list[idx], label: e.target.value };
-                          return { ...draft, tracks: list };
-                        }, true)
-                      }
-                    />
-                    <select
-                      value={trk.role}
-                      onChange={(e) =>
-                        mutateLayout((draft) => {
-                          const list = [...(draft.tracks ?? [])];
-                          list[idx] = {
-                            ...list[idx],
-                            role: e.target.value as CustomEmplasemenTrackSpec['role'],
-                          };
-                          return { ...draft, tracks: list };
-                        }, true)
-                      }
+              <div className="te-compact-list">
+                {activeTracks.map((trk, idx) => {
+                  const isSel =
+                    selectedItem?.kind === 'track' &&
+                    selectedItem.deck === effectiveDeck &&
+                    selectedItem.index === idx;
+                  const roleTag =
+                    TRACK_ROLE_META.find((r) => r.id === trk.role)?.short ?? trk.role;
+                  return (
+                    <div
+                      key={`${trk.label}_${idx}`}
+                      className={`te-compact-row is-clickable ${isSel ? 'is-selected' : ''}`}
+                      onClick={() => {
+                        setEmplasemenCanvasMode('select');
+                        setSelectedEmplasemenItem({
+                          kind: 'track',
+                          deck: effectiveDeck,
+                          index: idx,
+                        });
+                      }}
                     >
-                      <option value="mainline">Utama (Mainline)</option>
-                      <option value="passing_loop">Belok (Loop)</option>
-                      <option value="dead_end">Buntu (Stub)</option>
-                      <option value="depot_siding">Depo</option>
-                      <option value="freight_siding">Barang</option>
-                      <option value="balai_yasa_siding">Balai Yasa</option>
-                    </select>
-                    <button
-                      type="button"
-                      className="te-tiny-btn danger"
-                      onClick={() =>
-                        mutateLayout((draft) => {
-                          const list = (draft.tracks ?? []).filter((_, i) => i !== idx);
-                          return { ...draft, tracks: list };
-                        }, true)
-                      }
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  </div>
-                  <div className="te-field-grid">
-                    <label className="te-field">
-                      <span>Posisi Slot ({trk.slotIndex.toFixed(2)})</span>
-                      <input
-                        type="range"
-                        min={-4.5}
-                        max={4.5}
-                        step={0.25}
-                        value={trk.slotIndex}
-                        onChange={(e) =>
-                          mutateLayout((draft) => {
-                            const list = [...(draft.tracks ?? [])];
-                            list[idx] = { ...list[idx], slotIndex: Number(e.target.value) };
-                            return { ...draft, tracks: list };
-                          }, true)
-                        }
-                      />
-                    </label>
-                    <label className="te-field">
-                      <span>Koneksi Ujung</span>
-                      <select
-                        value={trk.connectsAt}
-                        onChange={(e) =>
-                          mutateLayout((draft) => {
-                            const list = [...(draft.tracks ?? [])];
-                            list[idx] = {
-                              ...list[idx],
-                              connectsAt: e.target.value as 'both' | 'left' | 'right',
-                            };
-                            return { ...draft, tracks: list };
-                          }, true)
-                        }
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className="te-badge-code">{trk.label}</span>
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: '#e2e8f0' }}>
+                          {roleTag}
+                        </span>
+                        <span className="te-mini-heading mono">slot {trk.slotIndex.toFixed(1)}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="te-tiny-btn danger"
+                        disabled={activeTracks.length <= 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          mutateActiveDeck((b) => {
+                            if (b.tracks.length <= 1) return;
+                            const rem = b.tracks[idx];
+                            b.tracks.splice(idx, 1);
+                            if (rem) {
+                              b.wesels = b.wesels.filter(
+                                (w) =>
+                                  Math.abs(w.fromSlot - rem.slotIndex) > 0.04 &&
+                                  Math.abs(w.toSlot - rem.slotIndex) > 0.04
+                              );
+                            }
+                          });
+                          if (isSel) setSelectedEmplasemenItem(null);
+                        }}
                       >
-                        <option value="both">Kiri & Kanan</option>
-                        <option value="left">Kiri Saja</option>
-                        <option value="right">Kanan Saja</option>
-                      </select>
-                    </label>
-                  </div>
-                  {/* Per-track service whitelist */}
-                  <div className="te-pill-wrap">
-                    <span className="te-mini-label">Boleh:</span>
-                    {SERVICE_META.map((svc) => {
-                      const curAllowed = trk.allowedServices ?? [...ALL_TRAIN_SERVICE_CATEGORIES];
-                      const active = curAllowed.includes(svc.id);
-                      return (
-                        <button
-                          key={svc.id}
-                          type="button"
-                          className={`te-track-pill ${active ? 'is-pref' : ''}`}
-                          onClick={() =>
-                            mutateLayout((draft) => {
-                              const list = [...(draft.tracks ?? [])];
-                              const base = list[idx].allowedServices ?? [
-                                ...ALL_TRAIN_SERVICE_CATEGORIES,
-                              ];
-                              const next = active
-                                ? base.filter((x) => x !== svc.id)
-                                : [...base, svc.id];
-                              list[idx] = { ...list[idx], allowedServices: next };
-                              return { ...draft, tracks: list };
-                            }, true)
-                          }
-                        >
-                          {svc.short}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+                        <Trash2 size={11} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Adjustable Platforms */}
           <div className="te-card">
             <div className="te-card-head">
-              <span className="te-card-title">Peron Adjustable ({activePlatforms.length})</span>
-              <div className="te-btn-group">
-                <button type="button" className="te-mini-btn" onClick={() => addPlatform('island')}>
-                  + Pulau
-                </button>
-                <button type="button" className="te-mini-btn" onClick={() => addPlatform('side')}>
-                  + Sisi
-                </button>
-              </div>
+              <span className="te-card-title">
+                Peron {effectiveDeck === 'upper' ? 'Lt. 2' : 'Lt. 1'} ({activePlatforms.length})
+              </span>
             </div>
             <div className="te-card-body">
-              {activePlatforms.map((plat, idx) => (
-                <div key={plat.id} className="te-item-card">
-                  <div className="te-item-top">
-                    <span className="te-badge-code">Peron {idx + 1}</span>
-                    <select
-                      value={plat.kind}
-                      onChange={(e) =>
-                        mutateLayout((draft) => {
-                          const list = [...(draft.platforms ?? [])];
-                          list[idx] = { ...list[idx], kind: e.target.value as 'island' | 'side' };
-                          return { ...draft, platforms: list };
-                        }, true)
-                      }
-                    >
-                      <option value="island">Pulau (Island)</option>
-                      <option value="side">Sisi (Side)</option>
-                    </select>
-                    <button
-                      type="button"
-                      className="te-tiny-btn danger"
-                      onClick={() =>
-                        mutateLayout((draft) => ({
-                          ...draft,
-                          platforms: (draft.platforms ?? []).filter((_, i) => i !== idx),
-                        }), true)
-                      }
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  </div>
-
-                  <div className="te-field-grid">
-                    <label className="te-field">
-                      <span>Posisi Lateral ({plat.slotCenter.toFixed(2)})</span>
-                      <input
-                        type="range"
-                        min={-4.5}
-                        max={4.5}
-                        step={0.1}
-                        value={plat.slotCenter}
-                        onChange={(e) =>
-                          mutateLayout((draft) => {
-                            const list = [...(draft.platforms ?? [])];
-                            list[idx] = { ...list[idx], slotCenter: Number(e.target.value) };
-                            return { ...draft, platforms: list };
-                          }, true)
-                        }
-                      />
-                    </label>
-                    <label className="te-field">
-                      <span>Geser Memanjang ({Math.round((plat.alongOffset ?? 0) * 100)}%)</span>
-                      <input
-                        type="range"
-                        min={-0.5}
-                        max={0.5}
-                        step={0.05}
-                        value={plat.alongOffset ?? 0}
-                        onChange={(e) =>
-                          mutateLayout((draft) => {
-                            const list = [...(draft.platforms ?? [])];
-                            list[idx] = { ...list[idx], alongOffset: Number(e.target.value) };
-                            return { ...draft, platforms: list };
-                          }, true)
-                        }
-                      />
-                    </label>
-                  </div>
-
-                  <div className="te-field-grid">
-                    <label className="te-field">
-                      <span>Lebar ({Math.round(plat.widthFactor * 100)}%)</span>
-                      <input
-                        type="range"
-                        min={0.25}
-                        max={1.4}
-                        step={0.05}
-                        value={plat.widthFactor}
-                        onChange={(e) =>
-                          mutateLayout((draft) => {
-                            const list = [...(draft.platforms ?? [])];
-                            list[idx] = { ...list[idx], widthFactor: Number(e.target.value) };
-                            return { ...draft, platforms: list };
-                          }, true)
-                        }
-                      />
-                    </label>
-                    <label className="te-field">
-                      <span>Panjang ({Math.round((plat.lengthFactor ?? 0.9) * 100)}%)</span>
-                      <input
-                        type="range"
-                        min={0.35}
-                        max={1.25}
-                        step={0.05}
-                        value={plat.lengthFactor ?? 0.9}
-                        onChange={(e) =>
-                          mutateLayout((draft) => {
-                            const list = [...(draft.platforms ?? [])];
-                            list[idx] = { ...list[idx], lengthFactor: Number(e.target.value) };
-                            return { ...draft, platforms: list };
-                          }, true)
-                        }
-                      />
-                    </label>
-                  </div>
-
-                  <div className="te-pill-wrap">
-                    <span className="te-mini-label">Melayani:</span>
-                    {passengerTrackNos.map((tn) => {
-                      const active = plat.servesTracks.includes(tn);
-                      return (
-                        <button
-                          key={tn}
-                          type="button"
-                          className={`te-track-pill ${active ? 'is-pref' : ''}`}
-                          onClick={() =>
-                            mutateLayout((draft) => {
-                              const list = [...(draft.platforms ?? [])];
-                              const nextServes = active
-                                ? list[idx].servesTracks.filter((x) => x !== tn)
-                                : [...list[idx].servesTracks, tn].sort((a, b) => a - b);
-                              list[idx] = { ...list[idx], servesTracks: nextServes };
-                              return { ...draft, platforms: list };
-                            }, true)
-                          }
-                        >
-                          J{tn}
-                        </button>
-                      );
-                    })}
-                  </div>
+              {activePlatforms.length === 0 ? (
+                <div className="te-empty-hint">
+                  Belum ada peron. Klik <b>+ Peron</b> lalu klik pada grid kanvas untuk memasang.
                 </div>
-              ))}
+              ) : (
+                <div className="te-compact-list">
+                  {activePlatforms.map((plat, idx) => {
+                    const isSel =
+                      selectedItem?.kind === 'platform' &&
+                      selectedItem.deck === effectiveDeck &&
+                      selectedItem.index === idx;
+                    return (
+                      <div
+                        key={plat.id}
+                        className={`te-compact-row is-clickable ${isSel ? 'is-selected' : ''}`}
+                        onClick={() => {
+                          setEmplasemenCanvasMode('select');
+                          setSelectedEmplasemenItem({
+                            kind: 'platform',
+                            deck: effectiveDeck,
+                            index: idx,
+                          });
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span className="te-badge-code">P{idx + 1}</span>
+                          <span style={{ fontSize: 10.5, fontWeight: 700, color: '#e2e8f0' }}>
+                            {plat.kind === 'island' ? 'Pulau' : 'Sisi'}
+                          </span>
+                          <span className="te-mini-heading">
+                            {plat.servesTracks.map((n) => `J${n}`).join(', ') || '–'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="te-tiny-btn danger"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            mutateActiveDeck((b) => {
+                              b.platforms.splice(idx, 1);
+                            });
+                            if (isSel) setSelectedEmplasemenItem(null);
+                          }}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* TAB 4: WESEL & SINYAL EMPLASEMEN */}
-      {subTab === 'wesel_signals' && (() => {
-        const sortedTracks = [...activeTracks].sort((a, b) => a.slotIndex - b.slotIndex);
-        const trackLabelForSlot = (slot: number): string => {
-          const hit = sortedTracks.find((t) => Math.abs(t.slotIndex - slot) < 0.08);
-          return hit ? `${hit.label} (${hit.slotIndex.toFixed(1)})` : `Slot ${slot.toFixed(1)}`;
-        };
-        const handleDiagramTrackClick = (trk: CustomEmplasemenTrackSpec) => {
-          if (weselFromSlot === null) {
-            setWeselFromSlot(trk.slotIndex);
-            return;
-          }
-          if (Math.abs(weselFromSlot - trk.slotIndex) < 0.05) {
-            setWeselFromSlot(null);
-            return;
-          }
-          const fromTrk = sortedTracks.find((t) => Math.abs(t.slotIndex - weselFromSlot) < 0.05);
-          const inferredKind: CustomEmplasemenWeselSpec['kind'] =
-            weselPickKind !== 'auto'
-              ? weselPickKind
-              : trk.role === 'depot_siding' || fromTrk?.role === 'depot_siding'
-                ? 'depot_lead'
-                : trk.role === 'freight_siding' || fromTrk?.role === 'freight_siding'
-                  ? 'freight_lead'
-                  : trk.role === 'balai_yasa_siding' || fromTrk?.role === 'balai_yasa_siding'
-                    ? 'balai_yasa_lead'
-                    : 'turnout';
-          mutateLayout((draft) => {
-            const wesels = [...(draft.wesels ?? [])];
-            wesels.push({
-              id: `W${wesels.length + 1}_${weselPickEnd === 'left' ? 'L' : 'R'}`,
-              end: weselPickEnd,
-              kind: inferredKind,
-              fromSlot: weselFromSlot,
-              toSlot: trk.slotIndex,
-              ...(typeof trk.trackNo === 'number' ? { targetTrackNo: trk.trackNo } : {}),
-              targetLabel: trk.label,
-            });
-            return { ...draft, wesels };
-          }, true);
-          setWeselFromSlot(null);
-        };
-
-        const rowH = 22;
-        const svgH = Math.max(80, sortedTracks.length * rowH + 22);
-        const slotY = (slot: number): number => {
-          const idx = sortedTracks.findIndex((t) => Math.abs(t.slotIndex - slot) < 0.08);
-          if (idx >= 0) return 14 + idx * rowH;
-          if (sortedTracks.length <= 1) return svgH * 0.5;
-          const minS = sortedTracks[0].slotIndex;
-          const maxS = sortedTracks[sortedTracks.length - 1].slotIndex;
-          const span = Math.max(0.5, maxS - minS);
-          return 14 + ((slot - minS) / span) * ((sortedTracks.length - 1) * rowH);
-        };
-
-        return (
+      {/* TAB 4: WESEL & SINYAL (CANVAS PICK & SNAP — ZERO DROPDOWN WALL!) */}
+      {subTab === 'wesel_signals' && (
         <div className="te-tab-body">
-          {/* Interactive Click-From -> Click-Destination Wesel Diagram (Zero Slot Number Limits!) */}
-          <div className="te-card">
+          <div className="te-card is-accent">
             <div className="te-card-head">
-              <span className="te-card-title">Pasang Wesel Cepat (Klik Asal → Klik Tujuan)</span>
-              {weselFromSlot !== null && (
-                <button
-                  type="button"
-                  className="te-mini-btn"
-                  onClick={() => setWeselFromSlot(null)}
-                >
-                  Batal
-                </button>
-              )}
+              <span className="te-card-title">
+                <GitBranch size={13} /> Pasang Wesel di Kanvas (Pick &amp; Snap)
+              </span>
             </div>
             <div className="te-card-body">
-              <div className="te-field-grid">
-                <div className="te-seg-control">
-                  <button
-                    type="button"
-                    className={weselPickEnd === 'left' ? 'active' : ''}
-                    onClick={() => setWeselPickEnd('left')}
-                  >
-                    Ujung Kiri
-                  </button>
-                  <button
-                    type="button"
-                    className={weselPickEnd === 'right' ? 'active' : ''}
-                    onClick={() => setWeselPickEnd('right')}
-                  >
-                    Ujung Kanan
-                  </button>
-                </div>
-                <select
-                  value={weselPickKind}
-                  onChange={(e) =>
-                    setWeselPickKind(e.target.value as 'auto' | CustomEmplasemenWeselSpec['kind'])
-                  }
-                >
-                  <option value="auto">Jenis: Otomatis</option>
-                  <option value="turnout">Wesel Belok</option>
-                  <option value="scissor_upper">Inggris Atas</option>
-                  <option value="scissor_lower">Inggris Bawah</option>
-                  <option value="depot_lead">Masuk Depo</option>
-                  <option value="freight_lead">Masuk Barang</option>
-                </select>
+              <div className="te-hint">
+                <b>Cara Cepat:</b> Klik tombol di bawah → klik <b>Titik Asal (A)</b> di rel/ujung
+                jalur pada peta → arahkan &amp; snap ke <b>Titik Tujuan (B)</b> lalu klik! Klik
+                kanan pada wesel mana saja di kanvas untuk menghapus.
               </div>
-
-              <div className="te-hint" style={{ marginBottom: 4 }}>
-                {weselFromSlot === null ? (
-                  <>
-                    <b>Langkah 1:</b> Klik <b>jalur ASAL</b> pada diagram di bawah (mendukung semua
-                    jalur termasuk 12 jalur &amp; Depo tanpa batas angka slot).
-                  </>
-                ) : (
-                  <>
-                    <b>Langkah 2:</b> Asal terpilih: <b>{trackLabelForSlot(weselFromSlot)}</b> —
-                    sekarang klik <b>jalur TUJUAN</b> untuk memasang wesel di sisi{' '}
-                    <b>{weselPickEnd === 'left' ? 'Kiri' : 'Kanan'}</b>!
-                  </>
-                )}
-              </div>
-
-              <div
-                style={{
-                  background: 'rgba(15, 23, 42, 0.72)',
-                  border: '1px solid rgba(148, 163, 184, 0.25)',
-                  borderRadius: 8,
-                  padding: '4px 2px',
-                  overflowX: 'auto',
-                }}
-              >
-                <svg
-                  viewBox={`0 0 280 ${svgH}`}
-                  style={{ width: '100%', height: Math.min(260, svgH), display: 'block' }}
+              <div className="te-action-row">
+                <button
+                  type="button"
+                  className={ed.emplasemenCanvasMode === 'place_wesel' ? 'te-btn-primary' : 'te-btn-ghost'}
+                  onClick={() => setEmplasemenCanvasMode('place_wesel')}
                 >
-                  {/* Active side throat highlight */}
-                  <rect
-                    x={weselPickEnd === 'left' ? 4 : 212}
-                    y={4}
-                    width={64}
-                    height={svgH - 8}
-                    rx={6}
-                    fill="rgba(56, 189, 248, 0.12)"
-                    stroke="rgba(56, 189, 248, 0.35)"
-                    strokeDasharray="3 3"
-                  />
-
-                  {/* Existing wesels rendered between tracks */}
-                  {activeWesels.map((w, i) => {
-                    const y1 = slotY(w.fromSlot);
-                    const y2 = slotY(w.toSlot);
-                    const xFrom = w.end === 'left' ? 18 : 262;
-                    const xTo = w.end === 'left' ? 58 : 222;
-                    const stroke =
-                      w.kind === 'depot_lead'
-                        ? '#38bdf8'
-                        : w.kind === 'freight_lead'
-                          ? '#f59e0b'
-                          : '#fbbf24';
-                    return (
-                      <line
-                        key={`wsvg_${w.id}_${i}`}
-                        x1={xFrom}
-                        y1={y1}
-                        x2={xTo}
-                        y2={y2}
-                        stroke={stroke}
-                        strokeWidth={2}
-                        strokeOpacity={0.85}
-                      />
-                    );
-                  })}
-
-                  {/* Clickable track rows */}
-                  {sortedTracks.map((trk, idx) => {
-                    const y = 14 + idx * rowH;
-                    const isFrom =
-                      weselFromSlot !== null && Math.abs(weselFromSlot - trk.slotIndex) < 0.05;
-                    const lineColor = isFrom
-                      ? '#22d3ee'
-                      : trk.role === 'mainline'
-                        ? '#e2e8f0'
-                        : trk.role === 'depot_siding'
-                          ? '#38bdf8'
-                          : trk.role === 'freight_siding'
-                            ? '#fb923c'
-                            : '#94a3b8';
-                    return (
-                      <g
-                        key={`tsvg_${trk.label}_${idx}`}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => handleDiagramTrackClick(trk)}
-                      >
-                        <rect
-                          x={6}
-                          y={y - 9}
-                          width={268}
-                          height={18}
-                          rx={4}
-                          fill={isFrom ? 'rgba(34, 211, 238, 0.22)' : 'transparent'}
-                        />
-                        <line
-                          x1={16}
-                          y1={y}
-                          x2={264}
-                          y2={y}
-                          stroke={lineColor}
-                          strokeWidth={isFrom ? 4 : trk.role === 'mainline' ? 3 : 2.2}
-                          strokeLinecap="round"
-                        />
-                        <rect
-                          x={106}
-                          y={y - 7}
-                          width={68}
-                          height={14}
-                          rx={3}
-                          fill={isFrom ? '#0891b2' : '#1e293b'}
-                          stroke={isFrom ? '#67e8f9' : 'rgba(148,163,184,0.4)'}
-                          strokeWidth={1}
-                        />
-                        <text
-                          x={140}
-                          y={y + 3.5}
-                          textAnchor="middle"
-                          fontSize={9}
-                          fontWeight={700}
-                          fill={isFrom ? '#ffffff' : '#e2e8f0'}
-                          fontFamily="JetBrains Mono, monospace"
-                        >
-                          {isFrom ? `ASAL: ${trk.label}` : trk.label}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </svg>
+                  <GitBranch size={12} />{' '}
+                  {ed.emplasemenCanvasMode === 'place_wesel'
+                    ? 'Mode Snap Wesel Aktif'
+                    : 'Mulai Pick & Snap Wesel'}
+                </button>
+                <button
+                  type="button"
+                  className="te-btn-ghost"
+                  onClick={() => setEmplasemenCanvasMode('place_signal')}
+                >
+                  <TrafficCone size={12} /> + Sinyal
+                </button>
               </div>
             </div>
           </div>
 
           <div className="te-card">
             <div className="te-card-head">
-              <span className="te-card-title">Daftar Wesel Emplasemen ({activeWesels.length})</span>
-              <button type="button" className="te-mini-btn" onClick={addWesel}>
-                <Plus size={12} /> Manual
-              </button>
+              <span className="te-card-title">
+                Daftar Wesel {effectiveDeck === 'upper' ? 'Lt. 2' : 'Lt. 1'} ({activeWesels.length})
+              </span>
+              <span className="te-mini-heading">Klik untuk seret handle A/B</span>
             </div>
             <div className="te-card-body">
-              {activeWesels.map((w, idx) => (
-                <div key={`${w.id}_${idx}`} className="te-item-card">
-                  <div className="te-item-top">
-                    <span className="te-badge-code">{w.id}</span>
-                    <select
-                      value={w.end}
-                      onChange={(e) =>
-                        mutateLayout((draft) => {
-                          const list = [...(draft.wesels ?? [])];
-                          list[idx] = { ...list[idx], end: e.target.value as 'left' | 'right' };
-                          return { ...draft, wesels: list };
-                        }, true)
-                      }
-                    >
-                      <option value="left">Ujung Kiri</option>
-                      <option value="right">Ujung Kanan</option>
-                    </select>
-                    <select
-                      value={w.kind}
-                      onChange={(e) =>
-                        mutateLayout((draft) => {
-                          const list = [...(draft.wesels ?? [])];
-                          list[idx] = {
-                            ...list[idx],
-                            kind: e.target.value as CustomEmplasemenWeselSpec['kind'],
-                          };
-                          return { ...draft, wesels: list };
-                        }, true)
-                      }
-                    >
-                      <option value="turnout">Wesel Belok</option>
-                      <option value="scissor_upper">Inggris Atas</option>
-                      <option value="scissor_lower">Inggris Bawah</option>
-                      <option value="depot_lead">Masuk Depo</option>
-                      <option value="freight_lead">Masuk Barang</option>
-                      <option value="balai_yasa_lead">Masuk Balai Yasa</option>
-                    </select>
-                    <button
-                      type="button"
-                      className="te-tiny-btn danger"
-                      onClick={() =>
-                        mutateLayout((draft) => ({
-                          ...draft,
-                          wesels: (draft.wesels ?? []).filter((_, i) => i !== idx),
-                        }), true)
-                      }
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  </div>
-                  <div className="te-field-grid">
-                    <label className="te-field">
-                      <span>Dari Jalur</span>
-                      <select
-                        value={String(w.fromSlot)}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          mutateLayout((draft) => {
-                            const list = [...(draft.wesels ?? [])];
-                            list[idx] = { ...list[idx], fromSlot: val };
-                            return { ...draft, wesels: list };
-                          }, true);
-                        }}
-                      >
-                        {!sortedTracks.some((t) => Math.abs(t.slotIndex - w.fromSlot) < 0.05) && (
-                          <option value={String(w.fromSlot)}>Slot {w.fromSlot.toFixed(2)}</option>
-                        )}
-                        {sortedTracks.map((t, ti) => (
-                          <option key={`f_${t.label}_${ti}`} value={String(t.slotIndex)}>
-                            Jalur {t.label} (slot {t.slotIndex.toFixed(1)})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="te-field">
-                      <span>Ke Jalur</span>
-                      <select
-                        value={String(w.toSlot)}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          const hit = sortedTracks.find((t) => Math.abs(t.slotIndex - val) < 0.05);
-                          mutateLayout((draft) => {
-                            const list = [...(draft.wesels ?? [])];
-                            list[idx] = {
-                              ...list[idx],
-                              toSlot: val,
-                              ...(typeof hit?.trackNo === 'number'
-                                ? { targetTrackNo: hit.trackNo }
-                                : {}),
-                              ...(hit ? { targetLabel: hit.label } : {}),
-                            };
-                            return { ...draft, wesels: list };
-                          }, true);
-                        }}
-                      >
-                        {!sortedTracks.some((t) => Math.abs(t.slotIndex - w.toSlot) < 0.05) && (
-                          <option value={String(w.toSlot)}>Slot {w.toSlot.toFixed(2)}</option>
-                        )}
-                        {sortedTracks.map((t, ti) => (
-                          <option key={`t_${t.label}_${ti}`} value={String(t.slotIndex)}>
-                            Jalur {t.label} (slot {t.slotIndex.toFixed(1)})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
+              {activeWesels.length === 0 ? (
+                <div className="te-empty-hint">
+                  Belum ada wesel di lantai ini. Gunakan <b>Pick &amp; Snap Wesel</b> langsung di
+                  kanvas!
                 </div>
-              ))}
+              ) : (
+                <div className="te-compact-list">
+                  {activeWesels.map((w, idx) => {
+                    const isSel =
+                      selectedItem?.kind === 'wesel' &&
+                      selectedItem.deck === effectiveDeck &&
+                      selectedItem.index === idx;
+                    const kindShort =
+                      WESEL_KIND_META.find((k) => k.id === w.kind)?.short ?? w.kind;
+                    return (
+                      <div
+                        key={`${w.id}_${idx}`}
+                        className={`te-compact-row is-clickable ${isSel ? 'is-selected' : ''}`}
+                        onClick={() => {
+                          setEmplasemenCanvasMode('select');
+                          setSelectedEmplasemenItem({
+                            kind: 'wesel',
+                            deck: effectiveDeck,
+                            index: idx,
+                          });
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                          <span className="te-badge-code">{w.id}</span>
+                          <span
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              color: '#e2e8f0',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {trackLabelForSlot(w.fromSlot)} → {trackLabelForSlot(w.toSlot)}
+                          </span>
+                          <span className="te-mini-heading">
+                            · {kindShort} · {w.end === 'left' ? 'Kiri' : 'Kanan'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="te-tiny-btn danger"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            mutateActiveDeck((b) => {
+                              b.wesels.splice(idx, 1);
+                            });
+                            if (isSel) setSelectedEmplasemenItem(null);
+                          }}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="te-card">
             <div className="te-card-head">
               <span className="te-card-title">Lampu Sinyal Tambahan ({activeSignals.length})</span>
-              <div className="te-btn-group">
-                <button
-                  type="button"
-                  className="te-mini-btn"
-                  onClick={() => addStationSignal('starter')}
-                >
-                  + SK
-                </button>
-                <button
-                  type="button"
-                  className="te-mini-btn"
-                  onClick={() => addStationSignal('home')}
-                >
-                  + SM
-                </button>
-                <button
-                  type="button"
-                  className="te-mini-btn"
-                  onClick={() => addStationSignal('shunt')}
-                >
-                  + SL
-                </button>
-              </div>
             </div>
             <div className="te-card-body">
               {activeSignals.length === 0 ? (
                 <div className="te-empty-hint">
-                  Sinyal standar SK/SM/SL sudah terpasang otomatis. Tambahkan sinyal ekstra jika
-                  diperlukan.
+                  Sinyal standar SK/SM/SL terpasang otomatis. Klik <b>+ Sinyal</b> lalu klik titik
+                  rel di kanvas untuk menambah sinyal ekstra.
                 </div>
               ) : (
-                activeSignals.map((sig, idx) => (
-                  <div key={sig.id} className="te-item-card">
-                    <div className="te-item-top">
-                      <input
-                        type="text"
-                        className="te-short-input"
-                        value={sig.label}
-                        onChange={(e) =>
-                          mutateLayout((draft) => {
-                            const list = [...(draft.signals ?? [])];
-                            list[idx] = { ...list[idx], label: e.target.value };
-                            return { ...draft, signals: list };
-                          })
-                        }
-                      />
-                      <select
-                        value={sig.kind}
-                        onChange={(e) =>
-                          mutateLayout((draft) => {
-                            const list = [...(draft.signals ?? [])];
-                            list[idx] = {
-                              ...list[idx],
-                              kind: e.target.value as CustomEmplasemenSignalSpec['kind'],
-                            };
-                            return { ...draft, signals: list };
-                          })
-                        }
+                <div className="te-compact-list">
+                  {activeSignals.map((sig, idx) => {
+                    const isSel =
+                      selectedItem?.kind === 'signal' &&
+                      selectedItem.deck === effectiveDeck &&
+                      selectedItem.index === idx;
+                    return (
+                      <div
+                        key={sig.id}
+                        className={`te-compact-row is-clickable ${isSel ? 'is-selected' : ''}`}
+                        onClick={() => {
+                          setEmplasemenCanvasMode('select');
+                          setSelectedEmplasemenItem({
+                            kind: 'signal',
+                            deck: effectiveDeck,
+                            index: idx,
+                          });
+                        }}
                       >
-                        <option value="starter">SK (Keluar)</option>
-                        <option value="home">SM (Masuk)</option>
-                        <option value="shunt">SL (Langsir)</option>
-                      </select>
-                      <button
-                        type="button"
-                        className="te-tiny-btn danger"
-                        onClick={() =>
-                          mutateLayout((draft) => ({
-                            ...draft,
-                            signals: (draft.signals ?? []).filter((_, i) => i !== idx),
-                          }))
-                        }
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    </div>
-                    <div className="te-field-grid">
-                      <label className="te-field">
-                        <span>Posisi Memanjang ({Math.round(sig.alongRatio * 100)}%)</span>
-                        <input
-                          type="range"
-                          min={-1.4}
-                          max={1.4}
-                          step={0.05}
-                          value={sig.alongRatio}
-                          onChange={(e) =>
-                            mutateLayout((draft) => {
-                              const list = [...(draft.signals ?? [])];
-                              list[idx] = { ...list[idx], alongRatio: Number(e.target.value) };
-                              return { ...draft, signals: list };
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="te-field">
-                        <span>Slot Lateral ({sig.acrossSlot.toFixed(2)})</span>
-                        <input
-                          type="range"
-                          min={-8}
-                          max={8}
-                          step={0.1}
-                          value={sig.acrossSlot}
-                          onChange={(e) =>
-                            mutateLayout((draft) => {
-                              const list = [...(draft.signals ?? [])];
-                              list[idx] = { ...list[idx], acrossSlot: Number(e.target.value) };
-                              return { ...draft, signals: list };
-                            })
-                          }
-                        />
-                      </label>
-                    </div>
-                  </div>
-                ))
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span className="te-badge-code">{sig.label}</span>
+                          <span style={{ fontSize: 10.5, fontWeight: 700, color: '#e2e8f0' }}>
+                            {sig.kind.toUpperCase()}
+                          </span>
+                          <span className="te-mini-heading">
+                            slot {sig.acrossSlot.toFixed(1)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="te-tiny-btn danger"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            mutateActiveDeck((b) => {
+                              b.signals.splice(idx, 1);
+                            });
+                            if (isSel) setSelectedEmplasemenItem(null);
+                          }}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>
         </div>
-        );
-      })()}
+      )}
     </div>
   );
 }

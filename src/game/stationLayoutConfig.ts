@@ -73,13 +73,17 @@ export interface StationWeselSpec {
     | 'freight_lead';
   fromSlot: number;
   toSlot: number;
+  /** Optional longitudinal start coordinate normalized to outerThroatHalfLen (-1.05..+1.05) */
+  fromAlongRatio?: number;
+  /** Optional longitudinal end coordinate normalized to outerThroatHalfLen (-1.05..+1.05) */
+  toAlongRatio?: number;
   targetTrackNo?: number;
   targetLabel?: string;
 }
 
 export interface IntegratedDepotSpec {
   label: string;
-  connectEnd: 'left' | 'right';
+  connectEnd: 'left' | 'right' | 'both';
   sidingLabels: string[];
   side: 'top' | 'bottom';
   /** Has covered workshop shed on first siding */
@@ -107,11 +111,14 @@ export interface UpperDeckSpec {
   label: string;
   /** Segment IDs served by the elevated upper deck (e.g. Manggarai Jakarta-Bogor viaduct!) */
   segmentIds: string[];
+  /** Optional explicit corridor orientation override in degrees (-90..+90) */
+  angleDegOverride?: number;
   /** Dedicated descending wesel ramp from Cikini/Gambir viaduct down to Ground Level for KA Jarak Jauh */
   gambirGroundRamp?: boolean;
   tracks: StationTrackSpec[];
   platforms: StationPlatformSpec[];
   wesels: StationWeselSpec[];
+  customSignals?: CustomEmplasemenSignalSpec[];
 }
 
 export type StationLayoutVariantId =
@@ -835,6 +842,137 @@ function attachIntegratedFacilities(
 }
 
 /**
+ * Rebuilds depot stabling sidings (`D1..Dn`), their ladder connecting wesels (`WD*`),
+ * and (for standalone depots) lead mainline tracks (`L1` single vs `L1/L2` double + crossover wesels)
+ * while preserving any custom non-depot tracks and custom user wesels!
+ */
+export function rebuildDepotTracksAndWesels(params: {
+  tracks: StationTrackSpec[];
+  wesels: StationWeselSpec[];
+  depotSpec: IntegratedDepotSpec | null;
+  isDoubleTrack: boolean;
+  isStandaloneDepot: boolean;
+}): {
+  tracks: StationTrackSpec[];
+  wesels: StationWeselSpec[];
+} {
+  const { depotSpec, isDoubleTrack, isStandaloneDepot } = params;
+
+  // 1. Strip old depot_siding tracks and auto-generated depot_lead / standalone crossover wesels
+  let baseTracks: StationTrackSpec[] = params.tracks
+    .filter((t) => t.role !== 'depot_siding')
+    .map((t) => ({ ...t }));
+  let baseWesels: StationWeselSpec[] = params.wesels
+    .filter((w) => w.kind !== 'depot_lead')
+    .map((w) => ({ ...w }));
+
+  if (isStandaloneDepot) {
+    // Rebuild standalone depot mainlines (`L1` for single track, `L1 (-0.5) & L2 (+0.5)` for double track)
+    const nonMainTracks = baseTracks.filter((t) => t.role !== 'mainline');
+    const mainTracks: StationTrackSpec[] = isDoubleTrack
+      ? [
+          { trackNo: 1, label: 'L1', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
+          { trackNo: 2, label: 'L2', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
+        ]
+      : [{ trackNo: 1, label: 'L1', role: 'mainline', slotIndex: 0, connectsAt: 'both' }];
+    baseTracks = [...mainTracks, ...nonMainTracks];
+
+    // Refresh automatic standalone crossover wesels (WDX_*) while keeping user-placed custom wesels
+    baseWesels = baseWesels.filter((w) => !w.id.startsWith('WDX_'));
+    if (isDoubleTrack) {
+      const connectEnd = depotSpec?.connectEnd ?? 'left';
+      if (connectEnd === 'left' || connectEnd === 'both') {
+        baseWesels.push(
+          { id: 'WDX_L1', end: 'left', kind: 'scissor_upper', fromSlot: -0.5, toSlot: 0.5 },
+          { id: 'WDX_L2', end: 'left', kind: 'scissor_lower', fromSlot: 0.5, toSlot: -0.5 }
+        );
+      }
+      if (connectEnd === 'right' || connectEnd === 'both') {
+        baseWesels.push(
+          { id: 'WDX_R1', end: 'right', kind: 'scissor_upper', fromSlot: -0.5, toSlot: 0.5 },
+          { id: 'WDX_R2', end: 'right', kind: 'scissor_lower', fromSlot: 0.5, toSlot: -0.5 }
+        );
+      }
+    }
+  }
+
+  if (!depotSpec || depotSpec.sidingLabels.length === 0) {
+    return { tracks: baseTracks, wesels: baseWesels };
+  }
+
+  const sign = depotSpec.side === 'top' ? -1 : 1;
+  const connectEnd = depotSpec.connectEnd;
+  const eligible = baseTracks.filter((t) => {
+    if (connectEnd === 'both') return t.connectsAt === 'both';
+    return (
+      (t.role === 'mainline' && t.connectsAt !== (connectEnd === 'left' ? 'right' : 'left')) ||
+      t.connectsAt === 'both' ||
+      t.connectsAt === connectEnd
+    );
+  });
+  const anchorPool = eligible.length > 0 ? eligible : baseTracks;
+  const anchorSlot =
+    anchorPool.length > 0
+      ? sign > 0
+        ? Math.max(...anchorPool.map((t) => t.slotIndex))
+        : Math.min(...anchorPool.map((t) => t.slotIndex))
+      : 0;
+  const extremeSlotOnSide =
+    baseTracks.length > 0
+      ? sign > 0
+        ? Math.max(...baseTracks.map((t) => t.slotIndex))
+        : Math.min(...baseTracks.map((t) => t.slotIndex))
+      : 0;
+
+  const baseSlot = extremeSlotOnSide + sign * 1.05;
+  const addedDepotTracks: StationTrackSpec[] = [];
+  let prevSlot = anchorSlot;
+  depotSpec.sidingLabels.forEach((lbl, idx) => {
+    const slot = Number((baseSlot + sign * (idx * 0.72)).toFixed(3));
+    const spec: StationTrackSpec = {
+      label: lbl,
+      role: 'depot_siding',
+      slotIndex: slot,
+      connectsAt: connectEnd,
+      parentSlotIndex: prevSlot,
+      lengthFactor: 0.90,
+    };
+    addedDepotTracks.push(spec);
+    prevSlot = slot;
+  });
+
+  const nextWesels: StationWeselSpec[] = [...baseWesels];
+  let leadIdx = 1;
+  for (const ft of addedDepotTracks) {
+    if (connectEnd === 'left' || connectEnd === 'both') {
+      nextWesels.push({
+        id: `WD${leadIdx++}A`,
+        end: 'left',
+        kind: 'depot_lead',
+        fromSlot: ft.parentSlotIndex ?? anchorSlot,
+        toSlot: ft.slotIndex,
+        targetLabel: ft.label,
+      });
+    }
+    if (connectEnd === 'right' || connectEnd === 'both') {
+      nextWesels.push({
+        id: `WD${leadIdx++}B`,
+        end: 'right',
+        kind: 'depot_lead',
+        fromSlot: ft.parentSlotIndex ?? anchorSlot,
+        toSlot: ft.slotIndex,
+        targetLabel: ft.label,
+      });
+    }
+  }
+
+  return {
+    tracks: [...baseTracks, ...addedDepotTracks],
+    wesels: nextWesels,
+  };
+}
+
+/**
  * Resolves the complete, data-driven `StationLayoutConfig` for any station on the Java map.
  * - Uses per-station overrides when registered (`STATION_LAYOUT_OVERRIDES`).
  * - Falls back to deterministic schematic generic layouts separating mainlines, platforms, and wesels.
@@ -851,8 +989,14 @@ export function resolveStationLayoutConfig(
 ): StationLayoutConfig {
   const customLayoutOv = getActiveMapOverrides().stationLayouts[station.id];
 
-  // Standalone Dedicated Depo Yard (`isDepotOnly`): pure stabling & maintenance yard (lead rail + D1..D6 + shed, ZERO passenger platforms!)
-  if (station.isDepotOnly && (!customLayoutOv || !customLayoutOv.tracks || customLayoutOv.tracks.length === 0)) {
+  // Standalone Dedicated Depo Yard (`isDepotOnly`): ALWAYS stays on standalone_depot pipeline even after custom edits!
+  if (station.isDepotOnly) {
+    const effectiveDouble =
+      customLayoutOv?.depotMainlineMode === 'double'
+        ? true
+        : customLayoutOv?.depotMainlineMode === 'single'
+          ? false
+          : isDoubleTrack;
     const depSpec: IntegratedDepotSpec = customLayoutOv?.integratedDepot ?? {
       label: `DEPO ${station.code ?? station.id}`,
       connectEnd: 'left',
@@ -860,20 +1004,35 @@ export function resolveStationLayoutConfig(
       side: 'bottom',
       hasShed: true,
     };
-    const leadEnd = depSpec.connectEnd;
-    const baseTracks: StationTrackSpec[] = isDoubleTrack
-      ? [
-          { trackNo: 1, label: 'L1', role: 'mainline', slotIndex: -0.5, connectsAt: 'both' },
-          { trackNo: 2, label: 'L2', role: 'mainline', slotIndex: 0.5, connectsAt: 'both' },
-        ]
-      : [{ trackNo: 1, label: 'L1', role: 'mainline', slotIndex: 0, connectsAt: 'both' }];
-    const baseDepotConfig: StationLayoutConfig = {
+
+    const hasCustomTracks = Array.isArray(customLayoutOv?.tracks) && customLayoutOv.tracks.length > 0;
+    let resolvedTracks: StationTrackSpec[];
+    let resolvedWesels: StationWeselSpec[];
+    if (hasCustomTracks) {
+      resolvedTracks = customLayoutOv!.tracks!.map((t) => ({ ...t }));
+      resolvedWesels = Array.isArray(customLayoutOv?.wesels)
+        ? customLayoutOv!.wesels!.map((w) => ({ ...w }))
+        : [];
+    } else {
+      const built = rebuildDepotTracksAndWesels({
+        tracks: [],
+        wesels: [],
+        depotSpec: depSpec,
+        isDoubleTrack: effectiveDouble,
+        isStandaloneDepot: true,
+      });
+      resolvedTracks = built.tracks;
+      resolvedWesels = built.wesels;
+    }
+
+    return {
       id: `${station.id}_standalone_depot`,
       stationId: station.id,
       variant: 'standalone_depot',
       verification: 'reference',
-      isDoubleTrack,
-      mainlineCount: isDoubleTrack ? 2 : 1,
+      isDoubleTrack: effectiveDouble,
+      mainlineCount: effectiveDouble ? 2 : 1,
+      integratedDepot: { ...depSpec, sidingLabels: [...depSpec.sidingLabels] },
       ...(customLayoutOv?.angleDegOverride !== undefined
         ? { angleDegOverride: customLayoutOv.angleDegOverride }
         : {}),
@@ -883,16 +1042,12 @@ export function resolveStationLayoutConfig(
       ...(customLayoutOv?.signals
         ? { customSignals: customLayoutOv.signals.map((s) => ({ ...s })) }
         : {}),
-      tracks: baseTracks,
-      platforms: [],
-      wesels: [],
+      tracks: resolvedTracks,
+      platforms: Array.isArray(customLayoutOv?.platforms)
+        ? customLayoutOv!.platforms!.map((p) => ({ ...p, servesTracks: [...p.servesTracks] }))
+        : [],
+      wesels: resolvedWesels,
     };
-    return attachIntegratedFacilities(
-      { ...station, hasDepot: true },
-      { verification: 'reference', integratedDepot: { ...depSpec, connectEnd: leadEnd } },
-      baseDepotConfig,
-      0
-    );
   }
 
   // Pure Track-to-Track Wesel Junction node (`isJunctionNode`): compact platform-less wesel switch!
@@ -931,9 +1086,46 @@ export function resolveStationLayoutConfig(
         }
       : override;
 
+  const mergedUpperDeck: UpperDeckSpec | undefined = base.upperDeck
+    ? {
+        ...base.upperDeck,
+        ...(customLayoutOv.upperDeck?.label !== undefined
+          ? { label: customLayoutOv.upperDeck.label }
+          : {}),
+        ...(Array.isArray(customLayoutOv.upperDeck?.segmentIds)
+          ? { segmentIds: [...customLayoutOv.upperDeck.segmentIds] }
+          : {}),
+        ...(customLayoutOv.upperDeck?.angleDegOverride !== undefined
+          ? { angleDegOverride: customLayoutOv.upperDeck.angleDegOverride }
+          : {}),
+        ...(customLayoutOv.upperDeck?.gambirGroundRamp !== undefined
+          ? { gambirGroundRamp: customLayoutOv.upperDeck.gambirGroundRamp }
+          : {}),
+        ...(Array.isArray(customLayoutOv.upperDeck?.tracks) &&
+        customLayoutOv.upperDeck.tracks.length > 0
+          ? { tracks: customLayoutOv.upperDeck.tracks.map((t) => ({ ...t })) }
+          : {}),
+        ...(Array.isArray(customLayoutOv.upperDeck?.platforms)
+          ? {
+              platforms: customLayoutOv.upperDeck.platforms.map((p) => ({
+                ...p,
+                servesTracks: [...p.servesTracks],
+              })),
+            }
+          : {}),
+        ...(Array.isArray(customLayoutOv.upperDeck?.wesels)
+          ? { wesels: customLayoutOv.upperDeck.wesels.map((w) => ({ ...w })) }
+          : {}),
+        ...(Array.isArray(customLayoutOv.upperDeck?.signals)
+          ? { customSignals: customLayoutOv.upperDeck.signals.map((s) => ({ ...s })) }
+          : {}),
+      }
+    : undefined;
+
   const mergedBase: StationLayoutConfig = {
     ...base,
     verification: 'reference',
+    ...(mergedUpperDeck ? { upperDeck: mergedUpperDeck } : {}),
     ...(customLayoutOv.isTerminus !== undefined ? { isTerminus: customLayoutOv.isTerminus } : {}),
     ...(customLayoutOv.terminusDeadEnd !== undefined
       ? { terminusDeadEnd: customLayoutOv.terminusDeadEnd }

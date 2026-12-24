@@ -123,6 +123,7 @@ import {
   electrifySegmentAction,
   electrifyCorridorAction,
   isCommuterRoute,
+  isDoubleTrackStation,
   isElectricEmuTrain,
   isRouteFullyElectrified,
   upgradeServiceSlotsAction,
@@ -195,12 +196,18 @@ import {
   setActiveMapOverrides,
   splitSegmentWithNode,
   transferDepotFacility,
+  type CustomIntegratedDepotSpec,
   type CustomStationEmplasemenOverride,
   type MapOverrideBundle,
   type SegmentMapOverride,
   type StationMapOverride,
 } from '../sim/mapOverrides';
+import { getStationFreightTerminal } from '../sim/freight';
 import { invalidateEmplasemenGeometryCaches } from '../game/stationEmplasemen2D';
+import {
+  rebuildDepotTracksAndWesels,
+  resolveStationLayoutConfig,
+} from '../game/stationLayoutConfig';
 import type {
   CarriageCustomConfig,
   CoachBlueprint,
@@ -299,6 +306,35 @@ export type TrackEditorTool =
   | 'move_station'
   | 'emplasemen';
 
+export type EmplasemenCanvasMode =
+  | 'select'
+  | 'place_wesel'
+  | 'place_track'
+  | 'place_platform'
+  | 'place_signal';
+
+export type EmplasemenWeselKindOption =
+  | 'auto'
+  | 'turnout'
+  | 'scissor'
+  | 'depot_lead'
+  | 'freight_lead';
+
+export interface EmplasemenWeselDraft {
+  stationId: string;
+  deck: 'ground' | 'upper';
+  fromSlot: number;
+  fromAlongRatio: number;
+  fromLabel: string;
+  fromWorld: { x: number; y: number };
+}
+
+export interface SelectedEmplasemenItem {
+  kind: 'track' | 'platform' | 'wesel' | 'signal' | 'ramp';
+  index: number;
+  deck: 'ground' | 'upper';
+}
+
 export interface TrackEditorDraftBuild {
   fromStationId?: string;
   fromSplit?: {
@@ -339,6 +375,15 @@ export interface TrackEditorState {
   selectedWaypointIndex: number | null;
   selectedSignalId: string | null;
   highlightRuleId: string | null;
+  activeEmplasemenDeck: 'ground' | 'upper';
+  emplasemenCanvasMode: EmplasemenCanvasMode;
+  emplasemenShowGrid: boolean;
+  emplasemenWeselKind: EmplasemenWeselKindOption;
+  emplasemenTrackRole: 'passing_loop' | 'mainline' | 'dead_end' | 'depot_siding' | 'freight_siding';
+  emplasemenPlatformKind: 'island' | 'side';
+  emplasemenSignalKind: 'starter' | 'home' | 'shunt';
+  weselDraft: EmplasemenWeselDraft | null;
+  selectedEmplasemenItem: SelectedEmplasemenItem | null;
   draftBuild: TrackEditorDraftBuild | null;
   buildDefaults: {
     isDoubleTrack: boolean;
@@ -704,6 +749,31 @@ interface GameStore {
   setSelectedWaypointIndex: (index: number | null) => void;
   setSelectedEditorSignalId: (signalId: string | null) => void;
   setHighlightRuleId: (ruleId: string | null) => void;
+  setActiveEmplasemenDeck: (deck: 'ground' | 'upper') => void;
+  setEmplasemenCanvasMode: (mode: EmplasemenCanvasMode) => void;
+  setEmplasemenShowGrid: (show: boolean) => void;
+  setEmplasemenToolOption: (
+    patch: Partial<
+      Pick<
+        TrackEditorState,
+        | 'emplasemenWeselKind'
+        | 'emplasemenTrackRole'
+        | 'emplasemenPlatformKind'
+        | 'emplasemenSignalKind'
+      >
+    >
+  ) => void;
+  setWeselDraft: (draft: EmplasemenWeselDraft | null) => void;
+  setSelectedEmplasemenItem: (item: SelectedEmplasemenItem | null) => void;
+  syncDepotLayoutAndLeadTrack: (
+    stationId: string,
+    options: {
+      depotPatch?: Partial<CustomIntegratedDepotSpec>;
+      disableDepot?: boolean;
+      depotMainlineMode?: 'auto' | 'single' | 'double';
+      syncConnectedSegments?: boolean;
+    }
+  ) => void;
   pushTrackEditorUndoSnapshot: () => void;
   updateSegmentOverride: (
     segId: string,
@@ -1085,28 +1155,96 @@ function migrateLoadedSave(saved: GameState): GameState {
   return applyMapOverridesToGameState(saved);
 }
 
-function rebuildGameWithMapOverrides(game: GameState, nextBundle: MapOverrideBundle): GameState {
+function isDevEditorEnvironment(devWritable = false): boolean {
+  const viteDev =
+    typeof import.meta !== 'undefined' &&
+    Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+  return Boolean(devWritable || viteDev);
+}
+
+/**
+ * In Dev Mode (Track Editor), ensures all corridors, stations, and Balai Yasa remain unlocked
+ * so editing/splitting/undoing tracks NEVER causes a corridor to suddenly re-lock!
+ * Honors explicit user `unlocked: false` overrides in `bundle.segments` if intentionally locked.
+ */
+function ensureDevNetworkUnlocked(
+  game: GameState,
+  bundle: MapOverrideBundle,
+  forceDevUnlock: boolean
+): GameState {
+  if (!forceDevUnlock) return game;
+  let stationsChanged = false;
+  const nextStations: Record<string, Station> = { ...game.stations };
+  for (const [id, st] of Object.entries(nextStations)) {
+    if (!st.unlocked) {
+      nextStations[id] = { ...st, unlocked: true };
+      stationsChanged = true;
+    }
+  }
+  let segmentsChanged = false;
+  const nextSegments: Record<string, TrackSegment> = { ...game.segments };
+  for (const [id, seg] of Object.entries(nextSegments)) {
+    if (bundle.segments[id]?.unlocked === false) continue;
+    if (!seg.unlocked) {
+      nextSegments[id] = { ...seg, unlocked: true };
+      segmentsChanged = true;
+    }
+  }
+  let byChanged = false;
+  const nextBy = ensureBalaiYasaMap(game);
+  for (const id of Object.keys(nextBy)) {
+    if (!nextBy[id].unlocked) {
+      nextBy[id] = { ...nextBy[id], unlocked: true };
+      byChanged = true;
+    }
+  }
+  if (!stationsChanged && !segmentsChanged && !byChanged) return game;
+  return {
+    ...game,
+    stations: stationsChanged ? nextStations : game.stations,
+    segments: segmentsChanged ? nextSegments : game.segments,
+    balaiYasa: byChanged ? nextBy : game.balaiYasa,
+  };
+}
+
+function rebuildGameWithMapOverrides(
+  game: GameState,
+  nextBundle: MapOverrideBundle,
+  autoUnlockInDev = false
+): GameState {
   const baseStations: Record<string, Station> = {};
   for (const def of INITIAL_STATIONS) {
     const cur = game.stations[def.id];
     baseStations[def.id] = {
       ...def,
-      unlocked: cur ? cur.unlocked : def.unlocked,
+      unlocked: autoUnlockInDev ? true : cur ? cur.unlocked : def.unlocked,
     };
   }
   const baseSegments: Record<string, TrackSegment> = {};
   for (const def of INITIAL_SEGMENTS) {
     const cur = game.segments[def.id];
+    // Never silently re-lock a restored corridor segment whose endpoints are already unlocked!
+    const endpointsUnlocked = Boolean(
+      baseStations[def.fromId]?.unlocked && baseStations[def.toId]?.unlocked
+    );
     baseSegments[def.id] = {
       ...def,
-      unlocked: cur ? cur.unlocked : def.unlocked,
+      unlocked: autoUnlockInDev
+        ? true
+        : cur
+          ? cur.unlocked
+          : def.unlocked || endpointsUnlocked,
     };
   }
   const rebuilt = applyMapOverridesToGameState(
     { ...game, stations: baseStations, segments: baseSegments },
     nextBundle
   );
-  return repairBrokenRoutesAndTrainsets(rebuilt);
+  return ensureDevNetworkUnlocked(
+    repairBrokenRoutesAndTrainsets(rebuilt),
+    nextBundle,
+    autoUnlockInDev
+  );
 }
 
 function createInitialTrackEditorState(): TrackEditorState {
@@ -1118,6 +1256,15 @@ function createInitialTrackEditorState(): TrackEditorState {
     selectedWaypointIndex: null,
     selectedSignalId: null,
     highlightRuleId: null,
+    activeEmplasemenDeck: 'ground',
+    emplasemenCanvasMode: 'select',
+    emplasemenShowGrid: true,
+    emplasemenWeselKind: 'auto',
+    emplasemenTrackRole: 'passing_loop',
+    emplasemenPlatformKind: 'island',
+    emplasemenSignalKind: 'starter',
+    weselDraft: null,
+    selectedEmplasemenItem: null,
     draftBuild: null,
     buildDefaults: {
       isDoubleTrack: true,
@@ -3828,8 +3975,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextActive = force !== undefined ? force : !cur.active;
     sfx.click();
     if (nextActive) {
-      // Pause simulation while editing tracks/stations so trains stay safe; clear regular popups
+      // Pause simulation while editing tracks/stations so trains stay safe; clear regular popups.
+      // In Dev Mode, automatically ensure all corridors stay unlocked while editing!
+      const autoDevUnlock = isDevEditorEnvironment(cur.devWritable);
       set((s) => ({
+        ...(s.game && autoDevUnlock
+          ? { game: ensureDevNetworkUnlocked(s.game, getActiveMapOverrides(), true) }
+          : {}),
         timeSpeedMultiplier: 0,
         activePanel: null,
         selectedTrainId: null,
@@ -3850,8 +4002,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
           .then((r) => (r.ok ? r.json() : null))
           .then((data: { writable?: boolean } | null) => {
             if (data && typeof data.writable === 'boolean') {
+              const writable = Boolean(data.writable);
               set((s) => ({
-                trackEditor: { ...s.trackEditor, devWritable: Boolean(data.writable) },
+                ...(s.game && writable
+                  ? { game: ensureDevNetworkUnlocked(s.game, getActiveMapOverrides(), true) }
+                  : {}),
+                trackEditor: { ...s.trackEditor, devWritable: writable },
               }));
             }
           })
@@ -3870,6 +4026,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
           selectedWaypointIndex: null,
           selectedSignalId: null,
           highlightRuleId: null,
+          weselDraft: null,
+          selectedEmplasemenItem: null,
+          emplasemenCanvasMode: 'select',
         },
       }));
     }
@@ -3884,6 +4043,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         draftBuild: tool === 'build_track' ? s.trackEditor.draftBuild : null,
         selectedWaypointIndex: null,
         selectedSignalId: null,
+        weselDraft: tool === 'emplasemen' ? s.trackEditor.weselDraft : null,
+        selectedEmplasemenItem: tool === 'emplasemen' ? s.trackEditor.selectedEmplasemenItem : null,
       },
     }));
   },
@@ -3897,21 +4058,33 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedWaypointIndex: null,
         selectedSignalId: null,
         highlightRuleId: null,
+        weselDraft: null,
+        selectedEmplasemenItem: null,
       },
     }));
   },
 
   selectEditorStation: (stationId) => {
-    set((s) => ({
-      trackEditor: {
-        ...s.trackEditor,
-        selectedStationId: stationId,
-        selectedSegmentId: stationId ? null : s.trackEditor.selectedSegmentId,
-        selectedWaypointIndex: null,
-        selectedSignalId: null,
-        highlightRuleId: null,
-      },
-    }));
+    set((s) => {
+      const changed = s.trackEditor.selectedStationId !== stationId;
+      return {
+        trackEditor: {
+          ...s.trackEditor,
+          selectedStationId: stationId,
+          selectedSegmentId: stationId ? null : s.trackEditor.selectedSegmentId,
+          selectedWaypointIndex: null,
+          selectedSignalId: null,
+          highlightRuleId: null,
+          ...(changed
+            ? {
+                activeEmplasemenDeck: 'ground' as const,
+                weselDraft: null,
+                selectedEmplasemenItem: null,
+              }
+            : {}),
+        },
+      };
+    });
   },
 
   setSelectedWaypointIndex: (index) => {
@@ -3929,6 +4102,175 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setHighlightRuleId: (ruleId) => {
     set((s) => ({
       trackEditor: { ...s.trackEditor, highlightRuleId: ruleId },
+    }));
+  },
+
+  setActiveEmplasemenDeck: (deck) => {
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        activeEmplasemenDeck: deck,
+        weselDraft: null,
+        selectedEmplasemenItem: null,
+      },
+    }));
+  },
+
+  setEmplasemenCanvasMode: (mode) => {
+    sfx.click();
+    set((s) => ({
+      trackEditor: {
+        ...s.trackEditor,
+        emplasemenCanvasMode: mode,
+        weselDraft: null,
+        ...(mode !== 'select' ? { selectedEmplasemenItem: null } : {}),
+      },
+    }));
+  },
+
+  setEmplasemenShowGrid: (show) => {
+    set((s) => ({
+      trackEditor: { ...s.trackEditor, emplasemenShowGrid: show },
+    }));
+  },
+
+  setEmplasemenToolOption: (patch) => {
+    set((s) => ({
+      trackEditor: { ...s.trackEditor, ...patch },
+    }));
+  },
+
+  setWeselDraft: (draft) => {
+    set((s) => ({
+      trackEditor: { ...s.trackEditor, weselDraft: draft },
+    }));
+  },
+
+  setSelectedEmplasemenItem: (item) => {
+    set((s) => ({
+      trackEditor: { ...s.trackEditor, selectedEmplasemenItem: item },
+    }));
+  },
+
+  syncDepotLayoutAndLeadTrack: (stationId, options) => {
+    const { game } = get();
+    if (!game || !game.stations[stationId]) return;
+    const st = game.stations[stationId];
+    const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
+    const nextBundle = cloneMapOverrideBundle(prevBundle);
+
+    const curDbl = isDoubleTrackStation(game, stationId);
+    const pCount = getStationPlatformCount(st);
+    const freightLevel = (getStationFreightTerminal(game, stationId)?.level ?? 0) as 0 | 1 | 2 | 3;
+    const resolved = resolveStationLayoutConfig(st, curDbl, pCount, freightLevel);
+    const curLayoutOv: CustomStationEmplasemenOverride = nextBundle.stationLayouts[stationId]
+      ? JSON.parse(JSON.stringify(nextBundle.stationLayouts[stationId]))
+      : {};
+
+    const nextMainlineMode =
+      options.depotMainlineMode ?? curLayoutOv.depotMainlineMode ?? (st.isDepotOnly ? 'auto' : undefined);
+    const effectiveDouble = st.isDepotOnly
+      ? nextMainlineMode === 'double'
+        ? true
+        : nextMainlineMode === 'single'
+          ? false
+          : curDbl
+      : curDbl;
+
+    // 1. Update station hasDepot flag
+    if (options.disableDepot) {
+      if (nextBundle.newStations[stationId]) {
+        nextBundle.newStations[stationId] = { ...nextBundle.newStations[stationId], hasDepot: false };
+      } else {
+        nextBundle.stations[stationId] = { ...(nextBundle.stations[stationId] ?? {}), hasDepot: false };
+      }
+    } else if (!st.hasDepot) {
+      if (nextBundle.newStations[stationId]) {
+        nextBundle.newStations[stationId] = { ...nextBundle.newStations[stationId], hasDepot: true };
+      } else {
+        nextBundle.stations[stationId] = { ...(nextBundle.stations[stationId] ?? {}), hasDepot: true };
+      }
+    }
+
+    // 2. Resolve next IntegratedDepotSpec
+    const baseDepot: CustomIntegratedDepotSpec | null = options.disableDepot
+      ? null
+      : {
+          ...(resolved.integratedDepot
+            ? { ...resolved.integratedDepot, sidingLabels: [...resolved.integratedDepot.sidingLabels] }
+            : {
+                label: `DEPO ${st.code}`,
+                connectEnd: st.isDepotOnly ? 'left' : 'right',
+                sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+                side: 'bottom' as const,
+                hasShed: true,
+              }),
+          ...(curLayoutOv.integratedDepot ?? {}),
+          ...(options.depotPatch ?? {}),
+        };
+
+    // 3. Rebuild depot siding tracks, ladder wesels, and standalone depot mainlines + crossover!
+    const sourceTracks = curLayoutOv.tracks ?? resolved.tracks.map((t) => ({ ...t }));
+    const sourceWesels = curLayoutOv.wesels ?? resolved.wesels.map((w) => ({ ...w }));
+    const rebuilt = rebuildDepotTracksAndWesels({
+      tracks: sourceTracks,
+      wesels: sourceWesels,
+      depotSpec: baseDepot,
+      isDoubleTrack: effectiveDouble,
+      isStandaloneDepot: Boolean(st.isDepotOnly),
+    });
+
+    nextBundle.stationLayouts[stationId] = {
+      ...curLayoutOv,
+      ...(nextMainlineMode ? { depotMainlineMode: nextMainlineMode } : {}),
+      integratedDepot: baseDepot,
+      tracks: rebuilt.tracks,
+      platforms:
+        curLayoutOv.platforms ??
+        resolved.platforms.map((p) => ({ ...p, servesTracks: [...p.servesTracks] })),
+      wesels: rebuilt.wesels,
+    };
+
+    // 4. Bidirectional Sync: when changing Single <-> Double Track on a Standalone Depo,
+    // automatically update connected depot lead segments to match!
+    const wantSyncSegs = options.syncConnectedSegments !== false;
+    if (
+      st.isDepotOnly &&
+      wantSyncSegs &&
+      (options.depotMainlineMode === 'single' || options.depotMainlineMode === 'double')
+    ) {
+      const targetSegDouble = options.depotMainlineMode === 'double';
+      for (const seg of Object.values(game.segments)) {
+        if (seg.fromId !== stationId && seg.toId !== stationId) continue;
+        if (nextBundle.newSegments[seg.id]) {
+          nextBundle.newSegments[seg.id] = {
+            ...nextBundle.newSegments[seg.id],
+            isDoubleTrack: targetSegDouble,
+            ...(targetSegDouble ? {} : { isDoubleDoubleTrack: false }),
+          };
+        } else {
+          nextBundle.segments[seg.id] = {
+            ...(nextBundle.segments[seg.id] ?? {}),
+            isDoubleTrack: targetSegDouble,
+            ...(targetSegDouble ? {} : { isDoubleDoubleTrack: false }),
+          };
+        }
+      }
+    }
+
+    setActiveMapOverrides(nextBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame = applyMapOverridesToGameState(game, nextBundle);
+    persistIfNeeded(nextGame, false);
+    sfx.click();
+    set((s) => ({
+      game: nextGame,
+      trackEditor: {
+        ...s.trackEditor,
+        undoStack: [...s.trackEditor.undoStack.slice(-49), prevBundle],
+        redoStack: [],
+        mapOverrideRev: getActiveMapOverridesRev(),
+      },
     }));
   },
 
@@ -4010,7 +4352,60 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     setActiveMapOverrides(nextBundle, true);
     invalidateEmplasemenGeometryCaches(segId);
-    const nextGame = applyMapOverridesToGameState(game, nextBundle);
+    let nextGame = ensureDevNetworkUnlocked(
+      applyMapOverridesToGameState(game, nextBundle),
+      nextBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
+
+    // Reverse Bidirectional Sync: if a segment's Single/Double Track changed and connects to a Standalone Depo,
+    // automatically sync that Depo's mainline tracks (`L1` <-> `L1/L2`), crossover & D1..Dn ladder wesels!
+    if (normalizedPatch.isDoubleTrack !== undefined) {
+      let syncedDepot = false;
+      for (const epId of [curSeg.fromId, curSeg.toId]) {
+        const epSt = nextGame.stations[epId];
+        if (!epSt?.isDepotOnly) continue;
+        const targetDouble = isDoubleTrackStation(nextGame, epId);
+        const epLayoutOv = nextBundle.stationLayouts[epId]
+          ? JSON.parse(JSON.stringify(nextBundle.stationLayouts[epId]))
+          : {};
+        const epResolved = resolveStationLayoutConfig(
+          epSt,
+          targetDouble,
+          getStationPlatformCount(epSt),
+          0
+        );
+        const depSpec: CustomIntegratedDepotSpec = epLayoutOv.integratedDepot ??
+          epResolved.integratedDepot ?? {
+            label: `DEPO ${epSt.code}`,
+            connectEnd: 'left',
+            sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+            side: 'bottom',
+            hasShed: true,
+          };
+        const rebuilt = rebuildDepotTracksAndWesels({
+          tracks: epLayoutOv.tracks ?? epResolved.tracks,
+          wesels: epLayoutOv.wesels ?? epResolved.wesels,
+          depotSpec: depSpec,
+          isDoubleTrack: targetDouble,
+          isStandaloneDepot: true,
+        });
+        nextBundle.stationLayouts[epId] = {
+          ...epLayoutOv,
+          depotMainlineMode: targetDouble ? 'double' : 'single',
+          integratedDepot: depSpec,
+          tracks: rebuilt.tracks,
+          wesels: rebuilt.wesels,
+        };
+        syncedDepot = true;
+      }
+      if (syncedDepot) {
+        setActiveMapOverrides(nextBundle, true);
+        invalidateEmplasemenGeometryCaches();
+        nextGame = applyMapOverridesToGameState(game, nextBundle);
+      }
+    }
+
     persistIfNeeded(nextGame, false);
     set((s) => ({
       game: nextGame,
@@ -4033,7 +4428,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     delete nextBundle.segments[segId];
     setActiveMapOverrides(nextBundle, true);
     invalidateEmplasemenGeometryCaches(segId);
-    const nextGame = rebuildGameWithMapOverrides(game, nextBundle);
+    const nextGame = rebuildGameWithMapOverrides(
+      game,
+      nextBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
     persistIfNeeded(nextGame, false);
     sfx.click();
     set((s) => ({
@@ -4062,7 +4461,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     delete nextBundle.segments[segId];
     setActiveMapOverrides(nextBundle, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame = rebuildGameWithMapOverrides(game, nextBundle);
+    const nextGame = rebuildGameWithMapOverrides(
+      game,
+      nextBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
     persistIfNeeded(nextGame, true);
     sfx.click();
     set((s) => ({
@@ -4142,7 +4545,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     delete nextBundle.stationLayouts[stationId];
     setActiveMapOverrides(nextBundle, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame = rebuildGameWithMapOverrides(game, nextBundle);
+    const nextGame = rebuildGameWithMapOverrides(
+      game,
+      nextBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
     persistIfNeeded(nextGame, false);
     sfx.click();
     set((s) => ({
@@ -4182,7 +4589,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     setActiveMapOverrides(nextBundle, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame = rebuildGameWithMapOverrides(game, nextBundle);
+    const nextGame = rebuildGameWithMapOverrides(
+      game,
+      nextBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
     persistIfNeeded(nextGame, true);
     sfx.click();
     set((s) => ({
@@ -4393,12 +4804,56 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
     workBundle.newSegments[newSeg.id] = newSeg;
 
-    setActiveMapOverrides(workBundle, true);
-    invalidateEmplasemenGeometryCaches();
-    const nextGame: GameState = repairBrokenRoutesAndTrainsets({
+    // Auto-sync any connected Standalone Depo when attaching a double-track lead segment!
+    const draftStateWithSeg: GameState = {
       ...workState,
       segments: { ...workState.segments, [newSeg.id]: newSeg },
-    });
+    };
+    for (const epSt of [fromSt, toSt]) {
+      if (!epSt.isDepotOnly) continue;
+      const targetDouble = isDoubleTrackStation(draftStateWithSeg, epSt.id);
+      const epLayoutOv = workBundle.stationLayouts[epSt.id]
+        ? JSON.parse(JSON.stringify(workBundle.stationLayouts[epSt.id]))
+        : {};
+      if (targetDouble && epLayoutOv.depotMainlineMode !== 'double') {
+        const epResolved = resolveStationLayoutConfig(
+          epSt,
+          targetDouble,
+          getStationPlatformCount(epSt),
+          0
+        );
+        const depSpec: CustomIntegratedDepotSpec = epLayoutOv.integratedDepot ??
+          epResolved.integratedDepot ?? {
+            label: `DEPO ${epSt.code}`,
+            connectEnd: 'left',
+            sidingLabels: ['D1', 'D2', 'D3', 'D4'],
+            side: 'bottom',
+            hasShed: true,
+          };
+        const rebuilt = rebuildDepotTracksAndWesels({
+          tracks: epLayoutOv.tracks ?? epResolved.tracks,
+          wesels: epLayoutOv.wesels ?? epResolved.wesels,
+          depotSpec: depSpec,
+          isDoubleTrack: true,
+          isStandaloneDepot: true,
+        });
+        workBundle.stationLayouts[epSt.id] = {
+          ...epLayoutOv,
+          depotMainlineMode: 'double',
+          integratedDepot: depSpec,
+          tracks: rebuilt.tracks,
+          wesels: rebuilt.wesels,
+        };
+      }
+    }
+
+    setActiveMapOverrides(workBundle, true);
+    invalidateEmplasemenGeometryCaches();
+    const nextGame: GameState = ensureDevNetworkUnlocked(
+      repairBrokenRoutesAndTrainsets(draftStateWithSeg),
+      workBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
     persistIfNeeded(nextGame, true);
     sfx.coin();
     set((s) => ({
@@ -4497,10 +4952,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     setActiveMapOverrides(workBundle, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame: GameState = repairBrokenRoutesAndTrainsets({
-      ...workState,
-      segments: { ...workState.segments, [chordSeg.id]: chordSeg },
-    });
+    const nextGame: GameState = ensureDevNetworkUnlocked(
+      repairBrokenRoutesAndTrainsets({
+        ...workState,
+        segments: { ...workState.segments, [chordSeg.id]: chordSeg },
+      }),
+      workBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
     persistIfNeeded(nextGame, true);
     sfx.coin();
     set((s) => ({
@@ -4557,10 +5016,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     setActiveMapOverrides(res.nextBundle, true);
     invalidateEmplasemenGeometryCaches();
-    persistIfNeeded(res.nextState, true);
+    const unlockedSplitState = ensureDevNetworkUnlocked(
+      res.nextState,
+      res.nextBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
+    persistIfNeeded(unlockedSplitState, true);
     sfx.coin();
     set((s) => ({
-      game: res.nextState,
+      game: unlockedSplitState,
       trackEditor: {
         ...s.trackEditor,
         selectedStationId: res.newNode.id,
@@ -4663,10 +5127,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     setActiveMapOverrides(res.nextBundle, true);
     invalidateEmplasemenGeometryCaches();
-    persistIfNeeded(res.nextState, true);
+    const unlockedSplitState = ensureDevNetworkUnlocked(
+      res.nextState,
+      res.nextBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
+    persistIfNeeded(unlockedSplitState, true);
     sfx.coin();
     set((s) => ({
-      game: res.nextState,
+      game: unlockedSplitState,
       trackEditor: {
         ...s.trackEditor,
         selectedStationId: res.newDepot.id,
@@ -4736,10 +5205,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     setActiveMapOverrides(res.nextBundle, true);
     invalidateEmplasemenGeometryCaches();
-    persistIfNeeded(res.nextState, true);
+    const unlockedSplitState = ensureDevNetworkUnlocked(
+      res.nextState,
+      res.nextBundle,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
+    persistIfNeeded(unlockedSplitState, true);
     sfx.coin();
     set((s) => ({
-      game: res.nextState,
+      game: unlockedSplitState,
       trackEditor: {
         ...s.trackEditor,
         tool: 'move_station',
@@ -4772,6 +5246,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : st.depotType === 'intercity'
           ? { allowedServices: ['intercity' as const, 'freight' as const], allowedDirection: 'both' as const }
           : undefined;
+    const depLayoutOv = getActiveMapOverrides().stationLayouts[stationId];
+    const defaultLeadDouble =
+      depLayoutOv?.depotMainlineMode === 'double'
+        ? true
+        : depLayoutOv?.depotMainlineMode === 'single'
+          ? false
+          : isDoubleTrackStation(game, stationId);
     set((s) => ({
       trackEditor: {
         ...s.trackEditor,
@@ -4780,7 +5261,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedSegmentId: null,
         buildDefaults: {
           ...s.trackEditor.buildDefaults,
-          isDoubleTrack: false,
+          isDoubleTrack: defaultLeadDouble,
           isDoubleDoubleTrack: false,
           isElectrified: isKrlCapable,
           maxSpeedKmh: 50,
@@ -4790,7 +5271,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         draftBuild: {
           fromStationId: stationId,
           waypoints: [],
-          isDoubleTrack: false,
+          isDoubleTrack: defaultLeadDouble,
           isDoubleDoubleTrack: false,
           isElectrified: isKrlCapable,
           maxSpeedKmh: 50,
@@ -4815,7 +5296,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const targetSnap = trackEditor.undoStack[trackEditor.undoStack.length - 1];
     setActiveMapOverrides(targetSnap, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame = rebuildGameWithMapOverrides(game, targetSnap);
+    const nextGame = rebuildGameWithMapOverrides(
+      game,
+      targetSnap,
+      isDevEditorEnvironment(trackEditor.devWritable)
+    );
     persistIfNeeded(nextGame, false);
     sfx.click();
     set((s) => ({
@@ -4825,6 +5310,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         draftBuild: null,
         selectedWaypointIndex: null,
         selectedSignalId: null,
+        weselDraft: null,
+        selectedEmplasemenItem: null,
         undoStack: s.trackEditor.undoStack.slice(0, -1),
         redoStack: [...s.trackEditor.redoStack.slice(-49), currentSnap],
         mapOverrideRev: getActiveMapOverridesRev(),
@@ -4839,7 +5326,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const targetSnap = trackEditor.redoStack[trackEditor.redoStack.length - 1];
     setActiveMapOverrides(targetSnap, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame = rebuildGameWithMapOverrides(game, targetSnap);
+    const nextGame = rebuildGameWithMapOverrides(
+      game,
+      targetSnap,
+      isDevEditorEnvironment(trackEditor.devWritable)
+    );
     persistIfNeeded(nextGame, false);
     sfx.click();
     set((s) => ({
@@ -4849,6 +5340,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         draftBuild: null,
         selectedWaypointIndex: null,
         selectedSignalId: null,
+        weselDraft: null,
+        selectedEmplasemenItem: null,
         undoStack: [...s.trackEditor.undoStack.slice(-49), currentSnap],
         redoStack: s.trackEditor.redoStack.slice(0, -1),
         mapOverrideRev: getActiveMapOverridesRev(),
@@ -4865,7 +5358,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
       setActiveMapOverrides(normalized, true);
       invalidateEmplasemenGeometryCaches();
-      const nextGame = rebuildGameWithMapOverrides(game, normalized);
+      const nextGame = rebuildGameWithMapOverrides(
+        game,
+        normalized,
+        isDevEditorEnvironment(get().trackEditor.devWritable)
+      );
       persistIfNeeded(nextGame, true);
       sfx.milestone();
       set((s) => ({
@@ -4906,7 +5403,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const empty = createEmptyMapOverrideBundle();
     setActiveMapOverrides(empty, true);
     invalidateEmplasemenGeometryCaches();
-    const nextGame = rebuildGameWithMapOverrides(game, empty);
+    const nextGame = rebuildGameWithMapOverrides(
+      game,
+      empty,
+      isDevEditorEnvironment(get().trackEditor.devWritable)
+    );
     persistIfNeeded(nextGame, true);
     sfx.click();
     set((s) => ({

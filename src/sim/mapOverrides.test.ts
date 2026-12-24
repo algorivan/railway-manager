@@ -7,6 +7,7 @@ import {
   getStationSegmentThroatAcross,
   invalidateEmplasemenGeometryCaches,
 } from '../game/stationEmplasemen2D';
+import { resolveStationLayoutConfig } from '../game/stationLayoutConfig';
 import { getSegmentPolyline, invalidateTrackSplineCache } from '../game/trackSpline';
 import {
   computeNetworkSignalSnapshot,
@@ -40,9 +41,11 @@ import {
   applyMapOverridesToGameState,
   buildCustomTrackSegment,
   canServiceStopAtStation,
+  clearLocalDraftOverrides,
   createEmptyMapOverrideBundle,
   createStandaloneDepotNode,
   detachDepotToStandalone,
+  evaluateStationTrackRoutingPolicy,
   repairBrokenRoutesAndTrainsets,
   setActiveMapOverrides,
   splitSegmentWithNode,
@@ -1189,5 +1192,112 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
       'KRJ'
     );
     expect(cukEastTrack).toBeNull();
+  });
+
+  it('preserves Manggarai upper-deck segment attachment on split, enforces upper-deck track policies (J7-J10), and builds double-track standalone depots', () => {
+    const base = makeTestGame();
+    const unlocked = {
+      ...base,
+      stations: Object.fromEntries(
+        Object.entries(base.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(base.segments).map(([id, seg]) => [
+          id,
+          { ...seg, unlocked: true, isElectrified: true },
+        ])
+      ),
+    };
+
+    try {
+      clearLocalDraftOverrides();
+
+      // 1. Splitting SEG_CKI_MRI automatically keeps the MRI-incident split segment attached to MRI upperDeck!
+      const splitRes = splitSegmentWithNode({
+        state: unlocked,
+        bundle: createEmptyMapOverrideBundle(),
+        segId: 'SEG_CKI_MRI',
+        progress01: 0.5,
+        geo: { lat: -6.204, lng: 106.845 },
+        nodeKind: 'junction',
+      });
+      expect(splitRes).not.toBeNull();
+      const mriUpperSegs = splitRes!.nextBundle.stationLayouts.MRI?.upperDeck?.segmentIds ?? [];
+      expect(mriUpperSegs).toContain(splitRes!.segB.id);
+      expect(mriUpperSegs).toContain('SEG_MRI_TEB');
+      expect(mriUpperSegs).not.toContain('SEG_CKI_MRI');
+
+      // 2. Layer 3 policy detects & enforces per-track allowedServices on Manggarai Upper Deck tracks J7-J10!
+      const policyBundle = createEmptyMapOverrideBundle();
+      policyBundle.stationLayouts.MRI = {
+        upperDeck: {
+          tracks: [
+            { trackNo: 7, label: 'L1', role: 'passing_loop', slotIndex: -1.5, connectsAt: 'both', allowedServices: ['commuter'] },
+            { trackNo: 8, label: 'L2', role: 'mainline', slotIndex: -0.5, connectsAt: 'both', allowedServices: ['commuter'] },
+            { trackNo: 9, label: 'L3', role: 'mainline', slotIndex: 0.5, connectsAt: 'both', allowedServices: ['commuter'] },
+            { trackNo: 10, label: 'L4', role: 'passing_loop', slotIndex: 1.5, connectsAt: 'both', allowedServices: ['commuter'] },
+          ],
+        },
+        trackRoutingRules: [
+          {
+            id: 'R_MRI_BOGOR_L2',
+            label: 'KRL Bogor Lt.2',
+            serviceType: 'commuter',
+            stopMode: 'any',
+            preferredTracks: [7, 8],
+            forbiddenTracks: [9, 10],
+          },
+        ],
+      };
+      const krlEval = evaluateStationTrackRoutingPolicy({
+        stationId: 'MRI',
+        serviceCategory: 'commuter',
+        travelAxisSign: 1,
+        isStopping: true,
+        totalPlatforms: 10,
+        overrides: policyBundle,
+      });
+      expect(krlEval?.preferredOrder).toEqual([7, 8]);
+      expect(krlEval?.forbiddenTracks?.has(9)).toBe(true);
+      expect(krlEval?.forbiddenTracks?.has(10)).toBe(true);
+
+      const kajjEval = evaluateStationTrackRoutingPolicy({
+        stationId: 'MRI',
+        serviceCategory: 'intercity',
+        travelAxisSign: 1,
+        isStopping: true,
+        totalPlatforms: 10,
+        overrides: policyBundle,
+      });
+      expect(kajjEval?.forbiddenTracks?.has(7)).toBe(true);
+      expect(kajjEval?.forbiddenTracks?.has(10)).toBe(true);
+
+      // 3. Standalone Depo with double-track lead resolves to 2 mainlines (L1, L2) + crossover + 5 depot tracks (D1..D5)!
+      const depRes = createStandaloneDepotNode({
+        state: unlocked,
+        bundle: createEmptyMapOverrideBundle(),
+        geo: { lat: -6.142, lng: 106.824 },
+        name: 'Depo Double Test',
+        code: 'DJKT',
+        depotType: 'mixed',
+        sidingCount: 5,
+        hasShed: true,
+        connectEnd: 'left',
+        isDoubleTrackLead: true,
+        autoConnectTarget: { kind: 'station', stationId: 'JAKK' },
+      });
+      expect(depRes.leadSegment?.isDoubleTrack).toBe(true);
+      expect(depRes.nextBundle.stationLayouts[depRes.newDepot.id]?.depotMainlineMode).toBe('double');
+      setActiveMapOverrides(depRes.nextBundle, false);
+      const depCfg = resolveStationLayoutConfig(depRes.newDepot, true, 2, 0);
+      expect(depCfg.variant).toBe('standalone_depot');
+      expect(depCfg.mainlineCount).toBe(2);
+      expect(depCfg.tracks.filter((t) => t.role === 'mainline').map((t) => t.label)).toEqual(['L1', 'L2']);
+      expect(depCfg.tracks.filter((t) => t.role === 'depot_siding')).toHaveLength(5);
+      expect(depCfg.wesels.filter((w) => w.kind === 'depot_lead')).toHaveLength(5);
+      expect(depCfg.wesels.some((w) => w.kind === 'scissor_upper')).toBe(true);
+    } finally {
+      clearLocalDraftOverrides();
+    }
   });
 });

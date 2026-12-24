@@ -63,6 +63,10 @@ export interface CustomEmplasemenWeselSpec {
     | 'freight_lead';
   fromSlot: number;
   toSlot: number;
+  /** Optional longitudinal start coordinate normalized against outerThroatHalfLen (-1.05..+1.05) */
+  fromAlongRatio?: number;
+  /** Optional longitudinal end coordinate normalized against outerThroatHalfLen (-1.05..+1.05) */
+  toAlongRatio?: number;
   targetTrackNo?: number;
   targetLabel?: string;
 }
@@ -80,10 +84,22 @@ export interface CustomEmplasemenSignalSpec {
 
 export interface CustomIntegratedDepotSpec {
   label: string;
-  connectEnd: 'left' | 'right';
+  connectEnd: 'left' | 'right' | 'both';
   sidingLabels: string[];
   side: 'top' | 'bottom';
   hasShed: boolean;
+}
+
+export interface CustomUpperDeckOverride {
+  label?: string;
+  segmentIds?: string[];
+  angleDegOverride?: number;
+  /** Set false on Manggarai to remove/hide the descending WESEL GMR->LT.1 ramp */
+  gambirGroundRamp?: boolean;
+  tracks?: CustomEmplasemenTrackSpec[];
+  platforms?: CustomEmplasemenPlatformSpec[];
+  wesels?: CustomEmplasemenWeselSpec[];
+  signals?: CustomEmplasemenSignalSpec[];
 }
 
 export interface CustomStationEmplasemenOverride {
@@ -93,12 +109,16 @@ export interface CustomStationEmplasemenOverride {
   throatAcrossBySegId?: Record<string, number>;
   isTerminus?: boolean;
   terminusDeadEnd?: 'left' | 'right';
+  /** Mainline mode for standalone depots ('auto' matches connecting lead segment, or force 'single' / 'double') */
+  depotMainlineMode?: 'auto' | 'single' | 'double';
   /** Explicitly override integrated Depo config (null = disable Depo visual) */
   integratedDepot?: CustomIntegratedDepotSpec | null;
   tracks?: CustomEmplasemenTrackSpec[];
   platforms?: CustomEmplasemenPlatformSpec[];
   wesels?: CustomEmplasemenWeselSpec[];
   signals?: CustomEmplasemenSignalSpec[];
+  /** Optional multi-level elevated deck overrides (e.g. Manggarai Lt. 2 Layang J7-J10, Kampung Bandan Lt. 2) */
+  upperDeck?: CustomUpperDeckOverride;
   trackRoutingRules?: StationTrackRoutingRule[];
 }
 
@@ -354,18 +374,20 @@ export function evaluateStationTrackRoutingPolicy(params: {
 
   const forbidden = new Set<number>();
   let hasTrackServiceRestriction = false;
-  // Apply per-track allowedServices restrictions if configured
-  if (Array.isArray(layoutOv.tracks)) {
-    for (const trk of layoutOv.tracks) {
-      if (
-        typeof trk.trackNo === 'number' &&
-        Array.isArray(trk.allowedServices) &&
-        trk.allowedServices.length > 0 &&
-        !trk.allowedServices.includes(params.serviceCategory)
-      ) {
-        forbidden.add(trk.trackNo);
-        hasTrackServiceRestriction = true;
-      }
+  // Apply per-track allowedServices restrictions across BOTH Ground Level and Upper Deck tracks!
+  const allOverrideTracks: CustomEmplasemenTrackSpec[] = [
+    ...(Array.isArray(layoutOv.tracks) ? layoutOv.tracks : []),
+    ...(Array.isArray(layoutOv.upperDeck?.tracks) ? layoutOv.upperDeck.tracks : []),
+  ];
+  for (const trk of allOverrideTracks) {
+    if (
+      typeof trk.trackNo === 'number' &&
+      Array.isArray(trk.allowedServices) &&
+      trk.allowedServices.length > 0 &&
+      !trk.allowedServices.includes(params.serviceCategory)
+    ) {
+      forbidden.add(trk.trackNo);
+      hasTrackServiceRestriction = true;
     }
   }
 
@@ -1290,6 +1312,30 @@ export function splitSegmentWithNode(params: {
   }
   delete nextBundle.segments[segId];
 
+  // Preserve elevated upper-deck segment attachment (e.g. Manggarai SEG_CKI_MRI/SEG_MRI_TEB, KPB SEG_JAKK_KPB/SEG_KPB_AC)
+  // so splitting an upper-deck corridor segment never detaches the upper viaduct deck!
+  const CANONICAL_UPPER_DECK_SEGS: Record<string, string[]> = {
+    MRI: ['SEG_CKI_MRI', 'SEG_MRI_TEB'],
+    KPB: ['SEG_JAKK_KPB', 'SEG_KPB_AC'],
+  };
+  const remapUpperDeckForEndpoint = (stId: string, replacementSegId: string) => {
+    const existingOv = nextBundle.stationLayouts[stId];
+    const currentUpperSegs = existingOv?.upperDeck?.segmentIds ?? CANONICAL_UPPER_DECK_SEGS[stId];
+    if (!currentUpperSegs || !currentUpperSegs.includes(segId)) return;
+    const nextSegIds = Array.from(
+      new Set(currentUpperSegs.map((id) => (id === segId ? replacementSegId : id)))
+    );
+    nextBundle.stationLayouts[stId] = {
+      ...(existingOv ?? {}),
+      upperDeck: {
+        ...(existingOv?.upperDeck ?? {}),
+        segmentIds: nextSegIds,
+      },
+    };
+  };
+  remapUpperDeckForEndpoint(orig.fromId, segAId);
+  remapUpperDeckForEndpoint(orig.toId, segBId);
+
   // Rewrite active routes & trainsets cleanly so no active train loses its segment!
   const nextRoutes: GameState['routes'] = { ...state.routes };
   const routeSplitIndexMap = new Map<string, Array<{ idx: number; forward: boolean }>>();
@@ -1462,7 +1508,7 @@ export function createStandaloneDepotNode(params: {
   depotType?: 'intercity' | 'krl' | 'mixed';
   sidingCount?: number;
   hasShed?: boolean;
-  connectEnd?: 'left' | 'right';
+  connectEnd?: 'left' | 'right' | 'both';
   isDoubleTrackLead?: boolean;
   leadMaxSpeedKmh?: number;
   autoConnectTarget?:
@@ -1480,7 +1526,7 @@ export function createStandaloneDepotNode(params: {
   let workBundle = cloneMapOverrideBundle(params.bundle);
 
   const depotType = params.depotType ?? 'mixed';
-  const sidingCount = Math.max(2, Math.min(6, Math.round(params.sidingCount ?? 4)));
+  const sidingCount = Math.max(1, Math.min(8, Math.round(params.sidingCount ?? 4)));
   const suffix = Math.floor(100 + ((Date.now() + Object.keys(workState.stations).length * 41) % 899));
   const rawCode = (params.code ?? '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
   let id = (rawCode ? `DP_${rawCode}` : `DP_${suffix}`).slice(0, 14);
@@ -1525,6 +1571,7 @@ export function createStandaloneDepotNode(params: {
   workBundle.newStations[id] = newDepot;
   workBundle.stationLayouts[id] = {
     ...(workBundle.stationLayouts[id] ?? {}),
+    depotMainlineMode: params.isDoubleTrackLead ? 'double' : 'auto',
     integratedDepot: {
       label: `${typePrefix.toUpperCase()} ${code}`,
       connectEnd: params.connectEnd ?? 'left',

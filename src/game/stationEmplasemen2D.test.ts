@@ -37,8 +37,19 @@ import {
   sampleStationTrackAcrossAtAlong,
   sampleTrainUnitWithTrackSwitch,
   selectVisibleEmplasemenStations,
+  worldToEmplasemenLocal,
 } from './stationEmplasemen2D';
-import { resolveStationLayoutConfig, stationHasIntegratedDepot } from './stationLayoutConfig';
+import {
+  rebuildDepotTracksAndWesels,
+  resolveStationLayoutConfig,
+  stationHasIntegratedDepot,
+} from './stationLayoutConfig';
+import { snapWorldToEmplasemenGrid } from './trackEditorOverlay';
+import {
+  clearLocalDraftOverrides,
+  createEmptyMapOverrideBundle,
+  setActiveMapOverrides,
+} from '../sim/mapOverrides';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
 
 function makeMapGame() {
@@ -1402,5 +1413,138 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const departLeadSample = sampleTrainUnitWithTrackSwitch(testGame, departingFreightTrain, 0, 0.001, 1.2, 0, 0.3);
     expect(departRearSample.lateralShift).toBeCloseTo(k1.across, 2);
     expect(Math.abs(departLeadSample.lateralShift)).toBeLessThan(Math.abs(k1.across));
+  });
+
+  it('fixes Manggarai ramp & SEG_MRI_BKD bridges, supports ramp deletion, grid-snapped wesels, and Depot double-track sync', () => {
+    const { g } = makeMapGame();
+    const unlockedG = {
+      ...g,
+      stations: Object.fromEntries(
+        Object.entries(g.stations).map(([id, st]) => [id, { ...st, unlocked: true }])
+      ),
+      segments: Object.fromEntries(
+        Object.entries(g.segments).map(([id, seg]) => [id, { ...seg, unlocked: true }])
+      ),
+    };
+
+    try {
+      clearLocalDraftOverrides();
+
+      // 1. Manggarai ramp has seamless bridge rails to Ground Tracks I & II, and SEG_MRI_BKD bridges Tracks V & VI!
+      const mriLayout = buildStationEmplasemenLayout(unlockedG, unlockedG.stations.MRI);
+      expect(mriLayout.upperToGroundRamp).toBeDefined();
+      expect(mriLayout.upperToGroundRamp!.groundBridgeRails.length).toBe(2);
+      const bkdConn = mriLayout.throatConnectors.find((c) => c.segId === 'SEG_MRI_BKD');
+      expect(bkdConn).toBeDefined();
+      expect(bkdConn!.rails.length).toBe(2);
+      expect(
+        bkdConn!.rails.every((r) => Math.hypot(r.p1.x - r.p0.x, r.p1.y - r.p0.y) > 0.05)
+      ).toBe(true);
+      expect(
+        Math.hypot(
+          bkdConn!.centerLine.p1.x - bkdConn!.centerLine.p0.x,
+          bkdConn!.centerLine.p1.y - bkdConn!.centerLine.p0.y
+        )
+      ).toBeGreaterThan(0.05);
+
+      // 2. Snap-to-grid works on BOTH Manggarai Ground (Lt.1 J1-J6) and Upper Deck (Lt.2 J7-J10)!
+      const l1 = mriLayout.lanes.find((l) => l.trackNo === 1)!;
+      const l1EndWorld = emplasemenLocalToWorld(mriLayout, l1.platformHalfLen, l1.across);
+      const backLocal = worldToEmplasemenLocal(mriLayout, l1EndWorld.x, l1EndWorld.y);
+      expect(backLocal.along).toBeCloseTo(l1.platformHalfLen, 4);
+      expect(backLocal.across).toBeCloseTo(l1.across, 4);
+      const snapGround = snapWorldToEmplasemenGrid(
+        unlockedG,
+        'MRI',
+        'ground',
+        l1EndWorld.x,
+        l1EndWorld.y,
+        18
+      );
+      expect(snapGround?.snapKind).toBe('endpoint');
+      expect(snapGround?.trackNo).toBe(1);
+
+      const uTrack7 = mriLayout.upperDeck!.lanes.find((l) => l.trackNo === 7)!;
+      const u7EndWorld = emplasemenLocalToWorld(
+        mriLayout.upperDeck!,
+        -uTrack7.platformHalfLen,
+        uTrack7.across
+      );
+      const snapUpper = snapWorldToEmplasemenGrid(
+        unlockedG,
+        'MRI',
+        'upper',
+        u7EndWorld.x,
+        u7EndWorld.y,
+        18
+      );
+      expect(snapUpper?.deck).toBe('upper');
+      expect(snapUpper?.trackNo).toBe(7);
+
+      // 3. Disabling Manggarai ramp via override removes upperToGroundRamp cleanly + supports custom grid-snapped wesels!
+      const ov = createEmptyMapOverrideBundle();
+      ov.stationLayouts.MRI = {
+        upperDeck: {
+          gambirGroundRamp: false,
+          wesels: [
+            {
+              id: 'W_GRID_TEST',
+              end: 'right',
+              kind: 'turnout',
+              fromSlot: -0.5,
+              toSlot: -1.5,
+              fromAlongRatio: -0.25,
+              toAlongRatio: 0.25,
+              targetTrackNo: 7,
+              targetLabel: 'L1',
+            },
+          ],
+        },
+      };
+      setActiveMapOverrides(ov, false);
+      const mriEdited = buildStationEmplasemenLayout(unlockedG, unlockedG.stations.MRI);
+      expect(mriEdited.upperToGroundRamp).toBeUndefined();
+      const customW = mriEdited.upperDeck!.wesels.find((w) => w.id === 'W_GRID_TEST')!;
+      expect(customW).toBeDefined();
+      expect(customW.fromLocal.along).toBeCloseTo(-0.25 * mriEdited.upperDeck!.outerThroatHalfLen, 4);
+      expect(customW.toLocal.along).toBeCloseTo(0.25 * mriEdited.upperDeck!.outerThroatHalfLen, 4);
+
+      // 4. Deleting SEG_CKI_MRI also auto-hides the ramp so zero broken/floating ramp remains!
+      clearLocalDraftOverrides();
+      const withoutCki = {
+        ...unlockedG,
+        segments: Object.fromEntries(
+          Object.entries(unlockedG.segments).filter(([id]) => id !== 'SEG_CKI_MRI')
+        ),
+      };
+      const mriNoCki = buildStationEmplasemenLayout(withoutCki, withoutCki.stations.MRI);
+      expect(mriNoCki.upperToGroundRamp).toBeUndefined();
+
+      // 5. Depo rebuildDepotTracksAndWesels syncs Standalone Double Track (L1/L2 + crossover) & D1..D6 both-end ladder wesels!
+      const rebuilt = rebuildDepotTracksAndWesels({
+        tracks: [{ label: 'CUSTOM_STUB', role: 'dead_end', slotIndex: -2.0, connectsAt: 'left' }],
+        wesels: [{ id: 'W_USER_1', end: 'left', kind: 'turnout', fromSlot: -0.5, toSlot: -2.0 }],
+        depotSpec: {
+          label: 'DEPO TEST',
+          connectEnd: 'both',
+          sidingLabels: ['D1', 'D2', 'D3', 'D4', 'D5', 'D6'],
+          side: 'bottom',
+          hasShed: true,
+        },
+        isDoubleTrack: true,
+        isStandaloneDepot: true,
+      });
+      expect(rebuilt.tracks.filter((t) => t.role === 'mainline').map((t) => t.label)).toEqual([
+        'L1',
+        'L2',
+      ]);
+      expect(rebuilt.tracks.filter((t) => t.role === 'depot_siding')).toHaveLength(6);
+      expect(rebuilt.tracks.some((t) => t.label === 'CUSTOM_STUB')).toBe(true);
+      expect(rebuilt.wesels.filter((w) => w.kind === 'depot_lead')).toHaveLength(12); // 6 left + 6 right
+      expect(rebuilt.wesels.filter((w) => w.id.startsWith('WDX_'))).toHaveLength(4); // scissor crossover both ends
+      expect(rebuilt.wesels.some((w) => w.id === 'W_USER_1')).toBe(true);
+    } finally {
+      clearLocalDraftOverrides();
+    }
   });
 });

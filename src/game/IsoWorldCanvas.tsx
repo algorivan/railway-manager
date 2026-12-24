@@ -32,6 +32,7 @@ import {
 import { WORLD_HEIGHT, WORLD_WIDTH, geoToIso, isoToGeo } from './isoProjection';
 import {
   DOUBLE_TRACK_LANE_OFFSET,
+  EMPLASEMEN_DETAIL_MIN_ZOOM,
   EMPLASEMEN_FULL_DETAIL_ZOOM,
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
@@ -44,6 +45,7 @@ import {
   isTrainOnElevatedDeck,
   resolveEmplasemenOverlayActive,
   sampleTrainUnitWithTrackSwitch,
+  worldToEmplasemenLocal,
 } from './stationEmplasemen2D';
 import { stationHasIntegratedBalaiYasa, stationHasIntegratedDepot } from './stationLayoutConfig';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
@@ -52,9 +54,19 @@ import {
   findNearestSegmentProjection,
   findNearestStation,
   hitTestEditorHandle,
+  hitTestEmplasemenCanvasItem,
   projectPointOntoSegment,
   renderTrackEditorOverlay,
+  resolveEmplasemenDeckContext,
+  snapWorldToEmplasemenGrid,
 } from './trackEditorOverlay';
+import type {
+  CustomEmplasemenPlatformSpec,
+  CustomEmplasemenSignalSpec,
+  CustomEmplasemenTrackSpec,
+  CustomEmplasemenWeselSpec,
+  CustomStationEmplasemenOverride,
+} from '../sim/mapOverrides';
 import { resolveTrainLabelPositions, type TrainLabelInput } from './trainLabelLayout';
 import {
   COUPLER_GAP_WORLD_PX,
@@ -279,8 +291,94 @@ export function IsoWorldCanvas() {
         | { kind: 'waypoint'; segId: string; index: number }
         | { kind: 'throat_anchor'; segId: string; stationId: string; endpoint: 'from' | 'to' }
         | { kind: 'signal'; segId: string; signalId: string }
-        | { kind: 'station'; stationId: string } = null;
+        | { kind: 'station'; stationId: string }
+        | {
+            kind: 'emplasemen_wesel_end';
+            stationId: string;
+            deck: 'ground' | 'upper';
+            index: number;
+            endKey: 'from' | 'to';
+          }
+        | {
+            kind: 'emplasemen_platform';
+            stationId: string;
+            deck: 'ground' | 'upper';
+            index: number;
+          }
+        | {
+            kind: 'emplasemen_track';
+            stationId: string;
+            deck: 'ground' | 'upper';
+            index: number;
+          }
+        | {
+            kind: 'emplasemen_signal';
+            stationId: string;
+            deck: 'ground' | 'upper';
+            index: number;
+          } = null;
       let editorDragPointerId: number | null = null;
+
+      // Helper to mutate either Ground Level or Upper Deck arrays cleanly (auto-seeding from resolved config)
+      const mutateEmplasemenDeck = (
+        stationId: string,
+        deck: 'ground' | 'upper',
+        mutator: (bucket: {
+          tracks: CustomEmplasemenTrackSpec[];
+          platforms: CustomEmplasemenPlatformSpec[];
+          wesels: CustomEmplasemenWeselSpec[];
+          signals: CustomEmplasemenSignalSpec[];
+        }) => void,
+        pushUndo = true
+      ) => {
+        const stStore = useGameStore.getState();
+        if (!stStore.game) return;
+        const ctx = resolveEmplasemenDeckContext(stStore.game, stationId, deck);
+        if (!ctx) return;
+        stStore.updateStationEmplasemenOverride(
+          stationId,
+          (prev: CustomStationEmplasemenOverride) => {
+            const next: CustomStationEmplasemenOverride = { ...prev };
+            if (deck === 'upper') {
+              const u = { ...(next.upperDeck ?? {}) };
+              const bucket = {
+                tracks: (u.tracks ?? ctx.trackSpecs).map((t) => ({ ...t })),
+                platforms: (u.platforms ?? ctx.platformSpecs).map((p) => ({
+                  ...p,
+                  servesTracks: [...p.servesTracks],
+                })),
+                wesels: (u.wesels ?? ctx.weselSpecs).map((w) => ({ ...w })),
+                signals: (u.signals ?? ctx.customSignals).map((s) => ({ ...s })),
+              };
+              mutator(bucket);
+              next.upperDeck = {
+                ...u,
+                tracks: bucket.tracks,
+                platforms: bucket.platforms,
+                wesels: bucket.wesels,
+                signals: bucket.signals,
+              };
+            } else {
+              const bucket = {
+                tracks: (next.tracks ?? ctx.trackSpecs).map((t) => ({ ...t })),
+                platforms: (next.platforms ?? ctx.platformSpecs).map((p) => ({
+                  ...p,
+                  servesTracks: [...p.servesTracks],
+                })),
+                wesels: (next.wesels ?? ctx.weselSpecs).map((w) => ({ ...w })),
+                signals: (next.signals ?? ctx.customSignals).map((s) => ({ ...s })),
+              };
+              mutator(bucket);
+              next.tracks = bucket.tracks;
+              next.platforms = bucket.platforms;
+              next.wesels = bucket.wesels;
+              next.signals = bucket.signals;
+            }
+            return next;
+          },
+          pushUndo
+        );
+      };
 
       world.addChild(
         terrainHost,
@@ -453,6 +551,69 @@ export function IsoWorldCanvas() {
             editorDragPointerId = e.pointerId;
             return;
           }
+          if (
+            store.trackEditor.tool === 'emplasemen' &&
+            store.trackEditor.emplasemenCanvasMode === 'select' &&
+            store.trackEditor.selectedStationId
+          ) {
+            const empHit = hitTestEmplasemenCanvasItem(
+              store.game,
+              store.trackEditor,
+              wp.x,
+              wp.y,
+              camera.scale
+            );
+            if (empHit?.kind === 'wesel_handle') {
+              store.pushTrackEditorUndoSnapshot();
+              editorDragMode = {
+                kind: 'emplasemen_wesel_end',
+                stationId: empHit.stationId,
+                deck: empHit.deck,
+                index: empHit.index,
+                endKey: empHit.endKey,
+              };
+              editorDragPointerId = e.pointerId;
+              return;
+            }
+            if (empHit?.kind === 'platform_handle') {
+              store.pushTrackEditorUndoSnapshot();
+              editorDragMode = {
+                kind: 'emplasemen_platform',
+                stationId: empHit.stationId,
+                deck: empHit.deck,
+                index: empHit.index,
+              };
+              editorDragPointerId = e.pointerId;
+              return;
+            }
+            if (empHit?.kind === 'track_handle') {
+              store.pushTrackEditorUndoSnapshot();
+              editorDragMode = {
+                kind: 'emplasemen_track',
+                stationId: empHit.stationId,
+                deck: empHit.deck,
+                index: empHit.index,
+              };
+              editorDragPointerId = e.pointerId;
+              return;
+            }
+            if (empHit?.kind === 'signal') {
+              store.pushTrackEditorUndoSnapshot();
+              store.setSelectedEmplasemenItem({
+                kind: 'signal',
+                deck: empHit.deck,
+                index: empHit.index,
+              });
+              editorDragMode = {
+                kind: 'emplasemen_signal',
+                stationId: empHit.stationId,
+                deck: empHit.deck,
+                index: empHit.index,
+              };
+              editorDragPointerId = e.pointerId;
+              return;
+            }
+          }
         }
 
         if (activePointers.size === 1) {
@@ -578,6 +739,120 @@ export function IsoWorldCanvas() {
             } else if (editorDragMode.kind === 'station') {
               const geo = isoToGeo(wp.x, wp.y);
               store.moveStationCoords(editorDragMode.stationId, geo.lat, geo.lng, false);
+            } else if (editorDragMode.kind === 'emplasemen_wesel_end') {
+              const { stationId, deck, index, endKey } = editorDragMode;
+              const snap = snapWorldToEmplasemenGrid(
+                curGame,
+                stationId,
+                deck,
+                wp.x,
+                wp.y,
+                camera.scale
+              );
+              if (snap) {
+                mutateEmplasemenDeck(
+                  stationId,
+                  deck,
+                  (b) => {
+                    const target = b.wesels[index];
+                    if (!target) return;
+                    if (endKey === 'from') {
+                      target.fromSlot = snap.slot;
+                      target.fromAlongRatio = snap.alongRatio;
+                    } else {
+                      target.toSlot = snap.slot;
+                      target.toAlongRatio = snap.alongRatio;
+                      if (typeof snap.trackNo === 'number') target.targetTrackNo = snap.trackNo;
+                      if (snap.trackLabel) target.targetLabel = snap.trackLabel;
+                    }
+                    const avgRatio =
+                      ((target.fromAlongRatio ?? (target.end === 'right' ? 0.8 : -0.8)) +
+                        (target.toAlongRatio ?? (target.end === 'right' ? 0.6 : -0.6))) *
+                      0.5;
+                    target.end = avgRatio >= 0 ? 'right' : 'left';
+                  },
+                  false
+                );
+              }
+            } else if (editorDragMode.kind === 'emplasemen_platform') {
+              const { stationId, deck, index } = editorDragMode;
+              const ctx = resolveEmplasemenDeckContext(curGame, stationId, deck);
+              if (ctx) {
+                const local = worldToEmplasemenLocal(ctx.frame, wp.x, wp.y);
+                const pitch = Math.max(0.24, ctx.frame.lanePitch || 0.36);
+                const snappedSlot = Number((Math.round((local.across / pitch) * 10) / 10).toFixed(2));
+                const alongOff = Number(
+                  Math.max(
+                    -0.55,
+                    Math.min(
+                      0.55,
+                      Math.round((local.along / Math.max(0.15, ctx.frame.platformHalfLen)) * 20) / 20
+                    )
+                  ).toFixed(2)
+                );
+                mutateEmplasemenDeck(
+                  stationId,
+                  deck,
+                  (b) => {
+                    const p = b.platforms[index];
+                    if (!p) return;
+                    p.slotCenter = snappedSlot;
+                    p.alongOffset = alongOff;
+                  },
+                  false
+                );
+              }
+            } else if (editorDragMode.kind === 'emplasemen_track') {
+              const { stationId, deck, index } = editorDragMode;
+              const ctx = resolveEmplasemenDeckContext(curGame, stationId, deck);
+              if (ctx) {
+                const local = worldToEmplasemenLocal(ctx.frame, wp.x, wp.y);
+                const pitch = Math.max(0.24, ctx.frame.lanePitch || 0.36);
+                const snappedSlot = Number((Math.round((local.across / pitch) * 4) / 4).toFixed(2));
+                mutateEmplasemenDeck(
+                  stationId,
+                  deck,
+                  (b) => {
+                    const trk = b.tracks[index];
+                    if (!trk) return;
+                    const oldSlot = trk.slotIndex;
+                    if (Math.abs(oldSlot - snappedSlot) < 0.01) return;
+                    trk.slotIndex = snappedSlot;
+                    // Keep attached wesels snapped cleanly to the moved track!
+                    for (const w of b.wesels) {
+                      if (Math.abs(w.fromSlot - oldSlot) < 0.04) w.fromSlot = snappedSlot;
+                      if (Math.abs(w.toSlot - oldSlot) < 0.04) w.toSlot = snappedSlot;
+                    }
+                  },
+                  false
+                );
+              }
+            } else if (editorDragMode.kind === 'emplasemen_signal') {
+              const { stationId, deck, index } = editorDragMode;
+              const ctx = resolveEmplasemenDeckContext(curGame, stationId, deck);
+              if (ctx) {
+                const local = worldToEmplasemenLocal(ctx.frame, wp.x, wp.y);
+                const pitch = Math.max(0.24, ctx.frame.lanePitch || 0.36);
+                const alongRatio = Number(
+                  Math.max(
+                    -1.4,
+                    Math.min(1.4, local.along / Math.max(0.15, ctx.frame.platformHalfLen))
+                  ).toFixed(2)
+                );
+                const acrossSlot = Number((Math.round((local.across / pitch) * 10) / 10).toFixed(2));
+                mutateEmplasemenDeck(
+                  stationId,
+                  deck,
+                  (b) => {
+                    const sig = b.signals[index];
+                    if (!sig) return;
+                    sig.alongRatio = alongRatio;
+                    sig.acrossSlot = acrossSlot;
+                    sig.end = alongRatio >= 0 ? 'right' : 'left';
+                  },
+                  false
+                );
+              }
             }
           }
           return;
@@ -649,8 +924,104 @@ export function IsoWorldCanvas() {
           store.popDraftTrackWaypoint();
           return;
         }
+        if (store.trackEditor.weselDraft) {
+          store.setWeselDraft(null);
+          sfx.click();
+          return;
+        }
         const rect = app.canvas.getBoundingClientRect();
         const wp = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+        // Right-click delete on Emplasemen items (Manggarai ramp, wesel, platform, track, custom signal)!
+        if (store.trackEditor.tool === 'emplasemen' && store.trackEditor.selectedStationId) {
+          const empHit = hitTestEmplasemenCanvasItem(
+            store.game,
+            store.trackEditor,
+            wp.x,
+            wp.y,
+            camera.scale
+          );
+          if (empHit) {
+            if (empHit.kind === 'ramp') {
+              store.updateStationEmplasemenOverride(
+                empHit.stationId,
+                (prev) => ({
+                  ...prev,
+                  upperDeck: { ...(prev.upperDeck ?? {}), gambirGroundRamp: false },
+                }),
+                true
+              );
+              store.setSelectedEmplasemenItem(null);
+              sfx.click();
+              store.pushToast({
+                title: 'Ramp GMR→LT.1 Dihapus',
+                message: 'Ramp turun Manggarai dinonaktifkan (Ctrl+Z untuk batalkan).',
+                tone: 'info',
+              });
+              return;
+            }
+            if (empHit.kind === 'wesel' || empHit.kind === 'wesel_handle') {
+              mutateEmplasemenDeck(
+                empHit.stationId,
+                empHit.deck,
+                (b) => {
+                  b.wesels.splice(empHit.index, 1);
+                },
+                true
+              );
+              store.setSelectedEmplasemenItem(null);
+              sfx.click();
+              return;
+            }
+            if (empHit.kind === 'signal') {
+              mutateEmplasemenDeck(
+                empHit.stationId,
+                empHit.deck,
+                (b) => {
+                  b.signals.splice(empHit.index, 1);
+                },
+                true
+              );
+              store.setSelectedEmplasemenItem(null);
+              sfx.click();
+              return;
+            }
+            if (empHit.kind === 'platform' || empHit.kind === 'platform_handle') {
+              mutateEmplasemenDeck(
+                empHit.stationId,
+                empHit.deck,
+                (b) => {
+                  b.platforms.splice(empHit.index, 1);
+                },
+                true
+              );
+              store.setSelectedEmplasemenItem(null);
+              sfx.click();
+              return;
+            }
+            if (empHit.kind === 'track' || empHit.kind === 'track_handle') {
+              mutateEmplasemenDeck(
+                empHit.stationId,
+                empHit.deck,
+                (b) => {
+                  if (b.tracks.length <= 1) return;
+                  const removed = b.tracks[empHit.index];
+                  b.tracks.splice(empHit.index, 1);
+                  if (removed) {
+                    b.wesels = b.wesels.filter(
+                      (w) =>
+                        Math.abs(w.fromSlot - removed.slotIndex) > 0.04 &&
+                        Math.abs(w.toSlot - removed.slotIndex) > 0.04
+                    );
+                  }
+                },
+                true
+              );
+              store.setSelectedEmplasemenItem(null);
+              sfx.click();
+              return;
+            }
+          }
+        }
         const hit = hitTestEditorHandle(store.game, store.trackEditor, wp.x, wp.y, camera.scale);
         if (hit?.kind === 'waypoint') {
           const seg = store.game.segments[hit.segId];
@@ -854,11 +1225,381 @@ export function IsoWorldCanvas() {
             return;
           }
 
-          if (ed.tool === 'move_station' || ed.tool === 'emplasemen') {
+          if (ed.tool === 'move_station') {
             const stHit = findNearestStation(curGame, wp.x, wp.y, 18 * invZoom);
             if (stHit) {
               sfx.click();
               store.selectEditorStation(stHit.station.id);
+            }
+            return;
+          }
+
+          if (ed.tool === 'emplasemen') {
+            const selId = ed.selectedStationId;
+            if (selId && curGame.stations[selId]) {
+              const ctx = resolveEmplasemenDeckContext(curGame, selId, ed.activeEmplasemenDeck);
+              const mode = ed.emplasemenCanvasMode;
+
+              if (ctx && mode === 'place_wesel') {
+                const snap = snapWorldToEmplasemenGrid(
+                  curGame,
+                  selId,
+                  ctx.deck,
+                  wp.x,
+                  wp.y,
+                  camera.scale
+                );
+                if (snap) {
+                  const draft =
+                    ed.weselDraft &&
+                    ed.weselDraft.stationId === selId &&
+                    ed.weselDraft.deck === ctx.deck
+                      ? ed.weselDraft
+                      : null;
+                  if (!draft) {
+                    sfx.click();
+                    store.setWeselDraft({
+                      stationId: selId,
+                      deck: ctx.deck,
+                      fromSlot: snap.slot,
+                      fromAlongRatio: snap.alongRatio,
+                      fromLabel: snap.trackLabel ?? `Slot ${snap.slot.toFixed(1)}`,
+                      fromWorld: snap.world,
+                    });
+                    return;
+                  }
+                  if (Math.abs(snap.slot - draft.fromSlot) <= 0.05) {
+                    // Clicking same track cancels Point A cleanly
+                    store.setWeselDraft(null);
+                    sfx.click();
+                    return;
+                  }
+                  const fromSpec = ctx.trackSpecs.find(
+                    (t) => Math.abs(t.slotIndex - draft.fromSlot) < 0.06
+                  );
+                  const endDir: 'left' | 'right' =
+                    (draft.fromAlongRatio + snap.alongRatio) * 0.5 >= 0 ? 'right' : 'left';
+                  let createdIndex = 0;
+                  mutateEmplasemenDeck(
+                    selId,
+                    ctx.deck,
+                    (b) => {
+                      const nextNo = b.wesels.length + 1;
+                      if (ed.emplasemenWeselKind === 'scissor') {
+                        b.wesels.push(
+                          {
+                            id: `WX${nextNo}A`,
+                            end: endDir,
+                            kind: 'scissor_upper',
+                            fromSlot: draft.fromSlot,
+                            toSlot: snap.slot,
+                            fromAlongRatio: draft.fromAlongRatio,
+                            toAlongRatio: snap.alongRatio,
+                          },
+                          {
+                            id: `WX${nextNo}B`,
+                            end: endDir,
+                            kind: 'scissor_lower',
+                            fromSlot: snap.slot,
+                            toSlot: draft.fromSlot,
+                            fromAlongRatio: draft.fromAlongRatio,
+                            toAlongRatio: snap.alongRatio,
+                          }
+                        );
+                        createdIndex = b.wesels.length - 2;
+                      } else {
+                        const inferredKind: CustomEmplasemenWeselSpec['kind'] =
+                          ed.emplasemenWeselKind !== 'auto'
+                            ? ed.emplasemenWeselKind
+                            : snap.trackRole === 'depot_siding' || fromSpec?.role === 'depot_siding'
+                              ? 'depot_lead'
+                              : snap.trackRole === 'freight_siding' ||
+                                  fromSpec?.role === 'freight_siding'
+                                ? 'freight_lead'
+                                : snap.trackRole === 'balai_yasa_siding' ||
+                                    fromSpec?.role === 'balai_yasa_siding'
+                                  ? 'balai_yasa_lead'
+                                  : 'turnout';
+                        b.wesels.push({
+                          id: `W${nextNo}_${endDir === 'left' ? 'L' : 'R'}`,
+                          end: endDir,
+                          kind: inferredKind,
+                          fromSlot: draft.fromSlot,
+                          toSlot: snap.slot,
+                          fromAlongRatio: draft.fromAlongRatio,
+                          toAlongRatio: snap.alongRatio,
+                          ...(typeof snap.trackNo === 'number'
+                            ? { targetTrackNo: snap.trackNo }
+                            : {}),
+                          ...(snap.trackLabel ? { targetLabel: snap.trackLabel } : {}),
+                        });
+                        createdIndex = b.wesels.length - 1;
+                      }
+                    },
+                    true
+                  );
+                  store.setWeselDraft(null);
+                  store.setSelectedEmplasemenItem({
+                    kind: 'wesel',
+                    deck: ctx.deck,
+                    index: createdIndex,
+                  });
+                  sfx.coin();
+                  return;
+                }
+              }
+
+              if (ctx && mode === 'place_track') {
+                const snap = snapWorldToEmplasemenGrid(
+                  curGame,
+                  selId,
+                  ctx.deck,
+                  wp.x,
+                  wp.y,
+                  camera.scale,
+                  { preferSlotGrid: true }
+                );
+                if (snap) {
+                  const role = ed.emplasemenTrackRole;
+                  let createdIdx = 0;
+                  mutateEmplasemenDeck(
+                    selId,
+                    ctx.deck,
+                    (b) => {
+                      const isPass = role === 'mainline' || role === 'passing_loop';
+                      const allMaxNo = Math.max(
+                        ...ctx.cfg.tracks.map((t) => t.trackNo ?? 0),
+                        ...(ctx.cfg.upperDeck?.tracks.map((t) => t.trackNo ?? 0) ?? [0]),
+                        ...b.tracks.map((t) => t.trackNo ?? 0),
+                        0
+                      );
+                      const nextNo = isPass ? allMaxNo + 1 : undefined;
+                      const prefix =
+                        role === 'depot_siding'
+                          ? 'D'
+                          : role === 'freight_siding'
+                            ? 'K'
+                            : role === 'dead_end'
+                              ? 'B'
+                              : ctx.deck === 'upper'
+                                ? 'L'
+                                : 'J';
+                      const label =
+                        ctx.deck === 'upper' && isPass
+                          ? `L${b.tracks.length + 1}`
+                          : isPass
+                            ? String(nextNo)
+                            : `${prefix}${b.tracks.filter((t) => t.role === role).length + 1}`;
+                      // Find nearest existing track to attach an automatic connecting wesel!
+                      let nearestSlot: number | undefined;
+                      let nearestDist = Infinity;
+                      for (const existing of b.tracks) {
+                        const d = Math.abs(existing.slotIndex - snap.slot);
+                        if (d > 0.1 && d < nearestDist) {
+                          nearestDist = d;
+                          nearestSlot = existing.slotIndex;
+                        }
+                      }
+                      const connectsAt: 'both' | 'left' | 'right' =
+                        role === 'dead_end' || role === 'depot_siding' ? snap.end : 'both';
+                      b.tracks.push({
+                        ...(nextNo !== undefined ? { trackNo: nextNo } : {}),
+                        label,
+                        role,
+                        slotIndex: snap.slot,
+                        connectsAt,
+                        ...(nearestSlot !== undefined && role !== 'mainline'
+                          ? { parentSlotIndex: nearestSlot }
+                          : {}),
+                      });
+                      createdIdx = b.tracks.length - 1;
+                      if (nearestSlot !== undefined && role !== 'mainline') {
+                        const wKind: CustomEmplasemenWeselSpec['kind'] =
+                          role === 'depot_siding'
+                            ? 'depot_lead'
+                            : role === 'freight_siding'
+                              ? 'freight_lead'
+                              : 'turnout';
+                        if (connectsAt === 'left' || connectsAt === 'both') {
+                          b.wesels.push({
+                            id: `W${b.wesels.length + 1}_L`,
+                            end: 'left',
+                            kind: wKind,
+                            fromSlot: nearestSlot,
+                            toSlot: snap.slot,
+                            ...(nextNo !== undefined ? { targetTrackNo: nextNo } : {}),
+                            targetLabel: label,
+                          });
+                        }
+                        if (connectsAt === 'right' || connectsAt === 'both') {
+                          b.wesels.push({
+                            id: `W${b.wesels.length + 1}_R`,
+                            end: 'right',
+                            kind: wKind,
+                            fromSlot: nearestSlot,
+                            toSlot: snap.slot,
+                            ...(nextNo !== undefined ? { targetTrackNo: nextNo } : {}),
+                            targetLabel: label,
+                          });
+                        }
+                      }
+                    },
+                    true
+                  );
+                  store.setSelectedEmplasemenItem({
+                    kind: 'track',
+                    deck: ctx.deck,
+                    index: createdIdx,
+                  });
+                  sfx.coin();
+                  return;
+                }
+              }
+
+              if (ctx && mode === 'place_platform') {
+                const snap = snapWorldToEmplasemenGrid(
+                  curGame,
+                  selId,
+                  ctx.deck,
+                  wp.x,
+                  wp.y,
+                  camera.scale,
+                  { preferSlotGrid: true }
+                );
+                if (snap) {
+                  const kind = ed.emplasemenPlatformKind;
+                  let createdIdx = 0;
+                  mutateEmplasemenDeck(
+                    selId,
+                    ctx.deck,
+                    (b) => {
+                      const nearbyTracks = b.tracks
+                        .filter(
+                          (t) =>
+                            typeof t.trackNo === 'number' &&
+                            (t.role === 'mainline' || t.role === 'passing_loop') &&
+                            Math.abs(t.slotIndex - snap.slot) <= 0.95
+                        )
+                        .sort((a, c) => Math.abs(a.slotIndex - snap.slot) - Math.abs(c.slotIndex - snap.slot))
+                        .slice(0, kind === 'island' ? 2 : 1)
+                        .map((t) => t.trackNo!)
+                        .sort((a, c) => a - c);
+                      b.platforms.push({
+                        id: `P_CUSTOM_${Date.now() % 10000}`,
+                        kind,
+                        slotCenter: snap.slot,
+                        widthFactor: kind === 'island' ? 0.54 : 0.42,
+                        lengthFactor: 0.9,
+                        alongOffset: 0,
+                        servesTracks: nearbyTracks,
+                      });
+                      createdIdx = b.platforms.length - 1;
+                    },
+                    true
+                  );
+                  store.setSelectedEmplasemenItem({
+                    kind: 'platform',
+                    deck: ctx.deck,
+                    index: createdIdx,
+                  });
+                  sfx.coin();
+                  return;
+                }
+              }
+
+              if (ctx && mode === 'place_signal') {
+                const snap = snapWorldToEmplasemenGrid(
+                  curGame,
+                  selId,
+                  ctx.deck,
+                  wp.x,
+                  wp.y,
+                  camera.scale,
+                  { includeEmptySlots: true }
+                );
+                if (snap) {
+                  const kind = ed.emplasemenSignalKind;
+                  let createdIdx = 0;
+                  mutateEmplasemenDeck(
+                    selId,
+                    ctx.deck,
+                    (b) => {
+                      const prefix = kind === 'home' ? 'SM' : kind === 'shunt' ? 'SL' : 'SK';
+                      const alongRatio = Number(
+                        Math.max(
+                          -1.4,
+                          Math.min(1.4, snap.along / Math.max(0.15, ctx.frame.platformHalfLen))
+                        ).toFixed(2)
+                      );
+                      b.signals.push({
+                        id: `CSIG_${Date.now() % 10000}`,
+                        label: `${prefix}-${b.signals.length + 1}`,
+                        kind,
+                        end: alongRatio >= 0 ? 'right' : 'left',
+                        ...(typeof snap.trackNo === 'number' ? { trackNo: snap.trackNo } : {}),
+                        alongRatio,
+                        acrossSlot: snap.slot,
+                        facingSign:
+                          kind === 'home'
+                            ? alongRatio >= 0
+                              ? -1
+                              : 1
+                            : alongRatio >= 0
+                              ? 1
+                              : -1,
+                      });
+                      createdIdx = b.signals.length - 1;
+                    },
+                    true
+                  );
+                  store.setSelectedEmplasemenItem({
+                    kind: 'signal',
+                    deck: ctx.deck,
+                    index: createdIdx,
+                  });
+                  sfx.coin();
+                  return;
+                }
+              }
+
+              if (mode === 'select') {
+                const empHit = hitTestEmplasemenCanvasItem(
+                  curGame,
+                  ed,
+                  wp.x,
+                  wp.y,
+                  camera.scale
+                );
+                if (empHit) {
+                  sfx.click();
+                  const normKind =
+                    empHit.kind === 'wesel_handle'
+                      ? 'wesel'
+                      : empHit.kind === 'platform_handle'
+                        ? 'platform'
+                        : empHit.kind === 'track_handle'
+                          ? 'track'
+                          : empHit.kind;
+                  store.setSelectedEmplasemenItem({
+                    kind: normKind,
+                    deck: empHit.deck,
+                    index: empHit.index,
+                  });
+                  return;
+                }
+              }
+            }
+
+            // Clicking outside active emplasemen switches to another station (and gently zooms in if far out!)
+            const stHit = findNearestStation(curGame, wp.x, wp.y, 18 * invZoom);
+            if (stHit) {
+              sfx.click();
+              store.selectEditorStation(stHit.station.id);
+              if (camera.scale < EMPLASEMEN_DETAIL_MIN_ZOOM) {
+                store.focusMapLocation(stHit.station.lat, stHit.station.lng, 18);
+              }
+            } else if (ed.selectedEmplasemenItem) {
+              store.setSelectedEmplasemenItem(null);
             }
             return;
           }

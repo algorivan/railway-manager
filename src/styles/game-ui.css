@@ -14291,10 +14291,225 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   white-space: nowrap;
 }
 
+/* Floating On-Canvas Emplasemen Direct-Editing HUD */
+.te-canvas-hud {
+  pointer-events: auto;
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.55);
+  backdrop-filter: blur(10px);
+  max-width: calc(100vw - 380px);
+  z-index: 25;
+}
+
+.te-hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.te-hud-row.is-sub {
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.te-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.te-hud-btn:hover {
+  background: rgba(51, 65, 85, 0.95);
+  color: #ffffff;
+}
+
+.te-hud-btn.active {
+  background: linear-gradient(135deg, #0284c7, #0ea5e9);
+  border-color: #7dd3fc;
+  color: #ffffff;
+}
+
+.te-hud-btn.is-on {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+
+.te-hud-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.te-hud-tag {
+  font-size: 10px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+
+.te-hud-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+.te-hud-step.is-step2 {
+  color: #67e8f9;
+}
+
+.te-deck-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.te-deck-switcher button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.te-deck-switcher button.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.te-deck-switcher button.active.is-upper {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+.te-deck-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(124, 58, 237, 0.25);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  color: #ddd6fe;
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.te-stepper {
+  display: grid;
+  grid-template-columns: 28px 1fr 28px;
+  align-items: center;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.85);
+  overflow: hidden;
+}
+
+.te-stepper button {
+  height: 26px;
+  border: none;
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.te-stepper button:hover:not(:disabled) {
+  background: #0284c7;
+}
+
+.te-stepper button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.te-stepper span {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f8fafc;
+  padding: 0 6px;
+}
+
+.te-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.te-compact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.te-compact-row.is-clickable {
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.te-compact-row.is-clickable:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(30, 41, 59, 0.82);
+}
+
+.te-compact-row.is-selected {
+  border-color: #22d3ee;
+  background: rgba(8, 145, 178, 0.22);
+}
+
+.te-selected-card {
+  border-color: rgba(34, 211, 238, 0.65) !important;
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.25);
+}
+
 @media (max-width: 760px) {
   .te-inspector {
     width: 300px;
     top: 56px;
+  }
+  .te-canvas-hud {
+    max-width: calc(100vw - 24px);
+    top: 54px;
   }
   .te-hintbar-saved {
     display: none;

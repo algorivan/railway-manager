@@ -220,6 +220,8 @@ export interface EmplasemenUpperToGroundRamp {
   centerPts: Array<{ x: number; y: number; angle: number; nx: number; ny: number }>;
   railLeftPts: IsoPoint[];
   railRightPts: IsoPoint[];
+  /** Connecting steel rails bridging groundEntryPt cleanly into Ground Level Tracks I & II (zero gap!) */
+  groundBridgeRails: StraightLine2D[];
   upperSwitchPt: IsoPoint;
   groundEntryPt: IsoPoint;
 }
@@ -390,6 +392,20 @@ export function emplasemenLocalToWorld(
   return {
     x: layout.center.x + along * layout.cosA - across * layout.sinA,
     y: layout.center.y + along * layout.sinA + across * layout.cosA,
+  };
+}
+
+/** Inverse of `emplasemenLocalToWorld`: converts world coordinates `(wx, wy)` into station-local `(along, across)` */
+export function worldToEmplasemenLocal(
+  layout: Pick<StationEmplasemenLayout, 'center' | 'cosA' | 'sinA'>,
+  wx: number,
+  wy: number
+): { along: number; across: number } {
+  const dx = wx - layout.center.x;
+  const dy = wy - layout.center.y;
+  return {
+    along: dx * layout.cosA + dy * layout.sinA,
+    across: -dx * layout.sinA + dy * layout.cosA,
   };
 }
 
@@ -1464,17 +1480,30 @@ function buildDeckGeometry(params: {
     const endSign = w.end === 'right' ? 1 : -1;
     const fromAcross = slotToAcross(w.fromSlot);
     const toAcross = slotToAcross(w.toSlot);
+    const hasCustomAlong =
+      (typeof w.fromAlongRatio === 'number' && Number.isFinite(w.fromAlongRatio)) ||
+      (typeof w.toAlongRatio === 'number' && Number.isFinite(w.toAlongRatio));
 
     if (w.kind === 'scissor_upper' || w.kind === 'scissor_lower') {
       const xInner = innerThroatHalfLen + (outerThroatHalfLen - innerThroatHalfLen) * 0.14;
       const xOuter = outerThroatHalfLen * 0.96;
+      const defaultFromAlong = endSign === -1 ? -xOuter : xInner;
+      const defaultToAlong = endSign === -1 ? -xInner : xOuter;
+      const fromAlong =
+        typeof w.fromAlongRatio === 'number' && Number.isFinite(w.fromAlongRatio)
+          ? w.fromAlongRatio * outerThroatHalfLen
+          : defaultFromAlong;
+      const toAlong =
+        typeof w.toAlongRatio === 'number' && Number.isFinite(w.toAlongRatio)
+          ? w.toAlongRatio * outerThroatHalfLen
+          : defaultToAlong;
       wesels.push({
         id: w.id,
         label: w.id,
         end: w.end,
         kind: w.kind,
-        fromLocal: { along: endSign === -1 ? -xOuter : xInner, across: fromAcross },
-        toLocal: { along: endSign === -1 ? -xInner : xOuter, across: toAcross },
+        fromLocal: { along: fromAlong, across: fromAcross },
+        toLocal: { along: toAlong, across: toAcross },
       });
     } else {
       const parentLane = findLaneBySlot(w.fromSlot);
@@ -1485,16 +1514,30 @@ function buildDeckGeometry(params: {
             (w.targetTrackNo !== undefined && l.trackNo === w.targetTrackNo) ||
             (w.targetLabel !== undefined && l.roman === w.targetLabel)
         );
+      const defaultFromAlong =
+        endSign * (!parentLane || parentLane.isMainline ? innerThroatHalfLen : parentLane.platformHalfLen);
+      const defaultToAlong = endSign * (targetLane ? targetLane.platformHalfLen : platformHalfLen);
       const fromAlong =
-        !parentLane || parentLane.isMainline ? innerThroatHalfLen : parentLane.platformHalfLen;
-      const toAlong = targetLane ? targetLane.platformHalfLen : platformHalfLen;
+        typeof w.fromAlongRatio === 'number' && Number.isFinite(w.fromAlongRatio)
+          ? w.fromAlongRatio * outerThroatHalfLen
+          : defaultFromAlong;
+      const toAlong =
+        typeof w.toAlongRatio === 'number' && Number.isFinite(w.toAlongRatio)
+          ? w.toAlongRatio * outerThroatHalfLen
+          : defaultToAlong;
       wesels.push({
         id: w.id,
         label: w.id,
         end: w.end,
         kind: w.kind,
-        fromLocal: { along: endSign * fromAlong, across: parentLane ? parentLane.across : fromAcross },
-        toLocal: { along: endSign * toAlong, across: targetLane ? targetLane.across : toAcross },
+        fromLocal: {
+          along: hasCustomAlong ? fromAlong : defaultFromAlong,
+          across: parentLane ? parentLane.across : fromAcross,
+        },
+        toLocal: {
+          along: hasCustomAlong ? toAlong : defaultToAlong,
+          across: targetLane ? targetLane.across : toAcross,
+        },
         targetTrackNo: w.targetTrackNo,
         targetLabel: w.targetLabel,
       });
@@ -1555,20 +1598,34 @@ function buildDeckGeometry(params: {
   }
 
   if (integratedDepot) {
-    const depEndSign = integratedDepot.connectEnd === 'right' ? 1 : -1;
     const firstDepoLane = lanes.find((l) => l.role === 'depot_siding');
     if (firstDepoLane) {
-      signals.push({
-        id: `SL-${stationCode}`,
-        label: 'SL',
-        kind: 'shunt',
-        end: integratedDepot.connectEnd,
-        local: {
-          along: depEndSign * (firstDepoLane.platformHalfLen * 1.04),
-          across: firstDepoLane.across,
-        },
-        facingSign: depEndSign,
-      });
+      if (integratedDepot.connectEnd === 'left' || integratedDepot.connectEnd === 'both') {
+        signals.push({
+          id: `SL-${stationCode}${integratedDepot.connectEnd === 'both' ? '-R' : ''}`,
+          label: 'SL',
+          kind: 'shunt',
+          end: 'left',
+          local: {
+            along: -(firstDepoLane.platformHalfLen * 1.04),
+            across: firstDepoLane.across,
+          },
+          facingSign: -1,
+        });
+      }
+      if (integratedDepot.connectEnd === 'right' || integratedDepot.connectEnd === 'both') {
+        signals.push({
+          id: `SL-${stationCode}${integratedDepot.connectEnd === 'both' ? '-T' : ''}`,
+          label: 'SL',
+          kind: 'shunt',
+          end: 'right',
+          local: {
+            along: firstDepoLane.platformHalfLen * 1.04,
+            across: firstDepoLane.across,
+          },
+          facingSign: 1,
+        });
+      }
     }
   }
 
@@ -1747,24 +1804,30 @@ export function buildStationEmplasemenLayout(
       (seg) => upperSegSet.has(seg.id),
       false
     );
+    const uAngle =
+      cfg.upperDeck.angleDegOverride !== undefined && Number.isFinite(cfg.upperDeck.angleDegOverride)
+        ? (cfg.upperDeck.angleDegOverride * Math.PI) / 180
+        : upperAngleInfo.angle;
     const uOuter = Math.max(0.42, Math.min(outerThroatHalfLen * 0.96, maxSafeHalfLen));
     const uGeom = buildDeckGeometry({
       stationCode: station.code,
+      variant: cfg.variant,
       doubleTrack: true,
       outerThroatHalfLen: uOuter,
       nearestDist,
       trackSpecs: cfg.upperDeck.tracks,
       platformSpecs: cfg.upperDeck.platforms,
       weselSpecs: cfg.upperDeck.wesels,
+      customSignals: cfg.upperDeck.customSignals,
       signalPrefix: 'L2_',
     });
     upperDeck = {
       label: cfg.upperDeck.label,
       segmentIds: [...cfg.upperDeck.segmentIds],
       center,
-      angle: upperAngleInfo.angle,
-      cosA: Math.cos(upperAngleInfo.angle),
-      sinA: Math.sin(upperAngleInfo.angle),
+      angle: uAngle,
+      cosA: Math.cos(uAngle),
+      sinA: Math.sin(uAngle),
       isDoubleTrack: true,
       visualTrackCount: uGeom.visualTrackCount,
       lanePitch: uGeom.lanePitch,
@@ -1780,56 +1843,116 @@ export function buildStationEmplasemenLayout(
   }
 
   // Build Dedicated Descending Wesel Ramp at Manggarai (Gambir/Cikini Upper Viaduct -> Ground Level Peron Tingkat Dasar!)
+  // Only built when `gambirGroundRamp` is enabled AND a matching north upper-deck approach segment exists in `state.segments`!
   let upperToGroundRamp: EmplasemenUpperToGroundRamp | undefined;
   if (cfg.upperDeck?.gambirGroundRamp && upperDeck) {
-    const ckiSeg = state.segments.SEG_CKI_MRI;
-    // Find which end of upperDeck faces Cikini (north, smaller y in iso)
     const ckiSt = state.stations.CKI;
     const ckiIso = ckiSt ? geoToIso(ckiSt.lat, ckiSt.lng) : { x: center.x, y: center.y - 3 };
-    const uToCkiDot = (ckiIso.x - upperDeck.center.x) * upperDeck.cosA + (ckiIso.y - upperDeck.center.y) * upperDeck.sinA;
+    const uToCkiDot =
+      (ckiIso.x - upperDeck.center.x) * upperDeck.cosA +
+      (ckiIso.y - upperDeck.center.y) * upperDeck.sinA;
     const uCkiSign: 1 | -1 = uToCkiDot >= 0 ? 1 : -1;
 
-    // Start ramp cleanly outside the north viaduct throat along the Cikini approach (eliminates tight S-bend!)
-    const uSwitchAlong = uCkiSign * (upperDeck.outerThroatHalfLen + 1.35);
-    const upperSwitchPt = emplasemenLocalToWorld(upperDeck, uSwitchAlong, 0);
-    // Outward tangent moving from Cikini approach smoothly down into Manggarai Ground Level
-    const tStart = { x: -uCkiSign * upperDeck.cosA, y: -uCkiSign * upperDeck.sinA };
+    // Resolve actual north upper-deck approach segment (`SEG_CKI_MRI`, or its split replacement in `upperDeck.segmentIds`)
+    const upperIncidentSegs = upperDeck.segmentIds
+      .map((sid) => state.segments[sid])
+      .filter((s): s is TrackSegment => Boolean(s && (s.fromId === station.id || s.toId === station.id)));
+    let northApproachSeg: TrackSegment | undefined =
+      state.segments.SEG_CKI_MRI &&
+      (state.segments.SEG_CKI_MRI.fromId === station.id ||
+        state.segments.SEG_CKI_MRI.toId === station.id)
+        ? state.segments.SEG_CKI_MRI
+        : undefined;
+    if (!northApproachSeg) {
+      northApproachSeg = upperIncidentSegs.find((seg) => {
+        const otherId = seg.fromId === station.id ? seg.toId : seg.fromId;
+        const otherSt = state.stations[otherId];
+        if (!otherSt) return false;
+        const oIso = geoToIso(otherSt.lat, otherSt.lng);
+        const dot =
+          (oIso.x - upperDeck.center.x) * upperDeck.cosA +
+          (oIso.y - upperDeck.center.y) * upperDeck.sinA;
+        return dot * uCkiSign > 0;
+      });
+    }
 
-    // Land ramp cleanly into Manggarai Ground Level NORTH pair (Tracks I–II, Jatinegara <-> Gambir!) without crossing III–VI!
-    const jngSt = state.stations.JNG;
-    const jngIso = jngSt ? geoToIso(jngSt.lat, jngSt.lng) : { x: center.x + 3, y: center.y };
-    const gToJngDot = (jngIso.x - center.x) * cosA + (jngIso.y - center.y) * sinA;
-    const gEntrySign: 1 | -1 = gToJngDot >= 0 ? -1 : 1; // enter from west/north throat flowing toward JNG!
-    const l1 = groundGeom.lanes.find((l) => l.trackNo === 1);
-    const l2 = groundGeom.lanes.find((l) => l.trackNo === 2);
-    const northPairAcross = l1 && l2 ? (l1.across + l2.across) * 0.5 : -0.72;
-    const groundEntryPt = emplasemenLocalToWorld(
-      { center, cosA, sinA },
-      gEntrySign * (outerThroatHalfLen * 1.02),
-      northPairAcross
-    );
-    const tEnd = { x: -gEntrySign * cosA, y: -gEntrySign * sinA };
+    if (northApproachSeg) {
+      // Sample the exact start point & inward tangent DIRECTLY on the live north approach segment polyline (zero floating gap!)
+      const segPoly = getSegmentPolyline(state, northApproachSeg);
+      const revFromStation = northApproachSeg.toId === station.id;
+      let upperSwitchPt: IsoPoint;
+      let tStart: { x: number; y: number };
+      if (segPoly.totalLen > upperDeck.outerThroatHalfLen + 0.35) {
+        const switchArc = Math.min(
+          segPoly.totalLen * 0.42,
+          upperDeck.outerThroatHalfLen + 1.35
+        );
+        const sp = samplePolylineWithNormal(segPoly, switchArc, revFromStation);
+        upperSwitchPt = { x: sp.x, y: sp.y };
+        // `sp.angle` points outward from station; moving back toward station = opposite direction
+        tStart = { x: -Math.cos(sp.angle), y: -Math.sin(sp.angle) };
+      } else {
+        const uSwitchAlong = uCkiSign * (upperDeck.outerThroatHalfLen + 0.8);
+        upperSwitchPt = emplasemenLocalToWorld(upperDeck, uSwitchAlong, 0);
+        tStart = { x: -uCkiSign * upperDeck.cosA, y: -uCkiSign * upperDeck.sinA };
+      }
 
-    const rampCenterPts: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
-    appendCubicC1Curve(rampCenterPts, upperSwitchPt, tStart, groundEntryPt, tEnd, 0.08);
-    if (rampCenterPts.length >= 2) {
-      const railLeftPts = rampCenterPts.map((p) => ({
-        x: p.x - p.nx * DOUBLE_TRACK_LANE_OFFSET,
-        y: p.y - p.ny * DOUBLE_TRACK_LANE_OFFSET,
-      }));
-      const railRightPts = rampCenterPts.map((p) => ({
-        x: p.x + p.nx * DOUBLE_TRACK_LANE_OFFSET,
-        y: p.y + p.ny * DOUBLE_TRACK_LANE_OFFSET,
-      }));
-      upperToGroundRamp = {
-        label: 'WESEL GMR→LT.1',
-        sourceSegId: ckiSeg?.id ?? 'SEG_CKI_MRI',
-        centerPts: rampCenterPts,
-        railLeftPts,
-        railRightPts,
-        upperSwitchPt,
-        groundEntryPt,
-      };
+      // Land ramp cleanly into Manggarai Ground Level NORTH pair (Tracks I–II) and bridge seamlessly to their endpoints!
+      const jngSt = state.stations.JNG;
+      const jngIso = jngSt ? geoToIso(jngSt.lat, jngSt.lng) : { x: center.x + 3, y: center.y };
+      const gToJngDot = (jngIso.x - center.x) * cosA + (jngIso.y - center.y) * sinA;
+      const gEntrySign: 1 | -1 = gToJngDot >= 0 ? -1 : 1; // enter from west/north throat flowing toward JNG!
+      const l1 = groundGeom.lanes.find((l) => l.trackNo === 1);
+      const l2 = groundGeom.lanes.find((l) => l.trackNo === 2);
+      const northPairAcross = l1 && l2 ? (l1.across + l2.across) * 0.5 : -0.72;
+      const groundEntryAlong = gEntrySign * outerThroatHalfLen;
+      const groundEntryPt = emplasemenLocalToWorld(
+        { center, cosA, sinA },
+        groundEntryAlong,
+        northPairAcross
+      );
+      const tEnd = { x: -gEntrySign * cosA, y: -gEntrySign * sinA };
+
+      const rampCenterPts: Array<{ x: number; y: number; angle: number; nx: number; ny: number }> = [];
+      appendCubicC1Curve(rampCenterPts, upperSwitchPt, tStart, groundEntryPt, tEnd, 0.08);
+      if (rampCenterPts.length >= 2) {
+        const railLeftPts = rampCenterPts.map((p) => ({
+          x: p.x - p.nx * DOUBLE_TRACK_LANE_OFFSET,
+          y: p.y - p.ny * DOUBLE_TRACK_LANE_OFFSET,
+        }));
+        const railRightPts = rampCenterPts.map((p) => ({
+          x: p.x + p.nx * DOUBLE_TRACK_LANE_OFFSET,
+          y: p.y + p.ny * DOUBLE_TRACK_LANE_OFFSET,
+        }));
+        // Bridge both ramp rails directly onto the actual endpoints of Ground Tracks I & II (0.000 px gap!)
+        const groundBridgeRails: StraightLine2D[] = [];
+        for (const targetLane of [l1, l2]) {
+          if (!targetLane || targetLane.isMainline) continue;
+          const pOuter = emplasemenLocalToWorld(
+            { center, cosA, sinA },
+            groundEntryAlong,
+            targetLane.across
+          );
+          const pInner = emplasemenLocalToWorld(
+            { center, cosA, sinA },
+            gEntrySign * targetLane.platformHalfLen,
+            targetLane.across
+          );
+          if (Math.hypot(pOuter.x - pInner.x, pOuter.y - pInner.y) > 0.01) {
+            groundBridgeRails.push({ p0: pOuter, p1: pInner });
+          }
+        }
+        upperToGroundRamp = {
+          label: 'WESEL GMR→LT.1',
+          sourceSegId: northApproachSeg.id,
+          centerPts: rampCenterPts,
+          railLeftPts,
+          railRightPts,
+          groundBridgeRails,
+          upperSwitchPt,
+          groundEntryPt,
+        };
+      }
     }
   }
   // Build DIRECT STRAIGHT throat connectors aligning every unlocked incident petak right into its matching deck throat!
@@ -1925,17 +2048,34 @@ export function buildStationEmplasemenLayout(
         }
       }
     } else if (seg.isDoubleTrack && deck.isDoubleTrack) {
-      const qPlus = emplasemenLocalToWorld(
-        deck,
-        throatAlong,
-        anchorAcross + DOUBLE_TRACK_LANE_OFFSET
-      );
-      const qMinus = emplasemenLocalToWorld(
-        deck,
-        throatAlong,
-        anchorAcross - DOUBLE_TRACK_LANE_OFFSET
-      );
-      rails.push({ p0: qPlus, p1: qPlus }, { p0: qMinus, p1: qMinus });
+      // Bridge cleanly into matched non-mainline passing loops (e.g. Manggarai SEG_MRI_BKD -> Tracks V-VI or custom throat anchors!)
+      let minMatchedHalfLen = deck.outerThroatHalfLen;
+      for (const railAcross of [
+        anchorAcross + DOUBLE_TRACK_LANE_OFFSET,
+        anchorAcross - DOUBLE_TRACK_LANE_OFFSET,
+      ]) {
+        const qOuter = emplasemenLocalToWorld(deck, throatAlong, railAcross);
+        const matchedLoop = deck.lanes.find(
+          (l) => !l.isMainline && Math.abs(l.across - railAcross) < 0.03
+        );
+        if (matchedLoop && matchedLoop.platformHalfLen < deck.outerThroatHalfLen - 0.01) {
+          const qInner = emplasemenLocalToWorld(
+            deck,
+            endSign * matchedLoop.platformHalfLen,
+            matchedLoop.across
+          );
+          rails.push({ p0: qInner, p1: qOuter });
+          if (matchedLoop.platformHalfLen < minMatchedHalfLen) {
+            minMatchedHalfLen = matchedLoop.platformHalfLen;
+          }
+        } else {
+          rails.push({ p0: qOuter, p1: qOuter });
+        }
+      }
+      if (minMatchedHalfLen < deck.outerThroatHalfLen - 0.01) {
+        centerLine.p0 = emplasemenLocalToWorld(deck, endSign * minMatchedHalfLen, anchorAcross);
+        centerLine.p1 = throatCenterPt;
+      }
     } else if (!seg.isDoubleTrack && deck.isDoubleTrack && deckTopMain !== deckBotMain) {
       const qTop = emplasemenLocalToWorld(deck, throatAlong, deckTopMain.across);
       const qBot = emplasemenLocalToWorld(deck, throatAlong, deckBotMain.across);
