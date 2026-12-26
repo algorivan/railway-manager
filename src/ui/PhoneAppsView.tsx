@@ -26,6 +26,7 @@ import {
   getConnectionOpportunity,
   getSegmentEffectiveSpeedLimit,
 } from '../sim/engine';
+import { getSocialSummary } from '../sim/netizenEngine';
 import type { GameState } from '../sim/types';
 import { useGameStore, type PhoneAppId } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -100,6 +101,29 @@ function OneUiAppGlyph({ id }: { id: PhoneAppId | 'guide' }) {
           <circle cx="19" cy="23.5" r="1.9" fill="#128c5e" />
           <circle cx="24" cy="23.5" r="1.9" fill="#128c5e" />
           <circle cx="29" cy="23.5" r="1.9" fill="#128c5e" />
+        </svg>
+      );
+    case 'social':
+      return (
+        <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+          <defs>
+            <linearGradient id="ou-soc" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#1e293b" />
+              <stop offset="100%" stopColor="#0f172a" />
+            </linearGradient>
+          </defs>
+          <rect width="48" height="48" rx="16" fill="url(#ou-soc)" />
+          <path
+            d="M14 16h20a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H24l-6 5v-5h-4a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4z"
+            fill="#ffffff"
+          />
+          <path
+            d="M18 22.5h12M18 26.8h8"
+            stroke="#0064ad"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <circle cx="33.5" cy="14.5" r="4.2" fill="#f37021" stroke="#0f172a" strokeWidth="1.6" />
         </svg>
       );
     case 'travelin':
@@ -261,6 +285,7 @@ export function PhoneHomeScreen({
   const dayInfo = getSimDayOfWeekInfo(game.simTimeSec);
   const clock = formatSimClock(game.simTimeSec);
   const isNight = clock.hour >= 19 || clock.hour < 6;
+  const socialSummary = getSocialSummary(game);
   const connection = !hasUrgentChat && !alertTrains ? getConnectionOpportunity(game) : null;
 
   // Dedicated phone-native utility apps ONLY (zero overlap with main bottom navbar!)
@@ -277,6 +302,19 @@ export function PhoneHomeScreen({
       label: 'SepurChat',
       badge: hasUrgentChat ? '1' : undefined,
       badgeTone: 'danger',
+    },
+    {
+      id: 'social',
+      page: 0,
+      label: 'WargaNet',
+      badge:
+        socialSummary.openComplaints > 0
+          ? String(socialSummary.openComplaints)
+          : undefined,
+      badgeTone:
+        socialSummary.viralComplaints > 0 || socialSummary.ramaiComplaints > 0
+          ? 'danger'
+          : 'warn',
     },
     {
       id: 'travelin',
@@ -342,9 +380,27 @@ export function PhoneHomeScreen({
           <button
             type="button"
             className="oneui-brief-pill glass"
-            onClick={() => onOpenApp(alertTrains ? 'radar' : activeTsrs.length ? 'taspat' : 'stations')}
+            onClick={() =>
+              onOpenApp(
+                socialSummary.viralComplaints > 0
+                  ? 'social'
+                  : alertTrains
+                    ? 'radar'
+                    : activeTsrs.length
+                      ? 'taspat'
+                      : 'stations'
+              )
+            }
           >
-            <strong>{alertTrains ? `${alertTrains} KA perlu dicek` : activeTsrs.length ? `${activeTsrs.length} TASPAT aktif` : 'Cari Stasiun'}</strong>
+            <strong>
+              {socialSummary.viralComplaints > 0
+                ? `${socialSummary.viralComplaints} isu viral WargaNet`
+                : alertTrains
+                  ? `${alertTrains} KA perlu dicek`
+                  : activeTsrs.length
+                    ? `${activeTsrs.length} TASPAT aktif`
+                    : 'Cari Stasiun'}
+            </strong>
           </button>
         </div>
       </div>

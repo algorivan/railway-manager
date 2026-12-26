@@ -291,8 +291,8 @@ export function FleetPanel() {
   const newestRouteId = activeRoutes[0]?.id ?? null;
   const assignedCountByRoute: Record<string, number> = {};
   for (const tr of trains) {
-    if (tr.routeId) {
-      assignedCountByRoute[tr.routeId] = (assignedCountByRoute[tr.routeId] ?? 0) + 1;
+    for (const rid of getTrainAssignedRouteIds(tr)) {
+      assignedCountByRoute[rid] = (assignedCountByRoute[rid] ?? 0) + 1;
     }
   }
   const sortedAssignableRoutes = sortAssignableRoutes(
@@ -853,6 +853,8 @@ export function FleetPanel() {
                   // Current position: Depo / Balai Yasa / on the line / station platform
                   const curSt = game.stations[t.lastStationId];
                   const curStName = curSt?.name ?? t.lastStationId;
+                  const depotStId = t.stablingDepotStationId ?? t.lastStationId;
+                  const depotStName = game.stations[depotStId]?.name ?? curStName;
                   const location: { kind: 'alert' | 'depot' | 'balai_yasa' | 'line' | 'platform'; label: string } =
                     t.status === 'breakdown' || t.status === 'waiting_fuel'
                       ? { kind: 'alert', label: `${statusLabel} · ${curStName}` }
@@ -862,11 +864,11 @@ export function FleetPanel() {
                               kind: 'balai_yasa',
                               label: t.maintenance?.activeBalaiYasaName ?? resolveNearestUnlockedBalaiYasa(game, t.lastStationId).name,
                             }
-                          : { kind: 'depot', label: `Depo ${curStName}` }
+                          : { kind: 'depot', label: `Depo ${depotStName}` }
                         : t.stablingLocation === 'balai_yasa'
                           ? { kind: 'balai_yasa', label: resolveNearestUnlockedBalaiYasa(game, t.lastStationId).name }
-                          : t.stablingLocation === 'depot' || (t.status === 'parked' && !t.stablingLocation)
-                            ? { kind: 'depot', label: `Depo ${curStName}` }
+                          : t.stablingLocation === 'depot' || t.status === 'parked'
+                            ? { kind: 'depot', label: `Depo ${depotStName}` }
                             : t.status === 'running' && assignedRoute
                               ? {
                                   kind: 'line',
@@ -2082,6 +2084,92 @@ export function FleetPanel() {
                   </button>
                 )}
               </div>
+
+              {/* Parked Complete Trainsets Ready in Depo (including KRL & KA after route deletion) */}
+              {(() => {
+                const parkedUnassigned = trains.filter(
+                  (tr) => !tr.routeId && tr.status === 'parked'
+                );
+                if (parkedUnassigned.length === 0) return null;
+                return (
+                  <div className="game-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--cobalt)' }}>
+                        RANGKAIAN UTUH PARKIR DI DEPO ({parkedUnassigned.length})
+                      </div>
+                      <span style={{ fontSize: 10, color: 'var(--muted)' }}>
+                        Siap ditugaskan ulang atau dibongkar ke stok satuan
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {parkedUnassigned.map((tr) => {
+                        const lSpec = LOCO_CATALOG[tr.locoSpecId];
+                        const isKrl = isElectricEmuTrain(tr);
+                        const depId = tr.stablingDepotStationId ?? tr.lastStationId;
+                        const depCode = game.stations[depId]?.code ?? depId;
+                        const unitTotal = isKrl
+                          ? tr.carriageSpecIds.length + 1
+                          : tr.carriageSpecIds.length;
+                        return (
+                          <div
+                            key={tr.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              padding: '7px 10px',
+                              background: 'var(--paper)',
+                              border: '1px solid var(--rule-soft)',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <strong style={{ fontSize: 12 }}>{tr.name}</strong>
+                                <span className="badge-tag mono" style={{ background: isKrl ? '#0369a1' : 'var(--ink)', color: '#fff' }}>
+                                  {isKrl ? `KRL SF${unitTotal}` : `${lSpec?.code ?? tr.locoSpecId} + ${unitTotal}K`}
+                                </span>
+                                <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                  Depo {depCode}
+                                </span>
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                className="game-btn primary"
+                                style={{ padding: '4px 9px', fontSize: 10 }}
+                                onClick={() => {
+                                  sfx.click();
+                                  setFleetFilter('all');
+                                  setTab('list');
+                                  setExpandedTrainId(tr.id);
+                                  setExpandedMode('assign');
+                                }}
+                              >
+                                <RouteIcon size={11} /> Tugaskan
+                              </button>
+                              <button
+                                type="button"
+                                className="game-btn"
+                                style={{ padding: '4px 8px', fontSize: 10 }}
+                                title="Bongkar rangkaian utuh ini menjadi lokomotif & kereta satuan di Gudang"
+                                onClick={() => {
+                                  sfx.click();
+                                  disbandTrainsetToInventory(tr.id);
+                                }}
+                              >
+                                <Package size={11} /> Bongkar
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Stored Locomotives */}
               <div className="game-card">

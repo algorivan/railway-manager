@@ -530,9 +530,10 @@ export function Station3DModal() {
             <button
               type="button"
               className="st3d-cam-btn is-accent"
-              title="Jalankan animasi pratinjau rangkaian KA melintas di Jalur 1"
+              title="Jalankan animasi pratinjau rangkaian KA melintas langsung di Jalur 1"
               onClick={() => {
-                sfx.horn();
+                sfx.unlockAndPreload();
+                sfx.click();
                 setPreviewPassNonce((n) => n + 1);
               }}
             >

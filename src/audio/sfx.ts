@@ -7,6 +7,7 @@
 
 import { INITIAL_STATIONS } from '../sim/javaData';
 import { assetUrl } from '../utils/assetUrl';
+import { playKrlOtotetsuDeparture } from './krlOtotetsuSynth';
 import {
   PA_TEMPLATES,
   buildPaPlaybackSchedule,
@@ -24,6 +25,9 @@ export type AudioAssetKey =
   | 'train_idle'
   | 'train_accel'
   | 'train_brake'
+  | 'train_arrival'
+  | 'train_passthrough'
+  | 'train_departure'
   | 'semboyan_41_whistle'
   | 'semboyan_35_horn'
   | 'jpl_crossing'
@@ -37,14 +41,27 @@ export type AudioAssetKey =
   | 'pa_safety'
   | 'stations_batch_1'
   | 'stations_batch_2'
-  | 'stations_batch_3';
+  | 'stations_batch_3'
+  | 'stations_batch_4'
+  | 'stations_batch_5'
+  | 'stations_batch_6'
+  | 'stations_batch_7'
+  | 'stations_batch_8'
+  | 'stations_batch_9'
+  | 'stations_batch_10'
+  | 'stations_batch_11'
+  | 'stations_batch_12'
+  | 'stations_batch_13';
 
-const ASSET_PATHS: Record<AudioAssetKey, string> = {
+export const ASSET_PATHS: Record<AudioAssetKey, string> = {
   ui_click: '/audio/ui_click.mp3',
   train_running: '/audio/train_running.mp3',
   train_idle: '/audio/train_idle.mp3',
   train_accel: '/audio/train_accel.mp3',
-  train_brake: '/audio/train_brake.mp3',
+  train_brake: '/audio/train_arrival.mp3',
+  train_arrival: '/audio/train_arrival.mp3',
+  train_passthrough: '/audio/train_passthrough.mp3',
+  train_departure: '/audio/train_departure.mp3',
   semboyan_41_whistle: '/audio/semboyan_41_whistle.mp3',
   semboyan_35_horn: '/audio/semboyan_35_horn.mp3',
   jpl_crossing: '/audio/jpl_crossing.mp3',
@@ -59,7 +76,41 @@ const ASSET_PATHS: Record<AudioAssetKey, string> = {
   stations_batch_1: '/audio/stations_batch_1.mp3',
   stations_batch_2: '/audio/stations_batch_2.mp3',
   stations_batch_3: '/audio/stations_batch_3.mp3',
+  stations_batch_4: '/audio/stations_batch_4.mp3',
+  stations_batch_5: '/audio/stations_batch_5.mp3',
+  stations_batch_6: '/audio/stations_batch_6.mp3',
+  stations_batch_7: '/audio/stations_batch_7.mp3',
+  stations_batch_8: '/audio/stations_batch_8.mp3',
+  stations_batch_9: '/audio/stations_batch_9.mp3',
+  stations_batch_10: '/audio/stations_batch_10.mp3',
+  stations_batch_11: '/audio/stations_batch_11.mp3',
+  stations_batch_12: '/audio/stations_batch_12.mp3',
+  stations_batch_13: '/audio/stations_batch_13.mp3',
 };
+
+/** Core audio preloaded on first gesture; extended PA station sprites (batches 4-13) load lazily on demand */
+const EAGER_PRELOAD_KEYS: AudioAssetKey[] = [
+  'ui_click',
+  'train_running',
+  'train_idle',
+  'train_accel',
+  'train_arrival',
+  'train_passthrough',
+  'train_departure',
+  'semboyan_41_whistle',
+  'semboyan_35_horn',
+  'jpl_crossing',
+  'jpl_walkie',
+  'station_bell_id',
+  'station_ambience',
+  'pa_departure',
+  'pa_welcome',
+  'pa_arrival',
+  'pa_safety',
+  'stations_batch_1',
+  'stations_batch_2',
+  'stations_batch_3',
+];
 
 class SfxEngine {
   private ctx: AudioContext | null = null;
@@ -118,29 +169,35 @@ class SfxEngine {
   }
 
   private loadBuffer(key: AudioAssetKey): Promise<AudioBuffer | null> {
-    const existing = this.buffers.get(key);
+    const canonicalKey: AudioAssetKey = key === 'train_brake' ? 'train_arrival' : key;
+    const existing = this.buffers.get(canonicalKey);
     if (existing) return Promise.resolve(existing);
-    const inFlight = this.loadingPromises.get(key);
+    const inFlight = this.loadingPromises.get(canonicalKey);
     if (inFlight) return inFlight;
 
-    const url = assetUrl(ASSET_PATHS[key]);
+    const url = assetUrl(ASSET_PATHS[canonicalKey]);
     const promise = fetch(url)
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
       .then((decoded) => {
-        if (decoded) this.buffers.set(key, decoded);
+        if (decoded) {
+          this.buffers.set(canonicalKey, decoded);
+          if (canonicalKey === 'train_arrival') {
+            this.buffers.set('train_brake', decoded);
+          }
+        }
         return decoded;
       })
       .catch(() => null)
       .finally(() => {
-        this.loadingPromises.delete(key);
+        this.loadingPromises.delete(canonicalKey);
       });
 
-    this.loadingPromises.set(key, promise);
+    this.loadingPromises.set(canonicalKey, promise);
     return promise;
   }
 
-  /** Must be called on first user gesture to unlock AudioContext & preload all ElevenLabs MP3s */
+  /** Must be called on first user gesture to unlock AudioContext & preload core ElevenLabs MP3s */
   public unlockAndPreload(): void {
     const ctx = this.getContext();
     if (!ctx) return;
@@ -150,7 +207,7 @@ class SfxEngine {
     if (this.loadingStarted) return;
     this.loadingStarted = true;
 
-    (Object.keys(ASSET_PATHS) as AudioAssetKey[]).forEach((key) => {
+    EAGER_PRELOAD_KEYS.forEach((key) => {
       void this.loadBuffer(key);
     });
   }
@@ -195,13 +252,17 @@ class SfxEngine {
       maxDurationSec?: number;
       preventOverlap?: boolean;
       cooldownAfterEndSec?: number;
+      fadeInSec?: number;
+      fadeOutSec?: number;
+      pan?: number;
     }
   ): number {
     const ctx = this.getContext();
-    const buf = this.buffers.get(key);
+    const canonicalKey: AudioAssetKey = key === 'train_brake' ? 'train_arrival' : key;
+    const buf = this.buffers.get(canonicalKey);
     if (!ctx || !buf) return 0;
 
-    if (opts?.preventOverlap && this.isSampleCoolingDown(key)) {
+    if (opts?.preventOverlap && this.isSampleCoolingDown(canonicalKey)) {
       return 0;
     }
 
@@ -220,9 +281,28 @@ class SfxEngine {
 
     const gain = ctx.createGain();
     const rawVol = opts?.volume ?? 0.55;
-    const duckFactor = this.isPaAnnouncementPlaying() && key !== 'ui_click' ? 0.35 : 1.0;
-    const vol = rawVol * duckFactor;
-    gain.gain.setValueAtTime(this.muted ? 0.0001 : vol, startAt);
+    const duckFactor = this.isPaAnnouncementPlaying() && canonicalKey !== 'ui_click' ? 0.35 : 1.0;
+    const vol = Math.max(0.001, rawVol * duckFactor);
+    const targetVol = this.muted ? 0.0001 : vol;
+
+    const fadeInSec = Math.min(Math.max(0, opts?.fadeInSec ?? 0), playDur * 0.4);
+    const fadeOutSec = Math.min(
+      Math.max(0, opts?.fadeOutSec ?? (hasCutoff ? 0.16 : 0)),
+      playDur * 0.45
+    );
+
+    if (fadeInSec > 0.01 && !this.muted) {
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.linearRampToValueAtTime(targetVol, startAt + fadeInSec);
+    } else {
+      gain.gain.setValueAtTime(targetVol, startAt);
+    }
+
+    if (fadeOutSec > 0.01 && !this.muted) {
+      const fadeOutStart = Math.max(startAt + fadeInSec + 0.02, startAt + playDur - fadeOutSec);
+      gain.gain.setValueAtTime(targetVol, fadeOutStart);
+      gain.gain.linearRampToValueAtTime(0.0001, startAt + playDur);
+    }
 
     const tracked = { gain, baseVol: rawVol, isPa: false };
     this.activeNodes.add(tracked);
@@ -230,26 +310,31 @@ class SfxEngine {
       this.activeNodes.delete(tracked);
     };
 
+    let dest: AudioNode = ctx.destination;
+    if (
+      typeof opts?.pan === 'number' &&
+      Math.abs(opts.pan) > 0.01 &&
+      typeof ctx.createStereoPanner === 'function'
+    ) {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, opts.pan)), startAt);
+      panner.connect(ctx.destination);
+      dest = panner;
+    }
+
+    src.connect(gain).connect(dest);
+    src.start(startAt);
     if (hasCutoff) {
-      const fadeStart = startAt + Math.max(0.05, playDur - 0.16);
-      gain.gain.setValueAtTime(this.muted ? 0.0001 : vol, fadeStart);
-      gain.gain.exponentialRampToValueAtTime(0.001, startAt + playDur);
-      src.connect(gain).connect(ctx.destination);
-      src.start(startAt);
       src.stop(startAt + playDur + 0.03);
-    } else {
-      // Full natural duration playback — NO cutoff!
-      src.connect(gain).connect(ctx.destination);
-      src.start(startAt);
     }
 
     const endAt = startAt + playDur;
-    const prevEnd = this.activeUntilSec.get(key) ?? 0;
-    if (endAt > prevEnd) this.activeUntilSec.set(key, endAt);
+    const prevEnd = this.activeUntilSec.get(canonicalKey) ?? 0;
+    if (endAt > prevEnd) this.activeUntilSec.set(canonicalKey, endAt);
     if (opts?.cooldownAfterEndSec && opts.cooldownAfterEndSec > 0) {
       const coolAt = endAt + opts.cooldownAfterEndSec;
-      const prevCool = this.cooldownUntilSec.get(key) ?? 0;
-      if (coolAt > prevCool) this.cooldownUntilSec.set(key, coolAt);
+      const prevCool = this.cooldownUntilSec.get(canonicalKey) ?? 0;
+      if (coolAt > prevCool) this.cooldownUntilSec.set(canonicalKey, coolAt);
     }
 
     return playDur;
@@ -564,27 +649,83 @@ class SfxEngine {
 
   /**
    * Authentic Sequential Indonesian Departure Sequence:
-   * Full Station Bell (no cutoff!) + Semboyan 40 -> Semboyan 41 (Whistle) -> Semboyan 35 (Horn) -> Accel
+   * - Diesel Locomotive (KA Jarak Jauh / Barang):
+   *   Station Bell -> Semboyan 40 -> Semboyan 41 (Whistle) ->
+   *   Clarified train_departure.mp3 (Semboyan 35 Horn + Rising Diesel Traction Engine Roar!)
+   * - Electric KRL Commuter (`isLocomotive === false`):
+   *   Semboyan 40 -> Semboyan 41 (Whistle) -> OTOTETSU VVVF Inverter Frequency Generator!
    */
-  public playDepartureSemboyanSequence(force = false): void {
+  public playDepartureSemboyanSequence(
+    force = false,
+    opts?: {
+      isLocomotive?: boolean;
+      locoSpecId?: string | null;
+      volume?: number;
+      pan?: number;
+    }
+  ): void {
     const nowMs = Date.now();
     if (!force && nowMs - this.lastSemboyanSeqMs < 14_000) return;
     this.lastSemboyanSeqMs = nowMs;
 
+    const isLocomotive = opts?.isLocomotive ?? true;
+    const volScale = opts?.volume ?? 1.0;
+
+    if (!isLocomotive) {
+      this.semboyan40(0);
+      this.whistle(0.45, Math.min(0.45, 0.36 * volScale));
+      this.playKrlDeparture(opts?.locoSpecId, Math.min(0.56, 0.44 * volScale), 1.05);
+      return;
+    }
+
     // Play FULL station bell without cutting it off!
-    // Layer Semboyan 40 -> 41 -> 35 -> Accel naturally after the opening chime phrase (1.8s)
-    // so departure feels responsive while the full Indonesian station bell resonates cleanly!
-    const bellDur = this.playWestminsterChime(1, 0.62, force);
-    const seqStart = bellDur > 0 ? Math.min(2.2, Math.max(0.8, bellDur * 0.25)) : 0;
+    const bellDur = this.playWestminsterChime(1, 0.56, force);
+    const seqStart = bellDur > 0 ? Math.min(2.0, Math.max(0.7, bellDur * 0.22)) : 0;
 
     this.semboyan40(seqStart);
-    this.whistle(seqStart + 0.55, 0.44);
-    this.horn(seqStart + 1.85, 0.52);
-    this.playSample('train_accel', {
-      delaySec: seqStart + 3.0,
-      volume: 0.34,
-      preventOverlap: true,
-      cooldownAfterEndSec: 5,
+    this.whistle(seqStart + 0.5, 0.42);
+
+    // Use the cohesive ElevenLabs-clarified departure master (Semboyan 35 horn + rising traction roar!)
+    const depPlayed = this.playTrainDeparture(Math.min(0.68, 0.58 * volScale), {
+      delaySec: seqStart + 1.35,
+      force,
+      pan: opts?.pan,
+    });
+    if (depPlayed <= 0) {
+      // Fallback while train_departure buffer is still decoding
+      this.horn(seqStart + 1.85, 0.52);
+      this.playSample('train_accel', {
+        delaySec: seqStart + 3.0,
+        volume: 0.34,
+        preventOverlap: true,
+        cooldownAfterEndSec: 5,
+      });
+    }
+  }
+
+  /** OTOTETSU-style VVVF Inverter / Chopper Frequency Generator for departing KRL Electric EMUs */
+  public playKrlDeparture(locoSpecId?: string | null, volume = 0.46, delaySec = 0): number {
+    this.unlockAndPreload();
+    const ctx = this.getContext();
+    if (!ctx || this.muted) return 0;
+
+    const duckFactor = this.isPaAnnouncementPlaying() ? 0.35 : 1.0;
+    return playKrlOtotetsuDeparture(ctx, ctx.destination, {
+      locoSpecId,
+      volume: volume * duckFactor,
+      delaySec,
+      onTrackGain: (gain, baseVol) => {
+        const tracked = { gain, baseVol: volume, isPa: false };
+        this.activeNodes.add(tracked);
+        if (this.muted) {
+          gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        } else if (baseVol !== volume) {
+          gain.gain.setValueAtTime(baseVol, ctx.currentTime);
+        }
+        return () => {
+          this.activeNodes.delete(tracked);
+        };
+      },
     });
   }
 
@@ -596,11 +737,12 @@ class SfxEngine {
   }
 
   // --------------------------------------------------------------------------
-  // 3. ENGINE ACCELERATION, ENTERING STATION (BRAKE) & FULL JPL CROSSING
+  // 3. TRAIN ARRIVAL, LONG-DISTANCE/FREIGHT PASS-THROUGH (LS), DEPARTURE & JPL
   // --------------------------------------------------------------------------
 
   public playTrainAccelerate(volume = 0.38): void {
     this.unlockAndPreload();
+    if (this.isSamplePlaying('train_departure')) return;
     // Plays FULL train_accel.mp3 without cutoff
     this.playSample('train_accel', {
       volume,
@@ -609,12 +751,54 @@ class SfxEngine {
     });
   }
 
-  public playTrainBrake(volume = 0.48): void {
+  /** ElevenLabs-clarified Train Arrival sound (replaces legacy train_brake) */
+  public playTrainArrival(volume = 0.56, opts?: { pan?: number; force?: boolean }): number {
     this.unlockAndPreload();
-    // Plays FULL "suara kereta memasuki stasiun. sound effect.mp3" (~20.4s) with ZERO cutoff!
-    this.playSample('train_brake', {
+    return this.playSample('train_arrival', {
       volume,
-      preventOverlap: true,
+      pan: opts?.pan,
+      preventOverlap: !opts?.force,
+      cooldownAfterEndSec: 6,
+    });
+  }
+
+  /** Backward-compatible alias delegating to the ElevenLabs-clarified train_arrival asset */
+  public playTrainBrake(volume = 0.54): void {
+    this.playTrainArrival(volume);
+  }
+
+  /**
+   * Long-Distance (KA Jarak Jauh) / Freight (KA Barang) Non-Stop Pass-Through (LS)
+   * with explicit smooth fade-in and fade-out envelope!
+   */
+  public playTrainPassThrough(
+    volume = 0.62,
+    opts?: { fadeInSec?: number; fadeOutSec?: number; pan?: number; force?: boolean }
+  ): number {
+    this.unlockAndPreload();
+    return this.playSample('train_passthrough', {
+      volume,
+      fadeInSec: opts?.fadeInSec ?? 1.6,
+      fadeOutSec: opts?.fadeOutSec ?? 2.2,
+      pan: opts?.pan,
+      preventOverlap: !opts?.force,
+      cooldownAfterEndSec: 5,
+    });
+  }
+
+  /**
+   * Locomotive Departure (Clarified Semboyan 35 Horn + Increasing Traction Engine Roar)
+   */
+  public playTrainDeparture(
+    volume = 0.58,
+    opts?: { delaySec?: number; pan?: number; force?: boolean }
+  ): number {
+    this.unlockAndPreload();
+    return this.playSample('train_departure', {
+      volume,
+      delaySec: opts?.delaySec ?? 0,
+      pan: opts?.pan,
+      preventOverlap: !opts?.force,
       cooldownAfterEndSec: 6,
     });
   }

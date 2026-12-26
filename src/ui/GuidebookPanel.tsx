@@ -234,6 +234,35 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
       },
     ],
   },
+  {
+    id: 'social',
+    tabLabel: 'WargaNet & PR',
+    title: 'Media Sosial WargaNet, Eskalasi Viral & Penanganan Complaint',
+    items: [
+      {
+        heading: '1. Simulasi 16 Persona Warga Net & Eskalasi SLA',
+        points: [
+          'Kejadian nyata di lintas (telat ≥20 menit, KA mogok, AC mati akibat defisit daya, gerbong sesak >105%, tarif mahal, perawatan overdue, hingga layanan prima M1) memicu postingan 16 persona warga net Indonesia.',
+          'Keluhan yang dibiarkan melewati batas waktu SLA akan dieskalasi bertahap dari NICHE → RAMAI → VIRAL, mengundang influencer organik menggoreng isu dan menggerus reputasi harian serta demand penumpang rute terkait.',
+        ],
+      },
+      {
+        heading: '2. Strategi Penanganan Complaint (Episode 2)',
+        points: [
+          'Bukti Kerja (Gratis, Bonus Tertinggi): perbaiki dulu akar masalah di lapangan (tambah Pembangkit P, perbaiki KA mogok, turunkan tarif, jadwalkan servis), lalu kirim bukti perbaikan untuk membalik sentimen publik.',
+          'Voucher Service Recovery: memotong kas untuk meredam krisis ramai/viral secara cepat dan menghapus penalti demand rute.',
+          'Klarifikasi Resmi (Gratis): efektif untuk keluhan ringan atau setelah perbaikan selesai. Jika dikirim saat masalah di lapangan belum beres, warga net akan merujak sebagai "klarifikasi template" (Backfire!).',
+        ],
+      },
+      {
+        heading: '3. Hire KOL / Influencer PR & Risiko Backfire #ad',
+        points: [
+          'Anda dapat mengontrak 8 KOL/influencer untuk meredam keluhan atau kampanye promosi rute sesuai profil audiens masing-masing.',
+          'Perhatikan indikator risiko (Aman, Waspada #ad, Rawan Buzzer): menyewa artis atau akun meme saat OTP rendah (<75%) atau akar masalah berat belum beres berisiko tinggi dicap buzzer bayaran (#ad) dan memicu krisis viral baru.',
+        ],
+      },
+    ],
+  },
 ];
 
 /** Compact Info button that opens the main Guidebook directly to the relevant topic */

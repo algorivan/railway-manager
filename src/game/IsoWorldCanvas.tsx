@@ -3,6 +3,11 @@ import { Application, Container, Graphics, Sprite, Text, TextStyle } from 'pixi.
 import { sfx } from '../audio/sfx';
 import { spatialAudio } from '../audio/spatialAmbient';
 import {
+  isDieselLocomotiveTrain,
+  isLongDistanceOrFreightTrain,
+  shouldPlayLocomotiveStationIdle,
+} from '../audio/trainAudioRules';
+import {
   computeNetworkSignalSnapshot,
   ensureBalaiYasaMap,
   evaluateSegmentUnlock,
@@ -2222,10 +2227,12 @@ export function IsoWorldCanvas() {
       const prevTrainStatus = new Map<string, Trainset['status']>();
       const crossingPlayedKey = new Map<string, string>();
       const arrivalPlayedKey = new Map<string, string>();
+      const passThroughPlayedKey = new Map<string, string>();
       const departurePaPlayedKey = new Map<string, string>();
       const welcomePaPlayedKey = new Map<string, string>();
       const arrivalPaPlayedKey = new Map<string, string>();
       let lastSafetyPaMs = 0;
+      let silencedByFullPanel = false;
 
       app.ticker.add(() => {
         try {
@@ -2251,8 +2258,14 @@ export function IsoWorldCanvas() {
         // Pause 2D PixiJS world draw work whenever a full-page panel or 3D Station Diorama covers the screen!
         if (store.station3DId || store.activePanel !== null) {
           if (world.visible) world.visible = false;
+          // Silence 2D ambient when a full-page UI menu covers the screen (3D Station drives its own spatial audio)
+          if (store.activePanel !== null && !store.station3DId && !silencedByFullPanel) {
+            silencedByFullPanel = true;
+            spatialAudio.silence();
+          }
           return;
         }
+        silencedByFullPanel = false;
         if (!world.visible) world.visible = true;
 
         // Helper for smooth 60fps interpolated segment progress between 250ms sim ticks
@@ -3989,7 +4002,10 @@ export function IsoWorldCanvas() {
                     prevStatus === 'waiting_schedule') &&
                   prox > 0.28
                 ) {
-                  sfx.playDepartureSemboyanSequence(false);
+                  sfx.playDepartureSemboyanSequence(false, {
+                    isLocomotive: isDieselLocomotiveTrain(train.locoSpecId),
+                    locoSpecId: train.locoSpecId,
+                  });
                 }
 
                 // PA Context 2: Welcome Onboard saat kereta baru melaju keluar stasiun awal
@@ -4044,13 +4060,32 @@ export function IsoWorldCanvas() {
                 }
 
                 // STATE C: Kereta mendekati stasiun pemberhentian terjadwal (bukan LS!)
-                // -> Full Bel Stasiun + Full Suara Kereta Memasuki Stasiun (tanpa cut-off!)
+                // -> Full Bel Stasiun + Full Suara Kedatangan Kereta ElevenLabs (tanpa cut-off!)
                 if (stopsAtNext && p >= 0.82 && prox > 0.28) {
                   const arrKey = `${train.currentSegmentIndex}_${train.direction}_${nextStationId}`;
                   if (arrivalPlayedKey.get(tid) !== arrKey) {
                     arrivalPlayedKey.set(tid, arrKey);
                     sfx.playStationArrivalBell(Math.min(0.76, prox * 0.85));
-                    sfx.playTrainBrake(Math.min(0.54, prox * 0.62));
+                    sfx.playTrainArrival(Math.min(0.62, prox * 0.72));
+                  }
+                }
+
+                // STATE C2: KA Jarak Jauh / KA Barang Melintas Langsung (LS) di stasiun non-stop
+                // -> Suara melintas langsung dengan fade-in dan fade-out jelas!
+                if (
+                  !stopsAtNext &&
+                  nextStationId &&
+                  isLongDistanceOrFreightTrain(train, route) &&
+                  p >= 0.84 &&
+                  prox > 0.24
+                ) {
+                  const passKey = `${train.currentSegmentIndex}_${train.direction}_${nextStationId}`;
+                  if (passThroughPlayedKey.get(tid) !== passKey) {
+                    passThroughPlayedKey.set(tid, passKey);
+                    sfx.playTrainPassThrough(Math.min(0.68, prox * 0.80), {
+                      fadeInSec: 1.8,
+                      fadeOutSec: 2.4,
+                    });
                   }
                 }
               } else {
@@ -4080,7 +4115,8 @@ export function IsoWorldCanvas() {
                 ) {
                   sfx.playStationArrivalBell(Math.min(0.7, prox * 0.78));
                 }
-                if (prox > idleProximity) {
+                // Hanya kereta api lokomotif diesel yang sedang berhenti di stasiun memutar suara idle lokomotif
+                if (shouldPlayLocomotiveStationIdle(train) && prox > idleProximity) {
                   idleProximity = prox;
                 }
               }

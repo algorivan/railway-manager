@@ -301,9 +301,9 @@ export default defineConfig(({ mode }) => ({
             urlPattern: ({ url }) => url.pathname.includes('/audio/'),
             handler: 'CacheFirst',
             options: {
-              cacheName: 'sepur-audio-v1',
+              cacheName: 'sepur-audio-v2',
               expiration: {
-                maxEntries: 40,
+                maxEntries: 60,
                 maxAgeSeconds: 60 * 60 * 24 * 30,
               },
             },

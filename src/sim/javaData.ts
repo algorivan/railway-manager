@@ -6778,24 +6778,7 @@ export const INITIAL_SEGMENTS: TrackSegment[] = [
     grade: 'flat',
     waypoints: []
   },
-  // === Lingkar Barat Jakarta (Jakarta Kota – Angke – Duri – Tanah Abang – Karet – Sudirman – Manggarai) ===
-  {
-    id: 'SEG_JAKK_AK',
-    fromId: 'JAKK',
-    toId: 'AK',
-    name: 'Jakarta Kota – Angke (Lingkar Barat)',
-    distanceKm: 1.8,
-    maxSpeedKmh: 85,
-    isDoubleTrack: true,
-    isElectrified: true,
-    isInactive: false,
-    unlocked: false,
-    unlockCost: 30000000,
-    doubleTrackCost: 0,
-    electrificationCost: 0,
-    grade: 'flat',
-    waypoints: []
-  },
+  // === Lingkar Barat Jakarta (Kampung Bandan Bawah – Angke – Duri – Tanah Abang – Karet – Sudirman – Manggarai) ===
   {
     id: 'SEG_KPB_AK',
     fromId: 'KPB',

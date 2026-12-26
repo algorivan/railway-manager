@@ -110,8 +110,15 @@ export function DepotFuelPanel() {
 
   const depotStations = useMemo(() => {
     if (!game) return [];
+    const activeStabledDepotIds = new Set<string>();
+    for (const tr of Object.values(game.trainsets)) {
+      if (tr.stablingLocation === 'depot' || tr.status === 'parked') {
+        const depId = tr.stablingDepotStationId ?? tr.lastStationId;
+        if (depId) activeStabledDepotIds.add(depId);
+      }
+    }
     return Object.values(game.stations)
-      .filter((st) => st.unlocked && stationHasMapDepot(st))
+      .filter((st) => (st.unlocked && stationHasMapDepot(st)) || (activeStabledDepotIds.has(st.id) && stationHasMapDepot(st)))
       .sort((a, b) => {
         if (a.stationClass !== b.stationClass) {
           return a.stationClass === 'besar' ? -1 : 1;
@@ -1045,8 +1052,8 @@ export function DepotFuelPanel() {
                   {filteredDepots.map((st) => {
                     const stabledCount = trains.filter(
                       (t) =>
-                        t.lastStationId === st.id &&
-                        t.stablingLocation === 'depot' &&
+                        (t.stablingDepotStationId ?? t.lastStationId) === st.id &&
+                        (t.stablingLocation === 'depot' || t.status === 'parked') &&
                         t.status !== 'maintenance'
                     ).length;
                     const spareLocosCount = Object.values(game.stationLocoDepots?.[st.id] ?? {}).reduce(
@@ -1117,8 +1124,8 @@ export function DepotFuelPanel() {
                     const platformUpgradeCost = getStationPlatformUpgradeCost(activeDepot, game);
                     const stabledHere = trains.filter(
                       (t) =>
-                        t.lastStationId === activeDepot.id &&
-                        t.stablingLocation === 'depot' &&
+                        (t.stablingDepotStationId ?? t.lastStationId) === activeDepot.id &&
+                        (t.stablingLocation === 'depot' || t.status === 'parked') &&
                         t.status !== 'maintenance'
                     );
                     const spareLocosHere = Object.entries(

@@ -8,9 +8,10 @@ import {
 import { INITIAL_STATIONS } from '../sim/javaData';
 
 describe('ElevenLabs Dynamic PA Announcer Manifest & Sample-Accurate Splicing', () => {
-  it('covers all 89 curated Java stations with valid non-overlapping sprite bounds', () => {
+  it('covers all 367 Java stations across 13 sprites with valid non-overlapping sprite bounds', () => {
     const entries = Object.entries(STATION_VOICE_CLIPS);
-    expect(entries.length).toBe(89);
+    expect(entries.length).toBe(INITIAL_STATIONS.length);
+    expect(entries.length).toBe(367);
 
     const validIds = new Set(INITIAL_STATIONS.map((s) => s.id));
     const bySprite: Record<string, Array<{ id: string; startSec: number; endSec: number }>> = {};
@@ -23,17 +24,42 @@ describe('ElevenLabs Dynamic PA Announcer Manifest & Sample-Accurate Splicing', 
       bySprite[clip.sprite].push({ id, startSec: clip.startSec, endSec: clip.endSec });
     }
 
-    // Verify all 3 sprites have strictly non-overlapping sorted timestamps
+    // Verify all 13 sprites have strictly non-overlapping sorted timestamps
     expect(Object.keys(bySprite).sort()).toEqual([
       'stations_batch_1',
+      'stations_batch_10',
+      'stations_batch_11',
+      'stations_batch_12',
+      'stations_batch_13',
       'stations_batch_2',
       'stations_batch_3',
+      'stations_batch_4',
+      'stations_batch_5',
+      'stations_batch_6',
+      'stations_batch_7',
+      'stations_batch_8',
+      'stations_batch_9',
     ]);
     for (const list of Object.values(bySprite)) {
       list.sort((a, b) => a.startSec - b.startSec);
       for (let i = 1; i < list.length; i++) {
         expect(list[i].startSec).toBeGreaterThanOrEqual(list[i - 1].endSec - 0.001);
       }
+    }
+  });
+
+  it('splices newly generated station names (batches 4-13) seamlessly into departure and arrival PAs', () => {
+    const sampleNewIds = ['PLR', 'KRP', 'AWN', 'KRR', 'MGW', 'SBP', 'SPJ', 'UI', 'BKD', 'BKST', 'CBN'];
+    for (const id of sampleNewIds) {
+      const clip = getStationVoiceClip(id);
+      expect(clip).not.toBeNull();
+      const dep = buildPaPlaybackSchedule('departure', 26.776, clip);
+      expect(dep.segments).toHaveLength(3);
+      expect(dep.segments[1].bufferKey).toBe(clip!.sprite);
+      const arr = buildPaPlaybackSchedule('arrival', 30.224, clip);
+      expect(arr.segments).toHaveLength(5);
+      expect(arr.segments[1].bufferKey).toBe(clip!.sprite);
+      expect(arr.segments[3].bufferKey).toBe(clip!.sprite);
     }
   });
 

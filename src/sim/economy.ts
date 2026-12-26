@@ -27,6 +27,7 @@ import {
 } from './freight';
 import { getGovCorridorDemandMultiplier, getGovInfraUpkeepSubsidyRatio } from './govContracts';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from './javaData';
+import { getSocialRouteDemandMultiplier } from './netizenTypes';
 
 export {
   computeDeDupedSubtripFares,
@@ -1806,13 +1807,15 @@ export function evaluateRouteDynamicDemand(
   const repAvg = getReputationDemandMultiplier(state.reputation);
 
   const corridorSynergyMultiplier = Number(synergy.toFixed(2));
+  const socialDemandMult = getSocialRouteDemandMultiplier(state.social, route.id, simTimeSec);
   const totalMultiplier = Number(
     (
       ctx.timeMultiplier *
       ctx.dayOfWeekMultiplier *
       corridorSynergyMultiplier *
       saturationMultiplier *
-      repAvg
+      repAvg *
+      socialDemandMult
     ).toFixed(2)
   );
 
@@ -1872,6 +1875,7 @@ export function estimateSegmentBoarding(
   const diningSummary = !isCommuterOps && metrics.hasDining ? computeTrainDiningSummary(state, train) : null;
   const dyn = evaluateRouteDynamicDemand(state, route, segmentId, state.simTimeSec);
   const govDemandMult = getGovCorridorDemandMultiplier(state, route, segmentId);
+  const socialDemandMult = getSocialRouteDemandMultiplier(state.social, route.id, state.simTimeSec);
   const moraleBonus = 0.85 + (state.staff.morale / 100) * 0.25;
   const tripsPerDay = route.schedule?.tripsPerDay ?? (isCommuterOps ? 12 : 3);
   const policy = getFinancialPolicy(state);
@@ -1906,6 +1910,7 @@ export function estimateSegmentBoarding(
       dyn.corridorSynergyMultiplier *
       dyn.saturationMultiplier *
       govDemandMult *
+      socialDemandMult *
       moraleBonus *
       policyTrustMult *
       cleanlinessFactor;
@@ -2121,6 +2126,7 @@ export function estimateSegmentBoarding(
     dyn.corridorSynergyMultiplier *
     dyn.saturationMultiplier *
     govDemandMult *
+    socialDemandMult *
     moraleBonus *
     policyTrustMult *
     cleanlinessFactor;

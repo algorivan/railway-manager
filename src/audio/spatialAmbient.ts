@@ -39,8 +39,10 @@ class SpatialAmbientEngine {
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.loop = true;
-    src.loopStart = 0.08;
-    src.loopEnd = Math.max(0.5, buf.duration - 0.12);
+    // station_ambience & train_idle are mastered as exact seamless equal-power loops (0..duration)
+    const isSeamlessMaster = layer.key === 'station_ambience' || layer.key === 'train_idle';
+    src.loopStart = isSeamlessMaster ? 0 : 0.08;
+    src.loopEnd = isSeamlessMaster ? buf.duration : Math.max(0.5, buf.duration - 0.12);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0, ctx.currentTime);
@@ -111,11 +113,17 @@ class SpatialAmbientEngine {
 
     // Duck background train/crowd ambience smoothly while ElevenLabs PA Announcer is speaking
     const paDuck = sfx.isPaAnnouncementPlaying() ? 0.35 : 1.0;
+    // Attenuate generic running loop while long-distance/freight pass-through or departure master plays
+    const passThroughDuck = sfx.isSamplePlaying('train_passthrough')
+      ? 0.22
+      : sfx.isSamplePlaying('train_departure') || sfx.isSamplePlaying('train_arrival')
+        ? 0.45
+        : 1.0;
 
     // 1. Running Train Loop
     if (this.ensureLoopRunning(this.runningLayer) && this.runningLayer.gain && this.runningLayer.source) {
       const speedBoost = 0.55 + frame.speedNorm * 0.65;
-      const targetGain = frame.runningProximity * 0.42 * speedBoost * paDuck;
+      const targetGain = frame.runningProximity * 0.40 * speedBoost * paDuck * passThroughDuck;
       const targetRate = 0.84 + frame.speedNorm * 0.34 - frame.brakingIntensity * 0.18;
 
       this.runningLayer.gain.gain.setTargetAtTime(targetGain, now, 0.18);
@@ -126,31 +134,36 @@ class SpatialAmbientEngine {
       );
     }
 
-    // 2. Idle Locomotive Engine Loop
+    // 2. Stationary Diesel Locomotive Engine Idle Loop
     if (this.ensureLoopRunning(this.idleLayer) && this.idleLayer.gain) {
-      this.idleLayer.gain.gain.setTargetAtTime(frame.idleProximity * 0.34 * paDuck, now, 0.22);
+      const idleDuck = sfx.isSamplePlaying('train_departure') ? 0.32 : 1.0;
+      this.idleLayer.gain.gain.setTargetAtTime(frame.idleProximity * 0.38 * paDuck * idleDuck, now, 0.22);
     }
 
-    // 3. Pure Station Crowd Ambience (studio crowd sample + warm procedural hall bed, ZERO announcer!)
+    // 3. Authentic Station Background Ambience (pure mastered recording; procedural synth only as pre-load fallback)
     const hasSample = this.ensureLoopRunning(this.stationLayer);
     if (hasSample && this.stationLayer.gain) {
-      this.stationLayer.gain.gain.setTargetAtTime(frame.stationProximity * 0.36 * paDuck, now, 0.28);
+      this.stationLayer.gain.gain.setTargetAtTime(frame.stationProximity * 0.42 * paDuck, now, 0.28);
     }
     if (this.ensureCrowdSynth() && this.synthCrowdGain) {
-      // Layer subtle crowd murmur bed (or full if sample not loaded yet)
-      const crowdGain = (hasSample ? frame.stationProximity * 0.09 : frame.stationProximity * 0.22) * paDuck;
+      const crowdGain = hasSample ? 0 : frame.stationProximity * 0.18 * paDuck;
       this.synthCrowdGain.gain.setTargetAtTime(crowdGain, now, 0.28);
     }
 
-    // 4. Braking Sound
+    // 4. Braking / Arrival Sound (avoid overlapping if arrival already triggered cleanly)
     const isBrakingNow = frame.runningProximity > 0.32 && frame.brakingIntensity > 0.35;
-    if (isBrakingNow && !this.wasBraking) {
-      sfx.playTrainBrake(frame.runningProximity * 0.48);
+    if (isBrakingNow && !this.wasBraking && !sfx.isSamplePlaying('train_arrival')) {
+      sfx.playTrainArrival(frame.runningProximity * 0.52);
     }
     this.wasBraking = isBrakingNow;
 
-    // 5. Acceleration Surge
-    if (frame.runningProximity > 0.38 && frame.speedNorm - this.prevSpeedNorm > 0.18) {
+    // 5. Acceleration Surge (skip if cohesive locomotive departure master is already playing)
+    if (
+      frame.runningProximity > 0.38 &&
+      frame.speedNorm - this.prevSpeedNorm > 0.18 &&
+      !sfx.isSamplePlaying('train_departure') &&
+      !sfx.isSamplePlaying('train_passthrough')
+    ) {
       sfx.playTrainAccelerate(frame.runningProximity * 0.42);
     }
     this.prevSpeedNorm = frame.speedNorm;

@@ -480,7 +480,6 @@ export function getStationSegmentThroatAcross(
   if (layout.variant === 'jakarta_kota_terminus' || layout.stationId === 'JAKK') {
     if (segId === 'SEG_JAKK_KPB') return pairCenter(4, 5) ?? 0;
     if (segId === 'SEG_JAKK_JAY') return pairCenter(11, 12) ?? 0;
-    if (segId === 'SEG_JAKK_AK') return pairCenter(8, 9) ?? 0;
   }
   if (layout.variant === 'bks_ddt_hub_8j' || layout.stationId === 'BKS') {
     // East Double Track (`SEG_BKS_BKST`) fuses dead-straight onto North KAJJ mainlines II (-0.54) & III (-0.18) -> center -0.36!
@@ -2643,12 +2642,15 @@ export function findStationWeselPath(
   platAcross: number,
   targetTrackNo?: number
 ): OrientedWeselStep[] {
+  const endSign: 1 | -1 = end === 'right' ? 1 : -1;
   const candidates: OrientedWeselStep[] = [];
   for (const w of layout.wesels) {
     if (w.end !== end) continue;
     if (w.kind !== 'turnout' && w.kind !== 'scissor_upper' && w.kind !== 'scissor_lower') continue;
-    const fromAbs = Math.abs(w.fromLocal.along);
-    const toAbs = Math.abs(w.toLocal.along);
+    const fromSigned = w.fromLocal.along * endSign;
+    const toSigned = w.toLocal.along * endSign;
+    const fromAbs = Math.max(0, fromSigned);
+    const toAbs = Math.max(0, toSigned);
     if (Math.abs(fromAbs - toAbs) < 0.01) continue;
     const fromIsOuter = fromAbs >= toAbs;
     candidates.push({
@@ -2804,8 +2806,8 @@ export function sampleStationTrackAcrossAtAlong(
       if (aClamped >= outerLen) {
         return { across: throatAcross, dAcrossDAlongAbs: 0 };
       }
-      if (Math.abs(throatAcross - entryStep.outerAc) > 0.025 && outerLen > entryStep.aOuter + 0.04) {
-        const span = Math.max(0.06, outerLen - entryStep.aOuter);
+      if (Math.abs(throatAcross - entryStep.outerAc) > 0.025) {
+        const span = Math.max(0.02, outerLen - entryStep.aOuter);
         const u = Math.max(0, Math.min(1, (aClamped - entryStep.aOuter) / span));
         const ease = sampleSmoothTurnoutEase(u);
         return {
@@ -3555,7 +3557,7 @@ export function sampleTrainUnitWithTrackSwitch(
               : -1;
         const end: 'left' | 'right' = endSign >= 0 ? 'right' : 'left';
         const outerSpan = refPt
-          ? Math.max(deck.outerThroatHalfLen, Math.abs(projAlong))
+          ? Math.max(0.18, Math.abs(projAlong))
           : deck.outerThroatHalfLen;
         const tnx = refPt ? (item.reversed ? -refPt.nx : refPt.nx) : fallbackBase.nx;
         const tny = refPt ? (item.reversed ? -refPt.ny : refPt.ny) : fallbackBase.ny;
@@ -3975,9 +3977,17 @@ export function sampleTrainUnitWithTrackSwitch(
   const toEffHalf = getStopEffectiveHalfLen(activeItem.toStId, activeToDeck);
   const fromAdvance = fromIsStop ? Math.min(fromEffHalf * 0.90, activeSegLen * 0.42) : 0;
   const nextAfterActive = activeArcIdx < runEndIdx ? arc.items[activeArcIdx + 1] : null;
+  const nextAfterSameDeck = Boolean(
+    nextAfterActive &&
+      activeToRoot &&
+      activeToDeck &&
+      resolveStationDeckForSegment(activeToRoot, nextAfterActive.segId, route) === activeToDeck
+  );
   const toAdvance = toIsStop
     ? nextAfterActive
-      ? Math.min(toEffHalf * 0.90, Math.max(0.05, (nextAfterActive.endArc - nextAfterActive.startArc) * 0.48))
+      ? nextAfterSameDeck
+        ? Math.min(toEffHalf * 0.90, Math.max(0.05, (nextAfterActive.endArc - nextAfterActive.startArc) * 0.48))
+        : 0
       : toEffHalf * 0.90
     : 0;
 
@@ -4110,7 +4120,7 @@ export function sampleTrainUnitWithTrackSwitch(
           : -1;
     const end: 'left' | 'right' = endSign >= 0 ? 'right' : 'left';
     const outerSpan = throatRefPt
-      ? Math.max(deck.outerThroatHalfLen, Math.abs(projAlong))
+      ? Math.max(0.18, Math.abs(projAlong))
       : deck.outerThroatHalfLen;
     const tnx = throatRefPt ? (segItem.reversed ? -throatRefPt.nx : throatRefPt.nx) : fallbackBase.nx;
     const tny = throatRefPt ? (segItem.reversed ? -throatRefPt.ny : throatRefPt.ny) : fallbackBase.ny;

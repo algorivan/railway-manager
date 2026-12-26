@@ -56,6 +56,7 @@ import {
   TrainRadarApp,
 } from './PhoneAppsView';
 import { TravelinApp } from './TravelinApp';
+import { SocialMediaApp } from './SocialMediaApp';
 import { formatRupiahCompact } from './format';
 import { PhoneOperationsGuide } from './PhoneOperationsGuide';
 
@@ -740,6 +741,12 @@ export function NarrativeCommsBar({
                 openPostTutorialDialogue(POST_TUTORIAL_PRO_HUB_SCENE_ID);
                 setChatView('group');
               }}
+            />
+          ) : effectivePhoneApp === 'social' ? (
+            <SocialMediaApp
+              game={game}
+              onBack={() => setPhoneApp?.('home')}
+              onMinimize={() => setDialogueMinimized(true)}
             />
           ) : effectivePhoneApp === 'travelin' ? (
             <TravelinApp

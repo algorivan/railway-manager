@@ -595,16 +595,19 @@ export function isJakartaKotaManggaraiGambirWing(
   corridorSegId: string | undefined,
   routeStationIds?: readonly string[]
 ): boolean {
-  return (
-    corridorSegId === 'SEG_JAKK_JAY' ||
-    corridorSegId === 'SEG_JAKK_MGB' ||
-    Boolean(
-      routeStationIds &&
-        (routeStationIds.includes('JAY') ||
-          routeStationIds.includes('MGB') ||
-          routeStationIds.includes('GMR') ||
-          routeStationIds.includes('MRI'))
-    )
+  if (corridorSegId === 'SEG_JAKK_JAY' || corridorSegId === 'SEG_JAKK_MGB') {
+    return true;
+  }
+  if (corridorSegId === 'SEG_JAKK_KPB') {
+    return false;
+  }
+  return Boolean(
+    routeStationIds &&
+      (routeStationIds.includes('JAY') ||
+        routeStationIds.includes('MGB') ||
+        routeStationIds.includes('SW') ||
+        routeStationIds.includes('JUA') ||
+        routeStationIds.includes('GMR'))
   );
 }
 

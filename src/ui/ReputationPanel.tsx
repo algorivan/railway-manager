@@ -1,5 +1,8 @@
-import { AlertTriangle, CheckCircle2, Clock, MinusCircle, Star, TrendingDown, TrendingUp, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Flame, MessageSquareText, MinusCircle, Star, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { evaluateReputationFactors, formatSimClock, getOtpBreakdownSummary } from '../sim/engine';
+import { ISSUE_CATEGORY_LABELS } from '../sim/netizenCatalog';
+import { getSocialSummary } from '../sim/netizenEngine';
+import { getReachTierLabel } from '../sim/netizenTextGen';
 import { useGameStore } from '../store/useGameStore';
 
 /**
@@ -9,11 +12,13 @@ import { useGameStore } from '../store/useGameStore';
 export function ReputationPanel() {
   const game = useGameStore((s) => s.game);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const openSocialFromReputation = useGameStore((s) => s.openSocialFromReputation);
 
   if (!game) return null;
 
   const rep = evaluateReputationFactors(game);
   const otpSummary = getOtpBreakdownSummary(game);
+  const socialSummary = getSocialSummary(game);
   const trendColor =
     rep.estimatedDailyDelta > 0
       ? 'var(--emerald)'
@@ -119,6 +124,96 @@ export function ReputationPanel() {
                 </strong>
               </div>
             </div>
+          </div>
+
+          {/* WargaNet Social Media Sentiment Summary & Direct Shortcut */}
+          <div className="game-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: 'var(--cobalt)', letterSpacing: 0.3 }}>
+                <MessageSquareText size={13} />
+                <span>SENTIMEN WARGANET</span>
+                <span className="mono" style={{ fontSize: 11, fontWeight: 900, color: socialSummary.sentimentScore >= 65 ? 'var(--emerald)' : socialSummary.sentimentScore >= 45 ? 'var(--amber)' : 'var(--vermilion)' }}>
+                  {socialSummary.sentimentScore}%
+                </span>
+              </div>
+              <button
+                type="button"
+                className="warganet-rep-cta"
+                onClick={() => openSocialFromReputation?.()}
+              >
+                Buka WargaNet
+              </button>
+            </div>
+
+            <div className="warganet-stance-bar" aria-label="Distribusi Sentimen WargaNet">
+              {socialSummary.proPct > 0 && <span className="seg-pos" style={{ width: `${socialSummary.proPct}%` }} />}
+              {socialSummary.neutralPct > 0 && <span className="seg-neu" style={{ width: `${socialSummary.neutralPct}%` }} />}
+              {socialSummary.contraPct > 0 && <span className="seg-neg" style={{ width: `${socialSummary.contraPct}%` }} />}
+            </div>
+
+            <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+              <div className="gapeka-kpi-cell">
+                <span className="gapeka-kpi-label">KELUHAN AKTIF</span>
+                <strong className="mono" style={{ fontSize: 12, color: socialSummary.openComplaints > 0 ? 'var(--amber)' : 'var(--emerald)' }}>
+                  {socialSummary.openComplaints}
+                </strong>
+              </div>
+              <div className="gapeka-kpi-cell">
+                <span className="gapeka-kpi-label">KRISIS VIRAL</span>
+                <strong className="mono" style={{ fontSize: 12, color: socialSummary.viralComplaints > 0 ? 'var(--vermilion)' : 'var(--emerald)' }}>
+                  {socialSummary.viralComplaints}
+                </strong>
+              </div>
+              <div className="gapeka-kpi-cell">
+                <span className="gapeka-kpi-label">EFEK HARIAN</span>
+                <strong
+                  className="mono"
+                  style={{
+                    fontSize: 12,
+                    color:
+                      socialSummary.estimatedDailyRepDelta < 0
+                        ? 'var(--vermilion)'
+                        : socialSummary.estimatedDailyRepDelta > 0
+                          ? 'var(--emerald)'
+                          : 'var(--muted)',
+                  }}
+                >
+                  {socialSummary.estimatedDailyRepDelta > 0 ? '+' : ''}
+                  {socialSummary.estimatedDailyRepDelta.toFixed(1)}
+                </strong>
+              </div>
+            </div>
+
+            {socialSummary.topPosts.length === 0 ? (
+              <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                Belum ada sorotan warga net · sentimen publik stabil
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {socialSummary.topPosts.slice(0, 2).map((post) => (
+                  <button
+                    key={post.id}
+                    type="button"
+                    className="warganet-rep-preview"
+                    onClick={() => openSocialFromReputation?.()}
+                  >
+                    <div className="warganet-rep-preview-head">
+                      <span className="mono" style={{ fontWeight: 800, color: 'var(--ink)' }}>
+                        {post.handle}
+                      </span>
+                      <span className="warganet-cat-chip">
+                        {ISSUE_CATEGORY_LABELS[post.category]}
+                      </span>
+                      <span className={`warganet-reach-pill tier-${post.reachTier}`}>
+                        {post.reachTier === 'viral' && <Flame size={9} />}
+                        {getReachTierLabel(post.reachTier)}
+                      </span>
+                    </div>
+                    <div className="warganet-rep-preview-text">{post.text}</div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Transparent Rolling-Window OTP Breakdown */}

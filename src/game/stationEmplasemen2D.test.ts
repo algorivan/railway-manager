@@ -492,10 +492,22 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     // 1a5. Jakarta Kota (`JAKK`) independent wing exits: SEG_JAKK_KPB (Pasar Senen / Priok) & SEG_JAKK_JAY (Khusus JAKK–GMR–MRI)!
     const segKpb = g.segments.SEG_JAKK_KPB;
     const segJay = g.segments.SEG_JAKK_JAY;
-    expect(g.segments.SEG_JAKK_AK).toBeDefined();
+    expect(g.segments.SEG_JAKK_AK).toBeUndefined();
     const pKpb = buildAlignedOpenTrackPoints(g, segKpb, 0.3)[0];
     const pJay = buildAlignedOpenTrackPoints(g, segJay, 0.3)[0];
     expect(Math.hypot(pKpb.x - pJay.x, pKpb.y - pJay.y)).toBeGreaterThan(0.8);
+    // Dedicated JAKK-MRI via GMR platforms strictly isolate Tracks 10–12 from Tracks 1–9!
+    const jakkEmp = buildStationEmplasemenLayout(g, g.stations.JAKK);
+    const mriGmrPlats = jakkEmp.platforms.filter((p) => p.id.startsWith('PERON_JAKK_MRI_GMR'));
+    expect(mriGmrPlats.length).toBeGreaterThanOrEqual(1);
+    for (const p of mriGmrPlats) {
+      expect(p.tracks.every((t) => t >= 10 && t <= 12)).toBe(true);
+    }
+    for (const p of jakkEmp.platforms) {
+      if (!p.id.startsWith('PERON_JAKK_MRI_GMR')) {
+        expect(p.tracks.every((t) => t <= 9)).toBe(true);
+      }
+    }
 
     // 1b. Double-track small station with center island PERON (Kemayoran — standard 2J KRL halt)
     const kmoLayout = buildStationEmplasemenLayout(g, g.stations.KMO);
@@ -1681,8 +1693,8 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       const segBId = splitRes!.segB.id;
       const krlShuntTrain = {
         ...Object.values(testGame.trainsets)[0],
-        locoSpecId: 'KRL_JR205',
-        carriageSpecIds: Array(9).fill('KRL_JR205_CAR'),
+        locoSpecId: 'KRL_205_TC',
+        carriageSpecIds: Array(9).fill('KRL_205_M'),
         status: 'waiting_schedule' as const,
         routeId: null,
         activeShuntRun: {

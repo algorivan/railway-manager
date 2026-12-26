@@ -161,7 +161,7 @@ export function initialDraft(): Draft {
   return {
     from: 'JAKK',
     to: 'MRI',
-    via: 'DU',
+    via: 'GMR',
     depot: 'JAKK',
     series: '205',
     cars: formation(8),
@@ -752,7 +752,7 @@ function board(g: GameState, c: CommuterState, l: Line, r: Run, time: number) {
   const dests = l.stations
     .slice()
     .map((id, i) => ({ id, i }))
-    .filter((x) => (x.i - r.index) * r.dir > 0);
+    .filter((x) => (x.i - r.index) * r.dir > 0 && x.id !== from);
   const cap = l.config.cars.length * 160;
   let room = cap - r.onboard.reduce((n, o) => n + o.count, 0);
   const destinations = new Set<string>();
@@ -779,11 +779,20 @@ function board(g: GameState, c: CommuterState, l: Line, r: Run, time: number) {
     const destPop = getStationCityPopulationProfile(g.stations[id]);
     const avgKrlPop = (origPop.krlDemandMult + destPop.krlDemandMult) * 0.5;
     const popCommuterMult = Math.min(0.955, Math.max(0.945, 0.942 + (avgKrlPop - 1.35) * 0.008));
+    // Stasiun Gambir (GMR) is an intercity-primary hub (KRL commuters mainly board at adjacent JUA/GDD)
+    const intercityHubKrlMult = from === 'GMR' || id === 'GMR' ? 0.82 : 1;
     const dayIdx = Math.floor(time / day);
     // Gentle zero-mean daily fluctuation (±3.5%, neutral on Day 0 audit preview) so daily KRL ridership varies organically day-to-day
     const dailyOrganicMult = 1 + 0.035 * Math.sin(dayIdx * 1.91);
     const rate =
-      (station.dailyDemand * 0.85 * popCommuterMult * dailyOrganicMult * factor * direction * (competition ? 0.85 : 1)) /
+      (station.dailyDemand *
+        0.85 *
+        popCommuterMult *
+        intercityHubKrlMult *
+        dailyOrganicMult *
+        factor *
+        direction *
+        (competition ? 0.85 : 1)) /
       (18 * Math.max(2, destinations.size));
     const retained = q.groups.filter((batch) => batch.since > time - 3600);
     const fresh = Math.floor((rate * elapsed) / 3600);

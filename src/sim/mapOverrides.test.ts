@@ -25,6 +25,7 @@ import {
   createDefaultSchedule,
   createNewGame,
   createRouteAction,
+  deleteRouteAction,
   findPathViaStation,
   findShortestRescuePath,
   findShortestUnlockedPath,
@@ -1414,9 +1415,10 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
       ),
     };
 
-    // 1. JAKK <-> MRI via GMR uses dedicated Tracks 10–12 (forbidding 1–9), while SEG_JAKK_AK remains
-    //    only for legacy save compatibility (the JAKK–MRI via DU/THB template is removed from Commuter templates).
-    expect(unlocked.segments['SEG_JAKK_AK']).toBeDefined();
+    // 1. SEG_JAKK_AK is removed (JAKK no longer connects directly to AK/DU/THB);
+    //    JAKK <-> MRI via GMR uses dedicated Tracks 10–12 (forbidding 1–9), while SEG_JAKK_KPB routes
+    //    (even if reaching MRI via PSE/JNG) stay strictly on Tracks 1–9 (forbidding 10–12)!
+    expect(unlocked.segments['SEG_JAKK_AK']).toBeUndefined();
     const jakkToMri = findPathViaStation(unlocked, 'JAKK', 'GMR', 'MRI', 'commuter');
     expect(jakkToMri).not.toBeNull();
     expect(jakkToMri!.stationIds[0]).toBe('JAKK');
@@ -1427,7 +1429,7 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
     const jakkPol = resolveStationPlatformPolicy(
       unlocked,
       unlocked.stations.JAKK,
-      { locoSpecId: 'KRL_JR205' },
+      { locoSpecId: 'KRL_205_TC' },
       { serviceType: 'commuter', stationIds: jakkToMri!.stationIds },
       1,
       'SEG_JAKK_JAY',
@@ -1438,6 +1440,22 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
     expect(jakkPol.preferredOrder).toEqual([11, 12, 10]);
     expect(jakkPol.forbiddenTracks?.has(1)).toBe(true);
     expect(jakkPol.forbiddenTracks?.has(9)).toBe(true);
+
+    const jakkPsePol = resolveStationPlatformPolicy(
+      unlocked,
+      unlocked.stations.JAKK,
+      { locoSpecId: 'CC206' },
+      { serviceType: 'passenger', stationIds: ['JAKK', 'KPB', 'PSE', 'JNG', 'MRI'] },
+      1,
+      'SEG_JAKK_KPB',
+      true,
+      false,
+      true
+    );
+    expect(jakkPsePol.preferredOrder.slice(0, 2)).toEqual([4, 5]);
+    expect(jakkPsePol.forbiddenTracks?.has(10)).toBe(true);
+    expect(jakkPsePol.forbiddenTracks?.has(11)).toBe(true);
+    expect(jakkPsePol.forbiddenTracks?.has(12)).toBe(true);
 
     // 2. Circular Round-Trip: MRI -> MRI via KPB builds a valid loop with zero immediate U-turns!
     const mriLoop = findPathViaStation(unlocked, 'MRI', 'KPB', 'MRI', 'commuter');
@@ -1575,5 +1593,65 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
     const covSecWhileSecActive = getRouteSlotCoverageSummary(gRunningSec, rSecId);
     expect(covMainWhileSecActive.remainingTrainsetsNeeded).toBe(0);
     expect(covSecWhileSecActive.remainingTrainsetsNeeded).toBe(0);
+
+    // 5. Deleting a KRL route MUST preserve every assigned KRL trainset intact, cleanly parked in its KRL Depo!
+    let gKrl = createRouteAction(unlocked, {
+      name: 'KRL Uji Hapus',
+      fromId: 'JAKK',
+      toId: 'MRI',
+      viaId: 'GMR',
+      serviceType: 'commuter',
+      fares: { economy: 3000, executive: 3000, luxury: 3000 },
+    });
+    const krlRouteId = Object.keys(gKrl.routes).find((id) => gKrl.routes[id].name === 'KRL Uji Hapus')!;
+    expect(krlRouteId).toBeDefined();
+    gKrl = buyTrainsetAction(gKrl, {
+      name: 'KRL 01 Uji',
+      livery: 'modern',
+      locoSpecId: 'KRL_205_TC',
+      carriageSpecIds: ['KRL_205_M', 'KRL_205_M', 'KRL_205_M'],
+      krlDepotStationId: 'BKD',
+    });
+    const krlTsId = Object.keys(gKrl.trainsets).find((id) => gKrl.trainsets[id].name === 'KRL 01 Uji')!;
+    gKrl = assignTrainsetToRouteAction(gKrl, krlTsId, krlRouteId, 'origin');
+    // Simulate mid-run on an intermediate non-depot station (`JAY`) with active shunt/track lock
+    gKrl = {
+      ...gKrl,
+      trainsets: {
+        ...gKrl.trainsets,
+        [krlTsId]: {
+          ...gKrl.trainsets[krlTsId],
+          status: 'running',
+          stablingLocation: 'on_track',
+          lastStationId: 'JAY',
+          assignedPlatformTrack: 11,
+          approachingPlatformTrack: 3,
+          activeShuntRun: {
+            kind: 'station_to_depot',
+            fromStationId: 'JAY',
+            toStationId: 'BKD',
+            pathStationIds: ['JAY', 'MRI', 'BKD'],
+            pathSegmentIds: ['SEG_CKI_MRI', 'SEG_MRI_BKD'],
+            currentPathIndex: 0,
+            segmentProgress: 0.4,
+            speedKmh: 45,
+          },
+        },
+      },
+    };
+    const afterDelKrl = deleteRouteAction(gKrl, krlRouteId);
+    expect(afterDelKrl.routes[krlRouteId]).toBeUndefined();
+    const parkedKrl = afterDelKrl.trainsets[krlTsId];
+    expect(parkedKrl).toBeDefined();
+    expect(parkedKrl.routeId).toBeNull();
+    expect(parkedKrl.assignedRouteIds).toEqual([]);
+    expect(parkedKrl.status).toBe('parked');
+    expect(parkedKrl.stablingLocation).toBe('depot');
+    expect(parkedKrl.lastStationId).toBe('BKD');
+    expect(parkedKrl.stablingDepotStationId).toBe('BKD');
+    expect(parkedKrl.activeShuntRun).toBeNull();
+    expect(parkedKrl.pendingTransition).toBeNull();
+    expect(parkedKrl.assignedPlatformTrack).toBeNull();
+    expect(parkedKrl.approachingPlatformTrack).toBeNull();
   });
 });

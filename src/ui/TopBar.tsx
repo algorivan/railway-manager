@@ -1,5 +1,6 @@
 import { Bell, BookOpen, Fuel, Moon, Save, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet, Wrench } from 'lucide-react';
 import { formatSimClock, getTempoMultiplier } from '../sim/engine';
+import { getSocialSummary } from '../sim/netizenEngine';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 
@@ -26,7 +27,9 @@ export function TopBar() {
   const alertCount = game.newsLog.filter((n) => n.severity === 'alert').length;
   const isPhoneActive = !dialogueMinimized;
   const hasBreakdown = Object.values(game.trainsets).some((train) => train.status === 'breakdown');
-  const hasPhoneAlert = Boolean(game.activeScenarioId) || hasBreakdown;
+  const socialSummary = getSocialSummary(game);
+  const hasViralSocial = socialSummary.viralComplaints > 0;
+  const hasPhoneAlert = Boolean(game.activeScenarioId) || hasBreakdown || hasViralSocial;
 
   const TimeIcon = hour >= 19 || hour < 5 ? Moon : hour >= 17 || hour < 7 ? Sunrise : Sun;
 
@@ -159,6 +162,7 @@ export function TopBar() {
                 if (game.tutorialStep === 'done') {
                   if (hasBreakdown) setPhoneApp('guide');
                   else if (game.activeScenarioId) setPhoneApp('chat');
+                  else if (hasViralSocial) setPhoneApp('social');
                 }
               }
               setDialogueMinimized(!dialogueMinimized);

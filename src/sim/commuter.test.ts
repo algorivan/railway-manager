@@ -38,13 +38,14 @@ describe('Commuter Line', () => {
     const g = game(),
       draft = initialDraft();
     expect(inspect(g, draft).errors).toEqual([]);
-    expect(path(g, 'JAKK', 'MRI', 'DU')?.km).toBe(13);
+    expect(path(g, 'JAKK', 'MRI', 'GMR')?.km).toBeCloseTo(12.6, 1);
     expect(path(g, 'JAKK', 'MRI', 'GMR')?.stations).toContain('GMR');
     const mriLoop = path(g, 'MRI', 'MRI', 'KPB');
     expect(mriLoop).toBeDefined();
     expect(mriLoop!.stations[0]).toBe('MRI');
     expect(mriLoop!.stations[mriLoop!.stations.length - 1]).toBe('MRI');
     expect(mriLoop!.stations).toContain('KPB');
+    expect(mriLoop!.stations).toContain('THB');
     expect(templates).toContainEqual(['JAKK', 'MRI', 'GMR']);
     expect(templates).toContainEqual(['MRI', 'MRI', 'KPB']);
     expect(templates).not.toContainEqual(['JAKK', 'MRI', 'DU']);
@@ -55,8 +56,8 @@ describe('Commuter Line', () => {
     const bought = command(g, { type: 'launch', draft });
     expect(bought.cash).toBe(g.cash - 20e9);
     expect(g.commuter).toBeUndefined();
-    g.segments.SEG_JAKK_AK.isElectrified = false;
-    expect(path(g, 'JAKK', 'DU')?.segments).not.toContain('SEG_JAKK_AK');
+    g.segments.SEG_JAKK_JAY.isElectrified = false;
+    expect(path(g, 'JAKK', 'MRI', 'GMR')).toBeUndefined();
     const poor = { ...g, cash: 0 };
     expect(command(poor, { type: 'launch', draft })).toBe(poor);
   });
@@ -186,7 +187,7 @@ describe('KRL operational and financial regressions', () => {
     expect(command(locked, { type: 'launch', draft: d })).toBe(locked);
     expect(command(g, { type: 'launch', draft: { ...d, units: 5 } })).toBe(g);
     expect(command(g, { type: 'launch', draft: { ...d, minutes: [300, 301] } })).toBe(g);
-    g.stations.DU.platformLengthM = 100;
+    g.stations.GMR.platformLengthM = 100;
     expect(command(g, { type: 'launch', draft: d })).toBe(g);
   });
   it('makes low-demand routes unprofitable', () => {
@@ -201,7 +202,8 @@ describe('Network integration', () => {
     for (const s of Object.values(g.stations)) s.unlocked = true;
     for (const s of Object.values(g.segments)) s.unlocked = true;
     for (const [from, to, via, depot] of [
-      ['JAKK', 'MRI', 'DU', 'JAKK'],
+      ['JAKK', 'MRI', 'GMR', 'JAKK'],
+      ['MRI', 'MRI', 'KPB', 'MRI'],
       ['YK', 'SLO', '', 'YK'],
       ['JAKK', 'BOO', 'MRI', 'BOO'],
       ['THB', 'RK', '', 'MRI'],
@@ -226,7 +228,7 @@ describe('Network integration', () => {
   });
   it('respects electrical supply and handles a blocked segment', () => {
     const start = command(game(), { type: 'launch', draft: { ...initialDraft(), minutes: [400] } });
-    start.segments.SEG_JAKK_AK.isElectrified = false;
+    start.segments.SEG_JAKK_JAY.isElectrified = false;
     const g = advanceCommuter(start, 26000);
     expect(g.commuter!.lines[0].fleet[0].run?.hold).toBe('LAA tidak tersedia');
     expect(g.finance.lifetimeRevenue).toBe(start.finance.lifetimeRevenue);
@@ -247,7 +249,7 @@ describe('Mixed fleet', () => {
         carriageSpecIds: ['K1_GEN2', 'K1_GEN2', 'M1_DINING', 'P_POWER'],
       });
     for (const [from, to, via, units] of [
-      ['JAKK', 'MRI', 'DU', 20],
+      ['JAKK', 'MRI', 'GMR', 20],
       ['YK', 'SLO', '', 20],
       ['BOO', 'MRI', '', 10],
     ] as const) {
@@ -276,9 +278,10 @@ it('holds an electric departure for diesel traffic and releases it after the blo
     carriageSpecIds: ['K1_GEN2', 'K1_GEN2', 'M1_DINING', 'P_POWER'],
   });
   g = createRouteAction(g, {
-    name: 'KA Duri',
+    name: 'KA Gambir',
     fromId: 'JAKK',
-    toId: 'DU',
+    toId: 'MRI',
+    viaId: 'GMR',
     fares: { economy: 10000, executive: 20000, luxury: 30000 },
   });
   const diesel = Object.values(g.trainsets)[0];

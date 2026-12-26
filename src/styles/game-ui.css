@@ -15562,3 +15562,791 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
     box-shadow: -10px 0 30px rgba(0, 0, 0, 0.35);
   }
 }
+
+/* ==========================================================================
+   WARGANET SOCIAL MEDIA APP & REPUTATION SENTIMENT WIDGET
+   ========================================================================== */
+.warganet-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--paper);
+}
+
+.warganet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #0f172a;
+  color: #f8fafc;
+  border-bottom: 2px solid var(--kai-orange);
+  flex-shrink: 0;
+}
+
+.warganet-hdr-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.warganet-hdr-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.warganet-hdr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.warganet-hdr-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.warganet-sent-pill {
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.warganet-sent-pill.tone-good {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+}
+
+.warganet-sent-pill.tone-warn {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fcd34d;
+}
+
+.warganet-sent-pill.tone-danger {
+  background: rgba(239, 68, 68, 0.26);
+  color: #fca5a5;
+}
+
+.warganet-pulse-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule-soft);
+  flex-shrink: 0;
+}
+
+.warganet-trend-chip {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--cobalt);
+  background: var(--cobalt-soft, rgba(0, 100, 173, 0.1));
+  padding: 2px 7px;
+  border-radius: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.warganet-pulse-kpis {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.warganet-pulse-kpis .is-danger {
+  color: var(--vermilion);
+}
+
+.warganet-pulse-kpis .is-good {
+  color: var(--emerald);
+}
+
+.warganet-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule-soft);
+  flex-shrink: 0;
+}
+
+.warganet-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.warganet-tab-btn.active {
+  background: var(--cobalt);
+  color: #ffffff;
+}
+
+.warganet-tab-badge {
+  background: var(--vermilion);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 0 5px;
+  font-size: 9.5px;
+  line-height: 15px;
+}
+
+.warganet-filter-bar {
+  padding: 5px 8px;
+}
+
+.warganet-scroll {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  contain: layout style paint;
+}
+
+.warganet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--rule-soft);
+}
+
+.warganet-card.tier-viral {
+  border-color: var(--vermilion);
+  box-shadow: 0 0 0 1px rgba(200, 30, 43, 0.14);
+}
+
+.warganet-card.tier-ramai {
+  border-color: var(--kai-orange);
+}
+
+.warganet-post-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.warganet-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.warganet-author {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.warganet-author strong {
+  font-size: 11.5px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.warganet-author span {
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.warganet-reach-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.warganet-reach-pill.tier-niche {
+  background: var(--paper);
+  color: var(--muted);
+  border: 1px solid var(--rule-soft);
+}
+
+.warganet-reach-pill.tier-ramai {
+  background: rgba(243, 112, 33, 0.14);
+  color: var(--kai-orange);
+  border: 1px solid var(--kai-orange);
+}
+
+.warganet-reach-pill.tier-viral {
+  background: var(--vermilion);
+  color: #ffffff;
+}
+
+.warganet-chip-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.warganet-plat-chip,
+.warganet-cat-chip,
+.warganet-meta-chip,
+.warganet-sla-chip,
+.warganet-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 5.5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.warganet-plat-chip {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+.warganet-cat-chip {
+  background: var(--paper);
+  color: var(--cobalt);
+  border: 1px solid var(--rule-soft);
+}
+
+.warganet-meta-chip {
+  background: var(--paper);
+  color: var(--muted);
+  border: 1px solid var(--rule-soft);
+}
+
+.warganet-sla-chip {
+  background: var(--vermilion-soft);
+  color: var(--vermilion);
+  border: 1px solid rgba(200, 30, 43, 0.35);
+}
+
+.warganet-status-badge.st-resolved {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.warganet-status-badge.st-backfired {
+  background: var(--vermilion-soft);
+  color: var(--vermilion);
+}
+
+.warganet-status-badge.st-open {
+  background: rgba(243, 112, 33, 0.14);
+  color: var(--kai-orange);
+}
+
+.warganet-status-badge.st-ignored {
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.warganet-body-text {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.42;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.warganet-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--cobalt);
+}
+
+.warganet-stance-bar {
+  display: flex;
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.warganet-stance-bar .seg-pos {
+  background: var(--emerald);
+}
+
+.warganet-stance-bar .seg-neu {
+  background: #94a3b8;
+}
+
+.warganet-stance-bar .seg-neg {
+  background: var(--vermilion);
+}
+
+.warganet-stance-legend {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.warganet-stance-legend .pos { color: var(--emerald); }
+.warganet-stance-legend .neu { color: var(--muted); }
+.warganet-stance-legend .neg { color: var(--vermilion); }
+
+.warganet-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.warganet-metrics-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.warganet-metrics-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.warganet-open-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--rule-soft);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.warganet-open-btn.is-urgent {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: #ffffff;
+}
+
+.warganet-open-btn.is-ready {
+  background: var(--emerald);
+  border-color: var(--emerald);
+  color: #ffffff;
+}
+
+.warganet-action-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--rule-soft);
+}
+
+.warganet-action-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.warganet-root-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.warganet-root-badge.is-ok {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.warganet-root-badge.is-bad {
+  background: var(--vermilion-soft);
+  color: var(--vermilion);
+}
+
+.warganet-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.warganet-act-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--rule-soft);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.warganet-act-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.warganet-act-btn.is-cobalt {
+  background: rgba(0, 100, 173, 0.1);
+  border-color: var(--cobalt);
+}
+
+.warganet-act-btn.is-emerald {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+}
+
+.warganet-act-btn.is-amber {
+  background: rgba(243, 112, 33, 0.1);
+  border-color: var(--kai-orange);
+}
+
+.warganet-act-btn.is-warn-outline {
+  border-color: var(--vermilion);
+}
+
+.warganet-act-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.warganet-act-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.warganet-ignore-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 6px;
+  border: 1px dashed var(--rule-soft);
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.warganet-kol-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.warganet-kol-mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--rule-soft);
+  background: var(--paper);
+  cursor: pointer;
+  text-align: left;
+}
+
+.warganet-kol-mini-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.warganet-kol-mini-left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.warganet-kol-mini-left strong {
+  font-size: 10.5px;
+  color: var(--ink);
+}
+
+.warganet-kol-mini-left span {
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.warganet-kol-mini-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.warganet-risk-pill {
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.warganet-risk-pill.risk-aman {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.warganet-risk-pill.risk-waspada {
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--amber);
+}
+
+.warganet-risk-pill.risk-rawan {
+  background: var(--vermilion-soft);
+  color: var(--vermilion);
+}
+
+.warganet-replies-head {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 2px 2px 0;
+}
+
+.warganet-replies-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.warganet-reply-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--rule-soft);
+}
+
+.warganet-reply-card.is-official {
+  border-left: 3px solid var(--cobalt);
+  background: rgba(0, 100, 173, 0.05);
+}
+
+.warganet-reply-card.is-kol {
+  border-left: 3px solid var(--kai-orange);
+}
+
+.warganet-reply-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 10.5px;
+}
+
+.warganet-reply-top strong {
+  color: var(--ink);
+}
+
+.warganet-reply-top span {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.warganet-reply-badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-weight: 800;
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.warganet-reply-badge.official {
+  background: var(--cobalt);
+  color: #ffffff;
+}
+
+.warganet-reply-badge.ad {
+  background: rgba(243, 112, 33, 0.16);
+  color: var(--kai-orange);
+}
+
+.warganet-reply-badge.neg {
+  background: var(--vermilion-soft);
+  color: var(--vermilion);
+}
+
+.warganet-reply-card p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.38;
+  color: var(--ink);
+}
+
+.warganet-reply-foot {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.warganet-reply-foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.warganet-kol-route-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--rule-soft);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.warganet-kol-route-bar select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--rule-soft);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.warganet-kol-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--rule-soft);
+}
+
+.warganet-kol-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.warganet-cta-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: none;
+  background: var(--cobalt);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.warganet-cta-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.warganet-rep-cta {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: none;
+  background: var(--cobalt);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.warganet-rep-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--rule-soft);
+  background: var(--paper);
+  text-align: left;
+  cursor: pointer;
+}
+
+.warganet-rep-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.warganet-rep-preview-text {
+  font-size: 10.5px;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

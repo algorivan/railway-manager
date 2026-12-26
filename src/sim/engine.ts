@@ -34,6 +34,21 @@ import {
   evaluateDynamicScenarioTrigger,
   type ScenarioEvalContext,
 } from './scenarioEvents';
+import {
+  createInitialSocialState,
+  getSocialSummary,
+  handleSocialComplaint,
+  launchKolCampaign,
+  markSocialPostsRead,
+  shouldRunSocialTick,
+  stepSocialMediaSimulation,
+  type SocialActionOutcome,
+} from './netizenEngine';
+import type {
+  ComplaintActionKind,
+  InfluencerId,
+  SocialTickSignal,
+} from './netizenTypes';
 export {
   ELECTRICITY_PRICE_PER_KWH,
   KRL_PSO_MAX_FARE,
@@ -5896,6 +5911,42 @@ export function evaluateReputationFactors(state: GameState): ReputationScorecard
     });
   }
 
+  // 5. WargaNet Social Media Sentiment & Viral Crisis Factor
+  const socialSummary = getSocialSummary(state);
+  if (socialSummary.viralComplaints > 0 || socialSummary.ramaiComplaints > 0) {
+    estimatedDailyDelta += socialSummary.estimatedDailyRepDelta;
+    factors.push({
+      id: 'social',
+      title:
+        socialSummary.viralComplaints > 0
+          ? `Krisis Viral WargaNet (${socialSummary.viralComplaints} Viral)`
+          : `Keluhan Ramai WargaNet (${socialSummary.ramaiComplaints} Ramai)`,
+      detail: 'Keluhan warga net yang belum ditangani menggerus reputasi harian & demand rute. Buka WargaNet untuk merespons.',
+      impact: 'negative',
+      deltaHint: `${socialSummary.estimatedDailyRepDelta.toFixed(1).replace('.', ',')} / hari`,
+      category: 'social',
+    });
+  } else if (socialSummary.estimatedDailyRepDelta > 0) {
+    estimatedDailyDelta += socialSummary.estimatedDailyRepDelta;
+    factors.push({
+      id: 'social',
+      title: `Sentimen WargaNet Positif (${socialSummary.sentimentScore}%)`,
+      detail: 'Ulasan positif & respons cepat media sosial mendongkrak kepercayaan publik setiap hari.',
+      impact: 'positive',
+      deltaHint: `+${socialSummary.estimatedDailyRepDelta.toFixed(1).replace('.', ',')} / hari`,
+      category: 'social',
+    });
+  } else if (socialSummary.openComplaints > 0) {
+    factors.push({
+      id: 'social',
+      title: `Keluhan WargaNet Terpantau (${socialSummary.openComplaints} Niche)`,
+      detail: 'Segera tangani sebelum batas waktu SLA agar tidak meluas menjadi ramai atau viral.',
+      impact: 'neutral',
+      deltaHint: '0,0 / hari',
+      category: 'social',
+    });
+  }
+
   return {
     score,
     stars,
@@ -6018,6 +6069,7 @@ export function createNewGame(
     reputation: isSandbox ? 80 : 58, // ~2.9 stars in Career, 4.0 in Sandbox
     otpPercent: 92,
     otpHistory: [],
+    social: createInitialSocialState(simStartSec),
     stations,
     segments,
     trainsets: {}, // Mulai dari 0 armada — pemain merakit & memberangkatkan sendiri lewat skenario!
@@ -8143,6 +8195,7 @@ export function tickSimulation(
   let newsLog = prevState.newsLog;
   let reputationLog = prevState.reputationLog ?? [];
   let lastDailySettlementDay = prevState.lastDailySettlementDay;
+  const socialSignals: SocialTickSignal[] = [];
 
   const recordOtpEvent = (
     trainsetId: string,
@@ -8553,6 +8606,19 @@ export function tickSimulation(
       )
     ) {
       applyRepDelta(-0.5, 'Keluhan tarif tiket terlalu mahal pada relasi sepi', 'fare');
+    }
+
+    if (prevState.social && prevState.social.posts.length > 0) {
+      const dailySocial = getSocialSummary(prevState);
+      if (dailySocial.estimatedDailyRepDelta !== 0) {
+        applyRepDelta(
+          dailySocial.estimatedDailyRepDelta * Math.min(3, daysPassed),
+          dailySocial.estimatedDailyRepDelta < 0
+            ? `Tekanan sentimen negatif WargaNet (${dailySocial.viralComplaints} viral, ${dailySocial.ramaiComplaints} ramai)`
+            : `Sentimen positif WargaNet mendongkrak citra perusahaan`,
+          'social'
+        );
+      }
     }
 
     newsLog = addNews(
@@ -11550,6 +11616,22 @@ export function tickSimulation(
         `BLB: ${headline}`
       );
       applyRepDelta(repPenalty, `${train.name}: ${headline}`, 'incident');
+      socialSignals.push({
+        category:
+          reason === 'brake_failure_derailment' || reason === 'collision'
+            ? 'accident_crisis'
+            : 'breakdown',
+        severity:
+          reason === 'brake_failure_derailment' || reason === 'collision'
+            ? 'critical'
+            : 'high',
+        trainsetId: train.id,
+        routeId: route.id,
+        stationId: train.lastStationId,
+        trainName: train.name,
+        routeName: route.name,
+        stationName: prevState.stations[train.lastStationId]?.name,
+      });
       newsLog = addNews(
         newsLog,
         nextSimSec,
@@ -12094,6 +12176,19 @@ export function tickSimulation(
             `${train.name} tiba terlambat +${Math.round(tripDelayMin)} mnt di ${arrivedStationId}`,
             'otp'
           );
+          if (tripDelayMin >= 20) {
+            socialSignals.push({
+              category: 'major_delay',
+              severity: tripDelayMin >= 45 ? 'high' : 'medium',
+              trainsetId: train.id,
+              routeId: route.id,
+              stationId: arrivedStationId,
+              trainName: train.name,
+              routeName: route.name,
+              stationName: prevState.stations[arrivedStationId]?.name ?? arrivedStationId,
+              delayMin: Math.round(tripDelayMin),
+            });
+          }
         } else if (tripDelayMin < 2) {
           const qualityBonus =
             (metrics.hasDining ? 0.2 : 0) +
@@ -12957,7 +13052,7 @@ export function tickSimulation(
         }
       : prevState.research;
 
-  const nextStateBase: GameState = {
+  const preSocialState: GameState = {
     ...prevState,
     simTimeSec: nextSimSec,
     lastSavedRealMs: nowRealMs,
@@ -12995,6 +13090,30 @@ export function tickSimulation(
     freightTerminals,
     freightContracts,
   };
+
+  // 6. WargaNet Social Media Simulation (O(1) fast-path skips 99%+ of ticks with zero allocation)
+  let nextStateBase: GameState = preSocialState;
+  if (shouldRunSocialTick(prevState.social, nextSimSec, socialSignals)) {
+    const socialTick = stepSocialMediaSimulation(preSocialState, nextSimSec, rng, socialSignals);
+    rng = socialTick.rngState;
+    for (const rev of socialTick.repEvents) {
+      applyRepDelta(rev.delta, rev.reason, 'social');
+    }
+    for (const na of socialTick.newsAlerts) {
+      newsLog = addNews(newsLog, nextSimSec, na.title, na.detail, na.severity);
+    }
+    if (socialTick.triggerWarningCue && emitVisualEvents) {
+      cues.push('alert');
+    }
+    nextStateBase = {
+      ...preSocialState,
+      reputation,
+      reputationLog,
+      newsLog,
+      rngState: rng,
+      social: socialTick.social,
+    };
+  }
 
   if (canCheckScenario) {
     const ctx = buildScenarioEvalContext(nextStateBase);
@@ -16541,7 +16660,7 @@ export function renameRouteAction(
   };
 }
 
-/** Deletes a route cleanly and parks all trainsets currently assigned to it */
+/** Deletes a route cleanly and parks all trainsets currently assigned to it into their valid Depo */
 export function deleteRouteAction(state: GameState, routeId: string): GameState {
   const route = state.routes[routeId];
   if (!route) return state;
@@ -16549,12 +16668,26 @@ export function deleteRouteAction(state: GameState, routeId: string): GameState 
   const nextRoutes = { ...state.routes };
   delete nextRoutes[routeId];
 
+  const stripDeletedRouteSlotMap = (
+    slotMap: Record<string, string[]> | undefined
+  ): Record<string, string[]> | undefined => {
+    if (!slotMap || !(routeId in slotMap)) return slotMap;
+    const copy = { ...slotMap };
+    delete copy[routeId];
+    return Object.keys(copy).length > 0 ? copy : undefined;
+  };
+
   const nextTrainsets: Record<string, Trainset> = {};
   let parkedCount = 0;
+  const parkedDepotCodes = new Set<string>();
   for (const [tid, ts] of Object.entries(state.trainsets)) {
     const remainingIds = getTrainAssignedRouteIds(ts).filter(
       (id) => id !== routeId && Boolean(nextRoutes[id])
     );
+    const cleanedIdleSlotMap = stripDeletedRouteSlotMap(ts.idleRouteSlotIds);
+    const cleanedPending =
+      ts.pendingTransition?.targetRouteId === routeId ? null : ts.pendingTransition;
+
     if (ts.routeId === routeId) {
       if (remainingIds.length > 0) {
         const fb = nextRoutes[remainingIds[0]];
@@ -16562,36 +16695,90 @@ export function deleteRouteAction(state: GameState, routeId: string): GameState 
           ...ts,
           routeId: fb.id,
           assignedRouteIds: remainingIds,
+          idleRouteSlotIds: cleanedIdleSlotMap,
+          pendingTransition: cleanedPending,
+          activeShuntRun: null,
+          assignedSlotId: undefined,
+          pinnedSlotIds: undefined,
+          approachingPlatformTrack: null,
+          departingPlatformTrack: null,
+          signalStopProgress: null,
+          signalHoldReason: undefined,
+          signalBlockedByTrain: undefined,
+          signalBlockedSegId: undefined,
           direction: 1,
           currentSegmentIndex: 0,
           segmentProgress: 0,
           tripDepartureSimSec: undefined,
           lastStationId: fb.stationIds[0],
           status: 'boarding',
+          stablingLocation: 'station_platform',
           timerSimSec: 15,
           passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
         };
       } else {
         parkedCount++;
+        const isKrl = isElectricEmuTrain(ts);
+        const targetDepot = isKrl
+          ? resolveEffectiveKrlDepotStation(state.stations, ts.homeDepotId, true) ??
+            resolveEffectiveKrlDepotStation(state.stations, ts.lastStationId, false) ??
+            resolveEffectiveDepotStation(state.stations, ts.lastStationId, true) ??
+            state.stations[ts.homeDepotId] ??
+            state.stations[ts.lastStationId]
+          : resolveEffectiveDepotStation(state.stations, ts.lastStationId, false) ??
+            state.stations[ts.homeDepotId] ??
+            state.stations[ts.lastStationId];
+        const parkedDepotId = targetDepot?.id ?? ts.lastStationId;
+        if (targetDepot?.code) parkedDepotCodes.add(targetDepot.code);
         nextTrainsets[tid] = {
           ...ts,
           routeId: null,
           assignedRouteIds: [],
+          idleRouteSlotIds: undefined,
+          assignedSlotId: undefined,
+          pinnedSlotIds: undefined,
+          pendingTransition: null,
+          activeShuntRun: null,
+          assignedPlatformTrack: null,
+          approachingPlatformTrack: null,
+          departingPlatformTrack: null,
+          signalStopProgress: null,
+          signalHoldReason: undefined,
+          signalBlockedByTrain: undefined,
+          signalBlockedSegId: undefined,
+          currentSpeedKmh: 0,
+          targetSpeedKmh: 0,
+          motionPhase: 'stopped',
+          manualStopAtStation: undefined,
           status: 'parked',
+          stablingLocation: 'depot',
+          lastStationId: parkedDepotId,
+          stablingDepotStationId: parkedDepotId,
           timerSimSec: 0,
           segmentProgress: 0,
           tripDepartureSimSec: undefined,
           passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
         };
       }
-    } else if (ts.assignedRouteIds?.includes(routeId)) {
-      nextTrainsets[tid] = { ...ts, assignedRouteIds: remainingIds };
+    } else if (
+      ts.assignedRouteIds?.includes(routeId) ||
+      cleanedIdleSlotMap !== ts.idleRouteSlotIds ||
+      cleanedPending !== ts.pendingTransition
+    ) {
+      nextTrainsets[tid] = {
+        ...ts,
+        assignedRouteIds: remainingIds,
+        idleRouteSlotIds: cleanedIdleSlotMap,
+        pendingTransition: cleanedPending,
+      };
     } else {
       nextTrainsets[tid] = ts;
     }
   }
 
   const cancelRefund = computeRoutePolicyRefund(state, routeId, 'cancel');
+  const depotListLabel =
+    parkedDepotCodes.size > 0 ? ` (${Array.from(parkedDepotCodes).join(', ')})` : '';
 
   return {
     ...state,
@@ -16609,7 +16796,7 @@ export function deleteRouteAction(state: GameState, routeId: string): GameState 
       `Relasi Dihapus: ${route.name}`,
       `${
         parkedCount > 0
-          ? `${parkedCount} rangkaian pada relasi ini otomatis diparkir kembali ke depo.`
+          ? `${parkedCount} rangkaian pada relasi ini diparkir utuh ke Depo${depotListLabel} (tersedia di Armada > Depo & Gudang).`
           : `Relasi ${route.stationIds[0]}–${route.stationIds[route.stationIds.length - 1]} telah ditutup.`
       }${
         cancelRefund.refundCost > 0
@@ -19993,6 +20180,121 @@ export function updateRouteFreightTariffAction(
         freightTariffPerTonKm: clamped,
       },
     },
+  };
+}
+
+/** Handles a WargaNet social media complaint (Clarify, Compensate, Prove Fix, Hire KOL, or Ignore) */
+export function handleSocialComplaintAction(
+  state: GameState,
+  postId: string,
+  action: ComplaintActionKind,
+  influencerId?: InfluencerId
+): { state: GameState; outcome: SocialActionOutcome } {
+  const outcome = handleSocialComplaint(state, postId, action, influencerId);
+  if (outcome.outcome === 'blocked') {
+    return { state, outcome };
+  }
+
+  const nextCash = state.cash + outcome.cashDelta;
+  const nextRep = Math.max(5, Math.min(100, Number((state.reputation + outcome.repDelta).toFixed(2))));
+  const actualRepDelta = Number((nextRep - state.reputation).toFixed(2));
+  const nextRepLog =
+    actualRepDelta !== 0
+      ? addReputationEvent(
+          state.reputationLog,
+          state.simTimeSec,
+          actualRepDelta,
+          outcome.repReason,
+          'social'
+        )
+      : state.reputationLog;
+  const nextNewsLog = outcome.newsAlert
+    ? addNews(
+        state.newsLog,
+        state.simTimeSec,
+        outcome.newsAlert.title,
+        outcome.newsAlert.detail,
+        outcome.newsAlert.severity
+      )
+    : state.newsLog;
+  const spentRp = outcome.cashDelta < 0 ? Math.abs(outcome.cashDelta) : 0;
+  const nextFinance =
+    spentRp > 0
+      ? {
+          ...state.finance,
+          todayCompensationCost: (state.finance.todayCompensationCost ?? 0) + spentRp,
+        }
+      : state.finance;
+
+  return {
+    state: {
+      ...state,
+      cash: nextCash,
+      reputation: nextRep,
+      reputationLog: nextRepLog,
+      newsLog: nextNewsLog,
+      finance: nextFinance,
+      rngState: outcome.rngState,
+      social: outcome.social,
+    },
+    outcome,
+  };
+}
+
+/** Launches a proactive KOL / Influencer PR campaign on WargaNet */
+export function launchKolCampaignAction(
+  state: GameState,
+  influencerId: InfluencerId,
+  targetRouteId?: string
+): { state: GameState; outcome: SocialActionOutcome } {
+  const outcome = launchKolCampaign(state, influencerId, targetRouteId);
+  if (outcome.outcome === 'blocked') {
+    return { state, outcome };
+  }
+
+  const nextCash = state.cash + outcome.cashDelta;
+  const nextRep = Math.max(5, Math.min(100, Number((state.reputation + outcome.repDelta).toFixed(2))));
+  const actualRepDelta = Number((nextRep - state.reputation).toFixed(2));
+  const nextRepLog =
+    actualRepDelta !== 0
+      ? addReputationEvent(
+          state.reputationLog,
+          state.simTimeSec,
+          actualRepDelta,
+          outcome.repReason,
+          'social'
+        )
+      : state.reputationLog;
+  const spentRp = outcome.cashDelta < 0 ? Math.abs(outcome.cashDelta) : 0;
+  const nextFinance =
+    spentRp > 0
+      ? {
+          ...state.finance,
+          todayCompensationCost: (state.finance.todayCompensationCost ?? 0) + spentRp,
+        }
+      : state.finance;
+
+  return {
+    state: {
+      ...state,
+      cash: nextCash,
+      reputation: nextRep,
+      reputationLog: nextRepLog,
+      finance: nextFinance,
+      rngState: outcome.rngState,
+      social: outcome.social,
+    },
+    outcome,
+  };
+}
+
+/** Marks all WargaNet posts as read */
+export function markSocialPostsReadAction(state: GameState): GameState {
+  const nextSocial = markSocialPostsRead(state);
+  if (nextSocial === state.social) return state;
+  return {
+    ...state,
+    social: nextSocial,
   };
 }
 

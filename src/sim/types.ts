@@ -1113,7 +1113,7 @@ export interface ReputationEvent {
   simTimeSec: number;
   delta: number;
   reason: string;
-  category: 'otp' | 'service' | 'incident' | 'fare' | 'crew' | 'expansion';
+  category: 'otp' | 'service' | 'incident' | 'fare' | 'crew' | 'expansion' | 'social';
 }
 
 export type OtpTripOutcome = 'ontime' | 'minor_delay' | 'major_delay' | 'incident';
@@ -1393,4 +1393,6 @@ export interface GameState {
   coachBlueprints?: CoachBlueprint[];
   /** Running serial numbers per rolling-stock class prefix for auto-generated authentic trainmarks */
   trainmarkSeq?: Record<string, number>;
+  /** WargaNet Indonesian social media feed, viral escalation & complaint handling state */
+  social?: import('./netizenTypes').SocialMediaState;
 }

@@ -68,6 +68,7 @@ import {
   dispatchRescueUnitAction,
   evaluateSegmentUnlock,
   executePendingTransitionNowAction,
+  findPathViaStation,
   findShortestUnlockedPath,
   fulfillResearchComponentAction,
   fundResearchGrantAction,
@@ -75,6 +76,10 @@ import {
   getCorridorBundleForSegment,
   getInterCityCorridorBundles,
   getTempoMultiplier,
+  getTrainAssignedRouteIds,
+  handleSocialComplaintAction,
+  launchKolCampaignAction,
+  markSocialPostsReadAction,
   decideConnectionAction,
   type ConnectionOpportunity,
   parkTrainsetForMaintenanceAction,
@@ -213,6 +218,10 @@ import {
   resolveStationLayoutConfig,
 } from '../game/stationLayoutConfig';
 import type {
+  ComplaintActionKind,
+  InfluencerId,
+} from '../sim/netizenTypes';
+import type {
   CarriageCustomConfig,
   CoachBlueprint,
   CompanyProfile,
@@ -255,7 +264,16 @@ export type ActivePanel =
   | 'guidebook'
   | 'cheat';
 
-export type GuidebookTopic = 'maintenance' | 'depo_by' | 'platforms' | 'rescue' | 'ops' | 'rd' | 'economy' | 'krl';
+export type GuidebookTopic =
+  | 'maintenance'
+  | 'depo_by'
+  | 'platforms'
+  | 'rescue'
+  | 'ops'
+  | 'rd'
+  | 'economy'
+  | 'krl'
+  | 'social';
 export type DepotHubTab = 'maintenance' | 'depo' | 'balai_yasa' | 'inventory';
 
 export type RoutePanelTab = 'routes' | 'timetable' | 'new' | 'network';
@@ -264,6 +282,7 @@ export type PhoneAppId =
   | 'home'
   | 'guide'
   | 'chat'
+  | 'social'
   | 'travelin'
   | 'stations'
   | 'radar'
@@ -730,6 +749,14 @@ interface GameStore {
   setDialogueMinimized: (minimized: boolean) => void;
   setPhoneApp: (app: PhoneAppId) => void;
   openPhoneApp: (app: PhoneAppId) => void;
+  openSocialFromReputation: () => void;
+  handleSocialComplaint: (
+    postId: string,
+    action: ComplaintActionKind,
+    influencerId?: InfluencerId
+  ) => boolean;
+  launchKolCampaign: (influencerId: InfluencerId, targetRouteId?: string) => boolean;
+  markSocialPostsRead: () => void;
   openPostTutorialDialogue: (sceneId?: string) => void;
   closePostTutorialDialogue: () => void;
   appendChatMessages: (messages: ChatThreadMessage[]) => void;
@@ -1075,15 +1102,27 @@ function migrateLoadedSave(saved: GameState): GameState {
       r.localFares = createDefaultLocalFares(saved, r.segmentIds);
     }
   }
-  // Rebuild legacy Commuter KRL lines if any saved segment ID was split in v0.3.5 (e.g. SEG_JAKK_DU -> SEG_JAKK_AK + SEG_AK_DU)
+  // Rebuild legacy Commuter KRL lines if any saved segment ID was split or removed (e.g. legacy SEG_JAKK_DU / SEG_JAKK_AK)
   if (saved.commuter?.lines?.length) {
     for (const line of saved.commuter.lines) {
       if (line.segments.some((sid) => !saved.segments[sid])) {
-        const rebuilt = findShortestUnlockedPath(saved, line.config.from, line.config.to);
+        const legacyVia =
+          line.config.from === 'JAKK' &&
+          line.config.to === 'MRI' &&
+          (line.config.via === 'DU' || line.config.via === 'THB' || line.config.via === 'AK')
+            ? 'GMR'
+            : line.config.via || undefined;
+        const rebuilt =
+          findPathViaStation(saved, line.config.from, legacyVia, line.config.to, 'commuter') ??
+          findShortestUnlockedPath(saved, line.config.from, line.config.to, 'commuter') ??
+          findShortestUnlockedPath(saved, line.config.from, line.config.to);
         if (rebuilt) {
           line.stations = rebuilt.stationIds;
           line.segments = rebuilt.segmentIds;
           line.km = rebuilt.distanceKm;
+          if (legacyVia && legacyVia !== line.config.via) {
+            line.config = { ...line.config, via: legacyVia };
+          }
           for (const u of line.fleet) {
             if (u.run) u.run = undefined;
           }
@@ -1935,8 +1974,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
       for (const cue of cues) {
         if (cue === 'coin') sfx.coin();
-        else if (cue === 'whistle') sfx.playDepartureSemboyanSequence(false);
-        else if (cue === 'horn') sfx.horn();
+        else if (cue === 'whistle') {
+          const departed = Object.values(curState.trainsets).find(
+            (t) => t.status === 'running' && baseGame.trainsets[t.id]?.status !== 'running'
+          );
+          sfx.playDepartureSemboyanSequence(false, {
+            isLocomotive: departed ? !isElectricEmuTrain(departed) : true,
+            locoSpecId: departed?.locoSpecId,
+          });
+        } else if (cue === 'horn') sfx.horn();
         else if (cue === 'alert') {
           const hasBreakdown = Object.values(curState.trainsets).some((t) => t.status === 'breakdown');
           if (hasBreakdown) sfx.playSemboyan39Danger();
@@ -2886,7 +2932,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     if (next !== game) {
       if (routeId) {
-        sfx.playDepartureSemboyanSequence(true);
+        const assignedTs = next.trainsets[trainsetId];
+        sfx.playDepartureSemboyanSequence(true, {
+          isLocomotive: assignedTs ? !isElectricEmuTrain(assignedTs) : true,
+          locoSpecId: assignedTs?.locoSpecId,
+        });
       }
       persistIfNeeded(next, true);
       const graduatedTutorial = wasStep10 && next.tutorialStep === 'done';
@@ -3103,12 +3153,24 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game } = get();
     if (!game) return;
     const oldName = game.routes[routeId]?.name ?? 'Relasi';
+    const newlyParked = Object.values(game.trainsets).filter(
+      (ts) =>
+        ts.routeId === routeId &&
+        getTrainAssignedRouteIds(ts).filter((id) => id !== routeId && Boolean(game.routes[id])).length === 0
+    );
     const next = deleteRouteAction(game, routeId);
     if (next !== game) {
       sfx.click();
       persistIfNeeded(next, true);
       set({ game: next });
-      get().pushToast({ title: `Relasi ${oldName} Dihapus`, tone: 'warning' });
+      get().pushToast({
+        title: `Relasi ${oldName} Dihapus`,
+        message:
+          newlyParked.length > 0
+            ? `${newlyParked.length} rangkaian diparkir utuh di Depo (siap ditugaskan ulang di Armada > Depo / Gudang).`
+            : undefined,
+        tone: 'warning',
+      });
     }
   },
   detachCarriageFromTrainset: (trainsetId, carriageIndex) => {
@@ -3439,6 +3501,90 @@ export const useGameStore = create<GameStore>((set, get) => ({
       dialogueMinimized: false,
       activePanel: null,
     });
+  },
+  openSocialFromReputation: () => {
+    sfx.click();
+    set({
+      activePanel: null,
+      phoneApp: 'social',
+      dialogueMinimized: false,
+    });
+  },
+  handleSocialComplaint: (postId, action, influencerId) => {
+    const { game } = get();
+    if (!game) return false;
+    const { state: next, outcome } = handleSocialComplaintAction(
+      game,
+      postId,
+      action,
+      influencerId
+    );
+    if (outcome.outcome === 'blocked') {
+      sfx.alert();
+      get().pushToast({
+        title: 'Tidak Dapat Diproses',
+        message: outcome.message,
+        tone: 'warning',
+      });
+      return false;
+    }
+    if (outcome.outcome === 'backfire') {
+      sfx.alert();
+    } else if (outcome.outcome === 'success') {
+      sfx.milestone();
+    } else {
+      sfx.click();
+    }
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title:
+        outcome.outcome === 'backfire'
+          ? 'Backfire WargaNet!'
+          : outcome.outcome === 'ignored'
+            ? 'Keluhan Diabaikan'
+            : 'Penanganan WargaNet Berhasil',
+      message: outcome.message,
+      tone:
+        outcome.outcome === 'backfire'
+          ? 'danger'
+          : outcome.outcome === 'ignored'
+            ? 'info'
+            : 'success',
+    });
+    return true;
+  },
+  launchKolCampaign: (influencerId, targetRouteId) => {
+    const { game } = get();
+    if (!game) return false;
+    const { state: next, outcome } = launchKolCampaignAction(game, influencerId, targetRouteId);
+    if (outcome.outcome === 'blocked') {
+      sfx.alert();
+      get().pushToast({
+        title: 'Kampanye KOL Ditolak',
+        message: outcome.message,
+        tone: 'warning',
+      });
+      return false;
+    }
+    if (outcome.outcome === 'backfire') sfx.alert();
+    else sfx.milestone();
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title: outcome.outcome === 'backfire' ? 'Kampanye #ad Backfire!' : 'Kampanye KOL Tayang',
+      message: outcome.message,
+      tone: outcome.outcome === 'backfire' ? 'danger' : 'success',
+    });
+    return true;
+  },
+  markSocialPostsRead: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = markSocialPostsReadAction(game);
+    if (next !== game) {
+      set({ game: next });
+    }
   },
   openPostTutorialDialogue: (sceneId = POST_TUTORIAL_PRO_HUB_SCENE_ID) => {
     sfx.click();

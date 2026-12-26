@@ -964,7 +964,10 @@ export function RoutePanel() {
                               ) : (
                                 <>
                                   <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', flex: 1, minWidth: 160 }}>
-                                    {r.stationIds.map((sid) => game.stations[sid]?.code ?? sid).join(' → ')}
+                                    {r.stationIds
+                                      .filter((sid) => !game.stations[sid]?.isJunctionNode)
+                                      .map((sid) => game.stations[sid]?.code ?? sid)
+                                      .join(' → ')}
                                   </div>
                                   <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                                     <button
@@ -1693,7 +1696,11 @@ export function RoutePanel() {
                                         onChange={(e) => setDraftRouteViaId(e.target.value)}
                                         aria-label="Pilih Stasiun Via"
                                       >
-                                        {!isLoopRoute && <option value="">Otomatis (Jarak Terdekat)</option>}
+                                        {isLoopRoute ? (
+                                          <option value="">Pilih stasiun via...</option>
+                                        ) : (
+                                          <option value="">Otomatis (Jarak Terdekat)</option>
+                                        )}
                                         {unlockedStations
                                           .filter((s) => !s.isJunctionNode && s.id !== rOrig && s.id !== rDest)
                                           .map((s) => (

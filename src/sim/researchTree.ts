@@ -111,7 +111,6 @@ export const JABODETABEK_RING_SEGMENT_IDS = new Set([
   'SEG_KPB_AK',
   'SEG_RJW_KMO',
   'SEG_KMO_PSE',
-  'SEG_JAKK_AK',
   'SEG_AK_DU',
   'SEG_DU_THB',
   'SEG_THB_KAT',

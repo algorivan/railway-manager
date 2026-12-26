@@ -1199,20 +1199,32 @@ function resolveBaseStationLayoutConfig(
       { trackNo: 9, label: 'IX', role: 'mainline', slotIndex: 5.5, connectsAt: 'right' },
     ];
 
-    const platforms: StationPlatformSpec[] = [];
-    for (let i = 0; i + 1 < tracks.length; i += 2) {
-      const a = tracks[i];
-      const b = tracks[i + 1];
-      const isDedicatedMriGmr =
-        a.trackNo !== undefined && b.trackNo !== undefined && a.trackNo >= 10 && b.trackNo >= 10;
-      platforms.push({
-        id: isDedicatedMriGmr ? 'PERON_JAKK_MRI_GMR' : `PERON_${platforms.length + 1}`,
+    // Strictly isolated per-wing platforms:
+    // - Wing 1 (Pasar Senen via KPB): PERON_1 [I, II], PERON_2 [III, IV], PERON_3 [V, VI]
+    // - Wing 2 (KHUSUS Relasi Layang JAKK <-> MRI via Gambir): PERON_JAKK_MRI_GMR_1 [X, XI] + PERON_JAKK_MRI_GMR_2 [XII]
+    //   (ZERO shared platform with non-Gambir/non-Manggarai corridors!)
+    // - Wing 3 (Kampung Bandan / Tanjung Priok): PERON_4 [VII, VIII], PERON_5 [IX]
+    const platforms: StationPlatformSpec[] = [
+      { id: 'PERON_1', kind: 'island', slotCenter: -5.0, widthFactor: 0.54, servesTracks: [1, 2] },
+      { id: 'PERON_2', kind: 'island', slotCenter: -3.0, widthFactor: 0.54, servesTracks: [3, 4] },
+      { id: 'PERON_3', kind: 'island', slotCenter: -1.0, widthFactor: 0.54, servesTracks: [5, 6] },
+      {
+        id: 'PERON_JAKK_MRI_GMR_1',
         kind: 'island',
-        slotCenter: (a.slotIndex + b.slotIndex) * 0.5,
+        slotCenter: 1.0,
         widthFactor: 0.54,
-        servesTracks: [a.trackNo!, b.trackNo!],
-      });
-    }
+        servesTracks: [10, 11],
+      },
+      {
+        id: 'PERON_JAKK_MRI_GMR_2',
+        kind: 'side',
+        slotCenter: 2.95,
+        widthFactor: 0.34,
+        servesTracks: [12],
+      },
+      { id: 'PERON_4', kind: 'island', slotCenter: 4.0, widthFactor: 0.54, servesTracks: [7, 8] },
+      { id: 'PERON_5', kind: 'side', slotCenter: 5.95, widthFactor: 0.34, servesTracks: [9] },
+    ];
 
     // Independent local wesels + independent pair-only scissor crossovers for each of the 3 wings (ZERO cross-wing dependency!)
     const wesels: StationWeselSpec[] = [

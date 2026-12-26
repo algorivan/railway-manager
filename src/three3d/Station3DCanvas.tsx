@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { sfx } from '../audio/sfx';
+import { spatialAudio } from '../audio/spatialAmbient';
+import { compute3DStationAudioSnapshot, isDieselLocomotiveTrain } from '../audio/trainAudioRules';
 import { ensureBalaiYasaMap } from '../sim/engine';
 import type { LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
@@ -41,6 +44,7 @@ import type {
   Scene3DMode,
   Station3DLoadProgress,
   StationLiveTrainTrackState,
+  StationTrainPhase,
 } from './types';
 
 function computeSunsetFactor(simTimeSec: number): number {
@@ -171,7 +175,8 @@ export default function Station3DCanvas({
 
     const g = useGameStore.getState().game;
     const ownedTrains = g ? Object.values(g.trainsets) : [];
-    const sample = ownedTrains[0];
+    const sample =
+      ownedTrains.find((t) => isDieselLocomotiveTrain(t.locoSpecId)) ?? ownedTrains[0];
     previewPassRef.current = {
       active: true,
       trainsetId: '__preview_ka__',
@@ -536,11 +541,17 @@ export default function Station3DCanvas({
         window.addEventListener('blur', onWindowBlur);
 
         const activeVisuals = new Map<string, ActiveTrainVisual>();
+        let prevAudioPhases = new Map<string, StationTrainPhase>();
+        let audioAccumSec = 0;
         let lastAppliedCamNonce = cameraPresetRef.current.nonce;
         let camLerpGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
         let lastHudPushMs = 0;
         let lastTimeMs = performance.now();
         let elapsedSec = 0;
+        const onVisibilityAudio = () => {
+          if (document.hidden) spatialAudio.silence();
+        };
+        document.addEventListener('visibilitychange', onVisibilityAudio);
         const tmpForward = new THREE.Vector3();
         const tmpRight = new THREE.Vector3();
         const tmpMove = new THREE.Vector3();
@@ -898,6 +909,40 @@ export default function Station3DCanvas({
 
           stationHandle.updateSignalOccupancy(occupiedTracks, approachingTracks);
 
+          // 2b. Synchronize 3D Station Spatial Audio (10 Hz):
+          //     station_ambience, diesel locomotive train_idle, arrival, LS passthrough & departure!
+          audioAccumSec += dtSec;
+          if (audioAccumSec >= 0.1) {
+            audioAccumSec = 0;
+            const snap = compute3DStationAudioSnapshot({
+              liveTrains: liveList,
+              cameraPos: camera.position,
+              sceneMode,
+              prevPhases: prevAudioPhases,
+            });
+            prevAudioPhases = snap.nextPhases;
+            spatialAudio.update(snap.frame);
+            for (const ev of snap.events) {
+              if (ev.kind === 'arrival') {
+                sfx.playTrainArrival(ev.volume, { pan: ev.pan });
+              } else if (ev.kind === 'passthrough') {
+                sfx.playTrainPassThrough(ev.volume, {
+                  fadeInSec: ev.isPreview ? 1.4 : 1.8,
+                  fadeOutSec: 2.4,
+                  pan: ev.pan,
+                  force: Boolean(ev.isPreview),
+                });
+              } else if (ev.kind === 'departure') {
+                sfx.playDepartureSemboyanSequence(false, {
+                  isLocomotive: ev.isLocomotive,
+                  locoSpecId: ev.locoSpecId,
+                  volume: ev.volume,
+                  pan: ev.pan,
+                });
+              }
+            }
+          }
+
           // 3. Camera preset or live train follow
           if (cameraPresetRef.current.nonce !== lastAppliedCamNonce) {
             lastAppliedCamNonce = cameraPresetRef.current.nonce;
@@ -969,6 +1014,8 @@ export default function Station3DCanvas({
           window.removeEventListener('keydown', onKeyDown);
           window.removeEventListener('keyup', onKeyUp);
           window.removeEventListener('blur', onWindowBlur);
+          document.removeEventListener('visibilitychange', onVisibilityAudio);
+          spatialAudio.silence();
           renderer?.domElement.removeEventListener('webglcontextlost', onContextLost);
           renderer?.domElement.removeEventListener('webglcontextrestored', onContextRestored);
           for (const vis of activeVisuals.values()) {
