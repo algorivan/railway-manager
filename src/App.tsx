@@ -61,6 +61,9 @@ const MissionPsoPanel = lazy(() =>
 const OfflineReportModal = lazy(() =>
   import('./ui/OfflineReportModal').then((m) => ({ default: m.OfflineReportModal }))
 );
+const OptionsModal = lazy(() =>
+  import('./ui/OptionsModal').then((m) => ({ default: m.OptionsModal }))
+);
 const TrackEditorPanel = lazy(() =>
   import('./ui/TrackEditorPanel').then((m) => ({ default: m.TrackEditorPanel }))
 );
@@ -327,6 +330,7 @@ export function App() {
                   {activePanel === 'staff' && <StaffFinancePanel />}
                   {activePanel === 'research' && <ResearchPanel />}
                   {activePanel === 'saves' && <SaveSlotsPanel />}
+                  {activePanel === 'options' && <OptionsModal />}
                   {activePanel === 'guidebook' && <GuidebookPanel />}
                   {activePanel === 'missions' && <MissionPsoPanel initialTab="career" />}
                   {activePanel === 'news' && <MissionPsoPanel initialTab="news" />}

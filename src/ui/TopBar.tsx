@@ -1,4 +1,4 @@
-import { Bell, BookOpen, Fuel, Moon, Save, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet, Wrench } from 'lucide-react';
+import { Bell, BookOpen, Fuel, Moon, Save, Settings, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet, Wrench } from 'lucide-react';
 import { formatSimClock, getTempoMultiplier } from '../sim/engine';
 import { getSocialSummary } from '../sim/netizenEngine';
 import { useGameStore } from '../store/useGameStore';
@@ -216,6 +216,16 @@ export function TopBar() {
             aria-label="Simpan dan Menu Utama"
           >
             <Save size={14} />
+          </button>
+
+          <button
+            type="button"
+            className="topbar-icon-btn"
+            onClick={() => setActivePanel('options')}
+            title="Pengaturan Permainan (Grafis, Audio & Gameplay)"
+            aria-label="Pengaturan Permainan (Options)"
+          >
+            <Settings size={14} />
           </button>
 
           <button

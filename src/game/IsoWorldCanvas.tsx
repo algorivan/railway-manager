@@ -26,6 +26,7 @@ import {
 } from '../sim/engine';
 import { getFreightTerminalGeoPosition } from '../sim/facilities';
 import { getStationFreightTerminal } from '../sim/freight';
+import { resolveEffectiveDprCap } from '../sim/gameSettings';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { GameState, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
@@ -179,6 +180,8 @@ function distPointToSegment(
 
 export function IsoWorldCanvas() {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const fpsBadgeRef = useRef<HTMLDivElement | null>(null);
+  const showFpsCounter = useGameStore((s) => s.settings?.showFpsCounter ?? false);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -226,14 +229,18 @@ export function IsoWorldCanvas() {
       const isMobileLike =
         typeof window !== 'undefined' &&
         (window.innerWidth <= 900 || (navigator.maxTouchPoints ?? 0) > 0);
+      const initSettings = useGameStore.getState().settings;
       const initOpts = {
         resizeTo: host,
         backgroundColor: 0x9bd3f5,
         preference: 'webgl' as const,
-        antialias: !isMobileLike,
+        antialias: initSettings.graphicsQuality !== 'low' && !isMobileLike,
         powerPreference: 'high-performance' as const,
-        // Cap mobile DPR at 1.5x (cuts GPU fill-rate by ~44% on 3x Android screens while staying crisp)
-        resolution: Math.min(window.devicePixelRatio || 1, isMobileLike ? 1.5 : 2),
+        resolution: resolveEffectiveDprCap(
+          initSettings.resolutionCap,
+          isMobileLike,
+          window.devicePixelRatio || 1
+        ),
         autoDensity: true,
       };
       try {
@@ -2233,6 +2240,9 @@ export function IsoWorldCanvas() {
       const arrivalPaPlayedKey = new Map<string, string>();
       let lastSafetyPaMs = 0;
       let silencedByFullPanel = false;
+      let appliedMaxFps = -1;
+      let fpsFrameCount = 0;
+      let fpsLastSampleMs = performance.now();
 
       app.ticker.add(() => {
         try {
@@ -2241,6 +2251,24 @@ export function IsoWorldCanvas() {
         lastFrameMs = now;
 
         const preStore = useGameStore.getState();
+        const liveSettings = preStore.settings;
+        if (liveSettings && liveSettings.fpsLimit !== appliedMaxFps) {
+          appliedMaxFps = liveSettings.fpsLimit;
+          app.ticker.maxFPS = appliedMaxFps;
+        }
+        if (liveSettings?.showFpsCounter) {
+          fpsFrameCount += 1;
+          const fpsSpanMs = now - fpsLastSampleMs;
+          if (fpsSpanMs >= 500) {
+            const fpsVal = Math.round((fpsFrameCount * 1000) / fpsSpanMs);
+            const msVal = (fpsSpanMs / Math.max(1, fpsFrameCount)).toFixed(1);
+            if (fpsBadgeRef.current) {
+              fpsBadgeRef.current.textContent = `${fpsVal} FPS · ${msVal} ms`;
+            }
+            fpsFrameCount = 0;
+            fpsLastSampleMs = now;
+          }
+        }
         const mapHiddenByOverlay = Boolean(preStore.station3DId || preStore.activePanel !== null);
 
         // 1. Throttle Zustand/React state updates: 4Hz (250ms) on map, 2Hz (500ms) while full-page menu is open!
@@ -2267,6 +2295,15 @@ export function IsoWorldCanvas() {
         }
         silencedByFullPanel = false;
         if (!world.visible) world.visible = true;
+
+        // Apply live visual layer toggles from GameSettings (zero overhead when toggled!)
+        const cfg = store.settings;
+        if (cfg) {
+          trainBadgesLayer.visible = cfg.showTrainBadges;
+          badgeLeadersLayer.visible = cfg.showTrainBadges;
+          signalDynamicLayer.visible = cfg.showRouteArrows;
+          floatersLayer.visible = cfg.showFloatingEvents;
+        }
 
         // Helper for smooth 60fps interpolated segment progress between 250ms sim ticks
         const tempoMult =
@@ -4228,6 +4265,15 @@ export function IsoWorldCanvas() {
   return (
     <div className="iso-world-wrapper">
       <div ref={hostRef} className="iso-world-canvas" />
+      {showFpsCounter && (
+        <div
+          ref={fpsBadgeRef}
+          className="hud-fps-badge mono"
+          aria-live="off"
+        >
+          60 FPS
+        </div>
+      )}
     </div>
   );
 }

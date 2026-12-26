@@ -247,6 +247,16 @@ import type {
   TrackSegment,
   TrainDispatchMode,
 } from '../sim/types';
+import {
+  DEFAULT_GAME_SETTINGS,
+  loadGameSettings,
+  sanitizeGameSettings,
+  saveGameSettings,
+  type GameSettings,
+} from '../sim/gameSettings';
+
+const initialGameSettings = loadGameSettings();
+sfx.applyAudioSettings(initialGameSettings);
 
 export type ActivePanel =
   | null
@@ -261,6 +271,7 @@ export type ActivePanel =
   | 'commuter'
   | 'research'
   | 'saves'
+  | 'options'
   | 'guidebook'
   | 'cheat';
 
@@ -587,6 +598,9 @@ interface GameStore {
   focusMapForCorridorUnlock: (focusStationId?: string) => void;
   toggleMapTheme: () => void;
   toggleMute: () => void;
+  settings: GameSettings;
+  updateSettings: (patch: Partial<GameSettings>) => void;
+  resetSettings: () => void;
   setTimeSpeedMultiplier: (mult: number) => void;
   dismissOfflineReport: () => void;
 
@@ -972,12 +986,18 @@ function persistIfNeeded(state: GameState, force = false): void {
         });
       }, 650);
     }
-  } else if (now - lastAutoSaveMs >= 20_000 && pendingPersistTimer === null) {
-    lastAutoSaveMs = now;
-    const snapshot = state;
-    runIdleOrNextTick(() => {
-      void saveGameToSlot(slotId, snapshot, false);
-    });
+  } else {
+    const autoSaveIntervalMs = Math.max(
+      15_000,
+      (useGameStore.getState().settings?.autoSaveIntervalSec ?? 60) * 1000
+    );
+    if (now - lastAutoSaveMs >= autoSaveIntervalMs && pendingPersistTimer === null) {
+      lastAutoSaveMs = now;
+      const snapshot = state;
+      runIdleOrNextTick(() => {
+        void saveGameToSlot(slotId, snapshot, false);
+      });
+    }
   }
 
   // Debounced background cloud upload when signed in (every 45s)
@@ -1432,9 +1452,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   cameraMode: 'isometric',
   zoomCommand: null,
   mapFocusCommand: null,
-  mapTheme: 'light',
-  basemapStyle: 'relief',
-  muted: false,
+  mapTheme: initialGameSettings.mapTheme,
+  basemapStyle: initialGameSettings.basemapStyle,
+  muted: initialGameSettings.muted,
+  settings: initialGameSettings,
   timeSpeedMultiplier: 1,
   floatingEvents: [],
   offlineReport: null,
@@ -2495,13 +2516,46 @@ export const useGameStore = create<GameStore>((set, get) => ({
   toggleMapTheme: () => {
     sfx.click();
     const nextDark = get().mapTheme === 'light';
-    set({ mapTheme: nextDark ? 'dark' : 'light', basemapStyle: nextDark ? 'dark' : 'relief' });
+    const nextTheme = nextDark ? 'dark' : 'light';
+    const nextBasemap = nextDark ? 'dark' : 'relief';
+    const nextSettings = sanitizeGameSettings({
+      ...get().settings,
+      mapTheme: nextTheme,
+      basemapStyle: nextBasemap,
+    });
+    saveGameSettings(nextSettings);
+    set({ mapTheme: nextTheme, basemapStyle: nextBasemap, settings: nextSettings });
   },
   toggleMute: () => {
     const next = !get().muted;
-    sfx.setMuted(next);
+    const nextSettings = sanitizeGameSettings({ ...get().settings, muted: next });
+    sfx.applyAudioSettings(nextSettings);
+    saveGameSettings(nextSettings);
     if (!next) sfx.click();
-    set({ muted: next });
+    set({ muted: next, settings: nextSettings });
+  },
+  updateSettings: (patch) => {
+    const merged = sanitizeGameSettings({ ...get().settings, ...patch });
+    sfx.applyAudioSettings(merged);
+    saveGameSettings(merged);
+    set({
+      settings: merged,
+      mapTheme: merged.mapTheme,
+      basemapStyle: merged.basemapStyle,
+      muted: merged.muted,
+    });
+  },
+  resetSettings: () => {
+    const defaults = { ...DEFAULT_GAME_SETTINGS };
+    sfx.applyAudioSettings(defaults);
+    saveGameSettings(defaults);
+    sfx.click();
+    set({
+      settings: defaults,
+      mapTheme: defaults.mapTheme,
+      basemapStyle: defaults.basemapStyle,
+      muted: defaults.muted,
+    });
   },
   setTimeSpeedMultiplier: (mult) => {
     const clamped = Math.max(0, Math.min(120, mult));

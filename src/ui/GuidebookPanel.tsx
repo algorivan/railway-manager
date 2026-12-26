@@ -293,16 +293,17 @@ export function InfoGuideButton({
   );
 }
 
-export function GuidebookPanel() {
+export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
   const activeTopic = useGameStore((s) => s.guidebookTopic);
   const setGuidebookTopic = useGameStore((s) => s.setGuidebookTopic);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const handleClose = onClose ?? (() => setActivePanel(null));
 
   const current =
     GUIDEBOOK_SECTIONS.find((s) => s.id === activeTopic) ?? GUIDEBOOK_SECTIONS[0];
 
   return (
-    <div className="game-panel-backdrop" onClick={() => setActivePanel(null)}>
+    <div className="game-panel-backdrop" onClick={handleClose}>
       <div
         className="game-panel"
         style={{ maxWidth: 680 }}
@@ -319,7 +320,7 @@ export function GuidebookPanel() {
             type="button"
             className="panel-close"
             aria-label="Tutup Guidebook"
-            onClick={() => setActivePanel(null)}
+            onClick={handleClose}
           >
             <X size={15} />
           </button>

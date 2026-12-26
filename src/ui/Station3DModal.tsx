@@ -188,7 +188,12 @@ export function Station3DModal() {
   const [overlayFading, setOverlayFading] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('overview');
   const [cameraPresetNonce, setCameraPresetNonce] = useState(0);
-  const [qualityMode, setQualityMode] = useState<GraphicsQualityMode>('auto');
+  const qualityMode = useGameStore((s) => s.settings?.graphicsQuality ?? 'auto');
+  const updateSettings = useGameStore((s) => s.updateSettings);
+  const setQualityMode = useCallback(
+    (mode: GraphicsQualityMode) => updateSettings?.({ graphicsQuality: mode }),
+    [updateSettings]
+  );
   const [followTrainId, setFollowTrainId] = useState<string | null>(null);
   const [previewPassNonce, setPreviewPassNonce] = useState(0);
   const [liveTrains, setLiveTrains] = useState<StationLiveTrainTrackState[]>([]);

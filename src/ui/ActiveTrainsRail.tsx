@@ -329,6 +329,7 @@ export function ActiveTrainsRail() {
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
   const requestZoom = useGameStore((s) => s.requestZoom);
   const hasDrawerOpen = useGameStore((s) => Boolean(s.selectedTrainId || s.selectedStationId));
+  const showActiveTrainsRail = useGameStore((s) => s.settings?.showActiveTrainsRail ?? true);
 
   const [opsOpen, setOpsOpen] = useState(false);
   const closeOps = useCallback(() => setOpsOpen(false), []);
@@ -337,25 +338,27 @@ export function ActiveTrainsRail() {
 
   return (
     <>
-      <aside
-        className={`am4-left-ops${inStation3D ? ' in-3d-scene' : ''}`}
-        aria-label="Daftar Perjalanan Aktif"
-      >
-        <button
-          type="button"
-          className="am4-ops-toggle"
-          onClick={() => {
-            sfx.click();
-            setOpsOpen((v) => !v);
-          }}
+      {showActiveTrainsRail && (
+        <aside
+          className={`am4-left-ops${inStation3D ? ' in-3d-scene' : ''}`}
+          aria-label="Daftar Perjalanan Aktif"
         >
-          {opsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          <TrainFront size={13} color="var(--cobalt)" />
-          <span>Dinas ({trainCount})</span>
-        </button>
+          <button
+            type="button"
+            className="am4-ops-toggle"
+            onClick={() => {
+              sfx.click();
+              setOpsOpen((v) => !v);
+            }}
+          >
+            {opsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            <TrainFront size={13} color="var(--cobalt)" />
+            <span>Dinas ({trainCount})</span>
+          </button>
 
-        {opsOpen && <ActiveTrainsListDrawer onClose={closeOps} />}
-      </aside>
+          {opsOpen && <ActiveTrainsListDrawer onClose={closeOps} />}
+        </aside>
+      )}
 
       {!inStation3D && (
         <div className={`hud-right-rail ${hasDrawerOpen ? 'drawer-shifted' : ''}`}>

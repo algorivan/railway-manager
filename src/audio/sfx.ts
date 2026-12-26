@@ -118,6 +118,12 @@ class SfxEngine {
   private loadingPromises = new Map<AudioAssetKey, Promise<AudioBuffer | null>>();
   private loadingStarted = false;
   public muted = false;
+  private masterVolume = 0.85;
+  private sfxVolume = 0.85;
+  private paVolume = 0.9;
+  private ambienceVolume = 0.65;
+  private paAnnouncementsEnabled = true;
+  private uiSoundsEnabled = true;
 
   private lastSliderTickMs = 0;
   private lastSemboyanSeqMs = 0;
@@ -127,15 +133,100 @@ class SfxEngine {
   private activeUntilSec = new Map<AudioAssetKey, number>();
   /** Tracks minimum AudioContext timestamp (seconds) before a sample may re-trigger */
   private cooldownUntilSec = new Map<AudioAssetKey, number>();
-  /** Active long-running sample gains so mute toggle & PA ducking work smoothly mid-playback */
-  private activeNodes = new Set<{ gain: GainNode; baseVol: number; isPa?: boolean }>();
+  /** Active long-running sample gains so mute toggle, mixer sliders & PA ducking work smoothly mid-playback */
+  private activeNodes = new Set<{
+    gain: GainNode;
+    baseVol: number;
+    channel: 'ui' | 'sfx' | 'pa' | 'ambience';
+    isPa?: boolean;
+  }>();
   /** Dedicated DynamicsCompressor bus for crisp 175% PA Announcer loudness without harsh clipping */
   private paCompressor: DynamicsCompressorNode | null = null;
   /** Active PA announcer nodes + exclusive lock window so two PAs never overlap */
-  private activePaNodes = new Set<{ src: AudioBufferSourceNode; gain: GainNode }>();
+  private activePaNodes = new Set<{ src: AudioBufferSourceNode; gain: GainNode; baseVol?: number }>();
   private paActiveUntilSec = 0;
   private paCooldownUntilSec = 0;
   private paSequenceToken = 0;
+
+  private classifyChannel(key: AudioAssetKey): 'ui' | 'sfx' | 'pa' | 'ambience' {
+    if (key === 'ui_click') return 'ui';
+    if (key === 'station_ambience') return 'ambience';
+    if (
+      key === 'station_bell_id' ||
+      key === 'station_announcer_id' ||
+      key === 'pa_departure' ||
+      key === 'pa_welcome' ||
+      key === 'pa_arrival' ||
+      key === 'pa_safety' ||
+      key.startsWith('stations_batch_')
+    ) {
+      return 'pa';
+    }
+    return 'sfx';
+  }
+
+  private getChannelGain(channel: 'ui' | 'sfx' | 'pa' | 'ambience'): number {
+    if (this.muted || this.masterVolume <= 0.001) return 0;
+    if (channel === 'ui') {
+      return this.uiSoundsEnabled ? this.masterVolume * Math.max(0.25, this.ambienceVolume) : 0;
+    }
+    if (channel === 'ambience') return this.masterVolume * this.ambienceVolume;
+    if (channel === 'pa') return this.paAnnouncementsEnabled ? this.masterVolume * this.paVolume : 0;
+    return this.masterVolume * this.sfxVolume;
+  }
+
+  public applyAudioSettings(cfg: {
+    muted?: boolean;
+    masterVolume?: number;
+    sfxVolume?: number;
+    paVolume?: number;
+    ambienceVolume?: number;
+    paAnnouncementsEnabled?: boolean;
+    uiSoundsEnabled?: boolean;
+  }): void {
+    if (typeof cfg.masterVolume === 'number') {
+      this.masterVolume = Math.max(0, Math.min(1, cfg.masterVolume / 100));
+    }
+    if (typeof cfg.sfxVolume === 'number') {
+      this.sfxVolume = Math.max(0, Math.min(1, cfg.sfxVolume / 100));
+    }
+    if (typeof cfg.paVolume === 'number') {
+      this.paVolume = Math.max(0, Math.min(1, cfg.paVolume / 100));
+    }
+    if (typeof cfg.ambienceVolume === 'number') {
+      this.ambienceVolume = Math.max(0, Math.min(1, cfg.ambienceVolume / 100));
+    }
+    if (typeof cfg.paAnnouncementsEnabled === 'boolean') {
+      this.paAnnouncementsEnabled = cfg.paAnnouncementsEnabled;
+    }
+    if (typeof cfg.uiSoundsEnabled === 'boolean') {
+      this.uiSoundsEnabled = cfg.uiSoundsEnabled;
+    }
+    if (typeof cfg.muted === 'boolean') {
+      this.setMuted(cfg.muted);
+    }
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const item of this.activeNodes) {
+      try {
+        const eff = Math.max(0.0001, item.baseVol * this.getChannelGain(item.channel));
+        item.gain.gain.cancelScheduledValues(now);
+        item.gain.gain.setTargetAtTime(this.muted ? 0.0001 : eff, now, 0.05);
+      } catch {
+        // Ignore ended nodes
+      }
+    }
+    for (const pa of this.activePaNodes) {
+      try {
+        const base = pa.baseVol ?? 1.4;
+        const eff = Math.max(0.0001, base * this.getChannelGain('pa'));
+        pa.gain.gain.cancelScheduledValues(now);
+        pa.gain.gain.setTargetAtTime(this.muted ? 0.0001 : eff, now, 0.05);
+      } catch {
+        // Ignore ended PA nodes
+      }
+    }
+  }
 
   public isSamplePlaying(key: AudioAssetKey): boolean {
     const ctx = this.ctx;
@@ -230,8 +321,9 @@ class SfxEngine {
     const now = this.ctx.currentTime;
     for (const item of this.activeNodes) {
       try {
+        const eff = Math.max(0.0001, item.baseVol * this.getChannelGain(item.channel));
         item.gain.gain.cancelScheduledValues(now);
-        item.gain.gain.setTargetAtTime(m ? 0.0001 : item.baseVol, now, 0.06);
+        item.gain.gain.setTargetAtTime(m ? 0.0001 : eff, now, 0.06);
       } catch {
         // Ignore already-ended nodes
       }
@@ -257,8 +349,12 @@ class SfxEngine {
       pan?: number;
     }
   ): number {
-    const ctx = this.getContext();
     const canonicalKey: AudioAssetKey = key === 'train_brake' ? 'train_arrival' : key;
+    const channel = this.classifyChannel(canonicalKey);
+    const channelGain = this.getChannelGain(channel);
+    if (channelGain <= 0.0005) return 0;
+
+    const ctx = this.getContext();
     const buf = this.buffers.get(canonicalKey);
     if (!ctx || !buf) return 0;
 
@@ -282,7 +378,7 @@ class SfxEngine {
     const gain = ctx.createGain();
     const rawVol = opts?.volume ?? 0.55;
     const duckFactor = this.isPaAnnouncementPlaying() && canonicalKey !== 'ui_click' ? 0.35 : 1.0;
-    const vol = Math.max(0.001, rawVol * duckFactor);
+    const vol = Math.max(0.001, rawVol * duckFactor * channelGain);
     const targetVol = this.muted ? 0.0001 : vol;
 
     const fadeInSec = Math.min(Math.max(0, opts?.fadeInSec ?? 0), playDur * 0.4);
@@ -304,7 +400,7 @@ class SfxEngine {
       gain.gain.linearRampToValueAtTime(0.0001, startAt + playDur);
     }
 
-    const tracked = { gain, baseVol: rawVol, isPa: false };
+    const tracked = { gain, baseVol: rawVol, channel, isPa: channel === 'pa' };
     this.activeNodes.add(tracked);
     src.onended = () => {
       this.activeNodes.delete(tracked);
@@ -345,6 +441,7 @@ class SfxEngine {
   // --------------------------------------------------------------------------
 
   public click(): void {
+    if (!this.uiSoundsEnabled || this.muted || this.masterVolume <= 0.001) return;
     this.unlockAndPreload();
     if (this.playSample('ui_click', { volume: 0.42, playbackRate: 1.05 })) return;
     const ctx = this.getContext();
@@ -355,7 +452,7 @@ class SfxEngine {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(620, now);
     osc.frequency.exponentialRampToValueAtTime(220, now + 0.04);
-    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.setValueAtTime(Math.max(0.001, 0.07 * this.getChannelGain('ui')), now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
@@ -705,21 +802,24 @@ class SfxEngine {
 
   /** OTOTETSU-style VVVF Inverter / Chopper Frequency Generator for departing KRL Electric EMUs */
   public playKrlDeparture(locoSpecId?: string | null, volume = 0.46, delaySec = 0): number {
+    const channelGain = this.getChannelGain('sfx');
+    if (channelGain <= 0.0005) return 0;
     this.unlockAndPreload();
     const ctx = this.getContext();
     if (!ctx || this.muted) return 0;
 
     const duckFactor = this.isPaAnnouncementPlaying() ? 0.35 : 1.0;
+    const effVol = volume * duckFactor * channelGain;
     return playKrlOtotetsuDeparture(ctx, ctx.destination, {
       locoSpecId,
-      volume: volume * duckFactor,
+      volume: effVol,
       delaySec,
       onTrackGain: (gain, baseVol) => {
-        const tracked = { gain, baseVol: volume, isPa: false };
+        const tracked = { gain, baseVol: volume, channel: 'sfx' as const, isPa: false };
         this.activeNodes.add(tracked);
         if (this.muted) {
           gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-        } else if (baseVol !== volume) {
+        } else if (baseVol !== effVol) {
           gain.gain.setValueAtTime(baseVol, ctx.currentTime);
         }
         return () => {
@@ -986,8 +1086,8 @@ class SfxEngine {
       }
 
       src.connect(gain).connect(dest);
-      const trackedMute = { gain, baseVol: vol, isPa: true };
-      const trackedPa = { src, gain };
+      const trackedMute = { gain, baseVol: vol, channel: 'pa' as const, isPa: true };
+      const trackedPa = { src, gain, baseVol: vol };
       this.activeNodes.add(trackedMute);
       this.activePaNodes.add(trackedPa);
 
@@ -1067,7 +1167,8 @@ class SfxEngine {
   ): Promise<number> {
     this.unlockAndPreload();
     const ctx = this.getContext();
-    if (!ctx || this.muted) return 0;
+    const paChannelGain = this.getChannelGain('pa');
+    if (!ctx || this.muted || !this.paAnnouncementsEnabled || paChannelGain <= 0.0005) return 0;
 
     const now = ctx.currentTime;
     const force = Boolean(opts?.force);
@@ -1091,7 +1192,7 @@ class SfxEngine {
     ]);
 
     const liveCtx = this.getContext();
-    if (!liveCtx || this.muted || !tplBuf) {
+    if (!liveCtx || this.muted || !this.paAnnouncementsEnabled || !tplBuf) {
       this.paActiveUntilSec = liveCtx?.currentTime ?? 0;
       return 0;
     }
@@ -1103,7 +1204,7 @@ class SfxEngine {
     const resolvedClip = stationClip && spriteBuf ? stationClip : null;
     const PA_VOLUME_BOOST = 1.75; // 175% clear broadcast loudness above station bells & ambient
     const baseVol = Math.min(1.0, Math.max(0.28, opts?.volume ?? 0.92));
-    const vol = baseVol * PA_VOLUME_BOOST;
+    const vol = Math.max(0.0001, baseVol * PA_VOLUME_BOOST * this.getChannelGain('pa'));
     const paDest = this.getPaDestination(liveCtx);
 
     // Hybrid Browser TTS Fallback for non-indexed small stations:
@@ -1206,8 +1307,8 @@ class SfxEngine {
       }
 
       src.connect(gain).connect(paDest);
-      const trackedMute = { gain, baseVol: vol, isPa: true };
-      const trackedPa = { src, gain };
+      const trackedMute = { gain, baseVol: vol, channel: 'pa' as const, isPa: true };
+      const trackedPa = { src, gain, baseVol: vol };
       this.activeNodes.add(trackedMute);
       this.activePaNodes.add(trackedPa);
       src.onended = () => {

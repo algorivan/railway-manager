@@ -237,6 +237,7 @@ export function buildOpsTickerModel(
  */
 export function OpsTickerBar() {
   const game = useGameStore((s) => (!s.activePanel ? s.game : null));
+  const showOpsTicker = useGameStore((s) => s.settings?.showOpsTicker ?? true);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openDepotHub = useGameStore((s) => s.openDepotHub);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
@@ -265,7 +266,7 @@ export function OpsTickerBar() {
     return buildOpsTickerModel(snap);
   }, [simMinBucket, routeCount, trainStatusKey, plhKey]);
 
-  if (!game || !model) return null;
+  if (!game || !model || (!showOpsTicker && !model.hasPlh)) return null;
 
   const { hasPlh, items: tickerItems, durationSec } = model;
 
