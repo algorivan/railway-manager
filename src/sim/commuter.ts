@@ -357,8 +357,7 @@ function travel(g: GameState, d: Draft, id: string) {
       .map((r) => r.maxSpeedKmh),
   );
   const fullMargin = isModernCommuterSeries(d.series) ? 30 : 45;
-  const isShortKrlHop =
-    s.distanceKm <= 2.2 && (Boolean(g.stations[s.fromId]?.krlOnly) || Boolean(g.stations[s.toId]?.krlOnly));
+  const isShortKrlHop = s.distanceKm <= 2.2;
   const stopMargin = isShortKrlHop ? 10 : fullMargin;
   return Math.ceil((3600 * s.distanceKm) / Math.max(1, cap) + stopMargin);
 }
@@ -780,7 +779,7 @@ function board(g: GameState, c: CommuterState, l: Line, r: Run, time: number) {
     const avgKrlPop = (origPop.krlDemandMult + destPop.krlDemandMult) * 0.5;
     const popCommuterMult = Math.min(0.955, Math.max(0.945, 0.942 + (avgKrlPop - 1.35) * 0.008));
     // Stasiun Gambir (GMR) is an intercity-primary hub (KRL commuters mainly board at adjacent JUA/GDD)
-    const intercityHubKrlMult = from === 'GMR' || id === 'GMR' ? 0.82 : 1;
+    const intercityHubKrlMult = from === 'GMR' || id === 'GMR' ? 0.72 : 1;
     const dayIdx = Math.floor(time / day);
     // Gentle zero-mean daily fluctuation (±3.5%, neutral on Day 0 audit preview) so daily KRL ridership varies organically day-to-day
     const dailyOrganicMult = 1 + 0.035 * Math.sin(dayIdx * 1.91);
