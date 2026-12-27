@@ -971,7 +971,7 @@ export function createPostProcessComposer(
   const rtH = Math.max(1, Math.floor(height * pixelRatio));
   const isWebGL2 = renderer.capabilities.isWebGL2;
 
-  // Prefer true HDR HalfFloatType so emissives > 1.0 bloom cleanly before ACES Filmic!
+  // Prefer true HDR HalfFloatType (samples: 0 avoids fragile MSAA RGBA16F renderbuffers on laptop/integrated GPUs)
   let renderTarget: THREE.WebGLRenderTarget;
   try {
     renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
@@ -979,7 +979,7 @@ export function createPostProcessComposer(
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
       type: isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      samples: isWebGL2 ? 2 : 0,
+      samples: 0,
     });
   } catch {
     renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {

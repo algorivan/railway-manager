@@ -165,6 +165,7 @@ export default function Station3DCanvas({
   const weatherModeRef = useRef<Weather3DMode>(weatherMode);
   const previewPassRef = useRef<PreviewPassState | null>(null);
   const lastPreviewNonceRef = useRef<number>(previewPassNonce);
+  const safeFallbackRef = useRef<boolean>(false);
   const savedCamRef = useRef<{ sceneKey: string; pos: THREE.Vector3; target: THREE.Vector3 } | null>(
     null
   );
@@ -252,8 +253,15 @@ export default function Station3DCanvas({
         const station = game?.stations[stationId];
         if (!game || !station) return;
 
+        const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+        if (safeFallbackRef.current || retryNonce > 0) {
+          await sleepMs(320);
+          if (disposed) return;
+        }
+
         const isMobile = window.innerWidth < 820;
-        const profile = resolveGraphicsProfile(qualityMode, {
+        const effectiveQuality = safeFallbackRef.current ? 'low' : qualityMode;
+        const profile = resolveGraphicsProfile(effectiveQuality, {
           isMobileViewport: isMobile,
           isDesktopNative: isDesktopNativeApp(),
           devicePixelRatio: window.devicePixelRatio || 1,
@@ -261,20 +269,42 @@ export default function Station3DCanvas({
 
         const initW = Math.max(1, container.clientWidth);
         const initH = Math.max(1, container.clientHeight);
-        try {
-          renderer = new THREE.WebGLRenderer({
-            antialias: profile.antialias,
-            powerPreference: 'high-performance',
-            alpha: false,
-          });
-        } catch {
-          // Fallback for software/constrained WebGL contexts that reject MSAA or high-performance hints
-          renderer = new THREE.WebGLRenderer({
-            antialias: false,
-            powerPreference: 'default',
-            alpha: false,
-          });
+        const rendererConfigs: THREE.WebGLRendererParameters[] = safeFallbackRef.current
+          ? [
+              { antialias: false, powerPreference: 'default', alpha: false },
+              { antialias: false, powerPreference: 'low-power', alpha: false },
+            ]
+          : [
+              { antialias: profile.antialias, powerPreference: 'high-performance', alpha: false },
+              { antialias: false, powerPreference: 'default', alpha: false },
+              { antialias: false, powerPreference: 'low-power', alpha: false },
+            ];
+
+        let lastCreateErr: unknown = null;
+        for (let attempt = 0; attempt < rendererConfigs.length; attempt++) {
+          if (attempt >= 2) {
+            await sleepMs(380);
+            if (disposed) return;
+          }
+          try {
+            renderer = new THREE.WebGLRenderer(rendererConfigs[attempt]);
+            break;
+          } catch (err) {
+            lastCreateErr = err;
+            renderer = null;
+          }
         }
+        if (!renderer) {
+          // Final recovery attempt after brief GPU channel cooldown
+          await sleepMs(520);
+          if (disposed) return;
+          try {
+            renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false });
+          } catch (err) {
+            throw err ?? lastCreateErr ?? new Error('WebGLRenderer: Error creating WebGL context');
+          }
+        }
+
         renderer.setPixelRatio(profile.pixelRatio);
         renderer.setSize(initW, initH);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -293,14 +323,22 @@ export default function Station3DCanvas({
 
         const onContextLost = (e: Event) => {
           e.preventDefault();
+          safeFallbackRef.current = true;
+          if (rafId) {
+            window.cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
           if (!disposed) {
             setWebglError(
-              'Konteks GPU WebGL terputus sementara (mode hemat/sleep). Tekan Muat Ulang 3D.'
+              'Konteks GPU WebGL terputus sementara (mode hemat/sleep). Tekan Muat Ulang 3D untuk beralih ke mode aman.'
             );
           }
         };
         const onContextRestored = () => {
-          if (!disposed) setWebglError(null);
+          if (!disposed) {
+            setWebglError(null);
+            setRetryNonce((n) => n + 1);
+          }
         };
         renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
         renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
@@ -700,13 +738,31 @@ export default function Station3DCanvas({
 
         scene.fog = new THREE.FogExp2(initialLight.fogColor, baseFogDensity);
         syncLightingAndShaders(initialLight, initialSunset, 0, currentWetness);
+        await waitFrame();
+        if (disposed || renderer.getContext().isContextLost()) return;
+
+        // Pre-compile GLSL shaders asynchronously (KHR_parallel_shader_compile) to avoid 2s GPU TDR stall
+        if (typeof renderer.compileAsync === 'function') {
+          try {
+            await renderer.compileAsync(scene, camera);
+          } catch {
+            // Fallback to normal first-frame compile
+          }
+          if (disposed || renderer.getContext().isContextLost()) return;
+        }
 
         if (postComposer) {
-          postComposer.render(scene, camera, {
-            nightFactor: initialLight.nightFactor,
-            sunsetFactor: initialSunset,
-            wetness: currentWetness,
-          });
+          try {
+            postComposer.render(scene, camera, {
+              nightFactor: initialLight.nightFactor,
+              sunsetFactor: initialSunset,
+              wetness: currentWetness,
+            });
+          } catch {
+            postComposer.dispose();
+            postComposer = null;
+            renderer.render(scene, camera);
+          }
         } else {
           renderer.render(scene, camera);
         }
@@ -1064,12 +1120,19 @@ export default function Station3DCanvas({
           ) {
             renderer.shadowMap.needsUpdate = true;
           }
+          if (renderer.getContext().isContextLost()) return;
           if (postComposer) {
-            postComposer.render(scene, camera, {
-              nightFactor: sky.nightFactor,
-              sunsetFactor,
-              wetness: currentWetness,
-            });
+            try {
+              postComposer.render(scene, camera, {
+                nightFactor: sky.nightFactor,
+                sunsetFactor,
+                wetness: currentWetness,
+              });
+            } catch {
+              postComposer.dispose();
+              postComposer = null;
+              renderer.render(scene, camera);
+            }
           } else {
             renderer.render(scene, camera);
           }
@@ -1145,11 +1208,6 @@ export default function Station3DCanvas({
       controls?.dispose();
       registry.dispose();
       if (renderer) {
-        try {
-          renderer.forceContextLoss();
-        } catch {
-          // Ignore environments where WEBGL_lose_context extension is unavailable
-        }
         renderer.dispose();
         if (renderer.domElement.parentNode === container) {
           container.removeChild(renderer.domElement);
