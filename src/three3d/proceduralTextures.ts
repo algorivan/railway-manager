@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LiveryStyle } from '../sim/types';
 import type { StationScheduledEvent } from '../sim/engine';
 import { AssetRegistry3D } from './assetRegistry';
+import { createBallastPbrMaps, createConcreteSleeperPbrMaps } from './proceduralNoise';
 import { createAnisotropicRailShaderMaterial } from './shaders3D';
 
 /**
@@ -574,7 +575,7 @@ export function createCoachSideLiveryTexture(
     ctx.textAlign = 'right';
     ctx.fillStyle = isGen2SS ? '#e2e8f0' : isNewGenEcon ? '#9b1c63' : '#334155';
     ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('SEPUR NUSANTARA', w - 64, 118);
+    ctx.fillText('INDONESIA RAILWAY', w - 64, 118);
 
     // Subtle panel seam lines
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';
@@ -609,32 +610,33 @@ export function addAccurateTrackAssembly(
   if (trackXPositions.length === 0) return;
   const railGauge = 1.067; // 1067 mm Cape Gauge
 
-  // Ballast bed: trapezoidal sloped crushed-andesite prism with diffuse + relief bump texture
+  // Ballast bed: trapezoidal sloped crushed-andesite prism with diffuse + procedural tangent normal + packed ORM (AO/Roughness)
   const ballastTex = createBallastTexture(registry);
-  const ballastBump = createBallastBumpTexture(registry);
   const repeatZ = Math.max(1, Math.round(corridorLen / 3.6));
+  const ballastPbr = createBallastPbrMaps(registry, repeatZ);
   if (ballastTex) {
     ballastTex.wrapS = THREE.ClampToEdgeWrapping;
     ballastTex.wrapT = THREE.RepeatWrapping;
     ballastTex.repeat.set(1, repeatZ);
   }
-  if (ballastBump) {
-    ballastBump.wrapS = THREE.ClampToEdgeWrapping;
-    ballastBump.wrapT = THREE.RepeatWrapping;
-    ballastBump.repeat.set(1, repeatZ);
-  }
   const ballastMat = registry.getStdMaterial(
-    isElevatedViaduct ? 'st:ballast-viaduct-v2' : 'st:ballast-tex-v2',
+    isElevatedViaduct ? 'st:ballast-viaduct-v3' : 'st:ballast-tex-v3',
     {
       color: isElevatedViaduct ? '#cfd4dc' : '#d6dae0',
       ...(ballastTex ? { map: ballastTex } : {}),
-      ...(ballastBump ? { bumpMap: ballastBump, bumpScale: 0.055 } : {}),
-      roughness: 0.94,
-      metalness: 0.03,
+      normalMap: ballastPbr.normalMap,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: ballastPbr.ormMap,
+      aoMap: ballastPbr.ormMap,
+      aoMapIntensity: 0.92,
+      roughness: 1.0,
+      metalness: 0.04,
     }
   );
+  ballastMat.userData.__wetSurface = true;
+  ballastMat.userData.__baseRoughness = 1.0;
 
-  // Prestressed concrete sleeper (trapezoidal tapered cross-section + weathered concrete texture)
+  // Prestressed concrete sleeper (trapezoidal tapered cross-section + weathered concrete PBR texture set)
   const sleeperGeo = registry.getGeometry('st:sleeper-trap', () => {
     const g = new THREE.BoxGeometry(2.26, 0.145, 0.26);
     const pos = g.attributes.position;
@@ -648,10 +650,16 @@ export function addAccurateTrackAssembly(
     return g;
   });
   const sleeperTex = createConcreteSleeperTexture(registry);
-  const sleeperMat = registry.getStdMaterial('st:sleeper-concrete-v2', {
+  const sleeperPbr = createConcreteSleeperPbrMaps(registry);
+  const sleeperMat = registry.getStdMaterial('st:sleeper-concrete-v3', {
     ...(sleeperTex ? { color: '#ffffff', map: sleeperTex } : { color: '#b4bbc4' }),
-    roughness: 0.88,
-    metalness: 0.05,
+    normalMap: sleeperPbr.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: sleeperPbr.ormMap,
+    aoMap: sleeperPbr.ormMap,
+    aoMapIntensity: 0.82,
+    roughness: 1.0,
+    metalness: 0.06,
   });
 
   // Pandrol fastening clip / tie plate

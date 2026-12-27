@@ -4,6 +4,7 @@ import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
 import { getCachedRollingStockLodBundle } from './glbLoader';
+import { createContactAoShadowTexture } from './proceduralNoise';
 import { createCoachSideLiveryTexture } from './proceduralTextures';
 import { createVolumetricBeamShaderMaterial } from './shaders3D';
 import { bakeSceneSurfaceGradientsAndLighting } from './surfaceGradientAndLighting';
@@ -1472,18 +1473,45 @@ export function buildTrainConsist3D(
     units.reduce((sum, u) => sum + u.lengthM, 0) + Math.max(0, units.length - 1) * CAR_COUPLER_GAP;
 
   // Place locomotive at front (+Z) and trail carriages behind (-Z), centered at local Z = 0
+  // Shared baked Contact-AO ground shadow texture under every vehicle bogie & body (zero-cost grounding on all tiers!)
+  const contactAoTex = createContactAoShadowTexture(registry);
+  const contactAoMat = registry.getBasicMaterial('rs:contact-ao-shadow', {
+    map: contactAoTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.78,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
   const unitPlacements: Array<{ group: THREE.Group; centerZ: number; lengthM: number }> = [];
   let cursorZ = totalLengthM / 2;
   for (const u of units) {
     const centerZ = cursorZ - u.lengthM / 2;
     u.group.position.z = centerZ;
+
+    // Grounded Contact-AO shadow quad just above sleeper crown (curves automatically with unit!)
+    const aoGeo = registry.getGeometry(`rs:contact-ao:${u.lengthM.toFixed(1)}`, () => {
+      const g = new THREE.PlaneGeometry(3.35, u.lengthM * 1.04);
+      g.rotateX(-Math.PI / 2);
+      return g;
+    });
+    const aoQuad = new THREE.Mesh(aoGeo, contactAoMat);
+    aoQuad.position.set(0, RAIL_TOP_Y - 0.06, 0);
+    aoQuad.renderOrder = 2;
+    u.group.add(aoQuad);
+
     root.add(u.group);
     unitPlacements.push({ group: u.group, centerZ, lengthM: u.lengthM });
     cursorZ -= u.lengthM + CAR_COUPLER_GAP;
   }
 
-  // Semboyan 21: Glowing red rear tail marker lights attached to trailing unit so they curve through switches
-  const tailLightMat = registry.getBasicMaterial('rs:tail-semboyan21', { color: '#ef4444' });
+  // Semboyan 21: Glowing red rear tail marker lights (HDR > 1.0 for subtle UnrealBloom glow!)
+  const tailLightMat = registry.getBasicMaterial('rs:tail-semboyan21', {
+    color: new THREE.Color('#ef4444').multiplyScalar(1.9),
+    toneMapped: false,
+  });
   const rearUnit = unitPlacements[unitPlacements.length - 1];
   for (const tx of [-0.95, 0.95]) {
     const tailLamp = new THREE.Mesh(registry.getBox(0.22, 0.22, 0.08), tailLightMat);
@@ -1559,15 +1587,17 @@ export function buildTrainConsist3D(
 
   const setNightFactor = (nightFactor: number, enableBeams = true) => {
     const clamped = Math.max(0, Math.min(1, nightFactor));
-    const winEmissive = 0.06 + clamped * 0.92;
+    // Calibrated HDR emissive intensity > 1.2 at night so warm train windows gently bloom!
+    const winEmissive = 0.08 + clamped * 1.48;
     for (let i = 0; i < windowGlowMaterials.length; i++) {
       windowGlowMaterials[i].emissiveIntensity = winEmissive;
     }
+    const hlBoost = 1.15 + clamped * 1.35;
     const hlColor = clamped > 0.35 ? '#fef08a' : '#fffbeb';
     for (let i = 0; i < headlightMaterials.length; i++) {
-      headlightMaterials[i].color.set(hlColor);
+      headlightMaterials[i].color.set(hlColor).multiplyScalar(hlBoost);
     }
-    const beamOpacity = enableBeams ? Math.max(0, (clamped - 0.14) * 0.42) : 0;
+    const beamOpacity = enableBeams ? Math.max(0, (clamped - 0.14) * 0.44) : 0;
     for (let i = 0; i < headlightBeamMaterials.length; i++) {
       const bm = headlightBeamMaterials[i];
       if (bm instanceof THREE.ShaderMaterial && bm.uniforms?.uOpacity) {

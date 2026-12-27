@@ -33,6 +33,15 @@ import {
   computeStationLiveTrains,
 } from './liveTrainSync';
 import {
+  createBallastPbrMaps,
+  createContactAoShadowTexture,
+  createTerrazzoPlatformPbrMaps,
+  heightFieldToNormalRgba,
+  packOrmRgba,
+  tileableFbm2D,
+  tileableVoronoi2D,
+} from './proceduralNoise';
+import {
   buildTrainConsist3D,
   verifyRollingStock3DCoverage,
 } from './rollingStock3D';
@@ -40,8 +49,11 @@ import {
   createAnisotropicRailShaderMaterial,
   createArchitecturalGlassShaderMaterial,
   createAtmosphericSkyShaderMaterial,
+  createSharedPbrUniforms,
+  createTropicalWaterShaderMaterial,
   createVolumetricBeamShaderMaterial,
   createWeldingArcShaderMaterial,
+  injectPbrEnhancements,
 } from './shaders3D';
 import {
   buildStationScene3D,
@@ -766,5 +778,129 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(ultraProf.enablePostProcess).toBe(true);
     expect(ultraProf.enableVolumetricShaders).toBe(true);
     expect(ultraProf.cloudShaderOctaves).toBe(3);
+    expect(ultraProf.enableHdrBloom).toBe(true);
+    expect(ultraProf.enableGtao).toBe(true);
+    expect(ultraProf.enablePlanarReflection).toBe(true);
+    expect(ultraProf.enableWaterCaustics).toBe(true);
+    expect(ultraProf.enableFoliageSss).toBe(true);
+    expect(ultraProf.enableFresnelRim).toBe(true);
+
+    // Low tier must stay 0-FBO / 0-Reflector / 0-GTAO for smooth Android WebView FPS
+    expect(lowProf.enableHdrBloom).toBe(false);
+    expect(lowProf.enableGtao).toBe(false);
+    expect(lowProf.enablePlanarReflection).toBe(false);
+    expect(lowProf.enableWaterCaustics).toBe(false);
+
+    // High tier enables HDR Bloom, Caustics & Planar Reflection while skipping GTAO
+    expect(highProf.enableHdrBloom).toBe(true);
+    expect(highProf.enableGtao).toBe(false);
+    expect(highProf.enablePlanarReflection).toBe(true);
+    expect(highProf.enableWaterCaustics).toBe(true);
+  });
+
+  it('generates tileable procedural noise, Sobel normal maps, packed ORM textures, PBR shader injections & coastal caustics', () => {
+    // 1. Tileable FBM & Voronoi wrap seamlessly across u=0 / u=1 and stay in [0, 1]
+    const fbm0 = tileableFbm2D(0, 0.35, 6, 6, 4, 1337);
+    const fbm1 = tileableFbm2D(1, 0.35, 6, 6, 4, 1337);
+    expect(fbm0).toBeGreaterThanOrEqual(0);
+    expect(fbm0).toBeLessThanOrEqual(1);
+    expect(fbm0).toBeCloseTo(fbm1, 6);
+
+    const vor0 = tileableVoronoi2D(0.0, 0.5, 8, 8, 4242);
+    const vor1 = tileableVoronoi2D(1.0, 0.5, 8, 8, 4242);
+    expect(vor0.f1).toBeLessThanOrEqual(vor0.f2);
+    expect(vor0.edge).toBeGreaterThanOrEqual(0);
+    expect(vor0.f1).toBeCloseTo(vor1.f1, 6);
+
+    // 2. Sobel normal map produces neutral +Z (128, 128, 255) on flat heightfield & tilted normals on ramp
+    const flat = new Float32Array(16).fill(0.5);
+    const flatNorm = heightFieldToNormalRgba(flat, 4, 4, 2.0);
+    expect(flatNorm[0]).toBe(128);
+    expect(flatNorm[1]).toBe(128);
+    expect(flatNorm[2]).toBe(255);
+    expect(flatNorm[3]).toBe(255);
+
+    // 3. Packed ORM encodes R=AO, G=Roughness, B=Metalness
+    const ormBytes = packOrmRgba(
+      new Float32Array([0.5]),
+      new Float32Array([0.8]),
+      new Float32Array([0.2]),
+      1,
+      1
+    );
+    expect(ormBytes[0]).toBe(128);
+    expect(ormBytes[1]).toBe(204);
+    expect(ormBytes[2]).toBe(51);
+    expect(ormBytes[3]).toBe(255);
+
+    // 4. AssetRegistry PBR map sets use linear NoColorSpace & UV channel 0 so aoMap needs no uv2
+    const registry = new AssetRegistry3D();
+    const ballastMaps = createBallastPbrMaps(registry);
+    const terrazzoMaps = createTerrazzoPlatformPbrMaps(registry);
+    const contactAoTex = createContactAoShadowTexture(registry);
+    expect(ballastMaps.normalMap.colorSpace).toBe(THREE.NoColorSpace);
+    expect(ballastMaps.ormMap.colorSpace).toBe(THREE.NoColorSpace);
+    expect(ballastMaps.ormMap.channel).toBe(0);
+    expect(terrazzoMaps.ormMap.channel).toBe(0);
+    expect(contactAoTex.image.width).toBe(64);
+
+    // 5. PBR shader injection attaches deterministic customProgramCacheKey idempotently
+    const shared = createSharedPbrUniforms(0);
+    const mat = new THREE.MeshStandardMaterial({ color: '#8899aa' });
+    injectPbrEnhancements(mat, shared, {
+      volumetricHeightFog: true,
+      fresnelRim: true,
+      rimStrength: 0.35,
+      wetnessReactive: true,
+    });
+    expect(mat.userData.__irmPbrInjected).toBe(true);
+    const key1 = mat.customProgramCacheKey();
+    expect(key1).toContain('irm-pbr:f1');
+    injectPbrEnhancements(mat, shared, { foliageSss: true });
+    expect(mat.customProgramCacheKey()).toBe(key1);
+    mat.dispose();
+
+    // 6. Tropical water Voronoi caustics shader builds cleanly
+    const waterMat = createTropicalWaterShaderMaterial({ enableCaustics: true });
+    expect(waterMat).toBeInstanceOf(THREE.ShaderMaterial);
+    expect(waterMat.fragmentShader).toContain('voronoiCaustic');
+    expect(waterMat.uniforms.uCausticsEnabled.value).toBe(1);
+    waterMat.dispose();
+
+    // 7. Coastal station (SMT) & Gambir & Pasar Senen mount Phase 2 water/rain features and dispose cleanly
+    const { g } = makeTestGame();
+    const smt = g.stations.SMT;
+    const smtHandle = buildStationScene3D(g, smt, registry, {
+      enablePlanarReflection: true,
+      enableWaterCaustics: true,
+    });
+    let hasJavaSea = false;
+    let hasRain = false;
+    smtHandle.root.traverse((obj) => {
+      if (obj.name.startsWith('water:java-sea')) hasJavaSea = true;
+      if (obj.name === 'weather:tropical-rain') hasRain = true;
+    });
+    expect(hasJavaSea).toBe(true);
+    expect(hasRain).toBe(true);
+    smtHandle.updateShaders?.({
+      elapsedSec: 3.4,
+      sunDir: new THREE.Vector3(0.4, 0.75, 0.5).normalize(),
+      nightFactor: 0.1,
+      sunsetFactor: 0.3,
+      wetness: 0.85,
+    });
+    expect(() => smtHandle.disposeExtras?.()).not.toThrow();
+
+    const gmrHandle = buildStationScene3D(g, g.stations.GMR, registry, {
+      enablePlanarReflection: true,
+    });
+    expect(() => gmrHandle.disposeExtras?.()).not.toThrow();
+
+    const pseHandle = buildStationScene3D(g, g.stations.PSE, registry, {
+      enablePlanarReflection: true,
+    });
+    expect(() => pseHandle.disposeExtras?.()).not.toThrow();
+
+    registry.dispose();
   });
 });

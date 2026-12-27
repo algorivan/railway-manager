@@ -13,7 +13,11 @@ import { AssetRegistry3D } from './assetRegistry';
 import { buildBalaiYasaScene3D } from './balaiYasaScene3D';
 import { buildDepoScene3D } from './depoScene3D';
 import { preloadRollingStockGlbs, tryLoadBlenderGlb } from './glbLoader';
-import { resolveGraphicsProfile, type GraphicsQualityMode } from './graphicsProfile';
+import {
+  resolveGraphicsProfile,
+  type GraphicsQualityMode,
+  type Weather3DMode,
+} from './graphicsProfile';
 import {
   computeBalaiYasaLiveTrains,
   computeDepoLiveTrains,
@@ -29,6 +33,7 @@ import {
 import {
   createAtmosphericSkyShaderMaterial,
   createPostProcessComposer,
+  createSharedPbrUniforms,
 } from './shaders3D';
 import {
   buildStationScene3D,
@@ -37,7 +42,9 @@ import {
 } from './stationScene3D';
 import {
   applyTextureAntialiasing,
+  attachScenePbrShaderInjections,
   computeTropicalSkyLighting,
+  createDynamicSkyPmremTexture,
 } from './surfaceGradientAndLighting';
 import type {
   CameraPresetId,
@@ -60,6 +67,7 @@ export interface Station3DCanvasProps {
   balaiYasaId?: string | null;
   sceneLayoutKey?: string;
   qualityMode: GraphicsQualityMode;
+  weatherMode?: Weather3DMode;
   cameraPreset: CameraPresetId;
   cameraPresetNonce: number;
   followTrainId: string | null;
@@ -137,6 +145,7 @@ export default function Station3DCanvas({
   balaiYasaId = null,
   sceneLayoutKey,
   qualityMode,
+  weatherMode = 'clear',
   cameraPreset,
   cameraPresetNonce,
   followTrainId,
@@ -153,6 +162,7 @@ export default function Station3DCanvas({
     nonce: cameraPresetNonce,
   });
   const followTrainIdRef = useRef<string | null>(followTrainId);
+  const weatherModeRef = useRef<Weather3DMode>(weatherMode);
   const previewPassRef = useRef<PreviewPassState | null>(null);
   const lastPreviewNonceRef = useRef<number>(previewPassNonce);
   const savedCamRef = useRef<{ sceneKey: string; pos: THREE.Vector3; target: THREE.Vector3 } | null>(
@@ -164,6 +174,7 @@ export default function Station3DCanvas({
   onLoadProgressRef.current = onLoadProgress;
   onLiveTrainsUpdateRef.current = onLiveTrainsUpdate;
   followTrainIdRef.current = followTrainId;
+  weatherModeRef.current = weatherMode;
 
   useEffect(() => {
     cameraPresetRef.current = { preset: cameraPreset, nonce: cameraPresetNonce };
@@ -296,17 +307,31 @@ export default function Station3DCanvas({
 
         const scene = new THREE.Scene();
 
-        // Lightweight procedural PMREM environment map (~1ms once) so gleaming INKA stainless steel
-        // (metallic 0.92), glossy KAI clearcoat paint, and polished R54 steel rails reflect true light!
-        let envRenderTarget: THREE.WebGLRenderTarget | null = null;
-        try {
-          const pmremGenerator = new THREE.PMREMGenerator(renderer);
-          envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-          scene.environment = envRenderTarget.texture;
-          pmremGenerator.dispose();
-        } catch {
-          envRenderTarget = null;
+        const initialLight = computeTropicalSkyLighting(game.simTimeSec);
+        const initialSunset = computeSunsetFactor(game.simTimeSec);
+        const initialWet = weatherModeRef.current === 'rain' ? 1 : 0;
+
+        // Dynamic tropical sky PMREM cubemap IBL (fallback safely to RoomEnvironment if unsupported)
+        let envRenderTarget: THREE.WebGLRenderTarget | null = createDynamicSkyPmremTexture(
+          renderer,
+          initialLight,
+          initialSunset,
+          initialWet
+        );
+        if (!envRenderTarget) {
+          try {
+            const pmremGenerator = new THREE.PMREMGenerator(renderer);
+            envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+            pmremGenerator.dispose();
+          } catch {
+            envRenderTarget = null;
+          }
         }
+        if (envRenderTarget) {
+          scene.environment = envRenderTarget.texture;
+        }
+        let lastPmremHour = (((game.simTimeSec % 86400) + 86400) % 86400) / 3600;
+        let lastPmremWeather: Weather3DMode = weatherModeRef.current;
 
         // Procedural GLSL Atmospheric Sky Dome (Rayleigh/Mie sun halo + FBM clouds + night stars)
         const skyDomeGeo = registry.getGeometry('st:sky-dome', () => new THREE.SphereGeometry(780, 24, 16));
@@ -397,55 +422,71 @@ export default function Station3DCanvas({
                   maxTrees: profile.maxTrees,
                   blenderShell,
                   densityScale,
+                  enablePlanarReflection: profile.enablePlanarReflection,
+                  enableWaterCaustics: profile.enableWaterCaustics,
                 });
+
+        // Shared PBR GLSL enhancement uniforms (Height Volumetric Fog, Foliage SSS, Fresnel Rim, Rain Wetness)
+        const sharedPbrUniforms = createSharedPbrUniforms(stationHandle.trackElevationY);
+        sharedPbrUniforms.uFogHeightFalloff.value =
+          station.terrain === 'highland' ? 0.028 : station.terrain === 'valley' ? 0.036 : 0.042;
+        attachScenePbrShaderInjections(stationHandle.root, sharedPbrUniforms, {
+          enableFoliageSss: profile.enableFoliageSss,
+          enableFresnelRim: profile.enableFresnelRim,
+        });
+
         applyTextureAntialiasing(stationHandle.root, effectiveAnisotropy);
         scene.add(stationHandle.root);
 
-        // Adaptive single-pass GLSL Post-Processing (graceful fallback to direct render if FBO/shader unsupported)
+        // Balanced 3-Point Tropical Lighting Rig + Warm Station Concourse Fill:
+        // 1. Hemisphere Sky/Earth Bounce Light (prevents harsh flat undersides on viaducts & trees)
+        const hemiLight = new THREE.HemisphereLight('#c2e6ff', '#696254', 0.82);
+        scene.add(hemiLight);
+
+        // 2. Primary Key Sun/Moon DirectionalLight with camera-target-snapped soft PCF shadows
+        const sunLight = new THREE.DirectionalLight('#fff8eb', 1.8);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+        const shadowExtent = profile.shadowFrustumRadius;
+        sunLight.shadow.camera.near = 8;
+        sunLight.shadow.camera.far = 260;
+        sunLight.shadow.camera.left = -shadowExtent;
+        sunLight.shadow.camera.right = shadowExtent;
+        sunLight.shadow.camera.top = shadowExtent;
+        sunLight.shadow.camera.bottom = -shadowExtent;
+        sunLight.shadow.bias = -0.00035;
+        sunLight.shadow.normalBias = 0.028;
+        sunLight.shadow.radius = profile.shadowRadius;
+        scene.add(sunLight);
+        scene.add(sunLight.target);
+
+        // 3. Soft Cool-Sky / Golden-Dusk Back-Rim DirectionalLight (zero shadow cost, sculpts stainless steel & palm silhouettes!)
+        const rimLight = new THREE.DirectionalLight('#bae0ff', 0.5);
+        rimLight.castShadow = false;
+        scene.add(rimLight);
+
+        // 4. Warm Station Canopy Concourse PointLight (positioned under canopy to warmly bathe evening/night platforms & trusses)
+        const concourseLight = new THREE.PointLight('#ffd294', 0.35, 165, 0.72);
+        concourseLight.position.set(0, stationHandle.trackElevationY + 5.8, 12);
+        scene.add(concourseLight);
+
+        // True HDR HalfFloat EffectComposer (GTAO on Ultra + Selective UnrealBloom + ACES Filmic OutputPass)
         let postComposer: ReturnType<typeof createPostProcessComposer> | null = null;
         if (profile.enablePostProcess) {
           try {
             postComposer = createPostProcessComposer(
               renderer,
+              scene,
+              camera,
               initW,
               initH,
               profile.pixelRatio,
-              profile.tier
+              profile
             );
           } catch {
             postComposer = null;
           }
         }
-
-        // Balanced 3-Point Tropical Lighting Rig + Warm Station Concourse Fill:
-        // 1. Hemisphere Sky/Earth Bounce Light (prevents harsh flat undersides on viaducts & trees)
-        const hemiLight = new THREE.HemisphereLight('#c2e6ff', '#696254', 0.88);
-        scene.add(hemiLight);
-
-        // 2. Primary Key Sun/Moon DirectionalLight with soft antialiased PCF shadows
-        const sunLight = new THREE.DirectionalLight('#fff8eb', 1.9);
-        sunLight.castShadow = true;
-        sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
-        sunLight.shadow.camera.near = 10;
-        sunLight.shadow.camera.far = 270;
-        sunLight.shadow.camera.left = -125;
-        sunLight.shadow.camera.right = 125;
-        sunLight.shadow.camera.top = 125;
-        sunLight.shadow.camera.bottom = -125;
-        sunLight.shadow.bias = -0.0004;
-        sunLight.shadow.normalBias = 0.032;
-        sunLight.shadow.radius = profile.shadowRadius;
-        scene.add(sunLight);
-
-        // 3. Soft Cool-Sky / Golden-Dusk Back-Rim DirectionalLight (zero shadow cost, sculpts stainless steel & palm silhouettes!)
-        const rimLight = new THREE.DirectionalLight('#bae0ff', 0.52);
-        rimLight.castShadow = false;
-        scene.add(rimLight);
-
-        // 4. Warm Station Canopy Concourse PointLight (gently illuminates evening/night platforms & trains)
-        const concourseLight = new THREE.PointLight('#ffcf87', 0.35, 130, 1.5);
-        concourseLight.position.set(0, stationHandle.trackElevationY + 11.5, 0);
-        scene.add(concourseLight);
 
         if (isLiveLayoutRebuild && savedCamRef.current) {
           camera.position.copy(savedCamRef.current.pos);
@@ -571,52 +612,100 @@ export default function Station3DCanvas({
         resizeObserver = new ResizeObserver(handleResize);
         resizeObserver.observe(container);
 
-        // Smooth Exponential Distance Fog calibrated via Koschmieder visibility (el4cteo/blender-time-of-day)
+        // Smooth Exponential + Height Volumetric Distance Fog calibrated via Koschmieder visibility
         const baseFogDensity =
           station.terrain === 'highland'
             ? 0.0031
             : station.terrain === 'coastal'
               ? 0.0026
               : 0.0023;
-        const initialLight = computeTropicalSkyLighting(game.simTimeSec);
-        const initialSunset = computeSunsetFactor(game.simTimeSec);
-        tmpSunDir.copy(initialLight.sunPos).normalize();
-        tmpGroundCol.copy(initialLight.fogColor).multiplyScalar(0.75);
-        scene.background = initialLight.fogColor;
+        let currentWetness = initialWet;
+        const shadowTexelSize = (shadowExtent * 2) / profile.shadowMapSize;
+        const syncLightingAndShaders = (
+          sky: ReturnType<typeof computeTropicalSkyLighting>,
+          sunsetFactor: number,
+          tSec: number,
+          wet: number
+        ) => {
+          tmpSunDir.copy(sky.sunPos).normalize();
+          tmpGroundCol.copy(sky.fogColor).multiplyScalar(0.75);
+          const effectiveFogDensity = baseFogDensity * (1 + sky.nightFactor * 0.22 + wet * 0.52);
+
+          scene.background = sky.fogColor;
+          scene.environmentIntensity = sky.envIntensity * (1 - wet * 0.16);
+          renderer!.toneMappingExposure = sky.exposure * (1 - wet * 0.04);
+          skyShader.update({
+            elapsedSec: tSec,
+            sunDir: tmpSunDir,
+            topColor: sky.skyTopColor,
+            horizonColor: sky.skyHorizonColor,
+            groundColor: tmpGroundCol,
+            nightFactor: sky.nightFactor,
+            sunsetFactor,
+            cloudCoverage: Math.min(0.92, 0.48 + wet * 0.4),
+          });
+          if (scene.fog instanceof THREE.FogExp2) {
+            scene.fog.color.copy(sky.fogColor);
+            scene.fog.density = effectiveFogDensity;
+          }
+
+          // Sync shared PBR injection uniforms (Height Volumetric Fog, Mie Scattering, Foliage SSS, Fresnel Rim, Wetness)
+          sharedPbrUniforms.uTime.value = tSec;
+          sharedPbrUniforms.uSunDir.value.copy(tmpSunDir);
+          sharedPbrUniforms.uSunColor.value.copy(sky.sunColor);
+          sharedPbrUniforms.uRimColor.value.copy(sky.rimColor);
+          sharedPbrUniforms.uNightFactor.value = sky.nightFactor;
+          sharedPbrUniforms.uSunsetFactor.value = sunsetFactor;
+          sharedPbrUniforms.uWetness.value = wet;
+          sharedPbrUniforms.uFogScatterColor.value
+            .copy(sky.sunColor)
+            .lerp(new THREE.Color('#ffad5a'), sunsetFactor * 0.72);
+          sharedPbrUniforms.uFogScatterStrength.value =
+            (0.22 + sunsetFactor * 0.44 + wet * 0.16) * (1 - sky.nightFactor * 0.85);
+
+          // Camera-target-snapped soft directional shadows (world-texel locked -> zero shadow swimming!)
+          const focusX = controls ? controls.target.x : 0;
+          const focusY = controls ? controls.target.y : stationHandle.trackElevationY;
+          const focusZ = controls ? controls.target.z : 0;
+          const snapX = Math.round(focusX / shadowTexelSize) * shadowTexelSize;
+          const snapY = Math.round(focusY / shadowTexelSize) * shadowTexelSize;
+          const snapZ = Math.round(focusZ / shadowTexelSize) * shadowTexelSize;
+          sunLight.target.position.set(snapX, snapY, snapZ);
+          sunLight.position.set(snapX + sky.sunPos.x, snapY + sky.sunPos.y, snapZ + sky.sunPos.z);
+          sunLight.target.updateMatrixWorld();
+
+          sunLight.color.copy(sky.sunColor);
+          sunLight.intensity = sky.sunIntensity * (1 - wet * 0.28);
+          hemiLight.color.copy(sky.hemiSkyColor);
+          hemiLight.groundColor.copy(sky.hemiGroundColor);
+          hemiLight.intensity = sky.hemiIntensity * (1 - wet * 0.1);
+          rimLight.position.copy(sky.rimPos);
+          rimLight.color.copy(sky.rimColor);
+          rimLight.intensity = sky.rimIntensity;
+          concourseLight.intensity = sky.concourseLightIntensity * (1 + wet * 0.25);
+
+          stationHandle.setNightFactor(sky.nightFactor);
+          stationHandle.updateShaders?.({
+            elapsedSec: tSec,
+            sunDir: tmpSunDir,
+            sunColor: sky.sunColor,
+            skyColor: sky.skyHorizonColor,
+            fogColor: sky.fogColor,
+            fogDensity: effectiveFogDensity,
+            nightFactor: sky.nightFactor,
+            sunsetFactor,
+            wetness: wet,
+          });
+        };
+
         scene.fog = new THREE.FogExp2(initialLight.fogColor, baseFogDensity);
-        scene.environmentIntensity = initialLight.envIntensity;
-        renderer.toneMappingExposure = initialLight.exposure;
-        skyShader.update({
-          elapsedSec: 0,
-          sunDir: tmpSunDir,
-          topColor: initialLight.skyTopColor,
-          horizonColor: initialLight.skyHorizonColor,
-          groundColor: tmpGroundCol,
-          nightFactor: initialLight.nightFactor,
-          sunsetFactor: initialSunset,
-        });
-        sunLight.position.copy(initialLight.sunPos);
-        sunLight.color.copy(initialLight.sunColor);
-        sunLight.intensity = initialLight.sunIntensity;
-        hemiLight.color.copy(initialLight.hemiSkyColor);
-        hemiLight.groundColor.copy(initialLight.hemiGroundColor);
-        hemiLight.intensity = initialLight.hemiIntensity;
-        rimLight.position.copy(initialLight.rimPos);
-        rimLight.color.copy(initialLight.rimColor);
-        rimLight.intensity = initialLight.rimIntensity;
-        concourseLight.intensity = initialLight.concourseLightIntensity;
-        stationHandle.setNightFactor(initialLight.nightFactor);
-        stationHandle.updateShaders?.({
-          elapsedSec: 0,
-          sunDir: tmpSunDir,
-          nightFactor: initialLight.nightFactor,
-          sunsetFactor: initialSunset,
-        });
+        syncLightingAndShaders(initialLight, initialSunset, 0, currentWetness);
 
         if (postComposer) {
           postComposer.render(scene, camera, {
             nightFactor: initialLight.nightFactor,
             sunsetFactor: initialSunset,
+            wetness: currentWetness,
           });
         } else {
           renderer.render(scene, camera);
@@ -652,45 +741,29 @@ export default function Station3DCanvas({
           const curGame = useGameStore.getState().game;
           if (!curGame || !curGame.stations[stationId]) return;
 
-          // 1. Update 3-Point Day/Night lighting, IBL intensity, exposure, GLSL sky dome, shaders & fog
+          // Smoothly transition tropical rain wetness (0 <-> 1)
+          const targetWet = weatherModeRef.current === 'rain' ? 1 : 0;
+          currentWetness += (targetWet - currentWetness) * (1 - Math.exp(-3.2 * dtSec));
+          if (Math.abs(targetWet - currentWetness) < 0.003) currentWetness = targetWet;
+
+          // 1. Update 3-Point Day/Night lighting, Dynamic Sky PMREM, PBR shaders, shadows & fog
           const sky = computeTropicalSkyLighting(curGame.simTimeSec);
           const sunsetFactor = computeSunsetFactor(curGame.simTimeSec);
-          tmpSunDir.copy(sky.sunPos).normalize();
-          tmpGroundCol.copy(sky.fogColor).multiplyScalar(0.75);
-          scene.background = sky.fogColor;
-          scene.environmentIntensity = sky.envIntensity;
-          renderer.toneMappingExposure = sky.exposure;
-          skyShader.update({
-            elapsedSec,
-            sunDir: tmpSunDir,
-            topColor: sky.skyTopColor,
-            horizonColor: sky.skyHorizonColor,
-            groundColor: tmpGroundCol,
-            nightFactor: sky.nightFactor,
-            sunsetFactor,
-          });
-          skyDome.position.copy(camera.position);
-          if (scene.fog instanceof THREE.FogExp2) {
-            scene.fog.color.copy(sky.fogColor);
-            scene.fog.density = baseFogDensity * (1 + sky.nightFactor * 0.22);
+          const curHour = (((curGame.simTimeSec % 86400) + 86400) % 86400) / 3600;
+          const hourDelta = Math.min(Math.abs(curHour - lastPmremHour), 24 - Math.abs(curHour - lastPmremHour));
+          if (hourDelta >= 0.45 || weatherModeRef.current !== lastPmremWeather) {
+            const nextPmrem = createDynamicSkyPmremTexture(renderer, sky, sunsetFactor, currentWetness);
+            if (nextPmrem) {
+              envRenderTarget?.dispose();
+              envRenderTarget = nextPmrem;
+              scene.environment = nextPmrem.texture;
+              lastPmremHour = curHour;
+              lastPmremWeather = weatherModeRef.current;
+            }
           }
-          sunLight.position.copy(sky.sunPos);
-          sunLight.color.copy(sky.sunColor);
-          sunLight.intensity = sky.sunIntensity;
-          hemiLight.color.copy(sky.hemiSkyColor);
-          hemiLight.groundColor.copy(sky.hemiGroundColor);
-          hemiLight.intensity = sky.hemiIntensity;
-          rimLight.position.copy(sky.rimPos);
-          rimLight.color.copy(sky.rimColor);
-          rimLight.intensity = sky.rimIntensity;
-          concourseLight.intensity = sky.concourseLightIntensity;
-          stationHandle.setNightFactor(sky.nightFactor);
-          stationHandle.updateShaders?.({
-            elapsedSec,
-            sunDir: tmpSunDir,
-            nightFactor: sky.nightFactor,
-            sunsetFactor,
-          });
+
+          skyDome.position.copy(camera.position);
+          syncLightingAndShaders(sky, sunsetFactor, elapsedSec, currentWetness);
 
           // 2. Sync live simulation trains + optional preview pass-by train
           const liveList =
@@ -770,6 +843,11 @@ export default function Station3DCanvas({
                 },
                 registry
               );
+              attachScenePbrShaderInjections(handle.group, sharedPbrUniforms, {
+                enableFoliageSss: false,
+                enableFresnelRim: profile.enableFresnelRim,
+                isRollingStock: true,
+              });
               applyTextureAntialiasing(handle.group, effectiveAnisotropy);
               handle.group.position.set(initialTrackX, stationHandle.trackElevationY, st.positionZ);
               handle.group.rotation.y = st.directionSign === 1 ? 0 : Math.PI;
@@ -990,6 +1068,7 @@ export default function Station3DCanvas({
             postComposer.render(scene, camera, {
               nightFactor: sky.nightFactor,
               sunsetFactor,
+              wetness: currentWetness,
             });
           } else {
             renderer.render(scene, camera);
@@ -1022,6 +1101,7 @@ export default function Station3DCanvas({
             vis.handle.dispose();
           }
           activeVisuals.clear();
+          stationHandle.disposeExtras?.();
           stationHandle.root.traverse((obj) => {
             if (!(obj instanceof THREE.Mesh)) return;
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];

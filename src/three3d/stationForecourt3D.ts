@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Station } from '../sim/types';
 import { AssetRegistry3D } from './assetRegistry';
+import { createAsphaltRoadPbrMaps, createTerrazzoPlatformPbrMaps } from './proceduralNoise';
 
 function createRoadAsphaltTexture(registry: AssetRegistry3D): THREE.CanvasTexture | null {
   return registry.getSignTexture('fc:road-asphalt', 256, 256, (ctx, w, h) => {
@@ -133,10 +134,18 @@ export function addStationForecourtAndRoadside(
   const isMajor = station.stationClass === 'besar';
   const dir = outwardDir;
 
-  const sidewalkMat = registry.getStdMaterial('fc:sidewalk-paver', {
+  const sidewalkPbr = createTerrazzoPlatformPbrMaps(registry, 2, 48);
+  const sidewalkMat = registry.getStdMaterial('fc:sidewalk-paver-v2', {
     color: '#cbd5e1',
-    roughness: 0.84,
+    normalMap: sidewalkPbr.normalMap,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: sidewalkPbr.ormMap,
+    aoMap: sidewalkPbr.ormMap,
+    aoMapIntensity: 0.78,
+    roughness: 0.92,
   });
+  sidewalkMat.userData.__wetSurface = true;
+  sidewalkMat.userData.__baseRoughness = 0.92;
   const curbTex = createIndonesianCurbTexture(registry);
   if (curbTex) {
     curbTex.wrapS = THREE.RepeatWrapping;
@@ -245,10 +254,18 @@ export function addStationForecourtAndRoadside(
     parkTex.wrapT = THREE.RepeatWrapping;
     parkTex.repeat.set(1, Math.round(parkingL / 18));
   }
-  const parkMat = registry.getStdMaterial('fc:parking-surface', {
+  const parkAsphaltPbr = createAsphaltRoadPbrMaps(registry, 2, 10);
+  const parkMat = registry.getStdMaterial('fc:parking-surface-v2', {
     ...(parkTex ? { color: '#ffffff', map: parkTex } : { color: '#3b424e' }),
-    roughness: 0.88,
+    normalMap: parkAsphaltPbr.normalMap,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: parkAsphaltPbr.ormMap,
+    aoMap: parkAsphaltPbr.ormMap,
+    aoMapIntensity: 0.75,
+    roughness: 0.95,
   });
+  parkMat.userData.__wetSurface = true;
+  parkMat.userData.__baseRoughness = 0.95;
   const parkingDeck = new THREE.Mesh(registry.getBox(parkingW, 0.09, parkingL), parkMat);
   parkingDeck.position.set(parkingCenterX, 0.045, 0);
   parkingDeck.receiveShadow = true;
@@ -367,10 +384,18 @@ export function addStationForecourtAndRoadside(
     roadTex.wrapT = THREE.RepeatWrapping;
     roadTex.repeat.set(1, 24);
   }
-  const roadMat = registry.getStdMaterial('fc:jalan-raya', {
+  const roadAsphaltPbr = createAsphaltRoadPbrMaps(registry, 2, 24);
+  const roadMat = registry.getStdMaterial('fc:jalan-raya-v2', {
     ...(roadTex ? { color: '#ffffff', map: roadTex } : { color: '#333a45' }),
-    roughness: 0.88,
+    normalMap: roadAsphaltPbr.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: roadAsphaltPbr.ormMap,
+    aoMap: roadAsphaltPbr.ormMap,
+    aoMapIntensity: 0.78,
+    roughness: 0.95,
   });
+  roadMat.userData.__wetSurface = true;
+  roadMat.userData.__baseRoughness = 0.95;
   const mainRoad = new THREE.Mesh(registry.getBox(16.6, 0.1, 440), roadMat);
   mainRoad.position.set(mainRoadX, 0.05, 0);
   mainRoad.receiveShadow = true;

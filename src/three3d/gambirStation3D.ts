@@ -9,6 +9,10 @@ import { AssetRegistry3D } from './assetRegistry';
 import { addDetailedCityAndKampung } from './cityEnvironment3D';
 import { addIndonesianFlora } from './indonesianTrees3D';
 import {
+  createSafetyTactilePbrMaps,
+  createTerrazzoPlatformPbrMaps,
+} from './proceduralNoise';
+import {
   addAccurateTrackAssembly,
   createGambirSignboardTexture,
   createPeronMarkerTexture,
@@ -25,6 +29,7 @@ import {
 } from './surfaceGradientAndLighting';
 import type { StationScene3DHandle } from './stationScene3D';
 import type { TrackLayoutSlot } from './types';
+import { addTropicalRainParticles, addWetPlatformPlanarOverlay } from './waterFeatures3D';
 
 export const GAMBIR_VIADUCT_ELEVATION_Y = 8.4;
 const CORRIDOR_LEN = 520;
@@ -105,7 +110,13 @@ export function buildGambirStation3D(
   game: GameState,
   station: Station,
   registry: AssetRegistry3D,
-  options?: { maxTrees?: number; blenderShell?: THREE.Group | null; densityScale?: number }
+  options?: {
+    maxTrees?: number;
+    blenderShell?: THREE.Group | null;
+    densityScale?: number;
+    enablePlanarReflection?: boolean;
+    enableWaterCaustics?: boolean;
+  }
 ): StationScene3DHandle {
   const root = new THREE.Group();
   root.name = 'station:GMR:elevated';
@@ -119,6 +130,7 @@ export function buildGambirStation3D(
 
   const nightGlowMaterials: THREE.MeshStandardMaterial[] = [];
   const lampLightMaterials: THREE.MeshBasicMaterial[] = [];
+  const extraDisposables: Array<{ dispose: () => void }> = [];
 
   // Shared Architectural Materials
   const concreteMat = registry.getStdMaterial('gmr:concrete', {
@@ -424,29 +436,46 @@ export function buildGambirStation3D(
   // 4. DETAILED ELEVATED ISLAND PLATFORMS, MARKINGS, ESCALATORS & LIVE PIDS BOARDS
   // ============================================================================
   const tileTex = createPlatformTileTexture(registry);
+  const gmrPlatRepeatZ = Math.round(platformLengthM / 4);
   if (tileTex) {
     tileTex.wrapS = THREE.RepeatWrapping;
     tileTex.wrapT = THREE.RepeatWrapping;
-    tileTex.repeat.set(4, Math.round(platformLengthM / 4));
+    tileTex.repeat.set(4, gmrPlatRepeatZ);
   }
-  const platDeckMat = registry.getStdMaterial('gmr:plat-tile', {
-    color: '#f1eee8',
+  const gmrTerrazzoPbr = createTerrazzoPlatformPbrMaps(registry, 4, gmrPlatRepeatZ);
+  const platDeckMat = registry.getStdMaterial('gmr:plat-tile-v2', {
+    color: '#ede9e2',
     ...(tileTex ? { map: tileTex } : {}),
-    roughness: 0.72,
+    normalMap: gmrTerrazzoPbr.normalMap,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    roughnessMap: gmrTerrazzoPbr.ormMap,
+    aoMap: gmrTerrazzoPbr.ormMap,
+    aoMapIntensity: 0.85,
+    roughness: 0.88,
     metalness: 0.05,
   });
+  platDeckMat.userData.__wetSurface = true;
+  platDeckMat.userData.__baseRoughness = 0.88;
 
   const safetyTex = createSafetyLineTexture(registry);
+  const gmrTactileRepeatZ = Math.round(platformLengthM / 2.5);
   if (safetyTex) {
     safetyTex.wrapS = THREE.RepeatWrapping;
     safetyTex.wrapT = THREE.RepeatWrapping;
-    safetyTex.repeat.set(1, Math.round(platformLengthM / 2.5));
+    safetyTex.repeat.set(1, gmrTactileRepeatZ);
   }
-  const safetyMat = registry.getStdMaterial('gmr:safety-line', {
+  const gmrTactilePbr = createSafetyTactilePbrMaps(registry, gmrTactileRepeatZ);
+  const safetyMat = registry.getStdMaterial('gmr:safety-line-v2', {
     color: '#ffffff',
     ...(safetyTex ? { map: safetyTex } : {}),
-    roughness: 0.62,
+    normalMap: gmrTactilePbr.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: gmrTactilePbr.ormMap,
+    aoMap: gmrTactilePbr.ormMap,
+    aoMapIntensity: 0.78,
+    roughness: 0.84,
   });
+  safetyMat.userData.__wetSurface = true;
 
   const curbMat = registry.getStdMaterial('gmr:curb', {
     color: '#475569',
@@ -465,7 +494,7 @@ export function buildGambirStation3D(
     })
   );
 
-  // Shared live-updated PIDS CanvasTexture across all Gambir hanging schedule boards
+  // Shared live-updated PIDS CanvasTexture across all Gambir hanging schedule boards (HDR glow > 1.0)
   let pidsCanvas: HTMLCanvasElement | null = null;
   let pidsTexture: THREE.CanvasTexture | null = null;
   let pidsMat: THREE.MeshBasicMaterial | null = null;
@@ -479,7 +508,12 @@ export function buildGambirStation3D(
     pidsTexture = new THREE.CanvasTexture(pidsCanvas);
     pidsTexture.colorSpace = THREE.SRGBColorSpace;
     pidsTexture.needsUpdate = true;
-    pidsMat = new THREE.MeshBasicMaterial({ map: pidsTexture });
+    pidsMat = new THREE.MeshBasicMaterial({
+      map: pidsTexture,
+      color: new THREE.Color(1.25, 1.25, 1.25),
+      toneMapped: false,
+    });
+    extraDisposables.push(pidsTexture, pidsMat);
   }
   const pidsHousingMat = registry.getStdMaterial('gmr:pids-housing', {
     color: '#0f172a',
@@ -489,6 +523,21 @@ export function buildGambirStation3D(
 
   const platH = 1.04; // High Indonesian platform deck above viaduct level
   const canopyH = 7.4;
+
+  // Single-pass shared Planar Reflection across ALL Gambir island platforms (never overlapping tracks!)
+  if (options?.enablePlanarReflection && layout.platforms.length > 0) {
+    const wetReflect = addWetPlatformPlanarOverlay(root, {
+      strips: layout.platforms.slice(0, 3).map((p) => ({
+        centerX: p.x,
+        width: Math.max(2.6, p.width - 1.5),
+        length: platformLengthM - 10,
+      })),
+      surfaceY: elevY + platH,
+      enablePlanarReflection: true,
+      basePolishedGloss: 0.14,
+    });
+    extraDisposables.push(...wetReflect.disposables);
+  }
 
   for (const plat of layout.platforms) {
     const isExtendedPlatform = plat.tracks[0] > 4;
@@ -794,6 +843,13 @@ export function buildGambirStation3D(
     isGambirMedanMerdeka: true,
   });
 
+  // Tropical rain streaks centered around Gambir elevated deck (visible when weatherMode === 'rain')
+  const rainRes = addTropicalRainParticles(root, {
+    centerY: elevY - 2,
+    count: Math.round(850 * Math.max(0.5, options?.densityScale ?? 1.0)),
+  });
+  extraDisposables.push(...rainRes.disposables);
+
   // Apply smooth vertical surface gradients & calibrated PBR lighting across ALL Gambir surfaces!
   bakeSceneSurfaceGradientsAndLighting(root);
   const updateShaders = createSceneShaderUpdater(root);
@@ -819,12 +875,26 @@ export function buildGambirStation3D(
   const setNightFactor = (nightFactor: number) => {
     const clamped = Math.max(0, Math.min(1, nightFactor));
     for (let i = 0; i < nightGlowMaterials.length; i++) {
-      nightGlowMaterials[i].emissiveIntensity = 0.1 + clamped * 0.95;
+      nightGlowMaterials[i].emissiveIntensity = 0.12 + clamped * 1.32;
     }
-    const lampColor = clamped > 0.3 ? '#fef08a' : '#e2e8f0';
     for (let i = 0; i < lampLightMaterials.length; i++) {
-      lampLightMaterials[i].color.set(lampColor);
+      const m = lampLightMaterials[i];
+      if (clamped > 0.3) {
+        const s = 1.04 + clamped * 0.24;
+        m.color.setRGB(1.0 * s, 0.92 * s, 0.58 * s);
+        m.toneMapped = false;
+      } else {
+        m.color.set('#e2e8f0');
+        m.toneMapped = true;
+      }
     }
+  };
+
+  const disposeExtras = () => {
+    for (let i = 0; i < extraDisposables.length; i++) {
+      extraDisposables[i].dispose();
+    }
+    extraDisposables.length = 0;
   };
 
   return {
@@ -841,5 +911,6 @@ export function buildGambirStation3D(
     setNightFactor,
     updateScheduleBoards,
     updateShaders,
+    disposeExtras,
   };
 }

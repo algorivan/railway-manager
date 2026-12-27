@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Station } from '../sim/types';
 import { AssetRegistry3D } from './assetRegistry';
+import { createHeritageWallPbrMaps } from './proceduralNoise';
 
 /**
  * Generates high-detail per-window Skyscraper facade textures (diffuse + matching emissive
@@ -201,8 +202,9 @@ export function addDetailedCityAndKampung(
     const tallSpireCoords: Array<[number, number, number]> = [];
 
     for (let i = 0; i < towerCount; i++) {
-      // Keep West side clear for Medan Merdeka Park + Monas at Gambir (GMR)
-      const placeEast = station.id === 'GMR' ? rand() > 0.18 : i % 2 === 0;
+      // Keep West side clear for Medan Merdeka Park + Monas at Gambir (GMR), and East side open ocean on Coastal stations!
+      const placeEast =
+        station.terrain === 'coastal' ? false : station.id === 'GMR' ? rand() > 0.18 : i % 2 === 0;
       const bw = 11 + rand() * 14;
       const bd = 11 + rand() * 15;
       const bh = (station.stationClass === 'besar' ? 22 : 14) + rand() * (station.stationClass === 'besar' ? 56 : 26);
@@ -313,13 +315,19 @@ export function addDetailedCityAndKampung(
 
   if (houseCoords.length > 0) {
     const kTex = createKampungHouseTextures(registry);
+    const stuccoPbr = createHeritageWallPbrMaps(registry);
     const wallMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       ...(kTex.map ? { map: kTex.map } : {}),
       ...(kTex.emissiveMap ? { emissiveMap: kTex.emissiveMap } : {}),
+      normalMap: stuccoPbr.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: stuccoPbr.ormMap,
+      aoMap: stuccoPbr.ormMap,
+      aoMapIntensity: 0.75,
       emissive: new THREE.Color('#fef3c7'),
       emissiveIntensity: 0.1,
-      roughness: 0.84,
+      roughness: 1.0,
       metalness: 0.02,
     });
     nightGlowMaterials.push(wallMat);

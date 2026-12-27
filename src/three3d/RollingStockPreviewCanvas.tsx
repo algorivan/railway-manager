@@ -10,6 +10,11 @@ import {
   type NonKrlVariantMeta,
   type PreviewCameraPresetId,
 } from './rollingStockCatalog';
+import {
+  createSharedPbrUniforms,
+  injectPbrEnhancements,
+  type SharedPbrUniforms,
+} from './shaders3D';
 
 export interface RollingStockPreviewCanvasProps {
   variant: NonKrlVariantMeta;
@@ -54,6 +59,8 @@ function buildReferenceTrack(lengthM: number): THREE.Group {
   for (const sx of [-0.5335, 0.5335]) {
     const rail = new THREE.Mesh(railGeo, railMat);
     rail.position.set(sx, 0.24, 0);
+    rail.castShadow = true;
+    rail.receiveShadow = true;
     group.add(rail);
   }
   const tieGeo = new THREE.BoxGeometry(2.05, 0.14, 0.22);
@@ -62,6 +69,7 @@ function buildReferenceTrack(lengthM: number): THREE.Group {
     const z = -trackLen / 2 + 0.35 + i * 0.65;
     const tie = new THREE.Mesh(tieGeo, tieMat);
     tie.position.set(0, 0.10, z);
+    tie.receiveShadow = true;
     group.add(tie);
   }
   return group;
@@ -87,6 +95,7 @@ export default function RollingStockPreviewCanvas({
   const controlsRef = useRef<OrbitControls | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const underLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const studioPbrRef = useRef<SharedPbrUniforms | null>(null);
 
   const onMeshesRef = useRef(onMeshesDiscovered);
   const onLoadRef = useRef(onLoadStateChange);
@@ -112,7 +121,9 @@ export default function RollingStockPreviewCanvas({
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.04;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(renderer.domElement);
 
     // Neutral PBR studio IBL so brushed/satin stainless steel looks gleaming silver!
@@ -120,26 +131,60 @@ export default function RollingStockPreviewCanvas({
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
 
-    const hemi = new THREE.HemisphereLight('#ffffff', '#9aa6b2', 0.85);
+    const hemi = new THREE.HemisphereLight('#ffffff', '#9aa6b2', 0.82);
     scene.add(hemi);
 
-    const key = new THREE.DirectionalLight('#fffdf8', 1.85);
+    const key = new THREE.DirectionalLight('#fffdf8', 1.9);
     key.position.set(16, 22, 18);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.near = 2;
+    key.shadow.camera.far = 72;
+    key.shadow.camera.left = -18;
+    key.shadow.camera.right = 18;
+    key.shadow.camera.top = 12;
+    key.shadow.camera.bottom = -12;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.02;
+    key.shadow.radius = 2.8;
     scene.add(key);
 
-    const fill = new THREE.DirectionalLight('#e6f0ff', 0.95);
+    // Studio PBR uniforms for subtle grazing Fresnel rim highlights (no outdoor fog)
+    const studioPbr = createSharedPbrUniforms(0);
+    studioPbr.uSunDir.value.copy(key.position).normalize();
+    studioPbr.uSunColor.value.set('#fffdf8');
+    studioPbr.uRimColor.value.set('#d8ecff');
+    studioPbr.uNightFactor.value = 0;
+    studioPbr.uSunsetFactor.value = 0;
+    studioPbr.uWetness.value = 0;
+    studioPbrRef.current = studioPbr;
+
+    const fill = new THREE.DirectionalLight('#e6f0ff', 0.92);
     fill.position.set(-18, 12, -14);
     scene.add(fill);
 
-    const rim = new THREE.DirectionalLight('#ffffff', 0.65);
+    const rim = new THREE.DirectionalLight('#ffffff', 0.68);
     rim.position.set(0, 14, -22);
     scene.add(rim);
 
     // Gentle upward light so Bawah / Underframe inspection is bright & readable!
-    const underLight = new THREE.DirectionalLight('#f4f8ff', 0.9);
+    const underLight = new THREE.DirectionalLight('#f4f8ff', 0.85);
     underLight.position.set(4, -18, 6);
     scene.add(underLight);
     underLightRef.current = underLight;
+
+    // Soft studio shadow-catcher ground plane beneath rails for grounded contact shadow
+    const shadowPlaneGeo = new THREE.PlaneGeometry(54, 54);
+    shadowPlaneGeo.rotateX(-Math.PI / 2);
+    const shadowPlaneMat = new THREE.ShadowMaterial({
+      color: '#1e293b',
+      opacity: 0.24,
+      transparent: true,
+    });
+    const shadowPlane = new THREE.Mesh(shadowPlaneGeo, shadowPlaneMat);
+    shadowPlane.position.y = 0.01;
+    shadowPlane.receiveShadow = true;
+    scene.add(shadowPlane);
 
     const grid = new THREE.GridHelper(44, 44, '#94a3b8', '#cbd5e1');
     grid.position.y = 0.02;
@@ -189,6 +234,10 @@ export default function RollingStockPreviewCanvas({
         disposeObjectTree(trackRef.current);
         trackRef.current = null;
       }
+      scene.remove(shadowPlane);
+      shadowPlaneGeo.dispose();
+      shadowPlaneMat.dispose();
+      studioPbrRef.current = null;
       envTex.dispose();
       pmrem.dispose();
       renderer.dispose();
@@ -242,12 +291,14 @@ export default function RollingStockPreviewCanvas({
             triCount += geo.index ? Math.floor(geo.index.count / 3) : Math.floor((geo.attributes.position?.count ?? 0) / 3);
           }
 
+          let hasTransparentGlass = false;
           // Enhance semi-transparent tinted cabin glass in Three.js so seats/tables/beds remain clearly perceptible!
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const mat of mats) {
             if (!mat) continue;
             const std = mat as THREE.MeshStandardMaterial;
             if (mat.name.includes('CabinGlass') && !mat.name.includes('Opaque')) {
+              hasTransparentGlass = true;
               std.transparent = true;
               std.opacity = 0.42;
               std.roughness = 0.08;
@@ -255,8 +306,19 @@ export default function RollingStockPreviewCanvas({
               std.depthWrite = false;
               std.side = THREE.DoubleSide;
               std.needsUpdate = true;
+            } else if (std.isMeshStandardMaterial && studioPbrRef.current) {
+              injectPbrEnhancements(std, studioPbrRef.current, {
+                volumetricHeightFog: false,
+                fresnelRim: true,
+                rimStrength: std.metalness >= 0.35 ? 0.34 : 0.22,
+                foliageSss: false,
+                wetnessReactive: false,
+              });
             }
           }
+
+          mesh.castShadow = !hasTransparentGlass;
+          mesh.receiveShadow = !hasTransparentGlass;
         });
 
         scene.add(gltf.scene);

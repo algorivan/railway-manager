@@ -25,6 +25,10 @@ import {
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
 import type { CameraPresetId, TrackLayoutSlot } from './types';
+import {
+  addTropicalRainParticles,
+  addWetPlatformPlanarOverlay,
+} from './waterFeatures3D';
 
 export const PASAR_SENEN_ELEVATION_Y = 0;
 const CORRIDOR_LEN = 520; // -260m .. +260m
@@ -1901,7 +1905,13 @@ export function buildPasarSenenStation3D(
   game: GameState,
   station: Station,
   registry: AssetRegistry3D,
-  options?: { maxTrees?: number; blenderShell?: THREE.Group | null; densityScale?: number }
+  options?: {
+    maxTrees?: number;
+    blenderShell?: THREE.Group | null;
+    densityScale?: number;
+    enablePlanarReflection?: boolean;
+    enableWaterCaustics?: boolean;
+  }
 ): StationScene3DHandle {
   const root = new THREE.Group();
   root.name = 'station:PSE:redesigned';
@@ -1910,6 +1920,7 @@ export function buildPasarSenenStation3D(
   const layout = computePasarSenenLayout(station, Boolean(balaiYasaHere));
   const platformLengthM = 204;
   const densityScale = options?.densityScale ?? (options?.maxTrees ? options.maxTrees / 64 : 1.0);
+  const disposableExtras: Array<() => void> = [];
 
   const nightGlowMaterials: THREE.MeshStandardMaterial[] = [];
   const lampLightMaterials: THREE.MeshBasicMaterial[] = [];
@@ -1921,6 +1932,7 @@ export function buildPasarSenenStation3D(
     roughness: 0.94,
     metalness: 0.02,
   });
+  groundMat.userData.__wetSurface = true;
   const ground = new THREE.Mesh(registry.getBox(760, 0.2, 760), groundMat);
   ground.position.set(-20, -0.1, 0);
   ground.receiveShadow = true;
@@ -1955,6 +1967,21 @@ export function buildPasarSenenStation3D(
     canopyHeight: 6.2,
     densityScale,
   });
+
+  // 4b2. Single-pass shared Wet/Polished Platform Planar Reflection across Peron 1 & Peron 2 (high/ultra only)
+  if (options?.enablePlanarReflection && layout.platforms.length > 0) {
+    const wet = addWetPlatformPlanarOverlay(root, {
+      strips: layout.platforms.slice(0, 2).map((plat) => ({
+        centerX: plat.x,
+        width: Math.max(2.6, plat.width - 0.8),
+        length: Math.min(130, plat.lengthM - 16),
+      })),
+      surfaceY: PASAR_SENEN_ELEVATION_Y + 1.02 + 0.014,
+      enablePlanarReflection: true,
+      basePolishedGloss: 0.1,
+    });
+    for (const d of wet.disposables) disposableExtras.push(() => d.dispose());
+  }
 
   // 4c. Modular East Skybridge Extension for upgraded platforms beyond Jalur 6 (J7..J12)
   if (layout.platformCount > 6) {
@@ -2077,6 +2104,8 @@ export function buildPasarSenenStation3D(
   // Flanking heritage shade trees at the far South & North edges of Pasar Senen Plaza (Ref #1 left & right!)
   const plazaTrunkMat = registry.getStdMaterial('pse:plaza-tree-trunk', { color: '#5c4635', roughness: 0.92 });
   const plazaLeafMat = registry.getStdMaterial('pse:plaza-tree-leaf', { color: '#245c2f', roughness: 0.84 });
+  plazaLeafMat.userData.__foliageSss = true;
+  plazaLeafMat.userData.__fresnelRim = true;
   const canopyGeo = registry.getGeometry('pse:plaza-tree-crown', () => new THREE.DodecahedronGeometry(3.4, 1));
   for (const [tx, tz, sc] of [
     [-58, 35, 1.15],
@@ -2095,6 +2124,13 @@ export function buildPasarSenenStation3D(
     root.add(crown);
   }
 
+  // 9b. GPU Tropical Rain Particle Streaks (activated seamlessly when Weather = Hujan)
+  const rainFx = addTropicalRainParticles(root, {
+    centerY: PASAR_SENEN_ELEVATION_Y,
+    count: Math.round(1200 * Math.max(0.45, densityScale)),
+  });
+  for (const d of rainFx.disposables) disposableExtras.push(() => d.dispose());
+
   // 10. Apply vertical surface gradients & PBR lighting calibration
   bakeSceneSurfaceGradientsAndLighting(root);
   const updateShaders = createSceneShaderUpdater(root);
@@ -2102,11 +2138,17 @@ export function buildPasarSenenStation3D(
   const setNightFactor = (nightFactor: number) => {
     const clamped = Math.max(0, Math.min(1, nightFactor));
     for (let i = 0; i < nightGlowMaterials.length; i++) {
-      nightGlowMaterials[i].emissiveIntensity = 0.1 + clamped * 0.95;
+      nightGlowMaterials[i].emissiveIntensity = 0.14 + clamped * 1.42;
     }
-    const lampColor = clamped > 0.3 ? '#fef08a' : '#e2e8f0';
     for (let i = 0; i < lampLightMaterials.length; i++) {
-      lampLightMaterials[i].color.set(lampColor);
+      const m = lampLightMaterials[i];
+      if (clamped > 0.3) {
+        m.color.setRGB(1.55, 1.42, 0.82);
+        m.toneMapped = false;
+      } else {
+        m.color.set('#e2e8f0');
+        m.toneMapped = true;
+      }
     }
   };
 
@@ -2155,5 +2197,8 @@ export function buildPasarSenenStation3D(
     cameraPresets,
     sampleTrackX: (trackIndex: number, worldZ: number, isDepotSiding = false) =>
       samplePasarSenenTrackX(layout, trackIndex, worldZ, isDepotSiding),
+    disposeExtras: () => {
+      for (const fn of disposableExtras) fn();
+    },
   };
 }

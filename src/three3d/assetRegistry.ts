@@ -85,6 +85,44 @@ export class AssetRegistry3D {
     return tex;
   }
 
+  /**
+   * Generates and caches a linear (NoColorSpace) RGBA DataTexture for tangent-space normal maps,
+   * packed ORM (R=AO, G=Roughness, B=Metalness) maps, or procedural masks.
+   * Works deterministically in both browser WebGL and headless Node unit tests!
+   */
+  getDataTexture(
+    key: string,
+    width: number,
+    height: number,
+    buildRgba: (w: number, h: number) => Uint8Array,
+    options?: {
+      wrapS?: THREE.Wrapping;
+      wrapT?: THREE.Wrapping;
+      repeatX?: number;
+      repeatY?: number;
+      colorSpace?: THREE.ColorSpace;
+    }
+  ): THREE.DataTexture {
+    const existing = this.textures.get(key);
+    if (existing) return existing as THREE.DataTexture;
+    const data = buildRgba(width, height);
+    const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.colorSpace = options?.colorSpace ?? THREE.NoColorSpace;
+    tex.wrapS = options?.wrapS ?? THREE.RepeatWrapping;
+    tex.wrapT = options?.wrapT ?? THREE.RepeatWrapping;
+    if (options?.repeatX !== undefined || options?.repeatY !== undefined) {
+      tex.repeat.set(options?.repeatX ?? 1, options?.repeatY ?? 1);
+    }
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = 4;
+    tex.channel = 0;
+    tex.needsUpdate = true;
+    this.textures.set(key, tex);
+    return tex;
+  }
+
   dispose(): void {
     for (const geo of this.geometries.values()) {
       geo.dispose();

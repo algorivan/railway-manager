@@ -439,10 +439,17 @@ export function addIndonesianFlora(
   // 2. Natural Biome Trees distributed across Park / Kampung / Embankment / Mountain Foothills
   const scatterBudget = Math.max(36, Math.round(maxTrees * 1.45));
   for (let i = 0; i < scatterBudget; i++) {
-    const placeWest = isGambirMedanMerdeka ? rand() < 0.76 : i % 2 === 0;
+    const placeWest =
+      station.terrain === 'coastal'
+        ? rand() < 0.76
+        : isGambirMedanMerdeka
+          ? rand() < 0.76
+          : i % 2 === 0;
     const tx = placeWest
       ? westSafeX - 8 - rand() * (isGambirMedanMerdeka ? 128 : 108)
-      : eastSafeX + 8 + rand() * (isGambirMedanMerdeka ? 68 : 108);
+      : station.terrain === 'coastal'
+        ? eastSafeX + 19 + rand() * 4.5
+        : eastSafeX + 8 + rand() * (isGambirMedanMerdeka ? 68 : 108);
     const tz = (rand() - 0.5) * 430;
 
     // Keep Monas monument courtyard clear in Medan Merdeka Park
@@ -513,6 +520,7 @@ export function addIndonesianFlora(
   }
 
   // Shared vertex-colored PBR materials (vertexColors: true so per-species gradients shine naturally!)
+  // Bark uses subtle stucco/bark noise relief; leaves carry __foliageSss + __fresnelRim for backlit tropical glow!
   const barkMat = registry.getStdMaterial('flora:bark-vc', {
     color: '#ffffff',
     roughness: 0.92,
@@ -521,10 +529,13 @@ export function addIndonesianFlora(
   });
   const leafMat = registry.getStdMaterial('flora:leaf-vc', {
     color: '#ffffff',
-    roughness: 0.82,
-    metalness: 0.03,
+    roughness: 0.78,
+    metalness: 0.02,
     vertexColors: true,
   });
+  leafMat.userData.__foliageSss = true;
+  leafMat.userData.__fresnelRim = true;
+  leafMat.userData.__rimStrength = 0.28;
   const dummy = new THREE.Object3D();
 
   const mountTwoPartSpecies = (

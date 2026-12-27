@@ -1,5 +1,6 @@
 export type GraphicsQualityMode = 'auto' | 'low' | 'high' | 'ultra';
 export type ResolvedGraphicsTier = 'low' | 'high' | 'ultra';
+export type Weather3DMode = 'clear' | 'rain';
 
 export interface GraphicsProfileContext {
   isMobileViewport: boolean;
@@ -15,6 +16,8 @@ export interface ResolvedGraphicsProfile {
   anisotropy: 4 | 8 | 16;
   shadowMapSize: 512 | 1024 | 2048;
   shadowRadius: number;
+  /** Half-extent (meters) of camera-target-snapped directional shadow frustum */
+  shadowFrustumRadius: number;
   /** Shadow-map refresh cadence in frames (2 = 30 Hz shadow updates on low/mobile tier) */
   shadowUpdateIntervalFrames: 1 | 2;
   /** Skip wheel rotation transforms beyond this distance from camera (meters) */
@@ -27,9 +30,36 @@ export interface ResolvedGraphicsProfile {
   enableHeadlightBeams: boolean;
   enableDieselExhaust: boolean;
   enablePostProcess: boolean;
+  enableHdrBloom: boolean;
+  enableGtao: boolean;
+  enablePlanarReflection: boolean;
+  enableWaterCaustics: boolean;
+  enableFoliageSss: boolean;
+  enableFresnelRim: boolean;
   enableVolumetricShaders: boolean;
   cloudShaderOctaves: 2 | 3;
   maxTrees: number;
+}
+
+/**
+ * Reads optional `?quality=low|high|ultra` query parameter (useful for high-res
+ * desktop capture or testing), defaulting safely to `'auto'`.
+ */
+export function getInitialGraphicsQualityMode(): GraphicsQualityMode {
+  if (typeof window === 'undefined') return 'auto';
+  const raw = new URLSearchParams(window.location.search).get('quality')?.toLowerCase();
+  if (raw === 'low' || raw === 'high' || raw === 'ultra') return raw;
+  return 'auto';
+}
+
+/**
+ * Reads optional `?weather=clear|rain` query parameter for 3D scene weather testing/preview.
+ */
+export function getInitialWeather3DMode(): Weather3DMode {
+  if (typeof window === 'undefined') return 'clear';
+  const raw = new URLSearchParams(window.location.search).get('weather')?.toLowerCase();
+  if (raw === 'rain' || raw === 'hujan') return 'rain';
+  return 'clear';
 }
 
 /**
@@ -59,7 +89,8 @@ export function resolveGraphicsProfile(
       pixelRatio: Math.min(dpr, 2),
       anisotropy: 16,
       shadowMapSize: 2048,
-      shadowRadius: 3.0,
+      shadowRadius: 3.2,
+      shadowFrustumRadius: 68,
       shadowUpdateIntervalFrames: 1,
       wheelLodDistanceM: 240,
       maxExhaustPuffs: 26,
@@ -69,6 +100,12 @@ export function resolveGraphicsProfile(
       enableHeadlightBeams: true,
       enableDieselExhaust: true,
       enablePostProcess: true,
+      enableHdrBloom: true,
+      enableGtao: true,
+      enablePlanarReflection: true,
+      enableWaterCaustics: true,
+      enableFoliageSss: true,
+      enableFresnelRim: true,
       enableVolumetricShaders: true,
       cloudShaderOctaves: 3,
       maxTrees: 88,
@@ -83,7 +120,8 @@ export function resolveGraphicsProfile(
       pixelRatio: Math.min(dpr, 2),
       anisotropy: 8,
       shadowMapSize: 1024,
-      shadowRadius: 2.4,
+      shadowRadius: 2.5,
+      shadowFrustumRadius: 72,
       shadowUpdateIntervalFrames: 1,
       wheelLodDistanceM: 180,
       maxExhaustPuffs: 16,
@@ -93,6 +131,12 @@ export function resolveGraphicsProfile(
       enableHeadlightBeams: true,
       enableDieselExhaust: true,
       enablePostProcess: true,
+      enableHdrBloom: true,
+      enableGtao: false,
+      enablePlanarReflection: true,
+      enableWaterCaustics: true,
+      enableFoliageSss: true,
+      enableFresnelRim: true,
       enableVolumetricShaders: true,
       cloudShaderOctaves: 3,
       maxTrees: 64,
@@ -107,6 +151,7 @@ export function resolveGraphicsProfile(
     anisotropy: 4,
     shadowMapSize: 512,
     shadowRadius: 1.6,
+    shadowFrustumRadius: 78,
     shadowUpdateIntervalFrames: 2,
     wheelLodDistanceM: 115,
     maxExhaustPuffs: 0,
@@ -116,6 +161,12 @@ export function resolveGraphicsProfile(
     enableHeadlightBeams: false,
     enableDieselExhaust: false,
     enablePostProcess: false,
+    enableHdrBloom: false,
+    enableGtao: false,
+    enablePlanarReflection: false,
+    enableWaterCaustics: false,
+    enableFoliageSss: true,
+    enableFresnelRim: true,
     enableVolumetricShaders: false,
     cloudShaderOctaves: 2,
     maxTrees: 44,

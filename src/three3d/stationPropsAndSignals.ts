@@ -412,13 +412,15 @@ export function addClearKaiSignals(
         if (asp.haloTex) {
           const spMat = new THREE.SpriteMaterial({
             map: asp.haloTex,
+            color: new THREE.Color(1.9, 1.9, 1.9),
             transparent: true,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            toneMapped: false,
           });
           const halo = new THREE.Sprite(spMat);
           halo.position.set(sx, elevationY + asp.y, sz + faceOffset * 1.4);
-          halo.scale.set(1.65, 1.65, 1);
+          halo.scale.set(1.75, 1.75, 1);
           halo.visible = asp.defaultVis;
           root.add(halo);
           asp.halos.push(halo);

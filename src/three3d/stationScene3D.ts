@@ -17,7 +17,18 @@ import { addFreightYardProps3D } from './freightYardProps3D';
 import { buildGambirStation3D } from './gambirStation3D';
 import { addIndonesianFlora } from './indonesianTrees3D';
 import { buildPasarSenenStation3D } from './pasarSenenStation3D';
-import { addAccurateTrackAssembly, drawPidsBoardCanvas } from './proceduralTextures';
+import {
+  createHeritageWallPbrMaps,
+  createSafetyTactilePbrMaps,
+  createTerrazzoPlatformPbrMaps,
+  createTropicalGroundPbrMaps,
+} from './proceduralNoise';
+import {
+  addAccurateTrackAssembly,
+  createPlatformTileTexture,
+  createSafetyLineTexture,
+  drawPidsBoardCanvas,
+} from './proceduralTextures';
 import { createArchitecturalGlassShaderMaterial, createSceneShaderUpdater } from './shaders3D';
 import { addStationForecourtAndRoadside } from './stationForecourt3D';
 import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
@@ -26,6 +37,12 @@ import {
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
 import type { CameraPresetId, TrackLayoutSlot } from './types';
+import {
+  addCoastalJavaSeaWithCaustics,
+  addTropicalRainParticles,
+  addValleyIrrigationCanal,
+  addWetPlatformPlanarOverlay,
+} from './waterFeatures3D';
 
 /**
  * Maps dedicated 3D facility scenes (Depo Lokomotif & Balai Yasa) to their
@@ -70,13 +87,20 @@ export interface StationScene3DHandle {
   updateSignalOccupancy: (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => void;
   setNightFactor: (nightFactor: number) => void;
   updateScheduleBoards?: (game: GameState) => void;
-  /** Optional per-frame GLSL shader uniform updater (anisotropic rails, Fresnel glass, welding arcs, beams) */
+  /** Optional per-frame GLSL shader uniform updater (rails, glass, water, caustics, rain, reflectors) */
   updateShaders?: (params: {
     elapsedSec: number;
     sunDir: THREE.Vector3;
+    sunColor?: THREE.Color;
+    skyColor?: THREE.Color;
+    fogColor?: THREE.Color;
+    fogDensity?: number;
     nightFactor: number;
     sunsetFactor: number;
+    wetness?: number;
   }) => void;
+  /** Optional cleanup hook for scene-owned Reflectors, water targets, and rain particles */
+  disposeExtras?: () => void;
   /** Optional station-specific camera presets (e.g. Pasar Senen hero plaza + yard throat views) */
   cameraPresets?: Partial<
     Record<Exclude<CameraPresetId, 'follow'>, { pos: THREE.Vector3; target: THREE.Vector3 }>
@@ -346,21 +370,53 @@ function addPlatformsAndCanopies(
   platformLengthM: number,
   lampLightMaterials: THREE.MeshBasicMaterial[]
 ): void {
-  const concreteMat = registry.getStdMaterial('st:platform-concrete', {
-    color: '#d6d3cd',
-    roughness: 0.84,
+  const tileTex = createPlatformTileTexture(registry);
+  const repeatZPlat = Math.max(8, Math.round(platformLengthM / 4.2));
+  if (tileTex) {
+    tileTex.wrapS = THREE.RepeatWrapping;
+    tileTex.wrapT = THREE.RepeatWrapping;
+    tileTex.repeat.set(2, repeatZPlat);
+  }
+  const terrazzoPbr = createTerrazzoPlatformPbrMaps(registry, 2, repeatZPlat);
+  const concreteMat = registry.getStdMaterial('st:platform-concrete-v2', {
+    color: '#dfd8ce',
+    ...(tileTex ? { map: tileTex } : {}),
+    normalMap: terrazzoPbr.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: terrazzoPbr.ormMap,
+    aoMap: terrazzoPbr.ormMap,
+    aoMapIntensity: 0.85,
+    roughness: 0.92,
     metalness: 0.04,
   });
+  concreteMat.userData.__wetSurface = true;
+  concreteMat.userData.__baseRoughness = 0.92;
+
   const curbMat = registry.getStdMaterial('st:platform-curb', {
     color: '#64748b',
     roughness: 0.8,
     metalness: 0.08,
   });
-  const tactileMat = registry.getStdMaterial('st:tactile-yellow', {
-    color: '#eab308',
-    roughness: 0.55,
-    metalness: 0.05,
+  const safetyTex = createSafetyLineTexture(registry);
+  const repeatZTactile = Math.max(12, Math.round(platformLengthM / 2.6));
+  if (safetyTex) {
+    safetyTex.wrapS = THREE.ClampToEdgeWrapping;
+    safetyTex.wrapT = THREE.RepeatWrapping;
+    safetyTex.repeat.set(1, repeatZTactile);
+  }
+  const tactilePbr = createSafetyTactilePbrMaps(registry, repeatZTactile);
+  const tactileMat = registry.getStdMaterial('st:tactile-yellow-v2', {
+    color: '#ffffff',
+    ...(safetyTex ? { map: safetyTex } : { color: '#eab308' }),
+    normalMap: tactilePbr.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: tactilePbr.ormMap,
+    aoMap: tactilePbr.ormMap,
+    aoMapIntensity: 0.78,
+    roughness: 0.85,
+    metalness: 0.04,
   });
+  tactileMat.userData.__wetSurface = true;
   const canopyRoofMat = registry.getStdMaterial('st:canopy-roof', {
     color: station.stationClass === 'besar' ? '#1e3a5f' : '#334155',
     roughness: 0.5,
@@ -489,10 +545,16 @@ function addDepotWorkshopShed(
   depotTrackX: number,
   isBalaiYasa: boolean
 ): void {
-  const wallMat = registry.getStdMaterial(isBalaiYasa ? 'st:by-wall' : 'st:depot-wall', {
+  const stuccoPbr = createHeritageWallPbrMaps(registry);
+  const wallMat = registry.getStdMaterial(isBalaiYasa ? 'st:by-wall-v2' : 'st:depot-wall-v2', {
     color: isBalaiYasa ? '#f1ede3' : '#e2e8f0',
-    roughness: 0.72,
-    metalness: 0.14,
+    normalMap: stuccoPbr.normalMap,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughnessMap: stuccoPbr.ormMap,
+    aoMap: stuccoPbr.ormMap,
+    aoMapIntensity: 0.75,
+    roughness: 0.92,
+    metalness: 0.1,
   });
   const brickMat = registry.getStdMaterial('st:by-brick', {
     color: '#9c4330',
@@ -684,27 +746,47 @@ function addSurroundingEnvironment(
   lastTrackX: number,
   nightGlowMaterials: THREE.MeshStandardMaterial[],
   lampLightMaterials: THREE.MeshBasicMaterial[],
-  maxTrees = 64
+  maxTrees = 64,
+  waterOpts?: {
+    enablePlanarReflection: boolean;
+    enableWaterCaustics: boolean;
+    disposables: Array<{ dispose: () => void }>;
+  }
 ): void {
   const rand = seededRand(`env:${station.id}`);
 
-  // Ground plane tinted by terrain
+  // Ground plane tinted by terrain + procedural FBM/Voronoi Normal + ORM (Roughness + AO)
   const groundColor =
     station.terrain === 'urban'
-      ? '#cfd6dc'
+      ? '#b8c2cc'
       : station.terrain === 'coastal'
-        ? '#dfd3b3'
+        ? '#cbb996'
         : station.terrain === 'highland'
-          ? '#6a9659'
-          : '#7fa858';
+          ? '#628b4f'
+          : '#79a14f';
   const groundGradTex = createTropicalGroundGradientTexture(registry, station.terrain);
-  const groundMat = registry.getStdMaterial(`st:ground-grad:${station.terrain}`, {
+  const groundPbr = createTropicalGroundPbrMaps(registry, station.terrain);
+  const groundMat = registry.getStdMaterial(`st:ground-grad-v2:${station.terrain}`, {
     ...(groundGradTex ? { color: '#ffffff', map: groundGradTex } : { color: groundColor }),
-    roughness: 0.95,
+    normalMap: groundPbr.normalMap,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: groundPbr.ormMap,
+    aoMap: groundPbr.ormMap,
+    aoMapIntensity: 0.85,
+    roughness: 1.0,
     metalness: 0.02,
   });
-  const ground = new THREE.Mesh(registry.getBox(640, 0.2, 640), groundMat);
-  ground.position.set(0, -0.1, 0);
+  groundMat.userData.__wetSurface = true;
+  groundMat.userData.__baseRoughness = 1.0;
+
+  // Clip coastal ground cleanly at the port quay edge so submerged seabed & water caustics shine!
+  const isCoastal = station.terrain === 'coastal';
+  const coastalShoreX = lastTrackX + 36;
+  const ground = new THREE.Mesh(
+    registry.getBox(isCoastal ? 360 : 640, 0.2, 640),
+    groundMat
+  );
+  ground.position.set(isCoastal ? coastalShoreX - 180 : 0, -0.1, 0);
   ground.receiveShadow = true;
   root.add(ground);
 
@@ -737,60 +819,118 @@ function addSurroundingEnvironment(
   });
 
   if (station.terrain === 'coastal') {
-    // Java Sea horizon plane + port warehouses
-    const seaMat = registry.getStdMaterial('st:sea', {
-      color: '#0284c7',
-      roughness: 0.22,
-      metalness: 0.45,
+    // Java Sea Animated Tropical Water + Dual-Octave Voronoi RGB Caustics + Half-Res Planar Reflection!
+    const seaRes = addCoastalJavaSeaWithCaustics(root, registry, {
+      shoreStartX: coastalShoreX,
+      enablePlanarReflection: waterOpts?.enablePlanarReflection ?? false,
+      enableWaterCaustics: waterOpts?.enableWaterCaustics ?? true,
     });
-    const sea = new THREE.Mesh(registry.getBox(220, 0.2, 640), seaMat);
-    sea.position.set(lastTrackX + 145, 0.05, 0);
-    root.add(sea);
+    waterOpts?.disposables.push(...seaRes.disposables);
 
-    const whMat = registry.getStdMaterial('st:warehouse', {
-      color: '#e2e8f0',
-      roughness: 0.75,
+    // Port warehouses lining the quay (spaced cleanly so sea & caustics stay gloriously visible!)
+    const stuccoPbr = createHeritageWallPbrMaps(registry);
+    const whMat = registry.getStdMaterial('st:warehouse-v2', {
+      color: '#dce3ec',
+      normalMap: stuccoPbr.normalMap,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughnessMap: stuccoPbr.ormMap,
+      roughness: 0.85,
     });
-    for (let i = 0; i < 6; i++) {
-      const wh = new THREE.Mesh(registry.getBox(14, 7.5, 22), whMat);
-      wh.position.set(lastTrackX + 26, 3.75, -110 + i * 44);
+    const whRoofMat = registry.getStdMaterial('st:warehouse-roof', {
+      color: '#1e3a5f',
+      roughness: 0.52,
+      metalness: 0.35,
+    });
+    for (let i = 0; i < 4; i++) {
+      const wz = -108 + i * 72;
+      const wh = new THREE.Mesh(registry.getBox(12, 6.4, 20), whMat);
+      wh.position.set(lastTrackX + 24, 3.2, wz);
+      wh.castShadow = true;
+      wh.receiveShadow = true;
       root.add(wh);
+      const whRoof = new THREE.Mesh(registry.getBox(12.8, 0.45, 20.8), whRoofMat);
+      whRoof.position.set(lastTrackX + 24, 6.55, wz);
+      root.add(whRoof);
     }
   } else if (station.terrain === 'highland') {
-    // Priangan / Javanese volcanic mountain ridges surrounding the highland station
-    const mtnMat = registry.getStdMaterial('st:mountain', {
-      color: '#3f6212',
-      roughness: 0.94,
+    // Organic noise-sculpted Priangan volcanic hills & mountain ridges (replaces pointy 7-sided cones!)
+    const hillPbr = createTropicalGroundPbrMaps(registry, 'highland');
+    const mtnMat = registry.getStdMaterial('st:mountain-v2', {
+      color: '#3f6224',
+      normalMap: hillPbr.normalMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: hillPbr.ormMap,
+      roughness: 0.95,
     });
-    const peakMat = registry.getStdMaterial('st:mountain-far', {
-      color: '#4d7c0f',
-      roughness: 0.96,
+    const peakMat = registry.getStdMaterial('st:mountain-far-v2', {
+      color: '#4c752b',
+      normalMap: hillPbr.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: hillPbr.ormMap,
+      roughness: 0.97,
     });
-    const coneGeo = registry.getGeometry('st:mtn-cone', () => new THREE.ConeGeometry(46, 54, 7));
-    for (let i = 0; i < 12; i++) {
+    const ridgeGeo = registry.getGeometry('st:mtn-ridge-v2', () => {
+      const g = new THREE.SphereGeometry(34, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52);
+      const pos = g.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const vz = pos.getZ(i);
+        const ang = Math.atan2(vz, vx);
+        const elev = Math.max(0, vy / 34);
+        const ridge =
+          1 +
+          0.16 * Math.sin(ang * 3.0 + 0.6) +
+          0.1 * Math.cos(ang * 5.0 - elev * 2.4) +
+          0.06 * Math.sin((vx + vz) * 0.08);
+        pos.setXYZ(i, vx * ridge, vy * (0.76 + 0.34 * ridge), vz * ridge);
+      }
+      g.computeVertexNormals();
+      return g;
+    });
+    for (let i = 0; i < 10; i++) {
       const side = i % 2 === 0 ? 1 : -1;
-      const mtn = new THREE.Mesh(coneGeo, i % 3 === 0 ? peakMat : mtnMat);
-      const sc = 0.8 + rand() * 1.25;
-      mtn.scale.set(sc * 1.2, sc, sc * 1.2);
+      const mtn = new THREE.Mesh(ridgeGeo, i % 3 === 0 ? peakMat : mtnMat);
+      const sc = 0.78 + rand() * 0.48;
+      mtn.scale.set(sc * 1.05, sc * 0.92, sc * 1.25);
+      mtn.rotation.y = rand() * Math.PI * 2;
       mtn.position.set(
-        side === 1 ? lastTrackX + 115 + rand() * 75 : -135 - rand() * 70,
-        22 * sc,
-        (rand() - 0.5) * 420
+        side === 1 ? lastTrackX + 152 + rand() * 58 : -158 - rand() * 58,
+        -2.5,
+        (rand() - 0.5) * 440
       );
       root.add(mtn);
     }
+    // Distant northern Priangan volcanic backdrop ridges along far -Z horizon (framing Bandung golden sky!)
+    for (let i = 0; i < 3; i++) {
+      const farMtn = new THREE.Mesh(ridgeGeo, peakMat);
+      const sc = 1.05 + rand() * 0.45;
+      farMtn.scale.set(sc * 1.45, sc * 1.15, sc * 1.1);
+      farMtn.rotation.y = rand() * Math.PI * 2;
+      farMtn.position.set(-110 + i * 115 + (rand() - 0.5) * 28, -3, -265 - rand() * 45);
+      root.add(farMtn);
+    }
   } else if (station.terrain === 'valley') {
+    // Shimmering Javanese valley irrigation canal with animated caustics & planar reflection
+    const canalRes = addValleyIrrigationCanal(root, registry, {
+      canalCenterX: lastTrackX + 26,
+      enablePlanarReflection: waterOpts?.enablePlanarReflection ?? false,
+      enableWaterCaustics: waterOpts?.enableWaterCaustics ?? true,
+    });
+    waterOpts?.disposables.push(...canalRes.disposables);
+
     // Valley: patchwork Javanese rice paddies (sawah)
-    const paddyColors = ['#84cc16', '#65a30d', '#a3e635', '#eab308'];
+    const paddyColors = ['#7cb81e', '#5d9314', '#94c932', '#d4a619'];
     for (let i = 0; i < 18; i++) {
-      const mat = registry.getStdMaterial(`st:paddy:${i % paddyColors.length}`, {
+      const mat = registry.getStdMaterial(`st:paddy-v2:${i % paddyColors.length}`, {
         color: paddyColors[i % paddyColors.length],
-        roughness: 0.9,
+        roughness: 0.78,
       });
+      mat.userData.__wetSurface = true;
       const patch = new THREE.Mesh(registry.getBox(26 + rand() * 24, 0.14, 28 + rand() * 26), mat);
       const side = i % 2 === 0 ? 1 : -1;
       patch.position.set(
-        side === 1 ? lastTrackX + 52 + rand() * 72 : -92 - rand() * 70,
+        side === 1 ? lastTrackX + 54 + rand() * 72 : -92 - rand() * 70,
         0.04,
         (rand() - 0.5) * 340
       );
@@ -807,7 +947,13 @@ export function buildStationScene3D(
   game: GameState,
   station: Station,
   registry: AssetRegistry3D,
-  options?: { maxTrees?: number; blenderShell?: THREE.Group | null; densityScale?: number }
+  options?: {
+    maxTrees?: number;
+    blenderShell?: THREE.Group | null;
+    densityScale?: number;
+    enablePlanarReflection?: boolean;
+    enableWaterCaustics?: boolean;
+  }
 ): StationScene3DHandle {
   // Dedicated authentic elevated viaduct diorama for Stasiun Jakarta Gambir (GMR)
   if (station.id === 'GMR') {
@@ -829,6 +975,7 @@ export function buildStationScene3D(
 
   const nightGlowMaterials: THREE.MeshStandardMaterial[] = [];
   const lampLightMaterials: THREE.MeshBasicMaterial[] = [];
+  const extraDisposables: Array<{ dispose: () => void }> = [];
 
   // 1. Accurate 1067mm Vignoles steel rails, trapezoidal sleepers, Pandrol clips & gravel ballast
   const allTrackXs = Array.from(layout.trackSlots.values()).map((s) => s.x);
@@ -864,6 +1011,27 @@ export function buildStationScene3D(
     lampLightMaterials
   );
 
+  // 3a. Single-pass shared Wet/Polished Platform Planar Reflection (strictly aligned to platform decks, never over tracks!)
+  // Coastal & valley stations already devote their Reflector pass to Java Sea / Irrigation Canal so every station uses <= 1 Reflector.
+  if (
+    layout.platforms.length > 0 &&
+    options?.enablePlanarReflection &&
+    station.terrain !== 'coastal' &&
+    station.terrain !== 'valley'
+  ) {
+    const wetOverlay = addWetPlatformPlanarOverlay(root, {
+      strips: layout.platforms.slice(0, 2).map((plat) => ({
+        centerX: plat.x,
+        width: Math.max(2.4, plat.width - 0.6),
+        length: platformLengthM - 4,
+      })),
+      surfaceY: 1.02,
+      enablePlanarReflection: true,
+      basePolishedGloss: 0.0,
+    });
+    extraDisposables.push(...wetOverlay.disposables);
+  }
+
   // 3b. Lively platform accessories (kiosks, 3-bin waste, luggage, planters, vending, PPKA booth, clocks)
   const canopyH = station.stationClass === 'besar' ? 6.6 : 5.4;
   addLivelyPlatformProps(root, registry, layout.platforms, {
@@ -887,7 +1055,12 @@ export function buildStationScene3D(
     pidsTexture = new THREE.CanvasTexture(pidsCanvas);
     pidsTexture.colorSpace = THREE.SRGBColorSpace;
     pidsTexture.needsUpdate = true;
-    const pidsMat = new THREE.MeshBasicMaterial({ map: pidsTexture });
+    const pidsMat = new THREE.MeshBasicMaterial({
+      map: pidsTexture,
+      color: new THREE.Color(1.22, 1.22, 1.22),
+      toneMapped: false,
+    });
+    extraDisposables.push(pidsTexture, pidsMat);
     const housingMat = registry.getStdMaterial('st:pids-housing', { color: '#0f172a', roughness: 0.4 });
     const screenGeo = registry.getBox(3.2, 1.5, 0.04);
     for (const plat of layout.platforms) {
@@ -930,7 +1103,7 @@ export function buildStationScene3D(
     addElectrifiedCatenary(root, registry, passengerXs);
   }
 
-  // 6. Vivid 3-aspect KAI color-light signals (Semboyan 5/6/7 + glow halos + dwarf shunt signal)
+  // 6. Vivid 3-aspect KAI color-light signals (Semboyan 5/6/7 + HDR bloom glow halos + dwarf shunt signal)
   const { signalMap, updateSignals } = addClearKaiSignals(root, registry, layout.trackSlots, {
     elevationY: 0,
     platformLengthM,
@@ -943,7 +1116,7 @@ export function buildStationScene3D(
     signalBulbsByTrack.set(tIdx, { greenMat: grp.greenMat, redMat: grp.redMat });
   }
 
-  // 7. Surrounding environment tailored to station.terrain + forecourt, parking, sidewalks & city
+  // 7. Surrounding environment tailored to station.terrain + coastal/valley water caustics & planar reflections
   addSurroundingEnvironment(
     root,
     registry,
@@ -951,8 +1124,17 @@ export function buildStationScene3D(
     layout.lastTrackX,
     nightGlowMaterials,
     lampLightMaterials,
-    options?.maxTrees ?? 64
+    options?.maxTrees ?? 64,
+    {
+      enablePlanarReflection: Boolean(options?.enablePlanarReflection),
+      enableWaterCaustics: options?.enableWaterCaustics ?? true,
+      disposables: extraDisposables,
+    }
   );
+
+  // 7b. GPU-animated Tropical Rain Particle volume (visible only when weatherMode === 'rain')
+  const rainRes = addTropicalRainParticles(root, { centerY: 0, count: Math.round(750 * Math.max(0.5, densityScale)) });
+  extraDisposables.push(...rainRes.disposables);
 
   // 8. Apply smooth vertical surface gradients & calibrated PBR lighting across ALL surfaces
   bakeSceneSurfaceGradientsAndLighting(root);
@@ -979,14 +1161,33 @@ export function buildStationScene3D(
 
   const setNightFactor = (nightFactor: number) => {
     const clamped = Math.max(0, Math.min(1, nightFactor));
+    // Calibrated HDR emissive (>1.0 at night) so night windows & station lights trigger soft UnrealBloom!
     for (let i = 0; i < nightGlowMaterials.length; i++) {
-      nightGlowMaterials[i].emissiveIntensity = 0.08 + clamped * 0.95;
+      nightGlowMaterials[i].emissiveIntensity = 0.08 + clamped * 1.45;
     }
     const lampColor = clamped > 0.3 ? '#fef08a' : '#e2e8f0';
+    const lampHdrScale = clamped > 0.3 ? 1.15 + clamped * 1.1 : 1.0;
     for (let i = 0; i < lampLightMaterials.length; i++) {
-      lampLightMaterials[i].color.set(lampColor);
+      lampLightMaterials[i].color.set(lampColor).multiplyScalar(lampHdrScale);
     }
   };
+
+  const disposeExtras = () => {
+    for (let i = 0; i < extraDisposables.length; i++) {
+      extraDisposables[i].dispose();
+    }
+    extraDisposables.length = 0;
+  };
+
+  const coastalCameraPresets =
+    station.terrain === 'coastal'
+      ? {
+          overview: {
+            pos: new THREE.Vector3(-24, 24, 62),
+            target: new THREE.Vector3(layout.lastTrackX + 28, 2.5, -14),
+          },
+        }
+      : undefined;
 
   return {
     root,
@@ -1003,5 +1204,7 @@ export function buildStationScene3D(
     setNightFactor,
     updateScheduleBoards,
     updateShaders,
+    cameraPresets: coastalCameraPresets,
+    disposeExtras,
   };
 }

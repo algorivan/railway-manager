@@ -3,10 +3,12 @@ import {
   ArrowLeft,
   Box,
   Camera,
+  CloudRain,
   Eye,
   Info,
   Maximize2,
   SlidersHorizontal,
+  Sun,
   TrainFront,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
@@ -18,7 +20,11 @@ import {
 import { stationHasMapDepot } from '../sim/facilities';
 import type { BalaiYasaFacility, Station, StationClass, TerrainType } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import type { GraphicsQualityMode } from '../three3d/graphicsProfile';
+import {
+  getInitialWeather3DMode,
+  type GraphicsQualityMode,
+  type Weather3DMode,
+} from '../three3d/graphicsProfile';
 import { countStationLiveTrains } from '../three3d/liveTrainSync';
 import type {
   CameraPresetId,
@@ -167,7 +173,7 @@ export function Station3DLoadingOverlay({
   );
 }
 
-export function Station3DModal() {
+export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = {}) {
   const station3DId = useGameStore((s) => s.station3DId);
   const scene3DMode = useGameStore((s) => s.scene3DMode);
   const scene3DBalaiYasaId = useGameStore((s) => s.scene3DBalaiYasaId);
@@ -193,6 +199,9 @@ export function Station3DModal() {
   const setQualityMode = useCallback(
     (mode: GraphicsQualityMode) => updateSettings?.({ graphicsQuality: mode }),
     [updateSettings]
+  );
+  const [weatherMode, setWeatherMode] = useState<Weather3DMode>(
+    getInitialWeather3DMode
   );
   const [followTrainId, setFollowTrainId] = useState<string | null>(null);
   const [previewPassNonce, setPreviewPassNonce] = useState(0);
@@ -273,6 +282,17 @@ export function Station3DModal() {
         setTimeSpeedMultiplier(curSpd === 0 ? 1 : 0);
         return;
       }
+      if (
+        e.key.toLowerCase() === 'p' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        scene3DMode === 'station'
+      ) {
+        sfx.horn();
+        setPreviewPassNonce((n) => n + 1);
+        return;
+      }
       const presetMap: Record<string, CameraPresetId> = {
         '1': 'overview',
         '2': 'platform',
@@ -289,7 +309,7 @@ export function Station3DModal() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [station3DId, closeStation3DView, setTimeSpeedMultiplier]);
+  }, [station3DId, scene3DMode, closeStation3DView, setTimeSpeedMultiplier]);
 
   const handleLoadProgress = useCallback((next: Station3DLoadProgress) => {
     setLoadProgress(next);
@@ -326,7 +346,7 @@ export function Station3DModal() {
 
   return (
     <div
-      className={`st3d-stage${hasDrawerOpen ? ' drawer-shifted' : ''}`}
+      className={`st3d-stage${hasDrawerOpen && !hudHidden ? ' drawer-shifted' : ''}`}
       role="region"
       aria-label={sceneAriaLabel}
     >
@@ -338,6 +358,7 @@ export function Station3DModal() {
           balaiYasaId={scene3DMode === 'balai_yasa' ? activeBalaiYasa?.id ?? null : null}
           sceneLayoutKey={sceneLayoutKey}
           qualityMode={qualityMode}
+          weatherMode={weatherMode}
           cameraPreset={cameraPreset}
           cameraPresetNonce={cameraPresetNonce}
           followTrainId={followTrainId}
@@ -348,7 +369,11 @@ export function Station3DModal() {
       </Suspense>
 
       {/* Top Floating HUD Bar: Back to Map, Mode Switcher, Target Selector, Detail Toggle & Graphics Quality */}
-      <header className="st3d-topbar">
+      <header
+        className="st3d-topbar"
+        hidden={hudHidden}
+        style={hudHidden ? { display: 'none' } : undefined}
+      >
         <div className="st3d-topbar-left">
           <button
             type="button"
@@ -477,6 +502,25 @@ export function Station3DModal() {
         </div>
 
         <div className="st3d-topbar-right">
+          <button
+            type="button"
+            data-weather-toggle="true"
+            className={`st3d-back-btn${weatherMode === 'rain' ? ' active' : ''}`}
+            aria-pressed={weatherMode === 'rain'}
+            title={
+              weatherMode === 'rain'
+                ? 'Cuaca Hujan Tropis aktif — klik untuk kembali Cerah'
+                : 'Aktifkan cuaca Hujan Tropis & pantulan peron basah'
+            }
+            onClick={() => {
+              sfx.click();
+              setWeatherMode((prev) => (prev === 'rain' ? 'clear' : 'rain'));
+            }}
+          >
+            {weatherMode === 'rain' ? <CloudRain size={13} /> : <Sun size={13} />}
+            <span>{weatherMode === 'rain' ? 'Hujan' : 'Cerah'}</span>
+          </button>
+
           <div className="st3d-quality-picker" title="Kualitas grafis 3D adaptif">
             <SlidersHorizontal size={12} />
             <select
@@ -511,7 +555,11 @@ export function Station3DModal() {
       </header>
 
       {/* Bottom Floating HUD: Camera Presets + Live Train Activity Strip */}
-      <footer className="st3d-bottombar">
+      <footer
+        className="st3d-bottombar"
+        hidden={hudHidden}
+        style={hudHidden ? { display: 'none' } : undefined}
+      >
         <div className="st3d-camera-bar" role="group" aria-label="Sudut kamera 3D">
           <span className="st3d-cam-icon" aria-hidden="true">
             <Camera size={13} />
@@ -547,7 +595,7 @@ export function Station3DModal() {
             </button>
           )}
           <span className="st3d-desktop-hints mono" aria-hidden="true">
-            WASD Geser · 1–4 Kamera · Spasi Jeda · F11 Layar Penuh
+            WASD Geser · 1–4 Kamera · P KA Melintas · Shift+H HUD · Spasi Jeda · F11 Layar Penuh
           </span>
         </div>
 

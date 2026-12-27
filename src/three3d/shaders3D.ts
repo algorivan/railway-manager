@@ -1,16 +1,277 @@
 import * as THREE from 'three';
-import type { ResolvedGraphicsTier } from './graphicsProfile';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import type { ResolvedGraphicsProfile, ResolvedGraphicsTier } from './graphicsProfile';
 
 /**
- * Unified custom GLSL shader & lightweight post-processing library for Sepur Simulator 3D
+ * Unified custom GLSL shader & True HDR Post-Processing library for Indonesia Railway Manager 3D
  * (Stations, Depo Lokomotif, and Balai Yasa):
- * - Procedural Atmospheric Sky Dome (Rayleigh/Mie sun halo + FBM moving tropical clouds + night stars)
- * - Soft-Edge Volumetric Light Cone Shader (locomotive headlights, workshop light shafts, floodlights)
- * - Fresnel Architectural Glass Shader (sky reflection + night interior glow + optional rain streaks)
- * - Anisotropic Steel Rail Sheen Shader (running-band specular glint along 1067 mm Vignoles rail head)
- * - Workshop Welding-Arc & Bay Glow Shader (animated electric blue-white flicker in active bays)
- * - Adaptive Single-Pass GLSL Post-Processor (selective bright-pass bloom + golden/night grade + vignette)
+ * 1. Procedural Atmospheric Sky Dome (Rayleigh/Mie sun halo + FBM moving tropical clouds + night stars)
+ * 2. Soft-Edge Volumetric Light Cone Shader (locomotive headlights, workshop light shafts, floodlights)
+ * 3. Fresnel Architectural Glass Shader (sky reflection + night interior glow + rain streaks)
+ * 4. Anisotropic Steel Rail Sheen Shader (running-band specular glint + wetness sheen)
+ * 5. Workshop Welding-Arc & Bay Glow Shader (animated electric blue-white flicker)
+ * 6. Shared PBR `onBeforeCompile` Shader Injections:
+ *    - Subsurface Scattering (SSS) backlit translucency + gentle wind sway for Indonesian tropical foliage
+ *    - Grazing-angle Fresnel Rim Light for stainless steel rolling stock, roofs & flora
+ *    - Height-Aware Exponential Volumetric Fog + Sun Mie In-Scattering (tropical morning mist & sunset shafts)
+ *    - Dynamic Rain Wetness roughness/puddle darkening for platforms, roads & ballast
+ * 7. Tropical Water & Dual-Octave Voronoi RGB Chromatic Water Caustics Shader (with Planar Reflection blend)
+ * 8. True HDR Half-Float EffectComposer: RenderPass -> GTAOPass (Ultra) -> UnrealBloomPass (Emissive > 1.0)
+ *    -> Atmospheric Grade/Vignette -> OutputPass (Official ACES Filmic Tone Mapping + sRGB)
  */
+
+export interface SharedPbrUniforms {
+  uTime: { value: number };
+  uSunDir: { value: THREE.Vector3 };
+  uSunColor: { value: THREE.Color };
+  uRimColor: { value: THREE.Color };
+  uNightFactor: { value: number };
+  uSunsetFactor: { value: number };
+  uWetness: { value: number };
+  uFogBaseY: { value: number };
+  uFogHeightFalloff: { value: number };
+  uFogScatterColor: { value: THREE.Color };
+  uFogScatterStrength: { value: number };
+}
+
+export function createSharedPbrUniforms(fogBaseY = 0): SharedPbrUniforms {
+  return {
+    uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() },
+    uSunColor: { value: new THREE.Color('#fff6e5') },
+    uRimColor: { value: new THREE.Color('#bae0ff') },
+    uNightFactor: { value: 0 },
+    uSunsetFactor: { value: 0 },
+    uWetness: { value: 0 },
+    uFogBaseY: { value: fogBaseY },
+    uFogHeightFalloff: { value: 0.032 },
+    uFogScatterColor: { value: new THREE.Color('#ffbe78') },
+    uFogScatterStrength: { value: 0.24 },
+  };
+}
+
+export interface PbrInjectionOptions {
+  volumetricHeightFog?: boolean;
+  fresnelRim?: boolean;
+  rimStrength?: number;
+  foliageSss?: boolean;
+  sssStrength?: number;
+  wetnessReactive?: boolean;
+}
+
+/**
+ * Safely injects Height Volumetric Fog + Sun Mie In-Scattering, Grazing Fresnel Rim Light,
+ * Foliage Subsurface Scattering (SSS) + wind sway, and Rain Wetness modulation into any
+ * MeshStandardMaterial via `onBeforeCompile` with deterministic `customProgramCacheKey`.
+ */
+export function injectPbrEnhancements(
+  material: THREE.MeshStandardMaterial,
+  shared: SharedPbrUniforms,
+  options: PbrInjectionOptions
+): void {
+  const enableFog = options.volumetricHeightFog ?? true;
+  const enableRim = Boolean(options.fresnelRim);
+  const enableSss = Boolean(options.foliageSss);
+  const enableWet = Boolean(options.wetnessReactive);
+
+  if (!enableFog && !enableRim && !enableSss && !enableWet) return;
+  if (material.userData.__irmPbrInjected) return;
+  material.userData.__irmPbrInjected = true;
+
+  const rimStrength = options.rimStrength ?? 0.34;
+  const sssStrength = options.sssStrength ?? 0.58;
+  const cacheKey = `irm-pbr:f${enableFog ? 1 : 0}:r${enableRim ? rimStrength.toFixed(2) : 0}:s${enableSss ? sssStrength.toFixed(2) : 0}:w${enableWet ? 1 : 0}`;
+  material.customProgramCacheKey = () => cacheKey;
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uIrmTime = shared.uTime;
+    shader.uniforms.uIrmSunDir = shared.uSunDir;
+    shader.uniforms.uIrmSunColor = shared.uSunColor;
+    shader.uniforms.uIrmRimColor = shared.uRimColor;
+    shader.uniforms.uIrmNightFactor = shared.uNightFactor;
+    shader.uniforms.uIrmSunsetFactor = shared.uSunsetFactor;
+    shader.uniforms.uIrmWetness = shared.uWetness;
+    shader.uniforms.uIrmFogBaseY = shared.uFogBaseY;
+    shader.uniforms.uIrmFogHeightFalloff = shared.uFogHeightFalloff;
+    shader.uniforms.uIrmFogScatterColor = shared.uFogScatterColor;
+    shader.uniforms.uIrmFogScatterStrength = shared.uFogScatterStrength;
+
+    // 1. Vertex shader: pass world position + optional gentle tropical wind sway on foliage crowns
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      /* glsl */ `
+      #include <common>
+      uniform float uIrmTime;
+      varying vec3 vIrmWorldPos;
+      `
+    );
+
+    if (enableSss) {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
+        #include <begin_vertex>
+        float swayH = max(0.0, transformed.y - 1.2);
+        vec3 instOrigin = vec3(0.0);
+        #ifdef USE_INSTANCING
+          instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        #endif
+        float windPhase = uIrmTime * 1.35 + instOrigin.x * 0.21 + instOrigin.z * 0.17;
+        transformed.x += sin(windPhase + transformed.y * 0.65) * 0.045 * clamp(swayH * 0.22, 0.0, 1.0);
+        transformed.z += cos(windPhase * 0.85 + transformed.x * 0.55) * 0.032 * clamp(swayH * 0.22, 0.0, 1.0);
+        `
+      );
+    }
+
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      /* glsl */ `
+      #include <worldpos_vertex>
+      vec4 irmWp = vec4( transformed, 1.0 );
+      #ifdef USE_INSTANCING
+        irmWp = instanceMatrix * irmWp;
+      #endif
+      irmWp = modelMatrix * irmWp;
+      vIrmWorldPos = irmWp.xyz;
+      `
+    );
+
+    // 2. Fragment shader uniforms
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      /* glsl */ `
+      #include <common>
+      uniform float uIrmTime;
+      uniform vec3 uIrmSunDir;
+      uniform vec3 uIrmSunColor;
+      uniform vec3 uIrmRimColor;
+      uniform float uIrmNightFactor;
+      uniform float uIrmSunsetFactor;
+      uniform float uIrmWetness;
+      uniform float uIrmFogBaseY;
+      uniform float uIrmFogHeightFalloff;
+      uniform vec3 uIrmFogScatterColor;
+      uniform float uIrmFogScatterStrength;
+      varying vec3 vIrmWorldPos;
+
+      float irmHash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float irmNoise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(irmHash21(i), irmHash21(i + vec2(1.0, 0.0)), u.x),
+          mix(irmHash21(i + vec2(0.0, 1.0)), irmHash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+      `
+    );
+
+    // 3. Dynamic Rain Wetness roughness modulation (puddle sheen + darkened damp stone/asphalt)
+    if (enableWet) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        /* glsl */ `
+        #include <roughnessmap_fragment>
+        if (uIrmWetness > 0.01) {
+          float puddleN = irmNoise2(vIrmWorldPos.xz * 0.14) * 0.65 + irmNoise2(vIrmWorldPos.xz * 0.42) * 0.35;
+          float puddleMask = smoothstep(0.32, 0.78, puddleN) * uIrmWetness;
+          roughnessFactor = mix(roughnessFactor, 0.08, clamp(uIrmWetness * 0.55 + puddleMask * 0.45, 0.0, 0.92));
+          diffuseColor.rgb *= mix(1.0, 0.72, clamp(uIrmWetness * 0.6 + puddleMask * 0.25, 0.0, 0.85));
+        }
+        `
+      );
+    }
+
+    // 4. Foliage Subsurface Scattering (SSS) & Grazing Fresnel Rim Light
+    if (enableSss || enableRim) {
+      const sssCode = enableSss
+        ? /* glsl */ `
+          {
+            vec3 irmL = normalize((viewMatrix * vec4(uIrmSunDir, 0.0)).xyz);
+            vec3 irmV = normalize(vViewPosition);
+            vec3 irmN = normalize(normal);
+            float dayVis = clamp(1.0 - uIrmNightFactor * 1.1, 0.0, 1.0);
+            // Backlit view-dependent subsurface translucency through tropical leaves
+            vec3 backScatterDir = normalize(irmL + irmN * 0.48);
+            float backGlow = pow(clamp(dot(irmV, -backScatterDir), 0.0, 1.0), 2.8);
+            // Soft wrap-diffuse bounce so leaf undersides glow emerald instead of flat shadow
+            float wrapDiff = clamp((dot(irmN, irmL) + 0.55) / 1.55, 0.0, 1.0);
+            vec3 leafSssTint = mix(vec3(0.45, 0.86, 0.22), vec3(0.96, 0.76, 0.28), uIrmSunsetFactor);
+            reflectedLight.directDiffuse += diffuseColor.rgb * leafSssTint * uIrmSunColor * (backGlow * ${sssStrength.toFixed(2)} + wrapDiff * 0.14) * dayVis;
+          }
+          `
+        : '';
+
+      const rimCode = enableRim
+        ? /* glsl */ `
+          {
+            vec3 irmV = normalize(vViewPosition);
+            vec3 irmN = normalize(normal);
+            float ndotv = clamp(dot(irmN, irmV), 0.0, 1.0);
+            float fresnel = pow(1.0 - ndotv, 3.1);
+            vec3 irmL = normalize((viewMatrix * vec4(uIrmSunDir, 0.0)).xyz);
+            // Rim strongest on edges facing grazing sunlight/moonlight
+            float rimGate = 0.42 + 0.58 * clamp(dot(irmN, irmL) * 0.5 + 0.5, 0.0, 1.0);
+            float glossBoost = mix(0.45, 1.25, clamp(1.0 - roughnessFactor, 0.0, 1.0));
+            reflectedLight.indirectSpecular += uIrmRimColor * fresnel * rimGate * glossBoost * ${rimStrength.toFixed(2)};
+          }
+          `
+        : '';
+
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        /* glsl */ `
+        #include <lights_fragment_end>
+        ${sssCode}
+        ${rimCode}
+        `
+      );
+    }
+
+    // 5. Height-Aware Volumetric Fog + Solar Mie In-Scattering
+    if (enableFog) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <fog_fragment>',
+        /* glsl */ `
+        #ifdef USE_FOG
+          #ifdef FOG_EXP2
+            float irmDist = vFogDepth;
+            float irmH = max(0.0, vIrmWorldPos.y - uIrmFogBaseY);
+            // Thicker ground mist in valleys/lowlands, clearer upper air
+            float heightAtten = mix(0.32, 1.38, exp(-irmH * uIrmFogHeightFalloff));
+            // Subtle slow-drifting low ground mist patches
+            float mistPatch = 0.88 + 0.24 * irmNoise2(vIrmWorldPos.xz * 0.012 + vec2(uIrmTime * 0.015, uIrmTime * 0.008));
+            float effDensity = fogDensity * heightAtten * mistPatch;
+            float fogFactor = 1.0 - exp(-effDensity * effDensity * irmDist * irmDist);
+          #else
+            float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+          #endif
+
+          // Solar Mie atmospheric in-scattering (warm golden volumetric haze toward sun!)
+          vec3 viewRayW = normalize(vIrmWorldPos - cameraPosition);
+          float sunAlign = max(dot(viewRayW, normalize(uIrmSunDir)), 0.0);
+          float mieGlow = pow(sunAlign, 5.5) * uIrmFogScatterStrength * (1.0 - uIrmNightFactor * 0.88);
+          vec3 volumetricFogCol = mix(fogColor, uIrmFogScatterColor, clamp(mieGlow, 0.0, 0.82));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, volumetricFogCol, clamp(fogFactor, 0.0, 0.94));
+        #endif
+        `
+      );
+    }
+  };
+  material.needsUpdate = true;
+}
 
 export interface AtmosphericSkyShaderHandle {
   material: THREE.ShaderMaterial;
@@ -103,17 +364,17 @@ export function createAtmosphericSkyShaderMaterial(
         col = mix(uHorizonColor, uGroundColor, pow(clamp(-h, 0.0, 1.0), 0.72));
       }
 
-      // Rayleigh/Mie solar disc + golden-hour atmospheric scatter glow
+      // Rayleigh/Mie solar disc + golden-hour atmospheric scatter glow (calibrated for HDR ACES!)
       float sunDot = max(dot(dir, sunDir), 0.0);
       float dayVis = clamp(1.0 - uNightFactor * 1.15, 0.0, 1.0);
-      vec3 sunTint = mix(vec3(1.0, 0.97, 0.88), vec3(1.0, 0.58, 0.24), uSunsetFactor);
-      float sunHalo = pow(sunDot, 10.0) * (0.24 + uSunsetFactor * 0.42) * dayVis;
-      float sunDisc = smoothstep(0.9982, 0.9994, sunDot) * 1.35 * dayVis;
+      vec3 sunTint = mix(vec3(1.0, 0.96, 0.86), vec3(1.0, 0.56, 0.22), uSunsetFactor);
+      float sunHalo = pow(sunDot, 12.0) * (0.28 + uSunsetFactor * 0.55) * dayVis;
+      float sunDisc = smoothstep(0.9984, 0.9995, sunDot) * 2.2 * dayVis;
       col += sunTint * (sunHalo + sunDisc);
 
       // Horizon atmospheric haze band
-      float horizonBand = exp(-abs(h) * 8.5) * (0.14 + uSunsetFactor * 0.24) * (1.0 - uNightFactor * 0.6);
-      col += mix(uHorizonColor, vec3(1.0, 0.66, 0.34), uSunsetFactor) * horizonBand;
+      float horizonBand = exp(-abs(h) * 8.5) * (0.14 + uSunsetFactor * 0.26) * (1.0 - uNightFactor * 0.6);
+      col += mix(uHorizonColor, vec3(1.0, 0.64, 0.30), uSunsetFactor) * horizonBand;
 
       // Drifting tropical Javanese cumulus cloud layer projected onto sky plane
       if (h > 0.03) {
@@ -122,13 +383,12 @@ export function createAtmosphericSkyShaderMaterial(
         float cVal = fbm(cloudUv);
         float cMask = smoothstep(1.0 - uCloudCoverage, 0.92, cVal);
         float horizonFade = smoothstep(0.03, 0.22, h);
-        float cloudAlpha = cMask * horizonFade * (0.62 - uNightFactor * 0.34);
+        float cloudAlpha = cMask * horizonFade * (0.64 - uNightFactor * 0.34);
 
-        vec3 cloudLit = mix(vec3(0.98, 0.99, 1.0), vec3(1.0, 0.72, 0.45), uSunsetFactor);
-        cloudLit = mix(cloudLit, vec3(0.18, 0.24, 0.36), uNightFactor);
-        // Silver-lining sunlight scatter near the sun
-        cloudLit += sunTint * pow(sunDot, 6.0) * 0.32 * dayVis;
-        col = mix(col, cloudLit, clamp(cloudAlpha, 0.0, 0.78));
+        vec3 cloudLit = mix(vec3(0.95, 0.97, 0.99), vec3(1.0, 0.72, 0.44), uSunsetFactor);
+        cloudLit = mix(cloudLit, vec3(0.16, 0.22, 0.34), uNightFactor);
+        cloudLit += sunTint * pow(sunDot, 6.0) * 0.36 * dayVis;
+        col = mix(col, cloudLit, clamp(cloudAlpha, 0.0, 0.8));
       }
 
       // Subtle procedural starfield above horizon at night
@@ -138,7 +398,7 @@ export function createAtmosphericSkyShaderMaterial(
         if (starSeed > 0.9955) {
           float twinkle = 0.65 + 0.35 * sin(uTime * 2.4 + starSeed * 628.0);
           float starIntensity = smoothstep(0.22, 0.75, uNightFactor) * smoothstep(0.12, 0.4, h) * twinkle;
-          col += vec3(0.86, 0.92, 1.0) * starIntensity * 0.85;
+          col += vec3(0.92, 0.96, 1.15) * starIntensity * 1.15;
         }
       }
 
@@ -186,6 +446,7 @@ export function createVolumetricBeamShaderMaterial(
       uColor: { value: new THREE.Color(colorHex) },
       uOpacity: { value: initialOpacity },
       uTime: { value: 0 },
+      uWetness: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -204,20 +465,21 @@ export function createVolumetricBeamShaderMaterial(
       uniform vec3 uColor;
       uniform float uOpacity;
       uniform float uTime;
+      uniform float uWetness;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
 
       void main() {
-        // Longitudinal fade: brightest near lamp source (uv.y = 1), fades cleanly to 0 at far end (uv.y = 0)
         float lengthFade = pow(clamp(vUv.y, 0.0, 1.0), 1.55);
-        // Grazing-angle Fresnel falloff so cone silhouette edges look feathery and volumetric
-        float edgeSoft = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 1.35);
-        // Subtle atmospheric dust shimmer
-        float shimmer = 0.94 + 0.06 * sin(vUv.y * 14.0 - uTime * 1.4);
-        float alpha = lengthFade * edgeSoft * uOpacity * shimmer;
+        float edgeSoft = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 1.45);
+        float shimmer = 0.93 + 0.07 * sin(vUv.y * 16.0 - uTime * 1.6);
+        // Stronger atmospheric beam scattering during tropical rain / mist
+        float weatherBoost = 1.0 + uWetness * 0.48;
+        float alpha = lengthFade * edgeSoft * uOpacity * shimmer * weatherBoost;
         if (alpha < 0.004) discard;
-        gl_FragColor = vec4(uColor, alpha);
+        // Slight HDR boost so beams catch soft UnrealBloom at night
+        gl_FragColor = vec4(uColor * 1.25, alpha);
       }
     `,
     transparent: true,
@@ -231,7 +493,7 @@ export function createVolumetricBeamShaderMaterial(
 
 /**
  * Architectural reflective Fresnel glass GLSL shader with night interior warm glow
- * and subtle animated tropical rain-streak glint when uRainIntensity > 0.
+ * and animated tropical rain-streak glint when uRainIntensity > 0.
  */
 export function createArchitecturalGlassShaderMaterial(options?: {
   baseTint?: string;
@@ -246,6 +508,7 @@ export function createArchitecturalGlassShaderMaterial(options?: {
       uSkyColor: { value: new THREE.Color('#bae6fd') },
       uInteriorGlow: { value: new THREE.Color(options?.interiorGlow ?? '#fde68a') },
       uNightFactor: { value: 0 },
+      uSunsetFactor: { value: 0 },
       uOpacity: { value: options?.opacity ?? 0.56 },
       uRainIntensity: { value: options?.rainIntensity ?? 0.0 },
     },
@@ -268,6 +531,7 @@ export function createArchitecturalGlassShaderMaterial(options?: {
       uniform vec3 uSkyColor;
       uniform vec3 uInteriorGlow;
       uniform float uNightFactor;
+      uniform float uSunsetFactor;
       uniform float uOpacity;
       uniform float uRainIntensity;
       varying vec2 vUv;
@@ -282,23 +546,23 @@ export function createArchitecturalGlassShaderMaterial(options?: {
         vec3 N = normalize(vWorldNormal);
         vec3 V = normalize(cameraPosition - vWorldPos);
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndotv, 2.4);
+        float fresnel = pow(1.0 - ndotv, 2.5);
 
-        // Sky reflection tint + subtle architectural mullion band sheen
-        vec3 reflCol = mix(uSkyColor, vec3(0.14, 0.22, 0.36), uNightFactor * 0.78);
-        vec3 col = mix(uBaseTint, reflCol, 0.28 + fresnel * 0.62);
+        vec3 daySkyRefl = mix(uSkyColor, vec3(1.0, 0.72, 0.44), uSunsetFactor * 0.65);
+        vec3 reflCol = mix(daySkyRefl, vec3(0.14, 0.22, 0.36), uNightFactor * 0.78);
+        vec3 col = mix(uBaseTint, reflCol, 0.28 + fresnel * 0.64);
 
-        // Warm interior station/hall light glow at dusk & night
+        // Warm interior station/hall light glow at dusk & night (HDR > 1.0 for subtle bloom)
         float verticalGrad = smoothstep(0.05, 0.75, 1.0 - vUv.y);
-        col += uInteriorGlow * uNightFactor * (0.34 + 0.26 * verticalGrad);
+        col += uInteriorGlow * uNightFactor * (0.48 + 0.38 * verticalGrad);
 
-        // Optional animated rain streaks along glass panes
+        // Animated tropical rain streaks along glass panes
         if (uRainIntensity > 0.01) {
-          float colId = floor(vUv.x * 28.0);
-          float speed = 0.55 + hash1(colId) * 0.75;
-          float drop = fract(vUv.y * 5.0 + uTime * speed + hash1(colId * 3.1));
-          float streak = smoothstep(0.86, 0.98, drop) * smoothstep(0.45, 0.0, abs(fract(vUv.x * 28.0) - 0.5));
-          col += vec3(0.75, 0.88, 1.0) * streak * uRainIntensity * 0.45;
+          float colId = floor(vUv.x * 32.0);
+          float speed = 0.65 + hash1(colId) * 0.85;
+          float drop = fract(vUv.y * 5.5 + uTime * speed + hash1(colId * 3.1));
+          float streak = smoothstep(0.84, 0.98, drop) * smoothstep(0.45, 0.0, abs(fract(vUv.x * 32.0) - 0.5));
+          col += vec3(0.82, 0.92, 1.1) * streak * uRainIntensity * 0.55;
         }
 
         float alpha = clamp(uOpacity + fresnel * 0.28 + uNightFactor * 0.14, 0.25, 0.94);
@@ -325,6 +589,7 @@ export function createAnisotropicRailShaderMaterial(): THREE.ShaderMaterial {
       uSheenColor: { value: new THREE.Color('#f8fafc') },
       uNightFactor: { value: 0 },
       uSunsetFactor: { value: 0 },
+      uWetness: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -343,6 +608,7 @@ export function createAnisotropicRailShaderMaterial(): THREE.ShaderMaterial {
       uniform vec3 uSheenColor;
       uniform float uNightFactor;
       uniform float uSunsetFactor;
+      uniform float uWetness;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
 
@@ -352,27 +618,27 @@ export function createAnisotropicRailShaderMaterial(): THREE.ShaderMaterial {
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 H = normalize(L + V);
 
-        // Rail tangent runs primarily along world Z -> Kajiya-Kay-style anisotropic running-band specular
         vec3 T = vec3(0.0, 0.0, 1.0);
         float tDotH = dot(T, H);
         float sinTH = sqrt(max(0.0, 1.0 - tDotH * tDotH));
-        float anisoSpec = pow(sinTH, 26.0) * max(dot(N, L), 0.15);
+        float specExp = mix(26.0, 52.0, uWetness);
+        float anisoSpec = pow(sinTH, specExp) * max(dot(N, L), 0.15);
 
-        // Micro-brushed rail wear modulation along rail length
         float wearBand = 0.88 + 0.12 * sin(vWorldPos.z * 0.45);
         float ndotl = max(dot(N, L), 0.0);
 
-        vec3 dayBase = uBaseColor * (0.48 + 0.62 * ndotl) * wearBand;
-        vec3 nightBase = uBaseColor * 0.24 + vec3(0.06, 0.09, 0.14);
+        vec3 dayBase = uBaseColor * (0.46 + 0.58 * ndotl) * wearBand;
+        vec3 nightBase = uBaseColor * 0.22 + vec3(0.06, 0.09, 0.14);
         vec3 col = mix(dayBase, nightBase, uNightFactor);
 
-        vec3 specTint = mix(uSheenColor, vec3(1.0, 0.74, 0.46), uSunsetFactor);
-        specTint = mix(specTint, vec3(0.72, 0.86, 1.0), uNightFactor * 0.7);
-        col += specTint * anisoSpec * (0.85 - uNightFactor * 0.42);
+        vec3 specTint = mix(uSheenColor, vec3(1.0, 0.72, 0.42), uSunsetFactor);
+        specTint = mix(specTint, vec3(0.76, 0.90, 1.1), uNightFactor * 0.7);
+        col += specTint * anisoSpec * (0.95 + uWetness * 0.45 - uNightFactor * 0.42);
 
-        // Subtle overhead yard-lamp reflection glint on rail tops at night
-        float lampGlint = pow(max(dot(N, V), 0.0), 10.0) * (0.5 + 0.5 * sin(vWorldPos.z * 0.35));
-        col += vec3(0.95, 0.88, 0.68) * lampGlint * uNightFactor * 0.36;
+        // Overhead station yard-lamp reflection glint on polished/wet rail tops at night
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+        float lampGlint = (0.35 + fresnel * 0.9) * (0.5 + 0.5 * sin(vWorldPos.z * 0.35));
+        col += vec3(1.05, 0.92, 0.68) * lampGlint * (uNightFactor * 0.48 + uWetness * 0.32);
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -412,17 +678,17 @@ export function createWeldingArcShaderMaterial(phaseOffset = 0): THREE.ShaderMat
         if (r > 1.0) discard;
 
         float t = uTime + uPhase;
-        // Intermittent realistic MIG/TIG welding burst cadence
         float burst = smoothstep(0.25, 0.65, sin(t * 1.15) * 0.5 + 0.5);
         float flicker = 0.45 + 0.55 * abs(sin(t * 29.0) * cos(t * 47.0));
         float power = burst * flicker * uIntensity;
 
         float core = exp(-r * r * 14.0);
         float halo = exp(-r * r * 3.2) * 0.65;
-        vec3 col = mix(vec3(0.32, 0.72, 1.0), vec3(0.96, 0.99, 1.0), core);
+        vec3 col = mix(vec3(0.32, 0.72, 1.0), vec3(1.15, 1.25, 1.4), core);
         float alpha = clamp((core + halo) * power, 0.0, 1.0);
         if (alpha < 0.01) discard;
-        gl_FragColor = vec4(col * (1.2 + core * 0.8), alpha);
+        // True HDR intensity > 1.8 triggers crisp UnrealBloom welding sparks!
+        gl_FragColor = vec4(col * (1.8 + core * 1.6), alpha);
       }
     `,
     transparent: true,
@@ -435,41 +701,285 @@ export function createWeldingArcShaderMaterial(phaseOffset = 0): THREE.ShaderMat
 }
 
 /**
- * Lightweight single-pass GLSL post-processor:
- * Renders the 3D scene into a WebGLRenderTarget and applies a single fullscreen fragment shader
- * performing selective bright-pass bloom (for signals, headlights, PIDS & welding arcs),
- * atmospheric golden-hour/night color grading, and subtle cinematic vignette.
+ * Tropical Java Sea / Canal / Fountain Water GLSL Shader with:
+ * - Animated dual-layer wave normals (Gerstner + FBM ripple perturbation)
+ * - Dual-octave Voronoi RGB Chromatic Water Caustics projected onto shallow seabed
+ * - Beer-Lambert depth absorption (turquoise coastal shallows -> deep sea teal)
+ * - Animated shoreline foam & Fresnel Schlick planar reflection blending
+ */
+export function createTropicalWaterShaderMaterial(options?: {
+  shallowColor?: string;
+  deepColor?: string;
+  shoreEdgeUvX?: number;
+  enableCaustics?: boolean;
+  reflectTexture?: THREE.Texture | null;
+  reflectMatrix?: THREE.Matrix4 | null;
+  reflectStrength?: number;
+}): THREE.ShaderMaterial {
+  const hasReflector = Boolean(options?.reflectTexture && options?.reflectMatrix);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() },
+      uSunColor: { value: new THREE.Color('#fff5e0') },
+      uSkyColor: { value: new THREE.Color('#84c5f4') },
+      uShallowColor: { value: new THREE.Color(options?.shallowColor ?? '#1ca3a8') },
+      uDeepColor: { value: new THREE.Color(options?.deepColor ?? '#083a5e') },
+      uNightFactor: { value: 0 },
+      uSunsetFactor: { value: 0 },
+      uFogColor: { value: new THREE.Color('#d5e6f2') },
+      uFogDensity: { value: 0.0024 },
+      uCausticsEnabled: { value: options?.enableCaustics === false ? 0.0 : 1.0 },
+      uHasReflector: { value: hasReflector ? 1.0 : 0.0 },
+      uReflectStrength: { value: options?.reflectStrength ?? 0.62 },
+      tReflect: { value: options?.reflectTexture ?? null },
+      uReflectMatrix: { value: options?.reflectMatrix ?? new THREE.Matrix4() },
+      uShoreUvEdge: { value: options?.shoreEdgeUvX ?? 0.08 },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform mat4 uReflectMatrix;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec4 vReflectUv;
+
+      void main() {
+        vUv = uv;
+        vec3 pos = position;
+        // Gentle tropical swell displacement on open water
+        float swell = sin(pos.x * 0.09 + uTime * 1.15) * cos(pos.z * 0.07 + uTime * 0.85) * 0.11;
+        pos.y += swell * smoothstep(0.0, 0.12, uv.x);
+        vec4 wp = modelMatrix * vec4(pos, 1.0);
+        vWorldPos = wp.xyz;
+        vReflectUv = uReflectMatrix * wp;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uSkyColor;
+      uniform vec3 uShallowColor;
+      uniform vec3 uDeepColor;
+      uniform float uNightFactor;
+      uniform float uSunsetFactor;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform float uCausticsEnabled;
+      uniform float uHasReflector;
+      uniform float uReflectStrength;
+      uniform sampler2D tReflect;
+      uniform float uShoreUvEdge;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec4 vReflectUv;
+
+      vec2 hash22(vec2 p) {
+        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return fract(sin(p) * 43758.5453);
+      }
+
+      // Animated cellular Voronoi edge intensity -> crisp shimmering water caustics!
+      float voronoiCaustic(vec2 p, float t) {
+        vec2 n = floor(p);
+        vec2 f = fract(p);
+        float md1 = 8.0;
+        float md2 = 8.0;
+        for (int j = -1; j <= 1; j++) {
+          for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = hash22(n + g);
+            o = 0.5 + 0.44 * sin(t * 1.15 + 6.2831 * o);
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < md1) {
+              md2 = md1;
+              md1 = d;
+            } else if (d < md2) {
+              md2 = d;
+            }
+          }
+        }
+        float edge = sqrt(md2) - sqrt(md1);
+        return pow(clamp(1.0 - edge * 2.2, 0.0, 1.0), 3.6);
+      }
+
+      // Analytical wave height for smooth procedural normal perturbation
+      float waveH(vec2 p, float t) {
+        float h = 0.0;
+        h += sin(p.x * 0.42 + p.y * 0.25 + t * 1.65) * 0.34;
+        h += sin(p.x * -0.31 + p.y * 0.54 + t * 1.35) * 0.26;
+        h += sin(p.x * 0.95 - p.y * 0.88 - t * 2.15) * 0.14;
+        h += cos(p.x * 1.75 + p.y * 1.45 + t * 2.75) * 0.07;
+        return h;
+      }
+
+      void main() {
+        vec2 wp = vWorldPos.xz;
+        float eps = 0.22;
+        float h0 = waveH(wp, uTime);
+        float hx = waveH(wp + vec2(eps, 0.0), uTime);
+        float hz = waveH(wp + vec2(0.0, eps), uTime);
+        vec3 N = normalize(vec3((h0 - hx) * 0.65, 1.0, (h0 - hz) * 0.65));
+
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 L = normalize(uSunDir);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+
+        // Fresnel Schlick (water F0 = 0.02)
+        float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 4.6);
+
+        // Water depth profile: shallow turquoise near quay/shore (vUv.x near 0), deep sea further out
+        float depthT = smoothstep(0.0, 0.34, vUv.x);
+        vec3 dayWater = mix(uShallowColor, uDeepColor, depthT);
+        vec3 nightWater = dayWater * vec3(0.18, 0.24, 0.36);
+        vec3 waterCol = mix(dayWater, nightWater, uNightFactor);
+
+        // Dual-octave RGB chromatic water caustics visible in clear coastal shallows!
+        if (uCausticsEnabled > 0.5) {
+          float shallowVis = (1.0 - smoothstep(0.0, 0.48, vUv.x)) * (1.0 - uNightFactor * 0.72);
+          vec2 cUv = wp * 0.26 + N.xz * 0.35;
+          float cR = voronoiCaustic(cUv + vec2(0.04, 0.0), uTime) * 0.65 + voronoiCaustic(cUv * 1.85 - vec2(uTime * 0.12), uTime * 1.2) * 0.45;
+          float cG = voronoiCaustic(cUv, uTime) * 0.65 + voronoiCaustic(cUv * 1.85 - vec2(uTime * 0.12) + vec2(0.02, -0.02), uTime * 1.2) * 0.45;
+          float cB = voronoiCaustic(cUv - vec2(0.04, 0.02), uTime) * 0.65 + voronoiCaustic(cUv * 1.85 - vec2(uTime * 0.12) - vec2(0.03, 0.02), uTime * 1.2) * 0.45;
+          vec3 causticRgb = vec3(cR, cG, cB) * mix(vec3(0.75, 0.98, 1.0), vec3(1.0, 0.85, 0.62), uSunsetFactor);
+          waterCol += causticRgb * shallowVis * 0.68;
+        }
+
+        // Sky / Planar Reflection blend
+        vec3 skyRefl = mix(uSkyColor, vec3(1.0, 0.62, 0.32), uSunsetFactor * 0.72);
+        skyRefl = mix(skyRefl, vec3(0.08, 0.14, 0.28), uNightFactor * 0.88);
+        vec3 reflCol = skyRefl;
+        if (uHasReflector > 0.5) {
+          vec4 projUv = vReflectUv;
+          projUv.xy += N.xz * (0.045 * projUv.w);
+          vec2 rUv = clamp(projUv.xy / max(0.0001, projUv.w), 0.002, 0.998);
+          vec3 planarSample = texture2D(tReflect, rUv).rgb;
+          reflCol = mix(skyRefl, planarSample, uReflectStrength);
+        }
+
+        vec3 col = mix(waterCol, reflCol, clamp(fresnel * 0.88 + 0.12, 0.0, 0.92));
+
+        // Crisp sun/moon sparkle specular path across ripples (HDR > 1.0 glints!)
+        vec3 H = normalize(L + V);
+        float specTight = pow(max(dot(N, H), 0.0), 190.0) * 2.4;
+        float specBroad = pow(max(dot(N, H), 0.0), 28.0) * 0.22;
+        vec3 specCol = mix(uSunColor, vec3(1.0, 0.65, 0.30), uSunsetFactor);
+        specCol = mix(specCol, vec3(0.68, 0.82, 1.0), uNightFactor * 0.85);
+        col += specCol * (specTight + specBroad) * (1.0 - uNightFactor * 0.55);
+
+        // Animated shoreline foam along quay / beach boundary
+        float foamBand = 1.0 - smoothstep(0.0, max(0.015, uShoreUvEdge), vUv.x);
+        float foamWave = smoothstep(0.28, 0.78, sin(wp.y * 0.35 + uTime * 2.1 + h0 * 2.4) * 0.5 + 0.5);
+        float foam = foamBand * (0.45 + 0.55 * foamWave);
+        vec3 foamTint = mix(vec3(0.94, 0.98, 1.0), vec3(0.26, 0.34, 0.48), uNightFactor);
+        col = mix(col, foamTint, clamp(foam * 0.78, 0.0, 0.85));
+
+        // Distance exponential fog integration so water blends seamlessly into Java Sea horizon
+        float dist = length(cameraPosition - vWorldPos);
+        float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+        col = mix(col, uFogColor, clamp(fogF, 0.0, 0.95));
+
+        gl_FragColor = vec4(col, 0.95);
+      }
+    `,
+    transparent: true,
+    depthWrite: true,
+  });
+  mat.name = 'glsl:tropical-water';
+  return mat;
+}
+
+/**
+ * True HDR Half-Float Post-Processing Composer:
+ *   RenderPass (HDR Linear) -> Optional GTAOPass (Ultra) -> UnrealBloomPass (Emissive > 1.02)
+ *   -> Atmospheric Grade & Vignette -> OutputPass (Official ACES Filmic Tone Mapping + sRGB)
  */
 export interface PostProcessComposerHandle {
   render: (
     scene: THREE.Scene,
     camera: THREE.Camera,
-    params: { nightFactor: number; sunsetFactor: number }
+    params: { nightFactor: number; sunsetFactor: number; wetness?: number }
   ) => void;
   setSize: (width: number, height: number, pixelRatio: number) => void;
   dispose: () => void;
 }
 
+const AtmosphericGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uNightFactor: { value: 0 },
+    uSunsetFactor: { value: 0 },
+    uWetness: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    precision mediump float;
+    uniform sampler2D tDiffuse;
+    uniform float uNightFactor;
+    uniform float uSunsetFactor;
+    uniform float uWetness;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 texel = texture2D(tDiffuse, vUv);
+      vec3 col = texel.rgb;
+
+      // Subtle atmospheric linear color grading (warm golden hour / crisp midnight / cool rainy mood)
+      vec3 sunsetGrade = vec3(1.045, 0.985, 0.915);
+      vec3 nightGrade = vec3(0.92, 0.965, 1.07);
+      vec3 rainGrade = vec3(0.93, 0.97, 1.04);
+      col *= mix(vec3(1.0), sunsetGrade, uSunsetFactor * 0.62);
+      col *= mix(vec3(1.0), nightGrade, uNightFactor * 0.55);
+      col *= mix(vec3(1.0), rainGrade, uWetness * 0.35);
+
+      // Gentle cinematic vignette keeping HUD corners clean
+      vec2 centered = vUv * 2.0 - 1.0;
+      float vig = 1.0 - dot(centered, centered) * (0.095 + uNightFactor * 0.065 + uWetness * 0.03);
+      col *= clamp(vig, 0.78, 1.0);
+
+      gl_FragColor = vec4(col, texel.a);
+    }
+  `,
+};
+
 export function createPostProcessComposer(
   renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
   width: number,
   height: number,
   pixelRatio: number,
-  tier: ResolvedGraphicsTier
+  tierOrProfile: ResolvedGraphicsTier | ResolvedGraphicsProfile
 ): PostProcessComposerHandle | null {
+  const tier: ResolvedGraphicsTier =
+    typeof tierOrProfile === 'string' ? tierOrProfile : tierOrProfile.tier;
+  const enableGtao =
+    typeof tierOrProfile === 'string' ? tier === 'ultra' : tierOrProfile.enableGtao;
+
   if (tier === 'low') return null;
 
   const rtW = Math.max(1, Math.floor(width * pixelRatio));
   const rtH = Math.max(1, Math.floor(height * pixelRatio));
+  const isWebGL2 = renderer.capabilities.isWebGL2;
 
+  // Prefer true HDR HalfFloatType so emissives > 1.0 bloom cleanly before ACES Filmic!
   let renderTarget: THREE.WebGLRenderTarget;
   try {
     renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
-      type: THREE.UnsignedByteType,
-      samples: tier === 'ultra' ? 4 : 2,
+      type: isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      samples: isWebGL2 ? 2 : 0,
     });
   } catch {
     renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
@@ -480,119 +990,117 @@ export function createPostProcessComposer(
     });
   }
 
-  const bloomStrength = tier === 'ultra' ? 0.34 : 0.24;
-  const uniforms = {
-    tDiffuse: { value: renderTarget.texture },
-    uTexelSize: { value: new THREE.Vector2(1 / rtW, 1 / rtH) },
-    uNightFactor: { value: 0 },
-    uSunsetFactor: { value: 0 },
-    uBloomStrength: { value: bloomStrength },
-  };
+  const composer = new EffectComposer(renderer, renderTarget);
+  composer.setPixelRatio(pixelRatio);
+  composer.setSize(width, height);
 
-  const postMat = new THREE.ShaderMaterial({
-    uniforms,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      precision mediump float;
-      uniform sampler2D tDiffuse;
-      uniform vec2 uTexelSize;
-      uniform float uNightFactor;
-      uniform float uSunsetFactor;
-      uniform float uBloomStrength;
-      varying vec2 vUv;
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
 
-      vec3 extractBright(vec3 c) {
-        float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        float knee = smoothstep(0.72, 1.05, lum);
-        return c * knee;
-      }
+  // Optional Screen-Space Ground-Truth Ambient Occlusion (GTAO) on Ultra Desktop
+  let gtaoPass: GTAOPass | null = null;
+  if (enableGtao && isWebGL2) {
+    try {
+      gtaoPass = new GTAOPass(scene, camera, Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5)));
+      gtaoPass.output = GTAOPass.OUTPUT.Default;
+      gtaoPass.updateGtaoMaterial({
+        radius: 0.34,
+        distanceExponent: 1.6,
+        thickness: 1.0,
+        scale: 0.68,
+        samples: 6,
+        distanceFallOff: 1.0,
+      });
+      gtaoPass.updatePdMaterial({
+        lumaPhi: 8,
+        depthPhi: 2,
+        normalPhi: 3,
+        radius: 3,
+        radiusExponent: 1,
+        rings: 1,
+        samples: 4,
+      });
+      composer.addPass(gtaoPass);
+    } catch {
+      gtaoPass = null;
+    }
+  }
 
-      void main() {
-        vec4 baseSample = texture2D(tDiffuse, vUv);
-        vec3 col = baseSample.rgb;
+  // Multi-mip HDR Selective Emissive Bloom (threshold 1.06 keeps white clocks & signage razor-sharp while HDR LEDs/signals bloom!)
+  const baseBloomStrength = tier === 'ultra' ? 0.28 : 0.22;
+  const bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5))),
+    baseBloomStrength,
+    0.52,
+    1.06
+  );
+  composer.addPass(bloomPass);
 
-        // 8-tap radial selective bright-pass bloom (highlights signals, headlights, PIDS & welding sparks)
-        vec2 o1 = uTexelSize * 2.2;
-        vec2 o2 = uTexelSize * 4.5;
-        vec3 glow = vec3(0.0);
-        glow += extractBright(texture2D(tDiffuse, vUv + vec2( o1.x,  0.0)).rgb);
-        glow += extractBright(texture2D(tDiffuse, vUv + vec2(-o1.x,  0.0)).rgb);
-        glow += extractBright(texture2D(tDiffuse, vUv + vec2( 0.0,  o1.y)).rgb);
-        glow += extractBright(texture2D(tDiffuse, vUv + vec2( 0.0, -o1.y)).rgb);
-        glow += extractBright(texture2D(tDiffuse, vUv + vec2( o2.x,  o2.y)).rgb) * 0.7;
-        glow += extractBright(texture2D(tDiffuse, vUv + vec2(-o2.x,  o2.y)).rgb) * 0.7;
-        glow += extractBright(texture2D(tDiffuse, vUv + vec2( o2.x, -o2.y)).rgb) * 0.7;
-        glow += extractBright(texture2D(tDiffuse, vUv + vec2(-o2.x, -o2.y)).rgb) * 0.7;
-        glow /= 6.8;
+  // Linear HDR subtle atmospheric grade & vignette
+  const gradePass = new ShaderPass(AtmosphericGradeShader);
+  composer.addPass(gradePass);
 
-        float dynamicBloom = uBloomStrength * (1.0 + uNightFactor * 0.55 + uSunsetFactor * 0.25);
-        col += glow * dynamicBloom;
-
-        // Subtle atmospheric color grading (golden sunset warmth / cool midnight contrast)
-        vec3 sunsetGrade = vec3(1.04, 0.99, 0.93);
-        vec3 nightGrade = vec3(0.93, 0.97, 1.06);
-        col *= mix(vec3(1.0), sunsetGrade, uSunsetFactor * 0.65);
-        col *= mix(vec3(1.0), nightGrade, uNightFactor * 0.55);
-
-        // Subtle cinematic vignette keeping HUD corners crisp
-        vec2 centered = vUv * 2.0 - 1.0;
-        float vig = 1.0 - dot(centered, centered) * (0.11 + uNightFactor * 0.07);
-        col *= clamp(vig, 0.76, 1.0);
-
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-    depthTest: false,
-    depthWrite: false,
-  });
-
-  const quadGeo = new THREE.PlaneGeometry(2, 2);
-  const quadMesh = new THREE.Mesh(quadGeo, postMat);
-  const postScene = new THREE.Scene();
-  postScene.add(quadMesh);
-  const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  // Final official Three.js OutputPass: executes ACESFilmicToneMapping + sRGB encoding in exact HDR order!
+  const outputPass = new OutputPass();
+  composer.addPass(outputPass);
 
   return {
-    render: (scene, camera, params) => {
-      uniforms.uNightFactor.value = params.nightFactor;
-      uniforms.uSunsetFactor.value = params.sunsetFactor;
-      renderer.setRenderTarget(renderTarget);
-      renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
-      renderer.render(postScene, postCamera);
+    render: (renderScene, renderCam, params) => {
+      renderPass.scene = renderScene;
+      renderPass.camera = renderCam;
+      if (gtaoPass) {
+        gtaoPass.scene = renderScene;
+        gtaoPass.camera = renderCam;
+      }
+      const wet = params.wetness ?? 0;
+      bloomPass.strength = baseBloomStrength * (1.0 + params.nightFactor * 0.42 + params.sunsetFactor * 0.22 + wet * 0.14);
+      gradePass.uniforms.uNightFactor.value = params.nightFactor;
+      gradePass.uniforms.uSunsetFactor.value = params.sunsetFactor;
+      gradePass.uniforms.uWetness.value = wet;
+      composer.render();
     },
     setSize: (w, h, pr) => {
-      const nextW = Math.max(1, Math.floor(w * pr));
-      const nextH = Math.max(1, Math.floor(h * pr));
-      renderTarget.setSize(nextW, nextH);
-      uniforms.uTexelSize.value.set(1 / nextW, 1 / nextH);
+      composer.setPixelRatio(pr);
+      composer.setSize(w, h);
+      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+      if (gtaoPass) {
+        gtaoPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+      }
     },
     dispose: () => {
+      gtaoPass?.dispose();
+      bloomPass.dispose();
+      gradePass.dispose();
+      outputPass.dispose();
+      composer.dispose();
       renderTarget.dispose();
-      quadGeo.dispose();
-      postMat.dispose();
     },
   };
 }
 
 /**
  * Collects all custom GLSL ShaderMaterials under `root` once and returns an O(K) per-frame
- * updater for uTime, uSunDir, uNightFactor, and uSunsetFactor uniforms.
+ * updater for uTime, uSunDir, uSunColor, uSkyColor, uFogColor, uFogDensity, uNightFactor,
+ * uSunsetFactor, uWetness, and uRainIntensity uniforms, plus zero-cost dry-weather culling
+ * for wet-floor planar reflectors.
  */
 export function createSceneShaderUpdater(root: THREE.Object3D): (params: {
   elapsedSec: number;
   sunDir: THREE.Vector3;
+  sunColor?: THREE.Color;
+  skyColor?: THREE.Color;
+  fogColor?: THREE.Color;
+  fogDensity?: number;
   nightFactor: number;
   sunsetFactor: number;
+  wetness?: number;
 }) => void {
   const mats = new Set<THREE.ShaderMaterial>();
+  const wetFloorMeshes: Array<{ obj: THREE.Object3D; baseGloss: number }> = [];
   root.traverse((obj) => {
+    if (typeof obj.userData.__wetFloorBaseGloss === 'number') {
+      wetFloorMeshes.push({ obj, baseGloss: obj.userData.__wetFloorBaseGloss });
+    }
     const mesh = obj as THREE.Mesh;
     const mat = mesh.material;
     if (!mat) return;
@@ -605,7 +1113,21 @@ export function createSceneShaderUpdater(root: THREE.Object3D): (params: {
     }
   });
   const list = Array.from(mats);
-  return ({ elapsedSec, sunDir, nightFactor, sunsetFactor }) => {
+  return ({
+    elapsedSec,
+    sunDir,
+    sunColor,
+    skyColor,
+    fogColor,
+    fogDensity,
+    nightFactor,
+    sunsetFactor,
+    wetness = 0,
+  }) => {
+    for (let i = 0; i < wetFloorMeshes.length; i++) {
+      const entry = wetFloorMeshes[i];
+      entry.obj.visible = wetness > 0.03 || entry.baseGloss > 0.02;
+    }
     for (let i = 0; i < list.length; i++) {
       const u = list[i].uniforms;
       if (!u) continue;
@@ -613,8 +1135,22 @@ export function createSceneShaderUpdater(root: THREE.Object3D): (params: {
       if (u.uSunDir?.value instanceof THREE.Vector3) {
         u.uSunDir.value.copy(sunDir).normalize();
       }
+      if (sunColor && u.uSunColor?.value instanceof THREE.Color) {
+        u.uSunColor.value.copy(sunColor);
+      }
+      if (skyColor && u.uSkyColor?.value instanceof THREE.Color) {
+        u.uSkyColor.value.copy(skyColor);
+      }
+      if (fogColor && u.uFogColor?.value instanceof THREE.Color) {
+        u.uFogColor.value.copy(fogColor);
+      }
+      if (fogDensity !== undefined && u.uFogDensity) {
+        u.uFogDensity.value = fogDensity;
+      }
       if (u.uNightFactor) u.uNightFactor.value = nightFactor;
       if (u.uSunsetFactor) u.uSunsetFactor.value = sunsetFactor;
+      if (u.uWetness) u.uWetness.value = wetness;
+      if (u.uRainIntensity) u.uRainIntensity.value = wetness;
     }
   };
 }
