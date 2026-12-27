@@ -8976,7 +8976,33 @@ export function tickSimulation(
   // KA Jarak Jauh Luxury (160) > Eksekutif (130) > Ekonomi Jarak Jauh (100) >
   // KRL Commuter (30) > Parcel Express (28) > Heavy Freight (18-24).
   // Every KA Jarak Jauh ALWAYS outranks every KRL Commuter by >= 65 points!
+  const tickTrainPriorityCache = new Map<string, number>();
+  const tickRouteStopSetCache = new Map<string, Set<string>>();
+  const tickRouteGapekaCache = new Map<string, ReturnType<typeof evaluateRouteGapeka>>();
+
+  const getTickRouteStopSet = (r: Route): Set<string> => {
+    const key = `${r.id}:${r.stopStationIds?.join(',') ?? ''}`;
+    let cached = tickRouteStopSetCache.get(key);
+    if (!cached) {
+      cached = new Set(getRouteStopStationIds(r));
+      tickRouteStopSetCache.set(key, cached);
+    }
+    return cached;
+  };
+
+  const getTickScheduledDwellInfo = (r: Route, stationId: string) => {
+    let audit = tickRouteGapekaCache.get(r.id);
+    if (!audit) {
+      audit = evaluateRouteGapeka(prevState, r);
+      tickRouteGapekaCache.set(r.id, audit);
+    }
+    return getScheduledStationDwellInfo(prevState, r, stationId, audit);
+  };
+
   const getTrainPriority = (t: Trainset): number => {
+    const cacheKey = `${t.id}:${t.routeId ?? ''}:${t.locoSpecId}:${t.secondaryLocoSpecId ?? ''}:${t.carriageSpecIds.length}`;
+    const hit = tickTrainPriorityCache.get(cacheKey);
+    if (hit !== undefined) return hit;
     const m = computeConsistMetrics(
       t.locoSpecId,
       t.carriageSpecIds,
@@ -8985,24 +9011,29 @@ export function tickSimulation(
       t.secondaryLocoSpecId
     );
     const r = t.routeId ? routes[t.routeId] : null;
+    let prio: number;
     if (m.serviceType === 'freight' || isFreightRoute(r)) {
       const freightBase = r?.commodityId
         ? (FREIGHT_COMMODITY_CATALOG[r.commodityId]?.signalPriorityBase ?? 20)
         : 20;
       const yieldPenalty = r?.prioritizeExistingGapeka ? 4 : 0;
-      return freightBase + m.maxSpeedKmh * 0.1 - yieldPenalty;
+      prio = freightBase + m.maxSpeedKmh * 0.1 - yieldPenalty;
+    } else {
+      const isKrl = isCommuterRoute(r) || isElectricEmuTrain(t);
+      const yieldPenalty = r?.prioritizeExistingGapeka ? 6 : 0;
+      if (isKrl) {
+        prio = 30 + m.maxSpeedKmh * 0.15 - yieldPenalty;
+      } else {
+        const stopRatio = r
+          ? getTickRouteStopSet(r).size / Math.max(2, r.stationIds.length)
+          : 1;
+        const expressBonus = (1 - stopRatio) * 18;
+        const tierBase = m.luxurySeats > 0 ? 160 : m.executiveSeats > 0 ? 130 : 100;
+        prio = tierBase + m.maxSpeedKmh * 0.25 + expressBonus - yieldPenalty;
+      }
     }
-    const isKrl = isCommuterRoute(r) || isElectricEmuTrain(t);
-    const yieldPenalty = r?.prioritizeExistingGapeka ? 6 : 0;
-    if (isKrl) {
-      return 30 + m.maxSpeedKmh * 0.15 - yieldPenalty;
-    }
-    const stopRatio = r
-      ? getRouteStopStationIds(r).length / Math.max(2, r.stationIds.length)
-      : 1;
-    const expressBonus = (1 - stopRatio) * 18;
-    const tierBase = m.luxurySeats > 0 ? 160 : m.executiveSeats > 0 ? 130 : 100;
-    return tierBase + m.maxSpeedKmh * 0.25 + expressBonus - yieldPenalty;
+    tickTrainPriorityCache.set(cacheKey, prio);
+    return prio;
   };
 
   const getSegEndpoints = (
@@ -9203,7 +9234,7 @@ export function tickSimulation(
         const isSelfTerm =
           (selfTrain.direction === 1 && selfTrain.currentSegmentIndex >= selfRoute.segmentIds.length - 1) ||
           (selfTrain.direction === -1 && selfTrain.currentSegmentIndex <= 0);
-        const selfStops = new Set(getRouteStopStationIds(selfRoute));
+        const selfStops = getTickRouteStopSet(selfRoute);
         const willStopAtDest = isSelfTerm || selfStops.has(toStId);
 
         const nextAfterDest = getSegEndpoints(
@@ -9374,7 +9405,7 @@ export function tickSimulation(
 
     // 1. Scheduled GAPEKA crossing (Silang) or overtake (Susul) at this station
     if (willStopAtNext) {
-      const dwellInfo = getScheduledStationDwellInfo(prevState, selfRoute, destSt.id);
+      const dwellInfo = getTickScheduledDwellInfo(selfRoute, destSt.id);
       if (dwellInfo.crossingExtraMin > 0 || dwellInfo.overtakeExtraMin > 0) {
         return true;
       }
@@ -9611,11 +9642,18 @@ export function tickSimulation(
   // Automatic PPKA Deadlock Resolver (AND/OR Wait-For Graph):
   // Detects genuine mutual lock cycles (e.g., ANTRE BLOK <-> ANTRE PERON across single/double-track corridors)
   // and resolves them cleanly & physically while strictly honoring User Layer 3 Policies & directional tracks!
-  const deadlockedTrainIds = detectDeadlockedTrains(
-    { stations: prevState.stations, segments: prevState.segments, routes, trainsets },
-    tickOccupiedBlocks,
-    tickReservedPlatforms
+  const waitingSignalCount = allTrainValues.reduce(
+    (cnt, t) => (t.status === 'waiting_signal' ? cnt + 1 : cnt),
+    0
   );
+  const deadlockedTrainIds =
+    waitingSignalCount >= 2
+      ? detectDeadlockedTrains(
+          { stations: prevState.stations, segments: prevState.segments, routes, trainsets },
+          tickOccupiedBlocks,
+          tickReservedPlatforms
+        )
+      : new Set<string>();
   // Prolonged Anti-Gridlock Escalation: if any train has been stuck in `platform_queue` or `crossing`
   // for >= 18 sim minutes (e.g. cascading BLB ripple along 2-track corridors like JAKK-BOO),
   // include it for PPKA relief so chains never freeze infinitely!
@@ -12757,13 +12795,13 @@ export function tickSimulation(
         }
       } else {
         // Intermediate station: STOP if selected in route.stopStationIds, else PASS THROUGH (Langsung / LS)!
-        const stopSet = new Set(getRouteStopStationIds(route));
+        const stopSet = getTickRouteStopSet(route);
         train.currentSegmentIndex += train.direction;
 
         if (stopSet.has(arrivedStationId)) {
           // DYNAMIC STATION DWELL TIME:
           // Base class dwell + scheduled GAPEKA crossing/overtake extension + live crossing/overtake extension + crowd penalty!
-          const dwellInfo = getScheduledStationDwellInfo(prevState, route, arrivedStationId);
+          const dwellInfo = getTickScheduledDwellInfo(route, arrivedStationId);
           let dynamicDwellSec = dwellInfo.baseMin * 60;
           let extraSec = (dwellInfo.crossingExtraMin + dwellInfo.overtakeExtraMin) * 60;
 
