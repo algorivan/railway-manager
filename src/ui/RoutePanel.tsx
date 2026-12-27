@@ -726,14 +726,14 @@ export function RoutePanel() {
                               {isTrainsetsOpen ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
                             </span>
                           </button>
-                          <span><strong className="mono">{route.totalPassengers.toLocaleString('id-ID')}</strong>Penumpang terlayani</span>
+                          <span><strong className="mono">{route.totalPassengers.toLocaleString('id-ID')}</strong>pax</span>
                           <span title="Okupansi terakhir yang tercatat saat boarding">
                             <strong className="mono">{route.lastLoadFactorPct === undefined ? '–' : `${route.lastLoadFactorPct}%`}</strong>
-                            Okupansi
+                            isi
                           </span>
                           <span data-tone={todayNet < 0 ? 'negative' : todayNet > 0 ? 'positive' : 'neutral'}>
                             <strong className="mono" title={formatRupiahExact(todayNet)}>{todayNet > 0 ? '+' : ''}{formatRupiahCompact(todayNet)}</strong>
-                            {todayNet < 0 ? 'Rugi hari ini' : todayNet > 0 ? 'Laba hari ini' : 'Laba / rugi hari ini'}
+                            hari ini
                           </span>
                         </span>
                         {isTrainsetsOpen && (
@@ -1218,12 +1218,6 @@ export function RoutePanel() {
                           tripsPerDay,
                           corridorMarket
                         );
-                        const modalTone =
-                          corridorMarket.modal.level === 'ketat'
-                            ? 'var(--vermilion)'
-                            : corridorMarket.modal.level === 'sedang'
-                              ? 'var(--amber)'
-                              : 'var(--emerald)';
                         const marketNeedsSync =
                           Math.abs(eco.marketDeviationPct ?? 0) >= 8 ||
                           Math.abs(exec.marketDeviationPct ?? 0) >= 8 ||
@@ -1330,15 +1324,15 @@ export function RoutePanel() {
                               <>
                             <div
                               style={{
-                                padding: '6px 8px',
-                                background: 'var(--paper)',
-                                border: '1px solid var(--rule-soft)',
+                                padding: '8px 11px',
+                                borderRadius: 14,
+                                background: 'var(--surface-alt)',
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
                                 gap: 8,
                                 flexWrap: 'wrap',
-                                fontSize: 10,
+                                fontSize: 10.5,
                               }}
                             >
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -1348,54 +1342,8 @@ export function RoutePanel() {
                               <span>
                                 Suplai <strong className="mono" style={{ color: 'var(--cobalt)' }}>{sd.existingDailySupplyPax.toLocaleString('id-ID')}</strong>
                               </span>
-                              <span>
-                                Celah{' '}
-                                <strong className="mono" style={{ color: sd.unmetDailyDemandPax > 0 ? 'var(--emerald)' : 'var(--vermilion)' }}>
-                                  {sd.unmetDailyDemandPax > 0 ? `+${sd.unmetDailyDemandPax.toLocaleString('id-ID')}` : '0'}
-                                </strong>
-                              </span>
-                              <span className="badge-tag mono" style={{ background: stColor, color: '#ffffff', fontSize: 8.5, padding: '1px 5px' }}>
-                                {sd.demandStatusLabel} ({sd.supplyCoveragePct}%)
-                              </span>
-                            </div>
-
-                            {/* Market & Competition Compact Strip */}
-                            <div
-                              style={{
-                                padding: '5px 8px',
-                                background: 'var(--surface-alt)',
-                                border: '1px solid var(--rule-soft)',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                                flexWrap: 'wrap',
-                                fontSize: 9.5,
-                              }}
-                            >
-                              <span>
-                                Daya Beli{' '}
-                                <strong className="mono" style={{ color: 'var(--cobalt)' }}>
-                                  {corridorMarket.wtpLabel} ×{corridorMarket.wtpIndex.toFixed(2)}
-                                </strong>
-                              </span>
-                              <span>
-                                Moda{' '}
-                                <strong style={{ color: modalTone }}>
-                                  {corridorMarket.modal.label}
-                                </strong>
-                              </span>
-                              <span
-                                className="mono"
-                                style={{
-                                  fontWeight: 700,
-                                  color:
-                                    corridorMarket.intra.overlappingCount > 0
-                                      ? 'var(--amber)'
-                                      : 'var(--emerald)',
-                                }}
-                              >
-                                {corridorMarket.intra.summaryLabel}
+                              <span className="badge-tag mono" style={{ background: stColor, color: '#ffffff', fontSize: 9, padding: '2px 8px' }}>
+                                {sd.demandStatusLabel}
                               </span>
                             </div>
 
@@ -1490,17 +1438,17 @@ export function RoutePanel() {
                                       </span>
                                       <span
                                         className="badge-tag mono"
+                                        title={`Syarat ≤ ${formatRupiahExact(KRL_PSO_MAX_FARE)} · OTP ≥ ${KRL_PSO_MIN_OTP}%`}
                                         style={{
-                                          background: psoActive ? 'var(--emerald-soft)' : 'var(--paper)',
+                                          background: psoActive ? 'var(--emerald-soft)' : 'var(--surface-alt)',
                                           color: psoActive ? 'var(--emerald)' : 'var(--muted)',
-                                          border: `1px solid ${psoActive ? 'var(--emerald)' : 'var(--rule-soft)'}`,
                                           fontSize: 9.5,
-                                          padding: '2px 7px',
+                                          padding: '2.5px 9px',
                                         }}
                                       >
                                         {psoActive
-                                          ? `PSO Kemenhub Aktif (+${formatRupiahExact(psoPerPax)} per pax)`
-                                          : `PSO Nonaktif (syarat ≤ ${formatRupiahExact(KRL_PSO_MAX_FARE)} · OTP ≥ ${KRL_PSO_MIN_OTP}%)`}
+                                          ? `PSO Aktif (+${formatRupiahExact(psoPerPax)})`
+                                          : 'PSO Nonaktif'}
                                       </span>
                                     </div>
                                   </div>
@@ -1514,25 +1462,19 @@ export function RoutePanel() {
                                     ['luxury', 'Luxury', lux, classPool.perTripLuxury, 120_000, Math.max(1_200_000, lux.idealFare * 2)],
                                   ] as const
                                 ).map(([key, label, analysis, poolPax, minF, maxF]) => {
-                                  const intraCls = corridorMarket.intra.byClass[key];
-                                  const intraTone =
-                                    intraCls.status === 'kalah_saing'
-                                      ? 'var(--vermilion)'
-                                      : intraCls.status === 'unggul'
-                                        ? 'var(--emerald)'
-                                        : 'var(--muted)';
                                   return (
                                     <div
                                       key={key}
                                       style={{
-                                        padding: '8px 10px',
-                                        background: 'var(--surface)',
-                                        border: '1px solid var(--rule-soft)',
+                                        padding: '10px 12px',
+                                        borderRadius: 16,
+                                        background: 'var(--surface-alt)',
+                                        border: '1px solid transparent',
                                       }}
                                     >
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
                                         <strong>{label}</strong>
-                                        <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                                        <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 600 }}>
                                           {formatRupiahExact(r.fares[key])}
                                         </span>
                                       </div>
@@ -1551,36 +1493,13 @@ export function RoutePanel() {
                                           });
                                         }}
                                       />
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
-                                        <span style={{ color: moodColor(analysis.mood), fontWeight: 800 }}>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10 }}>
+                                        <span style={{ color: moodColor(analysis.mood), fontWeight: 600 }}>
                                           {analysis.moodLabel}
                                         </span>
-                                        <span className="mono">
-                                          ~{Math.round(poolPax * analysis.loadFactor)} pax • {Math.round(analysis.loadFactor * 100)}%
+                                        <span className="mono" style={{ color: 'var(--muted)' }}>
+                                          ~{Math.round(poolPax * analysis.loadFactor)} pax · {Math.round(analysis.loadFactor * 100)}%
                                         </span>
-                                      </div>
-                                      <div
-                                        style={{
-                                          display: 'flex',
-                                          justifyContent: 'space-between',
-                                          alignItems: 'center',
-                                          gap: 6,
-                                          marginTop: 4,
-                                          paddingTop: 4,
-                                          borderTop: '1px dashed var(--rule-soft)',
-                                          fontSize: 9,
-                                          color: 'var(--muted)',
-                                        }}
-                                      >
-                                        <span className="mono">
-                                          Pasar <strong>{formatRupiahCompact(corridorMarket.fares[key])}</strong>
-                                        </span>
-                                        <span>{corridorMarket.modal.rivalByClass[key]}</span>
-                                        {intraCls.overlappingRouteCount > 0 && (
-                                          <span className="mono" style={{ color: intraTone, fontWeight: 700 }}>
-                                            {intraCls.statusLabel}
-                                          </span>
-                                        )}
                                       </div>
                                     </div>
                                   );
@@ -1646,34 +1565,18 @@ export function RoutePanel() {
                                       <div
                                         key={segId}
                                         style={{
-                                          padding: '7px 9px',
-                                          background: 'var(--surface)',
-                                          border: '1px solid var(--rule)',
+                                          padding: '9px 11px',
+                                          borderRadius: 14,
+                                          background: 'var(--surface-alt)',
+                                          border: '1px solid transparent',
                                         }}
                                       >
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontWeight: 800 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontWeight: 600 }}>
                                           <span>
-                                            {seg.fromId} ↔ {seg.toId} ({seg.distanceKm} km)
+                                            {seg.fromId} ↔ {seg.toId}
                                           </span>
                                           <span className="mono" style={{ color: moodColor(segEco.mood) }}>
-                                            LF {Math.round(segEco.loadFactor * 100)}%
-                                            {segEco.overcrowdingPenalty > 0 ? ' (SESAK!)' : ''}
-                                          </span>
-                                        </div>
-                                        <div
-                                          className="mono"
-                                          style={{
-                                            display: 'flex',
-                                            justifyContent: 'space-between',
-                                            gap: 6,
-                                            fontSize: 8.5,
-                                            color: 'var(--muted)',
-                                            marginTop: 2,
-                                          }}
-                                        >
-                                          <span>{segMarket.modal.label}</span>
-                                          <span>
-                                            Pasar EKO {formatRupiahCompact(segMarket.fares.economy)} · EKS {formatRupiahCompact(segMarket.fares.executive)}
+                                            {Math.round(segEco.loadFactor * 100)}%
                                           </span>
                                         </div>
 
@@ -2303,14 +2206,14 @@ export function RoutePanel() {
                                 <div className="responsive-2col-grid">
                                   <div
                                     className={isStep4 && schedRedStep === 2 ? 'tutorial-red-box' : undefined}
-                                    style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}
+                                    style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
                                     {isStep4 && schedRedStep === 2 && (
                                       <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>2. Berangkat Pagi (06:00–08:30)</span>
                                     )}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
                                       <strong>Berangkat ({origCode})</strong>
-                                      <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+                                      <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 600 }}>
                                         {formatMinutesHHMM(currentSched.firstDepartureMin)}
                                       </span>
                                     </div>
@@ -2340,25 +2243,24 @@ export function RoutePanel() {
                                         }
                                       }}
                                     />
-                                    <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                                      Tiba {destCode}:{' '}
+                                    <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                      Tiba {destCode}{' '}
                                       <strong className="mono">
                                         {formatMinutesWithDay(currentSched.firstDepartureMin + oneWayMin)}
-                                      </strong>{' '}
-                                      (~{oneWayMin} mnt)
+                                      </strong>
                                     </div>
                                   </div>
 
                                   <div
                                     className={isStep4 && schedRedStep === 3 ? 'tutorial-red-box' : undefined}
-                                    style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}
+                                    style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
                                     {isStep4 && schedRedStep === 3 && (
                                       <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>3. Jeda Langsir ≥ 25 mnt</span>
                                     )}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
                                       <strong>Kembali ({destCode})</strong>
-                                      <span className="mono" style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
+                                      <span className="mono" style={{ color: 'var(--kai-orange)', fontWeight: 600 }}>
                                         {formatMinutesWithDay(currentSched.returnDepartureMin)}
                                       </span>
                                     </div>
@@ -2383,11 +2285,8 @@ export function RoutePanel() {
                                         }
                                       }}
                                     />
-                                    <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                                      Jeda langsir: <strong>{Math.max(0, analysis.turnaroundMin)} mnt</strong>
-                                      {currentSched.returnDepartureMin + oneWayMin >= 1440 && (
-                                        <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}> • Lintas Hari (H+1)</span>
-                                      )}
+                                    <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                      Langsir <strong className="mono">{Math.max(0, analysis.turnaroundMin)} mnt</strong>
                                     </div>
                                   </div>
                                 </div>
@@ -2395,14 +2294,14 @@ export function RoutePanel() {
                                 <div className="responsive-2col-grid">
                                   <div
                                     className={isStep4 && schedRedStep === 4 ? 'tutorial-red-box' : undefined}
-                                    style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}
+                                    style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
                                     {isStep4 && schedRedStep === 4 && (
                                       <span className="tutorial-red-tag" style={{ marginBottom: 4 }}>4. Pilih 2× PP (Pagi & Sore)</span>
                                     )}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
-                                      <strong>Frekuensi / Hari</strong>
-                                      <span className="mono" style={{ fontWeight: 800 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                      <strong>Frekuensi</strong>
+                                      <span className="mono" style={{ fontWeight: 600 }}>
                                         {currentSched.tripsPerDay}× PP
                                       </span>
                                     </div>
@@ -2435,9 +2334,6 @@ export function RoutePanel() {
                                         }
                                       }}
                                     />
-                                    <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                                      Daya tarik: ×{analysis.frequencyMultiplier}
-                                    </div>
                                   </div>
 
                                   {(() => {
@@ -2460,7 +2356,7 @@ export function RoutePanel() {
                                     return (
                                   <div
                                     className={isStep4 && schedRedStep === 5 ? 'tutorial-red-box' : undefined}
-                                    style={{ padding: 8, background: 'var(--paper)', border: '1px solid var(--rule-soft)' }}
+                                    style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
                                     {isStep4 && schedRedStep === 5 && (
                                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4, marginBottom: 4, flexWrap: 'wrap' }}>
@@ -2478,9 +2374,9 @@ export function RoutePanel() {
                                         </button>
                                       </div>
                                     )}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
-                                      <strong>Headway (Jarak KA)</strong>
-                                      <span className="mono" style={{ fontWeight: 800 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                                      <strong>Headway</strong>
+                                      <span className="mono" style={{ fontWeight: 600 }}>
                                         {hwLabel}
                                       </span>
                                     </div>
@@ -2507,13 +2403,6 @@ export function RoutePanel() {
                                         }
                                       }}
                                     />
-                                    <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                                      Silang: <strong>{analysis.singleTrackCrossings}</strong> (1T) • Susul:{' '}
-                                      <strong>{analysis.overtakes.length}</strong>
-                                      {analysis.estimatedSignalDelayMin > 0
-                                        ? ` • Antre ~${analysis.estimatedSignalDelayMin}m`
-                                        : ''}
-                                    </div>
                                   </div>
                                     );
                                   })()}

@@ -100,23 +100,23 @@ export function ReputationPanel() {
 
             <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">DAYA TARIK PAX</span>
-                <strong className="mono" style={{ fontSize: 12.5, color: 'var(--cobalt)' }}>
+                <span className="gapeka-kpi-label">Daya Tarik</span>
+                <strong className="mono" style={{ fontSize: 13.5, color: 'var(--cobalt)' }}>
                   ×{rep.demandMultiplier.toFixed(2)}
                 </strong>
               </div>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">TARIF IDEAL</span>
-                <strong className="mono" style={{ fontSize: 12.5, color: 'var(--emerald)' }}>
+                <span className="gapeka-kpi-label">Tarif Ideal</span>
+                <strong className="mono" style={{ fontSize: 13.5, color: 'var(--emerald)' }}>
                   +{rep.fareBonusPct}%
                 </strong>
               </div>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">KETEPATAN OTP</span>
+                <span className="gapeka-kpi-label">Ketepatan</span>
                 <strong
                   className="mono"
                   style={{
-                    fontSize: 12.5,
+                    fontSize: 13.5,
                     color: game.otpPercent >= 85 ? 'var(--emerald)' : game.otpPercent < 75 ? 'var(--vermilion)' : 'var(--amber)',
                   }}
                 >
@@ -153,23 +153,23 @@ export function ReputationPanel() {
 
             <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">KELUHAN AKTIF</span>
-                <strong className="mono" style={{ fontSize: 12, color: socialSummary.openComplaints > 0 ? 'var(--amber)' : 'var(--emerald)' }}>
+                <span className="gapeka-kpi-label">Keluhan</span>
+                <strong className="mono" style={{ fontSize: 13, color: socialSummary.openComplaints > 0 ? 'var(--amber)' : 'var(--emerald)' }}>
                   {socialSummary.openComplaints}
                 </strong>
               </div>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">KRISIS VIRAL</span>
-                <strong className="mono" style={{ fontSize: 12, color: socialSummary.viralComplaints > 0 ? 'var(--vermilion)' : 'var(--emerald)' }}>
+                <span className="gapeka-kpi-label">Viral</span>
+                <strong className="mono" style={{ fontSize: 13, color: socialSummary.viralComplaints > 0 ? 'var(--vermilion)' : 'var(--emerald)' }}>
                   {socialSummary.viralComplaints}
                 </strong>
               </div>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">EFEK HARIAN</span>
+                <span className="gapeka-kpi-label">Efek Harian</span>
                 <strong
                   className="mono"
                   style={{
-                    fontSize: 12,
+                    fontSize: 13,
                     color:
                       socialSummary.estimatedDailyRepDelta < 0
                         ? 'var(--vermilion)'
@@ -242,26 +242,26 @@ export function ReputationPanel() {
 
             <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">TEPAT</span>
-                <strong className="mono" style={{ fontSize: 12, color: 'var(--emerald)' }}>
+                <span className="gapeka-kpi-label">Tepat</span>
+                <strong className="mono" style={{ fontSize: 13, color: 'var(--emerald)' }}>
                   {otpSummary.ontimeCount}
                 </strong>
               </div>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">RINGAN</span>
-                <strong className="mono" style={{ fontSize: 12, color: 'var(--amber)' }}>
+                <span className="gapeka-kpi-label">Ringan</span>
+                <strong className="mono" style={{ fontSize: 13, color: 'var(--amber)' }}>
                   {otpSummary.minorDelayCount}
                 </strong>
               </div>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">BERAT</span>
-                <strong className="mono" style={{ fontSize: 12, color: 'var(--vermilion)' }}>
+                <span className="gapeka-kpi-label">Berat</span>
+                <strong className="mono" style={{ fontSize: 13, color: 'var(--vermilion)' }}>
                   {otpSummary.majorDelayCount}
                 </strong>
               </div>
               <div className="gapeka-kpi-cell">
-                <span className="gapeka-kpi-label">INSIDEN</span>
-                <strong className="mono" style={{ fontSize: 12, color: 'var(--vermilion)' }}>
+                <span className="gapeka-kpi-label">Insiden</span>
+                <strong className="mono" style={{ fontSize: 13, color: 'var(--vermilion)' }}>
                   {otpSummary.incidentCount}
                 </strong>
               </div>

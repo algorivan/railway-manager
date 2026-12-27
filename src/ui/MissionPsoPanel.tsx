@@ -653,23 +653,19 @@ export function MissionPsoPanel({
                           )}
 
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                              <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
                                 {c.fromId}↔{c.toId}
                               </span>
                               <PriceTag amount={ev.quote.playerPaidUnlockRp} tone="price" size="xs" />
                             </div>
-                            <span className="mono" style={{ fontSize: 9.5, color: 'var(--emerald)', fontWeight: 700 }}>
-                              TAC -{ev.quote.tacDiscountPct}% · Upkeep -{ev.quote.upkeepSubsidyPct}% · +{ev.quote.demandBoostPct}% Pax
+                            <span
+                              className="mono"
+                              title={`Singgah ${c.requiredStopStationIds.join(', ')} · Eko ≤ ${formatRupiahExact(ev.quote.maxEconomyFare)} · OTP ≥ ${ev.quote.minOtpPercent}%`}
+                              style={{ fontSize: 10.5, color: 'var(--emerald)', fontWeight: 600 }}
+                            >
+                              +{formatRupiahCompact(ev.quote.subsidyPerTrip)}/trip
                             </span>
-                          </div>
-
-                          <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            <span>Singgah: <strong>{c.requiredStopStationIds.join(', ')}</strong></span>
-                            <span>Eko ≤{formatRupiahExact(ev.quote.maxEconomyFare)}</span>
-                            <span>≥{ev.quote.minTripsPerDay}×PP</span>
-                            <span>OTP ≥{ev.quote.minOtpPercent}%</span>
-                            <span>+{formatRupiahCompact(ev.quote.subsidyPerTrip)}/trip</span>
                           </div>
 
                           {c.status === 'active' ? (

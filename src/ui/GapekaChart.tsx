@@ -156,7 +156,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
           fontSize="7.5"
           fontWeight="800"
           fill="#92400e"
-          fontFamily="JetBrains Mono, monospace"
+          fontFamily="Outfit, DM Sans, sans-serif"
         >
           PUNCAK PAGI 1.4×
         </text>
@@ -177,7 +177,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
           fontSize="7.5"
           fontWeight="800"
           fill="#9a3412"
-          fontFamily="JetBrains Mono, monospace"
+          fontFamily="Outfit, DM Sans, sans-serif"
         >
           PUNCAK SORE 1.35×
         </text>
@@ -224,7 +224,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                 fontSize="8.5"
                 fontWeight="700"
                 fill="#475569"
-                fontFamily="JetBrains Mono, monospace"
+                fontFamily="Outfit, DM Sans, sans-serif"
               >
                 {String(hr).padStart(2, '0')}
               </text>
@@ -253,7 +253,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                 fontSize={isEndpoint ? '8.5' : sp.isStop ? '7.8' : '6.8'}
                 fontWeight={isEndpoint ? '800' : sp.isStop ? '700' : '500'}
                 fill={isEndpoint ? '#141619' : sp.isStop ? '#005a9c' : '#94a3b8'}
-                fontFamily="JetBrains Mono, monospace"
+                fontFamily="Outfit, DM Sans, sans-serif"
               >
                 {sp.isStop ? sp.code : `${sp.code}·`}
               </text>
@@ -312,7 +312,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                         fontSize="6.5"
                         fontWeight="800"
                         fill="#ffffff"
-                        fontFamily="JetBrains Mono, monospace"
+                        fontFamily="Outfit, DM Sans, sans-serif"
                       >
                         +1
                       </text>
@@ -365,7 +365,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                         fontSize="6.5"
                         fontWeight="800"
                         fill="#ffffff"
-                        fontFamily="JetBrains Mono, monospace"
+                        fontFamily="Outfit, DM Sans, sans-serif"
                       >
                         +1
                       </text>
@@ -391,7 +391,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                 fontSize="7.5"
                 fontWeight="800"
                 fill="#ffffff"
-                fontFamily="JetBrains Mono, monospace"
+                fontFamily="Outfit, DM Sans, sans-serif"
               >
                 #{b.tripNo}
               </text>
@@ -483,7 +483,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
           fontSize="6.5"
           fontWeight="800"
           fill="#ffffff"
-          fontFamily="JetBrains Mono, monospace"
+          fontFamily="Outfit, DM Sans, sans-serif"
         >
           NOW
         </text>
@@ -537,7 +537,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
                   fontSize="6.5"
                   fontWeight="800"
                   fill={dotFill}
-                  fontFamily="JetBrains Mono, monospace"
+                  fontFamily="Outfit, DM Sans, sans-serif"
                 >
                   {formatTrainServiceLabel(game, t)}
                 </text>

@@ -202,7 +202,7 @@ function OneUiAppGlyph({ id }: { id: PhoneAppId | 'guide' }) {
             fontSize="13.5"
             fontWeight="800"
             fill="#1b2a41"
-            fontFamily="JetBrains Mono, monospace"
+            fontFamily="Outfit, DM Sans, sans-serif"
           >
             40
           </text>

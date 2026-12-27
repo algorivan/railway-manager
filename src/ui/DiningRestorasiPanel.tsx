@@ -26,7 +26,6 @@ import {
   computeTrainDiningSummary,
   ensureDiningState,
   evaluateDiningPresetFit,
-  getDailyDiningVendorFees,
   getDiningPresets,
   getPartneredMenuItems,
   getRoutesForDiningPreset,
@@ -277,65 +276,31 @@ export function TrainDiningSummaryStrip({
     );
   }
 
-  const route = train.routeId ? game.routes[train.routeId] : null;
-  const fit = evaluateDiningPresetFit(game, summary.selectedIds, route, train.carriageSpecIds);
-
   return (
     <div
       style={{
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        gap: 8,
+        gap: 10,
         flexWrap: 'wrap',
-        padding: '8px 10px',
+        padding: '10px 12px',
         background: 'var(--surface-alt)',
-        border: '1px solid var(--rule-soft)',
-        borderRadius: 8,
+        border: '1px solid transparent',
+        borderRadius: 16,
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11 }}>
-          <UtensilsCrossed size={12} color="var(--cobalt)" aria-hidden="true" />
-          <strong>{summary.activePresetName}</strong>
-          <span
-            className="badge-tag mono"
-            style={{
-              background: gradeColor(fit.grade),
-              color: '#fff',
-              fontSize: 9,
-              padding: '1px 5px',
-            }}
-          >
-            Grade {fit.grade}
-          </span>
-          <span className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-            {summary.selectedIds.length} dari {summary.capacity} menu ·{' '}
-            {summary.facilityType === 'full_m1' ? 'Dapur M1' : 'Kafe MP1'}
-          </span>
-        </div>
-        <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <span>
-            Laba hari ini{' '}
-            <strong style={{ color: (train.todayDiningProfit ?? 0) < 0 ? 'var(--vermilion)' : 'var(--emerald)' }}>
-              {(train.todayDiningProfit ?? 0) >= 0 ? '+' : ''}
-              {formatRupiahCompact(train.todayDiningProfit ?? 0)}
-            </strong>
-          </span>
-          <span>·</span>
-          <span>{(train.todayDiningUnitsSold ?? 0).toLocaleString('id-ID')} porsi</span>
-          {fit.warnings[0] && (
-            <>
-              <span>·</span>
-              <span style={{ color: 'var(--amber)', fontWeight: 700 }}>{fit.warnings[0]}</span>
-            </>
-          )}
-        </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', fontSize: 11.5 }}>
+        <UtensilsCrossed size={13} color="var(--cobalt)" aria-hidden="true" />
+        <strong>{summary.activePresetName}</strong>
+        <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 500 }}>
+          {summary.selectedIds.length}/{summary.capacity} menu
+        </span>
       </div>
       <button
         type="button"
         className="game-btn primary"
-        style={{ padding: '5px 9px', fontSize: 10 }}
+        style={{ padding: '6px 12px', fontSize: 10.5 }}
         onClick={() => {
           sfx.click();
           openDiningHub();
@@ -369,7 +334,6 @@ export function DiningVendorHub() {
 
   const dining = ensureDiningState(game);
   const partneredSet = new Set(dining.partneredVendorIds);
-  const dailyFees = getDailyDiningVendorFees(game);
   const presets = getDiningPresets(game);
   const activePreset =
     presets.find((p) => p.id === selectedPresetId) ?? presets[0];
@@ -437,29 +401,19 @@ export function DiningVendorHub() {
 
   return (
     <div className="dining-hub">
-      {/* Top 4-KPI Restorasi Strip */}
-      <div className="dining-kpi-grid">
+      {/* Top 2 Soft-Touch Restorasi Summary Cards */}
+      <div className="dining-kpi-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
         <div className="dining-kpi-card">
-          <span>OMZET F&amp;B HARI INI</span>
+          <span>Penjualan Hari Ini</span>
           <strong className="mono">{formatRupiahCompact(dining.todayGrossRevenue)}</strong>
         </div>
         <div className="dining-kpi-card">
-          <span>LABA BERSIH F&amp;B</span>
+          <span>Laba Bersih</span>
           <strong
             className={`mono${dining.todayNetProfit < 0 ? ' is-warn' : ' is-good'}`}
           >
             {dining.todayNetProfit >= 0 ? '+' : ''}
             {formatRupiahCompact(dining.todayNetProfit)}
-          </strong>
-        </div>
-        <div className="dining-kpi-card">
-          <span>PORSI TERJUAL</span>
-          <strong className="mono">{dining.todayUnitsSold.toLocaleString('id-ID')} porsi</strong>
-        </div>
-        <div className="dining-kpi-card">
-          <span>BASI &amp; LISENSI</span>
-          <strong className="mono is-warn">
-            {formatRupiahCompact((dining.todaySpoilageCost ?? 0) + dailyFees)}
           </strong>
         </div>
       </div>
@@ -672,17 +626,12 @@ export function DiningVendorHub() {
                   alignItems: 'center',
                   gap: 6,
                   flexWrap: 'wrap',
-                  fontSize: 10.5,
+                  fontSize: 11,
                 }}
               >
-                <span style={{ fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span style={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <RouteIcon size={12} color="var(--cobalt)" aria-hidden="true" />
                   Alokasi ke Relasi
-                </span>
-                <span className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                  {isDefaultPreset
-                    ? 'Otomatis berlaku untuk semua relasi tanpa paket khusus'
-                    : 'M1 pakai maks 6 menu · MP1 pakai 4 menu teratas'}
                 </span>
               </div>
 

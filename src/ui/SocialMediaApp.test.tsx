@@ -115,8 +115,8 @@ describe('WargaNet Phone App & ReputationPanel Sentiment Integration', () => {
 
     expect(html).toContain('SENTIMEN WARGANET');
     expect(html).toContain('Buka WargaNet');
-    expect(html).toContain('KELUHAN AKTIF');
-    expect(html).toContain('KRISIS VIRAL');
+    expect(html).toContain('Keluhan');
+    expect(html).toContain('Viral');
     expect(html).toContain('KA Bima Ekspres');
   });
 });

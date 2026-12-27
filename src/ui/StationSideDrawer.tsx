@@ -53,11 +53,11 @@ function StatusCell({ event, showReason = false }: { event: StationScheduledEven
         ? 'Tanpa KA'
         : showReason && event.statusReason
           ? event.statusReason
-          : 'CANCELED';
+          : '';
     return (
       <span className="ssd-status canceled" title={event.statusReason ?? 'Dibatalkan'}>
         <strong>BATAL</strong>
-        <small>{shortReason}</small>
+        {shortReason && <small>{shortReason}</small>}
       </span>
     );
   }
@@ -77,7 +77,6 @@ function StatusCell({ event, showReason = false }: { event: StationScheduledEven
   return (
     <span className="ssd-status ontime">
       <strong>TEPAT</strong>
-      <small>ON TIME</small>
     </span>
   );
 }
@@ -441,9 +440,6 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
               <span className="ssd-kpi-val" style={{ color: compTone, textTransform: 'capitalize' }}>
                 {stationMarket.competitionLevel}
               </span>
-              <span className="ssd-kpi-sub">
-                Rep ×{stationDemand.breakdown.reputationMultiplier.toFixed(2)}
-              </span>
             </div>
           </div>
 
@@ -632,7 +628,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             {switchingTrainId && game.trainsets[switchingTrainId] && (
               <div className="ssd-helper-bar">
                 <span>
-                  Pindah <strong>{game.trainsets[switchingTrainId].code}</strong> → pilih jalur kosong
+                  Pilih jalur untuk <strong>{game.trainsets[switchingTrainId].code}</strong>
                 </span>
                 <div style={{ display: 'flex', gap: 4 }}>
                   {(supportsDepot || usesRemoteDepot) && (
@@ -878,7 +874,6 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             </span>
             <div>
               <strong>Informasi Keberangkatan KA</strong>
-              <span>Train Departure Information</span>
             </div>
           </div>
 

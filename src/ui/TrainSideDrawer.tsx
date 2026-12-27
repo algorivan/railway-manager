@@ -1026,7 +1026,14 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
             <strong className="mono">{origin?.code ?? '-'}</strong>
             {origin && <span>{origin.name}</span>}
           </div>
-          <ArrowRight size={21} aria-hidden="true" />
+          <div className="tsd-route-bridge" aria-hidden="true">
+            <span className="tsd-route-dots">
+              <ArrowRight size={14} />
+            </span>
+            {elapsedTripMin > 0 && (
+              <span className="tsd-route-duration">{formatElapsed(elapsedTripMin)}</span>
+            )}
+          </div>
           <div>
             <strong className="mono">{destination?.code ?? '-'}</strong>
             {destination && <span>{destination.name}</span>}
@@ -1267,19 +1274,15 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                 flexDirection: 'column',
                 justifyContent: 'center',
                 gap: 4,
-                padding: '8px 10px',
-                borderColor: 'rgba(2, 132, 199, 0.35)',
-                background: 'rgba(2, 132, 199, 0.08)',
+                padding: '10px 12px',
+                background: 'var(--surface-tint-blue)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: '#0369a1' }}>
-                <Zap size={13} /> Traksi LAA 1500V DC
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: 'var(--cobalt)' }}>
+                <Zap size={13} /> LAA 1500V DC
               </div>
-              <div className="mono" style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink)' }}>
-                {seats.electricityKwhPerKm ?? 0} kWh · km
-              </div>
-              <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                Bebas Solar{(LOCO_CATALOG[train.locoSpecId]?.regenBrakingPct ?? 0) > 0 ? ` · Regen -${LOCO_CATALOG[train.locoSpecId]?.regenBrakingPct}%` : ''}
+              <div className="mono" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>
+                SF{1 + train.carriageSpecIds.length} · Listrik
               </div>
             </div>
           ) : (
@@ -1327,16 +1330,11 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                   </div>
                   <div className="tsd-freight-chips mono">
                     <span>{comm?.shortName ?? 'Kosong'}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                      {train.secondaryLocoSpecId ? (
-                        <>
-                          <DoubleTractionIcon size={11} /> 2× Loko
-                        </>
-                      ) : (
-                        '1× Loko'
-                      )}
-                    </span>
-                    <span>{Math.round(train.totalTonsDelivered ?? 0).toLocaleString('id-ID')}t</span>
+                    {train.secondaryLocoSpecId && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <DoubleTractionIcon size={11} /> 2× Loko
+                      </span>
+                    )}
                   </div>
                 </>
               );
@@ -1781,7 +1779,6 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
           const menuUsed = diningSummary.selectedIds.length;
           const menuCap = Math.max(1, diningSummary.capacity);
           const menuPct = Math.min(100, Math.round((menuUsed / menuCap) * 100));
-          const diningProfit = train.todayDiningProfit ?? 0;
           return (
             <div className="tsd-dining-strip">
               <div className="tsd-dining-strip-head">
@@ -1794,7 +1791,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                 <button
                   type="button"
                   className="game-btn primary"
-                  style={{ fontSize: 10, padding: '4px 9px' }}
+                  style={{ fontSize: 10.5, padding: '5px 12px' }}
                   onClick={() => {
                     sfx.click();
                     openDiningHub();
@@ -1812,25 +1809,14 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                   {menuUsed}/{diningSummary.capacity}
                 </span>
               </div>
-              <div className="tsd-dining-kpis">
-                <span className="tsd-dining-kpi-chip mono">
-                  {(train.todayDiningUnitsSold ?? 0).toLocaleString('id-ID')} porsi
-                </span>
-                <PriceTag
-                  amount={Math.abs(diningProfit)}
-                  label={`${diningProfit >= 0 ? '+' : '-'}${formatRupiahCompact(Math.abs(diningProfit))}`}
-                  tone={diningProfit >= 0 ? 'profit' : 'cost'}
-                  size="xs"
-                />
-              </div>
             </div>
           );
         })()}
 
         {train.routeId && (
-          <div className="ops-inset ops-line tsd-idle-cta-row">
+          <div className="ops-line tsd-idle-cta-row">
             {isStationIdle && idleWaitMin >= 15 && (
-              <span className="mono tsd-idle-wait-badge">
+              <span className="tsd-idle-wait-badge">
                 Idle {formatElapsed(idleWaitMin)} ·{' '}
                 {game.stations[train.lastStationId]?.code ?? train.lastStationId}
               </span>
@@ -1838,7 +1824,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
             <button
               type="button"
               className={`game-btn${showIdleDuty || (isStationIdle && idleWaitMin >= 60) ? ' primary' : ''}`}
-              style={{ flex: 1, padding: '6px 9px', fontSize: 10.5 }}
+              style={{ flex: 1, padding: '7px 12px', fontSize: 11.5 }}
               aria-expanded={showIdleDuty}
               onClick={() => {
                 sfx.click();

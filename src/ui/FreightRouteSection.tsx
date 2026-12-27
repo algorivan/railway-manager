@@ -60,10 +60,8 @@ function TerminalQuickCard({
         <div style={{ fontSize: 10, fontWeight: 800, color: ft.level >= 1 ? '#b45309' : 'var(--vermilion)' }}>
           {roleLabel}: {station.code} ({ft.level >= 1 ? `Terminal Lv ${ft.level}` : 'Belum Ada Terminal'})
         </div>
-        <div className="mono" style={{ fontSize: 8.8, color: 'var(--muted)' }}>
-          {ft.level >= 1
-            ? `${cfg.shortLabel} · ${cfg.slots} slot · maks ${cfg.sidingLengthM}m`
-            : 'Wajib bangun Terminal Barang Lv 1 agar KA Barang bisa bongkar muat'}
+        <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+          {ft.level >= 1 ? `${cfg.slots} slot` : 'Perlu Terminal Lv 1'}
         </div>
       </div>
       {nextLv &&
@@ -122,7 +120,6 @@ export function FreightRouteBuilderSection({
 }) {
   const fromSt = game.stations[fromId];
   const toSt = game.stations[toId];
-  const comm = FREIGHT_COMMODITY_CATALOG[commodityId];
   const benchmark = getFreightMarketBenchmarkRate(commodityId, Math.max(20, distanceKm));
   const elasticity = calculateFreightTariffElasticity(ratePerTonKm, benchmark);
   const fromProf = fromSt ? getStationFreightProfile(fromSt) : null;
@@ -174,9 +171,6 @@ export function FreightRouteBuilderSection({
               </button>
             );
           })}
-        </div>
-        <div className="mono" style={{ fontSize: 9.2, color: 'var(--muted)', marginTop: 3 }}>
-          {comm.name} · Gerbong: {comm.compatibleWagonIds.join(' / ')}
         </div>
       </div>
 
@@ -284,13 +278,11 @@ export function FreightRouteDetailCard({
         <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
           <FreightCommodityIcon commodityId={commodityId} size={18} />
           <div>
-            <div style={{ fontSize: 11.5, fontWeight: 800, color: '#b45309' }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: '#b45309' }}>
               KA BARANG · {comm.name}
             </div>
-            <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-              Gerbong cocok: {comm.compatibleWagonIds.join(', ')} · Terkirim hari ini:{' '}
-              <strong>{Math.round(route.todayCargoTons ?? 0).toLocaleString('id-ID')}t</strong> (Total:{' '}
-              {Math.round(route.totalCargoTons ?? 0).toLocaleString('id-ID')}t)
+            <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+              Hari ini <strong>{Math.round(route.todayCargoTons ?? 0).toLocaleString('id-ID')}t</strong>
             </div>
           </div>
         </div>

@@ -96,8 +96,10 @@ it('shows the route and trainset, with return-direction endpoints and only sched
   expect(runningDiningMarkup).toContain('tsd-dining-strip');
   expect(runningDiningMarkup).toContain('tsd-dining-strip-head');
   expect(runningDiningMarkup).toContain('tsd-dining-bar-row');
-  expect(runningDiningMarkup).toContain('tsd-dining-kpis');
-  expect(runningDiningMarkup).toContain('ui-price-tag');
+  expect(runningDiningMarkup).not.toContain('tsd-dining-kpis');
+  expect(runningDiningMarkup).not.toContain('porsi');
+  expect(runningDiningMarkup).not.toContain('Bebas Solar');
+  expect(runningDiningMarkup).not.toContain('Regen');
 });
 
 it('edits trainset name, livery, locomotive, and consist formation with fair depot inventory accounting', () => {

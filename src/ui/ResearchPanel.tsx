@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, Box, CheckCircle2, Lock, Maximize2, Minus, Move, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Box, CheckCircle2, Lock, Maximize2, Minus, Plus, Sparkles, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
   CAREER_EXPANSIONS,
@@ -349,14 +349,11 @@ export function ResearchPanel() {
                 setPreviewVariantId('K3_STD');
               }}
             >
-              <Box size={13} /> Inspeksi 3D (25 Varian)
+              <Box size={13} /> Inspeksi 3D
             </button>
           </div>
           {tab !== 'expansions' && (
             <div className="rd-zoom-controls" aria-label="Ukuran pohon riset">
-              <span className="rd-pan-hint" aria-hidden="true">
-                <Move size={12} /> Geser kanvas
-              </span>
               <button type="button" className="game-btn" aria-label="Perkecil pohon" disabled={zoom <= 0.5} onClick={() => {
                 setManualZoom(Math.max(0.5, zoom - 0.12));
               }}><Minus size={14} /></button>

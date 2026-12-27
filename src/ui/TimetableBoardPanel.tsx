@@ -313,10 +313,10 @@ export function TimetableBoardPanel() {
                       display: 'flex',
                       alignItems: 'center',
                       gap: 6,
-                      padding: '6px 10px',
-                      borderRadius: 10,
+                      padding: '7px 12px',
+                      borderRadius: 999,
                       background: 'var(--surface-alt)',
-                      border: '1.5px solid #d4dfeb',
+                      border: '1px solid var(--rule-soft)',
                     }}
                   >
                     <Search size={12} color="var(--cobalt)" style={{ flexShrink: 0 }} />
@@ -324,13 +324,13 @@ export function TimetableBoardPanel() {
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Cari No. KA, relasi, koridor, atau stasiun via..."
+                      placeholder="Cari KA atau stasiun..."
                       style={{
                         border: 'none',
                         outline: 'none',
                         background: 'transparent',
-                        fontSize: 11,
-                        fontWeight: 600,
+                        fontSize: 11.5,
+                        fontWeight: 500,
                         width: '100%',
                         color: 'var(--ink)',
                       }}
@@ -463,13 +463,13 @@ export function TimetableBoardPanel() {
                 <table className="tt-table" style={{ textAlign: 'left', fontSize: 10.5 }}>
                   <thead>
                     <tr>
-                      <th className="tt-sticky-col" style={{ textAlign: 'left', width: '20%' }}>KA / Layanan & Kelas</th>
-                      <th style={{ textAlign: 'left', width: '31%' }}>Relasi, Arah & Lintasan (Via)</th>
-                      <th style={{ textAlign: 'left', width: '14%' }}>Stop Berikut</th>
-                      <th style={{ width: '10%' }}>Est. Tiba</th>
+                      <th className="tt-sticky-col" style={{ textAlign: 'left', width: '20%' }}>KA</th>
+                      <th style={{ textAlign: 'left', width: '31%' }}>Relasi</th>
+                      <th style={{ textAlign: 'left', width: '14%' }}>Berikut</th>
+                      <th style={{ width: '10%' }}>Tiba</th>
                       <th style={{ width: '11%' }}>Laju / Pax</th>
                       <th style={{ width: '9%' }}>Status</th>
-                      <th style={{ width: '5%' }}>Atur</th>
+                      <th style={{ width: '5%' }}>Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -504,11 +504,8 @@ export function TimetableBoardPanel() {
                               <div style={{ minWidth: 0 }}>
                                 <div style={{ fontWeight: 800, color: 'var(--ink)' }}>{row.name}</div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 3, marginTop: 1, flexWrap: 'wrap' }}>
-                                  <span className="mono" style={{ fontSize: 8.5, fontWeight: 800, color: 'var(--cobalt)' }}>
+                                  <span className="mono" style={{ fontSize: 8.5, fontWeight: 700, color: 'var(--cobalt)' }}>
                                     {seqCode}
-                                  </span>
-                                  <span className="mono" style={{ fontSize: 8.5, color: 'var(--muted)' }}>
-                                    {row.locoSpecId}
                                   </span>
                                   {row.serviceClasses.map((cls) => {
                                     const st = CLASS_BADGE_STYLE[cls] ?? { bg: 'var(--paper)', color: 'var(--ink)' };
@@ -761,12 +758,12 @@ export function TimetableBoardPanel() {
               <table className="tt-table" style={{ textAlign: 'left', fontSize: 10.5 }}>
                 <thead>
                   <tr>
-                    <th className="tt-sticky-col" style={{ textAlign: 'left', width: '18%' }}>Nama Layanan & Kelas</th>
+                    <th className="tt-sticky-col" style={{ textAlign: 'left', width: '18%' }}>Layanan</th>
                     <th style={{ width: '10%' }}>No. KA</th>
-                    <th style={{ textAlign: 'left', width: '32%' }}>Relasi Tujuan & Lintasan (Via)</th>
+                    <th style={{ textAlign: 'left', width: '32%' }}>Relasi</th>
                     <th style={{ width: '9%' }}>Berangkat</th>
                     <th style={{ width: '9%' }}>Tiba</th>
-                    <th style={{ width: '10%' }}>Tempuh / Pola</th>
+                    <th style={{ width: '10%' }}>Tempuh</th>
                     <th style={{ width: '12%' }}>Armada</th>
                   </tr>
                 </thead>
@@ -875,17 +872,17 @@ export function TimetableBoardPanel() {
                         </div>
                       </td>
                       <td className="mono">
-                        <strong style={{ color: 'var(--cobalt)', fontSize: 11 }}>{row.departureHHMM}</strong>
-                        <div style={{ fontSize: 8.5, color: 'var(--muted)' }}>
-                          {row.originCode} • WIB
+                        <strong style={{ color: 'var(--cobalt)', fontSize: 11.5 }}>{row.departureHHMM}</strong>
+                        <div style={{ fontSize: 9, color: 'var(--muted)' }}>
+                          {row.originCode}
                         </div>
                       </td>
                       <td className="mono">
-                        <strong style={{ color: row.isOvernight ? 'var(--cobalt)' : 'var(--ink)', fontSize: 11 }}>
+                        <strong style={{ color: row.isOvernight ? 'var(--cobalt)' : 'var(--ink)', fontSize: 11.5 }}>
                           {row.arrivalHHMM}
                         </strong>
-                        <div style={{ fontSize: 8.5, color: 'var(--muted)' }}>
-                          {row.destCode} {row.isOvernight ? '• H+1' : '• WIB'}
+                        <div style={{ fontSize: 9, color: 'var(--muted)' }}>
+                          {row.destCode}{row.isOvernight ? ' · +1' : ''}
                         </div>
                       </td>
                       <td className="mono">
@@ -964,11 +961,9 @@ export function TimetableBoardPanel() {
 
           {activeTotalCount > 0 && (
             <div className="tt-pagination-bar">
-              <span className="mono" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>
-                Menampilkan <strong style={{ color: 'var(--ink)' }}>{pageStartIdx + 1}–{pageEndIdx}</strong> dari{' '}
-                <strong style={{ color: 'var(--cobalt)' }}>{activeTotalCount}</strong>{' '}
-                {tab === 'chart' ? 'relasi' : 'jadwal'}
-                {q ? ` (pencarian "${searchQuery.trim()}")` : ''}
+              <span className="mono" style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)' }}>
+                <strong style={{ color: 'var(--ink)' }}>{pageStartIdx + 1}–{pageEndIdx}</strong> /{' '}
+                <strong style={{ color: 'var(--cobalt)' }}>{activeTotalCount}</strong>
               </span>
 
               {totalPages > 1 && (

@@ -190,10 +190,9 @@ export function ResearchDetailCard({
       </header>
 
       <div className="rd-detail-body">
-        <p className="rd-detail-summary">{node.shortDesc}</p>
         {(node.projectDiscount || node.bonusLabel) && (
           <p className="rd-detail-benefit">
-            {node.projectDiscount ? `Biaya proyek −${node.projectDiscount.percent}%` : node.bonusLabel}
+            {node.projectDiscount ? `Diskon proyek −${node.projectDiscount.percent}%` : node.bonusLabel}
           </p>
         )}
 
@@ -231,26 +230,6 @@ export function ResearchDetailCard({
                     def.art && <ResearchComponentThumbnail art={def.art} />
                   )}
                   <div className="rd-component-description">
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                      {def.code}
-                      {customPart && (
-                        <span
-                          className="badge-tag mono"
-                          style={{
-                            background: 'var(--cobalt-soft)',
-                            color: 'var(--cobalt)',
-                            fontSize: 8,
-                            padding: '1px 4px',
-                          }}
-                        >
-                          {customPart.kind === 'bogie'
-                            ? 'Kustom Bogie'
-                            : customPart.kind === 'seat'
-                              ? 'Kustom Kursi'
-                              : 'Kustom Fasilitas'}
-                        </span>
-                      )}
-                    </span>
                     <strong>{def.name}</strong>
                     {!fulfilled && (
                       <div className="rd-price-pair">

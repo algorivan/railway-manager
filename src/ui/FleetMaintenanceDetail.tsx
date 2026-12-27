@@ -9,8 +9,7 @@ import {
 } from '../sim/engine';
 import type { GameState, MaintenanceKind, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact, formatRupiahExact } from './format';
-import { PriceTag } from './PriceTag';
+import { formatRupiahCompact } from './format';
 import { InfoGuideButton } from './GuidebookPanel';
 
 const numberFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
@@ -159,7 +158,6 @@ export function FleetMaintenanceDetail({
             <strong className="fleet-maintenance-hygiene-val mono">
               {restHours} <small>jam</small>
             </strong>
-            <span className="fleet-maintenance-metric-sub">Target 3 jam</span>
           </div>
         </div>
       )}
@@ -228,22 +226,17 @@ export function FleetMaintenanceDetail({
             })}
           </div>
           <dl className="maintenance-quote" aria-label="Biaya dan durasi Maintenance">
-            <div className="ops-inset">
+            <div className="maintenance-quote-tile">
               <dt>Biaya</dt>
-              <dd>
-                <PriceTag label={formatRupiahExact(spec.costRp)} tone="fee" size="xs" />
-              </dd>
+              <dd className="mono">{formatRupiahCompact(spec.costRp)}</dd>
             </div>
-            <div className="ops-inset">
+            <div className="maintenance-quote-tile">
               <dt>Durasi</dt>
               <dd className="mono">{formatHours(spec.durationSec)}</dd>
             </div>
           </dl>
           <div className="fleet-maintenance-cta">
-            <span className="mono" title={formatRupiahExact(spec.costRp)}>
-              {facility}
-              {terminusId ? ` · setelah tiba ${game.stations[terminusId]?.code ?? terminusId}` : ' · mulai sekarang'}
-            </span>
+            <span className="fleet-maintenance-facility">{facility}</span>
             {blockingReason && (
               <span className="fleet-maintenance-note" data-tone="danger" role="status">
                 {blockingReason}

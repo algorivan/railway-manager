@@ -77,22 +77,22 @@ export function StandaloneStockCatalog({
   return (
     <div className="game-card" style={{ gap: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-        <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)' }}>
-          BELI SATUAN KE GUDANG
+        <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>
+          Katalog Sarana
         </span>
-        <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+        <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
           {visibleLocos.length + visibleCarriages.length} model
         </span>
       </div>
 
       {/* Category Filter Pills */}
-      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
         {CATEGORY_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             className={`game-btn ${category === t.id ? 'primary' : ''}`}
-            style={{ padding: '3px 8px', fontSize: 9.5 }}
+            style={{ padding: '5px 11px', fontSize: 10.5 }}
             onClick={() => {
               sfx.click();
               setCategory(t.id);
@@ -104,7 +104,7 @@ export function StandaloneStockCatalog({
       </div>
 
       {/* Visual Unit Grid with RealTrainUnitSvg side profiles */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(205px, 1fr))', gap: 7 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(205px, 1fr))', gap: 9 }}>
         {visibleLocos.map((l) => {
           const unlocked = isLocoUnlockedByResearch(game, l.id);
           return (
@@ -113,11 +113,12 @@ export function StandaloneStockCatalog({
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 6,
-                padding: '7px 8px',
-                borderRadius: 8,
-                background: 'var(--paper)',
+                gap: 7,
+                padding: '10px 11px',
+                borderRadius: 16,
+                background: 'var(--surface)',
                 border: '1px solid var(--rule-soft)',
+                boxShadow: '0 4px 14px rgba(0, 52, 92, 0.035)',
                 opacity: unlocked ? 1 : 0.72,
               }}
             >
@@ -127,14 +128,14 @@ export function StandaloneStockCatalog({
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                    <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {l.code}
                     </div>
                     {NON_KRL_VARIANT_BY_ID[l.id] && (
                       <button
                         type="button"
                         className="game-btn"
-                        style={{ fontSize: 9, padding: '1px 5px', flexShrink: 0 }}
+                        style={{ fontSize: 9.5, padding: '2px 8px', flexShrink: 0 }}
                         title={`Inspeksi 3D ${l.code}`}
                         onClick={() => {
                           sfx.click();
@@ -145,15 +146,14 @@ export function StandaloneStockCatalog({
                       </button>
                     )}
                   </div>
-                  <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                  <div style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 500 }}>
                     {l.tractionType === 'electric_emu' ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#0284c7', fontWeight: 700 }}>
-                        <Zap size={9} /> {l.maxSpeedKmh} km/j · {(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax · LAA
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#0284c7', fontWeight: 600 }}>
+                        <Zap size={9} /> {l.maxSpeedKmh} km/j · {(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax
                       </span>
                     ) : (
                       <>
-                        {l.maxSpeedKmh} km/j · {l.maxWeightTons}t · maks {l.maxCarriages} {l.freightSpecialized ? 'gb' : 'kr'}
-                        {l.floodCapable ? ' · banjir' : ''}
+                        {l.maxSpeedKmh} km/j · {l.maxCarriages} {l.freightSpecialized ? 'gerbong' : 'kereta'}
                       </>
                     )}
                   </div>
@@ -161,8 +161,8 @@ export function StandaloneStockCatalog({
               </div>
               <button
                 type="button"
-                className={`game-btn ${unlocked ? '' : ''}`}
-                style={{ justifyContent: 'space-between', padding: '4px 8px', fontSize: 10 }}
+                className="game-btn"
+                style={{ justifyContent: 'space-between', padding: '6px 11px', fontSize: 10.5 }}
                 disabled={unlocked && game.cash < l.purchasePrice}
                 onClick={() =>
                   unlocked
@@ -170,7 +170,7 @@ export function StandaloneStockCatalog({
                     : setActivePanel('research')
                 }
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   {unlocked ? <Plus size={10} /> : <Lock size={10} />}
                   {unlocked ? 'Beli Unit' : 'Riset R&D'}
                 </span>
@@ -188,27 +188,28 @@ export function StandaloneStockCatalog({
           const unlocked = isCarriageUnlockedByResearch(game, c.id);
           const isFreight = isFreightCarriageSpec(c);
           const specMeta = isFreight
-            ? `${c.cargoCapacityTons ?? 0}t${c.cargoVolumeTeu ? ` · ${c.cargoVolumeTeu} TEU` : ''} · maks ${c.maxSpeedKmh ?? 80} km/j`
+            ? `${c.cargoCapacityTons ?? 0} ton`
             : c.role === 'commuter'
-              ? `${c.seats + (c.standingCapacity ?? 0)} pax · LAA · ${c.weightTons}t`
+              ? `${c.seats + (c.standingCapacity ?? 0)} pax`
               : c.seats > 0
-                ? `${c.seats} kursi · ${c.weightTons}t`
+                ? `${c.seats} kursi`
                 : c.role === 'dining_power'
-                  ? `+${c.powerKw} kW · Resto`
+                  ? `Restorasi · +${c.powerKw} kW`
                   : c.role === 'power'
-                    ? `+${c.powerKw} kW AC`
-                    : `Restorasi · ${c.weightTons}t`;
+                    ? `Pembangkit · +${c.powerKw} kW`
+                    : 'Restorasi';
           return (
             <div
               key={c.id}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 6,
-                padding: '7px 8px',
-                borderRadius: 8,
-                background: 'var(--paper)',
+                gap: 7,
+                padding: '10px 11px',
+                borderRadius: 16,
+                background: 'var(--surface)',
                 border: '1px solid var(--rule-soft)',
+                boxShadow: '0 4px 14px rgba(0, 52, 92, 0.035)',
                 opacity: unlocked ? 1 : 0.72,
               }}
             >
@@ -218,14 +219,14 @@ export function StandaloneStockCatalog({
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                    <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {c.code}
                     </div>
                     {NON_KRL_VARIANT_BY_ID[c.id] && (
                       <button
                         type="button"
                         className="game-btn"
-                        style={{ fontSize: 9, padding: '1px 5px', flexShrink: 0 }}
+                        style={{ fontSize: 9.5, padding: '2px 8px', flexShrink: 0 }}
                         title={`Inspeksi 3D ${c.code}`}
                         onClick={() => {
                           sfx.click();
@@ -236,7 +237,7 @@ export function StandaloneStockCatalog({
                       </button>
                     )}
                   </div>
-                  <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                  <div style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 500 }}>
                     {specMeta}
                   </div>
                 </div>
@@ -244,7 +245,7 @@ export function StandaloneStockCatalog({
               <button
                 type="button"
                 className="game-btn"
-                style={{ justifyContent: 'space-between', padding: '4px 8px', fontSize: 10 }}
+                style={{ justifyContent: 'space-between', padding: '6px 11px', fontSize: 10.5 }}
                 disabled={unlocked && game.cash < c.purchasePrice}
                 onClick={() =>
                   unlocked

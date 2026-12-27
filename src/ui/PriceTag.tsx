@@ -1,4 +1,3 @@
-import { Tag } from 'lucide-react';
 import { formatRupiahCompact } from './format';
 
 export type PriceTagTone = 'price' | 'cost' | 'profit' | 'fee' | 'free';
@@ -45,7 +44,6 @@ export function PriceTag({
     <span
       className={`ui-price-tag tone-${effectiveTone} size-${size}${className ? ` ${className}` : ''}`}
     >
-      <Tag className="ui-price-tag-icon" size={size === 'xs' ? 9 : size === 'md' ? 12 : 10} aria-hidden="true" />
       {prefix && <span className="ui-price-tag-prefix">{prefix}</span>}
       <strong className="ui-price-tag-value mono">{formatted}</strong>
       {suffix && <span className="ui-price-tag-suffix">{suffix}</span>}

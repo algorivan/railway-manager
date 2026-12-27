@@ -1043,21 +1043,12 @@ export function FleetPanel() {
                                 </button>
                               </form>
                             ) : (
-                              <div style={{ display: 'flex', gap: 10, fontSize: 10.5, flexWrap: 'wrap', alignItems: 'center' }}>
-                                <span>
-                                  BBM: <strong className="mono">{m.fuelPerKmL} L/km</strong>
-                                </span>
-                                <span>
-                                  Beban: <strong className="mono">{m.totalWeightTons}/{m.maxWeightTons}t</strong>
-                                </span>
-                                <span>
-                                  Jam Dinas: <strong className="mono">{(t.activeDutyHours ?? 0).toFixed(1)}j</strong>
-                                </span>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                                 {isTrainOnLine && (
                                   <button
                                     type="button"
                                     className="game-btn"
-                                    style={{ padding: '2px 6px', fontSize: 9.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                                    style={{ padding: '5px 11px', fontSize: 10.5 }}
                                     title="Pantau posisi di peta"
                                     onClick={() => {
                                       sfx.click();
@@ -1066,13 +1057,13 @@ export function FleetPanel() {
                                       setActivePanel(null);
                                     }}
                                   >
-                                    <Eye size={10} /> Pantau
+                                    <Eye size={11} /> Pantau
                                   </button>
                                 )}
                                 <button
                                   type="button"
                                   className="game-btn"
-                                  style={{ padding: '2px 6px', fontSize: 9.5 }}
+                                  style={{ padding: '5px 11px', fontSize: 10.5 }}
                                   title="Ubah nama rangkaian"
                                   onClick={() => {
                                     sfx.click();
@@ -1080,12 +1071,12 @@ export function FleetPanel() {
                                     setEditTrainName(t.name);
                                   }}
                                 >
-                                  <Pencil size={9.5} /> Ubah Nama
+                                  <Pencil size={10.5} /> Ubah Nama
                                 </button>
                                 <button
                                   type="button"
                                   className={`game-btn${dupTargetId === t.id ? ' primary' : ''}`}
-                                  style={{ padding: '2px 6px', fontSize: 9.5 }}
+                                  style={{ padding: '5px 11px', fontSize: 10.5 }}
                                   aria-expanded={dupTargetId === t.id}
                                   title="Duplikat susunan rangkaian & livery ini"
                                   onClick={() => {
@@ -1098,7 +1089,7 @@ export function FleetPanel() {
                                     }
                                   }}
                                 >
-                                  <Copy size={9.5} /> Duplikat
+                                  <Copy size={10.5} /> Duplikat
                                 </button>
                               </div>
                             )}
@@ -2815,9 +2806,9 @@ export function FleetPanel() {
                       </div>
                     </div>
                     <div>
-                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
+                      <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 600 }}>
                         {metrics.isElectricEmu
-                          ? `LAA 1500V (${metrics.electricityKwhPerKm ?? 0} kWh)`
+                          ? 'LAA 1500V DC'
                           : `Listrik (${metrics.netPowerKw >= 0 ? `+${metrics.netPowerKw}` : metrics.netPowerKw} kW)`}
                       </div>
                       <div className="meter-track">
@@ -2940,12 +2931,12 @@ export function FleetPanel() {
                             <PriceTag amount={l.purchasePrice} tone="price" size="xs" />
                           )}
                         </div>
-                        <div style={{ fontSize: 10, opacity: 0.85, marginTop: 1 }}>
+                        <div style={{ fontSize: 10.5, opacity: 0.85, marginTop: 1 }}>
                           {unlocked
                             ? l.tractionType === 'electric_emu'
-                              ? `Maks ${l.maxSpeedKmh} km/j · SF4–SF12 · ${(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax · LAA 1500V${l.regenBrakingPct ? ` · Regen -${l.regenBrakingPct}%` : ''}`
-                              : `Maks ${l.maxSpeedKmh} km/j · Tarik ${l.maxWeightTons}t (${l.maxCarriages} ${l.freightSpecialized ? 'gb' : 'kr'}) · ${l.fuelPerKmL} L/km`
-                            : `Terkunci · Riset "${reqNode?.title ?? 'R&D'}" untuk membuka sarana ini.`}
+                              ? `${l.maxSpeedKmh} km/j · ${(l.seats ?? 54) + (l.standingCapacity ?? 106)} pax`
+                              : `${l.maxSpeedKmh} km/j · ${l.maxCarriages} ${l.freightSpecialized ? 'gerbong' : 'kereta'}`
+                            : `Riset "${reqNode?.title ?? 'R&D'}"`}
                         </div>
                       </div>
                     </button>
@@ -3144,63 +3135,21 @@ export function FleetPanel() {
                           <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink)', textAlign: 'left', lineHeight: 1.2 }}>
                             {c.name.replace('Kereta ', '')}
                           </div>
-                          <div style={{ fontSize: 9.5, fontWeight: 600, color: 'var(--muted)', textAlign: 'left' }}>
+                          <div style={{ fontSize: 10, fontWeight: 500, color: 'var(--muted)', textAlign: 'left' }}>
                             {!unlocked
-                              ? `Buka via: ${reqNode?.title ?? 'R&D'}`
+                              ? `Riset: ${reqNode?.title ?? 'R&D'}`
                               : isFreightWagon
-                                ? `${c.cargoCapacityTons ?? 0} ton${c.cargoVolumeTeu ? ` • ${c.cargoVolumeTeu} TEU` : ''} • Vmax ${c.maxSpeedKmh ?? 80} km/j`
-                                : c.seats > 0
-                                  ? `${c.seats} kursi • Nyaman ${c.comfort}`
-                                  : c.role === 'dining_power'
-                                    ? `+${c.powerKw} kW AC • Restorasi F&B`
-                                    : c.role === 'power'
-                                      ? `+${c.powerKw} kW AC • ${c.weightTons}t`
-                                      : 'Restorasi F&B +Nyaman'}
+                                ? `${c.cargoCapacityTons ?? 0} ton`
+                                : c.role === 'commuter'
+                                  ? `${c.seats + (c.standingCapacity ?? 0)} pax`
+                                  : c.seats > 0
+                                    ? `${c.seats} kursi`
+                                    : c.role === 'dining_power'
+                                      ? `Restorasi · +${c.powerKw} kW`
+                                      : c.role === 'power'
+                                        ? `Pembangkit · +${c.powerKw} kW`
+                                        : 'Restorasi'}
                           </div>
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: 4,
-                            width: '100%',
-                            marginTop: 2,
-                          }}
-                        >
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                            {c.materialLabel && (
-                              <span
-                                style={{
-                                  fontSize: 8.5,
-                                  fontWeight: 800,
-                                  padding: '1.5px 6px',
-                                  borderRadius: 999,
-                                  background: 'var(--surface-alt)',
-                                  color: 'var(--cobalt)',
-                                  border: '1px solid var(--rule-soft)',
-                                }}
-                              >
-                                {c.materialLabel}
-                              </span>
-                            )}
-                            {c.generation && (
-                              <span
-                                className="mono"
-                                style={{
-                                  fontSize: 8.5,
-                                  fontWeight: 800,
-                                  padding: '1.5px 6px',
-                                  borderRadius: 999,
-                                  background: 'var(--cobalt-soft)',
-                                  color: 'var(--cobalt)',
-                                }}
-                              >
-                                Gen {c.generation}
-                              </span>
-                            )}
-                          </div>
-                        </div>
                       </button>
                     );
                   })}

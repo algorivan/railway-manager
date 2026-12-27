@@ -4,11 +4,14 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
 
 ---
 
-## 1. Aturan Wajib Non-Wordy untuk Seluruh Segmen UI
-- **Wajib non-wordy di SEMUA segmen, menu, drawer, dan kartu**: dilarang menaruh deskripsi detail, paragraf penjelasan, catatan abu-abu panjang, atau teks panduan pada tampilan awal/default di segmen mana pun (Armada, Rute, Jadwal, Depo & Balai Yasa, Keuangan, R&D, Misi, Drawer Stasiun/Kereta).
-- **Tampilan default hanya memuat informasi inti yang dapat dipindai seketika**:
-  - Judul singkat, angka/metrik monospace, chip status padat, dan kontrol aksi langsung (contoh: `P1 42% · PA 12%`, `6/12 Jalur`, `2/3 Komponen`, `15k km / 30 hr`).
-  - Untuk kondisi kosong atau placeholder ringkas, gunakan maksimal 1 baris pendek informatif (mis. `Belum ditugaskan · siap rotasi`, `Idle di Depo · peron ≤1j`).
+## 1. Standar Soft-Touch Modern UI & Aturan Wajib Non-Wordy
+- **Estetika Soft-Touch Modern (Bukan B2B SaaS Dashboard)**:
+  - Gunakan pasangan tipografi **`Outfit`** (`500–700`, `tabular-nums` untuk kode stasiun besar, jam, harga, dan judul) + **`DM Sans`** (`400–600` untuk label sentence-case yang lembut). Hindari dominasi kapsul huruf kapital `800` monospace kaku.
+  - Gunakan palet permukaan hangat: **Warm Porcelain (`#F7F6F2`)** untuk latar panel, **Pure White (`#FFFFFF`, `border-radius: 20px`)** dengan bayangan ambient lembut untuk kartu utama, serta **Soft Ivory (`#FAF8F4`)** tanpa garis tepi abu-abu kasar untuk placeholder form/input — **dilarang memakai kotak atau pill abu-abu dingin (`#eef3f8` + border `#c5d4e4`)**.
+  - Pertahankan aksen identitas **Biru KAI (`var(--cobalt)` / `#005A9C`)** dan **Oranye KAI (`var(--kai-orange)` / `#EC7D00`)** pada CTA kapsul (`border-radius: 999px`), filter aktif, dan indikator operasional.
+- **Wajib non-wordy & bebas mikro-telemetri berlebihan di SEMUA segmen, menu, drawer, dan kartu**:
+  - Dilarang menaruh deskripsi detail, paragraf penjelasan, rumus teknis/akuntansi (`Bebas Solar · Regen -10%`, `BOPO`, `BELF`, `RASK`, `CASK`, `kWh/km`), maupun rincian `Laba hari ini` / `porsi` pada strip ringkasan seperti `Paket Default Reska`.
+  - Pemain cukup disajikan metrik inti yang relevan secara instan (mis. kecepatan & kapasitas pada katalog sarana, kode stasiun & jam keberangkatan–kedatangan bergaya boarding-pass, serta Pendapatan/Biaya/Laba Bersih pada keuangan).
 - **Seluruh deskripsi detail & panduan wajib dimuat dalam ikon representasi `Info`**:
   - Setiap mekanik, tahap riset, atau segmen yang memerlukan penjelasan detail wajib diakses lewat **ikon/tombol kecil `Info`** (`<InfoGuideButton />` menuju **Guidebook Utama**) atau **kartu detail mengambang on-demand saat hover/klik** (khusus elemen interaktif seperti node pohon riset R&D).
   - Jangan pernah menampilkan blok teks penjelasan permanen di atas/bawah layar atau di dalam kartu default.

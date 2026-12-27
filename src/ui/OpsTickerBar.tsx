@@ -90,8 +90,8 @@ export function buildOpsTickerModel(
     const segName = game.segments[acc.segmentId]?.name ?? acc.segmentId;
     const kindLbl = ACCIDENT_KIND_LABEL[acc.kind] ?? 'PLH DARURAT';
     const actionHint = !acc.compensationPaid
-      ? 'Evakuasi & Santunan Diperlukan'
-      : 'Dalam Penanganan PPKA';
+      ? 'Perlu Evakuasi'
+      : 'Ditangani';
     const casNote = acc.totalCasualties > 0 ? ` • Korban ${acc.totalCasualties}` : '';
     plhItems.push({
       key: `plh_acc_${acc.id}`,
@@ -108,10 +108,10 @@ export function buildOpsTickerModel(
     const kindLbl = HAZARD_KIND_LABEL[hz.kind] ?? 'PLH LINTAS';
     const nrStatus =
       hz.assignedRescueIds.length > 0
-        ? `NR Penanganan (${hz.assignedRescueIds.length})`
+        ? `NR (${hz.assignedRescueIds.length})`
         : hz.autoClearAtSimSec
-          ? 'Inspeksi Lintas Berjalan'
-          : 'SEGERA KIRIM KERETA PENOLONG (NR)';
+          ? 'Inspeksi Lintas'
+          : 'Kirim NR';
     plhItems.push({
       key: `plh_hz_${hz.id}`,
       openMaintenance: true,

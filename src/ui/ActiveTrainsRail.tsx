@@ -36,7 +36,6 @@ const ActiveTrainRow = memo(function ActiveTrainRow({
   id,
   serviceName,
   trainCodeLabel,
-  locoSpecId,
   dirText,
   otherRoutesText,
   tripPct,
@@ -89,7 +88,7 @@ const ActiveTrainRow = memo(function ActiveTrainRow({
           textOverflow: 'ellipsis',
         }}
       >
-        <strong style={{ color: 'var(--cobalt)' }}>{trainCodeLabel}</strong> • {locoSpecId}
+        <strong style={{ color: 'var(--cobalt)' }}>{trainCodeLabel}</strong>
         {dirText}
       </div>
       {otherRoutesText && (

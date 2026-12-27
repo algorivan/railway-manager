@@ -213,27 +213,26 @@ function FinancialPerformanceChart({
 
       )}
 
-      {/* Selected Point Executive Readout */}
+      {/* Selected Point Soft-Touch Readout */}
       {activePoint && (
-        <div className="fin-readout-bar mono">
+        <div className="fin-readout-bar">
           <span className="fin-readout-tag">
-            {activePoint.label}
-            {activePoint.isProjected ? ' · EST' : activePoint.isLive ? ' · LIVE' : ''}
+            {activePoint.label.replace('*', '')}
           </span>
           <span>
-            Rev <strong style={{ color: 'var(--emerald)' }}>{formatRupiahCompact(activePoint.revenue)}</strong>
+            Pendapatan <strong className="mono" style={{ color: 'var(--emerald)' }}>{formatRupiahCompact(activePoint.revenue)}</strong>
           </span>
           <span>
-            Cost <strong style={{ color: 'var(--vermilion)' }}>{formatRupiahCompact(activePoint.cost)}</strong>
+            Biaya <strong className="mono" style={{ color: 'var(--vermilion)' }}>{formatRupiahCompact(activePoint.cost)}</strong>
           </span>
           <span>
-            Net{' '}
-            <strong style={{ color: activePoint.netProfit >= 0 ? 'var(--emerald)' : 'var(--vermilion)' }}>
+            Laba{' '}
+            <strong className="mono" style={{ color: activePoint.netProfit >= 0 ? 'var(--emerald)' : 'var(--vermilion)' }}>
               {formatSignedRupiah(activePoint.netProfit)}
             </strong>
           </span>
           {!routeName && (
-            <span>Kas <strong style={{ color: 'var(--cobalt)' }}>{formatRupiahCompact(activePoint.cash)}</strong></span>
+            <span>Kas <strong className="mono" style={{ color: 'var(--cobalt)' }}>{formatRupiahCompact(activePoint.cash)}</strong></span>
           )}
           {deltaVsPrevPct !== null && (
             <span
@@ -264,7 +263,7 @@ function FinancialPerformanceChart({
                   textAnchor="end"
                   fontSize="9"
                   fill="#58606c"
-                  fontFamily="JetBrains Mono, monospace"
+                  fontFamily="Outfit, DM Sans, sans-serif"
                 >
                   {metric === 'margin' ? `${Math.round(t)}%` : formatAxisRp(t)}
                 </text>
@@ -402,7 +401,7 @@ function FinancialPerformanceChart({
                     fontSize="8.5"
                     fontWeight={isSel ? '800' : '600'}
                     fill={isSel ? '#005a9c' : '#58606c'}
-                    fontFamily="JetBrains Mono, monospace"
+                    fontFamily="Outfit, DM Sans, sans-serif"
                   >
                     {p.label}
                   </text>
@@ -414,12 +413,12 @@ function FinancialPerformanceChart({
       </div>
 
       {/* Compact Legend */}
-      <div className="fin-chart-legend mono">
+      <div className="fin-chart-legend">
         {metric === 'pnl' ? (
           <>
-            <span><i style={{ background: '#137347' }} />Revenue</span>
-            <span><i style={{ background: '#c81e2b' }} />Cost</span>
-            <span><i style={{ background: '#005a9c' }} />Profit</span>
+            <span><i style={{ background: '#137347' }} />Pendapatan</span>
+            <span><i style={{ background: '#c81e2b' }} />Biaya</span>
+            <span><i style={{ background: '#005a9c' }} />Laba</span>
           </>
         ) : metric === 'cash' ? (
           <span><i style={{ background: '#005a9c' }} />Saldo Kas</span>
@@ -429,7 +428,6 @@ function FinancialPerformanceChart({
             <span><i style={{ background: '#c81e2b' }} />Negatif</span>
           </>
         )}
-        <span style={{ marginLeft: 'auto', opacity: 0.75 }}>*Live</span>
       </div>
     </div>
   );
@@ -569,7 +567,7 @@ export function StaffFinancePanel() {
           <div className="panel-title">
             <Wallet size={16} />
             <span>Keuangan &amp; SDM</span>
-            <InfoGuideButton topic="economy" title="Panduan BOPO, BELF, Kredit Bank & Upkeep" />
+            <InfoGuideButton topic="economy" title="Panduan Keuangan & Kredit" />
           </div>
           <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
             <X size={15} />
@@ -637,99 +635,33 @@ export function StaffFinancePanel() {
 
         <div className="panel-body">
           {tab === 'finance' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {/* Executive 8-KPI Strip (Row 1: P&L + BOPO | Row 2: BELF + RASK·CASK + Upkeep + Kredit) */}
-              <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* 3 Soft-Touch Primary Finance Summary Cards */}
+              <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
                 <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">REV · PEKAN</span>
-                  <strong className="mono" style={{ fontSize: 12, color: 'var(--emerald)' }}>
+                  <span className="gapeka-kpi-label">Pendapatan</span>
+                  <strong className="mono" style={{ fontSize: 15, color: 'var(--emerald)' }}>
                     {formatRupiahCompact(analysis.estDailyRevenue)}
                   </strong>
                 </div>
                 <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">COST · PEKAN</span>
-                  <strong className="mono" style={{ fontSize: 12, color: 'var(--vermilion)' }}>
+                  <span className="gapeka-kpi-label">Biaya</span>
+                  <strong className="mono" style={{ fontSize: 15, color: 'var(--vermilion)' }}>
                     {formatRupiahCompact(analysis.estDailyCost)}
                   </strong>
                 </div>
                 <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">NET · PEKAN</span>
+                  <span className="gapeka-kpi-label">Laba Bersih</span>
                   <strong
                     className="mono"
                     style={{
-                      fontSize: 12,
+                      fontSize: 15,
                       color: analysis.estDailyProfit >= 0 ? 'var(--emerald)' : 'var(--vermilion)',
                     }}
                   >
                     {formatSignedRupiah(analysis.estDailyProfit)}
                   </strong>
                 </div>
-                <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">BOPO</span>
-                  <strong
-                    className="mono"
-                    style={{
-                      fontSize: 12,
-                      color:
-                        analysis.networkBopoPct <= 60
-                          ? 'var(--emerald)'
-                          : analysis.networkBopoPct <= 80
-                            ? 'var(--amber)'
-                            : 'var(--vermilion)',
-                    }}
-                  >
-                    {analysis.networkBopoPct}%
-                  </strong>
-                </div>
-              </div>
-
-              <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-                <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">BELF</span>
-                  <strong className="mono" style={{ fontSize: 11.5, color: 'var(--cobalt)' }}>
-                    {analysis.networkBelfPct}%
-                  </strong>
-                </div>
-                <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">RASK · CASK</span>
-                  <strong className="mono" style={{ fontSize: 10.5, color: 'var(--ink)' }}>
-                    {analysis.networkRaskRp} · {analysis.networkCaskRp}
-                  </strong>
-                </div>
-                <div className="gapeka-kpi-cell">
-                  <span className="gapeka-kpi-label">UPKEEP</span>
-                  <strong className="mono" style={{ fontSize: 11, color: '#7c3aed' }}>
-                    {formatRupiahCompact(analysis.estDailyInfraUpkeepCost)}
-                  </strong>
-                </div>
-                <button
-                  type="button"
-                  className="gapeka-kpi-cell"
-                  onClick={() => {
-                    sfx.click();
-                    setTab('bank');
-                  }}
-                  style={{
-                    cursor: 'pointer',
-                    border: credit.isInOverdraft ? '1px solid var(--vermilion)' : undefined,
-                    background: credit.isInOverdraft ? '#fef2f2' : undefined,
-                    textAlign: 'left',
-                  }}
-                >
-                  <span className="gapeka-kpi-label">KREDIT · {credit.rating}</span>
-                  <strong
-                    className="mono"
-                    style={{
-                      fontSize: 11,
-                      color:
-                        credit.isInOverdraft || credit.totalDebt > 0
-                          ? 'var(--kai-orange)'
-                          : 'var(--emerald)',
-                    }}
-                  >
-                    {credit.totalDebt > 0 ? formatRupiahCompact(credit.totalDebt) : 'BEBAS'}
-                  </strong>
-                </button>
               </div>
 
               {/* Consulting-Style Timeline Performance Chart */}
@@ -863,14 +795,15 @@ export function StaffFinancePanel() {
               {analysis.todayBreakdown.electricity > 0 && <div className="game-card">Listrik KRL · {formatRupiahCompact(analysis.todayBreakdown.electricity)}</div>}
               {/* Search, Filter & Sort Controls */}
               {analysis.routes.length > 0 && (
-                <div className="game-card" style={{ padding: '7px 9px', gap: 6, background: 'var(--paper)' }}>
+                <div className="game-card" style={{ padding: '10px 12px', gap: 8 }}>
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 6,
-                      padding: '4px 8px',
-                      background: 'var(--surface)',
+                      gap: 7,
+                      padding: '7px 12px',
+                      borderRadius: 999,
+                      background: 'var(--surface-alt)',
                       border: '1px solid var(--rule-soft)',
                     }}
                   >
@@ -1003,20 +936,21 @@ export function StaffFinancePanel() {
                         }}
                       >
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span
                               style={{
-                                width: 8,
-                                height: 8,
+                                width: 9,
+                                height: 9,
+                                borderRadius: 999,
                                 background: r.routeColor,
                                 display: 'inline-block',
                                 flexShrink: 0,
                               }}
                             />
-                            <span style={{ fontSize: 12.5, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {r.routeName}
                             </span>
-                            <span className="mono" style={{ fontSize: 10, fontWeight: 700, color: 'var(--cobalt)' }}>
+                            <span className="mono" style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--cobalt)' }}>
                               {r.corridorCode}
                             </span>
                             <span
@@ -1024,8 +958,8 @@ export function StaffFinancePanel() {
                               style={{
                                 background: st.bg,
                                 color: '#ffffff',
-                                fontSize: 8.5,
-                                padding: '1px 5px',
+                                fontSize: 9,
+                                padding: '2px 7px',
                               }}
                             >
                               {st.label}
@@ -1034,26 +968,9 @@ export function StaffFinancePanel() {
                                 : ''}
                             </span>
                           </div>
-                          <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', marginTop: 2, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                             <span>{r.assignedTrainCount} KA · {r.tripsPerDay}× PP</span>
-                            {r.profitStatus !== 'nonaktif' && (
-                              <>
-                                <span style={{ color: r.bopoPct <= 60 ? 'var(--emerald)' : r.bopoPct <= 80 ? 'var(--amber)' : 'var(--vermilion)', fontWeight: 700 }}>
-                                  BOPO {r.bopoPct}%
-                                </span>
-                                <span style={{ color: 'var(--cobalt)', fontWeight: 700 }}>
-                                  BELF {r.belfPct}%
-                                </span>
-                                {r.estPaybackDays !== null && (
-                                  <span style={{ color: 'var(--ink)', fontWeight: 700 }}>
-                                    ROI {r.estPaybackDays}h
-                                  </span>
-                                )}
-                              </>
-                            )}
-                            <span style={{ color: r.dynamicDemandMult >= 1.2 ? 'var(--emerald)' : 'var(--cobalt)' }}>
-                              ×{r.dynamicDemandMult.toFixed(2)} {r.demandWindowLabel}
-                            </span>
+                            <span>{r.distanceKm} km</span>
                           </div>
                         </div>
 
@@ -1143,27 +1060,24 @@ export function StaffFinancePanel() {
                           </div>
 
                           <div
-                            className="mono"
                             style={{
-                              padding: '5px 8px',
-                              background: 'var(--paper)',
-                              border: '1px solid var(--rule-soft)',
+                              padding: '7px 10px',
+                              borderRadius: 12,
+                              background: 'var(--surface-alt)',
                               display: 'flex',
                               justifyContent: 'space-between',
                               flexWrap: 'wrap',
                               gap: 6,
-                              fontSize: 9.5,
+                              fontSize: 10.5,
+                              color: 'var(--muted)',
                             }}
                           >
                             <span>
-                              RASK <strong>{r.raskRp}</strong> · CASK <strong>{r.caskRp}</strong> · Yield{' '}
-                              <strong style={{ color: 'var(--cobalt)' }}>×{r.avgYieldMult.toFixed(2)}</strong>
+                              Total Pendapatan{' '}
+                              <strong className="mono" style={{ color: 'var(--cobalt)' }}>{formatRupiahCompact(r.lifetimeRevenue)}</strong>
                             </span>
-                            <span>
-                              Total:{' '}
-                              <strong style={{ color: 'var(--cobalt)' }}>{formatRupiahCompact(r.lifetimeRevenue)}</strong>
-                              {' · '}
-                              {r.lifetimePassengers.toLocaleString('id-ID')} pax · {r.distanceKm} km
+                            <span className="mono">
+                              {r.lifetimePassengers.toLocaleString('id-ID')} pax
                             </span>
                           </div>
 
