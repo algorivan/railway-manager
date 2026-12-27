@@ -51,7 +51,7 @@ const OptionsModal = lazy(() =>
 );
 
 const EMBLEM_COLORS = ['#ec7d00', '#005a9c', '#2ea44f', '#c81e2b', '#004376', '#6d28d9'];
-const APP_VERSION = 'v0.3.20';
+const APP_VERSION = 'v0.3.21';
 
 const OPERATIONAL_TIPS = [
   'PPKA 3-Aspek: Kereta lintas langsung (LS) otomatis memilih sepur lurus agar kecepatan terjaga tanpa belok wesel.',
