@@ -6,17 +6,13 @@ import {
   Clock,
   EyeOff,
   Flame,
-  Heart,
   Megaphone,
-  MessageCircle,
-  Repeat2,
   Send,
   ShieldAlert,
   Sparkles,
   Wrench,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import { formatSimClock } from '../sim/engine';
 import { ISSUE_CATEGORY_LABELS, NETIZEN_INFLUENCERS } from '../sim/netizenCatalog';
 import {
   ensureSocialState,
@@ -34,12 +30,6 @@ import { PriceTag } from './PriceTag';
 
 type SocialTab = 'feed' | 'triage' | 'kol';
 type FeedFilter = 'all' | 'complaint' | 'viral' | 'praise';
-
-function formatCompactCount(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)} jt`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)} rb`;
-  return String(n);
-}
 
 function formatRemainingSla(targetSec: number | undefined, nowSec: number): string | null {
   if (!targetSec) return null;
@@ -66,7 +56,10 @@ function StanceBar({
 }) {
   const negPct = Math.round(negative * 100);
   const posPct = Math.round(positive * 100);
-  const neuPct = Math.max(0, Math.min(100 - negPct - posPct, Math.round(neutral * 100) || (100 - negPct - posPct)));
+  const neuPct = Math.max(
+    0,
+    Math.min(100 - negPct - posPct, Math.round(neutral * 100) || 100 - negPct - posPct)
+  );
   return (
     <div
       className="warganet-stance-bar"
@@ -180,10 +173,6 @@ export function SocialMediaApp({
     const canHandle =
       selectedPost.kind === 'complaint' && selectedPost.status !== 'resolved';
     const slaLabel = formatRemainingSla(selectedPost.escalatesAtSimSec, game.simTimeSec);
-    const clk = formatSimClock(selectedPost.simTimeSec);
-    const posPct = Math.round(selectedPost.stanceMix.positive * 100);
-    const negPct = Math.round(selectedPost.stanceMix.negative * 100);
-    const neuPct = Math.max(0, 100 - posPct - negPct);
 
     return (
       <div className="phone-subapp warganet-app">
@@ -191,7 +180,7 @@ export function SocialMediaApp({
           <button
             type="button"
             className="warganet-hdr-btn"
-            aria-label="Kembali ke Linimasa"
+            aria-label="Kembali"
             onClick={() => {
               sfx.click();
               setShowKolPicker(false);
@@ -201,7 +190,7 @@ export function SocialMediaApp({
             <ChevronLeft size={16} />
           </button>
           <div className="warganet-hdr-title">
-            <strong>Utas WargaNet</strong>
+            <strong>WargaNet</strong>
             <span className={`warganet-reach-pill tier-${selectedPost.reachTier}`}>
               {getReachTierLabel(selectedPost.reachTier)}
             </span>
@@ -209,7 +198,7 @@ export function SocialMediaApp({
           <button
             type="button"
             className="warganet-hdr-btn"
-            aria-label="Geser ponsel ke samping"
+            aria-label="Tutup"
             onClick={onMinimize}
           >
             <ChevronLeft size={15} />
@@ -217,7 +206,7 @@ export function SocialMediaApp({
         </div>
 
         <div className="phone-subapp-scroll warganet-scroll">
-          {/* Original Post */}
+          {/* Original Post — clean without header/footer noise */}
           <div className={`warganet-card detail tier-${selectedPost.reachTier}`}>
             <div className="warganet-post-head">
               <span
@@ -228,21 +217,10 @@ export function SocialMediaApp({
               </span>
               <div className="warganet-author">
                 <strong>{selectedPost.displayName}</strong>
-                <span className="mono">{selectedPost.handle}</span>
               </div>
-              <span className="warganet-plat-chip">{selectedPost.platform}</span>
-            </div>
-
-            <div className="warganet-chip-row">
               <span className="warganet-cat-chip">
                 {ISSUE_CATEGORY_LABELS[selectedPost.category]}
               </span>
-              <span className="warganet-meta-chip mono">
-                H{clk.day} {clk.hhmm}
-              </span>
-              {selectedPost.entityRef?.label && (
-                <span className="warganet-meta-chip">{selectedPost.entityRef.label}</span>
-              )}
               {slaLabel && canHandle && (
                 <span className="warganet-sla-chip mono">
                   <Clock size={10} /> {slaLabel}
@@ -252,40 +230,14 @@ export function SocialMediaApp({
 
             <p className="warganet-body-text">{selectedPost.text}</p>
 
-            {selectedPost.hashtags.length > 0 && (
-              <div className="warganet-tags">
-                {selectedPost.hashtags.map((tag) => (
-                  <span key={tag}>{tag}</span>
-                ))}
-              </div>
-            )}
-
             <StanceBar
               negative={selectedPost.stanceMix.negative}
               neutral={selectedPost.stanceMix.neutral}
               positive={selectedPost.stanceMix.positive}
             />
-
-            <div className="warganet-stance-legend mono">
-              <span className="pos">Pro {posPct}%</span>
-              <span className="neu">Netral {neuPct}%</span>
-              <span className="neg">Kontra {negPct}%</span>
-            </div>
-
-            <div className="warganet-metrics-row mono">
-              <span>
-                <Heart size={11} /> {formatCompactCount(selectedPost.likes)}
-              </span>
-              <span>
-                <Repeat2 size={11} /> {formatCompactCount(selectedPost.reposts)}
-              </span>
-              <span>
-                <MessageCircle size={11} /> {selectedPost.replies.length}
-              </span>
-            </div>
           </div>
 
-          {/* Root Cause Status + Action Matrix */}
+          {/* Direct Action Controls — zero descriptive sub-tags */}
           {selectedPost.kind === 'complaint' && (
             <div className="warganet-action-box">
               <div className="warganet-action-head">
@@ -297,7 +249,7 @@ export function SocialMediaApp({
                   ) : (
                     <AlertTriangle size={11} />
                   )}
-                  <span>{rootCheck.statusLabel}</span>
+                  <span>{rootCheck.resolved ? 'Siap' : 'Aktif'}</span>
                 </span>
                 <span className={`warganet-status-badge st-${selectedPost.status}`}>
                   {selectedPost.status === 'resolved'
@@ -313,37 +265,29 @@ export function SocialMediaApp({
               {canHandle && (
                 <>
                   <div className="warganet-action-grid">
-                    {/* 1. Operational Fix OR Prove Fix */}
                     {rootCheck.resolved ? (
                       <button
                         type="button"
-                        className="warganet-act-btn is-emerald"
+                        className="warganet-act-btn is-emerald is-simple"
                         onClick={() => handleSocialComplaint(selectedPost.id, 'prove_fix')}
                       >
-                        <span className="warganet-act-top">
-                          <CheckCircle2 size={12} />
-                          <strong>Bukti Kerja</strong>
-                        </span>
-                        <PriceTag amount={0} size="xs" />
+                        <CheckCircle2 size={13} />
+                        <strong>Bukti</strong>
                       </button>
                     ) : (
                       <button
                         type="button"
-                        className="warganet-act-btn is-cobalt"
+                        className="warganet-act-btn is-cobalt is-simple"
                         onClick={() => jumpToOperationalFix(selectedPost)}
                       >
-                        <span className="warganet-act-top">
-                          <Wrench size={12} />
-                          <strong>{rootCheck.fixTarget?.buttonLabel ?? 'Perbaiki'}</strong>
-                        </span>
-                        <span className="warganet-act-tag">Lapangan</span>
+                        <Wrench size={13} />
+                        <strong>Perbaiki</strong>
                       </button>
                     )}
 
-                    {/* 2. Service Recovery Voucher */}
                     <button
                       type="button"
-                      className="warganet-act-btn is-amber"
+                      className="warganet-act-btn is-amber is-simple"
                       disabled={game.cash < compCost}
                       onClick={() => handleSocialComplaint(selectedPost.id, 'compensate')}
                     >
@@ -354,39 +298,28 @@ export function SocialMediaApp({
                       <PriceTag amount={compCost} tone="cost" size="xs" />
                     </button>
 
-                    {/* 3. Official Clarification */}
                     <button
                       type="button"
-                      className={`warganet-act-btn ${!rootCheck.resolved ? 'is-warn-outline' : ''}`}
+                      className={`warganet-act-btn is-simple ${!rootCheck.resolved ? 'is-warn-outline' : ''}`}
                       onClick={() => handleSocialComplaint(selectedPost.id, 'clarify')}
                     >
-                      <span className="warganet-act-top">
-                        <Send size={12} />
-                        <strong>Klarifikasi</strong>
-                      </span>
-                      <span className="warganet-act-tag">
-                        {!rootCheck.resolved ? 'Rawan Rujak' : 'Gratis'}
-                      </span>
+                      <Send size={13} />
+                      <strong>Klarifikasi</strong>
                     </button>
 
-                    {/* 4. Hire KOL PR */}
                     <button
                       type="button"
-                      className={`warganet-act-btn ${showKolPicker ? 'is-cobalt' : ''}`}
+                      className={`warganet-act-btn is-simple ${showKolPicker ? 'is-cobalt' : ''}`}
                       onClick={() => {
                         sfx.click();
                         setShowKolPicker((v) => !v);
                       }}
                     >
-                      <span className="warganet-act-top">
-                        <Megaphone size={12} />
-                        <strong>Hire KOL</strong>
-                      </span>
-                      <span className="warganet-act-tag">8 Partner</span>
+                      <Megaphone size={13} />
+                      <strong>KOL</strong>
                     </button>
                   </div>
 
-                  {/* Inline KOL Picker (--hire) */}
                   {showKolPicker && (
                     <div className="warganet-kol-picker">
                       {NETIZEN_INFLUENCERS.map((inf) => {
@@ -408,9 +341,6 @@ export function SocialMediaApp({
                           >
                             <div className="warganet-kol-mini-left">
                               <strong>{inf.displayName}</strong>
-                              <span className="mono">
-                                {inf.handle} · {inf.followersLabel}
-                              </span>
                             </div>
                             <div className="warganet-kol-mini-right">
                               <span className={`warganet-risk-pill risk-${evalRes.riskLevel}`}>
@@ -431,7 +361,7 @@ export function SocialMediaApp({
                       onClick={() => handleSocialComplaint(selectedPost.id, 'ignore')}
                     >
                       <EyeOff size={11} />
-                      <span>Abaikan Keluhan</span>
+                      <span>Abaikan</span>
                     </button>
                   )}
                 </>
@@ -440,35 +370,28 @@ export function SocialMediaApp({
           )}
 
           {/* Replies Thread */}
-          <div className="warganet-replies-head">
-            <span>BALASAN ({selectedPost.replies.length})</span>
-          </div>
-          <div className="warganet-replies-list">
-            {selectedPost.replies.map((rep) => (
-              <div
-                key={rep.id}
-                className={`warganet-reply-card${rep.isOfficial ? ' is-official' : ''}${rep.isInfluencer ? ' is-kol' : ''}`}
-              >
-                <div className="warganet-reply-top">
-                  <strong>{rep.displayName}</strong>
-                  <span className="mono">{rep.handle}</span>
-                  {rep.badge && (
-                    <span
-                      className={`warganet-reply-badge${rep.isOfficial ? ' official' : rep.isPaidAd ? ' ad' : rep.stance === 0 ? ' neg' : ''}`}
-                    >
-                      {rep.badge}
-                    </span>
-                  )}
+          {selectedPost.replies.length > 0 && (
+            <div className="warganet-replies-list">
+              {selectedPost.replies.map((rep) => (
+                <div
+                  key={rep.id}
+                  className={`warganet-reply-card${rep.isOfficial ? ' is-official' : ''}${rep.isInfluencer ? ' is-kol' : ''}`}
+                >
+                  <div className="warganet-reply-top">
+                    <strong>{rep.displayName}</strong>
+                    {rep.badge && (
+                      <span
+                        className={`warganet-reply-badge${rep.isOfficial ? ' official' : rep.isPaidAd ? ' ad' : rep.stance === 0 ? ' neg' : ''}`}
+                      >
+                        {rep.badge}
+                      </span>
+                    )}
+                  </div>
+                  <p>{rep.text}</p>
                 </div>
-                <p>{rep.text}</p>
-                <div className="warganet-reply-foot mono">
-                  <span>
-                    <Heart size={10} /> {formatCompactCount(rep.likes)}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -477,12 +400,11 @@ export function SocialMediaApp({
   // === Main WargaNet App View ===
   return (
     <div className="phone-subapp warganet-app">
-      {/* Header */}
       <div className="warganet-header">
         <button
           type="button"
           className="warganet-hdr-btn"
-          aria-label="Kembali ke Menu Utama HP"
+          aria-label="Kembali"
           onClick={onBack}
         >
           <ChevronLeft size={16} />
@@ -494,37 +416,15 @@ export function SocialMediaApp({
           </span>
         </div>
         <div className="warganet-hdr-actions">
-          <InfoGuideButton topic="social" label="Info" title="Panduan WargaNet & Penanganan Complaint" />
+          <InfoGuideButton topic="social" label="" title="Panduan WargaNet" />
           <button
             type="button"
             className="warganet-hdr-btn"
-            aria-label="Geser ponsel ke samping"
+            aria-label="Tutup"
             onClick={onMinimize}
           >
             <ChevronLeft size={15} />
           </button>
-        </div>
-      </div>
-
-      {/* Pulse Strip */}
-      <div className="warganet-pulse-strip">
-        <span className="warganet-trend-chip">{summary.trendingHashtag}</span>
-        <div className="warganet-pulse-kpis mono">
-          <span className={summary.viralComplaints > 0 ? 'is-danger' : ''}>
-            {summary.viralComplaints > 0 ? `${summary.viralComplaints} Viral` : `${summary.openComplaints} Aktif`}
-          </span>
-          <span
-            className={
-              summary.estimatedDailyRepDelta < 0
-                ? 'is-danger'
-                : summary.estimatedDailyRepDelta > 0
-                  ? 'is-good'
-                  : ''
-            }
-          >
-            {summary.estimatedDailyRepDelta > 0 ? '+' : ''}
-            {summary.estimatedDailyRepDelta.toFixed(1)} rep/hr
-          </span>
         </div>
       </div>
 
@@ -605,13 +505,13 @@ export function SocialMediaApp({
           <>
             {activeRoutes.length > 0 && (
               <div className="warganet-kol-route-bar">
-                <label htmlFor="warganet-kol-route">Target Relasi</label>
                 <select
                   id="warganet-kol-route"
+                  aria-label="Relasi Promosi"
                   value={campaignRouteId}
                   onChange={(e) => setCampaignRouteId(e.target.value)}
                 >
-                  <option value="">Seluruh Jaringan</option>
+                  <option value="">Semua Relasi</option>
                   {activeRoutes.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
@@ -635,22 +535,9 @@ export function SocialMediaApp({
                     </span>
                     <div className="warganet-author">
                       <strong>{inf.displayName}</strong>
-                      <span className="mono">
-                        {inf.handle} · {inf.followersLabel}
-                      </span>
                     </div>
                     <span className={`warganet-risk-pill risk-${evalRes.riskLevel}`}>
                       {evalRes.riskTag}
-                    </span>
-                  </div>
-
-                  <div className="warganet-chip-row">
-                    <span className="warganet-meta-chip">{inf.archetypeLabel}</span>
-                    <span className="warganet-meta-chip mono">
-                      Kredibilitas {Math.round(inf.credibility * 100)}%
-                    </span>
-                    <span className="warganet-meta-chip mono">
-                      +{evalRes.estimatedRepGain} rep
                     </span>
                   </div>
 
@@ -667,7 +554,7 @@ export function SocialMediaApp({
                         )
                       }
                     >
-                      {cdHours > 0 ? `Jeda ${cdHours}j` : 'Sewa Promosi'}
+                      {cdHours > 0 ? `${cdHours}j` : 'Sewa'}
                     </button>
                   </div>
                 </div>
@@ -680,9 +567,7 @@ export function SocialMediaApp({
             if (list.length === 0) {
               return (
                 <div className="phone-empty-note">
-                  {tab === 'triage'
-                    ? 'Tidak ada keluhan aktif · sentimen terkendali'
-                    : 'Belum ada postingan · operasikan rute untuk memicu reaksi warga net'}
+                  {tab === 'triage' ? 'Tidak ada keluhan' : 'Belum ada postingan'}
                 </div>
               );
             }
@@ -709,7 +594,6 @@ export function SocialMediaApp({
                     </span>
                     <div className="warganet-author">
                       <strong>{post.displayName}</strong>
-                      <span className="mono">{post.handle}</span>
                     </div>
                     <span className={`warganet-reach-pill tier-${post.reachTier}`}>
                       {post.reachTier === 'viral' && <Flame size={10} />}
@@ -718,7 +602,6 @@ export function SocialMediaApp({
                   </div>
 
                   <div className="warganet-chip-row">
-                    <span className="warganet-plat-chip">{post.platform}</span>
                     <span className="warganet-cat-chip">
                       {ISSUE_CATEGORY_LABELS[post.category]}
                     </span>
@@ -739,24 +622,12 @@ export function SocialMediaApp({
 
                   <p className="warganet-body-text">{post.text}</p>
 
-                  <StanceBar
-                    negative={post.stanceMix.negative}
-                    neutral={post.stanceMix.neutral}
-                    positive={post.stanceMix.positive}
-                  />
-
-                  <div className="warganet-card-foot">
-                    <div className="warganet-metrics-row mono">
-                      <span>
-                        <Heart size={11} /> {formatCompactCount(post.likes)}
-                      </span>
-                      <span>
-                        <Repeat2 size={11} /> {formatCompactCount(post.reposts)}
-                      </span>
-                      <span>
-                        <MessageCircle size={11} /> {post.replies.length}
-                      </span>
-                    </div>
+                  <div className="warganet-card-foot is-compact">
+                    <StanceBar
+                      negative={post.stanceMix.negative}
+                      neutral={post.stanceMix.neutral}
+                      positive={post.stanceMix.positive}
+                    />
 
                     <button
                       type="button"
@@ -769,9 +640,9 @@ export function SocialMediaApp({
                     >
                       {isActionable
                         ? rootCheck?.resolved
-                          ? 'Kirim Bukti'
+                          ? 'Bukti'
                           : 'Tangani'
-                        : 'Utas'}
+                        : 'Buka'}
                     </button>
                   </div>
                 </article>

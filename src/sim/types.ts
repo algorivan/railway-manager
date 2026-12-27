@@ -750,6 +750,8 @@ export interface Trainset {
   stablingLocation?: TrainStablingLocation;
   /** Physical Depo station ID where this train is stabled when its departure station has no Depo (e.g. GMR -> JAKK / JNG) */
   stablingDepotStationId?: string | null;
+  /** Nearby station ID where this train is temporarily staged on an available platform (<=2h layover overflow, avoids remote Depo shunt) */
+  stagingStationId?: string | null;
   /** Balai Yasa facility ID where this trainset was originally assembled */
   assembledAtBalaiYasaId?: string;
   /** Configured food & beverage item IDs served in this trainset's dining car (M1/MP1). Undefined = starter menu when hasDining. */
@@ -813,6 +815,8 @@ export interface Route {
   stationIds: string[];
   /** Optional user-selected intermediate via station used for shortest-path routing and circular round-trips */
   viaStationId?: string;
+  /** Ordered list of user-selected intermediate via stations when editing a multi-waypoint corridor */
+  viaStationIds?: string[];
   /** Subset of stationIds where trains actually stop to board/alight (always includes origin & terminus). Defaults to all stationIds. */
   stopStationIds?: string[];
   segmentIds: string[];

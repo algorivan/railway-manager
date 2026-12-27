@@ -362,6 +362,13 @@ export function FleetPanel() {
         (!doubleTractionUnlocked || !isLocoUnlockedByResearch(game, activeSecondaryLocoId))
     ) ||
     carriages.some((id) => !isCarriageUnlockedByResearch(game, id));
+  const krlDepotCatalog = getEffectiveKrlDepotCatalog(game.stations);
+  const unlockedKrlDeps = krlDepotCatalog.filter((d) => Boolean(game.stations[d.stationId]?.unlocked));
+  const activeKrlDepId =
+    unlockedKrlDeps.find((d) => d.stationId === selectedKrlDepotId)?.stationId ??
+    unlockedKrlDeps[0]?.stationId ??
+    '';
+  const missingKrlDepot = Boolean((builderMode === 'krl' || metrics.isElectricEmu) && !activeKrlDepId);
   const needsContractOrder = game.tutorialStep === 9 && Boolean(orderCheck) && !orderCheck?.isCompliant;
 
   // Guided Tutorial Step 2 Order (NO preset): Gen 1 Starter -> CC201 + 5× K3 106 + 1× P Pembangkit
@@ -410,13 +417,20 @@ export function FleetPanel() {
       }
     } else if (nextMode === 'krl') {
       setSecondaryLocoId(null);
-      if (!isElectricEmuLoco(locoId)) {
-        const firstUnlockedKrl =
-          Object.values(LOCO_CATALOG).find(
+      const currentLocoIsKrl = isElectricEmuLoco(locoId);
+      const currentLocoUnlocked = currentLocoIsKrl && isLocoUnlockedByResearch(game, locoId);
+      const targetKrlLoco = currentLocoUnlocked
+        ? locoId
+        : Object.values(LOCO_CATALOG).find(
             (l) => l.tractionType === 'electric_emu' && isLocoUnlockedByResearch(game, l.id)
-          )?.id ?? 'KRL_205_TC';
-        const motorId = LOCO_CATALOG[firstUnlockedKrl]?.pairedMotorCarId ?? 'KRL_205_M';
-        setLocoId(firstUnlockedKrl);
+          )?.id ?? (currentLocoIsKrl ? locoId : 'KRL_205_TC');
+      const motorId = LOCO_CATALOG[targetKrlLoco]?.pairedMotorCarId ?? 'KRL_205_M';
+      if (targetKrlLoco !== locoId) setLocoId(targetKrlLoco);
+      const hasValidMatchingKrlCars =
+        carriages.length >= 3 &&
+        carriages.length <= (LOCO_CATALOG[targetKrlLoco]?.maxCarriages ?? 11) &&
+        carriages.every((cid) => cid === motorId);
+      if (!hasValidMatchingKrlCars) {
         setCarriages(Array(7).fill(motorId));
       }
       if (newName.startsWith('Trainset ') || newName.startsWith('KA Barang ')) {
@@ -463,10 +477,8 @@ export function FleetPanel() {
     const unlockedBys = getUnlockedBalaiYasaList(game);
     const activeById =
       unlockedBys.find((b) => b.id === selectedBalaiYasaId)?.id ?? unlockedBys[0]?.id;
-    const activeKrlDepotId = isKrlBuild
-      ? (game.stations[selectedKrlDepotId]?.unlocked
-          ? selectedKrlDepotId
-          : resolveEffectiveKrlDepotStation(game.stations, 'MRI', true)?.id)
+    const resolvedKrlDepotId = isKrlBuild
+      ? activeKrlDepId || resolveEffectiveKrlDepotStation(game.stations, 'MRI', true)?.id
       : undefined;
     buyTrainset({
       name: newName,
@@ -476,13 +488,18 @@ export function FleetPanel() {
       carriageSpecIds: carriages,
       carriageConfigs: carriageConfigs.length > 0 ? carriageConfigs : undefined,
       balaiYasaId: activeById,
-      ...(isKrlBuild && activeKrlDepotId ? { krlDepotStationId: activeKrlDepotId } : {}),
+      ...(isKrlBuild && resolvedKrlDepotId ? { krlDepotStationId: resolvedKrlDepotId } : {}),
       quantity: effectiveBuyQty,
     });
     if (useGameStore.getState().game === game) return;
-    setNewName(
-      `${builderMode === 'freight' ? 'KA Barang' : 'Trainset'} ${String(trains.length + effectiveBuyQty + 1).padStart(2, '0')}`
-    );
+    if (builderMode === 'krl' || isKrlBuild) {
+      const nextKrlIdx = trains.filter((tr) => isElectricEmuTrain(tr)).length + effectiveBuyQty + 1;
+      setNewName(`KRL ${String(nextKrlIdx).padStart(2, '0')}`);
+    } else {
+      setNewName(
+        `${builderMode === 'freight' ? 'KA Barang' : 'Trainset'} ${String(trains.length + effectiveBuyQty + 1).padStart(2, '0')}`
+      );
+    }
     setBuyQty(1);
     setCarriageConfigs([]);
     if (wasStep2) {
@@ -565,16 +582,21 @@ export function FleetPanel() {
             <div className="card-grid">
               {trains.length > 0 && idleRecs && (() => {
                 const { matches, idleTrainHints } = idleRecs;
+                const hasMatches = matches.length > 0;
                 return (
-                  <section className="game-card ops-idle-card">
-                    <div className="ops-section-heading">
-                      <h3>Rotasi Idle</h3>
-                      <InfoGuideButton topic="ops" />
-                      <span className="ops-chip mono" data-tone={matches.length ? 'positive' : 'neutral'}>
-                        {matches.length ? `${matches.length} siap` : `${idleTrainHints.length} idle`}
-                      </span>
-                    </div>
-                    {matches.length > 0 ? matches.slice(0, 4).map((match) => {
+                  <details className="game-card ops-idle-card fleet-idle-dropdown" open={hasMatches}>
+                    <summary className="fleet-idle-summary">
+                      <div className="ops-section-heading">
+                        <h3>Rotasi Idle</h3>
+                        <InfoGuideButton topic="ops" label="" />
+                        <span className="ops-chip mono" data-tone={hasMatches ? 'positive' : 'neutral'}>
+                          {hasMatches ? `${matches.length} siap` : idleTrainHints.length > 0 ? `${idleTrainHints.length} idle` : 'Kosong'}
+                        </span>
+                      </div>
+                      <ChevronDown size={13} className="fleet-idle-chevron" aria-hidden="true" />
+                    </summary>
+                    <div className="fleet-idle-body">
+                    {hasMatches ? matches.slice(0, 4).map((match) => {
                       const choosing = idleSlotPickTarget?.trainId === match.trainsetId &&
                         idleSlotPickTarget.routeId === match.candidateRouteId;
                       const fit = choosing ? evaluateTrainMultiRouteAssignment(game, match.trainsetId, match.candidateRouteId) : null;
@@ -630,8 +652,9 @@ export function FleetPanel() {
                         </div>
                       </div>
                     ))}
-                    {!matches.length && !idleTrainHints.length && <span className="ops-meta">Belum ada trainset idle.</span>}
-                  </section>
+                    {!hasMatches && !idleTrainHints.length && <span className="ops-meta">Belum ada trainset idle.</span>}
+                    </div>
+                  </details>
                 );
               })()}
 
@@ -853,6 +876,12 @@ export function FleetPanel() {
                   // Current position: Depo / Balai Yasa / on the line / station platform
                   const curSt = game.stations[t.lastStationId];
                   const curStName = curSt?.name ?? t.lastStationId;
+                  const stagingSt =
+                    t.stablingLocation === 'station_platform' &&
+                    t.stagingStationId &&
+                    t.stagingStationId !== t.lastStationId
+                      ? game.stations[t.stagingStationId]
+                      : null;
                   const depotStId = t.stablingDepotStationId ?? t.lastStationId;
                   const depotStName = game.stations[depotStId]?.name ?? curStName;
                   const location: { kind: 'alert' | 'depot' | 'balai_yasa' | 'line' | 'platform'; label: string } =
@@ -883,10 +912,15 @@ export function FleetPanel() {
                                     kind: 'platform',
                                     label: `Terminal ${curStName} · Siding ${t.assignedFreightSidingSlot}`,
                                   }
-                                : {
-                                    kind: 'platform',
-                                    label: `Peron ${curStName}${t.assignedPlatformTrack ? ` · Jalur ${t.assignedPlatformTrack}` : ''}`,
-                                  };
+                                : stagingSt
+                                  ? {
+                                      kind: 'platform',
+                                      label: `Peron ${stagingSt.name}${t.assignedPlatformTrack ? ` · J${t.assignedPlatformTrack}` : ''} (→ ${curSt?.code ?? t.lastStationId})`,
+                                    }
+                                  : {
+                                      kind: 'platform',
+                                      label: `Peron ${curStName}${t.assignedPlatformTrack ? ` · Jalur ${t.assignedPlatformTrack}` : ''}`,
+                                    };
 
                   return (
                     <div
@@ -1838,14 +1872,56 @@ export function FleetPanel() {
                                     </div>
                                   )}
 
-                                  {/* Multi-Route Idle Rotation Roster (Dinas Rangkaian Idle) */}
-                                  {rosteredIds.length > 0 && (
-                                    <div className="ops-inset">
-                                      <div className="ops-section-heading">
-                                        <h3>Rotasi Idle</h3>
-                                        <span className="ops-chip mono">{rosteredIds.length} relasi</span>
-                                      </div>
+                                  {/* Multi-Route Idle Rotation Roster — collapses into dropdown when no eligible idle rotation exists */}
+                                  {rosteredIds.length > 0 && (() => {
+                                    const anchorIds = new Set<string>();
+                                    for (const rid of rosteredIds) {
+                                      const rr = game.routes[rid];
+                                      if (!rr || rr.stationIds.length < 2) continue;
+                                      anchorIds.add(rr.stationIds[0]);
+                                      anchorIds.add(rr.stationIds[rr.stationIds.length - 1]);
+                                    }
+                                    const otherRoutes = routes.filter((r) => {
+                                      if (rosteredIds.includes(r.id) || r.stationIds.length < 2) return false;
+                                      return (
+                                        anchorIds.has(r.stationIds[0]) ||
+                                        anchorIds.has(r.stationIds[r.stationIds.length - 1])
+                                      );
+                                    });
+                                    const evaluated = otherRoutes
+                                      .map((r) => ({
+                                        route: r,
+                                        check: evaluateTrainMultiRouteAssignment(game, t.id, r.id),
+                                      }))
+                                      .sort((a, b) => {
+                                        const rank = (c: typeof a.check) =>
+                                          c.compatible ? 0 : c.canAdaptFrequency ? 1 : 2;
+                                        return rank(a.check) - rank(b.check);
+                                      });
+                                    const readyIdleCount = evaluated.filter(
+                                      ({ check }) => check.compatible || check.canAdaptFrequency
+                                    ).length;
+                                    const shouldOpenByDefault = readyIdleCount > 0 || rosteredIds.length > 1;
+                                    return (
+                                    <details className="ops-inset fleet-idle-dropdown" open={shouldOpenByDefault}>
+                                      <summary className="fleet-idle-summary">
+                                        <div className="ops-section-heading">
+                                          <h3>Rotasi Idle</h3>
+                                          <span
+                                            className="ops-chip mono"
+                                            data-tone={readyIdleCount > 0 ? 'positive' : 'neutral'}
+                                          >
+                                            {readyIdleCount > 0
+                                              ? `${readyIdleCount} siap`
+                                              : rosteredIds.length > 1
+                                                ? `${rosteredIds.length} relasi`
+                                                : 'Tidak tersedia'}
+                                          </span>
+                                        </div>
+                                        <ChevronDown size={13} className="fleet-idle-chevron" aria-hidden="true" />
+                                      </summary>
 
+                                      <div className="fleet-idle-body">
                                       {/* Active Roster Chips */}
                                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                                         {rosteredIds.map((rid) => {
@@ -1892,41 +1968,11 @@ export function FleetPanel() {
                                         })}
                                       </div>
 
-                                      {/* Candidate Secondary Routes Compatibility List (from BOTH origin & terminus) */}
-                                      {(() => {
-                                        const anchorIds = new Set<string>();
-                                        for (const rid of rosteredIds) {
-                                          const rr = game.routes[rid];
-                                          if (!rr || rr.stationIds.length < 2) continue;
-                                          anchorIds.add(rr.stationIds[0]);
-                                          anchorIds.add(rr.stationIds[rr.stationIds.length - 1]);
-                                        }
-                                        const otherRoutes = routes.filter((r) => {
-                                          if (rosteredIds.includes(r.id) || r.stationIds.length < 2) return false;
-                                          return (
-                                            anchorIds.has(r.stationIds[0]) ||
-                                            anchorIds.has(r.stationIds[r.stationIds.length - 1])
-                                          );
-                                        });
-                                        if (otherRoutes.length === 0) {
-                                          return (
-                                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                                              Belum ada relasi terhubung di {Array.from(anchorIds).map((id) => game.stations[id]?.code ?? id).join(' / ')}
-                                            </div>
-                                          );
-                                        }
-                                        const evaluated = otherRoutes
-                                          .map((r) => ({
-                                            route: r,
-                                            check: evaluateTrainMultiRouteAssignment(game, t.id, r.id),
-                                          }))
-                                          .sort((a, b) => {
-                                            const rank = (c: typeof a.check) =>
-                                              c.compatible ? 0 : c.canAdaptFrequency ? 1 : 2;
-                                            return rank(a.check) - rank(b.check);
-                                          });
-
-                                        return (
+                                      {otherRoutes.length === 0 ? (
+                                        <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                          Belum ada relasi terhubung di {Array.from(anchorIds).map((id) => game.stations[id]?.code ?? id).join(' · ')}
+                                        </div>
+                                      ) : (
                                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                                             {evaluated.map(({ route: r, check }) => {
                                               const isPickingIdle =
@@ -1941,10 +1987,10 @@ export function FleetPanel() {
                                                  <div className="ops-line">
                                                   <div className="ops-summary">
                                                     <strong>{r.name}</strong>
-                                                    <span className="mono">{r.stationIds[0]} / {r.stationIds.at(-1)} / {check.candidateWindowSummary}</span>
+                                                    <span className="mono">{r.stationIds[0]} ↔ {r.stationIds.at(-1)} · {check.candidateWindowSummary}</span>
                                                   </div>
                                                   <div className="ops-action-row">
-                                                    {check.partialSlotFit && <span className="ops-chip mono">Slot {check.compatibleTripNos.join(' / ')}</span>}
+                                                    {check.partialSlotFit && <span className="ops-chip mono">Slot {check.compatibleTripNos.join(' · ')}</span>}
                                                     {check.compatible ? (
                                                       <button
                                                         type="button"
@@ -1986,10 +2032,11 @@ export function FleetPanel() {
                                               );
                                             })}
                                           </div>
-                                        );
-                                      })()}
-                                    </div>
-                                  )}
+                                      )}
+                                      </div>
+                                    </details>
+                                    );
+                                  })()}
                                 </>
                               );
                             })()}
@@ -2334,43 +2381,94 @@ export function FleetPanel() {
                 </button>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--cobalt)' }}>
-                    Perakitan di Balai Yasa
+                    {builderMode === 'krl' || metrics.isElectricEmu ? 'Perakitan di Depo KRL' : 'Perakitan di Balai Yasa'}
                   </span>
-                  <InfoGuideButton topic="depo_by" />
+                  <InfoGuideButton topic={builderMode === 'krl' || metrics.isElectricEmu ? 'krl' : 'depo_by'} />
                 </div>
               </div>
 
-              {/* Workshop / Depo Selector: Exclusive 4 KRL Depots for KRL EMU, Balai Yasa for Intercity/Freight */}
-              {builderMode === 'krl' || metrics.isElectricEmu ? (() => {
-                const krlCatalog = getEffectiveKrlDepotCatalog(game.stations);
-                const unlockedKrlDeps = krlCatalog.filter(
-                  (d) => Boolean(game.stations[d.stationId]?.unlocked)
-                );
-                const activeKrlDepId =
-                  unlockedKrlDeps.find((d) => d.stationId === selectedKrlDepotId)?.stationId ??
-                  unlockedKrlDeps[0]?.stationId ??
-                  '';
-                return (
+              {/* Builder Service Mode Toggle (placed at top so switching mode never shifts buttons under cursor/touch!) */}
+              {!isStep2Guided && (
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`game-btn ${builderMode === 'passenger' ? 'primary' : ''}`}
+                    style={{ flex: 1, justifyContent: 'center', padding: '7px 8px', fontSize: 10.5, fontWeight: 800, touchAction: 'manipulation' }}
+                    onClick={() => switchBuilderMode('passenger')}
+                  >
+                    <TrainFront size={13} /> KA Penumpang
+                  </button>
+                  <button
+                    type="button"
+                    className={`game-btn ${builderMode === 'krl' ? 'primary' : ''}`}
+                    style={{
+                      flex: 1,
+                      justifyContent: 'center',
+                      padding: '7px 8px',
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      touchAction: 'manipulation',
+                      ...(builderMode === 'krl'
+                        ? { background: '#0284c7', borderColor: '#0284c7', color: '#fff' }
+                        : {}),
+                    }}
+                    onClick={() => switchBuilderMode('krl')}
+                  >
+                    <Zap size={13} /> KRL {!isExpansionUnlocked(game, 'commuter_electrification') && '(R&D)'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`game-btn ${builderMode === 'freight' ? 'primary' : ''}`}
+                    style={{
+                      flex: 1,
+                      justifyContent: 'center',
+                      padding: '7px 8px',
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      touchAction: 'manipulation',
+                      ...(builderMode === 'freight'
+                        ? { background: '#b45309', borderColor: '#b45309', color: '#fff' }
+                        : {}),
+                    }}
+                    onClick={() => switchBuilderMode('freight')}
+                  >
+                    {freightExpansionUnlocked ? <Package size={13} /> : <Lock size={12} />}
+                    KA Barang {!freightExpansionUnlocked && '(R&D)'}
+                  </button>
+                </div>
+              )}
+
+              {/* Workshop / Depo Selector: Exclusive KRL Depots for KRL EMU, Balai Yasa for Intercity/Freight */}
+              {builderMode === 'krl' || metrics.isElectricEmu ? (
                   <div className="game-card" style={{ gap: 6, borderColor: 'rgba(2, 132, 199, 0.35)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                       <strong style={{ fontSize: 11, color: '#0369a1' }}>
-                        DEPO KRL KHUSUS ({unlockedKrlDeps.length}/{krlCatalog.length} AKTIF)
+                        DEPO KRL KHUSUS ({unlockedKrlDeps.length}/{krlDepotCatalog.length} AKTIF)
                       </strong>
                       <InfoGuideButton topic="krl" />
                     </div>
-                    <div style={{ fontSize: 10, color: 'var(--muted)' }}>
-                      Perakitan &amp; stabling KRL dilakukan di Depo KRL aktif (termasuk Depo KRL baru / hasil pemindahan dari Track Editor).
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 5 }}>
-                      {krlCatalog.map((dep) => {
+                    {unlockedKrlDeps.length === 0 && (
+                      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--vermilion)' }}>
+                        Buka minimal 1 Stasiun Depo KRL (MRI / DP / BKD / BOO) untuk merakit KRL.
+                      </div>
+                    )}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 6 }}>
+                      {krlDepotCatalog.map((dep) => {
                         const unlocked = Boolean(game.stations[dep.stationId]?.unlocked);
                         const isSelected = unlocked && dep.stationId === activeKrlDepId;
                         return (
-                          <div
+                          <button
                             key={dep.stationId}
+                            type="button"
+                            disabled={!unlocked}
+                            onClick={() => {
+                              if (!unlocked) return;
+                              sfx.click();
+                              setSelectedKrlDepotId(dep.stationId);
+                            }}
                             style={{
-                              padding: '6px 8px',
-                              borderRadius: 8,
+                              padding: '8px 10px',
+                              borderRadius: 9,
                               background: isSelected
                                 ? 'rgba(2, 132, 199, 0.14)'
                                 : unlocked
@@ -2380,6 +2478,11 @@ export function FleetPanel() {
                               display: 'grid',
                               gap: 4,
                               fontSize: 10,
+                              textAlign: 'left',
+                              cursor: unlocked ? 'pointer' : 'not-allowed',
+                              touchAction: 'manipulation',
+                              opacity: unlocked ? 1 : 0.72,
+                              fontFamily: 'inherit',
                             }}
                           >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
@@ -2391,29 +2494,26 @@ export function FleetPanel() {
                               </span>
                             </div>
                             {unlocked ? (
-                              <button
-                                type="button"
-                                className={`game-btn${isSelected ? ' primary' : ''}`}
-                                style={{ padding: '3px 6px', fontSize: 9.5 }}
-                                onClick={() => {
-                                  sfx.click();
-                                  setSelectedKrlDepotId(dep.stationId);
+                              <span
+                                style={{
+                                  fontSize: 9.5,
+                                  fontWeight: 800,
+                                  color: isSelected ? '#0284c7' : 'var(--muted)',
                                 }}
                               >
-                                {isSelected ? 'Dipilih' : 'Pilih Depo KRL'}
-                              </button>
+                                {isSelected ? '✓ Dipilih' : 'Pilih Depo KRL'}
+                              </span>
                             ) : (
-                              <span style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700 }}>
+                              <span style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                                 <Lock size={9} /> Buka Stasiun {dep.stationId}
                               </span>
                             )}
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
                   </div>
-                );
-              })() : (() => {
+              ) : (() => {
                 const allBys = Object.values(ensureBalaiYasaMap(game));
                 const unlockedBys = allBys.filter((b) => b.unlocked);
                 const activeById =
@@ -2542,55 +2642,6 @@ export function FleetPanel() {
                 </div>
               )}
 
-              {/* Builder Service Mode Toggle: KA Penumpang | KRL Commuter | KA Barang */}
-              {!isStep2Guided && (
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    className={`game-btn ${builderMode === 'passenger' ? 'primary' : ''}`}
-                    style={{ flex: 1, justifyContent: 'center', padding: '6px 8px', fontSize: 10.5, fontWeight: 800 }}
-                    onClick={() => switchBuilderMode('passenger')}
-                  >
-                    <TrainFront size={13} /> KA Penumpang
-                  </button>
-                  <button
-                    type="button"
-                    className={`game-btn ${builderMode === 'krl' ? 'primary' : ''}`}
-                    style={{
-                      flex: 1,
-                      justifyContent: 'center',
-                      padding: '6px 8px',
-                      fontSize: 10.5,
-                      fontWeight: 800,
-                      ...(builderMode === 'krl'
-                        ? { background: '#0284c7', borderColor: '#0284c7', color: '#fff' }
-                        : {}),
-                    }}
-                    onClick={() => switchBuilderMode('krl')}
-                  >
-                    <Zap size={13} /> KRL {!isExpansionUnlocked(game, 'commuter_electrification') && '(R&D)'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`game-btn ${builderMode === 'freight' ? 'primary' : ''}`}
-                    style={{
-                      flex: 1,
-                      justifyContent: 'center',
-                      padding: '6px 8px',
-                      fontSize: 10.5,
-                      fontWeight: 800,
-                      ...(builderMode === 'freight'
-                        ? { background: '#b45309', borderColor: '#b45309', color: '#fff' }
-                        : {}),
-                    }}
-                    onClick={() => switchBuilderMode('freight')}
-                  >
-                    {freightExpansionUnlocked ? <Package size={13} /> : <Lock size={12} />}
-                    KA Barang {!freightExpansionUnlocked && '(R&D)'}
-                  </button>
-                </div>
-              )}
-
               <div className="game-card highlight">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: 'var(--muted)' }}>
@@ -2614,8 +2665,8 @@ export function FleetPanel() {
 
                 {/* 1-Click KRL Stamformasi Presets (SF4, SF6, SF8, SF10, SF12) */}
                 {metrics.isElectricEmu && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 9.5, fontWeight: 800, color: '#0369a1' }}>Preset SF:</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 10, fontWeight: 800, color: '#0369a1' }}>Preset SF:</span>
                     {([4, 6, 8, 10, 12] as const).map((sf) => {
                       const activeSf = 1 + carriages.length === sf;
                       const motorId = loco.pairedMotorCarId ?? 'KRL_205_M';
@@ -2624,10 +2675,11 @@ export function FleetPanel() {
                           key={sf}
                           type="button"
                           className={`game-btn ${activeSf ? 'primary' : ''}`}
-                          style={{ padding: '2px 8px', fontSize: 10, fontWeight: 800 }}
+                          style={{ padding: '5px 10px', minHeight: 30, fontSize: 10.5, fontWeight: 800, touchAction: 'manipulation' }}
                           onClick={() => {
                             sfx.click();
                             setCarriages(Array(sf - 1).fill(motorId));
+                            setCarriageConfigs([]);
                           }}
                         >
                           SF{sf}
@@ -2833,8 +2885,9 @@ export function FleetPanel() {
                         }
                         setLocoId(l.id);
                         if (l.tractionType === 'electric_emu' && l.pairedMotorCarId) {
-                          const targetCount = Math.max(3, Math.min(11, carriages.length || 7));
+                          const targetCount = Math.max(3, Math.min(l.maxCarriages, carriages.length || 7));
                           setCarriages(Array(targetCount).fill(l.pairedMotorCarId));
+                          setCarriageConfigs([]);
                         }
                       }}
                     >
@@ -3026,33 +3079,32 @@ export function FleetPanel() {
                         (tut2NextTarget === 'p' &&
                           (c.id === 'P_POWER' || c.id === 'MP_DINING_POWER')));
                     return (
-                      <div
+                      <button
                         key={c.id}
+                        type="button"
                         className={`catalog-coach-card ${countInConsist > 0 ? 'has-units' : ''} ${
                           isRedBoxCoach ? 'tutorial-red-box' : ''
                         }`}
-                        style={!unlocked ? { opacity: 0.66, borderStyle: 'dashed' } : undefined}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          touchAction: 'manipulation',
+                          ...(!unlocked ? { opacity: 0.66, borderStyle: 'dashed' } : {}),
+                        }}
+                        onClick={() => {
+                          sfx.click();
+                          if (!unlocked) {
+                            setActivePanel('research');
+                            return;
+                          }
+                          if (builderMode === 'krl' && carriages.length >= loco.maxCarriages) {
+                            sfx.alert();
+                            return;
+                          }
+                          setCarriages((prev) => [...prev, c.id]);
+                          setCarriageConfigs((prev) => [...prev, null]);
+                        }}
                       >
-                        <button
-                          type="button"
-                          style={{
-                            all: 'unset',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 4,
-                            width: '100%',
-                          }}
-                          onClick={() => {
-                            sfx.click();
-                            if (!unlocked) {
-                              setActivePanel('research');
-                              return;
-                            }
-                            setCarriages((prev) => [...prev, c.id]);
-                            setCarriageConfigs((prev) => [...prev, null]);
-                          }}
-                        >
                           <div className="catalog-coach-thumb">
                             <RealTrainUnitSvg
                               kind={isFreightWagon ? 'wagon' : 'coach'}
@@ -3105,7 +3157,6 @@ export function FleetPanel() {
                                       ? `+${c.powerKw} kW AC • ${c.weightTons}t`
                                       : 'Restorasi F&B +Nyaman'}
                           </div>
-                        </button>
                         <div
                           style={{
                             display: 'flex',
@@ -3150,7 +3201,7 @@ export function FleetPanel() {
                             )}
                           </div>
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -3250,23 +3301,25 @@ export function FleetPanel() {
                           ? 'tutorial-highlight'
                           : ''
                     }`}
-                    style={{ padding: '10px 16px', fontSize: 12 }}
-                    disabled={!hasLockedParts && (!metrics.isValid || needsContractOrder || game.cash < buildCost || (isStep2Guided && !tut2OrderReady))}
+                    style={{ padding: '10px 16px', fontSize: 12, touchAction: 'manipulation' }}
+                    disabled={!hasLockedParts && (missingKrlDepot || !metrics.isValid || needsContractOrder || game.cash < buildCost || (isStep2Guided && !tut2OrderReady))}
                     onClick={hasLockedParts ? () => setActivePanel('research') : handleBuy}
                   >
                     {hasLockedParts
                       ? 'Buka R&D untuk Sarana'
-                      : needsContractOrder
-                        ? 'Pesanan Belum Lengkap'
-                        : game.cash < buildCost
-                          ? 'Kas Tidak Cukup'
-                          : buildCost === 0
-                            ? effectiveBuyQty > 1
-                              ? `Rakit ${effectiveBuyQty}× dari Gudang`
-                              : 'Rakit dari Gudang'
-                            : effectiveBuyQty > 1
-                              ? `Beli ${effectiveBuyQty}× & Masuk Depo`
-                              : 'Beli & Masuk Depo'}
+                      : missingKrlDepot
+                        ? 'Buka Depo KRL Dahulu'
+                        : needsContractOrder
+                          ? 'Pesanan Belum Lengkap'
+                          : game.cash < buildCost
+                            ? 'Kas Tidak Cukup'
+                            : buildCost === 0
+                              ? effectiveBuyQty > 1
+                                ? `Rakit ${effectiveBuyQty}× dari Gudang`
+                                : 'Rakit dari Gudang'
+                              : effectiveBuyQty > 1
+                                ? `Beli ${effectiveBuyQty}× & Masuk Depo`
+                                : 'Beli & Masuk Depo'}
                   </button>
                 </div>
               </div>

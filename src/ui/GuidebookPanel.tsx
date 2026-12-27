@@ -58,8 +58,8 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         heading: 'Depo Sarana (Maintenance Rutin & Singgah)',
         points: [
           'Tersedia di jalur cabang khusus pada stasiun besar dan stasiun menengah berdepo.',
-          'Kereta yang idle atau menunggu keberangkatan >30 menit di stasiun besar/menengah otomatis disimpan di Depo.',
-          'Saat jadwal berangkat masuk ≤30 menit ke depan, kereta otomatis dilangsir dari Depo ke jalur peron kosong.',
+          'Kereta yang dijadwalkan berangkat kembali dalam ≤2 jam tidak perlu langsir ke Depo dan langsung disiapkan di peron stasiun keberangkatan atau stasiun sekitar terdekat.',
+          'Kereta dengan jeda >2 jam disimpan di Depo, lalu otomatis dilangsir kembali ke peron saat ≤30 menit sebelum berangkat.',
           'Depo menangani Maintenance rutin (Habis Dinas, P1–P12), pengisian solar, dan stok lokomotif cadangan.',
         ],
       },
@@ -279,8 +279,9 @@ export function InfoGuideButton({
   return (
     <button
       type="button"
-      className="info-guide-btn"
+      className={`info-guide-btn${!label ? ' is-icon-only' : ''}`}
       title={title ?? 'Buka panduan di Guidebook Utama'}
+      aria-label={title ?? 'Buka panduan di Guidebook Utama'}
       onClick={(e) => {
         e.stopPropagation();
         sfx.click();
@@ -288,7 +289,7 @@ export function InfoGuideButton({
       }}
     >
       <Info size={11} />
-      <span>{label}</span>
+      {label ? <span>{label}</span> : null}
     </button>
   );
 }

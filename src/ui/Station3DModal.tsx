@@ -203,7 +203,7 @@ export function Station3DModal() {
   const unlockedStations = useMemo(() => {
     if (!game) return [];
     return Object.values(game.stations)
-      .filter((s) => s.unlocked || s.id === station3DId)
+      .filter((s) => !s.isJunctionNode && (s.unlocked || s.id === station3DId))
       .sort((a, b) => {
         if (a.isMajorHub !== b.isMajorHub) return a.isMajorHub ? -1 : 1;
         return a.name.localeCompare(b.name);

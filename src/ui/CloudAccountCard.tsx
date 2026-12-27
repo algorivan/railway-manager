@@ -13,7 +13,13 @@ import {
 import { sfx } from '../audio/sfx';
 import { useGameStore } from '../store/useGameStore';
 
-export function CloudAccountCard({ compact = false }: { compact?: boolean }) {
+export function CloudAccountCard({
+  compact = false,
+  minimal = false,
+}: {
+  compact?: boolean;
+  minimal?: boolean;
+}) {
   const cloudUser = useGameStore((s) => s.cloudUser);
   const cloudSyncStatus = useGameStore((s) => s.cloudSyncStatus);
   const cloudError = useGameStore((s) => s.cloudError);
@@ -58,7 +64,9 @@ export function CloudAccountCard({ compact = false }: { compact?: boolean }) {
       : null;
 
     return (
-      <div className={`cloud-account-card is-signed-in${compact ? ' is-compact' : ''}`}>
+      <div
+        className={`cloud-account-card is-signed-in${compact || minimal ? ' is-compact' : ''}${minimal ? ' is-minimal' : ''}`}
+      >
         <div className="cloud-account-row">
           <div className="cloud-account-identity">
             <div className="cloud-avatar-sq mono">
@@ -70,24 +78,28 @@ export function CloudAccountCard({ compact = false }: { compact?: boolean }) {
             </div>
             <div className="cloud-account-text">
               <div className="cloud-account-name-row">
-                <strong>{cloudUser.displayName ?? 'Akun Masinis'}</strong>
-                <span className={`cloud-sync-pill is-${cloudSyncStatus}`}>
-                  {busy ? (
-                    <>
-                      <Loader2 size={10} className="spin-icon" /> Menyinkronkan
-                    </>
-                  ) : cloudSyncStatus === 'error' ? (
-                    <>
-                      <CloudOff size={10} /> Gangguan
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 size={10} /> Cloud Aktif{syncTimeLabel ? ` · ${syncTimeLabel}` : ''}
-                    </>
-                  )}
-                </span>
+                <strong>{cloudUser.displayName ?? 'Akun'}</strong>
+                {!minimal && (
+                  <span className={`cloud-sync-pill is-${cloudSyncStatus}`}>
+                    {busy ? (
+                      <>
+                        <Loader2 size={10} className="spin-icon" /> Menyinkronkan
+                      </>
+                    ) : cloudSyncStatus === 'error' ? (
+                      <>
+                        <CloudOff size={10} /> Gangguan
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={10} /> Cloud Aktif{syncTimeLabel ? ` · ${syncTimeLabel}` : ''}
+                      </>
+                    )}
+                  </span>
+                )}
               </div>
-              {cloudUser.email && <span className="cloud-account-email mono">{cloudUser.email}</span>}
+              {!minimal && cloudUser.email && (
+                <span className="cloud-account-email mono">{cloudUser.email}</span>
+              )}
             </div>
           </div>
 
@@ -102,7 +114,8 @@ export function CloudAccountCard({ compact = false }: { compact?: boolean }) {
                 void syncCloudNow(false);
               }}
             >
-              <RefreshCw size={11} className={busy ? 'spin-icon' : undefined} /> Sinkronkan
+              <RefreshCw size={11} className={busy ? 'spin-icon' : undefined} />{' '}
+              {minimal ? 'Sinkron' : 'Sinkronkan'}
             </button>
             <button
               type="button"
@@ -124,7 +137,7 @@ export function CloudAccountCard({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <div className={`cloud-account-card${compact ? ' is-compact' : ''}`}>
+    <div className={`cloud-account-card${compact || minimal ? ' is-compact' : ''}${minimal ? ' is-minimal' : ''}`}>
       <div className="cloud-account-row">
         <div className="cloud-account-identity">
           <div className="cloud-avatar-sq is-guest">
@@ -132,12 +145,9 @@ export function CloudAccountCard({ compact = false }: { compact?: boolean }) {
           </div>
           <div className="cloud-account-text">
             <div className="cloud-account-name-row">
-              <strong>Cloud Save Lintas Perangkat</strong>
-              <span className="cloud-sync-pill is-idle">Mode Lokal</span>
+              <strong>{minimal ? 'Cloud Save' : 'Cloud Save Lintas Perangkat'}</strong>
+              {!minimal && <span className="cloud-sync-pill is-idle">Lokal</span>}
             </div>
-            <span className="cloud-account-email">
-              Masuk akun untuk sinkron 4 slot di Web, Android &amp; Desktop
-            </span>
           </div>
         </div>
 

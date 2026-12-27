@@ -59,6 +59,7 @@ import {
   formatTrainServiceLabel,
   getCorridorElectrificationQuote,
   getDoubleTrackUpgradeCost,
+  findPathThroughWaypoints,
   findPathViaStation,
   formatMinutesHHMM,
   formatMinutesWithDay,
@@ -105,6 +106,7 @@ export function RoutePanel() {
   const updateRouteLocalFare = useGameStore((s) => s.updateRouteLocalFare);
   const updateRouteSchedule = useGameStore((s) => s.updateRouteSchedule);
   const rerouteRouteVia = useGameStore((s) => s.rerouteRouteVia);
+  const updateRoutePath = useGameStore((s) => s.updateRoutePath);
   const renameRoute = useGameStore((s) => s.renameRoute);
   const deleteRoute = useGameStore((s) => s.deleteRoute);
   const createRoute = useGameStore((s) => s.createRoute);
@@ -194,6 +196,11 @@ export function RoutePanel() {
   const [draftSched, setDraftSched] = useState<RouteSchedule | null>(null);
   const [draftStops, setDraftStops] = useState<string[] | null>(null);
   const [draftRouteViaId, setDraftRouteViaId] = useState<string | null>(null);
+  const [editingPathRouteId, setEditingPathRouteId] = useState<string | null>(null);
+  const [editPathFromId, setEditPathFromId] = useState<string>('');
+  const [editPathToId, setEditPathToId] = useState<string>('');
+  const [editPathViaIds, setEditPathViaIds] = useState<string[]>([]);
+  const [editPathAddViaId, setEditPathAddViaId] = useState<string>('');
   const routeDetailRef = useRef<HTMLDivElement>(null);
   const [scheduleView, setScheduleView] = useState<'gapeka' | 'blocks'>('gapeka');
   const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
@@ -209,11 +216,19 @@ export function RoutePanel() {
   const [idleTargetForRoute, setIdleTargetForRoute] = useState<{ routeId: string; trainId: string } | null>(null);
 
   const unlockedStations = useMemo(
-    () => (game ? Object.values(game.stations).filter((s) => s.unlocked) : []),
+    () => (game ? Object.values(game.stations).filter((s) => s.unlocked && !s.isJunctionNode) : []),
     [game?.stations]
   );
-  const effectiveFrom = fromId || unlockedStations[0]?.id || '';
-  const effectiveTo = toId || unlockedStations[unlockedStations.length - 1]?.id || '';
+  const selectableEndpointStations = useMemo(
+    () => unlockedStations.filter((s) => !s.isDepotOnly),
+    [unlockedStations]
+  );
+  const effectiveFrom = fromId || selectableEndpointStations[0]?.id || unlockedStations[0]?.id || '';
+  const effectiveTo =
+    toId ||
+    selectableEndpointStations[selectableEndpointStations.length - 1]?.id ||
+    unlockedStations[unlockedStations.length - 1]?.id ||
+    '';
   const effectiveVia =
     viaId && viaId !== effectiveFrom && viaId !== effectiveTo ? viaId : undefined;
 
@@ -255,7 +270,7 @@ export function RoutePanel() {
 
   const freightExpansionUnlocked = isExpansionUnlocked(game, 'freight');
   const routes = sortRoutesNewestFirst(game.routes);
-  const allStationsCount = Object.keys(game.stations).length;
+  const allStationsCount = Object.values(game.stations).filter((s) => !s.isJunctionNode).length;
   const ketapangUnlocked = Boolean(game.stations['BWI']?.unlocked);
   const ownedTrainsCount = Object.keys(game.trainsets).length;
   const configuredGapekaCount = routes.filter((r) => r.schedule?.configured).length;
@@ -307,6 +322,21 @@ export function RoutePanel() {
     setAssignmentTarget(routeDraftAssignTrainId ? { routeId: createdId, trainId: routeDraftAssignTrainId } : null);
     setIdleTargetForRoute(idleTrainId ? { routeId: createdId, trainId: idleTrainId } : null);
     setTab('timetable');
+  };
+
+  const openRoutePathEditor = (route: typeof routes[number]) => {
+    sfx.click();
+    setEditingPathRouteId(route.id);
+    setEditPathFromId(route.stationIds[0] ?? '');
+    setEditPathToId(route.stationIds[route.stationIds.length - 1] ?? '');
+    setEditPathViaIds(
+      route.viaStationIds && route.viaStationIds.length > 0
+        ? [...route.viaStationIds]
+        : route.viaStationId
+          ? [route.viaStationId]
+          : []
+    );
+    setEditPathAddViaId('');
   };
 
   const handleSaveSchedule = () => {
@@ -773,20 +803,286 @@ export function RoutePanel() {
                       <div className="game-card route-detail-header">
                         <div className="route-detail-title-row">
                           <h2>{activeSchedRoute.name}</h2>
-                          <button
-                            type="button"
-                            className={`route-detail-trainset-pill mono${showDetailTrainsets ? ' is-open' : ''}`}
-                            aria-expanded={showDetailTrainsets}
-                            onClick={() => {
-                              sfx.click();
-                              setShowDetailTrainsets((v) => !v);
-                            }}
-                          >
-                            <TrainFront size={12} aria-hidden="true" />
-                            <span>{activeAssignedTrains.length} Trainset</span>
-                            {showDetailTrainsets ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                          </button>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className={`game-btn${editingPathRouteId === activeSchedRoute.id ? ' primary' : ''}`}
+                              style={{ padding: '4px 9px', fontSize: 10.5 }}
+                              aria-expanded={editingPathRouteId === activeSchedRoute.id}
+                              onClick={() => {
+                                if (editingPathRouteId === activeSchedRoute.id) {
+                                  sfx.click();
+                                  setEditingPathRouteId(null);
+                                } else {
+                                  openRoutePathEditor(activeSchedRoute);
+                                }
+                              }}
+                            >
+                              <Map size={12} aria-hidden="true" />
+                              <span>Edit Lintasan</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`route-detail-trainset-pill mono${showDetailTrainsets ? ' is-open' : ''}`}
+                              aria-expanded={showDetailTrainsets}
+                              onClick={() => {
+                                sfx.click();
+                                setShowDetailTrainsets((v) => !v);
+                              }}
+                            >
+                              <TrainFront size={12} aria-hidden="true" />
+                              <span>{activeAssignedTrains.length} Trainset</span>
+                              {showDetailTrainsets ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                            </button>
+                          </div>
                         </div>
+                        {editingPathRouteId === activeSchedRoute.id && (() => {
+                          const selectableStations = unlockedStations.filter(
+                            (s) => !s.isJunctionNode && !s.isDepotOnly
+                          );
+                          const isEditLoop = Boolean(editPathFromId && editPathFromId === editPathToId);
+                          const editPathPreview =
+                            editPathFromId && editPathToId && (!isEditLoop || editPathViaIds.length > 0)
+                              ? findPathThroughWaypoints(
+                                  game,
+                                  [editPathFromId, ...editPathViaIds, editPathToId],
+                                  activeSchedRoute.serviceType
+                                )
+                              : null;
+                          const editNeedsLaa = Boolean(
+                            editPathPreview &&
+                              isCommuterRoute(activeSchedRoute) &&
+                              !isRouteFullyElectrified(game, editPathPreview.segmentIds)
+                          );
+                          const previewVisibleStations = editPathPreview
+                            ? editPathPreview.stationIds.filter((sid) => !game.stations[sid]?.isJunctionNode)
+                            : [];
+                          const canSavePath = Boolean(editPathPreview && !editNeedsLaa);
+                          const addableViaStations = selectableStations.filter(
+                            (s) =>
+                              s.id !== editPathFromId &&
+                              s.id !== editPathToId &&
+                              !editPathViaIds.includes(s.id)
+                          );
+                          return (
+                            <div
+                              className="ops-inset route-path-editor"
+                              role="region"
+                              aria-label="Edit stasiun yang dilalui relasi"
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                <strong style={{ fontSize: 11, color: 'var(--cobalt)' }}>
+                                  Edit Stasiun yang Dilalui
+                                </strong>
+                                <button
+                                  type="button"
+                                  className="game-btn"
+                                  style={{ padding: '2px 7px', fontSize: 10 }}
+                                  onClick={() => {
+                                    sfx.click();
+                                    setEditingPathRouteId(null);
+                                  }}
+                                >
+                                  <X size={11} /> Tutup
+                                </button>
+                              </div>
+
+                              <div className="route-builder-stations">
+                                <div>
+                                  <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                                    STASIUN ASAL
+                                  </label>
+                                  <StationSearchSelect
+                                    stations={selectableStations}
+                                    inlineOptions
+                                    ariaLabel="Edit Stasiun Asal"
+                                    value={editPathFromId}
+                                    onChange={(sid) => {
+                                      setEditPathFromId(sid);
+                                      setEditPathViaIds((prev) => prev.filter((id) => id !== sid));
+                                    }}
+                                  />
+                                </div>
+                                <div>
+                                  <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                                    STASIUN TUJUAN
+                                  </label>
+                                  <StationSearchSelect
+                                    stations={selectableStations}
+                                    inlineOptions
+                                    ariaLabel="Edit Stasiun Tujuan"
+                                    value={editPathToId}
+                                    onChange={(sid) => {
+                                      setEditPathToId(sid);
+                                      setEditPathViaIds((prev) => prev.filter((id) => id !== sid));
+                                    }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'grid', gap: 5 }}>
+                                <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>
+                                  {isEditLoop
+                                    ? 'STASIUN VIA LINGKAR (WAJIB MIN. 1)'
+                                    : 'STASIUN VIA / LINTASAN TAMBAHAN (OPSIONAL)'}
+                                </label>
+                                {editPathViaIds.length > 0 && (
+                                  <div className="route-via-chips">
+                                    {editPathViaIds.map((vid, idx) => {
+                                      const vst = game.stations[vid];
+                                      return (
+                                        <span key={`${vid}-${idx}`} className="route-via-chip mono">
+                                          <span>
+                                            {idx + 1}. {vst?.code ?? vid}
+                                          </span>
+                                          {idx > 0 && (
+                                            <button
+                                              type="button"
+                                              className="route-via-chip-btn"
+                                              aria-label={`Geser ${vst?.code ?? vid} lebih awal`}
+                                              onClick={() => {
+                                                sfx.click();
+                                                setEditPathViaIds((prev) => {
+                                                  const copy = [...prev];
+                                                  [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                                                  return copy;
+                                                });
+                                              }}
+                                            >
+                                              ↑
+                                            </button>
+                                          )}
+                                          {idx < editPathViaIds.length - 1 && (
+                                            <button
+                                              type="button"
+                                              className="route-via-chip-btn"
+                                              aria-label={`Geser ${vst?.code ?? vid} lebih akhir`}
+                                              onClick={() => {
+                                                sfx.click();
+                                                setEditPathViaIds((prev) => {
+                                                  const copy = [...prev];
+                                                  [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
+                                                  return copy;
+                                                });
+                                              }}
+                                            >
+                                              ↓
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            className="route-via-chip-btn is-remove"
+                                            aria-label={`Hapus via ${vst?.code ?? vid}`}
+                                            onClick={() => {
+                                              sfx.click();
+                                              setEditPathViaIds((prev) => prev.filter((_, i) => i !== idx));
+                                            }}
+                                          >
+                                            ×
+                                          </button>
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <StationSearchSelect
+                                      stations={addableViaStations}
+                                      inlineOptions
+                                      ariaLabel="Tambah stasiun via"
+                                      placeholder="Tambah stasiun yang dilalui..."
+                                      value={editPathAddViaId}
+                                      onChange={(sid) => setEditPathAddViaId(sid)}
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="game-btn"
+                                    style={{ padding: '6px 10px', fontSize: 10.5, flexShrink: 0 }}
+                                    disabled={!editPathAddViaId}
+                                    onClick={() => {
+                                      if (!editPathAddViaId) return;
+                                      sfx.click();
+                                      setEditPathViaIds((prev) =>
+                                        prev.includes(editPathAddViaId) ? prev : [...prev, editPathAddViaId]
+                                      );
+                                      setEditPathAddViaId('');
+                                    }}
+                                  >
+                                    <Plus size={12} /> Via
+                                  </button>
+                                </div>
+                              </div>
+
+                              {editPathPreview ? (
+                                <div className="route-path-preview">
+                                  <div className="route-path-preview-head mono">
+                                    <span>
+                                      {previewVisibleStations.length} stasiun · {editPathPreview.distanceKm} km
+                                    </span>
+                                    {editNeedsLaa && (
+                                      <span style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
+                                        Belum seluruhnya ber-LAA 1500V DC
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="route-path-chain-scroll mono">
+                                    {previewVisibleStations.map((sid, i) => (
+                                      <span key={`${sid}-${i}`} className="route-path-chain-item">
+                                        {i > 0 && <span className="route-path-chain-arrow">→</span>}
+                                        <span className="route-path-chain-pill">
+                                          {game.stations[sid]?.code ?? sid}
+                                        </span>
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--vermilion)' }}>
+                                  {isEditLoop
+                                    ? 'Tambahkan minimal 1 stasiun via untuk relasi lingkar.'
+                                    : 'Jalur rel terbuka belum menghubungkan urutan stasiun tersebut.'}
+                                </div>
+                              )}
+
+                              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="game-btn"
+                                  style={{ padding: '5px 10px', fontSize: 10.5 }}
+                                  onClick={() => {
+                                    sfx.click();
+                                    setEditingPathRouteId(null);
+                                  }}
+                                >
+                                  Batal
+                                </button>
+                                <button
+                                  type="button"
+                                  className="game-btn primary"
+                                  style={{ padding: '5px 12px', fontSize: 10.5 }}
+                                  disabled={!canSavePath}
+                                  onClick={() => {
+                                    const ok = updateRoutePath(activeSchedRoute.id, {
+                                      fromId: editPathFromId,
+                                      toId: editPathToId,
+                                      viaStationIds: editPathViaIds,
+                                    });
+                                    if (ok) {
+                                      setDraftStops(null);
+                                      setDraftSched(null);
+                                      setDraftRouteViaId(null);
+                                      setEditingPathRouteId(null);
+                                    }
+                                  }}
+                                >
+                                  <Check size={12} /> Simpan Lintasan
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
                         {showDetailTrainsets && (
                           <div className="route-assigned-trainsets" aria-label={`Armada pada ${activeSchedRoute.name}`}>
                             {activeAssignedTrains.length === 0 ? (
@@ -2592,32 +2888,41 @@ export function RoutePanel() {
               <section className="game-card route-builder-scheme">
                 <div className="ops-section-heading">
                   <h2>Rancang Skema Relasi</h2>
-                  <span className="ops-chip mono">{unlockedStations.length} stasiun aktif</span>
+                  <span className="ops-chip mono">{selectableEndpointStations.length} stasiun</span>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div className="route-service-segbar" role="group" aria-label="Jenis layanan relasi">
                   <button
                     type="button"
-                    className={`game-btn ${newRouteServiceType === 'passenger' ? 'primary' : ''}`}
-                    style={{ flex: 1, justifyContent: 'center', padding: '5px 8px', fontSize: 10.5 }}
+                    className={`game-btn ${newRouteServiceType === 'passenger' || newRouteServiceType === 'intercity' ? 'primary' : ''}`}
+                    aria-pressed={newRouteServiceType === 'passenger' || newRouteServiceType === 'intercity'}
                     onClick={() => {
                       sfx.click();
                       setNewRouteServiceType('passenger');
                     }}
                   >
-                    <TrainFront size={12} /> KA Penumpang
+                    <TrainFront size={12} /> Antarkota
                   </button>
                   <button
                     type="button"
-                    className={`game-btn ${newRouteServiceType === 'freight' ? 'primary' : ''}`}
-                    style={{
-                      flex: 1,
-                      justifyContent: 'center',
-                      padding: '5px 8px',
-                      fontSize: 10.5,
-                      ...(newRouteServiceType === 'freight'
-                        ? { background: '#b45309', borderColor: '#b45309', color: '#fff' }
-                        : {}),
+                    className={`game-btn ${newRouteServiceType === 'commuter' ? 'primary is-krl' : ''}`}
+                    aria-pressed={newRouteServiceType === 'commuter'}
+                    onClick={() => {
+                      sfx.click();
+                      setNewRouteServiceType('commuter');
+                      if (!routeName || routeName.includes('Perdana') || routeName.startsWith('KA ')) {
+                        setRouteName('');
+                      }
                     }}
+                  >
+                    <Zap size={12} /> KRL
+                    {!isExpansionUnlocked(game, 'commuter_electrification') && (
+                      <Lock size={10} aria-label="Perlu R&D" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className={`game-btn ${newRouteServiceType === 'freight' ? 'primary is-freight' : ''}`}
+                    aria-pressed={newRouteServiceType === 'freight'}
                     onClick={() => {
                       sfx.click();
                       if (!freightExpansionUnlocked) {
@@ -2635,59 +2940,21 @@ export function RoutePanel() {
                       }
                     }}
                   >
-                    {!freightExpansionUnlocked && <Lock size={11} />}
-                    KA Barang {!freightExpansionUnlocked && '(R&D)'}
+                    {!freightExpansionUnlocked && <Lock size={10} />}
+                    Barang
                   </button>
                 </div>
                 <div className="route-builder-scroll">
-                  {/* Service Type Selector: KA Antarkota vs KRL Commuter */}
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      type="button"
-                      className={`game-btn ${newRouteServiceType === 'intercity' ? 'primary' : ''}`}
-                      style={{ flex: 1, justifyContent: 'center', fontSize: 10.5, fontWeight: 800, padding: '5px 8px' }}
-                      onClick={() => {
-                        sfx.click();
-                        setNewRouteServiceType('intercity');
-                      }}
-                    >
-                      <TrainFront size={12} /> KA Antarkota
-                    </button>
-                    <button
-                      type="button"
-                      className={`game-btn ${newRouteServiceType === 'commuter' ? 'primary' : ''}`}
-                      style={{
-                        flex: 1,
-                        justifyContent: 'center',
-                        fontSize: 10.5,
-                        fontWeight: 800,
-                        padding: '5px 8px',
-                        borderColor: newRouteServiceType === 'commuter' ? '#0284c7' : undefined,
-                        background: newRouteServiceType === 'commuter' ? '#0284c7' : undefined,
-                      }}
-                      onClick={() => {
-                        sfx.click();
-                        setNewRouteServiceType('commuter');
-                      }}
-                    >
-                      <Zap size={12} /> KRL Commuter
-                      {!isExpansionUnlocked(game, 'commuter_electrification') && (
-                        <span className="badge-tag mono" style={{ background: '#ede9fe', color: '#6d28d9', fontSize: 8.5, padding: '0 4px' }}>
-                          R&amp;D
-                        </span>
-                      )}
-                    </button>
-                  </div>
                   {routeDraftAssignTrainId && game.trainsets[routeDraftAssignTrainId] && (
-                    <span className="ops-meta">{game.trainsets[routeDraftAssignTrainId].name} / Tugaskan setelah simpan GAPEKA</span>
+                    <span className="ops-meta">{game.trainsets[routeDraftAssignTrainId].name} · Tugaskan setelah GAPEKA</span>
                   )}
                   <div className="route-builder-stations">
                     <div className={game.tutorialStep === 3 && newRouteRedStep === 1 ? 'tutorial-red-box' : undefined}>
-                      <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
-                        STASIUN ASAL
+                      <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                        ASAL
                       </label>
                       <StationSearchSelect
-                        stations={unlockedStations}
+                        stations={selectableEndpointStations}
                         inlineOptions
                         ariaLabel="Stasiun Asal"
                         value={effectiveFrom}
@@ -2695,15 +2962,15 @@ export function RoutePanel() {
                           setFromId(sid);
                           if (game.tutorialStep === 3 && newRouteRedStep === 1) setNewRouteRedStep(2);
                         }}
-                        placeholder="Pilih stasiun asal..."
+                        placeholder="Pilih asal..."
                       />
                     </div>
                     <div className={game.tutorialStep === 3 && newRouteRedStep === 2 ? 'tutorial-red-box' : undefined}>
-                      <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
-                        STASIUN TUJUAN
+                      <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                        TUJUAN
                       </label>
                       <StationSearchSelect
-                        stations={unlockedStations}
+                        stations={selectableEndpointStations}
                         inlineOptions
                         ariaLabel="Stasiun Tujuan"
                         value={effectiveTo}
@@ -2711,19 +2978,19 @@ export function RoutePanel() {
                           setToId(sid);
                           if (game.tutorialStep === 3 && newRouteRedStep === 2) setNewRouteRedStep(3);
                         }}
-                        placeholder="Pilih stasiun tujuan..."
+                        placeholder="Pilih tujuan..."
                       />
                     </div>
                   </div>
 
-                  {unlockedStations.length >= 4 && (
+                  {selectableEndpointStations.length >= 4 && (
                     <div>
-                      <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
-                        {isCandidateRoundTrip ? 'VIA LINGKAR (WAJIB UNTUK ROUND TRIP)' : 'VIA (OPSIONAL)'}
+                      <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+                        {isCandidateRoundTrip ? 'VIA LINGKAR' : 'VIA (OPSIONAL)'}
                       </label>
                       <StationSearchSelect
-                        stations={unlockedStations.filter(
-                          (s) => !s.isJunctionNode && s.id !== effectiveFrom && s.id !== effectiveTo
+                        stations={selectableEndpointStations.filter(
+                          (s) => s.id !== effectiveFrom && s.id !== effectiveTo
                         )}
                         inlineOptions
                         ariaLabel="Via"
@@ -2731,30 +2998,32 @@ export function RoutePanel() {
                         onChange={(sid) => setViaId(sid)}
                         emptyOptionLabel={
                           isCandidateRoundTrip
-                            ? 'Pilih stasiun VIA untuk relasi melingkar...'
-                            : 'Otomatis (Jalur Terpendek)'
+                            ? 'Pilih stasiun via...'
+                            : 'Otomatis'
                         }
                       />
                       {isCandidateRoundTrip && !effectiveVia && (
-                        <p style={{ margin: '4px 0 0', fontSize: 10.5, color: 'var(--cobalt)', fontWeight: 700 }}>
-                          Skema Round Trip aktif ({game.stations[effectiveFrom]?.code} ↻ {game.stations[effectiveTo]?.code}) — pilih stasiun VIA (mis. Kampung Bandan) untuk membentuk lintasan melingkar terpendek.
-                        </p>
+                        <span className="ops-chip mono" style={{ marginTop: 5 }} data-tone="accent">
+                          Lingkar {game.stations[effectiveFrom]?.code} ↻ {game.stations[effectiveTo]?.code} · pilih 1 via
+                        </span>
                       )}
                     </div>
                   )}
 
                   <div className={game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : undefined}>
-                    <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>
-                      {newRouteServiceType === 'freight' ? 'NAMA LAYANAN KA BARANG' : 'NAMA LAYANAN KA'}
+                    <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
+                      NAMA RELASI
                     </label>
                     <input
                       className="game-input"
                       value={routeName}
                       onChange={(e) => setRouteName(e.target.value)}
                       placeholder={
-                        newRouteServiceType === 'freight'
-                          ? 'Contoh: KA Peti Kemas TPK-SBI'
-                          : 'Contoh: KA Blambangan Ekspres / Argo Wilis'
+                        newRouteServiceType === 'commuter'
+                          ? `KRL ${game.stations[effectiveFrom]?.code ?? 'BOO'}–${game.stations[effectiveTo]?.code ?? 'JAKK'}`
+                          : newRouteServiceType === 'freight'
+                            ? 'KA Peti Kemas TPK–SBI'
+                            : 'KA Argo Wilis'
                       }
                     />
                   </div>
@@ -2778,16 +3047,20 @@ export function RoutePanel() {
                     <div className={`ops-inset ${game.tutorialStep === 3 && newRouteRedStep === 3 ? 'tutorial-red-box' : ''}`}>
                       <div className="ops-line">
                         <span className="ops-chip">
-                          {isCandidateRoundTrip ? 'Lingkar · Round Trip' : candidateEfficiency.corridorTag}
+                          {isCandidateRoundTrip
+                            ? 'Lingkar'
+                            : newRouteServiceType === 'commuter'
+                              ? 'Komuter'
+                              : candidateEfficiency.corridorTag}
                         </span>
                         <span className="ops-chip mono" data-tone={candidateEfficiency.score >= 80 ? 'positive' : 'accent'}>
-                          Efisiensi {candidateEfficiency.grade} / {candidateEfficiency.score}
+                          {candidateEfficiency.grade} · {candidateEfficiency.score}
                         </span>
                       </div>
                       <dl className="route-demand-kpis">
                         <div><dt>Jarak</dt><dd className="mono">{candidatePath.distanceKm} km</dd></div>
-                        <div><dt>Satu arah</dt><dd className="mono">{Math.floor(candidateEfficiency.oneWayMin / 60)}j {candidateEfficiency.oneWayMin % 60}mnt</dd></div>
-                        <div><dt>Jalur ganda</dt><dd className="mono">{candidateEfficiency.doubleTrackPct}%</dd></div>
+                        <div><dt>Tempuh</dt><dd className="mono">{Math.floor(candidateEfficiency.oneWayMin / 60)}j {candidateEfficiency.oneWayMin % 60}m</dd></div>
+                        <div><dt>Ganda</dt><dd className="mono">{candidateEfficiency.doubleTrackPct}%</dd></div>
                       </dl>
 
                       {newRouteServiceType === 'commuter' && (() => {
@@ -2795,27 +3068,15 @@ export function RoutePanel() {
                         const elecQuote = getCorridorElectrificationQuote(game, candidatePath.segmentIds);
                         const krlF = candidateEfficiency.krlFeasibility;
                         return (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-                            <div
-                              style={{
-                                padding: '7px 9px',
-                                borderRadius: 8,
-                                border: `1px solid ${laaReady ? 'rgba(2, 132, 199, 0.35)' : 'rgba(217, 119, 6, 0.45)'}`,
-                                background: laaReady ? 'rgba(2, 132, 199, 0.08)' : 'rgba(217, 119, 6, 0.08)',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                                flexWrap: 'wrap',
-                              }}
-                            >
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: laaReady ? '#0369a1' : '#b45309' }}>
-                                <Zap size={12} />
-                                {laaReady
-                                  ? `LAA 1500V Siap · Tarif Ideal ${formatRupiahExact(getRecommendedCommuterFare(candidatePath.distanceKm))}`
-                                  : `${elecQuote.count} Petak Belum Ber-LAA 1500V DC`}
+                          <div className="krl-new-summary">
+                            <div className={`krl-new-laa-row${laaReady ? ' is-ready' : ' is-warn'}`}>
+                              <span className="krl-new-laa-label">
+                                <Zap size={12} aria-hidden="true" />
+                                {laaReady ? 'LAA 1500V Siap' : `${elecQuote.count} Petak Non-LAA`}
                               </span>
-                              {!laaReady && (
+                              {laaReady ? (
+                                <PriceTag amount={getRecommendedCommuterFare(candidatePath.distanceKm)} tone="price" size="xs" />
+                              ) : (
                                 <button
                                   type="button"
                                   className="game-btn primary"
@@ -2827,50 +3088,29 @@ export function RoutePanel() {
                                     electrifyCorridor(elecQuote.segmentIds);
                                   }}
                                 >
-                                  <Zap size={11} /> Pasang LAA
+                                  <Zap size={11} /> Pasang
                                   <PriceTag amount={elecQuote.totalCost} tone="price" size="xs" />
                                 </button>
                               )}
                             </div>
 
                             {krlF && (
-                              <div
-                                style={{
-                                  padding: '8px 9px',
-                                  borderRadius: 8,
-                                  background: 'var(--surface-alt)',
-                                  border: '1px solid rgba(2, 132, 199, 0.28)',
-                                  display: 'grid',
-                                  gap: 5,
-                                  fontSize: 10,
-                                }}
-                              >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <strong style={{ color: '#0369a1', fontSize: 10.5 }}>
-                                    Riset Kelayakan KRL (Headway &amp; Jam Kerja)
-                                  </strong>
-                                  <span className="mono" style={{ fontWeight: 800, color: 'var(--ink)' }}>
-                                    Peak {krlF.targetPeakHeadwayMin}m · Off-Peak {krlF.targetOffPeakHeadwayMin}m · {krlF.recommendedPeakFleet} Rangkaian
-                                  </span>
+                              <div className="krl-new-kpi-grid mono">
+                                <div className="krl-new-kpi-cell">
+                                  <span>HEADWAY</span>
+                                  <strong>{krlF.targetPeakHeadwayMin}m · {krlF.targetOffPeakHeadwayMin}m</strong>
                                 </div>
-                                <div style={{ display: 'grid', gap: 3, color: 'var(--muted)' }}>
-                                  <div>
-                                    <strong style={{ color: 'var(--ink)' }}>
-                                      {game.stations[effectiveFrom]?.code ?? effectiveFrom} ({krlF.originWorkWindow.zoneLabel}):
-                                    </strong>{' '}
-                                    {krlF.originWorkWindow.windowSummary}
-                                  </div>
-                                  <div>
-                                    <strong style={{ color: 'var(--ink)' }}>
-                                      {game.stations[effectiveTo]?.code ?? effectiveTo} ({krlF.destWorkWindow.zoneLabel}):
-                                    </strong>{' '}
-                                    {krlF.destWorkWindow.windowSummary}
-                                  </div>
-                                  <div style={{ color: '#0369a1', fontWeight: 700 }}>
-                                    Saran KA Pertama: ≤ {krlF.recommendedFirstDepartureHHMM} WIB · Depo KRL terdekat:{' '}
-                                    {krlF.nearestUnlockedKrlDepotName ?? 'Belum ada Depo KRL terbuka (DP/MRI/BKD/BOO)'}
-                                  </div>
-                                  <div style={{ lineHeight: 1.35 }}>{krlF.workScheduleTip}</div>
+                                <div className="krl-new-kpi-cell">
+                                  <span>ARMADA</span>
+                                  <strong>{krlF.recommendedPeakFleet} KA</strong>
+                                </div>
+                                <div className="krl-new-kpi-cell">
+                                  <span>DEPO KRL</span>
+                                  <strong>
+                                    {krlF.nearestUnlockedKrlDepotName
+                                      ? krlF.nearestUnlockedKrlDepotName.replace(/^Depo\s+KRL\s+/i, '')
+                                      : 'Terkunci'}
+                                  </strong>
                                 </div>
                               </div>
                             )}
@@ -2955,10 +3195,10 @@ export function RoutePanel() {
                   {newRouteServiceType === 'commuter' ? <Zap size={14} /> : <Plus size={14} />}{' '}
                   {newRouteServiceType === 'commuter'
                     ? candidatePath && !isRouteFullyElectrified(game, candidatePath.segmentIds)
-                      ? 'Pasang LAA Koridor Dulu'
-                      : 'Resmikan Relasi KRL'
+                      ? 'Pasang LAA Dulu'
+                      : 'Buat Relasi KRL'
                     : newRouteServiceType === 'freight'
-                      ? 'Resmikan Relasi KA Barang'
+                      ? 'Buat Relasi Barang'
                       : 'Resmikan Relasi Baru'}
                 </button>
               </section>

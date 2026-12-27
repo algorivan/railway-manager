@@ -68,7 +68,7 @@ function StationPicker({
         {optional && <option value="">Otomatis</option>}
         {!optional && !value && <option value="">Pilih stasiun</option>}
         {Object.values(g.stations)
-          .filter((s) => (s.unlocked || s.id === value) && (!depot || s.hasDepot))
+          .filter((s) => !s.isJunctionNode && (s.unlocked || s.id === value) && (!depot || s.hasDepot))
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((s) => (
             <option key={s.id} value={s.id}>
@@ -87,14 +87,18 @@ function TrainArt({ seriesKey = '205' }: { seriesKey?: Series }) {
       className="kl-art"
       style={{
         display: 'flex',
+        flexWrap: 'nowrap',
         alignItems: 'flex-end',
-        justifyContent: 'center',
+        justifyContent: 'flex-start',
         gap: 0,
         padding: '10px 8px 6px',
         background: 'linear-gradient(180deg, rgba(14,116,144,0.06) 0%, rgba(15,23,42,0.04) 100%)',
         borderRadius: 10,
         border: '1px solid var(--rule-soft)',
         overflowX: 'auto',
+        overflowY: 'hidden',
+        maxWidth: '100%',
+        minWidth: 0,
       }}
     >
       <RealTrainUnitSvg kind="loco" specId={meta.tcId} livery="modern" view="side-left" compact hideBadge />

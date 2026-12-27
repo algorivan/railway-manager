@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeConsistMetrics,
   estimateCorridorClassDemandPerTrip,
   getRecommendedFares,
   getStationCityPopulationProfile,
@@ -11,6 +12,8 @@ import {
   DDT_SMALL_STATION_IDS,
   DEPOT_TO_STATION_LEAD_SEC,
   KRL_DEPOT_STATION_IDS,
+  MAX_NEARBY_STAGING_DISTANCE_KM,
+  SHORT_LAYOVER_NO_SHUNT_SEC,
   adaptRouteForIdleTrainAction,
   addRouteToTrainsetRosterAction,
   allocateSmartStationPlatformTrack,
@@ -24,6 +27,7 @@ import {
   evaluateCandidateRouteEfficiency,
   evaluateCorridorSupplyDemand,
   evaluateRouteGapeka,
+  findNearbyStagingStationPlatform,
   getBalaiYasaGeoPosition,
   getBalaiYasaSlots,
   getBekasiCikarangSmallStationPreferredOrder,
@@ -36,6 +40,7 @@ import {
   getRouteSlotCoverageSummary,
   getStationMaxPlatformCount,
   getStationPlatformCount,
+  getStationPlatformOccupancy,
   getStationPlatformUpgradeCost,
   getUnlockedBalaiYasaList,
   isDoubleDoubleTrackSegment,
@@ -47,6 +52,7 @@ import {
   switchTrainPlatformTrackAction,
   tickSimulation,
   unlockBalaiYasaAction,
+  updateRoutePathAction,
   updateRouteScheduleAction,
   upgradeStationPlatformsAction,
 } from './engine';
@@ -218,15 +224,32 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     g = switchTrainPlatformTrackAction(g, t1, 4);
     expect(g.trainsets[t1].assignedPlatformTrack).toBe(4);
 
-    // End-of-day rest (> 30 min until next departure) physically shunts t1 back along rails to Depo JNG!
+    // Short layover (<= 2h = 7200s): train MUST stay on station platform and MUST NOT shunt to Depo!
     g = {
       ...g,
       trainsets: {
         ...g.trainsets,
         [t1]: {
           ...g.trainsets[t1],
-          timerSimSec: 7200,
-          claimedDepartureSimSec: g.simTimeSec + 7200,
+          timerSimSec: 5400, // 1h30m <= 2h
+          claimedDepartureSimSec: g.simTimeSec + 5400,
+        },
+      },
+    };
+    g = tickSimulation(g, 60, 35_000, false).state;
+    expect(g.trainsets[t1].activeShuntRun).toBeNull();
+    expect(g.trainsets[t1].stablingLocation).toBe('station_platform');
+    expect(g.trainsets[t1].assignedPlatformTrack).toBe(4);
+
+    // End-of-day rest (> 2h until next departure) physically shunts t1 back along rails to Depo JNG!
+    g = {
+      ...g,
+      trainsets: {
+        ...g.trainsets,
+        [t1]: {
+          ...g.trainsets[t1],
+          timerSimSec: SHORT_LAYOVER_NO_SHUNT_SEC + 3600, // 3h > 2h
+          claimedDepartureSimSec: g.simTimeSec + SHORT_LAYOVER_NO_SHUNT_SEC + 3600,
         },
       },
     };
@@ -745,24 +768,25 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     );
     expect(mtrTrack).toBe(2);
 
-    // Case 2: All tracks at GMR (4J) occupied by waiting_schedule (>3m) trains -> Tier 3 pulls an idle train to depot & opens a track!
-    const gmrTrainsets: typeof g.trainsets = { ...g.trainsets };
+    // Case 2a: All tracks at GMR (4J) occupied by waiting_schedule (<= 2h) trains ->
+    // Tier 3 relocates yielded train to a NEARBY station platform (<= 12 km, NO Depo shunt!) & opens a GMR track!
+    const gmrTrainsetsShort: typeof g.trainsets = { ...g.trainsets };
     for (let trk = 1; trk <= 4; trk++) {
-      gmrTrainsets[`dummy_${trk}`] = {
+      gmrTrainsetsShort[`dummy_${trk}`] = {
         ...tOcc,
         id: `dummy_${trk}`,
-        name: `KA Tunggu J${trk}`,
+        name: `KA Siap J${trk}`,
         routeId: r.id,
         status: 'waiting_schedule',
         lastStationId: 'GMR',
         stablingLocation: 'station_platform',
         assignedPlatformTrack: trk,
-        timerSimSec: 900, // 15 min before departure -> yieldable to remote depot!
+        timerSimSec: 3600, // 1h <= 2h -> stage on nearby station platform instead of Depo!
       };
     }
-    const gmrFreed = allocateSmartStationPlatformTrack(
+    const gmrFreedShort = allocateSmartStationPlatformTrack(
       g,
-      gmrTrainsets,
+      gmrTrainsetsShort,
       g.stations.GMR,
       tInc,
       r,
@@ -776,10 +800,53 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
       undefined,
       true
     );
-    expect(gmrFreed).not.toBeNull();
-    expect(gmrFreed!).toBeGreaterThanOrEqual(1);
-    expect(gmrFreed!).toBeLessThanOrEqual(4);
-    expect(gmrTrainsets[`dummy_${gmrFreed}`].stablingLocation).toBe('depot');
+    expect(gmrFreedShort).not.toBeNull();
+    expect(gmrFreedShort!).toBeGreaterThanOrEqual(1);
+    expect(gmrFreedShort!).toBeLessThanOrEqual(4);
+    const yieldedShort = gmrTrainsetsShort[`dummy_${gmrFreedShort}`];
+    expect(yieldedShort.stablingLocation).toBe('station_platform');
+    expect(yieldedShort.stagingStationId).toBeTruthy();
+    expect(yieldedShort.stagingStationId).not.toBe('GMR');
+    expect(yieldedShort.assignedPlatformTrack).toBeGreaterThanOrEqual(1);
+
+    const nearbyCheck = findNearbyStagingStationPlatform(g, gmrTrainsetsShort, 'GMR', tInc, r);
+    expect(nearbyCheck).not.toBeNull();
+    expect(nearbyCheck!.distanceKm).toBeLessThanOrEqual(MAX_NEARBY_STAGING_DISTANCE_KM);
+
+    // Case 2b: All tracks at GMR (4J) occupied by long-layover (> 2h) trains -> Tier 3 pulls yielded train to Depo!
+    const gmrTrainsetsLong: typeof g.trainsets = { ...g.trainsets };
+    for (let trk = 1; trk <= 4; trk++) {
+      gmrTrainsetsLong[`dummy_long_${trk}`] = {
+        ...tOcc,
+        id: `dummy_long_${trk}`,
+        name: `KA Istirahat J${trk}`,
+        routeId: r.id,
+        status: 'waiting_schedule',
+        lastStationId: 'GMR',
+        stablingLocation: 'station_platform',
+        assignedPlatformTrack: trk,
+        timerSimSec: SHORT_LAYOVER_NO_SHUNT_SEC + 3600, // 3h > 2h -> pull to Depo!
+      };
+    }
+    const gmrFreedLong = allocateSmartStationPlatformTrack(
+      g,
+      gmrTrainsetsLong,
+      g.stations.GMR,
+      tInc,
+      r,
+      -1,
+      'SEG_GMR_CKI',
+      true,
+      true,
+      true,
+      undefined,
+      null,
+      undefined,
+      true
+    );
+    expect(gmrFreedLong).not.toBeNull();
+    expect(gmrTrainsetsLong[`dummy_long_${gmrFreedLong}`].stablingLocation).toBe('depot');
+    expect(gmrTrainsetsLong[`dummy_long_${gmrFreedLong}`].stagingStationId).toBeNull();
 
     // Case 3: DDT KLD (4J) hard safety — KRL MUST NEVER overflow onto North KAJJ non-platform tracks I–II!
     const krlT = { ...tInc, locoSpecId: 'KRL_205_TC' };
@@ -848,5 +915,125 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     };
     const demand2Trains = estimateCorridorClassDemandPerTrip(twoRunning, r).perTripEconomy;
     expect(demand2Trains).toBeLessThan(demand1Train);
+  });
+
+  it('stages a <=2h layover train at a nearby station platform when departure platforms are full, then pulls back within 30m without Depo shunt', () => {
+    let g = makeGame('west');
+    g = createRouteAction(g, {
+      name: 'KA Siap Dekat',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: getRecommendedFares(175),
+    });
+    const route = Object.values(g.routes)[0];
+    g = buyTrainsetAction(g, {
+      name: 'KA Tunggu 1.5 Jam',
+      livery: 'modern',
+      locoSpecId: 'CC201',
+      carriageSpecIds: ['K3_STD'],
+    });
+    const tMain = Object.keys(g.trainsets)[0];
+    g = assignTrainsetToRouteAction(g, tMain, route.id, 'origin');
+
+    // Fill all 4 GMR platforms with actively boarding trains so GMR is completely full
+    const fullGmrTrainsets: typeof g.trainsets = { ...g.trainsets };
+    for (let trk = 1; trk <= 4; trk++) {
+      fullGmrTrainsets[`board_${trk}`] = {
+        ...g.trainsets[tMain],
+        id: `board_${trk}`,
+        name: `KA Boarding J${trk}`,
+        status: 'boarding',
+        lastStationId: 'GMR',
+        stablingLocation: 'station_platform',
+        stagingStationId: null,
+        assignedPlatformTrack: trk,
+        timerSimSec: 1200,
+      };
+    }
+    // tMain has 1h30m (5400s <= 2h) until departure at GMR with no platform yet -> should stage at nearby station (e.g. MRI / JAKK)!
+    fullGmrTrainsets[tMain] = {
+      ...g.trainsets[tMain],
+      status: 'waiting_schedule',
+      lastStationId: 'GMR',
+      stablingLocation: 'station_platform',
+      stagingStationId: null,
+      assignedPlatformTrack: null,
+      timerSimSec: 5400,
+      claimedDepartureSimSec: g.simTimeSec + 5400,
+    };
+    g = { ...g, trainsets: fullGmrTrainsets };
+
+    g = tickSimulation(g, 60, 10_000, false).state;
+    const staged = g.trainsets[tMain];
+    expect(staged.stablingLocation).toBe('station_platform');
+    expect(staged.activeShuntRun).toBeNull();
+    expect(staged.stagingStationId).toBeTruthy();
+    expect(staged.stagingStationId).not.toBe('GMR');
+    expect(staged.assignedPlatformTrack).toBeGreaterThanOrEqual(1);
+
+    // Nearby station's occupancy map must reflect tMain on its track, while GMR's occupancy does NOT count tMain!
+    const nearbyOcc = getStationPlatformOccupancy(g.trainsets, staged.stagingStationId!);
+    expect(nearbyOcc.get(staged.assignedPlatformTrack!)?.id).toBe(tMain);
+    const gmrOcc = getStationPlatformOccupancy(g.trainsets, 'GMR');
+    expect(Array.from(gmrOcc.values()).some((t) => t.id === tMain)).toBe(false);
+
+    // Free up Track 4 at GMR and advance tMain to 20 min before departure (<= 30m) -> pulls smoothly back into GMR!
+    const nextTrainsets = { ...g.trainsets };
+    delete nextTrainsets['board_4'];
+    nextTrainsets[tMain] = {
+      ...staged,
+      timerSimSec: 1200,
+      claimedDepartureSimSec: g.simTimeSec + 1200,
+    };
+    g = { ...g, trainsets: nextTrainsets };
+    g = tickSimulation(g, 60, 20_000, false).state;
+    expect(g.trainsets[tMain].activeShuntRun?.kind).toBe('depot_to_station');
+    expect(g.trainsets[tMain].activeShuntRun?.fromStationId).toBe(staged.stagingStationId);
+    expect(g.trainsets[tMain].activeShuntRun?.toStationId).toBe('GMR');
+    expect(g.trainsets[tMain].stagingStationId).toBeNull();
+  });
+
+  it('edits traversed stations (origin, destination, via waypoints) on an existing route and validates KRL Tokyu 8500 SF12', () => {
+    let g = makeGame('west');
+    // Unlock stations needed for path editing (GMR -> BD, then edit to PSE -> KAC via JNG/BD)
+    g = createRouteAction(g, {
+      name: 'KA Edit Lintas',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: getRecommendedFares(175),
+    });
+    const route = Object.values(g.routes)[0];
+    g = buyTrainsetAction(g, {
+      name: 'TS Edit 01',
+      livery: 'modern',
+      locoSpecId: 'CC201',
+      carriageSpecIds: ['K3_STD'],
+    });
+    const tid = Object.keys(g.trainsets)[0];
+    g = assignTrainsetToRouteAction(g, tid, route.id, 'origin');
+
+    // Edit existing route to start at PSE and pass via CKP -> BD
+    const edited = updateRoutePathAction(g, route.id, {
+      fromId: 'PSE',
+      toId: 'BD',
+      viaStationIds: ['JNG', 'CKP'],
+    });
+    const updatedRoute = edited.routes[route.id];
+    expect(updatedRoute.stationIds[0]).toBe('PSE');
+    expect(updatedRoute.stationIds[updatedRoute.stationIds.length - 1]).toBe('BD');
+    expect(updatedRoute.stationIds).toContain('JNG');
+    expect(updatedRoute.stationIds).toContain('CKP');
+    expect(updatedRoute.viaStationIds).toEqual(['JNG', 'CKP']);
+    expect(updatedRoute.stopStationIds).toContain('PSE');
+    expect(updatedRoute.stopStationIds).toContain('BD');
+    expect(updatedRoute.stopStationIds).toContain('CKP');
+    // Assigned trainset safely remapped onto the new route
+    expect(edited.trainsets[tid].currentSegmentIndex).toBeGreaterThanOrEqual(0);
+    expect(edited.trainsets[tid].currentSegmentIndex).toBeLessThan(updatedRoute.segmentIds.length);
+
+    // KRL Tokyu 8500 SF12 (1 TC + 11 M) must be 100% valid (fixes 431t > 430t weight cap bug!)
+    const sf12Metrics = computeConsistMetrics('KRL_T8500_TC', Array(11).fill('KRL_T8500_M'));
+    expect(sf12Metrics.isValid).toBe(true);
+    expect(sf12Metrics.warnings).toHaveLength(0);
   });
 });

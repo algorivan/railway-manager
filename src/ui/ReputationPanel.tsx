@@ -186,7 +186,7 @@ export function ReputationPanel() {
 
             {socialSummary.topPosts.length === 0 ? (
               <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                Belum ada sorotan warga net · sentimen publik stabil
+                Belum ada sorotan
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

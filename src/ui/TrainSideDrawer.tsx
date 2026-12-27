@@ -1036,11 +1036,12 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
 
       <section className="tsd-journey" aria-label="Informasi perjalanan">
         <dl className="tsd-times">
-          <div>
+          <div className="tsd-time-cell">
             <dt title="Jadwal keberangkatan GAPEKA">Keberangkatan</dt>
             <dd className="mono">{origin ? telemetry.scheduledDepartureHHMM : '-'}</dd>
           </div>
-          <div>
+          <span className="tsd-time-spacer" aria-hidden="true" />
+          <div className="tsd-time-cell">
             <dt title="Perkiraan tiba di tujuan (dan jadwal GAPEKA)">Kedatangan</dt>
             <dd className="mono">
               {origin ? telemetry.etaTerminusHHMM : '-'}
@@ -1049,99 +1050,198 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               )}
             </dd>
           </div>
-          {origin && telemetry.liveDelayMin >= 1 && (
-            <div className="tsd-delay">
-              <dt>
-                Keterlambatan
-                <strong className="mono tsd-delay-mins">
-                  +{telemetry.liveDelayMin} mnt
-                </strong>
-              </dt>
-              <dd>
-                {telemetry.delayDiagnosis.causes.length > 0 ? (
-                  <div role="list" className="tsd-delay-causes" aria-label="Penyebab keterlambatan">
-                    {telemetry.delayDiagnosis.causes.slice(0, 3).map((cause) => (
-                      <div key={cause.category} role="listitem" className="tsd-delay-cause-item">
-                        <span className="tsd-delay-cause-label">
-                          {cause.label}
-                          {cause.detail ? ` · ${cause.detail}` : ''}
-                        </span>
-                        <strong className="mono">+{cause.minutes} mnt</strong>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  train.signalHoldReason && <span>{getSignalHoldLabel(train.signalHoldReason)}</span>
-                )}
-              </dd>
+        </dl>
+
+        {origin && telemetry.liveDelayMin >= 1 && (
+          <div className="tsd-delay">
+            <div className="tsd-delay-head">
+              <span>Keterlambatan</span>
+              <strong className="mono tsd-delay-mins">+{telemetry.liveDelayMin} mnt</strong>
             </div>
-          )}
-          {train.activeShuntRun && (
-            <div className="tsd-ontime-row">
-              <dt>Status Langsir</dt>
-              <dd className="mono" style={{ color: '#0369a1', fontWeight: 800 }}>
-                {telemetry.trackConditionLabel} · {telemetry.effectiveSpeedKmh} km/j
-              </dd>
+            <div className="tsd-delay-body">
+              {telemetry.delayDiagnosis.causes.length > 0 ? (
+                <div role="list" className="tsd-delay-causes" aria-label="Penyebab keterlambatan">
+                  {telemetry.delayDiagnosis.causes.slice(0, 3).map((cause) => (
+                    <div key={cause.category} role="listitem" className="tsd-delay-cause-item">
+                      <span className="tsd-delay-cause-label">
+                        {cause.label}
+                        {cause.detail ? ` · ${cause.detail}` : ''}
+                      </span>
+                      <strong className="mono">+{cause.minutes} mnt</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                train.signalHoldReason && (
+                  <span className="tsd-delay-single">{getSignalHoldLabel(train.signalHoldReason)}</span>
+                )
+              )}
             </div>
-          )}
-          {origin && telemetry.liveDelayMin === 0 && train.status === 'running' && (
-            <div className="tsd-ontime-row">
-              <dt>Ketepatan GAPEKA</dt>
-              <dd className="mono">{telemetry.delayDiagnosis.statusLabel}</dd>
-            </div>
-          )}
-          {(train.status === 'running' || train.status === 'waiting_signal') && train.routeId && game.routes[train.routeId] && (() => {
+          </div>
+        )}
+
+        {train.activeShuntRun && (
+          <div className="tsd-status-row">
+            <span>Langsir</span>
+            <strong className="mono" style={{ color: '#0369a1' }}>
+              {telemetry.trackConditionLabel} · {telemetry.effectiveSpeedKmh} km/j
+            </strong>
+          </div>
+        )}
+
+        {(train.status === 'running' || train.status === 'waiting_signal') &&
+          train.routeId &&
+          game.routes[train.routeId] &&
+          (() => {
             const activeRt = game.routes[train.routeId!];
             const curSeg = game.segments[activeRt.segmentIds[train.currentSegmentIndex]];
-            const blkCount = curSeg ? getSegmentBlockCount(curSeg) : 1;
+            const blkCount = Math.max(1, curSeg ? getSegmentBlockCount(curSeg) : 1);
             const blkIdx = Math.min(blkCount, (train.currentBlockIndex ?? 0) + 1);
+            const isDouble = Boolean(curSeg?.isDoubleTrack);
             const asp =
-              train.status === 'waiting_signal'
-                ? 'red'
-                : train.activeSignalAspect ?? 'green';
+              train.status === 'waiting_signal' ? 'red' : train.activeSignalAspect ?? 'green';
+            const aspCode = asp === 'red' ? 'S7' : asp === 'yellow' ? 'S6' : 'S5';
             const aspColor =
-              asp === 'red' ? '#ef4444' : asp === 'yellow' ? '#f59e0b' : '#22c55e';
-            const aspText =
+              asp === 'red' ? '#dc2626' : asp === 'yellow' ? '#d97706' : '#16a34a';
+            const aspLabel =
               asp === 'red'
-                ? 'Semboyan 7 (Berhenti)'
+                ? 'Sinyal Merah (S7)'
                 : asp === 'yellow'
-                  ? 'Semboyan 6 (Hati-hati)'
-                  : 'Semboyan 5 (Aman)';
+                  ? 'Sinyal Kuning (S6)'
+                  : 'Sinyal Hijau (S5)';
+            const blockW = 112 / blkCount;
+
             return (
-              <div className="tsd-ontime-row">
-                <dt>Aspek Jalur</dt>
-                <dd className="mono" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
+              <div
+                className="tsd-aspect-card"
+                aria-label={`${aspLabel}, ${isDouble ? 'Jalur Ganda' : 'Jalur Tunggal'} blok ${blkIdx} dari ${blkCount}`}
+              >
+                <div className="tsd-aspect-signal" title={aspLabel}>
+                  <svg viewBox="0 0 18 34" width="16" height="30" aria-hidden="true">
+                    <rect x="2" y="1" width="14" height="32" rx="7" fill="#1e293b" />
+                    <circle
+                      cx="9"
+                      cy="8"
+                      r="3.2"
+                      fill={asp === 'red' ? '#ef4444' : '#475569'}
+                      opacity={asp === 'red' ? 1 : 0.4}
+                    />
+                    <circle
+                      cx="9"
+                      cy="17"
+                      r="3.2"
+                      fill={asp === 'yellow' ? '#f59e0b' : '#475569'}
+                      opacity={asp === 'yellow' ? 1 : 0.4}
+                    />
+                    <circle
+                      cx="9"
+                      cy="26"
+                      r="3.2"
+                      fill={asp === 'green' ? '#22c55e' : '#475569'}
+                      opacity={asp === 'green' ? 1 : 0.4}
+                    />
+                  </svg>
                   <span
+                    className="tsd-aspect-code mono"
                     style={{
-                      display: 'inline-block',
-                      width: 8,
-                      height: 8,
-                      borderRadius: '50%',
-                      background: aspColor,
-                      boxShadow: `0 0 6px ${aspColor}`,
+                      color: aspColor,
+                      borderColor: aspColor,
                     }}
-                  />
-                  <span>{aspText}</span>
-                  {curSeg && (
-                    <span style={{ color: 'var(--muted)' }}>
-                      · {curSeg.isDoubleTrack ? 'Ganda' : 'Tunggal'} ({blkIdx}/{blkCount})
-                    </span>
-                  )}
+                  >
+                    {aspCode}
+                  </span>
+                </div>
+
+                <div
+                  className="tsd-aspect-track"
+                  title={`${isDouble ? 'Jalur Ganda' : 'Jalur Tunggal'} · Blok ${blkIdx}/${blkCount}`}
+                >
+                  <svg viewBox="0 0 120 26" width="100%" height="26" aria-hidden="true">
+                    {/* Sleepers */}
+                    {Array.from({ length: 15 }, (_, idx) => (
+                      <line
+                        key={idx}
+                        x1={6 + idx * 7.7}
+                        y1={isDouble ? 4 : 9}
+                        x2={6 + idx * 7.7}
+                        y2={isDouble ? 22 : 17}
+                        stroke="#cbd5e1"
+                        strokeWidth="1.5"
+                      />
+                    ))}
+                    {/* Track rails (Double = 2 parallel tracks, Single = 1 track) */}
+                    {isDouble ? (
+                      <>
+                        <line x1="4" y1="8" x2="116" y2="8" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" />
+                        <line x1="4" y1="18" x2="116" y2="18" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" />
+                      </>
+                    ) : (
+                      <line x1="4" y1="13" x2="116" y2="13" stroke="#64748b" strokeWidth="2.6" strokeLinecap="round" />
+                    )}
+                    {/* Block section highlights */}
+                    {Array.from({ length: blkCount }, (_, i) => {
+                      const x = 4 + i * blockW;
+                      const isCur = i === blkIdx - 1;
+                      const railY = isDouble ? 18 : 13;
+                      return (
+                        <g key={i}>
+                          {i > 0 && (
+                            <line
+                              x1={x}
+                              y1="3"
+                              x2={x}
+                              y2="23"
+                              stroke="#94a3b8"
+                              strokeWidth="1"
+                              strokeDasharray="2 2"
+                            />
+                          )}
+                          {isCur && (
+                            <>
+                              <line
+                                x1={x + 2}
+                                y1={railY}
+                                x2={x + blockW - 2}
+                                y2={railY}
+                                stroke={aspColor}
+                                strokeWidth="4"
+                                strokeLinecap="round"
+                              />
+                              <polygon
+                                points={`${x + blockW * 0.5 + 4},${railY} ${x + blockW * 0.5 - 3},${railY - 3.6} ${x + blockW * 0.5 - 3},${railY + 3.6}`}
+                                fill="#ffffff"
+                                stroke={aspColor}
+                                strokeWidth="1"
+                              />
+                            </>
+                          )}
+                        </g>
+                      );
+                    })}
+                  </svg>
+                </div>
+
+                <div className="tsd-aspect-badges mono">
+                  <span className="tsd-aspect-pill" title={isDouble ? 'Jalur Ganda' : 'Jalur Tunggal'}>
+                    {isDouble ? '2T' : '1T'}
+                  </span>
+                  <span className="tsd-aspect-pill" title={`Blok ${blkIdx} dari ${blkCount}`}>
+                    {blkIdx}/{blkCount}
+                  </span>
                   {train.approachingPlatformTrack ? (
-                    <span style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
-                      · Masuk J{train.approachingPlatformTrack}
+                    <span className="tsd-aspect-pill is-track" title={`Masuk Jalur ${train.approachingPlatformTrack}`}>
+                      J{train.approachingPlatformTrack}
                     </span>
                   ) : null}
                   {train.status === 'waiting_signal' && train.signalQueuePosition ? (
-                    <span style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
-                      · Antrean #{train.signalQueuePosition}
+                    <span className="tsd-aspect-pill is-queue" title={`Antrean #${train.signalQueuePosition}`}>
+                      #{train.signalQueuePosition}
                     </span>
                   ) : null}
-                </dd>
+                </div>
               </div>
             );
           })()}
-        </dl>
 
         <div className="tsd-progress">
           <div className="tsd-progress-label">
@@ -1205,96 +1305,123 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               );
               const onboard = train.cargoOnboard;
               const comm = onboard ? FREIGHT_COMMODITY_CATALOG[onboard.commodityId] : null;
+              const curTons = Math.round(onboard?.tons ?? 0);
+              const capTons = Math.max(0, Math.round(freightMetrics.cargoCapacityTons));
+              const cargoPct = capTons > 0 ? Math.min(100, Math.round((curTons / capTons) * 100)) : 0;
               return (
                 <>
-                  <div className="ops-section-heading">
+                  <div className="tsd-pax-head">
                     <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       {comm ? <FreightCommodityIcon commodityId={comm.id} size={14} /> : null}
                       Muatan Kargo
                     </h3>
-                    <span className="ops-chip mono" style={{ color: '#b45309' }}>
-                      {Math.round(onboard?.tons ?? 0)}{' '}
-                      <small>dari {freightMetrics.cargoCapacityTons} ton</small>
+                    <span className="tsd-pax-total mono" style={{ color: '#b45309' }}>
+                      {curTons}/{capTons} t
                     </span>
                   </div>
-                  <dl className="tsd-pax-classes">
-                    <div>
-                      <dt>KOMODITAS</dt>
-                      <dd className="mono">{comm?.shortName ?? 'Kosong'}</dd>
-                    </div>
-                    <div>
-                      <dt>TRAKSI</dt>
-                      <dd className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                        {train.secondaryLocoSpecId ? (
-                          <>
-                            <DoubleTractionIcon size={12} /> 2× Loko
-                          </>
-                        ) : (
-                          '1× Loko'
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>TERKIRIM</dt>
-                      <dd className="mono">
-                        {Math.round(train.totalTonsDelivered ?? 0).toLocaleString('id-ID')}t
-                      </dd>
-                    </div>
-                  </dl>
+                  <div className="tsd-occ-bar-track is-lg" aria-hidden="true">
+                    <div
+                      className="tsd-occ-bar-fill"
+                      style={{ width: `${cargoPct}%`, background: '#d97706' }}
+                    />
+                  </div>
+                  <div className="tsd-freight-chips mono">
+                    <span>{comm?.shortName ?? 'Kosong'}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      {train.secondaryLocoSpecId ? (
+                        <>
+                          <DoubleTractionIcon size={11} /> 2× Loko
+                        </>
+                      ) : (
+                        '1× Loko'
+                      )}
+                    </span>
+                    <span>{Math.round(train.totalTonsDelivered ?? 0).toLocaleString('id-ID')}t</span>
+                  </div>
                 </>
               );
             })()
           ) : (
-            <>
-              <div className="ops-section-heading">
-                <h3>Pax onboard</h3>
-                <span className="ops-chip mono">
-                  {passengers}{' '}
-                  <small>
-                    dari {seats.isElectricEmu ? (seats.totalCommuterCapacity ?? seats.totalSeats) : seats.totalSeats}
-                  </small>
-                </span>
-              </div>
-              {seats.isElectricEmu ? (
-                <dl className="tsd-pax-classes">
-                  <div data-class="economy">
-                    <dt>DUDUK</dt>
-                    <dd className="mono">
-                      {Math.min(passengers, seats.totalSeats)} <small>dari {seats.totalSeats}</small>
-                    </dd>
-                  </div>
-                  <div data-class="executive">
-                    <dt>BERDIRI</dt>
-                    <dd className="mono">
-                      {Math.max(0, passengers - seats.totalSeats)} <small>dari {seats.standingCapacity ?? 0}</small>
-                    </dd>
-                  </div>
-                  <div data-class="luxury">
-                    <dt>SF</dt>
-                    <dd className="mono">
-                      SF{1 + train.carriageSpecIds.length} <small>EMU</small>
-                    </dd>
-                  </div>
-                </dl>
-              ) : (
-                <dl className="tsd-pax-classes">
-                  {(
+            (() => {
+              const totalCap = seats.isElectricEmu
+                ? seats.totalCommuterCapacity ?? seats.totalSeats
+                : seats.totalSeats;
+              const totalPct =
+                totalCap > 0 ? Math.min(100, Math.round((passengers / totalCap) * 100)) : 0;
+              const totalToneColor =
+                totalCap > 0 && passengers > totalCap
+                  ? 'var(--vermilion)'
+                  : totalPct >= 88
+                    ? 'var(--kai-orange)'
+                    : 'var(--cobalt)';
+              const paxRows = seats.isElectricEmu
+                ? ([
+                    ['DUDUK', Math.min(passengers, seats.totalSeats), seats.totalSeats, 'economy'],
                     [
-                      ['EKO', economy, seats.economySeats, 'economy'],
-                      ['EKS', executive, seats.executiveSeats, 'executive'],
-                      ['LUX', luxury, seats.luxurySeats, 'luxury'],
-                    ] as const
-                  ).map(([label, onboard, capacity, seatClass]) => (
-                    <div key={label} data-class={seatClass}>
-                      <dt>{label}</dt>
-                      <dd className="mono">
-                        {onboard} <small>dari {capacity}</small>
-                      </dd>
+                      'BERDIRI',
+                      Math.max(0, passengers - seats.totalSeats),
+                      seats.standingCapacity ?? 0,
+                      'executive',
+                    ],
+                  ] as const)
+                : ([
+                    ['EKO', economy, seats.economySeats, 'economy'],
+                    ['EKS', executive, seats.executiveSeats, 'executive'],
+                    ['LUX', luxury, seats.luxurySeats, 'luxury'],
+                  ] as const);
+
+              return (
+                <>
+                  <div className="tsd-pax-head">
+                    <div className="tsd-pax-title-group">
+                      <h3>Pax onboard</h3>
+                      {seats.isElectricEmu && (
+                        <span className="tsd-sf-pill mono">
+                          SF{1 + train.carriageSpecIds.length}
+                        </span>
+                      )}
                     </div>
-                  ))}
-                </dl>
-              )}
-            </>
+                    <span className="tsd-pax-total mono">
+                      {passengers}/{totalCap}
+                    </span>
+                  </div>
+                  <div
+                    className="tsd-occ-bar-track is-lg"
+                    role="progressbar"
+                    aria-label="Keterisian penumpang"
+                    aria-valuenow={passengers}
+                    aria-valuemin={0}
+                    aria-valuemax={totalCap}
+                  >
+                    <div
+                      className="tsd-occ-bar-fill"
+                      style={{ width: `${totalPct}%`, background: totalToneColor }}
+                    />
+                  </div>
+                  <div className="tsd-pax-bar-list">
+                    {paxRows.map(([label, onboard, capacity, seatClass]) => {
+                      const pct =
+                        capacity > 0 ? Math.min(100, Math.round((onboard / capacity) * 100)) : 0;
+                      return (
+                        <div
+                          key={label}
+                          className={`tsd-pax-bar-row${capacity === 0 ? ' is-empty-cap' : ''}`}
+                          data-class={seatClass}
+                        >
+                          <span className="tsd-pax-bar-label mono">{label}</span>
+                          <div className="tsd-occ-bar-track" aria-hidden="true">
+                            <div className="tsd-occ-bar-fill" style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="tsd-pax-bar-count mono">
+                            {onboard}/{capacity}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()
           )}
         </div>
 
@@ -1320,7 +1447,14 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                 ? curRoute.stationIds[train.currentSegmentIndex + 1]
                 : curRoute.stationIds[train.currentSegmentIndex]
               : null;
-          const controlStId = queuedDestStId && game.stations[queuedDestStId] ? queuedDestStId : train.lastStationId;
+          const controlStId =
+            queuedDestStId && game.stations[queuedDestStId]
+              ? queuedDestStId
+              : train.stablingLocation === 'station_platform' &&
+                  train.stagingStationId &&
+                  game.stations[train.stagingStationId]
+                ? train.stagingStationId
+                : train.lastStationId;
           const controlSt = game.stations[controlStId];
 
           const terminusId = curRoute
@@ -1512,7 +1646,9 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                     ? 'BALAI YASA'
                     : inDepot
                       ? 'DEPO SINGGAH'
-                      : `PERON J${train.assignedPlatformTrack ?? 1}`;
+                      : train.stagingStationId && train.stagingStationId !== train.lastStationId
+                        ? `SIAP J${train.assignedPlatformTrack ?? 1} → ${game.stations[train.lastStationId]?.code ?? train.lastStationId}`
+                        : `PERON J${train.assignedPlatformTrack ?? 1}`;
                 return (
                   <div className="tsd-position-card" aria-label="Posisi stasiun dan peron">
                     <div className="tsd-pos-head">
@@ -1642,31 +1778,50 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
 
         {seats.hasDining && (() => {
           const diningSummary = computeTrainDiningSummary(game, train);
+          const menuUsed = diningSummary.selectedIds.length;
+          const menuCap = Math.max(1, diningSummary.capacity);
+          const menuPct = Math.min(100, Math.round((menuUsed / menuCap) * 100));
+          const diningProfit = train.todayDiningProfit ?? 0;
           return (
             <div className="tsd-dining-strip">
               <div className="tsd-dining-strip-head">
-                <span className="tsd-dining-title">
-                  <UtensilsCrossed size={11} aria-hidden="true" /> {diningSummary.activePresetName}
-                </span>
-                <span className="tsd-dining-meta mono">
-                  {diningSummary.selectedIds.length} dari {diningSummary.capacity} menu ·{' '}
-                  {(train.todayDiningUnitsSold ?? 0).toLocaleString('id-ID')} porsi ·{' '}
-                  {(train.todayDiningProfit ?? 0) >= 0 ? '+' : ''}
-                  {formatRupiahCompact(train.todayDiningProfit ?? 0)}
-                </span>
-              </div>
-              <div className="tsd-dining-actions">
+                <div className="tsd-dining-brand">
+                  <span className="tsd-dining-icon-sq" aria-hidden="true">
+                    <UtensilsCrossed size={12} />
+                  </span>
+                  <strong className="tsd-dining-title">{diningSummary.activePresetName}</strong>
+                </div>
                 <button
                   type="button"
                   className="game-btn primary"
-                  style={{ fontSize: 9.5, padding: '3px 8px' }}
+                  style={{ fontSize: 10, padding: '4px 9px' }}
                   onClick={() => {
                     sfx.click();
                     openDiningHub();
                   }}
                 >
-                  Atur di Restorasi
+                  Restorasi
                 </button>
+              </div>
+              <div className="tsd-pax-bar-row tsd-dining-bar-row">
+                <span className="tsd-pax-bar-label mono">MENU</span>
+                <div className="tsd-occ-bar-track" aria-hidden="true">
+                  <div className="tsd-occ-bar-fill" style={{ width: `${menuPct}%` }} />
+                </div>
+                <span className="tsd-pax-bar-count mono">
+                  {menuUsed}/{diningSummary.capacity}
+                </span>
+              </div>
+              <div className="tsd-dining-kpis">
+                <span className="tsd-dining-kpi-chip mono">
+                  {(train.todayDiningUnitsSold ?? 0).toLocaleString('id-ID')} porsi
+                </span>
+                <PriceTag
+                  amount={Math.abs(diningProfit)}
+                  label={`${diningProfit >= 0 ? '+' : '-'}${formatRupiahCompact(Math.abs(diningProfit))}`}
+                  tone={diningProfit >= 0 ? 'profit' : 'cost'}
+                  size="xs"
+                />
               </div>
             </div>
           );

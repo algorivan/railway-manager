@@ -3278,10 +3278,16 @@ export function IsoWorldCanvas() {
             (train.status === 'waiting_schedule' ||
               train.status === 'turnaround' ||
               train.status === 'boarding');
-          if (isWaitingAtStation && train.lastStationId) {
+          const bubbleStationId =
+            train.stablingLocation === 'station_platform' &&
+            train.stagingStationId &&
+            curGame.stations[train.stagingStationId]
+              ? train.stagingStationId
+              : train.lastStationId;
+          if (isWaitingAtStation && bubbleStationId) {
             waitingTrainsByStation.set(
-              train.lastStationId,
-              (waitingTrainsByStation.get(train.lastStationId) ?? 0) + 1
+              bubbleStationId,
+              (waitingTrainsByStation.get(bubbleStationId) ?? 0) + 1
             );
           }
 
@@ -3579,9 +3585,11 @@ export function IsoWorldCanvas() {
                 train.status !== 'running'
                   ? train.stablingLocation === 'depot'
                     ? ' • DEPO'
-                    : train.assignedPlatformTrack
-                      ? ` • J${train.assignedPlatformTrack}`
-                      : ''
+                    : train.stagingStationId && train.stagingStationId !== train.lastStationId
+                      ? ` • SIAP ${curGame.stations[train.stagingStationId]?.code ?? train.stagingStationId} J${train.assignedPlatformTrack ?? 1}`
+                      : train.assignedPlatformTrack
+                        ? ` • J${train.assignedPlatformTrack}`
+                        : ''
                   : train.approachingPlatformTrack
                     ? ` → J${train.approachingPlatformTrack}`
                     : '';

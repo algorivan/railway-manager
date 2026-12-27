@@ -118,7 +118,7 @@ export function DepotFuelPanel() {
       }
     }
     return Object.values(game.stations)
-      .filter((st) => (st.unlocked && stationHasMapDepot(st)) || (activeStabledDepotIds.has(st.id) && stationHasMapDepot(st)))
+      .filter((st) => !st.isJunctionNode && ((st.unlocked && stationHasMapDepot(st)) || (activeStabledDepotIds.has(st.id) && stationHasMapDepot(st))))
       .sort((a, b) => {
         if (a.stationClass !== b.stationClass) {
           return a.stationClass === 'besar' ? -1 : 1;

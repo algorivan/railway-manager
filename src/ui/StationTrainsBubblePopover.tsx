@@ -25,7 +25,13 @@ export function StationTrainsBubblePopover() {
   if (!station) return null;
 
   const waitingTrains = Object.values(game.trainsets)
-    .filter((t) => t.lastStationId === stationId && isWaitingAtStation(t))
+    .filter((t) => {
+      const physStId =
+        t.stablingLocation === 'station_platform' && t.stagingStationId
+          ? t.stagingStationId
+          : t.lastStationId;
+      return physStId === stationId && isWaitingAtStation(t);
+    })
     .sort((a, b) => {
       const ta = a.timerSimSec ?? 0;
       const tb = b.timerSimSec ?? 0;
@@ -86,9 +92,11 @@ export function StationTrainsBubblePopover() {
             const locPill =
               train.stablingLocation === 'depot'
                 ? `Depo ${train.stablingDepotStationId ?? station.code}`
-                : train.assignedPlatformTrack
-                  ? `Jalur ${train.assignedPlatformTrack}`
-                  : 'Peron';
+                : train.stagingStationId && train.stagingStationId !== train.lastStationId
+                  ? `Siap J${train.assignedPlatformTrack ?? 1} → ${game.stations[train.lastStationId]?.code ?? train.lastStationId}`
+                  : train.assignedPlatformTrack
+                    ? `Jalur ${train.assignedPlatformTrack}`
+                    : 'Peron';
 
             return (
               <div key={train.id} className="sbp-row">

@@ -11,7 +11,7 @@ import {
   INITIAL_STATIONS,
   resolveCanonicalCarriageId,
 } from '../sim/javaData';
-import { createDefaultLocalFares } from '../sim/economy';
+import { computeConsistMetrics, createDefaultLocalFares } from '../sim/economy';
 import {
   POST_TUTORIAL_PRO_HUB_SCENE_ID,
   parseDialogueRichSpans,
@@ -122,7 +122,10 @@ import {
   updateDiningPresetAction,
   updateRouteFaresAction,
   updateRouteLocalFareAction,
+  updateRoutePathAction,
   updateRouteScheduleAction,
+  getEffectiveKrlDepotCatalog,
+  isElectricEmuLoco,
   upgradeBalaiYasaSlotsAction,
   upgradeFuelTankAction,
   upgradeSegmentDoubleTrackAction,
@@ -156,7 +159,9 @@ import {
 import {
   JABODETABEK_RING_LOCKED_STATION_IDS,
   RESEARCH_NODE_MAP,
+  isCarriageUnlockedByResearch,
   isExpansionUnlocked,
+  isLocoUnlockedByResearch,
 } from '../sim/researchTree';
 import {
   deleteCloudSaveSlot,
@@ -664,6 +669,15 @@ interface GameStore {
     stopStationIds?: string[]
   ) => void;
   rerouteRouteVia: (routeId: string, viaId?: string) => void;
+  updateRoutePath: (
+    routeId: string,
+    payload: {
+      fromId?: string;
+      toId?: string;
+      viaStationIds?: string[];
+      stopStationIds?: string[];
+    }
+  ) => boolean;
   assignTrainsetToRoute: (
     trainsetId: string,
     routeId: string | null,
@@ -2819,8 +2833,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ game: next });
       get().flashActionLoading(
         createdCount > 1
-          ? `Merakit ${createdCount} rangkaian di Balai Yasa...`
-          : `Merakit ${payload.name} di Balai Yasa...`,
+          ? `Merakit ${createdCount} rangkaian di ${isElectricEmuLoco(payload.locoSpecId) ? 'Depo KRL' : 'Balai Yasa'}...`
+          : `Merakit ${payload.name} di ${isElectricEmuLoco(payload.locoSpecId) ? 'Depo KRL' : 'Balai Yasa'}...`,
         420
       );
       get().pushToast({
@@ -2830,6 +2844,34 @@ export const useGameStore = create<GameStore>((set, get) => ({
             ? `${createdCount}× (${payload.locoSpecId} + ${payload.carriageSpecIds.length} kereta) masuk Depo.`
             : `${payload.locoSpecId} + ${payload.carriageSpecIds.length} kereta masuk Depo.`,
         tone: 'success',
+      });
+    } else {
+      const isKrl = isElectricEmuLoco(payload.locoSpecId);
+      const locked =
+        !isLocoUnlockedByResearch(game, payload.locoSpecId) ||
+        payload.carriageSpecIds.some((cid) => !isCarriageUnlockedByResearch(game, cid));
+      const metrics = computeConsistMetrics(
+        payload.locoSpecId,
+        payload.carriageSpecIds,
+        payload.carriageSpecIds.some((cid) => cid.startsWith('G') || cid.startsWith('K') && cid.includes('KK')) ? 540 : 300,
+        payload.carriageConfigs,
+        payload.secondaryLocoSpecId
+      );
+      const unlockedKrlCount = isKrl
+        ? getEffectiveKrlDepotCatalog(game.stations).filter((d) => Boolean(game.stations[d.stationId]?.unlocked)).length
+        : 1;
+      const reason = locked
+        ? 'Sarana masih terkunci. Buka melalui menu Riset & R&D terlebih dahulu.'
+        : isKrl && unlockedKrlCount === 0
+          ? 'Belum ada Depo KRL terbuka. Buka Stasiun Manggarai (MRI), Depok (DP), Bukit Duri (BKD), atau Bogor (BOO) dahulu.'
+          : !metrics.isValid
+            ? metrics.warnings[0] ?? 'Susunan rangkaian belum memenuhi syarat operasi.'
+            : 'Pastikan kas cukup dan lokasi perakitan (Depo KRL / Balai Yasa) sudah aktif.';
+      sfx.alert();
+      get().pushToast({
+        title: 'Gagal Merakit Armada',
+        message: reason,
+        tone: 'warning',
       });
     }
   },
@@ -2943,6 +2985,31 @@ export const useGameStore = create<GameStore>((set, get) => ({
         tone: 'success',
       });
     }
+  },
+  updateRoutePath: (routeId, payload) => {
+    const { game } = get();
+    if (!game) return false;
+    const next = updateRoutePathAction(game, routeId, payload);
+    if (next === game) {
+      sfx.alert();
+      get().pushToast({
+        title: 'Lintasan Belum Valid',
+        message: 'Pastikan semua stasiun terhubung oleh jalur terbuka (dan ber-LAA 1500V DC untuk relasi KRL).',
+        tone: 'warning',
+      });
+      return false;
+    }
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
+    const r = next.routes[routeId];
+    const visibleStops = (r?.stationIds ?? []).filter((sid) => !next.stations[sid]?.isJunctionNode).length;
+    get().pushToast({
+      title: `Lintasan ${r?.name ?? 'Relasi'} Diperbarui`,
+      message: `${visibleStops} stasiun dilalui · ${r?.totalDistanceKm ?? 0} km.`,
+      tone: 'success',
+    });
+    return true;
   },
   assignTrainsetToRoute: (
     trainsetId,

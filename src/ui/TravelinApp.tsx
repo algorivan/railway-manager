@@ -50,7 +50,7 @@ export function TravelinApp({
   const unlockedStations = useMemo(
     () =>
       Object.values(game.stations)
-        .filter((st) => st.unlocked)
+        .filter((st) => st.unlocked && !st.isJunctionNode && !st.isDepotOnly)
         .sort((a, b) => {
           const rank = (c: string) => (c === 'besar' ? 0 : c === 'menengah' ? 1 : 2);
           const d = rank(a.stationClass) - rank(b.stationClass);

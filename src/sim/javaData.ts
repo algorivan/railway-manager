@@ -118,7 +118,7 @@ export const LOCO_CATALOG: Record<string, LocoSpec> = {
     name: 'Tokyu 8500 Series (Gen 1 Heritage)',
     maxSpeedKmh: 90,
     maxCarriages: 11,
-    maxWeightTons: 430,
+    maxWeightTons: 440,
     fuelPerKmL: 0,
     fuelTankCapacityL: 0,
     purchasePrice: 3_100_000_000,

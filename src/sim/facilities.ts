@@ -8,8 +8,14 @@ import type {
   Trainset,
 } from './types';
 
-/** Lead time before scheduled departure when an idle train in Depo is shunted to a Station Platform (30 min = 1800s) */
+/** Lead time before scheduled departure when an idle train already in Depo is shunted to a Station Platform (30 min = 1800s) */
 export const DEPOT_TO_STATION_LEAD_SEC = 1800;
+
+/** Short-layover no-shunt threshold: trains departing within <= 2 hours (7200s) stay on a departure or nearby station platform instead of shunting to Depo */
+export const SHORT_LAYOVER_NO_SHUNT_SEC = 7200;
+
+/** Maximum rail distance (km) from the departure station when staging an imminent train on a nearby station platform */
+export const MAX_NEARBY_STAGING_DISTANCE_KM = 12;
 
 /** Default & maximum platform track counts (Jalur / Peron) by station class */
 export const STATION_PLATFORM_CONFIG: Record<
@@ -780,14 +786,10 @@ export function getJatinegaraPreferredOrder(
   travelAxisSign: 1 | -1,
   isKrl: boolean,
   mustYield: boolean,
-  routeStationIds?: readonly string[],
-  corridorSegId?: string
+  _routeStationIds?: readonly string[],
+  _corridorSegId?: string
 ): { preferredOrder: number[]; forbiddenTracks: ReadonlySet<number> } {
-  const rs = routeStationIds ?? [];
-  const viaMatraman =
-    corridorSegId === 'SEG_MTR_JNG' ||
-    (isKrl && (rs.includes('MTR') || rs.includes('MRI') || !rs.includes('PSE')));
-  if (isKrl || viaMatraman) {
+  if (isKrl) {
     const mainKrl = travelAxisSign >= 0 ? 5 : 4;
     const oppKrl = mainKrl === 5 ? 4 : 5;
     return {
@@ -1223,9 +1225,13 @@ export function getStationPlatformOccupancy(
     if (ts.status === 'maintenance') continue;
     if (ts.stablingLocation === 'depot' || ts.stablingLocation === 'balai_yasa') continue;
 
-    // 1. Physically staged at a station platform
+    // 1. Physically staged at a station platform (either departure station or nearby staging station)
+    const physStationId =
+      ts.stablingLocation === 'station_platform' && ts.stagingStationId
+        ? ts.stagingStationId
+        : ts.lastStationId;
     if (
-      ts.lastStationId === stationId &&
+      physStationId === stationId &&
       ts.status !== 'running' &&
       !(ts.signalStopProgress && ts.signalStopProgress > 0.05) &&
       ts.assignedPlatformTrack &&
@@ -1577,7 +1583,10 @@ export function getPreferredPlatformOrder(
 
 /**
  * Determines whether an idle/waiting train at a station should be stabled in Depo
- * vs staged at a Station Platform (30-min lead rule on depot stations AND remote-depot hubs like Gambir!).
+ * vs staged at a Station Platform:
+ * - Trains ALREADY resting in Depo stay in Depo until <= 30 min (`DEPOT_TO_STATION_LEAD_SEC`) before departure.
+ * - Trains currently at a station platform / just arrived NEVER shunt to Depo if next departure is within
+ *   <= 2 hours (`SHORT_LAYOVER_NO_SHUNT_SEC`); they stay on an available platform at the departure station or a nearby station!
  */
 export function shouldTrainBeInDepot(
   train: Trainset,
@@ -1586,26 +1595,20 @@ export function shouldTrainBeInDepot(
 ): boolean {
   if (!station) return false;
   const isKrl = train.locoSpecId.startsWith('KRL_');
-  if (isKrl) {
-    // KRL trains always stable in one of the 4 official KRL Depots (DP, MRI, BKD, BOO) when idle > 30m!
-    if (train.status === 'parked') return true;
-    if (train.status === 'waiting_schedule' || train.status === 'turnaround') {
-      const remainingSec =
-        train.claimedDepartureSimSec !== undefined
-          ? Math.max(0, train.claimedDepartureSimSec - simTimeSec)
-          : Math.max(0, train.timerSimSec);
-      return remainingSec > DEPOT_TO_STATION_LEAD_SEC;
-    }
-    return false;
-  }
-  if (!stationSupportsDepotStabling(station, false) && !stationUsesRemoteDepot(station.id)) return false;
+  const canUseDepot =
+    isKrl || stationSupportsDepotStabling(station, false) || stationUsesRemoteDepot(station.id);
+  if (!canUseDepot) return false;
   if (train.status === 'parked') return true;
   if (train.status === 'waiting_schedule' || train.status === 'turnaround') {
     const remainingSec =
       train.claimedDepartureSimSec !== undefined
         ? Math.max(0, train.claimedDepartureSimSec - simTimeSec)
         : Math.max(0, train.timerSimSec);
-    return remainingSec > DEPOT_TO_STATION_LEAD_SEC;
+    const thresholdSec =
+      train.stablingLocation === 'depot'
+        ? DEPOT_TO_STATION_LEAD_SEC
+        : SHORT_LAYOVER_NO_SHUNT_SEC;
+    return remainingSec > thresholdSec;
   }
   return false;
 }

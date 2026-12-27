@@ -341,9 +341,14 @@ export function StationSearchSelect({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const selectableStations = useMemo(
+    () => stations.filter((s) => !s.isJunctionNode),
+    [stations]
+  );
+
   const selectedStation = useMemo(
-    () => stations.find((s) => s.id === value) ?? null,
-    [stations, value]
+    () => selectableStations.find((s) => s.id === value) ?? null,
+    [selectableStations, value]
   );
 
   useEffect(() => {
@@ -374,7 +379,7 @@ export function StationSearchSelect({
 
   const filteredStations = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = stations
+    const list = selectableStations
       .map((st) => {
         const city = getStationCityName(st);
         const tier = getCityTierRank(st);
@@ -403,7 +408,7 @@ export function StationSearchSelect({
       return a.st.name.localeCompare(b.st.name);
     });
     return list;
-  }, [stations, query]);
+  }, [selectableStations, query]);
 
   return (
     <div ref={wrapperRef} style={{ position: 'relative' }}>

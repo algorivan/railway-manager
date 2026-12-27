@@ -454,6 +454,7 @@ export function StationDatabaseApp({
     const q = query.trim().toLowerCase();
     return Object.values(game.stations)
       .filter((st) => {
+        if (st.isJunctionNode) return false;
         if (filter === 'unlocked' && !st.unlocked) return false;
         if (filter === 'major' && st.stationClass !== 'besar') return false;
         if (filter === 'depot' && !st.hasDepot) return false;
@@ -802,7 +803,7 @@ export function DemandPulseApp({
 
   const topStations = useMemo(() => {
     return Object.values(game.stations)
-      .filter((s) => s.unlocked)
+      .filter((s) => s.unlocked && !s.isJunctionNode && !s.isDepotOnly)
       .map((st) => ({
         st,
         dyn: getStationDynamicDemand(st, game.simTimeSec, game.reputation),
@@ -911,7 +912,7 @@ export function FareFuelCalcApp({
   const unlockedStations = useMemo(
     () =>
       Object.values(game.stations)
-        .filter((s) => s.unlocked)
+        .filter((s) => s.unlocked && !s.isJunctionNode && !s.isDepotOnly)
         .sort((a, b) => a.name.localeCompare(b.name)),
     [game.stations]
   );

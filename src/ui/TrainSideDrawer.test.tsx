@@ -73,10 +73,31 @@ it('shows the route and trainset, with return-direction endpoints and only sched
   expect(markup).toContain('tsd-position-card');
   expect(markup).toContain('tsd-pos-square');
   expect(markup).toContain('tsd-track-tile');
+  expect(markup).toContain('tsd-time-cell');
+  expect(markup).toContain('tsd-time-spacer');
+  expect(markup).toContain('tsd-occ-bar-track');
+  expect(markup).toContain('tsd-pax-total');
+  expect(markup).toContain('0/106');
+  expect(markup).not.toContain('0 dari 106');
   expect(markup).not.toContain('Posisi /');
   expect(markup).not.toContain('Batas Kecepatan');
   expect(markup).not.toContain('Akselerasi');
   expect(markup).toContain('Idle 12 j 0 mnt');
+
+  // Verify visual Aspek Jalur SVG graphics (when running) and redesigned Restorasi (Reska) card
+  train.status = 'running';
+  train.carriageSpecIds = ['K3_STD', 'M1_DINING'];
+  const runningDiningMarkup = renderToStaticMarkup(<TrainSideDrawer />);
+  expect(runningDiningMarkup).toContain('tsd-aspect-card');
+  expect(runningDiningMarkup).toContain('tsd-aspect-signal');
+  expect(runningDiningMarkup).toContain('tsd-aspect-track');
+  expect(runningDiningMarkup).toContain('tsd-aspect-badges');
+  expect(runningDiningMarkup).not.toContain('Semboyan 5 (Aman)');
+  expect(runningDiningMarkup).toContain('tsd-dining-strip');
+  expect(runningDiningMarkup).toContain('tsd-dining-strip-head');
+  expect(runningDiningMarkup).toContain('tsd-dining-bar-row');
+  expect(runningDiningMarkup).toContain('tsd-dining-kpis');
+  expect(runningDiningMarkup).toContain('ui-price-tag');
 });
 
 it('edits trainset name, livery, locomotive, and consist formation with fair depot inventory accounting', () => {

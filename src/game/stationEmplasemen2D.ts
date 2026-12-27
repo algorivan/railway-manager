@@ -3870,11 +3870,27 @@ export function sampleTrainUnitWithTrackSwitch(
     !(train.status === 'waiting_signal' && typeof train.signalStopProgress === 'number' && train.signalStopProgress > 0.02);
 
   if (isStoppedAtPlatform) {
-    const stRoot = getCachedStationEmplasemen(game, train.lastStationId);
-    const stLayout = stRoot ? resolveStationDeckForSegment(stRoot, activeItem.segId, route) : null;
+    const physStId =
+      train.stablingLocation === 'station_platform' &&
+      train.stagingStationId &&
+      game.stations[train.stagingStationId]
+        ? train.stagingStationId
+        : train.lastStationId;
+    const isStagedNearby = physStId !== train.lastStationId;
+    const stRoot = getCachedStationEmplasemen(game, physStId);
+    const stLayout = stRoot
+      ? isStagedNearby
+        ? stRoot.upperDeck &&
+          train.assignedPlatformTrack &&
+          stRoot.upperDeck.lanes.some((l) => l.trackNo === train.assignedPlatformTrack)
+          ? { ...stRoot.upperDeck, isUpperDeck: true }
+          : stRoot
+        : resolveStationDeckForSegment(stRoot, activeItem.segId, route)
+      : null;
     if (stLayout) {
       const freightLanes = stLayout.lanes.filter((l) => l.role === 'freight_siding');
       const useFreightStopped =
+        !isStagedNearby &&
         freightLanes.length > 0 &&
         (Boolean(train.assignedFreightSidingSlot) || isFreightTrain);
       const freightSiding = useFreightStopped
@@ -3886,12 +3902,15 @@ export function sampleTrainUnitWithTrackSwitch(
       const effectiveHalfLen = freightSiding
         ? freightSiding.platformHalfLen
         : stLayout.platformHalfLen;
-      const refSample =
-        train.lastStationId === activeItem.fromStId
-          ? samplePolylineWithNormal(activeItem.poly, 0, activeItem.reversed)
-          : samplePolylineWithNormal(activeItem.poly, activeItem.poly.totalLen, activeItem.reversed);
-      const faceDot = Math.cos(refSample.angle) * stLayout.cosA + Math.sin(refSample.angle) * stLayout.sinA;
-      const faceSign: 1 | -1 = faceDot >= 0 ? 1 : -1;
+      let faceSign: 1 | -1 = 1;
+      if (!isStagedNearby) {
+        const refSample =
+          train.lastStationId === activeItem.fromStId
+            ? samplePolylineWithNormal(activeItem.poly, 0, activeItem.reversed)
+            : samplePolylineWithNormal(activeItem.poly, activeItem.poly.totalLen, activeItem.reversed);
+        const faceDot = Math.cos(refSample.angle) * stLayout.cosA + Math.sin(refSample.angle) * stLayout.sinA;
+        faceSign = faceDot >= 0 ? 1 : -1;
+      }
 
       const maxPlatConsistLen = Math.max(0.32, effectiveHalfLen * 1.76);
       const platFitScale =
@@ -3900,7 +3919,9 @@ export function sampleTrainUnitWithTrackSwitch(
           : baseFitScale;
       // Stop right at the forward END of the platform or cargo siding (0.90 * halfLen)
       // so approaching trains decelerate smoothly to 0 km/j and stay at the EXACT same pixel with zero snap!
-      const headAlong = faceSign * (effectiveHalfLen * 0.90);
+      const headAlong = isStagedNearby
+        ? Math.min(effectiveHalfLen * 0.88, (totalConsistWorldLen * platFitScale) * 0.5)
+        : faceSign * (effectiveHalfLen * 0.90);
       const unitAlong = headAlong - faceSign * (offsetBehindWorld * platFitScale);
       const wp = emplasemenLocalToWorld(stLayout, unitAlong, targetAcross);
       return {

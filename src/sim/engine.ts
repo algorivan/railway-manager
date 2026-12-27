@@ -174,7 +174,9 @@ import {
   DDT_SMALL_STATION_IDS,
   DEPOT_TO_STATION_LEAD_SEC,
   KRL_DEPOT_STATION_IDS,
+  MAX_NEARBY_STAGING_DISTANCE_KM,
   NO_DEPOT_STATION_IDS,
+  SHORT_LAYOVER_NO_SHUNT_SEC,
   createInitialBalaiYasaMap,
   ensureBalaiYasaMap,
   findAvailableFreightSidingSlot,
@@ -369,6 +371,8 @@ import type {
 export {
   BALAI_YASA_CATALOG,
   DEPOT_TO_STATION_LEAD_SEC,
+  MAX_NEARBY_STAGING_DISTANCE_KM,
+  SHORT_LAYOVER_NO_SHUNT_SEC,
   STATION_PLATFORM_CONFIG,
   createInitialBalaiYasaMap,
   ensureBalaiYasaMap,
@@ -6552,6 +6556,72 @@ export function findPathViaStation(
   return candidates[0];
 }
 
+/**
+ * Resolves an unlocked rail corridor passing sequentially through 2 or more waypoint stations
+ * (`[fromId, ...viaIds, toId]`), supporting both direct point-to-point, multi-via detours,
+ * and circular round-trip loops (`fromId === toId` with >= 1 via station).
+ */
+export function findPathThroughWaypoints(
+  state: GameState,
+  waypointStationIds: string[],
+  serviceType?: ServiceType
+): { stationIds: string[]; segmentIds: string[]; distanceKm: number } | null {
+  const clean: string[] = [];
+  for (const id of waypointStationIds) {
+    if (!id) continue;
+    if (clean.length > 0 && clean[clean.length - 1] === id) continue;
+    clean.push(id);
+  }
+  if (clean.length < 2) return null;
+  if (clean.length === 2) {
+    return findPathViaStation(state, clean[0], undefined, clean[1], serviceType);
+  }
+  if (clean.length === 3) {
+    return findPathViaStation(state, clean[0], clean[1], clean[2], serviceType);
+  }
+
+  const adj = getUnlockedAdjacency(state.segments);
+  const serviceCat = serviceType ? toTrainServiceCategory(serviceType) : null;
+  const stationIds: string[] = [];
+  const segmentIds: string[] = [];
+  let totalDist = 0;
+
+  for (let i = 0; i < clean.length - 1; i++) {
+    const legFrom = clean[i];
+    const legTo = clean[i + 1];
+    if (!state.stations[legFrom]?.unlocked || !state.stations[legTo]?.unlocked) return null;
+    const prevSegId = segmentIds[segmentIds.length - 1];
+    const edgeAllowed = (currId: string, nextId: string, segId: string) => {
+      const seg = state.segments[segId];
+      if (!seg) return false;
+      if (serviceCat && !canServiceTraverseSegment(seg, serviceCat, currId)) return false;
+      if (nextId !== legTo) {
+        const nextSt = state.stations[nextId];
+        if (nextSt && serviceCat && !canServicePassStation(nextSt, serviceCat)) return false;
+      }
+      return true;
+    };
+    const leg =
+      (prevSegId ? runFastDijkstra(adj, legFrom, legTo, prevSegId, edgeAllowed) : null) ??
+      runFastDijkstra(adj, legFrom, legTo, undefined, edgeAllowed);
+    if (!leg || leg.segmentIds.length === 0) return null;
+    if (i === 0) {
+      stationIds.push(...leg.stationIds);
+    } else {
+      stationIds.push(...leg.stationIds.slice(1));
+    }
+    segmentIds.push(...leg.segmentIds);
+    totalDist += leg.distanceKm;
+  }
+
+  if (segmentIds.length === 0) return null;
+  return {
+    stationIds,
+    segmentIds,
+    distanceKm: Number(totalDist.toFixed(1)),
+  };
+}
+
 export interface StationCorridorSupplyDemand {
   stationId: string;
   code: string;
@@ -7540,6 +7610,15 @@ export function getTrainGeoPosition(
     const depSt = state.stations[train.stablingDepotStationId];
     return { lat: depSt.lat, lng: depSt.lng, angleRad: 0 };
   }
+  if (
+    train.status !== 'running' &&
+    train.stablingLocation === 'station_platform' &&
+    train.stagingStationId &&
+    state.stations[train.stagingStationId]
+  ) {
+    const stageSt = state.stations[train.stagingStationId];
+    return { lat: stageSt.lat, lng: stageSt.lng, angleRad: 0 };
+  }
   if (!train.routeId || !state.routes[train.routeId]) {
     const st = state.stations[train.lastStationId] ?? Object.values(state.stations)[0];
     return { lat: st.lat, lng: st.lng, angleRad: 0 };
@@ -7880,13 +7959,169 @@ function hasOpposingTrainApproachingStation(
 }
 
 /**
+ * Finds the nearest unlocked nearby station (within `maxDistanceKm`, default 12 km / <= 6 hops)
+ * with an available legal platform track so a train departing within <= 2 hours does NOT shunt to Depo
+ * when its own departure station's platforms are temporarily full.
+ * Never clogs 1–2 track passing halts or DDT small stations, and leaves through-traffic tracks open!
+ */
+export function findNearbyStagingStationPlatform(
+  state: Pick<GameState, 'stations' | 'segments' | 'routes'>,
+  trainsets: Record<string, Trainset>,
+  originStationId: string,
+  train: Trainset,
+  route: Pick<Route, 'serviceType' | 'stationIds'> | undefined,
+  reservedByStation?: Map<string, Set<number>>,
+  maxDistanceKm = MAX_NEARBY_STAGING_DISTANCE_KM
+): {
+  station: Station;
+  track: number;
+  distanceKm: number;
+  path: { stationIds: string[]; segmentIds: string[]; distanceKm: number };
+} | null {
+  if (!state.stations[originStationId]) return null;
+  const adj = getUnlockedAdjacency(state.segments);
+  const trainIsKrl = isTrainKrlCorridorUser(train, route);
+  const serviceCat = toTrainServiceCategory(
+    route?.serviceType ?? (trainIsKrl ? 'commuter' : 'passenger')
+  );
+  const maxHops = 6;
+
+  const dist = new Map<string, number>([[originStationId, 0]]);
+  const hops = new Map<string, number>([[originStationId, 0]]);
+  const prev = new Map<string, { id: string; segId: string }>();
+  const visited = new Set<string>();
+  const frontier: string[] = [originStationId];
+
+  while (frontier.length > 0) {
+    let bestIdx = 0;
+    let bestDist = dist.get(frontier[0]) ?? Infinity;
+    for (let i = 1; i < frontier.length; i++) {
+      const d = dist.get(frontier[i]) ?? Infinity;
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    const currId = frontier.splice(bestIdx, 1)[0];
+    if (visited.has(currId)) continue;
+    visited.add(currId);
+    const currDist = dist.get(currId) ?? Infinity;
+    const currHops = hops.get(currId) ?? 0;
+    if (currHops >= maxHops) continue;
+
+    const edges = adj.get(currId);
+    if (!edges) continue;
+    for (const edge of edges) {
+      const seg = state.segments[edge.segId];
+      if (!seg || !seg.unlocked) continue;
+      if (trainIsKrl && !seg.isElectrified) continue;
+      if (!canServiceTraverseSegment(seg, serviceCat, currId)) continue;
+      const nextSt = state.stations[edge.next];
+      if (!nextSt || !canServicePassStation(nextSt, serviceCat)) continue;
+      const nextDist = currDist + Math.max(0.2, edge.dist);
+      if (nextDist > maxDistanceKm) continue;
+      const prevDist = dist.get(edge.next);
+      if (prevDist === undefined || nextDist < prevDist) {
+        dist.set(edge.next, nextDist);
+        hops.set(edge.next, currHops + 1);
+        prev.set(edge.next, { id: currId, segId: edge.segId });
+        if (!visited.has(edge.next)) frontier.push(edge.next);
+      }
+    }
+  }
+
+  const candidates = Array.from(dist.entries())
+    .filter(([stId]) => stId !== originStationId)
+    .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+
+  for (const [candId, distanceKm] of candidates) {
+    const cand = state.stations[candId];
+    if (!cand || !cand.unlocked || cand.isJunctionNode || cand.isDepotOnly) continue;
+    if (DDT_SMALL_STATION_IDS.has(cand.id)) continue;
+    const totalPlats = getStationPlatformCount(cand);
+    if (totalPlats < 3) continue;
+
+    const prevEdge = prev.get(candId);
+    if (!prevEdge) continue;
+    const axisSign = resolveApproachAxisSign(state, prevEdge.id, candId, 1);
+    const isDoubleCand = isDoubleTrackStation(state, candId);
+    const pol = resolveStationPlatformPolicy(
+      state,
+      cand,
+      train,
+      route,
+      axisSign,
+      prevEdge.segId,
+      true,
+      true,
+      true,
+      undefined,
+      prevEdge.segId
+    );
+    const hardForb = pol.isStrictUserPolicy
+      ? new Set<number>()
+      : getStationHardForbiddenTracks(cand, train, route, prevEdge.segId);
+    const occ = getStationPlatformOccupancy(trainsets, candId, train.id);
+    const res = reservedByStation?.get(candId);
+
+    const legalTracks: number[] = [];
+    for (let t = 1; t <= totalPlats; t++) {
+      if (hardForb.has(t) || pol.forbiddenTracks?.has(t)) continue;
+      legalTracks.push(t);
+    }
+    if (legalTracks.length < 2) continue;
+
+    const freeSet = new Set<number>(
+      legalTracks.filter((t) => !occ.has(t) && !(res && res.has(t)))
+    );
+    if (freeSet.size === 0) continue;
+
+    const orderedCandidates = [
+      ...pol.preferredOrder.filter((t) => freeSet.has(t)),
+      ...legalTracks.filter((t) => freeSet.has(t) && !pol.preferredOrder.includes(t)),
+    ];
+
+    const divergingPick = orderedCandidates.find((t) =>
+      isPlatformTrackDiverging(t, isDoubleCand, totalPlats, cand.id)
+    );
+    // Only use a straight mainline track for nearby staging if at least 2 legal tracks are free
+    // so through-traffic always retains an open track!
+    const chosenTrack =
+      divergingPick ?? (freeSet.size >= 2 ? orderedCandidates[0] : undefined);
+    if (chosenTrack === undefined) continue;
+
+    // Reconstruct path originStationId -> candId
+    const stationIds: string[] = [candId];
+    const segmentIds: string[] = [];
+    let cursor = candId;
+    while (cursor !== originStationId) {
+      const p = prev.get(cursor);
+      if (!p) break;
+      segmentIds.push(p.segId);
+      stationIds.push(p.id);
+      cursor = p.id;
+    }
+    stationIds.reverse();
+    segmentIds.reverse();
+    return {
+      station: cand,
+      track: chosenTrack,
+      distanceKm,
+      path: { stationIds, segmentIds, distanceKm },
+    };
+  }
+
+  return null;
+}
+
+/**
  * 4-Tier Smart PPKA Platform Track Allocator:
  * - Tier 1: Strict directional PPKA preference (mainline vs side loop, corridor wings, DDT/BKS/CKR zones).
  * - Tier 2: Full station track capacity overflow — uses ANY free side loop first, then safe opposing track
  *           when no conflicting opposing train is approaching (eliminates artificial J1 blockage!).
  * - Tier 3 (when `allowYieldIdleOccupant` is true): Shifts an idle waiting train (`waiting_schedule` >3m /
- *           `turnaround` / `parked`) sitting on a blocked track to a spare side track OR pulls it early
- *           into Depo so the incoming live train enters cleanly with zero jam!
+ *           `turnaround` / `parked`) sitting on a blocked track to a spare side track, stages it onto a
+ *           nearby station platform if departing within <= 2 hours, OR pulls it into Depo if > 2h / parked!
  */
 export function allocateSmartStationPlatformTrack(
   state: Pick<GameState, 'stations' | 'segments' | 'routes'>,
@@ -7905,7 +8140,8 @@ export function allocateSmartStationPlatformTrack(
   allowYieldIdleOccupant = false,
   _allowEmergencyCrossMain = false,
   incomingSegId?: string,
-  nextRealStationId?: string
+  nextRealStationId?: string,
+  simTimeSec?: number
 ): number | null {
   const totalPlats = getStationPlatformCount(st);
   const isDoubleSt = isDoubleTrackStation(state, st.id);
@@ -8072,13 +8308,37 @@ export function allocateSmartStationPlatformTrack(
           return occTrack;
         }
       }
-      // 3b. Pull idle occupant early into Depo if this station has a depot or remote/KRL depot!
+      // 3b. If idle occupant departs within <= 2 hours, stage it onto a free nearby station platform instead of Depo!
+      const occRemainingSec =
+        occupant.status === 'parked'
+          ? Infinity
+          : simTimeSec !== undefined && occupant.claimedDepartureSimSec !== undefined
+            ? Math.max(0, occupant.claimedDepartureSimSec - simTimeSec)
+            : Math.max(0, occupant.timerSimSec ?? 0);
+      if (occupant.status !== 'parked' && occRemainingSec <= SHORT_LAYOVER_NO_SHUNT_SEC) {
+        const nearbyStage = findNearbyStagingStationPlatform(
+          state,
+          trainsets,
+          st.id,
+          occupant,
+          occRoute
+        );
+        if (nearbyStage) {
+          occupant.stablingLocation = 'station_platform';
+          occupant.stablingDepotStationId = null;
+          occupant.stagingStationId = nearbyStage.station.id;
+          occupant.assignedPlatformTrack = nearbyStage.track;
+          return occTrack;
+        }
+      }
+      // 3c. Otherwise (> 2h layover, parked, or no nearby station platform free), pull idle occupant into Depo!
       const occIsKrl = isElectricEmuTrain(occupant);
       if (occIsKrl || stationSupportsDepotStabling(st, false) || stationUsesRemoteDepot(st.id)) {
         const effDepot = resolveEffectiveDepotStation(state.stations, st.id, occIsKrl);
         if (effDepot) {
           occupant.stablingLocation = 'depot';
           occupant.stablingDepotStationId = effDepot.id !== st.id ? effDepot.id : null;
+          occupant.stagingStationId = null;
           occupant.assignedPlatformTrack = null;
           return occTrack;
         }
@@ -9232,6 +9492,7 @@ export function tickSimulation(
     };
     train.status = 'maintenance';
     train.stablingLocation = isBalaiYasa ? 'balai_yasa' : 'depot';
+    train.stagingStationId = null;
     train.assignedPlatformTrack = null;
     train.currentSpeedKmh = 0;
     train.targetSpeedKmh = 0;
@@ -9385,18 +9646,45 @@ export function tickSimulation(
       if (!st) continue;
       const occ = getStationPlatformOccupancy(trainsets, stId);
       for (const occupant of occ.values()) {
+        if (
+          !(
+            (occupant.status === 'waiting_schedule' && occupant.timerSimSec > 180) ||
+            occupant.status === 'parked'
+          )
+        ) {
+          continue;
+        }
+        // Short layover (<= 2h): relocate onto an open nearby station platform instead of shunting to Depo!
+        if (
+          occupant.status === 'waiting_schedule' &&
+          !shouldTrainBeInDepot(occupant, st, nextSimSec)
+        ) {
+          const occRoute = occupant.routeId ? routes[occupant.routeId] : undefined;
+          const nearby = findNearbyStagingStationPlatform(
+            prevState,
+            trainsets,
+            st.id,
+            occupant,
+            occRoute,
+            tickReservedPlatforms
+          );
+          if (nearby) {
+            occupant.stablingLocation = 'station_platform';
+            occupant.stablingDepotStationId = null;
+            occupant.stagingStationId = nearby.station.id;
+            occupant.assignedPlatformTrack = nearby.track;
+            reserveStationPlatform(nearby.station.id, nearby.track);
+            continue;
+          }
+        }
         const occIsKrl = isElectricEmuTrain(occupant);
         if (!occIsKrl && !stationSupportsDepotStabling(st, false) && !stationUsesRemoteDepot(st.id)) continue;
         const effDepot = resolveEffectiveDepotStation(prevState.stations, st.id, occIsKrl);
         if (!effDepot) continue;
-        if (
-          (occupant.status === 'waiting_schedule' && occupant.timerSimSec > 180) ||
-          occupant.status === 'parked'
-        ) {
-          occupant.stablingLocation = 'depot';
-          occupant.stablingDepotStationId = effDepot.id !== st.id ? effDepot.id : null;
-          occupant.assignedPlatformTrack = null;
-        }
+        occupant.stablingLocation = 'depot';
+        occupant.stablingDepotStationId = effDepot.id !== st.id ? effDepot.id : null;
+        occupant.stagingStationId = null;
+        occupant.assignedPlatformTrack = null;
       }
     }
 
@@ -9796,6 +10084,7 @@ export function tickSimulation(
           const destSt = prevState.stations[shunt.toStationId];
           train.stablingLocation = 'station_platform';
           train.stablingDepotStationId = null;
+          train.stagingStationId = null;
           if (destSt) {
             const mvObj = shuntRoute
               ? getSegEndpoints(shuntRoute, train.currentSegmentIndex, train.direction)
@@ -9847,6 +10136,7 @@ export function tickSimulation(
           train.stablingLocation = 'depot';
           train.stablingDepotStationId =
             shunt.toStationId !== train.lastStationId ? shunt.toStationId : null;
+          train.stagingStationId = null;
           train.assignedPlatformTrack = null;
           continue;
         }
@@ -9912,10 +10202,12 @@ export function tickSimulation(
         }
         train.stablingLocation = 'depot';
         train.stablingDepotStationId = effDepot && effDepot.id !== parkedSt.id ? effDepot.id : null;
+        train.stagingStationId = null;
         train.assignedPlatformTrack = null;
       } else if (parkedSt) {
         train.stablingLocation = 'station_platform';
         train.stablingDepotStationId = null;
+        train.stagingStationId = null;
         if (!train.assignedPlatformTrack) {
           const parkedPol = resolveStationPlatformPolicy(
             prevState,
@@ -10089,6 +10381,7 @@ export function tickSimulation(
       train.departingPlatformTrack = train.assignedPlatformTrack ?? train.departingPlatformTrack ?? 1;
       train.assignedPlatformTrack = null;
       train.approachingPlatformTrack = null;
+      train.stagingStationId = null;
       train.status = 'running';
       train.segmentProgress = 0;
       train.currentBlockIndex = 0;
@@ -10504,6 +10797,7 @@ export function tickSimulation(
         const useFreightSiding = (trainIsFreight || isFreightRoute(route)) && curTerm.level > 0;
         if (useFreightSiding) {
           train.stablingLocation = 'station_platform';
+          train.stagingStationId = null;
           train.assignedPlatformTrack = null;
           if (!train.assignedFreightSidingSlot) {
             train.assignedFreightSidingSlot =
@@ -10511,6 +10805,7 @@ export function tickSimulation(
           }
         } else if (train.status === 'boarding') {
           train.stablingLocation = 'station_platform';
+          train.stagingStationId = null;
           train.assignedFreightSidingSlot = null;
           if (!train.assignedPlatformTrack) {
             const depAxisSign = resolveDepartureAxisSign(
@@ -10578,12 +10873,17 @@ export function tickSimulation(
             const wasAtStation =
               train.stablingLocation === 'station_platform' ||
               train.stablingLocation === 'on_track';
-            if (wasAtStation && effDepot && effDepot.id !== curSt.id) {
-              const backPath = findShortestUnlockedPath(prevState, curSt.id, effDepot.id);
+            const shuntFromId =
+              train.stagingStationId && prevState.stations[train.stagingStationId]
+                ? train.stagingStationId
+                : curSt.id;
+            const shuntFromSt = prevState.stations[shuntFromId] ?? curSt;
+            if (wasAtStation && effDepot && effDepot.id !== shuntFromId) {
+              const backPath = findShortestUnlockedPath(prevState, shuntFromId, effDepot.id);
               if (backPath && backPath.segmentIds.length > 0) {
                 train.activeShuntRun = {
                   kind: 'station_to_depot',
-                  fromStationId: curSt.id,
+                  fromStationId: shuntFromId,
                   toStationId: effDepot.id,
                   pathStationIds: backPath.stationIds,
                   pathSegmentIds: backPath.segmentIds,
@@ -10594,6 +10894,7 @@ export function tickSimulation(
                 };
                 train.stablingLocation = 'on_track';
                 train.stablingDepotStationId = null;
+                train.stagingStationId = null;
                 train.assignedPlatformTrack = null;
                 train.currentSpeedKmh = 45;
                 train.targetSpeedKmh = 45;
@@ -10602,7 +10903,7 @@ export function tickSimulation(
                   newsLog,
                   nextSimSec,
                   `Langsir Pulang → Depo ${effDepot.name}: ${formatTrainServiceLabel(prevState, train)}`,
-                  `Dinas harian selesai di ${curSt.name}; rangkaian berangkat langsir menuju Depo ${effDepot.name} untuk istirahat.`,
+                  `Dinas harian selesai di ${shuntFromSt.name}; rangkaian berangkat langsir menuju Depo ${effDepot.name} untuk istirahat.`,
                   'info'
                 );
                 continue;
@@ -10610,6 +10911,7 @@ export function tickSimulation(
             }
             train.stablingLocation = 'depot';
             train.stablingDepotStationId = effDepot && effDepot.id !== curSt.id ? effDepot.id : null;
+            train.stagingStationId = null;
             train.assignedPlatformTrack = null;
           } else {
             const wasInDepot = train.stablingLocation === 'depot';
@@ -10646,10 +10948,15 @@ export function tickSimulation(
                 tickReservedPlatforms.get(curSt.id),
                 null,
                 currentMove.toStId,
-                false
+                false,
+                false,
+                undefined,
+                undefined,
+                nextSimSec
               );
               if (probeFreeTrack === null) {
                 train.stablingLocation = 'depot';
+                train.stagingStationId = null;
                 train.assignedPlatformTrack = null;
                 continue;
               }
@@ -10670,6 +10977,7 @@ export function tickSimulation(
                 };
                 train.stablingLocation = 'on_track';
                 train.stablingDepotStationId = null;
+                train.stagingStationId = null;
                 train.assignedPlatformTrack = null;
                 train.currentSpeedKmh = 45;
                 train.targetSpeedKmh = 45;
@@ -10684,23 +10992,16 @@ export function tickSimulation(
                 continue;
               }
             }
-            train.stablingLocation = 'station_platform';
-            train.stablingDepotStationId = null;
-            if (!train.assignedPlatformTrack) {
-              const stagePol = resolveStationPlatformPolicy(
-                prevState,
-                curSt,
-                train,
-                route,
-                depAxisSignForStage,
-                currentSegId,
-                true,
-                true,
-                isStageTermPre,
-                currentMove.toStId
-              );
-              train.assignedPlatformTrack =
-                allocateSmartStationPlatformTrack(
+
+            // Currently staged on a nearby station platform (<= 2h layover overflow, NO Depo shunt!):
+            // Return smoothly to departure station `curSt` within 30 min of departure once a track is free (or <= 8m urgency).
+            if (!wasInDepot && train.stagingStationId && train.stagingStationId !== curSt.id) {
+              const stageStObj = prevState.stations[train.stagingStationId];
+              if (!stageStObj) {
+                train.stagingStationId = null;
+                train.assignedPlatformTrack = null;
+              } else if (remWaitForStageSec <= DEPOT_TO_STATION_LEAD_SEC) {
+                const originTrackNow = allocateSmartStationPlatformTrack(
                   prevState,
                   trainsets,
                   curSt,
@@ -10714,18 +11015,191 @@ export function tickSimulation(
                   tickReservedPlatforms.get(curSt.id),
                   null,
                   currentMove.toStId,
-                  true
-                ) ?? stagePol.preferredOrder[0] ?? 1;
+                  remWaitForStageSec <= 480,
+                  false,
+                  undefined,
+                  undefined,
+                  nextSimSec
+                );
+                if (originTrackNow !== null || remWaitForStageSec <= 480) {
+                  const retPath =
+                    remWaitForStageSec > 180
+                      ? findShortestUnlockedPath(prevState, stageStObj.id, curSt.id)
+                      : null;
+                  if (retPath && retPath.segmentIds.length > 0) {
+                    train.activeShuntRun = {
+                      kind: 'depot_to_station',
+                      fromStationId: stageStObj.id,
+                      toStationId: curSt.id,
+                      pathStationIds: retPath.stationIds,
+                      pathSegmentIds: retPath.segmentIds,
+                      currentPathIndex: 0,
+                      segmentProgress: 0,
+                      speedKmh: 45,
+                      startedSimSec: nextSimSec,
+                    };
+                    train.stablingLocation = 'on_track';
+                    train.stablingDepotStationId = null;
+                    train.stagingStationId = null;
+                    train.assignedPlatformTrack = null;
+                    train.currentSpeedKmh = 45;
+                    train.targetSpeedKmh = 45;
+                    train.motionPhase = 'cruising';
+                    newsLog = addNews(
+                      newsLog,
+                      nextSimSec,
+                      `Masuk Peron Keberangkatan ${stageStObj.code} → ${curSt.code}: ${formatTrainServiceLabel(prevState, train)}`,
+                      `Rangkaian bergerak dari peron penyiapan Stasiun ${stageStObj.name} menuju Stasiun ${curSt.name} menjelang keberangkatan.`,
+                      'info'
+                    );
+                    continue;
+                  }
+                  const fallbackPol = resolveStationPlatformPolicy(
+                    prevState,
+                    curSt,
+                    train,
+                    route,
+                    depAxisSignForStage,
+                    currentSegId,
+                    true,
+                    true,
+                    isStageTermPre,
+                    currentMove.toStId
+                  );
+                  train.stablingLocation = 'station_platform';
+                  train.stablingDepotStationId = null;
+                  train.stagingStationId = null;
+                  train.assignedPlatformTrack = originTrackNow ?? fallbackPol.preferredOrder[0] ?? 1;
+                  reserveStationPlatform(curSt.id, train.assignedPlatformTrack);
+                }
+              }
             }
-            if (wasInDepot) {
-              const depLabel = prevDepotSt ? `Depo ${prevDepotSt.name}` : 'Depo';
-              newsLog = addNews(
-                newsLog,
-                nextSimSec,
-                `Langsir ${depLabel} → Jalur ${train.assignedPlatformTrack}: ${formatTrainServiceLabel(prevState, train)}`,
-                `Kereta dipindah dari ${depLabel} ke Peron Jalur ${train.assignedPlatformTrack} Stasiun ${curSt.name} (≤30 menit sebelum berangkat).`,
-                'info'
-              );
+
+            // If still cleanly staged at nearby station, keep waiting there until transfer window opens
+            if (!wasInDepot && train.stagingStationId && train.stagingStationId !== curSt.id) {
+              train.stablingLocation = 'station_platform';
+              train.stablingDepotStationId = null;
+            } else {
+              train.stablingLocation = 'station_platform';
+              train.stablingDepotStationId = null;
+              train.stagingStationId = null;
+              if (!train.assignedPlatformTrack) {
+                const stagePol = resolveStationPlatformPolicy(
+                  prevState,
+                  curSt,
+                  train,
+                  route,
+                  depAxisSignForStage,
+                  currentSegId,
+                  true,
+                  true,
+                  isStageTermPre,
+                  currentMove.toStId
+                );
+                const freeOriginTrack = allocateSmartStationPlatformTrack(
+                  prevState,
+                  trainsets,
+                  curSt,
+                  train,
+                  route,
+                  depAxisSignForStage,
+                  currentSegId,
+                  true,
+                  true,
+                  isStageTermPre,
+                  tickReservedPlatforms.get(curSt.id),
+                  null,
+                  currentMove.toStId,
+                  false,
+                  false,
+                  undefined,
+                  undefined,
+                  nextSimSec
+                );
+                if (freeOriginTrack !== null) {
+                  train.assignedPlatformTrack = freeOriginTrack;
+                  reserveStationPlatform(curSt.id, freeOriginTrack);
+                } else if (!wasInDepot && remWaitForStageSec > DEPOT_TO_STATION_LEAD_SEC) {
+                  // Departure station platforms are full during a <=2h layover:
+                  // stage on an open platform at a nearby station (<= 12 km) instead of shunting to Depo!
+                  const nearby = findNearbyStagingStationPlatform(
+                    prevState,
+                    trainsets,
+                    curSt.id,
+                    train,
+                    route,
+                    tickReservedPlatforms
+                  );
+                  if (nearby) {
+                    train.stagingStationId = nearby.station.id;
+                    train.assignedPlatformTrack = nearby.track;
+                    reserveStationPlatform(nearby.station.id, nearby.track);
+                    newsLog = addNews(
+                      newsLog,
+                      nextSimSec,
+                      `Siap Peron Sekitar (${nearby.station.code} J${nearby.track}): ${formatTrainServiceLabel(prevState, train)}`,
+                      `Peron ${curSt.name} penuh; rangkaian disiapkan di Jalur ${nearby.track} Stasiun ${nearby.station.name} (${nearby.distanceKm.toFixed(1)} km) tanpa langsir ke Depo.`,
+                      'info'
+                    );
+                  } else {
+                    train.assignedPlatformTrack =
+                      allocateSmartStationPlatformTrack(
+                        prevState,
+                        trainsets,
+                        curSt,
+                        train,
+                        route,
+                        depAxisSignForStage,
+                        currentSegId,
+                        true,
+                        true,
+                        isStageTermPre,
+                        tickReservedPlatforms.get(curSt.id),
+                        null,
+                        currentMove.toStId,
+                        true,
+                        false,
+                        undefined,
+                        undefined,
+                        nextSimSec
+                      ) ?? stagePol.preferredOrder[0] ?? 1;
+                    reserveStationPlatform(curSt.id, train.assignedPlatformTrack);
+                  }
+                } else {
+                  train.assignedPlatformTrack =
+                    allocateSmartStationPlatformTrack(
+                      prevState,
+                      trainsets,
+                      curSt,
+                      train,
+                      route,
+                      depAxisSignForStage,
+                      currentSegId,
+                      true,
+                      true,
+                      isStageTermPre,
+                      tickReservedPlatforms.get(curSt.id),
+                      null,
+                      currentMove.toStId,
+                      true,
+                      false,
+                      undefined,
+                      undefined,
+                      nextSimSec
+                    ) ?? stagePol.preferredOrder[0] ?? 1;
+                  reserveStationPlatform(curSt.id, train.assignedPlatformTrack);
+                }
+              }
+              if (wasInDepot) {
+                const depLabel = prevDepotSt ? `Depo ${prevDepotSt.name}` : 'Depo';
+                newsLog = addNews(
+                  newsLog,
+                  nextSimSec,
+                  `Langsir ${depLabel} → Jalur ${train.assignedPlatformTrack}: ${formatTrainServiceLabel(prevState, train)}`,
+                  `Kereta dipindah dari ${depLabel} ke Peron Jalur ${train.assignedPlatformTrack} Stasiun ${curSt.name} (≤30 menit sebelum berangkat).`,
+                  'info'
+                );
+              }
             }
           }
         }
@@ -12699,11 +13173,13 @@ export function tickSimulation(
       if (effDepot && (anchorCongested || targetTrain.status === 'parked' || targetTrain.timerSimSec > 180)) {
         targetTrain.stablingLocation = 'depot';
         targetTrain.stablingDepotStationId = effDepot.id !== stObj.id ? effDepot.id : null;
+        targetTrain.stagingStationId = null;
         targetTrain.assignedPlatformTrack = null;
       } else {
         const freeTrack = findAvailablePlatformTrack(stObj, trainsets, targetTrain.id);
         targetTrain.stablingLocation = 'station_platform';
         targetTrain.stablingDepotStationId = null;
+        targetTrain.stagingStationId = null;
         targetTrain.assignedPlatformTrack = freeTrack ?? 1;
       }
     }
@@ -13533,7 +14009,11 @@ export function switchTrainPlatformTrackAction(
     };
   }
 
-  const st = state.stations[ts.lastStationId];
+  const physStId =
+    ts.stablingLocation === 'station_platform' && ts.stagingStationId && state.stations[ts.stagingStationId]
+      ? ts.stagingStationId
+      : ts.lastStationId;
+  const st = state.stations[physStId];
   if (!st) return state;
   const maxTrack = getStationPlatformCount(st);
   if (targetTrackNo < 1 || targetTrackNo > maxTrack) return state;
@@ -13557,6 +14037,7 @@ export function switchTrainPlatformTrackAction(
         ...ts,
         stablingLocation: 'station_platform',
         stablingDepotStationId: null,
+        stagingStationId: physStId !== ts.lastStationId ? physStId : null,
         assignedPlatformTrack: targetTrackNo,
       },
     },
@@ -13630,6 +14111,7 @@ export function shuntTrainBetweenDepotAndPlatformAction(
           lastStationId: anchorStId,
           stablingLocation: 'depot',
           stablingDepotStationId: effDepot.id !== st.id ? effDepot.id : null,
+          stagingStationId: null,
           assignedPlatformTrack: null,
           approachingPlatformTrack: null,
           signalHoldReason: undefined,
@@ -14602,7 +15084,7 @@ export function createRouteAction(
   const serviceCat = toTrainServiceCategory(serviceType);
   const fromSt = state.stations[payload.fromId];
   const toSt = state.stations[payload.toId];
-  if (!fromSt || !toSt) return state;
+  if (!fromSt || !toSt || fromSt.isJunctionNode || toSt.isJunctionNode) return state;
   if (!canServiceStopAtStation(fromSt, serviceCat) || !canServiceStopAtStation(toSt, serviceCat)) {
     return state;
   }
@@ -14728,45 +15210,117 @@ export function createRouteAction(
  * (supporting both point-to-point and circular round-trip routes), preserving schedule & stops and
  * cleanly remapping assigned trainsets.
  */
-export function rerouteRouteViaAction(
+/**
+ * Updates an existing route's traversed corridor stations (origin, destination, and/or ordered via waypoints)
+ * plus optional stop selections, recalculating segments/distance/local fares and cleanly remapping assigned trainsets.
+ */
+export function updateRoutePathAction(
   state: GameState,
   routeId: string,
-  viaId?: string
+  payload: {
+    fromId?: string;
+    toId?: string;
+    viaStationIds?: string[];
+    stopStationIds?: string[];
+  }
 ): GameState {
   const route = state.routes[routeId];
   if (!route || route.stationIds.length < 2) return state;
-  const origId = route.stationIds[0];
-  const destId = route.stationIds[route.stationIds.length - 1];
-  const cleanVia = viaId && viaId !== origId && viaId !== destId ? viaId : undefined;
-  const path = findPathViaStation(state, origId, cleanVia, destId, route.serviceType);
+  const origId = payload.fromId ?? route.stationIds[0];
+  const destId = payload.toId ?? route.stationIds[route.stationIds.length - 1];
+  if (
+    !state.stations[origId]?.unlocked ||
+    !state.stations[destId]?.unlocked ||
+    state.stations[origId]?.isJunctionNode ||
+    state.stations[destId]?.isJunctionNode
+  ) {
+    return state;
+  }
+
+  const rawVias =
+    payload.viaStationIds !== undefined
+      ? payload.viaStationIds
+      : route.viaStationIds ?? (route.viaStationId ? [route.viaStationId] : []);
+  const cleanVias: string[] = [];
+  for (const vid of rawVias) {
+    if (!vid || !state.stations[vid]?.unlocked || state.stations[vid]?.isJunctionNode) continue;
+    if (cleanVias.length === 0 && vid === origId) continue;
+    if (cleanVias.length > 0 && cleanVias[cleanVias.length - 1] === vid) continue;
+    cleanVias.push(vid);
+  }
+  while (cleanVias.length > 0 && cleanVias[cleanVias.length - 1] === destId) {
+    cleanVias.pop();
+  }
+  if (origId === destId && cleanVias.length === 0) return state;
+
+  const path = findPathThroughWaypoints(
+    state,
+    [origId, ...cleanVias, destId],
+    route.serviceType
+  );
   if (!path || path.segmentIds.length === 0) return state;
   if (isCommuterRoute(route) && !isRouteFullyElectrified(state, path.segmentIds)) return state;
 
+  const routeServiceCat = toTrainServiceCategory(route.serviceType);
+  const explicitStopSet = payload.stopStationIds ? new Set(payload.stopStationIds) : null;
   const oldStopSet = new Set(route.stopStationIds ?? []);
+  const viaStopSet = new Set(cleanVias);
   const newStops: string[] = [];
   for (let i = 0; i < path.stationIds.length; i++) {
     const sid = path.stationIds[i];
     const isEnd = i === 0 || i === path.stationIds.length - 1;
     const st = state.stations[sid];
-    if (isEnd || (oldStopSet.has(sid) && !st?.isJunctionNode)) {
+    if (!isEnd && (!st || st.isJunctionNode)) continue;
+    if (!isEnd && !isCommuterRoute(route) && st?.krlOnly) continue;
+    if (!isEnd && st && !canServiceStopAtStation(st, routeServiceCat)) continue;
+    const shouldStop = isEnd
+      ? true
+      : explicitStopSet
+        ? explicitStopSet.has(sid)
+        : oldStopSet.has(sid) || viaStopSet.has(sid);
+    if (shouldStop) {
       if (!isEnd && origId !== destId && newStops.includes(sid)) continue;
       newStops.push(sid);
     }
   }
+
   const defaultLocal = createDefaultLocalFares(state, path.segmentIds, route.id);
   const nextLocalFares: Record<string, RouteFares> = {};
   for (const sid of path.segmentIds) {
     nextLocalFares[sid] = route.localFares[sid] ?? defaultLocal[sid];
   }
 
-  const updatedRoute: Route = {
+  const draftUpdatedRoute: Route = {
     ...route,
     stationIds: path.stationIds,
     segmentIds: path.segmentIds,
     stopStationIds: newStops,
     totalDistanceKm: path.distanceKm,
     localFares: nextLocalFares,
-    viaStationId: cleanVia,
+    viaStationId: cleanVias[0],
+    viaStationIds: cleanVias.length > 0 ? cleanVias : undefined,
+  };
+
+  // Preserve valid turnaround if edited corridor became longer
+  const nextOneWayMin = estimateRouteOneWayMinutes(draftUpdatedRoute, state.stations, newStops);
+  const minTurn = isCommuterRoute(route) ? 8 : 20;
+  const curSched = route.schedule;
+  const minRetMin = curSched.firstDepartureMin + nextOneWayMin + minTurn;
+  const nextSched: RouteSchedule =
+    curSched.returnDepartureMin < minRetMin
+      ? {
+          ...curSched,
+          returnDepartureMin: Math.ceil(minRetMin / (isCommuterRoute(route) ? 5 : 15)) * (isCommuterRoute(route) ? 5 : 15),
+          customTripBlocks: undefined,
+        }
+      : curSched;
+  const updatedRoute: Route = {
+    ...draftUpdatedRoute,
+    schedule: nextSched,
+    turnaroundMin: Math.max(
+      minTurn,
+      Math.min(360, nextSched.returnDepartureMin - (nextSched.firstDepartureMin + nextOneWayMin))
+    ),
   };
 
   const nextTrainsets: GameState['trainsets'] = { ...state.trainsets };
@@ -14782,7 +15336,13 @@ export function rerouteRouteViaAction(
       };
       continue;
     }
-    const anchorPos = Math.max(0, path.stationIds.indexOf(ts.lastStationId));
+    const foundPos = path.stationIds.indexOf(ts.lastStationId);
+    const anchorPos =
+      foundPos >= 0
+        ? foundPos
+        : ts.direction === 1
+          ? 0
+          : path.stationIds.length - 1;
     const safeSegIdx =
       ts.direction === 1
         ? Math.min(path.segmentIds.length - 1, anchorPos)
@@ -14792,6 +15352,7 @@ export function rerouteRouteViaAction(
       currentSegmentIndex: Math.max(0, Math.min(path.segmentIds.length - 1, safeSegIdx)),
       segmentProgress: 0,
       lastStationId: path.stationIds[anchorPos] ?? path.stationIds[0],
+      stagingStationId: null,
       signalStopProgress: null,
       approachingPlatformTrack: null,
       departingPlatformTrack: null,
@@ -14805,7 +15366,31 @@ export function rerouteRouteViaAction(
       [routeId]: updatedRoute,
     },
     trainsets: nextTrainsets,
+    newsLog: addNews(
+      state.newsLog,
+      state.simTimeSec,
+      `Lintasan ${route.name} Diperbarui`,
+      `${state.stations[origId]?.code ?? origId} → ${state.stations[destId]?.code ?? destId}${cleanVias.length > 0 ? ` via ${cleanVias.map((id) => state.stations[id]?.code ?? id).join(' · ')}` : ''} (${path.distanceKm} km, ${path.stationIds.filter((sid) => !state.stations[sid]?.isJunctionNode).length} stasiun).`,
+      'info'
+    ),
   };
+}
+
+export function rerouteRouteViaAction(
+  state: GameState,
+  routeId: string,
+  viaId?: string
+): GameState {
+  const route = state.routes[routeId];
+  if (!route || route.stationIds.length < 2) return state;
+  const origId = route.stationIds[0];
+  const destId = route.stationIds[route.stationIds.length - 1];
+  const cleanVia = viaId && viaId !== origId && viaId !== destId ? viaId : undefined;
+  return updateRoutePathAction(state, routeId, {
+    fromId: origId,
+    toId: destId,
+    viaStationIds: cleanVia ? [cleanVia] : [],
+  });
 }
 
 export function updateRouteScheduleAction(
@@ -15074,6 +15659,7 @@ function parkTrainAtFacility(train: Trainset, parking: NonNullable<NonNullable<T
     ...train,
     lastStationId: parking.stationId,
     stablingLocation: parking.facility,
+    stagingStationId: null,
     routeId: null,
     assignedRouteIds: [],
     assignedSlotId: undefined,
@@ -15563,7 +16149,7 @@ export function assignTrainsetToRouteAction(
   const startsInDepot =
     shouldWaitForSlot &&
     Boolean(startSt && (tsIsKrl || stationSupportsDepotStabling(startSt, false) || stationUsesRemoteDepot(startSt.id))) &&
-    nextTimerSec > DEPOT_TO_STATION_LEAD_SEC;
+    nextTimerSec > SHORT_LAYOVER_NO_SHUNT_SEC;
   const effStartDepot =
     startsInDepot && startSt ? resolveEffectiveDepotStation(state.stations, startSt.id, tsIsKrl) : null;
   const startNextStationId =
@@ -15583,25 +16169,39 @@ export function assignTrainsetToRouteAction(
           startNextStationId
         )
       : null;
-  const initialTrack =
-    !startsInDepot && startSt && startPol
-      ? allocateSmartStationPlatformTrack(
-          state,
-          state.trainsets,
-          startSt,
-          ts,
-          route,
-          chosenDir,
-          route.segmentIds[startSegIdx],
-          true,
-          true,
-          true,
-          undefined,
-          null,
-          startNextStationId,
-          false
-        ) ?? startPol.preferredOrder[0] ?? 1
-      : null;
+  let initialTrack: number | null = null;
+  let initialStagingStationId: string | null = null;
+  if (!startsInDepot && startSt && startPol) {
+    const originFree = allocateSmartStationPlatformTrack(
+      state,
+      state.trainsets,
+      startSt,
+      ts,
+      route,
+      chosenDir,
+      route.segmentIds[startSegIdx],
+      true,
+      true,
+      true,
+      undefined,
+      null,
+      startNextStationId,
+      false
+    );
+    if (originFree !== null) {
+      initialTrack = originFree;
+    } else if (shouldWaitForSlot && nextTimerSec > DEPOT_TO_STATION_LEAD_SEC) {
+      const nearby = findNearbyStagingStationPlatform(state, state.trainsets, startSt.id, ts, route);
+      if (nearby) {
+        initialTrack = nearby.track;
+        initialStagingStationId = nearby.station.id;
+      } else {
+        initialTrack = startPol.preferredOrder[0] ?? 1;
+      }
+    } else {
+      initialTrack = startPol.preferredOrder[0] ?? 1;
+    }
+  }
 
   return {
     ...state,
@@ -15632,6 +16232,7 @@ export function assignTrainsetToRouteAction(
           startsInDepot && effStartDepot && effStartDepot.id !== startStationId
             ? effStartDepot.id
             : null,
+        stagingStationId: initialStagingStationId,
         assignedPlatformTrack: initialTrack,
       },
     },
@@ -15932,6 +16533,7 @@ export function resyncFleetToGapekaScheduleAction(
           currentSegmentIndex: pos.segIdx,
           segmentProgress: pos.segProg,
           lastStationId: pos.lastStId,
+          stagingStationId: null,
           status: 'running',
           timerSimSec: 0,
           delayMin: 0,
@@ -15953,6 +16555,7 @@ export function resyncFleetToGapekaScheduleAction(
           currentSegmentIndex: pos.segIdx,
           segmentProgress: pos.segProg,
           lastStationId: pos.lastStId,
+          stagingStationId: null,
           status: 'running',
           timerSimSec: 0,
           delayMin: 0,
@@ -15986,7 +16589,7 @@ export function resyncFleetToGapekaScheduleAction(
         const syncIsKrl = isElectricEmuTrain(tr);
         const syncInDepot =
           waitMin > 2 &&
-          waitSec > DEPOT_TO_STATION_LEAD_SEC &&
+          waitSec > SHORT_LAYOVER_NO_SHUNT_SEC &&
           Boolean(
             syncOrigSt &&
               (syncIsKrl ||
@@ -16001,25 +16604,45 @@ export function resyncFleetToGapekaScheduleAction(
           nextSlot.direction === 1
             ? route.stationIds[1]
             : route.stationIds[route.stationIds.length - 2];
-        const syncAssignedTrack =
-          !syncInDepot && syncOrigSt
-            ? allocateSmartStationPlatformTrack(
-                syncedState,
-                nextTrainsets,
-                syncOrigSt,
-                tr,
-                route,
-                nextSlot.direction,
-                route.segmentIds[startSegIdx],
-                true,
-                true,
-                true,
-                undefined,
-                null,
-                syncNextStId,
-                false
-              ) ?? 1
-            : null;
+        let syncAssignedTrack: number | null = null;
+        let syncStagingStationId: string | null = null;
+        if (!syncInDepot && syncOrigSt) {
+          const origFree = allocateSmartStationPlatformTrack(
+            syncedState,
+            nextTrainsets,
+            syncOrigSt,
+            tr,
+            route,
+            nextSlot.direction,
+            route.segmentIds[startSegIdx],
+            true,
+            true,
+            true,
+            undefined,
+            null,
+            syncNextStId,
+            false
+          );
+          if (origFree !== null) {
+            syncAssignedTrack = origFree;
+          } else if (waitMin > 2 && waitSec > DEPOT_TO_STATION_LEAD_SEC) {
+            const nearby = findNearbyStagingStationPlatform(
+              syncedState,
+              nextTrainsets,
+              syncOrigSt.id,
+              tr,
+              route
+            );
+            if (nearby) {
+              syncAssignedTrack = nearby.track;
+              syncStagingStationId = nearby.station.id;
+            } else {
+              syncAssignedTrack = 1;
+            }
+          } else {
+            syncAssignedTrack = 1;
+          }
+        }
         nextTrainsets[tr.id] = {
           ...tr,
           direction: nextSlot.direction,
@@ -16028,6 +16651,7 @@ export function resyncFleetToGapekaScheduleAction(
           lastStationId: nextSlot.originId,
           stablingLocation: syncInDepot ? 'depot' : 'station_platform',
           stablingDepotStationId: syncDepot && syncDepot.id !== nextSlot.originId ? syncDepot.id : null,
+          stagingStationId: syncStagingStationId,
           assignedPlatformTrack: syncAssignedTrack,
           approachingPlatformTrack: null,
           departingPlatformTrack: null,
