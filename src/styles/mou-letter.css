@@ -1,0 +1,609 @@
+/* ============================================================================
+   SURAT MoU — tampilan dokumen Word dengan Times New Roman
+   Tinos (OFL) dipakai bila perangkat tidak punya Times New Roman, mis. Android.
+   ============================================================================ */
+
+@font-face {
+  font-family: 'MoU Times';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src:
+    local('Times New Roman'),
+    local('TimesNewRomanPSMT'),
+    url('../assets/fonts/tinos-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'MoU Times';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src:
+    local('Times New Roman Bold'),
+    local('TimesNewRomanPS-BoldMT'),
+    url('../assets/fonts/tinos-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'MoU Times';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src:
+    local('Times New Roman Italic'),
+    local('TimesNewRomanPS-ItalicMT'),
+    url('../assets/fonts/tinos-latin-400-italic.woff2') format('woff2');
+}
+
+.mou-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  background: rgba(12, 26, 45, 0.55);
+}
+
+.mou-window {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: #dcd9d1;
+  outline: none;
+}
+
+/* ── Bilah berkas ── */
+.mou-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 52px;
+  padding: calc(4px + var(--safe-top)) calc(6px + var(--safe-right)) 4px calc(14px + var(--safe-left));
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  color: var(--cobalt);
+}
+
+.mou-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.mou-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.mou-close:hover {
+  background: var(--paper);
+}
+
+.mou-window button:focus-visible,
+.mou-schemes input:focus-visible + .mou-checkbox {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+
+/* ── Meja dan kertas ── */
+.mou-desk {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 10px 20px;
+}
+
+.mou-page {
+  position: relative;
+  max-width: 794px;
+  margin: 0 auto;
+  padding: 26px 20px 22px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(24, 34, 50, 0.22), 0 10px 28px rgba(24, 34, 50, 0.16);
+  color: #000000;
+  font-family: 'MoU Times', 'Times New Roman', Times, serif;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.mou-page p,
+.mou-page h2,
+.mou-page h3,
+.mou-page ol {
+  margin: 0;
+}
+
+.mou-page p + p,
+.mou-page > p,
+.mou-page > ol {
+  margin-top: 10px;
+}
+
+.mou-page h2,
+.mou-page h3 {
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+/* ── Kop surat ── */
+.mou-letterhead {
+  position: relative;
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 3px solid #000000;
+  text-align: center;
+}
+
+.mou-letterhead::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -6px;
+  left: 0;
+  height: 1px;
+  background: #000000;
+}
+
+.mou-emblem {
+  width: 50px;
+  height: auto;
+  fill: #000000;
+  stroke: #000000;
+}
+
+.mou-page .mou-letterhead p {
+  margin: 0;
+}
+
+.mou-institution {
+  font-size: 14px;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.mou-unit {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.mou-city {
+  font-size: 13px;
+}
+
+/* ── Judul ── */
+.mou-title {
+  margin: 26px 0 18px;
+  text-align: center;
+}
+
+.mou-title h2 {
+  margin-bottom: 12px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.mou-title h2 em {
+  display: block;
+  font-size: 15px;
+  font-weight: 400;
+  text-transform: none;
+}
+
+.mou-title strong {
+  text-transform: uppercase;
+}
+
+.mou-number {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* ── Isi ── */
+.mou-parties,
+.mou-clauses {
+  padding-left: 26px;
+}
+
+.mou-parties li,
+.mou-clauses li {
+  padding-left: 4px;
+}
+
+.mou-parties li + li,
+.mou-clauses li + li {
+  margin-top: 5px;
+}
+
+.mou-clauses {
+  list-style: lower-alpha;
+}
+
+.mou-article {
+  margin-top: 20px;
+}
+
+.mou-article h3 {
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.mou-article h3 span {
+  display: block;
+}
+
+.mou-schemes {
+  margin: 0 0 12px;
+  padding: 0;
+  border: none;
+}
+
+.mou-schemes legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.mou-schemes label {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.mou-schemes:disabled label {
+  cursor: default;
+}
+
+.mou-schemes:not(:disabled) label:hover {
+  background: #f4f2ec;
+}
+
+.mou-schemes input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mou-checkbox {
+  position: relative;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid #000000;
+}
+
+.is-picked > .mou-checkbox::before,
+.is-picked > .mou-checkbox::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 17px;
+  height: 1.8px;
+  background: #000000;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.is-picked > .mou-checkbox::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.mou-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: inherit;
+}
+
+.mou-table th,
+.mou-table td {
+  padding: 6px 8px;
+  border: 1px solid #000000;
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+
+.mou-table td {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mou-table .is-total th,
+.mou-table .is-total td {
+  font-weight: 700;
+}
+
+.mou-page .mou-spelled {
+  margin-top: 6px;
+  font-style: italic;
+}
+
+/* ── Tanda tangan ── */
+.mou-page > .mou-place {
+  margin-top: 26px;
+  text-align: right;
+}
+
+.mou-signatures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 14px;
+  text-align: center;
+}
+
+.mou-page .mou-sign-block p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mou-sign-box {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 118px;
+  margin: 6px 0;
+}
+
+.mou-sign-here {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  max-width: 220px;
+  height: 92px;
+  border: 1.5px dashed var(--cobalt);
+  border-radius: 4px;
+  background: var(--cobalt-soft);
+  color: var(--cobalt-dark);
+  font-family: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.mou-sign-here:hover:not(:disabled) {
+  background: #dcebf9;
+}
+
+.mou-sign-here:disabled {
+  border-color: #8d8d8d;
+  background: #f6f5f1;
+  color: #5c5c5c;
+  cursor: not-allowed;
+}
+
+.mou-signature {
+  position: relative;
+  width: min(100%, 170px);
+  overflow: visible;
+}
+
+.mou-signature path {
+  fill: none;
+  stroke: #16307a;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+.mou-stamp {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 112px;
+  height: 112px;
+  opacity: 0.62;
+  transform: translate(-78%, -50%) rotate(-11deg);
+}
+
+.mou-stamp circle,
+.mou-stamp > path {
+  fill: none;
+  stroke: currentColor;
+}
+
+.mou-stamp text {
+  fill: currentColor;
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.mou-stamp.tone-agency {
+  color: #4b3a94;
+}
+
+.mou-stamp.tone-company {
+  color: #a3262f;
+}
+
+.mou-signature.is-fresh path {
+  animation: mou-sign 0.9s ease-in-out both;
+}
+
+.mou-stamp.is-fresh {
+  animation: mou-stamp 0.26s 0.95s cubic-bezier(0.3, 0.9, 0.4, 1) both;
+}
+
+@keyframes mou-sign {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes mou-stamp {
+  from {
+    opacity: 0;
+    transform: translate(-78%, -50%) rotate(-11deg) scale(1.7);
+  }
+}
+
+.mou-watermark {
+  position: absolute;
+  top: 200px;
+  right: 0;
+  left: 0;
+  color: rgba(163, 38, 47, 0.24);
+  text-align: center;
+  line-height: 1;
+  font-size: clamp(64px, 17vw, 128px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  transform: rotate(-18deg);
+}
+
+.mou-page > .mou-disclaimer {
+  margin-top: 26px;
+  padding-top: 8px;
+  border-top: 1px solid #bdbdbd;
+  color: #555555;
+  font-size: 12px;
+  font-style: italic;
+  text-align: center;
+}
+
+/* ── Tombol bawah ── */
+.mou-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 9px calc(12px + var(--safe-right)) calc(9px + var(--safe-bottom)) calc(14px + var(--safe-left));
+  background: var(--surface);
+  border-top: 1px solid var(--rule);
+}
+
+.mou-actions .game-btn {
+  min-height: 44px;
+  flex: none;
+}
+
+.mou-action-note {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.mou-action-note .is-short {
+  color: var(--vermilion);
+}
+
+/* ── Layar lebar: kertas A4 dengan margin Word 2,54 cm ── */
+@media (min-width: 720px) {
+  .mou-overlay {
+    padding: 22px;
+  }
+
+  .mou-window {
+    width: min(920px, 100%);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: var(--shadow-float);
+  }
+
+  .mou-toolbar {
+    padding-top: 4px;
+  }
+
+  .mou-desk {
+    padding: 26px 24px 34px;
+  }
+
+  .mou-page {
+    padding: 64px 96px 56px;
+    font-size: 16px;
+  }
+
+  .mou-page > p,
+  .mou-article p,
+  .mou-page li {
+    text-align: justify;
+  }
+
+  .mou-page > .mou-place {
+    text-align: right;
+  }
+
+  .mou-page > .mou-disclaimer {
+    text-align: center;
+  }
+
+  .mou-letterhead {
+    grid-template-columns: 70px minmax(0, 1fr) 70px;
+  }
+
+  .mou-emblem {
+    width: 70px;
+  }
+
+  .mou-institution {
+    font-size: 17px;
+  }
+
+  .mou-unit {
+    font-size: 21px;
+  }
+
+  .mou-article h3 {
+    font-size: 16px;
+  }
+
+  .mou-sign-box {
+    height: 132px;
+  }
+
+  .mou-stamp {
+    width: 124px;
+    height: 124px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mou-signature.is-fresh path,
+  .mou-stamp.is-fresh {
+    animation: none;
+  }
+}

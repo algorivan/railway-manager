@@ -300,6 +300,25 @@ describe('Balanced Tycoon Game Economics (Pillars 1–7)', () => {
     const farEval = evaluateGovContractForUi(s, 'GOV_JATIM_TAPALKUDA', 'high_cofund_strict')!;
     expect(farEval.canSign).toBe(false);
 
+    // Tanpa surat penawaran yang berlaku, MoU tidak bisa ditandatangani
+    expect(evaluateGovContractForUi(s, 'GOV_JABAR_GARUT', 'high_cofund_strict')!.canSign).toBe(false);
+    s = {
+      ...s,
+      govCoop: {
+        ...ensureGovCoopState(s),
+        letterSeq: 1,
+        letters: {
+          GOV_JABAR_GARUT: {
+            contractId: 'GOV_JABAR_GARUT',
+            letterNo: '001/MoU/DISHUB-JABAR/TEST/H-001',
+            status: 'open',
+            issuedAtDay: 1,
+            expiresAtDay: 6,
+          },
+        },
+      },
+    };
+
     // 2. Connected corridor (Pemprov Jabar: Bandung-Garut) offers Scheme A (65%) vs Scheme B (40%)
     const strictEval = evaluateGovContractForUi(s, 'GOV_JABAR_GARUT', 'high_cofund_strict')!;
     const flexEval = evaluateGovContractForUi(s, 'GOV_JABAR_GARUT', 'flexible_ops')!;

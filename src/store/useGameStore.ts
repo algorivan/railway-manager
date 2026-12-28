@@ -480,6 +480,8 @@ interface GameStore {
   selectedSegmentId: string | null;
   /** Active station ID opened in the full-screen 3D Station Diorama viewer */
   station3DId: string | null;
+  /** Kontrak MoU yang suratnya sedang dibaca */
+  mouLetterContractId: string | null;
   /** Active 3D scene mode: passenger station, Depo Lokomotif, or Balai Yasa */
   scene3DMode: 'station' | 'depo' | 'balai_yasa';
   /** Active Balai Yasa facility ID when scene3DMode === 'balai_yasa' */
@@ -764,6 +766,8 @@ interface GameStore {
   setSalaryAndTraining: (salaryMultiplier: number, trainingLevel: number) => void;
   acceptPsoContract: (contractId: string) => void;
   signGovCoopContract: (contractId: string, schemeId: GovContractSchemeId) => void;
+  openMouLetter: (contractId: string) => void;
+  closeMouLetter: () => void;
   takeLoan: (productId: LoanProductId, principalRp?: number) => void;
   repayLoanEarly: (loanId: string) => void;
   claimMilestone: (milestoneId: string) => void;
@@ -1448,6 +1452,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   stationBubbleStationId: null,
   selectedSegmentId: null,
   station3DId: null,
+  mouLetterContractId: null,
   scene3DMode: 'station',
   scene3DBalaiYasaId: null,
   routeDraftFromId: null,
@@ -4211,6 +4216,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     }
   },
+  openMouLetter: (contractId) => {
+    sfx.click();
+    set({ mouLetterContractId: contractId });
+  },
+  closeMouLetter: () => set({ mouLetterContractId: null }),
   signGovCoopContract: (contractId, schemeId) => {
     const { game } = get();
     if (!game) return;
@@ -4227,7 +4237,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     } else {
       get().pushToast({
         title: 'MoU Belum Dapat Diteken',
-        message: 'Pastikan koridor terhubung, kas cukup untuk porsi patungan, & tidak dalam masa beku.',
+        message: 'Pastikan suratnya masih berlaku, kas cukup untuk porsi patungan, & tidak dalam masa beku.',
         tone: 'warning',
       });
     }

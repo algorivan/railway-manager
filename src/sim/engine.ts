@@ -113,6 +113,12 @@ import {
   getGovSegmentTacDiscountRatio,
 } from './govContracts';
 import {
+  evaluateGovMouConditions,
+  pauseGovMouLetters,
+  resumeGovMouLetters,
+  settleGovMouLetters,
+} from './govMou';
+import {
   DEFAULT_FINANCIAL_POLICY,
   alightManifestAtStation,
   buildAccidentIncident,
@@ -8888,6 +8894,41 @@ export function tickSimulation(
       `Gaji kru dibayarkan Rp ${(totalPayroll / 1_000_000).toFixed(1)} jt. Moral kru ${staff.morale}% • Reputasi ${(reputation / 20).toFixed(1)} ★.`,
       understaffed ? 'warn' : 'info'
     );
+
+    // Surat MoU: hanguskan yang lewat tenggat, lalu terbitkan yang syaratnya sudah terpenuhi
+    const mou = settleGovMouLetters(
+      { ...prevState, simTimeSec: nextSimSec, reputation, otpPercent, totalTripsCompleted, govCoop },
+      govCoop,
+      currentDay,
+      (st, segId) => getCorridorBundleForSegment(st, segId)
+    );
+    for (const letter of mou.withdrawn) {
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `Tawaran MoU ditarik: ${govCoop.contracts[letter.contractId].agencyName}`,
+        `Koridor pada surat ${letter.letterNo} sudah Anda buka sendiri.`,
+        'info'
+      );
+    }
+    for (const letter of mou.expired) {
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `Surat MoU hangus: ${govCoop.contracts[letter.contractId].agencyName}`,
+        `Surat ${letter.letterNo} tidak ditandatangani sampai Hari ${letter.expiresAtDay}. Instansi bisa bersurat lagi nanti.`,
+        'warn'
+      );
+    }
+    for (const letter of mou.issued) {
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `Surat MoU masuk: ${govCoop.contracts[letter.contractId].agencyName}`,
+        `Berlaku sampai akhir Hari ${letter.expiresAtDay}. Baca di menu Misi, tab Kerja Sama & PSO.`,
+        'good'
+      );
+    }
   }
 
   // Track Research Points earned during this simulation tick (daily grant + trip completions)
@@ -13670,7 +13711,7 @@ export function applyOfflineCatchup(
   const startTrips = state.totalTripsCompleted;
   const startNewsCount = state.newsLog.length;
 
-  let cur = state;
+  let cur = pauseGovMouLetters(state);
   let remaining = totalSimSec;
   const stepSec = 120; // 2 sim-minute deterministic slices
   while (remaining > 0) {
@@ -13679,6 +13720,7 @@ export function applyOfflineCatchup(
     remaining -= dt;
   }
 
+  cur = resumeGovMouLetters(cur, state.simTimeSec);
   const stoppedForFuel = Object.values(cur.trainsets).some((t) => t.status === 'waiting_fuel');
   const newAlerts = cur.newsLog
     .slice(0, Math.max(0, cur.newsLog.length - startNewsCount + 3))
@@ -13730,7 +13772,7 @@ export async function applyOfflineCatchupAsync(
   const startTrips = state.totalTripsCompleted;
   const startNewsCount = state.newsLog.length;
 
-  let cur = state;
+  let cur = pauseGovMouLetters(state);
   let remaining = totalSimSec;
   let stepSec = totalSimSec > 48 * 3600 ? 240 : totalSimSec > 12 * 3600 ? 180 : 120;
   const overallStartMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -13765,6 +13807,7 @@ export async function applyOfflineCatchupAsync(
   onProgress?.(100);
   const simulatedSimSec = Math.max(0, totalSimSec - remaining);
   const simulatedRealSec = Math.round(simulatedSimSec / Math.max(1, mult));
+  cur = resumeGovMouLetters(cur, state.simTimeSec);
   const stoppedForFuel = Object.values(cur.trainsets).some((t) => t.status === 'waiting_fuel');
   const newAlerts = cur.newsLog
     .slice(0, Math.max(0, cur.newsLog.length - startNewsCount + 3))
@@ -20653,6 +20696,13 @@ export function evaluateGovContractForUi(
   };
 }
 
+/** Daftar syarat terbit surat MoU untuk ditampilkan di UI */
+export function evaluateGovMouConditionsForUi(state: GameState, contractId: string) {
+  const contract = ensureGovCoopState(state).contracts[contractId];
+  if (!contract) return null;
+  return evaluateGovMouConditions(state, contract, (st, segId) => getCorridorBundleForSegment(st, segId));
+}
+
 export function signGovCoopContractAction(
   state: GameState,
   contractId: string,
@@ -20732,6 +20782,10 @@ export function signGovCoopContractAction(
       contracts: {
         ...gov.contracts,
         [contractId]: signedContract,
+      },
+      letters: {
+        ...gov.letters,
+        [contractId]: { ...gov.letters[contractId], status: 'signed', closedAtDay: currentDay },
       },
       totalCoFundedCapexRp: gov.totalCoFundedCapexRp + quote.coFundAmountRp,
     },

@@ -1,6 +1,7 @@
 import { Award, CalendarClock, FlaskConical, Fuel, Map, TrainFront, Wallet } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { CAREER_MILESTONES } from '../sim/javaData';
+import { getOpenGovMouLetters } from '../sim/govMou';
 import { RESEARCH_TREE_NODES, canUnlockResearchNode } from '../sim/researchTree';
 import { useGameStore, type ActivePanel } from '../store/useGameStore';
 
@@ -14,6 +15,7 @@ export function BottomDock() {
           brokenOrFuelAlert: 0,
           lowFuel: false,
           claimableMilestones: 0,
+          openMouLetters: 0,
           readyResearchCount: 0,
           tut: 'done' as const,
         };
@@ -36,6 +38,7 @@ export function BottomDock() {
         brokenOrFuelAlert,
         lowFuel,
         claimableMilestones,
+        openMouLetters: getOpenGovMouLetters(game).length,
         readyResearchCount,
         tut: game.tutorialStep,
       };
@@ -46,7 +49,8 @@ export function BottomDock() {
 
   if (!badges.hasGame) return null;
 
-  const { brokenOrFuelAlert, lowFuel, claimableMilestones, readyResearchCount, tut } = badges;
+  const { brokenOrFuelAlert, lowFuel, readyResearchCount, tut } = badges;
+  const missionBadgeCount = badges.claimableMilestones + badges.openMouLetters;
 
   const toggle = (panel: ActivePanel) => {
     setActivePanel(activePanel === panel ? null : panel);
@@ -132,9 +136,9 @@ export function BottomDock() {
       >
         <Award size={18} />
         <span>Misi</span>
-        {(claimableMilestones > 0 || tut === 8) && (
+        {(missionBadgeCount > 0 || tut === 8) && (
           <span className="dock-badge" style={{ background: 'var(--emerald)' }}>
-            {tut === 8 ? '!' : claimableMilestones}
+            {tut === 8 ? '!' : missionBadgeCount}
           </span>
         )}
       </button>

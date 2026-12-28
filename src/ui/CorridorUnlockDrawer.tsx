@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
   Circle,
   Compass,
+  FileText,
   Landmark,
   Lock,
   LockOpen,
@@ -18,6 +18,7 @@ import {
 import { sfx } from '../audio/sfx';
 import {
   evaluateGovContractForUi,
+  evaluateGovMouConditionsForUi,
   evaluateSegmentUnlock,
   findGovContractForSegment,
   getCorridorElectrificationQuote,
@@ -26,9 +27,10 @@ import {
   getSegmentEffectiveSpeedLimit,
   getSegmentElectrificationCost,
 } from '../sim/engine';
+import { getGovMouDaysLeft, getOpenGovMouLetters } from '../sim/govMou';
 import { isExpansionUnlocked } from '../sim/researchTree';
-import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { GovMouConditions } from './GovMouConditions';
 import { PriceTag } from './PriceTag';
 import { formatRupiahCompact } from './format';
 
@@ -37,7 +39,7 @@ export function CorridorUnlockDrawer() {
   const game = useGameStore((s) => (s.selectedSegmentId && !s.activePanel ? s.game : null));
   const setSelectedSegmentId = useGameStore((s) => s.setSelectedSegmentId);
   const unlockSegment = useGameStore((s) => s.unlockSegment);
-  const signGovCoopContract = useGameStore((s) => s.signGovCoopContract);
+  const openMouLetter = useGameStore((s) => s.openMouLetter);
   const upgradeSegmentDoubleTrack = useGameStore((s) => s.upgradeSegmentDoubleTrack);
   const electrifySegment = useGameStore((s) => s.electrifySegment);
   const electrifyCorridor = useGameStore((s) => s.electrifyCorridor);
@@ -45,7 +47,6 @@ export function CorridorUnlockDrawer() {
   const openCorridorsPanel = useGameStore((s) => s.openCorridorsPanel);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openRoutePanelTab = useGameStore((s) => s.openRoutePanelTab);
-  const [govScheme, setGovScheme] = useState<GovContractSchemeId>('high_cofund_strict');
 
   if (!game || !selectedSegmentId) return null;
 
@@ -72,7 +73,15 @@ export function CorridorUnlockDrawer() {
   const matchedGov = !corridor.unlocked
     ? findGovContractForSegment(game, corridor.id, corridor.segmentIds)
     : null;
-  const govEval = matchedGov ? evaluateGovContractForUi(game, matchedGov.id, govScheme) : null;
+  const govEval = matchedGov ? evaluateGovContractForUi(game, matchedGov.id, 'high_cofund_strict') : null;
+  const govLetter = matchedGov
+    ? getOpenGovMouLetters(game).find((letter) => letter.contractId === matchedGov.id)
+    : undefined;
+  const govLetterDaysLeft = govLetter
+    ? getGovMouDaysLeft(govLetter, Math.floor(game.simTimeSec / 86_400) + 1)
+    : 0;
+  const govConditions =
+    matchedGov && !govLetter ? evaluateGovMouConditionsForUi(game, matchedGov.id) : null;
   const hasMountainGrade = bundleSegments.some((seg) => seg.grade === 'mountain');
   const maxSpeed = bundleSegments.reduce((mx, seg) => Math.max(mx, seg.maxSpeedKmh), 60);
   const minEffectiveSpeed = bundleSegments.reduce(
@@ -346,74 +355,40 @@ export function CorridorUnlockDrawer() {
             </div>
           </div>
 
-          {/* Ministry & Regional Government Co-Funding MoU Offer (if available for this corridor) */}
-          {govEval && govEval.contract.status !== 'completed' && govEval.contract.status !== 'active' && (
-            <div
-              className="game-card highlight"
-              style={{
-                padding: '9px 10px',
-                gap: 7,
-                borderColor: 'var(--cobalt)',
-                background: 'var(--cobalt-soft)',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 800, color: 'var(--cobalt)' }}>
-                  <Landmark size={13} />
-                  MoU {govEval.contract.agencyBadge}
+          {/* Tawaran MoU pemerintah untuk koridor ini */}
+          {govEval && govEval.contract.status === 'available' && (
+            <div className="game-card mou-offer-card">
+              <div className="mou-offer-head">
+                <span>
+                  <Landmark size={14} aria-hidden="true" />
+                  {govEval.contract.agencyName}
                 </span>
-                <span className="badge-tag mono" style={{ background: 'var(--emerald)', color: '#fff' }}>
-                  CO-FUND {govEval.quote.coFundPct}%
+                <span className="badge-tag">
+                  {govLetter
+                    ? govLetterDaysLeft === 0
+                      ? 'Berakhir hari ini'
+                      : `Sisa ${govLetterDaysLeft} hari`
+                    : 'Belum bersurat'}
                 </span>
               </div>
-
-              <div style={{ display: 'flex', gap: 5 }}>
-                {(['high_cofund_strict', 'flexible_ops'] as const).map((sid) => (
+              {govLetter ? (
+                <>
+                  <div className="mou-offer-price">
+                    <s>{formatRupiahCompact(govEval.quote.fullCorridorCostRp)}</s>
+                    <PriceTag amount={govEval.quote.playerPaidUnlockRp} tone="profit" size="xs" prefix="mulai " />
+                  </div>
                   <button
-                    key={sid}
                     type="button"
-                    className={`game-btn ${govScheme === sid ? 'primary' : ''}`}
-                    style={{ flex: 1, padding: '4px 6px', fontSize: 10 }}
-                    onClick={() => {
-                      sfx.click();
-                      setGovScheme(sid);
-                    }}
+                    className="game-btn primary"
+                    onClick={() => openMouLetter(govEval.contract.id)}
                   >
-                    {sid === 'high_cofund_strict' ? 'Modal Besar · SLA Ketat' : 'Fleksibel'}
+                    <FileText size={14} aria-hidden="true" />
+                    Baca surat MoU
                   </button>
-                ))}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className="mono" style={{ fontSize: 10, color: 'var(--muted)', textDecoration: 'line-through' }}>
-                    {formatRupiahCompact(govEval.quote.fullCorridorCostRp)}
-                  </span>
-                  <PriceTag amount={govEval.quote.playerPaidUnlockRp} tone="profit" size="xs" />
-                </div>
-                <span className="mono" style={{ fontSize: 9.5, color: 'var(--ink)', fontWeight: 700 }}>
-                  TAC -{govEval.quote.tacDiscountPct}% · Upkeep -{govEval.quote.upkeepSubsidyPct}% · +{govEval.quote.demandBoostPct}% Pax
-                </span>
-              </div>
-
-              <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <span>{govEval.quote.targetTrips} trip · {govEval.quote.contractDurationDays} hr</span>
-                <span>OTP ≥{govEval.quote.minOtpPercent}%</span>
-                <span>Eko ≤{formatRupiahCompact(govEval.quote.maxEconomyFare)}</span>
-                <span style={{ color: 'var(--vermilion)' }}>Clawback {govEval.quote.clawbackPct}%</span>
-              </div>
-
-              <button
-                type="button"
-                className={`game-btn ${govEval.canSign ? 'primary' : ''}`}
-                disabled={!govEval.canSign}
-                onClick={() => signGovCoopContract(govEval.contract.id, govScheme)}
-              >
-                <Landmark size={13} />
-                {govEval.canSign
-                  ? `Teken MoU & Buka (${formatRupiahCompact(govEval.quote.playerPaidUnlockRp)})`
-                  : govEval.reason}
-              </button>
+                </>
+              ) : (
+                govConditions && <GovMouConditions items={govConditions.items} />
+              )}
             </div>
           )}
 

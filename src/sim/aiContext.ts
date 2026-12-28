@@ -1,3 +1,4 @@
+import { getOpenGovMouLetters } from './govMou';
 import { CAREER_MILESTONES } from './careerMissions';
 import {
   computeConsistMetrics,
@@ -137,6 +138,7 @@ export interface AiGameSnapshot {
     }>;
     activeMissions: Array<{ id: string; title: string; rewardRp?: number; rewardMoney: number }>;
     activePso: Array<{ id: string; title: string; progress: string; maxEcoFare: number; minOtp: number }>;
+    openMouLetters: Array<{ agency: string; title: string; lastDayToSign: number }>;
     activeGovContracts: Array<{
       id: string;
       title: string;
@@ -444,6 +446,12 @@ export function buildAiGameSnapshot(
       minOtp: p.minOtpPercent,
     }));
 
+  const openMouLetters = getOpenGovMouLetters(game).map((letter) => ({
+    agency: game.govCoop?.contracts[letter.contractId]?.agencyName ?? letter.contractId,
+    title: game.govCoop?.contracts[letter.contractId]?.title ?? letter.contractId,
+    lastDayToSign: letter.expiresAtDay,
+  }));
+
   const activeGovContracts = Object.values(game.govCoop?.contracts ?? {})
     .filter((c) => c.status === 'active')
     .slice(0, 4)
@@ -532,6 +540,7 @@ export function buildAiGameSnapshot(
       nextResearchNodes,
       activeMissions,
       activePso,
+      openMouLetters,
       activeGovContracts,
     },
     catalogHints: {

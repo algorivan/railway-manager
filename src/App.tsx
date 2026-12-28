@@ -28,6 +28,7 @@ const loadReputationPanel = () => import('./ui/ReputationPanel');
 const loadTrainSideDrawer = () => import('./ui/TrainSideDrawer');
 const loadStationSideDrawer = () => import('./ui/StationSideDrawer');
 const loadCorridorUnlockDrawer = () => import('./ui/CorridorUnlockDrawer');
+const loadGovMouLetterModal = () => import('./ui/GovMouLetterModal');
 
 const IsoWorldCanvas = lazy(() =>
   loadIsoWorldCanvas().then((m) => ({ default: m.IsoWorldCanvas }))
@@ -54,6 +55,9 @@ const FleetPanel = lazy(() =>
 );
 const GuidebookPanel = lazy(() =>
   import('./ui/GuidebookPanel').then((m) => ({ default: m.GuidebookPanel }))
+);
+const GovMouLetterModal = lazy(() =>
+  loadGovMouLetterModal().then((m) => ({ default: m.GovMouLetterModal }))
 );
 const MissionPsoPanel = lazy(() =>
   loadMissionPsoPanel().then((m) => ({ default: m.MissionPsoPanel }))
@@ -198,6 +202,10 @@ export function App() {
         }
         return true;
       }
+      if (st.mouLetterContractId) {
+        st.closeMouLetter();
+        return true;
+      }
       if (st.station3DId) {
         st.closeStation3DView();
         return true;
@@ -275,6 +283,7 @@ export function App() {
         void loadStaffFinancePanel();
         void loadResearchPanel();
         void loadMissionPsoPanel();
+        void loadGovMouLetterModal();
         void loadReputationPanel();
       }, 1600);
     }, 600);
@@ -338,6 +347,9 @@ export function App() {
                   {activePanel === 'cheat' && <CheatPanel />}
 
                   <OfflineReportModal />
+                </Suspense>
+                <Suspense fallback={null}>
+                  <GovMouLetterModal />
                 </Suspense>
               </>
             )}

@@ -196,8 +196,10 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
       {
         heading: '4. Kontrak Kerja Sama Kementerian & Pemda (MoU Koridor)',
         points: [
-          'Tersedia 12 kontrak MoU lintas Jawa (Kemenhub DJKA, Kemenparekraf, KemenBUMN, Pemprov & Pemda) yang menanggung 30–70% biaya pembukaan koridor terkunci.',
-          'Pilih Skema Modal Besar (co-funding 50–70%, diskon TAC/upkeep & demand boost tinggi, SLA ketat) atau Skema Fleksibel (tarif & tenggat lebih longgar, clawback ringan).',
+          'Ada 14 MoU lintas Jawa (Kemenhub DJKA, Kemenparekraf, KemenBUMN, Pemprov & Pemda) yang menanggung sebagian biaya pembukaan koridor terkunci.',
+          'Instansi baru mengirim surat MoU setelah jaringan Anda sampai ke koridornya serta syarat trip, OTP, dan reputasi terpenuhi. Syaratnya tertera di Misi, tab Kerja Sama & PSO. Paling banyak dua surat menunggu bersamaan.',
+          'Setiap surat punya batas hari. Surat yang tidak ditandatangani akan hangus, lalu bisa terbit lagi dengan nomor baru. Sisa hari tidak berkurang saat permainan ditutup.',
+          'Pilih Skema A (dana patungan besar, syarat ketat) atau Skema B (dana lebih kecil, tarif & tenggat lebih longgar) di dalam surat, lalu tanda tangani.',
           'Kegagalan mengaktifkan relasi (termasuk stasiun wajib singgah) atau memenuhi kuota trip sebelum tenggat memicu denda clawback & pembekuan MoU baru selama 7 hari.',
         ],
       },

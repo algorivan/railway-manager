@@ -9,7 +9,6 @@ import {
   Compass,
   FileText,
   Fuel,
-  Landmark,
   Lock,
   MapPin,
   Newspaper,
@@ -28,10 +27,17 @@ import {
 import {
   ensureGovCoopState,
   evaluateGovContractForUi,
+  evaluateGovMouConditionsForUi,
   formatSimClock,
 } from '../sim/engine';
-import type { GovContractSchemeId } from '../sim/types';
+import {
+  GOV_MOU_MAX_OPEN_LETTERS,
+  GOV_MOU_REISSUE_COOLDOWN_DAYS,
+  getGovMouDaysLeft,
+  getOpenGovMouLetters,
+} from '../sim/govMou';
 import { useGameStore } from '../store/useGameStore';
+import { GovMouConditions } from './GovMouConditions';
 import { PriceTag } from './PriceTag';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { PanelSideGuide } from './PanelSideGuide';
@@ -78,7 +84,7 @@ export function MissionPsoPanel({
   const focusMapForCorridorUnlock = useGameStore((s) => s.focusMapForCorridorUnlock);
   const claimMilestone = useGameStore((s) => s.claimMilestone);
   const acceptPsoContract = useGameStore((s) => s.acceptPsoContract);
-  const signGovCoopContract = useGameStore((s) => s.signGovCoopContract);
+  const openMouLetter = useGameStore((s) => s.openMouLetter);
 
   const [tab, setTab] = useState<'career' | 'pso' | 'news'>(() =>
     game?.tutorialStep === 8 ? 'pso' : initialTab
@@ -87,7 +93,6 @@ export function MissionPsoPanel({
   const [contractView, setContractView] = useState<'gov' | 'pso'>(() =>
     game?.tutorialStep === 8 ? 'pso' : 'gov'
   );
-  const [govSchemes, setGovSchemes] = useState<Record<string, GovContractSchemeId>>({});
 
   const evaluated = useMemo(() => {
     if (!game) return [];
@@ -152,6 +157,7 @@ export function MissionPsoPanel({
     setActivePanel(target.panel);
   };
 
+  const openLetterCount = getOpenGovMouLetters(game).length;
   const showPsoGuide = tab === 'pso' && game.tutorialStep === 8;
 
   return (
@@ -208,6 +214,7 @@ export function MissionPsoPanel({
             }}
           >
             Kerja Sama &amp; PSO
+            {openLetterCount > 0 && <span className="mission-tab-pill">{openLetterCount}</span>}
           </button>
           <button
             type="button"
@@ -506,25 +513,32 @@ export function MissionPsoPanel({
           {tab === 'pso' && (() => {
             const govState = ensureGovCoopState(game);
             const currentDay = Math.floor(game.simTimeSec / 86_400) + 1;
+            const openLetters = getOpenGovMouLetters(game);
             const govList = Object.values(govState.contracts)
               .map((c) => {
-                const scheme = c.selectedScheme ?? govSchemes[c.id] ?? 'high_cofund_strict';
-                const ev = evaluateGovContractForUi(game, c.id, scheme)!;
-                return { c, scheme, ev };
+                const ev = evaluateGovContractForUi(
+                  game,
+                  c.id,
+                  c.selectedScheme ?? 'high_cofund_strict'
+                )!;
+                const isOpenLetter = openLetters.some((x) => x.contractId === c.id);
+                const conditions =
+                  c.status === 'available' && !isOpenLetter && !ev.geometry.isAlreadyOpen
+                    ? evaluateGovMouConditionsForUi(game, c.id)
+                    : null;
+                const unmetCount = conditions?.items.filter((item) => !item.met).length ?? 0;
+                const rank = isOpenLetter
+                  ? 0
+                  : c.status === 'active'
+                    ? 1
+                    : conditions
+                      ? 2 + unmetCount
+                      : c.status === 'completed'
+                        ? 20
+                        : 21;
+                return { c, ev, isOpenLetter, conditions, rank, letter: govState.letters[c.id] };
               })
-              .sort((a, b) => {
-                const rank = (x: typeof a) =>
-                  x.c.status === 'active'
-                    ? 0
-                    : x.ev.canSign
-                      ? 1
-                      : x.ev.geometry.isConnected && x.c.status !== 'completed'
-                        ? 2
-                        : x.c.status === 'completed'
-                          ? 4
-                          : 3;
-                return rank(a) - rank(b);
-              });
+              .sort((x, y) => x.rank - y.rank);
             const activeGovCount = govList.filter((x) => x.c.status === 'active').length;
             const doneGovCount = govList.filter((x) => x.c.status === 'completed').length;
 
@@ -574,111 +588,67 @@ export function MissionPsoPanel({
                     </div>
                   )}
                   <div className="card-grid">
-                    {govList.map(({ c, scheme, ev }) => {
-                      const daysLeft =
-                        c.status === 'active' && c.contractEndDay !== undefined
-                          ? Math.max(0, c.contractEndDay - currentDay)
+                    {govList.map(({ c, ev, isOpenLetter, conditions, letter }) => {
+                      const letterDaysLeft = letter ? getGovMouDaysLeft(letter, currentDay) : 0;
+                      const status = isOpenLetter
+                        ? {
+                            text: letterDaysLeft === 0 ? 'Berakhir hari ini' : `Sisa ${letterDaysLeft} hari`,
+                            tone: letterDaysLeft <= 1 ? 'urgent' : 'open',
+                          }
+                        : c.status === 'active'
+                          ? {
+                              text: `Kontrak sisa ${Math.max(0, (c.contractEndDay ?? currentDay) - currentDay)} hari`,
+                              tone: 'open',
+                            }
+                          : c.status === 'completed'
+                            ? { text: 'Tuntas', tone: 'signed' }
+                            : c.status === 'breached'
+                              ? { text: 'Wanprestasi', tone: 'urgent' }
+                              : ev.geometry.isAlreadyOpen
+                                ? { text: 'Koridor sudah terbuka', tone: 'void' }
+                                : letter?.status === 'expired'
+                                  ? { text: 'Surat hangus', tone: 'void' }
+                                  : { text: 'Belum bersurat', tone: 'void' };
+                      const reissueDay =
+                        letter?.status === 'expired'
+                          ? (letter.closedAtDay ?? letter.expiresAtDay) + GOV_MOU_REISSUE_COOLDOWN_DAYS
                           : null;
+                      const waitsForReissue = reissueDay !== null && currentDay < reissueDay;
                       return (
                         <div
                           key={c.id}
-                          className={`game-card ${c.status === 'active' ? 'highlight' : ''}`}
-                          style={{
-                            gap: 7,
-                            borderColor:
-                              c.status === 'breached'
-                                ? 'var(--vermilion)'
-                                : c.status === 'completed'
-                                  ? 'var(--emerald)'
-                                  : undefined,
-                          }}
+                          className={`game-card mou-card ${isOpenLetter ? 'has-letter' : ''} ${
+                            c.status === 'active' ? 'highlight' : ''
+                          }`}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                              <span
-                                className="badge-tag mono"
-                                style={{
-                                  alignSelf: 'flex-start',
-                                  background: 'var(--cobalt-soft)',
-                                  color: 'var(--cobalt)',
-                                  fontWeight: 800,
-                                }}
-                              >
-                                {c.agencyBadge}
-                              </span>
-                              <strong style={{ fontSize: 12.5 }}>{c.title}</strong>
-                            </div>
-                            <span
-                              className="badge-tag mono"
-                              style={{
-                                background:
-                                  c.status === 'completed'
-                                    ? 'var(--emerald)'
-                                    : c.status === 'active'
-                                      ? 'var(--kai-orange)'
-                                      : c.status === 'breached'
-                                        ? 'var(--vermilion)'
-                                        : 'var(--emerald-soft)',
-                                color:
-                                  c.status === 'available' ? 'var(--emerald)' : '#fff',
-                              }}
-                            >
-                              {c.status === 'completed'
-                                ? 'TUNTAS'
-                                : c.status === 'active'
-                                  ? `SISA ${daysLeft} HR`
-                                  : c.status === 'breached'
-                                    ? 'WANPRESTASI'
-                                    : `CO-FUND ${ev.quote.coFundPct}%`}
-                            </span>
+                          <div className="mou-card-head">
+                            <span className="mou-card-agency">{c.agencyName}</span>
+                            <span className={`mou-status tone-${status.tone}`}>{status.text}</span>
                           </div>
+                          <strong className="mou-card-title">{c.title}</strong>
 
-                          {c.status !== 'active' && c.status !== 'completed' && !ev.geometry.isAlreadyOpen && (
-                            <div style={{ display: 'flex', gap: 5 }}>
-                              {(['high_cofund_strict', 'flexible_ops'] as const).map((sid) => (
-                                <button
-                                  key={sid}
-                                  type="button"
-                                  className={`game-btn ${scheme === sid ? 'primary' : ''}`}
-                                  style={{ flex: 1, padding: '3px 6px', fontSize: 10 }}
-                                  onClick={() => {
-                                    sfx.click();
-                                    setGovSchemes((prev) => ({ ...prev, [c.id]: sid }));
-                                  }}
-                                >
-                                  {sid === 'high_cofund_strict' ? 'Modal Besar · SLA Ketat' : 'Fleksibel'}
-                                </button>
-                              ))}
+                          {isOpenLetter && (
+                            <div className="mou-card-meta">
+                              <span>
+                                {c.fromId}–{c.toId}
+                              </span>
+                              <PriceTag amount={ev.quote.playerPaidUnlockRp} tone="price" size="xs" prefix="mulai " />
                             </div>
                           )}
 
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                                {c.fromId}↔{c.toId}
-                              </span>
-                              <PriceTag amount={ev.quote.playerPaidUnlockRp} tone="price" size="xs" />
-                            </div>
-                            <span
-                              className="mono"
-                              title={`Singgah ${c.requiredStopStationIds.join(', ')} · Eko ≤ ${formatRupiahExact(ev.quote.maxEconomyFare)} · OTP ≥ ${ev.quote.minOtpPercent}%`}
-                              style={{ fontSize: 10.5, color: 'var(--emerald)', fontWeight: 600 }}
-                            >
-                              +{formatRupiahCompact(ev.quote.subsidyPerTrip)}/trip
-                            </span>
-                          </div>
-
-                          {c.status === 'active' ? (
+                          {c.status === 'active' && (
                             <div>
-                              <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                              <div className="mou-card-meta">
                                 <span>
-                                  {c.routeActivated ? 'Relasi Aktif' : `Aktifkan ≤ H${c.activationDeadlineDay}`}
+                                  {c.routeActivated
+                                    ? 'Relasi berjalan'
+                                    : `Jalankan relasi sampai Hari ${c.activationDeadlineDay}`}
                                 </span>
                                 <strong>
-                                  {c.completedTrips}/{c.targetTrips} trip · Bonus {formatRupiahCompact(c.completionBonus)}
+                                  {c.completedTrips} dari {c.targetTrips} trip
                                 </strong>
                               </div>
-                              <div className="meter-track" style={{ marginTop: 4 }}>
+                              <div className="meter-track" style={{ marginTop: 5 }}>
                                 <div
                                   className="meter-fill"
                                   style={{
@@ -688,31 +658,42 @@ export function MissionPsoPanel({
                                 />
                               </div>
                             </div>
-                          ) : c.status === 'completed' ? (
-                            <div style={{ fontSize: 11.5, color: 'var(--emerald)', fontWeight: 800 }}>
-                              ✓ MoU Tuntas · Koridor Aktif Permanen
+                          )}
+
+                          {conditions && !conditions.allMet && <GovMouConditions items={conditions.items} />}
+                          {conditions && (conditions.allMet || waitsForReissue) && (
+                            <div className="mou-card-meta">
+                              <span>
+                                {waitsForReissue
+                                  ? `Surat baru paling cepat Hari ${reissueDay}`
+                                  : openLetters.length >= GOV_MOU_MAX_OPEN_LETTERS
+                                    ? 'Syarat lengkap. Menunggu giliran setelah surat lain dijawab.'
+                                    : 'Syarat lengkap. Surat menyusul saat pergantian hari.'}
+                              </span>
                             </div>
-                          ) : (
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <button
-                                type="button"
-                                className={`game-btn ${ev.canSign ? 'primary' : ''}`}
-                                style={{ flex: 1 }}
-                                disabled={!ev.canSign}
-                                onClick={() => signGovCoopContract(c.id, scheme)}
-                              >
-                                <Landmark size={13} />
-                                {ev.canSign
-                                  ? `Teken MoU (${formatRupiahCompact(ev.quote.playerPaidUnlockRp)})`
-                                  : ev.reason}
-                              </button>
-                              <button
-                                type="button"
-                                className="game-btn"
-                                onClick={() => focusMapForCorridorUnlock(c.fromId)}
-                              >
-                                <MapPin size={12} /> Peta
-                              </button>
+                          )}
+
+                          {(isOpenLetter || letter?.status === 'signed' || conditions) && (
+                            <div className="mou-card-actions">
+                              {(isOpenLetter || letter?.status === 'signed') && (
+                                <button
+                                  type="button"
+                                  className={`game-btn ${isOpenLetter ? 'primary' : ''}`}
+                                  onClick={() => openMouLetter(c.id)}
+                                >
+                                  <FileText size={14} aria-hidden="true" />
+                                  {isOpenLetter ? 'Baca surat' : 'Lihat naskah'}
+                                </button>
+                              )}
+                              {(isOpenLetter || conditions) && (
+                                <button
+                                  type="button"
+                                  className="game-btn"
+                                  onClick={() => focusMapForCorridorUnlock(c.fromId)}
+                                >
+                                  <MapPin size={13} aria-hidden="true" /> Peta
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>

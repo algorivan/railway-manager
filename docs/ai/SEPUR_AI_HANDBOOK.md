@@ -85,7 +85,7 @@
 - **Overdraft & Kredit Bank:** Kas negatif (<Rp 0) kena bunga overdraft **1,5%/hari** + penalti reputasi **-1,5/hari**. Gunakan KMK, KIA, atau Obligasi Prasarana di Tab Keuangan → Kredit (pelunasan dini menghapus sisa bunga). Defisit <-Rp 15 M selama 3 hari berturut-turut memicu Restrukturisasi KemenBUMN.
 - **Kontrak PSO & MoU Pemerintah:**
   - **PSO:** Syarat tarif maksimum ekonomi, OTP minimum, atau komposisi rangkaian; memberi dana awal & subsidi per trip.
-  - **MoU Koridor (12 kontrak Kementerian/Pemda):** Menanggung 30–70% biaya buka koridor terkunci + diskon TAC/upkeep. Wajib memenuhi stasiun singgah wajib, OTP, dan kuota trip sebelum tenggat agar tidak kena *clawback* & pembekuan MoU 7 hari.
+  - **MoU Koridor (14 kontrak Kementerian/Pemda):** Menanggung sebagian biaya buka koridor terkunci + diskon TAC/upkeep. Datang sebagai **surat** setelah jaringan sampai ke koridor dan syarat trip, OTP, serta reputasi terpenuhi (cek Misi → Kerja Sama & PSO). Surat punya batas hari: bila tidak ditandatangani, hangus dan bisa terbit lagi 5 hari kemudian. Sisa hari berhenti saat permainan ditutup. Wajib memenuhi stasiun singgah wajib, OTP, dan kuota trip sebelum tenggat agar tidak kena *clawback* & pembekuan MoU 7 hari.
 
 ### F. R&D & Career Expansion
 - **Sumber Poin Riset (RP):** Perjalanan selesai (+4–6 RP), tutup buku harian (+12 RP), klaim misi karier (+25 RP), atau Dana Litbang Balai Yasa (+20 RP seharga Rp 2 M).

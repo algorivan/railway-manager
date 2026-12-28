@@ -11,7 +11,7 @@ import type {
 export const GOV_BREACH_COOLDOWN_DAYS = 7;
 
 /**
- * 12 Authentic Indonesian Ministry & Regional Government Corridor Co-Funding MoUs.
+ * 14 Authentic Indonesian Ministry & Regional Government Corridor Co-Funding MoUs.
  * Base parameters correspond to Scheme A ('high_cofund_strict'); Scheme B ('flexible_ops')
  * derives lighter co-funding + looser SLA + gentler clawback cleanly via `computeGovSchemeTerms`.
  */
@@ -483,6 +483,8 @@ export function createInitialGovCoopState(): GovCoopState {
   }
   return {
     contracts,
+    letters: {},
+    letterSeq: 0,
     breachCooldownUntilDay: 0,
     totalCoFundedCapexRp: 0,
     totalClawbackPaidRp: 0,
@@ -510,8 +512,13 @@ export function ensureGovCoopState(state: Pick<GameState, 'govCoop'>): GovCoopSt
         }
       : base.contracts[def.id];
   }
+  const letters: GovCoopState['letters'] = {};
+  for (const [id, letter] of Object.entries(prev.letters ?? {})) letters[id] = { ...letter };
   return {
     contracts,
+    letters,
+    letterSeq: prev.letterSeq ?? 0,
+    ...(prev.lettersPaused ? { lettersPaused: true } : {}),
     breachCooldownUntilDay: prev.breachCooldownUntilDay ?? 0,
     totalCoFundedCapexRp: prev.totalCoFundedCapexRp ?? 0,
     totalClawbackPaidRp: prev.totalClawbackPaidRp ?? 0,
@@ -683,6 +690,10 @@ export function evaluateGovContractEligibility(
   }
   if (!geometry.isConnected) {
     return { canSign: false, reason: 'Belum terhubung stasiun aktif', geometry, quote };
+  }
+  const letter = gov.letters[contract.id];
+  if (!letter || letter.status !== 'open' || currentDay > letter.expiresAtDay) {
+    return { canSign: false, reason: 'Belum ada surat penawaran yang berlaku', geometry, quote };
   }
   if (state.cash < quote.playerPaidUnlockRp) {
     return { canSign: false, reason: 'Kas kurang untuk porsi patungan', geometry, quote };

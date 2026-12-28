@@ -329,6 +329,22 @@ export function detectImportantGameNotifications(
       });
     }
   }
+  const prevLetters = prev.govCoop?.letters ?? {};
+  for (const [cid, letter] of Object.entries(next.govCoop?.letters ?? {})) {
+    if (letter.status === 'open' && prevLetters[cid]?.letterNo !== letter.letterNo) {
+      const agencyName = nextGov[cid]?.agencyName ?? 'Pemerintah';
+      pushIfReady({
+        id: stableNotificationId(`gov_letter_${letter.letterNo}`),
+        dedupKey: `gov_letter_${letter.letterNo}`,
+        channelId: 'sepur_ops',
+        title: `Surat MoU dari ${agencyName}`,
+        body: `Tanda tangani sebelum akhir Hari ${letter.expiresAtDay} atau tawarannya hangus.`,
+        cooldownMs: 30 * 60_000,
+        bypassQuietHours: false,
+        deepLink: { kind: 'panel', panel: 'missions' },
+      });
+    }
+  }
   for (const [pid, pso] of Object.entries(next.psoContracts)) {
     if (pso.completed && !prev.psoContracts[pid]?.completed) {
       pushIfReady({

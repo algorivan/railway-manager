@@ -1087,8 +1087,29 @@ export interface GovCoopContract {
   status: GovContractStatus;
 }
 
+export type GovMouLetterStatus = 'open' | 'signed' | 'expired' | 'withdrawn';
+
+/** Surat penawaran MoU: terbit saat syarat terpenuhi dan hangus bila tidak ditandatangani. */
+export interface GovMouLetter {
+  contractId: string;
+  /** Nomor surat unik per simpanan (nomor urut tidak pernah dipakai ulang) */
+  letterNo: string;
+  status: GovMouLetterStatus;
+  issuedAtDay: number;
+  /** Hari terakhir surat masih bisa ditandatangani (inklusif) */
+  expiresAtDay: number;
+  /** Hari surat ditandatangani, hangus, atau ditarik */
+  closedAtDay?: number;
+}
+
 export interface GovCoopState {
   contracts: Record<string, GovCoopContract>;
+  /** Surat terakhir per kontrak MoU */
+  letters: Record<string, GovMouLetter>;
+  /** Nomor urut surat terakhir yang diterbitkan */
+  letterSeq: number;
+  /** Aktif selama catch-up offline: surat tidak terbit dan tidak hangus */
+  lettersPaused?: boolean;
   /** Sim day until which new government MoUs are frozen after a breach */
   breachCooldownUntilDay: number;
   totalCoFundedCapexRp: number;
