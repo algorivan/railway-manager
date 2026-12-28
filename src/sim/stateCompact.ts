@@ -6,6 +6,7 @@ import {
   getBundledMapOverrides,
   hasAnyMapOverrides,
   isDefaultMapBundle,
+  resolveDefaultMapCopy,
   normalizeMapOverrideBundle,
   type MapOverrideBundle,
 } from './mapOverrides';
@@ -127,7 +128,7 @@ export function expandGameState(raw: unknown): GameState | null {
   if (obj.__cloudCompact !== 1) {
     const legacy = raw as GameState;
     const effective = hasAnyMapOverrides(legacy.embeddedMapOverrides)
-      ? legacy.embeddedMapOverrides
+      ? resolveDefaultMapCopy(legacy.embeddedMapOverrides!)
       : getActiveMapOverrides();
     return applyMapOverridesToGameState(legacy, effective, { keepProgress: true });
   }
@@ -136,7 +137,7 @@ export function expandGameState(raw: unknown): GameState | null {
   const segDeltas = (obj.__segmentDeltas ?? {}) as Record<string, Partial<TrackSegment>>;
   const segExtras = (obj.__segmentExtras ?? {}) as Record<string, TrackSegment>;
   const embeddedOverrides = obj.__mapOverrides
-    ? normalizeMapOverrideBundle(obj.__mapOverrides)
+    ? resolveDefaultMapCopy(normalizeMapOverrideBundle(obj.__mapOverrides))
     : obj.__usesDefaultMap
       ? getBundledMapOverrides()
       : undefined;

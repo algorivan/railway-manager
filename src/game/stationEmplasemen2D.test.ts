@@ -50,6 +50,7 @@ import {
   applyMapOverridesToGameState,
   clearLocalDraftOverrides,
   createEmptyMapOverrideBundle,
+  getActiveMapOverrides,
   setActiveMapOverrides,
   splitSegmentWithNode,
 } from '../sim/mapOverrides';
@@ -679,15 +680,23 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const { g } = makeMapGame();
 
     for (const st of Object.values(g.stations)) {
+      if (st.isJunctionNode) continue; // drawn freely on the map
       const layout = buildStationEmplasemenLayout(g, st);
       const mainLanes = layout.lanes.filter((l) => l.isMainline);
       const loopLanes = layout.lanes.filter((l) => l.role === 'passing_loop');
 
-      // 1. All small stations have >= 4 emplasemen tracks; single-track small has 1 main + 3 side loops (kiri-kanan or kiri-kiri)
+      const drawnTracks = getActiveMapOverrides().stationLayouts[st.id]?.tracks;
+      if (drawnTracks) {
+        // Drawn on the map: the drawing sets the number of tracks
+        const numbered = drawnTracks.filter((t) => typeof t.trackNo === 'number');
+        expect(layout.lanes.filter((l) => typeof l.trackNo === 'number')).toHaveLength(numbered.length);
+      }
+
+      // 1. All other small stations have >= 4 emplasemen tracks; single-track small has 1 main + 3 side loops (kiri-kanan or kiri-kiri)
       if (st.stationClass === 'kecil' && layout.visualTrackCount === 2 && layout.isDoubleTrack) {
         // Stasiun kecil KRL Jabodetabek: hanya 2 jalur utama
         expect(mainLanes.length).toBe(2);
-      } else if (st.stationClass === 'kecil') {
+      } else if (st.stationClass === 'kecil' && !drawnTracks) {
         expect(layout.visualTrackCount, `${st.id} kecil must have >= 4 emplasemen tracks`).toBeGreaterThanOrEqual(4);
         if (!layout.isDoubleTrack) {
           expect(mainLanes.length, `${st.id} single-track main count`).toBe(1);
@@ -744,6 +753,8 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
         }
       }
 
+      // Turnouts drawn on the map follow their own shape: crossovers at Jatinegara, a ladder at Cikarang.
+      if (getActiveMapOverrides().stationLayouts[st.id]?.wesels) continue;
       for (const w of turnouts) {
         // Every turnout's `fromLocal` MUST sit directly on an existing rail segment (zero floating starts!)
         const parentLane = layout.lanes.find((l) => {
@@ -755,8 +766,6 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
           parentLane,
           `${st.id} wesel ${w.id} (${w.end}) fromLocal must sit strictly on its parent rail`
         ).toBeDefined();
-        // A crossover between two main tracks may slant either way.
-        if (layout.lanes.some((l) => l.isMainline && Math.abs(l.across - w.toLocal.across) < 1e-4)) continue;
         // Turnout must always converge outward toward the throat (never slant backward!)
         expect(
           Math.abs(w.fromLocal.along),

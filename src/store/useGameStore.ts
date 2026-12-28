@@ -1,4 +1,4 @@
-import { command, type Command } from '../sim/commuter';
+import { command, path as findCommuterPath, type Command } from '../sim/commuter';
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
 import {
@@ -1168,8 +1168,14 @@ function migrateLoadedSave(saved: GameState): GameState {
           (line.config.via === 'DU' || line.config.via === 'THB' || line.config.via === 'AK')
             ? 'GMR'
             : line.config.via || undefined;
-        const rebuilt =
-          findPathViaStation(saved, line.config.from, legacyVia, line.config.to, 'commuter') ??
+        const commuterPath = findCommuterPath(saved, line.config.from, line.config.to, legacyVia);
+        const rebuilt = commuterPath
+          ? {
+              stationIds: commuterPath.stations,
+              segmentIds: commuterPath.segments,
+              distanceKm: commuterPath.km,
+            }
+          : findPathViaStation(saved, line.config.from, legacyVia, line.config.to, 'commuter') ??
           findShortestUnlockedPath(saved, line.config.from, line.config.to, 'commuter') ??
           findShortestUnlockedPath(saved, line.config.from, line.config.to);
         if (rebuilt) {
