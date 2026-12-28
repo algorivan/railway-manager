@@ -143,7 +143,7 @@ def _add_leaf_furniture(prefix, side, x_face, y, base_z, door, leaf_sign, mats, 
     radius = 0.06 if kind != "swing" else 0.035
     corner = 2 if lod_level == 0 else 1
     if lod_level == 0:
-        seal = rounded_rect_frame_mesh(f"{prefix}_SealM", 0.010, win_w + 0.06, win_h + 0.06, radius + 0.02, mats["rubber"], segs_corner=corner)
+        seal = rounded_rect_frame_mesh(f"{prefix}_SealM", 0.010, win_w + 0.036, win_h + 0.036, radius + 0.012, mats["mech_steel"], segs_corner=corner)
         link_obj(f"{prefix}_Seal", seal, (x_face + side * 0.003, win_y, base_z + win_z), static_list=objs)
     pane = rounded_rect_frame_mesh(f"{prefix}_PaneM", 0.010, win_w, win_h, radius, glass, segs_corner=corner)
     link_obj(f"{prefix}_Pane", pane, (x_face + side * 0.006, win_y, base_z + win_z), static_list=objs)
@@ -240,7 +240,7 @@ def add_loco_cab_door(name, side, x, y, z, body_half_l, base_z, body_h, mats, bu
     add_door_jamb(f"{name}_Jamb", side, x + LEAF_THICKNESS / 2.0 + 0.012, y, z, width, height, mats, bucket)
     frames = []
     if is_ultra():
-        frames.append(("Seal", 0.48, 0.58, z + 0.46, mats["rubber"]))
+        frames.append(("Seal", 0.456, 0.556, z + 0.46, mats["mech_steel"]))
     for frame_name, w, h, zc, mat in frames:
         frame = hollow_rect_window_frame(f"{name}_{frame_name}M", 0.022, w, h, 0.032, mat)
         link_obj(f"{name}_{frame_name}", frame, (x_face + side * 0.006, y, zc), static_list=bucket)
