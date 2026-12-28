@@ -8,9 +8,11 @@ material multiplies with its own colour.
 Axes: X runs across the tracks, +Y points to the street, Z is up. In the game +Y becomes -Z.
 """
 
+import contextlib
 import math
 import os
 import subprocess
+import sys
 
 import bpy
 import numpy as np
@@ -24,14 +26,39 @@ class StationMesh:
     def __init__(self):
         self.parts = {}
         self.specs = {}
+        self.to_world = None
+        self.group = None
 
     def material(self, name, color, roughness=0.8, metallic=0.0, double_sided=False):
         self.specs[name] = (color, roughness, metallic, double_sided)
-        self.parts[name] = ([], [])
         return name
 
+    @contextlib.contextmanager
+    def grouped(self, name):
+        """Keeps a building under a node of its own, so that the game can move it."""
+        self.group = name
+        yield
+        self.group = None
+
+    @contextlib.contextmanager
+    def placed(self, x, y, facing):
+        """
+        Models a building in its own frame: u to the right as seen from the street, v into the
+        building. `facing` is the scene direction that the street front looks at.
+        """
+        outer, self.to_world = self.to_world, {
+            "-X": lambda u, v, z: (x + v, y - u, z),
+            "X": lambda u, v, z: (x - v, y + u, z),
+            "Y": lambda u, v, z: (x - u, y - v, z),
+            "-Y": lambda u, v, z: (x + u, y + v, z),
+        }[facing]
+        yield
+        self.to_world = outer
+
     def poly(self, mat, corners):
-        verts, faces = self.parts[mat]
+        if self.to_world:
+            corners = [self.to_world(*c) for c in corners]
+        verts, faces = self.parts.setdefault((self.group, mat), ([], []))
         i = len(verts)
         verts.extend(corners)
         faces.append(tuple(range(i, i + len(corners))))
@@ -115,7 +142,7 @@ class StationMesh:
                     self.poly(frame, [at(u0, za, r - 0.05), at(u1, za, r - 0.05), at(u1, zb, r - 0.05), at(u0, zb, r - 0.05)])
 
     def text(self, mat, body, size, center, depth, facing="Y"):
-        """Raised lettering that faces the street, towards +Y or towards -X."""
+        """Raised lettering that faces the street: towards +Y, -Y or -X."""
         curve = bpy.data.curves.new("Lettering", "FONT")
         curve.body = body
         curve.size = size
@@ -128,6 +155,8 @@ class StationMesh:
         cx, cy, cz = center
         if facing == "-X":
             points = [(cx - v.co.z, cy - v.co.x, cz + v.co.y) for v in mesh.vertices]
+        elif facing == "-Y":
+            points = [(cx + v.co.x, cy - v.co.z, cz + v.co.y) for v in mesh.vertices]
         else:
             points = [(cx - v.co.x, cy + v.co.z, cz + v.co.y) for v in mesh.vertices]
         for face in mesh.polygons:
@@ -136,24 +165,31 @@ class StationMesh:
 
     def build(self):
         objects = []
-        for name, (verts, faces) in self.parts.items():
-            if not faces:
-                continue
-            color, roughness, metallic, double_sided = self.specs[name]
+        for (group, name), (verts, faces) in self.parts.items():
             mesh = bpy.data.meshes.new(name)
             mesh.from_pydata(verts, [], faces)
-            mat = bpy.data.materials.new(name)
-            mat.use_nodes = True
-            mat.use_backface_culling = not double_sided
-            bsdf = mat.node_tree.nodes["Principled BSDF"]
-            bsdf.inputs["Base Color"].default_value = (*srgb_to_linear(color), 1.0)
-            bsdf.inputs["Roughness"].default_value = roughness
-            bsdf.inputs["Metallic"].default_value = metallic
-            mesh.materials.append(mat)
+            mesh.materials.append(bpy.data.materials.get(name) or self._build_material(name))
             ob = bpy.data.objects.new(name, mesh)
             bpy.context.scene.collection.objects.link(ob)
+            if group:
+                parent = bpy.data.objects.get(group)
+                if parent is None:
+                    parent = bpy.data.objects.new(group, None)
+                    bpy.context.scene.collection.objects.link(parent)
+                ob.parent = parent
             objects.append(ob)
         return objects
+
+    def _build_material(self, name):
+        color, roughness, metallic, double_sided = self.specs[name]
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        mat.use_backface_culling = not double_sided
+        bsdf = mat.node_tree.nodes["Principled BSDF"]
+        bsdf.inputs["Base Color"].default_value = (*srgb_to_linear(color), 1.0)
+        bsdf.inputs["Roughness"].default_value = roughness
+        bsdf.inputs["Metallic"].default_value = metallic
+        return mat
 
 
 def srgb_to_linear(hex_color):
@@ -169,6 +205,10 @@ def arc_points(radius, start_deg, end_deg, segments):
 
 def bake_occlusion(objects, samples):
     """Unwraps all meshes into one shared atlas and bakes ambient occlusion with Cycles."""
+    materials = list(dict.fromkeys(ob.active_material for ob in objects))
+    groups = list(dict.fromkeys(ob.parent for ob in objects if ob.parent))
+    for i, group in enumerate(groups):
+        group.location.x = 500.0 * (i + 1)  # out of the shade of the other buildings
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -188,11 +228,13 @@ def bake_occlusion(objects, samples):
 
     img = bpy.data.images.new("StationOcclusion", BAKE_SIZE, BAKE_SIZE)
     img.colorspace_settings.name = "Non-Color"
-    for ob in objects:
-        nodes = ob.active_material.node_tree.nodes
+    for mat in materials:
+        nodes = mat.node_tree.nodes
         nodes.active = nodes.new("ShaderNodeTexImage")
         nodes.active.image = img
     bpy.ops.object.bake(type="AO", margin=4, use_clear=True)
+    for group in groups:
+        group.location.x = 0.0
 
     pixels = np.empty(BAKE_SIZE * BAKE_SIZE * 4, dtype=np.float32)
     img.pixels.foreach_get(pixels)
@@ -204,8 +246,8 @@ def bake_occlusion(objects, samples):
     shaded.pixels.foreach_set(pixels.ravel())
     shaded.pack()
 
-    for ob in objects:
-        tree = ob.active_material.node_tree
+    for mat in materials:
+        tree = mat.node_tree
         bsdf = tree.nodes["Principled BSDF"]
         image_node = tree.nodes.active
         image_node.image = shaded
@@ -231,3 +273,22 @@ def export_station(path):
     )
     os.remove(raw)
     print(f"[STATION] {os.path.basename(path)} {os.path.getsize(path) / 1024:.0f} KB")
+
+
+def run_station(name, model):
+    """Builds, bakes and exports one station. `model` fills the StationMesh."""
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    samples = int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 64
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    m = StationMesh()
+    model(m)
+    objects = m.build()
+    tris = sum(len(p.vertices) - 2 for ob in objects for p in ob.data.polygons)
+    print(f"[STATION] {tris} triangles, {len(objects)} materials")
+    bake_occlusion(objects, samples)
+    if "--blend" in argv:
+        bpy.ops.wm.save_as_mainfile(filepath=argv[argv.index("--blend") + 1])
+    for group in {ob.parent for ob in objects if ob.parent}:
+        print(f"[STATION] node {group.name}")
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../public/models/stations")
+    export_station(os.path.normpath(os.path.join(folder, f"{name}.glb")))
