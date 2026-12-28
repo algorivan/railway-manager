@@ -10,9 +10,12 @@ import {
   createRouteAction,
   dispatchRescueUnitAction,
   estimateRescueDispatch,
+  getRescueUnitConsist,
   relocateRescueUnitAction,
+  rescueUnitToDisplayTrainset,
   scheduleBulkMaintenanceAction,
   tickSimulation,
+  updateRescueUnitAction,
 } from './engine';
 
 function makeBase() {
@@ -323,5 +326,36 @@ describe('Late Schedule Resync, Wear <20% Alerts, Bulk Maintenance & Kereta Peno
     expect(g.trainsets[brokenId].status).not.toBe('breakdown');
     expect(g.rescueUnits?.NR_01?.status).toBe('standby');
     expect(g.rescueUnits?.NR_01?.rescuesCompleted).toBe(1);
+  });
+
+  it('gives Kereta Penolong full trainset consist metadata, projects to Trainset for map/UI, and supports consist customization', () => {
+    let g = makeBase();
+    const nr01 = g.rescueUnits?.NR_01;
+    expect(nr01).toBeDefined();
+
+    const consist = getRescueUnitConsist(nr01!);
+    expect(consist.locoSpecId).toBe('CC201');
+    expect(consist.carriageSpecIds).toEqual(['NR_RESCUE', 'KRD_PENOLONG']);
+    expect(consist.totalLengthM).toBeGreaterThan(45);
+    expect(consist.condition).toBe(100);
+
+    const projected = rescueUnitToDisplayTrainset(g, nr01!);
+    expect(projected.id).toBe('NR_01');
+    expect(projected.locoSpecId).toBe('CC201');
+    expect(projected.carriageSpecIds).toEqual(['NR_RESCUE', 'KRD_PENOLONG']);
+    expect(projected.stablingLocation).toBe('depot');
+    expect(projected.stablingDepotStationId).toBe(nr01!.homeDepotStationId);
+
+    g = updateRescueUnitAction(g, 'NR_01', {
+      name: 'NR-01 Penolong Utama',
+      locoSpecId: 'CC206',
+      livery: 'modern',
+      carriageSpecIds: ['NR_RESCUE', 'KRD_PENOLONG', 'P_POWER'],
+    });
+    const updated = g.rescueUnits!.NR_01;
+    expect(updated.name).toBe('NR-01 Penolong Utama');
+    expect(updated.locoSpecId).toBe('CC206');
+    expect(updated.livery).toBe('modern');
+    expect(updated.carriageSpecIds).toEqual(['NR_RESCUE', 'KRD_PENOLONG', 'P_POWER']);
   });
 });

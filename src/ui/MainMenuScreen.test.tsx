@@ -40,15 +40,15 @@ function mockStore(overrides: Partial<{
 }
 
 describe('MainMenuScreen', () => {
-  it('offers a new game first when nothing is saved, next to the Malang to Bandung scene', () => {
+  it('offers minimal 1–2 word menu buttons without footer or descriptive copy next to the Malang to Bandung scene', () => {
     mockStore();
     const html = renderToStaticMarkup(<MainMenuScreen />);
 
     expect(html).toContain('mm-diorama-canvas');
     expect(html).toMatch(/<h1[^>]*>Indonesia Railway Manager/);
-    expect(html).toMatch(/is-primary"[^>]*>.*?Permainan Baru/);
-    expect(html).toContain('Muat Simpanan');
-    expect(html).toContain('Galeri Armada');
+    expect(html).toMatch(/is-primary"[^>]*>.*?Main Baru/);
+    expect(html).toContain('Simpanan');
+    expect(html).toContain('Galeri 3D');
     expect(html).toContain('Panduan');
     expect(html).toContain('aria-label="Pengaturan"');
     expect(html).toContain('aria-label="Akun cloud: Cloud Save"');
@@ -57,10 +57,13 @@ describe('MainMenuScreen', () => {
       expect(html).toContain(beat);
     }
     expect(html).not.toContain('Lanjutkan');
+    expect(html).not.toContain('INFO PPKA');
+    expect(html).not.toContain('mm-footer');
+    expect(html).not.toContain('mm-cloud-label');
     expect(html).not.toContain('dari 4');
   });
 
-  it('continues the most recent save as the only primary action and shows the connected cloud account', () => {
+  it('continues the most recent save as the only primary action and reflects connected cloud & mute states', () => {
     mockStore({
       saveSlots: {
         slot_1: {
@@ -112,12 +115,10 @@ describe('MainMenuScreen', () => {
 
     expect(html).toContain('Lanjutkan');
     expect(html.match(/is-primary/g)).toHaveLength(1);
-    expect(html).toContain('Argo Parahyangan Corp');
-    expect(html).toContain('Hari 14');
-    expect(html).toContain('18 KA');
-    expect(html).toContain('2 dari 4');
-    expect(html).toContain('Masinis Andi');
+    expect(html).toContain('title="Argo Parahyangan Corp"');
     expect(html).toContain('is-connected');
     expect(html).toContain('is-muted');
+    expect(html).not.toContain('INFO PPKA');
+    expect(html).not.toContain('mm-footer');
   });
 });

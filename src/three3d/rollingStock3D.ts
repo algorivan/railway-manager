@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { signFont } from './canvasFonts';
 import { isFreightCarriageSpec } from '../sim/freight';
-import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import { CARRIAGE_CATALOG, LOCO_CATALOG, MAINTENANCE_RESCUE_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
 import { applyLiveryPaint, type LiveryPaint } from './customLiveryTexture';
@@ -1428,7 +1428,10 @@ export function buildTrainConsist3D(
   for (let idx = 0; idx < params.carriageSpecIds.length; idx++) {
     const carId = params.carriageSpecIds[idx];
     const isRearEmuCab = isElectric && idx === params.carriageSpecIds.length - 1;
+    const specialSpec = MAINTENANCE_RESCUE_CATALOG[carId];
     const carSpec = CARRIAGE_CATALOG[carId] ?? CARRIAGE_CATALOG.K3_STD;
+    const effectiveCarId = specialSpec ? specialSpec.id : carSpec.id;
+    const effectiveCarLen = specialSpec ? specialSpec.lengthM : carSpec.lengthM;
     let unit: ConsistUnit;
 
     if (isRearEmuCab) {
@@ -1464,8 +1467,8 @@ export function buildTrainConsist3D(
       };
     } else {
       const blenderCar = adoptBlenderUnit(
-        carSpec.id,
-        carSpec.lengthM,
+        effectiveCarId,
+        effectiveCarLen,
         false,
         false,
         params.carriagePaints?.[idx] ?? null
@@ -1476,8 +1479,8 @@ export function buildTrainConsist3D(
         buildCarriage3D(carId, params.livery, registry, wheelSets, windowGlowMaterials);
     }
 
-    // Skip passenger LED boards & nameplates on freight wagons
-    if (!isFreightCarriageSpec(carSpec)) {
+    // Skip passenger LED boards & nameplates on freight wagons and rescue/maintenance cars
+    if (!specialSpec && !isFreightCarriageSpec(carSpec)) {
       // Mount animated LED Running-Text displays on Gen 3 Intercity & Gen 3 KRL CLI!
       const isNewestSeries =
         carSpec.id === 'K3_NEWGEN' ||

@@ -211,7 +211,7 @@ export function CloudAccountCard({
               <input
                 type="text"
                 className="game-input"
-                placeholder="Nama Masinis / Panggilan"
+                placeholder="Nama"
                 value={displayName}
                 maxLength={32}
                 onChange={(e) => setDisplayName(e.target.value)}
@@ -220,7 +220,7 @@ export function CloudAccountCard({
             <input
               type="email"
               className="game-input"
-              placeholder="Alamat Email"
+              placeholder="Email"
               required
               autoComplete="email"
               value={email}
@@ -229,7 +229,7 @@ export function CloudAccountCard({
             <input
               type="password"
               className="game-input"
-              placeholder="Kata Sandi (min. 6 karakter)"
+              placeholder="Kata sandi"
               required
               minLength={6}
               autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
@@ -260,7 +260,7 @@ export function CloudAccountCard({
               ) : (
                 <UserPlus size={11} />
               )}
-              {authMode === 'login' ? 'Masuk & Sinkron' : 'Daftar & Sinkron'}
+              {authMode === 'login' ? 'Masuk' : 'Daftar'}
             </button>
           </div>
         </form>

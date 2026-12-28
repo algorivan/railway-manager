@@ -67,8 +67,8 @@ export class AppErrorBoundary extends Component<Props, State> {
             <strong style={{ fontSize: 15, color: 'var(--ink)' }}>
               Terjadi Gangguan Tampilan
             </strong>
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)', lineHeight: 1.45 }}>
-              Data permainan Anda tetap aman di penyimpanan lokal &amp; cloud. Laporan error sudah dicatat otomatis.
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>
+              Data simpanan tetap aman.
             </p>
             <div
               className="mono"

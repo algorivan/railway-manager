@@ -36,6 +36,8 @@ import {
   estimateRescueDispatch,
   evaluateTrainMaintenance,
   getDepotInventory,
+  getEligibleRescueDepotStations,
+  getRescueUnitConsist,
   getSegmentBlockCount,
   getSignalHoldLabel,
   getStationPlatformCount,
@@ -43,16 +45,20 @@ import {
   getTrainAssignedRouteIds,
   getBatchTrainsetBuildCostBreakdown,
   getTrainsetEditCostBreakdown,
+  RESCUE_DISPATCH_FEE,
+  RESCUE_EDITABLE_CARRIAGE_IDS,
+  RESCUE_EDITABLE_LOCO_IDS,
+  rescueUnitToDisplayTrainset,
   resolveNearestUnlockedBalaiYasa,
   stationSupportsDepotStabling,
   stationUsesRemoteDepot,
 } from '../sim/engine';
-import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import { CARRIAGE_CATALOG, LOCO_CATALOG, MAINTENANCE_RESCUE_CATALOG } from '../sim/javaData';
 import {
   isCarriageUnlockedByResearch,
   isLocoUnlockedByResearch,
 } from '../sim/researchTree';
-import type { GameState, LiveryStyle, Trainset } from '../sim/types';
+import type { GameState, LiveryStyle, RescueUnit, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 import { DoubleTractionIcon, FreightCommodityIcon } from './FreightIcons';
@@ -105,33 +111,36 @@ const ConsistCarousel = memo(function ConsistCarousel({
       <div className="tsd-carousel is-editing" role="group" aria-label="Editor visual susunan rangkaian">
         <div className="tsd-carousel-edit-track">
           {train.carriageSpecIds.length === 0 ? (
-            <div className="tsd-editor-empty">Belum ada gerbong. Pilih dari katalog di bawah.</div>
+            <div className="tsd-editor-empty">Belum ada gerbong.</div>
           ) : (
             train.carriageSpecIds.map((specId, idx) => {
               const spec = CARRIAGE_CATALOG[specId];
+              const rescueSpec = MAINTENANCE_RESCUE_CATALOG[specId];
+              const displayName = spec?.name ?? rescueSpec?.name ?? specId;
+              const displayCode = spec?.code ?? rescueSpec?.code ?? specId;
               const trainmark = train.carriageConfigs?.[idx]?.trainmark;
               return (
                 <div key={`${specId}_${idx}`} className="tsd-visual-unit-card">
                   <div className="tsd-visual-unit-art">
                     <RealTrainUnitSvg
-                      kind={isFreightCarriageSpec(spec) ? 'wagon' : 'coach'}
+                      kind={rescueSpec ? 'special' : isFreightCarriageSpec(spec) ? 'wagon' : 'coach'}
                       specId={specId}
                       livery={train.livery}
                       trainmark={trainmark}
-                      title={spec?.name ?? specId}
+                      title={displayName}
                       view="side-card"
                       hideBadge
                     />
                   </div>
                   <div className="tsd-visual-unit-bar">
-                    <span className="mono tsd-visual-unit-code" title={trainmark ?? spec?.code ?? specId}>
-                      #{idx + 1} {trainmark ?? spec?.code ?? specId}
+                    <span className="mono tsd-visual-unit-code" title={trainmark ?? displayCode}>
+                      #{idx + 1} {trainmark ?? displayCode}
                     </span>
                     <div className="tsd-editor-car-actions">
                       <button
                         type="button"
                         className="tsd-mini-icon-btn"
-                        aria-label={`Geser ${spec?.code ?? specId} ke belakang`}
+                        aria-label={`Geser ${displayCode} ke belakang`}
                         title="Geser ke arah ekor"
                         disabled={idx === 0}
                         onClick={() => onMoveCarriage?.(idx, -1)}
@@ -141,7 +150,7 @@ const ConsistCarousel = memo(function ConsistCarousel({
                       <button
                         type="button"
                         className="tsd-mini-icon-btn"
-                        aria-label={`Geser ${spec?.code ?? specId} ke depan`}
+                        aria-label={`Geser ${displayCode} ke depan`}
                         title="Geser mendekati lokomotif"
                         disabled={idx === train.carriageSpecIds.length - 1}
                         onClick={() => onMoveCarriage?.(idx, 1)}
@@ -151,8 +160,8 @@ const ConsistCarousel = memo(function ConsistCarousel({
                       <button
                         type="button"
                         className="tsd-mini-icon-btn danger"
-                        aria-label={`Lepas ${spec?.code ?? specId}`}
-                        title="Lepas ke Gudang Depo"
+                        aria-label={`Lepas ${displayCode}`}
+                        title="Lepas dari rangkaian"
                         onClick={() => onRemoveCarriage?.(idx)}
                       >
                         <X size={10} />
@@ -211,18 +220,21 @@ const ConsistCarousel = memo(function ConsistCarousel({
     <>
       {train.carriageSpecIds.map((specId, idx) => {
         const isRearCab = isEmuCarousel && idx === 0;
+        const rescueSpec = MAINTENANCE_RESCUE_CATALOG[specId];
         const unitKind = isRearCab
           ? 'loco'
-          : isFreightCarriageSpec(CARRIAGE_CATALOG[specId])
-            ? 'wagon'
-            : 'coach';
+          : rescueSpec
+            ? 'special'
+            : isFreightCarriageSpec(CARRIAGE_CATALOG[specId])
+              ? 'wagon'
+              : 'coach';
         return (
           <RealTrainUnitSvg
             key={idx}
             kind={unitKind}
             specId={isRearCab ? train.locoSpecId : specId}
             livery={train.livery}
-            title={CARRIAGE_CATALOG[specId]?.name ?? specId}
+            title={CARRIAGE_CATALOG[specId]?.name ?? rescueSpec?.name ?? specId}
             compact
             hideBadge
             view={isRearCab ? 'side-left' : 'consist'}
@@ -252,18 +264,36 @@ const ConsistCarousel = memo(function ConsistCarousel({
     </>
   );
 
+  const isRunningMarquee = isOverflowing && !isPaused;
+
   return (
     <div className="tsd-carousel">
-      <div className="tsd-carousel-viewport" ref={viewportRef}>
+      <div
+        className="tsd-carousel-viewport"
+        ref={viewportRef}
+        onPointerDown={() => {
+          if (isOverflowing && !isPaused) setPaused(true);
+        }}
+        onWheel={(e) => {
+          const vp = viewportRef.current;
+          if (!vp || !isOverflowing) return;
+          if (Math.abs(e.deltaX) > 0 || e.shiftKey) {
+            if (!isPaused) setPaused(true);
+            if (e.shiftKey && Math.abs(e.deltaY) > 0 && Math.abs(e.deltaX) === 0) {
+              vp.scrollLeft += e.deltaY;
+            }
+          }
+        }}
+      >
         <div
-          className={`tsd-carousel-track${isOverflowing ? ' running' : ''}${isPaused ? ' paused' : ''}`}
+          className={`tsd-carousel-track${isRunningMarquee ? ' running' : ''}${isPaused ? ' paused' : ''}`}
           style={{
             '--tsd-carousel-offset': `-${overflowPx}px`,
             animationDuration: `${Math.max(8, (train.carriageSpecIds.length + 1) * 2)}s`,
           } as CSSProperties}
         >
           <div className="tsd-carousel-consist" ref={consistRef}>{cars}</div>
-          {isOverflowing && <div className="tsd-carousel-consist copy" aria-hidden="true">{cars}</div>}
+          {isRunningMarquee && <div className="tsd-carousel-consist copy" aria-hidden="true">{cars}</div>}
         </div>
       </div>
       {isOverflowing && (
@@ -1892,12 +1922,572 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
   );
 }
 
+const RESCUE_LIVERY_OPTIONS: Array<{ id: LiveryStyle; label: string }> = [
+  { id: 'vintage', label: 'Kuning NR' },
+  { id: 'modern', label: 'Modern' },
+  { id: 'stainless', label: 'Stainless' },
+  { id: 'plain', label: 'Polos' },
+];
+
+function RescueTrainDetails({ game, rescueUnit }: { game: GameState; rescueUnit: RescueUnit }) {
+  const isFollowing = useGameStore((s) => s.followTrainId === rescueUnit.id);
+  const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
+  const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
+  const dispatchRescueUnit = useGameStore((s) => s.dispatchRescueUnit);
+  const dispatchRescueToHazard = useGameStore((s) => s.dispatchRescueToHazard);
+  const relocateRescueUnit = useGameStore((s) => s.relocateRescueUnit);
+  const updateRescueUnit = useGameStore((s) => s.updateRescueUnit);
+
+  const consist = useMemo(() => getRescueUnitConsist(rescueUnit), [rescueUnit]);
+  const displayTrain = useMemo(
+    () => rescueUnitToDisplayTrainset(game, rescueUnit),
+    [game, rescueUnit]
+  );
+
+  const [editDraft, setEditDraft] = useState<TrainsetEditDraft | null>(null);
+  const showEditor = editDraft !== null;
+
+  const previewTrain: Trainset = editDraft
+    ? {
+        ...displayTrain,
+        name: editDraft.name.trim() || rescueUnit.name,
+        livery: editDraft.livery,
+        locoSpecId: editDraft.locoSpecId,
+        carriageSpecIds: editDraft.carriageSpecIds,
+      }
+    : displayTrain;
+
+  const homeDepot = game.stations[rescueUnit.homeDepotStationId];
+  const currentSt = game.stations[rescueUnit.currentStationId];
+  const targetTrain = rescueUnit.targetTrainsetId
+    ? game.trainsets[rescueUnit.targetTrainsetId]
+    : undefined;
+  const targetHazard = rescueUnit.targetHazardId
+    ? game.trackHazards?.[rescueUnit.targetHazardId]
+    : undefined;
+  const destStationId =
+    rescueUnit.pathStationIds[rescueUnit.pathStationIds.length - 1] ?? rescueUnit.homeDepotStationId;
+  const destStation = game.stations[destStationId];
+  const originStationId = rescueUnit.pathStationIds[0] ?? rescueUnit.homeDepotStationId;
+  const originStation = game.stations[originStationId];
+
+  const statusMeta =
+    rescueUnit.status === 'en_route'
+      ? { label: 'MENUJU LOKASI · PRIORITAS #1', tone: 'alert' as const }
+      : rescueUnit.status === 'recovering'
+        ? { label: 'SEDANG EVAKUASI', tone: 'alert' as const }
+        : rescueUnit.status === 'returning'
+          ? { label: 'KEMBALI KE DEPO', tone: 'active' as const }
+          : { label: 'SIAGA DI DEPO', tone: 'ready' as const };
+
+  const missionProgressPct =
+    rescueUnit.status === 'en_route' || rescueUnit.status === 'returning'
+      ? Math.round(
+          ((rescueUnit.currentPathIndex + rescueUnit.segmentProgress) /
+            Math.max(1, rescueUnit.pathSegmentIds.length)) *
+            100
+        )
+      : rescueUnit.status === 'recovering'
+        ? 100
+        : 0;
+
+  const activeBreakdowns = useMemo(
+    () => Object.values(game.trainsets).filter((t) => t.status === 'breakdown'),
+    [game.trainsets]
+  );
+  const activeHazards = useMemo(
+    () =>
+      Object.values(game.trackHazards ?? {}).filter(
+        (h) => !h.resolved && h.kind !== 'flood'
+      ),
+    [game.trackHazards]
+  );
+  const eligibleDepots = useMemo(() => getEligibleRescueDepotStations(game), [game]);
+
+  const toggleEditor = () => {
+    sfx.click();
+    if (showEditor) {
+      setEditDraft(null);
+    } else {
+      setEditDraft({
+        name: rescueUnit.name,
+        livery: consist.livery,
+        locoSpecId: consist.locoSpecId,
+        carriageSpecIds: [...consist.carriageSpecIds],
+      });
+    }
+  };
+
+  const moveDraftCarriage = (idx: number, delta: -1 | 1) => {
+    if (!editDraft) return;
+    const target = idx + delta;
+    if (target < 0 || target >= editDraft.carriageSpecIds.length) return;
+    sfx.click();
+    const next = [...editDraft.carriageSpecIds];
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved);
+    setEditDraft({ ...editDraft, carriageSpecIds: next });
+  };
+
+  const removeDraftCarriage = (idx: number) => {
+    if (!editDraft || editDraft.carriageSpecIds.length <= 1) return;
+    sfx.click();
+    setEditDraft({
+      ...editDraft,
+      carriageSpecIds: editDraft.carriageSpecIds.filter((_, i) => i !== idx),
+    });
+  };
+
+  const addDraftCarriage = (specId: string) => {
+    if (!editDraft || editDraft.carriageSpecIds.length >= 5) return;
+    sfx.click();
+    setEditDraft({
+      ...editDraft,
+      carriageSpecIds: [...editDraft.carriageSpecIds, specId],
+    });
+  };
+
+  const handleSaveEditor = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editDraft || editDraft.carriageSpecIds.length === 0) return;
+    sfx.click();
+    updateRescueUnit(rescueUnit.id, {
+      name: editDraft.name.trim() || rescueUnit.name,
+      livery: editDraft.livery,
+      locoSpecId: editDraft.locoSpecId,
+      carriageSpecIds: editDraft.carriageSpecIds,
+    });
+    setEditDraft(null);
+  };
+
+  const locoSpec = LOCO_CATALOG[consist.locoSpecId] ?? LOCO_CATALOG.CC201;
+
+  return (
+    <aside
+      className={`train-side-drawer tsd-rescue-drawer${showEditor ? ' is-editing' : ''}`}
+      aria-label={`Detail kereta penolong ${rescueUnit.name}`}
+    >
+      <section className="tsd-identity" aria-label="Identitas kereta penolong">
+        <div className="tsd-identity-top">
+          <div className="tsd-identity-name">
+            <span className="tsd-rescue-pill mono" data-tone={statusMeta.tone}>
+              <ShieldAlert size={11} /> {statusMeta.label}
+            </span>
+            <h2>{previewTrain.name}</h2>
+            <p className="mono">
+              {rescueUnit.code} · Depo {homeDepot?.code ?? rescueUnit.homeDepotStationId}
+              {currentSt && rescueUnit.status !== 'standby' ? ` · Posisi ${currentSt.code}` : ''}
+            </p>
+          </div>
+          <div className="tsd-actions">
+            <button
+              className={`game-btn${isFollowing ? ' primary' : ''}`}
+              type="button"
+              aria-label="Ikuti kereta penolong"
+              aria-pressed={isFollowing}
+              title={isFollowing ? 'Lepas ikuti kereta' : 'Ikuti di peta'}
+              onClick={() => {
+                sfx.click();
+                setFollowTrainId(isFollowing ? null : rescueUnit.id);
+              }}
+            >
+              <Eye size={14} />
+            </button>
+            <button
+              className={`game-btn${showEditor ? ' primary' : ''}`}
+              type="button"
+              aria-label="Edit rangkaian penolong"
+              title="Ubah nama, lokomotif & sarana penolong"
+              aria-expanded={showEditor}
+              onClick={toggleEditor}
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              className="panel-close light-bg"
+              type="button"
+              aria-label="Tutup detail kereta penolong"
+              onClick={() => {
+                sfx.click();
+                setSelectedTrainId(null);
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+
+        <ConsistCarousel
+          train={previewTrain}
+          editMode={showEditor}
+          onMoveCarriage={moveDraftCarriage}
+          onRemoveCarriage={removeDraftCarriage}
+        />
+
+        {showEditor && editDraft && (
+          <form className="tsd-editor" onSubmit={handleSaveEditor}>
+            <label className="tsd-editor-field">
+              <span className="tsd-control-label">Nama rangkaian evakuasi</span>
+              <input
+                type="text"
+                className="game-input"
+                maxLength={32}
+                value={editDraft.name}
+                onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })}
+              />
+            </label>
+
+            <div>
+              <span className="tsd-control-label">Lokomotif penarik</span>
+              <div className="tsd-rescue-chip-grid">
+                {RESCUE_EDITABLE_LOCO_IDS.map((lid) => {
+                  const lSpec = LOCO_CATALOG[lid];
+                  if (!lSpec) return null;
+                  const active = editDraft.locoSpecId === lid;
+                  return (
+                    <button
+                      key={lid}
+                      type="button"
+                      className={`game-btn${active ? ' primary' : ''}`}
+                      onClick={() => {
+                        sfx.click();
+                        setEditDraft({ ...editDraft, locoSpecId: lid });
+                      }}
+                    >
+                      {lSpec.code}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <span className="tsd-control-label">Livery rangkaian</span>
+              <div className="tsd-rescue-chip-grid">
+                {RESCUE_LIVERY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`game-btn${editDraft.livery === opt.id ? ' primary' : ''}`}
+                    onClick={() => {
+                      sfx.click();
+                      setEditDraft({ ...editDraft, livery: opt.id });
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="tsd-editor-row-head">
+                <span className="tsd-control-label" style={{ marginBottom: 0 }}>
+                  Tambah sarana penolong
+                </span>
+                <span className="ops-chip mono">{editDraft.carriageSpecIds.length}/5 unit</span>
+              </div>
+              <div className="tsd-rescue-chip-grid">
+                {RESCUE_EDITABLE_CARRIAGE_IDS.map((cid) => {
+                  const rSpec = MAINTENANCE_RESCUE_CATALOG[cid];
+                  const cSpec = CARRIAGE_CATALOG[cid];
+                  const code = rSpec?.code ?? cSpec?.code ?? cid;
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      className="game-btn"
+                      disabled={editDraft.carriageSpecIds.length >= 5}
+                      onClick={() => addDraftCarriage(cid)}
+                    >
+                      <Plus size={10} /> {code}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="tsd-control-row">
+              <button
+                type="button"
+                className="game-btn"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  sfx.click();
+                  setEditDraft(null);
+                }}
+              >
+                Batal
+              </button>
+              <button type="submit" className="game-btn primary" style={{ flex: 1 }}>
+                <Check size={11} /> Simpan
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      {rescueUnit.status !== 'standby' && (
+        <section className="tsd-endpoints" aria-label="Rute misi evakuasi">
+          <div>
+            <strong className="mono">{originStation?.code ?? rescueUnit.homeDepotStationId}</strong>
+            <span>{originStation?.name ?? 'Depo Induk'}</span>
+          </div>
+          <div className="tsd-route-bridge" aria-hidden="true">
+            <span className="tsd-route-dots">
+              <ArrowRight size={14} />
+            </span>
+            <span className="tsd-route-duration mono">{missionProgressPct}%</span>
+          </div>
+          <div>
+            <strong className="mono">{destStation?.code ?? rescueUnit.currentStationId}</strong>
+            <span>{destStation?.name ?? 'Lokasi Insiden'}</span>
+          </div>
+        </section>
+      )}
+
+      <section className="tsd-journey" aria-label="Telemetri rangkaian penolong">
+        <div className="tsd-gauges">
+          <TrainGauge
+            label="Kecepatan"
+            value={Math.round(consist.currentSpeedKmh)}
+            max={Math.max(80, rescueUnit.speedKmh)}
+            unit="km/j"
+          />
+          <TrainGauge
+            label="Kondisi"
+            value={Math.round(consist.condition)}
+            max={100}
+            unit="%"
+            warning={consist.condition < 65}
+          />
+        </div>
+
+        <dl className="tsd-rescue-specs">
+          <div>
+            <dt>Lokomotif</dt>
+            <dd className="mono">{locoSpec.code}</dd>
+          </div>
+          <div>
+            <dt>Formasi</dt>
+            <dd className="mono">1 Loko + {consist.carriageSpecIds.length} Sarana</dd>
+          </div>
+          <div>
+            <dt>Panjang</dt>
+            <dd className="mono">{consist.totalLengthM} m</dd>
+          </div>
+          <div>
+            <dt>Evakuasi</dt>
+            <dd className="mono">{rescueUnit.rescuesCompleted}× · {Math.round(consist.totalKm)} km</dd>
+          </div>
+        </dl>
+
+        {rescueUnit.status === 'recovering' && (
+          <div className="tsd-rescue-mission-box">
+            <div className="tsd-rescue-mission-head">
+              <strong>Evakuasi di Lokasi Berlangsung</strong>
+              <span className="mono">Sisa ~{Math.max(1, Math.ceil(rescueUnit.timerSimSec / 60))} mnt</span>
+            </div>
+            {targetTrain && (
+              <button
+                type="button"
+                className="game-btn"
+                onClick={() => {
+                  sfx.click();
+                  setSelectedTrainId(targetTrain.id);
+                  setFollowTrainId(targetTrain.id);
+                }}
+              >
+                <TrainFront size={12} /> Lihat Target: {targetTrain.name}
+              </button>
+            )}
+            {targetHazard && (
+              <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                Normalisasi jalur: {targetHazard.title}
+              </span>
+            )}
+          </div>
+        )}
+
+        {(rescueUnit.status === 'en_route' || rescueUnit.status === 'returning') && (
+          <div className="tsd-rescue-mission-box">
+            <div className="tsd-rescue-mission-head">
+              <strong>
+                {rescueUnit.status === 'en_route'
+                  ? 'Prioritas #1 Menuju Insiden'
+                  : `Kembali ke Depo ${homeDepot?.code ?? rescueUnit.homeDepotStationId}`}
+              </strong>
+              <span className="mono">{missionProgressPct}%</span>
+            </div>
+            <div className="meter-track" style={{ height: 6 }}>
+              <div
+                className="meter-fill"
+                style={{ width: `${Math.max(4, missionProgressPct)}%`, background: '#d97706' }}
+              />
+            </div>
+            {targetTrain && rescueUnit.status === 'en_route' && (
+              <button
+                type="button"
+                className="game-btn"
+                onClick={() => {
+                  sfx.click();
+                  setSelectedTrainId(targetTrain.id);
+                  setFollowTrainId(targetTrain.id);
+                }}
+              >
+                <TrainFront size={12} /> Target BLB: {targetTrain.name}
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className="tsd-journey tsd-rescue-ops" aria-label="Fungsi khusus evakuasi">
+        <div className="tsd-rescue-ops-head">
+          <strong>Operasi Evakuasi Khusus</strong>
+          <span className="ops-chip mono" data-tone={rescueUnit.status === 'standby' ? 'positive' : 'warning'}>
+            {rescueUnit.status === 'standby' ? 'Siap Kerah' : 'Bertugas'}
+          </span>
+        </div>
+
+        {activeBreakdowns.length > 0 && (
+          <div className="tsd-rescue-target-list">
+            <span className="tsd-control-label">KA Gangguan / BLB ({activeBreakdowns.length})</span>
+            {activeBreakdowns.map((bt) => {
+              const est =
+                rescueUnit.status === 'standby'
+                  ? estimateRescueDispatch(game, bt.id, rescueUnit.id)
+                  : null;
+              const isAssignedHere = rescueUnit.targetTrainsetId === bt.id;
+              const otherAssigned = Object.values(game.rescueUnits ?? {}).find(
+                (other) => other.id !== rescueUnit.id && other.targetTrainsetId === bt.id && other.status !== 'standby'
+              );
+              return (
+                <div key={bt.id} className="tsd-rescue-target-row">
+                  <div className="tsd-rescue-target-info">
+                    <strong>{bt.name}</strong>
+                    <span className="mono">
+                      {isAssignedHere
+                        ? 'Ditangani unit ini'
+                        : otherAssigned
+                          ? `Ditangani ${otherAssigned.code}`
+                          : est
+                            ? `${Math.round(est.distanceKm)} km · ~${est.etaMin} mnt`
+                            : `Stasiun ${game.stations[bt.lastStationId]?.code ?? bt.lastStationId}`}
+                    </span>
+                  </div>
+                  {rescueUnit.status === 'standby' && !otherAssigned && est ? (
+                    <button
+                      type="button"
+                      className="game-btn primary"
+                      disabled={game.cash < est.dispatchFee}
+                      onClick={() => {
+                        sfx.horn();
+                        dispatchRescueUnit(bt.id, rescueUnit.id);
+                      }}
+                    >
+                      Kerahkan ({formatRupiahCompact(est.dispatchFee)})
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="game-btn"
+                      onClick={() => {
+                        sfx.click();
+                        setSelectedTrainId(bt.id);
+                        setFollowTrainId(bt.id);
+                      }}
+                    >
+                      Lihat
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {activeHazards.length > 0 && (
+          <div className="tsd-rescue-target-list">
+            <span className="tsd-control-label">Insiden Jalur ({activeHazards.length})</span>
+            {activeHazards.map((hz) => {
+              const isAssignedHere = rescueUnit.targetHazardId === hz.id;
+              const otherAssigned = Object.values(game.rescueUnits ?? {}).find(
+                (other) => other.id !== rescueUnit.id && other.targetHazardId === hz.id && other.status !== 'standby'
+              );
+              return (
+                <div key={hz.id} className="tsd-rescue-target-row">
+                  <div className="tsd-rescue-target-info">
+                    <strong>{hz.title}</strong>
+                    <span className="mono">
+                      {isAssignedHere
+                        ? 'Ditangani unit ini'
+                        : otherAssigned
+                          ? `Ditangani ${otherAssigned.code}`
+                          : 'Butuh evakuasi NR'}
+                    </span>
+                  </div>
+                  {rescueUnit.status === 'standby' && !otherAssigned && (
+                    <button
+                      type="button"
+                      className="game-btn primary"
+                      disabled={game.cash < RESCUE_DISPATCH_FEE}
+                      onClick={() => {
+                        sfx.horn();
+                        dispatchRescueToHazard(hz.id, rescueUnit.id);
+                      }}
+                    >
+                      Evakuasi ({formatRupiahCompact(RESCUE_DISPATCH_FEE)})
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {activeBreakdowns.length === 0 && activeHazards.length === 0 && rescueUnit.status === 'standby' && (
+          <div className="tsd-rescue-empty mono">
+            Jaringan normal · {rescueUnit.code} siaga penuh di Depo {homeDepot?.name ?? rescueUnit.homeDepotStationId}.
+          </div>
+        )}
+
+        {rescueUnit.status === 'standby' && eligibleDepots.length > 1 && (
+          <label className="tsd-rescue-relocate">
+            <span className="tsd-control-label">
+              <Building2 size={11} /> Depo Induk Penempatan
+            </span>
+            <select
+              className="game-input"
+              aria-label="Depo induk kereta penolong"
+              value={rescueUnit.homeDepotStationId}
+              onChange={(e) => {
+                sfx.click();
+                relocateRescueUnit(rescueUnit.id, e.target.value);
+              }}
+            >
+              {eligibleDepots.map((st) => (
+                <option key={st.id} value={st.id}>
+                  Depo {st.code} — {st.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </section>
+    </aside>
+  );
+}
+
 export function TrainSideDrawer() {
   const selectedTrainId = useGameStore((s) => s.selectedTrainId);
   const activePanel = useGameStore((s) => s.activePanel);
   const game = useGameStore((s) => (s.selectedTrainId && s.activePanel === null ? s.game : null));
   const train = selectedTrainId ? game?.trainsets[selectedTrainId] : undefined;
+  const rescueUnit = selectedTrainId ? game?.rescueUnits?.[selectedTrainId] : undefined;
 
-  if (activePanel !== null || !game || !train) return null;
-  return <TrainDetails key={train.id} game={game} train={train} />;
+  if (activePanel !== null || !game) return null;
+  if (train) return <TrainDetails key={train.id} game={game} train={train} />;
+  if (rescueUnit) return <RescueTrainDetails key={rescueUnit.id} game={game} rescueUnit={rescueUnit} />;
+  return null;
 }

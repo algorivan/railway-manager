@@ -1,7 +1,9 @@
 import {
   ensureBalaiYasaMap,
+  getRescueUnitConsist,
   getRouteStopStationIds,
   getStationPlatformCount,
+  stationHasMapDepot,
 } from '../sim/engine';
 import { getStationFreightTerminal, isFreightRoute, isFreightTrainset } from '../sim/freight';
 import { resolveCustomLivery } from '../sim/carriageCustomization';
@@ -333,6 +335,101 @@ export function computeStationLiveTrains(
     }
   }
 
+  // 3. Kereta Penolong / Evakuasi (NR) units stabled at this station's Depo or passing on an adjacent segment
+  for (const ru of Object.values(game.rescueUnits ?? {})) {
+    const consist = getRescueUnitConsist(ru);
+    if (ru.status === 'standby' && ru.homeDepotStationId === stationId && stationHasMapDepot(station)) {
+      const slotOffset = depotCounter * 62 - 30;
+      depotCounter += 1;
+      results.push({
+        trainsetId: ru.id,
+        code: ru.code,
+        name: ru.name,
+        routeName: 'Armada Evakuasi',
+        livery: consist.livery,
+        locoSpecId: consist.locoSpecId,
+        secondaryLocoSpecId: null,
+        carriageSpecIds: [...consist.carriageSpecIds],
+        status: 'parked',
+        trackIndex: 0,
+        isDepotSiding: true,
+        isFreightSiding: false,
+        phase: 'depot',
+        positionZ: Math.max(-110, Math.min(110, slotOffset)),
+        directionSign: 1,
+        speedKmh: 0,
+        distanceM: 0,
+        isStopping: true,
+        statusLabel: 'NR Siaga Depo',
+      });
+      continue;
+    }
+
+    if ((ru.status === 'en_route' || ru.status === 'returning') && ru.pathSegmentIds.length > 0) {
+      const segIdx = Math.min(ru.currentPathIndex, ru.pathSegmentIds.length - 1);
+      const segId = ru.pathSegmentIds[segIdx];
+      const seg = segId ? game.segments[segId] : undefined;
+      if (!seg) continue;
+      const fromStId = ru.pathStationIds[segIdx];
+      const toStId = ru.pathStationIds[segIdx + 1];
+      if (fromStId !== stationId && toStId !== stationId) continue;
+
+      const segLenKm = Math.max(1, seg.distanceKm);
+      const visualWindowKm = Math.min(APPROACH_DETECTION_KM, segLenKm * 0.45);
+      if (toStId === stationId) {
+        const remainingKm = Math.max(0, (1 - ru.segmentProgress) * segLenKm);
+        if (remainingKm > visualWindowKm) continue;
+        const frac = 1 - remainingKm / Math.max(0.05, visualWindowKm);
+        results.push({
+          trainsetId: ru.id,
+          code: ru.code,
+          name: ru.name,
+          routeName: 'Evakuasi Prioritas #1',
+          livery: consist.livery,
+          locoSpecId: consist.locoSpecId,
+          secondaryLocoSpecId: null,
+          carriageSpecIds: [...consist.carriageSpecIds],
+          status: 'running',
+          trackIndex: allocTrack(undefined, ru.id),
+          isDepotSiding: false,
+          isFreightSiding: false,
+          phase: 'passing',
+          positionZ: -STATION_3D_CORRIDOR_HALF_M * (1 - frac),
+          directionSign: 1,
+          speedKmh: Math.round(consist.currentSpeedKmh || ru.speedKmh),
+          distanceM: Math.round(remainingKm * 1000),
+          isStopping: false,
+          statusLabel: ru.status === 'en_route' ? 'NR Prioritas' : 'NR Kembali',
+        });
+      } else if (fromStId === stationId) {
+        const traveledKm = Math.max(0, ru.segmentProgress * segLenKm);
+        if (traveledKm > visualWindowKm) continue;
+        const frac = traveledKm / Math.max(0.05, visualWindowKm);
+        results.push({
+          trainsetId: ru.id,
+          code: ru.code,
+          name: ru.name,
+          routeName: 'Evakuasi Prioritas #1',
+          livery: consist.livery,
+          locoSpecId: consist.locoSpecId,
+          secondaryLocoSpecId: null,
+          carriageSpecIds: [...consist.carriageSpecIds],
+          status: 'running',
+          trackIndex: allocTrack(undefined, ru.id),
+          isDepotSiding: false,
+          isFreightSiding: false,
+          phase: 'departing',
+          positionZ: STATION_3D_CORRIDOR_HALF_M * frac,
+          directionSign: 1,
+          speedKmh: Math.round(consist.currentSpeedKmh || ru.speedKmh),
+          distanceM: Math.round(traveledKm * 1000),
+          isStopping: false,
+          statusLabel: ru.status === 'en_route' ? 'NR Prioritas' : 'NR Kembali',
+        });
+      }
+    }
+  }
+
   if (isStubEndStation(stationId)) {
     for (const state of results) applyStubEndToTrain(state, isLeavingStation(game, state, stationId));
   }
@@ -441,6 +538,35 @@ export function computeDepoLiveTrains(
       });
       spareShown++;
     }
+  }
+
+  // Render standby Kereta Penolong (NR) consists stationed in this Depo yard
+  for (const ru of Object.values(game.rescueUnits ?? {})) {
+    if (ru.status !== 'standby' || ru.homeDepotStationId !== stationId) continue;
+    const consist = getRescueUnitConsist(ru);
+    const trackIndex = 4 + (stablingIdx++ % 3);
+    const zPos = -24 + Math.floor((stablingIdx - 1) / 3) * 58;
+    results.push({
+      trainsetId: ru.id,
+      code: ru.code,
+      name: ru.name,
+      routeName: `Siaga Evakuasi · Depo ${station.code}`,
+      livery: consist.livery,
+      locoSpecId: consist.locoSpecId,
+      secondaryLocoSpecId: null,
+      carriageSpecIds: [...consist.carriageSpecIds],
+      status: 'parked',
+      trackIndex,
+      isDepotSiding: false,
+      isFreightSiding: false,
+      phase: 'depot',
+      positionZ: Math.max(-95, Math.min(85, zPos)),
+      directionSign: 1,
+      speedKmh: 0,
+      distanceM: 0,
+      isStopping: true,
+      statusLabel: `Siaga Evakuasi · Sepur ${trackIndex}`,
+    });
   }
 
   return withPlayerLiveries(game, results);

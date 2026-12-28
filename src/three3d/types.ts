@@ -18,6 +18,18 @@ export type Scene3DMode = 'station' | 'depo' | 'balai_yasa';
 
 export type CameraPresetId = 'overview' | 'platform' | 'signal' | 'aerial' | 'follow';
 
+export type CameraMoveControl =
+  | 'forward'
+  | 'backward'
+  | 'left'
+  | 'right'
+  | 'up'
+  | 'down'
+  | 'zoom_in'
+  | 'zoom_out'
+  | 'rotate_left'
+  | 'rotate_right';
+
 export type StationTrainPhase =
   | 'stopped'
   | 'approaching'
