@@ -49,14 +49,14 @@ export const STATION_PLATFORM_CONFIG: Record<
   },
 };
 
-/** Stations that physically have NO Depo stabling yard (Gambir -> JAKK/JNG; Pasar Senen -> JNG; Cikarang -> bukan depo KRL!) */
-export const NO_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['GMR', 'PSE']);
+/** Stations that physically have NO hardcoded Depo stabling yard (Gambir, Pasar Senen, Cikarang, Bogor) */
+export const NO_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['GMR', 'PSE', 'CKR', 'BOO']);
 
 /** Stations that physically have NO Freight Terminal (e.g. Jakarta Gambir & Depo KRL Bukit Duri) */
 export const NO_FREIGHT_TERMINAL_STATION_IDS: ReadonlySet<string> = new Set(['GMR', 'BKD']);
 
-/** Exclusive KRL Commuter Line Depots (ONLY Depok, Manggarai, Bukit Duri, Bogor — KRL assembly & stabling forbidden elsewhere!) */
-export const KRL_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['DP', 'MRI', 'BKD', 'BOO']);
+/** Exclusive KRL Commuter Line Depots (ONLY Depok, Manggarai, Bukit Duri — KRL assembly & stabling forbidden elsewhere!) */
+export const KRL_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['DP', 'MRI', 'BKD']);
 
 /** Stations whose depot is exclusively for KRL Commuter Line (KA Jarak Jauh / Freight must NOT stable here!) */
 export const KRL_ONLY_DEPOT_STATION_IDS: ReadonlySet<string> = new Set(['BKD']);
@@ -72,7 +72,6 @@ export const KRL_DEPOT_CATALOG: readonly KrlDepotDef[] = [
   { stationId: 'MRI', code: 'DEPO KRL MRI', name: 'Depo KRL Manggarai', regionLabel: 'Jakarta Pusat / Selatan' },
   { stationId: 'BKD', code: 'DEPO KRL BKD', name: 'Depo KRL Bukit Duri', regionLabel: 'Jakarta Selatan (Bukit Duri)' },
   { stationId: 'DP', code: 'DEPO KRL DP', name: 'Depo KRL Depok', regionLabel: 'Depok (Depo Induk KRL)' },
-  { stationId: 'BOO', code: 'DEPO KRL BOO', name: 'Depo KRL Bogor', regionLabel: 'Bogor (Ujung Lin Bogor)' },
 ] as const;
 
 export function isKrlDepotStation(
@@ -90,7 +89,7 @@ export function isKrlDepotStation(
 }
 
 /**
- * Returns all KRL-capable Depots (canonical DP/MRI/BKD/BOO when still active + any custom/relocated KRL or Mixed Depots!).
+ * Returns all KRL-capable Depots (canonical DP/MRI/BKD when still active + any custom/relocated KRL or Mixed Depots!).
  */
 export function getEffectiveKrlDepotCatalog(stations: Record<string, Station>): KrlDepotDef[] {
   const seen = new Set<string>();
@@ -122,6 +121,7 @@ export const REMOTE_DEPOT_FALLBACK_IDS: Readonly<Record<string, readonly string[
   GMR: ['JAKK', 'JNG'],
   PSE: ['JNG'],
   CKR: ['JNG'],
+  BOO: ['JNG', 'JAKK'],
 };
 
 /** Jatinegara – Bekasi 4-track Double-Double Track (DDT) segments (North = KAJJ double track, South = KRL double track!) */
@@ -921,8 +921,8 @@ export function getDuriPreferredOrder(
 }
 
 /**
- * Resolves an exclusive KRL Commuter Depot (ONLY Depok `DP`, Manggarai `MRI`, Bukit Duri `BKD`, Bogor `BOO`).
- * Returns null if none of the 4 KRL depots exist / are unlocked (when `requireUnlocked` is true).
+ * Resolves an exclusive KRL Commuter Depot (ONLY Depok `DP`, Manggarai `MRI`, Bukit Duri `BKD`, plus custom KRL depots).
+ * Returns null if none of the KRL depots exist / are unlocked (when `requireUnlocked` is true).
  */
 export function resolveEffectiveKrlDepotStation(
   stations: Record<string, Station>,
@@ -936,7 +936,7 @@ export function resolveEffectiveKrlDepotStation(
   const refSt = nearStationId ? stations[nearStationId] : undefined;
   let best: Station | null = null;
   let bestDistSq = Infinity;
-  const candidateIds = new Set<string>(['MRI', 'BKD', 'DP', 'BOO']);
+  const candidateIds = new Set<string>(['MRI', 'BKD', 'DP']);
   for (const st of Object.values(stations)) {
     if (st.hasDepot && (st.depotType === 'krl' || st.depotType === 'mixed')) {
       candidateIds.add(st.id);
@@ -958,7 +958,7 @@ export function resolveEffectiveKrlDepotStation(
 
 /**
  * Migrates any trainsets, deployed spare locomotives, or rescue units that were previously stabled
- * in a no-depot station (`GMR` -> `JAKK` / `JNG`, `PSE` -> `JNG`) or KRL trains in non-KRL depots,
+ * in a no-depot station (`GMR` -> `JAKK` / `JNG`, `PSE`/`CKR`/`BOO` -> `JNG`) or KRL trains in non-KRL depots,
  * and syncs authentic Daop 1 track limits + DDT/Double-Track flags.
  */
 export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
@@ -1035,7 +1035,7 @@ export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
     state.stations.CTA.maxPlatformCount = 4;
   }
   if (state.stations.BOO) {
-    state.stations.BOO.hasDepot = true;
+    state.stations.BOO.hasDepot = false;
     state.stations.BOO.platformCount = Math.max(8, state.stations.BOO.platformCount ?? 8);
     state.stations.BOO.maxPlatformCount = 8;
   }
@@ -1068,7 +1068,7 @@ export function migrateDaop1InfrastructureAndDepots(state: GameState): void {
     }
   }
 
-  // 2. Relocate any trainsets stuck in GMR / PSE depots to JAKK or JNG, and KRL EMU trains into exclusive KRL Depots (DP, MRI, BKD, BOO)!
+  // 2. Relocate any trainsets stuck in GMR / PSE / CKR / BOO depots to JAKK or JNG, and KRL EMU trains into exclusive KRL Depots (DP, MRI, BKD)!
   let gmrAssignIdx = 0;
   for (const ts of Object.values(state.trainsets)) {
     const isKrlEmu = ts.locoSpecId.startsWith('KRL_');

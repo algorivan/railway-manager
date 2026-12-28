@@ -269,7 +269,7 @@ export function ReputationPanel() {
 
             {otpSummary.recentRecords.length === 0 ? (
               <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                Belum ada kedatangan tercatat. Selesaikan perjalanan tepat waktu (&lt;8 mnt) untuk menjaga OTP ≥ 90%.
+                Belum ada kedatangan tercatat.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

@@ -9,7 +9,6 @@ import {
   Compass,
   FolderOpen,
   Gauge,
-  Layers,
   Loader2,
   Pause,
   Play,
@@ -25,11 +24,9 @@ import {
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { DEFAULT_GAME_SETTINGS } from '../sim/gameSettings';
-import { CAREER_EXPANSIONS } from '../sim/researchTree';
 import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { GameMode, SaveSlotId, StartingHub, TempoMode } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { APP_VERSION } from '../utils/nativePlatform';
 import { CloudAccountCard } from './CloudAccountCard';
 import { formatRupiahCompact } from './format';
 import { MainMenuDioramaCanvas } from './MainMenuDioramaCanvas';
@@ -47,11 +44,11 @@ const GuidebookContent = lazyPage(() => import('./GuidebookPanel').then((m) => m
 const OptionsContent = lazyPage(() => import('./OptionsModal').then((m) => m.OptionsContent));
 
 const PAGE_TITLES: Record<MenuPageId, string> = {
-  new_mode: 'Permainan Baru',
-  new_profile: 'Profil Perusahaan',
-  saves: 'Muat Simpanan',
-  cloud: 'Akun Cloud',
-  gallery: 'Galeri Armada',
+  new_mode: 'Mode Permainan',
+  new_profile: 'Profil Operator',
+  saves: 'Simpanan',
+  cloud: 'Cloud Save',
+  gallery: 'Galeri 3D',
   guidebook: 'Panduan',
   options: 'Pengaturan',
 };
@@ -74,7 +71,7 @@ function formatSavedTime(ts: number): string {
 function PageLoading() {
   return (
     <div className="mm-page-loading" role="status">
-      <Loader2 size={18} className="spin-icon" /> Memuat
+      <Loader2 size={18} className="spin-icon" /> Memuat...
     </div>
   );
 }
@@ -249,25 +246,18 @@ export function MainMenuScreen() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                   <span className="main-menu-mode-pill career">
-                    <Trophy size={12} /> CAREER MODE
+                    <Trophy size={12} /> CAREER
                   </span>
                   <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: 'var(--cobalt)' }}>
-                    GEN 1 → GEN 3
+                    GEN 1–3
                   </span>
                 </div>
                 <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--ink)', marginTop: 4 }}>
-                  Rintis Konsesi dari Nol
+                  Rintis Konsesi
                 </div>
-                <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.4, textAlign: 'left' }}>
-                  Mulai dari Ekonomi Gen 1 (K3 106) &amp; 5 stasiun inti. Kembangkan armada lewat R&amp;D dan buka 4 tahap ekspansi.
+                <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, textAlign: 'left' }}>
+                  Mulai dari 5 stasiun inti dan kembangkan armada lewat R&amp;D.
                 </p>
-                <div className="main-menu-expansion-chips">
-                  {CAREER_EXPANSIONS.map((exp) => (
-                    <span key={exp.id} className="expansion-mini-chip">
-                      {exp.order}. {exp.shortTitle}
-                    </span>
-                  ))}
-                </div>
               </button>
 
               <button
@@ -284,30 +274,25 @@ export function MainMenuScreen() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                   <span className="main-menu-mode-pill sandbox">
-                    <Sparkles size={12} /> SANDBOX MODE
+                    <Sparkles size={12} /> SANDBOX
                   </span>
                   <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: '#0f766e' }}>
-                    BEBAS PENUH
+                    Rp 500 M
                   </span>
                 </div>
                 <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--ink)', marginTop: 4 }}>
-                  Eksperimen &amp; Desain Bebas
+                  Operasi Bebas
                 </div>
-                <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.4, textAlign: 'left' }}>
-                  Seluruh R&amp;D Gen 1–3, semua kelas gerbong, Lingkar Jabodetabek &amp; 4 ekspansi langsung terbuka dengan kas Rp 500 M.
+                <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, textAlign: 'left' }}>
+                  Semua sarana, koridor, dan R&amp;D langsung terbuka.
                 </p>
-                <div className="main-menu-expansion-chips">
-                  <span className="expansion-mini-chip unlocked">✓ Semua Gen 1–3</span>
-                  <span className="expansion-mini-chip unlocked">✓ Lingkar Jabodetabek</span>
-                  <span className="expansion-mini-chip unlocked">✓ Rp 500 M</span>
-                </div>
               </button>
             </div>
 
             {/* Starting Hub Selector */}
             <div className="game-card" style={{ gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                <Compass size={13} color="var(--cobalt)" /> MARKAS KONSESI AWAL
+                <Compass size={13} color="var(--cobalt)" /> KORIDOR AWAL
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 7 }}>
                 <button
@@ -321,7 +306,7 @@ export function MainMenuScreen() {
                 >
                   <span style={{ textAlign: 'left' }}>
                     <strong style={{ display: 'block', fontSize: 12 }}>Koridor Barat</strong>
-                    <span style={{ fontSize: 10, opacity: 0.85 }}>Gambir / Senen – Bandung</span>
+                    <span style={{ fontSize: 10, opacity: 0.85 }}>Jakarta – Bandung</span>
                   </span>
                   <span className="mono" style={{ fontSize: 10 }}>175 KM</span>
                 </button>
@@ -352,69 +337,41 @@ export function MainMenuScreen() {
                 open('new_profile');
               }}
             >
-              Lanjut ke Profil Perusahaan <ArrowRight size={14} />
+              Lanjut <ArrowRight size={14} />
             </button>
           </div>
         );
       case 'new_profile':
         return (
           <div className="mm-page-body">
-            {/* Career Roadmap Summary */}
-            {selectedMode === 'career' && (
-              <div className="game-card" style={{ background: 'var(--cobalt-soft)', borderColor: 'rgba(0,90,156,0.2)', gap: 6 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--cobalt)' }}>
-                  <Layers size={13} /> TAHAP EKSPANSI CAREER MODE
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                  {CAREER_EXPANSIONS.map((exp) => (
-                    <div
-                      key={exp.id}
-                      style={{
-                        padding: '6px 8px',
-                        borderRadius: 8,
-                        background: '#ffffff',
-                        border: exp.order === 1 ? '1.5px solid var(--emerald)' : '1px solid var(--rule-soft)',
-                      }}
-                    >
-                      <div style={{ fontSize: 10, fontWeight: 800, color: exp.order === 1 ? 'var(--emerald)' : 'var(--ink)' }}>
-                        {exp.order}. {exp.shortTitle} {exp.order === 1 ? '✓' : '🔒'}
-                      </div>
-                      <div style={{ fontSize: 9, color: 'var(--muted)', lineHeight: 1.25, marginTop: 1 }}>
-                        {exp.order === 1 ? 'Aktif Awal (Gen 1 K3 106)' : 'Dibuka melalui R&D'}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {/* Company Profile */}
             <div className="game-card" style={{ gap: 8 }}>
               <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: 0.5 }}>
-                NAMA PERUSAHAAN OPERATOR
+                NAMA OPERATOR
               </label>
               <input
                 className="game-input"
                 value={name}
                 maxLength={24}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Contoh: Jawa Ekspres"
+                placeholder="Nama perusahaan"
               />
               <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                 <div style={{ flex: '1 1 130px' }}>
                   <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                    KODE LOKO (2–4 HURUF)
+                    KODE
                   </label>
                   <input
                     className="game-input mono"
                     value={code}
                     maxLength={4}
+                    placeholder="Kode"
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
                   />
                 </div>
                 <div>
                   <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                    WARNA EMBLEM
+                    WARNA
                   </label>
                   <div style={{ display: 'flex', gap: 5, marginTop: 6 }}>
                     {EMBLEM_COLORS.map((c) => (
@@ -442,32 +399,32 @@ export function MainMenuScreen() {
             {/* Tempo & Save Slot */}
             <div className="game-card" style={{ gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                <Gauge size={13} color="var(--cobalt)" /> MODE TEMPO WAKTU
+                <Gauge size={13} color="var(--cobalt)" /> TEMPO
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <button
                   type="button"
                   className={`game-btn ${tempoMode === 'easy' ? 'success' : ''}`}
                   onClick={() => setTempoMode('easy')}
-                  style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '8px 10px', textAlign: 'left' }}
+                  style={{ justifyContent: 'space-between', padding: '9px 11px' }}
                 >
-                  <div style={{ fontSize: 12, fontWeight: 800 }}>EASY</div>
-                  <div className="mono" style={{ fontSize: 10, opacity: 0.85 }}>4× Real-Time</div>
+                  <strong style={{ fontSize: 12 }}>Easy</strong>
+                  <span className="mono" style={{ fontSize: 10, opacity: 0.85 }}>4×</span>
                 </button>
                 <button
                   type="button"
                   className={`game-btn ${tempoMode === 'realistic' ? 'primary' : ''}`}
                   onClick={() => setTempoMode('realistic')}
-                  style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '8px 10px', textAlign: 'left' }}
+                  style={{ justifyContent: 'space-between', padding: '9px 11px' }}
                 >
-                  <div style={{ fontSize: 12, fontWeight: 800 }}>REALISTIC</div>
-                  <div className="mono" style={{ fontSize: 10, opacity: 0.85 }}>1× Real-Time</div>
+                  <strong style={{ fontSize: 12 }}>Realistic</strong>
+                  <span className="mono" style={{ fontSize: 10, opacity: 0.85 }}>1×</span>
                 </button>
               </div>
 
               <div style={{ marginTop: 2 }}>
                 <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
-                  SIMPAN KE SLOT (1–4)
+                  SLOT
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5, marginTop: 4 }}>
                   {SAVE_SLOT_IDS.map((sid, idx) => {
@@ -498,7 +455,7 @@ export function MainMenuScreen() {
               disabled={isEntering}
               style={{ width: '100%', padding: '12px 18px', fontSize: 13 }}
             >
-              <Zap size={14} /> Mulai {selectedMode === 'career' ? 'Career Mode' : 'Sandbox Mode'} (Slot {targetSlot.replace('slot_', '')})
+              <Zap size={14} /> Mulai
             </button>
           </div>
         );
@@ -531,14 +488,9 @@ export function MainMenuScreen() {
                           <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)' }}>
                             Slot {idx + 1}: {meta ? meta.companyName : 'Kosong'}
                           </div>
-                          <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-                            {meta
-                              ? `${meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · Hari ${meta.day} · ${formatRupiahCompact(meta.cash)} · ${meta.fleetCount} KA · ${meta.routeCount} Rute`
-                              : 'Siap untuk penyimpanan Career Mode atau Sandbox Mode'}
-                          </div>
                           {meta && (
-                            <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                              Tersimpan {formatSavedTime(meta.savedAtMs)} · {meta.expansionsUnlockedCount}/4 Ekspansi
+                            <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                              {meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · H{meta.day} · {formatRupiahCompact(meta.cash)} · {meta.fleetCount} KA · {formatSavedTime(meta.savedAtMs)}
                             </div>
                           )}
                         </div>
@@ -565,7 +517,7 @@ export function MainMenuScreen() {
                                   setConfirmDeleteSlot(null);
                                 }}
                               >
-                                Yakin Hapus?
+                                Hapus?
                               </button>
                             ) : (
                               <button
@@ -663,17 +615,16 @@ export function MainMenuScreen() {
             <span className="mm-brand-crest" aria-hidden="true">
               <TrainFront strokeWidth={2.2} />
             </span>
-            <h1 className="mm-brand-name">
-              Indonesia Railway Manager
-            </h1>
+            <h1 className="mm-brand-name">Indonesia Railway Manager</h1>
           </div>
 
           <div className="mm-header-controls">
             <button
               type="button"
-              className={`mm-round-btn mm-cloud-btn${cloudUser ? ' is-connected' : ''}`}
+              className={`mm-round-btn${cloudUser ? ' is-connected' : ''}`}
               onClick={() => openPage('cloud')}
               aria-label={`Akun cloud: ${cloudStatus}`}
+              title={cloudStatus}
             >
               {cloudSyncStatus === 'syncing' ? (
                 <Loader2 size={18} className="spin-icon" />
@@ -684,13 +635,13 @@ export function MainMenuScreen() {
               ) : (
                 <Cloud size={18} />
               )}
-              <span className="mm-cloud-label">{cloudStatus}</span>
             </button>
             <button
               type="button"
               className={`mm-round-btn${muted ? ' is-muted' : ''}`}
               onClick={handleToggleAudio}
               aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'}
+              title={muted ? 'Audio Mati' : 'Audio Aktif'}
             >
               {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </button>
@@ -699,6 +650,7 @@ export function MainMenuScreen() {
               className="mm-round-btn"
               onClick={() => openPage('options')}
               aria-label="Pengaturan"
+              title="Pengaturan"
             >
               <Settings size={18} />
             </button>
@@ -708,23 +660,14 @@ export function MainMenuScreen() {
         <main className="mm-main">
           <nav className="mm-rail" aria-label="Menu utama">
             {latestSlot && (
-              <button type="button" className="mm-btn is-primary mm-continue" onClick={handleContinueLatest}>
-                <span
-                  className="mm-slot-crest"
-                  style={{ background: latestSlot.accentColor || '#005a9c' }}
-                  aria-hidden="true"
-                >
-                  {latestSlot.companyCode}
-                </span>
-                <span className="mm-btn-copy">
-                  <strong>Lanjutkan</strong>
-                  <span className="mm-continue-company">{latestSlot.companyName}</span>
-                  <span className="mm-continue-stats">
-                    Hari {latestSlot.day} · {formatRupiahCompact(latestSlot.cash)} ·{' '}
-                    {latestSlot.fleetCount} KA
-                  </span>
-                </span>
-                <Play size={20} fill="currentColor" className="mm-btn-end" />
+              <button
+                type="button"
+                className="mm-btn is-primary"
+                onClick={handleContinueLatest}
+                title={latestSlot.companyName}
+              >
+                <Play size={18} fill="currentColor" />
+                <strong>Lanjutkan</strong>
               </button>
             )}
 
@@ -733,24 +676,19 @@ export function MainMenuScreen() {
               className={`mm-btn${latestSlot ? '' : ' is-primary'}`}
               onClick={() => openNewGameFlow()}
             >
-              <Plus size={20} />
-              <span className="mm-btn-copy">
-                <strong>Permainan Baru</strong>
-              </span>
+              <Plus size={18} />
+              <strong>Main Baru</strong>
             </button>
 
             <button type="button" className="mm-btn" onClick={() => openPage('saves')}>
-              <FolderOpen size={20} />
-              <span className="mm-btn-copy">
-                <strong>Muat Simpanan</strong>
-              </span>
-              {filledCount > 0 && <span className="mm-btn-end mm-btn-count">{filledCount} dari 4</span>}
+              <FolderOpen size={18} />
+              <strong>Simpanan</strong>
             </button>
 
             <div className="mm-btn-pair">
               <button type="button" className="mm-btn" onClick={() => openPage('gallery')}>
                 <Box size={18} />
-                <strong>Galeri Armada</strong>
+                <strong>Galeri 3D</strong>
               </button>
               <button type="button" className="mm-btn" onClick={() => openPage('guidebook')}>
                 <BookOpen size={18} />
@@ -782,15 +720,13 @@ export function MainMenuScreen() {
             </div>
           </div>
         </main>
-
-        <footer className="mm-footer">Versi {APP_VERSION}</footer>
       </div>
 
       {layers.map((layer, i) => (
         <MenuPage
           key={layer.id}
-          title={PAGE_TITLES[layer.id]}
-          step={layer.id === 'new_mode' ? '1 dari 2' : layer.id === 'new_profile' ? '2 dari 2' : undefined}
+          title={layer.id === 'saves' ? `Simpanan (${filledCount}/4)` : PAGE_TITLES[layer.id]}
+          step={layer.id === 'new_mode' ? '1/2' : layer.id === 'new_profile' ? '2/2' : undefined}
           position={layer.leaving ? 'leaving' : i === openCount - 1 ? 'current' : 'covered'}
           instant={instant}
           onBack={back}

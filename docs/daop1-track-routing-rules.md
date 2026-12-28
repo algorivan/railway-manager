@@ -4,6 +4,12 @@ Dokumen ini menjadi acuan baku (single source of truth) untuk layout emplasemen,
 
 ---
 
+> **ID segmen pada peta default.** Peta default (`src/sim/mapOverrides.json`) memecah atau mengganti beberapa segmen bawaan, misalnya
+> `SEG_JNG_KLD`, `SEG_BKS_BKST`, `SEG_MTM_CKR`, dan `SEG_JAKK_JAY`. Penggantinya menyimpan ID lama di `replacesSegmentId`;
+> gunakan `resolveMapSegmentIds` atau `getBuiltInSegmentId` untuk menerjemahkan. Depo Jatinegara, Jakarta Kota, dan Manggarai
+> berdiri sebagai simpul sendiri (`DP_DJNG`, `DP_DJAKK`, `DP_DMRI`). KA yang melintas langsung memakai jalur dengan geseran
+> samping terkecil antara rel masuk dan rel keluar (`src/sim/straightTrack.ts`), kecuali ada aturan jalur eksplisit dari pemain.
+
 ## 1. Perbedaan Infrastruktur Ruas Jatinegara – Bekasi (DDT) vs Bekasi – Cikarang (Double Track)
 
 ### A. Ruas Jatinegara – Bekasi: Double-Double Track (DDT — 4 Sepur)

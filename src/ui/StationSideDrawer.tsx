@@ -666,7 +666,12 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
             )}
 
             {/* Depo Stabling Yard Summary */}
-            {(supportsDepot || usesRemoteDepot) && station.unlocked && (
+            {(supportsDepot || usesRemoteDepot) && station.unlocked && (() => {
+              const depotRescueUnits = Object.values(game.rescueUnits ?? {}).filter(
+                (ru) => ru.status === 'standby' && ru.homeDepotStationId === station.id
+              );
+              const totalDepotUnits = depotTrains.length + depotRescueUnits.length;
+              return (
               <div className="ssd-facility-card">
                 <div className="ssd-facility-row">
                   <strong className="mono" style={{ fontSize: 10, color: 'var(--cobalt)' }}>
@@ -675,7 +680,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                       : 'DEPO SINGGAH'}
                   </strong>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <span className="ssd-count-pill mono">{depotTrains.length} KA</span>
+                    <span className="ssd-count-pill mono">{totalDepotUnits} KA</span>
                     <InfoGuideButton topic="depo_by" />
                   </div>
                 </div>
@@ -684,7 +689,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                     Khusus penumpang (tanpa depo) · simpan di Depo JAKK / JNG.
                   </div>
                 )}
-                {depotTrains.length > 0 && (
+                {(depotTrains.length > 0 || depotRescueUnits.length > 0) && (
                   <div className="ssd-chip-row">
                     {depotTrains.map((dt) => (
                       <button
@@ -698,10 +703,33 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                         {dt.code} → Peron
                       </button>
                     ))}
+                    {depotRescueUnits.map((ru) => (
+                      <button
+                        key={ru.id}
+                        type="button"
+                        className="game-btn"
+                        style={{
+                          padding: '2px 7px',
+                          fontSize: 9,
+                          borderColor: 'rgba(217, 119, 6, 0.45)',
+                          color: '#b45309',
+                          background: 'rgba(245, 158, 11, 0.1)',
+                        }}
+                        title={`Buka detail rangkaian evakuasi ${ru.name}`}
+                        onClick={() => {
+                          sfx.horn();
+                          setSelectedTrainId(ru.id);
+                          setFollowTrainId(ru.id);
+                        }}
+                      >
+                        {ru.code} · Evakuasi
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* Balai Yasa Workshop Banner (on the 6 BY stations) */}
             {balaiYasaHere && (

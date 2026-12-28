@@ -26,6 +26,7 @@ import {
   INITIAL_SEGMENTS,
   INITIAL_STATIONS,
   LOCO_CATALOG,
+  MAINTENANCE_RESCUE_CATALOG,
   ROUTE_COLORS,
 } from './javaData';
 import {
@@ -6172,6 +6173,13 @@ export function createNewGame(
         id: 'NR_01',
         code: 'NR-01',
         name: 'Kereta Penolong NR-01',
+        locoSpecId: DEFAULT_RESCUE_LOCO_SPEC_ID,
+        carriageSpecIds: [...DEFAULT_RESCUE_CARRIAGE_SPEC_IDS],
+        livery: 'vintage',
+        condition: 100,
+        fuelLiters: 3200,
+        totalKm: 0,
+        currentSpeedKmh: 0,
         homeDepotStationId: isWest ? 'JNG' : 'SGU',
         currentStationId: isWest ? 'JNG' : 'SGU',
         status: 'standby',
@@ -13486,7 +13494,11 @@ export function tickSimulation(
   };
 
   for (const ru of Object.values(rescueUnits)) {
-    if (ru.status === 'standby') continue;
+    if (ru.status === 'standby') {
+      ru.currentSpeedKmh = 0;
+      if ((ru.condition ?? 100) < 100) ru.condition = 100;
+      continue;
+    }
 
     if (ru.status === 'en_route') {
       const targetHazard = ru.targetHazardId ? trackHazards[ru.targetHazardId] : null;
@@ -13501,12 +13513,15 @@ export function tickSimulation(
         ru.targetHazardId = null;
         if (revPath && revPath.segmentIds.length > 0) {
           ru.status = 'returning';
+          ru.currentSpeedKmh = Math.max(55, ru.speedKmh);
           ru.pathStationIds = revPath.stationIds;
           ru.pathSegmentIds = revPath.segmentIds;
           ru.currentPathIndex = 0;
           ru.segmentProgress = 0;
         } else {
           ru.status = 'standby';
+          ru.currentSpeedKmh = 0;
+          ru.condition = 100;
           ru.currentStationId = ru.homeDepotStationId;
           ru.pathStationIds = [];
           ru.pathSegmentIds = [];
@@ -13518,6 +13533,7 @@ export function tickSimulation(
 
       if (ru.currentPathIndex >= ru.pathSegmentIds.length) {
         ru.status = 'recovering';
+        ru.currentSpeedKmh = 0;
         ru.timerSimSec = targetHazard ? targetHazard.remainingWorkSimSec : 30 * 60;
         ru.segmentProgress = 0;
         continue;
@@ -13526,7 +13542,10 @@ export function tickSimulation(
       // Advance smoothly across one or more short station blocks without ever getting stuck or yielding!
       let remainingSec = dtSimSec;
       let arrivedNow = false;
+      let traveledKm = 0;
       let guard = 0;
+      const effSpeed = Math.max(60, ru.speedKmh);
+      ru.currentSpeedKmh = effSpeed;
       while (remainingSec > 0 && ru.currentPathIndex < ru.pathSegmentIds.length && guard < 32) {
         guard += 1;
         const segId = ru.pathSegmentIds[ru.currentPathIndex];
@@ -13537,11 +13556,11 @@ export function tickSimulation(
           break;
         }
         // Top-priority emergency speed: ignores regular TSR/crossing congestion
-        const effSpeed = Math.max(60, ru.speedKmh);
         const segDistKm = Math.max(0.5, seg.distanceKm);
         const remDistKm = Math.max(0, 1 - ru.segmentProgress) * segDistKm;
         const kmCanTravel = (effSpeed * remainingSec) / 3600;
         if (kmCanTravel >= remDistKm) {
+          traveledKm += remDistKm;
           const usedSec = (remDistKm / effSpeed) * 3600;
           remainingSec = Math.max(0, remainingSec - usedSec);
           ru.segmentProgress = 0;
@@ -13554,13 +13573,19 @@ export function tickSimulation(
             break;
           }
         } else {
+          traveledKm += kmCanTravel;
           ru.segmentProgress += kmCanTravel / segDistKm;
           remainingSec = 0;
         }
       }
+      if (traveledKm > 0) {
+        ru.totalKm = Number(((ru.totalKm ?? 0) + traveledKm).toFixed(1));
+        ru.condition = Math.max(60, Number(((ru.condition ?? 100) - traveledKm * 0.015).toFixed(1)));
+      }
 
       if (arrivedNow) {
         ru.status = 'recovering';
+        ru.currentSpeedKmh = 0;
         ru.timerSimSec = targetHazard && !targetHazard.resolved ? targetHazard.remainingWorkSimSec : 30 * 60;
         const stName = prevState.stations[ru.currentStationId]?.name ?? ru.currentStationId;
         newsLog = addNews(
@@ -13577,6 +13602,7 @@ export function tickSimulation(
     }
 
     if (ru.status === 'recovering') {
+      ru.currentSpeedKmh = 0;
       // Multi-NR Hazard Clearing: every NR unit recovering on the same hazard subtracts dtSimSec from remainingWorkSimSec!
       const targetHazard = ru.targetHazardId ? trackHazards[ru.targetHazardId] : null;
       if (targetHazard) {
@@ -13607,12 +13633,15 @@ export function tickSimulation(
           const retPath = findShortestRescuePath(prevState, ru.currentStationId, ru.homeDepotStationId);
           if (retPath && retPath.segmentIds.length > 0) {
             ru.status = 'returning';
+            ru.currentSpeedKmh = Math.max(55, ru.speedKmh);
             ru.pathStationIds = retPath.stationIds;
             ru.pathSegmentIds = retPath.segmentIds;
             ru.currentPathIndex = 0;
             ru.segmentProgress = 0;
           } else {
             ru.status = 'standby';
+            ru.currentSpeedKmh = 0;
+            ru.condition = 100;
             ru.currentStationId = ru.homeDepotStationId;
           }
         }
@@ -13632,6 +13661,8 @@ export function tickSimulation(
         ru.targetTrainsetId = null;
         if (ru.currentStationId === ru.homeDepotStationId) {
           ru.status = 'standby';
+          ru.currentSpeedKmh = 0;
+          ru.condition = 100;
           ru.pathStationIds = [];
           ru.pathSegmentIds = [];
           ru.currentPathIndex = 0;
@@ -13644,12 +13675,15 @@ export function tickSimulation(
           );
           if (backPath && backPath.segmentIds.length > 0) {
             ru.status = 'returning';
+            ru.currentSpeedKmh = Math.max(55, ru.speedKmh);
             ru.pathStationIds = backPath.stationIds;
             ru.pathSegmentIds = backPath.segmentIds;
             ru.currentPathIndex = 0;
             ru.segmentProgress = 0;
           } else {
             ru.status = 'standby';
+            ru.currentSpeedKmh = 0;
+            ru.condition = 100;
             ru.currentStationId = ru.homeDepotStationId;
             ru.pathStationIds = [];
             ru.pathSegmentIds = [];
@@ -13664,6 +13698,8 @@ export function tickSimulation(
     if (ru.status === 'returning') {
       if (ru.currentPathIndex >= ru.pathSegmentIds.length) {
         ru.status = 'standby';
+        ru.currentSpeedKmh = 0;
+        ru.condition = 100;
         ru.currentStationId = ru.homeDepotStationId;
         ru.pathStationIds = [];
         ru.pathSegmentIds = [];
@@ -13673,7 +13709,10 @@ export function tickSimulation(
       }
       let remainingSec = dtSimSec;
       let returnedHome = false;
+      let traveledKm = 0;
       let guard = 0;
+      const effSpeed = Math.max(55, ru.speedKmh);
+      ru.currentSpeedKmh = effSpeed;
       while (remainingSec > 0 && ru.currentPathIndex < ru.pathSegmentIds.length && guard < 32) {
         guard += 1;
         const segId = ru.pathSegmentIds[ru.currentPathIndex];
@@ -13682,29 +13721,35 @@ export function tickSimulation(
           returnedHome = true;
           break;
         }
-        const effSpeed = Math.max(55, ru.speedKmh);
         const segDistKm = Math.max(0.5, seg.distanceKm);
         const remDistKm = Math.max(0, 1 - ru.segmentProgress) * segDistKm;
         const kmCanTravel = (effSpeed * remainingSec) / 3600;
         if (kmCanTravel >= remDistKm) {
+          traveledKm += remDistKm;
           const usedSec = (remDistKm / effSpeed) * 3600;
           remainingSec = Math.max(0, remainingSec - usedSec);
           ru.segmentProgress = 0;
           ru.currentPathIndex += 1;
           ru.currentStationId =
             ru.pathStationIds[Math.min(ru.currentPathIndex, ru.pathStationIds.length - 1)] ??
-            ru.homeDepotStationId;
+            ru.currentStationId;
           if (ru.currentPathIndex >= ru.pathSegmentIds.length) {
             returnedHome = true;
             break;
           }
         } else {
+          traveledKm += kmCanTravel;
           ru.segmentProgress += kmCanTravel / segDistKm;
           remainingSec = 0;
         }
       }
+      if (traveledKm > 0) {
+        ru.totalKm = Number(((ru.totalKm ?? 0) + traveledKm).toFixed(1));
+      }
       if (returnedHome) {
         ru.status = 'standby';
+        ru.currentSpeedKmh = 0;
+        ru.condition = 100;
         ru.currentStationId = ru.homeDepotStationId;
         ru.pathStationIds = [];
         ru.pathSegmentIds = [];
@@ -18264,6 +18309,227 @@ export function repairBreakdownAction(state: GameState, trainsetId: string): Gam
 export const RESCUE_UNIT_PURCHASE_COST = 3_800_000_000;
 export const RESCUE_DISPATCH_FEE = 45_000_000;
 
+export const DEFAULT_RESCUE_LOCO_SPEC_ID = 'CC201';
+export const DEFAULT_RESCUE_CARRIAGE_SPEC_IDS: readonly string[] = ['NR_RESCUE', 'KRD_PENOLONG'];
+export const RESCUE_EDITABLE_LOCO_IDS: readonly string[] = ['CC201', 'BB304', 'CC203', 'CC206'];
+export const RESCUE_EDITABLE_CARRIAGE_IDS: readonly string[] = [
+  'NR_RESCUE',
+  'KRD_PENOLONG',
+  'P_POWER',
+  'MTT_TAMPER',
+  'PBR_BALLAST',
+];
+
+export interface RescueUnitConsistSummary {
+  locoSpecId: string;
+  carriageSpecIds: string[];
+  livery: LiveryStyle;
+  condition: number;
+  fuelLiters: number;
+  maxFuelLiters: number;
+  totalKm: number;
+  totalLengthM: number;
+  currentSpeedKmh: number;
+}
+
+/** Resolves length (m) and display metadata for any regular carriage or special rescue/maintenance vehicle */
+export function getUnitLengthMeters(specId: string): number {
+  return (
+    LOCO_CATALOG[specId]?.lengthM ??
+    CARRIAGE_CATALOG[specId]?.lengthM ??
+    MAINTENANCE_RESCUE_CATALOG[specId]?.lengthM ??
+    20.0
+  );
+}
+
+/** Returns normalized trainset consist metadata for any RescueUnit (including legacy saves) */
+export function getRescueUnitConsist(ru: RescueUnit): RescueUnitConsistSummary {
+  const locoSpecId =
+    ru.locoSpecId && LOCO_CATALOG[ru.locoSpecId] ? ru.locoSpecId : DEFAULT_RESCUE_LOCO_SPEC_ID;
+  const carriageSpecIds =
+    Array.isArray(ru.carriageSpecIds) && ru.carriageSpecIds.length > 0
+      ? ru.carriageSpecIds
+      : [...DEFAULT_RESCUE_CARRIAGE_SPEC_IDS];
+  const livery: LiveryStyle = ru.livery ?? 'vintage';
+  const condition = typeof ru.condition === 'number' ? Math.max(0, Math.min(100, ru.condition)) : 100;
+  const maxFuelLiters = LOCO_CATALOG[locoSpecId]?.fuelTankCapacityL ?? 3200;
+  const fuelLiters =
+    typeof ru.fuelLiters === 'number'
+      ? Math.max(0, Math.min(maxFuelLiters, ru.fuelLiters))
+      : maxFuelLiters;
+  const totalKm = typeof ru.totalKm === 'number' ? ru.totalKm : 0;
+  const totalLengthM = Number(
+    (
+      getUnitLengthMeters(locoSpecId) +
+      carriageSpecIds.reduce((sum, cid) => sum + getUnitLengthMeters(cid), 0)
+    ).toFixed(1)
+  );
+  const currentSpeedKmh =
+    ru.status === 'en_route' || ru.status === 'returning'
+      ? typeof ru.currentSpeedKmh === 'number' && ru.currentSpeedKmh > 0
+        ? ru.currentSpeedKmh
+        : Math.max(55, ru.speedKmh)
+      : 0;
+  return {
+    locoSpecId,
+    carriageSpecIds,
+    livery,
+    condition,
+    fuelLiters,
+    maxFuelLiters,
+    totalKm,
+    totalLengthM,
+    currentSpeedKmh,
+  };
+}
+
+/**
+ * Projects a Kereta Penolong (RescueUnit) into a canonical Trainset shape so 2D spline rendering,
+ * ConsistCarousel previews, and 3D consist builders treat it identically to regular fleet trainsets!
+ */
+export function rescueUnitToDisplayTrainset(
+  state: Pick<GameState, 'trainsets' | 'routes' | 'segments' | 'stations' | 'trackHazards'>,
+  ru: RescueUnit
+): Trainset {
+  const consist = getRescueUnitConsist(ru);
+  let activeShuntRun: Trainset['activeShuntRun'] = null;
+  let status: Trainset['status'] = 'parked';
+  let stablingLocation: Trainset['stablingLocation'] = 'depot';
+  let stablingDepotStationId: string | null = ru.homeDepotStationId;
+  let lastStationId = ru.currentStationId || ru.homeDepotStationId;
+
+  if ((ru.status === 'en_route' || ru.status === 'returning') && ru.pathSegmentIds.length > 0) {
+    status = 'running';
+    stablingLocation = 'on_track';
+    stablingDepotStationId = null;
+    activeShuntRun = {
+      kind: ru.status === 'en_route' ? 'depot_to_station' : 'station_to_depot',
+      fromStationId: ru.pathStationIds[0] ?? ru.homeDepotStationId,
+      toStationId: ru.pathStationIds[ru.pathStationIds.length - 1] ?? ru.currentStationId,
+      pathStationIds: ru.pathStationIds,
+      pathSegmentIds: ru.pathSegmentIds,
+      currentPathIndex: Math.min(ru.currentPathIndex, ru.pathSegmentIds.length - 1),
+      segmentProgress: Math.max(0, Math.min(1, ru.segmentProgress)),
+      speedKmh: Math.max(55, ru.speedKmh),
+      startedSimSec: 0,
+    };
+  } else if (ru.status === 'recovering') {
+    status = 'waiting_signal';
+    stablingLocation = 'on_track';
+    stablingDepotStationId = null;
+    const targetTrain = ru.targetTrainsetId ? state.trainsets[ru.targetTrainsetId] : null;
+    const targetRoute = targetTrain?.routeId ? state.routes[targetTrain.routeId] : null;
+    const targetHazard = ru.targetHazardId ? state.trackHazards?.[ru.targetHazardId] : null;
+    const incidentSegId =
+      targetHazard?.segmentIds[0] ??
+      (targetTrain && targetRoute && !targetTrain.blbAtStation
+        ? targetRoute.segmentIds[targetTrain.currentSegmentIndex]
+        : ru.pathSegmentIds[ru.pathSegmentIds.length - 1]);
+    const incidentSeg = incidentSegId ? state.segments[incidentSegId] : undefined;
+    if (incidentSeg && incidentSegId) {
+      const targetProg =
+        targetTrain && targetRoute && targetRoute.segmentIds[targetTrain.currentSegmentIndex] === incidentSegId
+          ? Math.max(0.08, Math.min(0.92, targetTrain.segmentProgress - 0.06 * targetTrain.direction))
+          : 0.5;
+      activeShuntRun = {
+        kind: 'depot_to_station',
+        fromStationId: incidentSeg.fromId,
+        toStationId: incidentSeg.toId,
+        pathStationIds: [incidentSeg.fromId, incidentSeg.toId],
+        pathSegmentIds: [incidentSegId],
+        currentPathIndex: 0,
+        segmentProgress: targetProg,
+        speedKmh: 0,
+        startedSimSec: 0,
+      };
+    } else {
+      stablingLocation = 'station_platform';
+      lastStationId = targetTrain?.lastStationId ?? ru.currentStationId ?? ru.homeDepotStationId;
+    }
+  }
+
+  return {
+    id: ru.id,
+    code: ru.code,
+    name: ru.name,
+    livery: consist.livery,
+    locoSpecId: consist.locoSpecId,
+    carriageSpecIds: [...consist.carriageSpecIds],
+    homeDepotId: ru.homeDepotStationId,
+    condition: consist.condition,
+    status,
+    routeId: null,
+    direction: 1,
+    currentSegmentIndex: 0,
+    segmentProgress: ru.segmentProgress,
+    timerSimSec: ru.timerSimSec,
+    totalKm: consist.totalKm,
+    passengersOnboard: { economy: 0, executive: 0, luxury: 0 },
+    lastStationId,
+    breakdownFixCost: 0,
+    tripsCompleted: ru.rescuesCompleted,
+    fuelLiters: consist.fuelLiters,
+    currentSpeedKmh: consist.currentSpeedKmh,
+    targetSpeedKmh: ru.status === 'en_route' || ru.status === 'returning' ? ru.speedKmh : 0,
+    stablingLocation,
+    stablingDepotStationId,
+    activeShuntRun,
+  };
+}
+
+/** Updates a Kereta Penolong's name, locomotive, livery, or rescue consist cars cleanly */
+export function updateRescueUnitAction(
+  state: GameState,
+  rescueUnitId: string,
+  patch: {
+    name?: string;
+    locoSpecId?: string;
+    carriageSpecIds?: string[];
+    livery?: LiveryStyle;
+  }
+): GameState {
+  const existing = state.rescueUnits ?? {};
+  const ru = existing[rescueUnitId];
+  if (!ru) return state;
+
+  const current = getRescueUnitConsist(ru);
+  const nextName = patch.name?.trim() ? patch.name.trim().slice(0, 32) : ru.name;
+  const nextLoco =
+    patch.locoSpecId && LOCO_CATALOG[patch.locoSpecId] ? patch.locoSpecId : current.locoSpecId;
+  const nextCars =
+    Array.isArray(patch.carriageSpecIds) && patch.carriageSpecIds.length > 0
+      ? patch.carriageSpecIds
+          .filter((cid) => Boolean(MAINTENANCE_RESCUE_CATALOG[cid] || CARRIAGE_CATALOG[cid]))
+          .slice(0, 5)
+      : current.carriageSpecIds;
+  const nextLivery = patch.livery ?? current.livery;
+  const locoMax = LOCO_CATALOG[nextLoco]?.maxSpeedKmh ?? 90;
+  const carMax = nextCars.reduce(
+    (minSpd, cid) =>
+      Math.min(
+        minSpd,
+        MAINTENANCE_RESCUE_CATALOG[cid]?.maxSpeedKmh ?? CARRIAGE_CATALOG[cid]?.maxSpeedKmh ?? 90
+      ),
+    100
+  );
+  const nextSpeedKmh = Math.max(70, Math.min(100, locoMax, carMax));
+
+  return {
+    ...state,
+    rescueUnits: {
+      ...existing,
+      [rescueUnitId]: {
+        ...ru,
+        name: nextName,
+        locoSpecId: nextLoco,
+        carriageSpecIds: nextCars.length > 0 ? nextCars : [...DEFAULT_RESCUE_CARRIAGE_SPEC_IDS],
+        livery: nextLivery,
+        speedKmh: nextSpeedKmh,
+      },
+    },
+  };
+}
+
 function isEligibleRescueDepotStation(st: Station | undefined): st is Station {
   return Boolean(
     st &&
@@ -18422,6 +18688,13 @@ export function buyRescueUnitAction(state: GameState, depotStationId: string): G
     id,
     code,
     name: `Kereta Penolong ${code}`,
+    locoSpecId: DEFAULT_RESCUE_LOCO_SPEC_ID,
+    carriageSpecIds: [...DEFAULT_RESCUE_CARRIAGE_SPEC_IDS],
+    livery: 'vintage',
+    condition: 100,
+    fuelLiters: 3200,
+    totalKm: 0,
+    currentSpeedKmh: 0,
     homeDepotStationId: targetDepotId,
     currentStationId: targetDepotId,
     status: 'standby',

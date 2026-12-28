@@ -29,6 +29,7 @@ import {
   getEligibleRescueDepotStations,
   getMaintenanceTierSpec,
   getNextFuelTankUpgrade,
+  getRescueUnitGeoPosition,
 } from '../sim/engine';
 import {
   getBalaiYasaGeoPosition,
@@ -52,6 +53,8 @@ import { StandaloneStockCatalog } from './StandaloneStockCatalog';
 export function DepotFuelPanel() {
   const game = useGameStore((s) => s.game);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
+  const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
   const depotInitialTab = useGameStore((s) => s.depotInitialTab);
   const depotInitialTargetId = useGameStore((s) => s.depotInitialTargetId);
   const clearDepotInitialState = useGameStore((s) => s.clearDepotInitialState);
@@ -941,19 +944,37 @@ export function DepotFuelPanel() {
                               {ru.rescuesCompleted > 0 ? ` · ${ru.rescuesCompleted}×` : ''}
                             </div>
                           </div>
-                          {ru.status === 'standby' && eligibleRescueDepots.length > 1 && (
-                            <SearchableSelect
-                              style={{ minWidth: 136, maxWidth: 160 }}
-                              value={ru.homeDepotStationId}
-                              searchPlaceholder="Cari depo..."
-                              options={eligibleRescueDepots.map((st) => ({
-                                value: st.id,
-                                label: `Depo ${st.code}`,
-                                sublabel: st.name,
-                              }))}
-                              onChange={(val) => relocateRescueUnit(ru.id, val)}
-                            />
-                          )}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="game-btn"
+                              style={{ padding: '4px 7px', fontSize: 9.5 }}
+                              title={`Lihat rangkaian & detail ${ru.name} di peta`}
+                              onClick={() => {
+                                sfx.horn();
+                                const geo = getRescueUnitGeoPosition(game, ru);
+                                setActivePanel(null);
+                                focusMapLocation(geo.lat, geo.lng, 2.2);
+                                setSelectedTrainId(ru.id);
+                                setFollowTrainId(ru.id);
+                              }}
+                            >
+                              <Crosshair size={11} /> Lihat
+                            </button>
+                            {ru.status === 'standby' && eligibleRescueDepots.length > 1 && (
+                              <SearchableSelect
+                                style={{ minWidth: 126, maxWidth: 152 }}
+                                value={ru.homeDepotStationId}
+                                searchPlaceholder="Cari depo..."
+                                options={eligibleRescueDepots.map((st) => ({
+                                  value: st.id,
+                                  label: `Depo ${st.code}`,
+                                  sublabel: st.name,
+                                }))}
+                                onChange={(val) => relocateRescueUnit(ru.id, val)}
+                              />
+                            )}
+                          </div>
                         </div>
                       );
                     })}

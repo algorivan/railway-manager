@@ -409,7 +409,7 @@ export function LiveryEditorModal({
                     value={draft.name}
                     maxLength={32}
                     onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                    placeholder="Contoh: Argo Nusantara"
+                    placeholder="Nama livery"
                   />
                 </div>
                 <div>
@@ -421,7 +421,7 @@ export function LiveryEditorModal({
                     value={draft.operatorText ?? ''}
                     maxLength={24}
                     onChange={(e) => setDraft({ ...draft, operatorText: e.target.value })}
-                    placeholder="Contoh: PT SEPUR JAYA"
+                    placeholder="Nama operator"
                   />
                 </div>
               </div>

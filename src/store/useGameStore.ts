@@ -1,4 +1,4 @@
-import { command, type Command } from '../sim/commuter';
+import { command, path as findCommuterPath, type Command } from '../sim/commuter';
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../ui/menu/journeyStages';
 import { dispatchImportantGameNotifications } from '../utils/androidNotifications';
 import {
+  NO_DEPOT_STATION_IDS,
   migrateDaop1InfrastructureAndDepots,
 } from '../sim/facilities';
 import {
@@ -97,7 +98,11 @@ import {
   rerouteRouteViaAction,
   rerouteTrainAroundHazardAction,
   resolveStationBlbPassengersAction,
+  DEFAULT_RESCUE_CARRIAGE_SPEC_IDS,
+  DEFAULT_RESCUE_LOCO_SPEC_ID,
+  getRescueUnitConsist,
   updateFinancialPolicyAction,
+  updateRescueUnitAction,
   updateTrainsetAction,
   removeRouteFromTrainsetRosterAction,
   repairBreakdownAction,
@@ -776,6 +781,15 @@ interface GameStore {
   ) => void;
   rerouteTrainAroundHazard: (trainsetId: string) => void;
   dispatchRescueToHazard: (hazardId: string, preferredRescueUnitId?: string) => void;
+  updateRescueUnit: (
+    rescueUnitId: string,
+    patch: {
+      name?: string;
+      locoSpecId?: string;
+      carriageSpecIds?: string[];
+      livery?: LiveryStyle;
+    }
+  ) => void;
   triggerTrackHazard: (kind: TrackHazardKind, segmentId?: string) => void;
   payAccidentCompensation: (accidentId: string) => void;
   deployLocoToStationDepot: (locoSpecId: string, stationId: string) => void;
@@ -1054,7 +1068,7 @@ function persistIfNeeded(state: GameState, force = false): void {
   }
 }
 
-function migrateLoadedSave(saved: GameState): GameState {
+export function migrateLoadedSave(saved: GameState): GameState {
   // Backfill all active Java stations & prune/migrate split segments cleanly
   for (const def of INITIAL_STATIONS) {
     if (!saved.stations[def.id]) {
@@ -1174,8 +1188,14 @@ function migrateLoadedSave(saved: GameState): GameState {
           (line.config.via === 'DU' || line.config.via === 'THB' || line.config.via === 'AK')
             ? 'GMR'
             : line.config.via || undefined;
-        const rebuilt =
-          findPathViaStation(saved, line.config.from, legacyVia, line.config.to, 'commuter') ??
+        const commuterPath = findCommuterPath(saved, line.config.from, line.config.to, legacyVia);
+        const rebuilt = commuterPath
+          ? {
+              stationIds: commuterPath.stations,
+              segmentIds: commuterPath.segments,
+              distanceKm: commuterPath.km,
+            }
+          : findPathViaStation(saved, line.config.from, legacyVia, line.config.to, 'commuter') ??
           findShortestUnlockedPath(saved, line.config.from, line.config.to, 'commuter') ??
           findShortestUnlockedPath(saved, line.config.from, line.config.to);
         if (rebuilt) {
@@ -1209,12 +1229,19 @@ function migrateLoadedSave(saved: GameState): GameState {
   if (!saved.seenStoryBeats) saved.seenStoryBeats = {};
   if (saved.activeStoryBeat === undefined) saved.activeStoryBeat = null;
   if (!saved.rescueUnits || Object.keys(saved.rescueUnits).length === 0) {
-    const homeDepot = saved.company.startingHub === 'west' ? 'GMR' : 'SGU';
+    const homeDepot = saved.company.startingHub === 'west' ? 'JNG' : 'SGU';
     saved.rescueUnits = {
       NR_01: {
         id: 'NR_01',
         code: 'NR-01',
         name: 'Kereta Penolong NR-01',
+        locoSpecId: DEFAULT_RESCUE_LOCO_SPEC_ID,
+        carriageSpecIds: [...DEFAULT_RESCUE_CARRIAGE_SPEC_IDS],
+        livery: 'vintage',
+        condition: 100,
+        fuelLiters: 3200,
+        totalKm: 0,
+        currentSpeedKmh: 0,
         homeDepotStationId: homeDepot,
         currentStationId: homeDepot,
         status: 'standby',
@@ -1228,6 +1255,19 @@ function migrateLoadedSave(saved: GameState): GameState {
         rescuesCompleted: 0,
       },
     };
+  } else {
+    for (const ru of Object.values(saved.rescueUnits)) {
+      const consist = getRescueUnitConsist(ru);
+      if (!ru.locoSpecId) ru.locoSpecId = consist.locoSpecId;
+      if (!ru.carriageSpecIds || ru.carriageSpecIds.length === 0) {
+        ru.carriageSpecIds = [...consist.carriageSpecIds];
+      }
+      if (!ru.livery) ru.livery = consist.livery;
+      if (typeof ru.condition !== 'number') ru.condition = consist.condition;
+      if (typeof ru.fuelLiters !== 'number') ru.fuelLiters = consist.fuelLiters;
+      if (typeof ru.totalKm !== 'number') ru.totalKm = consist.totalKm;
+      if (typeof ru.currentSpeedKmh !== 'number') ru.currentSpeedKmh = consist.currentSpeedKmh;
+    }
   }
   // Smooth migration to 3-tier maintenance (Habis Dinas, P1-P12, PA Balai Yasa) without sudden overdue
   if (saved.fuel) {
@@ -1283,12 +1323,11 @@ function migrateLoadedSave(saved: GameState): GameState {
   for (const st of Object.values(saved.stations ?? {})) {
     if (st.platformCount === undefined) st.platformCount = getStationPlatformCount(st);
     if (st.maxPlatformCount === undefined) st.maxPlatformCount = getStationMaxPlatformCount(st);
-    if (st.id === 'GMR') {
+    if (NO_DEPOT_STATION_IDS.has(st.id)) {
       st.hasDepot = false;
     } else if (
       st.stationClass === 'besar' ||
       st.id === 'BWI' ||
-      st.id === 'CKR' ||
       st.id === 'THB' ||
       st.id === 'JNG'
     ) {
@@ -2931,7 +2970,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const reason = locked
         ? 'Sarana masih terkunci. Buka melalui menu Riset & R&D terlebih dahulu.'
         : isKrl && unlockedKrlCount === 0
-          ? 'Belum ada Depo KRL terbuka. Buka Stasiun Manggarai (MRI), Depok (DP), Bukit Duri (BKD), atau Bogor (BOO) dahulu.'
+          ? 'Belum ada Depo KRL terbuka. Buka Stasiun Manggarai (MRI), Depok (DP), atau Bukit Duri (BKD) dahulu.'
           : !metrics.isValid
             ? metrics.warnings[0] ?? 'Susunan rangkaian belum memenuhi syarat operasi.'
             : 'Pastikan kas cukup dan lokasi perakitan (Depo KRL / Balai Yasa) sudah aktif.';
@@ -4068,6 +4107,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
         title: 'Kereta Penolong (NR) Dikerahkan!',
         message: 'Makin banyak unit NR = waktu evakuasi makin singkat.',
         tone: 'info',
+      });
+    }
+  },
+  updateRescueUnit: (rescueUnitId, patch) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateRescueUnitAction(game, rescueUnitId, patch);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'Rangkaian Penolong Diperbarui',
+        message: `${next.rescueUnits?.[rescueUnitId]?.name ?? rescueUnitId} siap bertugas.`,
+        tone: 'success',
       });
     }
   },

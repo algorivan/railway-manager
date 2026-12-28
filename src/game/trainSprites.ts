@@ -107,6 +107,9 @@ export function getUnitTint(specId: string, livery: LiveryStyle, isNight: boolea
   if (specId === 'GB_BOX') return isNight ? 0xffe4c4 : 0xffffff;
   if (specId === 'KKW_TANK') return isNight ? 0xf1f5f9 : 0xffffff;
   if (specId === 'KKBW_OPEN') return isNight ? 0x94a3b8 : 0xffffff;
+  if (specId === 'NR_RESCUE') return isNight ? 0xfacc15 : 0xfef08a;
+  if (specId === 'KRD_PENOLONG') return isNight ? 0xf59e0b : 0xfde047;
+  if (specId === 'MTT_TAMPER' || specId === 'PBR_BALLAST') return isNight ? 0xd97706 : 0xfcd34d;
   if (specId === 'P_POWER') return isNight ? 0xb6c2d2 : 0xffffff;
   if (specId === 'MP_DINING_POWER') return isNight ? 0xd97706 : 0xfed7aa;
   if (specId === 'K1_LUXURY') return isNight ? 0xd9c7a0 : 0xfbf3e2;

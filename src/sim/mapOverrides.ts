@@ -273,12 +273,42 @@ function sameContent(a: unknown, b: unknown): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** True when `bundle` is the shipped default map, whatever its timestamp */
+/** The bundle without the prices, wiring and section links that were added when it became the default. */
+function withoutGameValues(bundle: MapOverrideBundle): MapOverrideBundle {
+  return {
+    ...bundle,
+    updatedAt: undefined,
+    newSegments: Object.fromEntries(
+      Object.entries(bundle.newSegments).map(([id, seg]) => {
+        const {
+          replacesSegmentId: _replaces,
+          isElectrified: _electrified,
+          unlockCost: _unlockCost,
+          doubleTrackCost: _doubleTrackCost,
+          electrificationCost: _electrificationCost,
+          ...drawn
+        } = seg;
+        return [id, drawn as TrackSegment];
+      })
+    ),
+  };
+}
+
+/**
+ * True when `bundle` is the shipped default map, whatever its timestamp. The Track Editor draft it was made
+ * from counts too, so whoever drew it plays with the shipped prices and overhead wires.
+ */
 export function isDefaultMapBundle(bundle: MapOverrideBundle): boolean {
-  return sameContent(
-    { ...normalizeMapOverrideBundle(bundle), updatedAt: undefined },
-    { ...getBundledMapOverrides(), updatedAt: undefined }
-  );
+  const own = normalizeMapOverrideBundle(bundle);
+  const shipped = getBundledMapOverrides();
+  if (sameContent({ ...own, updatedAt: undefined }, { ...shipped, updatedAt: undefined })) return true;
+  const isOlderDraft = !Object.values(own.newSegments).some((seg) => seg.replacesSegmentId);
+  return isOlderDraft && sameContent(withoutGameValues(own), withoutGameValues(shipped));
+}
+
+/** Swaps a copy of the default map for the shipped one, and returns any other bundle normalized. */
+export function resolveDefaultMapCopy(bundle: MapOverrideBundle): MapOverrideBundle {
+  return isDefaultMapBundle(bundle) ? getBundledMapOverrides() : normalizeMapOverrideBundle(bundle);
 }
 
 const replacementCache = new WeakMap<
@@ -359,7 +389,8 @@ function loadDraftOverrides(): MapOverrideBundle | null {
     if (typeof localStorage === 'undefined') return null;
     const raw = localStorage.getItem(MAP_OVERRIDES_STORAGE_KEY);
     if (!raw) return null;
-    return normalizeMapOverrideBundle(JSON.parse(raw));
+    const draft = normalizeMapOverrideBundle(JSON.parse(raw));
+    return isDefaultMapBundle(draft) ? null : draft;
   } catch {
     return null;
   }
@@ -401,7 +432,7 @@ export function setActiveMapOverrides(
   next: MapOverrideBundle,
   persistDraft = true
 ): MapOverrideBundle {
-  activeMapOverrides = cloneMapOverrideBundle(normalizeMapOverrideBundle(next));
+  activeMapOverrides = cloneMapOverrideBundle(resolveDefaultMapCopy(next));
   activeMapOverrides.updatedAt = new Date().toISOString();
   activeMapOverridesRev += 1;
   if (persistDraft) {

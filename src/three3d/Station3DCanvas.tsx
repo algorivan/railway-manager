@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -67,6 +67,7 @@ import {
   createDynamicSkyPmremTexture,
 } from './surfaceGradientAndLighting';
 import type {
+  CameraMoveControl,
   CameraPresetId,
   Scene3DMode,
   Station3DLoadProgress,
@@ -92,6 +93,7 @@ export interface Station3DCanvasProps {
   cameraPresetNonce: number;
   followTrainId: string | null;
   previewPassNonce: number;
+  activeMoveControlsRef?: RefObject<Set<CameraMoveControl>>;
   onLoadProgress: (progress: Station3DLoadProgress) => void;
   onLiveTrainsUpdate: (trains: StationLiveTrainTrackState[]) => void;
 }
@@ -216,6 +218,7 @@ export default function Station3DCanvas({
   cameraPresetNonce,
   followTrainId,
   previewPassNonce,
+  activeMoveControlsRef,
   onLoadProgress,
   onLiveTrainsUpdate,
 }: Station3DCanvasProps) {
@@ -235,9 +238,11 @@ export default function Station3DCanvas({
   const savedCamRef = useRef<{ sceneKey: string; pos: THREE.Vector3; target: THREE.Vector3 } | null>(
     null
   );
+  const externalMoveControlsRef = useRef(activeMoveControlsRef);
   const onLoadProgressRef = useRef(onLoadProgress);
   const onLiveTrainsUpdateRef = useRef(onLiveTrainsUpdate);
 
+  externalMoveControlsRef.current = activeMoveControlsRef;
   onLoadProgressRef.current = onLoadProgress;
   onLiveTrainsUpdateRef.current = onLiveTrainsUpdate;
   followTrainIdRef.current = followTrainId;
@@ -1193,29 +1198,59 @@ export default function Station3DCanvas({
             }
           }
 
-          // Desktop keyboard smooth camera panning (WASD / Arrow / Q / E)
-          if (heldKeys.size > 0) {
+          // Smooth camera pan, elevation, zoom & orbit (keyboard WASD/QE + on-screen 3D corner controls)
+          const uiMoves = externalMoveControlsRef.current?.current;
+          const hasMoveInput = heldKeys.size > 0 || Boolean(uiMoves && uiMoves.size > 0);
+          if (hasMoveInput) {
             camLerpGoal = null;
             camera.getWorldDirection(tmpForward);
             tmpForward.y = 0;
             if (tmpForward.lengthSq() > 1e-4) tmpForward.normalize();
             tmpRight.crossVectors(tmpForward, camera.up).normalize();
             tmpMove.set(0, 0, 0);
-            if (heldKeys.has('w') || heldKeys.has('arrowup')) tmpMove.add(tmpForward);
-            if (heldKeys.has('s') || heldKeys.has('arrowdown')) tmpMove.sub(tmpForward);
-            if (heldKeys.has('d') || heldKeys.has('arrowright')) tmpMove.add(tmpRight);
-            if (heldKeys.has('a') || heldKeys.has('arrowleft')) tmpMove.sub(tmpRight);
+            if (heldKeys.has('w') || heldKeys.has('arrowup') || uiMoves?.has('forward')) tmpMove.add(tmpForward);
+            if (heldKeys.has('s') || heldKeys.has('arrowdown') || uiMoves?.has('backward')) tmpMove.sub(tmpForward);
+            if (heldKeys.has('d') || heldKeys.has('arrowright') || uiMoves?.has('right')) tmpMove.add(tmpRight);
+            if (heldKeys.has('a') || heldKeys.has('arrowleft') || uiMoves?.has('left')) tmpMove.sub(tmpRight);
             const panStep = 44 * dtSec;
             if (tmpMove.lengthSq() > 0) {
               tmpMove.normalize().multiplyScalar(panStep);
               camera.position.add(tmpMove);
               controls.target.add(tmpMove);
             }
-            if (heldKeys.has('e')) {
-              camera.position.y = Math.min(130, camera.position.y + 24 * dtSec);
+            if (heldKeys.has('e') || uiMoves?.has('up')) {
+              const lift = 24 * dtSec;
+              camera.position.y = Math.min(130, camera.position.y + lift);
+              controls.target.y = Math.min(80, controls.target.y + lift * 0.35);
             }
-            if (heldKeys.has('q')) {
-              camera.position.y = Math.max(3.5, camera.position.y - 24 * dtSec);
+            if (heldKeys.has('q') || uiMoves?.has('down')) {
+              const drop = 24 * dtSec;
+              camera.position.y = Math.max(3.5, camera.position.y - drop);
+              controls.target.y = Math.max(0.5, controls.target.y - drop * 0.35);
+            }
+            if (uiMoves?.has('zoom_in') || uiMoves?.has('zoom_out')) {
+              tmpMove.copy(camera.position).sub(controls.target);
+              const curDist = tmpMove.length();
+              const zoomFactor = uiMoves.has('zoom_in') ? Math.max(0.5, 1 - 1.15 * dtSec) : 1 + 1.15 * dtSec;
+              const nextDist = Math.max(
+                controls.minDistance,
+                Math.min(controls.maxDistance, curDist * zoomFactor)
+              );
+              if (curDist > 1e-4) {
+                tmpMove.multiplyScalar(nextDist / curDist);
+                camera.position.copy(controls.target).add(tmpMove);
+              }
+            }
+            if (uiMoves?.has('rotate_left') || uiMoves?.has('rotate_right')) {
+              const rotAngle = (uiMoves.has('rotate_left') ? 1 : -1) * 1.15 * dtSec;
+              tmpMove.copy(camera.position).sub(controls.target);
+              const cosA = Math.cos(rotAngle);
+              const sinA = Math.sin(rotAngle);
+              const nx = tmpMove.x * cosA - tmpMove.z * sinA;
+              const nz = tmpMove.x * sinA + tmpMove.z * cosA;
+              tmpMove.x = nx;
+              tmpMove.z = nz;
+              camera.position.copy(controls.target).add(tmpMove);
             }
           }
 

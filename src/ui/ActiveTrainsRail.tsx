@@ -238,10 +238,66 @@ function ActiveTrainsListDrawer({ onClose }: { onClose: () => void }) {
       });
     }
 
+    const rescueUnits = Object.values(game.rescueUnits ?? {});
+    for (let i = 0; i < rescueUnits.length; i++) {
+      const ru = rescueUnits[i];
+      const isRunning = ru.status === 'en_route' || ru.status === 'returning';
+      const isAlert = ru.status === 'en_route' || ru.status === 'recovering';
+      if (isRunning) runningCount++;
+      if (isAlert) alertCount++;
+      if (!isRunning && !isAlert) stationCount++;
+
+      if (filter === 'running' && !isRunning) continue;
+      if (filter === 'alert' && !isAlert) continue;
+      if (filter === 'station' && (isRunning || isAlert)) continue;
+
+      const homeCode = game.stations[ru.homeDepotStationId]?.code ?? ru.homeDepotStationId;
+      const destCode =
+        game.stations[ru.pathStationIds[ru.pathStationIds.length - 1] ?? ru.currentStationId]?.code ??
+        ru.currentStationId;
+      const tripPct =
+        isRunning && ru.pathSegmentIds.length > 0
+          ? Math.max(
+              4,
+              Math.min(
+                100,
+                Math.round(((ru.currentPathIndex + ru.segmentProgress) / ru.pathSegmentIds.length) * 100)
+              )
+            )
+          : ru.status === 'recovering'
+            ? 100
+            : 0;
+
+      mapped.push({
+        id: ru.id,
+        serviceName: ru.name,
+        trainCodeLabel: ru.code,
+        locoSpecId: ru.locoSpecId ?? 'CC201',
+        dirText:
+          ru.status === 'standby'
+            ? ` • Depo ${homeCode}`
+            : ` • ${homeCode}→${destCode}`,
+        otherRoutesText: '',
+        tripPct,
+        hasRoute: ru.status !== 'standby',
+        statusLabel:
+          ru.status === 'en_route'
+            ? 'PRIORITAS'
+            : ru.status === 'recovering'
+              ? 'EVAKUASI'
+              : ru.status === 'returning'
+                ? 'KEMBALI'
+                : 'NR SIAGA',
+        statusColor: ru.status === 'standby' ? '#d97706' : 'var(--amber)',
+        isFollowing: followTrainId === ru.id,
+        isAlert,
+      });
+    }
+
     return {
       rows: mapped,
       counts: {
-        all: trains.length,
+        all: trains.length + rescueUnits.length,
         running: runningCount,
         alert: alertCount,
         station: stationCount,
@@ -318,7 +374,9 @@ function ActiveTrainsListDrawer({ onClose }: { onClose: () => void }) {
 export function ActiveTrainsRail() {
   // Primitive selectors prevent 4Hz React re-renders while the train list drawer is closed!
   const trainCount = useGameStore((s) =>
-    !s.activePanel && s.game ? Object.keys(s.game.trainsets).length : -1
+    !s.activePanel && s.game
+      ? Object.keys(s.game.trainsets).length + Object.keys(s.game.rescueUnits ?? {}).length
+      : -1
   );
   const inStation3D = useGameStore((s) => Boolean(s.station3DId));
   const cameraMode = useGameStore((s) => s.cameraMode);
