@@ -85,7 +85,7 @@ Catatan rancangan:
 - Langkah 9 berlaku untuk semua stasiun awal: stok depo 0 L saat kereta pertama tiba di seluruh 26 pilihan. [ukur]
 - Langkah 10 terasa langsung: trip naik dari 2 menjadi 4 per hari, hasil bersih naik sekitar 1,6–2,7 kali. [ukur]
 - Perjalanan pertama memakan 95–274 menit simulasi, atau sekitar 0,8–2,3 menit nyata pada kecepatan 30×. [ukur]
-- Riset, perawatan, gangguan, kontrak PSO, jalur ganda, dan barang tidak muncul sebelum Chapter 2.
+- Riset, perawatan, gangguan, dan jalur ganda tidak muncul sebelum Chapter 2. Kontrak dan barang tidak muncul sebelum Chapter 3.
 
 ### Kartu tujuan (pengganti HP)
 
@@ -141,33 +141,14 @@ Label ini penilaian dari tabel di atas (hasil bersih, harga, waktu), belum diuji
 
 ## 6. Hubungan dengan misi empat lapis
 
-| Lapis | Isi | Kapan muncul |
-|---|---|---|
-| 1. Misi utama | Satu tujuan aktif. Chapter 1 = 11 langkah di atas | Sejak awal |
-| 2. Arah perusahaan | Jarak jauh, layanan publik, atau barang. Dipilih ulang setiap chapter | Langkah 11 |
-| 3. Kontrak | PSO, pemerintah, kargo. Ada tenggat, syarat, dan risiko | Chapter 2 |
-| 4. Rekor | Misi hitungan lama ("20 trip", "5 armada") | Chapter 2, klaim lama tetap berlaku |
+Rincian semua chapter, kontrak, rekor, dan hadiah ada di [skema misi](skema-misi.md). Yang menyangkut Chapter 1:
 
-### Misi utama tidak boleh terikat wilayah
-
-Dari 100 misi lama, 15 meminta stasiun tertentu, dan Chapter 3–6 disusun dengan urutan barat ke timur. Pemain yang mulai dari Jember sudah berada di wilayah Chapter 6 ("Jawa Timur & Tapal Kuda") sejak awal, tetapi harus menembus Jawa Tengah dan Jakarta dulu untuk menuntaskan Chapter 3–5. Misi utama perlu memakai ukuran relatif: "wilayah kedua", "kota besar di luar daerah asal".
-
-Draf kerangka 10 chapter, untuk dibahas:
-
-| Chapter | Masalah utama yang harus dipecahkan |
+| Lapis | Di Chapter 1 |
 |---|---|
-| 1. Peluit Pertama | Membuat satu kereta berjalan dan untung |
-| 2. Dua Kereta, Satu Rel | Persilangan di jalur tunggal, keterlambatan, perawatan |
-| 3. Wilayah Kedua | Keluar dari daerah asal, kontrak pertama |
-| 4. Kelas dan Tarif | Eksekutif atau ekonomi, menghadapi pesaing |
-| 5. Kota Besar | Menghubungkan stasiun awal ke Jakarta atau Surabaya |
-| 6. Hari Buruk | Gangguan besar, cadangan, kereta penolong |
-| 7. Rel yang Penuh | Jalur ganda, kapasitas stasiun, pembagian slot |
-| 8. Tenaga Baru | Riset lanjutan, elektrifikasi, armada generasi baru |
-| 9. Musim Lebaran | Lonjakan permintaan dengan armada terbatas |
-| 10. Menyatukan Jawa | Merak sampai Ketapang dalam satu jaringan |
-
-Chapter 5 menjadi tujuan jangka panjang yang berbeda untuk tiap stasiun awal. Pemain dari Gambir dan Surabaya diarahkan ke kota seberangnya.
+| 1. Misi utama | Langkah 1–10 dibagi menjadi tiga misi, langkah 11 menjadi ujian |
+| 2. Arah perusahaan | Dipilih di langkah 11: Jarak Jauh atau Layanan Publik. Barang baru tersedia setelah Chapter 3 |
+| 3. Kontrak | Belum terbuka |
+| 4. Rekor | Mulai tampil di Chapter 2. Klaim lama tetap berlaku |
 
 ## 7. Dampak ke kode
 
