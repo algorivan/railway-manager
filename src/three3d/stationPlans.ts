@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { OverTrackHall } from './overTrackHall3D';
 import type { CanopyStyle } from './platformCanopies3D';
 import {
   MANGGARAI_CANOPY_SPANS,
@@ -56,6 +57,10 @@ export interface StationPlan {
   canopy: CanopyStyle;
   /** Z ranges with platform canopies, where a hall covers the rest. */
   canopySpans?: ReadonlyArray<readonly [number, number]>;
+  /** Z range where the station model has its own roof over platform 1. */
+  platformOneHall?: readonly [number, number];
+  /** Hall of the station model that spans the tracks. */
+  overTrackHall?: OverTrackHall;
   /** False where the station has its own way across the tracks. */
   hasFootbridge: boolean;
   farSide?: FarSideBuilding;
@@ -135,6 +140,71 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
     plazas: [{ x: -56, z: 14, width: 20, depth: 106, trees: treesAt(-61, [-28, -14, 48, 60]) }],
     cameraPresets: () => ({
       overview: { pos: at(-94, 16, 48), target: at(-46, 6, 14) },
+      platform: { pos: at(-6.6, 3.9, 43.5), target: at(-2.6, 2.7, 30.5) },
+    }),
+  },
+  SBI: {
+    model: 'surabaya_pasarturi',
+    canopy: 'gableSteel',
+    platformOneHall: [-80, 71],
+    hasFootbridge: false,
+    plazas: [{ x: -55, z: -2, width: 46, depth: 118, trees: treesAt(-72, [-48, -36, 16, 28, 40, 52]) }],
+    cameraPresets: () => ({
+      overview: { pos: at(-92, 15, 34), target: at(-28, 6, -8) },
+      platform: { pos: at(-6.6, 3.9, 41.6), target: at(-2.6, 2.9, 28.6) },
+    }),
+  },
+  JNG: {
+    model: 'jatinegara',
+    canopy: 'flat',
+    canopySpans: [[-122, -39], [39, 122]],
+    overTrackHall: { halfLengthM: 34, undersideY: 7.5 },
+    hasFootbridge: false,
+    plazas: [{ x: -29, z: -4, width: 18, depth: 90, trees: treesAt(-35, [-38, -28, 26, 36]) }],
+    cameraPresets: () => ({
+      overview: { pos: at(-66, 21, 30), target: at(-8, 9, 0) },
+      platform: { pos: at(-6.6, 3.9, 43.5), target: at(-2.6, 3.4, 30.5) },
+    }),
+  },
+  BOO: {
+    model: 'bogor',
+    canopy: 'gableSteel',
+    platformOneHall: [-44, 44],
+    hasFootbridge: false,
+    plazas: [{ x: -36, z: 0, width: 28, depth: 104, trees: treesAt(-46, [-44, -32, -20, 20, 32, 44]) }],
+    cameraPresets: () => ({
+      overview: { pos: at(-72, 12, 30), target: at(-16, 5.5, 0) },
+      platform: { pos: at(-6.6, 3.9, 40), target: at(-2.6, 3.0, 27) },
+    }),
+  },
+  SI: {
+    model: 'sukabumi',
+    canopy: 'gableWhite',
+    hasFootbridge: true,
+    plazas: [{ x: -30, z: 0, width: 18, depth: 78, trees: treesAt(-36, [-32, -20, 22, 34]) }],
+    cameraPresets: () => ({
+      overview: { pos: at(-58, 9, 28), target: at(-15, 4, 0) },
+      platform: { pos: at(-6.6, 3.9, 42.2), target: at(-2.6, 2.7, 29.2) },
+    }),
+  },
+  CLP: {
+    model: 'cilacap',
+    canopy: 'gableWhite',
+    platformOneHall: [-40, 44],
+    hasFootbridge: false,
+    plazas: [{ x: -34, z: -2, width: 28, depth: 96, trees: treesAt(-44, [-42, -30, 26, 38]) }],
+    cameraPresets: () => ({
+      overview: { pos: at(-74, 12, 36), target: at(-16, 7, -4) },
+      platform: { pos: at(-6.6, 3.9, 40), target: at(-2.6, 3.0, 27) },
+    }),
+  },
+  TNG: {
+    model: 'tangerang',
+    canopy: 'gableSteel',
+    hasFootbridge: true,
+    plazas: [{ x: -32, z: 0, width: 20, depth: 72, trees: treesAt(-39, [-31, 6, 31]) }],
+    cameraPresets: () => ({
+      overview: { pos: at(-60, 10, 36), target: at(-16, 4, 0) },
       platform: { pos: at(-6.6, 3.9, 43.5), target: at(-2.6, 2.7, 30.5) },
     }),
   },

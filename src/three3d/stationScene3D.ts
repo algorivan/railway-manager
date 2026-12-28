@@ -50,6 +50,7 @@ import {
   getSurroundingTrees,
   type StationSurroundings,
 } from './stationSurroundings3D';
+import { addOverTrackHallSupports } from './overTrackHall3D';
 import { addElevatedDeck, groupTracksByLevel } from './elevatedDeck3D';
 import { addBufferStops, getTerminusSpec, type TerminusSpec } from './stationTerminus';
 import type { TrackLayoutSlot } from './types';
@@ -79,12 +80,10 @@ export function resolveMajorStationGlbPath(station: Station): string | null {
   if (station.id === 'PSE') return 'models/pasar_senen_station.glb';
   if (station.id === 'JAKK') return 'models/stations/jakarta_kota.glb';
   if (station.id === 'TPK') return 'models/stations/tanjung_priok.glb';
+  if (station.id === 'BST') return 'models/stations/soekarno_hatta.glb';
   const plan = getStationPlan(station.id);
   if (plan) return `models/stations/${plan.model}.glb`;
   if (station.stationClass !== 'besar') return null;
-  if (station.id === 'BOO') return 'models/stations/bandung_artdeco.glb';
-  if (station.id === 'SI') return 'models/stations/yogya_heritage.glb';
-  if (station.id === 'CLP') return 'models/stations/kota_beos_coastal.glb';
   return 'models/stations/gubeng_colonial.glb';
 }
 
@@ -435,10 +434,12 @@ function addPlatformsAndCanopies(
     /** Z ranges with a canopy, where a hall covers the rest. Without it one canopy spans the middle. */
     canopySpans?: ReadonlyArray<readonly [number, number]>;
     canopyStyle?: CanopyStyle;
+    /** Z range of platform 1 below a roof of the station model. */
+    platformOneHall?: readonly [number, number];
     hasFootbridge?: boolean;
   } = {}
 ): void {
-  const { isTerminus = false, canopyStyle = 'flat', hasFootbridge = !isTerminus } = options;
+  const { isTerminus = false, canopyStyle = 'flat', platformOneHall, hasFootbridge = !isTerminus } = options;
   const tileTex = createPlatformTileTexture(registry);
   const repeatZPlat = Math.max(8, Math.round(platformLengthM / 4.2));
   if (tileTex) {
@@ -509,6 +510,9 @@ function addPlatformsAndCanopies(
     ? platformLengthM - 14
     : Math.min(platformLengthM * 0.72, station.stationClass === 'besar' ? 140 : 88);
   const canopySpans = options.canopySpans ?? [[-canopyLen / 2, canopyLen / 2]];
+  const spansBesideHall = canopySpans.flatMap(([from, to]) =>
+    platformOneHall ? [[from, platformOneHall[0]], [platformOneHall[1], to]].filter(([a, b]) => b - a > 12) : []
+  );
   const badgeZs = options.canopySpans ? options.canopySpans.map(([from, to]) => (from + to) / 2) : [-22, 22];
 
   for (const plat of platforms) {
@@ -536,7 +540,8 @@ function addPlatformsAndCanopies(
 
     // Platform Canopy & Support Columns
     const canopyW = plat.isSide ? plat.width + 1.8 : plat.width + 2.4;
-    for (const [fromZ, toZ] of canopySpans) {
+    const isInHall = platformOneHall !== undefined && plat === platforms[0];
+    for (const [fromZ, toZ] of isInHall ? spansBesideHall : canopySpans) {
       const spanLen = toZ - fromZ;
       if (canopyStyle === 'flat') {
         const canopy = new THREE.Mesh(registry.getBox(canopyW, 0.24, spanLen), canopyRoofMat);
@@ -578,7 +583,7 @@ function addPlatformsAndCanopies(
         const offsetSide = plat.isSide ? (plat.edge ?? 1) * 1.8 : plat.tracks.indexOf(trackNo) === 0 ? -1.4 : 1.4;
         for (const bz of badgeZs) {
           const badge = new THREE.Mesh(registry.getBox(0.14, 1.05, 1.05), badgeMat);
-          badge.position.set(plat.x + offsetSide, canopyH - 0.78, bz);
+          badge.position.set(plat.x + offsetSide, canopyH + (isInHall ? 0.3 : -0.78), bz);
           root.add(badge);
         }
       }
@@ -1161,10 +1166,11 @@ function terminusCameraPresets({
   platformEndZ,
   cameraTrackX,
   cameraStreetX,
+  cameraStreetZ = -122,
 }: NonNullable<StationSite['headBuilding']>): StationCameraPresets {
   const at = (x: number, y: number, z: number) => new THREE.Vector3(centerX + x, y, platformEndZ + z);
   return {
-    overview: { pos: at(cameraStreetX, 30, -122), target: at(2, 9, -22) },
+    overview: { pos: at(cameraStreetX, 30, cameraStreetZ), target: at(2, 9, -22) },
     platform: {
       pos: at(cameraTrackX - centerX, 4.0, 48),
       target: at(cameraTrackX - centerX - 2.4, 2.8, 35),
@@ -1304,9 +1310,14 @@ export function buildStationScene3D(
       isTerminus,
       canopySpans,
       canopyStyle: plan?.canopy,
+      platformOneHall: options?.blenderShell ? plan?.platformOneHall : undefined,
       hasFootbridge: plan ? plan.hasFootbridge : !isTerminus,
     }
   );
+
+  if (options?.blenderShell && plan?.overTrackHall) {
+    addOverTrackHallSupports(root, registry, layout.platforms, plan.overTrackHall);
+  }
 
   // 3a. Single-pass shared Wet/Polished Platform Planar Reflection (strictly aligned to platform decks, never over tracks!)
   // Coastal & valley stations already devote their Reflector pass to Java Sea / Irrigation Canal so every station uses <= 1 Reflector.
@@ -1370,7 +1381,8 @@ export function buildStationScene3D(
       const hMesh = new THREE.Mesh(registry.getBox(3.4, 1.68, 0.28), housingMat);
       hMesh.position.set(plat.x, canopyH - 1.45, pidsZ);
       root.add(hMesh);
-      for (const side of canopySpans ? [-1, 1] : []) {
+      const hasPosts = canopySpans !== undefined || (plan?.platformOneHall !== undefined && plat === layout.platforms[0]);
+      for (const side of hasPosts ? [-1, 1] : []) {
         const post = new THREE.Mesh(registry.getBox(0.12, 4.2, 0.12), housingMat);
         post.position.set(plat.x + side * 1.5, 3.1, pidsZ);
         root.add(post);

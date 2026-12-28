@@ -19,6 +19,7 @@ export interface StationSurroundings {
 
 const STATIONS_WITH_SURROUNDINGS: ReadonlySet<string> = new Set([
   'JAKK', 'TPK', 'MRI', 'BD', 'YK', 'SLO', 'SMT', 'SGU',
+  'SBI', 'JNG', 'BOO', 'SI', 'CLP', 'TNG', 'BST',
 ]);
 
 /** Loads the surroundings of a station, or null when it has none or they cannot be read. */

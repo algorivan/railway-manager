@@ -1,11 +1,14 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createNewGame } from '../sim/engine';
 import type { GameState, Route, Trainset } from '../sim/types';
+import { AssetRegistry3D } from './assetRegistry';
 import { groupTracksByLevel } from './elevatedDeck3D';
 import { computeStationLiveTrains } from './liveTrainSync';
 import { MANGGARAI_UPPER_DECK_Y } from './manggaraiStation';
+import { addOverTrackHallSupports } from './overTrackHall3D';
 import { computeStationTrackLayout, resolveMajorStationGlbPath } from './stationScene3D';
 import { getTerminusTrainZ, isStubEndStation } from './stationTerminus';
 
@@ -79,14 +82,21 @@ describe('dedicated station models', () => {
     ['SLO', 'solo_balapan'],
     ['SMT', 'semarang_tawang'],
     ['SGU', 'surabaya_gubeng'],
+    ['SBI', 'surabaya_pasarturi'],
+    ['JNG', 'jatinegara'],
+    ['BOO', 'bogor'],
+    ['SI', 'sukabumi'],
+    ['CLP', 'cilacap'],
+    ['TNG', 'tangerang'],
+    ['BST', 'soekarno_hatta'],
   ])('gives %s its own model within the station size budget', (stationId, model) => {
     const path = resolveMajorStationGlbPath(makeGame().stations[stationId])!;
     expect(path).toBe(`models/stations/${model}.glb`);
     expect(statSync(resolve(process.cwd(), 'public', path)).size).toBeLessThan(DEDICATED_STATION_MAX_BYTES);
   });
 
-  it('treats Jakarta Kota and Tanjung Priok as terminus stations', () => {
-    expect(['JAKK', 'TPK', 'MRI', 'YK'].map(isStubEndStation)).toEqual([true, true, false, false]);
+  it('treats Jakarta Kota, Tanjung Priok and the airport as terminus stations', () => {
+    expect(['JAKK', 'TPK', 'BST', 'MRI', 'TNG'].map(isStubEndStation)).toEqual([true, true, true, false, false]);
   });
 });
 
@@ -123,6 +133,27 @@ describe('buildings on the far side of the tracks', () => {
       expect(x < farSideX! - 1.6 || x > farSideX! + depthM + 1.6, `track ${track}`).toBe(true);
     }
     for (const { x, width } of platforms) expect(x + width / 2).toBeLessThanOrEqual(farSideX!);
+  });
+});
+
+describe('Jatinegara below its hall', () => {
+  it('stands every pier and flight of stairs on a platform, clear of the tracks', () => {
+    const { trackSlots, platforms } = computeStationTrackLayout(makeGame().stations.JNG, true);
+    const root = new THREE.Group();
+    addOverTrackHallSupports(root, new AssetRegistry3D(), platforms, { halfLengthM: 34, undersideY: 7.5 });
+    const matrix = new THREE.Matrix4();
+    const xs: number[] = [];
+    for (const mesh of root.children as THREE.InstancedMesh[]) {
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix);
+        xs.push(new THREE.Vector3().setFromMatrixPosition(matrix).x);
+      }
+    }
+    expect(xs.length).toBeGreaterThan(platforms.length);
+    for (const x of xs) {
+      expect(platforms.some((p) => Math.abs(p.x - x) < p.width / 2)).toBe(true);
+      for (const slot of trackSlots.values()) expect(Math.abs(slot.x - x)).toBeGreaterThan(1.9);
+    }
   });
 });
 
