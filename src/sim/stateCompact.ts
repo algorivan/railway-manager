@@ -3,7 +3,10 @@ import {
   applyMapOverridesToGameState,
   cloneMapOverrideBundle,
   getActiveMapOverrides,
+  getBundledMapOverrides,
   hasAnyMapOverrides,
+  isDefaultMapBundle,
+  resolveDefaultMapCopy,
   normalizeMapOverrideBundle,
   type MapOverrideBundle,
 } from './mapOverrides';
@@ -83,6 +86,8 @@ export interface CompactGameState extends Omit<GameState, 'stations' | 'segments
   __segmentExtras?: Record<string, TrackSegment>;
   /** Full Track Editor MapOverrideBundle embedded per save slot (local & cloud) */
   __mapOverrides?: MapOverrideBundle;
+  /** Set instead of `__mapOverrides` when the save plays on the shipped default map */
+  __usesDefaultMap?: 1;
 }
 
 /**
@@ -105,7 +110,9 @@ export function compactGameState(state: GameState): CompactGameState {
   const effectiveOverrides = hasAnyMapOverrides(embeddedMapOverrides)
     ? embeddedMapOverrides
     : getActiveMapOverrides();
-  if (hasAnyMapOverrides(effectiveOverrides)) {
+  if (hasAnyMapOverrides(effectiveOverrides) && isDefaultMapBundle(effectiveOverrides!)) {
+    compacted.__usesDefaultMap = 1;
+  } else if (hasAnyMapOverrides(effectiveOverrides)) {
     compacted.__mapOverrides = cloneMapOverrideBundle(effectiveOverrides!);
   }
   return compacted;
@@ -121,17 +128,19 @@ export function expandGameState(raw: unknown): GameState | null {
   if (obj.__cloudCompact !== 1) {
     const legacy = raw as GameState;
     const effective = hasAnyMapOverrides(legacy.embeddedMapOverrides)
-      ? legacy.embeddedMapOverrides
+      ? resolveDefaultMapCopy(legacy.embeddedMapOverrides!)
       : getActiveMapOverrides();
-    return applyMapOverridesToGameState(legacy, effective);
+    return applyMapOverridesToGameState(legacy, effective, { keepProgress: true });
   }
   const stDeltas = (obj.__stationDeltas ?? {}) as Record<string, Partial<Station>>;
   const stExtras = (obj.__stationExtras ?? {}) as Record<string, Station>;
   const segDeltas = (obj.__segmentDeltas ?? {}) as Record<string, Partial<TrackSegment>>;
   const segExtras = (obj.__segmentExtras ?? {}) as Record<string, TrackSegment>;
   const embeddedOverrides = obj.__mapOverrides
-    ? normalizeMapOverrideBundle(obj.__mapOverrides)
-    : undefined;
+    ? resolveDefaultMapCopy(normalizeMapOverrideBundle(obj.__mapOverrides))
+    : obj.__usesDefaultMap
+      ? getBundledMapOverrides()
+      : undefined;
   const effectiveOverrides = hasAnyMapOverrides(embeddedOverrides)
     ? embeddedOverrides!
     : getActiveMapOverrides();
@@ -163,6 +172,7 @@ export function expandGameState(raw: unknown): GameState | null {
     __segmentDeltas: _gd,
     __segmentExtras: _ge,
     __mapOverrides: _mo,
+    __usesDefaultMap: _dm,
     ...rest
   } = obj;
 
@@ -173,5 +183,5 @@ export function expandGameState(raw: unknown): GameState | null {
     ...(hasAnyMapOverrides(embeddedOverrides) ? { embeddedMapOverrides: embeddedOverrides } : {}),
   };
 
-  return applyMapOverridesToGameState(expanded, effectiveOverrides);
+  return applyMapOverridesToGameState(expanded, effectiveOverrides, { keepProgress: true });
 }

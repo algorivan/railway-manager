@@ -1,4 +1,4 @@
-import { command, type Command } from '../sim/commuter';
+import { command, path as findCommuterPath, type Command } from '../sim/commuter';
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
 import {
@@ -75,6 +75,7 @@ import {
   dispatchRescueUnitAction,
   evaluateSegmentUnlock,
   executePendingTransitionNowAction,
+  alignRoutesToParallelTracks,
   findPathViaStation,
   findShortestUnlockedPath,
   fulfillResearchComponentAction,
@@ -208,7 +209,6 @@ import {
   clearLocalDraftOverrides,
   cloneMapOverrideBundle,
   computeHaversinePolylineKm,
-  createEmptyMapOverrideBundle,
   createStandaloneDepotNode,
   detachDepotToStandalone,
   getActiveMapOverrides,
@@ -1062,7 +1062,7 @@ function persistIfNeeded(state: GameState, force = false): void {
   }
 }
 
-function migrateLoadedSave(saved: GameState): GameState {
+export function migrateLoadedSave(saved: GameState): GameState {
   // Backfill all active Java stations & prune/migrate split segments cleanly
   for (const def of INITIAL_STATIONS) {
     if (!saved.stations[def.id]) {
@@ -1129,6 +1129,10 @@ function migrateLoadedSave(saved: GameState): GameState {
       };
     }
   }
+  // Tracks and nodes added by the map keep what the player opened or upgraded on them
+  for (const segId of Object.keys(getActiveMapOverrides().newSegments)) {
+    if (prevSegs[segId]) nextSegs[segId] = prevSegs[segId];
+  }
   saved.segments = nextSegs;
 
   // Unlock intermediate stations inside already-unlocked inter-city corridors (respecting Jabodetabek Ring lock)
@@ -1150,12 +1154,15 @@ function migrateLoadedSave(saved: GameState): GameState {
 
   // Apply custom Track Editor map overrides BEFORE route repair so deleted/replaced segments
   // are already resolved and gap-splicing repairs routes onto the real active track graph!
-  const withOverrides = applyMapOverridesToGameState(saved);
+  const withOverrides = applyMapOverridesToGameState(saved, getActiveMapOverrides(), {
+    keepProgress: true,
+  });
   saved.stations = withOverrides.stations;
   saved.segments = withOverrides.segments;
   const repairedLoaded = repairBrokenRoutesAndTrainsets(saved);
   saved.routes = repairedLoaded.routes;
   saved.trainsets = repairedLoaded.trainsets;
+  saved.routes = alignRoutesToParallelTracks(saved);
 
   for (const r of Object.values(saved.routes)) {
     if (!r.schedule) {
@@ -1175,8 +1182,14 @@ function migrateLoadedSave(saved: GameState): GameState {
           (line.config.via === 'DU' || line.config.via === 'THB' || line.config.via === 'AK')
             ? 'GMR'
             : line.config.via || undefined;
-        const rebuilt =
-          findPathViaStation(saved, line.config.from, legacyVia, line.config.to, 'commuter') ??
+        const commuterPath = findCommuterPath(saved, line.config.from, line.config.to, legacyVia);
+        const rebuilt = commuterPath
+          ? {
+              stationIds: commuterPath.stations,
+              segmentIds: commuterPath.segments,
+              distanceKm: commuterPath.km,
+            }
+          : findPathViaStation(saved, line.config.from, legacyVia, line.config.to, 'commuter') ??
           findShortestUnlockedPath(saved, line.config.from, line.config.to, 'commuter') ??
           findShortestUnlockedPath(saved, line.config.from, line.config.to);
         if (rebuilt) {
@@ -1319,7 +1332,7 @@ function migrateLoadedSave(saved: GameState): GameState {
     delete saved.freightTerminals.GMR;
   }
   saved.balaiYasa = ensureBalaiYasaMap(saved);
-  return applyMapOverridesToGameState(saved);
+  return applyMapOverridesToGameState(saved, getActiveMapOverrides(), { keepProgress: true });
 }
 
 function isDevEditorEnvironment(devWritable = false): boolean {
@@ -1402,6 +1415,12 @@ function rebuildGameWithMapOverrides(
           ? cur.unlocked
           : def.unlocked || endpointsUnlocked,
     };
+  }
+  for (const segId of Object.keys(nextBundle.newSegments)) {
+    if (game.segments[segId]) baseSegments[segId] = game.segments[segId];
+  }
+  for (const stId of Object.keys(nextBundle.newStations)) {
+    if (game.stations[stId]) baseStations[stId] = game.stations[stId];
   }
   const rebuilt = applyMapOverridesToGameState(
     { ...game, stations: baseStations, segments: baseSegments },
@@ -6225,13 +6244,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!game) return;
     const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
     const backedUp = saveMapOverridesBackup(prevBundle);
-    clearLocalDraftOverrides();
-    const empty = createEmptyMapOverrideBundle();
-    setActiveMapOverrides(empty, true);
+    const defaultMap = clearLocalDraftOverrides();
     invalidateEmplasemenGeometryCaches();
     const rebuilt = rebuildGameWithMapOverrides(
       game,
-      empty,
+      defaultMap,
       isDevEditorEnvironment(get().trackEditor.devWritable)
     );
     const nextGame: GameState = {

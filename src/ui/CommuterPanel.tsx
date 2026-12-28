@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { ArrowLeft, TrainFront, Zap, CheckCircle2 } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
 import type { GameState } from '../sim/types';
+import { hasDepotAccess } from '../sim/facilities';
 import {
   canResearch,
   cars,
@@ -68,7 +69,7 @@ function StationPicker({
         {optional && <option value="">Otomatis</option>}
         {!optional && !value && <option value="">Pilih stasiun</option>}
         {Object.values(g.stations)
-          .filter((s) => !s.isJunctionNode && (s.unlocked || s.id === value) && (!depot || s.hasDepot))
+          .filter((s) => !s.isJunctionNode && (s.unlocked || s.id === value) && (!depot || hasDepotAccess(g, s.id)))
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((s) => (
             <option key={s.id} value={s.id}>
@@ -132,7 +133,7 @@ function Editor({
   const timing = q.timing;
   const choose = (from: string, to: string, via: string) => {
     const depot = [from, to, ...Object.keys(g.commuter?.depots ?? {}), 'JAKK', 'YK'].find(
-      (id) => g.stations[id]?.hasDepot && (id === from || path(g, id, from)),
+      (id) => hasDepotAccess(g, id) && (id === from || path(g, id, from)),
     );
     change({ from, to, via, depot: depot ?? '' });
   };

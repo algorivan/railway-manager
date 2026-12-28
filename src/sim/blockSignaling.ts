@@ -17,9 +17,12 @@ import {
   getStraightMainlineTrack,
   getTanahAbangPreferredOrder,
   isDoubleDoubleTrackSegment,
+} from './facilities';
+import {
   resolveApproachAxisSign,
   resolveDepartureAxisSign,
-} from './facilities';
+  resolveStraightThroughTrack,
+} from './trackAlignment';
 import { isCommuterRoute, isElectricEmuTrain } from './economy';
 import {
   evaluateStationTrackRoutingPolicy,
@@ -668,7 +671,7 @@ export function detectDeadlockedTrains(
         for (const f of userPol.forbiddenTracks) forb.add(f);
       }
       if (!isTerminusDest && isDoubleTrackStation(state, destId)) {
-        const oppMain = getOpposingMainlineTrack(totalPlats, true, axis);
+        const oppMain = getOpposingMainlineTrack(totalPlats, true, axis, destId);
         if (oppMain !== null) forb.add(oppMain);
       }
       return forb;
@@ -888,7 +891,7 @@ export function isPlatformTrackDiverging(
     // I-II (Tangerang) & III-IV (Angke/THB) direct corridor tracks; V stabling diverges!
     return platformTrack === 5;
   }
-  const mapping = getStationMainlineMapping(platformCount, doubleTrackStation);
+  const mapping = getStationMainlineMapping(platformCount, doubleTrackStation, stationId);
   return !mapping.mainlineTracks.includes(platformTrack);
 }
 
@@ -1082,9 +1085,20 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
         isStopping,
         totalPlatforms: pCount,
       });
-      if (customPol?.isStrictUserPolicy && customPol.preferredOrder.length > 0) {
-        return customPol.preferredOrder[0];
+      const ruleTracks = customPol?.isStrictUserPolicy ? customPol.preferredOrder : undefined;
+      if (!isStopping && incomingSeg) {
+        const straight = resolveStraightThroughTrack(state, {
+          stationId: stId,
+          incomingSegId: incomingSeg,
+          outgoingSegId: corridorSeg,
+          isKrl: trainIsKrlLock,
+          route,
+          allowedTracks: ruleTracks,
+          forbiddenTracks: customPol?.forbiddenTracks,
+        });
+        if (straight !== null) return straight;
       }
+      if (ruleTracks && ruleTracks.length > 0) return ruleTracks[0];
       if (state.stations[stId]?.isJunctionNode && isDoubleDoubleTrackSegment(seg)) {
         return getDdtSmallStationPreferredOrder(axisSign, trainIsKrlLock, false, false).preferredOrder[0];
       }
@@ -1148,7 +1162,7 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
       if (stId === 'DU') {
         return getDuriPreferredOrder(axisSign, corridorSeg, route?.stationIds, false).preferredOrder[0];
       }
-      return getStraightMainlineTrack(pCount, isDouble, axisSign);
+      return getStraightMainlineTrack(pCount, isDouble, axisSign, stId);
     };
 
     if (train.status === 'waiting_signal') {

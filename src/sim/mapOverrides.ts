@@ -268,12 +268,128 @@ export function getBundledMapOverrides(): MapOverrideBundle {
   return normalizeMapOverrideBundle(bundledOverridesRaw);
 }
 
+function sameContent(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** The bundle without the prices, wiring and section links that were added when it became the default. */
+function withoutGameValues(bundle: MapOverrideBundle): MapOverrideBundle {
+  return {
+    ...bundle,
+    updatedAt: undefined,
+    newSegments: Object.fromEntries(
+      Object.entries(bundle.newSegments).map(([id, seg]) => {
+        const {
+          replacesSegmentId: _replaces,
+          isElectrified: _electrified,
+          unlockCost: _unlockCost,
+          doubleTrackCost: _doubleTrackCost,
+          electrificationCost: _electrificationCost,
+          ...drawn
+        } = seg;
+        return [id, drawn as TrackSegment];
+      })
+    ),
+  };
+}
+
+/**
+ * True when `bundle` is the shipped default map, whatever its timestamp. The Track Editor draft it was made
+ * from counts too, so whoever drew it plays with the shipped prices and overhead wires.
+ */
+export function isDefaultMapBundle(bundle: MapOverrideBundle): boolean {
+  const own = normalizeMapOverrideBundle(bundle);
+  const shipped = getBundledMapOverrides();
+  if (sameContent({ ...own, updatedAt: undefined }, { ...shipped, updatedAt: undefined })) return true;
+  const isOlderDraft = !Object.values(own.newSegments).some((seg) => seg.replacesSegmentId);
+  return isOlderDraft && sameContent(withoutGameValues(own), withoutGameValues(shipped));
+}
+
+/** Swaps a copy of the default map for the shipped one, and returns any other bundle normalized. */
+export function resolveDefaultMapCopy(bundle: MapOverrideBundle): MapOverrideBundle {
+  return isDefaultMapBundle(bundle) ? getBundledMapOverrides() : normalizeMapOverrideBundle(bundle);
+}
+
+const replacementCache = new WeakMap<
+  Record<string, TrackSegment>,
+  Map<string, string[]>
+>();
+
+/**
+ * Translates built-in segment ids to the ids that carry them on the current map: unchanged when the
+ * segment still exists, otherwise the split halves or the redrawn track.
+ */
+export function resolveMapSegmentIds(
+  segments: Record<string, TrackSegment>,
+  segmentIds: Iterable<string>
+): string[] {
+  let replacements = replacementCache.get(segments);
+  if (!replacements) {
+    replacements = new Map();
+    for (const seg of Object.values(segments)) {
+      if (!seg.replacesSegmentId) continue;
+      const ids = replacements.get(seg.replacesSegmentId);
+      if (ids) ids.push(seg.id);
+      else replacements.set(seg.replacesSegmentId, [seg.id]);
+    }
+    replacementCache.set(segments, replacements);
+  }
+  const out: string[] = [];
+  for (const id of segmentIds) {
+    if (segments[id]) out.push(id);
+    else out.push(...(replacements.get(id) ?? []));
+  }
+  return out;
+}
+
+/** Built-in id a map segment stands in for, or its own id */
+export function getBuiltInSegmentId(segmentId: string): string {
+  return activeMapOverrides.newSegments[segmentId]?.replacesSegmentId ?? segmentId;
+}
+
+/**
+ * Track the map adds without a price of its own: depot leads, junction links, parallel tracks. It never
+ * needs buying and opens together with the stations it connects.
+ */
+export function isConnectingTrack(
+  seg: Pick<TrackSegment, 'unlockCost' | 'replacesSegmentId'>
+): boolean {
+  return seg.unlockCost === 0 && !seg.replacesSegmentId;
+}
+
+/** Opens every connecting track whose two ends are open, including the junction or depot node at its end. */
+export function openConnectingTracks<T extends Pick<GameState, 'stations' | 'segments'>>(state: T): T {
+  const stations = { ...state.stations };
+  const segments = { ...state.segments };
+  for (const seg of Object.values(segments)) {
+    for (const [nodeId, otherId] of [
+      [seg.fromId, seg.toId],
+      [seg.toId, seg.fromId],
+    ]) {
+      const node = stations[nodeId];
+      if (!node || node.unlocked) continue;
+      const opens = node.isJunctionNode
+        ? seg.unlocked
+        : node.isDepotOnly && Boolean(stations[otherId]?.unlocked);
+      if (opens) stations[nodeId] = { ...node, unlocked: true };
+    }
+  }
+  for (const seg of Object.values(segments)) {
+    if (seg.unlocked || !isConnectingTrack(seg)) continue;
+    if (stations[seg.fromId]?.unlocked && stations[seg.toId]?.unlocked) {
+      segments[seg.id] = { ...seg, unlocked: true };
+    }
+  }
+  return { ...state, stations, segments };
+}
+
 function loadDraftOverrides(): MapOverrideBundle | null {
   try {
     if (typeof localStorage === 'undefined') return null;
     const raw = localStorage.getItem(MAP_OVERRIDES_STORAGE_KEY);
     if (!raw) return null;
-    return normalizeMapOverrideBundle(JSON.parse(raw));
+    const draft = normalizeMapOverrideBundle(JSON.parse(raw));
+    return isDefaultMapBundle(draft) ? null : draft;
   } catch {
     return null;
   }
@@ -315,12 +431,17 @@ export function setActiveMapOverrides(
   next: MapOverrideBundle,
   persistDraft = true
 ): MapOverrideBundle {
-  activeMapOverrides = cloneMapOverrideBundle(normalizeMapOverrideBundle(next));
+  activeMapOverrides = cloneMapOverrideBundle(resolveDefaultMapCopy(next));
   activeMapOverrides.updatedAt = new Date().toISOString();
   activeMapOverridesRev += 1;
   if (persistDraft) {
     try {
-      if (typeof localStorage !== 'undefined') {
+      if (typeof localStorage === 'undefined') {
+        // Nothing to persist
+      } else if (isDefaultMapBundle(activeMapOverrides)) {
+        // A stored copy of the default would hide later updates to the shipped map
+        localStorage.removeItem(MAP_OVERRIDES_STORAGE_KEY);
+      } else {
         localStorage.setItem(MAP_OVERRIDES_STORAGE_KEY, JSON.stringify(activeMapOverrides));
       }
     } catch {
@@ -420,6 +541,10 @@ export function evaluateStationTrackRoutingPolicy(params: {
   forbiddenTracks?: ReadonlySet<number>;
   isStrictUserPolicy: boolean;
   isCatchAllHint?: boolean;
+  /** True when `preferredOrder` is the player's own priority, not just the tracks left after filtering */
+  hasExplicitOrder?: boolean;
+  /** True when the matching rules only forbid tracks */
+  isForbidOnly?: boolean;
 } | null {
   const bundle = params.overrides ?? activeMapOverrides;
   const layoutOv = bundle.stationLayouts[params.stationId];
@@ -444,10 +569,14 @@ export function evaluateStationTrackRoutingPolicy(params: {
     }
   }
 
+  // A rule may still name the built-in segment that a split or redrawn track now replaces
   const candidateSegs = new Set<string>();
-  if (params.corridorSegId) candidateSegs.add(params.corridorSegId);
-  if (params.incomingSegId) candidateSegs.add(params.incomingSegId);
-  if (params.outgoingSegId) candidateSegs.add(params.outgoingSegId);
+  for (const segId of [params.corridorSegId, params.incomingSegId, params.outgoingSegId]) {
+    if (!segId) continue;
+    candidateSegs.add(segId);
+    const replaced = bundle.newSegments[segId]?.replacesSegmentId;
+    if (replaced) candidateSegs.add(replaced);
+  }
 
   const candidateNextStations = new Set<string>();
   if (params.nextStationId) candidateNextStations.add(params.nextStationId);
@@ -561,6 +690,7 @@ export function evaluateStationTrackRoutingPolicy(params: {
         preferredOrder: preferredMerged,
         forbiddenTracks: strictForbidden.size > 0 ? strictForbidden : undefined,
         isStrictUserPolicy: true,
+        hasExplicitOrder: true,
       };
     }
 
@@ -573,6 +703,7 @@ export function evaluateStationTrackRoutingPolicy(params: {
       preferredOrder: allowedRest,
       forbiddenTracks: forbidden.size > 0 ? forbidden : undefined,
       isStrictUserPolicy: true,
+      isForbidOnly: true,
     };
   }
 
@@ -592,6 +723,7 @@ export function evaluateStationTrackRoutingPolicy(params: {
       forbiddenTracks: forbidden.size > 0 ? forbidden : undefined,
       isStrictUserPolicy: false,
       isCatchAllHint: true,
+      hasExplicitOrder: true,
     };
   }
 
@@ -1325,9 +1457,20 @@ export function repairBrokenRoutesAndTrainsets<
 }
 
 /** Applies a `MapOverrideBundle` non-destructively onto a `GameState` (stations + segments, plus auto-healing broken routes). */
+/**
+ * Merges a map bundle into the game network.
+ *
+ * What the player has opened or upgraded on tracks added by the shipped map is kept, and tracks new to the
+ * game take it over from the built-in segment they replace. Tracks the player added in the editor follow
+ * the bundle, unless `keepProgress` is set (loading a save).
+ */
 export function applyMapOverridesToGameState<
   T extends Pick<GameState, 'stations' | 'segments'>,
->(state: T, overrides: MapOverrideBundle = activeMapOverrides): T {
+>(
+  state: T,
+  overrides: MapOverrideBundle = activeMapOverrides,
+  options: { keepProgress?: boolean } = {}
+): T {
   const hasAny =
     Object.keys(overrides.stations).length > 0 ||
     Object.keys(overrides.newStations).length > 0 ||
@@ -1345,9 +1488,20 @@ export function applyMapOverridesToGameState<
     return state;
   }
 
+  const shipped = getBundledMapOverrides();
   const stations: Record<string, Station> = { ...state.stations };
   for (const [stId, st] of Object.entries(overrides.newStations)) {
-    stations[stId] = { ...st };
+    const isShipped = sameContent(st, shipped.newStations[stId]);
+    const existing = state.stations[stId];
+    if (existing && (isShipped || options.keepProgress)) {
+      stations[stId] = {
+        ...st,
+        unlocked: existing.unlocked,
+        platformCount: existing.platformCount ?? st.platformCount,
+      };
+    } else {
+      stations[stId] = isShipped ? { ...st, unlocked: false } : { ...st };
+    }
   }
   for (const [stId, patch] of Object.entries(overrides.stations)) {
     const existing = stations[stId];
@@ -1376,12 +1530,29 @@ export function applyMapOverridesToGameState<
 
   const segments: Record<string, TrackSegment> = { ...state.segments };
   for (const [segId, seg] of Object.entries(overrides.newSegments)) {
-    if (stations[seg.fromId] && stations[seg.toId]) {
-      segments[segId] = {
-        ...seg,
-        waypoints: seg.waypoints.map(([la, ln]) => [la, ln] as [number, number]),
-      };
-    }
+    if (!stations[seg.fromId] || !stations[seg.toId]) continue;
+    const isShipped = sameContent(seg, shipped.newSegments[segId]);
+    const existing = state.segments[segId];
+    const progressFrom =
+      existing && (isShipped || options.keepProgress)
+        ? existing
+        : !existing && isShipped && seg.replacesSegmentId
+          ? state.segments[seg.replacesSegmentId]
+          : undefined;
+    segments[segId] = {
+      ...seg,
+      ...(progressFrom
+        ? {
+            unlocked: progressFrom.unlocked,
+            isElectrified: seg.isElectrified || progressFrom.isElectrified,
+            isDoubleTrack: seg.isDoubleTrack || progressFrom.isDoubleTrack,
+            maxSpeedKmh: Math.max(seg.maxSpeedKmh, progressFrom.maxSpeedKmh),
+          }
+        : isShipped
+          ? { unlocked: false }
+          : {}),
+      waypoints: seg.waypoints.map(([la, ln]) => [la, ln] as [number, number]),
+    };
   }
   for (const [segId, patch] of Object.entries(overrides.segments)) {
     const existing = segments[segId];
@@ -1421,11 +1592,11 @@ export function applyMapOverridesToGameState<
     delete segments[delSegId];
   }
 
-  const nextState: T = {
+  const nextState: T = openConnectingTracks({
     ...state,
     stations,
     segments,
-  };
+  });
   const maybeFull = nextState as unknown as Partial<Pick<GameState, 'routes' | 'trainsets'>>;
   if (maybeFull.routes && maybeFull.trainsets) {
     return repairBrokenRoutesAndTrainsets(
@@ -1614,6 +1785,21 @@ export function splitSegmentWithNode(params: {
 
   const distA = Math.max(0.4, Number((orig.distanceKm * t).toFixed(1)));
   const distB = Math.max(0.4, Number((orig.distanceKm * (1 - t)).toFixed(1)));
+  // The two halves together cost what the whole segment did
+  const shareA = distA / (distA + distB);
+  const costsA = {
+    unlockCost: Math.round(orig.unlockCost * shareA),
+    doubleTrackCost: Math.round(orig.doubleTrackCost * shareA),
+    electrificationCost: Math.round(orig.electrificationCost * shareA),
+  };
+  const costsB = {
+    unlockCost: orig.unlockCost - costsA.unlockCost,
+    doubleTrackCost: orig.doubleTrackCost - costsA.doubleTrackCost,
+    electrificationCost: orig.electrificationCost - costsA.electrificationCost,
+  };
+  const replacesSegmentId = isConnectingTrack(orig)
+    ? undefined
+    : (orig.replacesSegmentId ?? orig.id);
   const segAId = `${orig.id}_A_${suffix}`;
   const segBId = `${orig.id}_B_${suffix}`;
 
@@ -1624,6 +1810,8 @@ export function splitSegmentWithNode(params: {
     toId: nodeId,
     name: `${fromSt.name} – ${newNode.name}`,
     distanceKm: distA,
+    ...costsA,
+    ...(replacesSegmentId ? { replacesSegmentId } : {}),
     waypoints: wpA,
     preserveWaypoints: true,
     ...(sigA.length > 0 ? { customBlockSignals: sigA } : { customBlockSignals: undefined }),
@@ -1636,6 +1824,8 @@ export function splitSegmentWithNode(params: {
     toId: orig.toId,
     name: `${newNode.name} – ${toSt.name}`,
     distanceKm: distB,
+    ...costsB,
+    ...(replacesSegmentId ? { replacesSegmentId } : {}),
     waypoints: wpB,
     preserveWaypoints: true,
     ...(sigB.length > 0 ? { customBlockSignals: sigB } : { customBlockSignals: undefined }),
