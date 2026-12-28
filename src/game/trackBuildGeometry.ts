@@ -778,7 +778,10 @@ export function buildRelativeCorridorSequence(
     const dot = dir ? dir.x * axisX + dir.y * axisY : 0;
     const end = connEndBySeg.get(seg.id) ?? (dot >= 0 ? 'right' : 'left');
     // Prefer straightest non-depot main corridor candidate first
-    const align = Math.abs(dot) + (otherSt.isDepotOnly ? -0.35 : 0);
+    const isDepotSpur =
+      otherSt.isDepotOnly ||
+      (otherSt.hasDepot && getStationIncidentSegments(state, otherId).length === 1);
+    const align = Math.abs(dot) + (isDepotSpur ? -0.35 : 0);
     if (end === 'left') leftCands.push({ seg, align, neighborId: otherId });
     else rightCands.push({ seg, align, neighborId: otherId });
   }

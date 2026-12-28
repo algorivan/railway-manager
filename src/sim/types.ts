@@ -291,6 +291,8 @@ export interface TrackSegment {
   customBlockSignals?: CustomBlockSignalSpec[];
   /** Custom TASPAT permanent speed restriction zones along fractional ranges of this segment */
   customSpeedZones?: CustomSpeedZoneSpec[];
+  /** Built-in segment this map edit stands in for (one half of a split, or a redrawn track) */
+  replacesSegmentId?: string;
 }
 
 export interface LocoSpec {

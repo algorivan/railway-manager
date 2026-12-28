@@ -38,7 +38,7 @@ describe('Commuter Line', () => {
     const g = game(),
       draft = initialDraft();
     expect(inspect(g, draft).errors).toEqual([]);
-    expect(path(g, 'JAKK', 'MRI', 'GMR')?.km).toBeCloseTo(12.6, 1);
+    expect(path(g, 'JAKK', 'MRI', 'GMR')?.km).toBeCloseTo(14.0, 1);
     expect(path(g, 'JAKK', 'MRI', 'GMR')?.stations).toContain('GMR');
     const mriLoop = path(g, 'MRI', 'MRI', 'KPB');
     expect(mriLoop).toBeDefined();
@@ -56,7 +56,7 @@ describe('Commuter Line', () => {
     const bought = command(g, { type: 'launch', draft });
     expect(bought.cash).toBe(g.cash - 20e9);
     expect(g.commuter).toBeUndefined();
-    g.segments.SEG_JAKK_JAY.isElectrified = false;
+    g.segments.SEG_CUSTOM_JAKK_JAY_51624.isElectrified = false;
     expect(path(g, 'JAKK', 'MRI', 'GMR')).toBeUndefined();
     const poor = { ...g, cash: 0 };
     expect(command(poor, { type: 'launch', draft })).toBe(poor);
@@ -228,7 +228,7 @@ describe('Network integration', () => {
   });
   it('respects electrical supply and handles a blocked segment', () => {
     const start = command(game(), { type: 'launch', draft: { ...initialDraft(), minutes: [400] } });
-    start.segments.SEG_JAKK_JAY.isElectrified = false;
+    start.segments.SEG_CUSTOM_JAKK_JAY_51624.isElectrified = false;
     const g = advanceCommuter(start, 26000);
     expect(g.commuter!.lines[0].fleet[0].run?.hold).toBe('LAA tidak tersedia');
     expect(g.finance.lifetimeRevenue).toBe(start.finance.lifetimeRevenue);

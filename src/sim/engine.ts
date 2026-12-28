@@ -162,6 +162,9 @@ export {
 } from './blockSignaling';
 import {
   applyMapOverridesToGameState,
+  isConnectingTrack,
+  openConnectingTracks,
+  resolveMapSegmentIds,
   canServicePassStation,
   canServiceStopAtStation,
   canServiceTraverseSegment,
@@ -194,6 +197,7 @@ import {
   getManggaraiStationPreferredOrder,
   getOpposingMainlineTrack,
   getPreferredPlatformOrder,
+  getServiceZoneForbiddenTracks,
   getStationMainlineMapping,
   getStationMaxPlatformCount,
   getStationPlatformCount,
@@ -216,6 +220,7 @@ import {
   resolveApproachAxisSign,
   resolveDepartureAxisSign,
   resolveStraightThroughTrack,
+  selectParallelTracks,
 } from './trackAlignment';
 export { resolveApproachAxisSign, resolveDepartureAxisSign } from './trackAlignment';
 export {
@@ -2324,6 +2329,16 @@ const INITIAL_STATIONS_BY_ID: Record<string, Station> = Object.fromEntries(
   INITIAL_STATIONS.map((s) => [s.id, s])
 );
 
+/** A segment as the active map defines it, for callers that have no game state at hand. */
+function getMapSegment(segId: string): TrackSegment | undefined {
+  const map = getActiveMapOverrides();
+  const added = map.newSegments[segId];
+  if (added) return added;
+  const base = INITIAL_SEGMENTS_BY_ID[segId];
+  const patch = map.segments[segId];
+  return base && patch ? { ...base, distanceKm: patch.distanceKm ?? base.distanceKm } : base;
+}
+
 export function getPermanentPointSpeedLimit(
   seg: TrackSegment,
   fromSt: Station | undefined,
@@ -2681,7 +2696,7 @@ export function estimateRouteOneWayMinutes(
   let runMin = 0;
   if (route.segmentIds.length > 0) {
     for (const segId of route.segmentIds) {
-      const seg = segments?.[segId] ?? INITIAL_SEGMENTS_BY_ID[segId];
+      const seg = segments?.[segId] ?? getMapSegment(segId);
       if (!seg) continue;
       const fromSt = stations?.[seg.fromId] ?? INITIAL_STATIONS_BY_ID[seg.fromId];
       const toSt = stations?.[seg.toId] ?? INITIAL_STATIONS_BY_ID[seg.toId];
@@ -6350,7 +6365,11 @@ export function findShortestUnlockedPath(
         return true;
       }
     : undefined;
-  return runFastDijkstra(adj, fromId, toId, undefined, edgeAllowed);
+  return selectParallelTracks(
+    state,
+    runFastDijkstra(adj, fromId, toId, undefined, edgeAllowed),
+    serviceCat
+  );
 }
 
 /**
@@ -6472,7 +6491,7 @@ export function findPathViaStation(
 
     if (simpleCandidates.length > 0) {
       simpleCandidates.sort((a, b) => a.distanceKm - b.distanceKm);
-      return simpleCandidates[0];
+      return selectParallelTracks(state, simpleCandidates[0], serviceCat);
     }
 
     // Tier 2: Lollipop / Stem-plus-Loop Round Trip (e.g. CKR -> BKS -> JNG -> PSE -> KPB -> THB -> MRI -> JNG -> BKS -> CKR)
@@ -6555,7 +6574,43 @@ export function findPathViaStation(
 
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => a.distanceKm - b.distanceKm);
-  return candidates[0];
+  return selectParallelTracks(state, candidates[0], serviceCat);
+}
+
+/**
+ * Moves existing routes onto the parallel track that lies straight ahead of their service, e.g. after a
+ * map update added a second track next to the one the route was planned on.
+ */
+export function alignRoutesToParallelTracks(
+  state: Pick<GameState, 'stations' | 'segments' | 'routes'>
+): GameState['routes'] {
+  const routes = { ...state.routes };
+  for (const route of Object.values(state.routes)) {
+    const aligned = selectParallelTracks(
+      state,
+      {
+        stationIds: route.stationIds,
+        segmentIds: route.segmentIds,
+        distanceKm: route.totalDistanceKm,
+      },
+      toTrainServiceCategory(route.serviceType)
+    );
+    if (!aligned || aligned.segmentIds === route.segmentIds) continue;
+    const localFares = { ...route.localFares };
+    route.segmentIds.forEach((oldId, i) => {
+      const newId = aligned.segmentIds[i];
+      if (newId === oldId || !localFares[oldId]) return;
+      localFares[newId] = localFares[oldId];
+      delete localFares[oldId];
+    });
+    routes[route.id] = {
+      ...route,
+      segmentIds: aligned.segmentIds,
+      totalDistanceKm: aligned.distanceKm,
+      localFares,
+    };
+  }
+  return routes;
 }
 
 /**
@@ -6617,11 +6672,11 @@ export function findPathThroughWaypoints(
   }
 
   if (segmentIds.length === 0) return null;
-  return {
-    stationIds,
-    segmentIds,
-    distanceKm: Number(totalDist.toFixed(1)),
-  };
+  return selectParallelTracks(
+    state,
+    { stationIds, segmentIds, distanceKm: Number(totalDist.toFixed(1)) },
+    serviceCat
+  );
 }
 
 export interface StationCorridorSupplyDemand {
@@ -7379,9 +7434,11 @@ export interface SegmentUnlockEvaluation {
   corridor?: CorridorBundle;
 }
 
+/** Corridor graph; free connecting tracks open by themselves and must not cut a corridor in two. */
 function buildStationAdjacency(state: GameState): Map<string, TrackSegment[]> {
   const adj = new Map<string, TrackSegment[]>();
   for (const seg of Object.values(state.segments)) {
+    if (isConnectingTrack(seg)) continue;
     if (!adj.has(seg.fromId)) adj.set(seg.fromId, []);
     if (!adj.has(seg.toId)) adj.set(seg.toId, []);
     adj.get(seg.fromId)!.push(seg);
@@ -7414,7 +7471,7 @@ export function getCorridorBundleForSegment(
   adjOverride?: Map<string, TrackSegment[]>
 ): CorridorBundle | null {
   const seed = state.segments[segmentId];
-  if (!seed) return null;
+  if (!seed || isConnectingTrack(seed)) return null;
   const adj = adjOverride ?? buildStationAdjacency(state);
 
   const walkSide = (
@@ -7537,8 +7594,9 @@ export function evaluateSegmentUnlock(
   const configuredRoutes = Object.values(state.routes).filter((r) => r.schedule?.configured).length;
 
   const isJabodetabekRingCorridor =
-    JABODETABEK_RING_SEGMENT_IDS.has(segmentId) ||
-    (corridor?.segmentIds.some((sid) => JABODETABEK_RING_SEGMENT_IDS.has(sid)) ?? false) ||
+    [segmentId, ...(corridor?.segmentIds ?? [])].some((sid) =>
+      JABODETABEK_RING_SEGMENT_IDS.has(state.segments[sid]?.replacesSegmentId ?? sid)
+    ) ||
     checkStationIds.some((sid) => JABODETABEK_RING_LOCKED_STATION_IDS.has(sid));
   if (isJabodetabekRingCorridor && !isExpansionUnlocked(state, 'commuter_electrification')) {
     items.push({
@@ -7969,20 +8027,10 @@ function getStationHardForbiddenTracks(
   route: Pick<Route, 'serviceType' | 'stationIds'> | undefined,
   corridorSegId?: string
 ): ReadonlySet<number> {
-  const trainIsKrl = isTrainKrlCorridorUser(train, route);
-  if (DDT_SMALL_STATION_IDS.has(st.id)) {
-    return trainIsKrl ? new Set([1, 2]) : new Set([3, 4]);
-  }
-  if (st.id === 'BKS' || st.id === 'CKR') {
-    return trainIsKrl ? new Set([1, 2, 3, 4]) : new Set([5, 6, 7, 8]);
-  }
-  if (st.id === 'JNG') {
-    return trainIsKrl ? new Set([1, 2, 3]) : new Set([4, 5, 6]);
-  }
   if (st.id === 'JAKK') {
     return getJakartaKotaCorridorForbiddenTracks(corridorSegId, route?.stationIds);
   }
-  return new Set<number>();
+  return getServiceZoneForbiddenTracks(st.id, isTrainKrlCorridorUser(train, route));
 }
 
 /**
@@ -14484,8 +14532,7 @@ export function unlockSegmentAction(state: GameState, segmentId: string): GameSt
     seenStoryBeats: triggeredHeritageBeat
       ? { ...state.seenStoryBeats, first_heritage_reactivated: true }
       : state.seenStoryBeats,
-    segments: nextSegments,
-    stations: nextStations,
+    ...openConnectingTracks({ segments: nextSegments, stations: nextStations }),
     newsLog: addNews(
       state.newsLog,
       state.simTimeSec,
@@ -20222,16 +20269,17 @@ export function unlockResearchNodeAction(state: GameState, nodeId: string): Game
   if (node.unlocksJabodetabekRing) {
     nextStations = { ...state.stations };
     nextSegments = { ...state.segments };
-    for (const segId of JABODETABEK_RING_SEGMENT_IDS) {
-      if (nextSegments[segId]) {
-        nextSegments[segId] = { ...nextSegments[segId], unlocked: true };
-      }
+    for (const segId of resolveMapSegmentIds(state.segments, JABODETABEK_RING_SEGMENT_IDS)) {
+      nextSegments[segId] = { ...nextSegments[segId], unlocked: true };
     }
     for (const stId of JABODETABEK_RING_LOCKED_STATION_IDS) {
       if (nextStations[stId]) {
         nextStations[stId] = { ...nextStations[stId], unlocked: true };
       }
     }
+    const opened = openConnectingTracks({ stations: nextStations, segments: nextSegments });
+    nextStations = opened.stations;
+    nextSegments = opened.segments;
   }
 
   let nextFreightTerminals = state.freightTerminals;

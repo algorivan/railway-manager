@@ -1,4 +1,4 @@
-import { getActiveMapOverrides } from './mapOverrides';
+import { getActiveMapOverrides, getBuiltInSegmentId } from './mapOverrides';
 import { getInfrastructureProjectCost } from './researchTree';
 import type {
   BalaiYasaFacility,
@@ -459,6 +459,22 @@ export function getStationMaxPlatformCount(
 }
 
 /**
+ * Tracks a service must never use at stations that keep commuter trains and intercity trains on separate
+ * sides (Jatinegara to Cikarang).
+ */
+export function getServiceZoneForbiddenTracks(
+  stationId: string,
+  isKrl: boolean
+): ReadonlySet<number> {
+  if (DDT_SMALL_STATION_IDS.has(stationId)) return new Set(isKrl ? [1, 2] : [3, 4]);
+  if (stationId === 'BKS' || stationId === 'CKR') {
+    return new Set(isKrl ? [1, 2, 3, 4] : [5, 6, 7, 8]);
+  }
+  if (stationId === 'JNG') return new Set(isKrl ? [1, 2, 3] : [4, 5, 6]);
+  return new Set();
+}
+
+/**
  * Preferred platform tracks for Jatinegara – Bekasi DDT 4-track small stations (`KLD, BUA, KLDB, CUK, KRJ`):
  * - Track I: North KAJJ westbound straight express WITHOUT platform (melintas langsung lurus!)
  * - Track II: North KAJJ eastbound straight express WITHOUT platform (melintas langsung lurus!)
@@ -618,7 +634,8 @@ export function isJakartaKotaManggaraiGambirWing(
   corridorSegId: string | undefined,
   routeStationIds?: readonly string[]
 ): boolean {
-  if (corridorSegId === 'SEG_JAKK_JAY' || corridorSegId === 'SEG_JAKK_MGB') {
+  const builtInSegId = corridorSegId && getBuiltInSegmentId(corridorSegId);
+  if (builtInSegId === 'SEG_JAKK_JAY' || builtInSegId === 'SEG_JAKK_MGB') {
     return true;
   }
   if (corridorSegId === 'SEG_JAKK_KPB') {
@@ -1143,6 +1160,22 @@ export function getStationPlatformUpgradeCost(
   const cfg = STATION_PLATFORM_CONFIG[station.stationClass] ?? STATION_PLATFORM_CONFIG.menengah;
   const upgradesDone = Math.max(0, cur - cfg.defaultCount);
   return getInfrastructureProjectCost(state, 'platform', cfg.baseUpgradeCostRp + upgradesDone * cfg.stepUpgradeCostRp);
+}
+
+/**
+ * Whether trains based at this station can reach a depot next to it: a depot at the station itself,
+ * or a separate depot node joined to it by one open track.
+ */
+export function hasDepotAccess(
+  state: Pick<GameState, 'stations' | 'segments'>,
+  stationId: string
+): boolean {
+  if (state.stations[stationId]?.hasDepot) return true;
+  return Object.values(state.segments).some((seg) => {
+    if (!seg.unlocked || (seg.fromId !== stationId && seg.toId !== stationId)) return false;
+    const other = state.stations[seg.fromId === stationId ? seg.toId : seg.fromId];
+    return Boolean(other?.isDepotOnly && other.hasDepot && other.unlocked);
+  });
 }
 
 /** Returns true if this station has no own Depo and instead stables its trains at partner nearby Depots (e.g. GMR -> JAKK / JNG). */
