@@ -60,7 +60,7 @@ export class AppErrorBoundary extends Component<Props, State> {
       <div className="onboarding-backdrop" role="alert">
         <div className="boot-loading-card" style={{ maxWidth: 420 }}>
           <div className="boot-loading-banner" style={{ background: 'var(--vermilion)' }}>
-            <span>SEPUR SIMULATOR · PEMULIHAN SISTEM</span>
+            <span>INDONESIA RAILWAY MANAGER · PEMULIHAN SISTEM</span>
             <AlertTriangle size={16} />
           </div>
           <div className="boot-loading-body" style={{ gap: 10, textAlign: 'left', alignItems: 'stretch' }}>

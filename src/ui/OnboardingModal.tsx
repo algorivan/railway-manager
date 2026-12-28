@@ -60,7 +60,7 @@ export function OnboardingModal() {
             </div>
             <div>
               <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--cobalt)', letterSpacing: '-0.02em', lineHeight: 1.15 }}>
-                SEPUR SIMULATOR
+                INDONESIA RAILWAY MANAGER
               </div>
               <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)', marginTop: 2 }}>
                 Java Railway Management &amp; Dispatch

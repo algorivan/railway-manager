@@ -736,7 +736,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
         {/* Clean Footer */}
         <div className="opt-footer">
           <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-            Tersimpan otomatis di perangkat · Sepur Simulator v{APP_VERSION}
+            Tersimpan otomatis di perangkat · Indonesia Railway Manager v{APP_VERSION}
           </span>
           <button
             type="button"

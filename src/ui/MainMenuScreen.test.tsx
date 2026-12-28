@@ -40,12 +40,12 @@ function mockStore(overrides: Partial<{
 }
 
 describe('MainMenuScreen', () => {
-  it('offers a new game first when nothing is saved, next to the duty-day scene', () => {
+  it('offers a new game first when nothing is saved, next to the Malang to Bandung scene', () => {
     mockStore();
     const html = renderToStaticMarkup(<MainMenuScreen />);
 
     expect(html).toContain('mm-diorama-canvas');
-    expect(html).toMatch(/<h1[^>]*>Sepur Simulator/);
+    expect(html).toMatch(/<h1[^>]*>Indonesia Railway Manager/);
     expect(html).toMatch(/is-primary"[^>]*>.*?Permainan Baru/);
     expect(html).toContain('Muat Simpanan');
     expect(html).toContain('Galeri Armada');
@@ -53,7 +53,7 @@ describe('MainMenuScreen', () => {
     expect(html).toContain('aria-label="Pengaturan"');
     expect(html).toContain('aria-label="Akun cloud: Cloud Save"');
     expect(html).toContain('aria-label="Jeda animasi"');
-    for (const beat of ['Rencana', 'Rakit', 'Berangkat', 'Tertahan', 'Tiba']) {
+    for (const beat of ['Depo', 'Malang', 'Perjalanan', 'Bandung']) {
       expect(html).toContain(beat);
     }
     expect(html).not.toContain('Lanjutkan');

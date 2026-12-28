@@ -1,17 +1,18 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { assetUrl } from '../utils/assetUrl';
 import { DUTY_PALETTES, type DioramaTheme } from './menu/dutyDayPalettes';
-import { drawDutyDay, type SceneRect, type SceneSpriteId, type SceneSprites } from './menu/dutyDayScene';
-import { DUTY_STILL_SEC, getBeatIndex, splitLoop } from './menu/dutyDayTimeline';
+import { clearBuildingCache } from './menu/dutyDayBuildings';
+import { drawDutyDay, type SceneRect, type SceneSprites } from './menu/dutyDayScene';
+import { DUTY_STILL_SEC, getBeatIndex, splitLoop, type TrainUnitId } from './menu/dutyDayTimeline';
 
 export type { DioramaTheme } from './menu/dutyDayPalettes';
 
-const SPRITE_PATHS: Record<SceneSpriteId, string> = {
+const SPRITE_PATHS: Record<TrainUnitId, string> = {
   loco: '/assets/trains/v2/cc206-side-right.webp',
-  coach: '/assets/trains/v2/k1-gen-3-side-right.webp',
+  exec: '/assets/trains/v2/k1-stainless-2018-side-right.webp',
   diner: '/assets/trains/v2/m1-restorasi-ssng-side-right.webp',
-  emuCab: '/assets/trains/v2/krl-cli-tc-side-right.webp',
-  emuCar: '/assets/trains/v2/krl-cli-m-side-right.webp',
+  premium: '/assets/trains/v2/k3-80-side-right.webp',
+  genset: '/assets/trains/v2/p-pembangkit-ssng-side-right.webp',
 };
 
 interface MainMenuDioramaCanvasProps {
@@ -54,7 +55,9 @@ export function MainMenuDioramaCanvas({
 }: MainMenuDioramaCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timeRef = useRef(0);
-  const imagesRef = useRef<Partial<Record<SceneSpriteId, HTMLImageElement>>>({});
+  /** Upper limit for the pixel ratio. Drops on devices that cannot keep up. */
+  const sharpnessRef = useRef(2);
+  const imagesRef = useRef<Partial<Record<TrainUnitId, HTMLImageElement>>>({});
   const onBeatChangeRef = useRef(onBeatChange);
   onBeatChangeRef.current = onBeatChange;
 
@@ -69,6 +72,8 @@ export function MainMenuDioramaCanvas({
     let disposed = false;
     let rafId = 0;
     let lastTs = 0;
+    let frames = 0;
+    let lateFrames = 0;
     let beat = -1;
     let width = 0;
     let height = 0;
@@ -99,7 +104,7 @@ export function MainMenuDioramaCanvas({
       const box = canvas.getBoundingClientRect();
       const free = focusRef.current?.getBoundingClientRect();
       if (box.width < 1 || box.height < 1) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, sharpnessRef.current);
       width = box.width;
       height = box.height;
       canvas.width = Math.round(width * dpr);
@@ -116,12 +121,25 @@ export function MainMenuDioramaCanvas({
       rafId = window.requestAnimationFrame(tick);
       if (now - lastTs < minFrameMs) return;
       // Long gaps (hidden tab, busy CPU) must not skip parts of the story
-      timeRef.current += Math.min(0.05, lastTs ? (now - lastTs) / 1000 : 0);
+      const gapMs = lastTs ? now - lastTs : 0;
+      timeRef.current += Math.min(0.05, gapMs / 1000);
       lastTs = now;
       paint();
+
+      // Smooth motion matters more than sharpness: give up some pixels when most frames come late
+      frames += 1;
+      if (gapMs > Math.max(24, minFrameMs * 1.6)) lateFrames += 1;
+      if (frames < 90) return;
+      const drawnRatio = canvas.width / Math.max(1, width);
+      if (lateFrames > 45 && drawnRatio > 1.01) {
+        sharpnessRef.current = Math.max(1, drawnRatio * 0.75);
+        measure();
+      }
+      frames = 0;
+      lateFrames = 0;
     };
 
-    for (const id of Object.keys(SPRITE_PATHS) as SceneSpriteId[]) {
+    for (const id of Object.keys(SPRITE_PATHS) as TrainUnitId[]) {
       const img = imagesRef.current[id] ?? new Image();
       const apply = () => {
         if (disposed || !img.naturalWidth) return;
@@ -138,6 +156,13 @@ export function MainMenuDioramaCanvas({
     }
 
     measure();
+    // Station names are painted once, so repaint them when the web font arrives late
+    if (document.fonts?.status === 'loading') {
+      void document.fonts.ready.then(() => {
+        clearBuildingCache();
+        if (!disposed && !running) paint();
+      });
+    }
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(canvas);
     if (focusRef.current) observer?.observe(focusRef.current);

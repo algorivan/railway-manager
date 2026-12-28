@@ -30,6 +30,8 @@ export interface DutyPalette {
   water: string;
   /** Laid over the train sprites so they sit in the scene light */
   trainTint: string;
+  /** Same idea for the station and depot drawings, which are painted in daylight colours */
+  buildingTint: string;
   /** Strength of headlights, lamps and signal halos (0..1) */
   glow: number;
   stars: number;
@@ -63,6 +65,7 @@ export const DUTY_PALETTES: Record<DioramaTheme, DutyPalette> = {
     groundDeep: '#2f5437',
     water: '#5fa3c9',
     trainTint: 'rgba(255, 244, 220, 0.03)',
+    buildingTint: 'rgba(255, 236, 200, 0.05)',
     glow: 0.25,
     stars: 0,
   },
@@ -93,6 +96,7 @@ export const DUTY_PALETTES: Record<DioramaTheme, DutyPalette> = {
     groundDeep: '#0f1c2e',
     water: '#6b5f86',
     trainTint: 'rgba(70, 34, 60, 0.1)',
+    buildingTint: 'rgba(44, 24, 66, 0.4)',
     glow: 0.8,
     stars: 0.3,
   },
@@ -123,6 +127,7 @@ export const DUTY_PALETTES: Record<DioramaTheme, DutyPalette> = {
     groundDeep: '#070d18',
     water: '#1a2f50',
     trainTint: 'rgba(8, 14, 40, 0.3)',
+    buildingTint: 'rgba(6, 12, 34, 0.64)',
     glow: 1,
     stars: 0.9,
   },

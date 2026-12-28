@@ -1,6 +1,6 @@
-# Sepur Simulator — UI/UX Redesign Style Guide (`design.md`)
+# Indonesia Railway Manager — UI/UX Redesign Style Guide (`design.md`)
 
-Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar penuh, pohon riset R&D, dan visualisasi peta untuk **Sepur Simulator**.
+Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar penuh, pohon riset R&D, dan visualisasi peta untuk **Indonesia Railway Manager**.
 
 ---
 
@@ -103,7 +103,9 @@ Seluruh akses perawatan dan fasilitas disatukan dalam panel **Depo & Balai Yasa*
 - **Blueprint**: konfigurasi gerbong dapat disimpan sebagai blueprint dan ditambahkan ulang ke rangkaian dengan 1 klik.
 
 ## 9. Layar Pembuka & Layar Muat
-- **Satu Hari Dinas** (`src/ui/menu/`): animasi 38 detik berisi Rencana, Rakit, Berangkat, Tertahan, Tiba. Semua posisi dihitung dari waktu (`dutyDayTimeline.ts`), lalu digambar oleh `drawDutyDay()`. Fungsi yang sama bisa dipakai Remotion untuk membuat trailer.
+- **Malang ke Bandung** (`src/ui/menu/`): animasi 44 detik berisi Depo, Malang, Perjalanan, Bandung. Rangkaian selalu CC206, 4 Eksekutif, 1 Restorasi, 4 Ekonomi Premium, 1 Pembangkit. Semua posisi dihitung dari waktu (`dutyDayTimeline.ts`), lalu digambar oleh `drawDutyDay()`. Fungsi yang sama bisa dipakai Remotion untuk membuat trailer.
+- **Urutan lapisan**: muka Stasiun Malang (`dutyDayBuildings.ts`) digambar setelah kereta, jadi kereta masuk ke balik bangunan. Terowongan menjadi transisi ke Bandung, dan kartu peta Jawa membesar selama kereta di dalamnya.
+- **Bangunan tanpa merek**: bentuk mengikuti stasiun aslinya, tetapi logo operator dan nama toko nyata tidak digambar.
 - **Adegan tidak boleh tertutup menu**: ruang bebas ditandai `.mm-stage-focus`, dan adegan dibingkai mengikuti elemen itu.
 - **Satu tombol utama**: `Lanjutkan` bila ada simpanan, selain itu `Permainan Baru`.
 - **Layar muat jujur**: kereta baru mencapai pemberhentian setelah tahapnya selesai (`journeyStages.ts`). Jangan menambah jeda buatan. Muat di bawah sekitar setengah detik tidak menampilkan layar muat.

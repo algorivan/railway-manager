@@ -310,7 +310,7 @@ export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
         style={{ maxWidth: 680 }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Guidebook Utama Sepur Simulator"
+        aria-label="Guidebook Utama Indonesia Railway Manager"
       >
         <div className="panel-header">
           <div className="panel-title">

@@ -1,72 +1,98 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ARRIVAL_X,
+  BANDUNG_AT,
+  BANDUNG_SPAN,
+  BANDUNG_X,
+  DEPARTURE_SIGNAL_X,
+  DEPOT_SPAN,
+  DEPOT_X,
   DUTY_BEATS,
-  DUTY_LOOP_M,
   DUTY_LOOP_SEC,
-  DUTY_STILL_SEC,
   DUTY_TRAIN,
-  DROP_SEC,
-  HOLD_SIGNAL_X,
-  HOLD_X,
+  LEAVE_MALANG_AT,
+  MALANG_AT,
+  MALANG_SPAN,
+  MALANG_X,
+  TRAIN_LENGTH_M,
+  TUNNEL_SPAN,
   getBeatIndex,
-  getCameraX,
-  getDutyClock,
-  getHoldSignal,
-  getOvertakerX,
+  getCameraLag,
+  getDepartureSignal,
+  getMapFocus,
   getRouteProgress,
+  getSkyTilt,
   getTrainX,
   splitLoop,
 } from './dutyDayTimeline';
 
 const STEP = 1 / 30;
 const times = Array.from({ length: Math.floor(DUTY_LOOP_SEC / STEP) }, (_, i) => i * STEP);
+const inside = (x: number, span: readonly [number, number]) => x > span[0] && x < span[1];
 
-describe('Satu Hari Dinas timeline', () => {
-  it('moves the train and camera forward without jumps', () => {
+describe('Malang to Bandung timeline', () => {
+  it('runs the train set in the requested order', () => {
+    expect(DUTY_TRAIN).toEqual([
+      'loco',
+      ...Array(4).fill('exec'),
+      'diner',
+      ...Array(4).fill('premium'),
+      'genset',
+    ]);
+  });
+
+  it('starts in the depot, stops inside Malang, then stops inside Bandung', () => {
+    expect(getTrainX(0)).toBe(DEPOT_X);
+    expect(inside(DEPOT_X, DEPOT_SPAN)).toBe(true);
+    expect(getTrainX(MALANG_AT)).toBe(MALANG_X);
+    expect(getTrainX(LEAVE_MALANG_AT)).toBe(MALANG_X);
+    expect(inside(MALANG_X, MALANG_SPAN)).toBe(true);
+    expect(getTrainX(BANDUNG_AT)).toBe(BANDUNG_X);
+    expect(getTrainX(DUTY_LOOP_SEC - STEP)).toBe(BANDUNG_X);
+    expect(inside(BANDUNG_X, BANDUNG_SPAN)).toBe(true);
+  });
+
+  it('moves the train and the camera forward without jumps', () => {
     for (let i = 1; i < times.length; i++) {
       const train = getTrainX(times[i]) - getTrainX(times[i - 1]);
-      const cam = getCameraX(times[i]) - getCameraX(times[i - 1]);
+      const camera = train - (getCameraLag(times[i]) - getCameraLag(times[i - 1]));
       expect(train).toBeGreaterThanOrEqual(0);
-      expect(train).toBeLessThan(2.5);
-      expect(cam).toBeGreaterThanOrEqual(0);
-      expect(cam).toBeLessThan(2.5);
+      expect(train).toBeLessThan(1.6);
+      expect(camera).toBeGreaterThanOrEqual(-1e-9);
+      expect(camera).toBeLessThan(4.2);
     }
   });
 
-  it('loops seamlessly: the camera ends exactly on the next departure station', () => {
-    expect(getCameraX(0)).toBe(0);
-    expect(getCameraX(DUTY_LOOP_SEC - 1e-6)).toBeCloseTo(DUTY_LOOP_M, 3);
-    expect(splitLoop(DUTY_LOOP_SEC * 2 + 3)).toEqual({ loop: 2, t: 3 });
+  it('shows the last car before the tunnel and is back at the nose before Bandung', () => {
+    const lagPeak = Math.max(...times.map(getCameraLag));
+    expect(lagPeak).toBeGreaterThan(TRAIN_LENGTH_M - 25);
+    expect(lagPeak).toBeLessThan(TRAIN_LENGTH_M);
+    const exit = times.find((t) => getTrainX(t) > TUNNEL_SPAN[1])!;
+    expect(getCameraLag(exit)).toBe(0);
   });
 
-  it('never lets the train pass a red signal', () => {
+  it('opens the route map only while the train is in the tunnel', () => {
     for (const t of times) {
-      if (getTrainX(t) > HOLD_SIGNAL_X && getTrainX(t) < HOLD_SIGNAL_X + 5) {
-        expect(getHoldSignal(t)).toBe('green');
+      if (getMapFocus(t) > 0) expect(inside(getTrainX(t), TUNNEL_SPAN)).toBe(true);
+    }
+    expect(getRouteProgress(LEAVE_MALANG_AT)).toBe(0);
+    expect(getRouteProgress(BANDUNG_AT)).toBeCloseTo(1, 6);
+  });
+
+  it('passes the departure signal on green', () => {
+    for (const t of times) {
+      const x = getTrainX(t);
+      if (x > DEPARTURE_SIGNAL_X && x < DEPARTURE_SIGNAL_X + 1.6) {
+        expect(getDepartureSignal(t)).toBe('green');
       }
     }
   });
 
-  it('overtakes only while the train is held, and clears before the signal turns green', () => {
-    const passStart = times.find((t) => (getOvertakerX(t) ?? -Infinity) > HOLD_X - 77)!;
-    expect(getTrainX(passStart)).toBeGreaterThan(HOLD_X - 5);
-    const firstGreen = times.find((t) => getHoldSignal(t) === 'green')!;
-    expect(getOvertakerX(firstGreen)! - 82).toBeGreaterThan(HOLD_X);
-  });
-
-  it('assembles the full train before boarding starts and shows five beats in order', () => {
-    const lastDrop = Math.max(...DUTY_TRAIN.map((u) => u.dropAt + DROP_SEC));
-    expect(lastDrop).toBeLessThan(DUTY_BEATS[2].startSec);
-    expect(DUTY_BEATS.map((b) => getBeatIndex(b.startSec))).toEqual([0, 1, 2, 3, 4]);
-    expect(getBeatIndex(DUTY_STILL_SEC)).toBe(2);
-  });
-
-  it('keeps the route card in step with the train', () => {
-    expect(getRouteProgress(0)).toBe(0);
-    expect(getRouteProgress(DUTY_LOOP_SEC - 1)).toBe(1);
-    expect(getTrainX(DUTY_LOOP_SEC - 1)).toBe(ARRIVAL_X);
-    expect(getDutyClock(0)).toBe('06:30');
-    expect(getDutyClock(DUTY_LOOP_SEC - 1)).toBe('09:32');
+  it('hides the loop seam in the sky and names four places in order', () => {
+    expect(getSkyTilt(0)).toBe(1);
+    expect(getSkyTilt(DUTY_LOOP_SEC)).toBe(1);
+    expect(getSkyTilt(20)).toBe(0);
+    expect(splitLoop(DUTY_LOOP_SEC * 2 + 3).loop).toBe(2);
+    expect(DUTY_BEATS.map((b) => b.label)).toEqual(['Depo', 'Malang', 'Perjalanan', 'Bandung']);
+    expect(DUTY_BEATS.map((b) => getBeatIndex(b.startSec))).toEqual([0, 1, 2, 3]);
   });
 });

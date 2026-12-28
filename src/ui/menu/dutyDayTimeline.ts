@@ -1,5 +1,7 @@
 /**
- * "Satu Hari Dinas": the story behind the title-screen animation.
+ * "Malang ke Bandung": the story behind the title-screen animation. The train leaves its depot,
+ * runs in behind the front of Malang station, departs, and a tunnel carries the picture over to
+ * Bandung.
  *
  * Everything here is a pure function of time, so the same second always gives the same
  * picture. The game drives it with requestAnimationFrame; a Remotion composition can drive
@@ -7,25 +9,35 @@
  *
  * Distances are metres along the track, times are seconds within one loop.
  */
-export const DUTY_LOOP_SEC = 38;
-/** Distance the camera travels per loop. The next departure station sits exactly here. */
-export const DUTY_LOOP_M = 495;
+export const DUTY_LOOP_SEC = 44.2;
 
-/** Where the train's nose stops for each part of the story */
-export const DEPARTURE_X = 0;
-export const HOLD_X = 150;
-export const ARRIVAL_X = 330;
+/** Where the train's nose stands still */
+export const DEPOT_X = 0;
+export const MALANG_X = 196;
+export const BANDUNG_X = 900;
 
-export const DEPARTURE_SIGNAL_X = 7;
-export const HOLD_SIGNAL_X = 157;
+/** Ground covered by each building, for framing and for people walking around in it */
+export const DEPOT_SPAN = [-92, 6] as const;
+export const MALANG_SPAN = [120, 218] as const;
+export const BANDUNG_SPAN = [822, 914] as const;
+export const TUNNEL_SPAN = [335, 752] as const;
 
-const LEAVE_AT = 14;
-const HOLD_AT = 20;
-const RESUME_AT = 24.4;
-export const ARRIVE_AT = 31;
-const PAN_AT = 33;
+export const DEPARTURE_SIGNAL_X = 226;
 
-export type DutyBeatId = 'plan' | 'assemble' | 'depart' | 'hold' | 'arrive';
+const LEAVE_DEPOT_AT = 2.8;
+export const MALANG_AT = 11.2;
+export const LEAVE_MALANG_AT = 15.6;
+const ACCEL_SEC = 4.2;
+const BRAKE_AT = 33;
+const BRAKE_SEC = 4.8;
+export const BANDUNG_AT = BRAKE_AT + BRAKE_SEC;
+const TILT_UP_AT = 42.4;
+const TILT_DOWN_SEC = 1.7;
+/** Chosen so the train comes to rest exactly at BANDUNG_X */
+const CRUISE_MPS =
+  (BANDUNG_X - MALANG_X) / (BRAKE_AT - LEAVE_MALANG_AT - ACCEL_SEC / 2 + BRAKE_SEC / 2);
+
+export type DutyBeatId = 'depot' | 'malang' | 'journey' | 'bandung';
 
 export interface DutyBeat {
   id: DutyBeatId;
@@ -33,38 +45,43 @@ export interface DutyBeat {
   startSec: number;
 }
 
-/** Mirrors the core loop in game-design.md: plan, build, run, handle trouble, get paid */
 export const DUTY_BEATS: readonly DutyBeat[] = [
-  { id: 'plan', label: 'Rencana', startSec: 0 },
-  { id: 'assemble', label: 'Rakit', startSec: 5 },
-  { id: 'depart', label: 'Berangkat', startSec: 11 },
-  { id: 'hold', label: 'Tertahan', startSec: 18.5 },
-  { id: 'arrive', label: 'Tiba', startSec: 25.5 },
+  { id: 'depot', label: 'Depo', startSec: 0 },
+  { id: 'malang', label: 'Malang', startSec: 7 },
+  { id: 'journey', label: 'Perjalanan', startSec: 19 },
+  { id: 'bandung', label: 'Bandung', startSec: 32 },
 ];
 
 /** A single frame that still tells the story when motion is reduced */
-export const DUTY_STILL_SEC = 13.6;
+export const DUTY_STILL_SEC = 18.5;
 
 export type SignalAspect = 'red' | 'yellow' | 'green';
 
-export type TrainUnitId = 'loco' | 'coach' | 'diner';
-
-export interface TrainUnit {
-  id: TrainUnitId;
-  lengthM: number;
-  /** When the unit starts dropping into its slot */
-  dropAt: number;
-}
+export type TrainUnitId = 'loco' | 'exec' | 'diner' | 'premium' | 'genset';
 
 export const LOCO_LENGTH_M = 16.16;
 export const COACH_LENGTH_M = 20.36;
-export const DROP_SEC = 0.75;
 
-export const DUTY_TRAIN: readonly TrainUnit[] = [
-  { id: 'loco', lengthM: LOCO_LENGTH_M, dropAt: 5.5 },
-  { id: 'coach', lengthM: COACH_LENGTH_M, dropAt: 7.1 },
-  { id: 'diner', lengthM: COACH_LENGTH_M, dropAt: 8.7 },
+/** CC 206, four Eksekutif, dining car, four Ekonomi Premium and the generator car */
+export const DUTY_TRAIN: readonly TrainUnitId[] = [
+  'loco',
+  'exec',
+  'exec',
+  'exec',
+  'exec',
+  'diner',
+  'premium',
+  'premium',
+  'premium',
+  'premium',
+  'genset',
 ];
+
+export function unitLength(id: TrainUnitId): number {
+  return id === 'loco' ? LOCO_LENGTH_M : COACH_LENGTH_M;
+}
+
+export const TRAIN_LENGTH_M = DUTY_TRAIN.reduce((sum, id) => sum + unitLength(id), 0);
 
 export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -75,8 +92,9 @@ export function smooth(v: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function travel(t: number, from: number, to: number, startSec: number, endSec: number): number {
-  return from + (to - from) * smooth((t - startSec) / (endSec - startSec));
+/** Eases from 0 to 1 between two moments */
+export function ease(t: number, startSec: number, endSec: number): number {
+  return smooth((t - startSec) / (endSec - startSec));
 }
 
 export function splitLoop(timeSec: number): { loop: number; t: number } {
@@ -92,66 +110,69 @@ export function getBeatIndex(t: number): number {
   return idx;
 }
 
-/** Position of the player's train */
+/** Position of the train's nose */
 export function getTrainX(t: number): number {
-  if (t < HOLD_AT) return travel(t, DEPARTURE_X, HOLD_X, LEAVE_AT, HOLD_AT);
-  return travel(t, HOLD_X, ARRIVAL_X, RESUME_AT, ARRIVE_AT);
+  if (t <= LEAVE_MALANG_AT) {
+    return DEPOT_X + (MALANG_X - DEPOT_X) * ease(t, LEAVE_DEPOT_AT, MALANG_AT);
+  }
+  const run = t - LEAVE_MALANG_AT;
+  if (run < ACCEL_SEC) return MALANG_X + (CRUISE_MPS * run * run) / (2 * ACCEL_SEC);
+  if (t < BRAKE_AT) return MALANG_X + CRUISE_MPS * (run - ACCEL_SEC / 2);
+  const left = Math.max(0, BANDUNG_AT - t);
+  return BANDUNG_X - (CRUISE_MPS * left * left) / (2 * BRAKE_SEC);
 }
 
 /**
- * Framing: 1 keeps the nose at the right edge so the whole train fits while it is assembled,
- * 0 leaves room ahead of it so the signals can be seen.
+ * How far the camera has dropped behind the nose. It lets the whole train run past after Malang,
+ * then races forward along the train inside the tunnel.
  */
-export function getAssemblyFraming(t: number): number {
-  if (t < PAN_AT) return 1 - smooth((t - 10.2) / 2.4);
-  return smooth((t - PAN_AT) / (DUTY_LOOP_SEC - PAN_AT));
+export function getCameraLag(t: number): number {
+  return 206 * (t < 26.7 ? ease(t, 16.4, 26.7) : 1 - ease(t, 26.7, 31.2));
 }
 
-/** The camera rides with the train, then pans on to the next departure station */
-export function getCameraX(t: number): number {
-  if (t < PAN_AT) return getTrainX(t);
-  return travel(t, ARRIVAL_X, DUTY_LOOP_M, PAN_AT, DUTY_LOOP_SEC);
+/** 1 while the camera frames the front of Malang station instead of following the train */
+export function getStationFraming(t: number): number {
+  return t < 13 ? ease(t, 5, 9.6) : 1 - ease(t, 16.4, 20.6);
 }
 
-/** The faster commuter train that overtakes while ours waits. Null when it is off the map. */
-export function getOvertakerX(t: number): number | null {
-  if (t < 14.5 || t > 30.5) return null;
-  return 40 + 44 * (t - 19.4);
+/** How much of the track is in view, as a multiple of the closest framing */
+export function getViewStretch(t: number): number {
+  if (t < 13) return 1.3 - 0.2 * ease(t, 3, 6);
+  if (t < 29) return 1.25 - 0.2 * ease(t, 26.6, 29);
+  return 1.05 + 0.4 * ease(t, 32.4, 36.8);
+}
+
+/** 1 looks straight up at the sky. The loop restarts there, so the seam is never visible. */
+export function getSkyTilt(t: number): number {
+  return Math.max(1 - ease(t, 0, TILT_DOWN_SEC), ease(t, TILT_UP_AT, DUTY_LOOP_SEC));
 }
 
 export function getDepartureSignal(t: number): SignalAspect {
-  return t >= 13 && t < 15.4 ? 'green' : 'red';
+  return t >= 14.8 && t < 18.8 ? 'green' : 'red';
 }
 
-export function getHoldSignal(t: number): SignalAspect {
-  if (t >= 24.2 && t < 26.4) return 'green';
-  if (t >= 23.4 && t < 24.2) return 'yellow';
-  return 'red';
-}
-
-/** 0 at the origin, 1 at the destination. Drives the dot on the route card. */
+/** 0 in Malang, 1 in Bandung. Drives the dot on the route map; most of the way is the tunnel. */
 export function getRouteProgress(t: number): number {
-  return clamp01((getTrainX(t) - DEPARTURE_X) / (ARRIVAL_X - DEPARTURE_X));
+  return (
+    0.1 * ease(t, LEAVE_MALANG_AT, 26.4) + 0.8 * ease(t, 26.4, 31.6) + 0.1 * ease(t, 31.6, BANDUNG_AT)
+  );
 }
 
-/** Clock shown on the route card */
-export function getDutyClock(t: number): string {
-  const minutes = Math.round(6 * 60 + 30 + 14 * clamp01(t / LEAVE_AT) + 168 * getRouteProgress(t));
-  const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
-  return `${hh}:${String(minutes % 60).padStart(2, '0')}`;
+/** 1 while the route map fills the dark of the tunnel */
+export function getMapFocus(t: number): number {
+  return ease(t, 26.6, 27.5) * (1 - ease(t, 30.7, 31.6));
 }
 
 export interface DutyStatus {
   text: string;
-  tone: 'info' | 'warn' | 'good';
+  tone: 'info' | 'good';
 }
 
 export function getDutyStatus(t: number): DutyStatus {
-  if (t < 5) return { text: 'Relasi baru', tone: 'info' };
-  if (t < 11) return { text: 'Rangkaian dirakit', tone: 'info' };
-  if (t < LEAVE_AT) return { text: 'Penumpang naik', tone: 'info' };
-  if (t < 18.5) return { text: 'Berangkat', tone: 'good' };
-  if (t < 24.2) return { text: 'Menunggu disusul', tone: 'warn' };
-  if (t < ARRIVE_AT) return { text: 'Jalur aman', tone: 'good' };
+  if (t < LEAVE_DEPOT_AT) return { text: 'Siap dinas', tone: 'info' };
+  if (t < MALANG_AT) return { text: 'Menuju Malang', tone: 'info' };
+  if (t < LEAVE_MALANG_AT) return { text: 'Penumpang naik', tone: 'info' };
+  if (t < 20) return { text: 'Berangkat', tone: 'good' };
+  if (t < BANDUNG_AT) return { text: 'Menuju Bandung', tone: 'good' };
   return { text: 'Tepat waktu', tone: 'good' };
 }

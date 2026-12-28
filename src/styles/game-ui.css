@@ -16899,14 +16899,6 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   letter-spacing: -0.02em;
 }
 
-.mm-brand-name small {
-  display: block;
-  margin-top: 5px;
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: 0;
-  color: #e3ecf8;
-}
 
 .mm-header-controls {
   display: flex;
@@ -16925,6 +16917,8 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   border: 0;
   border-radius: 999px;
   background: rgba(9, 24, 48, 0.78);
+  /* Keeps the edge visible while the scene is inside the dark tunnel */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
   color: #ffffff;
   font: 600 14px/1 inherit;
   font-family: inherit;
@@ -17125,8 +17119,13 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  padding-top: 20px;
+  gap: 12px;
+  width: fit-content;
+  margin: 18px auto 0;
+  padding: 5px 24px 5px 6px;
+  border-radius: 999px;
+  background: rgba(9, 24, 48, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
 .mm-beats ol {
@@ -17135,6 +17134,11 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Reduced motion has no pause button, so the list needs its own room */
+.mm-beats ol:first-child {
+  padding: 8px 0 7px 18px;
 }
 
 .mm-beats li {
@@ -17163,7 +17167,7 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   height: 40px;
   border: 0;
   border-radius: 999px;
-  background: rgba(9, 24, 48, 0.78);
+  background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
   cursor: pointer;
   flex-shrink: 0;
@@ -17281,11 +17285,6 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
     line-height: 1.1;
   }
 
-  .mm-brand-name small {
-    margin-top: 2px;
-    font-size: 12.5px;
-  }
-
   .mm-header-controls {
     gap: 6px;
   }
@@ -17316,7 +17315,8 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   }
 
   .mm-beats {
-    padding-top: 12px;
+    margin-top: 10px;
+    padding-right: 18px;
     gap: 10px;
   }
 
@@ -17331,7 +17331,7 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   }
 }
 
-/* Small phones: the full name still fits on one line */
+/* Small phones: the name wraps next to a smaller crest */
 @media (max-width: 389px) {
   .mm-brand {
     gap: 8px;
@@ -17345,11 +17345,6 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
 
   .mm-brand-name {
     font-size: 17px;
-    white-space: nowrap;
-  }
-
-  .mm-brand-name small {
-    font-size: 11.5px;
   }
 
   .mm-beats {
@@ -17362,16 +17357,6 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
 
   .mm-beats li {
     font-size: 12px;
-  }
-}
-
-@media (max-width: 345px) {
-  .mm-brand-name {
-    white-space: normal;
-  }
-
-  .mm-brand-name small {
-    display: none;
   }
 }
 
@@ -17394,11 +17379,6 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
 
   .mm-brand-name {
     font-size: 21px;
-  }
-
-  .mm-brand-name small {
-    margin-top: 2px;
-    font-size: 12px;
   }
 
   .mm-main {
@@ -17444,7 +17424,7 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   }
 
   .mm-beats {
-    padding-top: 8px;
+    margin-top: 6px;
   }
 
   .mm-beats li {

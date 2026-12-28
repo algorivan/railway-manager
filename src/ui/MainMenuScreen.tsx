@@ -155,7 +155,7 @@ export function MainMenuScreen() {
   };
 
   const handleLoadSlot = (slotId: SaveSlotId) => {
-    triggerLaunch('load', saveSlots[slotId]?.companyName ?? 'Sepur Simulator', () =>
+    triggerLaunch('load', saveSlots[slotId]?.companyName ?? 'Indonesia Railway Manager', () =>
       loadSaveSlot(slotId)
     );
   };
@@ -231,8 +231,7 @@ export function MainMenuScreen() {
             <TrainFront strokeWidth={2.2} />
           </span>
           <h1 className="mm-brand-name">
-            Sepur Simulator
-            <small>Nusantara Rail Manager</small>
+            Indonesia Railway Manager
           </h1>
         </div>
 
@@ -340,7 +339,7 @@ export function MainMenuScreen() {
                 {scenePaused ? <Play size={15} fill="currentColor" /> : <Pause size={15} fill="currentColor" />}
               </button>
             )}
-            <ol aria-label="Satu hari dinas">
+            <ol aria-label="Perjalanan Malang ke Bandung">
               {DUTY_BEATS.map((b, i) => (
                 <li key={b.id} className={i === beat ? 'is-now' : i < beat ? 'is-past' : undefined}>
                   {b.label}

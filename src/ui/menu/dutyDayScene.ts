@@ -1,27 +1,32 @@
+import { getBuilding, type BuildingId } from './dutyDayBuildings';
 import { DUTY_PALETTES, type DioramaTheme, type DutyPalette } from './dutyDayPalettes';
 import {
-  ARRIVAL_X,
-  ARRIVE_AT,
-  COACH_LENGTH_M,
+  BANDUNG_AT,
+  BANDUNG_SPAN,
+  BANDUNG_X,
   DEPARTURE_SIGNAL_X,
-  DROP_SEC,
-  DUTY_LOOP_M,
-  DUTY_LOOP_SEC,
+  DEPOT_SPAN,
   DUTY_TRAIN,
-  HOLD_SIGNAL_X,
+  LEAVE_MALANG_AT,
+  MALANG_AT,
+  MALANG_SPAN,
+  TUNNEL_SPAN,
   clamp01,
-  getAssemblyFraming,
-  getCameraX,
+  ease,
+  getCameraLag,
   getDepartureSignal,
-  getDutyClock,
   getDutyStatus,
-  getHoldSignal,
-  getOvertakerX,
+  getMapFocus,
   getRouteProgress,
+  getSkyTilt,
+  getStationFraming,
   getTrainX,
+  getViewStretch,
   smooth,
   splitLoop,
+  unitLength,
   type SignalAspect,
+  type TrainUnitId,
 } from './dutyDayTimeline';
 
 export interface SceneRect {
@@ -31,8 +36,7 @@ export interface SceneRect {
   h: number;
 }
 
-export type SceneSpriteId = 'loco' | 'coach' | 'diner' | 'emuCab' | 'emuCar';
-export type SceneSprites = Partial<Record<SceneSpriteId, CanvasImageSource>>;
+export type SceneSprites = Partial<Record<TrainUnitId, CanvasImageSource>>;
 
 export interface DutySceneFrame {
   width: number;
@@ -50,37 +54,45 @@ const SPRITE_PPM = 40;
 const SPRITE_H = 208;
 const SPRITE_RAIL_Y = 185.6;
 const SPRITE_COUPLER_X = 20.8;
-const SPRITE_W: Record<SceneSpriteId, number> = {
-  loco: 688,
-  coach: 856,
-  diner: 856,
-  emuCab: 856,
-  emuCar: 856,
-};
+const LOCO_SPRITE_W = 688;
+const COACH_SPRITE_W = 856;
+/** Window band of the passenger coaches on their sprites: ten panes of 64 px */
+const PANES = { x: 109, y: 67, w: 60, h: 31, step: 64, count: 10 } as const;
 
 const TRACK_GAP_M = 4.7;
 const POLE_GAP_M = 45;
+/** Track length in view at Malang. The small gables may run out of the frame, the great one may not. */
+const MALANG_VIEW_M = 88;
 const FONT = "Outfit, 'DM Sans', system-ui, sans-serif";
-const TONE = { info: '#005a9c', warn: '#b45309', good: '#1a7f37' } as const;
+const TONE = { info: '#005a9c', good: '#1a7f37' } as const;
 const ASPECT_RGB: Record<SignalAspect, readonly [number, number, number]> = {
   red: [255, 77, 77],
   yellow: [255, 197, 61],
   green: [52, 211, 107],
 };
 
-/** Volcano-like cones: [centre, height 0..1, half width] in metres of layer space */
-const FAR_PEAKS: Array<[number, number, number]> = [
-  [18, 0.62, 26],
-  [70, 1, 34],
-  [122, 0.5, 24],
-  [168, 0.82, 30],
-  [214, 0.56, 26],
+/** [centre, height 0..1, half width, width of a flat top] in metres of layer space */
+type Peak = readonly [number, number, number, number];
+/** East Java: steep single cones */
+const MALANG_FAR: readonly Peak[] = [
+  [4, 0.7, 26, 0],
+  [52, 1, 34, 0],
+  [104, 0.55, 24, 0],
+  [150, 0.86, 30, 0],
+  [204, 0.6, 26, 0],
 ];
-const MID_PEAKS: Array<[number, number, number]> = [
-  [10, 0.7, 20],
-  [48, 0.45, 18],
-  [84, 0.9, 24],
-  [128, 0.55, 20],
+/** Bandung: Tangkuban Parahu, the upturned boat */
+const BANDUNG_FAR: readonly Peak[] = [
+  [30, 0.46, 26, 0],
+  [78, 0.66, 30, 12],
+  [132, 0.52, 26, 5],
+  [190, 0.6, 28, 0],
+];
+const MID_PEAKS: readonly Peak[] = [
+  [10, 0.7, 20, 0],
+  [48, 0.45, 18, 0],
+  [84, 0.9, 24, 0],
+  [128, 0.55, 20, 0],
 ];
 
 interface View {
@@ -88,11 +100,18 @@ interface View {
   f: DutySceneFrame;
   pal: DutyPalette;
   ppm: number;
+  /** Closest framing. Sky and lettering use it so they do not breathe with the zoom. */
+  basePpm: number;
+  /** Track position in the middle of the free area */
   camX: number;
   anchorX: number;
+  /** Camera speed in metres per second, for motion streaks */
+  camSpeed: number;
   railY: number;
   backRailY: number;
   horizonY: number;
+  /** The sky sinks a little while the camera looks up */
+  skyShift: number;
 }
 
 function mod(v: number, n: number): number {
@@ -123,7 +142,8 @@ function glowDot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number,
 }
 
 function drawSky(v: View, timeSec: number) {
-  const { ctx, f, pal, horizonY } = v;
+  const { ctx, f, pal } = v;
+  const horizonY = Math.min(v.horizonY, f.height * 1.35);
   const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
   sky.addColorStop(0, pal.skyTop);
   sky.addColorStop(0.55, pal.skyMid);
@@ -141,9 +161,9 @@ function drawSky(v: View, timeSec: number) {
     ctx.globalAlpha = 1;
   }
 
-  const sunX = f.focus.x + f.focus.w * 0.3;
-  const sunY = horizonY - Math.min(f.focus.h * 0.34, 14 * v.ppm);
-  const sunR = Math.max(15, 1.9 * v.ppm);
+  const sunX = f.focus.x + f.focus.w * 0.24;
+  const sunY = f.focus.y + f.focus.h * 0.3 + v.skyShift;
+  const sunR = Math.max(15, 1.9 * v.basePpm);
   glowDot(ctx, sunX, sunY, sunR * 6.5, pal.sunGlow, 0.62);
   ctx.fillStyle = pal.sun;
   ctx.beginPath();
@@ -152,9 +172,9 @@ function drawSky(v: View, timeSec: number) {
 
   ctx.fillStyle = pal.cloud;
   for (let i = 0; i < 4; i++) {
-    const w = (9 + i * 2.6) * v.ppm;
+    const w = (9 + i * 2.6) * v.basePpm;
     const x = mod(i * 0.31 * f.width + timeSec * (4 + i * 1.4), f.width + w * 2) - w;
-    const y = f.focus.y + f.focus.h * (0.08 + 0.09 * ((i * 2) % 4));
+    const y = f.focus.y + f.focus.h * (0.08 + 0.09 * ((i * 2) % 4)) + v.skyShift;
     ctx.beginPath();
     ctx.ellipse(x, y, w * 0.5, w * 0.055, 0, 0, Math.PI * 2);
     ctx.ellipse(x - w * 0.12, y - w * 0.045, w * 0.2, w * 0.06, 0, 0, Math.PI * 2);
@@ -173,7 +193,7 @@ function drawSky(v: View, timeSec: number) {
 
 function drawRidge(
   v: View,
-  peaks: Array<[number, number, number]>,
+  peaks: readonly Peak[],
   periodM: number,
   parallax: number,
   heightPx: number,
@@ -186,10 +206,12 @@ function drawRidge(
   for (let px = 0; px <= f.width + 6; px += 6) {
     const m = v.camX * parallax + (px - v.anchorX) / v.ppm;
     let h = 0.12 + 0.03 * Math.sin((m / periodM) * Math.PI * 14);
-    for (const [cx, peak, half] of peaks) {
-      const d = Math.abs(mod(m - cx + periodM / 2, periodM) - periodM / 2) / half;
+    for (const [cx, peak, half, flat] of peaks) {
+      const d = Math.max(0, Math.abs(mod(m - cx + periodM / 2, periodM) - periodM / 2) - flat) / half;
       // Concave slopes with a small flat crater, like Java's stratovolcanoes
-      h = Math.max(h, peak * Math.min(0.96, Math.exp(-1.9 * d) * 1.04));
+      // A wide top is a worn crater rim, never a straight line
+      const rim = flat ? 0.035 * Math.sin((m - cx) * 0.42) + 0.02 * Math.sin((m - cx) * 1.1) : 0;
+      h = Math.max(h, peak * (Math.min(0.96, Math.exp(-1.9 * d) * 1.04) + rim * Math.max(0, 1 - d * 3)));
     }
     ctx.lineTo(px, horizonY - h * heightPx);
   }
@@ -289,96 +311,117 @@ function drawTrack(v: View, y: number, isFront: boolean) {
   ctx.globalAlpha = 1;
 }
 
-function drawCatenary(v: View) {
+/** Wooden poles beside the line give a sense of speed. Neither line has overhead wires. */
+function drawTelegraph(v: View) {
   const { ctx, f, pal, ppm, backRailY } = v;
-  const wireY = backRailY - 5.3 * ppm;
+  const top = backRailY - 7.4 * ppm;
   const first = Math.floor((v.camX - v.anchorX / ppm) / POLE_GAP_M) - 1;
   const last = Math.ceil((v.camX + (f.width - v.anchorX) / ppm) / POLE_GAP_M) + 1;
   ctx.strokeStyle = pal.steel;
   ctx.fillStyle = pal.steel;
+  ctx.lineWidth = 1;
   for (let i = first; i <= last; i++) {
     const x = toX(v, i * POLE_GAP_M + 22);
     const next = x + POLE_GAP_M * ppm;
-    ctx.fillRect(x, wireY - 1.3 * ppm, Math.max(2, 0.26 * ppm), 6.6 * ppm);
-    ctx.fillRect(x, wireY - 0.9 * ppm, 2.2 * ppm, Math.max(1.4, 0.16 * ppm));
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, wireY - 0.9 * ppm);
-    ctx.quadraticCurveTo((x + next) / 2, wireY - 0.1 * ppm, next, wireY - 0.9 * ppm);
-    ctx.moveTo(x, wireY);
-    ctx.lineTo(next, wireY);
-    ctx.stroke();
+    ctx.fillRect(x - 0.12 * ppm, top, Math.max(2, 0.24 * ppm), 7.4 * ppm);
+    for (const arm of [0.5, 1.3]) {
+      const y = top + arm * ppm;
+      ctx.fillRect(x - 1.1 * ppm, y, 2.2 * ppm, Math.max(1.2, 0.15 * ppm));
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo((x + next) / 2, y + 1.5 * ppm, next, y);
+      ctx.stroke();
+    }
   }
 }
 
-function drawStation(
-  v: View,
-  centreM: number,
-  name: string,
-  opts: { board?: string | null }
-) {
-  const { ctx, f, pal, ppm, railY } = v;
-  const halfM = 47;
-  const x0 = toX(v, centreM - halfM);
-  const x1 = toX(v, centreM + halfM);
-  if (x1 < -20 || x0 > f.width + 20) return;
+function drawBuilding(v: View, id: BuildingId, worldM: number, pxPerM: number) {
+  const b = getBuilding(id, v.f.theme, pxPerM);
+  const x = toX(v, worldM + b.left);
+  const w = b.width * v.ppm;
+  if (x > v.f.width || x + w < 0) return;
+  const y = v.railY + b.top * v.ppm;
+  const h = b.height * v.ppm;
+  v.ctx.drawImage(b.image, x, y, w, h);
+  // On tall phones the forecourt runs on below the picture
+  if (id === 'malangFront' && y + h < v.f.height) {
+    v.ctx.drawImage(b.image, 0, b.image.height - 2, b.image.width, 1, x, y + h - 1, w, v.f.height - y - h + 2);
+  }
+}
 
+/** Concrete floor of the depot and the two units resting on its second track */
+function drawDepotFloor(v: View) {
+  const { ctx, f, pal, ppm, railY, backRailY } = v;
+  const x0 = toX(v, DEPOT_SPAN[0]);
+  const x1 = toX(v, DEPOT_SPAN[1]);
+  if (x1 < 0 || x0 > f.width) return;
+  ctx.fillStyle = pal.platform;
+  ctx.fillRect(x0, backRailY + 0.6 * ppm, x1 - x0, railY - backRailY - 0.6 * ppm);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+  ctx.fillRect(x0, backRailY + 0.6 * ppm, x1 - x0, 0.7 * ppm);
+  drawUnit(v, 'loco', -30, backRailY);
+  drawUnit(v, 'premium', -52, backRailY);
+  // Shade under the roof keeps the train in front the brightest thing
+  ctx.fillStyle = 'rgba(12, 20, 38, 0.3)';
+  ctx.fillRect(x0, railY - 10.4 * ppm, x1 - x0, 10.4 * ppm);
+}
+
+function drawPlatform(v: View, span: readonly [number, number]) {
+  const { ctx, f, pal, ppm, railY } = v;
+  const x0 = toX(v, span[0]);
+  const x1 = toX(v, span[1]);
+  if (x1 < 0 || x0 > f.width) return;
   const deckY = railY - 1.05 * ppm;
-  const roofY = railY - 6.5 * ppm;
   ctx.fillStyle = pal.platform;
   ctx.fillRect(x0, deckY, x1 - x0, 1.05 * ppm);
   ctx.fillStyle = pal.platformEdge;
   ctx.fillRect(x0, deckY, x1 - x0, Math.max(1.5, 0.16 * ppm));
+}
 
-  for (let m = -halfM + 5; m <= halfM - 5; m += 12) {
-    const x = toX(v, centreM + m);
-    ctx.fillStyle = pal.steel;
-    ctx.fillRect(x, roofY, Math.max(2, 0.32 * ppm), deckY - roofY);
-    glowDot(ctx, x + 6 * ppm, roofY + 0.8 * ppm, 3.6 * ppm, LAMP_RGB, pal.glow * 0.42);
-    ctx.fillStyle = pal.lamp;
-    ctx.fillRect(x + 5.4 * ppm, roofY + 0.5 * ppm, 1.2 * ppm, Math.max(1.5, 0.16 * ppm));
+/** Dim concourse behind the glass front of Malang station */
+function drawMalangInside(v: View) {
+  const { ctx, f, pal, ppm, railY } = v;
+  const x0 = toX(v, MALANG_SPAN[0] + 1);
+  const x1 = toX(v, MALANG_SPAN[0] + 91);
+  if (x1 < 0 || x0 > f.width) return;
+  ctx.fillStyle = '#28303c';
+  ctx.fillRect(x0, railY - 9 * ppm, x1 - x0, 10.5 * ppm);
+  for (let m = 5; m < 90; m += 9) {
+    glowDot(ctx, x0 + m * ppm, railY - 4.8 * ppm, 5 * ppm, LAMP_RGB, 0.25 + pal.glow * 0.35);
   }
+  drawPlatform(v, [MALANG_SPAN[0] + 1, MALANG_SPAN[0] + 91]);
+}
 
-  // Low hipped roof with an orange fascia
-  ctx.fillStyle = pal.roof;
-  ctx.beginPath();
-  ctx.moveTo(x0 - 1.2 * ppm, roofY + 0.45 * ppm);
-  ctx.lineTo(x0 + 2.6 * ppm, roofY - 1.3 * ppm);
-  ctx.lineTo(x1 - 2.6 * ppm, roofY - 1.3 * ppm);
-  ctx.lineTo(x1 + 1.2 * ppm, roofY + 0.45 * ppm);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#ec7d00';
-  ctx.fillRect(x0 - 1.2 * ppm, roofY + 0.32 * ppm, x1 - x0 + 2.4 * ppm, Math.max(2, 0.22 * ppm));
-
-  // Name board on the roof, clear of the train
-  const signSize = Math.max(11, 1.25 * ppm);
-  ctx.font = `600 ${signSize}px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const text = opts.board ?? name;
-  const signW = ctx.measureText(text).width + signSize * 1.7;
-  const signH = signSize * 1.75;
-  const signX = toX(v, centreM + halfM - 26);
-  const signY = roofY - 1.3 * ppm - signH * 0.62;
-  ctx.fillStyle = opts.board ? '#1a7f37' : '#0b3a66';
-  ctx.beginPath();
-  ctx.roundRect(signX - signW / 2, signY - signH / 2, signW, signH, signH * 0.28);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(text, signX, signY + signSize * 0.05);
+/** Red and white flag in front of Malang station */
+function drawFlag(v: View, xM: number, timeSec: number) {
+  const { ctx, ppm, railY } = v;
+  const x = toX(v, xM);
+  const w = 4.2 * ppm;
+  const h = 1.35 * ppm;
+  if (x > v.f.width || x + w < 0) return;
+  const top = railY - 12.3 * ppm;
+  for (const [row, colour] of [[0, '#d5202b'], [1, '#f7f7f7']] as const) {
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    for (let side = 0; side < 2; side++) {
+      for (let i = 0; i <= 8; i++) {
+        const p = side ? 1 - i / 8 : i / 8;
+        const y = top + (row + side) * h + Math.sin(timeSec * 4.2 - p * 5) * p * 0.4 * ppm + p * 0.3 * ppm;
+        ctx.lineTo(x + p * w, y);
+      }
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
 const SHIRTS = ['#ec7d00', '#e8eef5', '#2ea44f', '#f4c95d', '#7cb7e8', '#d9534f', '#c9a4e8', '#f2f2f2'];
 
-function drawPerson(v: View, xM: number, i: number, alpha: number, stepPhase: number) {
+function drawPerson(v: View, xM: number, i: number, alpha: number, stepPhase: number, feetM = 0.85) {
   if (alpha <= 0.01) return;
   const { ctx, ppm, railY } = v;
   const x = toX(v, xM);
-  const feet = railY + 0.85 * ppm;
+  const feet = railY + feetM * ppm;
   const h = (1.62 + (i % 3) * 0.08) * ppm;
   const bob = Math.abs(Math.sin(stepPhase)) * 0.08 * ppm;
   ctx.save();
@@ -396,11 +439,11 @@ function drawPerson(v: View, xM: number, i: number, alpha: number, stepPhase: nu
   ctx.restore();
 }
 
-/** Near platform edge, in front of the train, so people boarding stay in view */
-function drawNearPlatform(v: View, centreM: number) {
+/** Near platform edge, in front of the train, so people leaving it stay in view */
+function drawNearPlatform(v: View, span: readonly [number, number]) {
   const { ctx, f, pal, ppm, railY } = v;
-  const x0 = toX(v, centreM - 47);
-  const x1 = toX(v, centreM + 47);
+  const x0 = toX(v, span[0]);
+  const x1 = toX(v, span[1]);
   if (x1 < 0 || x0 > f.width) return;
   ctx.fillStyle = pal.platform;
   ctx.fillRect(x0, railY + 0.4 * ppm, x1 - x0, 1.5 * ppm);
@@ -410,21 +453,33 @@ function drawNearPlatform(v: View, centreM: number) {
   ctx.fillRect(x0, railY + 1.45 * ppm, x1 - x0, 0.45 * ppm);
 }
 
-function drawWaitingPassengers(v: View, originM: number, t: number) {
-  for (let i = 0; i < 8; i++) {
-    const wait = originM - 13 - i * 4.7 - (i % 3) * 1.3;
-    const door = originM - 18.6 - Math.floor(i / 2) * 10;
-    const go = clamp01((t - 11.2 - i * 0.2) / 0.9);
-    drawPerson(v, wait + (door - wait) * smooth(go), i, 1 - smooth((go - 0.75) / 0.25), go > 0 && go < 1 ? t * 11 : 0);
+/** Travellers cross the forecourt of Malang and go in through the main entrance */
+function drawMalangCrowd(v: View, t: number) {
+  if (t < MALANG_AT - 6 || t > LEAVE_MALANG_AT + 8) return;
+  for (let i = 0; i < 14; i++) {
+    const door = MALANG_SPAN[0] + (i % 3 ? 56.5 : 22) + (i % 4) - 1.5;
+    const side = i % 2 ? 1 : -1;
+    const start = MALANG_AT - 5 + i * 0.62;
+    const go = clamp01((t - start) / 4.2);
+    if (go <= 0) continue;
+    const x = door + side * (12 + (i % 5) * 2.2) * (1 - go);
+    drawPerson(v, x, i, smooth(go / 0.1) * (1 - ease(go, 0.93, 1)), t * 11 + i, 3.1 - go * 0.9);
   }
 }
 
-function drawArrivingPassengers(v: View, t: number) {
-  for (let i = 0; i < 8; i++) {
-    const go = clamp01((t - ARRIVE_AT - 0.5 - i * 0.16) / 2.6);
+function drawDepotCrew(v: View, t: number) {
+  if (t > 9) return;
+  const spots = [-7, -17.5, -29, -41];
+  spots.forEach((m, i) => drawPerson(v, m + (i === 1 ? Math.min(t, 6) * 1.1 : 0), i * 8, 1, i === 1 ? t * 9 : 0, 1.5));
+}
+
+function drawBandungCrowd(v: View, t: number) {
+  for (let i = 0; i < 5; i++) drawPerson(v, BANDUNG_SPAN[0] + 10 + i * 15.5, i + 2, 1, 0, 0.62);
+  for (let i = 0; i < 12; i++) {
+    const go = clamp01((t - BANDUNG_AT - 0.4 - i * 0.14) / 3);
     if (go <= 0) continue;
-    const door = ARRIVAL_X - 18.6 - Math.floor(i / 2) * 10;
-    drawPerson(v, door + (5 + (i % 4) * 2.4) * go, i + 3, smooth(go / 0.12), go < 1 ? t * 11 : 0);
+    const door = BANDUNG_X - 18.6 - Math.floor(i / 2) * 10;
+    drawPerson(v, door + (4 + (i % 4) * 2.2) * go * (i % 3 ? 1 : -1), i + 3, smooth(go / 0.12), go < 1 ? t * 11 : 0);
   }
 }
 
@@ -456,23 +511,22 @@ function drawSignal(v: View, xM: number, railY: number, aspect: SignalAspect) {
   });
 }
 
-function drawUnit(v: View, id: SceneSpriteId, frontM: number, railY: number, flip = false) {
+function drawUnit(v: View, id: TrainUnitId, frontM: number, railY: number, lit = 0) {
   const { ctx, f, ppm } = v;
   const k = ppm / SPRITE_PPM;
-  const w = SPRITE_W[id] * k;
-  const x = toX(v, frontM) - (SPRITE_W[id] - SPRITE_COUPLER_X) * k;
+  const spriteW = id === 'loco' ? LOCO_SPRITE_W : COACH_SPRITE_W;
+  const w = spriteW * k;
+  const x = toX(v, frontM) - (spriteW - SPRITE_COUPLER_X) * k;
   if (x + w < 0 || x > f.width) return;
   const y = railY - SPRITE_RAIL_Y * k;
-  const img = v.f.sprites[id];
+  const img = f.sprites[id];
   if (img) {
-    if (flip) {
-      ctx.save();
-      ctx.translate(x + w, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(img, 0, y, w, SPRITE_H * k);
-      ctx.restore();
-    } else {
-      ctx.drawImage(img, x, y, w, SPRITE_H * k);
+    ctx.drawImage(img, x, y, w, SPRITE_H * k);
+    if (lit > 0.02 && (id === 'exec' || id === 'premium')) {
+      ctx.fillStyle = `rgba(255, 214, 140, ${lit})`;
+      for (let i = 0; i < PANES.count; i++) {
+        ctx.fillRect(x + (PANES.x + i * PANES.step) * k, y + PANES.y * k, PANES.w * k, PANES.h * k);
+      }
     }
     return;
   }
@@ -482,19 +536,21 @@ function drawUnit(v: View, id: SceneSpriteId, frontM: number, railY: number, fli
   ctx.beginPath();
   ctx.roundRect(x + inset, railY - 3.8 * ppm, w - inset * 2, 2.9 * ppm, 0.5 * ppm);
   ctx.fill();
-  ctx.fillStyle = id.startsWith('emu') ? '#d3222f' : '#ec7d00';
+  ctx.fillStyle = '#ec7d00';
   ctx.fillRect(x + inset, railY - 1.7 * ppm, w - inset * 2, 0.4 * ppm);
   ctx.fillStyle = '#1c2432';
   ctx.fillRect(x + inset * 2, railY - 0.9 * ppm, w - inset * 4, 0.7 * ppm);
 }
 
-function drawHeadlight(v: View, noseM: number, railY: number) {
-  const { ctx, ppm, pal } = v;
+function drawHeadlight(v: View, noseM: number, strength: number) {
+  const { ctx, ppm, railY } = v;
+  if (strength <= 0) return;
   const x = toX(v, noseM) - 0.3 * ppm;
+  if (x > v.f.width) return;
   const y = railY - 1.9 * ppm;
   const len = 13 * ppm;
   const beam = ctx.createLinearGradient(x, 0, x + len, 0);
-  beam.addColorStop(0, `rgba(255, 240, 200, ${0.5 * pal.glow})`);
+  beam.addColorStop(0, `rgba(255, 240, 200, ${0.5 * strength})`);
   beam.addColorStop(1, 'rgba(255, 240, 200, 0)');
   ctx.fillStyle = beam;
   ctx.beginPath();
@@ -504,60 +560,146 @@ function drawHeadlight(v: View, noseM: number, railY: number) {
   ctx.lineTo(x, y + 0.2 * ppm);
   ctx.closePath();
   ctx.fill();
-  glowDot(ctx, x, y, 1.5 * ppm, BEAM_RGB, 0.35 + 0.6 * pal.glow);
+  glowDot(ctx, x, y, 1.5 * ppm, BEAM_RGB, 0.35 + 0.6 * strength);
 }
 
-function drawPlayerTrain(v: View, noseM: number, t: number) {
-  const { ctx, ppm, railY } = v;
+function drawTrain(v: View, noseM: number, t: number) {
+  const { pal, railY } = v;
   let front = noseM;
-  for (const unit of DUTY_TRAIN) {
-    const drop = clamp01((t - unit.dropAt) / DROP_SEC);
-    if (drop <= 0) {
-      // Blueprint slot: shows what the player is about to build
-      const show = smooth((t - 4.6) / 0.5);
-      if (show > 0) {
-        const x = toX(v, front - unit.lengthM) + 0.35 * ppm;
-        ctx.save();
-        ctx.globalAlpha = show;
-        ctx.fillStyle = 'rgba(125, 211, 252, 0.2)';
-        ctx.strokeStyle = '#d6f1ff';
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([6, 4]);
+  for (const id of DUTY_TRAIN) {
+    // Coach lights show at dusk, at night and in the tunnel
+    const middle = front - unitLength(id) / 2;
+    const dark = middle > TUNNEL_SPAN[0] && middle < TUNNEL_SPAN[1] ? 0.9 : pal.glow;
+    drawUnit(v, id, front, railY, Math.max(0, dark - 0.3) * 0.75);
+    front -= unitLength(id);
+  }
+  const inTunnel = noseM > TUNNEL_SPAN[0] && noseM < TUNNEL_SPAN[1] + 6;
+  drawHeadlight(v, noseM, (inTunnel ? 1 : pal.glow) * ease(t, 1.6, 2.3));
+}
+
+/** Outline of the hillside around a tunnel mouth: [metres into the hill, height] */
+const HILLSIDE: ReadonlyArray<readonly [number, number]> = [
+  [-13, -1],
+  [-9, 2.4],
+  [-5.5, 4.4],
+  [-2, 8.6],
+  [1.5, 11.5],
+  [5, 17],
+  [9, 25],
+  [13, 37],
+  [17, 54],
+  [21, 80],
+  [25, 130],
+];
+
+/**
+ * A cut through the hill. Its slopes wipe the picture from East Java to Bandung while the train
+ * stays in view in the bore.
+ */
+function drawTunnel(v: View) {
+  const { ctx, f, pal, ppm, railY } = v;
+  const [m0, m1] = TUNNEL_SPAN;
+  if (toX(v, m1 + 14) < 0 || toX(v, m0 - 14) > f.width) return;
+
+  const trace = (grow: number) => {
+    ctx.beginPath();
+    ctx.moveTo(toX(v, m0 + 6), f.height + 4);
+    for (const [d, h] of HILLSIDE) ctx.lineTo(toX(v, m0 + d - grow), railY - (h + grow) * ppm);
+    for (let i = HILLSIDE.length - 1; i >= 0; i--) {
+      const [d, h] = HILLSIDE[i];
+      ctx.lineTo(toX(v, m1 - d + grow), railY - (h + grow) * ppm);
+    }
+    ctx.lineTo(toX(v, m1 - 6), f.height + 4);
+    ctx.closePath();
+  };
+  ctx.fillStyle = pal.foliage;
+  trace(1.1);
+  ctx.fill();
+  // Tree crowns break up the straight slopes
+  let n = 0;
+  for (let i = 1; i < HILLSIDE.length - 1; i++) {
+    const [d0, h0] = HILLSIDE[i];
+    const [d1, h1] = HILLSIDE[i + 1];
+    const steps = Math.ceil(Math.hypot(d1 - d0, h1 - h0) / 2.6);
+    for (let k = 0; k < steps; k++, n++) {
+      const d = d0 + ((d1 - d0) * k) / steps;
+      const y = railY - (h0 + ((h1 - h0) * k) / steps) * ppm;
+      if (y < -4 * ppm) break;
+      const r = (1.3 + ((n * 5) % 7) * 0.22) * ppm;
+      const out = ((n * 3) % 5) * 0.22;
+      for (const cx of [toX(v, m0 + d - out), toX(v, m1 - d + out)]) {
         ctx.beginPath();
-        ctx.roundRect(x, railY - 3.9 * ppm, (unit.lengthM - 0.7) * ppm, 3.7 * ppm, 0.5 * ppm);
+        ctx.ellipse(cx, y, r * 1.15, r * 0.9, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-    } else {
-      const lift = (1 - smooth(drop)) * 5 * ppm;
-      ctx.save();
-      ctx.globalAlpha = smooth(drop / 0.5);
-      drawUnit(v, unit.id, front, railY - lift);
-      ctx.restore();
-      const snap = clamp01((t - unit.dropAt - DROP_SEC) / 0.45);
-      if (snap > 0 && snap < 1 && unit.id !== 'loco') {
-        ctx.strokeStyle = `rgba(255, 214, 122, ${1 - snap})`;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(toX(v, front), railY - 0.8 * ppm, (0.6 + 1.8 * snap) * ppm, 0, Math.PI * 2);
-        ctx.stroke();
       }
     }
-    front -= unit.lengthM;
   }
-  if (t > DUTY_TRAIN[0].dropAt + DROP_SEC) drawHeadlight(v, noseM, railY);
+
+  const g = ctx.createLinearGradient(toX(v, m0), 0, toX(v, m1), 0);
+  const deep = '#0b1322';
+  const edge = 26 / (m1 - m0);
+  g.addColorStop(0, pal.foliage);
+  g.addColorStop(edge, deep);
+  g.addColorStop(1 - edge, deep);
+  g.addColorStop(1, pal.foliage);
+  ctx.fillStyle = g;
+  trace(0);
+  ctx.fill();
+
+  const left = Math.max(-4, toX(v, m0));
+  const right = Math.min(f.width + 4, toX(v, m1));
+  if (right <= left) return;
+  // Bore with a light line that smears as the camera speeds up
+  const roof = railY - 6.6 * ppm;
+  const bore = ctx.createLinearGradient(0, roof, 0, railY);
+  bore.addColorStop(0, '#1d2940');
+  bore.addColorStop(1, '#0f1829');
+  ctx.fillStyle = bore;
+  ctx.fillRect(left, roof, right - left, railY + 1.3 * ppm - roof);
+  ctx.fillStyle = '#33425f';
+  ctx.fillRect(left, roof, right - left, Math.max(1.5, 0.3 * ppm));
+  ctx.fillStyle = '#6f82a6';
+  ctx.fillRect(left, railY, right - left, Math.max(1.4, 0.14 * ppm));
+
+  const gap = 15;
+  const smear = Math.min(gap, 1.2 + v.camSpeed * 0.14);
+  const first = Math.floor((v.camX - v.anchorX / ppm - m0) / gap) - 1;
+  const last = Math.ceil((v.camX + (f.width - v.anchorX) / ppm - m0) / gap) + 1;
+  ctx.fillStyle = `rgba(255, 214, 140, ${0.95 - 0.045 * smear})`;
+  for (let i = first; i <= last; i++) {
+    const x0 = Math.max(left, toX(v, m0 + i * gap + 6 - smear / 2));
+    const x1 = Math.min(right, toX(v, m0 + i * gap + 6 + smear / 2));
+    if (x1 > x0) ctx.fillRect(x0, roof + 0.75 * ppm, x1 - x0, Math.max(1.6, 0.2 * ppm));
+  }
 }
 
-function drawOvertaker(v: View, noseM: number) {
-  const units: Array<[SceneSpriteId, boolean]> = [
-    ['emuCab', false],
-    ['emuCar', false],
-    ['emuCar', false],
-    ['emuCab', true],
-  ];
-  units.forEach(([id, flip], i) => drawUnit(v, id, noseM - i * COACH_LENGTH_M, v.backRailY, flip));
-  drawHeadlight(v, noseM, v.backRailY);
+/** Stone ring in front of the train at both tunnel mouths */
+function drawTunnelMouths(v: View) {
+  const { ctx, f, pal, ppm, railY } = v;
+  for (const m of TUNNEL_SPAN) {
+    const x = toX(v, m);
+    if (x < -40 || x > f.width + 40) continue;
+    ctx.fillStyle = pal.ballast;
+    ctx.fillRect(x - 0.9 * ppm, railY - 7.6 * ppm, 1.8 * ppm, 9 * ppm);
+    ctx.fillStyle = pal.ballastDeep;
+    ctx.fillRect(x - 1.3 * ppm, railY - 8.1 * ppm, 2.6 * ppm, 0.7 * ppm);
+    for (let i = 0; i < 6; i++) ctx.fillRect(x - 0.9 * ppm, railY - (6 - i * 1.3) * ppm, 1.8 * ppm, Math.max(1, 0.1 * ppm));
+  }
+}
+
+/** Yard details of Bandung seen from the bridge: striped posts and yellow point machines */
+function drawBandungYard(v: View) {
+  const { ctx, f, ppm, railY } = v;
+  for (const m of [BANDUNG_SPAN[0] - 14, BANDUNG_SPAN[0] - 5]) {
+    const x = toX(v, m);
+    if (x < -30 || x > f.width + 30) continue;
+    for (let i = 0; i < 7; i++) {
+      ctx.fillStyle = i % 2 ? '#22262c' : '#f0c419';
+      ctx.fillRect(x - 0.14 * ppm, railY + (1.6 - (i + 1) * 0.75) * ppm, 0.28 * ppm, 0.75 * ppm);
+    }
+    ctx.fillStyle = '#e5ac1a';
+    ctx.fillRect(x + 1.6 * ppm, railY + 1.05 * ppm, 1.5 * ppm, 0.85 * ppm);
+  }
 }
 
 function drawForeground(v: View, bottomLimit: number) {
@@ -588,57 +730,61 @@ function drawForeground(v: View, bottomLimit: number) {
 
 const CARD_W = 214;
 const CARD_H = 124;
-/** Jakarta sits on the north coast, Bandung in the hills to the south-east */
-const ROUTE_PTS: ReadonlyArray<readonly [number, number]> = [
-  [34, 58],
-  [66, 57],
-  [92, 66],
-  [112, 82],
-  [142, 80],
-  [178, 92],
+
+/** Degrees to card pixels, so the island and the line keep their real shape */
+function geo(lon: number, lat: number): [number, number] {
+  return [15 + (lon - 105.1) * 19.4, 48 + (-5.75 - lat) * 21];
+}
+const JAVA: ReadonlyArray<readonly [number, number]> = [
+  [105.2, -6.75], [105.85, -6.05], [106.1, -5.9], [106.8, -6.1], [107.05, -5.93], [107.6, -6.2],
+  [108.3, -6.25], [108.6, -6.75], [109.1, -6.85], [109.8, -6.9], [110.4, -6.95], [110.7, -6.45],
+  [111, -6.4], [111.3, -6.68], [112.1, -6.9], [112.65, -6.9], [112.8, -7.3], [112.9, -7.65],
+  [113.4, -7.75], [113.95, -7.65], [114.42, -7.75], [114.4, -8.3], [114.5, -8.75], [113.7, -8.45],
+  [113.1, -8.3], [112.6, -8.42], [111.7, -8.3], [111, -8.25], [110.4, -8.1], [109.6, -7.8],
+  [108.9, -7.72], [108.4, -7.8], [107.8, -7.72], [107.3, -7.5], [106.5, -7.4], [106.5, -7],
+  [105.9, -6.85],
+];
+/** Malang, Blitar, Kertosono, Madiun, Solo, Yogyakarta, Kroya, Tasikmalaya, Bandung */
+const ROUTE: ReadonlyArray<readonly [number, number]> = [
+  [112.63, -7.98], [112.17, -8.1], [112.1, -7.59], [111.52, -7.62], [110.82, -7.56],
+  [110.36, -7.79], [109.25, -7.63], [108.22, -7.33], [107.6, -6.91],
 ];
 
 function routePoint(p: number): [number, number] {
-  const seg = clamp01(p) * (ROUTE_PTS.length - 1);
-  const i = Math.min(ROUTE_PTS.length - 2, Math.floor(seg));
-  const [ax, ay] = ROUTE_PTS[i];
-  const [bx, by] = ROUTE_PTS[i + 1];
-  return [ax + (bx - ax) * (seg - i), ay + (by - ay) * smooth(seg - i)];
+  const seg = clamp01(p) * (ROUTE.length - 1);
+  const i = Math.min(ROUTE.length - 2, Math.floor(seg));
+  const [ax, ay] = geo(...ROUTE[i]);
+  const [bx, by] = geo(...ROUTE[i + 1]);
+  return [ax + (bx - ax) * (seg - i), ay + (by - ay) * (seg - i)];
 }
 
 function traceRoute(ctx: CanvasRenderingContext2D, to: number) {
   ctx.beginPath();
-  for (let i = 0; i <= 40; i++) {
-    const [px, py] = routePoint((i / 40) * to);
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
+  for (let i = 0; i <= 48; i++) ctx.lineTo(...routePoint((i / 48) * to));
   ctx.stroke();
 }
 
-/**
- * Route card. It opens large while the relation is being planned, then moves to the corner and
- * keeps showing where the train is.
- */
+/** Route card in the corner. It fills the dark of the tunnel while the train crosses Java. */
 function drawRouteCard(v: View, t: number) {
   const { ctx, f } = v;
   const { focus } = f;
-  const enter = smooth((t - 0.2) / 0.6) * (1 - smooth((t - 33.2) / 0.8));
+  const enter = 1 - smooth(getSkyTilt(t) * 1.8);
   if (enter <= 0) return;
 
-  const small = Math.max(0.88, Math.min(1.2, v.ppm / 13));
-  const large = Math.min((focus.w - 20) / CARD_W, (focus.h * 0.62) / CARD_H, small * 1.75);
-  const planning = 1 - smooth((t - 4.4) / 0.9);
-  const s = small + (Math.max(small, large) - small) * planning;
+  const small = Math.max(0.8, Math.min(1.2, v.basePpm / 13, (focus.h * 0.4) / CARD_H));
+  const roomH = v.railY - 7.6 * v.ppm - focus.y;
+  const large = Math.max(small, Math.min((focus.w - 20) / CARD_W, roomH / CARD_H, small * 2.4));
+  const wide = getMapFocus(t);
+  const s = small + (large - small) * wide;
   const w = CARD_W * s;
   const h = CARD_H * s;
   const cornerX = focus.x + focus.w - w;
   const cornerY = focus.y + 4;
-  const x = cornerX + (focus.x + (focus.w - w) / 2 - cornerX) * planning;
-  const y = cornerY + (focus.y + (focus.h * 0.72 - h) / 2 - cornerY) * planning;
+  const x = cornerX + (focus.x + (focus.w - w) / 2 - cornerX) * wide;
+  const y = cornerY + (focus.y + (roomH - h) / 2 - cornerY) * wide;
   const status = getDutyStatus(t);
   const progress = getRouteProgress(t);
-  const code = (f.company?.code ?? 'SPR').slice(0, 4);
+  const code = (f.company?.code ?? 'IRM').slice(0, 4);
 
   ctx.save();
   ctx.globalAlpha = enter;
@@ -667,11 +813,7 @@ function drawRouteCard(v: View, t: number) {
   ctx.font = `600 12px ${FONT}`;
   ctx.fillStyle = TONE[status.tone];
   ctx.fillText(status.text, 10 + chipW + 8, 19);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#334155';
-  ctx.fillText(getDutyClock(t), CARD_W - 11, 19);
 
-  // Map: sea to the north, land with a few hills
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(8, 36, CARD_W - 16, CARD_H - 44, 10);
@@ -679,87 +821,69 @@ function drawRouteCard(v: View, t: number) {
   ctx.fillStyle = '#c4e0f0';
   ctx.fillRect(0, 30, CARD_W, CARD_H);
   ctx.fillStyle = '#dfe9cf';
+  ctx.strokeStyle = '#b9cda2';
+  ctx.lineWidth = 1.2;
+  ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(0, 50);
-  ctx.bezierCurveTo(30, 42, 44, 54, 70, 46);
-  ctx.bezierCurveTo(104, 36, 118, 54, 150, 52);
-  ctx.bezierCurveTo(176, 50, 190, 58, CARD_W, 54);
-  ctx.lineTo(CARD_W, CARD_H);
-  ctx.lineTo(0, CARD_H);
+  for (const [lon, lat] of JAVA) ctx.lineTo(...geo(lon, lat));
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#c9d8b3';
-  for (const [hx, hy, r] of [[128, 104, 15], [152, 108, 19], [84, 110, 14]] as const) {
-    ctx.beginPath();
-    ctx.moveTo(hx - r, hy + 8);
-    ctx.lineTo(hx, hy - r * 0.62);
-    ctx.lineTo(hx + r, hy + 8);
-    ctx.fill();
-  }
+  ctx.stroke();
 
   ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  const drawn = smooth((t - 1) / 2.2);
-  if (drawn > 0) {
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = '#ffffff';
-    traceRoute(ctx, drawn);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#6faedb';
-    traceRoute(ctx, drawn);
-  }
+  ctx.lineWidth = 5.4;
+  ctx.strokeStyle = '#ffffff';
+  traceRoute(ctx, 1);
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#6faedb';
+  traceRoute(ctx, 1);
   if (progress > 0) {
     ctx.strokeStyle = '#005a9c';
     traceRoute(ctx, progress);
   }
 
   ctx.font = `600 11px ${FONT}`;
-  const ends = [
-    { p: 0, label: 'Gambir', align: 'left', dx: -10, show: smooth((t - 0.6) / 0.4) },
-    { p: 1, label: 'Bandung', align: 'right', dx: 14, show: smooth((t - 3) / 0.4) },
-  ] as const;
-  for (const e of ends) {
+  ctx.textAlign = 'center';
+  for (const e of [
+    { p: 0, label: 'Malang', dy: 15 },
+    { p: 1, label: 'Bandung', dy: -13 },
+  ]) {
     const [px, py] = routePoint(e.p);
-    ctx.globalAlpha = enter * e.show;
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#005a9c';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(px, py, 4.6, 0, Math.PI * 2);
+    ctx.arc(px, py, 3.9, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.textAlign = e.align;
     ctx.fillStyle = '#22344d';
-    ctx.fillText(e.label, px + e.dx, py + 15);
+    ctx.fillText(e.label, px, py + e.dy);
   }
-  ctx.globalAlpha = enter;
-  if (t > DUTY_TRAIN[0].dropAt) {
-    const [px, py] = routePoint(progress);
-    ctx.fillStyle = status.tone === 'warn' ? '#c81e2b' : '#ec7d00';
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(px, py, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
+  const [px, py] = routePoint(progress);
+  ctx.fillStyle = '#ec7d00';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(px, py, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
   ctx.restore();
 }
 
 function drawEarnings(v: View, t: number) {
-  const p = clamp01((t - ARRIVE_AT - 0.5) / 2.3);
+  const p = clamp01((t - BANDUNG_AT - 0.5) / 2.6);
   if (p <= 0 || p >= 1) return;
   const { ctx, ppm } = v;
-  const size = Math.max(14, 1.55 * ppm);
-  const text = '+Rp 48 jt';
+  const size = Math.max(14, 1.3 * v.basePpm);
+  const text = '+Rp 186 jt';
   ctx.save();
   ctx.globalAlpha = smooth(p / 0.15) * (1 - smooth((p - 0.78) / 0.22));
   ctx.font = `700 ${size}px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const w = ctx.measureText(text).width + size * 1.4;
-  const x = toX(v, ARRIVAL_X - 24);
+  const x = toX(v, BANDUNG_X - 34);
   const y = v.railY - (4.4 + 1.7 * smooth(p / 0.5)) * ppm;
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
@@ -772,60 +896,80 @@ function drawEarnings(v: View, t: number) {
 
 /** Paints one frame. Same input, same picture: safe for requestAnimationFrame and for Remotion. */
 export function drawDutyDay(ctx: CanvasRenderingContext2D, f: DutySceneFrame): void {
-  const { loop, t } = splitLoop(f.timeSec);
-  const origin = loop * DUTY_LOOP_M;
-  const ppm = Math.max(5.6, Math.min(22, Math.max(f.focus.w / 56, Math.min(9.6, f.focus.w / 40)), f.focus.h / 24));
-  const railY = f.focus.y + f.focus.h - 2.2 * ppm;
+  const { t } = splitLoop(f.timeSec);
+  const { focus } = f;
+  const basePpm = Math.max(
+    5.6,
+    Math.min(22, Math.max(focus.w / 56, Math.min(9.6, focus.w / 40)), focus.h / 24)
+  );
+  const groundPad = 2.4 * basePpm;
+  const room = focus.h - groundPad;
+  // Wide screens show the whole front of Malang, narrow ones keep to the great gable
+  const malangPpm = Math.min(basePpm, room / 26.5, Math.max(focus.w / MALANG_VIEW_M, 6));
+  const station = getStationFraming(t);
+  const ppm = basePpm / getViewStretch(t) + (malangPpm - basePpm / getViewStretch(t)) * station;
+
+  const viewM = focus.w / ppm;
+  const malangM = focus.w / malangPpm;
+  const malangX = Math.max((MALANG_SPAN[0] + MALANG_SPAN[1]) / 2, MALANG_SPAN[1] + 5 - malangM / 2);
+  const cameraAt = (sec: number) => {
+    const follow = getTrainX(sec) - 0.29 * viewM - getCameraLag(sec);
+    return follow + (malangX - follow) * getStationFraming(sec);
+  };
+
+  const tilt = getSkyTilt(t);
+  const railY = focus.y + focus.h - groundPad + tilt * f.height * 1.25;
   const backRailY = railY - TRACK_GAP_M * ppm;
   const v: View = {
     ctx,
     f,
     pal: DUTY_PALETTES[f.theme],
     ppm,
-    camX: origin + getCameraX(t) - (getAssemblyFraming(t) * 0.19 * f.focus.w) / ppm,
-    anchorX: f.focus.x + f.focus.w * 0.79,
+    basePpm,
+    camX: cameraAt(t),
+    anchorX: focus.x + focus.w / 2,
+    camSpeed: Math.abs(cameraAt(t + 0.05) - cameraAt(t)) / 0.05,
     railY,
     backRailY,
     horizonY: backRailY - 2.4 * ppm,
+    skyShift: tilt * f.height * 0.16,
   };
+  const dpr = ctx.getTransform().a || 1;
+  const near = (basePpm / 1.25) * dpr;
+  const inBandung = v.camX > (TUNNEL_SPAN[0] + TUNNEL_SPAN[1]) / 2;
 
   drawSky(v, f.timeSec);
-  const ridgeRoom = Math.min(19 * ppm, f.focus.h * 0.5);
-  drawRidge(v, FAR_PEAKS, 240, 0.05, ridgeRoom, v.pal.farRidge);
-  drawRidge(v, MID_PEAKS, 150, 0.13, ridgeRoom * 0.5, v.pal.midRidge);
-  drawCountryside(v);
-  drawTrack(v, backRailY, false);
-  drawCatenary(v);
+  if (tilt < 1) {
+    const ridgeRoom = Math.min(19 * basePpm, focus.h * 0.5);
+    drawRidge(v, inBandung ? BANDUNG_FAR : MALANG_FAR, 240, 0.05, ridgeRoom, v.pal.farRidge);
+    drawRidge(v, MID_PEAKS, 150, 0.13, ridgeRoom * 0.5, v.pal.midRidge);
+    drawCountryside(v);
+    drawTelegraph(v);
 
-  const overtaker = getOvertakerX(t);
-  if (overtaker !== null) drawOvertaker(v, origin + overtaker);
+    drawBuilding(v, 'depotBack', DEPOT_SPAN[0], near);
+    drawBuilding(v, 'bandungBack', BANDUNG_SPAN[0], near);
+    drawTrack(v, backRailY, false);
+    drawDepotFloor(v);
+    drawMalangInside(v);
+    drawPlatform(v, BANDUNG_SPAN);
+    drawTrack(v, railY, true);
+    drawForeground(v, f.height);
+    drawTunnel(v);
 
-  // Neighbouring loops only ever show their first or last moment, which keeps the seam invisible
-  for (let k = loop - 1; k <= loop + 1; k++) {
-    const local = k < loop ? DUTY_LOOP_SEC : k > loop ? 0 : t;
-    const o = k * DUTY_LOOP_M;
-    drawStation(v, o - 38, 'GAMBIR', {});
-    drawStation(v, o + ARRIVAL_X - 38, 'BANDUNG', {
-      board: local >= ARRIVE_AT + 0.3 ? 'TEPAT WAKTU' : null,
-    });
-  }
-  drawTrack(v, railY, true);
-  for (let k = loop - 1; k <= loop + 1; k++) {
-    const local = k < loop ? DUTY_LOOP_SEC : k > loop ? 0 : t;
-    const o = k * DUTY_LOOP_M;
-    drawPlayerTrain(v, o + getTrainX(local), local);
-    drawSignal(v, o + DEPARTURE_SIGNAL_X, railY, getDepartureSignal(local));
-    drawSignal(v, o + HOLD_SIGNAL_X, railY, getHoldSignal(local));
-  }
-  drawForeground(v, f.height);
+    drawTrain(v, getTrainX(t), t);
+    drawTunnelMouths(v);
+    drawSignal(v, DEPARTURE_SIGNAL_X, railY, getDepartureSignal(t));
 
-  const local: View = { ...v, camX: v.camX - origin };
-  for (let k = loop - 1; k <= loop + 1; k++) {
-    drawNearPlatform(v, k * DUTY_LOOP_M - 38);
-    drawNearPlatform(v, k * DUTY_LOOP_M + ARRIVAL_X - 38);
-    drawWaitingPassengers(v, k * DUTY_LOOP_M, k < loop ? DUTY_LOOP_SEC : k > loop ? 0 : t);
+    drawBuilding(v, 'depotFront', DEPOT_SPAN[0], near);
+    drawDepotCrew(v, t);
+    drawBuilding(v, 'malangFront', MALANG_SPAN[0], malangPpm * dpr);
+    drawFlag(v, MALANG_SPAN[0] + 83.1, f.timeSec);
+    drawMalangCrowd(v, t);
+    drawNearPlatform(v, BANDUNG_SPAN);
+    drawBandungCrowd(v, t);
+    drawBuilding(v, 'bandungFront', BANDUNG_SPAN[0], near);
+    drawBandungYard(v);
+    drawEarnings(v, t);
   }
-  drawArrivingPassengers(local, t);
-  drawEarnings(local, t);
   drawRouteCard(v, t);
 }
