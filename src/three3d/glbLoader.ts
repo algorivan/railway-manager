@@ -13,8 +13,9 @@ import { bakeSceneSurfaceGradientsAndLighting } from './surfaceGradientAndLighti
 
 /** The ultra models are meshopt-compressed. */
 const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-/** Station & facility shells: at most a handful of files, kept for instant re-entry. */
+/** Station & facility shells, least recently used first. Only a few stay for instant re-entry. */
 const shellCache = new Map<string, THREE.Group>();
+const MAX_CACHED_SHELLS = 4;
 const inFlightLoads = new Map<string, Promise<THREE.Group | null>>();
 
 const rollingStockCache = new RollingStockTemplateCache();
@@ -154,12 +155,17 @@ function loadOnce(
  */
 export async function tryLoadBlenderGlb(relativeModelPath: string): Promise<THREE.Group | null> {
   if (!canLoadModels()) return null;
-  const template =
-    shellCache.get(relativeModelPath) ??
-    (await loadOnce(relativeModelPath, false, (loaded) => {
-      if (loaded) shellCache.set(relativeModelPath, loaded);
-    }));
-  return template ? template.clone(true) : null;
+  const template = shellCache.get(relativeModelPath) ?? (await loadOnce(relativeModelPath, false, () => {}));
+  if (!template) return null;
+  // Re-inserting moves the entry to the end. Evicted templates are not disposed here: a scene on
+  // screen may still share their geometry, and it is garbage collected with that scene.
+  shellCache.delete(relativeModelPath);
+  shellCache.set(relativeModelPath, template);
+  if (shellCache.size > MAX_CACHED_SHELLS) {
+    const oldest = shellCache.keys().next().value;
+    if (oldest !== undefined) shellCache.delete(oldest);
+  }
+  return template.clone(true);
 }
 
 function bumpRevision(specId: string): void {

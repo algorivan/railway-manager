@@ -347,6 +347,18 @@ export function GuidebookContent() {
               </ul>
             </div>
           ))}
+          <div style={{ fontSize: 9.5, color: 'var(--ink)', opacity: 0.6 }}>
+            Data lingkungan stasiun ©{' '}
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: 'inherit' }}
+            >
+              kontributor OpenStreetMap
+            </a>{' '}
+            (ODbL).
+          </div>
         </div>
       </div>
     </>
