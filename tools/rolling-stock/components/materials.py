@@ -187,6 +187,7 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
         # Interior & special-purpose shared materials
         "int_floor": make_solid_material("M_IntFloor", presets["interior_floor"]),
         "int_wall": make_solid_material("M_IntWall", presets["interior_wall"]),
+        "int_vestibule": make_solid_material("M_IntVestibule", presets["interior_vestibule"]),
         "int_wood": make_solid_material("M_IntWood", presets["interior_wood"]),
         "int_lamp": make_solid_material("M_IntWarmLamp", presets["interior_warm_lamp"]),
         "int_cabin_light": make_solid_material(

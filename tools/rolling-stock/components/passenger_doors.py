@@ -179,7 +179,7 @@ def add_articulated_doors(spec, asm, shell_obj, body_half_l, car_w, base_z, body
                 _vestibule_mesh(
                     f"VestM_{tag}_{idx}", y - half_w - 0.01, y + half_w + 0.01, base_z + zc - half_h, base_z + zc + half_h,
                     side * (side_x - LEAF_RECESS - LEAF_THICKNESS - 0.006), side * (0.05 if is_krl else 0.10),
-                    mats["int_wall"], mats["int_floor"],
+                    mats["int_vestibule"], mats["int_floor"],
                 ),
                 static_list=vestibule,
             )

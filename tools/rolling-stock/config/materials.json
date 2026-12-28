@@ -85,7 +85,7 @@
       "coatWeight": 0.0
     },
     "gangway_modern": {
-      "baseColor": "#3B4147",
+      "baseColor": "#272C31",
       "metalness": 0.06,
       "roughness": 0.84,
       "coatWeight": 0.0
@@ -322,6 +322,12 @@
       "baseColor": "#8D8F92",
       "metalness": 0.0,
       "roughness": 0.62,
+      "coatWeight": 0.0
+    },
+    "interior_vestibule": {
+      "baseColor": "#8F959A",
+      "metalness": 0.0,
+      "roughness": 0.8,
       "coatWeight": 0.0
     }
   }

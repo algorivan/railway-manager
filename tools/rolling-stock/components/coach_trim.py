@@ -80,7 +80,7 @@ def _skirt_profile(half_l, bogie_y):
     return [(-y, d) for y, d in half] + [(y, d) for y, d in reversed(half)]
 
 
-def add_side_skirts(spec, body_l, car_w, base_z, body_h, mats, bucket):
+def add_side_skirts(spec, body_l, car_w, base_z, mats, bucket):
     """Lower edge of the side walls: deep between the bogies and under the doors."""
     half_l = body_l / 2.0
     x_out = car_w / 2.0 - 0.045
@@ -96,8 +96,9 @@ def add_side_skirts(spec, body_l, car_w, base_z, body_h, mats, bucket):
         for k in range(len(profile) - 1):
             for quad in ((t0[k], t0[k + 1], l0[k + 1], l0[k]), (t1[k + 1], t1[k], l1[k], l1[k + 1]), (l0[k], l0[k + 1], l1[k + 1], l1[k])):
                 bm.faces.new(quad if side < 0 else quad[::-1])
-        # Everything below the floor line samples the lowest painted row of the wall
-        apply_dual_side_uv(bm, -half_l, half_l, -0.03, body_h)
+        # The whole depth samples the lowest painted row of the wall. V still has to change a
+        # little: triangles without UV area get no tangent and render white
+        apply_dual_side_uv(bm, -half_l, half_l, -0.30, 24.0)
         link_obj(f"Skirt_{int(side)}", finalize_mesh(f"SkirtM_{int(side)}", bm, mats["livery"]), (0.0, 0.0, base_z), static_list=bucket)
         for end in (-1.0, 1.0):
             apron = paint_neutral(bevel_box(f"ApronM_{int(side)}_{int(end)}", 0.49, 0.05, 0.24, mats["livery"], 0.0))

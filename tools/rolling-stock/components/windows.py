@@ -308,6 +308,11 @@ def add_coach_windows(spec, body_len, car_w, base_z, mats, static_objs, lod_leve
                 ribbon_l, wh, mats, static_objs, g_bucket,
                 lod_level=lod_level, split_transom=False, frame_mat=mats["rubber"], border_t=0.056,
             )
+            if lod_level == 0 and spec.get("doorStyle", "").startswith("modern_sliding"):
+                # The panes beside the doors are blind: the open leaf slides behind them
+                for end in (-1.0, 1.0):
+                    blind = glass_quad_mesh(f"BandBlindM_{int(side)}_{int(end)}", 0.86, wh, side, mats["glass_opaque"])
+                    link_obj(f"BandBlind_{int(side)}_{int(end)}", blind, (side * (side_x - 0.014), end * (ribbon_l / 2.0 - 0.43), base_z + 1.42), static_list=g_bucket)
             if lod_level <= 1:
                 step = ribbon_l / n_panes
                 for i in range(1, n_panes):

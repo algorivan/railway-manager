@@ -1599,8 +1599,8 @@ export function buildTrainConsist3D(
   let bellows: THREE.InstancedMesh | null = null;
   if (joints.length > 0) {
     const bellowsMat = registry.getStdMaterial('rs:gangway-bellows', {
-      color: '#1f2329',
-      roughness: 0.9,
+      color: '#272c31',
+      roughness: 0.84,
       metalness: 0.02,
     });
     bellows = new THREE.InstancedMesh(

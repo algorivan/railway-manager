@@ -83,7 +83,7 @@ def build_coach(spec, mats, lod_level=0, keep_editable=False):
     shell = link_obj(f"BodyShell_{vid}", shell_mesh, (0.0, 0.0, base_z), static_list=asm.bucket("body"))
     articulated = add_articulated_doors(spec, asm, shell, body_half_l, car_w, base_z, body_h, mats, lod_level=lod_level)
     add_service_doors(spec, asm, shell, body_half_l, car_w, base_z, body_h, mats, lod_level=lod_level)
-    add_side_skirts(spec, body_l, car_w, base_z, body_h, mats, asm.bucket("body"))
+    add_side_skirts(spec, body_l, car_w, base_z, mats, asm.bucket("body"))
     if lod_level == 0:
         doors = get_passenger_doors(spec, body_half_l) or get_service_doors(spec, body_half_l)
         add_door_steps(doors, car_w, base_z, mats, asm.bucket("doors"))
