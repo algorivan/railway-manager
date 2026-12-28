@@ -1,11 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
   Box,
   CheckCircle2,
-  ChevronRight,
   Cloud,
   CloudOff,
   Compass,
@@ -13,13 +12,11 @@ import {
   Gauge,
   Layers,
   Loader2,
-  Moon,
+  Pause,
   Play,
   Plus,
   Settings,
   Sparkles,
-  Sun,
-  Sunrise,
   Trash2,
   TrainFront,
   Trophy,
@@ -34,9 +31,13 @@ import { CAREER_EXPANSIONS } from '../sim/researchTree';
 import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { GameMode, SaveSlotId, StartingHub, TempoMode } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { APP_VERSION } from '../utils/nativePlatform';
 import { CloudAccountCard } from './CloudAccountCard';
 import { formatRupiahCompact } from './format';
-import { MainMenuDioramaCanvas, type DioramaTheme } from './MainMenuDioramaCanvas';
+import { MainMenuDioramaCanvas } from './MainMenuDioramaCanvas';
+import { resolveDioramaTheme } from './menu/dutyDayPalettes';
+import { DUTY_BEATS } from './menu/dutyDayTimeline';
+import type { LaunchKind } from './menu/journeyStages';
 
 const RollingStockPreviewModal = lazy(() =>
   import('../three3d/RollingStockPreviewModal').then((m) => ({
@@ -51,15 +52,6 @@ const OptionsModal = lazy(() =>
 );
 
 const EMBLEM_COLORS = ['#ec7d00', '#005a9c', '#2ea44f', '#c81e2b', '#004376', '#6d28d9'];
-const APP_VERSION = 'v0.3.24';
-
-const OPERATIONAL_TIPS = [
-  'PPKA 3-Aspek: Kereta lintas langsung (LS) otomatis memilih sepur lurus agar kecepatan terjaga tanpa belok wesel.',
-  'Balai Yasa: Buka Balai Yasa baru (Kiaracondong, Yogyakarta, Gubeng) untuk menambah bay Overhaul PA & perakitan.',
-  'KRL Commuter: Rangkaian KRL menggunakan Depo khusus (Depok, Manggarai, Bukit Duri, Bogor) dengan tarif subsidi PSO.',
-  'Track Editor: Anda dapat menggambar percabangan jalur, mengatur batas kecepatan, dan memasang sinyal elektrik langsung di peta.',
-  'Pemeriksaan Habis Dinas: Pastikan jeda turnaround minimal 20 menit sim agar lokomotif selalu prima tanpa penalti BLB.',
-];
 
 function formatSavedTime(ts: number): string {
   try {
@@ -86,19 +78,21 @@ export function MainMenuScreen() {
   const muted = useGameStore((s) => s.muted);
   const toggleMute = useGameStore((s) => s.toggleMute);
   const settings = useGameStore((s) => s.settings ?? DEFAULT_GAME_SETTINGS);
-  const updateSettings = useGameStore((s) => s.updateSettings);
+  const beginLaunch = useGameStore((s) => s.beginLaunch);
+  const isEntering = useGameStore((s) => Boolean(s.launch));
+  const isLeaving = useGameStore((s) => Boolean(s.launch?.done && s.mapReady));
 
-  const [dioramaTheme, setDioramaTheme] = useState<DioramaTheme>(
-    () => settings.defaultDioramaTheme ?? 'dusk'
+  const focusRef = useRef<HTMLDivElement | null>(null);
+  const [beat, setBeat] = useState(0);
+  const [scenePaused, setScenePaused] = useState(false);
+  const [systemReducesMotion] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
   );
+  const isStill = settings.reduceMotion || systemReducesMotion;
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [newGameStep, setNewGameStep] = useState<1 | 2>(1);
-  const [isEntering, setIsEntering] = useState(false);
-  const [tipIndex, setTipIndex] = useState(0);
-
-  useEffect(() => {
-    setDioramaTheme(settings.defaultDioramaTheme);
-  }, [settings.defaultDioramaTheme]);
 
   const [selectedMode, setSelectedMode] = useState<GameMode>('career');
   const [targetSlot, setTargetSlot] = useState<SaveSlotId>(() => {
@@ -112,13 +106,6 @@ export function MainMenuScreen() {
   const [accentColor, setAccentColor] = useState(EMBLEM_COLORS[0]);
   const [startingHub, setStartingHub] = useState<StartingHub>('west');
   const [tempoMode, setTempoMode] = useState<TempoMode>('easy');
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setTipIndex((i) => (i + 1) % OPERATIONAL_TIPS.length);
-    }, 7500);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const latestSlot = useMemo(() => {
     const filled = SAVE_SLOT_IDS.map((id) => saveSlots[id]).filter(Boolean);
@@ -148,25 +135,29 @@ export function MainMenuScreen() {
     setActiveModal('new_game');
   };
 
-  const triggerLaunch = (action: () => Promise<void>) => {
+  const triggerLaunch = (kind: LaunchKind, title: string, action: () => Promise<void>) => {
     if (isEntering) return;
     sfx.unlockAndPreload();
     if (!muted) {
       sfx.playWestminsterChime(1, 0.42);
     }
-    setIsEntering(true);
+    setActiveModal(null);
+    beginLaunch(kind, title);
+    // Let the loading state paint and the station bell start before the heavy work
     window.setTimeout(() => {
       void action();
-    }, 180);
+    }, 60);
   };
 
   const handleContinueLatest = () => {
     if (!latestSlot) return;
-    triggerLaunch(() => loadSaveSlot(latestSlot.slotId));
+    handleLoadSlot(latestSlot.slotId);
   };
 
   const handleLoadSlot = (slotId: SaveSlotId) => {
-    triggerLaunch(() => loadSaveSlot(slotId));
+    triggerLaunch('load', saveSlots[slotId]?.companyName ?? 'Indonesia Railway Manager', () =>
+      loadSaveSlot(slotId)
+    );
   };
 
   const handleStartNew = () => {
@@ -178,7 +169,7 @@ export function MainMenuScreen() {
         .replace(/[^A-Z0-9]/g, '')
         .slice(0, 4) || 'NR';
 
-    triggerLaunch(() =>
+    triggerLaunch('new', cleanName, () =>
       startNewCompanyInSlot(targetSlot, {
         name: cleanName,
         code: cleanCode,
@@ -200,300 +191,166 @@ export function MainMenuScreen() {
     }
   };
 
-  const themeMeta: Record<DioramaTheme, { label: string; tag: string }> = {
-    morning: { label: 'Pagi', tag: 'PAGI CERAH · LINTAS PARAHYANGAN' },
-    dusk: { label: 'Senja', tag: 'SENJA PARAHYANGAN · CC 206 & KRL' },
-    night: { label: 'Malam', tag: 'DINAS MALAM · SINYAL PPKA 3-ASPEK' },
+  const openModal = (modal: ActiveModal) => {
+    sfx.unlockAndPreload();
+    sfx.click();
+    setConfirmDeleteSlot(null);
+    setActiveModal(modal);
   };
 
+  const cloudStatus =
+    cloudSyncStatus === 'syncing'
+      ? 'Menyinkronkan'
+      : cloudSyncStatus === 'error'
+        ? 'Gagal sinkron'
+        : cloudUser
+          ? (cloudUser.displayName ?? 'Cloud aktif')
+          : 'Cloud Save';
+
   return (
-    <div className={`mm-shell${isEntering ? ' is-entering' : ''}`}>
-      {/* Full-Bleed 60fps Living Railway Diorama Background */}
+    <div
+      className={`mm-shell${isEntering ? ' is-entering' : ''}${isLeaving ? ' is-leaving' : ''}`}
+      inert={isEntering}
+    >
       <div className="mm-diorama-stage">
         <MainMenuDioramaCanvas
-          theme={dioramaTheme}
-          paused={activeModal === 'gallery' || Boolean(settings.reduceMotion)}
+          theme={resolveDioramaTheme(settings.defaultDioramaTheme)}
+          focusRef={focusRef}
+          paused={scenePaused || isEntering || activeModal !== null}
+          still={isStill}
+          maxFps={settings.graphicsQuality === 'low' ? 30 : settings.fpsLimit}
+          companyCode={latestSlot?.companyCode ?? null}
+          companyColor={latestSlot?.accentColor ?? null}
+          onBeatChange={setBeat}
         />
-        <div className="mm-diorama-scrim" aria-hidden="true" />
       </div>
 
-      {/* Floating Minimal Header */}
       <header className="mm-header">
-        <div className="mm-brand-lockup">
-          <div className="mm-brand-crest" aria-hidden="true">
-            <TrainFront size={19} strokeWidth={2.4} />
-          </div>
-          <div className="mm-brand-text">
-            <div className="mm-brand-title-row">
-              <span className="mm-brand-name">SEPUR SIMULATOR</span>
-              <span className="mm-version-pill mono">{APP_VERSION}</span>
-            </div>
-            <span className="mm-brand-sub">NUSANTARA RAIL MANAGER</span>
-          </div>
+        <div className="mm-brand">
+          <span className="mm-brand-crest" aria-hidden="true">
+            <TrainFront strokeWidth={2.2} />
+          </span>
+          <h1 className="mm-brand-name">
+            Indonesia Railway Manager
+          </h1>
         </div>
 
         <div className="mm-header-controls">
-          {/* Interactive Time-of-Day Switcher */}
-          <div className="mm-theme-switcher" role="group" aria-label="Suasana Diorama">
-            <button
-              type="button"
-              className={`mm-theme-btn${dioramaTheme === 'morning' ? ' active' : ''}`}
-              onClick={() => {
-                sfx.click();
-                setDioramaTheme('morning');
-                updateSettings?.({ defaultDioramaTheme: 'morning' });
-              }}
-              title="Suasana Pagi"
-            >
-              <Sun size={13} />
-              <span>Pagi</span>
-            </button>
-            <button
-              type="button"
-              className={`mm-theme-btn${dioramaTheme === 'dusk' ? ' active' : ''}`}
-              onClick={() => {
-                sfx.click();
-                setDioramaTheme('dusk');
-                updateSettings?.({ defaultDioramaTheme: 'dusk' });
-              }}
-              title="Suasana Senja"
-            >
-              <Sunrise size={13} />
-              <span>Senja</span>
-            </button>
-            <button
-              type="button"
-              className={`mm-theme-btn${dioramaTheme === 'night' ? ' active' : ''}`}
-              onClick={() => {
-                sfx.click();
-                setDioramaTheme('night');
-                updateSettings?.({ defaultDioramaTheme: 'night' });
-              }}
-              title="Suasana Malam"
-            >
-              <Moon size={13} />
-              <span>Malam</span>
-            </button>
-          </div>
-
-          {/* Compact Cloud Account Pill */}
           <button
             type="button"
-            className={`mm-pill-btn${cloudUser ? ' is-connected' : ''}`}
-            onClick={() => {
-              sfx.click();
-              setActiveModal('cloud');
-            }}
-            aria-label="Akun Cloud Save"
+            className={`mm-round-btn mm-cloud-btn${cloudUser ? ' is-connected' : ''}`}
+            onClick={() => openModal('cloud')}
+            aria-label={`Akun cloud: ${cloudStatus}`}
           >
             {cloudSyncStatus === 'syncing' ? (
-              <Loader2 size={13} className="spin-icon" />
+              <Loader2 size={18} className="spin-icon" />
             ) : cloudSyncStatus === 'error' ? (
-              <CloudOff size={13} />
+              <CloudOff size={18} />
             ) : cloudUser ? (
-              <CheckCircle2 size={13} />
+              <CheckCircle2 size={18} />
             ) : (
-              <Cloud size={13} />
+              <Cloud size={18} />
             )}
-            <span className="mm-pill-label">
-              {cloudUser ? (cloudUser.displayName ?? 'Cloud Aktif') : 'Cloud Save'}
-            </span>
+            <span className="mm-cloud-label">{cloudStatus}</span>
           </button>
-
-          {/* Audio Ambience Mute Toggle */}
           <button
             type="button"
-            className={`mm-icon-btn${muted ? ' is-muted' : ''}`}
+            className={`mm-round-btn${muted ? ' is-muted' : ''}`}
             onClick={handleToggleAudio}
-            aria-label={muted ? 'Aktifkan Audio' : 'Bisukan Audio'}
-            title={muted ? 'Aktifkan Audio Stasiun' : 'Bisukan Audio'}
+            aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'}
           >
-            {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
           </button>
-
-          {/* Options / Pengaturan Quick Trigger */}
           <button
             type="button"
-            className="mm-icon-btn"
-            onClick={() => {
-              sfx.click();
-              setActiveModal('options');
-            }}
-            aria-label="Pengaturan Permainan (Options)"
-            title="Pengaturan (Options)"
+            className="mm-round-btn"
+            onClick={() => openModal('options')}
+            aria-label="Pengaturan"
           >
-            <Settings size={15} />
+            <Settings size={18} />
           </button>
         </div>
       </header>
 
-      {/* Main Asymmetric Split Content */}
       <main className="mm-main">
-        {/* Left Action Rail */}
-        <section className="mm-rail" aria-label="Menu Utama">
-          <div className="mm-hero-copy">
-            <div className="mm-eyebrow mono">
-              <span className="mm-live-dot" />
-              KONSESI PERKERETAAPIAN JAWA
-            </div>
-            <h1 className="mm-headline">Kendalikan Lintas Nusantara.</h1>
-            <p className="mm-tagline">
-              Rancang relasi KA Jarak Jauh, KRL Commuter, dan Angkutan Barang dengan persinyalan PPKA nyata dari era Gen 1 hingga elektrifikasi modern.
-            </p>
-          </div>
-
-          {/* Hero Continue CTA (when save exists) */}
+        <nav className="mm-rail" aria-label="Menu utama">
           {latestSlot && (
-            <button
-              type="button"
-              className="mm-continue-card"
-              onClick={handleContinueLatest}
-              disabled={isEntering}
-            >
-              <div className="mm-continue-top">
-                <span className="mm-continue-eyebrow">
-                  <Play size={12} fill="currentColor" /> LANJUTKAN PERJALANAN
+            <button type="button" className="mm-btn is-primary mm-continue" onClick={handleContinueLatest}>
+              <span
+                className="mm-slot-crest"
+                style={{ background: latestSlot.accentColor || '#005a9c' }}
+                aria-hidden="true"
+              >
+                {latestSlot.companyCode}
+              </span>
+              <span className="mm-btn-copy">
+                <strong>Lanjutkan</strong>
+                <span className="mm-continue-company">{latestSlot.companyName}</span>
+                <span className="mm-continue-stats">
+                  Hari {latestSlot.day} · {formatRupiahCompact(latestSlot.cash)} ·{' '}
+                  {latestSlot.fleetCount} KA
                 </span>
-                <span
-                  className={`mm-mode-tag mono ${latestSlot.gameMode === 'sandbox' ? 'sandbox' : 'career'}`}
-                >
-                  {latestSlot.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · SLOT{' '}
-                  {latestSlot.slotId.replace('slot_', '')}
-                </span>
-              </div>
-              <div className="mm-continue-body">
-                <span
-                  className="mm-slot-crest mono"
-                  style={{ background: latestSlot.accentColor || '#ec7d00' }}
-                >
-                  {latestSlot.companyCode}
-                </span>
-                <div className="mm-continue-meta">
-                  <strong className="mm-continue-company">{latestSlot.companyName}</strong>
-                  <span className="mm-continue-stats mono">
-                    Hari {latestSlot.day} · {formatRupiahCompact(latestSlot.cash)} ·{' '}
-                    {latestSlot.fleetCount} KA
-                  </span>
-                </div>
-                <ArrowRight size={17} className="mm-continue-arrow" />
-              </div>
+              </span>
+              <Play size={20} fill="currentColor" className="mm-btn-end" />
             </button>
           )}
 
-          {/* Clean Primary Action Stack */}
-          <nav className="mm-action-stack" aria-label="Navigasi Awal">
-            <button
-              type="button"
-              className={`mm-action-item${!latestSlot ? ' is-primary' : ''}`}
-              onClick={() => openNewGameFlow()}
-            >
-              <span className="mm-action-ico career">
-                <Plus size={16} />
-              </span>
-              <span className="mm-action-copy">
-                <strong>Permainan Baru</strong>
-                <small>Rintis Career Mode atau bangun bebas di Sandbox</small>
-              </span>
-              <ChevronRight size={16} className="mm-action-chevron" />
+          <button
+            type="button"
+            className={`mm-btn${latestSlot ? '' : ' is-primary'}`}
+            onClick={() => openNewGameFlow()}
+          >
+            <Plus size={20} />
+            <span className="mm-btn-copy">
+              <strong>Permainan Baru</strong>
+            </span>
+          </button>
+
+          <button type="button" className="mm-btn" onClick={() => openModal('saves')}>
+            <FolderOpen size={20} />
+            <span className="mm-btn-copy">
+              <strong>Muat Simpanan</strong>
+            </span>
+            {filledCount > 0 && <span className="mm-btn-end mm-btn-count">{filledCount} dari 4</span>}
+          </button>
+
+          <div className="mm-btn-pair">
+            <button type="button" className="mm-btn" onClick={() => openModal('gallery')}>
+              <Box size={18} />
+              <strong>Galeri Armada</strong>
             </button>
-
-            <button
-              type="button"
-              className="mm-action-item"
-              onClick={() => {
-                sfx.click();
-                setConfirmDeleteSlot(null);
-                setActiveModal('saves');
-              }}
-            >
-              <span className="mm-action-ico saves">
-                <FolderOpen size={15} />
-              </span>
-              <span className="mm-action-copy">
-                <strong>Muat &amp; Kelola Simpanan</strong>
-                <small>
-                  {filledCount > 0
-                    ? `${filledCount} dari 4 slot terisi · Lokal & Cloud`
-                    : '4 slot penyimpanan siap dipakai'}
-                </small>
-              </span>
-              <span className="mm-action-badge mono">{filledCount}/4</span>
+            <button type="button" className="mm-btn" onClick={() => openModal('guidebook')}>
+              <BookOpen size={18} />
+              <strong>Panduan</strong>
             </button>
-
-            <div className="mm-action-split">
-              <button
-                type="button"
-                className="mm-action-tile"
-                onClick={() => {
-                  sfx.unlockAndPreload();
-                  sfx.click();
-                  setActiveModal('gallery');
-                }}
-              >
-                <span className="mm-action-ico gallery">
-                  <Box size={15} />
-                </span>
-                <strong>Galeri Armada 3D</strong>
-                <small>Inspeksi lokomotif &amp; kereta</small>
-              </button>
-
-              <button
-                type="button"
-                className="mm-action-tile"
-                onClick={() => {
-                  sfx.click();
-                  setActiveModal('guidebook');
-                }}
-              >
-                <span className="mm-action-ico guide">
-                  <BookOpen size={15} />
-                </span>
-                <strong>Panduan Operasi</strong>
-                <small>PPKA, Balai Yasa &amp; GAPEKA</small>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="mm-action-item"
-              onClick={() => {
-                sfx.click();
-                setActiveModal('options');
-              }}
-            >
-              <span className="mm-action-ico options">
-                <Settings size={15} />
-              </span>
-              <span className="mm-action-copy">
-                <strong>Pengaturan (Options)</strong>
-                <small>Grafis 3D/2D, mixer audio, notifikasi &amp; gameplay</small>
-              </span>
-              <ChevronRight size={16} className="mm-action-chevron" />
-            </button>
-          </nav>
-        </section>
-
-        {/* Right Open Diorama Breathing Space + Subtle Telemetry Pill */}
-        <aside className="mm-diorama-overlay-info" aria-hidden="true">
-          <div className="mm-live-telemetry">
-            <span className="mm-signal-dot" />
-            <span className="mono">{themeMeta[dioramaTheme].tag}</span>
           </div>
-        </aside>
+        </nav>
+
+        <div className="mm-stage-col">
+          <div className="mm-stage-focus" ref={focusRef} />
+          <div className="mm-beats">
+            {!isStill && (
+              <button
+                type="button"
+                className="mm-beat-toggle"
+                onClick={() => setScenePaused((p) => !p)}
+                aria-label={scenePaused ? 'Putar animasi' : 'Jeda animasi'}
+              >
+                {scenePaused ? <Play size={15} fill="currentColor" /> : <Pause size={15} fill="currentColor" />}
+              </button>
+            )}
+            <ol aria-label="Perjalanan Malang ke Bandung">
+              {DUTY_BEATS.map((b, i) => (
+                <li key={b.id} className={i === beat ? 'is-now' : i < beat ? 'is-past' : undefined}>
+                  {b.label}
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
       </main>
 
-      {/* Slim Bottom Operational Tip Strip */}
-      <footer className="mm-footer">
-        <div className="mm-tip-strip">
-          <span className="mm-tip-badge mono">INFO PPKA</span>
-          <span className="mm-tip-text">{OPERATIONAL_TIPS[tipIndex]}</span>
-        </div>
-        <div className="mm-footer-specs mono">
-          <span>367 Stasiun Jawa</span>
-          <span>·</span>
-          <span>3D &amp; 2D Emplasemen</span>
-        </div>
-      </footer>
+      <footer className="mm-footer">Versi {APP_VERSION}</footer>
 
       {/* ====================================================================
           SUB-OVERLAY 1: NEW GAME 2-STEP WIZARD (CAREER / SANDBOX)

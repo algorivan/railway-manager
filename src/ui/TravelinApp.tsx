@@ -115,7 +115,7 @@ export function TravelinApp({
 
   return (
     <div className="phone-subapp travelin-app">
-      {/* KAI Access Ocean Blue Top Header */}
+      {/* Ocean Blue Top Header */}
       <div className="travelin-header">
         <button
           type="button"
@@ -136,7 +136,7 @@ export function TravelinApp({
         <div className="travelin-brand">
           <Ticket size={14} color="#ffd08a" />
           <strong>Travelin!</strong>
-          <span className="travelin-kai-tag">RAIL</span>
+          <span className="travelin-rail-tag">RAIL</span>
         </div>
 
         <button
@@ -150,7 +150,7 @@ export function TravelinApp({
         </button>
       </div>
 
-      {/* Screen 2: KAI Boarding Pass & Ticket Detail */}
+      {/* Screen 2: Boarding Pass & Ticket Detail */}
       {selectedTicket ? (
         <div className="travelin-scroll travelin-detail-wrap">
           <div className="travelin-bp-card">
@@ -168,7 +168,7 @@ export function TravelinApp({
                 </div>
 
                 <div className="travelin-bp-mid">
-                  <ArrowRight size={16} color="var(--kai-orange)" />
+                  <ArrowRight size={16} color="var(--rail-orange)" />
                   <span className="travelin-bp-dur mono">{selectedTicket.durationLabel}</span>
                   <small className="mono">{selectedTicket.distanceKm} km</small>
                 </div>
@@ -197,7 +197,7 @@ export function TravelinApp({
                 </div>
                 <div>
                   <span className="travelin-bp-label">KODE BOOKING</span>
-                  <strong className="mono" style={{ color: 'var(--kai-orange)' }}>
+                  <strong className="mono" style={{ color: 'var(--rail-orange)' }}>
                     {selectedTicket.bookingCode}
                   </strong>
                 </div>
@@ -296,7 +296,7 @@ export function TravelinApp({
           </div>
         </div>
       ) : (
-        /* Screen 1: KAI Access Ticket Search & Results */
+        /* Screen 1: Ticket Search & Results */
         <div className="travelin-scroll">
           {/* Blue Curved Hero Backdrop + Floating Booking Card */}
           <div className="travelin-hero-bg">

@@ -1,6 +1,12 @@
 import { command, type Command } from '../sim/commuter';
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
+import {
+  firstStage,
+  type LaunchKind,
+  type LaunchStageId,
+  type LaunchState,
+} from '../ui/menu/journeyStages';
 import { dispatchImportantGameNotifications } from '../utils/androidNotifications';
 import {
   migrateDaop1InfrastructureAndDepots,
@@ -471,6 +477,10 @@ interface GameStore {
   cloudError: string | null;
   lastCloudSyncMs: number | null;
   actionLoading: ActionLoadingState | null;
+  /** Set while a game is being opened. Drives the loading journey. */
+  launch: LaunchState | null;
+  /** The map has drawn its first frame */
+  mapReady: boolean;
   toasts: ToastNotification[];
   activePanel: ActivePanel;
   selectedTrainId: string | null;
@@ -532,6 +542,11 @@ interface GameStore {
   staffInitialTab: 'finance' | 'bank' | 'policy' | 'staff' | 'dining' | null;
 
   hydrate: () => Promise<void>;
+  beginLaunch: (kind: LaunchKind, title: string) => void;
+  advanceLaunch: (stage: LaunchStageId, percent?: number | null) => void;
+  setLaunchCovered: () => void;
+  endLaunch: () => void;
+  setMapReady: (ready: boolean) => void;
   refreshSaveSlots: () => Promise<void>;
   loadSaveSlot: (slotId: SaveSlotId) => Promise<void>;
   saveToSlot: (slotId: SaveSlotId) => Promise<void>;
@@ -1201,7 +1216,7 @@ function migrateLoadedSave(saved: GameState): GameState {
       },
     };
   }
-  // Smooth migration to 3-tier KAI maintenance (Habis Dinas, P1-P12, PA Balai Yasa) without sudden overdue
+  // Smooth migration to 3-tier maintenance (Habis Dinas, P1-P12, PA Balai Yasa) without sudden overdue
   if (saved.fuel) {
     if (saved.fuel.balaiYasaSlots === undefined) saved.fuel.balaiYasaSlots = 2;
     if (saved.fuel.balaiYasaSlotLevel === undefined) saved.fuel.balaiYasaSlotLevel = 1;
@@ -1441,6 +1456,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   cloudError: null,
   lastCloudSyncMs: null,
   actionLoading: null,
+  launch: null,
+  mapReady: false,
   toasts: [],
   activePanel: null,
   selectedTrainId: null,
@@ -1485,6 +1502,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
   aiQuotaUsedToday: readClientQuotaState().count,
   scenarioOutcomeSceneId: null,
   scenarioOutcomeOpenTarget: null,
+
+  beginLaunch: (kind, title) =>
+    set((s) => ({
+      launch: {
+        kind,
+        title,
+        stage: firstStage(kind),
+        percent: null,
+        fromMenu: s.showMainMenu || !s.game,
+        covered: false,
+        done: false,
+      },
+    })),
+  advanceLaunch: (stage, percent = null) =>
+    set((s) => (s.launch ? { launch: { ...s.launch, stage, percent } } : s)),
+  setLaunchCovered: () =>
+    set((s) => (s.launch && !s.launch.covered ? { launch: { ...s.launch, covered: true } } : s)),
+  endLaunch: () => set({ launch: null }),
+  setMapReady: (ready) => set((s) => (s.mapReady === ready ? s : { mapReady: ready })),
 
   hydrate: async () => {
     const slots = await listAllSaveSlots();
@@ -1691,14 +1727,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   loadSaveSlot: async (slotId) => {
-    const loadId = `load_${Date.now()}`;
     const yieldFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-    set({ actionLoading: { id: loadId, label: 'Memuat data penyimpanan...' } });
+    if (!get().launch) {
+      get().beginLaunch('load', get().saveSlots[slotId]?.companyName ?? 'Indonesia Railway Manager');
+    }
     try {
       await yieldFrame();
       const raw = await loadGameFromSlot(slotId);
       if (!raw || !raw.initialized) {
-        set({ actionLoading: null });
+        set({ launch: null });
         get().pushToast({
           title: 'Slot Kosong',
           message: 'Belum ada data permainan pada slot ini.',
@@ -1718,7 +1755,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         invalidateEmplasemenGeometryCaches();
         restoredSlotOverrides = true;
       }
-      set({ actionLoading: { id: loadId, label: 'Memverifikasi jaringan & armada...' } });
+      get().advanceLaunch('network');
       await yieldFrame();
       const migrated = migrateLoadedSave(raw);
 
@@ -1729,24 +1766,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
         (pct) => {
           if (pct !== lastPct) {
             lastPct = pct;
-            set({
-              actionLoading: {
-                id: loadId,
-                label: `Menyinkronkan simulasi offline... ${pct}%`,
-              },
-            });
+            get().advanceLaunch('offline', pct);
           }
         }
       );
 
       let state = caughtUp;
       if (caughtUp.gapekaSyncedVersion !== 2) {
-        set({ actionLoading: { id: loadId, label: 'Menyelaraskan jadwal GAPEKA...' } });
+        get().advanceLaunch('timetable');
         await yieldFrame();
         state = resyncFleetToGapekaScheduleAction(caughtUp);
       }
 
-      set({ actionLoading: { id: loadId, label: 'Menyiapkan tampilan peta...' } });
+      get().advanceLaunch('map');
       await yieldFrame();
       let meta = extractSaveSlotMeta(slotId, state);
       try {
@@ -1765,7 +1797,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         saveSlots: { ...s.saveSlots, [slotId]: meta },
         showMainMenu: false,
         activePanel: null,
-        actionLoading: null,
+        launch: s.launch ? { ...s.launch, done: true } : null,
         offlineReport: report,
         dialogueMinimized: !hasUrgentChat,
         phoneApp: hasUrgentChat ? 'chat' : 'home',
@@ -1795,7 +1827,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     } catch (err) {
       captureAppError(err, 'loadSaveSlot');
-      set({ actionLoading: null });
+      set({ launch: null });
       get().pushToast({
         title: 'Gagal Memuat Penyimpanan',
         message:
@@ -1897,10 +1929,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   startNewCompanyInSlot: async (slotId, profile) => {
-    get().flashActionLoading('Menyiapkan jaringan rel Pulau Jawa...', 420);
-    setActiveSaveSlotId(slotId);
-    const fresh = createNewGame(profile, Date.now());
-    const meta = await saveGameToSlot(slotId, fresh, true);
+    if (!get().launch) get().beginLaunch('new', profile.name);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    let fresh: GameState;
+    let meta: SaveSlotMeta;
+    try {
+      setActiveSaveSlotId(slotId);
+      fresh = createNewGame(profile, Date.now());
+      get().advanceLaunch('save');
+      meta = await saveGameToSlot(slotId, fresh, true);
+      get().advanceLaunch('map');
+    } catch (err) {
+      captureAppError(err, 'startNewCompanyInSlot');
+      set({ launch: null });
+      get().pushToast({
+        title: 'Permainan Baru Gagal Dibuat',
+        message: 'Perusahaan belum tersimpan. Coba lagi atau periksa sisa ruang penyimpanan.',
+        tone: 'warning',
+      });
+      return;
+    }
     const uid = get().cloudUser?.uid;
     if (uid) {
       void uploadSaveSlotToCloud(uid, slotId, fresh, meta)
@@ -1921,6 +1969,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeSaveSlotId: slotId,
       saveSlots: { ...s.saveSlots, [slotId]: meta },
       showMainMenu: false,
+      launch: s.launch ? { ...s.launch, done: true } : null,
       activePanel: null,
       followTrainId: null,
       selectedTrainId: null,
@@ -2287,7 +2336,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ game: next });
     get().pushToast({
       title: 'Paket Menu Dihapus',
-      message: 'Relasi terkait otomatis kembali ke Paket Default Reska.',
+      message: 'Relasi terkait otomatis kembali ke Paket Default.',
       tone: 'info',
     });
   },
@@ -3411,7 +3460,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.repair();
       persistIfNeeded(next, true);
       set({ game: next });
-      get().flashActionLoading('Menjadwalkan perawatan massal KAI...', 360);
+      get().flashActionLoading('Menjadwalkan perawatan massal...', 360);
       get().pushToast({
         title: 'Perawatan Massal Dijadwalkan',
         message: 'Armada terjadwal otomatis masuk Depo / Balai Yasa setiba di stasiun akhir.',

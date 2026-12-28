@@ -1030,7 +1030,7 @@ export function NarrativeCommsBar({
 
                   <div className="phone-chat-messages wa-wallpaper" ref={aiMessagesScrollRef}>
                     <div className="chat-day-divider">
-                      <span>Khusus Koordinasi Sepur Simulator</span>
+                      <span>Khusus Koordinasi Indonesia Railway Manager</span>
                     </div>
 
                     {aiMessages.length === 0 && (

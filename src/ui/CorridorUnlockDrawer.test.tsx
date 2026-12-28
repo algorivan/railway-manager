@@ -48,7 +48,7 @@ function bindStore(overrides: Record<string, unknown>) {
 }
 
 describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
-  it('renders KAI Boarding-Pass drawer for locked corridor and unlocks entire bundle', () => {
+  it('renders Boarding-Pass drawer for locked corridor and unlocks entire bundle', () => {
     let game = createNewGame(TEST_COMPANY);
     game = { ...game, cash: 500_000_000_000 };
 

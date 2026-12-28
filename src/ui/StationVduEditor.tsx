@@ -1738,7 +1738,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
 
   return (
     <div className="vdu-fullscreen" onContextMenu={(e) => e.preventDefault()}>
-      {/* ROW 1: KAI OCEAN BLUE TOPBAR + RELATIVE CORRIDOR STATION SEQUENCE */}
+      {/* ROW 1: OCEAN BLUE TOPBAR + RELATIVE CORRIDOR STATION SEQUENCE */}
       <header className="vdu-topbar">
         <div className="vdu-topbar-left">
           <button type="button" className="vdu-back-btn" onClick={closeStationVdu}>
@@ -1960,7 +1960,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         )}
       </header>
 
-      {/* ROW 2: KAI CLEAN CONSOLE STRIP WITH ILLUSTRATED CITIES: SKYLINES OPTION TILES */}
+      {/* ROW 2: CLEAN CONSOLE STRIP WITH ILLUSTRATED CITIES: SKYLINES OPTION TILES */}
       <div className="vdu-console-strip">
         {/* MODULE 1: MUTUALLY EXCLUSIVE TOOLS */}
         <div className="vdu-module">
@@ -2275,7 +2275,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         </div>
       </div>
 
-      {/* WORKSPACE: HIGH-CONTRAST DARK VDU MONITOR + KAI LIGHT DRAWER */}
+      {/* WORKSPACE: HIGH-CONTRAST DARK VDU MONITOR + LIGHT DRAWER */}
       <div className="vdu-workspace">
         <div
           className={`vdu-canvas-stage ${vduTool === 'delete' ? 'is-delete-cursor' : vduTool !== 'select' ? 'is-crosshair-cursor' : ''}`}
@@ -3226,7 +3226,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
           {renderSelectedBottomInspector()}
         </div>
 
-        {/* COLLAPSIBLE KAI LIGHT SLIDE-OVER DRAWER (POLICY, DEPO, INFO STASIUN) */}
+        {/* COLLAPSIBLE LIGHT SLIDE-OVER DRAWER (POLICY, DEPO, INFO STASIUN) */}
         {vduPanel !== 'none' && (
           <aside className="vdu-side-drawer">
             <div className="vdu-drawer-head">

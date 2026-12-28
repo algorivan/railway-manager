@@ -24,7 +24,7 @@ interface SearchableSelectProps {
 }
 
 /**
- * Universal Search Box + Dropdown component used across all panels in Sepur Simulator.
+ * Universal Search Box + Dropdown component used across all panels in Indonesia Railway Manager.
  */
 export function SearchableSelect({
   options,

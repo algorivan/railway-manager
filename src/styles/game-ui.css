@@ -1,6 +1,6 @@
 /* ============================================================================
    SEPUR SIMULATOR — SOFT-TOUCH MODERN INDONESIAN RAIL UI/UX
-   KAI Ocean Blue (#005A9C) • KAI Orange (#EC7D00) • Warm Porcelain (#F7F6F2)
+   Ocean Blue (#005A9C) • Orange (#EC7D00) • Warm Porcelain (#F7F6F2)
    Outfit + DM Sans • Floating White Cards, Soft Ivory Placeholders & Capsules
    ============================================================================ */
 
@@ -20,9 +20,9 @@
   --cobalt: #005a9c;
   --cobalt-dark: #004376;
   --cobalt-soft: #ebf4fc;
-  --kai-orange: #ec7d00;
-  --kai-orange-hover: #d86e00;
-  --kai-orange-soft: #fff4e5;
+  --rail-orange: #ec7d00;
+  --rail-orange-hover: #d86e00;
+  --rail-orange-soft: #fff4e5;
   --vermilion: #c81e2b;
   --vermilion-soft: #fef1f2;
   --emerald: #2ea44f;
@@ -121,7 +121,7 @@ h4 {
 }
 
 /* ============================================================================
-   KAI OCEAN BLUE TOP BAR & HOMOGENEOUS TELEMETRY CAPSULE
+   OCEAN BLUE TOP BAR & HOMOGENEOUS TELEMETRY CAPSULE
    ============================================================================ */
 .hud-topbar {
   position: absolute;
@@ -386,7 +386,7 @@ h4 {
   border-radius: 999px;
   font-size: 9.5px;
   font-weight: 800;
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
   letter-spacing: 0.3px;
 }
@@ -397,7 +397,7 @@ h4 {
 }
 
 .tempo-badge.boosted {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #fff;
 }
 
@@ -407,7 +407,7 @@ h4 {
 }
 
 /* ============================================================================
-   FIDS RUNNING-TEXT OPERATIONS TICKER (KAI DEEP NAVY SUB-BAR)
+   FIDS RUNNING-TEXT OPERATIONS TICKER (DEEP NAVY SUB-BAR)
    ============================================================================ */
 .hud-ops-ticker {
   position: absolute;
@@ -433,7 +433,7 @@ h4 {
   padding: 0 11px;
   border: none;
   border-right: 1px solid rgba(255, 255, 255, 0.16);
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
   font-family: inherit;
   font-size: 9.5px;
@@ -444,7 +444,7 @@ h4 {
 }
 
 .ops-ticker-badge:hover {
-  background: var(--kai-orange-hover);
+  background: var(--rail-orange-hover);
 }
 
 .ops-ticker-viewport {
@@ -639,7 +639,7 @@ h4 {
 
 .am4-train-row.following {
   border-color: var(--cobalt);
-  border-left-color: var(--kai-orange);
+  border-left-color: var(--rail-orange);
   background: var(--cobalt-soft);
 }
 
@@ -2316,7 +2316,7 @@ h4 {
 }
 
 /* ============================================================================
-   KAI OCEAN BLUE BOTTOM NAVIGATION DOCK WITH ORANGE ACTIVE PILL
+   OCEAN BLUE BOTTOM NAVIGATION DOCK WITH ORANGE ACTIVE PILL
    ============================================================================ */
 .hud-bottom-dock {
   position: absolute;
@@ -2497,7 +2497,7 @@ h4 {
   border-radius: 14px;
   background: var(--surface);
   border: 1px solid var(--rule-soft);
-  border-top: 4px solid var(--kai-orange);
+  border-top: 4px solid var(--rail-orange);
   box-shadow: var(--shadow-float);
   color: var(--ink);
   pointer-events: auto;
@@ -2518,7 +2518,7 @@ h4 {
 }
 
 /* ============================================================================
-   KAI ACCESS MANAGEMENT PANELS, TABS & ELEVATED ROUNDED CARDS
+   MANAGEMENT PANELS, TABS & ELEVATED ROUNDED CARDS
    ============================================================================ */
 .game-panel-backdrop {
   position: absolute;
@@ -2658,8 +2658,8 @@ h4 {
 
 .tab-btn.active {
   background: transparent;
-  border-bottom-color: var(--kai-orange);
-  color: var(--kai-orange);
+  border-bottom-color: var(--rail-orange);
+  color: var(--rail-orange);
   font-weight: 700;
 }
 
@@ -2744,7 +2744,7 @@ h4 {
 .game-card.highlight {
   background: var(--surface);
   border-color: rgba(0, 90, 156, 0.16);
-  border-top: 3px solid var(--kai-orange);
+  border-top: 3px solid var(--rail-orange);
   box-shadow: var(--shadow-card);
 }
 
@@ -2878,7 +2878,7 @@ h4 {
 
 .game-slider {
   width: 100%;
-  accent-color: var(--kai-orange);
+  accent-color: var(--rail-orange);
   height: 20px;
   cursor: pointer;
 }
@@ -2994,7 +2994,7 @@ h4 {
 }
 
 .tt-block.return {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
 }
 
 .tt-table {
@@ -3144,7 +3144,7 @@ h4 {
 }
 
 /* ============================================================================
-   GAPEKA STRINGLINE DIAGRAM, FINANCE CHARTS & CATALOG CARDS (KAI ROUNDED)
+   GAPEKA STRINGLINE DIAGRAM, FINANCE CHARTS & CATALOG CARDS (ROUNDED)
    ============================================================================ */
 .gapeka-svg-frame {
   border: 1px solid var(--rule);
@@ -3410,7 +3410,7 @@ h4 {
 }
 
 .tut-seg.current {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
 }
 
 /* ============================================================================
@@ -3505,7 +3505,7 @@ h4 {
   padding: 1px 6px;
   font-size: 9px;
   font-weight: 800;
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
   border-radius: 999px;
 }
@@ -3524,7 +3524,7 @@ h4 {
   z-index: 28;
   background: var(--surface);
   border: 1px solid rgba(0, 90, 156, 0.16);
-  border-top: 5px solid var(--kai-orange);
+  border-top: 5px solid var(--rail-orange);
   border-radius: 18px;
   box-shadow: var(--shadow-float);
   display: flex;
@@ -3570,7 +3570,7 @@ h4 {
 
 .tsd-identity-name p {
   margin: 3px 0 0;
-  color: var(--kai-orange);
+  color: var(--rail-orange);
   font-family: var(--font-display);
   font-size: 12px;
   font-weight: 600;
@@ -3904,8 +3904,8 @@ h4 {
 }
 
 .tsd-motion-pill.phase-decelerating {
-  background: var(--kai-orange-soft);
-  color: var(--kai-orange);
+  background: var(--rail-orange-soft);
+  color: var(--rail-orange);
 }
 
 .tsd-motion-pill.phase-cruising {
@@ -4297,15 +4297,15 @@ h4 {
 }
 
 /* ============================================================================
-   STATION DETAILS DRAWER — KAI DEPARTURE BOARD & FULL SCHEDULE MODAL
+   STATION DETAILS DRAWER — DEPARTURE BOARD & FULL SCHEDULE MODAL
    ============================================================================ */
 .ssd-lock-tag {
   display: inline-block;
   margin-left: 6px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: var(--kai-orange-soft);
-  color: var(--kai-orange);
+  background: var(--rail-orange-soft);
+  color: var(--rail-orange);
   border: 1px solid rgba(236, 125, 0, 0.45);
   font-size: 9px;
   font-weight: 800;
@@ -4332,7 +4332,7 @@ h4 {
   height: 24px;
   display: grid;
   place-items: center;
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
   border-radius: 7px;
   flex-shrink: 0;
@@ -4680,8 +4680,8 @@ h4 {
 }
 
 .ssd-track-btn[data-state='source'] {
-  background: var(--kai-orange);
-  border-color: var(--kai-orange);
+  background: var(--rail-orange);
+  border-color: var(--rail-orange);
   color: #ffffff;
 }
 
@@ -4728,8 +4728,8 @@ h4 {
 }
 
 .ssd-facility-card[data-tone='orange'] {
-  background: var(--kai-orange-soft);
-  border-color: var(--kai-orange);
+  background: var(--rail-orange-soft);
+  border-color: var(--rail-orange);
 }
 
 .ssd-facility-card[data-tone='amber'] {
@@ -5160,7 +5160,7 @@ h4 {
   }
 }
 
-/* Onboarding Screen (KAI Boarding-Pass Welcome Dossier) */
+/* Onboarding Screen (Boarding-Pass Welcome Dossier) */
 .onboarding-backdrop {
   position: absolute;
   inset: 0;
@@ -5208,7 +5208,7 @@ h4 {
   gap: 12px;
 }
 
-/* Global Modern KAI Rounding for Remaining Inline Bordered Sub-Boxes (Zero Retro 0px Corners!) */
+/* Global Modern Rounding for Remaining Inline Bordered Sub-Boxes (Zero Retro 0px Corners!) */
 .game-card div[style*="border: 1px"],
 .game-card div[style*="border: 1.5px"],
 .tariff-dropdown-body div[style*="border: 1px"],
@@ -5489,8 +5489,8 @@ h4 {
 }
 
 .tt-page-btn.active {
-  background: var(--kai-orange);
-  border-color: var(--kai-orange);
+  background: var(--rail-orange);
+  border-color: var(--rail-orange);
   color: #ffffff;
   font-weight: 800;
 }
@@ -5930,14 +5930,14 @@ h4 {
 }
 
 /* ============================================================================
-   KAI ACCESS LOADING STATES & POP-UP TOAST NOTIFICATIONS
+   LOADING STATES & POP-UP TOAST NOTIFICATIONS
    ============================================================================ */
 .spin-icon {
-  animation: kaiSpin 0.85s linear infinite;
+  animation: loadingSpin 0.85s linear infinite;
   flex-shrink: 0;
 }
 
-@keyframes kaiSpin {
+@keyframes loadingSpin {
   to {
     transform: rotate(360deg);
   }
@@ -5971,55 +5971,6 @@ h4 {
   align-items: center;
   text-align: center;
   gap: 10px;
-}
-
-.boot-loading-spinner {
-  width: 48px;
-  height: 48px;
-  border-radius: 16px;
-  background: var(--cobalt-soft);
-  color: var(--cobalt);
-  display: grid;
-  place-items: center;
-}
-
-.boot-loading-title {
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--ink);
-}
-
-.boot-loading-track {
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--surface-alt);
-  overflow: hidden;
-  position: relative;
-}
-
-.boot-loading-bar {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 42%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #005a9c 0%, #ec7d00 100%);
-  animation: bootSlideBar 1.15s ease-in-out infinite;
-}
-
-@keyframes bootSlideBar {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(280%);
-  }
-}
-
-.boot-loading-sub {
-  font-size: 11px;
-  color: var(--muted);
-  font-weight: 600;
 }
 
 .action-loading-pill {
@@ -6078,7 +6029,7 @@ h4 {
 }
 
 .toast-popup-card.tone-warning {
-  border-left-color: var(--kai-orange);
+  border-left-color: var(--rail-orange);
 }
 
 .toast-popup-card.tone-danger {
@@ -6102,8 +6053,8 @@ h4 {
 }
 
 .toast-popup-icon.tone-warning {
-  background: var(--kai-orange-soft);
-  color: var(--kai-orange);
+  background: var(--rail-orange-soft);
+  color: var(--rail-orange);
 }
 
 .toast-popup-icon.tone-danger {
@@ -6168,7 +6119,7 @@ h4 {
 }
 
 .toast-popup-progress.tone-warning {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
 }
 
 .toast-popup-progress.tone-danger {
@@ -6234,7 +6185,7 @@ h4 {
 }
 
 /* ==========================================================================
-   KAI ACCESS / BOARDING-PASS CORRIDOR UNLOCK DRAWER (Click-on-Map Expansion)
+   BOARDING-PASS CORRIDOR UNLOCK DRAWER (Click-on-Map Expansion)
    ========================================================================== */
 .corridor-unlock-drawer {
   padding: 0 !important;
@@ -6355,8 +6306,8 @@ h4 {
 .cud-dist-pill {
   font-size: 9.5px;
   font-weight: 800;
-  color: var(--kai-orange);
-  background: var(--kai-orange-soft);
+  color: var(--rail-orange);
+  background: var(--rail-orange-soft);
   padding: 2px 7px;
   border-radius: 999px;
 }
@@ -6375,7 +6326,7 @@ h4 {
 }
 
 .cud-status-pill.tone-locked {
-  background: var(--kai-orange-soft);
+  background: var(--rail-orange-soft);
   color: #b45309;
   border: 1px solid rgba(236, 125, 0, 0.35);
 }
@@ -6525,14 +6476,14 @@ h4 {
   gap: 7px;
 }
 
-.game-btn.kai-orange {
+.game-btn.rail-orange {
   background: linear-gradient(135deg, #ec7d00 0%, #f59e0b 100%);
   color: #ffffff;
   border-color: #d97706;
   box-shadow: 0 6px 16px rgba(236, 125, 0, 0.28);
 }
 
-.game-btn.kai-orange:hover:not(:disabled) {
+.game-btn.rail-orange:hover:not(:disabled) {
   filter: brightness(1.04);
   transform: translateY(-1px);
 }
@@ -6592,7 +6543,7 @@ h4 {
 }
 
 /* ==========================================================================
-   100-MISSION TIERED CAREER CAMPAIGN (KAI Access Boarding-Pass Style)
+   100-MISSION TIERED CAREER CAMPAIGN (Boarding-Pass Style)
    ========================================================================== */
 .mission-panel-wide {
   max-width: 880px !important;
@@ -6841,8 +6792,8 @@ h4 {
 }
 
 .mission-step-item.current .mission-step-num {
-  background: var(--kai-orange);
-  border-color: var(--kai-orange);
+  background: var(--rail-orange);
+  border-color: var(--rail-orange);
   color: #ffffff;
 }
 
@@ -6871,7 +6822,7 @@ h4 {
   font-weight: 800;
   padding: 1.5px 6px;
   border-radius: 999px;
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
   text-decoration: none;
 }
@@ -6947,7 +6898,7 @@ h4 {
   height: 16px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
   font-size: 9px;
   font-weight: 900;
@@ -7122,7 +7073,7 @@ h4 {
   font-size: 10px;
   font-weight: 700;
   color: #b45309;
-  background: var(--kai-orange-soft);
+  background: var(--rail-orange-soft);
   padding: 4px 8px;
   border-radius: 8px;
 }
@@ -7314,7 +7265,7 @@ h4 {
 }
 
 /* ==========================================================================
-   TRAVELIN! — KAI ACCESS-STYLE TICKET & SCHEDULE PHONE APP (9:16 SCREEN)
+   TRAVELIN! — TICKET & SCHEDULE PHONE APP (9:16 SCREEN)
    ========================================================================== */
 .travelin-app {
   display: flex;
@@ -7363,13 +7314,13 @@ h4 {
   letter-spacing: -0.2px;
 }
 
-.travelin-kai-tag {
+.travelin-rail-tag {
   font-size: 8px;
   font-weight: 900;
   letter-spacing: 0.6px;
   padding: 1.5px 5px;
   border-radius: 999px;
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
 }
 
@@ -7450,7 +7401,7 @@ h4 {
   height: 26px;
   border-radius: 999px;
   border: 1.5px solid #ffffff;
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
@@ -7514,8 +7465,8 @@ h4 {
 }
 
 .travelin-quick-chip.active {
-  background: var(--kai-orange-soft);
-  border-color: var(--kai-orange);
+  background: var(--rail-orange-soft);
+  border-color: var(--rail-orange);
   color: #b45309;
 }
 
@@ -7641,7 +7592,7 @@ h4 {
 }
 
 .travelin-tc-status.tone-no_train {
-  background: var(--kai-orange-soft);
+  background: var(--rail-orange-soft);
   color: #b45309;
 }
 
@@ -7700,7 +7651,7 @@ h4 {
   width: 100%;
   height: 2px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--cobalt) 0%, var(--kai-orange) 100%);
+  background: linear-gradient(90deg, var(--cobalt) 0%, var(--rail-orange) 100%);
 }
 
 .travelin-tc-line small {
@@ -7764,7 +7715,7 @@ h4 {
 .travelin-tc-price strong {
   font-size: 11px;
   font-weight: 900;
-  color: var(--kai-orange);
+  color: var(--rail-orange);
 }
 
 /* Boarding-Pass Detail View */
@@ -7921,8 +7872,8 @@ h4 {
 }
 
 .travelin-fare-opt.active {
-  border-color: var(--kai-orange);
-  background: var(--kai-orange-soft);
+  border-color: var(--rail-orange);
+  background: var(--rail-orange-soft);
 }
 
 .travelin-fare-opt-left {
@@ -8025,7 +7976,7 @@ h4 {
 }
 
 .travelin-cta-btn.orange {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
 }
 
@@ -9009,7 +8960,7 @@ h4 {
 }
 
 .app-update-banner.is-update {
-  border-color: var(--kai-orange, #ec7d00);
+  border-color: var(--rail-orange, #ec7d00);
   background: linear-gradient(135deg, #fffaf3 0%, #ffffff 100%);
 }
 
@@ -9027,7 +8978,7 @@ h4 {
 }
 
 .app-update-banner.is-update .app-update-banner-text > svg {
-  color: var(--kai-orange, #ec7d00);
+  color: var(--rail-orange, #ec7d00);
 }
 
 .app-update-banner-text > div {
@@ -9589,7 +9540,7 @@ h4 {
 }
 
 .fleet-maintenance-status[data-urgency='upcoming'] { background: #fef3c7; color: #b45309; }
-.fleet-maintenance-status[data-urgency='due'] { background: var(--kai-orange-soft); color: #c2410c; }
+.fleet-maintenance-status[data-urgency='due'] { background: var(--rail-orange-soft); color: #c2410c; }
 .fleet-maintenance-status[data-urgency='overdue'],
 .fleet-maintenance-status[data-urgency='critical'] { background: var(--vermilion-soft); color: var(--vermilion); }
 
@@ -9613,7 +9564,7 @@ h4 {
 }
 
 .fleet-maintenance-metric[data-urgency='upcoming'] { --tone: #d97706; }
-.fleet-maintenance-metric[data-urgency='due'] { --tone: var(--kai-orange); }
+.fleet-maintenance-metric[data-urgency='due'] { --tone: var(--rail-orange); }
 .fleet-maintenance-metric[data-urgency='overdue'],
 .fleet-maintenance-metric[data-urgency='critical'] { --tone: var(--vermilion); }
 
@@ -9751,7 +9702,7 @@ h4 {
   font-style: normal;
   font-size: 8.5px;
   font-weight: 800;
-  color: var(--kai-orange);
+  color: var(--rail-orange);
 }
 
 .fleet-maintenance-tier.active {
@@ -10224,13 +10175,13 @@ h4 {
 
 .route-map-nearby { stroke: #9cacc0; stroke-width: 1; }
 .route-map-nearby[data-unlocked='false'] { stroke-dasharray: 2 3; opacity: 0.6; }
-.route-map-existing { stroke: var(--kai-orange); stroke-width: 2.5; }
+.route-map-existing { stroke: var(--rail-orange); stroke-width: 2.5; }
 .route-map-track { stroke: var(--cobalt); stroke-width: 4; }
 .route-map-hit { fill: transparent; }
 .route-map-station { fill: var(--surface); stroke: var(--muted); stroke-width: 1.4; }
 g[data-stop='true'] .route-map-station { stroke: var(--cobalt); stroke-width: 2.5; }
 g[data-anchor='true'] .route-map-station { fill: var(--cobalt); stroke: var(--surface); stroke-width: 2; }
-g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: var(--surface); stroke-width: 2.5; }
+g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: var(--surface); stroke-width: 2.5; }
 
 .route-map-label {
   font-family: var(--font-display);
@@ -10262,7 +10213,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   background: var(--rule);
 }
 .route-map-legend [data-layer='draft']::before { background: var(--cobalt); }
-.route-map-legend [data-layer='existing']::before { background: var(--kai-orange); }
+.route-map-legend [data-layer='existing']::before { background: var(--rail-orange); }
 
 .route-map-stops {
   margin: 0;
@@ -10352,11 +10303,11 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 .ops-chip[data-tone='positive'] { background: var(--emerald-soft); color: var(--emerald); box-shadow: none; }
 .ops-chip[data-tone='accent'] { background: var(--surface-tint-blue); color: var(--cobalt); box-shadow: none; }
-.ops-chip[data-tone='warning'] { background: var(--kai-orange-soft); color: #9a4700; box-shadow: none; }
+.ops-chip[data-tone='warning'] { background: var(--rail-orange-soft); color: #9a4700; box-shadow: none; }
 
 .ops-idle-card { gap: 8px; }
 .ops-idle-candidate[data-state='selected'] { border-color: var(--cobalt); }
-.ops-idle-candidate[data-state='warning'] { background: var(--kai-orange-soft); }
+.ops-idle-candidate[data-state='warning'] { background: var(--rail-orange-soft); }
 
 .ops-slot-grid {
   display: grid;
@@ -10499,7 +10450,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 .daily-demand-line:is([data-source='baseline'], [data-source='estimated']) { stroke-dasharray: 4 3; }
 .daily-demand-point { fill: var(--cobalt); stroke: var(--surface); vector-effect: non-scaling-stroke; }
 .daily-demand-point:is([data-source='baseline'], [data-source='estimated']) { fill: var(--surface); stroke: var(--cobalt); }
-.daily-demand-point[data-active='true'] { fill: var(--kai-orange); stroke: var(--surface); }
+.daily-demand-point[data-active='true'] { fill: var(--rail-orange); stroke: var(--surface); }
 .daily-demand-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .daily-demand-days button {
   min-height: 32px;
@@ -10552,7 +10503,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 :is(.route-fare-tokens, .tsd-pax-classes) [data-class='economy'] { --class-bg: var(--emerald-soft); --class-ink: #17623d; }
 :is(.route-fare-tokens, .tsd-pax-classes) [data-class='executive'] { --class-bg: var(--cobalt-soft); --class-ink: var(--cobalt-dark); }
-:is(.route-fare-tokens, .tsd-pax-classes) [data-class='luxury'] { --class-bg: var(--kai-orange-soft); --class-ink: #874108; }
+:is(.route-fare-tokens, .tsd-pax-classes) [data-class='luxury'] { --class-bg: var(--rail-orange-soft); --class-ink: #874108; }
 
 .tsd-gauge-row {
   display: grid;
@@ -10575,7 +10526,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 .tsd-gauge-track, .tsd-gauge-fill { fill: none; stroke-width: 6; stroke-linecap: round; }
 .tsd-gauge-track { stroke: var(--rule-soft); }
 .tsd-gauge-fill { stroke: var(--cobalt); }
-.tsd-gauge[data-warning='true'] .tsd-gauge-fill { stroke: var(--kai-orange); }
+.tsd-gauge[data-warning='true'] .tsd-gauge-fill { stroke: var(--rail-orange); }
 .tsd-pax-classes dt { font-size: 10px; font-weight: 800; }
 .tsd-pax-classes dd { margin: 0; font-size: 13px; font-weight: 800; }
 .tsd-sched-ref {
@@ -10820,7 +10771,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 .tsd-pax-bar-row[data-class='economy'] { --class-bg: var(--emerald-soft); --class-ink: #17623d; }
 .tsd-pax-bar-row[data-class='executive'] { --class-bg: var(--cobalt-soft); --class-ink: var(--cobalt); }
-.tsd-pax-bar-row[data-class='luxury'] { --class-bg: var(--kai-orange-soft); --class-ink: #b45309; }
+.tsd-pax-bar-row[data-class='luxury'] { --class-bg: var(--rail-orange-soft); --class-ink: #b45309; }
 
 .tsd-pax-bar-label {
   display: inline-flex;
@@ -11016,7 +10967,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .fleet-maintenance-hygiene-tile[data-urgency='upcoming'] { --tone: #d97706; }
-.fleet-maintenance-hygiene-tile[data-urgency='due'] { --tone: var(--kai-orange); }
+.fleet-maintenance-hygiene-tile[data-urgency='due'] { --tone: var(--rail-orange); }
 
 .fleet-maintenance-hygiene-val {
   font-size: 14px;
@@ -11074,7 +11025,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 .tsd-pos-square[data-kind='platform'] { --sq-bg: var(--emerald); }
 .tsd-pos-square[data-kind='depot'] { --sq-bg: var(--cobalt); }
-.tsd-pos-square[data-kind='balai_yasa'] { --sq-bg: var(--kai-orange); }
+.tsd-pos-square[data-kind='balai_yasa'] { --sq-bg: var(--rail-orange); }
 
 .tsd-pos-meta {
   display: flex;
@@ -11112,7 +11063,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .tsd-pos-badge[data-kind='balai_yasa'] {
-  background: var(--kai-orange-soft);
+  background: var(--rail-orange-soft);
   color: #b45309;
 }
 
@@ -11364,12 +11315,12 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .tsd-mod-facility[data-kind='balai_yasa'] {
-  background: var(--kai-orange-soft);
+  background: var(--rail-orange-soft);
   border-color: rgba(236, 125, 0, 0.42);
 }
 
 .tsd-mod-facility[data-kind='balai_yasa'] .tsd-pos-square {
-  --sq-bg: var(--kai-orange);
+  --sq-bg: var(--rail-orange);
 }
 
 .tsd-mod-facility-head {
@@ -12053,7 +12004,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.96);
   border: 1.5px solid rgba(0, 90, 156, 0.25);
-  border-top: 5px solid var(--kai-orange);
+  border-top: 5px solid var(--rail-orange);
   box-shadow: 0 24px 60px rgba(0, 14, 34, 0.45);
   display: flex;
   flex-direction: column;
@@ -12093,7 +12044,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.9px;
-  color: var(--kai-orange);
+  color: var(--rail-orange);
 }
 
 .st3d-loading-title h2 {
@@ -12193,7 +12144,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 /* ============================================================================
-   PERSISTENT BOTTOM DOCK CLEARANCE, SMOOTH SCROLL & KAI SCROLLBAR THEME
+   PERSISTENT BOTTOM DOCK CLEARANCE, SMOOTH SCROLL & SCROLLBAR THEME
    ============================================================================ */
 @media (min-width: 900px) {
   :root {
@@ -12554,8 +12505,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .fleet-assign-tag.is-warn {
-  background: var(--kai-orange-soft);
-  color: var(--kai-orange);
+  background: var(--rail-orange-soft);
+  color: var(--rail-orange);
 }
 
 .fleet-assign-tag.is-new {
@@ -12686,7 +12637,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .dining-kpi-card strong.is-warn {
-  color: var(--kai-orange);
+  color: var(--rail-orange);
 }
 
 .dining-stat-tile strong.is-cobalt {
@@ -13254,8 +13205,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  background: var(--kai-orange-soft);
-  color: var(--kai-orange);
+  background: var(--rail-orange-soft);
+  color: var(--rail-orange);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -13273,8 +13224,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .tsd-dining-bar-row {
-  --class-bg: var(--kai-orange-soft);
-  --class-ink: var(--kai-orange);
+  --class-bg: var(--rail-orange-soft);
+  --class-ink: var(--rail-orange);
 }
 
 .tsd-dining-kpis {
@@ -13313,7 +13264,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   padding: 3px 9px 3px 7px;
   border-radius: 999px;
   border: 1px solid transparent;
-  background: var(--kai-orange-soft);
+  background: var(--rail-orange-soft);
   color: #b55400;
   font-family: var(--font-display);
   line-height: 1.15;
@@ -14090,8 +14041,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 /* ============================================================================
-   TRACK EDITOR & CITIES: SKYLINES BUILDER — KAI ACCESS & BOARDING-PASS UI
-   Follows design.md: Ocean Blue (#005A9C), KAI Orange (#EC7D00), Surface (#FFF)
+   TRACK EDITOR & CITIES: SKYLINES BUILDER — BOARDING-PASS UI
+   Follows design.md: Ocean Blue (#005A9C), Orange (#EC7D00), Surface (#FFF)
    Rounded-Square Badges, Illustrated Tiles, Non-Wordy Info Popover, Zero Blur
    ============================================================================ */
 .track-editor-root {
@@ -14177,7 +14128,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .te-tool-btn.active {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   border-color: #ffb057;
   color: #ffffff;
   box-shadow: 0 2px 8px rgba(236, 125, 0, 0.4);
@@ -14221,7 +14172,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .te-icon-btn.is-active {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   border-color: #ffb057;
 }
 
@@ -14231,7 +14182,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .te-icon-btn.is-backup {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   border-color: #fcd34d;
   color: #ffffff;
 }
@@ -14295,7 +14246,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   border-radius: 14px;
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-top: 3px solid var(--kai-orange);
+  border-top: 3px solid var(--rail-orange);
   box-shadow: var(--shadow-float);
   color: var(--ink);
   font-size: 11.5px;
@@ -14469,8 +14420,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .te-spec-tile.is-orange {
-  background: var(--kai-orange);
-  border-color: var(--kai-orange-hover);
+  background: var(--rail-orange);
+  border-color: var(--rail-orange-hover);
   color: #ffffff;
 }
 
@@ -14508,7 +14459,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   z-index: 28;
 }
 
-/* Right Contextual KAI Inspector */
+/* Right Contextual Inspector */
 .te-inspector {
   pointer-events: auto;
   position: absolute;
@@ -14644,9 +14595,9 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .te-metric-chip.is-orange {
-  background: var(--kai-orange-soft);
+  background: var(--rail-orange-soft);
   border-color: rgba(236, 125, 0, 0.35);
-  color: var(--kai-orange-hover);
+  color: var(--rail-orange-hover);
 }
 
 .te-card {
@@ -14731,8 +14682,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .te-illus-card.is-orange {
-  background: var(--kai-orange);
-  border-color: var(--kai-orange-hover);
+  background: var(--rail-orange);
+  border-color: var(--rail-orange-hover);
   color: #ffffff;
 }
 
@@ -15178,8 +15129,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .te-status-pill.is-orange {
-  background: var(--kai-orange);
-  border-color: var(--kai-orange-hover);
+  background: var(--rail-orange);
+  border-color: var(--rail-orange-hover);
   color: #ffffff;
 }
 
@@ -15189,7 +15140,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   color: #166534;
 }
 
-/* Reset Confirmation Modal (KAI Light Surface) */
+/* Reset Confirmation Modal (Light Surface) */
 .te-confirm-backdrop {
   pointer-events: auto;
   position: fixed;
@@ -15232,7 +15183,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 .te-confirm-note {
   padding: 8px 10px;
   border-radius: 9px;
-  background: var(--kai-orange-soft);
+  background: var(--rail-orange-soft);
   border: 1px solid rgba(236, 125, 0, 0.35);
   color: #9a3412;
   font-size: 11px;
@@ -15240,7 +15191,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 /* ============================================================================
-   FULLSCREEN MEJA VDU STATION EDITOR — KAI CHROME + HIGH-CONTRAST VDU DISPLAY
+   FULLSCREEN MEJA VDU STATION EDITOR — LIGHT CHROME + HIGH-CONTRAST VDU DISPLAY
    ============================================================================ */
 .vdu-fullscreen {
   pointer-events: auto;
@@ -15364,7 +15315,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .vdu-seq-node.is-current {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   border-color: #ffb057;
   color: #ffffff;
   box-shadow: 0 2px 8px rgba(236, 125, 0, 0.45);
@@ -15416,7 +15367,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .vdu-deck-switch button.is-active {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   color: #ffffff;
 }
 
@@ -15454,7 +15405,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .vdu-top-icon.is-active {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
   border-color: #ffb057;
 }
 
@@ -15549,7 +15500,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   font-weight: 900;
 }
 
-/* KAI Clean Surface Console Strip with Illustrated Option Tiles */
+/* Clean Surface Console Strip with Illustrated Option Tiles */
 .vdu-console-strip {
   display: flex;
   align-items: stretch;
@@ -15670,8 +15621,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .vdu-illus-btn.is-orange {
-  background: var(--kai-orange);
-  border-color: var(--kai-orange-hover);
+  background: var(--rail-orange);
+  border-color: var(--rail-orange-hover);
   color: #ffffff;
 }
 
@@ -15707,8 +15658,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .vdu-opt-btn.is-orange {
-  background: var(--kai-orange);
-  border-color: var(--kai-orange-hover);
+  background: var(--rail-orange);
+  border-color: var(--rail-orange-hover);
   color: #ffffff;
 }
 
@@ -15773,8 +15724,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .vdu-step-badge.is-step2 {
-  background: var(--kai-orange-soft);
-  color: var(--kai-orange-hover);
+  background: var(--rail-orange-soft);
+  color: var(--rail-orange-hover);
 }
 
 .vdu-metrics-strip {
@@ -15804,7 +15755,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   color: var(--muted);
 }
 
-/* Workspace: Authentic High-Contrast Dark VDU Monitor + KAI Light Drawer */
+/* Workspace: Authentic High-Contrast Dark VDU Monitor + Light Drawer */
 .vdu-workspace {
   position: relative;
   flex: 1;
@@ -15888,7 +15839,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   cursor: pointer;
 }
 
-/* Floating Bottom Selected-Item Inspector (KAI Light Surface) */
+/* Floating Bottom Selected-Item Inspector (Light Surface) */
 .vdu-float-inspector {
   position: absolute;
   bottom: 12px;
@@ -15927,7 +15878,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .vdu-fi-badge.is-orange {
-  background: var(--kai-orange);
+  background: var(--rail-orange);
 }
 
 .vdu-fi-badge.is-red {
@@ -15972,7 +15923,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   border-right: 1px solid var(--rule-soft);
 }
 
-/* Collapsible KAI Light Side Drawer */
+/* Collapsible Light Side Drawer */
 .vdu-side-drawer {
   width: 348px;
   max-width: 92vw;
@@ -16082,7 +16033,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   padding: 8px 10px;
   background: #0f172a;
   color: #f8fafc;
-  border-bottom: 2px solid var(--kai-orange);
+  border-bottom: 2px solid var(--rail-orange);
   flex-shrink: 0;
 }
 
@@ -16247,7 +16198,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .warganet-card.tier-ramai {
-  border-color: var(--kai-orange);
+  border-color: var(--rail-orange);
 }
 
 .warganet-post-head {
@@ -16313,8 +16264,8 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 .warganet-reach-pill.tier-ramai {
   background: rgba(243, 112, 33, 0.14);
-  color: var(--kai-orange);
-  border: 1px solid var(--kai-orange);
+  color: var(--rail-orange);
+  border: 1px solid var(--rail-orange);
 }
 
 .warganet-reach-pill.tier-viral {
@@ -16378,7 +16329,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 .warganet-status-badge.st-open {
   background: rgba(243, 112, 33, 0.14);
-  color: var(--kai-orange);
+  color: var(--rail-orange);
 }
 
 .warganet-status-badge.st-ignored {
@@ -16576,7 +16527,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 .warganet-act-btn.is-amber {
   background: rgba(243, 112, 33, 0.1);
-  border-color: var(--kai-orange);
+  border-color: var(--rail-orange);
 }
 
 .warganet-act-btn.is-warn-outline {
@@ -16713,7 +16664,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 .warganet-reply-card.is-kol {
-  border-left: 3px solid var(--kai-orange);
+  border-left: 3px solid var(--rail-orange);
 }
 
 .warganet-reply-top {
@@ -16749,7 +16700,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 
 .warganet-reply-badge.ad {
   background: rgba(243, 112, 33, 0.16);
-  color: var(--kai-orange);
+  color: var(--rail-orange);
 }
 
 .warganet-reply-badge.neg {
@@ -16874,7 +16825,7 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 }
 
 /* ============================================================================
-   OPTION A: LIVING RAILWAY DIORAMA MAIN MENU / TITLE SCREEN
+   TITLE SCREEN: "Satu Hari Dinas" scene with the menu beside it (below it on phones)
    ============================================================================ */
 .mm-shell {
   position: fixed;
@@ -16882,24 +16833,24 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   z-index: 60;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   overflow: hidden;
-  background: #081529;
-  color: #f8fafc;
-  transition: opacity 0.22s ease, transform 0.24s ease;
+  background: #0f1c2e;
+  color: #ffffff;
 }
 
+/* Stays above the game HUD while the map is still loading underneath */
 .mm-shell.is-entering {
+  z-index: 6500;
+}
+
+.mm-shell.is-leaving {
   opacity: 0;
-  transform: scale(1.03);
-  pointer-events: none;
+  transition: opacity 0.3s ease;
 }
 
 .mm-diorama-stage {
   position: absolute;
   inset: 0;
-  z-index: 0;
-  overflow: hidden;
 }
 
 .mm-diorama-canvas {
@@ -16908,438 +16859,178 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   height: 100%;
 }
 
-/* Asymmetric desktop scrim: readable dark-cobalt wash on left 42%, crystal-clear living diorama on right */
-.mm-diorama-scrim {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(
-      95deg,
-      rgba(6, 17, 36, 0.86) 0%,
-      rgba(8, 22, 46, 0.72) 34%,
-      rgba(8, 22, 46, 0.24) 60%,
-      rgba(8, 22, 46, 0.08) 100%
-    ),
-    linear-gradient(
-      180deg,
-      rgba(6, 15, 30, 0.56) 0%,
-      rgba(6, 15, 30, 0) 20%,
-      rgba(6, 15, 30, 0) 80%,
-      rgba(6, 15, 30, 0.78) 100%
-    );
-  pointer-events: none;
-}
-
-/* Floating Minimal Top Header */
 .mm-header {
   position: relative;
-  z-index: 2;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  padding: calc(14px + var(--safe-top)) 24px 10px;
+  gap: 16px;
+  padding: calc(28px + var(--safe-top)) calc(36px + var(--safe-right)) 0 calc(36px + var(--safe-left));
 }
 
-.mm-brand-lockup {
+.mm-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 16px;
   min-width: 0;
 }
 
 .mm-brand-crest {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #f38a08 0%, #d96b00 100%);
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow:
-    0 6px 18px rgba(236, 125, 0, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 17px;
+  background: #ec7d00;
+  color: #241200;
   flex-shrink: 0;
 }
 
-.mm-brand-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.mm-brand-title-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+.mm-brand-crest svg {
+  width: 54%;
+  height: 54%;
 }
 
 .mm-brand-name {
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 0.9px;
-  color: #ffffff;
-  white-space: nowrap;
-}
-
-.mm-version-pill {
-  font-size: 9.5px;
-  font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: #fde68a;
-}
-
-.mm-brand-sub {
-  font-size: 9.5px;
+  margin: 0;
+  font-size: clamp(30px, 3.3vw, 44px);
   font-weight: 700;
-  letter-spacing: 1.3px;
-  color: rgba(226, 232, 240, 0.72);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
 }
+
 
 .mm-header-controls {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-shrink: 0;
 }
 
-.mm-theme-switcher {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.54);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(10px);
-}
-
-.mm-theme-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 0;
-  background: transparent;
-  color: rgba(226, 232, 240, 0.78);
-  padding: 5px 9px;
-  border-radius: 999px;
-  font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.mm-theme-btn:hover {
-  color: #ffffff;
-}
-
-.mm-theme-btn.active {
-  background: rgba(236, 125, 0, 0.92);
-  color: #ffffff;
-  box-shadow: 0 2px 8px rgba(236, 125, 0, 0.35);
-}
-
-.mm-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(15, 23, 42, 0.56);
-  backdrop-filter: blur(10px);
-  color: #f1f5f9;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
-}
-
-.mm-pill-btn:hover {
-  background: rgba(30, 58, 138, 0.65);
-  border-color: rgba(147, 197, 253, 0.55);
-  transform: translateY(-1px);
-}
-
-.mm-pill-btn.is-connected {
-  border-color: rgba(74, 222, 128, 0.45);
-  color: #bbf7d0;
-}
-
-.mm-icon-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(15, 23, 42, 0.56);
-  backdrop-filter: blur(10px);
-  color: #f8fafc;
+.mm-round-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(9, 24, 48, 0.78);
+  /* Keeps the edge visible while the scene is inside the dark tunnel */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font: 600 14px/1 inherit;
+  font-family: inherit;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease;
 }
 
-.mm-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
+.mm-round-btn:hover {
+  background: rgba(0, 90, 156, 0.95);
 }
 
-.mm-icon-btn.is-muted {
-  color: #fca5a5;
-  border-color: rgba(248, 113, 113, 0.4);
+.mm-round-btn.is-connected svg {
+  color: #7ee2a0;
 }
 
-/* Main Split Layout */
+.mm-round-btn.is-muted svg {
+  color: #ffb4a8;
+}
+
+.mm-cloud-btn {
+  padding: 0 16px 0 13px;
+}
+
+.mm-cloud-label {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .mm-main {
   position: relative;
-  z-index: 2;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 24px 12px;
-  gap: 24px;
+  gap: 36px;
+  padding: 22px calc(36px + var(--safe-right)) 12px calc(36px + var(--safe-left));
 }
 
 .mm-rail {
-  width: min(420px, 100%);
+  align-self: center;
+  width: 340px;
   max-height: 100%;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 20px;
-  border-radius: 22px;
-  background: rgba(9, 21, 43, 0.72);
-  border: 1px solid rgba(191, 219, 254, 0.18);
-  backdrop-filter: blur(16px);
-  box-shadow:
-    0 24px 56px rgba(2, 8, 23, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
-.mm-hero-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.mm-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 1px;
-  color: #fbbf24;
-}
-
-.mm-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #22c55e;
-  box-shadow: 0 0 10px #22c55e;
-}
-
-.mm-headline {
-  margin: 0;
-  font-size: clamp(22px, 2.5vw, 28px);
-  font-weight: 900;
-  letter-spacing: -0.025em;
-  line-height: 1.12;
-  color: #ffffff;
-}
-
-.mm-tagline {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.48;
-  color: rgba(226, 232, 240, 0.82);
-}
-
-/* Hero Continue Card */
-.mm-continue-card {
-  width: 100%;
-  border: 1.5px solid rgba(251, 146, 60, 0.55);
-  border-radius: 16px;
-  padding: 12px 14px;
-  background: linear-gradient(135deg, rgba(236, 125, 0, 0.94) 0%, rgba(194, 89, 0, 0.94) 100%);
-  color: #ffffff;
-  font-family: inherit;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  text-align: left;
-  box-shadow:
-    0 12px 26px rgba(236, 125, 0, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  transition: transform 0.14s ease, box-shadow 0.16s ease, filter 0.14s ease;
-}
-
-.mm-continue-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 16px 32px rgba(236, 125, 0, 0.44);
-  filter: brightness(1.04);
-}
-
-.mm-continue-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-}
-
-.mm-continue-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.7px;
-  color: #fff7ed;
-}
-
-.mm-mode-tag {
-  font-size: 9px;
-  font-weight: 800;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.28);
-  color: #ffffff;
-}
-
-.mm-continue-body {
-  display: flex;
-  align-items: center;
   gap: 10px;
-  width: 100%;
-}
-
-.mm-slot-crest {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 900;
-  color: #ffffff;
-  border: 1.5px solid rgba(255, 255, 255, 0.4);
   flex-shrink: 0;
+  scrollbar-width: none;
 }
 
-.mm-continue-meta {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.mm-continue-company {
-  font-size: 15px;
-  font-weight: 900;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mm-continue-stats {
-  font-size: 10.5px;
-  color: rgba(255, 247, 237, 0.9);
-}
-
-.mm-continue-arrow {
-  flex-shrink: 0;
-  transition: transform 0.14s ease;
-}
-
-.mm-continue-card:hover .mm-continue-arrow {
-  transform: translateX(3px);
-}
-
-/* Primary Action Stack */
-.mm-action-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.mm-action-item {
-  width: 100%;
+.mm-btn {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 11px 13px;
-  border-radius: 14px;
-  border: 1px solid rgba(191, 219, 254, 0.16);
-  background: rgba(15, 31, 61, 0.66);
-  color: #f8fafc;
+  gap: 13px;
+  width: 100%;
+  min-height: 54px;
+  padding: 11px 17px;
+  border: 0;
+  border-radius: 16px;
+  background: #fffdf8;
+  color: #12233b;
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: transform 0.13s ease, background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, transform 0.12s ease;
 }
 
-.mm-action-item:hover {
-  transform: translateX(3px);
-  background: rgba(23, 47, 89, 0.88);
-  border-color: rgba(147, 197, 253, 0.45);
-}
-
-.mm-action-item.is-primary {
-  background: linear-gradient(135deg, rgba(0, 90, 156, 0.94) 0%, rgba(2, 132, 199, 0.88) 100%);
-  border-color: rgba(125, 211, 252, 0.55);
-  box-shadow: 0 10px 24px rgba(0, 90, 156, 0.34);
-}
-
-.mm-action-ico {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.mm-btn > svg {
   flex-shrink: 0;
+  color: #005a9c;
 }
 
-.mm-action-ico.career {
-  background: rgba(236, 125, 0, 0.22);
-  color: #fdba74;
+.mm-btn strong {
+  font-size: 16px;
+  font-weight: 600;
 }
 
-.mm-action-item.is-primary .mm-action-ico.career {
-  background: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
+.mm-btn:hover {
+  background: #e6f1fa;
 }
 
-.mm-action-ico.saves {
-  background: rgba(56, 189, 248, 0.2);
-  color: #7dd3fc;
+.mm-btn:active {
+  transform: scale(0.985);
 }
 
-.mm-action-ico.gallery {
-  background: rgba(167, 139, 250, 0.2);
-  color: #c4b5fd;
+.mm-btn.is-primary {
+  background: #ec7d00;
+  color: #241200;
 }
 
-.mm-action-ico.guide {
-  background: rgba(52, 211, 153, 0.2);
-  color: #6ee7b7;
+.mm-btn.is-primary:hover {
+  background: #ff951f;
 }
 
-.mm-action-copy {
+.mm-btn.is-primary > svg {
+  color: #241200;
+}
+
+.mm-round-btn:focus-visible,
+.mm-btn:focus-visible,
+.mm-beat-toggle:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px #005a9c;
+}
+
+.mm-rail:has(:focus-visible) {
+  overflow: visible;
+}
+
+.mm-btn-copy {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -17347,148 +17038,146 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   gap: 1px;
 }
 
-.mm-action-copy strong {
-  font-size: 13px;
-  font-weight: 800;
-  color: #ffffff;
-}
-
-.mm-action-copy small {
-  font-size: 10.5px;
-  color: rgba(203, 213, 225, 0.82);
-}
-
-.mm-action-badge {
-  font-size: 10.5px;
-  font-weight: 800;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #e2e8f0;
-}
-
-.mm-action-chevron {
-  color: rgba(203, 213, 225, 0.72);
+.mm-btn-end {
+  margin-left: auto;
   flex-shrink: 0;
 }
 
-.mm-action-split {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+.mm-btn-count {
+  font-size: 14px;
+  font-weight: 500;
+  color: #51637c;
 }
 
-.mm-action-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  padding: 11px 12px;
-  border-radius: 14px;
-  border: 1px solid rgba(191, 219, 254, 0.16);
-  background: rgba(15, 31, 61, 0.62);
-  color: #f8fafc;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: transform 0.13s ease, background 0.15s ease, border-color 0.15s ease;
+.mm-continue {
+  padding: 15px 18px 15px 15px;
 }
 
-.mm-action-tile:hover {
-  transform: translateY(-2px);
-  background: rgba(23, 47, 89, 0.86);
-  border-color: rgba(147, 197, 253, 0.45);
+.mm-continue strong {
+  font-size: 20px;
+  line-height: 1.15;
 }
 
-.mm-action-tile strong {
-  font-size: 12px;
-  font-weight: 800;
-  color: #ffffff;
-}
-
-.mm-action-tile small {
-  font-size: 10px;
-  color: rgba(203, 213, 225, 0.78);
-  line-height: 1.3;
-}
-
-/* Right Open Showcase Telemetry Badge */
-.mm-diorama-overlay-info {
-  align-self: flex-end;
-  padding-bottom: 6px;
-}
-
-.mm-live-telemetry {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(9, 21, 43, 0.62);
-  border: 1px solid rgba(191, 219, 254, 0.2);
-  backdrop-filter: blur(10px);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.6px;
-  color: rgba(241, 245, 249, 0.92);
-}
-
-.mm-signal-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #22c55e;
-  box-shadow: 0 0 9px #22c55e;
-}
-
-/* Bottom Operational Tip Footer */
-.mm-footer {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 10px 24px calc(12px + var(--safe-bottom));
-  background: linear-gradient(180deg, rgba(6, 15, 30, 0) 0%, rgba(6, 15, 30, 0.78) 100%);
-}
-
-.mm-tip-strip {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  flex: 1;
-}
-
-.mm-tip-badge {
-  flex-shrink: 0;
-  font-size: 9.5px;
-  font-weight: 800;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(236, 125, 0, 0.25);
-  border: 1px solid rgba(251, 146, 60, 0.45);
-  color: #fed7aa;
-}
-
-.mm-tip-text {
-  font-size: 11px;
-  color: rgba(226, 232, 240, 0.86);
-  white-space: nowrap;
+.mm-continue-company {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 500;
 }
 
-.mm-footer-specs {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10px;
+.mm-continue-stats {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.mm-slot-crest {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 2px solid #ffffff;
+  border-radius: 14px;
+  color: #ffffff;
+  font-size: 15px;
   font-weight: 700;
-  color: rgba(148, 163, 184, 0.88);
-  white-space: nowrap;
   flex-shrink: 0;
+}
+
+.mm-btn-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.mm-btn-pair .mm-btn {
+  gap: 9px;
+  min-height: 48px;
+  padding: 9px 13px;
+}
+
+.mm-btn-pair strong {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* The scene is framed to fit .mm-stage-focus, so nothing in the menu covers the story */
+.mm-stage-col {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mm-stage-focus {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mm-beats {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: fit-content;
+  margin: 18px auto 0;
+  padding: 5px 24px 5px 6px;
+  border-radius: 999px;
+  background: rgba(9, 24, 48, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.mm-beats ol {
+  display: flex;
+  gap: clamp(9px, 1.9vw, 26px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Reduced motion has no pause button, so the list needs its own room */
+.mm-beats ol:first-child {
+  padding: 8px 0 7px 18px;
+}
+
+.mm-beats li {
+  padding-top: 8px;
+  border-top: 3px solid rgba(255, 255, 255, 0.34);
+  font-size: 14px;
+  font-weight: 500;
+  color: #e3ecf8;
+  transition: border-color 0.25s ease, color 0.25s ease;
+}
+
+.mm-beats li.is-past {
+  border-top-color: #ffffff;
+}
+
+.mm-beats li.is-now {
+  border-top-color: #ffa63d;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.mm-beat-toggle {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mm-footer {
+  position: relative;
+  padding: 0 36px calc(14px + var(--safe-bottom)) calc(36px + var(--safe-left));
+  font-size: 13px;
+  color: #dbe6f3;
 }
 
 /* Sub-Overlay Modals (New Game Wizard, Save Slots, Cloud Sync) */
@@ -17573,58 +17262,178 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.18);
 }
 
-/* Mobile / Portrait Layout: Showcase Living Diorama on top, clean thumb-friendly rail below */
-@media (max-width: 859px) {
-  .mm-diorama-scrim {
-    background:
-      linear-gradient(
-        180deg,
-        rgba(6, 15, 30, 0.52) 0%,
-        rgba(6, 15, 30, 0.08) 28%,
-        rgba(6, 15, 30, 0.62) 52%,
-        rgba(6, 15, 30, 0.94) 78%
-      );
-  }
-
+/* Portrait phones and narrow tablets: scene on top, menu under the thumb */
+@media (max-width: 859px) and (orientation: portrait), (max-width: 599px) {
   .mm-header {
-    padding: calc(10px + var(--safe-top)) 14px 8px;
+    align-items: center;
+    gap: 10px;
+    padding: calc(12px + var(--safe-top)) 14px 0;
   }
 
-  .mm-brand-sub,
-  .mm-theme-btn span,
-  .mm-pill-label,
-  .mm-diorama-overlay-info,
-  .mm-footer-specs {
+  .mm-brand {
+    gap: 10px;
+  }
+
+  .mm-brand-crest {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+  }
+
+  .mm-brand-name {
+    font-size: clamp(17px, 5.1vw, 24px);
+    line-height: 1.1;
+  }
+
+  .mm-header-controls {
+    gap: 6px;
+  }
+
+  .mm-cloud-btn {
+    padding: 0;
+  }
+
+  .mm-cloud-label {
     display: none;
   }
 
-  .mm-theme-btn {
-    padding: 5px 7px;
-  }
-
   .mm-main {
-    align-items: flex-end;
-    padding: 8px 14px 6px;
+    flex-direction: column-reverse;
+    gap: 14px;
+    padding: 12px 14px 8px;
   }
 
   .mm-rail {
     width: 100%;
-    padding: 15px;
-    gap: 11px;
-    border-radius: 20px;
-    max-height: 64dvh;
+    max-width: 520px;
+    max-height: none;
+    gap: 8px;
   }
 
-  .mm-headline {
-    font-size: 20px;
+  .mm-stage-col {
+    width: 100%;
   }
 
-  .mm-tagline {
-    font-size: 11px;
+  .mm-beats {
+    margin-top: 10px;
+    padding-right: 18px;
+    gap: 10px;
+  }
+
+  .mm-beats li {
+    padding-top: 6px;
+    font-size: 13px;
   }
 
   .mm-footer {
-    padding: 6px 14px calc(10px + var(--safe-bottom));
+    padding: 0 14px calc(8px + var(--safe-bottom));
+    text-align: center;
+  }
+}
+
+/* Small phones: the name wraps next to a smaller crest */
+@media (max-width: 389px) {
+  .mm-brand {
+    gap: 8px;
+  }
+
+  .mm-brand-crest {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+
+  .mm-brand-name {
+    font-size: 17px;
+  }
+
+  .mm-beats {
+    gap: 8px;
+  }
+
+  .mm-beats ol {
+    gap: 7px;
+  }
+
+  .mm-beats li {
+    font-size: 12px;
+  }
+}
+
+/* Phones on their side: menu left, scene right, nothing overlapping */
+@media (max-height: 520px) and (orientation: landscape) {
+  .mm-header {
+    align-items: center;
+    padding: calc(10px + var(--safe-top)) calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left));
+  }
+
+  .mm-brand {
+    gap: 10px;
+  }
+
+  .mm-brand-crest {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  .mm-brand-name {
+    font-size: 21px;
+  }
+
+  .mm-main {
+    gap: 18px;
+    padding: 8px calc(16px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  }
+
+  .mm-rail {
+    width: 284px;
+    gap: 7px;
+  }
+
+  .mm-btn {
+    min-height: 44px;
+    padding: 7px 14px;
+    border-radius: 13px;
+  }
+
+  .mm-continue {
+    padding: 9px 14px 9px 10px;
+  }
+
+  .mm-continue strong {
+    font-size: 17px;
+  }
+
+  .mm-slot-crest {
+    width: 46px;
+    height: 46px;
+  }
+
+  .mm-btn-pair {
+    gap: 7px;
+  }
+
+  .mm-btn-pair .mm-btn {
+    min-height: 44px;
+    padding: 7px 10px;
+  }
+
+  .mm-btn-pair strong {
+    font-size: 13px;
+  }
+
+  .mm-beats {
+    margin-top: 6px;
+  }
+
+  .mm-beats li {
+    padding-top: 5px;
+    font-size: 13px;
+  }
+
+  .mm-footer {
+    display: none;
   }
 }
 
@@ -17632,11 +17441,6 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
 /* ==========================================================================
    OPTIONS / SETTINGS MODAL (.opt-*) & LIVE FPS BADGE (.hud-fps-badge)
    ========================================================================== */
-.mm-action-ico.options {
-  background: linear-gradient(135deg, #334155, #475569);
-  color: #ffffff;
-}
-
 .opt-backdrop {
   z-index: 6200;
 }

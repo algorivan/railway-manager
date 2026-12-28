@@ -259,7 +259,7 @@ describe('NarrativeCommsBar Smartphone Chat UI', () => {
 
     const aiHtml = renderToStaticMarkup(<NarrativeCommsBar initialChatView="ai" />);
     expect(aiHtml).toContain('Asisten Direksi AI');
-    expect(aiHtml).toContain('Khusus Koordinasi Sepur Simulator');
+    expect(aiHtml).toContain('Khusus Koordinasi Indonesia Railway Manager');
     expect(aiHtml).toContain('Cek Keuangan');
     expect(aiHtml).toContain('Sisa 28/30');
     expect(aiHtml).toContain('Tanya GAPEKA, solar, tarif, R&amp;D...');

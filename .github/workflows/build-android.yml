@@ -108,7 +108,7 @@ jobs:
             TAG="v${{ steps.meta.outputs.version }}"
           fi
           gh release create "$TAG" "release-artifacts/sepur-simulator-v${{ steps.meta.outputs.version }}.apk" \
-            --title "Sepur Simulator $TAG" \
-            --notes "Rilis otomatis Sepur Simulator $TAG (Android APK siap pasang + PWA live di GitHub Pages)." \
+            --title "Indonesia Railway Manager $TAG" \
+            --notes "Rilis otomatis Indonesia Railway Manager $TAG (Android APK siap pasang + PWA live di GitHub Pages)." \
             --latest || \
           gh release upload "$TAG" "release-artifacts/sepur-simulator-v${{ steps.meta.outputs.version }}.apk" --clobber

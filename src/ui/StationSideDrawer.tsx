@@ -607,9 +607,9 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                         style={{
                           padding: '2px 7px',
                           fontSize: 9,
-                          background: isPickedQ ? 'var(--kai-orange)' : 'var(--surface)',
+                          background: isPickedQ ? 'var(--rail-orange)' : 'var(--surface)',
                           color: isPickedQ ? '#fff' : 'var(--vermilion)',
-                          border: `1px solid ${isPickedQ ? 'var(--kai-orange)' : 'var(--vermilion)'}`,
+                          border: `1px solid ${isPickedQ ? 'var(--rail-orange)' : 'var(--vermilion)'}`,
                         }}
                         title={`Klik lalu pilih jalur kosong J1..J${platformCount} untuk menarik ${qt.name} masuk`}
                         onClick={() => {

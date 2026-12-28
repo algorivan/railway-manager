@@ -2533,11 +2533,11 @@ export function FleetPanel() {
                               padding: '6px 8px',
                               borderRadius: 8,
                               background: isSelected
-                                ? 'var(--kai-orange-soft)'
+                                ? 'var(--rail-orange-soft)'
                                 : by.unlocked
                                   ? 'var(--surface-alt)'
                                   : 'var(--paper)',
-                              border: `1.5px solid ${isSelected ? 'var(--kai-orange)' : 'var(--rule-soft)'}`,
+                              border: `1.5px solid ${isSelected ? 'var(--rail-orange)' : 'var(--rule-soft)'}`,
                               display: 'grid',
                               gap: 4,
                               fontSize: 10,

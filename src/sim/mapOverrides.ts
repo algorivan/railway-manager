@@ -2161,7 +2161,7 @@ export function detachDepotToStandalone(params: {
 /** Generates copy-pasteable TypeScript snippets for permanent manual patching if desired. */
 export function exportMapOverridesAsTypeScriptSnippet(bundle: MapOverrideBundle): string {
   const lines: string[] = [
-    '// === Sepur Simulator Track Editor — Permanent Map Override Export ===',
+    '// === Indonesia Railway Manager Track Editor — Permanent Map Override Export ===',
     `// Generated: ${new Date().toISOString()}`,
     '',
   ];

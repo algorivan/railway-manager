@@ -1,5 +1,5 @@
 import type { GraphicsQualityMode } from '../three3d/graphicsProfile';
-import type { DioramaTheme } from '../ui/MainMenuDioramaCanvas';
+import type { DioramaThemeSetting } from '../ui/menu/dutyDayPalettes';
 
 export type FpsLimitOption = 0 | 30 | 60;
 export type ResolutionCapOption = 'auto' | '1' | '1.5' | '2';
@@ -33,7 +33,7 @@ export interface GameSettings {
   showOpsTicker: boolean;
   showActiveTrainsRail: boolean;
   autoSaveIntervalSec: AutoSaveIntervalSec;
-  defaultDioramaTheme: DioramaTheme;
+  defaultDioramaTheme: DioramaThemeSetting;
 }
 
 export const GAME_SETTINGS_STORAGE_KEY = 'sepur_game_settings_v1';
@@ -64,7 +64,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   showOpsTicker: true,
   showActiveTrainsRail: true,
   autoSaveIntervalSec: 60,
-  defaultDioramaTheme: 'dusk',
+  defaultDioramaTheme: 'auto',
 };
 
 function clampPct(value: unknown, fallback: number): number {
@@ -117,7 +117,8 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
       ? raw.autoSaveIntervalSec
       : DEFAULT_GAME_SETTINGS.autoSaveIntervalSec;
 
-  const defaultDioramaTheme: DioramaTheme =
+  const defaultDioramaTheme: DioramaThemeSetting =
+    raw.defaultDioramaTheme === 'auto' ||
     raw.defaultDioramaTheme === 'dusk' ||
     raw.defaultDioramaTheme === 'morning' ||
     raw.defaultDioramaTheme === 'night'

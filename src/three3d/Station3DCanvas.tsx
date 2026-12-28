@@ -231,7 +231,7 @@ export default function Station3DCanvas({
       active: true,
       trainsetId: '__preview_ka__',
       code: sample?.code ?? 'KA 01',
-      name: sample?.name ?? 'Argo Parahyangan Pratinjau',
+      name: sample?.name ?? 'KA Pratinjau',
       routeName: 'Pratinjau Rangkaian 3D',
       livery: sample?.livery ?? 'modern',
       locoSpecId: sample?.locoSpecId ?? 'CC206',

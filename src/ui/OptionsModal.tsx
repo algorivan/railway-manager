@@ -32,8 +32,8 @@ import {
   type NotificationPreferences,
   type PersuasiveCadence,
 } from '../utils/androidNotifications';
-import { isDesktopNativeApp, toggleDesktopFullscreen } from '../utils/nativePlatform';
-import type { DioramaTheme } from './MainMenuDioramaCanvas';
+import { APP_VERSION, isDesktopNativeApp, toggleDesktopFullscreen } from '../utils/nativePlatform';
+import type { DioramaThemeSetting } from './menu/dutyDayPalettes';
 
 export type OptionsTabId = 'graphics' | 'audio' | 'additional';
 
@@ -80,10 +80,11 @@ const AUTOSAVE_OPTIONS: Array<{ sec: AutoSaveIntervalSec; label: string }> = [
   { sec: 300, label: '5 mnt' },
 ];
 
-const DIORAMA_THEME_OPTIONS: Array<{ id: DioramaTheme; label: string }> = [
-  { id: 'morning', label: 'Pagi Cerah' },
-  { id: 'dusk', label: 'Senja Parahyangan' },
-  { id: 'night', label: 'Dinas Malam' },
+const DIORAMA_THEME_OPTIONS: Array<{ id: DioramaThemeSetting; label: string }> = [
+  { id: 'auto', label: 'Ikuti Jam' },
+  { id: 'morning', label: 'Pagi' },
+  { id: 'dusk', label: 'Senja' },
+  { id: 'night', label: 'Malam' },
 ];
 
 function OptionSwitch({
@@ -469,7 +470,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
 
                 <VolumeSliderRow
                   label="Pengumuman PA & Bel Stasiun"
-                  description="Suara penyiar stasiun KAI Bahasa Indonesia dan bel kedatangan Westminster"
+                  description="Suara penyiar stasiun Bahasa Indonesia dan bel kedatangan Westminster"
                   value={settings.paVolume}
                   disabled={settings.muted || !settings.paAnnouncementsEnabled}
                   onChange={(v) => updateSettings({ paVolume: v })}
@@ -571,8 +572,8 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
 
                 <div className="opt-seg-row">
                   <div className="opt-row-copy">
-                    <strong>Suasana Default Menu Utama</strong>
-                    <small>Tema waktu awal diorama saat permainan pertama kali dibuka</small>
+                    <strong>Suasana Menu Utama</strong>
+                    <small>Waktu pada animasi layar pembuka dan layar muat</small>
                   </div>
                   <div className="opt-seg-group">
                     {DIORAMA_THEME_OPTIONS.map((th) => (
@@ -735,7 +736,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
         {/* Clean Footer */}
         <div className="opt-footer">
           <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-            Tersimpan otomatis di perangkat · Sepur Simulator v0.3.20
+            Tersimpan otomatis di perangkat · Indonesia Railway Manager v{APP_VERSION}
           </span>
           <button
             type="button"

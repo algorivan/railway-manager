@@ -60,7 +60,7 @@ export class AssetRegistry3D {
   }
 
   /**
-   * Generates a crisp KAI-style station sign / platform badge CanvasTexture.
+   * Generates a crisp rail-style station sign / platform badge CanvasTexture.
    * Cached by key and disposed automatically on registry.dispose().
    */
   getSignTexture(
@@ -150,7 +150,7 @@ export function createStationNameboardTexture(
     ctx.fillStyle = '#005a9c';
     ctx.fillRect(0, 0, w, h);
 
-    // KAI orange bottom accent stripe
+    // orange bottom accent stripe
     ctx.fillStyle = '#ec7d00';
     ctx.fillRect(0, h - 14, w, 14);
 
