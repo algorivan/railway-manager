@@ -29,6 +29,7 @@ import {
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
 import type { StationScene3DHandle } from './stationScene3D';
+import { assignPlatformSides } from './platformSides';
 import type { TrackLayoutSlot } from './types';
 import { addTropicalRainParticles, addWetPlatformPlanarOverlay } from './waterFeatures3D';
 
@@ -76,6 +77,7 @@ export function computeGambirElevatedLayout(station: Station): {
     }
   }
 
+  assignPlatformSides(trackSlots, platforms);
   const xs = Array.from(trackSlots.values()).map((s) => s.x);
   const minX = Math.min(...xs);
   const maxX = Math.max(...xs);
@@ -909,6 +911,7 @@ export function buildGambirStation3D(
     trackSpanWidth: viaductWidth,
     platformLengthM,
     trackElevationY: elevY,
+    isElectrified: true,
     signalBulbsByTrack,
     nightGlowMaterials,
     lampLightMaterials,

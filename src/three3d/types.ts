@@ -1,4 +1,4 @@
-import type { LiveryStyle, TrainStatus } from '../sim/types';
+import type { CustomLivery, LiveryStyle, TrainStatus } from '../sim/types';
 
 export type Station3DLoadStage =
   | 'engine'
@@ -35,6 +35,10 @@ export interface StationLiveTrainTrackState {
   locoSpecId: string;
   secondaryLocoSpecId?: string | null;
   carriageSpecIds: string[];
+  /** Livery drawn by the player, per carriage; missing when the trainset has none */
+  carriagePaints?: Array<CustomLivery | null>;
+  /** Livery drawn by the player for the whole trainset; only KRL cabs show it */
+  trainPaint?: CustomLivery | null;
   status: TrainStatus;
   /** 1-based platform track index (1..platformCount), 0 for Depo/Balai Yasa siding, or -1 for Freight Terminal siding */
   trackIndex: number;
@@ -59,4 +63,8 @@ export interface TrackLayoutSlot {
   x: number;
   isDepotSiding: boolean;
   isFreightSiding?: boolean;
+  /** Side of the platform on the X axis; missing when no platform serves the track */
+  platformSide?: -1 | 1;
+  /** Height of the track bed above the ground in meters; missing for ground level */
+  elevationY?: number;
 }

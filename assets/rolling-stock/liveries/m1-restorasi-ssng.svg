@@ -3,16 +3,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
   <g id="left-side">
     <rect x="0" y="0" width="1000" height="240" fill="#D3D8DC" />
-    <rect x="82" y="182" width="836" height="17" fill="#F07822" />
-    <rect x="82" y="199" width="836" height="10" fill="#7A8996" />
-    <rect x="20" y="29" width="57" height="194" fill="#CCD2D7" />
-    <rect x="922" y="29" width="57" height="194" fill="#CCD2D7" />
+    <polygon points="79.4,133.8 517.8,133.8 517.8,44.6 79.4,44.6" fill="#15191E" />
+    <polygon points="79.4,44.6 517.8,44.6 517.8,36.1 79.4,36.1" fill="#F07822" />
+    <polygon points="79.4,152.9 517.8,152.9 517.8,133.8 79.4,133.8" fill="#F07822" />
+    <polygon points="21.9,225.1 77.9,225.1 77.9,29.7 21.9,29.7" fill="#CCD2D7" />
+    <polygon points="922.1,225.1 978.1,225.1 978.1,29.7 922.1,29.7" fill="#CCD2D7" />
   </g>
   <g id="right-side">
     <rect x="0" y="260" width="1000" height="240" fill="#D3D8DC" />
-    <rect x="82" y="442" width="836" height="17" fill="#F07822" />
-    <rect x="82" y="459" width="836" height="10" fill="#7A8996" />
-    <rect x="20" y="289" width="57" height="194" fill="#CCD2D7" />
-    <rect x="922" y="289" width="57" height="194" fill="#CCD2D7" />
+    <polygon points="79.4,393.8 517.8,393.8 517.8,304.6 79.4,304.6" fill="#15191E" />
+    <polygon points="79.4,304.6 517.8,304.6 517.8,296.1 79.4,296.1" fill="#F07822" />
+    <polygon points="79.4,412.9 517.8,412.9 517.8,393.8 79.4,393.8" fill="#F07822" />
+    <polygon points="21.9,485.1 77.9,485.1 77.9,289.7 21.9,289.7" fill="#CCD2D7" />
+    <polygon points="922.1,485.1 978.1,485.1 978.1,289.7 922.1,289.7" fill="#CCD2D7" />
   </g>
 </svg>

@@ -4,8 +4,11 @@ import { isFreightCarriageSpec } from '../sim/freight';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
+import { applyLiveryPaint, type LiveryPaint } from './customLiveryTexture';
+import { createBellowsGeometry, updateBellows, type GangwayJoint } from './gangwayBellows';
 import { getCachedRollingStockLodBundle } from './glbLoader';
 import { setInteriorStyle, type InteriorStyle } from './interiorParallax';
+import { collectUnitMotion, TrainMotion, type TrainMotionState, type UnitMotion } from './rollingStockMotion';
 import { createContactAoShadowTexture } from './proceduralNoise';
 import { createCoachSideLiveryTexture } from './proceduralTextures';
 import { createVolumetricBeamShaderMaterial } from './shaders3D';
@@ -172,6 +175,8 @@ export interface TrainConsist3DHandle {
   updateWheels: (distanceDeltaM: number) => void;
   updateRunningText: (dtSec: number) => void;
   setNightFactor: (nightFactor: number, enableBeams?: boolean) => void;
+  /** Moves the doors and pantographs towards the given state */
+  updateMotion: (dtSec: number, state: TrainMotionState) => void;
   /** Articulates individual locomotive and carriages smoothly along curved yard-throat turnouts */
   alignUnitsToTrackCurve: (
     consistCenterX: number,
@@ -187,6 +192,8 @@ const RAIL_TOP_Y = 0.31;
 const WHEEL_RADIUS = 0.44;
 const CAR_WIDTH = 2.94;
 const CAR_COUPLER_GAP = 0.72;
+/** How far the modelled gangway frames reach past the nominal vehicle length. */
+const GANGWAY_OVERHANG_M = 0.12;
 
 function addBogie(
   parent: THREE.Group,
@@ -1228,6 +1235,10 @@ export function buildTrainConsist3D(
     carriageSpecIds: string[];
     livery: LiveryStyle;
     trainLabel?: string;
+    /** Player paint per carriage; null keeps the factory livery of the model. */
+    carriagePaints?: ReadonlyArray<LiveryPaint | null>;
+    /** Paint of locomotives and KRL cabs; null keeps the factory livery. */
+    locoPaint?: LiveryPaint | null;
   },
   registry: AssetRegistry3D
 ): TrainConsist3DHandle {
@@ -1240,13 +1251,22 @@ export function buildTrainConsist3D(
   const runningTextTextures: THREE.CanvasTexture[] = [];
   const displayName = (params.trainLabel || 'KA NUSANTARA EKSPRES').trim();
 
-  const units: Array<{ group: THREE.Group; lengthM: number; preBaked?: boolean }> = [];
+  interface ConsistUnit {
+    group: THREE.Group;
+    lengthM: number;
+    preBaked?: boolean;
+    motion?: UnitMotion;
+    hasGangway?: boolean;
+  }
+  const units: ConsistUnit[] = [];
   const disposableMaterials: THREE.Material[] = [];
   const releaseTemplates: Array<() => void> = [];
-  /** One window material per interior style, shared by the whole trainset to limit state changes. */
-  const blenderGlass = new Map<InteriorStyle | 'plain', THREE.MeshStandardMaterial>();
+  /** One window material per look, shared by the whole trainset to limit state changes. */
+  const blenderGlass = new Map<string, THREE.MeshStandardMaterial>();
   const adoptGlass = (source: THREE.MeshStandardMaterial, style: InteriorStyle | 'plain') => {
-    let glass = blenderGlass.get(style);
+    // Plain panes stay clear where the model has an interior and dark where it has none
+    const key = style === 'plain' && source.transparent ? 'clear' : style;
+    let glass = blenderGlass.get(key);
     if (!glass) {
       glass = source.clone();
       glass.emissive = new THREE.Color('#fef08a');
@@ -1260,7 +1280,7 @@ export function buildTrainConsist3D(
       }
       windowGlowMaterials.push(glass);
       disposableMaterials.push(glass);
-      blenderGlass.set(style, glass);
+      blenderGlass.set(key, glass);
     }
     return glass;
   };
@@ -1270,14 +1290,19 @@ export function buildTrainConsist3D(
     specId: string,
     lengthM: number,
     isLoco: boolean,
-    isReversed = false
-  ): { group: THREE.Group; lengthM: number; preBaked: boolean } | null => {
+    isReversed = false,
+    paint: LiveryPaint | null = null
+  ): (ConsistUnit & { preBaked: boolean }) | null => {
     const bundle = getCachedRollingStockLodBundle(specId);
     if (!bundle) return null;
     releaseTemplates.push(bundle.release);
     const interiorStyle = resolveInteriorStyle(specId);
 
     const prepareBranch = (branch: THREE.Group, branchTag: string) => {
+      // Ultra models have real seats behind the coach windows instead of the drawn interior
+      const showsSeats = branchTag === 'lodultra' && interiorStyle === 'coach';
+      const glassStyle = showsSeats ? 'plain' : interiorStyle;
+      const paintedMaterials = new Map<THREE.Material, THREE.Material>();
       branch.name = `${isLoco ? 'loco' : 'carriage'}:glb:${specId}:${branchTag}`;
       // Share ONE single cloned window-glow material across the whole trainset (cuts shader state swaps!)
       // and preserve each unit's authentic V2 Blender PBR BaseColor + ORM + Normal maps.
@@ -1287,7 +1312,7 @@ export function buildTrainConsist3D(
           if (isReversed) reversedWheelSets.add(obj);
         }
         // Modelled seats can no longer be seen through opaque passenger glass
-        if (interiorStyle !== 'plain' && obj.name.startsWith('Interior_')) obj.visible = false;
+        if (glassStyle !== 'plain' && obj.name.startsWith('Interior_')) obj.visible = false;
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh || !mesh.material) return;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -1295,7 +1320,17 @@ export function buildTrainConsist3D(
           if (!(m instanceof THREE.MeshStandardMaterial)) return m;
           const mName = m.name || '';
           if (mName.includes('CabinGlass') || mName.endsWith('_Glass')) {
-            return adoptGlass(m, interiorStyle);
+            return adoptGlass(m, glassStyle);
+          }
+          if (paint) {
+            const known = paintedMaterials.get(m);
+            if (known) return known;
+            const painted = applyLiveryPaint(m, paint, registry);
+            if (painted) {
+              disposableMaterials.push(painted);
+              paintedMaterials.set(m, painted);
+              return painted;
+            }
           }
           if (params.livery === 'vintage' && (mName.endsWith('_Livery') || mName.includes('RailBodyWhite'))) {
             const cloned = m.clone();
@@ -1323,32 +1358,28 @@ export function buildTrainConsist3D(
       });
     };
 
-    prepareBranch(bundle.lod0, 'lod0');
-    const preBaked = Boolean(bundle.lod0.userData.__surfaceGradientsBaked);
+    const { levels } = bundle;
+    for (const level of levels) prepareBranch(level.group, `lod${level.lod}`);
+    const unit = {
+      lengthM,
+      preBaked: Boolean(levels[0].group.userData.__surfaceGradientsBaked),
+      motion: collectUnitMotion(levels.map((level) => level.group), isReversed),
+      hasGangway: interiorStyle !== 'plain',
+    };
+    if (levels.length === 1) return { ...unit, group: levels[0].group };
 
-    if (bundle.lod1 || bundle.lod2) {
-      const container = new THREE.Group();
-      container.name = `${isLoco ? 'loco' : 'carriage'}:lod:${specId}`;
-      const lod = new THREE.LOD();
-      lod.addLevel(bundle.lod0, 0);
-      if (bundle.lod1) {
-        prepareBranch(bundle.lod1, 'lod1');
-        lod.addLevel(bundle.lod1, 55);
-      }
-      if (bundle.lod2) {
-        prepareBranch(bundle.lod2, 'lod2');
-        lod.addLevel(bundle.lod2, 125);
-      }
-      container.add(lod);
-      return { group: container, lengthM, preBaked };
-    }
-
-    return { group: bundle.lod0, lengthM, preBaked };
+    const container = new THREE.Group();
+    container.name = `${isLoco ? 'loco' : 'carriage'}:lod:${specId}`;
+    const lod = new THREE.LOD();
+    for (const level of levels) lod.addLevel(level.group, level.distance);
+    container.add(lod);
+    return { ...unit, group: container };
   };
 
   const locoSpec = LOCO_CATALOG[params.locoSpecId] ?? LOCO_CATALOG.CC201;
   const isElectric = locoSpec.tractionType === 'electric_emu';
-  const blenderLoco = adoptBlenderUnit(locoSpec.id, locoSpec.lengthM, true, false);
+  const locoPaint = params.locoPaint ?? null;
+  const blenderLoco = adoptBlenderUnit(locoSpec.id, locoSpec.lengthM, true, false, locoPaint);
   if (!blenderLoco || !blenderLoco.preBaked) allUnitsPreBaked = false;
   units.push(
     blenderLoco ??
@@ -1365,7 +1396,7 @@ export function buildTrainConsist3D(
   const secSpec = params.secondaryLocoSpecId ? LOCO_CATALOG[params.secondaryLocoSpecId] : null;
   if (secSpec) {
     const beforeWheelLen = wheelSets.length;
-    const blenderSec = adoptBlenderUnit(secSpec.id, secSpec.lengthM, true, true);
+    const blenderSec = adoptBlenderUnit(secSpec.id, secSpec.lengthM, true, true, locoPaint);
     if (!blenderSec || !blenderSec.preBaked) allUnitsPreBaked = false;
     const secUnit =
       blenderSec ??
@@ -1386,19 +1417,24 @@ export function buildTrainConsist3D(
     secWrap.name = `loco:secondary:${secSpec.id}`;
     secUnit.group.rotation.y = Math.PI;
     secWrap.add(secUnit.group);
-    units.push({ group: secWrap, lengthM: secUnit.lengthM, preBaked: blenderSec?.preBaked });
+    units.push({
+      group: secWrap,
+      lengthM: secUnit.lengthM,
+      preBaked: blenderSec?.preBaked,
+      motion: blenderSec?.motion,
+    });
   }
 
   for (let idx = 0; idx < params.carriageSpecIds.length; idx++) {
     const carId = params.carriageSpecIds[idx];
     const isRearEmuCab = isElectric && idx === params.carriageSpecIds.length - 1;
     const carSpec = CARRIAGE_CATALOG[carId] ?? CARRIAGE_CATALOG.K3_STD;
-    let unit: { group: THREE.Group; lengthM: number; preBaked?: boolean };
+    let unit: ConsistUnit;
 
     if (isRearEmuCab) {
       // Authentic Push-Pull 2-Cab KRL: trailing unit renders the matching TC cab rotated 180° around Y!
       const beforeWheelLen = wheelSets.length;
-      const rearBlender = adoptBlenderUnit(locoSpec.id, locoSpec.lengthM, true, true);
+      const rearBlender = adoptBlenderUnit(locoSpec.id, locoSpec.lengthM, true, true, locoPaint);
       if (!rearBlender || !rearBlender.preBaked) allUnitsPreBaked = false;
       const rearInner =
         rearBlender ??
@@ -1419,9 +1455,21 @@ export function buildTrainConsist3D(
       flipped.name = `carriage:krl-rear-cab:${locoSpec.id}`;
       rearInner.group.rotation.y = Math.PI;
       flipped.add(rearInner.group);
-      unit = { group: flipped, lengthM: locoSpec.lengthM, preBaked: rearBlender?.preBaked };
+      unit = {
+        group: flipped,
+        lengthM: locoSpec.lengthM,
+        preBaked: rearBlender?.preBaked,
+        motion: rearBlender?.motion,
+        hasGangway: rearBlender?.hasGangway,
+      };
     } else {
-      const blenderCar = adoptBlenderUnit(carSpec.id, carSpec.lengthM, false, false);
+      const blenderCar = adoptBlenderUnit(
+        carSpec.id,
+        carSpec.lengthM,
+        false,
+        false,
+        params.carriagePaints?.[idx] ?? null
+      );
       if (!blenderCar || !blenderCar.preBaked) allUnitsPreBaked = false;
       unit =
         blenderCar ??
@@ -1513,7 +1561,7 @@ export function buildTrainConsist3D(
     polygonOffsetUnits: -1,
   });
 
-  const unitPlacements: Array<{ group: THREE.Group; centerZ: number; lengthM: number }> = [];
+  const unitPlacements: Array<ConsistUnit & { centerZ: number }> = [];
   let cursorZ = totalLengthM / 2;
   for (const u of units) {
     const centerZ = cursorZ - u.lengthM / 2;
@@ -1531,9 +1579,44 @@ export function buildTrainConsist3D(
     u.group.add(aoQuad);
 
     root.add(u.group);
-    unitPlacements.push({ group: u.group, centerZ, lengthM: u.lengthM });
+    unitPlacements.push({ ...u, centerZ });
     cursorZ -= u.lengthM + CAR_COUPLER_GAP;
   }
+
+  // Flexible gangway bellows across every coupler gap between two passenger cars
+  const joints: GangwayJoint[] = [];
+  for (let i = 1; i < unitPlacements.length; i++) {
+    const front = unitPlacements[i - 1];
+    const rear = unitPlacements[i];
+    if (!front.hasGangway || !rear.hasGangway) continue;
+    joints.push({
+      front: front.group,
+      rear: rear.group,
+      frontZ: -front.lengthM / 2 - GANGWAY_OVERHANG_M,
+      rearZ: rear.lengthM / 2 + GANGWAY_OVERHANG_M,
+    });
+  }
+  let bellows: THREE.InstancedMesh | null = null;
+  if (joints.length > 0) {
+    const bellowsMat = registry.getStdMaterial('rs:gangway-bellows', {
+      color: '#272c31',
+      roughness: 0.84,
+      metalness: 0.02,
+    });
+    bellows = new THREE.InstancedMesh(
+      registry.getGeometry('rs:gangway-bellows', createBellowsGeometry),
+      bellowsMat,
+      joints.length
+    );
+    bellows.name = 'gangway-bellows';
+    bellows.frustumCulled = false; // Bounds would go stale as the train bends
+    root.add(bellows);
+    updateBellows(bellows, joints);
+  }
+
+  const trainMotion = new TrainMotion(
+    unitPlacements.flatMap((u) => (u.motion ? [u.motion] : []))
+  );
 
   // Semboyan 21: Glowing red rear tail marker lights (HDR > 1.0 for subtle UnrealBloom glow!)
   const tailLightMat = registry.getBasicMaterial('rs:tail-semboyan21', {
@@ -1593,7 +1676,18 @@ export function buildTrainConsist3D(
       const localFwdX = directionSign * (xFront - xRear);
       const localFwdZ = directionSign * (zFront - zRear); // always positive (= 2 * halfBogieSpan)
       up.group.rotation.y = Math.atan2(localFwdX, localFwdZ);
+
+      // Bogies follow the rail under them, not the chord of the carbody
+      if (!up.motion) continue;
+      const flip = up.motion.reversed ? -1 : 1;
+      for (let b = 0; b < up.motion.bogies.length; b++) {
+        const bogie = up.motion.bogies[b];
+        const bogieZ = worldZ + directionSign * flip * bogie.z;
+        const slope = (sampleX(bogieZ + 1) - sampleX(bogieZ - 1)) / 2;
+        bogie.node.rotation.y = Math.atan(slope) - up.group.rotation.y;
+      }
     }
+    if (bellows) updateBellows(bellows, joints);
   };
 
   const updateWheels = (distanceDeltaM: number) => {
@@ -1612,6 +1706,8 @@ export function buildTrainConsist3D(
       runningTextTextures[i].offset.x = (runningTextTextures[i].offset.x + step) % 1;
     }
   };
+
+  const updateMotion = (dtSec: number, state: TrainMotionState) => trainMotion.update(dtSec, state);
 
   const setNightFactor = (nightFactor: number, enableBeams = true) => {
     const clamped = Math.max(0, Math.min(1, nightFactor));
@@ -1641,6 +1737,7 @@ export function buildTrainConsist3D(
   }
 
   const dispose = () => {
+    bellows?.dispose();
     for (let i = 0; i < disposableMaterials.length; i++) {
       disposableMaterials[i].dispose();
     }
@@ -1672,6 +1769,7 @@ export function buildTrainConsist3D(
     updateWheels,
     updateRunningText,
     setNightFactor,
+    updateMotion,
     alignUnitsToTrackCurve,
     dispose,
   };

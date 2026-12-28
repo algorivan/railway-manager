@@ -32,6 +32,24 @@ const QUICK_PALETTES: Array<{
   finish: 'painted' | 'stainless';
 }> = [
   {
+    label: 'New Gen Biru',
+    bodyColor: '#d2d7db',
+    roofColor: '#a4adb3',
+    primaryStripe: '#4e97e6',
+    accentStripe: '#1f6fcb',
+    pattern: 'double',
+    finish: 'stainless',
+  },
+  {
+    label: 'New Gen Ungu',
+    bodyColor: '#d3d8dc',
+    roofColor: '#a5aeb4',
+    primaryStripe: '#8e2a8c',
+    accentStripe: '#5f1a62',
+    pattern: 'double',
+    finish: 'stainless',
+  },
+  {
     label: 'Nusantara Biru',
     bodyColor: '#f8fafc',
     roofColor: '#475569',

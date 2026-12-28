@@ -2,17 +2,19 @@
 <!-- Sepur Simulator V2 Original Unbranded Livery: K3_STD (K3 Ekonomi 106 (Unit Percontohan)) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500">
   <g id="left-side">
-    <rect x="0" y="0" width="1000" height="240" fill="#EFECE3" />
-    <rect x="84" y="167" width="832" height="22" fill="#F07A22" />
-    <rect x="84" y="193" width="832" height="10" fill="#858F98" />
-    <rect x="22" y="31" width="54" height="194" fill="#ED7620" />
-    <rect x="924" y="31" width="53" height="194" fill="#ED7620" />
+    <rect x="0" y="0" width="1000" height="240" fill="#F1F0EC" />
+    <polygon points="136.2,203.9 863.8,203.9 880.1,182.7 119.9,182.7" fill="#E8702A" />
+    <polygon points="0.0,203.9 128.1,203.9 111.7,182.7 0.0,182.7" fill="#5F6870" />
+    <polygon points="871.9,203.9 1000.0,203.9 1000.0,182.7 888.3,182.7" fill="#5F6870" />
+    <polygon points="24.0,225.1 76.0,225.1 76.0,34.0 24.0,34.0" fill="#E0661F" />
+    <polygon points="924.0,225.1 976.0,225.1 976.0,34.0 924.0,34.0" fill="#E0661F" />
   </g>
   <g id="right-side">
-    <rect x="0" y="260" width="1000" height="240" fill="#EFECE3" />
-    <rect x="84" y="427" width="832" height="22" fill="#F07A22" />
-    <rect x="84" y="453" width="832" height="10" fill="#858F98" />
-    <rect x="22" y="291" width="54" height="194" fill="#ED7620" />
-    <rect x="924" y="291" width="53" height="194" fill="#ED7620" />
+    <rect x="0" y="260" width="1000" height="240" fill="#F1F0EC" />
+    <polygon points="136.2,463.9 863.8,463.9 880.1,442.7 119.9,442.7" fill="#E8702A" />
+    <polygon points="0.0,463.9 128.1,463.9 111.7,442.7 0.0,442.7" fill="#5F6870" />
+    <polygon points="871.9,463.9 1000.0,463.9 1000.0,442.7 888.3,442.7" fill="#5F6870" />
+    <polygon points="24.0,485.1 76.0,485.1 76.0,294.0 24.0,294.0" fill="#E0661F" />
+    <polygon points="924.0,485.1 976.0,485.1 976.0,294.0 924.0,294.0" fill="#E0661F" />
   </g>
 </svg>

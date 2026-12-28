@@ -26,6 +26,7 @@ import {
   bakeSceneSurfaceGradientsAndLighting,
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
+import { assignPlatformSides } from './platformSides';
 import type { CameraPresetId, TrackLayoutSlot } from './types';
 import {
   addTropicalRainParticles,
@@ -132,6 +133,7 @@ export function computePasarSenenLayout(
     }
   }
 
+  assignPlatformSides(trackSlots, platforms);
   const passengerXs = Array.from(trackSlots.values()).map((s) => s.x);
   const minTrackX = Math.min(...passengerXs);
   let maxTrackX = Math.max(...passengerXs);
@@ -2193,6 +2195,7 @@ export function buildPasarSenenStation3D(
     trackSpanWidth: layout.maxTrackX - layout.minTrackX + 12,
     platformLengthM,
     trackElevationY: PASAR_SENEN_ELEVATION_Y,
+    isElectrified: true,
     signalBulbsByTrack,
     nightGlowMaterials,
     lampLightMaterials,

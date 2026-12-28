@@ -14,7 +14,11 @@ ZERO official logos, ZERO KAI text, ZERO copyrighted registration numbers.
 
 import math
 import os
+import zlib
+
 import numpy as np
+
+from coach_liveries import SMOOTH_COACHES, paint_coach
 
 
 def hex_to_srgb(hex_str):
@@ -161,11 +165,6 @@ def _render_side_band(spec, side_name, W, H, rng):
             flute = 0.026 * np.sin(v * 250.0) * (v < 0.28)
             rgb[:, :] = np.clip(rgb + flute[:, :, None], 0.15, 0.98)
             height += flute * 2.2
-        elif vid in ("K1_SS18", "K3_PREM", "K1_EXEC", "K3_NEWGEN", "M1_SSNG", "P_SSNG"):
-            # Authentic PT INKA horizontal fluted stainless steel corrugation ribs above & below windows!
-            flute = (0.022 if not is_satin else 0.016) * np.sin(v * 240.0) * ((v < 0.36) | ((v > 0.80) & (v < 0.95)))
-            rgb[:, :] = np.clip(rgb + flute[:, :, None], 0.15, 0.98)
-            height += flute * 2.0
     else:
         # Classic painted mild steel (smooth satin-gloss enamel with gentle ambient grounding)
         fine_grain = rng.normal(0.0, 0.004, size=(H, W, 1)).astype(np.float32)
@@ -174,7 +173,7 @@ def _render_side_band(spec, side_name, W, H, rng):
         orm[:, :, 2] = 0.05
 
     # Vertical subtle ambient occlusion along bottom skirt & top cant-rail gutter
-    skirt_ao = np.clip(0.82 + 0.18 * np.clip(v / 0.14, 0.0, 1.0), 0.78, 1.0)
+    skirt_ao = 1.0 if vid in SMOOTH_COACHES else np.clip(0.82 + 0.18 * np.clip(v / 0.14, 0.0, 1.0), 0.78, 1.0)
     roof_ao = np.clip(0.88 + 0.12 * np.clip((1.0 - v) / 0.10, 0.0, 1.0), 0.84, 1.0)
     orm[:, :, 0] = skirt_ao * roof_ao
 
@@ -182,14 +181,15 @@ def _render_side_band(spec, side_name, W, H, rng):
     seam_us = [0.092, 0.26, 0.42, 0.58, 0.74, 0.908] if spec["kind"] == "coach" else [0.22, 0.38, 0.50, 0.62, 0.74, 0.86]
     for su in seam_us:
         sm = np.abs(u - su) < 0.0014
-        rgb[sm] *= 0.90
+        rgb[sm] *= 0.95 if vid in SMOOTH_COACHES else 0.90
         orm[:, :, 0][sm] *= 0.84
-        height[sm] -= 0.35
+        height[sm] -= 0.12 if vid in SMOOTH_COACHES else 0.35
 
     # Subtle bottom underframe shadow trim (v < 0.03)
-    bot_trim = v < 0.035
-    rgb[bot_trim] *= 0.84
-    orm[:, :, 1][bot_trim] = 0.62
+    if vid not in SMOOTH_COACHES:  # Coaches continue into a modelled skirt instead
+        bot_trim = v < 0.035
+        rgb[bot_trim] *= 0.84
+        orm[:, :, 1][bot_trim] = 0.62
 
     # -------------------------------------------------------------------------
     # VEHICLE-SPECIFIC ORIGINAL INDONESIAN-INSPIRED LIVERIES (SECTION 8)
@@ -338,31 +338,20 @@ def _render_side_band(spec, side_name, W, H, rng):
 
         if vid == "CC206":
             # Dual-Cab Mainliner: clean white cabs + bold orange center body + crisp navy diagonal wing
-            _paint_rect(rgb, orm, u, v, 0.15, 0.85, 0.07, 0.43, pal["primary"], 0.06, 0.35)
-            svg_elems.append(f'    <rect x="150" y="{y_off + 137}" width="700" height="86" fill="{pal["primary"]}" />')
+            _paint_rect(rgb, orm, u, v, 0.132, 0.868, 0.015, 0.43, pal["primary"], 0.06, 0.35)
+            svg_elems.append(f'    <rect x="132" y="{y_off + 137}" width="736" height="86" fill="{pal["primary"]}" />')
             # Diagonal dark blue-slate wing swoosh behind cab
-            wing_m = (v >= 0.07) & (v <= 0.43) & (u >= 0.15) & (v < 0.45 - (u - 0.15) * 1.9)
-            wing_gap = (v >= 0.07) & (v <= 0.43) & (np.abs(v - (0.45 - (u - 0.15) * 1.9)) < 0.022)
+            wing_m = (v >= 0.015) & (v <= 0.43) & (u >= 0.132) & (v < 0.45 - (u - 0.132) * 1.9)
+            wing_gap = (v >= 0.015) & (v <= 0.43) & (np.abs(v - (0.45 - (u - 0.132) * 1.9)) < 0.022)
             rgb[wing_m] = hex_to_srgb(pal["secondary"])
             rgb[wing_gap] = hex_to_srgb(pal["body"])
-            svg_elems.append(f'    <polygon points="150,{y_off + 137} 340,{y_off + 223} 150,{y_off + 223}" fill="{pal["secondary"]}" />')
+            svg_elems.append(f'    <polygon points="132,{y_off + 137} 340,{y_off + 223} 132,{y_off + 223}" fill="{pal["secondary"]}" />')
             # Subtle rear opposite diagonal accent
-            rwing_m = (v >= 0.07) & (v <= 0.43) & (u <= 0.85) & (v < 0.07 + (u - 0.72) * 2.4)
+            rwing_m = (v >= 0.015) & (v <= 0.43) & (u <= 0.868) & (v < 0.07 + (u - 0.72) * 2.4)
             rgb[rwing_m] = hex_to_srgb(pal["secondary"])
             # Cab technical serial stencils
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.04, 0.125, 0.36, 0.43, dark_bg=True)
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.875, 0.96, 0.36, 0.43, dark_bg=True)
-        elif vid == "CC205":
-            # Plate 13: EMD GT38ACe Heavy Coal Locomotive — off-white upper, bright orange lower band across body & wide nose!
-            _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.07, 0.42, pal["primary"], 0.06, 0.35)
-            _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.04, 0.09, pal["underframe"], 0.18, 0.48)
-            svg_elems.append(f'    <rect x="40" y="{y_off + 139}" width="920" height="84" fill="{pal["primary"]}" />')
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.16, 0.27, 0.48, 0.56, dark_bg=True)
-        elif vid == "BB303":
-            # Plate 15: Henschel DHG 1000 BB — off-white upper + bright orange lower band + dark louver trim
-            _paint_rect(rgb, orm, u, v, 0.05, 0.95, 0.07, 0.42, pal["primary"], 0.06, 0.35)
-            svg_elems.append(f'    <rect x="50" y="{y_off + 139}" width="900" height="84" fill="{pal["primary"]}" />')
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.56, 0.68, 0.25, 0.33, dark_bg=True)
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.062, 0.122, 0.465, 0.525, dark_bg=True)
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.878, 0.938, 0.465, 0.525, dark_bg=True)
         elif vid == "BB304":
             # Plate 16: Krupp M1500BB Heritage PJKA — cream upper (#E5DEC8) + deep forest green lower (#1E5B3A) + subtle cream belt line!
             _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.05, 0.45, pal["primary"], 0.06, 0.36)
@@ -371,200 +360,26 @@ def _render_side_band(spec, side_name, W, H, rng):
             svg_elems.append(f'    <rect x="40" y="{y_off + 123}" width="920" height="9" fill="{pal["secondary"]}" />')
             _paint_stencil_plate(rgb, orm, height, u, v, 0.34, 0.45, 0.24, 0.32, dark_bg=True)
         else:
-            # CC201 / CC203: asymmetric short hood + raised cab + long engine hood
-            orange_u0 = 0.33
-            _paint_rect(rgb, orm, u, v, orange_u0, 0.95, 0.07, 0.44, pal["primary"], 0.06, 0.35)
-            # Clean lower orange accent stripe continuing cleanly under the cab & short hood
-            _paint_rect(rgb, orm, u, v, 0.04, orange_u0, 0.07, 0.18, pal["primary"], 0.06, 0.35)
-            svg_elems.append(f'    <rect x="330" y="{y_off + 134}" width="620" height="89" fill="{pal["primary"]}" />')
-            svg_elems.append(f'    <rect x="40" y="{y_off + 197}" width="290" height="26" fill="{pal["primary"]}" />')
-            # Diagonal dark blue-gray geometric rear radiator accent
-            slash_m = (v >= 0.07) & (v <= 0.44) & (u >= 0.81) & (v < 0.07 + (u - 0.81) * 2.9)
-            slash_sep = (v >= 0.07) & (v <= 0.44) & (u >= 0.79) & (np.abs(v - (0.07 + (u - 0.80) * 2.9)) < 0.022)
-            rgb[slash_m] = hex_to_srgb(pal["secondary"])
-            rgb[slash_sep] = hex_to_srgb(pal["body"])
-            svg_elems.append(f'    <polygon points="810,{y_off + 223} 950,{y_off + 134} 950,{y_off + 223}" fill="{pal["secondary"]}" />')
-            # Slatted engine inspection doors along lower hood (normal + slight shadow)
-            for du in (0.40, 0.50, 0.60, 0.70, 0.80):
-                slat_zone = (u >= du) & (u <= du + 0.032) & (v >= 0.11) & (v <= 0.39)
-                slats = slat_zone & ((np.floor(v * 220.0) % 2) == 0)
-                rgb[slats] *= 0.74
-                height[slats] -= 0.42
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.20, 0.29, 0.25, 0.33, dark_bg=True)
+            # White cab and nose, orange lower band on the engine hood, dark blue wedge at the rear.
+            # (hood start, hood end, serial plate from, to) as fractions of the length
+            u0, u1, p0, p1 = {
+                "CC201": (0.264, 0.966, 0.160, 0.240),
+                "CC203": (0.219, 0.968, 0.125, 0.198),
+                "CC205": (0.162, 0.974, 0.080, 0.140),
+                "BB303": (0.249, 0.976, 0.100, 0.165),
+            }[vid]
+            top, run = 0.42, 0.085
+            _paint_rect(rgb, orm, u, v, u0, u1, 0.0, top, pal["primary"], 0.06, 0.35)
+            svg_elems.append(f'    <rect x="{u0 * 1000:.0f}" y="{y_off + 139}" width="{(u1 - u0) * 1000:.0f}" height="101" fill="{pal["primary"]}" />')
+            edge = (u - (u1 - run)) / run * top  # Diagonal from the sill up to the rear corner
+            wedge = (v <= top) & (u <= u1) & (v < edge)
+            rgb[wedge] = hex_to_srgb(pal["secondary"])
+            rgb[(v <= top) & (u <= u1) & (np.abs(v - edge) < 0.022)] = hex_to_srgb(pal["body"])
+            svg_elems.append(f'    <polygon points="{(u1 - run) * 1000:.0f},{y_off + 240} {u1 * 1000:.0f},{y_off + 139} {u1 * 1000:.0f},{y_off + 240}" fill="{pal["secondary"]}" stroke="{pal["body"]}" stroke-width="5" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, p0, p1, 0.36, 0.43, dark_bg=True)
 
-    elif vid == "K3_STD":
-        # Plate 03 (PILOT): K3 Ekonomi 106 — warm off-white mild steel, bright orange doors,
-        # clean straight horizontal orange belt stripe + thin gray pinstripe below!
-        _paint_rect(rgb, orm, u, v, 0.084, 0.916, 0.215, 0.305, pal["primary"], 0.05, 0.35)
-        _paint_rect(rgb, orm, u, v, 0.084, 0.916, 0.155, 0.195, pal["secondary"], 0.06, 0.38)
-        svg_elems.append(f'    <rect x="84" y="{y_off + 167}" width="832" height="22" fill="{pal["primary"]}" />')
-        svg_elems.append(f'    <rect x="84" y="{y_off + 193}" width="832" height="10" fill="{pal["secondary"]}" />')
-        for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.06, 0.36)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 31}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.43, 0.56, 0.06, 0.11, dark_bg=True)
-
-    elif vid == "K3_PREM17":
-        # Plate 05: K3 Premium 2017 Mild Steel — cream upper, rich maroon lower body + gold/cream ribbon + orange doors!
-        _paint_rect(rgb, orm, u, v, 0.082, 0.918, 0.04, 0.32, pal["primary"], 0.06, 0.36)
-        p_gld = ((0.082, 0.33), (0.34, 0.36), (0.66, 0.28), (0.918, 0.33))
-        _paint_ribbon(rgb, orm, u, v, *p_gld, 0.026, 0.024, pal["secondary"], 0.35, 0.32)
-        svg_elems.append(f'    <rect x="82" y="{y_off + 163}" width="836" height="67" fill="{pal["primary"]}" />')
-        svg_elems.append(_svg_bezier_ribbon(*p_gld, 0.026, 0.024, pal["secondary"], y_off=y_off))
-        for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.06, 0.36)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 31}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.43, 0.56, 0.07, 0.12, dark_bg=True)
-
-    elif vid == "K3_PREM":
-        # Plate 07: K3 Stainless 2018 — fluted brushed stainless steel, bright orange doors,
-        # maroon & gold sweeping ribbon along lower body ends!
-        p_m1 = ((0.082, 0.22), (0.34, 0.14), (0.66, 0.14), (0.918, 0.22))
-        p_g1 = ((0.082, 0.275), (0.34, 0.195), (0.66, 0.195), (0.918, 0.275))
-        _paint_ribbon(rgb, orm, u, v, *p_m1, 0.048, 0.048, pal["primary"], 0.08, 0.36)
-        _paint_ribbon(rgb, orm, u, v, *p_g1, 0.020, 0.020, pal["secondary"], 0.58, 0.28)
-        svg_elems.append(_svg_bezier_ribbon(*p_m1, 0.048, 0.048, pal["primary"], y_off=y_off))
-        svg_elems.append(_svg_bezier_ribbon(*p_g1, 0.020, 0.020, pal["secondary"], y_off=y_off))
-        for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.06, 0.35)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 31}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.66, 0.78, 0.06, 0.11, dark_bg=True)
-
-    elif vid == "K3_NG_V1":
-        # Plate 08 (New Gen Versi 1 — Modifikasi BY Manggarai): white mild steel, orange doors,
-        # flowing orange & gray wave ribbon!
-        p_o = ((0.084, 0.23), (0.34, 0.30), (0.66, 0.17), (0.916, 0.24))
-        p_g = ((0.084, 0.16), (0.34, 0.23), (0.66, 0.10), (0.916, 0.17))
-        _paint_ribbon(rgb, orm, u, v, *p_o, 0.044, 0.044, pal["primary"], 0.06, 0.35)
-        _paint_ribbon(rgb, orm, u, v, *p_g, 0.028, 0.028, pal["secondary"], 0.08, 0.38)
-        svg_elems.append(_svg_bezier_ribbon(*p_o, 0.044, 0.044, pal["primary"], y_off=y_off))
-        svg_elems.append(_svg_bezier_ribbon(*p_g, 0.028, 0.028, pal["secondary"], y_off=y_off))
-        for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.06, 0.35)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 31}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.43, 0.56, 0.06, 0.11, dark_bg=True)
-
-    elif vid == "K3_NEWGEN":
-        # Plate 10 (New Gen Versi 2 — INKA K3 SSNG): fluted satin stainless, bright orange sliding doors,
-        # slim sweeping orange + dark charcoal lower ribbon!
-        p_o = ((0.084, 0.24), (0.36, 0.28), (0.66, 0.19), (0.916, 0.24))
-        p_c = ((0.084, 0.18), (0.36, 0.22), (0.66, 0.13), (0.916, 0.18))
-        _paint_ribbon(rgb, orm, u, v, *p_o, 0.036, 0.034, pal["primary"], 0.08, 0.34)
-        _paint_ribbon(rgb, orm, u, v, *p_c, 0.026, 0.026, pal["secondary"], 0.28, 0.40)
-        svg_elems.append(_svg_bezier_ribbon(*p_o, 0.036, 0.034, pal["primary"], y_off=y_off))
-        svg_elems.append(_svg_bezier_ribbon(*p_c, 0.026, 0.026, pal["secondary"], y_off=y_off))
-        for du0, du1 in ((0.020, 0.078), (0.922, 0.980)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.07, 0.88, pal["door"], 0.08, 0.34)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 29}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.25, 0.36, 0.07, 0.12, dark_bg=True)
-
-    elif vid in ("K1_GEN1", "K1_GEN2", "K1_NEWIMG", "K1_SS18"):
-        # Plates 01, 02, 04, 06: K1 Kaca Pesawat / K1 Kaca Lebar / K1 New Image 2016 / K1 Stainless 2018
-        # Classic flowing orange & blue-gray wave ribbon + signature blue executive vestibule doors!
-        p_o = ((0.084, 0.24), (0.34, 0.32), (0.66, 0.17), (0.916, 0.25))
-        p_g = ((0.084, 0.17), (0.34, 0.25), (0.66, 0.10), (0.916, 0.18))
-        _paint_ribbon(rgb, orm, u, v, *p_o, 0.044, 0.042, pal["primary"], 0.06, 0.35)
-        _paint_ribbon(rgb, orm, u, v, *p_g, 0.030, 0.028, pal["secondary"], 0.30 if vid == "K1_SS18" else 0.08, 0.36)
-        svg_elems.append(_svg_bezier_ribbon(*p_o, 0.044, 0.042, pal["primary"], y_off=y_off))
-        svg_elems.append(_svg_bezier_ribbon(*p_g, 0.030, 0.028, pal["secondary"], y_off=y_off))
-        for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.08, 0.35)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 31}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.38, 0.50, 0.06, 0.11, dark_bg=True)
-
-    elif vid == "K1_EXEC":
-        # Plate 09 (New Gen Versi 2 — INKA K1 SSNG): fluted satin stainless body & stainless sliding doors,
-        # sleek slim modern orange & gray wave ribbon (with crisp executive hairline)!
-        p_o = ((0.084, 0.25), (0.36, 0.31), (0.66, 0.18), (0.916, 0.24))
-        p_g = ((0.084, 0.19), (0.36, 0.25), (0.66, 0.12), (0.916, 0.18))
-        _paint_ribbon(rgb, orm, u, v, *p_o, 0.036, 0.032, pal["primary"], 0.08, 0.33)
-        _paint_ribbon(rgb, orm, u, v, *p_g, 0.024, 0.022, pal["secondary"], 0.42, 0.34)
-        svg_elems.append(_svg_bezier_ribbon(*p_o, 0.036, 0.032, pal["primary"], y_off=y_off))
-        svg_elems.append(_svg_bezier_ribbon(*p_g, 0.024, 0.022, pal["secondary"], y_off=y_off))
-        # Stainless sliding doors with crisp perimeter seam
-        for du0, du1 in ((0.020, 0.078), (0.922, 0.980)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.07, 0.88, pal["door"], 0.86, 0.34)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 29}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.26, 0.37, 0.07, 0.12, dark_bg=True)
-
-    elif vid == "K1_LUXURY":
-        # Section 8.8: Luxury Sleeper Suite (22)
-        # Bright stainless (#D5D8DB/#EDEFF0) + muted gold (#C6A35D) + champagne (#E5D2A3) + bronze (#8A7247) stripes!
-        p_gold = ((0.084, 0.23), (0.36, 0.31), (0.64, 0.17), (0.916, 0.25))
-        p_cham = ((0.084, 0.285), (0.36, 0.355), (0.64, 0.225), (0.916, 0.295))
-        _paint_ribbon(rgb, orm, u, v, *p_gold, 0.056, 0.052, pal["primary"], 0.72, 0.28)
-        _paint_ribbon(rgb, orm, u, v, *p_cham, 0.018, 0.016, pal["secondary"], 0.76, 0.24)
-        # Subtle bronze upper crown pinstripe
-        _paint_rect(rgb, orm, u, v, 0.090, 0.910, 0.80, 0.83, pal["bronze"], 0.65, 0.32)
-        svg_elems.append(_svg_bezier_ribbon(*p_gold, 0.056, 0.052, pal["primary"], y_off=y_off))
-        svg_elems.append(_svg_bezier_ribbon(*p_cham, 0.018, 0.016, pal["secondary"], y_off=y_off))
-        svg_elems.append(f'    <rect x="90" y="{y_off + 41}" width="820" height="7" fill="{pal["bronze"]}" />')
-        # Sleek brushed metallic doors with bronze perimeter frame & green boarding indicator
-        for du0, du1 in ((0.020, 0.078), (0.922, 0.980)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.07, 0.88, "#B4BCC3", 0.85, 0.32)
-            _paint_rect(rgb, orm, u, v, du0, du0 + 0.005, 0.07, 0.88, pal["bronze"], 0.65, 0.32)
-            _paint_rect(rgb, orm, u, v, du1 - 0.005, du1, 0.07, 0.88, pal["bronze"], 0.65, 0.32)
-            _paint_rect(rgb, orm, u, v, du0 + 0.008, du0 + 0.016, 0.44, 0.50, "#1E9E55", 0.05, 0.30)
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.66, 0.77, 0.07, 0.12, dark_bg=True)
-
-    elif vid == "M1_DINING":
-        # Plate 17: M1 Restorasi Mild Steel — white body, gray doors, flowing orange/gray wave ribbon
-        p_o = ((0.086, 0.23), (0.35, 0.29), (0.68, 0.18), (0.914, 0.23))
-        p_g = ((0.086, 0.17), (0.35, 0.23), (0.68, 0.12), (0.914, 0.17))
-        _paint_ribbon(rgb, orm, u, v, *p_o, 0.042, 0.036, pal["primary"], 0.06, 0.35)
-        _paint_ribbon(rgb, orm, u, v, *p_g, 0.024, 0.024, pal["secondary"], 0.12, 0.36)
-        svg_elems.append(_svg_bezier_ribbon(*p_o, 0.042, 0.036, pal["primary"], y_off=y_off))
-        svg_elems.append(_svg_bezier_ribbon(*p_g, 0.024, 0.024, pal["secondary"], y_off=y_off))
-        for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.12, 0.38)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 31}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.22, 0.33, 0.06, 0.11, dark_bg=True)
-
-    elif vid == "M1_SSNG":
-        # Plate 18: M1 Restorasi SSNG — fluted satin stainless + slim modern orange lower stripe!
-        _paint_rect(rgb, orm, u, v, 0.082, 0.918, 0.17, 0.24, pal["primary"], 0.08, 0.34)
-        _paint_rect(rgb, orm, u, v, 0.082, 0.918, 0.13, 0.17, pal["secondary"], 0.38, 0.36)
-        svg_elems.append(f'    <rect x="82" y="{y_off + 182}" width="836" height="17" fill="{pal["primary"]}" />')
-        svg_elems.append(f'    <rect x="82" y="{y_off + 199}" width="836" height="10" fill="{pal["secondary"]}" />')
-        for du0, du1 in ((0.020, 0.078), (0.922, 0.980)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.07, 0.88, pal["door"], 0.86, 0.34)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 29}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.22, 0.33, 0.06, 0.11, dark_bg=True)
-
-    elif vid == "MP_DINING_POWER":
-        # Plate 19: MP3 Makan Pembangkit — white mild steel, orange doors, orange/gray lower ribbon!
-        p_o = ((0.084, 0.22), (0.34, 0.27), (0.68, 0.18), (0.916, 0.22))
-        p_g = ((0.084, 0.16), (0.34, 0.21), (0.68, 0.12), (0.916, 0.16))
-        _paint_ribbon(rgb, orm, u, v, *p_o, 0.040, 0.036, pal["primary"], 0.06, 0.35)
-        _paint_ribbon(rgb, orm, u, v, *p_g, 0.024, 0.024, pal["secondary"], 0.12, 0.38)
-        svg_elems.append(_svg_bezier_ribbon(*p_o, 0.040, 0.036, pal["primary"], y_off=y_off))
-        svg_elems.append(_svg_bezier_ribbon(*p_g, 0.024, 0.024, pal["secondary"], y_off=y_off))
-        for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.06, 0.36)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 31}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.20, 0.31, 0.06, 0.11, dark_bg=True)
-
-    elif vid == "P_POWER":
-        # Plate 20: P Pembangkit Mild Steel — white body, flowing orange/gray wave ribbon, white-gray doors!
-        p_o = ((0.084, 0.21), (0.35, 0.27), (0.68, 0.17), (0.916, 0.21))
-        p_g = ((0.084, 0.15), (0.35, 0.21), (0.68, 0.11), (0.916, 0.15))
-        _paint_ribbon(rgb, orm, u, v, *p_o, 0.040, 0.036, pal["primary"], 0.06, 0.35)
-        _paint_ribbon(rgb, orm, u, v, *p_g, 0.024, 0.024, pal["secondary"], 0.12, 0.38)
-        svg_elems.append(_svg_bezier_ribbon(*p_o, 0.040, 0.036, pal["primary"], y_off=y_off))
-        svg_elems.append(_svg_bezier_ribbon(*p_g, 0.024, 0.024, pal["secondary"], y_off=y_off))
-        for du0, du1 in ((0.022, 0.076), (0.924, 0.978)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.06, 0.87, pal["door"], 0.12, 0.38)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 31}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.13, 0.24, 0.06, 0.11, dark_bg=True)
-
-    elif vid == "P_SSNG":
-        # Plate 21: P Pembangkit SSNG — fluted stainless body & doors + crisp horizontal orange lower stripe!
-        _paint_rect(rgb, orm, u, v, 0.082, 0.918, 0.14, 0.22, pal["primary"], 0.08, 0.34)
-        svg_elems.append(f'    <rect x="82" y="{y_off + 187}" width="836" height="19" fill="{pal["primary"]}" />')
-        for du0, du1 in ((0.020, 0.078), (0.922, 0.980)):
-            _paint_rect(rgb, orm, u, v, du0, du1, 0.07, 0.88, pal["door"], 0.86, 0.34)
-            svg_elems.append(f'    <rect x="{int(du0 * 1000)}" y="{y_off + 29}" width="{int((du1 - du0) * 1000)}" height="194" fill="{pal["door"]}" />')
-        _paint_stencil_plate(rgb, orm, height, u, v, 0.13, 0.24, 0.06, 0.11, dark_bg=True)
+    elif paint_coach(spec, rgb, orm, u, v, svg_elems, y_off):
+        pass
 
     elif vid in ("NR_RESCUE", "KRD_PENOLONG"):
         # Plates 22 & 23: Safety Yellow upper, Deep Navy lower + crisp orange divider + diagonal hazard chevrons at ends!
@@ -654,7 +469,7 @@ def generate_vehicle_livery_assets(spec, svg_out_dir, tex_width=1024, tex_height
     """
     hi_w, hi_h = tex_width * 2, tex_height * 2
     band_h = int(hi_h * 0.46)
-    rng = np.random.default_rng(abs(hash(spec["id"])) % (2**32))
+    rng = np.random.default_rng(zlib.crc32(spec["id"].encode()))
 
     rgb_l, orm_l, h_l, svg_l = _render_side_band(spec, "left", hi_w, band_h, rng)
     rgb_r, orm_r, h_r, svg_r = _render_side_band(spec, "right", hi_w, band_h, rng)

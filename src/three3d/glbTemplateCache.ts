@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { ResolvedGraphicsTier } from './graphicsProfile';
 
-export type RollingStockLodIndex = 0 | 1 | 2;
+/** `ultra` is the high-poly master; 0 to 2 are the lighter files derived from it. */
+export type RollingStockLodIndex = 'ultra' | 0 | 1 | 2;
+export type RollingStockLods = Partial<Record<RollingStockLodIndex, THREE.Group>>;
 
 const MIB = 1024 * 1024;
 
@@ -85,7 +87,7 @@ export function disposeTemplate(root: THREE.Object3D): void {
 }
 
 interface SpecEntry {
-  lods: [THREE.Group, THREE.Group | null, THREE.Group | null];
+  lods: RollingStockLods;
   bytes: number;
   refs: number;
 }
@@ -122,7 +124,7 @@ export class RollingStockTemplateCache {
   }
 
   /** Reads the templates of a spec without touching its recency. */
-  peek(specId: string): Readonly<SpecEntry['lods']> | null {
+  peek(specId: string): Readonly<RollingStockLods> | null {
     return this.entries.get(specId)?.lods ?? null;
   }
 
@@ -136,15 +138,23 @@ export class RollingStockTemplateCache {
     this.evictOverBudget();
   }
 
-  /** Returns false when an orphan LOD arrives after its spec was evicted; the template is disposed. */
-  store(specId: string, lod: RollingStockLodIndex, template: THREE.Group): boolean {
+  /**
+   * `isPrimary` marks the sharpest file of the current graphics mode, which opens an entry.
+   * Returns false when any other LOD arrives after its spec was evicted; the template is disposed.
+   */
+  store(
+    specId: string,
+    lod: RollingStockLodIndex,
+    template: THREE.Group,
+    isPrimary = lod === 0
+  ): boolean {
     let entry = this.entries.get(specId);
     if (!entry) {
-      if (lod !== 0) {
+      if (!isPrimary) {
         disposeTemplate(template);
         return false;
       }
-      entry = { lods: [template, null, null], bytes: 0, refs: 0 };
+      entry = { lods: { [lod]: template }, bytes: 0, refs: 0 };
     } else {
       entry.lods[lod] = template;
       this.entries.delete(specId);
@@ -158,7 +168,7 @@ export class RollingStockTemplateCache {
   }
 
   /** Reads the templates of a spec and marks it most recently used. */
-  get(specId: string): Readonly<SpecEntry['lods']> | null {
+  get(specId: string): Readonly<RollingStockLods> | null {
     const entry = this.entries.get(specId);
     if (!entry) return null;
     this.entries.delete(specId);
@@ -198,8 +208,8 @@ export class RollingStockTemplateCache {
     if (!entry) return;
     this.entries.delete(specId);
     this.totalBytes -= entry.bytes;
-    for (const lod of entry.lods) {
-      if (lod) disposeTemplate(lod);
+    for (const template of Object.values(entry.lods)) {
+      disposeTemplate(template);
     }
   }
 }
