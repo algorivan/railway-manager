@@ -367,7 +367,10 @@ export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
                   {item.points.map((pt) => (
                     <li key={pt}>{pt}</li>
                   ))}
-            <div style={{ fontSize: 9.5, color: 'var(--ink-soft, var(--ink))', opacity: 0.7 }}>
+                </ul>
+              </div>
+            ))}
+            <div style={{ fontSize: 9.5, color: 'var(--ink)', opacity: 0.6 }}>
               Data lingkungan stasiun ©{' '}
               <a
                 href="https://www.openstreetmap.org/copyright"
@@ -379,9 +382,6 @@ export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
               </a>{' '}
               (ODbL).
             </div>
-                </ul>
-              </div>
-            ))}
           </div>
         </div>
       </div>
