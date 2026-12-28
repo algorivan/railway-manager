@@ -1007,3 +1007,23 @@ button.java-map-point {
 .first-corridor-note .game-btn {
   min-height: 44px;
 }
+
+/* Di HP nama perusahaan hanya tersisa satu huruf, jadi cukup lencananya */
+@media (max-width: 479px) {
+  .topbar-brand .company-title {
+    display: none;
+  }
+}
+
+/* Di HP kecil lencananya ikut mengalah supaya tidak menindih pil jam */
+@media (max-width: 389px) {
+  .topbar-brand,
+  .topbar-clock-pill > svg {
+    display: none;
+  }
+
+  .topbar-clock-pill {
+    gap: 5px;
+    padding-inline: 8px 5px;
+  }
+}
