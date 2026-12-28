@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { adoptShellGlass, setInteriorStyle } from './interiorParallax';
 import {
   computeStationTimetable,
   formatSimClock,
@@ -181,6 +182,7 @@ export function buildGambirStation3D(
     emissiveIntensity: 0.12,
   });
   nightGlowMaterials.push(lobbyGlassMat);
+  setInteriorStyle(lobbyGlassMat, 'room');
 
   const lampMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
   lampLightMaterials.push(lampMat);
@@ -192,6 +194,9 @@ export function buildGambirStation3D(
   if (options?.blenderShell) {
     options.blenderShell.name = 'gambir:blender-glb';
     root.add(options.blenderShell);
+    const shellGlass = adoptShellGlass(options.blenderShell);
+    nightGlowMaterials.push(...shellGlass);
+    extraDisposables.push(...shellGlass);
   }
 
   // ============================================================================

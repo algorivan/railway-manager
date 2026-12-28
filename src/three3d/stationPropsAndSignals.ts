@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { labelFont, signFont } from './canvasFonts';
 import { AssetRegistry3D } from './assetRegistry';
 import type { TrackLayoutSlot } from './types';
 
@@ -69,7 +70,7 @@ function createKioskScreenTexture(registry: AssetRegistry3D): THREE.CanvasTextur
     ctx.fillStyle = '#ec7d00';
     ctx.fillRect(0, 0, w, 24);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 12px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(12);
     ctx.textAlign = 'center';
     ctx.fillText('CHECK-IN KA', w / 2, 16);
     ctx.fillStyle = '#e0f2fe';
@@ -77,7 +78,7 @@ function createKioskScreenTexture(registry: AssetRegistry3D): THREE.CanvasTextur
     ctx.fillStyle = '#0284c7';
     ctx.fillRect(22, 104, w - 44, 24);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+    ctx.font = labelFont(11);
     ctx.fillText('CETAK TIKET', w / 2, 120);
   });
 }

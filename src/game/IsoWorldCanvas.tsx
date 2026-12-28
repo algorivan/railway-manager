@@ -87,6 +87,8 @@ import {
   getUnitTint,
   preloadTrainSpriteTextures,
 } from './trainSprites';
+import { createCityNightLights } from './cityNightLights';
+import { drawRiverBridge, getRiverCrossings } from './riverBridges';
 import { buildJavaTerrainLayer } from './worldTextures';
 
 interface SmokeParticle {
@@ -278,6 +280,8 @@ export function IsoWorldCanvas() {
       let currentTheme = useGameStore.getState().mapTheme;
       terrainHost.addChild(buildJavaTerrainLayer(currentTheme));
 
+      const cityLights = createCityNightLights();
+      const bridgesLayer = new Graphics();
       const tracksLayer = new Graphics();
       const emplasemenLayer = new Graphics();
       const emplasemenLabelsLayer = new Container();
@@ -399,6 +403,8 @@ export function IsoWorldCanvas() {
 
       world.addChild(
         terrainHost,
+        cityLights.container,
+        bridgesLayer,
         tracksLayer,
         facilitiesLayer,
         emplasemenLayer,
@@ -432,7 +438,7 @@ export function IsoWorldCanvas() {
       }> = [];
       const stationBubbleLabelPool = new Map<string, Text>();
       const stationBubbleStyle = new TextStyle({
-        fontFamily: 'JetBrains Mono, ui-monospace, monospace',
+        fontFamily: 'Outfit, sans-serif',
         fontSize: 10.5,
         fontWeight: '800',
         fill: 0xffffff,
@@ -2073,42 +2079,42 @@ export function IsoWorldCanvas() {
         stroke: { color: 0x0b1622, width: 3 },
       });
       const badgeStyleNormal = new TextStyle({
-        fontFamily: 'JetBrains Mono, monospace',
+        fontFamily: 'Outfit, sans-serif',
         fontSize: 9.5,
         fontWeight: '800',
         fill: 0xffffff,
         stroke: { color: 0x141619, width: 3 },
       });
       const badgeStyleAlert = new TextStyle({
-        fontFamily: 'JetBrains Mono, monospace',
+        fontFamily: 'Outfit, sans-serif',
         fontSize: 9.5,
         fontWeight: '800',
         fill: 0xfef08a,
         stroke: { color: 0x991b1b, width: 3 },
       });
       const facilityStyleByUnlocked = new TextStyle({
-        fontFamily: 'JetBrains Mono, monospace',
+        fontFamily: 'Outfit, sans-serif',
         fontSize: 8.5,
         fontWeight: '800',
         fill: 0xfff7ed,
         stroke: { color: 0xb45309, width: 3 },
       });
       const facilityStyleByLocked = new TextStyle({
-        fontFamily: 'JetBrains Mono, monospace',
+        fontFamily: 'Outfit, sans-serif',
         fontSize: 8,
         fontWeight: '700',
         fill: 0xe2e8f0,
         stroke: { color: 0x334155, width: 2.8 },
       });
       const facilityStyleDepot = new TextStyle({
-        fontFamily: 'JetBrains Mono, monospace',
+        fontFamily: 'Outfit, sans-serif',
         fontSize: 8,
         fontWeight: '800',
         fill: 0xe0f2fe,
         stroke: { color: 0x0f4c81, width: 2.8 },
       });
       const facilityStyleFreight = new TextStyle({
-        fontFamily: 'JetBrains Mono, monospace',
+        fontFamily: 'Outfit, sans-serif',
         fontSize: 8,
         fontWeight: '800',
         fill: 0xfef3c7,
@@ -2129,14 +2135,14 @@ export function IsoWorldCanvas() {
         stroke: { color: 0xffffff, width: 3.5 },
       });
       const emplasemenTrackStyleLight = new TextStyle({
-        fontFamily: 'JetBrains Mono, monospace',
+        fontFamily: 'Outfit, sans-serif',
         fontSize: 10,
         fontWeight: '800',
         fill: 0x0f172a,
         stroke: { color: 0xf8fafc, width: 2.5 },
       });
       const emplasemenTrackStyleDark = new TextStyle({
-        fontFamily: 'JetBrains Mono, monospace',
+        fontFamily: 'Outfit, sans-serif',
         fontSize: 10,
         fontWeight: '800',
         fill: 0xf8fafc,
@@ -2363,6 +2369,7 @@ export function IsoWorldCanvas() {
               : 1.0;
         const isStrategic = camera.scale < 0.72;
         const { hour } = formatSimClock(curGame.simTimeSec);
+        cityLights.update((curGame.simTimeSec / 3600) % 24, camera.scale, currentTheme);
         const isNight = hour >= 19 || hour < 5;
         const isSunset = (hour >= 17 && hour < 19) || (hour >= 5 && hour < 6);
 
@@ -2557,6 +2564,7 @@ export function IsoWorldCanvas() {
           if (!mapOverrideChanged) heavyRebuiltThisFrame = true;
           if (isActivelyInteracting) lastInteractRefreshMs = now;
           tracksLayer.clear();
+          bridgesLayer.clear();
           // 1/3 network stroke scale with crisp readable screen-pixel minimum floor
           const lockedDashW = Math.max(1.0 * invScale, 0.70 * railWorldScale);
 
@@ -2637,6 +2645,20 @@ export function IsoWorldCanvas() {
                   });
               }
               continue;
+            }
+
+            const bridgeTrackWidth = seg.isDoubleTrack
+              ? Math.max(2.1 * invScale, 0.76, 1.48 * railWorldScale)
+              : Math.max(1.3 * invScale, 0.42, 0.96 * railWorldScale);
+            // Sub-pixel clutter at the Java-wide zoom, so bridges start with the regional view
+            for (const crossing of isStrategic ? [] : getRiverCrossings(pts)) {
+              drawRiverBridge(
+                bridgesLayer,
+                crossing,
+                bridgeTrackWidth,
+                invScale,
+                currentTheme === 'dark'
+              );
             }
 
             // Below 85% zoom: optional electrification overlay ribbon; at 85%+ zoom NO colored background behind rails!
@@ -3376,7 +3398,9 @@ export function IsoWorldCanvas() {
           }
 
           // Refresh textures once PNGs finish async load or if locomotive/wagon specs changed
-          const carriageSpecSig = train.carriageSpecIds.join(',');
+          // A KRL trails its second cab car, turned around, as in the 3D consist
+          const rearCabIndex = train.locoSpecId.startsWith('KRL_') ? totalCarriages - 1 : -1;
+          const carriageSpecSig = `${rearCabIndex >= 0 ? train.locoSpecId : ''}|${train.carriageSpecIds.join(',')}`;
           if (texturesReloaded || visual.lastLocoSpecId !== train.locoSpecId) {
             visual.loco.texture = getLocomotiveTexture(train.locoSpecId);
             visual.lastLocoSpecId = train.locoSpecId;
@@ -3391,7 +3415,10 @@ export function IsoWorldCanvas() {
           }
           if (texturesReloaded || visual.lastCarriageSpecSig !== carriageSpecSig) {
             for (let i = 0; i < totalCarriages; i++) {
-              visual.carriages[i].texture = getCarriageTexture(train.carriageSpecIds[i]);
+              visual.carriages[i].texture =
+                i === rearCabIndex
+                  ? getLocomotiveTexture(train.locoSpecId)
+                  : getCarriageTexture(train.carriageSpecIds[i]);
             }
             visual.lastCarriageSpecSig = carriageSpecSig;
           }
@@ -3513,7 +3540,7 @@ export function IsoWorldCanvas() {
               cSprite.height = layout.h * fitScale;
               cSprite.tint = getUnitTint(layout.specId, train.livery, isNight);
               cSprite.position.set(cSample.x + posOffsetX, cSample.y + posOffsetY);
-              cSprite.rotation = cSample.angle;
+              cSprite.rotation = i === rearCabIndex ? cSample.angle + Math.PI : cSample.angle;
             }
 
             if (visual.secondaryLoco && secLocoLayout) {
@@ -4254,6 +4281,7 @@ export function IsoWorldCanvas() {
         app.canvas.removeEventListener('touchmove', onTouchPreventDefault);
         window.removeEventListener('touchend', onTouchEndReset);
         window.removeEventListener('touchcancel', onTouchEndReset);
+        cityLights.destroy();
       };
     };
 

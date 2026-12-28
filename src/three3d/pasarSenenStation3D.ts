@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { adoptShellGlass, setInteriorStyle } from './interiorParallax';
+import { labelFont, signFont } from './canvasFonts';
 import {
   computeStationTimetable,
   formatSimClock,
@@ -224,7 +226,7 @@ function createPasarSenenRedFacadeSignTexture(registry: AssetRegistry3D): THREE.
     const text = 'STASIUN  PASAR  SENEN';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 72px "Plus Jakarta Sans", "Arial Black", sans-serif';
+    ctx.font = signFont(72);
 
     // Subtle 3D cast drop-shadow behind each bold red letter for depth against glass mullions
     ctx.fillStyle = 'rgba(10, 15, 25, 0.72)';
@@ -290,7 +292,7 @@ function createPasarSenenPeronMarkerTexture(
     ctx.fillRect(0, 36, w, 6);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 16px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(16);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(isMainLine ? 'SEPUR LURUS · UTAMA' : 'PERON PASAR SENEN', w / 2, 18);
@@ -301,16 +303,16 @@ function createPasarSenenPeronMarkerTexture(
     ctx.fill();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 54px "JetBrains Mono", monospace';
+    ctx.font = signFont(54);
     ctx.fillText(String(trackNo), 59, 99);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#93c5fd';
-    ctx.font = '800 18px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(18);
     ctx.fillText(`JALUR ${trackNo}`, 114, 78);
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
+    ctx.font = labelFont(14);
     const hint =
       trackNo === 3
         ? 'KRL / KA Jatinegara'
@@ -399,11 +401,11 @@ function createMarketBillboardTexture(
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 38px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(38);
     ctx.fillText(title, w / 2, 50, w - 32);
 
     ctx.fillStyle = '#fef08a';
-    ctx.font = '700 20px "JetBrains Mono", monospace';
+    ctx.font = labelFont(20);
     ctx.fillText(subtitle, w / 2, 92, w - 32);
   });
 }
@@ -1337,6 +1339,7 @@ function addPasarSenenProceduralFallback(
     emissiveIntensity: 0.1,
   });
   nightGlowMaterials.push(glassMat);
+  setInteriorStyle(glassMat, 'room');
 
   const zc = HERITAGE_CENTER_Z;
   const mainHall = new THREE.Mesh(registry.getBox(12.5, 10.0, 48.0), creamMat);
@@ -1942,6 +1945,9 @@ export function buildPasarSenenStation3D(
   if (options?.blenderShell) {
     options.blenderShell.name = 'pse:blender-glb';
     root.add(options.blenderShell);
+    const shellGlass = adoptShellGlass(options.blenderShell);
+    nightGlowMaterials.push(...shellGlass);
+    for (const glass of shellGlass) disposableExtras.push(() => glass.dispose());
   } else {
     addPasarSenenProceduralFallback(root, registry, nightGlowMaterials);
   }

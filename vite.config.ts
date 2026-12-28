@@ -327,7 +327,8 @@ export default defineConfig(({ mode }) => ({
             options: {
               cacheName: 'sepur-models-3d-v1',
               expiration: {
-                maxEntries: 32,
+                // 144 rolling stock LOD files + station shells: a lower cap would evict them on every visit
+                maxEntries: 180,
                 maxAgeSeconds: 60 * 60 * 24 * 30,
               },
             },

@@ -8,13 +8,13 @@ Indonesia Railway Manager dikemas dari **satu codebase** untuk dua jalur distrib
 
 Setiap kali kode di-push ke branch `master`, workflow `.github/workflows/deploy-pwa.yml` otomatis:
 1. Menjalankan unit test (`pnpm test`).
-2. Mem-build bundle PWA (`VITE_BASE_PATH=/ pnpm build`) lengkap dengan Service Worker offline cache, manifest, dan `CNAME` (`calanita.tech`).
-3. Mempublikasikan ke **GitHub Pages** pada custom domain: `https://calanita.tech/`.
+2. Mem-build bundle PWA (`VITE_BASE_PATH=./ pnpm build`) lengkap dengan Service Worker offline cache dan manifest.
+3. Mempublikasikan ke **GitHub Pages** di `https://algorivan.me/railway-manager/`.
 
 ### Aktivasi Sekali Saja di GitHub
 1. Buka repository GitHub → **Settings** → **Pages**.
 2. Pada **Build and deployment → Source**, pilih **GitHub Actions**.
-3. Selesai! Setelah workflow `Deploy PWA to GitHub Pages` hijau, game langsung bisa dibuka di `https://calanita.tech/` & dipasang (*Install App* di Chrome/Edge desktop/Android atau *Add to Home Screen* di Safari iOS).
+3. Selesai! Setelah workflow `Deploy PWA to GitHub Pages` hijau, game langsung bisa dibuka di `https://algorivan.me/railway-manager/` & dipasang (*Install App* di Chrome/Edge desktop/Android atau *Add to Home Screen* di Safari iOS).
 
 ### Cara Pembaruan PWA
 - Cukup lakukan `git push origin master`.
