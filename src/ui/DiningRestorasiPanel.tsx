@@ -83,7 +83,7 @@ export function TrainDiningMenuEditor({
           <UtensilsCrossed size={14} aria-hidden="true" />
           <strong>Restorasi Belum Tersedia</strong>
         </div>
-        <span>Pasang gerbong Kereta Makan (M1) atau Hybrid (MP1) untuk menjual menu vendor lokal.</span>
+        <span>Pasang gerbong M1 atau MP1.</span>
       </div>
     );
   }
@@ -271,7 +271,7 @@ export function TrainDiningSummaryStrip({
           <UtensilsCrossed size={14} aria-hidden="true" />
           <strong>Restorasi Belum Tersedia</strong>
         </div>
-        <span>Pasang gerbong Kereta Makan (M1) atau Hybrid (MP1) untuk melayani menu Restorasi.</span>
+        <span>Pasang gerbong M1 atau MP1.</span>
       </div>
     );
   }
@@ -460,7 +460,7 @@ export function DiningVendorHub() {
             <input
               className="game-input"
               style={{ flex: 1, minWidth: 160, padding: '5px 8px', fontSize: 11 }}
-              placeholder="Nama paket (mis. Kopi Pagi Komuter / Argo Malam)..."
+              placeholder="Nama paket"
               maxLength={36}
               value={newPresetName}
               onChange={(e) => setNewPresetName(e.target.value)}
@@ -728,8 +728,8 @@ export function DiningVendorHub() {
                   <div style={{ flex: 1, minWidth: 190, maxWidth: 340 }}>
                     <SearchableSelect
                       value={allocRouteDraft}
-                      placeholder="Pilih relasi untuk dialokasikan..."
-                      searchPlaceholder="Cari nama atau stasiun relasi..."
+                      placeholder="Pilih relasi"
+                      searchPlaceholder="Cari relasi..."
                       options={allocatableRoutes.map((route) => {
                         const fit = evaluateDiningPresetFit(game, activePreset.itemIds, route);
                         const origCode =

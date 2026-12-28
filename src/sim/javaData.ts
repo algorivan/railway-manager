@@ -5523,7 +5523,7 @@ export const INITIAL_STATIONS: Station[] = [
     lat: -6.595,
     lng: 106.7947,
     isMajorHub: true,
-    hasDepot: true,
+    hasDepot: false,
     platformLengthM: 320,
     dailyDemand: 28500,
     terrain: 'highland',

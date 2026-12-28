@@ -489,7 +489,7 @@ export function StationDatabaseApp({
           <Search size={13} />
           <input
             aria-label="Cari stasiun di database"
-            placeholder="Cari nama, kode (GMR), Daop..."
+            placeholder="Cari stasiun..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />

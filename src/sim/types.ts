@@ -1207,6 +1207,14 @@ export interface RescueUnit {
   id: string;
   code: string;
   name: string;
+  /** Trainset consist metadata so Kereta Penolong is treated like a full fleet trainset with evacuation role */
+  locoSpecId?: string;
+  carriageSpecIds?: string[];
+  livery?: LiveryStyle;
+  condition?: number; // 0 - 100
+  fuelLiters?: number;
+  totalKm?: number;
+  currentSpeedKmh?: number;
   /** Big Station Depot ID where this Kereta Penolong (NR) is stationed */
   homeDepotStationId: string;
   currentStationId: string;

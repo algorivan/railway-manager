@@ -326,19 +326,13 @@ export const STATION_LAYOUT_OVERRIDES: Readonly<Record<string, StationLayoutOver
   TB: { variant: 'bks_ckr_4j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
   CIT: { variant: 'bks_ckr_4j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
   MTM: { variant: 'bks_ckr_4j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
-  // Stasiun Cikarang: 8 tracks branching cleanly from double track (I–IV North KAJJ with II–III LS straight; V–VIII South KRL; NO KRL depot!)
+  // Stasiun Cikarang: 8 tracks branching cleanly from double track (I–IV North KAJJ with II–III LS straight; V–VIII South KRL; NO hardcoded depot!)
   CKR: { variant: 'ckr_hub_8j', verification: 'reference', doubleTrackPlatformStyle: 'island' },
+  // Stasiun Bogor: 8 tracks, NO hardcoded depot!
   BOO: {
     variant: 'double_hub_8j',
     verification: 'reference',
     doubleTrackPlatformStyle: 'island',
-    integratedDepot: {
-      label: 'DEPO BOO',
-      connectEnd: 'right',
-      sidingLabels: ['D1', 'D2', 'D3', 'D4'],
-      side: 'bottom',
-      hasShed: true,
-    },
   },
   PLM: { variant: 'double_side_2j', verification: 'reference', doubleTrackPlatformStyle: 'side' },
 
@@ -531,8 +525,8 @@ export function stationHasIntegratedDepot(
   stationId: string,
   station?: Pick<Station, 'id' | 'stationClass' | 'hasDepot'>
 ): boolean {
-  if (NO_DEPOT_STATION_IDS.has(stationId)) return false;
   if (station) return stationHasMapDepot(station);
+  if (NO_DEPOT_STATION_IDS.has(stationId)) return false;
   return Boolean(STATION_LAYOUT_OVERRIDES[stationId]?.integratedDepot);
 }
 
