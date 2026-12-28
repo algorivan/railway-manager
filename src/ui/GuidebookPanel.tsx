@@ -294,14 +294,68 @@ export function InfoGuideButton({
   );
 }
 
-export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
+/** Topic tabs and text without a frame, for the window in the game and the title screen page */
+export function GuidebookContent() {
   const activeTopic = useGameStore((s) => s.guidebookTopic);
   const setGuidebookTopic = useGameStore((s) => s.setGuidebookTopic);
-  const setActivePanel = useGameStore((s) => s.setActivePanel);
-  const handleClose = onClose ?? (() => setActivePanel(null));
 
   const current =
     GUIDEBOOK_SECTIONS.find((s) => s.id === activeTopic) ?? GUIDEBOOK_SECTIONS[0];
+
+  return (
+    <>
+      <div className="panel-tabs">
+        {GUIDEBOOK_SECTIONS.map((sec) => (
+          <button
+            key={sec.id}
+            type="button"
+            className={`tab-btn ${current.id === sec.id ? 'active' : ''}`}
+            onClick={() => {
+              sfx.click();
+              setGuidebookTopic(sec.id);
+            }}
+          >
+            {sec.tabLabel}
+          </button>
+        ))}
+      </div>
+
+      <div className="panel-body">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>
+            {current.title}
+          </div>
+          {current.items.map((item) => (
+            <div key={item.heading} className="game-card" style={{ gap: 6 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--cobalt)' }}>
+                {item.heading}
+              </div>
+              <ul
+                style={{
+                  margin: 0,
+                  paddingLeft: 16,
+                  display: 'grid',
+                  gap: 4,
+                  fontSize: 11.5,
+                  lineHeight: 1.45,
+                  color: 'var(--ink)',
+                }}
+              >
+                {item.points.map((pt) => (
+                  <li key={pt}>{pt}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const handleClose = onClose ?? (() => setActivePanel(null));
 
   return (
     <div className="game-panel-backdrop" onClick={handleClose}>
@@ -327,51 +381,7 @@ export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
           </button>
         </div>
 
-        <div className="panel-tabs">
-          {GUIDEBOOK_SECTIONS.map((sec) => (
-            <button
-              key={sec.id}
-              type="button"
-              className={`tab-btn ${current.id === sec.id ? 'active' : ''}`}
-              onClick={() => {
-                sfx.click();
-                setGuidebookTopic(sec.id);
-              }}
-            >
-              {sec.tabLabel}
-            </button>
-          ))}
-        </div>
-
-        <div className="panel-body">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>
-              {current.title}
-            </div>
-            {current.items.map((item) => (
-              <div key={item.heading} className="game-card" style={{ gap: 6 }}>
-                <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--cobalt)' }}>
-                  {item.heading}
-                </div>
-                <ul
-                  style={{
-                    margin: 0,
-                    paddingLeft: 16,
-                    display: 'grid',
-                    gap: 4,
-                    fontSize: 11.5,
-                    lineHeight: 1.45,
-                    color: 'var(--ink)',
-                  }}
-                >
-                  {item.points.map((pt) => (
-                    <li key={pt}>{pt}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
+        <GuidebookContent />
       </div>
     </div>
   );

@@ -60,13 +60,16 @@ export function MainMenuDioramaCanvas({
   const imagesRef = useRef<Partial<Record<TrainUnitId, HTMLImageElement>>>({});
   const onBeatChangeRef = useRef(onBeatChange);
   onBeatChangeRef.current = onBeatChange;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const resumeRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
-    const running = !paused && !still;
+    const isRunning = () => !pausedRef.current && !still;
     const minFrameMs = maxFps > 0 ? 1000 / maxFps - 2 : 0;
 
     let disposed = false;
@@ -117,7 +120,8 @@ export function MainMenuDioramaCanvas({
     };
 
     const tick = (now: number) => {
-      if (disposed) return;
+      rafId = 0;
+      if (disposed || !isRunning()) return;
       rafId = window.requestAnimationFrame(tick);
       if (now - lastTs < minFrameMs) return;
       // Long gaps (hidden tab, busy CPU) must not skip parts of the story
@@ -144,7 +148,7 @@ export function MainMenuDioramaCanvas({
       const apply = () => {
         if (disposed || !img.naturalWidth) return;
         sprites[id] = tintSprite(img, DUTY_PALETTES[theme].trainTint);
-        if (!running) paint();
+        if (!isRunning()) paint();
       };
       if (!imagesRef.current[id]) {
         img.decoding = 'async';
@@ -160,20 +164,31 @@ export function MainMenuDioramaCanvas({
     if (document.fonts?.status === 'loading') {
       void document.fonts.ready.then(() => {
         clearBuildingCache();
-        if (!disposed && !running) paint();
+        if (!disposed && !isRunning()) paint();
       });
     }
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(canvas);
     if (focusRef.current) observer?.observe(focusRef.current);
-    if (running) rafId = window.requestAnimationFrame(tick);
+    const resume = () => {
+      if (disposed || rafId !== 0 || !isRunning()) return;
+      lastTs = 0;
+      rafId = window.requestAnimationFrame(tick);
+    };
+    resumeRef.current = resume;
+    resume();
 
     return () => {
       disposed = true;
       observer?.disconnect();
       window.cancelAnimationFrame(rafId);
     };
-  }, [theme, paused, still, maxFps, companyCode, companyColor, focusRef]);
+  }, [theme, still, maxFps, companyCode, companyColor, focusRef]);
+
+  // Pausing only stops the loop. Rebuilding the scene here would delay the page that slides in.
+  useEffect(() => {
+    if (!paused) resumeRef.current();
+  }, [paused]);
 
   return <canvas ref={canvasRef} className="mm-diorama-canvas" aria-hidden="true" />;
 }

@@ -17,6 +17,8 @@ import {
 } from './shaders3D';
 
 export interface RollingStockPreviewCanvasProps {
+  /** Keep showing the last frame without drawing new ones */
+  paused?: boolean;
   variant: NonKrlVariantMeta;
   cameraPreset: PreviewCameraPresetId;
   resetToken: number;
@@ -76,6 +78,7 @@ function buildReferenceTrack(lengthM: number): THREE.Group {
 }
 
 export default function RollingStockPreviewCanvas({
+  paused = false,
   variant,
   cameraPreset,
   resetToken,
@@ -99,6 +102,8 @@ export default function RollingStockPreviewCanvas({
 
   const onMeshesRef = useRef(onMeshesDiscovered);
   const onLoadRef = useRef(onLoadStateChange);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   onMeshesRef.current = onMeshesDiscovered;
   onLoadRef.current = onLoadStateChange;
 
@@ -202,6 +207,7 @@ export default function RollingStockPreviewCanvas({
     let rafId = 0;
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      if (pausedRef.current) return;
       controls.update();
       renderer.render(scene, camera);
     };
