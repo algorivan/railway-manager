@@ -7,6 +7,7 @@ import { getStationFreightTerminal, isFreightRoute, isFreightTrainset } from '..
 import { resolveCustomLivery } from '../sim/carriageCustomization';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { GameState, Route, Trainset } from '../sim/types';
+import { applyStubEndToTrain, isStubEndStation } from './stationTerminus';
 import type { Scene3DMode, StationLiveTrainTrackState, StationTrainPhase } from './types';
 
 /** Visible longitudinal station corridor half-length in meters (-240m .. +240m) */
@@ -91,6 +92,23 @@ function withPlayerLiveries(
     if (carriagePaints.some(Boolean)) state.carriagePaints = carriagePaints;
   }
   return states;
+}
+
+/** True when a train at a terminus already points at its next station instead of the buffers. */
+function isLeavingStation(
+  game: GameState,
+  state: StationLiveTrainTrackState,
+  stationId: string
+): boolean {
+  if (state.phase !== 'stopped') {
+    // A non-stop service reaches the buffers head-on as well, then leaves the way it came
+    return state.phase === 'departing' || state.positionZ * state.directionSign > 0;
+  }
+  const train = game.trainsets[state.trainsetId];
+  const stations = train ? getActiveStationSequence(train, resolveTrainRoute(game, train)) : [];
+  const last = stations.length - 1;
+  if (last < 1) return true;
+  return train.direction === -1 ? stations[0] !== stationId : stations[last] !== stationId;
 }
 
 /**
@@ -313,6 +331,10 @@ export function computeStationLiveTrains(
         });
       }
     }
+  }
+
+  if (isStubEndStation(stationId)) {
+    for (const state of results) applyStubEndToTrain(state, isLeavingStation(game, state, stationId));
   }
 
   return withPlayerLiveries(game, results).sort((a, b) => {

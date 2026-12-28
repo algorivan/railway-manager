@@ -125,8 +125,10 @@ export function addStationForecourtAndRoadside(
     facadeX: number;
     /** Direction facing outward from building to street/parking (-1 = West side, +1 = East side) */
     outwardDir: -1 | 1;
-    /** Opposite side outer X edge for rail corridor security fence */
-    oppositeTrackEdgeX: number;
+    /** Opposite side outer X edge for rail corridor security fence, or null for no fence */
+    oppositeTrackEdgeX: number | null;
+    /** False when the station model already has its own entrance canopy */
+    withLobby?: boolean;
     densityScale: number;
     lampLightMaterials: THREE.MeshBasicMaterial[];
   }
@@ -183,7 +185,7 @@ export function addStationForecourtAndRoadside(
       ]
     : [{ z: 0, title: 'LOBI STASIUN', sub: 'MASUK · KELUAR', accent: '#ec7d00', key: 'main' }];
 
-  for (const lz of lobbyZones) {
+  for (const lz of options.withLobby === false ? [] : lobbyZones) {
     // Glass entrance vestibule jutting cleanly from station facade
     const vest = new THREE.Mesh(registry.getBox(3.4, 3.8, 12.0), glassLobbyMat);
     vest.position.set(facadeX + dir * 1.6, 1.9, lz.z);
@@ -458,9 +460,11 @@ export function addStationForecourtAndRoadside(
   root.add(instPosts);
 
   // Opposite-side railway corridor concrete security boundary wall (separating tracks from kampung!)
-  const corridorWall = new THREE.Mesh(registry.getBox(0.42, 2.35, 380), concreteWallMat);
-  corridorWall.position.set(oppositeTrackEdgeX, 1.18, 0);
-  root.add(corridorWall);
+  if (oppositeTrackEdgeX !== null) {
+    const corridorWall = new THREE.Mesh(registry.getBox(0.42, 2.35, 380), concreteWallMat);
+    corridorWall.position.set(oppositeTrackEdgeX, 1.18, 0);
+    root.add(corridorWall);
+  }
 
   // ============================================================================
   // 4. GLOWING ROADSIDE PJU STREETLAMPS ALONG TROTOAR & PARKING LOT

@@ -38,6 +38,7 @@ import {
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
 import { assignPlatformSides } from './platformSides';
+import { addBufferStops, isStubEndStation } from './stationTerminus';
 import type { CameraPresetId, TrackLayoutSlot } from './types';
 import {
   addCoastalJavaSeaWithCaustics,
@@ -63,12 +64,13 @@ export function resolveFacilityGlbPath(mode: 'depo' | 'balai_yasa'): string {
 export function resolveMajorStationGlbPath(station: Station): string | null {
   if (station.id === 'GMR') return 'models/gambir_station.glb';
   if (station.id === 'PSE') return 'models/pasar_senen_station.glb';
+  if (station.id === 'JAKK') return 'models/stations/jakarta_kota.glb';
   if (station.stationClass !== 'besar') return null;
   if (station.id === 'BD' || station.id === 'BOO') return 'models/stations/bandung_artdeco.glb';
   if (station.id === 'YK' || station.id === 'SLO' || station.id === 'SI') {
     return 'models/stations/yogya_heritage.glb';
   }
-  if (station.id === 'JAKK' || station.id === 'SMT' || station.id === 'TPK' || station.id === 'CLP') {
+  if (station.id === 'SMT' || station.id === 'TPK' || station.id === 'CLP') {
     return 'models/stations/kota_beos_coastal.glb';
   }
   return 'models/stations/gubeng_colonial.glb';
@@ -109,11 +111,28 @@ export interface StationScene3DHandle {
   cameraPresets?: Partial<
     Record<Exclude<CameraPresetId, 'follow'>, { pos: THREE.Vector3; target: THREE.Vector3 }>
   >;
+  /** World Z of the buffer stops on terminus stations. Trains stop short of them. */
+  bufferStopZ?: number;
   /** Optional curved turnout centerline X(z) sampler so trains articulate smoothly across switches */
   sampleTrackX?: (trackIndex: number, worldZ: number, isDepotSiding?: boolean) => number;
 }
 
 const CORRIDOR_LEN = 520; // -260m .. +260m
+/** Platforms of a terminus run this far past the buffer stops, up to the head building. */
+const TERMINUS_PLATFORM_EXTENSION_M = 4;
+/** Moves houses, towers and trees away from the closed end, towards the open tracks. */
+const TERMINUS_SCENERY_SHIFT_M = 40;
+/** Distance from the platform ends to the street facade of the head building model. */
+const HEAD_BUILDING_DEPTH_M = 58;
+
+interface StationPlatform3D {
+  x: number;
+  width: number;
+  isSide: boolean;
+  /** Track side of a side platform on the X axis. */
+  edge?: -1 | 1;
+  tracks: number[];
+}
 
 function seededRand(seedStr: string): () => number {
   let h = 2166136261;
@@ -130,7 +149,7 @@ function seededRand(seedStr: string): () => number {
 
 /**
  * Computes X coordinates for every passenger platform track (Jalur 1..N),
- * platforms (Side Platform 1 + Island Platforms between track pairs), optional Depo/Balai Yasa siding,
+ * platforms (side platforms on the outer tracks + islands between track pairs), optional Depo/Balai Yasa siding,
  * and optional Freight Terminal siding track (-1).
  * Main station building sits at negative X; tracks expand toward +X.
  */
@@ -141,14 +160,14 @@ export function computeStationTrackLayout(
 ): {
   platformCount: number;
   trackSlots: Map<number, TrackLayoutSlot>;
-  platforms: Array<{ x: number; width: number; isSide: boolean; tracks: number[] }>;
+  platforms: StationPlatform3D[];
   depotTrackX: number | null;
   freightTrackX: number | null;
   lastTrackX: number;
 } {
   const platformCount = Math.max(1, getStationPlatformCount(station));
   const trackSlots = new Map<number, TrackLayoutSlot>();
-  const platforms: Array<{ x: number; width: number; isSide: boolean; tracks: number[] }> = [];
+  const platforms: StationPlatform3D[] = [];
 
   // Main Side Platform 1 centered at X = -5.4, width 6.4 (-8.6 .. -2.2)
   platforms.push({ x: -5.4, width: 6.4, isSide: true, tracks: [1] });
@@ -170,9 +189,14 @@ export function computeStationTrackLayout(
     }
   }
 
+  let lastTrackX = cursorX;
+  // Even track counts leave the outermost track without an island: give it a side platform
+  if (platformCount > 2 && platformCount % 2 === 0) {
+    platforms.push({ x: cursorX + 4.5, width: 4.6, isSide: true, edge: -1, tracks: [platformCount] });
+    lastTrackX = cursorX + 4.3;
+  }
   assignPlatformSides(trackSlots, platforms);
 
-  let lastTrackX = cursorX;
   let depotTrackX: number | null = null;
   if (station.hasDepot || hasBalaiYasa) {
     depotTrackX = lastTrackX + 9.5;
@@ -373,9 +397,10 @@ function addPlatformsAndCanopies(
   root: THREE.Group,
   registry: AssetRegistry3D,
   station: Station,
-  platforms: Array<{ x: number; width: number; isSide: boolean; tracks: number[] }>,
+  platforms: StationPlatform3D[],
   platformLengthM: number,
-  lampLightMaterials: THREE.MeshBasicMaterial[]
+  lampLightMaterials: THREE.MeshBasicMaterial[],
+  isTerminus = false
 ): void {
   const tileTex = createPlatformTileTexture(registry);
   const repeatZPlat = Math.max(8, Math.round(platformLengthM / 4.2));
@@ -443,7 +468,9 @@ function addPlatformsAndCanopies(
   lampLightMaterials.push(lampMat);
 
   const platH = 1.02; // High Indonesian platform level
-  const canopyLen = Math.min(platformLengthM * 0.72, station.stationClass === 'besar' ? 140 : 88);
+  const canopyLen = isTerminus
+    ? platformLengthM - 14
+    : Math.min(platformLengthM * 0.72, station.stationClass === 'besar' ? 140 : 88);
   const canopyH = station.stationClass === 'besar' ? 6.6 : 5.4;
 
   for (const plat of platforms) {
@@ -455,7 +482,7 @@ function addPlatformsAndCanopies(
     root.add(deck);
 
     // Side safety curbs + yellow tactile warning strip
-    const edges = plat.isSide ? [1] : [-1, 1];
+    const edges = plat.isSide ? [plat.edge ?? 1] : [-1, 1];
     for (const edge of edges) {
       const curb = new THREE.Mesh(registry.getBox(0.24, platH + 0.02, platformLengthM), curbMat);
       curb.position.set(plat.x + edge * (plat.width / 2 - 0.1), platH / 2, 0);
@@ -498,7 +525,7 @@ function addPlatformsAndCanopies(
       const badgeTex = createTrackBadgeTexture(registry, trackNo);
       if (badgeTex) {
         const badgeMat = registry.getBasicMaterial(`st:track-badge:${trackNo}`, { map: badgeTex });
-        const offsetSide = plat.isSide ? 1.8 : plat.tracks.indexOf(trackNo) === 0 ? -1.4 : 1.4;
+        const offsetSide = plat.isSide ? (plat.edge ?? 1) * 1.8 : plat.tracks.indexOf(trackNo) === 0 ? -1.4 : 1.4;
         for (const bz of [-22, 22]) {
           const badge = new THREE.Mesh(registry.getBox(0.14, 1.05, 1.05), badgeMat);
           badge.position.set(plat.x + offsetSide, canopyH - 0.78, bz);
@@ -508,8 +535,9 @@ function addPlatformsAndCanopies(
     }
   }
 
-  // Elevated Glass JPO Skybridge connecting all platforms on Stasiun Besar
-  if (station.stationClass === 'besar' && platforms.length >= 2) {
+  // Elevated Glass JPO Skybridge connecting all platforms on Stasiun Besar.
+  // A terminus needs none: passengers walk around the buffer stops.
+  if (!isTerminus && station.stationClass === 'besar' && platforms.length >= 2) {
     const firstX = platforms[0].x;
     const lastX = platforms[platforms.length - 1].x;
     const bridgeW = lastX - firstX + 4.5;
@@ -686,7 +714,8 @@ function addDepotWorkshopShed(
 function addElectrifiedCatenary(
   root: THREE.Group,
   registry: AssetRegistry3D,
-  passengerXs: number[]
+  passengerXs: number[],
+  zMin = -190
 ): void {
   if (passengerXs.length === 0) return;
   const minTrackX = Math.min(...passengerXs);
@@ -711,6 +740,7 @@ function addElectrifiedCatenary(
   const CROSS_BEAM_Y = 6.35;
 
   for (let z = -180; z <= 180; z += 45) {
+    if (z < zMin) continue;
     for (const mx of [minTrackX - 2.8, maxTrackX + 2.8]) {
       const mast = new THREE.Mesh(registry.getBox(0.32, 7.0, 0.32), mastMat);
       mast.position.set(mx, 3.5, z);
@@ -734,15 +764,34 @@ function addElectrifiedCatenary(
     }
   }
 
+  const wireLen = 190 - zMin;
+  const wireZ = (190 + zMin) / 2;
   // Per-track 1500V DC contact wire (Y = 4.82m) + messenger wire (Y = 5.65m) over EVERY passenger track!
   for (const tx of passengerXs) {
-    const contactWire = new THREE.Mesh(registry.getBox(0.032, 0.032, 380), contactWireMat);
-    contactWire.position.set(tx, CONTACT_WIRE_Y, 0);
+    const contactWire = new THREE.Mesh(registry.getBox(0.032, 0.032, wireLen), contactWireMat);
+    contactWire.position.set(tx, CONTACT_WIRE_Y, wireZ);
     root.add(contactWire);
 
-    const messengerWire = new THREE.Mesh(registry.getBox(0.026, 0.026, 380), wireMat);
-    messengerWire.position.set(tx, MESSENGER_WIRE_Y, 0);
+    const messengerWire = new THREE.Mesh(registry.getBox(0.026, 0.026, wireLen), wireMat);
+    messengerWire.position.set(tx, MESSENGER_WIRE_Y, wireZ);
     root.add(messengerWire);
+  }
+}
+
+/** Concrete walls along both sides of the terminus yard, from the head building to the open end. */
+function addTerminusBoundaryWalls(
+  root: THREE.Group,
+  registry: AssetRegistry3D,
+  platformEndZ: number,
+  eastX: number
+): void {
+  const wallMat = registry.getStdMaterial('fc:fence-plinth', { color: '#cbd5e1', roughness: 0.88 });
+  const openZ = 200;
+  const length = openZ - platformEndZ;
+  for (const x of [-10.4, eastX]) {
+    const wall = new THREE.Mesh(registry.getBox(0.42, 2.35, length), wallMat);
+    wall.position.set(x, 1.18, (openZ + platformEndZ) / 2);
+    root.add(wall);
   }
 }
 
@@ -758,7 +807,8 @@ function addSurroundingEnvironment(
     enablePlanarReflection: boolean;
     enableWaterCaustics: boolean;
     disposables: Array<{ dispose: () => void }>;
-  }
+  },
+  headBuilding?: { platformEndZ: number; centerX: number }
 ): void {
   const rand = seededRand(`env:${station.id}`);
 
@@ -799,27 +849,55 @@ function addSurroundingEnvironment(
 
   // Station Forecourt: Drop-Off Lobby, Parking Lot, Perimeter Fence, Kanstin Sidewalks & Jalan Raya
   const facadeWestX = station.stationClass === 'besar' ? -21.8 : station.stationClass === 'menengah' ? -19.5 : -17.5;
-  addStationForecourtAndRoadside(root, registry, station, {
-    facadeX: facadeWestX,
+  // At a terminus the street side lies beyond the buffer stops: turn the whole forecourt by 90 degrees
+  let forecourtRoot = root;
+  let forecourtFacadeX = facadeWestX;
+  if (headBuilding) {
+    forecourtRoot = new THREE.Group();
+    forecourtRoot.position.x = headBuilding.centerX;
+    forecourtRoot.rotation.y = -Math.PI / 2;
+    root.add(forecourtRoot);
+    forecourtFacadeX = headBuilding.platformEndZ - HEAD_BUILDING_DEPTH_M;
+    addTerminusBoundaryWalls(root, registry, headBuilding.platformEndZ, lastTrackX + 6.5);
+  }
+  addStationForecourtAndRoadside(forecourtRoot, registry, station, {
+    facadeX: forecourtFacadeX,
     outwardDir: -1,
-    oppositeTrackEdgeX: lastTrackX + 6.5,
+    oppositeTrackEdgeX: headBuilding ? null : lastTrackX + 6.5,
+    withLobby: !headBuilding,
     densityScale: maxTrees / 64,
     lampLightMaterials,
   });
 
   // Authentic varied Indonesian local flora (Beringin, Ketapang Kencana, Palem Raja/Kelapa,
   // Trembesi/Tabebuya/Flamboyan, & Pisang clumps) lining sidewalks, plazas & kampung edges
-  addIndonesianFlora(root, registry, station, {
-    westSafeX: facadeWestX - 49,
+  const sceneryRoot = headBuilding ? new THREE.Group() : root;
+  if (headBuilding) {
+    // Keep the neighbourhood clear of the street in front of the head building
+    sceneryRoot.position.z = TERMINUS_SCENERY_SHIFT_M;
+    root.add(sceneryRoot);
+  }
+  addIndonesianFlora(sceneryRoot, registry, station, {
+    westSafeX: headBuilding ? -12 : facadeWestX - 49,
     eastSafeX: lastTrackX + 9,
-    avenueXs: [facadeWestX - 29.5, facadeWestX - 49.5],
+    avenueXs: headBuilding ? [] : [facadeWestX - 29.5, facadeWestX - 49.5],
     maxTrees,
     isGambirMedanMerdeka: false,
   });
 
   // Terrain-specific Landmarks + Detailed Per-Window Skyscrapers & Dense Indonesian Kampung
-  addDetailedCityAndKampung(root, registry, station, {
-    westEdgeX: facadeWestX - 52,
+  if (headBuilding) {
+    addIndonesianFlora(forecourtRoot, registry, station, {
+      westSafeX: 0,
+      eastSafeX: 0,
+      avenueXs: [forecourtFacadeX + 5, forecourtFacadeX - 29.5, forecourtFacadeX - 49.5],
+      maxTrees,
+      avenueOnly: true,
+    });
+  }
+
+  addDetailedCityAndKampung(sceneryRoot, registry, station, {
+    westEdgeX: headBuilding ? -14 : facadeWestX - 52,
     eastEdgeX: lastTrackX + 12,
     densityScale: maxTrees / 64,
     nightGlowMaterials,
@@ -946,6 +1024,19 @@ function addSurroundingEnvironment(
   }
 }
 
+function terminusCameraPresets(
+  centerX: number,
+  platformEndZ: number
+): NonNullable<StationScene3DHandle['cameraPresets']> {
+  const at = (x: number, y: number, z: number) => new THREE.Vector3(centerX + x, y, platformEndZ + z);
+  return {
+    overview: { pos: at(-46, 30, -122), target: at(2, 9, -22) },
+    platform: { pos: at(-29.4, 4.0, 48), target: at(-31.8, 2.8, 35) },
+    signal: { pos: at(52, 14, 232), target: at(0, 3, 90) },
+    aerial: { pos: at(56, 88, 118), target: at(0, 4, 18) },
+  };
+}
+
 /**
  * Builds the complete 3D Station, multi-track rails, platforms, canopies, signals,
  * optional Depo/Balai Yasa workshop, electrified catenary, and surrounding terrain environment.
@@ -980,6 +1071,14 @@ export function buildStationScene3D(
   const platformLengthM = Math.max(130, Math.min(260, station.platformLengthM || 180));
   const densityScale = options?.densityScale ?? (options?.maxTrees ? options.maxTrees / 64 : 1.0);
 
+  const isTerminus = isStubEndStation(station.id);
+  const bufferStopZ = isTerminus ? -(platformLengthM / 2 + 1.5) : undefined;
+  const trackStartZ = bufferStopZ === undefined ? -CORRIDOR_LEN / 2 : bufferStopZ - 1;
+  const platformEndZ = -(platformLengthM / 2 + TERMINUS_PLATFORM_EXTENSION_M);
+  // Platforms, tracks and scenery use the span between the outer edges of the first and last platform
+  const lastPlatform = layout.platforms[layout.platforms.length - 1];
+  const platformCenterX = (-8.6 + lastPlatform.x + lastPlatform.width / 2) / 2;
+
   const nightGlowMaterials: THREE.MeshStandardMaterial[] = [];
   const lampLightMaterials: THREE.MeshBasicMaterial[] = [];
   const extraDisposables: Array<{ dispose: () => void }> = [];
@@ -987,10 +1086,12 @@ export function buildStationScene3D(
   // 1. Accurate 1067mm Vignoles steel rails, trapezoidal sleepers, Pandrol clips & gravel ballast
   const allTrackXs = Array.from(layout.trackSlots.values()).map((s) => s.x);
   addAccurateTrackAssembly(root, registry, allTrackXs, {
-    corridorLen: CORRIDOR_LEN,
+    corridorLen: CORRIDOR_LEN / 2 - trackStartZ,
     elevationY: 0,
     isElevatedViaduct: false,
+    zCenter: (CORRIDOR_LEN / 2 + trackStartZ) / 2,
   });
+  if (bufferStopZ !== undefined) addBufferStops(root, registry, allTrackXs, bufferStopZ);
 
   // 2. Main station building — mount Blender-exported major station hero architecture when available!
   if (options?.blenderShell) {
@@ -999,26 +1100,37 @@ export function buildStationScene3D(
     const shellGlass = adoptShellGlass(options.blenderShell);
     nightGlowMaterials.push(...shellGlass);
     extraDisposables.push(...shellGlass);
+    if (isTerminus) {
+      // Head buildings are modelled with their platform side at the origin and the street towards -Z
+      options.blenderShell.position.set(platformCenterX, 0, platformEndZ);
+    }
     // Keep illuminated KAI station nameboard facing platforms
     const boardTex = createStationNameboardTexture(registry, station.code, station.name, station.daop);
-    if (boardTex) {
+    if (boardTex && !isTerminus) {
       const boardMat = registry.getBasicMaterial(`st:nameboard:${station.code}`, { map: boardTex });
       const board = new THREE.Mesh(registry.getBox(0.24, 3.6, 16), boardMat);
       board.position.set(-8.6, 10.6, 0);
       root.add(board);
     }
-  } else {
+  } else if (!isTerminus) {
     addMainStationBuilding(root, registry, station, nightGlowMaterials);
   }
 
   // 3. Raised side & island platforms, canopies, benches, LED lighting & JPO skybridge
+  let platformRoot = root;
+  if (isTerminus) {
+    platformRoot = new THREE.Group();
+    platformRoot.position.z = -TERMINUS_PLATFORM_EXTENSION_M / 2;
+    root.add(platformRoot);
+  }
   addPlatformsAndCanopies(
-    root,
+    platformRoot,
     registry,
     station,
     layout.platforms,
-    platformLengthM,
-    lampLightMaterials
+    isTerminus ? platformLengthM + TERMINUS_PLATFORM_EXTENSION_M : platformLengthM,
+    lampLightMaterials,
+    isTerminus
   );
 
   // 3a. Single-pass shared Wet/Polished Platform Planar Reflection (strictly aligned to platform decks, never over tracks!)
@@ -1110,13 +1222,14 @@ export function buildStationScene3D(
     const passengerXs = Array.from(layout.trackSlots.values())
       .filter((s) => !s.isDepotSiding && !s.isFreightSiding)
       .map((s) => s.x);
-    addElectrifiedCatenary(root, registry, passengerXs);
+    addElectrifiedCatenary(root, registry, passengerXs, bufferStopZ);
   }
 
   // 6. Vivid 3-aspect KAI color-light signals (Semboyan 5/6/7 + HDR bloom glow halos + dwarf shunt signal)
   const { signalMap, updateSignals } = addClearKaiSignals(root, registry, layout.trackSlots, {
     elevationY: 0,
     platformLengthM,
+    isTerminus,
   });
   const signalBulbsByTrack = new Map<
     number,
@@ -1139,7 +1252,8 @@ export function buildStationScene3D(
       enablePlanarReflection: Boolean(options?.enablePlanarReflection),
       enableWaterCaustics: options?.enableWaterCaustics ?? true,
       disposables: extraDisposables,
-    }
+    },
+    isTerminus ? { platformEndZ, centerX: platformCenterX } : undefined
   );
 
   // 7b. GPU-animated Tropical Rain Particle volume (visible only when weatherMode === 'rain')
@@ -1215,7 +1329,10 @@ export function buildStationScene3D(
     setNightFactor,
     updateScheduleBoards,
     updateShaders,
-    cameraPresets: coastalCameraPresets,
+    cameraPresets: isTerminus
+      ? terminusCameraPresets(platformCenterX, platformEndZ)
+      : coastalCameraPresets,
+    bufferStopZ,
     disposeExtras,
   };
 }

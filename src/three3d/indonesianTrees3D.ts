@@ -347,6 +347,8 @@ export interface IndonesianFloraOptions {
   maxTrees: number;
   /** True for Stasiun Gambir (adds lush Medan Merdeka Park Beringin & Palem Raja grove on West) */
   isGambirMedanMerdeka?: boolean;
+  /** Only plants the rows of `avenueXs` */
+  avenueOnly?: boolean;
 }
 
 interface TreePlacement {
@@ -437,7 +439,7 @@ export function addIndonesianFlora(
   }
 
   // 2. Natural Biome Trees distributed across Park / Kampung / Embankment / Mountain Foothills
-  const scatterBudget = Math.max(36, Math.round(maxTrees * 1.45));
+  const scatterBudget = options.avenueOnly ? 0 : Math.max(36, Math.round(maxTrees * 1.45));
   for (let i = 0; i < scatterBudget; i++) {
     const placeWest =
       station.terrain === 'coastal'

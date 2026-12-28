@@ -324,7 +324,7 @@ export function addClearKaiSignals(
   root: THREE.Group,
   registry: AssetRegistry3D,
   trackSlots: Map<number, TrackLayoutSlot>,
-  options: { elevationY: number; platformLengthM: number }
+  options: { elevationY: number; platformLengthM: number; isTerminus?: boolean }
 ): {
   signalMap: Map<number, SignalVisualGroup>;
   updateSignals: (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => void;
@@ -367,6 +367,7 @@ export function addClearKaiSignals(
     const redHalos: THREE.Sprite[] = [];
 
     for (const end of [-1, 1]) {
+      if (end === -1 && options.isTerminus) continue;
       const sx = slot.x + 1.92;
       const sz = end * sigZ;
 
