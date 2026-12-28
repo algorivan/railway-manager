@@ -423,7 +423,7 @@ export function addIndonesianFlora(
           tint: bloomColor,
         });
       } else {
-        // Signature KAI station Ketapang Kencana pagoda shade tree
+        // Signature station Ketapang Kencana pagoda shade tree
         const ketTint = new THREE.Color().setHSL(0.28 + (rand() - 0.5) * 0.04, 0.14, 0.95 + (rand() - 0.5) * 0.08);
         ketapangList.push({
           x: ax + jitterX,

@@ -14467,7 +14467,7 @@ export const INITIAL_SEGMENTS: TrackSegment[] = [
     },
     waypoints: []
   },
-  // === Lintas Tangerang & KA Bandara Soekarno-Hatta (Brown Line + Railink) ===
+  // === Lintas Tangerang & KA Bandara Soekarno-Hatta (Brown Line + KA Bandara) ===
   {
     id: 'SEG_DU_GRG',
     fromId: 'DU',

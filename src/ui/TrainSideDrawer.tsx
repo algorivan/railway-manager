@@ -1350,7 +1350,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                 totalCap > 0 && passengers > totalCap
                   ? 'var(--vermilion)'
                   : totalPct >= 88
-                    ? 'var(--kai-orange)'
+                    ? 'var(--rail-orange)'
                     : 'var(--cobalt)';
               const paxRows = seats.isElectricEmu
                 ? ([
@@ -1738,8 +1738,8 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                   style={{
                     padding: '7px 9px',
                     borderRadius: 10,
-                    background: 'var(--kai-orange-soft)',
-                    border: '1px solid var(--kai-orange)',
+                    background: 'var(--rail-orange-soft)',
+                    border: '1px solid var(--rail-orange)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',

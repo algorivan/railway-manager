@@ -9,7 +9,7 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
 }
 
 /**
- * Full-screen KAI Boarding-Pass style initial boot loading screen
+ * Full-screen Boarding-Pass style initial boot loading screen
  */
 export function BootLoadingScreen({
   label = 'Memuat Jaringan Rel Pulau Jawa...',
@@ -20,7 +20,7 @@ export function BootLoadingScreen({
     <div className="onboarding-backdrop" role="status" aria-live="polite">
       <div className="boot-loading-card">
         <div className="boot-loading-banner">
-          <span>SEPUR SIMULATOR · KAI EDITION</span>
+          <span>SEPUR SIMULATOR</span>
           <TrainFront size={17} />
         </div>
         <div className="boot-loading-body">

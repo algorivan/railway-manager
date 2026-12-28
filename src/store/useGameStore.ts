@@ -1201,7 +1201,7 @@ function migrateLoadedSave(saved: GameState): GameState {
       },
     };
   }
-  // Smooth migration to 3-tier KAI maintenance (Habis Dinas, P1-P12, PA Balai Yasa) without sudden overdue
+  // Smooth migration to 3-tier maintenance (Habis Dinas, P1-P12, PA Balai Yasa) without sudden overdue
   if (saved.fuel) {
     if (saved.fuel.balaiYasaSlots === undefined) saved.fuel.balaiYasaSlots = 2;
     if (saved.fuel.balaiYasaSlotLevel === undefined) saved.fuel.balaiYasaSlotLevel = 1;
@@ -2287,7 +2287,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ game: next });
     get().pushToast({
       title: 'Paket Menu Dihapus',
-      message: 'Relasi terkait otomatis kembali ke Paket Default Reska.',
+      message: 'Relasi terkait otomatis kembali ke Paket Default.',
       tone: 'info',
     });
   },
@@ -3411,7 +3411,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.repair();
       persistIfNeeded(next, true);
       set({ game: next });
-      get().flashActionLoading('Menjadwalkan perawatan massal KAI...', 360);
+      get().flashActionLoading('Menjadwalkan perawatan massal...', 360);
       get().pushToast({
         title: 'Perawatan Massal Dijadwalkan',
         message: 'Armada terjadwal otomatis masuk Depo / Balai Yasa setiba di stasiun akhir.',

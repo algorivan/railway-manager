@@ -241,7 +241,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
       (t) => t.name === 'KA Cikuray Hybrid'
     )!;
 
-    // Assign both trains to route -> both default to Paket Default Reska
+    // Assign both trains to route -> both default to Paket Default
     g = assignTrainsetToRouteAction(g, fullDiningTrain.id, route.id);
     g = assignTrainsetToRouteAction(g, hybridDiningTrain.id, route.id);
     expect(getRouteAllocatedDiningPreset(g, route.id).id).toBe(DEFAULT_DINING_PRESET_ID);
@@ -281,7 +281,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
       'Paket Argo Prima'
     );
 
-    // Unassigning route tag reverts cleanly to Paket Default Reska
+    // Unassigning route tag reverts cleanly to Paket Default
     g = unassignDiningPresetFromRouteAction(g, route.id);
     expect(getRouteAllocatedDiningPreset(g, route.id).id).toBe(DEFAULT_DINING_PRESET_ID);
 
@@ -374,7 +374,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
       expect(existsSync(resolve(process.cwd(), 'public', item.imagePath.slice(1)))).toBe(true);
     }
     expect(hubHtml).toContain('Paket Menu &amp; Alokasi Relasi');
-    expect(hubHtml).toContain('Paket Default Reska');
+    expect(hubHtml).toContain('Paket Default');
     expect(hubHtml).toContain('Alokasi ke Relasi');
     expect(hubHtml).toContain('KA Parahyangan');
     expect(hubHtml).toContain('Kopi Kenangan Mantan');
@@ -387,7 +387,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
     const stripHtml = renderToStaticMarkup(
       <TrainDiningSummaryStrip game={g} train={fullDiningTrain} />
     );
-    expect(stripHtml).toContain('Paket Default Reska');
+    expect(stripHtml).toContain('Paket Default');
     expect(stripHtml).toContain('Atur di Restorasi');
 
     const editorHtml = renderToStaticMarkup(

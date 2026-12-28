@@ -1323,7 +1323,7 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     const fTrain = state.trainsets[flatTrainId];
     expect(mTrain.activeDutyHours ?? 0).toBeCloseTo(0.5, 1);
     expect(fTrain.activeDutyHours ?? 0).toBeCloseTo(0.5, 1);
-    // Under the 3-tier KAI maintenance model, trains do NOT decay condition daily,
+    // Under the 3-tier maintenance model, trains do NOT decay condition daily,
     // while steep mountain climbs accumulate effective maintenance km 1.25x faster than actual distance!
     expect(mTrain.condition).toBe(100);
     expect(fTrain.condition).toBe(100);
@@ -2297,9 +2297,9 @@ describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
     state = unlockSegmentAction(state, 'SEG_BPR_BST');
     expect(state.stations['BST'].unlocked).toBe(true);
 
-    const railinkPath = findPathViaStation(state, 'MRI', undefined, 'BST');
-    expect(railinkPath).not.toBeNull();
-    expect(railinkPath!.stationIds).toEqual([
+    const airportPath = findPathViaStation(state, 'MRI', undefined, 'BST');
+    expect(airportPath).not.toBeNull();
+    expect(airportPath!.stationIds).toEqual([
       'MRI', 'SUD', 'KAT', 'THB', 'DU', 'GRG', 'PSG', 'TKO', 'BOI', 'RW', 'KDS', 'PI', 'BPR', 'BST',
     ]);
 

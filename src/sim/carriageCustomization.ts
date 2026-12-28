@@ -41,7 +41,7 @@ export const DEFAULT_LIVERY_PRESETS: Record<LiveryStyle, DefaultLiveryPreset> = 
   },
   modern: {
     id: 'modern',
-    label: 'KAI Modern',
+    label: 'Modern',
     shortLabel: 'Modern',
     bodyColor: '#f8fafc',
     roofColor: '#475569',

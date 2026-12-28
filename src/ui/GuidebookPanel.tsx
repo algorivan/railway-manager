@@ -12,7 +12,7 @@ interface GuideSection {
 export const GUIDEBOOK_SECTIONS: GuideSection[] = [
   {
     id: 'maintenance',
-    tabLabel: 'Maintenance KAI',
+    tabLabel: 'Maintenance Armada',
     title: 'Sistem Maintenance Sarana 3 Tingkat',
     items: [
       {
@@ -26,7 +26,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
       {
         heading: '2. Maintenance Berkala (P1, P3, P6, P12) / Depo',
         points: [
-          'Mengikuti siklus 12 langkah KAI: P1 → P1 → P3 → P1 → P1 → P6 → P1 → P1 → P3 → P1 → P1 → P12.',
+          'Mengikuti siklus 12 langkah: P1 → P1 → P3 → P1 → P1 → P6 → P1 → P1 → P3 → P1 → P1 → P12.',
           'Dihitung mana yang tercapai lebih dulu: 30 hari kalender atau batas jarak seri lokomotif (CC 201 & BB 304: 15.000 km; CC 203: 17.500 km; CC 206: 20.000 km).',
           'Petak pegunungan (mountain) menghitung akumulasi jarak Maintenance 1,25× lebih cepat.',
           'Durasi & biaya di Bengkel Depo: P1 (3j · Rp 75 jt), P3 (6j · Rp 175 jt), P6 (12j · Rp 340 jt), P12 (24j · Rp 620 jt).',
@@ -186,7 +186,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         ],
       },
       {
-        heading: '3. Upkeep Prasarana, Overdraft & Kredit Bank KAI',
+        heading: '3. Upkeep Prasarana, Overdraft & Kredit Bank',
         points: [
           'Setiap stasiun terbuka, Depo, Balai Yasa, dan jalur ganda/LAA membebankan biaya tetap harian (Upkeep Prasarana) sehingga ekspansi peta harus diimbangi pendapatan.',
           'Kas negatif (< Rp 0) memicu bunga overdraft 1,5%/hari & penalti reputasi -1,5/hari. Manfaatkan KMK, KIA, atau Obligasi Prasarana di Tab Keuangan → Kredit (pelunasan dini menghapus seluruh bunga sisa tenor).',

@@ -157,8 +157,8 @@ export function addStationForecourtAndRoadside(
     ...(curbTex ? { map: curbTex } : {}),
     roughness: 0.8,
   });
-  const kaiBlueMat = registry.getStdMaterial('fc:kai-blue', { color: '#005a9c', roughness: 0.44 });
-  const kaiOrangeMat = registry.getStdMaterial('fc:kai-orange', { color: '#ec7d00', roughness: 0.42 });
+  const railBlueMat = registry.getStdMaterial('fc:rail-blue', { color: '#005a9c', roughness: 0.44 });
+  const railOrangeMat = registry.getStdMaterial('fc:rail-orange', { color: '#ec7d00', roughness: 0.42 });
   const steelMat = registry.getStdMaterial('fc:steel-dark', { color: '#1e293b', roughness: 0.5, metalness: 0.55 });
   const concreteWallMat = registry.getStdMaterial('fc:fence-plinth', { color: '#cbd5e1', roughness: 0.88 });
   const glassLobbyMat = registry.getStdMaterial('fc:lobby-glass', {
@@ -189,12 +189,12 @@ export function addStationForecourtAndRoadside(
     root.add(vest);
 
     // Cantilevered porte-cochère drop-off canopy
-    const canopy = new THREE.Mesh(registry.getBox(8.6, 0.38, 18.0), kaiBlueMat);
+    const canopy = new THREE.Mesh(registry.getBox(8.6, 0.38, 18.0), railBlueMat);
     canopy.position.set(dropOffCenterX, 4.4, lz.z);
     canopy.castShadow = true;
     root.add(canopy);
 
-    const canopyAccent = new THREE.Mesh(registry.getBox(8.7, 0.16, 18.1), kaiOrangeMat);
+    const canopyAccent = new THREE.Mesh(registry.getBox(8.7, 0.16, 18.1), railOrangeMat);
     canopyAccent.position.set(dropOffCenterX, 4.14, lz.z);
     root.add(canopyAccent);
 
@@ -279,7 +279,7 @@ export function addStationForecourtAndRoadside(
     booth.position.set(parkingCenterX - dir * 5.2, 1.18, gz);
     root.add(booth);
 
-    const roof = new THREE.Mesh(registry.getBox(2.2, 0.24, 2.6), kaiBlueMat);
+    const roof = new THREE.Mesh(registry.getBox(2.2, 0.24, 2.6), railBlueMat);
     roof.position.set(parkingCenterX - dir * 5.2, 2.42, gz);
     root.add(roof);
 
@@ -353,7 +353,7 @@ export function addStationForecourtAndRoadside(
   }
 
   // Airport / Damri Shuttle Bus parked neatly at the North Bus Bay
-  const busBody = new THREE.Mesh(registry.getBox(2.55, 2.75, 10.6), kaiBlueMat);
+  const busBody = new THREE.Mesh(registry.getBox(2.55, 2.75, 10.6), railBlueMat);
   busBody.position.set(parkingCenterX - dir * 2.4, 1.72, -parkingL / 2 + 22);
   busBody.castShadow = true;
   root.add(busBody);

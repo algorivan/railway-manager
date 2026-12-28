@@ -289,7 +289,7 @@ export function MainMenuDioramaCanvas({ theme, paused = false }: MainMenuDiorama
         ctx.fillRect(cx + 8 * scale, bodyBottom + 1 * scale, 14 * scale, 3.5 * scale);
         ctx.fillRect(cx + carW - 22 * scale, bodyBottom + 1 * scale, 14 * scale, 3.5 * scale);
 
-        // Stainless / White KAI executive shell
+        // Stainless / White executive shell
         const isDining = i === 2;
         ctx.fillStyle = '#f1f5f9';
         ctx.beginPath();
@@ -303,7 +303,7 @@ export function MainMenuDioramaCanvas({ theme, paused = false }: MainMenuDiorama
         ctx.fillRect(cx + carW * 0.25, bodyBottom - carH - 4 * scale, 14 * scale, 2.2 * scale);
         ctx.fillRect(cx + carW * 0.62, bodyBottom - carH - 4 * scale, 12 * scale, 2.2 * scale);
 
-        // Signature KAI blue & orange lower livery stripes
+        // Signature blue & orange lower livery stripes
         ctx.fillStyle = '#005a9c';
         ctx.fillRect(cx, bodyBottom - 5.5 * scale, carW, 3.2 * scale);
         ctx.fillStyle = isDining ? '#dc2626' : '#ec7d00';
@@ -350,7 +350,7 @@ export function MainMenuDioramaCanvas({ theme, paused = false }: MainMenuDiorama
         ctx.closePath();
         ctx.fill();
 
-        // Orange & cobalt diagonal KAI stripes
+        // Orange & cobalt diagonal stripes
         ctx.fillStyle = '#005a9c';
         ctx.fillRect(lx + 2 * scale, bodyBottom - 6 * scale, locoW - 2 * scale, 3.6 * scale);
         ctx.fillStyle = '#ec7d00';
@@ -622,7 +622,7 @@ export function MainMenuDioramaCanvas({ theme, paused = false }: MainMenuDiorama
       ctx.closePath();
       ctx.fill();
 
-      // Canopy accent strip (KAI orange) + support columns + warm platform lamps
+      // Canopy accent strip (orange) + support columns + warm platform lamps
       ctx.fillStyle = '#ec7d00';
       ctx.fillRect(stX + 8 * scale, canopyY + 14 * scale, stW - 16 * scale, 2.5 * scale);
       const colCount = 5;

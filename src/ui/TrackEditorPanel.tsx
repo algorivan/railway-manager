@@ -481,7 +481,7 @@ export function TrackEditorPanel() {
         onChange={handleImportFile}
       />
 
-      {/* TOP KAI OCEAN BLUE TOOLBAR */}
+      {/* TOP OCEAN BLUE TOOLBAR */}
       <div className="te-toolbar">
         <div className="te-brand">
           <span className="te-brand-dot" />

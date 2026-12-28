@@ -35,12 +35,12 @@ export const PERISHABILITY_LABEL: Record<DiningPerishability, string> = {
 export const DINING_VENDORS: DiningVendorSpec[] = [
   {
     id: 'reska_dapur',
-    name: 'Dapur Reska Nusantara',
+    name: 'Dapur Nusantara',
     tagline: 'Katering Resmi Kereta Makan',
     originCity: 'Jakarta',
     accentColor: '#005a9c',
     badgeText: 'RSK',
-    logoPath: '/assets/dining/vendor-reska.webp',
+    logoPath: '/assets/dining/vendor-dapur-nusantara.webp',
     partnershipFee: 0,
     dailyLicenseFee: 0,
     isStarter: true,
@@ -125,7 +125,7 @@ export const DINING_VENDOR_BY_ID: Record<string, DiningVendorSpec> = Object.from
 );
 
 export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
-  // Dapur Reska Nusantara (Starter)
+  // Dapur Nusantara (Starter)
   {
     id: 'nasi_goreng_parahyangan',
     vendorId: 'reska_dapur',
@@ -473,7 +473,7 @@ export const DINING_CATEGORY_LABEL: Record<DiningCategory, string> = {
 export function createDefaultDiningPreset(): DiningMenuPreset {
   return {
     id: DEFAULT_DINING_PRESET_ID,
-    name: 'Paket Default Reska',
+    name: 'Paket Default',
     itemIds: [...DEFAULT_STARTER_MENU_IDS],
     isDefault: true,
   };
@@ -507,6 +507,11 @@ export function ensureDiningState(state: Pick<GameState, 'dining'>): DiningState
   const normalizedPresets: DiningMenuPreset[] = hasDefault
     ? rawPresets.map((p) => ({
         ...p,
+        // Older saves stored the starter preset under a longer, retired name
+        name:
+          p.id === DEFAULT_DINING_PRESET_ID && p.name.startsWith('Paket Default ')
+            ? createDefaultDiningPreset().name
+            : p.name,
         itemIds: p.itemIds.filter((id) => {
           const spec = DINING_MENU_BY_ID[id];
           return Boolean(spec && partnered.has(spec.vendorId));
@@ -629,7 +634,7 @@ export function getTrainEffectiveDiningMenuIds(
   // Resolution order:
   // 1) Explicit route-level preset allocation (new Restorasi preset->route flow)
   // 2) Legacy train-level override (for backward compatibility & existing tests)
-  // 3) Default starter preset (Paket Default Reska)
+  // 3) Default starter preset (Paket Default)
   let source: string[];
   const mappedPresetId = train.routeId ? dining.routePresetMap?.[train.routeId] : undefined;
   if (mappedPresetId) {

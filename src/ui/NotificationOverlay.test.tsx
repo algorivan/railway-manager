@@ -19,7 +19,7 @@ function bindStore(overrides: Record<string, unknown>) {
 }
 
 describe('NotificationOverlay & BootLoadingScreen', () => {
-  it('renders KAI-styled boot loading screen with spinner and animated track bar', () => {
+  it('renders rail-styled boot loading screen with spinner and animated track bar', () => {
     const html = renderToStaticMarkup(<BootLoadingScreen label="Memuat Data Rel..." />);
     expect(html).toContain('boot-loading-card');
     expect(html).toContain('SEPUR SIMULATOR');

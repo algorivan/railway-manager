@@ -469,7 +469,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
 
                 <VolumeSliderRow
                   label="Pengumuman PA & Bel Stasiun"
-                  description="Suara penyiar stasiun KAI Bahasa Indonesia dan bel kedatangan Westminster"
+                  description="Suara penyiar stasiun Bahasa Indonesia dan bel kedatangan Westminster"
                   value={settings.paVolume}
                   disabled={settings.muted || !settings.paAnnouncementsEnabled}
                   onChange={(v) => updateSettings({ paVolume: v })}

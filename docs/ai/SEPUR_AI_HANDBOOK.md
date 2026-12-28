@@ -53,7 +53,7 @@
   - `hazard_blb`: Berhenti Luar Biasa (BLB) atau hambatan jalur → kerahkan Kereta Penolong (NR), alihkan rute (*detour*), atau tangani manifest penumpang (pindah KA / refund + bus pengganti).
 - **Dinas Idle:** Kereta dengan waktu tunggu panjang di stasiun ujung bisa dirotasi melayani relasi lain selama tidak bentrok dengan jadwal utama dan punya waktu kembali.
 
-### C. Sistem Maintenance 3 Tingkat (KAI)
+### C. Sistem Maintenance 3 Tingkat
 1. **Pemeriksaan Habis Dinas (Harian):** Wajib tiap selesai perjalanan atau maks **800 km**. Otomatis saat turnaround ≥20 mnt (≥15 mnt tutorial) & kas ≥Rp 18 jt.
 2. **Maintenance Berkala (P1, P3, P6, P12 — Bengkel Depo):**
    - Siklus 12 langkah: `P1 → P1 → P3 → P1 → P1 → P6 → P1 → P1 → P3 → P1 → P1 → P12`.
@@ -123,7 +123,7 @@ Kembalikan **HANYA satu objek JSON valid** tanpa teks tambahan di luar JSON:
     {
       "type": "focus_train",
       "trainId": "TRAIN_ID_ASLI_DARI_SNAPSHOT",
-      "label": "Cek KA Argo Parahyangan"
+      "label": "Cek KA Parahyangan"
     }
   ]
 }

@@ -362,7 +362,7 @@ export function buildLocomotive3D(
   fuelTank.position.set(0, RAIL_TOP_Y + 0.62, 0);
   group.add(fuelTank);
 
-  // Side walkway trim stripe (KAI orange or vintage red)
+  // Side walkway trim stripe (orange or vintage red)
   const sillStripe = new THREE.Mesh(registry.getBox(CAR_WIDTH + 0.05, 0.16, lengthM - 0.1), orangeMat);
   sillStripe.position.set(0, RAIL_TOP_Y + 1.28, 0);
   group.add(sillStripe);
@@ -384,7 +384,7 @@ export function buildLocomotive3D(
     mainBody.receiveShadow = true;
     group.add(mainBody);
 
-    // Side KAI blue & orange livery bands
+    // Side blue & orange livery bands
     const blueBand = new THREE.Mesh(registry.getBox(CAR_WIDTH - 0.02, 0.55, lengthM - 2.3), blueMat);
     blueBand.position.set(0, baseY + 0.68, 0);
     group.add(blueBand);
@@ -1269,19 +1269,19 @@ export function buildTrainConsist3D(
             }
             return sharedBlenderGlassMat;
           }
-          if (params.livery === 'vintage' && (mName.endsWith('_Livery') || mName.includes('KaiBodyWhite'))) {
+          if (params.livery === 'vintage' && (mName.endsWith('_Livery') || mName.includes('RailBodyWhite'))) {
             const cloned = m.clone();
             cloned.color.set('#f4ecd8');
             disposableMaterials.push(cloned);
             return cloned;
           }
-          if (params.livery === 'vintage' && mName.includes('KaiOrange')) {
+          if (params.livery === 'vintage' && mName.includes('RailOrange')) {
             const cloned = m.clone();
             cloned.color.set('#dc2626');
             disposableMaterials.push(cloned);
             return cloned;
           }
-          if (params.livery === 'stainless' && mName.includes('KaiBodyWhite')) {
+          if (params.livery === 'stainless' && mName.includes('RailBodyWhite')) {
             const cloned = m.clone();
             cloned.color.set('#d8dee6');
             cloned.metalness = 0.65;
@@ -1452,7 +1452,7 @@ export function buildTrainConsist3D(
           }
         }
       } else if (carSpec.id !== 'P_POWER' && !isElectric) {
-        // Static KAI train nameboard plate on classic Gen 1 / Gen 2 / Dining coaches
+        // Static train nameboard plate on classic Gen 1 / Gen 2 / Dining coaches
         const plateTex = createStaticNameplateTexture(registry, displayName);
         if (plateTex) {
           const plateMat = registry.getBasicMaterial(`rs:plate-mat:${displayName}`, { map: plateTex });
