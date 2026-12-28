@@ -180,7 +180,7 @@ def _setup_multiview_cameras(spec, sprite_cfg):
     elif spec["id"] == "M1_SSNG":
         door_y = 2.0
     elif spec["kind"] == "loco":
-        door_y = 1.95 if spec["id"] == "BB303" else (-1.15 if spec["id"] == "BB304" else -(half_l - 3.65))
+        door_y = -half_l + 2.6
     elif spec["id"] == "MTT_TAMPER":
         door_y = -half_l + 3.0
     elif spec["id"] == "PBR_BALLAST":

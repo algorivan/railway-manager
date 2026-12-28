@@ -11,11 +11,17 @@ Usage:
     blender --background --python tools/rolling-stock/build_assets.py -- --vehicle CC201 --vehicle K3_STD --vehicle K1_EXEC
     blender --background --python tools/rolling-stock/build_assets.py -- --all --export-only
     blender --background --python tools/rolling-stock/build_assets.py -- --all --quality production
+
+High-poly master ("ultra" graphics mode, `public/models/rolling_stock/ultra/`):
+    ... build_assets.py -- --vehicle K1_EXEC --export-only --bake
+Builds the master, bakes its relief and occlusion with Cycles (GPU when there is one, e.g. the
+Colab notebook), and derives LOD0, LOD1 and LOD2 from the same builders plus the baked maps.
 """
 
 import json
 import os
 import sys
+import bmesh
 import bpy
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -23,18 +29,36 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from components.materials import build_vehicle_materials, load_material_presets
-from components.mesh_utils import clear_scene
+from bake_master import AO_SAMPLES, bake_side_maps, merge_bake, select_device
+from components.mesh_utils import clear_scene, set_ultra
 from components.studio import (
     render_three_quarter_preview,
     render_top_down_sprite,
     render_uniform_ortho_side,
     setup_studio_environment,
 )
+from components.wheelsets import RAIL_TOP_Z
 from livery_generator import generate_vehicle_livery_assets
 from vehicles import build_vehicle
 
 
+def _drop_slivers():
+    """Splits faces of more than four corners here, so that slivers along straight edges can be removed."""
+    for mesh in {ob.data for ob in bpy.context.scene.objects if ob.type == "MESH"}:
+        many = [face.index for face in mesh.polygons if len(face.vertices) > 4]
+        if not many:
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.triangulate(bm, faces=[bm.faces[i] for i in many])
+        bmesh.ops.delete(bm, geom=[face for face in bm.faces if face.calc_area() < 1e-7], context="FACES_ONLY")
+        bm.to_mesh(mesh)
+        bm.free()
+
+
 def export_glb(out_path, image_quality=84):
+    _drop_slivers()
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     kwargs = dict(
         filepath=out_path,
@@ -46,11 +70,46 @@ def export_glb(out_path, image_quality=84):
         export_cameras=False,
         export_lights=False,
         export_image_format="WEBP",
+        export_extras=True,  # Door motion data for rollingStockMotion.ts
     )
     if "export_image_quality" in bpy.ops.export_scene.gltf.get_rna_type().properties:
         kwargs["export_image_quality"] = image_quality
     bpy.ops.export_scene.gltf(**kwargs)
     return os.path.getsize(out_path) / 1024.0
+
+
+def build_master(spec, svg_dir, presets, out_path, ao_samples):
+    """Exports the ultra GLB and returns its size with the maps that the lighter files need."""
+    set_ultra(True)
+    try:
+        clear_scene()
+        device = select_device()
+        livery = generate_vehicle_livery_assets(spec, svg_dir, tex_width=2048, tex_height=1024)
+        mats = build_vehicle_materials(spec, livery, presets, lod_level=0)
+        build_vehicle(spec, mats, lod_level=0)
+        vid = spec["id"]
+        prefixes = ("Body_", "Door", "Glass_", "Decal_", "Vestibule_")
+        sources = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith(prefixes)]
+        half_l, side_x, base_z, body_h = livery_projection(spec)
+        bake = bake_side_maps(sources, half_l, side_x, base_z, body_h, ao_samples)
+        # Same model again, now with the baked occlusion on its own livery
+        clear_scene()
+        master_maps = merge_bake(livery, bake, with_normal=False)
+        mats = build_vehicle_materials(spec, master_maps, presets, lod_level=0)
+        build_vehicle(spec, mats, lod_level=0)
+        kb = export_glb(out_path, image_quality=86)
+        tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
+        print(f"[V2 MASTER] {vid:15s} -> {tris} tris, {kb:.1f}KB raw, baked on {device}")
+        return kb, bake
+    finally:
+        set_ultra(False)
+
+
+def livery_projection(spec):
+    """Extent of the side elevation painted on the livery atlas, as used by the vehicle builders."""
+    if spec["kind"] == "loco" and not spec.get("emuStyle"):
+        return float(spec["lengthMeters"]) / 2.0, float(spec["widthMeters"]) / 2.0, RAIL_TOP_Z + 1.18, 2.34
+    return float(spec["carbodyLengthMeters"]) / 2.0, float(spec["widthMeters"]) / 2.0, RAIL_TOP_Z + 1.15, 2.26
 
 
 def parse_args():
@@ -60,6 +119,8 @@ def parse_args():
     quality = "production"
     export_only = False
     render_only = False
+    bake = False
+    bake_samples = AO_SAMPLES
     while i < len(argv):
         tok = argv[i]
         if tok == "--vehicle" and i + 1 < len(argv):
@@ -74,6 +135,12 @@ def parse_args():
         elif tok == "--render-only":
             render_only = True
             i += 1
+        elif tok == "--bake":
+            bake = True
+            i += 1
+        elif tok == "--bake-samples" and i + 1 < len(argv):
+            bake_samples = int(argv[i + 1])
+            i += 2
         elif tok == "--all":
             i += 1
         else:
@@ -83,6 +150,8 @@ def parse_args():
         "quality": quality,
         "export_only": export_only,
         "render_only": render_only,
+        "bake": bake,
+        "bake_samples": bake_samples,
     }
 
 
@@ -122,6 +191,12 @@ def main():
 
         # 1. Build & Export LOD0 (Master Runtime GLB), LOD1 (Mid), LOD2 (Distant)
         lod_sizes = {}
+        # Freight wagons and maintenance vehicles have no master; ultra mode shows their LOD0
+        if args["bake"] and not args["render_only"] and spec["kind"] in ("coach", "loco"):
+            kb, bake = build_master(spec, svg_dir, presets, os.path.join(glb_root, "ultra", f"{vid}.glb"), args["bake_samples"])
+            lod_sizes["ultra_kb"] = round(kb, 1)
+            livery_lod0 = merge_bake(livery_lod0, bake)
+            livery_lod2 = merge_bake(livery_lod2, bake)
         if not args["render_only"]:
             for lod_level, out_sub, liv, q in (
                 (0, f"{vid}.glb", livery_lod0, 78),

@@ -8,7 +8,7 @@ import math
 import bmesh
 import bpy
 from mathutils import Matrix
-from .mesh_utils import apply_box_uv, finalize_mesh
+from .mesh_utils import apply_box_uv, finalize_mesh, is_ultra
 
 RAIL_TOP_Z = 0.31
 WHEEL_R = 0.44
@@ -21,6 +21,9 @@ def create_wheelset(name, y_pos, mat_wheel, lod_level=0, parent=None):
 
     segs_wheel = 14 if lod_level == 0 else (10 if lod_level == 1 else 7)
     segs_axle = 8 if lod_level == 0 else 6
+
+    if is_ultra():
+        segs_wheel, segs_axle = 48, 20
 
     # Central forged steel axle shaft
     bmesh.ops.create_cone(
@@ -66,7 +69,7 @@ def create_wheelset(name, y_pos, mat_wheel, lod_level=0, parent=None):
                 bm,
                 cap_ends=True,
                 cap_tris=False,
-                segments=10,
+                segments=32 if is_ultra() else 10,
                 radius1=0.145,
                 radius2=0.130,
                 depth=0.08,

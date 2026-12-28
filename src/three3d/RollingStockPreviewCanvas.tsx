@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { assetUrl } from '../utils/assetUrl';
+import { versionedRollingStockPath } from './modelVersion';
 import {
   classifyRollingStockMesh,
   getPreviewCameraPose,
@@ -278,7 +279,7 @@ export default function RollingStockPreviewCanvas({
 
     const loader = new GLTFLoader();
     loader
-      .loadAsync(assetUrl(variant.modelPath))
+      .loadAsync(assetUrl(versionedRollingStockPath(variant.modelPath)))
       .then((gltf) => {
         if (cancelled) {
           disposeObjectTree(gltf.scene);
