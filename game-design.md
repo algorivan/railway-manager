@@ -18,12 +18,12 @@ Sesi pertama berhasil saat pemain memahami cara memberangkatkan KA dan menemukan
 
 | Pilihan | Perilaku permainan |
 | --- | --- |
-| **Karier** | Mulai pukul 06.30 WIB dengan Rp48 miliar, 1.200 L solar depo, tanpa rangkaian atau relasi. Akses awal berfokus pada KA penumpang dan sarana Gen 1. Tutorial, misi, konsesi lintas, serta R&D memberi arah pengembangan. |
-| **Sandbox** | Mulai dengan Rp500 miliar dan 50.000 L solar depo. Tutorial dilewati, semua node dan lisensi R&D terbuka, serta cabang awal Lingkar Jabodetabek tersedia. Pemain tetap merakit rangkaian dan membuat layanan sendiri. |
-| **Hub Barat / Timur** | Hub menentukan konsesi, jaringan awal, Balai Yasa, dan posisi awal Kereta Penolong. Contoh relasi pembuka adalah Gambir–Bandung atau Surabaya–Malang. |
+| **Karier** | Mulai pukul 06.30 WIB dengan Rp38 miliar, 1.200 L solar depo, tanpa rel, rangkaian, atau relasi. Akses awal berfokus pada KA penumpang dan sarana Gen 1. Misi utama per chapter memandu pemain lewat satu kartu tujuan di layar. |
+| **Sandbox** | Mulai dengan Rp500 miliar dan 50.000 L solar depo. Tanpa misi utama; semua node dan lisensi R&D terbuka. Pemain tetap membeli koridor, merakit rangkaian, dan membuat layanan sendiri. |
+| **Stasiun pertama** | Pemain memilih satu dari sembilan stasiun: Gambir, Bandung, Cirebon, Yogyakarta, Semarang Tawang, Madiun, Surabaya, Malang, atau Jember. Stasiun itu punya bengkel dan satu Kereta Penolong gratis. Rute pertama dibuka dengan membeli akses koridor ke satu dari 2–3 kota tujuan. |
 | **Tempo Mudah / Realistis** | Waktu simulasi berjalan pada dasar 4× atau 1× waktu nyata, dikalikan pengaturan kecepatan aktif. Mode Karier dan Sandbox sama-sama dapat menggunakan kedua tempo. |
 
-**Misi Karier** membaca kondisi permainan. Kerangka saat ini berisi 100 misi dalam 10 bab, dari pembentukan operator hingga perluasan jaringan. Klaim yang memenuhi syarat memberi kas, reputasi, dan poin riset. **Kontrak PSO** adalah perjanjian layanan dengan syarat sendiri, seperti batas tarif, OTP, atau komposisi rangkaian. Panel kontrak memperlihatkan syarat, kemajuan, serta subsidi atau modal awal yang berlaku.
+**Misi utama** membaca kondisi permainan. Chapter 1 dan 2 sudah ada; rancangan lengkapnya di `docs/skema-misi.md`. **Rekor** berisi 100 target jangka panjang yang tercatat sendiri dan memberi Poin Riset. Riset dan Rekor terbuka di Chapter 2, kontrak setelah Chapter 2 tuntas. **Kontrak PSO** adalah perjanjian layanan dengan syarat sendiri, seperti batas tarif, OTP, atau komposisi rangkaian. Panel kontrak memperlihatkan syarat, kemajuan, serta subsidi atau modal awal yang berlaku.
 
 **R&D** menyediakan pohon **Sarana** dan **Prasarana**. Penuhi node pendahulu, setiap komponen, serta biaya kas dan RP. Di **Career Expansion**, pemain dapat melihat urutan prasyarat lintas pohon, total RP dan kas yang tersisa, serta tombol ke riset berikutnya. Kedua fondasi tersedia dari awal. Simpanan Karier lama mempertahankan riset dan lisensinya. Sandbox memberi akses ke semua node.
 

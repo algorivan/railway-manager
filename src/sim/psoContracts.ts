@@ -1,3 +1,4 @@
+import { isCampaignFeatureOpen } from './campaign';
 import { CARRIAGE_CATALOG } from './javaData';
 import { isCarriageUnlockedByResearch, isLocoUnlockedByResearch } from './researchTree';
 import type { ContractConsistOrder, GameState, PsoContract } from './types';
@@ -22,7 +23,7 @@ export function getPsoBreachRepayRp(contract: Pick<PsoContract, 'upfrontGrant'>)
 }
 
 export interface PsoConditionItem {
-  id: 'stations' | 'rolling_stock' | 'cooldown';
+  id: 'chapter' | 'stations' | 'rolling_stock' | 'cooldown';
   label: string;
   met: boolean;
 }
@@ -52,6 +53,9 @@ export function evaluatePsoConditions(
 ): { items: PsoConditionItem[]; canAccept: boolean } {
   const items: PsoConditionItem[] = [];
   const stationName = (id: string) => state.stations[id]?.name ?? id;
+  if (!isCampaignFeatureOpen(state, 'contracts')) {
+    items.push({ id: 'chapter', label: 'Tuntaskan Chapter 2', met: false });
+  }
   if (!contract.anyRoute) {
     items.push({
       id: 'stations',

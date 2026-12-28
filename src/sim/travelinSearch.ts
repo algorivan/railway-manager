@@ -369,6 +369,8 @@ export function getTravelinPopularPairs(state: GameState): TravelinPopularPair[]
     return Array.from(pairMap.values()).slice(0, 4);
   }
 
+  if (state.company.homeStationId) return [];
+
   // Fallback starter corridor pairs if player hasn't created any routes yet
   const isWest = state.company.startingHub === 'west';
   const defaults = isWest

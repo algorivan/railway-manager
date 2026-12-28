@@ -1,0 +1,1009 @@
+/* Misi utama: peta pemilih stasiun, lembar pilihan, kartu tujuan, dan sorotan panduan */
+
+/* ── Peta Jawa ─────────────────────────────────────────────────────────── */
+.java-map {
+  position: relative;
+  width: 100%;
+  border-radius: 16px;
+  background: #dcebf6;
+}
+
+.java-map svg {
+  display: block;
+  border-radius: inherit;
+  width: 100%;
+  height: auto;
+}
+
+.java-map-land {
+  fill: #f4f1e8;
+  stroke: #c9d8dc;
+  stroke-width: 2;
+}
+
+.java-map-rail {
+  fill: none;
+  stroke: #b9bfc4;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.java-map-route {
+  fill: none;
+  stroke: var(--cobalt);
+  stroke-opacity: 0.4;
+  stroke-width: 6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.java-map-route.is-active {
+  stroke: var(--kai-orange);
+  stroke-opacity: 1;
+  stroke-width: 8;
+}
+
+.java-map-point {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  padding: 0;
+  border: none;
+  background: none;
+  display: grid;
+  place-items: center;
+}
+
+button.java-map-point {
+  cursor: pointer;
+}
+
+.java-map-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 3px solid var(--cobalt);
+  transition: transform 0.15s ease;
+}
+
+.java-map-point.is-home {
+  z-index: 2;
+}
+
+.java-map-point.is-home .java-map-dot {
+  width: 18px;
+  height: 18px;
+  background: var(--cobalt);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--cobalt);
+}
+
+.java-map-point.is-destination .java-map-dot {
+  width: 16px;
+  height: 16px;
+  background: var(--kai-orange);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--kai-orange);
+}
+
+.java-map-label {
+  position: absolute;
+  bottom: calc(50% + 13px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--cobalt);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.java-map-point.is-destination .java-map-label {
+  top: calc(50% + 12px);
+  bottom: auto;
+  background: #b85f00;
+}
+
+/* Di ujung timur labelnya rata kanan supaya tidak keluar dari peta */
+.java-map-point.is-east-edge .java-map-label {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* ── Pilih stasiun pertama ─────────────────────────────────────────────── */
+.home-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.home-picker-option {
+  min-height: 52px;
+  padding: 6px 10px;
+  border: 1.5px solid var(--rule);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.home-picker-option strong {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.home-picker-option.is-selected {
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+}
+
+.home-difficulty {
+  font-size: 11px;
+  color: #5c6675;
+}
+
+.home-difficulty.is-mudah {
+  color: #1f7a3a;
+}
+
+.home-difficulty.is-menantang {
+  color: #b3202c;
+}
+
+.home-picker-detail {
+  min-height: 146px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface-alt);
+}
+
+.home-picker-detail > strong {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.home-picker-detail p {
+  margin: 2px 0 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #4b5563;
+}
+
+.home-picker-detail ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+}
+
+.home-picker-detail li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.home-picker-detail li + li {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.home-picker-detail li span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.home-picker-detail li svg,
+.corridor-offer-tip svg {
+  fill: var(--kai-orange);
+  stroke: var(--kai-orange);
+}
+
+.campaign-cta {
+  width: 100%;
+  min-height: 46px;
+  font-size: 13.5px;
+}
+
+/* ── Lembar ────────────────────────────────────────────────────────────── */
+.campaign-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(6, 15, 30, 0.45);
+  cursor: default;
+}
+
+.campaign-sheet {
+  width: min(560px, 100%);
+  max-height: min(88dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px 22px 0 0;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 -10px 40px rgba(2, 8, 23, 0.3);
+}
+
+.campaign-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 18px 8px;
+}
+
+.campaign-sheet-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.campaign-sheet-kicker {
+  font-size: 12px;
+  color: #5c6675;
+}
+
+.campaign-icon-btn {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px -8px 0;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: #5c6675;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.campaign-sheet-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.campaign-sheet-foot {
+  padding: 10px 18px calc(16px + var(--safe-bottom));
+}
+
+.campaign-sheet-note {
+  margin: 0;
+  font-size: 12px;
+  color: #5c6675;
+}
+
+.corridor-offers,
+.direction-options {
+  display: grid;
+  gap: 8px;
+}
+
+.corridor-offer,
+.direction-option {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1.5px solid transparent;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+}
+
+.corridor-offer.is-selected,
+.direction-option.is-selected {
+  border-color: var(--kai-orange);
+}
+
+.corridor-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+}
+
+.corridor-offer-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.corridor-offer-head strong,
+.direction-option strong {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.corridor-offer-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #9a5200;
+}
+
+.corridor-offer-facts {
+  grid-row: 2;
+  display: flex;
+  gap: 14px;
+  font-size: 12.5px;
+  color: #4b5563;
+}
+
+.corridor-offer-money {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.corridor-offer-money small {
+  font-size: 11.5px;
+  color: #5c6675;
+}
+
+.direction-option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.direction-bonus {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1f7a3a;
+}
+
+.direction-option small {
+  font-size: 12px;
+  color: #5c6675;
+}
+
+.trip-report,
+.chapter-next {
+  margin: 0;
+  padding: 4px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.trip-report > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  font-size: 13.5px;
+}
+
+.trip-report > div + div,
+.chapter-next > div + div {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.trip-report dd,
+.chapter-next dd {
+  margin: 0;
+}
+
+.trip-report dd {
+  font-weight: 600;
+}
+
+.trip-report .is-cost {
+  color: #b3202c;
+}
+
+.trip-report-total {
+  font-size: 16px !important;
+  font-weight: 600;
+}
+
+.trip-report-total.is-profit dd {
+  color: #1f7a3a;
+}
+
+.trip-report-total.is-loss dd {
+  color: #b3202c;
+}
+
+.chapter-next > div {
+  padding: 11px 0;
+}
+
+.chapter-next dt {
+  font-size: 12px;
+  color: #5c6675;
+}
+
+.chapter-next dd {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.chapter-done-missions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chapter-done-missions li {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--emerald-soft);
+  color: #1f7a3a;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ── Kontrol kecepatan ─────────────────────────────────────────────────── */
+.speed-control {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--surface-alt);
+}
+
+.speed-control button {
+  min-height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 11px;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.speed-control button.is-active {
+  background: var(--cobalt);
+  color: #ffffff;
+}
+
+.speed-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  right: 10px;
+  width: min(330px, calc(100vw - 20px));
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+}
+
+.speed-menu .goal-skip {
+  width: 100%;
+}
+
+/* ── Kartu tujuan ──────────────────────────────────────────────────────── */
+.goal-card {
+  position: absolute;
+  z-index: 23;
+  left: 10px;
+  right: 10px;
+  bottom: calc(var(--hud-dock-clearance) + 2px);
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 12px 14px 8px;
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  cursor: default;
+}
+
+.goal-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.goal-step {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cobalt);
+}
+
+.goal-card-title {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.goal-card.is-folded {
+  padding-bottom: 12px;
+}
+
+.goal-card-hint {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #4b5563;
+}
+
+.goal-card .speed-control {
+  margin-top: 8px;
+}
+
+.goal-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: #4b5563;
+}
+
+.goal-progress > span {
+  flex-shrink: 0;
+}
+
+.goal-progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--cobalt-soft);
+  overflow: hidden;
+}
+
+.goal-progress-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--emerald);
+}
+
+.goal-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.goal-card-actions .game-btn {
+  min-height: 44px;
+  padding: 0 20px;
+  font-size: 13px;
+}
+
+.goal-skip {
+  min-height: 44px;
+  padding: 0 10px;
+  border: none;
+  background: none;
+  color: #5c6675;
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.goal-strip {
+  position: absolute;
+  z-index: 53;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--hud-dock-h) + var(--safe-bottom));
+  min-height: 48px;
+  padding: 2px 6px 2px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 -4px 14px rgba(0, 42, 78, 0.16);
+  cursor: default;
+}
+
+.goal-strip strong {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.goal-strip .goal-step {
+  flex-shrink: 0;
+}
+
+.goal-strip .game-btn {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+:root.has-goal-strip {
+  --hud-dock-clearance: calc(var(--hud-dock-h) + var(--safe-bottom) + var(--hud-dock-margin) + 48px);
+}
+
+@media (min-width: 900px) {
+  :root.has-goal-strip {
+    --hud-dock-clearance: calc(var(--hud-dock-h) + 84px);
+  }
+
+  .campaign-sheet-backdrop {
+    align-items: center;
+  }
+
+  .campaign-sheet {
+    border-radius: 22px;
+  }
+
+  .campaign-sheet-foot {
+    padding-bottom: 18px;
+  }
+
+  .goal-card {
+    left: auto;
+    right: 16px;
+    margin: 0;
+    width: 340px;
+    bottom: calc(var(--hud-dock-h) + 24px);
+  }
+
+  .goal-strip {
+    left: 50%;
+    right: auto;
+    width: min(650px, 64vw);
+    bottom: calc(var(--hud-dock-h) + 16px);
+    transform: translateX(-50%);
+    border-radius: 16px;
+    box-shadow: var(--shadow-float);
+  }
+}
+
+/* ── Sorotan "Tunjukkan" ───────────────────────────────────────────────── */
+.guide-ring {
+  position: fixed;
+  z-index: 75;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  border-radius: 16px;
+  pointer-events: none;
+}
+
+.guide-ring::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--kai-orange);
+  border-radius: inherit;
+  animation: guide-pulse 1.3s ease-in-out infinite;
+}
+
+@keyframes guide-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(236, 125, 0, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(236, 125, 0, 0.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-ring::after {
+    animation: none;
+  }
+}
+
+/* ── Panel Misi ────────────────────────────────────────────────────────── */
+.campaign-tab,
+.records-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.campaign-tab p,
+.records-tab p {
+  margin: 0;
+}
+
+.campaign-tab ul,
+.campaign-tab ol,
+.records-tab ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.campaign-direction,
+.records-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 12.5px;
+  color: #4b5563;
+}
+
+.campaign-direction strong,
+.records-summary strong {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.campaign-show-guide {
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+.campaign-chapter {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.campaign-chapter.is-locked {
+  background: var(--surface-alt);
+  box-shadow: none;
+}
+
+.campaign-chapter header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  color: #5c6675;
+  font-size: 12px;
+}
+
+.campaign-chapter h3,
+.records-done h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.campaign-chapter-no {
+  font-size: 12px;
+  color: var(--cobalt);
+  font-weight: 600;
+}
+
+.campaign-chapter > p {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #4b5563;
+}
+
+.campaign-chapter > ul {
+  margin-top: 8px;
+}
+
+.campaign-mission {
+  padding: 10px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.campaign-mission-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 26px;
+}
+
+.campaign-mission-head > svg {
+  flex-shrink: 0;
+  color: #98a1ae;
+}
+
+.campaign-mission-head strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.campaign-mission.is-done .campaign-mission-head > svg {
+  color: var(--emerald);
+}
+
+.campaign-mission.is-active .campaign-mission-head > svg {
+  color: var(--kai-orange);
+}
+
+.campaign-mission.is-done strong,
+.campaign-mission.is-upcoming strong {
+  font-weight: 500;
+  color: #4b5563;
+}
+
+.campaign-mission > p {
+  padding-left: 27px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #4b5563;
+}
+
+.campaign-mission ol {
+  margin-top: 6px;
+  padding-left: 27px;
+  font-size: 12.5px;
+  color: #5c6675;
+}
+
+.campaign-mission ol li {
+  padding: 3px 0;
+}
+
+.campaign-mission ol .is-done {
+  text-decoration: line-through;
+}
+
+.campaign-mission ol .is-current {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.campaign-next-note {
+  font-size: 12.5px;
+  color: #5c6675;
+}
+
+.feature-locked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface-alt);
+  font-size: 13px;
+  color: #4b5563;
+}
+
+.records-next {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.record-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 4px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.record-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.record-card-head strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.record-card-head span {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1f7a3a;
+}
+
+.record-card ul {
+  flex: 1;
+}
+
+.record-card ul li,
+.records-done li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 3px 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: #4b5563;
+}
+
+.record-card ul svg,
+.records-done li svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #98a1ae;
+}
+
+.record-card .is-done svg,
+.records-done li svg {
+  color: var(--emerald);
+}
+
+.record-open {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--cobalt);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.records-done ul {
+  columns: 240px;
+  margin-top: 4px;
+}
+
+.first-corridor-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 10px 10px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  font-size: 13px;
+}
+
+.first-corridor-note .game-btn {
+  min-height: 44px;
+}

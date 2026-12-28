@@ -215,9 +215,10 @@ export function IsoWorldCanvas() {
     const initialGame = useGameStore.getState().game;
     if (initialGame) {
       const hubStation =
-        initialGame.company.startingHub === 'west'
+        (initialGame.company.homeStationId && initialGame.stations[initialGame.company.homeStationId]) ||
+        (initialGame.company.startingHub === 'west'
           ? initialGame.stations['PWK'] ?? initialGame.stations['GMR']
-          : initialGame.stations['SDA'] ?? initialGame.stations['SGU'];
+          : initialGame.stations['SDA'] ?? initialGame.stations['SGU']);
       if (hubStation) {
         const p = geoToIso(hubStation.lat, hubStation.lng);
         camera.x = camera.targetX = p.x;

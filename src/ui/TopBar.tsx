@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { Bell, BookOpen, Fuel, Moon, Save, Settings, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet, Wrench } from 'lucide-react';
-import { formatSimClock, getTempoMultiplier } from '../sim/engine';
+import { formatSimClock } from '../sim/engine';
 import { getSocialSummary } from '../sim/netizenEngine';
 import { useGameStore } from '../store/useGameStore';
+import { isDepotFuelLow } from '../sim/fuelAlert';
+import { SpeedControl } from './campaign/SpeedControl';
 import { formatRupiahCompact } from './format';
 
 export function TopBar() {
@@ -16,13 +19,13 @@ export function TopBar() {
   const openFinanceBankTab = useGameStore((s) => s.openFinanceBankTab);
   const setDialogueMinimized = useGameStore((s) => s.setDialogueMinimized);
   const setPhoneApp = useGameStore((s) => s.setPhoneApp);
+  const [speedOpen, setSpeedOpen] = useState(false);
 
   if (!game || trackEditorActive) return null;
 
   const { day, hhmm, hour } = formatSimClock(game.simTimeSec);
-  const effectiveTempo = getTempoMultiplier(game.company.tempoMode) * timeSpeedMultiplier;
   const fuelPct = Math.round((game.fuel.currentLiters / Math.max(1, game.fuel.maxCapacityLiters)) * 100);
-  const isLowFuel = fuelPct <= 20;
+  const isLowFuel = isDepotFuelLow(game);
   const stars = (game.reputation / 20).toFixed(1);
   const alertCount = game.newsLog.filter((n) => n.severity === 'alert').length;
   const isPhoneActive = !dialogueMinimized;
@@ -128,8 +131,9 @@ export function TopBar() {
         <button
           type="button"
           className="topbar-clock-pill"
-          onClick={() => setActivePanel('cheat')}
-          title="Atur Kecepatan Waktu & Kontrol Simulasi"
+          onClick={() => setSpeedOpen(!speedOpen)}
+          title="Atur kecepatan waktu"
+          aria-expanded={speedOpen}
         >
           <TimeIcon size={13} />
           <span className="mono topbar-clock-text">
@@ -146,9 +150,24 @@ export function TopBar() {
                     : ''
             }`}
           >
-            {timeSpeedMultiplier === 0 ? '⏸' : `${effectiveTempo}×`}
+            {timeSpeedMultiplier === 0 ? '⏸' : `${timeSpeedMultiplier}×`}
           </span>
         </button>
+        {speedOpen && (
+          <div className="speed-menu">
+            <SpeedControl />
+            <button
+              type="button"
+              className="goal-skip"
+              onClick={() => {
+                setSpeedOpen(false);
+                setActivePanel('cheat');
+              }}
+            >
+              Kontrol simulasi lainnya
+            </button>
+          </div>
+        )}
 
         <div className="topbar-icon-group">
           <button

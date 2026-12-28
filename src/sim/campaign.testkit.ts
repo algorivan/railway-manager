@@ -1,0 +1,130 @@
+/** Pembantu tes: memainkan Chapter 1 dan 2 lewat aksi yang sama dengan yang dipakai layar game. */
+import { chooseDirectionAction, advanceCampaign, type CampaignEvent } from './campaignGoals';
+import {
+  assignTrainsetToRouteAction,
+  buyFuelAction,
+  buyTrainsetAction,
+  createNewGame,
+  createRouteAction,
+  estimateRouteOneWayMinutes,
+  getDefaultHeadwayMin,
+  tickSimulation,
+  updateRouteScheduleAction,
+} from './engine';
+import { getMarketRecommendedFares } from './fareMarket';
+import { STARTER_CONSIST, getHubForHomeStation, type HomeStationId } from './homeStations';
+import { buyStarterCorridorAction, getStarterCorridorOffers } from './starterCorridor';
+import type { GameMode, GameState, RouteSchedule } from './types';
+
+export function newHomeGame(homeStationId: HomeStationId, gameMode: GameMode = 'career', seed = 42): GameState {
+  return createNewGame(
+    {
+      name: 'PT Kereta Uji',
+      code: 'UJI',
+      primaryColor: '#005A9C',
+      accentColor: '#EC7D00',
+      tempoMode: 'realistic',
+      gameMode,
+      startingHub: getHubForHomeStation(homeStationId),
+      homeStationId,
+      createdAtRealMs: 1_700_000_000_000,
+    },
+    1_700_000_000_000,
+    seed
+  );
+}
+
+export class Playthrough {
+  events: CampaignEvent[] = [];
+
+  constructor(public state: GameState) {
+    this.advance();
+  }
+
+  private advance() {
+    const result = advanceCampaign(this.state, 1_700_000_000_000);
+    this.state = result.state;
+    this.events.push(...result.events);
+  }
+
+  /** Jalankan satu aksi. Gagal bila aksinya ditolak engine. */
+  act(name: string, action: (state: GameState) => GameState): this {
+    const next = action(this.state);
+    if (next === this.state) throw new Error(`Aksi ditolak: ${name}`);
+    this.state = next;
+    this.advance();
+    return this;
+  }
+
+  tick(simSec: number, stepSec = 60): this {
+    for (let left = simSec; left > 0; left -= stepSec) {
+      this.state = tickSimulation(this.state, Math.min(stepSec, left), 1_700_000_000_000, false).state;
+      this.advance();
+    }
+    return this;
+  }
+
+  tickUntil(done: (state: GameState) => boolean, maxSimSec: number, stepSec = 60): this {
+    for (let left = maxSimSec; left > 0 && !done(this.state); left -= stepSec) this.tick(stepSec, stepSec);
+    if (!done(this.state)) throw new Error('Keadaan yang ditunggu tidak tercapai');
+    return this;
+  }
+
+  get goal() {
+    return this.state.campaign?.goalId ?? null;
+  }
+
+  get routeId() {
+    return Object.keys(this.state.routes)[0];
+  }
+
+  get trainIds() {
+    return Object.keys(this.state.trainsets);
+  }
+}
+
+export function buyStarterTrainset(state: GameState, name = 'KA Uji 1'): GameState {
+  return buyTrainsetAction(state, { name, locoSpecId: 'CC201', carriageSpecIds: [...STARTER_CONSIST] });
+}
+
+export function createStarterRoute(state: GameState): GameState {
+  const pack = state.campaign!.starterPackage!;
+  return createRouteAction(state, {
+    name: '',
+    fromId: pack.stationIds[0],
+    toId: pack.destinationId,
+    fares: getMarketRecommendedFares(state, pack.stationIds, { segmentIds: pack.segmentIds }),
+    // Sama dengan yang dikirim tombol "Resmikan Relasi Baru"
+    prioritizeExistingGapeka: true,
+  });
+}
+
+/** Jadwal n× pulang-pergi dengan jarak antarkeberangkatan yang sama dengan editor jadwal */
+export function withTrips(state: GameState, routeId: string, tripsPerDay: number, patch: Partial<RouteSchedule> = {}): GameState {
+  const route = state.routes[routeId];
+  const oneWay = estimateRouteOneWayMinutes(route, state.stations);
+  const headwayMin = getDefaultHeadwayMin(oneWay, route.turnaroundMin, tripsPerDay);
+  return updateRouteScheduleAction(state, routeId, { ...route.schedule, tripsPerDay, headwayMin, ...patch });
+}
+
+/** Chapter 1 sampai jadwal 2× pulang-pergi, persis urutan kartu tujuan */
+export function playToExam(homeStationId: HomeStationId, destinationId?: string): Playthrough {
+  const p = new Playthrough(newHomeGame(homeStationId));
+  const target = destinationId ?? getStarterCorridorOffers(p.state)[0].destinationId;
+  p.act('beli koridor', (s) => buyStarterCorridorAction(s, target))
+    .act('buat relasi', createStarterRoute)
+    .act('rakit', (s) => buyStarterTrainset(s))
+    .act('tugaskan', (s) => assignTrainsetToRouteAction(s, Object.keys(s.trainsets)[0], Object.keys(s.routes)[0]))
+    .tickUntil((s) => Object.values(s.trainsets)[0].status === 'running', 30 * 60)
+    .act('buka detail', (s) => ({ ...s, campaign: { ...s.campaign!, trainDetailSeen: true } }))
+    .tickUntil((s) => s.totalTripsCompleted > 0, 12 * 3600)
+    .act('isi solar', (s) => buyFuelAction(s, 6000))
+    .act('jadwal 2×', (s) => withTrips(s, Object.keys(s.routes)[0], 2));
+  return p;
+}
+
+export function finishChapterOne(p: Playthrough): Playthrough {
+  return p
+    .act('pilih arah', (s) => chooseDirectionAction(s, 'jarak_jauh'))
+    .act('trainset kedua', (s) => buyStarterTrainset(s, 'KA Uji 2'));
+}

@@ -1,3 +1,13 @@
+import {
+  applyDirectionToPsoSubsidy,
+  createInitialCampaign,
+  doesRecordPayCash,
+  getCorridorOrderRule,
+  isCampaignFeatureOpen,
+  isCampaignIntro,
+  type CampaignState,
+} from './campaign';
+import { getHomeStationDef, getHomeWorkshop } from './homeStations';
 import { advanceCommuter, block as commuterBlock, construction, upkeep as commuterUpkeep } from './commuter';
 import {
   DELAY_CAUSE_DEFAULT_LABELS,
@@ -210,6 +220,7 @@ import {
   getStationPlatformCount,
   getStationPlatformOccupancy,
   getStationPlatformUpgradeCost,
+  hasUnlockedBalaiYasa,
   getStraightMainlineTrack,
   getTanahAbangPreferredOrder,
   isDoubleDoubleTrackSegment,
@@ -397,6 +408,7 @@ export {
   getStationPlatformUpgradeCost,
   getStarterBalaiYasaId,
   getUnlockedBalaiYasaList,
+  hasUnlockedBalaiYasa,
   resolveNearestUnlockedBalaiYasa,
   shouldTrainBeInDepot,
   stationHasMapDepot,
@@ -2746,6 +2758,32 @@ export function createDefaultSchedule(
   };
 }
 
+/** Jeda balik bawaan. Dengan 75 menit, rute ke Gambir hanya mencapai 2 trip per hari pada 2× PP. */
+export const DEFAULT_TURNAROUND_MIN = 90;
+/** Kereta pertama berangkat sekitar 10 menit setelah ditugaskan */
+const FIRST_DEPARTURE_LEAD_MIN = 10;
+
+/**
+ * Jadwal bawaan relasi di game baru: satu kali pulang-pergi. Jamnya mengikuti penugasan
+ * kereta pertama sampai pemain menyimpan jadwalnya sendiri.
+ */
+function createFollowMeSchedule(simTimeSec: number, oneWayMin: number, startsFromTerminus = false): RouteSchedule {
+  const nowMin = Math.floor(simTimeSec / 60) % 1440;
+  const departMin = Math.ceil((nowMin + FIRST_DEPARTURE_LEAD_MIN) / 5) * 5;
+  const legMin = oneWayMin + DEFAULT_TURNAROUND_MIN;
+  // Dari ujung seberang, keberangkatan balik yang jatuh 10 menit lagi
+  const first = startsFromTerminus ? departMin - legMin : departMin;
+  const firstDepartureMin = ((first % 1440) + 1440) % 1440;
+  return {
+    firstDepartureMin,
+    returnDepartureMin: firstDepartureMin + legMin,
+    tripsPerDay: 1,
+    headwayMin: getDefaultHeadwayMin(oneWayMin, DEFAULT_TURNAROUND_MIN, 1),
+    configured: false,
+    autoDefault: true,
+  };
+}
+
 export interface TimetableTripBlock {
   tripNo: number;
   outboundStartMin: number;
@@ -2864,6 +2902,22 @@ export function getHeadwayBoundsForTrips(
   if (tripsPerDay === 2) return { min, max: 960 };
   const max = Math.max(min, Math.floor(1440 / tripsPerDay / 15) * 15);
   return { min, max };
+}
+
+/**
+ * Jarak antarkeberangkatan bawaan bila satu kereta harus melayani semuanya: jeda yang sama
+ * di kedua ujung. Kereta sering tiba 4–44 menit lebih lambat dari perkiraan, jadi jeda pendek
+ * di stasiun asal membuatnya melewatkan keberangkatan berikutnya sampai besok.
+ */
+export function getDefaultHeadwayMin(
+  oneWayMin: number,
+  turnaroundMin: number,
+  tripsPerDay: number,
+  serviceType?: Route['serviceType']
+): number {
+  const bounds = getHeadwayBoundsForTrips(tripsPerDay, serviceType);
+  const cycle = Math.ceil(((oneWayMin + turnaroundMin) * 2) / 15) * 15;
+  return Math.max(bounds.min, Math.min(bounds.max, cycle));
 }
 
 export function getRecommendedGapekaPreset(
@@ -5569,7 +5623,7 @@ export function decideConnectionAction(
   };
 }
 
-function addNews(
+export function addNews(
   log: NewsLogItem[],
   simTimeSec: number,
   title: string,
@@ -5586,7 +5640,7 @@ function addNews(
   return [item, ...log].slice(0, 35);
 }
 
-function addReputationEvent(
+export function addReputationEvent(
   log: ReputationEvent[] | undefined,
   simTimeSec: number,
   delta: number,
@@ -5994,7 +6048,11 @@ export function createNewGame(
 
   const isWest = company.startingHub === 'west';
   const isSandbox = company.gameMode === 'sandbox';
-  const starterSegmentIds = isWest
+  // Game baru mulai dari satu stasiun tanpa rel; koridor pertama dibeli lewat paket perdana
+  const home = getHomeStationDef(company.homeStationId);
+  const starterSegmentIds = home
+    ? []
+    : isWest
     ? [
         ...(isSandbox ? Array.from(JABODETABEK_RING_SEGMENT_IDS) : []),
         ...JABODETABEK_MAINLINE_PASSTHROUGH_SEGMENTS,
@@ -6041,6 +6099,7 @@ export function createNewGame(
         'SEG_BMG_ML',
       ];
 
+  if (home && stations[home.id]) stations[home.id].unlocked = true;
   for (const segId of starterSegmentIds) {
     const seg = segments[segId];
     if (seg) {
@@ -6071,6 +6130,9 @@ export function createNewGame(
       st.hasDepot = true;
     }
   }
+  const workshopStationId = home ? (home.workshopStationId ?? home.id) : null;
+  if (workshopStationId && stations[workshopStationId]) stations[workshopStationId].hasDepot = true;
+  const rescueHomeId = workshopStationId ?? (isWest ? 'JNG' : 'SGU');
 
   const simStartSec = 6 * 3600 + 30 * 60; // Day 1, 06:30 WIB (morning peak!)
 
@@ -6140,8 +6202,10 @@ export function createNewGame(
       {
         id: 'news_init',
         simTimeSec: simStartSec,
-        title: `Konsesi Lintas Diterbitkan untuk ${company.name}`,
-        detail: `Izin koridor ${isWest ? 'Gambir – Bandung' : 'Surabaya – Malang'} aktif. Ikuti arahan Pak Wibowo, Pak Hendra & Rania untuk keberangkatan perdana.`,
+        title: home ? `${company.name} resmi berdiri` : `Konsesi Lintas Diterbitkan untuk ${company.name}`,
+        detail: home
+          ? `Stasiun ${stations[home.id]?.name ?? home.shortName} menjadi tempat pertamamu. Beli akses koridor untuk mulai menjalankan kereta.`
+          : `Izin koridor ${isWest ? 'Gambir – Bandung' : 'Surabaya – Malang'} aktif. Ikuti arahan Pak Wibowo, Pak Hendra & Rania untuk keberangkatan perdana.`,
         severity: 'good',
       },
     ],
@@ -6151,9 +6215,10 @@ export function createNewGame(
     lastDailySettlementDay: 1,
     gapekaSyncedVersion: 2,
     rngState: seed,
-    tutorialStep: isSandbox ? 'done' : 1,
+    tutorialStep: isSandbox || home ? 'done' : 1,
     activeStoryBeat: null,
-    seenStoryBeats: {},
+    // Pendapatan pertama dan solar menipis sudah diajarkan kartu tujuan di Chapter 1
+    seenStoryBeats: home ? { first_revenue: true, low_fuel_warning: true } : {},
     activeScenarioId: null,
     seenScenarios: {},
     rescueUnits: {
@@ -6161,8 +6226,8 @@ export function createNewGame(
         id: 'NR_01',
         code: 'NR-01',
         name: 'Kereta Penolong NR-01',
-        homeDepotStationId: isWest ? 'JNG' : 'SGU',
-        currentStationId: isWest ? 'JNG' : 'SGU',
+        homeDepotStationId: rescueHomeId,
+        currentStationId: rescueHomeId,
         status: 'standby',
         targetTrainsetId: null,
         pathStationIds: [],
@@ -6181,12 +6246,13 @@ export function createNewGame(
     accidentIncidents: [],
     stationLocoDepots: {},
     locoRepairQueue: [],
-    balaiYasa: createInitialBalaiYasaMap(company.startingHub),
+    balaiYasa: createInitialBalaiYasaMap(home ? null : company.startingHub),
     research: createInitialResearchState(company.gameMode ?? 'career'),
     banking: createInitialBankingState(),
     govCoop: createInitialGovCoopState(),
     freightTerminals: createInitialFreightTerminals(company.gameMode ?? 'career'),
     freightContracts: createInitialFreightContracts(),
+    ...(home ? { campaign: createInitialCampaign(company.gameMode, simStartSec, nowRealMs) } : {}),
   };
 
   migrateDaop1InfrastructureAndDepots(initialState);
@@ -6194,6 +6260,14 @@ export function createNewGame(
 
   return {
     ...overriddenState,
+    // Rekor di Sandbox terbuka sejak awal; yang terpenuhi hanya karena letak stasiun awal tidak dihadiahi
+    ...(home && company.gameMode === 'sandbox'
+      ? {
+          claimedMilestones: Object.fromEntries(
+            CAREER_MILESTONES.filter((m) => m.isComplete(overriddenState)).map((m) => [m.id, true])
+          ),
+        }
+      : {}),
     staff: syncStaffQuotaToNeeds(overriddenState),
   };
 }
@@ -7294,7 +7368,18 @@ export function evaluateCandidateRouteEfficiency(
   }
 
   // === INTERCITY (KA JARAK JAUH) FEASIBILITY EVALUATION ===
-  const oneWayMin = Math.max(30, Math.round((totalDist / Math.max(45, avgSpeedKmh)) * 60));
+  // Hitungan yang sama dengan jadwal, supaya pratinjau tidak lebih cepat dari kenyataannya
+  const draftRoute = {
+    stationIds: path.stationIds,
+    segmentIds: path.segmentIds,
+    totalDistanceKm: path.distanceKm,
+    stopStationIds,
+    serviceType,
+  } as Route;
+  const oneWayMin = Math.max(
+    30,
+    Math.round(estimateRouteOneWayMinutes(draftRoute, state.stations, undefined, state.segments))
+  );
   const fullCycleMin = oneWayMin * 2 + 50;
   const recommendedTrainsetsFor2PP = fullCycleMin > 720 ? 2 : 1;
 
@@ -7509,6 +7594,45 @@ export function getInterCityCorridorBundles(state: GameState): CorridorBundle[] 
   return bundles;
 }
 
+/** Rel yang menjadi bagian lingkar komuter, bukan lintasan kereta jarak jauh lewat Jakarta */
+function isCommuterRingSegment(state: GameState, segmentId: string): boolean {
+  if (JABODETABEK_RING_SEGMENT_IDS.has(segmentId)) return true;
+  if (JABODETABEK_MAINLINE_PASSTHROUGH_SEGMENTS.includes(segmentId)) return false;
+  const seg = state.segments[segmentId];
+  return Boolean(
+    seg &&
+      (JABODETABEK_RING_LOCKED_STATION_IDS.has(seg.fromId) || JABODETABEK_RING_LOCKED_STATION_IDS.has(seg.toId))
+  );
+}
+
+/** Syarat koridor ke-2 dan seterusnya; koridor pertama dibeli lewat paket perdana */
+function getCorridorOrderChecks(state: GameState, campaign: CampaignState): SegmentUnlockCheckItem[] {
+  if (!campaign.starterPackage) {
+    return [{ label: 'Beli koridor pertama dari stasiun awalmu dulu', met: false }];
+  }
+  const rule = getCorridorOrderRule(campaign.corridorsBought);
+  const running = Object.values(state.trainsets).filter((t) => t.routeId !== null).length;
+  const items: SegmentUnlockCheckItem[] = [
+    {
+      label: `${Math.min(running, rule.minRunningTrains)} dari ${rule.minRunningTrains} kereta beroperasi`,
+      met: running >= rule.minRunningTrains,
+    },
+  ];
+  if (rule.minTrips) {
+    items.push({
+      label: `${Math.min(state.totalTripsCompleted, rule.minTrips)} dari ${rule.minTrips} trip tuntas`,
+      met: state.totalTripsCompleted >= rule.minTrips,
+    });
+  }
+  if (rule.minOtpPercent) {
+    items.push({
+      label: `OTP minimal ${rule.minOtpPercent}%, sekarang ${Math.round(state.otpPercent)}%`,
+      met: state.otpPercent >= rule.minOtpPercent,
+    });
+  }
+  return items;
+}
+
 /** Checks connectivity, operational licensing requirements, and cash for unlocking an inter-city corridor */
 export function evaluateSegmentUnlock(
   state: GameState,
@@ -7528,8 +7652,16 @@ export function evaluateSegmentUnlock(
 
   const corridor = getCorridorBundleForSegment(state, segmentId);
   const checkStationIds = corridor ? corridor.stationIds : [seg.fromId, seg.toId];
-  const isConnected = checkStationIds.some((sid) => Boolean(state.stations[sid]?.unlocked));
-  const req = corridor?.unlockReq ?? seg.unlockReq;
+  const campaign = state.company.homeStationId ? state.campaign : undefined;
+  const isConnected =
+    checkStationIds.some((sid) => Boolean(state.stations[sid]?.unlocked)) ||
+    // Rel sudah sampai ke stasiun lingkar yang hanya boleh dilewati, misalnya Manggarai
+    (Boolean(campaign) &&
+      Object.values(state.segments).some(
+        (s) => s.unlocked && (checkStationIds.includes(s.fromId) || checkStationIds.includes(s.toId))
+      ));
+  // Game baru memakai syarat menurut urutan pembelian, bukan syarat per wilayah
+  const req = campaign ? undefined : corridor?.unlockReq ?? seg.unlockReq;
   const unlockCost =
     corridor?.totalUnlockCost ??
     getInfrastructureProjectCost(state, 'corridor', seg.unlockCost * CORRIDOR_UNLOCK_COST_MULT);
@@ -7545,15 +7677,19 @@ export function evaluateSegmentUnlock(
   const ownedTrains = Object.keys(state.trainsets).length;
   const configuredRoutes = Object.values(state.routes).filter((r) => r.schedule?.configured).length;
 
-  const isJabodetabekRingCorridor =
-    JABODETABEK_RING_SEGMENT_IDS.has(segmentId) ||
-    (corridor?.segmentIds.some((sid) => JABODETABEK_RING_SEGMENT_IDS.has(sid)) ?? false) ||
-    checkStationIds.some((sid) => JABODETABEK_RING_LOCKED_STATION_IDS.has(sid));
+  const isJabodetabekRingCorridor = campaign
+    ? (corridor?.segmentIds ?? [segmentId]).some((sid) => isCommuterRingSegment(state, sid))
+    : JABODETABEK_RING_SEGMENT_IDS.has(segmentId) ||
+      (corridor?.segmentIds.some((sid) => JABODETABEK_RING_SEGMENT_IDS.has(sid)) ?? false) ||
+      checkStationIds.some((sid) => JABODETABEK_RING_LOCKED_STATION_IDS.has(sid));
   if (isJabodetabekRingCorridor && !isExpansionUnlocked(state, 'commuter_electrification')) {
     items.push({
       label: 'Ekspansi Lingkar Jabodetabek & Elektrifikasi (Buka di Menu R&D)',
       met: false,
     });
+  }
+  if (campaign && state.company.gameMode !== 'sandbox') {
+    items.push(...getCorridorOrderChecks(state, campaign));
   }
 
   if (req?.minTrainsets) {
@@ -8775,6 +8911,7 @@ export function tickSimulation(
       loanCost: Math.round(totalDebtInterest / Math.max(1, daysPassed)),
       bopoPct: closingBopo,
       otpPercent: Math.round(otpPercent),
+      trips: finance.todayTrips ?? 0,
     });
     for (let d = lastDailySettlementDay + 1; d < currentDay; d++) {
       const idleDailyCost = dailyPayroll + dailyDiningFees + dailyInfraUpkeep;
@@ -8792,6 +8929,7 @@ export function tickSimulation(
         loanCost: Math.round(totalDebtInterest / Math.max(1, daysPassed)),
         bopoPct: 100,
         otpPercent: Math.round(otpPercent),
+        trips: 0,
       });
     }
     if (finance.dailyHistory.length > 90) {
@@ -8803,6 +8941,7 @@ export function tickSimulation(
     finance.todayInfraUpkeepCost = dailyInfraUpkeep;
     finance.todayLoanInterestCost = Math.round(totalDebtInterest / Math.max(1, daysPassed));
     finance.todayLoanPrincipalPaid = Math.round(bankRes.principalPaid / Math.max(1, daysPassed));
+    finance.todayTrips = 0;
     finance.todayTicketRevenue = 0;
     finance.todayDiningRevenue = 0;
     finance.todayPsoRevenue = 0;
@@ -8839,6 +8978,7 @@ export function tickSimulation(
       r.todayMaintenanceCost = 0;
       r.todayPassengers = 0;
       r.todayCargoTons = 0;
+      r.todayTrips = 0;
     }
 
     // Morale trends toward salary + training target
@@ -8983,7 +9123,7 @@ export function tickSimulation(
         newsLog,
         nextSimSec,
         `Surat MoU masuk: ${govCoop.contracts[letter.contractId].agencyName}`,
-        `Berlaku sampai akhir Hari ${letter.expiresAtDay}. Baca di menu Misi, tab Kerja Sama & PSO.`,
+        `Berlaku sampai akhir Hari ${letter.expiresAtDay}. Baca di menu Misi, tab Kontrak.`,
         'good'
       );
     }
@@ -9588,6 +9728,14 @@ export function tickSimulation(
     return false;
   };
 
+  const countFinishedTrip = (train: Trainset, route: Route) => {
+    train.tripsCompleted += 1;
+    totalTripsCompleted += 1;
+    finance.todayTrips = (finance.todayTrips ?? 0) + 1;
+    route.todayTrips = (route.todayTrips ?? 0) + 1;
+    if (train.maintenance) train.maintenance.tripsSinceDailyCheck += 1;
+  };
+
   // Helper: Start a scheduled or auto-triggered Depot (Habis Dinas / P1-P12) or Balai Yasa (PA) service
   const tryEnterMaintenanceBay = (
     train: Trainset,
@@ -9599,6 +9747,7 @@ export function tickSimulation(
       explicitKind ?? mEval.recommendedKind ?? mEval.periodic.kind;
     const spec = getMaintenanceTierSpec(serviceKind, train.locoSpecId);
     const isBalaiYasa = spec.facility === 'balai_yasa';
+    if (isBalaiYasa && !canOverhaulTrain(prevState, train)) return false;
     const maxSlots = isBalaiYasa ? getBalaiYasaSlots(prevState) : fuel.serviceSlots;
     const activeInFacility = Object.values(trainsets).filter((t) => {
       if (t.status !== 'maintenance') return false;
@@ -11364,7 +11513,7 @@ export function tickSimulation(
           train.lastStationId === route.stationIds[route.stationIds.length - 1])
       ) {
         const autoEval = evaluateTrainMaintenance(train, nextSimSec);
-        if (fuel.autoSchedulePa && autoEval.pa.ratio >= 1.0) {
+        if (fuel.autoSchedulePa && autoEval.pa.ratio >= 1.0 && canOverhaulTrain(prevState, train)) {
           if (tryEnterMaintenanceBay(train, route, 'PA')) continue;
         } else if (fuel.autoSchedulePeriodic && autoEval.periodic.ratio >= 1.0) {
           if (tryEnterMaintenanceBay(train, route, autoEval.periodic.kind)) continue;
@@ -12485,11 +12634,7 @@ export function tickSimulation(
           );
           if (result) {
             Object.assign(train, result.train);
-            if (atEndForward || atEndBackward) {
-              train.tripsCompleted += 1;
-              totalTripsCompleted += 1;
-              train.maintenance.tripsSinceDailyCheck += 1;
-            }
+            if (atEndForward || atEndBackward) countFinishedTrip(train, route);
             cash -= result.compensation;
             finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + result.compensation;
             recordRouteCompensation(route, result.compensation);
@@ -12501,9 +12646,12 @@ export function tickSimulation(
             `Stasiun atau relasi tujuan ${train.name} sudah tidak tersedia.`, 'warn');
         } else if (pt.kind === 'maintenance') {
           if (tryEnterMaintenanceBay(train, route, pt.maintenanceKind)) {
+            if (atEndForward || atEndBackward) countFinishedTrip(train, route);
             continue;
           }
         } else if (pt.kind === 'reassign') {
+          // Penumpangnya sudah diantar dan pendapatannya sudah masuk, jadi tripnya tetap dihitung
+          if (atEndForward || atEndBackward) countFinishedTrip(train, route);
           const targetRoute = pt.targetRouteId ? routes[pt.targetRouteId] : null;
           train.passengersOnboard = { economy: 0, executive: 0, luxury: 0 };
           train.pendingTransition = null;
@@ -12627,9 +12775,7 @@ export function tickSimulation(
         train.signalHoldReason = undefined;
         train.signalBlockedByTrain = undefined;
         train.signalBlockedSegId = undefined;
-        train.tripsCompleted += 1;
-        totalTripsCompleted += 1;
-        train.maintenance.tripsSinceDailyCheck += 1;
+        countFinishedTrip(train, route);
 
         // Freight cargo delivery, revenue booking, B2B contract crediting & terminal handling dwell!
         if (isFreightRoute(route) || trainIsFreight) {
@@ -12743,7 +12889,7 @@ export function tickSimulation(
         // Optional Depot Auto-Schedule at Terminus for P1-P12 and/or PA Balai Yasa
         if (!train.pendingTransition) {
           const termMaintEval = evaluateTrainMaintenance(train, nextSimSec);
-          if (fuel.autoSchedulePa && termMaintEval.pa.ratio >= 1.0) {
+          if (fuel.autoSchedulePa && termMaintEval.pa.ratio >= 1.0 && canOverhaulTrain(prevState, train)) {
             if (!tryEnterMaintenanceBay(train, route, 'PA')) {
               const stName = prevState.stations[arrivedStationId]?.name ?? arrivedStationId;
               train.pendingTransition = {
@@ -12840,9 +12986,10 @@ export function tickSimulation(
             otpPercent >= pso.minOtpPercent
           ) {
             pso.completedTrips += 1;
-            cash += pso.subsidyPerTrip;
-            finance.todayPsoRevenue += pso.subsidyPerTrip;
-            finance.lifetimeRevenue += pso.subsidyPerTrip;
+            const subsidyRp = applyDirectionToPsoSubsidy(prevState, pso.subsidyPerTrip);
+            cash += subsidyRp;
+            finance.todayPsoRevenue += subsidyRp;
+            finance.lifetimeRevenue += subsidyRp;
             if (pso.completedTrips >= pso.targetTrips) {
               pso.completed = true;
               pso.active = false;
@@ -13605,7 +13752,7 @@ export function tickSimulation(
   let activeStoryBeat = prevState.activeStoryBeat;
   const seenStoryBeats = { ...prevState.seenStoryBeats };
 
-  if (prevState.tutorialStep === 'done' && !activeStoryBeat) {
+  if (prevState.tutorialStep === 'done' && !isCampaignIntro(prevState) && !activeStoryBeat) {
     const triggerBeat = (beat: StoryBeatId) => {
       if (!seenStoryBeats[beat]) {
         activeStoryBeat = beat;
@@ -13652,6 +13799,7 @@ export function tickSimulation(
   const nextHalfHourBucket = Math.floor(nextSimSec / 1800);
   const canCheckScenario =
     prevState.tutorialStep === 'done' &&
+    !isCampaignIntro(prevState) &&
     !activeScenarioId &&
     !activeStoryBeat &&
     nextHalfHourBucket > prevHalfHourBucket &&
@@ -14497,6 +14645,15 @@ export function unlockBalaiYasaAction(state: GameState, balaiYasaId: string): Ga
   };
 }
 
+/** Stasiun lingkar komuter hanya dilewati kereta jarak jauh sampai risetnya selesai */
+export function staysClosedForCommuterRing(state: GameState, stationId: string): boolean {
+  return (
+    Boolean(state.company.homeStationId) &&
+    JABODETABEK_RING_LOCKED_STATION_IDS.has(stationId) &&
+    !isExpansionUnlocked(state, 'commuter_electrification')
+  );
+}
+
 export function unlockSegmentAction(state: GameState, segmentId: string): GameState {
   const seg = state.segments[segmentId];
   if (!seg || seg.unlocked) return state;
@@ -14527,7 +14684,7 @@ export function unlockSegmentAction(state: GameState, segmentId: string): GameSt
   }
   const nextStations = { ...state.stations };
   for (const stId of stIdsToUnlock) {
-    if (nextStations[stId]) {
+    if (nextStations[stId] && !staysClosedForCommuterRing(state, stId)) {
       nextStations[stId] = { ...nextStations[stId], unlocked: true };
     }
   }
@@ -14551,6 +14708,9 @@ export function unlockSegmentAction(state: GameState, segmentId: string): GameSt
       : state.seenStoryBeats,
     segments: nextSegments,
     stations: nextStations,
+    ...(state.campaign
+      ? { campaign: { ...state.campaign, corridorsBought: state.campaign.corridorsBought + 1 } }
+      : {}),
     newsLog: addNews(
       state.newsLog,
       state.simTimeSec,
@@ -14891,6 +15051,27 @@ function formatBatchTrainsetName(baseName: string, unitOffset: number, totalQty:
   return `${trimmed} #${unitOffset + 1}`;
 }
 
+export interface AssemblySite {
+  /** ID Balai Yasa, atau `HOME_WORKSHOP_ID` untuk bengkel awal */
+  id: string;
+  name: string;
+  stationId: string;
+  isWorkshop: boolean;
+}
+
+/** Tempat merakit trainset jarak jauh dan barang; bengkel awal selalu di urutan pertama */
+export function getAssemblySites(state: GameState): AssemblySite[] {
+  const sites: AssemblySite[] = [];
+  const workshop = getHomeWorkshop(state);
+  if (workshop && state.stations[workshop.stationId]?.unlocked) {
+    sites.push({ ...workshop, isWorkshop: true });
+  }
+  for (const by of Object.values(ensureBalaiYasaMap(state))) {
+    if (by.unlocked) sites.push({ id: by.id, name: by.name, stationId: by.stationId, isWorkshop: false });
+  }
+  return sites;
+}
+
 export function buyTrainsetAction(
   state: GameState,
   payload: {
@@ -14955,16 +15136,15 @@ export function buyTrainsetAction(
     }
     chosenById = byMap.BY_MRI?.unlocked ? 'BY_MRI' : unlockedBys[0]?.id;
   } else {
-    // Intercity / Freight assembly MUST take place at an unlocked Balai Yasa!
-    if (unlockedBys.length === 0) return state;
-    const chosenBy = payload.balaiYasaId ? byMap[payload.balaiYasaId] : unlockedBys[0];
-    if (!chosenBy || !chosenBy.unlocked) return state;
-    chosenById = chosenBy.id;
+    // Kereta jarak jauh dan barang dirakit di bengkel awal atau di Balai Yasa yang sudah terbuka
+    const sites = getAssemblySites(state);
+    const site = payload.balaiYasaId ? sites.find((s) => s.id === payload.balaiYasaId) : sites[0];
+    if (!site) return state;
+    chosenById = site.isWorkshop ? undefined : site.id;
     const westFallbackDepot = resolveEffectiveDepotStation(state.stations, 'GMR', false)?.id ?? 'JNG';
-    const fallbackHubId = state.company.startingHub === 'west' ? westFallbackDepot : 'SGU';
-    homeDepotId = state.stations[chosenBy.stationId]?.unlocked
-      ? chosenBy.stationId
-      : fallbackHubId;
+    const fallbackHubId =
+      getHomeWorkshop(state)?.stationId ?? (state.company.startingHub === 'west' ? westFallbackDepot : 'SGU');
+    homeDepotId = state.stations[site.stationId]?.unlocked ? site.stationId : fallbackHubId;
   }
 
   const requestedQty = state.tutorialStep === 2 ? 1 : (payload.quantity ?? 1);
@@ -15299,7 +15479,11 @@ export function createRouteAction(
     active: true,
     psoContractId: null,
     createdAtSimSec: state.simTimeSec,
-    prioritizeExistingGapeka: payload.prioritizeExistingGapeka && state.tutorialStep !== 3,
+    // Relasi pertama belum punya jadwal lain yang harus didahulukan, jadi langsung bisa ditugasi
+    prioritizeExistingGapeka:
+      payload.prioritizeExistingGapeka &&
+      state.tutorialStep !== 3 &&
+      !(state.company.homeStationId && Object.keys(state.routes).length === 0),
     totalRevenue: 0,
     totalPassengers: 0,
   };
@@ -15329,11 +15513,19 @@ export function createRouteAction(
       : idleFit
         ? idleFit.schedule
         : createDefaultSchedule(path.distanceKm, oneWayMin, serviceType);
+  const usesFollowMeSchedule =
+    Boolean(state.company.homeStationId) &&
+    !isCommuter &&
+    !idleFit &&
+    !baseRoute.prioritizeExistingGapeka;
   const route: Route = {
     ...baseRoute,
-    schedule: baseRoute.prioritizeExistingGapeka && !idleFit
-      ? planGapekaYield(state, baseRoute, defaultSched).schedule
-      : defaultSched,
+    ...(usesFollowMeSchedule ? { turnaroundMin: DEFAULT_TURNAROUND_MIN } : {}),
+    schedule: usesFollowMeSchedule
+      ? createFollowMeSchedule(state.simTimeSec, oneWayMin)
+      : baseRoute.prioritizeExistingGapeka && !idleFit
+        ? planGapekaYield(state, baseRoute, defaultSched).schedule
+        : defaultSched,
   };
   return {
     ...state,
@@ -15569,12 +15761,13 @@ export function updateRouteScheduleAction(
   const isStep4Grad = state.tutorialStep === 4;
   const gapekaGrant = isStep4Grad ? 4_000_000_000 : 0; // +Rp 4 M hibah sertifikasi GAPEKA
 
+  const { autoDefault: _autoDefault, ...savedSchedule } = schedule;
   const updatedRoute: Route = {
     ...route,
     stopStationIds: nextStops,
     turnaroundMin,
     prioritizeExistingGapeka: yieldsToExisting,
-    schedule: { ...schedule, configured: true },
+    schedule: { ...savedSchedule, configured: true },
   };
   const tempState: GameState = {
     ...state,
@@ -15599,8 +15792,30 @@ export function updateRouteScheduleAction(
     const returnSlots = newSlots.filter((s) => s.direction === -1);
     const orderedSlots: RouteDepartureTimeSlotOption[] = [...outboundSlots, ...returnSlots];
 
-    assignedTrainsOnRoute.forEach((tr, idx) => {
-      const slot = orderedSlots[idx % orderedSlots.length];
+    // Kereta yang jam trip berjalannya tidak berubah tetap di tripnya. Tanpa ini, menambah
+    // frekuensi membuat kereta menganggur sampai keberangkatan pertama keesokan hari.
+    const minuteOfDay = (min: number) => ((min % 1440) + 1440) % 1440;
+    const keptTripNos = new Set<number>();
+    const keptTrainIds = new Set<string>();
+    for (const tr of assignedTrainsOnRoute) {
+      if (tr.pendingTransition || tr.scheduledDepartureMin === undefined) continue;
+      const tripNo = tr.currentTripNo ?? 1;
+      const own = newSlots.find((s) => s.tripNo === tripNo && s.direction === tr.direction);
+      if (
+        !own ||
+        keptTripNos.has(tripNo) ||
+        minuteOfDay(own.departureMin) !== minuteOfDay(tr.scheduledDepartureMin)
+      ) {
+        continue;
+      }
+      keptTripNos.add(tripNo);
+      keptTrainIds.add(tr.id);
+    }
+    const openSlots = orderedSlots.filter((s) => !keptTripNos.has(s.tripNo));
+    const slotPool = openSlots.length > 0 ? openSlots : orderedSlots;
+
+    assignedTrainsOnRoute.filter((tr) => !keptTrainIds.has(tr.id)).forEach((tr, idx) => {
+      const slot = slotPool[idx % slotPool.length];
       if (!slot) return;
       const alreadySame =
         tr.assignedSlotId === slot.slotId && tr.scheduledDepartureMin === slot.departureMin;
@@ -15789,6 +16004,7 @@ export function getTrainParkingPlan(state: GameState, train: Trainset, facility:
   const anchorId = afterStationId ?? train.lastStationId;
 
   if (facility === 'balai_yasa') {
+    if (!hasUnlockedBalaiYasa(state)) return null;
     const workshop = resolveNearestUnlockedBalaiYasa(state, anchorId);
     return { facility, stationId: workshop.stationId, name: workshop.name, afterStationId };
   }
@@ -15835,6 +16051,7 @@ export function getRouteFinanceDay(route: Route, day: number) {
     revenue: Math.round(route.todayRevenue ?? 0),
     cost: Math.round((route.todayFuelCost ?? 0) + (route.todayTrackAccessCost ?? 0) +
       (route.todayMaintenanceCost ?? 0) + (route.todayCompensationCost ?? 0)),
+    trips: route.todayTrips ?? 0,
   };
 }
 
@@ -16112,7 +16329,7 @@ export function assignTrainsetToRouteAction(
     };
   }
 
-  const route = state.routes[routeId];
+  let route = state.routes[routeId];
   if (!route || requiresInitialGapeka(route)) return state;
 
   // Enforce strict Passenger vs Freight & KRL EMU <-> LAA 1500V DC compatibility!
@@ -16139,6 +16356,26 @@ export function assignTrainsetToRouteAction(
       ts.secondaryLocoSpecId
     ).totalLengthM;
     if (consistLen > minSidingLen) return state;
+  }
+
+  // Kereta pertama di jadwal bawaan: geser jamnya supaya berangkat sebentar lagi
+  const hasOtherTrains = Object.values(state.trainsets).some(
+    (t) => t.id !== trainsetId && getTrainAssignedRouteIds(t).includes(routeId)
+  );
+  if (route.schedule?.autoDefault && !isActiveOnLine && !hasOtherTrains) {
+    const startsFromTerminus =
+      startEndOrSlot === 'terminus' ||
+      (typeof startEndOrSlot === 'object' && startEndOrSlot?.direction === -1);
+    route = {
+      ...route,
+      schedule: createFollowMeSchedule(
+        state.simTimeSec,
+        estimateRouteOneWayMinutes(route, state.stations),
+        startsFromTerminus
+      ),
+    };
+    state = { ...state, routes: { ...state.routes, [routeId]: route } };
+    startEndOrSlot = startsFromTerminus ? 'terminus' : 'origin';
   }
 
   let nextTutorial = state.tutorialStep;
@@ -17809,6 +18046,11 @@ export function buyRollingStockToInventoryAction(
   };
 }
 
+/** KRL diurus Balai Yasa Manggarai lewat jaringan komuter; kereta lain butuh Balai Yasa yang sudah dibuka */
+export function canOverhaulTrain(state: GameState, train: Trainset): boolean {
+  return isElectricEmuTrain(train) || hasUnlockedBalaiYasa(state);
+}
+
 export function sendToMaintenanceAction(
   state: GameState,
   trainsetId: string,
@@ -17824,6 +18066,7 @@ export function sendToMaintenanceAction(
     explicitKind ?? maintEval.recommendedKind ?? maintEval.periodic.kind;
   const spec = getMaintenanceTierSpec(serviceKind, ts.locoSpecId);
   const isBalaiYasa = spec.facility === 'balai_yasa';
+  if (isBalaiYasa && !canOverhaulTrain(state, ts)) return state;
   const cost = spec.costRp;
 
   // If train is actively operating on a route, schedule maintenance gracefully upon reaching terminus or player-chosen stop station!
@@ -18470,21 +18713,28 @@ export function acceptPsoContractAction(state: GameState, contractId: string): G
   };
 }
 
-export function claimMilestoneAction(state: GameState, milestoneId: string): GameState {
+export function claimMilestoneAction(
+  state: GameState,
+  milestoneId: string,
+  /** Rekor lanjutan yang tercapai hanya karena letak stasiun awal tidak memberi kas dan reputasi */
+  researchOnly = false
+): GameState {
   if (state.claimedMilestones[milestoneId]) return state;
   const def = CAREER_MILESTONES.find((m) => m.id === milestoneId);
   if (!def || !def.isComplete(state)) return state;
   const prevResearch = getResearchState(state);
   const rpBonus = 25;
+  const rewardRp = !researchOnly && doesRecordPayCash(state, def.chapter) ? def.rewardMoney : 0;
+  const rewardRep = researchOnly ? 0 : def.rewardRep;
   return {
     ...state,
-    cash: state.cash + def.rewardMoney,
-    reputation: Math.min(100, state.reputation + def.rewardRep),
+    cash: state.cash + rewardRp,
+    reputation: Math.min(100, state.reputation + rewardRep),
     reputationLog: addReputationEvent(
       state.reputationLog,
       state.simTimeSec,
-      def.rewardRep,
-      `Milestone: ${def.title}`,
+      rewardRep,
+      `Rekor: ${def.title}`,
       'expansion'
     ),
     claimedMilestones: { ...state.claimedMilestones, [milestoneId]: true },
@@ -18496,8 +18746,8 @@ export function claimMilestoneAction(state: GameState, milestoneId: string): Gam
     newsLog: addNews(
       state.newsLog,
       state.simTimeSec,
-      `Milestone Tercapai: ${def.title}!`,
-      `Hadiah Rp ${(def.rewardMoney / 1_000_000).toFixed(0)} jt + ${rpBonus} Poin Riset (RP) + reputasi meningkat.`,
+      `Rekor tercatat: ${def.title}`,
+      `+${rpBonus} Poin Riset${rewardRp > 0 ? ` dan Rp ${(rewardRp / 1_000_000_000).toFixed(1).replace('.', ',')} M` : ''}.${rewardRep > 0 ? ' Reputasi naik.' : ''}`,
       'good'
     ),
   };
@@ -20270,6 +20520,13 @@ export function fulfillResearchComponentAction(
   };
 }
 
+/** Terminal barang gratis dari riset barang: di tempat bengkel awal, atau di lokasi lama untuk simpanan lama */
+function getFirstFreightTerminalStationId(state: GameState): string {
+  const workshop = getHomeWorkshop(state);
+  if (workshop) return workshop.stationId;
+  return state.company.startingHub === 'west' ? 'CKR' : 'SBI';
+}
+
 /** Unlocks a Research & Development tech tree node (spending RP + Cash) and opens its rolling stock / expansion */
 export function unlockResearchNodeAction(state: GameState, nodeId: string): GameState {
   const check = canUnlockResearchNode(state, nodeId);
@@ -20303,7 +20560,7 @@ export function unlockResearchNodeAction(state: GameState, nodeId: string): Game
   let nextFreightTerminals = state.freightTerminals;
   if (nodeId === 'rd_freight_ops') {
     const curTerms = ensureFreightTerminals(state);
-    const starterStId = state.company.startingHub === 'west' ? 'CKR' : 'SBI';
+    const starterStId = getFirstFreightTerminalStationId(state);
     if (!curTerms[starterStId] || curTerms[starterStId].level === 0) {
       nextFreightTerminals = {
         ...curTerms,
@@ -20331,7 +20588,7 @@ export function unlockResearchNodeAction(state: GameState, nodeId: string): Game
       node.unlocksJabodetabekRing
         ? `Program Elektrifikasi & Lingkar Jabodetabek resmi terbuka! Seluruh stasiun lingkar Jakarta kini aktif.`
         : nodeId === 'rd_freight_ops'
-          ? `Lisensi KA Barang resmi aktif! Gerbong GD 50 & GB 42 terbuka + 1 Terminal Barang Lv 1 diaktifkan di ${state.company.startingHub === 'west' ? 'Cikarang (CKR)' : 'Surabaya Pasarturi (SBI)'}.`
+          ? `Lisensi KA Barang resmi aktif! Gerbong GD 50 & GB 42 terbuka + 1 Terminal Barang Lv 1 diaktifkan di ${state.stations[getFirstFreightTerminalStationId(state)]?.name ?? 'stasiun awal'} (${getFirstFreightTerminalStationId(state)}).`
           : `${node.shortDesc}`,
       'good'
     ),
@@ -20344,7 +20601,7 @@ export function fundResearchGrantAction(
   cashCost = 2_000_000_000,
   rpGain = 20
 ): GameState {
-  if (state.cash < cashCost) return state;
+  if (state.cash < cashCost || !isCampaignFeatureOpen(state, 'research')) return state;
   const prevResearch = getResearchState(state);
   return {
     ...state,
@@ -20908,7 +21165,7 @@ export function acceptFreightContractAction(
   state: GameState,
   contractId: string
 ): GameState {
-  if (!isExpansionUnlocked(state, 'freight')) return state;
+  if (!isExpansionUnlocked(state, 'freight') || !isCampaignFeatureOpen(state, 'contracts')) return state;
   const contracts = ensureFreightContracts(state);
   const target = contracts[contractId];
   if (!target || target.status !== 'available') return state;

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Box, CheckCircle2, Lock, Maximize2, Minus, Plus, Sparkles, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { isCampaignFeatureOpen } from '../sim/campaign';
 import {
   CAREER_EXPANSIONS,
   RESEARCH_NODE_MAP,
@@ -305,6 +306,12 @@ export function ResearchPanel() {
     setManualZoom(Math.round(Math.max(0.5, Math.min(1.4, zoom + delta)) * 100) / 100);
   };
 
+  const researchOpen = isCampaignFeatureOpen(game, 'research');
+  // Riset termurah yang prasyaratnya sudah terpenuhi, untuk sorotan panduan
+  const suggestedNodeId = nodes
+    .filter((node) => !unlockedNodes.has(node.id) && node.prereqIds.every((id) => unlockedNodes.has(id)))
+    .sort((a, b) => a.rpCost - b.rpCost)[0]?.id;
+
   return (
     <div className="fullpage-workspace rd-workspace" role="region" aria-label="Halaman Research and Development">
       <div className="fullpage-panel">
@@ -338,7 +345,7 @@ export function ResearchPanel() {
           <div className="rd-metrics">
             <span><strong>{Math.floor(research.researchPoints)}</strong> RP</span>
             <span><strong>{formatRupiahCompact(game.cash)}</strong> Kas</span>
-            <button type="button" className="game-btn primary" disabled={game.cash < 2_000_000_000} onClick={fundResearchGrant}>
+            <button type="button" className="game-btn primary" disabled={!researchOpen || game.cash < 2_000_000_000} onClick={fundResearchGrant}>
               <Sparkles size={13} /> +20 RP / Rp 2 M
             </button>
             <button
@@ -366,6 +373,12 @@ export function ResearchPanel() {
             </div>
           )}
         </div>
+
+        {!researchOpen && (
+          <p className="feature-locked rd-locked-note">
+            <Lock size={16} aria-hidden="true" /> Riset terbuka di Chapter 2.
+          </p>
+        )}
 
         {game.tutorialStep === 9 && (
           <div className="rd-workspace-bar" aria-label="Persiapan Rangkaian Kontrak">
@@ -432,6 +445,7 @@ export function ResearchPanel() {
                         key={node.id}
                         type="button"
                         data-research-node={node.id}
+                        data-guide={node.id === suggestedNodeId ? 'research-node' : undefined}
                         aria-haspopup="dialog"
                         aria-expanded={selected}
                         aria-controls={selected ? 'research-detail' : undefined}

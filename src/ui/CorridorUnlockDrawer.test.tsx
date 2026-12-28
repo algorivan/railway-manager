@@ -116,17 +116,28 @@ describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
     expect(learning).not.toContain('Batas akhir Hari');
   });
 
-  it('renders only the current active mission queue (max 4) and keeps future missions locked', () => {
-    const game = createNewGame(TEST_COMPANY);
-    bindStore({ game });
-
+  it('menampilkan misi utama per chapter dan mengunci chapter berikutnya', () => {
+    const home = createNewGame({ ...TEST_COMPANY, gameMode: 'career', homeStationId: 'SGU' });
+    bindStore({ game: { ...home, tutorialStep: 'done' as const } });
     const html = renderToStaticMarkup(<MissionPsoPanel initialTab="career" />);
-    expect(html).toContain('0 / 100 Tuntas');
-    expect(html).toContain('MISI UTAMA · #1');
-    expect(html).toContain('Rakit Rangkaian Perdana');
-    expect(html).toContain('96 misi lanjutan terbuka otomatis');
-    // Best-practice: never spoil/flood future chapter missions upfront!
+    expect(html).toContain('Buka Jalur Pertama');
+    expect(html).toContain('0 dari 4');
+    expect(html).toContain('Chapter 3 menyusul');
+    // Misi Chapter 2 belum dibuka isinya
+    expect(html).toContain('Dua Kereta, Satu Jadwal');
+    expect(html).not.toContain('Riset Pertama');
+
+    const records = renderToStaticMarkup(<MissionPsoPanel initialTab="records" />);
+    expect(records).toContain('Rekor terbuka di Chapter 2');
+  });
+
+  it('sandbox tidak punya misi utama; tab awalnya langsung Rekor dengan lima rekor terdekat', () => {
+    const game = createNewGame({ ...TEST_COMPANY, gameMode: 'sandbox', homeStationId: 'SGU' });
+    bindStore({ game: { ...game, tutorialStep: 'done' as const } });
+    const html = renderToStaticMarkup(<MissionPsoPanel initialTab="career" />);
+    expect(html).toContain('0 dari 100');
+    expect(html.match(/class="record-card"/g)).toHaveLength(5);
     expect(html).not.toContain('Maharaja Rel Nusantara');
-    expect(html).not.toContain('BAB 10');
+    expect(html).not.toContain('>Misi</button>');
   });
 });

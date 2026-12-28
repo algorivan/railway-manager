@@ -49,6 +49,7 @@ const ActiveTrainRow = memo(function ActiveTrainRow({
   return (
     <button
       type="button"
+      data-guide="train-row"
       className={`am4-train-row ${isFollowing ? 'following' : ''} ${isAlert ? 'alert' : ''}`}
       onClick={() => onSelect(id, isFollowing)}
     >
@@ -344,6 +345,7 @@ export function ActiveTrainsRail() {
         >
           <button
             type="button"
+            data-guide="train-list"
             className="am4-ops-toggle"
             onClick={() => {
               sfx.click();

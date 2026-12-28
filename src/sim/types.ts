@@ -794,6 +794,8 @@ export interface RouteSchedule {
   headwayMin: number;
   /** True once player explicitly saves timetable */
   configured?: boolean;
+  /** Jadwal bawaan yang belum disentuh pemain; jamnya mengikuti penugasan kereta pertama */
+  autoDefault?: boolean;
   /** Optional per-trip custom departure times (overrides uniform headway when set) */
   customTripBlocks?: CustomTripSlotBlock[];
   /** Optional extra PP frequency slots added specifically to utilize idle trainsets */
@@ -849,6 +851,8 @@ export interface Route {
   todayPassengers?: number;
   /** Today's rolling metric tons hauled on this freight route */
   todayCargoTons?: number;
+  /** Trip yang tuntas hari ini */
+  todayTrips?: number;
   todayCompensationCost?: number;
   totalCompensationCost?: number;
   dailyFinance?: RouteFinanceDay[];
@@ -858,6 +862,8 @@ export interface RouteFinanceDay {
   day: number;
   revenue: number;
   cost: number;
+  /** Trip yang tuntas hari itu. Kosong di riwayat dari versi lama. */
+  trips?: number;
 }
 
 export interface FuelState {
@@ -948,6 +954,8 @@ export interface DailyFinanceSnapshot {
   loanCost?: number;
   bopoPct?: number;
   otpPercent: number;
+  /** Trip antarkota dan barang yang tuntas hari itu. Kosong di riwayat dari versi lama. */
+  trips?: number;
 }
 
 export interface IntradayFinanceSnapshot {
@@ -971,6 +979,8 @@ export interface InfraUpkeepBreakdown {
 
 export interface FinanceLedger {
   todayTicketRevenue: number;
+  /** Trip antarkota dan barang yang tuntas hari ini */
+  todayTrips?: number;
   todayDiningRevenue: number;
   todayPsoRevenue: number;
   /** Freight cargo & B2B logistics contract revenue booked today */
@@ -1207,6 +1217,8 @@ export interface CompanyProfile {
   accentColor: string;
   tempoMode: TempoMode;
   startingHub: StartingHub;
+  /** Stasiun awal pilihan pemain. Kosong di simpanan lama yang mulai dari konsesi barat atau timur. */
+  homeStationId?: import('./homeStations').HomeStationId;
   gameMode?: GameMode;
   createdAtRealMs: number;
 }
@@ -1427,4 +1439,6 @@ export interface GameState {
   trainmarkSeq?: Record<string, number>;
   /** WargaNet Indonesian social media feed, viral escalation & complaint handling state */
   social?: import('./netizenTypes').SocialMediaState;
+  /** Misi utama per chapter, arah perusahaan, dan kartu tujuan */
+  campaign?: import('./campaign').CampaignState;
 }

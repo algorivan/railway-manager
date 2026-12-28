@@ -46,6 +46,7 @@ export function CorridorUnlockDrawer() {
   const openRouteBuilderFromStation = useGameStore((s) => s.openRouteBuilderFromStation);
   const openCorridorsPanel = useGameStore((s) => s.openCorridorsPanel);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const setCampaignSheet = useGameStore((s) => s.setCampaignSheet);
   const openRoutePanelTab = useGameStore((s) => s.openRoutePanelTab);
 
   if (!game || !selectedSegmentId) return null;
@@ -127,6 +128,15 @@ export function CorridorUnlockDrawer() {
 
   const getQuickJumpForReq = (label: string) => {
     const low = label.toLowerCase();
+    if (low.includes('koridor pertama')) {
+      return {
+        text: 'Pilih koridor',
+        onClick: () => {
+          setSelectedSegmentId(null);
+          setCampaignSheet('corridor');
+        },
+      };
+    }
     if (low.includes('armada')) {
       return {
         text: 'Armada',

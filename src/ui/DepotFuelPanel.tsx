@@ -40,6 +40,7 @@ import {
   stationHasMapDepot,
 } from '../sim/facilities';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import { isExpansionUnlocked } from '../sim/researchTree';
 import { useGameStore, type DepotHubTab } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { InfoGuideButton } from './GuidebookPanel';
@@ -377,6 +378,7 @@ export function DepotFuelPanel() {
                         <button
                           key={idx}
                           type="button"
+                          data-guide="fuel-buy"
                           className={`game-btn ${idx === 2 ? 'primary' : ''} ${
                             game.tutorialStep === 5 && idx === 2 ? 'tutorial-red-box' : ''
                           }`}
@@ -402,6 +404,7 @@ export function DepotFuelPanel() {
                     (s) => s.unlocked && s.isElectrified
                   ).length;
                   const todayElecRp = Math.round(game.finance.todayElectricityCost ?? 0);
+                  if (krlCount === 0 && !isExpansionUnlocked(game, 'commuter_electrification')) return null;
                   return (
                     <div
                       className="game-card"

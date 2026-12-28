@@ -46,7 +46,7 @@ tw-link, .enchantment-link {
 :: Core_Game_Loop [loop] {"position":"120,260","size":"150,110"}
 # Sepur Simulator — Arsitektur Alur Game & Pengembangan
 
-Peta visual ini merangkum **Core Management Loop**, **Progresi Karir (Bab 1–3)**, serta **Backlog Skenario Game Development**.
+Peta visual ini merangkum **Core Management Loop**, **Progresi Karir (Chapter 1–3)**, serta **Backlog Skenario Game Development**.
 
 <div class="card">
 <strong>Siklus Inti Permainan:</strong><br>
@@ -57,7 +57,7 @@ Rakit Armada → Rancang Rute & GAPEKA → Isi Solar & Kelola Kru → Pantau Ope
 * [[1. Siklus Armada & Depo->Loop_Armada_Depo]]
 * [[2. Siklus Rute, GAPEKA & Dinas Idle->Loop_Rute_Gapeka]]
 * [[3. Siklus Keuangan, SDM & Reputasi->Loop_Keuangan_SDM]]
-* [[4. Progresi Karir Bab 1 → Bab 3->Bab_1_Awal_Operasi]]
+* [[4. Progresi Karir Chapter 1 → Chapter 3->Chapter_1_Awal_Operasi]]
 * [[5. Backlog Pengembangan Skenario Baru->Backlog_GameDev]]
 
 
@@ -90,12 +90,12 @@ Rakit Armada → Rancang Rute & GAPEKA → Isi Solar & Kelola Kru → Pantau Ope
 * Kelola kuota masinis, kondektur, teknisi, dan petugas stasiun.
 * Jaga OTP & tarif ideal untuk menaikkan reputasi (bintang ★) dan daya tarik penumpang.
 
-* [[Masuk ke Progresi Karir->Bab_1_Awal_Operasi]]
+* [[Masuk ke Progresi Karir->Chapter_1_Awal_Operasi]]
 * [[Kembali ke Core Loop->Core_Game_Loop]]
 
 
-:: Bab_1_Awal_Operasi [chapter-1] {"position":"380,320","size":"150,110"}
-## Bab 1 · Awal Operasi
+:: Chapter_1_Awal_Operasi [chapter-1] {"position":"380,320","size":"150,110"}
+## Chapter 1 · Awal Operasi
 
 <div class="card">
 <strong>Milestone Aktif:</strong><br>
@@ -103,12 +103,12 @@ Rakit Armada → Rancang Rute & GAPEKA → Isi Solar & Kelola Kru → Pantau Ope
 2. <strong>Tangki Depo Terjaga (M1_FUEL_SUPPLY):</strong> Beli solar ≥ 1× & stok &gt; 5.000 L → <em>+Rp 3 M, +4 Rep</em>
 </div>
 
-* [[Lanjut ke Bab 2 · Ekspansi Regional->Bab_2_Ekspansi_Regional]]
+* [[Lanjut ke Chapter 2 · Ekspansi Regional->Chapter_2_Ekspansi_Regional]]
 * [[Kembali ke Core Loop->Core_Game_Loop]]
 
 
-:: Bab_2_Ekspansi_Regional [chapter-2] {"position":"620,320","size":"150,110"}
-## Bab 2 · Ekspansi Regional & PSO
+:: Chapter_2_Ekspansi_Regional [chapter-2] {"position":"620,320","size":"150,110"}
+## Chapter 2 · Ekspansi Regional & PSO
 
 <div class="card">
 <strong>Milestone Aktif:</strong><br>
@@ -117,12 +117,12 @@ Rakit Armada → Rancang Rute & GAPEKA → Isi Solar & Kelola Kru → Pantau Ope
 <strong>Kontrak PSO Tersedia:</strong> Ekspansi Perdana, Charter Bisnis Jawa, Lokal Walahar, Bandung Raya, Tumapel, Parahyangan, Penataran, Mataram, Tapalkuda.
 </div>
 
-* [[Lanjut ke Bab 3 · Penguasa Lintas Jawa->Bab_3_Trans_Jawa]]
-* [[Kembali ke Bab 1->Bab_1_Awal_Operasi]]
+* [[Lanjut ke Chapter 3 · Penguasa Lintas Jawa->Chapter_3_Trans_Jawa]]
+* [[Kembali ke Chapter 1->Chapter_1_Awal_Operasi]]
 
 
-:: Bab_3_Trans_Jawa [chapter-3] {"position":"860,320","size":"150,110"}
-## Bab 3 · Penguasa Lintas Jawa
+:: Chapter_3_Trans_Jawa [chapter-3] {"position":"860,320","size":"150,110"}
+## Chapter 3 · Penguasa Lintas Jawa
 
 <div class="card">
 <strong>Milestone Aktif:</strong><br>

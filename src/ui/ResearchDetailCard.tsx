@@ -241,6 +241,7 @@ export function ResearchDetailCard({
                   {fulfilled ? <CheckCircle2 size={18} aria-label="Siap" /> : (
                     <button
                       type="button"
+                      data-guide="research-component"
                       className="game-btn primary"
                       disabled={!check.ok}
                       title={check.reason ?? `Penuhi ${def.name}`}
@@ -306,7 +307,7 @@ export function ResearchDetailCard({
               </div>
               {unlock.reason && <small>{unlock.reason}</small>}
             </div>
-            <button type="button" className="game-btn primary" disabled={!unlock.ok} onClick={() => onUnlock(node.id)}>
+            <button type="button" data-guide="research-unlock" className="game-btn primary" disabled={!unlock.ok} onClick={() => onUnlock(node.id)}>
               <FlaskConical size={14} /> Buka Riset
             </button>
           </>

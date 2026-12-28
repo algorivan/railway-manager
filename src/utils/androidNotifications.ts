@@ -352,7 +352,7 @@ export function detectImportantGameNotifications(
         dedupKey: `pso_done_${pid}`,
         channelId: 'sepur_ops',
         title: `Kontrak PSO Selesai: ${pso.title}`,
-        body: `Target layanan terpenuhi! Cek tab Misi & Kontrak untuk mengambil ekspansi berikutnya.`,
+        body: `Target layanan terpenuhi! Buka menu Misi untuk melihatnya.`,
         cooldownMs: 30 * 60_000,
         bypassQuietHours: false,
         deepLink: { kind: 'panel', panel: 'missions' },
@@ -545,7 +545,7 @@ export function buildPersuasiveNotificationPlan(
       category = 'persuasive_catchup_idle';
     } else if (activeGovCount > 0) {
       title = `Progres Kontrak Pemerintah Terus Berjalan`;
-      body = `Armada Anda sedang mengejar target ${activeGovCount} MoU aktif. Cek progres & klaim bonus penyelesaiannya!`;
+      body = `Armada Anda sedang mengejar target ${activeGovCount} MoU aktif. Cek progresnya di menu Misi.`;
       deepLink = { kind: 'panel', panel: 'missions' };
       category = 'persuasive_catchup_gov';
     } else if (ctx.otpPct < 80) {

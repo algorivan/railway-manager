@@ -1,29 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
-  ArrowRight,
   Award,
   Banknote,
-  CalendarClock,
-  CheckCircle2,
-  Circle,
-  Compass,
   FileText,
-  Fuel,
   Lock,
   MapPin,
   Newspaper,
-  Sparkles,
-  TrainFront,
-  Wallet,
   X,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import {
-  CAREER_CHAPTERS,
-  CAREER_MILESTONES,
-  type MilestoneDefinition,
-  type MissionCategory,
-} from '../sim/careerMissions';
+import { applyDirectionToPsoSubsidy, isCampaignFeatureOpen } from '../sim/campaign';
+import type { MilestoneDefinition } from '../sim/careerMissions';
 import {
   ensureGovCoopState,
   evaluateGovContractForUi,
@@ -38,109 +25,38 @@ import {
 } from '../sim/govMou';
 import { evaluatePsoConditions, getPsoBreachRepayRp, getPsoDurationDays } from '../sim/psoContracts';
 import { useGameStore } from '../store/useGameStore';
+import { CampaignMissionTab } from './campaign/CampaignMissionTab';
+import { RecordsTab } from './campaign/RecordsTab';
 import { GovMouConditions } from './GovMouConditions';
 import { PriceTag } from './PriceTag';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { PanelSideGuide } from './PanelSideGuide';
 
-const MAX_ACTIVE_QUEUE = 4; // Best practice: 1 Primary Mission + 3 Upcoming Active Missions
-
-const CATEGORY_META: Record<
-  MissionCategory,
-  { label: string; color: string; bg: string }
-> = {
-  fleet: { label: 'Armada', color: 'var(--cobalt)', bg: 'var(--cobalt-soft)' },
-  corridor: { label: 'Koridor', color: 'var(--kai-orange)', bg: 'var(--kai-orange-soft)' },
-  schedule: { label: 'GAPEKA', color: '#6d28d9', bg: '#f3e8ff' },
-  ops: { label: 'Operasi', color: 'var(--emerald)', bg: 'var(--emerald-soft)' },
-  finance: { label: 'Modal', color: '#0f766e', bg: '#ccfbf1' },
-  heritage: { label: 'Heritage', color: '#b45309', bg: '#fef3c7' },
-};
-
-function CategoryIcon({ category }: { category: MissionCategory }) {
-  switch (category) {
-    case 'fleet':
-      return <TrainFront size={11} />;
-    case 'corridor':
-      return <Compass size={11} />;
-    case 'schedule':
-      return <CalendarClock size={11} />;
-    case 'ops':
-      return <Fuel size={11} />;
-    case 'finance':
-      return <Wallet size={11} />;
-    case 'heritage':
-      return <Sparkles size={11} />;
-  }
-}
+type MissionTab = 'career' | 'records' | 'pso' | 'news';
 
 export function MissionPsoPanel({
   initialTab = 'career',
 }: {
-  initialTab?: 'career' | 'pso' | 'news';
+  initialTab?: MissionTab;
 }) {
   const game = useGameStore((s) => s.game);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openRoutePanelTab = useGameStore((s) => s.openRoutePanelTab);
   const focusMapForCorridorUnlock = useGameStore((s) => s.focusMapForCorridorUnlock);
-  const claimMilestone = useGameStore((s) => s.claimMilestone);
   const acceptPsoContract = useGameStore((s) => s.acceptPsoContract);
   const openMouLetter = useGameStore((s) => s.openMouLetter);
 
-  const [tab, setTab] = useState<'career' | 'pso' | 'news'>(() =>
-    game?.tutorialStep === 8 ? 'pso' : initialTab
+  const hasMissions = Boolean(game?.campaign?.missionsOn);
+  const [tab, setTab] = useState<MissionTab>(() =>
+    game?.tutorialStep === 8 ? 'pso' : initialTab === 'career' && !hasMissions ? 'records' : initialTab
   );
-  const [careerView, setCareerView] = useState<'active' | 'done'>('active');
   const [contractView, setContractView] = useState<'gov' | 'pso'>(() =>
     game?.tutorialStep === 8 ? 'pso' : 'gov'
   );
 
-  const evaluated = useMemo(() => {
-    if (!game) return [];
-    return CAREER_MILESTONES.map((m) => {
-      const claimed = Boolean(game.claimedMilestones[m.id]);
-      const stepResults = m.steps.map((st) => ({
-        step: st,
-        done: claimed || st.isDone(game),
-      }));
-      const complete = claimed || m.isComplete(game);
-      const ready = !claimed && complete;
-      const doneStepCount = stepResults.filter((sr) => sr.done).length;
-      return {
-        mission: m,
-        claimed,
-        ready,
-        stepResults,
-        doneStepCount,
-        metricText: m.getMetricText(game),
-      };
-    });
-  }, [game]);
-
   if (!game) return null;
 
-  const totalCount = evaluated.length;
-  const claimedEntries = evaluated.filter((e) => e.claimed);
-  const unclaimedEntries = evaluated.filter((e) => !e.claimed);
-  const readyEntries = unclaimedEntries.filter((e) => e.ready);
-  const pendingEntries = unclaimedEntries.filter((e) => !e.ready);
-
-  // Best-practice progressive queue: show ONLY current ready + next few sequential missions (max 4, or all ready if >4)
-  const activeQueue = [
-    ...readyEntries,
-    ...pendingEntries.slice(0, Math.max(0, MAX_ACTIVE_QUEUE - readyEntries.length)),
-  ];
-  const primaryMission = activeQueue[0] ?? null;
-  const secondaryMissions = activeQueue.slice(1);
-  const hiddenFutureCount = Math.max(0, unclaimedEntries.length - activeQueue.length);
-
-  const currentChapterNum = primaryMission?.mission.chapter ?? 10;
-  const currentChapterMeta =
-    CAREER_CHAPTERS.find((c) => c.chapter === currentChapterNum) ?? CAREER_CHAPTERS[0];
-  const overallPct = Math.round((claimedEntries.length / Math.max(1, totalCount)) * 100);
-  const readyTotalMoney = readyEntries.reduce((sum, e) => sum + e.mission.rewardMoney, 0);
-
-  const executeMissionTarget = (m: MilestoneDefinition) => {
+  const openRecordTarget = (m: MilestoneDefinition) => {
     const target = m.actionTarget;
     if (target.kind === 'map_corridor') {
       focusMapForCorridorUnlock(target.focusStationId);
@@ -178,7 +94,7 @@ export function MissionPsoPanel({
         <div className="panel-header">
           <div className="panel-title">
             <Award size={16} />
-            <span>Misi & Kontrak</span>
+            <span>Misi</span>
           </div>
           <button
             type="button"
@@ -191,18 +107,27 @@ export function MissionPsoPanel({
         </div>
 
         <div className="panel-tabs">
+          {hasMissions && (
+            <button
+              type="button"
+              className={`tab-btn ${tab === 'career' ? 'active' : ''}`}
+              onClick={() => {
+                sfx.click();
+                setTab('career');
+              }}
+            >
+              Misi
+            </button>
+          )}
           <button
             type="button"
-            className={`tab-btn ${tab === 'career' ? 'active' : ''}`}
+            className={`tab-btn ${tab === 'records' ? 'active' : ''}`}
             onClick={() => {
               sfx.click();
-              setTab('career');
+              setTab('records');
             }}
           >
-            Misi ({claimedEntries.length}/{totalCount})
-            {readyEntries.length > 0 && (
-              <span className="mission-tab-pill">{readyEntries.length}</span>
-            )}
+            Rekor
           </button>
           <button
             type="button"
@@ -214,7 +139,7 @@ export function MissionPsoPanel({
               setTab('pso');
             }}
           >
-            Kerja Sama &amp; PSO
+            Kontrak
             {openLetterCount > 0 && <span className="mission-tab-pill">{openLetterCount}</span>}
           </button>
           <button
@@ -225,291 +150,13 @@ export function MissionPsoPanel({
               setTab('news');
             }}
           >
-            Log ({game.newsLog.length})
+            Log
           </button>
         </div>
 
         <div className="panel-body">
-          {tab === 'career' && (
-            <div className="mission-campaign-wrap">
-              {/* Compact Progress Header */}
-              <div className="mission-campaign-hero compact">
-                <div className="mission-hero-top">
-                  <div>
-                    <div className="mission-hero-kicker">
-                      {currentChapterMeta.badge} · {currentChapterMeta.title}
-                    </div>
-                    <div className="mission-hero-title">
-                      {claimedEntries.length} / {totalCount} Tuntas
-                    </div>
-                  </div>
-                  {readyEntries.length > 0 && (
-                    <button
-                      type="button"
-                      className="game-btn kai-orange mission-claim-all-btn"
-                      onClick={() => {
-                        for (const entry of readyEntries) {
-                          claimMilestone(entry.mission.id);
-                        }
-                      }}
-                    >
-                      <Banknote size={14} />
-                      Klaim {readyEntries.length} (+{formatRupiahCompact(readyTotalMoney)})
-                    </button>
-                  )}
-                </div>
-                <div className="mission-hero-bar">
-                  <div className="mission-hero-bar-fill" style={{ width: `${overallPct}%` }} />
-                </div>
-              </div>
-
-              {/* Clean 2-pill switcher: Active Queue vs Completed History */}
-              <div className="mission-view-switch">
-                <button
-                  type="button"
-                  className={`mission-filter-btn ${careerView === 'active' ? 'active' : ''}`}
-                  onClick={() => {
-                    sfx.click();
-                    setCareerView('active');
-                  }}
-                >
-                  Aktif ({activeQueue.length})
-                </button>
-                <button
-                  type="button"
-                  className={`mission-filter-btn ${careerView === 'done' ? 'active' : ''}`}
-                  onClick={() => {
-                    sfx.click();
-                    setCareerView('done');
-                  }}
-                >
-                  Selesai ({claimedEntries.length})
-                </button>
-              </div>
-
-              {careerView === 'active' && (
-                <>
-                  {!primaryMission ? (
-                    <div className="game-card" style={{ textAlign: 'center', padding: 20 }}>
-                      <strong style={{ color: 'var(--emerald)', fontSize: 14 }}>
-                        Semua 100 Misi Tuntas!
-                      </strong>
-                    </div>
-                  ) : (
-                    <>
-                      {/* 1. Primary Current Mission (Spotlight) */}
-                      <div className="mission-spotlight-card">
-                        <div className="mission-spotlight-strip">
-                          <span>
-                            MISI UTAMA · #{primaryMission.mission.order}
-                          </span>
-                          <span className="mono">
-                            {primaryMission.doneStepCount}/{primaryMission.stepResults.length} LANGKAH
-                          </span>
-                        </div>
-
-                        <div className="mission-spotlight-body">
-                          <div className="mission-spotlight-head">
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div className="mission-spotlight-badges">
-                                <span
-                                  className="mission-cat-pill"
-                                  style={{
-                                    color: CATEGORY_META[primaryMission.mission.category].color,
-                                    background: CATEGORY_META[primaryMission.mission.category].bg,
-                                  }}
-                                >
-                                  <CategoryIcon category={primaryMission.mission.category} />
-                                  {CATEGORY_META[primaryMission.mission.category].label}
-                                </span>
-                                <span className="mission-metric-pill mono">
-                                  {primaryMission.metricText}
-                                </span>
-                              </div>
-                              <h3 className="mission-spotlight-title">
-                                {primaryMission.mission.title}
-                              </h3>
-                            </div>
-
-                            <div className="mission-reward-box">
-                              <strong className="mono">
-                                +{formatRupiahCompact(primaryMission.mission.rewardMoney)}
-                              </strong>
-                              <small>+{primaryMission.mission.rewardRep} Rep</small>
-                            </div>
-                          </div>
-
-                          {/* Crisp Step-by-Step Checklist */}
-                          <div className="mission-steps-list">
-                            {primaryMission.stepResults.map((sr, idx) => {
-                              const isCurrentNext =
-                                !sr.done &&
-                                primaryMission.stepResults.slice(0, idx).every((prev) => prev.done);
-                              return (
-                                <div
-                                  key={sr.step.id}
-                                  className={`mission-step-item ${
-                                    sr.done ? 'done' : isCurrentNext ? 'current' : ''
-                                  }`}
-                                >
-                                  <span className="mission-step-num mono">
-                                    {sr.done ? (
-                                      <CheckCircle2 size={14} color="var(--emerald)" />
-                                    ) : (
-                                      idx + 1
-                                    )}
-                                  </span>
-                                  <div className="mission-step-label">
-                                    {sr.step.label}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-
-                          <div className="mission-spotlight-actions">
-                            {primaryMission.ready ? (
-                              <button
-                                type="button"
-                                className="game-btn success"
-                                onClick={() => claimMilestone(primaryMission.mission.id)}
-                              >
-                                <CheckCircle2 size={14} /> Klaim +
-                                {formatRupiahCompact(primaryMission.mission.rewardMoney)}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="game-btn kai-orange"
-                                onClick={() => executeMissionTarget(primaryMission.mission)}
-                              >
-                                {primaryMission.mission.actionTarget.kind === 'map_corridor' ? (
-                                  <MapPin size={14} />
-                                ) : (
-                                  <ArrowRight size={14} />
-                                )}
-                                {primaryMission.mission.actionTarget.label}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* 2. Next 2–3 Active Missions (Compact Queue) */}
-                      {secondaryMissions.length > 0 && (
-                        <div className="mission-queue-section">
-                          <div className="mission-queue-heading">Misi Terkini Lainnya</div>
-                          <div className="mission-queue-list">
-                            {secondaryMissions.map((entry) => {
-                              const { mission: m, ready, stepResults, metricText } = entry;
-                              const cat = CATEGORY_META[m.category];
-                              return (
-                                <div
-                                  key={m.id}
-                                  className={`game-card mission-compact-card ${ready ? 'ready' : ''}`}
-                                >
-                                  <div className="mission-card-top">
-                                    <div className="mission-card-badges">
-                                      <span className="mission-order-pill mono">#{m.order}</span>
-                                      <span
-                                        className="mission-cat-pill"
-                                        style={{ color: cat.color, background: cat.bg }}
-                                      >
-                                        <CategoryIcon category={m.category} />
-                                        {cat.label}
-                                      </span>
-                                    </div>
-                                    <div className="mission-card-reward mono">
-                                      +{formatRupiahCompact(m.rewardMoney)}
-                                    </div>
-                                  </div>
-
-                                  <div className="mission-card-title">{m.title}</div>
-
-                                  <div className="mission-card-steps">
-                                    {stepResults.map((sr) => (
-                                      <div
-                                        key={sr.step.id}
-                                        className={`mission-mini-step ${sr.done ? 'done' : ''}`}
-                                      >
-                                        {sr.done ? (
-                                          <CheckCircle2 size={12} color="var(--emerald)" />
-                                        ) : (
-                                          <Circle size={12} color="var(--muted)" />
-                                        )}
-                                        <span>{sr.step.label}</span>
-                                      </div>
-                                    ))}
-                                  </div>
-
-                                  <div className="mission-card-footer">
-                                    <span className="mono mission-card-metric">{metricText}</span>
-                                    {ready ? (
-                                      <button
-                                        type="button"
-                                        className="game-btn success mission-card-cta"
-                                        onClick={() => claimMilestone(m.id)}
-                                      >
-                                        Klaim
-                                      </button>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        className="game-btn primary mission-card-cta"
-                                        onClick={() => executeMissionTarget(m)}
-                                      >
-                                        {m.actionTarget.kind === 'map_corridor'
-                                          ? 'Peta →'
-                                          : 'Buka →'}
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 3. Subtle Locked Frontier Footer (Never floods future 96 missions) */}
-                      {hiddenFutureCount > 0 && (
-                        <div className="mission-locked-teaser">
-                          <Lock size={12} />
-                          <span>
-                            {hiddenFutureCount} misi lanjutan terbuka otomatis setelah misi aktif
-                            tuntas
-                          </span>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
-
-              {careerView === 'done' && (
-                <div className="mission-done-list">
-                  {claimedEntries.length === 0 ? (
-                    <div className="game-card" style={{ textAlign: 'center', padding: 16 }}>
-                      <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                        Belum ada misi yang diselesaikan.
-                      </span>
-                    </div>
-                  ) : (
-                    [...claimedEntries].reverse().map(({ mission: m }) => (
-                      <div key={m.id} className="mission-done-row">
-                        <CheckCircle2 size={14} color="var(--emerald)" />
-                        <span className="mono mission-done-num">#{m.order}</span>
-                        <strong className="mission-done-title">{m.title}</strong>
-                        <span className="mono mission-done-reward">
-                          +{formatRupiahCompact(m.rewardMoney)}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+          {tab === 'career' && hasMissions && <CampaignMissionTab game={game} />}
+          {tab === 'records' && <RecordsTab game={game} onOpenTarget={openRecordTarget} />}
 
           {tab === 'pso' && (() => {
             const govState = ensureGovCoopState(game);
@@ -545,6 +192,11 @@ export function MissionPsoPanel({
 
             return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {!isCampaignFeatureOpen(game, 'contracts') && (
+                <p className="feature-locked">
+                  <Lock size={16} aria-hidden="true" /> Kontrak terbuka setelah Chapter 2 tuntas.
+                </p>
+              )}
               <div className="mission-view-switch">
                 <button
                   type="button"
@@ -799,7 +451,7 @@ export function MissionPsoPanel({
                       </strong>
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--emerald)', fontWeight: 700 }}>
-                      Subsidi <strong className="mono">{formatRupiahCompact(c.subsidyPerTrip)}</strong>
+                      Subsidi <strong className="mono">{formatRupiahCompact(applyDirectionToPsoSubsidy(game, c.subsidyPerTrip))}</strong>
                       /trip • Bonus{' '}
                       <strong className="mono">{formatRupiahCompact(c.completionBonus)}</strong>
                     </div>

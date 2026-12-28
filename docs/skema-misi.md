@@ -1,6 +1,6 @@
 # Skema misi empat lapis
 
-Status: **usulan, belum diimplementasikan.** Dokumen ini melanjutkan [spesifikasi Chapter 1](onboarding-chapter-1.md).
+Status: **Chapter 1, Chapter 2, arah perusahaan, dan Rekor sudah ada di game. Chapter 3–10 dan kontrak dari pola masih rancangan.** Dokumen ini melanjutkan [spesifikasi Chapter 1](onboarding-chapter-1.md).
 
 Tanda pada angka:
 
@@ -15,9 +15,13 @@ Tanda pada angka:
 4. Semua kontrak punya tenggat dan denda. **Sudah ada di game.**
 5. Jumlah kontrak PSO yang berjalan bersamaan tidak dibatasi.
 
-Selain lima hal ini, isi dokumen masih usulan.
+6. Isi sepuluh chapter di bagian 5 disetujui sebagai rencana.
+7. Kontrak baru terbuka di Chapter 3.
+8. Harga koridor perdana maksimal Rp 60 juta per km, dan stasiun pertama punya bengkel gratis.
 
-## 2. Kenapa 100 misi sekarang perlu ditata ulang
+Lonjakan permintaan Lebaran belum diputuskan.
+
+## 2. Kenapa 100 misi lama ditata ulang
 
 | Masalah | Bukti |
 |---|---|
@@ -237,10 +241,12 @@ Aturan yang **sudah berjalan** di game:
 | Jumlah berjalan | Tidak dibatasi | Tidak dibatasi | Tidak dibatasi |
 | Saat game ditutup | Hitungan hari berhenti | Berhenti | Berhenti |
 
+Kontrak terbuka setelah Chapter 2 tuntas, karena pemain baru perlu paham jadwal dulu. **Sudah ada di game**; simpanan lama tidak terpengaruh.
+
 Yang masih perlu dibuat:
 
 - **Kontrak dari pola.** Ke-31 kontrak sekarang (9 PSO, 14 MoU, 8 kargo) hanya bisa dituntaskan sekali dan tidak merata antarwilayah. Kontrak baru dibuat dari relasi dan koridor di sekitar jaringan pemain, dan arah perusahaan menentukan jenis yang lebih sering muncul. Kontrak lama tetap ada sebagai "kontrak khusus".
-- **Kontrak terbuka di Chapter 3.** Pemain baru perlu paham jadwal dulu, karena kontrak sekarang bisa merugikan. Simpanan lama tidak terpengaruh.
+
 
 ## 8. Rekor
 
@@ -255,10 +261,11 @@ Ke-100 misi lama menjadi rekor. ID, syarat, dan judulnya dipertahankan.
 | Jadwal | 10 | 12 relasi terjadwal |
 | Warisan | 2 | Garut dan Demak aktif lagi |
 
-- **Tercatat otomatis**, tanpa tombol klaim. Hadiahnya tetap 25 RP dan reputasi yang sama. Kasnya pindah ke misi utama.
+- **Tercatat otomatis**, tanpa tombol klaim. Hadiahnya tetap 25 RP dan reputasi yang sama. Kas rekor Chapter 1 dan 2 pindah ke misi utama; rekor Chapter 3–10 masih membayar kas sampai chapternya dipasang.
+- **Rekor Chapter 3–10 yang sudah tercapai saat Rekor terbuka**, misalnya karena letak stasiun awal, hanya memberi RP tanpa kas dan reputasi.
 - **Tidak berurutan.** Lima belas rekor yang meminta stasiun tertentu tidak lagi menghalangi siapa pun.
-- **Ditampilkan sebagai tangga.** Contoh: "Armada: 14 dari 16 rangkaian". Pemain melihat target berikutnya, bukan daftar panjang.
-- **Hadiah pembuka Chapter 2.** Dilihat dari syaratnya, enam rekor awal ikut tercapai oleh langkah-langkah Chapter 1. Itu memberi 150 RP saat Rekor terbuka, cukup untuk riset yang dulu membuat tutorial tahap 9 buntu (sekitar 144 RP).
+- **Ditampilkan lima terdekat.** Pemain melihat target berikutnya, bukan daftar panjang. Tampilan tangga per kelompok, misalnya "Armada: 14 dari 16 rangkaian", belum dibuat.
+- **Hadiah pembuka Chapter 2.** Enam sampai delapan rekor ikut tercapai oleh langkah-langkah Chapter 1, tergantung stasiun awal. Pemain memegang 169–219 RP saat Rekor terbuka, sedangkan riset pertama paling murah butuh 29 RP. [ukur]
 
 ## 9. Hadiah kas
 
@@ -286,16 +293,14 @@ Total kas per chapter sama dengan sekarang. Setiap misi mendapat 20% dan ujian 4
 
 ## 11. Dampak ke kode
 
-- **Modul baru** untuk misi utama: definisi chapter, pengecek syarat, dan angka patokan yang disimpan saat chapter dimulai.
-- **Pencatatan baru:** jumlah trip per hari, untuk seluruh jaringan dan per relasi. Sekarang riwayat harian hanya menyimpan uang dan OTP.
+- **Sudah dibuat:** modul misi utama (`src/sim/campaign.ts`, `campaignGoals.ts`) dan pencatatan trip per hari, untuk seluruh jaringan dan per relasi. Angka patokan saat chapter dimulai belum disimpan; baru dibutuhkan di Chapter 3.
 - **Sudah tersedia:** laba per relasi per hari, BOPO harian, okupansi terakhir, pemicu gangguan, dan Daop stasiun.
 - **Nama Daop harus diseragamkan.** Data stasiun memakai dua versi untuk wilayah yang sama, misalnya "Barat I" dan "Jakarta I". Perbandingan harus memakai angka Romawinya. [ukur]
-- **Hitungan "petak baru"** di misi lama berpatokan pada konsesi barat. Patokannya harus mengikuti stasiun awal pemain.
-- **Teks:** `careerMissions.ts` dan naskah Twine masih menulis "BAB" atau "Bab"; `game-design.md` menulis "10 bab".
+- **Hitungan "petak baru"** di misi lama sekarang berpatokan pada paket koridor pertama pemain.
 
 ### Urutan pengerjaan
 
-1. Chapter 1 dan 2, Rekor, dan pencatatan trip harian.
+1. ~~Chapter 1 dan 2, Rekor, dan pencatatan trip harian.~~ Selesai.
 2. Kontrak dari pola, lalu Chapter 3–5.
 3. Chapter 6–8.
 4. Lonjakan permintaan Lebaran, lalu Chapter 9–10.
@@ -304,18 +309,14 @@ Selama sebuah chapter belum dipasang, sepuluh misi lamanya tetap membayar kas se
 
 ## 12. Yang perlu diputuskan
 
-| # | Pertanyaan | Saran |
-|---|---|---|
-| 1 | Apakah isi sepuluh chapter ini disetujui? | Ya, mulai dari Chapter 1 dan 2 |
-| 2 | Kontrak terbuka di Chapter 3, bukan Chapter 2? | Ya |
-| 3 | Harga koridor perdana maksimal Rp 60 juta per km? | Ya |
-| 4 | Bengkel awal gratis di stasiun pertama? | Ya |
-| 5 | Lonjakan permintaan Lebaran dibuat sebagai fitur baru? | Ya, tetapi terakhir |
+| Pertanyaan | Saran |
+|---|---|
+| Lonjakan permintaan Lebaran dibuat sebagai fitur baru? | Ya, tetapi terakhir, untuk Chapter 9 |
 
 ## 13. Yang belum diuji
 
 - Ujian Chapter 3–5 dan 7–10 belum disimulasikan sebagai ujian. Hanya Chapter 2 dan 6 yang sudah, dan itu pun belum lengkap:
-  - Chapter 2 diuji di sembilan koridor yang disarankan, bukan di seluruh 26 pilihan.
+  - Ujian Chapter 2 diuji di sembilan koridor yang disarankan, bukan di seluruh 26 pilihan.
   - Chapter 6 diuji di satu relasi dengan dua kereta.
 - Semua simulasi memakai satu seed, satu jenis rangkaian, dan solar yang selalu terisi.
 - Lama bermain tiap chapter belum diketahui.

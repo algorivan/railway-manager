@@ -16,7 +16,7 @@ Seluruh mekanik game diperkenalkan secara bertahap agar pemain baru tidak langsu
 | **Act 3** | `4` | Akademi GAPEKA 24H (garis pergi/balik, turnaround aman, headway fleksibel `30m–16j`, pilihan stop) & Tarif Ideal | Rania → Wibowo | Penjelasan detail Headway, Turnaround, & Tarif Ideal | `updateRouteScheduleAction()` (**+Rp 12 M**) |
 | **Act 4** | `5` → `6` | Depo Solar (cadangan 120 L, grafik harga industri, upgrade tangki), Bengkel Servis, lalu Penugasan Slot + `Setujui / Batal` | Hendra → Rania | Kapan mengirim kereta ke bengkel & upgrade slot | `buyFuelAction()` → `assignTrainToRouteAction()` |
 | **Act 5** | `7` | Inspeksi live di peta: **Detail Kereta**, **Detail Stasiun** (papan keberangkatan KAI FIDS), & menu **Jadwal** global | Wibowo → Rania | — | `completeTutorialInspectAction()` (**+Rp 10 M, +4 Rep**) |
-| **Act 6** | `8` → `10` | **Misi Karir (Bab 1–3)**, **Kontrak PSO** (+Rp 25 M di muka, subsidi/trip, syarat tarif & OTP), rakit & tugaskan armada kedua | Wibowo → Hendra | Perbedaan Milestone Karir vs Kontrak PSO | `acceptPsoContractAction()` → `buyTrainsetAction()` → `assignTrainToRouteAction()` |
+| **Act 6** | `8` → `10` | **Misi Karir (Chapter 1–3)**, **Kontrak PSO** (+Rp 25 M di muka, subsidi/trip, syarat tarif & OTP), rakit & tugaskan armada kedua | Wibowo → Hendra | Perbedaan Milestone Karir vs Kontrak PSO | `acceptPsoContractAction()` → `buyTrainsetAction()` → `assignTrainToRouteAction()` |
 | **Act 7 (Pro)** | `'done'` (opsional) | 3 mekanik lanjutan: **Dinas Idle + Auto-Fit**, **Analisis Keuangan (Untung/Tipis/Rugi & 4 biaya) + SDM/Kru**, **Reputasi ★ & Tempo Simulasi** | Wibowo, Hendra, Rania | 3 modul terpisah yang bisa dipicu kontekstual | Trigger saat idle ≥ 3 jam / ada relasi rugi / hari ke-2 |
 
 ---

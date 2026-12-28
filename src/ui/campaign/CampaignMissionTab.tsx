@@ -1,0 +1,107 @@
+import { CheckCircle2, Circle, CircleDot, Lock } from 'lucide-react';
+import { CAMPAIGN_DIRECTIONS, FIRST_DIRECTION_LAST_CHAPTER, getActiveDirection } from '../../sim/campaign';
+import {
+  CAMPAIGN_CHAPTERS,
+  CAMPAIGN_MISSIONS,
+  getCampaignGoal,
+  getMissionRewardRp,
+  getMissionStatus,
+  type CampaignMissionDef,
+} from '../../sim/campaignGoals';
+import type { GameState } from '../../sim/types';
+import { useGameStore } from '../../store/useGameStore';
+import { PriceTag } from '../PriceTag';
+
+function MissionRow({ game, mission }: { game: GameState; mission: CampaignMissionDef }) {
+  const campaign = game.campaign!;
+  const status = getMissionStatus(campaign, mission);
+  const goalIndex = campaign.goalId ? mission.goalIds.indexOf(campaign.goalId) : -1;
+  const rewardRp = getMissionRewardRp(campaign, mission);
+  return (
+    <li className={`campaign-mission is-${status}`}>
+      <div className="campaign-mission-head">
+        {status === 'done' ? (
+          <CheckCircle2 size={18} aria-label="Tuntas" />
+        ) : status === 'active' ? (
+          <CircleDot size={18} aria-label="Sedang berjalan" />
+        ) : (
+          <Circle size={18} aria-label="Belum dimulai" />
+        )}
+        <strong>{mission.title}</strong>
+        {rewardRp > 0 && <PriceTag amount={rewardRp} tone="profit" size="xs" prefix="+" />}
+      </div>
+      {status === 'active' && (
+        <>
+          <p>{mission.summary}</p>
+          {mission.goalIds.length > 1 && (
+            <ol>
+              {mission.goalIds.map((id, i) => (
+                <li key={id} className={i < goalIndex ? 'is-done' : i === goalIndex ? 'is-current' : ''}>
+                  {getCampaignGoal(id).getTitle(game)}
+                </li>
+              ))}
+            </ol>
+          )}
+        </>
+      )}
+    </li>
+  );
+}
+
+export function CampaignMissionTab({ game }: { game: GameState }) {
+  const setGuideOn = useGameStore((s) => s.setGuideOn);
+  const campaign = game.campaign!;
+  const direction = CAMPAIGN_DIRECTIONS.find((d) => d.id === getActiveDirection(game));
+
+  return (
+    <div className="campaign-tab">
+      {direction && (
+        <p className="campaign-direction">
+          <strong>Arah: {direction.title}</strong>
+          <span>
+            {direction.bonus} sampai akhir Chapter {FIRST_DIRECTION_LAST_CHAPTER}
+          </span>
+        </p>
+      )}
+
+      {!campaign.guideOn && campaign.goalId && (
+        <button type="button" className="game-btn campaign-show-guide" onClick={() => setGuideOn(true)}>
+          Tampilkan panduan di layar
+        </button>
+      )}
+
+      {CAMPAIGN_CHAPTERS.map((chapter) => {
+        const missions = CAMPAIGN_MISSIONS.filter((m) => m.chapter === chapter.chapter);
+        const doneCount = missions.filter((m) => campaign.paidMissionIds.includes(m.id)).length;
+        const isLocked = campaign.chapter < chapter.chapter;
+        return (
+          <section key={chapter.chapter} className={`campaign-chapter ${isLocked ? 'is-locked' : ''}`}>
+            <header>
+              <div>
+                <span className="campaign-chapter-no">Chapter {chapter.chapter}</span>
+                <h3>{chapter.title}</h3>
+              </div>
+              {isLocked ? (
+                <Lock size={16} aria-label="Terkunci" />
+              ) : (
+                <span className="mono">
+                  {doneCount} dari {missions.length}
+                </span>
+              )}
+            </header>
+            <p>{chapter.problem}</p>
+            {!isLocked && (
+              <ul>
+                {missions.map((m) => (
+                  <MissionRow key={m.id} game={game} mission={m} />
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+
+      <p className="campaign-next-note">Chapter 3 menyusul.</p>
+    </div>
+  );
+}

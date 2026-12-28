@@ -1,3 +1,4 @@
+import { isCampaignFeatureOpen } from './campaign';
 import { resolveGovContractGeometry } from './govContracts';
 import { isExpansionUnlocked } from './researchTree';
 import type {
@@ -156,7 +157,7 @@ export function getOpenGovMouLetters(state: Pick<GameState, 'govCoop' | 'simTime
 }
 
 export interface GovMouConditionItem {
-  id: 'tutorial' | 'network' | 'expansion' | 'trips' | 'otp' | 'reputation';
+  id: 'tutorial' | 'chapter' | 'network' | 'expansion' | 'trips' | 'otp' | 'reputation';
   label: string;
   met: boolean;
 }
@@ -174,6 +175,9 @@ export function evaluateGovMouConditions(
   const items: GovMouConditionItem[] = [];
   if (state.tutorialStep !== 'done') {
     items.push({ id: 'tutorial', label: 'Selesaikan tutorial', met: false });
+  }
+  if (!isCampaignFeatureOpen(state, 'contracts')) {
+    items.push({ id: 'chapter', label: 'Tuntaskan Chapter 2', met: false });
   }
   items.push({
     id: 'network',

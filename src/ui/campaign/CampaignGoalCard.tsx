@@ -1,0 +1,134 @@
+import { useEffect, useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import type { CampaignGoalId } from '../../sim/campaign';
+import { getCampaignChapter, getCampaignGoal, getGoalHint, getMissionOfGoal } from '../../sim/campaignGoals';
+import { useGameStore } from '../../store/useGameStore';
+import { SpeedControl } from './SpeedControl';
+
+/** Tujuan yang selesai dengan menunggu kereta; kontrol kecepatannya langsung ada di kartu */
+const WAITING_GOALS: ReadonlySet<CampaignGoalId> = new Set(['depart', 'first_trip', 'full_day']);
+/** Tujuan yang dikerjakan di peta, bukan di dalam panel */
+const MAP_GOALS: ReadonlySet<CampaignGoalId> = new Set(['depart', 'open_detail', 'first_trip', 'full_day']);
+
+/**
+ * Kartu tujuan di layar utama. Selama sebuah panel terbuka, kartunya mengecil menjadi satu baris
+ * di atas dock supaya langkah berikutnya tetap terbaca.
+ */
+export function CampaignGoalCard() {
+  const view = useGameStore(
+    useShallow((s) => {
+      const game = s.game;
+      const campaign = game?.campaign;
+      if (!game || !campaign?.guideOn || !campaign.goalId || s.station3DId || s.mouLetterContractId) return null;
+      const goal = getCampaignGoal(campaign.goalId);
+      const mission = getMissionOfGoal(campaign.goalId);
+      const progress = goal.getProgress?.(game) ?? null;
+      return {
+        goalId: goal.id,
+        step: goal.step,
+        stepCount: getCampaignChapter(mission.chapter)!.stepCount,
+        chapter: mission.chapter,
+        title: goal.getTitle(game),
+        hint: getGoalHint(game),
+        unguided: Boolean(goal.unguided),
+        current: progress?.current ?? null,
+        target: progress?.target ?? null,
+        unit: progress?.unit ?? '',
+      };
+    })
+  );
+  const panelOpen = useGameStore((s) => s.activePanel !== null);
+  const drawerOpen = useGameStore((s) => Boolean(s.selectedTrainId || s.selectedStationId || s.selectedSegmentId));
+  const phoneOpen = useGameStore((s) => !s.dialogueMinimized);
+  const sheetOpen = useGameStore((s) => s.campaignSheet !== null);
+  const spotlightOn = useGameStore((s) => s.guideSpotlightGoal !== null);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const toggleGuideSpotlight = useGameStore((s) => s.toggleGuideSpotlight);
+  const setGuideOn = useGameStore((s) => s.setGuideOn);
+  const [folded, setFolded] = useState(false);
+
+  // Panel memberi ruang di bawah isinya supaya baris tujuan tidak menutupi tombol terakhir
+  const isStrip = panelOpen;
+  const hasView = view !== null;
+  useEffect(() => {
+    if (!isStrip || !hasView) return;
+    document.documentElement.classList.add('has-goal-strip');
+    return () => document.documentElement.classList.remove('has-goal-strip');
+  }, [isStrip, hasView]);
+
+  if (!view || sheetOpen) return null;
+  if (!panelOpen && (drawerOpen || phoneOpen)) return null;
+
+  const isWaiting = WAITING_GOALS.has(view.goalId);
+  const isMapGoal = MAP_GOALS.has(view.goalId);
+  const progressText =
+    view.target !== null
+      ? `${view.current!.toLocaleString('id-ID')} dari ${view.target.toLocaleString('id-ID')} ${view.unit}`
+      : null;
+
+  const action =
+    isMapGoal && panelOpen ? (
+      <button type="button" className="game-btn primary" onClick={() => setActivePanel(null)}>
+        Ke peta
+      </button>
+    ) : view.unguided || isWaiting ? null : (
+      <button type="button" className="game-btn primary" aria-pressed={spotlightOn} onClick={toggleGuideSpotlight}>
+        {view.goalId === 'buy_corridor' ? 'Pilih koridor' : view.goalId === 'pick_direction' ? 'Pilih arah' : 'Tunjukkan'}
+      </button>
+    );
+
+  if (isStrip) {
+    return (
+      <aside className="goal-strip" aria-label="Tujuan saat ini">
+        <span className="goal-step mono">
+          {view.step} dari {view.stepCount}
+        </span>
+        <strong>{view.title}</strong>
+        {action}
+      </aside>
+    );
+  }
+
+  return (
+    <aside className={`goal-card ${folded ? 'is-folded' : ''}`} aria-label="Tujuan saat ini">
+      <div className="goal-card-head">
+        <span className="goal-step mono">
+          Chapter {view.chapter} · {view.step} dari {view.stepCount}
+        </span>
+        <button
+          type="button"
+          className="campaign-icon-btn"
+          aria-label={folded ? 'Buka kartu tujuan' : 'Kecilkan kartu tujuan'}
+          aria-expanded={!folded}
+          onClick={() => setFolded(!folded)}
+        >
+          {folded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        </button>
+      </div>
+      <strong className="goal-card-title" aria-live="polite">
+        {view.title}
+      </strong>
+      {!folded && (
+        <>
+          {view.hint && <p className="goal-card-hint">{view.hint}</p>}
+          {progressText && (
+            <div className="goal-progress">
+              <div className="goal-progress-track">
+                <div style={{ width: `${Math.min(100, (view.current! / Math.max(1, view.target!)) * 100)}%` }} />
+              </div>
+              <span className="mono">{progressText}</span>
+            </div>
+          )}
+          {isWaiting && <SpeedControl />}
+          <div className="goal-card-actions">
+            {action}
+            <button type="button" className="goal-skip" onClick={() => setGuideOn(false)}>
+              Lewati panduan
+            </button>
+          </div>
+        </>
+      )}
+    </aside>
+  );
+}

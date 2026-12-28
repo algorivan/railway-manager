@@ -1,3 +1,17 @@
+import type { CampaignDirectionId, CampaignGoalId } from '../sim/campaign';
+import {
+  advanceCampaign,
+  chooseDirectionAction,
+  collectRecords,
+  createLegacyCampaign,
+  dismissFirstTripReportAction,
+  markTrainDetailSeen,
+  setGuideOnAction,
+  type CampaignEvent,
+} from '../sim/campaignGoals';
+import { getHomeStationId } from '../sim/homeStations';
+import { buyStarterCorridorAction } from '../sim/starterCorridor';
+import { formatRupiahCompact } from '../ui/format';
 import { describePsoTarget } from '../sim/psoContracts';
 import { command, type Command } from '../sim/commuter';
 import { create } from 'zustand';
@@ -51,12 +65,12 @@ import {
   cheatRefillAllFuelAction,
   cheatRepairAllTrainsAction,
   cheatUnlockAllNetworkAction,
-  claimMilestoneAction,
   completeTutorialInspectAction,
   createDefaultSchedule,
   createDiningPresetAction,
   createNewGame,
   createRouteAction,
+  requiresInitialGapeka,
   deleteDiningPresetAction,
   deleteRouteAction,
   deployLocoToStationDepotAction,
@@ -457,6 +471,9 @@ export interface TrackEditorState {
   backupUpdatedAt: string | null;
 }
 
+/** Lembar misi utama: pilihan koridor, pilihan arah, atau ringkasan chapter yang baru tuntas */
+export type CampaignSheet = 'corridor' | 'direction' | { chapterDone: number };
+
 interface GameStore {
   game: GameState | null;
   loading: boolean;
@@ -483,6 +500,10 @@ interface GameStore {
   station3DId: string | null;
   /** Kontrak MoU yang suratnya sedang dibaca */
   mouLetterContractId: string | null;
+  /** Lembar misi utama yang sedang terbuka */
+  campaignSheet: CampaignSheet | null;
+  /** Tujuan yang kontrolnya sedang disorot tombol "Tunjukkan" */
+  guideSpotlightGoal: CampaignGoalId | null;
   /** Active 3D scene mode: passenger station, Depo Lokomotif, or Balai Yasa */
   scene3DMode: 'station' | 'depo' | 'balai_yasa';
   /** Active Balai Yasa facility ID when scene3DMode === 'balai_yasa' */
@@ -771,7 +792,13 @@ interface GameStore {
   closeMouLetter: () => void;
   takeLoan: (productId: LoanProductId, principalRp?: number) => void;
   repayLoanEarly: (loanId: string) => void;
-  claimMilestone: (milestoneId: string) => void;
+  setCampaignSheet: (sheet: CampaignSheet | null) => void;
+  /** Sorot kontrol asli untuk tujuan aktif; menekan lagi mematikan sorotan */
+  toggleGuideSpotlight: () => void;
+  setGuideOn: (guideOn: boolean) => void;
+  buyStarterCorridor: (destinationId: string) => void;
+  chooseDirection: (direction: CampaignDirectionId) => void;
+  dismissFirstTripReport: () => void;
   advanceTutorialIntro: () => void;
   skipTutorial: () => void;
   dismissStoryBeat: () => void;
@@ -1108,7 +1135,8 @@ function migrateLoadedSave(saved: GameState): GameState {
   saved.segments = nextSegs;
 
   // Unlock intermediate stations inside already-unlocked inter-city corridors (respecting Jabodetabek Ring lock)
-  for (const bundle of getInterCityCorridorBundles(saved)) {
+  // Hanya untuk simpanan lama. Di game baru, dua kota yang terhubung lewat jalur lain bukan berarti koridor ini sudah dibeli.
+  for (const bundle of saved.company.homeStationId ? [] : getInterCityCorridorBundles(saved)) {
     if (
       saved.stations[bundle.fromCityId]?.unlocked &&
       saved.stations[bundle.toCityId]?.unlocked &&
@@ -1276,6 +1304,11 @@ function migrateLoadedSave(saved: GameState): GameState {
     delete saved.freightTerminals.GMR;
   }
   saved.balaiYasa = ensureBalaiYasaMap(saved);
+  if (!saved.campaign) {
+    // Tutorial lama lewat SepurChat sudah diganti kartu tujuan; langkahnya dibaca dari keadaan game
+    saved.tutorialStep = 'done';
+    saved.campaign = createLegacyCampaign(saved, Date.now());
+  }
   return applyMapOverridesToGameState(saved);
 }
 
@@ -1454,6 +1487,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectedSegmentId: null,
   station3DId: null,
   mouLetterContractId: null,
+  campaignSheet: null,
+  guideSpotlightGoal: null,
   scene3DMode: 'station',
   scene3DBalaiYasaId: null,
   routeDraftFromId: null,
@@ -1922,6 +1957,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     sfx.click();
     const isSandbox = profile.gameMode === 'sandbox';
+    const stationLabel = fresh.stations[getHomeStationId(fresh)]?.name ?? 'stasiun awalmu';
     set((s) => ({
       game: fresh,
       activeSaveSlotId: slotId,
@@ -1936,8 +1972,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       offlineReport: null,
       dialogueSceneOverride: null,
       dialogueTurnIndex: 0,
-      dialogueMinimized: isSandbox,
-      phoneApp: isSandbox ? 'home' : 'chat',
+      dialogueMinimized: true,
+      phoneApp: 'home',
+      // Sandbox tidak punya kartu tujuan, jadi pilihan koridor langsung ditawarkan
+      campaignSheet: isSandbox ? 'corridor' : null,
+      guideSpotlightGoal: null,
       postTutorialDialogueSceneId: null,
       chatHistory: [],
       aiMessages: [],
@@ -1946,17 +1985,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       scenarioOutcomeOpenTarget: null,
     }));
     get().pushToast({
-      title: isSandbox
-        ? `Sandbox ${profile.name} Siap Beroperasi`
-        : `Karir ${profile.name} Resmi Dibuka`,
+      title: `${profile.name} resmi berdiri`,
       message: isSandbox
-        ? 'Seluruh teknologi R&D Gen 1–3, ekspansi & Lingkar Jabodetabek terbuka.'
-        : 'Mulai dari Gen 1 (K3 106) — buka SepurChat untuk mandat perdana.',
+        ? `Mulai dari ${stationLabel}. Semua riset sudah terbuka.`
+        : `Mulai dari ${stationLabel}. Beli koridor pertamamu.`,
       tone: 'success',
     });
     trackGameEvent('game_started', {
       mode: isSandbox ? 'sandbox' : 'career',
       hub: profile.startingHub,
+      home: getHomeStationId(fresh),
       tempo: profile.tempoMode,
     });
   },
@@ -2925,13 +2963,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.whistle();
       persistIfNeeded(next, true);
       set({ game: next });
-      get().flashActionLoading(`Meresmikan relasi ${payload.name}...`, 380);
+      const createdId = Object.keys(next.routes).find((id) => !prevIds.has(id)) ?? null;
+      const created = createdId ? next.routes[createdId] : null;
+      const name = created?.name ?? payload.name;
+      get().flashActionLoading(`Meresmikan ${name}...`, 380);
       get().pushToast({
-        title: `Relasi ${payload.name} Diresmikan`,
-        message: `Koridor ${payload.fromId} ↔ ${payload.toId} siap diatur jadwal GAPEKA-nya.`,
+        title: `${name} diresmikan`,
+        message: created && requiresInitialGapeka(created) ? 'Simpan jadwalnya, lalu tugaskan trainset.' : 'Siap ditugasi trainset.',
         tone: 'success',
       });
-      return Object.keys(next.routes).find((id) => !prevIds.has(id)) ?? null;
+      return createdId;
     }
     return null;
   },
@@ -3523,20 +3564,68 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     }
   },
-  claimMilestone: (milestoneId) => {
+  setCampaignSheet: (sheet) => set({ campaignSheet: sheet }),
+  toggleGuideSpotlight: () => {
+    const { game, guideSpotlightGoal } = get();
+    const goalId = game?.campaign?.goalId ?? null;
+    sfx.click();
+    if (goalId === 'buy_corridor' || goalId === 'pick_direction') {
+      set({ campaignSheet: goalId === 'buy_corridor' ? 'corridor' : 'direction', activePanel: null });
+      return;
+    }
+    set({ guideSpotlightGoal: guideSpotlightGoal === goalId ? null : goalId });
+  },
+  setGuideOn: (guideOn) => {
     const { game } = get();
     if (!game) return;
-    const next = claimMilestoneAction(game, milestoneId);
-    if (next !== game) {
-      sfx.milestone();
-      persistIfNeeded(next, true);
-      set({ game: next });
+    const next = setGuideOnAction(game, guideOn);
+    if (next === game) return;
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next, guideSpotlightGoal: null });
+    if (!guideOn) {
+      trackGameEvent('campaign_guide_skipped', {
+        goal: next.campaign?.goalId ?? 'none',
+        home: getHomeStationId(next),
+      });
       get().pushToast({
-        title: 'Hadiah Milestone Diklaim!',
-        message: 'Bonus kas & reputasi perusahaan berhasil ditambahkan.',
-        tone: 'success',
+        title: 'Panduan disembunyikan',
+        message: 'Misi tetap berjalan. Tampilkan lagi lewat panel Misi.',
+        tone: 'info',
       });
     }
+  },
+  buyStarterCorridor: (destinationId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = buyStarterCorridorAction(game, destinationId);
+    if (next === game) return;
+    sfx.milestone();
+    persistIfNeeded(next, true);
+    set({ game: next, campaignSheet: null });
+    trackGameEvent('starter_corridor_bought', {
+      home: getHomeStationId(next),
+      destination: destinationId,
+    });
+  },
+  chooseDirection: (direction) => {
+    const { game } = get();
+    if (!game) return;
+    const next = chooseDirectionAction(game, direction);
+    if (next === game) return;
+    sfx.milestone();
+    persistIfNeeded(next, true);
+    set({ game: next, campaignSheet: null });
+    trackGameEvent('campaign_direction_chosen', { direction, home: getHomeStationId(next) });
+  },
+  dismissFirstTripReport: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = dismissFirstTripReportAction(game);
+    if (next === game) return;
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next });
   },
   advanceTutorialIntro: () => {
     const { game } = get();
@@ -6276,3 +6365,90 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
   },
 }));
+
+// ── Misi utama dan rekor ─────────────────────────────────────────────────
+
+const RECORD_CHECK_INTERVAL_MS = 1_000;
+let lastRecordCheckMs = 0;
+
+/**
+ * Misi utama dibaca dari keadaan game setiap kali berubah, termasuk saat waktu dijeda.
+ * Rekor lebih mahal dihitung, jadi cukup dicek sekali per detik.
+ */
+function syncCampaign(): void {
+  const { game, selectedTrainId, activePanel, fleetInitialTrainId } = useGameStore.getState();
+  if (!game?.campaign) return;
+  const now = Date.now();
+
+  let next = game;
+  const openTrainId = selectedTrainId ?? (activePanel === 'fleet' ? fleetInitialTrainId : null);
+  if (openTrainId) next = markTrainDetailSeen(next, openTrainId);
+
+  const advance = advanceCampaign(next, now);
+  next = advance.state;
+  let recorded: ReturnType<typeof collectRecords>['records'] = [];
+  if (advance.events.length > 0 || now - lastRecordCheckMs >= RECORD_CHECK_INTERVAL_MS) {
+    lastRecordCheckMs = now;
+    const result = collectRecords(next);
+    next = result.state;
+    recorded = result.records;
+  }
+  if (next === game) return;
+
+  persistIfNeeded(next, true);
+  useGameStore.setState({ game: next });
+  announceCampaign(next, advance.events);
+  if (recorded.length > 0) {
+    const news = next.newsLog[0];
+    useGameStore.getState().pushToast({ title: news.title, message: news.detail, tone: 'success' });
+    trackGameEvent('records_collected', { count: recorded.length, first: recorded[0].id });
+  }
+}
+
+function announceCampaign(state: GameState, events: CampaignEvent[]): void {
+  const store = useGameStore.getState();
+  const home = getHomeStationId(state);
+  for (const event of events) {
+    if (event.type === 'goal_done') {
+      trackGameEvent('campaign_goal_done', {
+        goal: event.goalId,
+        home,
+        sim_minutes: event.simMinutes,
+        real_seconds: event.realSeconds,
+      });
+      if (store.guideSpotlightGoal === event.goalId) useGameStore.setState({ guideSpotlightGoal: null });
+    } else if (event.type === 'mission_done') {
+      sfx.milestone();
+      store.pushToast({
+        title: `Misi tuntas: ${event.mission.title}`,
+        message:
+          event.rewardRp > 0
+            ? `+${formatRupiahCompact(event.rewardRp)} masuk kas.`
+            : 'Hadiahnya sudah kamu terima lewat misi lama.',
+        tone: 'success',
+      });
+      trackGameEvent('campaign_mission_done', { mission: event.mission.id, home });
+    } else {
+      useGameStore.setState({ campaignSheet: { chapterDone: event.chapter.chapter }, activePanel: null });
+      trackGameEvent('campaign_chapter_done', {
+        chapter: event.chapter.chapter,
+        home,
+        day: Math.floor(state.simTimeSec / 86_400) + 1,
+      });
+    }
+  }
+  const nextGoal = state.campaign?.goalId;
+  if (nextGoal && events.some((event) => event.type === 'goal_done')) {
+    trackGameEvent('campaign_goal_started', { goal: nextGoal, home });
+  }
+}
+
+useGameStore.subscribe((state, prev) => {
+  if (
+    state.game !== prev.game ||
+    state.selectedTrainId !== prev.selectedTrainId ||
+    state.fleetInitialTrainId !== prev.fleetInitialTrainId
+  ) {
+    syncCampaign();
+  }
+});

@@ -1,3 +1,4 @@
+import { applyDirectionToCorridorPrice, isCampaignFeatureOpen } from './campaign';
 import type {
   CareerExpansionId,
   GameMode,
@@ -734,7 +735,7 @@ export const RESEARCH_NODE_MAP: Record<string, ResearchNodeDef> = Object.fromEnt
 );
 
 export const ALL_RESEARCH_NODE_IDS = RESEARCH_TREE_NODES.map((n) => n.id);
-const RESEARCH_ROOTS = ['rd_base_ops', 'rd_infra_foundation'];
+export const RESEARCH_ROOT_NODE_IDS: readonly string[] = ['rd_base_ops', 'rd_infra_foundation'];
 export const ALL_EXPANSION_IDS: CareerExpansionId[] = [
   'passenger',
   'freight',
@@ -772,7 +773,8 @@ export function getInfrastructureProjectCost(
   const discount = infrastructureDiscounts.find((item) => item.project === project);
   const researched = discount && (state?.company.gameMode === 'sandbox' ||
     state?.research?.unlockedNodeIds.includes(discount.nodeId));
-  return researched ? Math.round(baseCost * (100 - discount.percent) / 100) : baseCost;
+  const cost = researched ? Math.round(baseCost * (100 - discount.percent) / 100) : baseCost;
+  return project === 'corridor' ? applyDirectionToCorridorPrice(state, cost) : cost;
 }
 
 export function createInitialResearchState(mode: GameMode = 'career'): ResearchState {
@@ -787,7 +789,7 @@ export function createInitialResearchState(mode: GameMode = 'career'): ResearchS
   return {
     researchPoints: 15, // Small seed science grant to introduce R&D
     lifetimeResearchPoints: 15,
-    unlockedNodeIds: [...RESEARCH_ROOTS],
+    unlockedNodeIds: [...RESEARCH_ROOT_NODE_IDS],
     unlockedExpansions: ['passenger'],
   };
 }
@@ -802,11 +804,11 @@ export function getResearchState(state?: GameState | null): ResearchState {
     return {
       researchPoints: 60,
       lifetimeResearchPoints: 60,
-      unlockedNodeIds: [...RESEARCH_ROOTS, ...RESEARCH_TREE_NODES.filter((node) => node.branch !== 'infrastructure' && node.id !== 'rd_base_ops').map((node) => node.id)],
+      unlockedNodeIds: [...RESEARCH_ROOT_NODE_IDS, ...RESEARCH_TREE_NODES.filter((node) => node.branch !== 'infrastructure' && node.id !== 'rd_base_ops').map((node) => node.id)],
       unlockedExpansions: [...ALL_EXPANSION_IDS],
     };
   }
-  const requiredNodes = sandbox ? ALL_RESEARCH_NODE_IDS : RESEARCH_ROOTS;
+  const requiredNodes = sandbox ? ALL_RESEARCH_NODE_IDS : RESEARCH_ROOT_NODE_IDS;
   const missingNodes = requiredNodes.filter((id) => !research.unlockedNodeIds.includes(id));
   if (!missingNodes.length) return research;
   return { ...research, unlockedNodeIds: [...research.unlockedNodeIds, ...missingNodes] };
@@ -904,6 +906,7 @@ export function canFulfillResearchComponent(
   if (!node) return { ok: false, reason: 'Node riset tidak ditemukan' };
   const comp = (node.components ?? []).find((c) => c.id === componentId);
   if (!comp) return { ok: false, reason: 'Komponen riset tidak ditemukan' };
+  if (!isCampaignFeatureOpen(state, 'research')) return { ok: false, reason: 'Riset terbuka di Chapter 2' };
   const research = getResearchState(state);
   if (research.unlockedNodeIds.includes(nodeId)) {
     return { ok: false, reason: 'Tahap riset sudah terbuka' };
@@ -941,6 +944,9 @@ export function canUnlockResearchNode(
   const research = getResearchState(state);
   if (research.unlockedNodeIds.includes(nodeId)) {
     return { ok: false, reason: 'Sudah diriset', missingPrereqs: [], missingComponents: [] };
+  }
+  if (!isCampaignFeatureOpen(state, 'research')) {
+    return { ok: false, reason: 'Riset terbuka di Chapter 2', missingPrereqs: [], missingComponents: [] };
   }
   const missingPrereqs = node.prereqIds.filter((pid) => !research.unlockedNodeIds.includes(pid));
   if (missingPrereqs.length > 0) {

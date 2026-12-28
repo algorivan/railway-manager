@@ -48,11 +48,12 @@ import {
   getTrainAssignedRouteIds,
   getTrainParkingPlan,
   getBatchTrainsetBuildCostBreakdown,
-  getUnlockedBalaiYasaList,
+  getAssemblySites,
   resolveEffectiveKrlDepotStation,
   resolveNearestUnlockedBalaiYasa,
   requiresInitialGapeka,
 } from '../sim/engine';
+import { STARTER_CONSIST } from '../sim/homeStations';
 import {
   FREIGHT_COMMODITY_CATALOG,
   isFreightCarriageSpec,
@@ -70,6 +71,7 @@ import {
 } from '../sim/researchTree';
 import type {
   CarriageCustomConfig,
+  GameState,
   LiveryStyle,
   MaintenanceFacility,
   Route,
@@ -132,6 +134,19 @@ export function sortAssignableRoutes(
   });
 }
 
+/** Susunan awal perakit: hanya gerbong yang sudah bisa dibeli */
+function getDefaultConsist(game: GameState | null): string[] {
+  return isCarriageUnlockedByResearch(game, 'K1_EXEC')
+    ? ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']
+    : [...STARTER_CONSIST];
+}
+
+/** Langkah misi yang meminta pemain menugaskan trainset */
+function isAssignGoal(game: GameState): boolean {
+  const goalId = game.campaign?.goalId;
+  return goalId === 'assign_train' || goalId === 'second_train';
+}
+
 export function FleetPanel() {
   const game = useGameStore((s) => s.game);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -192,7 +207,7 @@ export function FleetPanel() {
   const [expandedTrainId, setExpandedTrainId] = useState<string | null>(() => {
     if (fleetInitialTrainId) return fleetInitialTrainId;
     if (!game) return null;
-    if (game.tutorialStep === 6 || game.tutorialStep === 10) {
+    if (game.tutorialStep === 6 || game.tutorialStep === 10 || isAssignGoal(game)) {
       const unassigned = Object.values(game.trainsets).find((t) => !t.routeId);
       return unassigned?.id ?? Object.keys(game.trainsets)[0] ?? null;
     }
@@ -201,7 +216,7 @@ export function FleetPanel() {
   const [expandedMode, setExpandedMode] = useState<'menu' | 'assign' | 'detail'>(() =>
     fleetInitialTrainId
       ? 'detail'
-      : game?.tutorialStep === 6 || game?.tutorialStep === 10
+      : game && (game.tutorialStep === 6 || game.tutorialStep === 10 || isAssignGoal(game))
         ? 'assign'
         : 'menu'
   );
@@ -246,7 +261,7 @@ export function FleetPanel() {
       ? []
       : game?.tutorialStep === 9
         ? ['K3_STD', 'K3_STD', 'K1_GEN1', 'M1_DINING', 'P_POWER']
-        : ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']
+        : getDefaultConsist(game)
   );
   const [carriageConfigs, setCarriageConfigs] = useState<Array<CarriageCustomConfig | null>>([]);
 
@@ -368,6 +383,8 @@ export function FleetPanel() {
     unlockedKrlDeps.find((d) => d.stationId === selectedKrlDepotId)?.stationId ??
     unlockedKrlDeps[0]?.stationId ??
     '';
+  const assemblySites = getAssemblySites(game);
+  const activeSite = assemblySites.find((site) => site.id === selectedBalaiYasaId) ?? assemblySites[0];
   const missingKrlDepot = Boolean((builderMode === 'krl' || metrics.isElectricEmu) && !activeKrlDepId);
   const needsContractOrder = game.tutorialStep === 9 && Boolean(orderCheck) && !orderCheck?.isCompliant;
 
@@ -444,7 +461,7 @@ export function FleetPanel() {
         carriages.length > 0 &&
         carriages.every((id) => !isFreightCarriageSpec(CARRIAGE_CATALOG[id]) && !isElectricEmuCarriage(id));
       if (!hasOnlyPax) {
-        setCarriages(game.tutorialStep === 2 ? [] : ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']);
+        setCarriages(game.tutorialStep === 2 ? [] : getDefaultConsist(game));
       }
       if (newName.startsWith('KA Barang ') || newName.startsWith('KRL ')) {
         setNewName(`Trainset ${String(trains.length + 1).padStart(2, '0')}`);
@@ -474,9 +491,6 @@ export function FleetPanel() {
   const handleBuy = () => {
     const wasStep2 = game.tutorialStep === 2;
     const isKrlBuild = isElectricEmuLoco(locoId);
-    const unlockedBys = getUnlockedBalaiYasaList(game);
-    const activeById =
-      unlockedBys.find((b) => b.id === selectedBalaiYasaId)?.id ?? unlockedBys[0]?.id;
     const resolvedKrlDepotId = isKrlBuild
       ? activeKrlDepId || resolveEffectiveKrlDepotStation(game.stations, 'MRI', true)?.id
       : undefined;
@@ -487,7 +501,7 @@ export function FleetPanel() {
       secondaryLocoSpecId: activeSecondaryLocoId,
       carriageSpecIds: carriages,
       carriageConfigs: carriageConfigs.length > 0 ? carriageConfigs : undefined,
-      balaiYasaId: activeById,
+      balaiYasaId: isKrlBuild ? undefined : activeSite?.id,
       ...(isKrlBuild && resolvedKrlDepotId ? { krlDepotStationId: resolvedKrlDepotId } : {}),
       quantity: effectiveBuyQty,
     });
@@ -504,8 +518,14 @@ export function FleetPanel() {
     setCarriageConfigs([]);
     if (wasStep2) {
       setActivePanel(null);
-    } else {
-      setTab('list');
+      return;
+    }
+    setTab('list');
+    const latest = useGameStore.getState().game;
+    if (latest && isAssignGoal(latest)) {
+      const unassigned = Object.values(latest.trainsets).find((t) => !t.routeId);
+      setExpandedTrainId(unassigned?.id ?? null);
+      setExpandedMode('assign');
     }
   };
 
@@ -745,9 +765,8 @@ export function FleetPanel() {
 
                 <button
                   type="button"
-                  className={`fleet-rakit-btn ${
-                    game.tutorialStep === 2 || game.tutorialStep === 9 ? 'tutorial-highlight' : ''
-                  }`}
+                  data-guide="fleet-builder"
+                  className="fleet-rakit-btn"
                   onClick={() => {
                     sfx.click();
                     setTab('builder');
@@ -930,6 +949,7 @@ export function FleetPanel() {
                       {/* Single-line Bar Header: Nama + Posisi + Chevron (Tugaskan Relasi & Detail muncul di dropdown) */}
                       <button
                         type="button"
+                        data-guide={!t.routeId && !isExpanded ? 'fleet-card' : undefined}
                         className={`fleet-card-head fleet-card-bar${
                           (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId && !isExpanded
                             ? ' tutorial-red-box'
@@ -984,6 +1004,7 @@ export function FleetPanel() {
                           <div className="fleet-card-actions fleet-card-dropdown-actions">
                             <button
                               type="button"
+                              data-guide={!t.routeId && !isAssignOpen ? 'assign-open' : undefined}
                               className={`game-btn primary fleet-card-assign${isAssignOpen ? ' is-open' : ''}${
                                 (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId && !isAssignOpen
                                   ? ' tutorial-red-box'
@@ -1478,6 +1499,7 @@ export function FleetPanel() {
                                               return (
                                                 <tr
                                                   key={r.id}
+                                                  data-guide={!t.routeId && !isDisabled ? 'assign-route' : undefined}
                                                   className={`${selected ? 'selected' : ''}${isDisabled ? ' is-disabled' : ''}`}
                                                   aria-selected={selected}
                                                   onClick={handleSelectRow}
@@ -1852,6 +1874,7 @@ export function FleetPanel() {
                                         </button>
                                         <button
                                           type="button"
+                                          data-guide="assign-approve"
                                           className={`game-btn success${isTutAssignTarget && evalDraft.canApprove ? ' tutorial-red-box' : ''}`}
                                           style={{ padding: '4px 10px', fontSize: 9.5 }}
                                           disabled={!canAssign || !evalDraft.canApprove}
@@ -2372,7 +2395,11 @@ export function FleetPanel() {
                 </button>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--cobalt)' }}>
-                    {builderMode === 'krl' || metrics.isElectricEmu ? 'Perakitan di Depo KRL' : 'Perakitan di Balai Yasa'}
+                    {builderMode === 'krl' || metrics.isElectricEmu
+                      ? 'Perakitan di Depo KRL'
+                      : activeSite?.isWorkshop
+                        ? 'Perakitan di bengkel'
+                        : 'Perakitan di Balai Yasa'}
                   </span>
                   <InfoGuideButton topic={builderMode === 'krl' || metrics.isElectricEmu ? 'krl' : 'depo_by'} />
                 </div>
@@ -2506,18 +2533,30 @@ export function FleetPanel() {
                   </div>
               ) : (() => {
                 const allBys = Object.values(ensureBalaiYasaMap(game));
-                const unlockedBys = allBys.filter((b) => b.unlocked);
-                const activeById =
-                  unlockedBys.find((b) => b.id === selectedBalaiYasaId)?.id ?? unlockedBys[0]?.id ?? '';
+                const workshop = assemblySites.find((site) => site.isWorkshop);
+                const activeById = activeSite?.id ?? '';
                 return (
                   <div className="game-card" style={{ gap: 6 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                       <strong style={{ fontSize: 11, color: 'var(--ink)' }}>
-                        LOKASI BALAI YASA ({unlockedBys.length}/{allBys.length} AKTIF)
+                        Tempat merakit
                       </strong>
                       <InfoGuideButton topic="depo_by" />
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 5 }}>
+                      {workshop && (
+                        <button
+                          type="button"
+                          className={`game-btn${workshop.id === activeById ? ' primary' : ''}`}
+                          aria-pressed={workshop.id === activeById}
+                          onClick={() => {
+                            sfx.click();
+                            setSelectedBalaiYasaId(workshop.id);
+                          }}
+                        >
+                          {workshop.name}
+                        </button>
+                      )}
                       {allBys.map((by) => {
                         const isSelected = by.id === activeById;
                         const hostSt = game.stations[by.stationId];
@@ -3243,6 +3282,7 @@ export function FleetPanel() {
                   </div>
                   <button
                     type="button"
+                    data-guide="fleet-buy"
                     className={`game-btn primary ${
                       tut2NextTarget === 'buy'
                         ? 'tutorial-red-box'

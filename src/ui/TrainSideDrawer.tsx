@@ -43,6 +43,7 @@ import {
   getTrainAssignedRouteIds,
   getBatchTrainsetBuildCostBreakdown,
   getTrainsetEditCostBreakdown,
+  hasUnlockedBalaiYasa,
   resolveNearestUnlockedBalaiYasa,
   stationSupportsDepotStabling,
   stationUsesRemoteDepot,
@@ -53,6 +54,7 @@ import {
   isLocoUnlockedByResearch,
 } from '../sim/researchTree';
 import type { GameState, LiveryStyle, Trainset } from '../sim/types';
+import { getHomeWorkshop } from '../sim/homeStations';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
 import { DoubleTractionIcon, FreightCommodityIcon } from './FreightIcons';
@@ -382,9 +384,11 @@ export function TrainsetEditor({
     draft.locoSpecId !== train.locoSpecId ||
     draft.livery !== train.livery ||
     costInfo.newPurchaseCount > 0;
-  const targetBalaiYasa = resolveNearestUnlockedBalaiYasa(game, train.lastStationId);
+  // Sebelum ada Balai Yasa, perubahan rangkaian dikerjakan di bengkel awal
+  const homeWorkshop = hasUnlockedBalaiYasa(game) ? null : getHomeWorkshop(game);
+  const targetBalaiYasa = homeWorkshop ?? resolveNearestUnlockedBalaiYasa(game, train.lastStationId);
   const hostStation = game.stations[train.lastStationId];
-  const facilityCode = needsBalaiYasa ? 'BY' : 'DEPO';
+  const facilityCode = needsBalaiYasa ? (homeWorkshop ? 'BKL' : 'BY') : 'DEPO';
   const facilityName = needsBalaiYasa
     ? targetBalaiYasa.name
     : `Depo ${hostStation?.name ?? train.lastStationId}`;

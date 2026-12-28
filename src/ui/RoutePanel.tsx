@@ -67,6 +67,7 @@ import {
   getGapekaTutorialChecks,
   planGapekaYield,
   requiresInitialGapeka,
+  getDefaultHeadwayMin,
   getHeadwayBoundsForTrips,
   getInterCityCorridorBundles,
   getRecommendedGapekaPreset,
@@ -81,6 +82,7 @@ import {
   type StopPresetId,
 } from '../sim/engine';
 import { LOCO_CATALOG } from '../sim/javaData';
+import { getStarterCorridorOffers } from '../sim/starterCorridor';
 import type { FreightCommodityId, RouteSchedule, ServiceType, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact, formatRupiahExact } from './format';
@@ -101,6 +103,7 @@ import { StationSearchSelect } from './StationSearchSelect';
 export function RoutePanel() {
   const game = useGameStore((s) => s.game);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const setCampaignSheet = useGameStore((s) => s.setCampaignSheet);
   const updateRouteFares = useGameStore((s) => s.updateRouteFares);
   const applyMarketFaresToRoute = useGameStore((s) => s.applyMarketFaresToRoute);
   const updateRouteLocalFare = useGameStore((s) => s.updateRouteLocalFare);
@@ -136,12 +139,20 @@ export function RoutePanel() {
   const [newRouteRedStep, setNewRouteRedStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [schedRedStep, setSchedRedStep] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
 
+  // Relasi pertama langsung terisi dengan koridor yang baru dibeli
+  const starterPackage = game?.campaign?.starterPackage;
+  const firstRouteDraft =
+    starterPackage && Object.keys(game?.routes ?? {}).length === 0
+      ? { fromId: starterPackage.stationIds[0], toId: starterPackage.destinationId }
+      : null;
+
   const [tab, setTab] = useState<'routes' | 'timetable' | 'new' | 'network'>(() => {
     if (!game) return 'routes';
     if (routeInitialTab) return routeInitialTab;
     if (routeDraftFromId) return 'new';
     if (game.tutorialStep === 4) return 'timetable';
-    if (game.tutorialStep === 3) return 'new';
+    if (game.tutorialStep === 3 || firstRouteDraft) return 'new';
+    if (game.campaign?.goalId === 'add_trips' || game.campaign?.goalId === 'schedule_two') return 'timetable';
     return 'routes';
   });
 
@@ -175,9 +186,7 @@ export function RoutePanel() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setActivePanel]);
 
-  const [routeName, setRouteName] = useState(() =>
-    game?.company.startingHub === 'east' ? 'KA Penataran Perdana' : 'KA Parahyangan Perdana'
-  );
+  const [routeName, setRouteName] = useState('');
   const [newRouteServiceType, setNewRouteServiceType] = useState<ServiceType>('passenger');
   const [freightCommodityId, setFreightCommodityId] = useState<FreightCommodityId>('container');
   const [freightRatePerTonKm, setFreightRatePerTonKm] = useState<number>(850);
@@ -188,10 +197,10 @@ export function RoutePanel() {
       const idleSummary = getTrainIdleWindowSummary(game, routeDraftIdleTrainId);
       return idleSummary?.stationWindows[0]?.stationId ?? idleSummary?.anchorStationIds[0] ?? '';
     }
-    return '';
+    return firstRouteDraft?.fromId ?? '';
   });
   const [viaId, setViaId] = useState('');
-  const [toId, setToId] = useState('');
+  const [toId, setToId] = useState(() => firstRouteDraft?.toId ?? '');
   const [selectedScheduleRouteId, setSelectedScheduleRouteId] = useState('');
   const [draftSched, setDraftSched] = useState<RouteSchedule | null>(null);
   const [draftStops, setDraftStops] = useState<string[] | null>(null);
@@ -500,6 +509,22 @@ export function RoutePanel() {
         </div>
 
         <div className="panel-body">
+          {getStarterCorridorOffers(game).length > 0 && (
+            <div className="first-corridor-note">
+              <span>Belum ada koridor yang terbuka.</span>
+              <button
+                type="button"
+                className="game-btn primary"
+                onClick={() => {
+                  sfx.click();
+                  setActivePanel(null);
+                  setCampaignSheet('corridor');
+                }}
+              >
+                Beli koridor pertama
+              </button>
+            </div>
+          )}
           {(tab === 'routes' || tab === 'timetable') && (() => {
             const trainList = Object.values(game.trainsets);
             const describeTrainStatus = (tr: Trainset): string => {
@@ -581,7 +606,8 @@ export function RoutePanel() {
                       </label>
                       <button
                         type="button"
-                        className={`game-btn primary ${game.tutorialStep === 3 ? 'tutorial-highlight' : ''}`}
+                        data-guide="route-new"
+                        className="game-btn primary"
                         onClick={() => setTab('new')}
                       >
                         <Plus size={15} /> Tambah Relasi
@@ -1696,6 +1722,8 @@ export function RoutePanel() {
                         const origCode = activeSchedRoute.stationIds[0];
                         const destCode = activeSchedRoute.stationIds[activeSchedRoute.stationIds.length - 1];
                         const isStep4 = game.tutorialStep === 4;
+                        const hasScheduleDraft =
+                          currentSched.tripsPerDay !== activeSchedRoute.schedule?.tripsPerDay;
                         const stopSet = new Set(currentStops);
 
                         const gradeColor =
@@ -2293,6 +2321,7 @@ export function RoutePanel() {
 
                                 <div className="responsive-2col-grid">
                                   <div
+                                    data-guide={hasScheduleDraft ? undefined : 'schedule-trips'}
                                     className={isStep4 && schedRedStep === 4 ? 'tutorial-red-box' : undefined}
                                     style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
@@ -2318,16 +2347,17 @@ export function RoutePanel() {
                                         const isComm = isCommuterRoute(activeSchedRoute);
                                         const bounds = getHeadwayBoundsForTrips(freq, activeSchedRoute.serviceType);
                                         const curTurn = Math.max(isComm ? 6 : 25, analysis.turnaroundMin);
-                                        const minCycle = isComm
-                                          ? Math.max(10, Math.floor(1080 / Math.max(1, freq) / 5) * 5)
-                                          : oneWayMin * 2 + curTurn + 20;
-                                        const stepRound = isComm ? 5 : 15;
-                                        const roundedCycle = Math.ceil(minCycle / stepRound) * stepRound;
+                                        const headwayMin = isComm
+                                          ? Math.max(
+                                              bounds.min,
+                                              Math.min(bounds.max, Math.floor(1080 / Math.max(1, freq) / 5) * 5)
+                                            )
+                                          : getDefaultHeadwayMin(oneWayMin, curTurn, freq, activeSchedRoute.serviceType);
                                         setDraftSched({
                                           ...currentSched,
                                           customTripBlocks: undefined,
                                           tripsPerDay: freq,
-                                          headwayMin: Math.max(bounds.min, Math.min(bounds.max, roundedCycle)),
+                                          headwayMin,
                                         });
                                         if (isStep4 && schedRedStep === 4 && freq >= 2) {
                                           setSchedRedStep(5);
@@ -2730,6 +2760,7 @@ export function RoutePanel() {
 
                               <button
                                 type="button"
+                                data-guide={hasScheduleDraft ? 'schedule-save' : undefined}
                                 className={`game-btn primary ${
                                   isStep4 && (schedRedStep === 6 || tutChecks.allMet)
                                     ? 'tutorial-red-box'
@@ -2854,7 +2885,10 @@ export function RoutePanel() {
                         placeholder="Pilih asal..."
                       />
                     </div>
-                    <div className={game.tutorialStep === 3 && newRouteRedStep === 2 ? 'tutorial-red-box' : undefined}>
+                    <div
+                      data-guide="route-destination"
+                      className={game.tutorialStep === 3 && newRouteRedStep === 2 ? 'tutorial-red-box' : undefined}
+                    >
                       <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
                         TUJUAN
                       </label>
@@ -2912,7 +2946,7 @@ export function RoutePanel() {
                           ? `KRL ${game.stations[effectiveFrom]?.code ?? 'BOO'}–${game.stations[effectiveTo]?.code ?? 'JAKK'}`
                           : newRouteServiceType === 'freight'
                             ? 'KA Peti Kemas TPK–SBI'
-                            : 'KA Argo Wilis'
+                            : `KA ${game.stations[effectiveFrom]?.code ?? 'SGU'}–${game.stations[effectiveTo]?.code ?? 'ML'}`
                       }
                     />
                   </div>
@@ -3072,6 +3106,7 @@ export function RoutePanel() {
                 </div>
                 <button
                   type="button"
+                  data-guide="route-create"
                   className={`game-btn primary ${
                     game.tutorialStep === 3 && newRouteRedStep === 5 ? 'tutorial-red-box' : ''
                   }`}

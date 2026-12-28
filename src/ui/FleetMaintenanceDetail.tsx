@@ -5,6 +5,7 @@ import {
   evaluateTrainMaintenance,
   getBalaiYasaSlots,
   getMaintenanceTierSpec,
+  hasUnlockedBalaiYasa,
   resolveNearestUnlockedBalaiYasa,
 } from '../sim/engine';
 import type { GameState, MaintenanceKind, Trainset } from '../sim/types';
@@ -54,17 +55,21 @@ export function FleetMaintenanceDetail({
   const route = train.routeId ? game.routes[train.routeId] : null;
   const terminusId = route?.stationIds[train.direction === 1 ? route.stationIds.length - 1 : 0];
   const serviceStationId = terminusId ?? train.lastStationId;
+  const needsBalaiYasa = spec.facility === 'balai_yasa' && !hasUnlockedBalaiYasa(game);
   const facility =
     spec.facility === 'balai_yasa'
-      ? resolveNearestUnlockedBalaiYasa(game, serviceStationId).name
+      ? needsBalaiYasa
+        ? 'Balai Yasa'
+        : resolveNearestUnlockedBalaiYasa(game, serviceStationId).name
       : `Depo ${game.stations[serviceStationId]?.code ?? serviceStationId}`;
   const activeAtFacility = Object.values(game.trainsets).filter(
     (other) =>
       other.status === 'maintenance' && (other.maintenance?.activeServiceFacility ?? 'depot') === spec.facility
   ).length;
   const facilityCapacity = spec.facility === 'balai_yasa' ? getBalaiYasaSlots(game) : game.fuel.serviceSlots;
-  const blockingReason =
-    game.cash < spec.costRp
+  const blockingReason = needsBalaiYasa
+    ? 'Buka Balai Yasa dulu'
+    : game.cash < spec.costRp
       ? 'Kas kurang'
       : !terminusId && activeAtFacility >= facilityCapacity
         ? `Slot penuh (${activeAtFacility} dari ${facilityCapacity})`

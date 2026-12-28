@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Cloud,
   CloudOff,
-  Compass,
   FolderOpen,
   Gauge,
   Layers,
@@ -32,8 +31,10 @@ import { sfx } from '../audio/sfx';
 import { DEFAULT_GAME_SETTINGS } from '../sim/gameSettings';
 import { CAREER_EXPANSIONS } from '../sim/researchTree';
 import { SAVE_SLOT_IDS } from '../sim/storage';
-import type { GameMode, SaveSlotId, StartingHub, TempoMode } from '../sim/types';
+import { getHomeStationDef, getHubForHomeStation, type HomeStationId } from '../sim/homeStations';
+import type { GameMode, SaveSlotId, TempoMode } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { HomeStationPicker } from './campaign/HomeStationPicker';
 import { CloudAccountCard } from './CloudAccountCard';
 import { formatRupiahCompact } from './format';
 import { MainMenuDioramaCanvas, type DioramaTheme } from './MainMenuDioramaCanvas';
@@ -92,7 +93,7 @@ export function MainMenuScreen() {
     () => settings.defaultDioramaTheme ?? 'dusk'
   );
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
-  const [newGameStep, setNewGameStep] = useState<1 | 2>(1);
+  const [newGameStep, setNewGameStep] = useState<1 | 2 | 3>(1);
   const [isEntering, setIsEntering] = useState(false);
   const [tipIndex, setTipIndex] = useState(0);
 
@@ -110,7 +111,7 @@ export function MainMenuScreen() {
   const [name, setName] = useState('Nusantara Rail');
   const [code, setCode] = useState('NR');
   const [accentColor, setAccentColor] = useState(EMBLEM_COLORS[0]);
-  const [startingHub, setStartingHub] = useState<StartingHub>('west');
+  const [homeStationId, setHomeStationId] = useState<HomeStationId>('YK');
   const [tempoMode, setTempoMode] = useState<TempoMode>('easy');
 
   useEffect(() => {
@@ -185,7 +186,8 @@ export function MainMenuScreen() {
         primaryColor: '#005a9c',
         accentColor,
         tempoMode,
-        startingHub,
+        startingHub: getHubForHomeStation(homeStationId),
+        homeStationId,
         gameMode: selectedMode,
         createdAtRealMs: Date.now(),
       })
@@ -509,14 +511,14 @@ export function MainMenuScreen() {
           <div className="mm-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="mm-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {newGameStep === 2 && (
+                {newGameStep > 1 && (
                   <button
                     type="button"
                     className="game-btn"
                     style={{ padding: '4px 8px', fontSize: 11 }}
                     onClick={() => {
                       sfx.click();
-                      setNewGameStep(1);
+                      setNewGameStep(newGameStep === 3 ? 2 : 1);
                     }}
                   >
                     <ArrowLeft size={13} />
@@ -524,10 +526,14 @@ export function MainMenuScreen() {
                 )}
                 <div>
                   <div className="mm-modal-title">
-                    {newGameStep === 1 ? 'Pilih Mode & Markas Konsesi' : 'Identitas Operator & Slot'}
+                    {newGameStep === 1
+                      ? 'Pilih mode'
+                      : newGameStep === 2
+                        ? 'Pilih stasiun pertamamu'
+                        : 'Profil perusahaan dan slot'}
                   </div>
                   <div className="mm-modal-sub mono">
-                    LANGKAH {newGameStep} DARI 2 ·{' '}
+                    LANGKAH {newGameStep} DARI 3 ·{' '}
                     {selectedMode === 'career' ? 'CAREER MODE' : 'SANDBOX MODE'}
                   </div>
                 </div>
@@ -570,7 +576,7 @@ export function MainMenuScreen() {
                         Rintis Konsesi dari Nol
                       </div>
                       <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.4, textAlign: 'left' }}>
-                        Mulai dari Ekonomi Gen 1 (K3 106) &amp; 5 stasiun inti. Kembangkan armada lewat R&amp;D dan buka 4 tahap ekspansi.
+                        Mulai dari satu stasiun. Beli koridor, rakit kereta, lalu kembangkan jaringan lewat misi per chapter.
                       </p>
                       <div className="main-menu-expansion-chips">
                         {CAREER_EXPANSIONS.map((exp) => (
@@ -605,53 +611,13 @@ export function MainMenuScreen() {
                         Eksperimen &amp; Desain Bebas
                       </div>
                       <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.4, textAlign: 'left' }}>
-                        Seluruh R&amp;D Gen 1–3, semua kelas gerbong, Lingkar Jabodetabek &amp; 4 ekspansi langsung terbuka dengan kas Rp 500 M.
+                        Mulai dari satu stasiun tanpa misi. Semua riset dan kelas gerbong terbuka; koridor tetap dibeli.
                       </p>
                       <div className="main-menu-expansion-chips">
                         <span className="expansion-mini-chip unlocked">✓ Semua Gen 1–3</span>
-                        <span className="expansion-mini-chip unlocked">✓ Lingkar Jabodetabek</span>
                         <span className="expansion-mini-chip unlocked">✓ Rp 500 M</span>
                       </div>
                     </button>
-                  </div>
-
-                  {/* Starting Hub Selector */}
-                  <div className="game-card" style={{ gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                      <Compass size={13} color="var(--cobalt)" /> MARKAS KONSESI AWAL
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 7 }}>
-                      <button
-                        type="button"
-                        className={`game-btn ${startingHub === 'west' ? 'primary' : ''}`}
-                        onClick={() => {
-                          sfx.click();
-                          setStartingHub('west');
-                        }}
-                        style={{ justifyContent: 'space-between', padding: '10px 12px' }}
-                      >
-                        <span style={{ textAlign: 'left' }}>
-                          <strong style={{ display: 'block', fontSize: 12 }}>Koridor Barat</strong>
-                          <span style={{ fontSize: 10, opacity: 0.85 }}>Gambir / Senen – Bandung</span>
-                        </span>
-                        <span className="mono" style={{ fontSize: 10 }}>175 KM</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`game-btn ${startingHub === 'east' ? 'primary' : ''}`}
-                        onClick={() => {
-                          sfx.click();
-                          setStartingHub('east');
-                        }}
-                        style={{ justifyContent: 'space-between', padding: '10px 12px' }}
-                      >
-                        <span style={{ textAlign: 'left' }}>
-                          <strong style={{ display: 'block', fontSize: 12 }}>Koridor Timur</strong>
-                          <span style={{ fontSize: 10, opacity: 0.85 }}>Surabaya – Malang</span>
-                        </span>
-                        <span className="mono" style={{ fontSize: 10 }}>96 KM</span>
-                      </button>
-                    </div>
                   </div>
 
                   <button
@@ -663,7 +629,21 @@ export function MainMenuScreen() {
                       setNewGameStep(2);
                     }}
                   >
-                    Lanjut ke Profil Perusahaan <ArrowRight size={14} />
+                    Pilih stasiun <ArrowRight size={14} />
+                  </button>
+                </>
+              ) : newGameStep === 2 ? (
+                <>
+                  <HomeStationPicker value={homeStationId} onChange={setHomeStationId} />
+                  <button
+                    type="button"
+                    className="game-btn primary campaign-cta"
+                    onClick={() => {
+                      sfx.click();
+                      setNewGameStep(3);
+                    }}
+                  >
+                    Mulai dari {getHomeStationDef(homeStationId)!.shortName} <ArrowRight size={14} />
                   </button>
                 </>
               ) : (

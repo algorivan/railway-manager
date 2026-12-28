@@ -2,6 +2,9 @@ import { lazy, Suspense, useEffect } from 'react';
 import { flushPendingPersist, useGameStore } from './store/useGameStore';
 import { ActiveTrainsRail } from './ui/ActiveTrainsRail';
 import { AppUpdatePrompt } from './ui/AppUpdatePrompt';
+import { CampaignGoalCard } from './ui/campaign/CampaignGoalCard';
+import { CampaignSheets } from './ui/campaign/CampaignSheets';
+import { GuideSpotlight } from './ui/campaign/GuideSpotlight';
 import { BottomDock } from './ui/BottomDock';
 import { MainMenuScreen } from './ui/MainMenuScreen';
 import { NarrativeCommsBar } from './ui/NarrativeCommsBar';
@@ -328,7 +331,10 @@ export function App() {
                   <CorridorUnlockDrawer />
                 </Suspense>
                 <NarrativeCommsBar />
+                <CampaignGoalCard />
                 <BottomDock />
+                <CampaignSheets />
+                <GuideSpotlight />
 
                 <Suspense fallback={activePanel ? <PanelLoadingShell /> : null}>
                   {activePanel === 'commuter' && <CommuterPanel />}

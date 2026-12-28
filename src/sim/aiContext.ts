@@ -1,4 +1,5 @@
 import { getOpenGovMouLetters } from './govMou';
+import { getCampaignGoal } from './campaignGoals';
 import { CAREER_MILESTONES } from './careerMissions';
 import {
   computeConsistMetrics,
@@ -86,6 +87,8 @@ export interface AiGameSnapshot {
     mode: string;
     tempo: string;
     startingHub: string;
+    /** Tujuan misi utama yang sedang dikerjakan pemain */
+    currentGoal: string | null;
     tutorialStep: string | number;
   };
   uiFocus: {
@@ -499,7 +502,8 @@ export function buildAiGameSnapshot(
       clock: clock.hhmm,
       mode: game.company.gameMode ?? 'career',
       tempo: game.company.tempoMode,
-      startingHub: game.company.startingHub,
+      startingHub: game.stations[game.company.homeStationId ?? '']?.name ?? game.company.startingHub,
+      currentGoal: game.campaign?.goalId ? getCampaignGoal(game.campaign.goalId).getTitle(game) : null,
       tutorialStep: game.tutorialStep,
     },
     uiFocus: {

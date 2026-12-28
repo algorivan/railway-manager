@@ -67,8 +67,8 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         heading: 'Balai Yasa (Perakitan Armada & Overhaul PA)',
         points: [
           '6 lokasi di peta: BY Manggarai (MRI), BY Kiaracondong (KAC), BY Cirebon Prujakan (CNP), BY Tegal (TG), BY Yogyakarta (YK), dan BY Surabaya Gubeng (SGU).',
-          'Hanya 1 Balai Yasa terbuka di awal permainan (BY Manggarai untuk start Barat, BY Surabaya Gubeng untuk start Timur); 5 lainnya dibuka pemain setelah jalur stasiunnya terbuka.',
-          'Seluruh perakitan rangkaian armada baru dilakukan di Balai Yasa yang aktif; membuka BY baru menambah +1 bay Overhaul PA.',
+          'Stasiun pertama pemain punya bengkel gratis untuk merakit trainset. Balai Yasa dibuka sendiri setelah jalur stasiunnya terbuka.',
+          'Overhaul PA hanya bisa dilakukan di Balai Yasa; membuka BY baru menambah +1 bay Overhaul PA.',
         ],
       },
     ],
@@ -145,8 +145,8 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
       {
         heading: 'Poin Riset (RP) & Dana Litbang',
         points: [
-          'RP diperoleh otomatis dari perjalanan selesai (+4–6 RP), tutup buku harian (+12 RP), dan klaim misi karir (+25 RP).',
-          'Pemain juga dapat mendanai Litbang Balai Yasa (+20 RP seharga Rp 2 M) kapan saja dari halaman R&D.',
+          'RP diperoleh otomatis dari perjalanan selesai (+4–6 RP), tutup buku harian (+12 RP), dan rekor yang tercatat (+25 RP).',
+          'Pemain juga dapat mendanai Litbang Balai Yasa (+20 RP seharga Rp 2 M) dari halaman R&D, yang terbuka di Chapter 2.',
         ],
       },
       {
@@ -197,7 +197,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         heading: '4. Kontrak Kerja Sama Kementerian & Pemda (MoU Koridor)',
         points: [
           'Ada 14 MoU lintas Jawa (Kemenhub DJKA, Kemenparekraf, KemenBUMN, Pemprov & Pemda) yang menanggung sebagian biaya pembukaan koridor terkunci.',
-          'Instansi baru mengirim surat MoU setelah jaringan Anda sampai ke koridornya serta syarat trip, OTP, dan reputasi terpenuhi. Syaratnya tertera di Misi, tab Kerja Sama & PSO. Paling banyak dua surat menunggu bersamaan.',
+          'Instansi baru mengirim surat MoU setelah jaringan Anda sampai ke koridornya serta syarat trip, OTP, dan reputasi terpenuhi. Syaratnya tertera di menu Misi, tab Kontrak. Paling banyak dua surat menunggu bersamaan.',
           'Setiap surat punya batas hari. Surat yang tidak ditandatangani akan hangus, lalu bisa terbit lagi dengan nomor baru. Sisa hari tidak berkurang saat permainan ditutup.',
           'Pilih Skema A (dana patungan besar, syarat ketat) atau Skema B (dana lebih kecil, tarif & tenggat lebih longgar) di dalam surat, lalu tanda tangani.',
           'Kegagalan mengaktifkan relasi (termasuk stasiun wajib singgah) atau memenuhi kuota trip sebelum tenggat membuat seluruh dana patungan harus dikembalikan ditambah denda 10%. Reputasi turun dan MoU baru dibekukan 7 hari.',

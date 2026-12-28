@@ -350,10 +350,11 @@ export function getStarterBalaiYasaId(startingHub: StartingHub): string {
   return startingHub === 'west' ? 'BY_MRI' : 'BY_SGU';
 }
 
+/** Tanpa Balai Yasa awal bila `startingHub` kosong: game baru memakai bengkel awal di stasiun asal */
 export function createInitialBalaiYasaMap(
-  startingHub: StartingHub
+  startingHub: StartingHub | null
 ): Record<string, BalaiYasaFacility> {
-  const starterId = getStarterBalaiYasaId(startingHub);
+  const starterId = startingHub ? getStarterBalaiYasaId(startingHub) : null;
   const map: Record<string, BalaiYasaFacility> = {};
   for (const def of BALAI_YASA_CATALOG) {
     const isStarter = def.id === starterId;
@@ -366,7 +367,7 @@ export function createInitialBalaiYasaMap(
 }
 
 export function ensureBalaiYasaMap(state: Pick<GameState, 'balaiYasa' | 'company'>): Record<string, BalaiYasaFacility> {
-  const starterId = getStarterBalaiYasaId(state.company.startingHub);
+  const starterId = state.company.homeStationId ? null : getStarterBalaiYasaId(state.company.startingHub);
   const existing = state.balaiYasa ?? {};
   const result: Record<string, BalaiYasaFacility> = {};
   for (const def of BALAI_YASA_CATALOG) {
@@ -388,6 +389,11 @@ export function getBalaiYasaAtStation(
 ): BalaiYasaFacility | null {
   const map = ensureBalaiYasaMap(state);
   return Object.values(map).find((by) => by.stationId === stationId) ?? null;
+}
+
+/** Overhaul PA butuh Balai Yasa. Bengkel awal di stasiun asal tidak bisa mengerjakannya. */
+export function hasUnlockedBalaiYasa(state: Pick<GameState, 'balaiYasa' | 'company'>): boolean {
+  return getUnlockedBalaiYasaList(state).length > 0;
 }
 
 /** Picks the nearest unlocked Balai Yasa to a station for Overhaul PA or assembly */

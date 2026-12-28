@@ -55,70 +55,70 @@ export const CAREER_CHAPTERS: CareerChapterMeta[] = [
     chapter: 1,
     title: 'Konsesi Perdana & Operasi Awal',
     subtitle: 'Rakit armada pertama, buat relasi, atur GAPEKA, isi solar, dan buka koridor pertama di peta.',
-    badge: 'BAB 1',
+    badge: 'Chapter 1',
     missionRange: [1, 10],
   },
   {
     chapter: 2,
     title: 'Armada Ganda & Ekspansi Regional',
     subtitle: 'Gandakan rangkaian, selesaikan kontrak PSO perdana, dan perluas koridor antar-kota awal.',
-    badge: 'BAB 2',
+    badge: 'Chapter 2',
     missionRange: [11, 20],
   },
   {
     chapter: 3,
     title: 'Koridor Lintas Utara & Jalur Heritage',
     subtitle: 'Hadirkan layanan Eksekutif & Restorasi, reaktivasi jalur Heritage, dan bangun Jalur Ganda.',
-    badge: 'BAB 3',
+    badge: 'Chapter 3',
     missionRange: [21, 30],
   },
   {
     chapter: 4,
     title: 'Poros Selatan & Ketangguhan Operasi',
     subtitle: 'Tembus poros pegunungan & Jawa Tengah, perkuat frekuensi GAPEKA, kru, dan unit Penolong NR.',
-    badge: 'BAB 4',
+    badge: 'Chapter 4',
     missionRange: [31, 40],
   },
   {
     chapter: 5,
     title: 'Integrasi Trans-Jawa (Barat ↔ Timur)',
     subtitle: 'Hubungkan Jakarta Gambir & Surabaya Gubeng, luncurkan kelas Luxury, dan capai reputasi 4,0★.',
-    badge: 'BAB 5',
+    badge: 'Chapter 5',
     missionRange: [41, 50],
   },
   {
     chapter: 6,
     title: 'Penguatan Jawa Timur & Tapal Kuda',
     subtitle: 'Perluas jaringan hingga Malang, Madiun, Jember, dan Banyuwangi Ketapang dengan 10+ armada.',
-    badge: 'BAB 6',
+    badge: 'Chapter 6',
     missionRange: [51, 60],
   },
   {
     chapter: 7,
     title: 'Modernisasi Jalur Ganda & Ekspres',
     subtitle: 'Percepat lintas dengan upgrade jalur ganda massal, bengkel kapasitas tinggi, dan tangki jumbo.',
-    badge: 'BAB 7',
+    badge: 'Chapter 7',
     missionRange: [61, 70],
   },
   {
     chapter: 8,
     title: 'Jaringan Terpadu Seluruh Daop',
     subtitle: 'Satukan Pantura, Selatan, Banten–Merak, Bogor–Sukabumi, dan seluruh jalur Heritage Jawa.',
-    badge: 'BAB 8',
+    badge: 'Chapter 8',
     missionRange: [71, 80],
   },
   {
     chapter: 9,
     title: 'Dominasi Nasional & Layanan Bintang 5',
     subtitle: 'Operasikan 20+ rangkaian ekspres lintas Jawa dengan OTP prima, kru ahli, dan kas raksasa.',
-    badge: 'BAB 9',
+    badge: 'Chapter 9',
     missionRange: [81, 90],
   },
   {
     chapter: 10,
     title: 'Mahakarya Perkeretaapian Nusantara',
     subtitle: 'Kuasai seluruh jaringan rel Merak ↔ Banyuwangi dan catatkan rekor operasi kelas dunia.',
-    badge: 'BAB 10',
+    badge: 'Chapter 10',
     missionRange: [91, 100],
   },
 ];
@@ -158,8 +158,12 @@ const dailyTripsScheduled = (s: GameState) =>
 const unlockedSegCount = (s: GameState) =>
   Object.values(s.segments).filter((seg) => seg.unlocked).length;
 const totalSegCount = (s: GameState) => Math.max(1, Object.keys(s.segments).length);
-const starterSegCount = (s: GameState) => (s.company.startingHub === 'west' ? getWestStarterSegCount() : 13);
-const expandedSegCount = (s: GameState) => Math.max(0, unlockedSegCount(s) - starterSegCount(s));
+/** Petak yang terbuka tanpa usaha ekspansi: paket perdana, atau konsesi awal di simpanan lama */
+export function getStarterSegmentCount(s: GameState): number {
+  if (s.company.homeStationId) return s.campaign?.starterPackage?.segmentIds.length ?? 0;
+  return s.company.startingHub === 'west' ? getWestStarterSegCount() : 13;
+}
+const expandedSegCount = (s: GameState) => Math.max(0, unlockedSegCount(s) - getStarterSegmentCount(s));
 const unlockedStationCount = (s: GameState) =>
   Object.values(s.stations).filter((st) => st.unlocked).length;
 const upgradedDoubleTrackCount = (s: GameState) =>
@@ -241,7 +245,7 @@ function buildMissions(specs: RawMissionSpec[]): MilestoneDefinition[] {
       ...spec,
       rewardMoney: calibratedReward,
       order: idx + 1,
-      chapterTitle: CHAPTER_TITLES[spec.chapter] ?? `Bab ${spec.chapter}`,
+      chapterTitle: CHAPTER_TITLES[spec.chapter] ?? `Chapter ${spec.chapter}`,
       isComplete: spec.isComplete ?? ((s: GameState) => spec.steps.every((st) => st.isDone(s))),
     };
   });
@@ -249,7 +253,7 @@ function buildMissions(specs: RawMissionSpec[]): MilestoneDefinition[] {
 
 const RAW_MISSIONS: RawMissionSpec[] = [
   // =========================================================================
-  // BAB 1 (Misi 1–10): Konsesi Perdana & Operasi Awal
+  // Chapter 1 (Misi 1–10): Konsesi Perdana & Operasi Awal
   // =========================================================================
   {
     id: 'M01_FIRST_FLEET',
@@ -411,7 +415,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     steps: [
       {
         id: 's1',
-        label: 'Buka tab Kontrak & Modal',
+        label: 'Buka tab Kontrak di menu Misi',
         isDone: (s) => acceptedOrDonePso(s) >= 1,
       },
       {
@@ -495,7 +499,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
   },
 
   // =========================================================================
-  // BAB 2 (Misi 11–20): Armada Ganda & Ekspansi Wilayah Awal
+  // Chapter 2 (Misi 11–20): Armada Ganda & Ekspansi Wilayah Awal
   // =========================================================================
   {
     id: 'M2_FLEET_THREE', // Preserved legacy ID
@@ -609,7 +613,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     steps: [
       {
         id: 's1',
-        label: 'Aktifkan minimal 1 Kontrak PSO di tab Kontrak & Modal',
+        label: 'Aktifkan minimal 1 Kontrak PSO di menu Misi, tab Kontrak',
         isDone: (s) => acceptedOrDonePso(s) >= 1,
       },
       {
@@ -697,7 +701,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'ops',
     title: 'Ketepatan Waktu Regional',
     description: 'Tuntaskan 15 perjalanan kereta dengan OTP ≥ 85% dan reputasi ≥ 3,3 bintang.',
-    capitalPurpose: 'Modal ekspansi koridor Pantura atau Selatan di Bab 3',
+    capitalPurpose: 'Modal ekspansi koridor Pantura atau Selatan di Chapter 3',
     rewardMoney: 15_000_000_000,
     rewardRep: 6,
     actionTarget: { kind: 'panel', panel: 'timetable', label: 'Evaluasi OTP Jadwal' },
@@ -721,7 +725,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'finance',
     title: 'Pendapatan 2 Miliar Pertama',
     description: 'Catatkan total pendapatan kumulatif Rp 2 Miliar & 5.000 penumpang terangkut.',
-    capitalPurpose: 'Modal lokomotif CC203/CC206 + kelas Eksekutif di Bab 3 (Rp 18 M!)',
+    capitalPurpose: 'Modal lokomotif CC203/CC206 + kelas Eksekutif di Chapter 3 (Rp 18 M!)',
     rewardMoney: 18_000_000_000,
     rewardRep: 7,
     actionTarget: { kind: 'panel', panel: 'staff', label: 'Buka Keuangan' },
@@ -741,7 +745,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
   },
 
   // =========================================================================
-  // BAB 3 (Misi 21–30): Koridor Lintas Utara & Jalur Heritage
+  // Chapter 3 (Misi 21–30): Koridor Lintas Utara & Jalur Heritage
   // =========================================================================
   {
     id: 'M21_EXEC_DINING_SERVICE',
@@ -919,7 +923,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'corridor',
     title: 'Gerbang Trans-Regional (Cirebon / Madiun)',
     description: 'Buka akses stasiun gerbang regional Cirebon (CN) atau Madiun (MN) langsung lewat peta.',
-    capitalPurpose: 'Modal menembus Semarang / Yogyakarta di Bab 4',
+    capitalPurpose: 'Modal menembus Semarang / Yogyakarta di Chapter 4',
     rewardMoney: 22_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'map_corridor', label: 'Buka Jalur Menuju CN / MN', focusStationId: 'CN' },
@@ -974,7 +978,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'finance',
     title: 'Tonggak Pendapatan Rp 6 Miliar',
     description: 'Bukukan pendapatan kumulatif Rp 6 Miliar dan 15.000 penumpang terangkut.',
-    capitalPurpose: 'Modal utama ekspansi Jawa Tengah & armada ke-5 di Bab 4 (Rp 26 M!)',
+    capitalPurpose: 'Modal utama ekspansi Jawa Tengah & armada ke-5 di Chapter 4 (Rp 26 M!)',
     rewardMoney: 26_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'panel', panel: 'staff', label: 'Lihat Laporan Keuangan' },
@@ -994,7 +998,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
   },
 
   // =========================================================================
-  // BAB 4 (Misi 31–40): Poros Selatan & Ketangguhan Operasional
+  // Chapter 4 (Misi 31–40): Poros Selatan & Ketangguhan Operasional
   // =========================================================================
   {
     id: 'M31_FLEET_FIVE',
@@ -1219,7 +1223,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'ops',
     title: '75 Perjalanan & Reputasi 3,8★',
     description: 'Tuntaskan 75 perjalanan penumpang dengan OTP ≥ 85% dan reputasi ≥ 3,8 bintang.',
-    capitalPurpose: 'Modal besar integrasi Trans-Jawa Jakarta ↔ Surabaya di Bab 5 (Rp 34 M!)',
+    capitalPurpose: 'Modal besar integrasi Trans-Jawa Jakarta ↔ Surabaya di Chapter 5 (Rp 34 M!)',
     rewardMoney: 34_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'panel', panel: 'timetable', label: 'Pantau Kinerja Jaringan' },
@@ -1239,7 +1243,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
   },
 
   // =========================================================================
-  // BAB 5 (Misi 41–50): Integrasi Trans-Jawa (Barat ↔ Timur)
+  // Chapter 5 (Misi 41–50): Integrasi Trans-Jawa (Barat ↔ Timur)
   // =========================================================================
   {
     id: 'M41_LUXURY_SUITE',
@@ -1440,7 +1444,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'fleet',
     title: 'Sepuluh Rangkaian Trans-Jawa',
     description: 'Operasikan minimal 10 rangkaian kereta dengan minimal 8 rangkaian aktif bertugas.',
-    capitalPurpose: 'Modal koridor Surabaya Pasarturi, Malang, & Jember di Bab 6',
+    capitalPurpose: 'Modal koridor Surabaya Pasarturi, Malang, & Jember di Chapter 6',
     rewardMoney: 42_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'panel', panel: 'fleet', label: 'Capai 10 Armada' },
@@ -1464,7 +1468,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'finance',
     title: 'Separuh Perjalanan: 150 Trip & Rp 25 M',
     description: 'Tuntaskan 150 perjalanan dan bukukan pendapatan kumulatif Rp 25 Miliar.',
-    capitalPurpose: 'Modal ekspansi masif Jawa Timur & Tapal Kuda di Bab 6 (Rp 48 M!)',
+    capitalPurpose: 'Modal ekspansi masif Jawa Timur & Tapal Kuda di Chapter 6 (Rp 48 M!)',
     rewardMoney: 48_000_000_000,
     rewardRep: 10,
     actionTarget: { kind: 'panel', panel: 'staff', label: 'Cek Keuangan' },
@@ -1484,7 +1488,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
   },
 
   // =========================================================================
-  // BAB 6 (Misi 51–60): Penguatan Jawa Timur & Tapal Kuda
+  // Chapter 6 (Misi 51–60): Penguatan Jawa Timur & Tapal Kuda
   // =========================================================================
   {
     id: 'M51_SURABAYA_DUAL_HUB',
@@ -1637,7 +1641,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'fleet',
     title: 'Dua Belas Rangkaian & 65 Kereta',
     description: 'Perbesar armada hingga 12 rangkaian dengan total minimal 65 kereta penumpang/layanan.',
-    capitalPurpose: 'Modal modernisasi jalur ganda skala besar di Bab 7',
+    capitalPurpose: 'Modal modernisasi jalur ganda skala besar di Chapter 7',
     rewardMoney: 46_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'panel', panel: 'fleet', label: 'Perbesar Armada (12)' },
@@ -1685,7 +1689,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'ops',
     title: '240 Perjalanan & Reputasi 4,2★',
     description: 'Tuntaskan 240 perjalanan penumpang dengan reputasi minimal 4,2★ dan OTP ≥ 86%.',
-    capitalPurpose: 'Modal persiapan modernisasi jalur ganda Bab 7',
+    capitalPurpose: 'Modal persiapan modernisasi jalur ganda Chapter 7',
     rewardMoney: 50_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'panel', panel: 'timetable', label: 'Pantau Ketepatan Waktu' },
@@ -1709,7 +1713,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'finance',
     title: 'Skala Korporasi: Rp 60 Miliar',
     description: 'Capai pendapatan kumulatif Rp 60 Miliar dan 80.000 penumpang terangkut.',
-    capitalPurpose: 'Modal proyek Jalur Ganda massal & armada ke-14 di Bab 7 (Rp 60 M!)',
+    capitalPurpose: 'Modal proyek Jalur Ganda massal & armada ke-14 di Chapter 7 (Rp 60 M!)',
     rewardMoney: 60_000_000_000,
     rewardRep: 9,
     actionTarget: { kind: 'panel', panel: 'staff', label: 'Buka Laporan Keuangan' },
@@ -1729,7 +1733,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
   },
 
   // =========================================================================
-  // BAB 7 (Misi 61–70): Modernisasi Jalur Ganda & Kapasitas Ekspres
+  // Chapter 7 (Misi 61–70): Modernisasi Jalur Ganda & Kapasitas Ekspres
   // =========================================================================
   {
     id: 'M61_DOUBLE_TRACK_10',
@@ -1929,7 +1933,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'fleet',
     title: '16 Rangkaian & 3 Kontrak PSO',
     description: 'Operasikan minimal 16 rangkaian dan tuntaskan total 3 Kontrak PSO.',
-    capitalPurpose: 'Modal konsolidasi jaringan seluruh Daop di Bab 8',
+    capitalPurpose: 'Modal konsolidasi jaringan seluruh Daop di Chapter 8',
     rewardMoney: 66_000_000_000,
     rewardRep: 9,
     actionTarget: { kind: 'panel', panel: 'missions', missionTab: 'pso', label: 'Tuntaskan PSO ke-3' },
@@ -1953,7 +1957,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'finance',
     title: '360 Perjalanan & Rp 120 Miliar',
     description: 'Selesaikan 360 perjalanan dengan reputasi ≥ 4,4★ dan pendapatan kumulatif Rp 120 Miliar.',
-    capitalPurpose: 'Modal penyatuan seluruh Daop & jalur cabang di Bab 8 (Rp 75 M!)',
+    capitalPurpose: 'Modal penyatuan seluruh Daop & jalur cabang di Chapter 8 (Rp 75 M!)',
     rewardMoney: 75_000_000_000,
     rewardRep: 9,
     actionTarget: { kind: 'panel', panel: 'staff', label: 'Lihat Laporan Keuangan' },
@@ -1973,7 +1977,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
   },
 
   // =========================================================================
-  // BAB 8 (Misi 71–80): Jaringan Terpadu Seluruh Daop
+  // Chapter 8 (Misi 71–80): Jaringan Terpadu Seluruh Daop
   // =========================================================================
   {
     id: 'M71_BANTEN_MERAK',
@@ -2174,7 +2178,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'fleet',
     title: '20 Rangkaian & 4 Kontrak PSO',
     description: 'Capai 20 rangkaian kereta aktif dan tuntaskan minimal 4 Kontrak PSO Pemerintah.',
-    capitalPurpose: 'Modal ekspansi dominasi nasional di Bab 9',
+    capitalPurpose: 'Modal ekspansi dominasi nasional di Chapter 9',
     rewardMoney: 84_000_000_000,
     rewardRep: 9,
     actionTarget: { kind: 'panel', panel: 'fleet', label: 'Capai 20 Armada' },
@@ -2198,7 +2202,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'finance',
     title: '500 Perjalanan & Rp 240 Miliar',
     description: 'Selesaikan 500 perjalanan, angkut 200.000 penumpang, dan raih pendapatan Rp 240 Miliar.',
-    capitalPurpose: 'Modal armada super & layanan Bintang 5 di Bab 9 (Rp 92 M!)',
+    capitalPurpose: 'Modal armada super & layanan Bintang 5 di Chapter 9 (Rp 92 M!)',
     rewardMoney: 92_000_000_000,
     rewardRep: 10,
     actionTarget: { kind: 'panel', panel: 'staff', label: 'Cek Laporan Keuangan' },
@@ -2218,7 +2222,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
   },
 
   // =========================================================================
-  // BAB 9 (Misi 81–90): Dominasi Nasional & Layanan Prima Bintang 5
+  // Chapter 9 (Misi 81–90): Dominasi Nasional & Layanan Prima Bintang 5
   // =========================================================================
   {
     id: 'M81_TANK_MAX_RESCUE4',
@@ -2394,7 +2398,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'ops',
     title: 'Standar Emas: Reputasi 4,7★ & OTP 90%',
     description: 'Raih reputasi 4,7 bintang (94 poin) dengan ketepatan waktu jaringan minimal 90%.',
-    capitalPurpose: 'Modal penyelesaian seluruh Kontrak PSO & ekspansi Bab 10',
+    capitalPurpose: 'Modal penyelesaian seluruh Kontrak PSO & ekspansi Chapter 10',
     rewardMoney: 110_000_000_000,
     rewardRep: 10,
     actionTarget: { kind: 'panel', panel: 'timetable', label: 'Evaluasi OTP 90%' },
@@ -2442,7 +2446,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'finance',
     title: 'Raksasa Rel: Pendapatan Rp 450 Miliar',
     description: 'Bukukan pendapatan kumulatif Rp 450 Miliar dan 400.000 penumpang terangkut.',
-    capitalPurpose: 'Modal penuh menguasai 100% rel Pulau Jawa di Bab 10 (Rp 125 M!)',
+    capitalPurpose: 'Modal penuh menguasai 100% rel Pulau Jawa di Chapter 10 (Rp 125 M!)',
     rewardMoney: 125_000_000_000,
     rewardRep: 10,
     actionTarget: { kind: 'panel', panel: 'staff', label: 'Buka Keuangan' },
@@ -2462,7 +2466,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
   },
 
   // =========================================================================
-  // BAB 10 (Misi 91–100): Mahakarya Perkeretaapian Nusantara
+  // Chapter 10 (Misi 91–100): Mahakarya Perkeretaapian Nusantara
   // =========================================================================
   {
     id: 'M91_MERAK_TO_KETAPANG',
