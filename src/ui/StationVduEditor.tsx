@@ -52,6 +52,7 @@ import type {
   TrainServiceCategory,
 } from '../sim/types';
 import { resolveStationLayoutConfig } from '../game/stationLayoutConfig';
+import { isStationTrackRole } from '../sim/stationTrackRoles';
 import {
   getCachedStationEmplasemen,
   type EmplasemenDeckFrame,
@@ -72,6 +73,7 @@ import {
   VduRoleDepotIllus,
   VduRoleFreightIllus,
   VduRoleLoopIllus,
+  VduRoleStablingIllus,
   VduRoleMainlineIllus,
   VduSignalIllus,
   VduTrackLenIllus,
@@ -105,6 +107,7 @@ const TRACK_ROLE_META: Array<{
 }> = [
   { id: 'mainline', short: 'Utama', renderIllus: () => <VduRoleMainlineIllus size={28} /> },
   { id: 'passing_loop', short: 'Loop', renderIllus: () => <VduRoleLoopIllus size={28} /> },
+  { id: 'stabling_siding', short: 'Stabling', renderIllus: () => <VduRoleStablingIllus size={28} /> },
   { id: 'dead_end', short: 'Buntu', renderIllus: () => <VduRoleDeadEndIllus size={28} /> },
   { id: 'depot_siding', short: 'Depo', renderIllus: () => <VduRoleDepotIllus size={28} /> },
   { id: 'freight_siding', short: 'Kargo', renderIllus: () => <VduRoleFreightIllus size={28} /> },
@@ -262,7 +265,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
     if (role !== 'balai_yasa_siding') {
       setEmplasemenToolOption({ emplasemenTrackRole: role });
     }
-    if (role === 'mainline' || role === 'passing_loop' || role === 'freight_siding') {
+    if (isStationTrackRole(role) || role === 'freight_siding') {
       setNewTrackConnectsAt('both');
     } else {
       setNewTrackConnectsAt('right');
@@ -454,7 +457,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   const groundPassengerTrackNos = useMemo(
     () =>
       groundTracks
-        .filter((t) => (t.role === 'mainline' || t.role === 'passing_loop') && t.trackNo !== undefined)
+        .filter((t) => isStationTrackRole(t.role) && t.trackNo !== undefined)
         .map((t) => t.trackNo!)
         .sort((a, b) => a - b),
     [groundTracks]
@@ -462,7 +465,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
   const upperPassengerTrackNos = useMemo(
     () =>
       upperTracks
-        .filter((t) => (t.role === 'mainline' || t.role === 'passing_loop') && t.trackNo !== undefined)
+        .filter((t) => isStationTrackRole(t.role) && t.trackNo !== undefined)
         .map((t) => t.trackNo!)
         .sort((a, b) => a - b),
     [upperTracks]
@@ -540,7 +543,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         leftRatio = -laneHalfRatio;
         rightRatio = laneHalfRatio;
       } else {
-        const hr = clamp(platSpanRatio * (trk.role === 'passing_loop' ? 0.88 : 0.72), 0.22, 0.92);
+        const hr = clamp(platSpanRatio * (isStationTrackRole(trk.role) ? 0.88 : 0.72), 0.22, 0.92);
         leftRatio = -hr;
         rightRatio = hr;
       }
@@ -1033,7 +1036,7 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
         while (b.tracks.some((t) => Math.abs(t.slotIndex - slot) < 0.2)) {
           slot = Number((slot + (slot >= 0 ? 1 : -1)).toFixed(2));
         }
-        const isPass = role === 'mainline' || role === 'passing_loop';
+        const isPass = isStationTrackRole(role);
         const nextNo = isPass ? existingMaxNo + 1 : undefined;
         const label =
           role === 'depot_siding'
@@ -2748,7 +2751,9 @@ export function StationVduEditor({ stationId }: { stationId: string }) {
                         ? '#ec7d00'
                         : track.role === 'freight_siding'
                           ? '#f59e0b'
-                          : '#e2e8f0';
+                          : track.role === 'stabling_siding'
+                            ? '#2dd4bf'
+                            : '#e2e8f0';
 
               const isDeadLeft =
                 (track.role === 'dead_end' ||

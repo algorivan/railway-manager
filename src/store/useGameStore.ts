@@ -440,7 +440,13 @@ export interface TrackEditorState {
   emplasemenCanvasMode: EmplasemenCanvasMode;
   emplasemenShowGrid: boolean;
   emplasemenWeselKind: EmplasemenWeselKindOption;
-  emplasemenTrackRole: 'passing_loop' | 'mainline' | 'dead_end' | 'depot_siding' | 'freight_siding';
+  emplasemenTrackRole:
+    | 'passing_loop'
+    | 'mainline'
+    | 'dead_end'
+    | 'depot_siding'
+    | 'freight_siding'
+    | 'stabling_siding';
   emplasemenPlatformKind: 'island' | 'side';
   emplasemenSignalKind: 'starter' | 'home' | 'shunt';
   weselDraft: EmplasemenWeselDraft | null;

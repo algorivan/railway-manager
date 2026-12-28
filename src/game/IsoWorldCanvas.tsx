@@ -56,6 +56,7 @@ import {
   worldToEmplasemenLocal,
 } from './stationEmplasemen2D';
 import { captureAppError } from '../utils/telemetry';
+import { isStationTrackRole } from '../sim/stationTrackRoles';
 import { stationHasIntegratedBalaiYasa, stationHasIntegratedDepot } from './stationLayoutConfig';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
 import {
@@ -1470,7 +1471,7 @@ export function IsoWorldCanvas() {
                     selId,
                     ctx.deck,
                     (b) => {
-                      const isPass = role === 'mainline' || role === 'passing_loop';
+                      const isPass = isStationTrackRole(role);
                       const allMaxNo = Math.max(
                         ...ctx.cfg.tracks.map((t) => t.trackNo ?? 0),
                         ...(ctx.cfg.upperDeck?.tracks.map((t) => t.trackNo ?? 0) ?? [0]),

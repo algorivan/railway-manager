@@ -9,6 +9,7 @@ import {
   createRouteAction,
   updateRouteScheduleAction,
 } from '../sim/engine';
+import { getStationPlatformCount } from '../sim/facilities';
 import { createTerminalState } from '../sim/freight';
 import { buildThroatArrowPath } from './routeArrowsRenderer';
 import {
@@ -127,7 +128,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const ckrLayout = buildStationEmplasemenLayout(g, ckr);
     const plrLayout = buildStationEmplasemenLayout(g, plr);
 
-    expect(bdLayout.visualTrackCount).toBeGreaterThanOrEqual(8);
+    expect(bdLayout.visualTrackCount).toBe(6);
     expect(bksLayout.visualTrackCount).toBe(8);
     expect(ckrLayout.visualTrackCount).toBe(8);
     expect(bksLayout.visualTrackCount).toBeGreaterThanOrEqual(plrLayout.visualTrackCount);
@@ -479,11 +480,11 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(tbLayout.platforms[0].tracks).toEqual([1, 2]);
     expect(tbLayout.platforms[1].tracks).toEqual([3, 4]);
 
-    // 1a3. Stasiun Bekasi (`BKS`, 8 tracks: I–IV KAJJ + V–VI KRL JNG + VII–VIII KRL CKR) & Cikarang (`CKR`, 8 tracks)!
+    // 1a3. Stasiun Bekasi (`BKS`, 8 tracks: I–IV KAJJ + V–VI KRL JNG + VII KRL CKR + VIII stabling) & Cikarang (`CKR`, 8 tracks)!
     const bksLayout = buildStationEmplasemenLayout(g, g.stations.BKS);
     expect(bksLayout.variant).toBe('bks_ddt_hub_8j');
     expect(bksLayout.visualTrackCount).toBe(8);
-    expect(bksLayout.platforms.map((p) => p.tracks)).toEqual([[1, 2], [3, 4], [5, 6], [7, 8]]);
+    expect(bksLayout.platforms.map((p) => p.tracks)).toEqual([[1, 2], [3, 4], [5, 6], [7]]);
     const ckrLayout = buildStationEmplasemenLayout(g, g.stations.CKR);
     expect(ckrLayout.variant).toBe('ckr_hub_8j');
     expect(ckrLayout.visualTrackCount).toBe(8);
@@ -709,18 +710,10 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
         }
       }
 
-      // 2. Large stations have >= 6 additional tracks besides mainline(s), except fixed authentic Daop 1 hubs (GMR=4J, PSE=6J, JNG=6J with 4 dual-corridor mainlines + 2 loops, MRI=6J+4J layang, JAKK=12J with 6 corridor mainlines)!
+      // 2. Large stations draw exactly as many tracks as their 3D model has!
       if (st.stationClass === 'besar') {
-        const expectedMinLoops =
-          st.id === 'GMR' || st.id === 'JNG'
-            ? 2
-            : st.id === 'PSE' || st.id === 'MRI'
-              ? 4
-              : 6;
-        expect(
-          loopLanes.length,
-          `${st.id} besar must have >= ${expectedMinLoops} additional tracks besides mainline`
-        ).toBeGreaterThanOrEqual(expectedMinLoops);
+        const drawn = layout.visualTrackCount + (layout.upperDeck?.visualTrackCount ?? 0);
+        expect(drawn, `${st.id} besar must draw the track count of its 3D model`).toBe(getStationPlatformCount(st));
       }
 
       // 3. Perfect track-end & wesel connectivity across EVERY station!
@@ -1154,11 +1147,11 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     }
     expect(minKpbAkDistToJakk).toBeGreaterThan(jakkLayout.outerThroatHalfLen + 1.5);
 
-    // 6f. Tanah Abang (`THB`, 6 tracks & 4 platforms) and Duri (`DU`, 5 tracks)!
+    // 6f. Tanah Abang (`THB`, 6 tracks & 5 platforms) and Duri (`DU`, 5 tracks)!
     const thbL = getCachedStationEmplasemen(unlockedG, 'THB')!;
     expect(thbL.variant).toBe('thb_hub_6j');
     expect(thbL.visualTrackCount).toBe(6);
-    expect(thbL.platforms).toHaveLength(4);
+    expect(thbL.platforms).toHaveLength(5);
     const duL = getCachedStationEmplasemen(unlockedG, 'DU')!;
     expect(duL.variant).toBe('du_hub_5j');
     expect(duL.visualTrackCount).toBe(5);

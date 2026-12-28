@@ -1433,6 +1433,15 @@
       ],
       "platforms": [
         {
+          "id": "PERON_5",
+          "kind": "side",
+          "slotCenter": -3.02,
+          "widthFactor": 0.42,
+          "servesTracks": [
+            6
+          ]
+        },
+        {
           "id": "PERON_4",
           "kind": "island",
           "slotCenter": -1,
@@ -1726,7 +1735,7 @@
         {
           "trackNo": 8,
           "label": "VIII",
-          "role": "passing_loop",
+          "role": "stabling_siding",
           "slotIndex": 4.5,
           "connectsAt": "both",
           "parentSlotIndex": 3.5
@@ -1765,12 +1774,11 @@
         },
         {
           "id": "PERON_KRL_CKR",
-          "kind": "island",
+          "kind": "side",
           "slotCenter": 4,
           "widthFactor": 0.54,
           "servesTracks": [
-            7,
-            8
+            7
           ]
         }
       ],
@@ -2327,31 +2335,39 @@
       "platforms": [
         {
           "id": "PERON_1",
-          "kind": "island",
-          "slotCenter": -2,
-          "widthFactor": 0.54,
+          "kind": "side",
+          "slotCenter": -2.96,
+          "widthFactor": 0.4,
           "servesTracks": [
-            1,
-            2
+            1
           ]
         },
         {
           "id": "PERON_2",
           "kind": "island",
-          "slotCenter": 0,
+          "slotCenter": -1,
           "widthFactor": 0.54,
           "servesTracks": [
-            3,
-            4
+            2,
+            3
           ]
         },
         {
           "id": "PERON_3",
           "kind": "island",
-          "slotCenter": 2,
+          "slotCenter": 1,
           "widthFactor": 0.54,
           "servesTracks": [
-            5,
+            4,
+            5
+          ]
+        },
+        {
+          "id": "PERON_SIDE",
+          "kind": "side",
+          "slotCenter": 2.96,
+          "widthFactor": 0.4,
+          "servesTracks": [
             6
           ]
         }

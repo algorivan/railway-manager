@@ -17,3 +17,22 @@ export function assignPlatformSides(
     }
   }
 }
+
+/**
+ * Removes platforms from tracks where nobody boards (stabling and relief tracks). An island between a boarding
+ * track and such a track keeps only the edge at the boarding track.
+ */
+export function withoutUnusedPlatformEdges<T extends PlatformPlacement & { isSide: boolean; edge?: -1 | 1 }>(
+  platforms: readonly T[],
+  trackSlots: ReadonlyMap<number, TrackLayoutSlot>,
+  nonBoardingTracks: readonly number[]
+): T[] {
+  if (nonBoardingTracks.length === 0) return [...platforms];
+  return platforms.flatMap((platform) => {
+    const tracks = platform.tracks.filter((track) => !nonBoardingTracks.includes(track));
+    if (tracks.length === platform.tracks.length) return [platform];
+    const slot = trackSlots.get(tracks[0]);
+    if (!slot) return [];
+    return [{ ...platform, tracks, isSide: true, edge: slot.x < platform.x ? (-1 as const) : (1 as const) }];
+  });
+}
