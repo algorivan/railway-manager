@@ -19,7 +19,8 @@ ARGS=()
 for id in "$@"; do ARGS+=(--vehicle "$id"); done
 [ ${#ARGS[@]} -eq 0 ] && ARGS=(--all)
 run tools/rolling-stock/build_assets.py "${ARGS[@]}" --export-only --bake | grep '^\[V2'
-for id in "$@"; do  # Pictures only for a named selection, in /content/preview
+# Pictures in /content/preview: of the named vehicles, or of PREVIEW="ID ID" when that is set
+for id in ${PREVIEW-$@}; do
   run tools/rolling-stock/preview_modes.py "$id" /content/preview >/dev/null 2>&1
 done
 bash tools/rolling-stock/compress_ultra.sh "$@"
