@@ -199,13 +199,12 @@ import {
   getStationPlatformCount,
   getStationPlatformOccupancy,
   getStationPlatformUpgradeCost,
+  getStationTrackCount,
   getStraightMainlineTrack,
   getTanahAbangPreferredOrder,
   isDoubleDoubleTrackSegment,
   isKrlDepotStation,
   migrateDaop1InfrastructureAndDepots,
-  resolveApproachAxisSign,
-  resolveDepartureAxisSign,
   resolveEffectiveDepotStation,
   resolveEffectiveKrlDepotStation,
   resolveNearestUnlockedBalaiYasa,
@@ -213,6 +212,12 @@ import {
   stationSupportsDepotStabling,
   stationUsesRemoteDepot,
 } from './facilities';
+import {
+  resolveApproachAxisSign,
+  resolveDepartureAxisSign,
+  resolveStraightThroughTrack,
+} from './trackAlignment';
+export { resolveApproachAxisSign, resolveDepartureAxisSign } from './trackAlignment';
 export {
   BKS_CKR_SMALL_STATION_IDS,
   DDT_SEGMENT_IDS,
@@ -236,15 +241,12 @@ export {
   getManggaraiStationPreferredOrder,
   getOpposingMainlineTrack,
   getPreferredPlatformOrder,
-  getStationCorridorAxis,
   getStationMainlineMapping,
   getStraightMainlineTrack,
   getTanahAbangPreferredOrder,
   isDoubleDoubleTrackSegment,
   isKrlDepotStation,
   migrateDaop1InfrastructureAndDepots,
-  resolveApproachAxisSign,
-  resolveDepartureAxisSign,
   resolveEffectiveDepotStation,
   resolveEffectiveKrlDepotStation,
   stationUsesRemoteDepot,
@@ -7692,7 +7694,71 @@ function findNextRealStationId(
   return immediateNextId;
 }
 
+interface StationPlatformPolicy {
+  preferredOrder: number[];
+  forbiddenTracks?: ReadonlySet<number>;
+  isStrictUserPolicy?: boolean;
+}
+
+/**
+ * Track policy for one train at one station. A train that neither stops nor yields stays on the track
+ * lying straight between its entry and exit rails; every other train follows the station policy.
+ * Explicit player rules always limit the choice: a passing train takes the straightest track they allow.
+ */
 export function resolveStationPlatformPolicy(
+  state: Pick<GameState, 'stations' | 'segments' | 'routes'>,
+  st: Station,
+  train: Pick<Trainset, 'locoSpecId'>,
+  route: (Pick<Route, 'serviceType' | 'stationIds'> & Partial<Pick<Route, 'segmentIds'>>) | undefined,
+  travelAxisSign: 1 | -1,
+  corridorSegId: string | undefined,
+  isStopping: boolean,
+  mustDivert: boolean,
+  isTerminus: boolean,
+  nextStationId?: string,
+  incomingSegId?: string,
+  nextRealStationId?: string
+): StationPlatformPolicy {
+  const { userForbiddenTracks, ...policy } = resolveBaseStationPlatformPolicy(
+    state,
+    st,
+    train,
+    route,
+    travelAxisSign,
+    corridorSegId,
+    isStopping,
+    mustDivert,
+    isTerminus,
+    nextStationId,
+    incomingSegId,
+    nextRealStationId
+  );
+  if (isStopping || mustDivert || isTerminus || !incomingSegId || !corridorSegId) return policy;
+
+  const zoneForbidden = policy.isStrictUserPolicy
+    ? undefined
+    : getStationHardForbiddenTracks(st, train, route, corridorSegId);
+  const straight = resolveStraightThroughTrack(state, {
+    stationId: st.id,
+    incomingSegId,
+    outgoingSegId: corridorSegId,
+    isKrl: isTrainKrlCorridorUser(train, route),
+    route: route?.segmentIds ? { segmentIds: route.segmentIds, serviceType: route.serviceType } : null,
+    allowedTracks: policy.isStrictUserPolicy ? policy.preferredOrder : undefined,
+    forbiddenTracks: new Set([...(userForbiddenTracks ?? []), ...(zoneForbidden ?? [])]),
+    tieBreakOrder: policy.preferredOrder,
+  });
+  if (straight === null) return policy;
+  const stillForbidden = new Set(policy.forbiddenTracks ?? []);
+  stillForbidden.delete(straight);
+  return {
+    ...policy,
+    preferredOrder: [straight, ...policy.preferredOrder.filter((t) => t !== straight)],
+    forbiddenTracks: stillForbidden.size > 0 ? stillForbidden : undefined,
+  };
+}
+
+function resolveBaseStationPlatformPolicy(
   state: Pick<GameState, 'stations' | 'segments' | 'routes'>,
   st: Station,
   train: Pick<Trainset, 'locoSpecId'>,
@@ -7705,11 +7771,7 @@ export function resolveStationPlatformPolicy(
   nextStationId?: string,
   incomingSegId?: string,
   nextRealStationId?: string
-): {
-  preferredOrder: number[];
-  forbiddenTracks?: ReadonlySet<number>;
-  isStrictUserPolicy?: boolean;
-} {
+): StationPlatformPolicy & { userForbiddenTracks?: ReadonlySet<number> } {
   const isDoubleSt = isDoubleTrackStation(state, st.id);
   const totalPlats = getStationPlatformCount(st);
   const trainIsKrl = isTrainKrlCorridorUser(train, route);
@@ -7738,32 +7800,35 @@ export function resolveStationPlatformPolicy(
     segments: state.segments,
     travelAxisSign,
     isStopping,
-    totalPlatforms: totalPlats,
+    totalPlatforms: getStationTrackCount(st),
   });
-  if (customRouting?.isStrictUserPolicy) {
-    return customRouting;
+  if (customRouting?.isStrictUserPolicy && !customRouting.isForbidOnly) {
+    return { ...customRouting, userForbiddenTracks: customRouting.forbiddenTracks };
   }
 
-  const mergeWithSoftUserHint = (base: {
-    preferredOrder: number[];
-    forbiddenTracks?: ReadonlySet<number>;
-  }): {
-    preferredOrder: number[];
-    forbiddenTracks?: ReadonlySet<number>;
-    isStrictUserPolicy?: boolean;
-  } => {
+  // A rule that only forbids or filters tracks says nothing about order, so the station's own directional
+  // order comes first and the remaining allowed tracks follow. Other hints put the player's tracks first.
+  const mergeWithSoftUserHint = (
+    base: StationPlatformPolicy
+  ): StationPlatformPolicy & { userForbiddenTracks?: ReadonlySet<number> } => {
     if (!customRouting) return base;
-    const mergedForb = new Set<number>(base.forbiddenTracks ?? []);
-    if (customRouting.forbiddenTracks) {
-      for (const t of customRouting.forbiddenTracks) mergedForb.add(t);
+    const isStrictUserPolicy = customRouting.isStrictUserPolicy;
+    const forbidden = new Set<number>([
+      ...(base.forbiddenTracks ?? []),
+      ...(customRouting.forbiddenTracks ?? []),
+    ]);
+    const order = customRouting.hasExplicitOrder
+      ? [...customRouting.preferredOrder, ...base.preferredOrder]
+      : [...base.preferredOrder, ...customRouting.preferredOrder];
+    const combined = [...new Set(order)].filter((t) => !forbidden.has(t));
+    if (combined.length === 0 && isStrictUserPolicy) {
+      return { ...customRouting, userForbiddenTracks: customRouting.forbiddenTracks };
     }
-    const hintPref = customRouting.preferredOrder.filter((t) => !mergedForb.has(t));
-    const basePref = base.preferredOrder.filter((t) => !mergedForb.has(t) && !hintPref.includes(t));
-    const combined = [...hintPref, ...basePref];
     return {
       preferredOrder: combined.length > 0 ? combined : base.preferredOrder,
-      forbiddenTracks: mergedForb.size > 0 ? mergedForb : undefined,
-      isStrictUserPolicy: false,
+      forbiddenTracks: forbidden.size > 0 ? forbidden : undefined,
+      isStrictUserPolicy,
+      userForbiddenTracks: customRouting.forbiddenTracks,
     };
   };
 
@@ -7874,11 +7939,11 @@ export function resolveStationPlatformPolicy(
     });
   }
 
-  const mapping = getStationMainlineMapping(totalPlats, isDoubleSt);
+  const mapping = getStationMainlineMapping(totalPlats, isDoubleSt, st.id);
   const allowOpp = isTerminus && mapping.sideTracks.length === 0;
   const opp =
     isDoubleSt && !allowOpp
-      ? getOpposingMainlineTrack(totalPlats, true, travelAxisSign)
+      ? getOpposingMainlineTrack(totalPlats, true, travelAxisSign, st.id)
       : null;
   return mergeWithSoftUserHint({
     preferredOrder: getPreferredPlatformOrder(
@@ -7886,7 +7951,8 @@ export function resolveStationPlatformPolicy(
       isDoubleSt,
       travelAxisSign,
       !mustDivert,
-      allowOpp
+      allowOpp,
+      st.id
     ),
     forbiddenTracks: opp !== null ? new Set<number>([opp]) : undefined,
   });
@@ -8143,7 +8209,7 @@ export function allocateSmartStationPlatformTrack(
   nextRealStationId?: string,
   simTimeSec?: number
 ): number | null {
-  const totalPlats = getStationPlatformCount(st);
+  const totalPlats = getStationTrackCount(st);
   const isDoubleSt = isDoubleTrackStation(state, st.id);
   const pol = resolveStationPlatformPolicy(
     state,
@@ -8194,7 +8260,9 @@ export function allocateSmartStationPlatformTrack(
       st.id === 'BKS' ||
       st.id === 'CKR' ||
       st.id === 'JNG';
-    const oppMain = isDoubleSt ? getOpposingMainlineTrack(totalPlats, true, travelAxisSign) : null;
+    const oppMain = isDoubleSt
+      ? getOpposingMainlineTrack(totalPlats, true, travelAxisSign, st.id)
+      : null;
     const sideCandidates: number[] = [];
     const crossCandidates: number[] = [];
     for (let trk = 1; trk <= totalPlats; trk++) {
@@ -9385,6 +9453,13 @@ export function tickSimulation(
     return null;
   };
 
+  // The next block is only occupied by a train running ahead in the same direction on double track
+  const isPlainQueue = (
+    hold: { reason: NonNullable<Trainset['signalHoldReason']> },
+    segId: string
+  ): boolean =>
+    hold.reason === 'block_occupied' && Boolean(prevState.segments[segId]?.isDoubleTrack);
+
   // Helper: Detects whether a train approaching `destSt` must divert via wesel onto a side platform
   // ONLY for: (a) crossing (`bersilang`), (b) overtake (`disusul`, incl. KA Jarak Jauh catching up behind KRL/slow train),
   // (c) terminus turnaround/stabling, or (d) blocked next block.
@@ -9417,6 +9492,7 @@ export function tickSimulation(
       selfTrain.currentSegmentIndex + selfTrain.direction,
       selfTrain.direction
     );
+    let waitsForTrainAhead = false;
     if (nextPeekMove) {
       const nextHold = checkBlockEntryClearance(
         selfTrain.id,
@@ -9425,7 +9501,10 @@ export function tickSimulation(
         nextPeekMove.toStId,
         selfPriority
       );
-      if (nextHold) return true;
+      // Queueing behind a train that runs ahead on double track needs no loop: nobody has to pass.
+      // The overtake check below still diverts when a faster train is closing in.
+      if (nextHold && !isPlainQueue(nextHold, nextPeekMove.segId)) return true;
+      waitsForTrainAhead = nextHold !== null;
     }
 
     // 3. Proactive single-track crossing (`bersilang`): opposing train already at destSt waiting to enter our incoming single-track segment
@@ -9450,7 +9529,7 @@ export function tickSimulation(
 
     // 4. Proactive overtake (`disusul`): a higher-priority train (e.g. KA Jarak Jauh behind KRL, or Express behind Economy)
     //    is closing in behind toward `destSt` in the same direction -> divert onto side platform so it passes straight through!
-    if (willStopAtNext) {
+    if (willStopAtNext || waitsForTrainAhead) {
       for (const other of allTrainValues) {
         if (other.id === selfTrain.id || !other.routeId || !routes[other.routeId]) continue;
         if (other.status !== 'running' && other.status !== 'boarding' && other.status !== 'waiting_signal') {
@@ -11736,19 +11815,7 @@ export function tickSimulation(
         currentSegId,
         nextRealAfterDest
       );
-      if (juncPol.isStrictUserPolicy && juncPol.preferredOrder.length > 0) {
-        train.approachingPlatformTrack = juncPol.preferredOrder[0];
-      } else if (isDoubleDoubleTrackSegment(prevState.segments[currentSegId])) {
-        const ddtOrd = getDdtSmallStationPreferredOrder(
-          approachAxisSign,
-          isTrainKrlCorridorUser(train, route),
-          false,
-          false
-        );
-        train.approachingPlatformTrack = ddtOrd.preferredOrder[0] ?? null;
-      } else {
-        train.approachingPlatformTrack = null;
-      }
+      train.approachingPlatformTrack = juncPol.preferredOrder[0] ?? null;
     } else if (destStApproach && !destStApproach.isJunctionNode && train.segmentProgress >= 0.65) {
       const destDouble = isDoubleTrackStation(prevState, destStApproach.id);
       const destTotalPlats = getStationPlatformCount(destStApproach);
@@ -12305,7 +12372,11 @@ export function tickSimulation(
       if (lockedArrivalTrack) {
         unreserveStationPlatform(arrivedStationId, lockedArrivalTrack);
         const occOnArr = getStationPlatformOccupancy(trainsets, arrivedStationId, train.id);
-        if (!occOnArr.has(lockedArrivalTrack)) {
+        // Block signals keep trains apart at a junction; it has no platform to swap to
+        if (
+          prevState.stations[arrivedStationId]?.isJunctionNode ||
+          !occOnArr.has(lockedArrivalTrack)
+        ) {
           train.assignedPlatformTrack = lockedArrivalTrack;
         } else {
           const arrStGuard = prevState.stations[arrivedStationId];
@@ -13006,6 +13077,8 @@ export function tickSimulation(
                 // ensure it parks on a side platform (peron samping) instead of blocking the straight mainline!
                 if (
                   arrStObj &&
+                  !arrStObj.isJunctionNode &&
+                  !isPlainQueue(lsSigHold, nextSegId) &&
                   (!train.assignedPlatformTrack ||
                     !isPlatformTrackDiverging(
                       train.assignedPlatformTrack,
@@ -13036,7 +13109,7 @@ export function tickSimulation(
                 }
                 enterSignalHold(nextSegId, arrivedStationId, lsSigHold);
               } else {
-                // Non-stop pass-through (Melintas Langsung / LS): strictly honor Layer 3 policy or stay on straight exit mainline!
+                // Non-stop pass-through (Melintas Langsung / LS)
                 const nextRealAfterLs = arrStObj
                   ? findNextRealStationId(
                       prevState,
@@ -13062,43 +13135,11 @@ export function tickSimulation(
                       nextRealAfterLs
                     )
                   : null;
-                if (straightPol?.isStrictUserPolicy && straightPol.preferredOrder.length > 0) {
-                  train.departingPlatformTrack =
-                    train.assignedPlatformTrack &&
-                    straightPol.preferredOrder.includes(train.assignedPlatformTrack)
-                      ? train.assignedPlatformTrack
-                      : straightPol.preferredOrder[0];
-                } else if (arrStObj?.isJunctionNode) {
-                  if (
-                    isDoubleDoubleTrackSegment(nextSeg) ||
-                    isDoubleDoubleTrackSegment(prevState.segments[currentSegId])
-                  ) {
-                    const ddtOrd = getDdtSmallStationPreferredOrder(
-                      depAxisSign,
-                      isTrainKrlCorridorUser(train, route),
-                      false,
-                      false
-                    );
-                    train.departingPlatformTrack =
-                      train.assignedPlatformTrack ?? ddtOrd.preferredOrder[0] ?? null;
-                  } else {
-                    train.departingPlatformTrack = train.assignedPlatformTrack ?? null;
-                  }
-                } else {
-                  const straightExitTrack =
-                    straightPol?.preferredOrder[0] ??
-                    getStraightMainlineTrack(arrPlats, arrDouble, depAxisSign);
-                  train.departingPlatformTrack =
-                    train.assignedPlatformTrack &&
-                    !isPlatformTrackDiverging(
-                      train.assignedPlatformTrack,
-                      arrDouble,
-                      arrPlats,
-                      arrStObj?.id
-                    )
-                      ? train.assignedPlatformTrack
-                      : straightExitTrack;
-                }
+                // Leave on the track the train came in on; changing it here would jump it sideways
+                train.departingPlatformTrack =
+                  train.assignedPlatformTrack ??
+                  straightPol?.preferredOrder[0] ??
+                  getStraightMainlineTrack(arrPlats, arrDouble, depAxisSign, arrStObj?.id);
                 train.assignedPlatformTrack = null;
                 train.status = 'running';
                 train.timerSimSec = 0;

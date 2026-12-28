@@ -420,6 +420,10 @@ export function evaluateStationTrackRoutingPolicy(params: {
   forbiddenTracks?: ReadonlySet<number>;
   isStrictUserPolicy: boolean;
   isCatchAllHint?: boolean;
+  /** True when `preferredOrder` is the player's own priority, not just the tracks left after filtering */
+  hasExplicitOrder?: boolean;
+  /** True when the matching rules only forbid tracks */
+  isForbidOnly?: boolean;
 } | null {
   const bundle = params.overrides ?? activeMapOverrides;
   const layoutOv = bundle.stationLayouts[params.stationId];
@@ -561,6 +565,7 @@ export function evaluateStationTrackRoutingPolicy(params: {
         preferredOrder: preferredMerged,
         forbiddenTracks: strictForbidden.size > 0 ? strictForbidden : undefined,
         isStrictUserPolicy: true,
+        hasExplicitOrder: true,
       };
     }
 
@@ -573,6 +578,7 @@ export function evaluateStationTrackRoutingPolicy(params: {
       preferredOrder: allowedRest,
       forbiddenTracks: forbidden.size > 0 ? forbidden : undefined,
       isStrictUserPolicy: true,
+      isForbidOnly: true,
     };
   }
 
@@ -592,6 +598,7 @@ export function evaluateStationTrackRoutingPolicy(params: {
       forbiddenTracks: forbidden.size > 0 ? forbidden : undefined,
       isStrictUserPolicy: false,
       isCatchAllHint: true,
+      hasExplicitOrder: true,
     };
   }
 
