@@ -5,6 +5,7 @@ Locomotive Crimson Pilots (Cowcatchers), Buffer Beams, & Attachment Empties.
 
 import math
 import bmesh
+from .coach_trim import add_gangway
 from .mesh_utils import add_attachment_empty, apply_box_uv, bevel_box, cyl_mesh, finalize_mesh, is_ultra, link_obj
 from .wheelsets import RAIL_TOP_Z
 
@@ -74,34 +75,8 @@ def add_coupler_and_hoses(prefix, end_sign, half_len, mats, static_objs, lod_lev
 
 
 def add_coach_gangway(prefix, end_sign, body_half_l, base_z, gangway_style, mats, static_objs, lod_level=0):
-    """Adds either classic ribbed rubber accordion bellows or modern smooth pleated vestibule gangway."""
-    gy = end_sign * (body_half_l + 0.19)
-    if gangway_style == "modern_pleated":
-        link_obj(
-            f"{prefix}_GangwayOuter",
-            bevel_box(f"{prefix}_GWM", 1.72, 0.38, 2.12, mats["gangway"], 0.05 if lod_level == 0 else 0.0),
-            (0.0, gy, base_z + 1.08),
-            static_list=static_objs,
-        )
-        if lod_level == 0:
-            # Subtle vertical pleat ribs
-            rib_m = bevel_box(f"{prefix}_PleatM", 1.76, 0.04, 2.08, mats["underframe"], 0.008)
-            for ry in (-0.15, -0.09, -0.03, 0.03, 0.09, 0.15) if is_ultra() else (-0.08, 0.08):
-                link_obj(f"{prefix}_Pleat_{int(ry * 100)}", rib_m, (0.0, gy + ry, base_z + 1.08), static_list=static_objs)
-    else:
-        link_obj(
-            f"{prefix}_GangwayClassic",
-            bevel_box(f"{prefix}_GWCM", 1.56, 0.34, 2.04, mats["gangway"], 0.04 if lod_level == 0 else 0.0),
-            (0.0, gy, base_z + 1.04),
-            static_list=static_objs,
-        )
-    # Recessed black vestibule passage opening on end wall
-    link_obj(
-        f"{prefix}_Passage",
-        bevel_box(f"{prefix}_PassM", 1.04, 0.06, 1.84, mats["rubber"], 0.01),
-        (0.0, end_sign * (body_half_l + 0.36), base_z + 1.02),
-        static_list=static_objs,
-    )
+    """Accordion gangway bellows; the game stretches a matching piece between two coupled coaches."""
+    add_gangway(prefix, end_sign, body_half_l, base_z, gangway_style, mats, static_objs, lod_level)
 
 
 def add_loco_end_assembly(prefix, end_sign, half_l, car_w, base_z, mats, static_objs, lod_level=0, parent=None):

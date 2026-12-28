@@ -15,6 +15,7 @@ BAKE_W, BAKE_H = 2048, 1024
 AO_SAMPLES = 96
 CAGE_OFFSET = 0.10
 MAX_RAY = 0.70
+PAINT_SHADE = 0.45
 
 
 def select_device():
@@ -121,6 +122,12 @@ def merge_bake(livery, bake, with_normal=True):
     orm = livery["orm"].copy()
     orm[:, :, 0] = np.clip(orm[:, :, 0] * ao, 0.0, 1.0)
     out["orm"] = orm
+    # A little of the shading also goes into the paint: three.js applies occlusion maps to ambient
+    # light only, so door gaps would vanish on the sunny side
+    color = livery["base_color"]
+    shade = _fit(np.where(bake["mask"], bake["ao"], 1.0)[:, :, None].astype(np.float32), color.shape[0])
+    shade[np.abs((np.arange(color.shape[0]) + 0.5) / color.shape[0] - 0.5) < 0.018] = 1.0
+    out["base_color"] = color * (1.0 - PAINT_SHADE * (1.0 - shade))
     if with_normal:
         baked = np.where(bake["mask"][:, :, None], bake["normal"], (0.0, 0.0, 1.0)).astype(np.float32)
         baked = _fit(baked, height)

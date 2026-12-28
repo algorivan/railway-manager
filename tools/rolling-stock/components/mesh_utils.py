@@ -261,8 +261,8 @@ def apply_box_uv(bm, uv_scale=0.22):
 def apply_dual_side_uv(bm, y_min, y_max, z_min, z_max, y_offset=0.0, y_flip=False):
     """
     Maps non-mirrored dual-side livery UV atlas:
-      - -X faces (Left side):  v in [0.52, 0.98], u in [0.005, 0.995] front (-Y) -> rear (+Y)
-      - +X faces (Right side): v in [0.02, 0.48], u in [0.005, 0.995] front (-Y) -> rear (+Y)
+      - -X faces (Left side):  v in [0.52, 0.98], u in [0, 1] front (-Y) -> rear (+Y)
+      - +X faces (Right side): v in [0.02, 0.48], u in [0, 1] front (-Y) -> rear (+Y)
       - Front/Rear/Top/Bottom faces: neutral gutter strip (v = 0.50) so body ends sample clean main paint!
     """
     uv_layer = bm.loops.layers.uv.verify()
@@ -274,7 +274,7 @@ def apply_dual_side_uv(bm, y_min, y_max, z_min, z_max, y_offset=0.0, y_flip=Fals
         for loop in face.loops:
             co = loop.vert.co
             wy = (-co.y if y_flip else co.y) + y_offset
-            u = max(0.004, min(0.996, (wy - y_min) / span_y))
+            u = max(0.0005, min(0.9995, (wy - y_min) / span_y))
             vn = max(0.0, min(1.0, (co.z - z_min) / span_z))
             if nx < -0.25:
                 v = 0.52 + vn * 0.46
@@ -415,8 +415,8 @@ def chamfered_body_shell(
     return finalize_mesh(name, bm, mat)
 
 
-def _add_bm_box(bm, x0, x1, y0, y1, z0, z1):
-    """Adds a clean axis-aligned quad box to an existing BMesh (zero degenerate faces!)."""
+def _add_bm_box(bm, x0, x1, y0, y1, z0, z1, hidden=()):
+    """Axis-aligned quad box without the `hidden` faces: bottom, top, front (-Y) or rear (+Y)."""
     if abs(x1 - x0) < 1e-4 or abs(y1 - y0) < 1e-4 or abs(z1 - z0) < 1e-4:
         return
     xs = (min(x0, x1), max(x0, x1))
@@ -430,10 +430,14 @@ def _add_bm_box(bm, x0, x1, y0, y1, z0, z1):
     v101 = bm.verts.new((xs[1], ys[0], zs[1]))
     v111 = bm.verts.new((xs[1], ys[1], zs[1]))
     v011 = bm.verts.new((xs[0], ys[1], zs[1]))
-    bm.faces.new((v000, v010, v110, v100))  # bottom
-    bm.faces.new((v001, v101, v111, v011))  # top
-    bm.faces.new((v000, v100, v101, v001))  # front -Y
-    bm.faces.new((v110, v010, v011, v111))  # rear +Y
+    if "bottom" not in hidden:
+        bm.faces.new((v000, v010, v110, v100))
+    if "top" not in hidden:
+        bm.faces.new((v001, v101, v111, v011))
+    if "front" not in hidden:
+        bm.faces.new((v000, v100, v101, v001))
+    if "rear" not in hidden:
+        bm.faces.new((v110, v010, v011, v111))
     bm.faces.new((v000, v001, v011, v010))  # left -X
     bm.faces.new((v100, v110, v111, v101))  # right +X
 
@@ -476,10 +480,13 @@ def hollow_coach_shell(
         ey0 = -hy if end_sign < 0 else hy - end_t
         ey1 = -hy + end_t if end_sign < 0 else hy
         # Left & right end cheek pillars flanking central gangway doorway (width 0.86m)
-        _add_bm_box(bm, -hx, -0.44, ey0, ey1, 0.08, header_z)
-        _add_bm_box(bm, 0.44, hx, ey0, ey1, 0.08, header_z)
+        _add_bm_box(bm, -hx, -0.44, ey0, ey1, tuck_z, header_z)
+        _add_bm_box(bm, 0.44, hx, ey0, ey1, tuck_z, header_z)
+        _add_bm_box(bm, -(hx - bottom_tuck_x), -0.44, ey0, ey1, 0.08, tuck_z)
+        _add_bm_box(bm, 0.44, hx - bottom_tuck_x, ey0, ey1, 0.08, tuck_z)
         # Upper bulkhead lintel above gangway
-        _add_bm_box(bm, -(hx - top_chamfer_x), (hx - top_chamfer_x), ey0, ey1, header_z - 0.24, height_z)
+        _add_bm_box(bm, -0.44, 0.44, ey0, ey1, header_z - 0.24, header_z)
+        _add_bm_box(bm, -(hx - top_chamfer_x), (hx - top_chamfer_x), ey0, ey1, header_z, height_z)
 
     # Build Left (-1) and Right (+1) side walls with real recessed window cutouts
     for side_sign, openings in ((-1.0, left_openings), (1.0, right_openings)):
@@ -538,17 +545,18 @@ def hollow_coach_shell(
                     cleaned.append((cy0, cy1, cz0, cz1))
 
         # Sweep Y intervals: solid piers between openings, lower/upper spandrels above & below each opening!
-        cursor_y = -hy
+        # The end pillars already close the last stretch: two walls in one place flicker
+        cursor_y = -hy + end_t
         for (oy0, oy1, oz0, oz1) in cleaned:
             if oy0 - cursor_y > 0.01:
-                _add_bm_box(bm, x_in, x_out, cursor_y, oy0, tuck_z, header_z)
+                _add_bm_box(bm, x_in, x_out, cursor_y, oy0, tuck_z, header_z, hidden=("bottom", "top"))
             # Below window sill
-            _add_bm_box(bm, x_in, x_out, oy0, oy1, tuck_z, oz0)
+            _add_bm_box(bm, x_in, x_out, oy0, oy1, tuck_z, oz0, hidden=("bottom", "front", "rear"))
             # Above window lintel
-            _add_bm_box(bm, x_in, x_out, oy0, oy1, oz1, header_z)
+            _add_bm_box(bm, x_in, x_out, oy0, oy1, oz1, header_z, hidden=("top", "front", "rear"))
             cursor_y = oy1
-        if hy - cursor_y > 0.01:
-            _add_bm_box(bm, x_in, x_out, cursor_y, hy, tuck_z, header_z)
+        if hy - end_t - cursor_y > 0.01:
+            _add_bm_box(bm, x_in, x_out, cursor_y, hy - end_t, tuck_z, header_z, hidden=("bottom", "top"))
 
     apply_dual_side_uv(bm, -hy, hy, 0.0, height_z, y_offset=0.0)
     return finalize_mesh(name, bm, mat)

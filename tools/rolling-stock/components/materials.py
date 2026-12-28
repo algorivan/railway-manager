@@ -132,6 +132,29 @@ def make_pbr_livery_material(spec, livery_maps, preset, include_normal=True):
     return mat
 
 
+# First match wins; styles without a match use the classic blue cloth
+SEAT_COLORS = (
+    ("navy", "navy"),
+    ("teal", "teal"),
+    ("luxury", "cream"),
+    ("maroon_ng", "burgundy"),
+    ("maroon", "maroon"),
+    ("dining_classic", "maroon"),
+    ("dining_plus", "maroon"),
+    ("tan", "tan"),
+    ("dark", "charcoal"),
+    ("ssng", "charcoal"),
+    ("loco", "charcoal"),
+    ("mtt", "charcoal"),
+    ("pbr", "charcoal"),
+)
+
+
+def has_interior(spec):
+    """Vehicles with a hollow body, so their glass is see-through."""
+    return bool(spec.get("plateNo")) or bool(spec.get("interiorStyle"))
+
+
 def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
     """
     Returns a clean draw-call-budgeted PBR material palette tailored per vehicle generation,
@@ -140,7 +163,7 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
     """
     pal = spec["palette"]
     body_preset = presets[spec.get("materialPreset", "painted_mild_steel")]
-    use_translucent_glass = bool(spec.get("plateNo")) and lod_level <= 1
+    use_translucent_glass = has_interior(spec) and lod_level <= 1
     glass_preset = presets["cabin_glass_translucent"] if use_translucent_glass else presets["dark_window_glass"]
 
     mats = {
@@ -179,19 +202,20 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
     }
 
     # Variant-specific seat upholstery material
-    istyle = spec.get("interiorStyle", "")
-    if "maroon" in istyle or istyle in ("dining_classic_lamps", "dining_plus_genset"):
-        mats["int_seat"] = make_solid_material("M_IntSeatMaroon", presets["interior_seat_maroon"])
-    elif "tan" in istyle:
-        mats["int_seat"] = make_solid_material("M_IntSeatTan", presets["interior_seat_tan"])
-    elif "captain" in istyle or "ssng" in istyle or "loco" in istyle or "mtt" in istyle or "pbr" in istyle:
-        mats["int_seat"] = make_solid_material("M_IntSeatCharcoal", presets["interior_seat_charcoal"])
-    else:
-        mats["int_seat"] = make_solid_material("M_IntSeatBlue", presets["interior_seat_blue"])
+    istyle = spec.get("interiorStyle") or ""
+    seat = next((color for key, color in SEAT_COLORS if key in istyle), "blue")
+    mats["int_seat"] = make_solid_material(f"M_IntSeat{seat.title()}", presets[f"interior_seat_{seat}"])
+    if "teal" in istyle:
+        mats["int_headrest_cream"] = make_solid_material("M_IntHeadrestGrey", presets["interior_seat_grey"])
+    if istyle in ("eco_tan_106", "exec_teal_curtain"):
+        mats["int_curtain"] = make_solid_material("M_IntCurtainBlue", presets["interior_curtain_blue"])
+    if istyle == "luxury_suite":
+        mats["int_suite"] = make_solid_material("M_IntSuite", presets["interior_suite_tan"])
+        mats["int_wood_dark"] = make_solid_material("M_IntWoodDark", presets["interior_wood_dark"])
 
     # Door paint & rescue/medical accents
     if pal.get("door"):
-        door_preset = body_preset if spec.get("materialPreset", "").endswith("stainless_steel") and pal["door"].upper() in ("#CDD3D8", "#CCD2D7", "#CBD1D6") else presets["painted_mild_steel"]
+        door_preset = body_preset if spec.get("materialPreset", "").endswith("stainless_steel") and pal["door"].upper() in ("#CDD3D8", "#CCD2D7", "#CBD1D6", "#9FA6AC", "#B4BCC3") else presets["painted_mild_steel"]
         mats["door_paint"] = make_solid_material(f"M_{spec['id']}_Door", door_preset, pal["door"])
     else:
         mats["door_paint"] = mats["mech_steel"]

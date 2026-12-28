@@ -40,10 +40,23 @@ def add_ultra_seat_pair(prefix, x, y, z_floor, width_x, seat_mat, headrest_mat, 
         link_obj(f"{tag}_Tray", _plain(f"{tag}_TrayM", w * 0.82, 0.018, 0.26, mats["work_gray"]), (sx, back_y - facing_sign * 0.095, z_floor + 0.86), rot=(tilt, 0, 0), static_list=bucket)
     for i in range(count + 1):
         ax = x + (i - count / 2.0) * pitch
-        link_obj(f"{prefix}_Arm_{i}", _plain(f"{prefix}_ArmM_{i}", 0.045, 0.40, 0.045, mats["rubber"]), (ax, y + facing_sign * 0.0, z_floor + 0.66), static_list=bucket)
+        link_obj(f"{prefix}_Arm_{i}", _plain(f"{prefix}_ArmM_{i}", 0.045, 0.40, 0.045, mats["int_wood"]), (ax, y, z_floor + 0.66), static_list=bucket)
     for lx in (-0.32, 0.32):
         link_obj(f"{prefix}_Leg_{int(lx * 100)}", _plain(f"{prefix}_LegM_{int(lx * 100)}", 0.05, 0.34, 0.36, mats["work_gray"]), (x + lx * width_x, y, z_floor + 0.20), static_list=bucket)
     link_obj(f"{prefix}_Foot", _plain(f"{prefix}_FootM", width_x * 0.8, 0.035, 0.035, mats["mech_steel"]), (x, y - facing_sign * 0.36, z_floor + 0.16), static_list=bucket)
+
+
+def add_ultra_bench(prefix, x, y, z_floor, width, mats, bucket, facing_sign):
+    """One-piece upright bench: tall straight back, dark end panels and steel tube legs."""
+    seat = mats["int_seat"]
+    back_y = y - facing_sign * 0.22
+    link_obj(f"{prefix}_Cush", bevel_box(f"{prefix}_CushM", width, 0.46, 0.14, seat, 0.045, segments=2), (x, y + facing_sign * 0.02, z_floor + 0.43), static_list=bucket)
+    link_obj(f"{prefix}_Back", bevel_box(f"{prefix}_BackM", width, 0.11, 0.84, seat, 0.045, segments=2), (x, back_y, z_floor + 0.90), rot=(facing_sign * 0.06, 0, 0), static_list=bucket)
+    for s in (-1.0, 1.0):
+        ex = x + s * (width / 2 + 0.012)
+        link_obj(f"{prefix}_End_{int(s)}", _plain(f"{prefix}_EndM_{int(s)}", 0.024, 0.16, 0.86, mats["rubber"]), (ex, back_y, z_floor + 0.88), rot=(facing_sign * 0.06, 0, 0), static_list=bucket)
+        leg = [(ex, back_y, z_floor + 0.02), (ex, back_y, z_floor + 0.34), (ex, y + facing_sign * 0.24, z_floor + 0.34), (ex, y + facing_sign * 0.24, z_floor + 0.02)]
+        link_obj(f"{prefix}_Leg_{int(s)}", tube_mesh(f"{prefix}_LegM_{int(s)}", leg, 0.016, mats["mech_steel"], 6), static_list=bucket)
 
 
 def _curtain_mesh(name, width, height, mat):
@@ -62,7 +75,7 @@ def _curtain_mesh(name, width, height, mat):
     return finalize_mesh(name, bm, mat, auto_smooth_deg=80.0)
 
 
-def add_ultra_cabin(body_l, car_w, base_z, mats, bucket, rows, curtains):
+def add_ultra_cabin(body_l, car_w, base_z, mats, bucket, rows, curtain_mat):
     """Luggage racks with bags, reading lights and curtains along both walls."""
     z_fl = base_z + 0.10
     inner = (car_w - 0.28) / 2.0
@@ -84,9 +97,9 @@ def add_ultra_cabin(body_l, car_w, base_z, mats, bucket, rows, curtains):
                 w = 0.36 + 0.05 * (i % 3)
                 bag = bevel_box(f"IntBagM_{t}_{i}", 0.30, w, 0.20 + 0.02 * (i % 2), bag_mats[(i + (1 if side > 0 else 0)) % 4], 0.05, segments=2)
                 link_obj(f"Int_Bag_{t}_{i}", bag, (side * (inner - 0.27), y + 0.12 * ((i % 3) - 1), z_fl + 1.90), static_list=bucket)
-            if not curtains:
+            if curtain_mat is None:
                 continue
-            curtain = _curtain_mesh(f"IntCurtM_{t}_{i}", 0.26, 0.80, mats["int_headrest_cream"])
+            curtain = _curtain_mesh(f"IntCurtM_{t}_{i}", 0.26, 0.80, curtain_mat)
             link_obj(f"Int_Curt_{t}_{i}", curtain, (side * (inner - 0.015), y - step / 2, z_fl + 1.34), static_list=bucket)
 
 

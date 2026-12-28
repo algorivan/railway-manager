@@ -213,17 +213,17 @@
       "bogieStyle": "passenger_k5_classic",
       "doorStyle": "classic_manual",
       "windowStyle": "k3_ekonomi_12",
-      "roofStyle": "classic_twinfan_ac",
+      "roofStyle": "split_ac_vents",
       "gangwayStyle": "classic_rubber",
       "materialPreset": "painted_mild_steel",
       "legacySpritePng": "coach-k3-std-side.png",
       "liveryId": "economy-classic",
       "palette": {
-        "body": "#EFECE3",
-        "door": "#ED7620",
-        "primary": "#F07A22",
-        "secondary": "#858F98",
-        "roof": "#A4ACB2",
+        "body": "#F1F0EC",
+        "door": "#E0661F",
+        "primary": "#E8702A",
+        "secondary": "#5F6870",
+        "roof": "#C6CBD0",
         "underframe": "#292E34",
         "glass": "#1B2E3B"
       },
@@ -232,7 +232,7 @@
       "catalogGroup": "penumpang_lama",
       "era": "2009\u20132023 \u00b7 Mild Steel Ekonomi 106",
       "liveryDesc": "Putih gading mild steel, pintu oranye terang, pita horizontal oranye + garis abu bawah, 12 jendela kotak terpisah",
-      "interiorStyle": "eco_blue_106",
+      "interiorStyle": "eco_tan_106",
       "referencePlate": "Indonesian K3 Economy Coach Technical Plate-4.png",
       "sourcedDimensions": {
         "carbodyLengthM": 20.0,
@@ -269,11 +269,11 @@
       "legacySpritePng": "coach-k3-prem-side.png",
       "liveryId": "economy-premium",
       "palette": {
-        "body": "#C7CDD1",
+        "body": "#BFC4C8",
         "highlight": "#E4E8EB",
-        "door": "#EF7621",
-        "primary": "#842632",
-        "secondary": "#D5A852",
+        "door": "#C9501B",
+        "primary": "#D9581C",
+        "secondary": "#2C3238",
         "roof": "#A3ACB2",
         "underframe": "#282D33",
         "glass": "#18232E"
@@ -321,12 +321,13 @@
       "palette": {
         "body": "#D2D7DB",
         "highlight": "#ECEFF1",
-        "door": "#F07720",
-        "primary": "#F07822",
-        "secondary": "#4D565F",
+        "door": "#5AA3EE",
+        "primary": "#4E97E6",
+        "secondary": "#1F6FCB",
         "roof": "#A4ADB3",
         "underframe": "#282D33",
-        "glass": "#15202A"
+        "glass": "#15202A",
+        "accent": "#A9D0F8"
       },
       "serialCode": "K3 0 24 08",
       "plateNo": 10,
@@ -334,7 +335,7 @@
       "workingLabel": "New Generation Versi 2 (INKA SSNG)",
       "era": "2024\u20132025 \u00b7 INKA SSNG (Versi 2)",
       "liveryDesc": "Satin stainless bergelombang, pintu geser oranye terang, pita kaca gelap menerus, garis bawah oranye-grafit, kursi captain-seat abu-oranye",
-      "interiorStyle": "eco_captain_orange",
+      "interiorStyle": "eco_captain_navy",
       "referencePlate": "K3 \u00b7 SS New Generation railcar plate-13.png",
       "sourcedDimensions": {
         "carbodyLengthM": 20.0,
@@ -383,7 +384,7 @@
       "catalogGroup": "penumpang_lama",
       "era": "1995\u20132016 \u00b7 Mild Steel Kaca Lebar",
       "liveryDesc": "Putih gading mild steel, pintu biru, pita gelombang oranye-abu, 6 jendela panoramik lebar bertirai",
-      "interiorStyle": "exec_blue_curtain",
+      "interiorStyle": "exec_teal_curtain",
       "referencePlate": "K1 \u00b7 Kaca Lebar Technical Plate-5.png",
       "sourcedDimensions": {
         "carbodyLengthM": 20.0,
@@ -472,10 +473,10 @@
       "palette": {
         "body": "#D3D8DC",
         "highlight": "#EEF1F3",
-        "door": "#CDD3D8",
-        "primary": "#ED7B25",
-        "secondary": "#768491",
-        "accent": "#2E8EC2",
+        "door": "#A0359B",
+        "primary": "#8E2A8C",
+        "secondary": "#5F1A62",
+        "accent": "#C671C2",
         "roof": "#A5AEB4",
         "underframe": "#282D33",
         "glass": "#15202B"
@@ -486,7 +487,7 @@
       "workingLabel": "New Generation Versi 2 (INKA SSNG)",
       "era": "2023\u20132025 \u00b7 INKA SSNG (Versi 2)",
       "liveryDesc": "Satin stainless bergelombang, pintu geser elektrik stainless flush, pita kaca panoramik gelap, pita gelombang oranye-abu modern",
-      "interiorStyle": "exec_dark_cream_ssng",
+      "interiorStyle": "exec_maroon_ng",
       "referencePlate": "Indonesian K1 SS New Generation Car-6.png",
       "sourcedDimensions": {
         "carbodyLengthM": 20.0,
@@ -515,8 +516,8 @@
       "axlesPerBogie": 2,
       "bogieStyle": "passenger_k10_modern",
       "doorStyle": "modern_sliding",
-      "windowStyle": "luxury_suite",
-      "roofStyle": "newgen_hvac",
+      "windowStyle": "ssng_exec_continuous",
+      "roofStyle": "ssng_aero_hvac",
       "gangwayStyle": "modern_pleated",
       "materialPreset": "satin_stainless_steel",
       "legacySpritePng": "coach-k1-luxury-side.png",
@@ -524,14 +525,16 @@
       "palette": {
         "body": "#D5D8DB",
         "highlight": "#EDEFF0",
-        "primary": "#C6A35D",
-        "secondary": "#E5D2A3",
+        "primary": "#D9A52E",
+        "secondary": "#8E959B",
         "bronze": "#8A7247",
         "roof": "#A2ACB2",
         "underframe": "#272C32",
-        "glass": "#222B32"
+        "glass": "#222B32",
+        "door": "#B4BCC3"
       },
-      "serialCode": "LX 0 24 01"
+      "serialCode": "LX 0 24 01",
+      "interiorStyle": "luxury_suite"
     },
     {
       "id": "M1_DINING",
@@ -556,10 +559,10 @@
       "liveryId": "dining",
       "palette": {
         "body": "#ECEEEB",
-        "door": "#8C959E",
-        "primary": "#ED7B25",
-        "secondary": "#7A8996",
-        "roof": "#9FA7AE",
+        "door": "#E0661F",
+        "primary": "#E8702A",
+        "secondary": "#5F6870",
+        "roof": "#C6CBD0",
         "underframe": "#292E34",
         "glass": "#1E2D38"
       },
@@ -605,10 +608,10 @@
       "liveryId": "dining-generator",
       "palette": {
         "body": "#EDEDE8",
-        "door": "#EF7622",
-        "primary": "#EF7824",
-        "secondary": "#7A8996",
-        "roof": "#9EA6AD",
+        "door": "#E0661F",
+        "primary": "#E8702A",
+        "secondary": "#5F6870",
+        "roof": "#C6CBD0",
         "underframe": "#292E34",
         "grille": "#242A30",
         "glass": "#1D2C37"
@@ -655,10 +658,10 @@
       "liveryId": "generator",
       "palette": {
         "body": "#EDEEEB",
-        "door": "#D4D9DD",
-        "primary": "#ED7A25",
-        "secondary": "#7A8996",
-        "roof": "#9EA6AD",
+        "door": "#E0661F",
+        "primary": "#E8702A",
+        "secondary": "#5F6870",
+        "roof": "#C6CBD0",
         "underframe": "#2A3036",
         "grille": "#242A30",
         "glass": "#1E2D38"
@@ -1600,7 +1603,7 @@
       "windowStyle": "continuous_band_10",
       "roofStyle": "ss18_hvac",
       "gangwayStyle": "modern_pleated",
-      "interiorStyle": "exec_dark_cream_ssng",
+      "interiorStyle": "exec_dark_cream",
       "materialPreset": "brushed_stainless_steel",
       "legacySpritePng": "coach-k1-ss18-side.png",
       "liveryId": "k1-stainless-2018",
@@ -1618,11 +1621,11 @@
       "rdNodeId": "rd_k1_ss18",
       "serialCode": "K1 0 18 12",
       "palette": {
-        "body": "#C7CDD1",
+        "body": "#BFC4C8",
         "highlight": "#E6EAED",
-        "door": "#2E6EA6",
-        "primary": "#ED7B25",
-        "secondary": "#7A8996",
+        "door": "#9FA6AC",
+        "primary": "#D9581C",
+        "secondary": "#2C3238",
         "roof": "#A5AEB4",
         "underframe": "#282D33",
         "glass": "#18232E"
@@ -1651,7 +1654,7 @@
       "windowStyle": "k3_ng_v1_individual_10",
       "roofStyle": "ss18_hvac",
       "gangwayStyle": "modern_pleated",
-      "interiorStyle": "eco_captain_orange",
+      "interiorStyle": "eco_captain_navy",
       "materialPreset": "painted_mild_steel",
       "legacySpritePng": "coach-k3-ngv1-side.png",
       "liveryId": "k3-newgen-v1",
@@ -1670,10 +1673,10 @@
       "serialCode": "K3 0 23 02",
       "palette": {
         "body": "#EDEEEB",
-        "door": "#EF7721",
-        "primary": "#ED7B25",
-        "secondary": "#7A8996",
-        "roof": "#A2AAAF",
+        "door": "#E0661F",
+        "primary": "#E8702A",
+        "secondary": "#5F6870",
+        "roof": "#C6CBD0",
         "underframe": "#292E34",
         "glass": "#1A2833"
       }

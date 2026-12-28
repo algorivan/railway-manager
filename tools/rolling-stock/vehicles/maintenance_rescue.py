@@ -93,6 +93,8 @@ def _build_krd_penolong(spec, mats, lod_level=0, keep_editable=False):
 
     left_open, right_open = get_coach_window_openings(spec, body_l)
     if lod_level == 0:
+        # The shell sits 0.6 m behind the middle of the car, the windows do not
+        left_open, right_open = ([(y0 - 0.6, y1 - 0.6, z0, z1) for y0, y1, z0, z1 in o] for o in (left_open, right_open))
         shell = hollow_coach_shell(f"BodyM_{vid}", car_w, body_l - 1.2, body_h, left_open, right_open, mats["livery"])
         link_obj(f"BodyShell_{vid}", shell, (0.0, 0.6, base_z), static_list=asm.bucket("body"))
     else:

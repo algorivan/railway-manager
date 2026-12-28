@@ -15,6 +15,7 @@ import math
 import bmesh
 import bpy
 
+from .coach_trim import add_door_jamb, paint_neutral
 from .mesh_utils import (
     apply_dual_side_uv,
     bevel_box,
@@ -57,9 +58,23 @@ def get_passenger_doors(spec, body_half_l):
     if not spec["id"].startswith(("K1_", "K3_")):
         return []
     end_y = body_half_l - 0.98
-    if style == "modern_sliding":
-        return [dict(y=y, width=1.12, height=1.84, z=1.06, kind="slide") for y in (-end_y, end_y)]
-    return [dict(y=y, width=1.04, height=1.80, z=1.04, kind="swing") for y in (-end_y, end_y)]
+    return [_end_door(style, y) for y in (-end_y, end_y)]
+
+
+def _end_door(style, y):
+    if style.startswith("modern_sliding"):
+        return dict(y=y, width=1.12, height=1.84, z=1.06, kind="slide")
+    return dict(y=y, width=1.04, height=1.80, z=1.04, kind="swing")
+
+
+def get_service_doors(spec, body_half_l):
+    """End doors of dining and power cars. They are modelled, but passengers never use them."""
+    if not spec["id"].startswith(("M1_", "MP_", "P_")):
+        return []
+    end_y = body_half_l - 0.98
+    # The power car has a single crew door; the hybrid keeps its engines behind the other end
+    ends = {"P_POWER": (-end_y,), "MP_DINING_POWER": (-end_y,)}.get(spec["id"], (-end_y, end_y))
+    return [_end_door(spec.get("doorStyle", ""), y) for y in ends]
 
 
 def _leaf_mesh(name, width, height, y_center, z_center, body_half_l, body_h, mat):
@@ -139,11 +154,8 @@ def _add_leaf_furniture(prefix, side, x_face, y, base_z, door, leaf_sign, mats, 
         nose = bevel_box(f"{prefix}_NoseM", 0.034, 0.024, door["height"] - 0.03, mats["rubber"], 0.0)
         link_obj(f"{prefix}_Nose", nose, (x_face - side * 0.013, y - leaf_sign * (door["width"] / 4.0 - 0.012), base_z + door["z"]), static_list=objs)
     elif kind == "swing":
-        lever = cyl_mesh(f"{prefix}_LeverM", 0.012, 0.16, mats["mech_steel"], 6, "Y")
+        lever = cyl_mesh(f"{prefix}_LeverM", 0.012, 0.12, mats["mech_steel"], 6, "Z")
         link_obj(f"{prefix}_Lever", lever, (x_face + side * 0.018, y - leaf_sign * (door["width"] / 2.0 - 0.16), base_z + 0.92), static_list=objs)
-    if is_ultra():
-        kick = bevel_box(f"{prefix}_KickM", 0.006, (door["width"] / (2 if kind == "pair" else 1)) - 0.10, 0.20, mats["mech_steel"], 0.002)
-        link_obj(f"{prefix}_Kick", kick, (x_face + side * 0.003, y, base_z + door["z"] - door["height"] / 2.0 + 0.16), static_list=objs)
 
 
 def add_articulated_doors(spec, asm, shell_obj, body_half_l, car_w, base_z, body_h, mats, lod_level=0):
@@ -193,7 +205,25 @@ def add_articulated_doors(spec, asm, shell_obj, body_half_l, car_w, base_z, body
                 mesh = _leaf_mesh(f"{prefix}M", leaf_w, door["height"], leaf_y, zc, body_half_l, body_h, mats["livery"])
                 link_obj(prefix, mesh, (x_face - side * LEAF_THICKNESS / 2.0, leaf_y, base_z + zc), static_list=objs)
                 _add_leaf_furniture(prefix, side, x_face, leaf_y, base_z, door, sign, mats, objs, lod_level)
+            add_door_jamb(f"Jamb_{tag}_{idx}", side, side_x, y, base_z + zc, door["width"], door["height"], mats, asm.bucket("doors"))
     return True
+
+
+def add_service_doors(spec, asm, shell_obj, body_half_l, car_w, base_z, body_h, mats, lod_level=0):
+    """Recessed doors that stay closed."""
+    if lod_level >= 2:
+        return
+    side_x, bucket = car_w / 2.0, asm.bucket("doors")
+    for side in (-1.0, 1.0):
+        x_face = side * (side_x - LEAF_RECESS)
+        for idx, door in enumerate(get_service_doors(spec, body_half_l)):
+            half_w, half_h, y, zc = door["width"] / 2.0, door["height"] / 2.0, door["y"], door["z"]
+            cut_doorway(shell_obj.data, side, side_x, y - half_w + 0.02, y + half_w - 0.02, zc - half_h + 0.02, zc + half_h - 0.02)
+            prefix = f"Service_{'L' if side < 0 else 'R'}_{idx}"
+            mesh = _leaf_mesh(f"{prefix}M", door["width"], door["height"], y, zc, body_half_l, body_h, mats["livery"])
+            link_obj(prefix, mesh, (x_face - side * LEAF_THICKNESS / 2.0, y, base_z + zc), static_list=bucket)
+            _add_leaf_furniture(prefix, side, x_face, y, base_z, door, 1.0, mats, bucket, lod_level)
+            add_door_jamb(f"{prefix}_Jamb", side, side_x, y, base_z + zc, door["width"], door["height"], mats, bucket)
 
 
 def add_loco_cab_door(name, side, x, y, z, body_half_l, base_z, body_h, mats, bucket, lod_level=0):
@@ -207,7 +237,8 @@ def add_loco_cab_door(name, side, x, y, z, body_half_l, base_z, body_h, mats, bu
     corner = 2 if lod_level == 0 else 1
     pane = rounded_rect_frame_mesh(f"{name}_PaneM", 0.012, 0.42, 0.52, 0.05, mats["glass_opaque"], segs_corner=corner)
     link_obj(f"{name}_Pane", pane, (x_face + side * 0.004, y, z + 0.46), static_list=bucket)
-    frames = [("Jamb", width + 0.07, height + 0.07, z, mats["rubber"])]
+    add_door_jamb(f"{name}_Jamb", side, x + LEAF_THICKNESS / 2.0 + 0.012, y, z, width, height, mats, bucket)
+    frames = []
     if is_ultra():
         frames.append(("Seal", 0.48, 0.58, z + 0.46, mats["rubber"]))
     for frame_name, w, h, zc, mat in frames:

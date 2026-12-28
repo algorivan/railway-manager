@@ -9,6 +9,7 @@ with:
 """
 
 from components.bogies import add_bogie
+from components.coach_trim import add_door_steps, add_side_lamps, add_side_skirts
 from components.couplers import add_coach_gangway, add_coupler_and_hoses
 from components.doors import add_coach_doors
 from components.interior import add_coach_interior
@@ -20,7 +21,8 @@ from components.mesh_utils import (
     is_ultra,
     link_obj,
 )
-from components.passenger_doors import add_articulated_doors
+from components.materials import has_interior
+from components.passenger_doors import add_articulated_doors, add_service_doors, get_passenger_doors, get_service_doors
 from components.roof_equipment import add_coach_roof_and_equipment
 from components.ultra_detail import add_ultra_coach_detail
 from components.ultra_fittings import add_roof_unit_detail, add_ultra_bogie_frames
@@ -52,7 +54,7 @@ def build_coach(spec, mats, lod_level=0, keep_editable=False):
 
     # 3. Sculpted hard-surface carbody shell: TRUE hollow cutouts for Vol. 02 coaches on LOD0!
     left_open, right_open = get_coach_window_openings(spec, body_l)
-    use_hollow = bool(spec.get("plateNo")) and lod_level == 0 and (len(left_open) > 0 or len(right_open) > 0)
+    use_hollow = has_interior(spec) and lod_level == 0 and (len(left_open) > 0 or len(right_open) > 0)
     if use_hollow:
         shell_mesh = hollow_coach_shell(
             f"BodyM_{vid}",
@@ -80,6 +82,14 @@ def build_coach(spec, mats, lod_level=0, keep_editable=False):
         )
     shell = link_obj(f"BodyShell_{vid}", shell_mesh, (0.0, 0.0, base_z), static_list=asm.bucket("body"))
     articulated = add_articulated_doors(spec, asm, shell, body_half_l, car_w, base_z, body_h, mats, lod_level=lod_level)
+    add_service_doors(spec, asm, shell, body_half_l, car_w, base_z, body_h, mats, lod_level=lod_level)
+    add_side_skirts(spec, body_l, car_w, base_z, body_h, mats, asm.bucket("body"))
+    if lod_level == 0:
+        doors = get_passenger_doors(spec, body_half_l) or get_service_doors(spec, body_half_l)
+        add_door_steps(doors, car_w, base_z, mats, asm.bucket("doors"))
+        lamp_y = body_half_l - 1.76
+        lamp_z = 2.02 if spec.get("doorStyle", "").startswith("modern_sliding") else 1.78
+        add_side_lamps((-lamp_y, lamp_y), lamp_z, car_w, base_z, mats, asm.bucket("doors"))
 
     # 4. Modeled 3D Interior (seats, aisle, tables/warm lamps, genset blocks) visible through glass & when Roof hidden!
     if use_hollow:
@@ -96,7 +106,7 @@ def build_coach(spec, mats, lod_level=0, keep_editable=False):
             for mx in (-0.98, 0.98):
                 link_obj(
                     f"EndMarker_{ep}_{int(mx * 100)}",
-                    bevel_box(f"EndMkM_{ep}_{int(mx * 100)}", 0.14, 0.06, 0.14, mats["marker_red"], 0.01),
+                    bevel_box(f"EndMkM_{ep}_{int(mx * 100)}", 0.14, 0.06, 0.14, mats["marker_red"], 0.01 if is_ultra() else 0.0),
                     (mx, end_sign * (body_half_l + 0.02), base_z + 0.56),
                     static_list=asm.bucket("decals"),
                 )

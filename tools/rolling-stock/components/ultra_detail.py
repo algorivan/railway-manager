@@ -22,7 +22,6 @@ from .mesh_utils import (
 from .passenger_doors import get_passenger_doors
 from .wheelsets import HALF_GAUGE, RAIL_TOP_Z, WHEEL_R
 
-FLUTED_BODIES = {"K1_SS18", "K3_PREM", "K1_EXEC", "K3_NEWGEN", "M1_SSNG", "P_SSNG", "K1_LUXURY"}
 LOWER_RIBBED_BODIES = {"KRL_205_TC", "KRL_205_M", "KRL_203_TC", "KRL_203_M"}
 FULLY_RIBBED_BODIES = {"KRL_T8500_TC", "KRL_T8500_M"}
 
@@ -91,8 +90,6 @@ def _flutes(spec, bucket, doors, body_half_l, side_x, base_z, body_h, mats):
         zones = ((0.26, 0.72), (1.95, 2.10))
     elif vid in LOWER_RIBBED_BODIES:
         zones = ((0.26, 0.60),)
-    elif vid in FLUTED_BODIES:
-        zones = ((0.26, 0.76),)
     else:
         return
     front = body_half_l - (1.6 if spec.get("emuStyle", "").endswith("_cab") else 0.12)
@@ -209,7 +206,7 @@ def _underframe(asm, body_half_l, bogie_y, mats):
 
 def _coach_roof(asm, spec, body_half_l, car_w, base_z, body_h, mats, front_inset):
     b = asm.bucket("roof")
-    arch = 0.40 if spec.get("roofStyle") == "classic_twinfan_ac" else 0.35
+    arch = 0.40 if spec.get("roofStyle") in ("classic_twinfan_ac", "split_ac_vents") else 0.35
     z0 = base_z + body_h - 0.02
     hx = (car_w - 0.04) / 2 + 0.03
     n = 14
@@ -250,7 +247,7 @@ def add_ultra_coach_detail(spec, asm, body_l, car_w, base_z, body_h, mats):
     is_cab = spec.get("emuStyle", "").endswith("_cab")
     doors = get_passenger_doors(spec, body_half_l)
     _flutes(spec, asm.bucket("body"), doors, body_half_l, side_x, base_z, body_h, mats)
-    if not spec.get("materialPreset", "").endswith("stainless_steel"):
+    if spec.get("emuStyle") and not spec.get("materialPreset", "").endswith("stainless_steel"):
         _rivets(asm.bucket("body"), doors, body_half_l, side_x, base_z, mats)
     add_ultra_bogies(asm, bogie_y, mats, (-0.82, 0.82))
     add_windshield_gaskets(asm, mats)

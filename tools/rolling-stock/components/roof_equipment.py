@@ -1,6 +1,7 @@
 """
 Generation-Distinct Indonesian Roof Profiles & Rooftop Mechanical Equipment (Vol. 02 — 25 Plates):
-  - classic_twinfan_ac   : K3 106 / K1 Kaca Pesawat / K1 Kaca Lebar — central twin-fan AC pod + end hatches
+  - split_ac_vents       : K3 106 — mushroom and box ventilators, coolers are under the floor
+  - classic_twinfan_ac   : K1 Kaca Pesawat / K1 Kaca Lebar — central twin-fan AC pod + end hatches
   - ss18_hvac            : K1 New Image / K3 Prem 17 / K1 SS18 / K3 SS18 / K3 NG V1 — central twin-fan HVAC + flanking vents
   - ssng_aero_hvac       : K1 SSNG — sleek low-profile aerodynamic roof fairing + rear exhaust vent
   - ssng_eco_hvac        : K3 SSNG — central twin-fan HVAC + large flanking intake grilles
@@ -29,6 +30,17 @@ def _add_fan_bank(prefix, ys, top_z, radius, mats, bucket, lod_level=0):
             link_obj(f"{prefix}_Cor_{idx}", core_m, (0.0, fy, top_z + 0.01), static_list=bucket)
         if is_ultra():
             fan_guard(f"{prefix}_{idx}", 0.0, fy, top_z + 0.055, radius * 0.92, mats, bucket)
+
+
+def _add_end_units(prefix, y, length, height, top_z, mats, bucket, lod_level):
+    """Coolers above both vestibules, with an intake grille in each long side."""
+    box = bevel_box(f"{prefix}M", 1.66, length, height, mats["roof"], 0.04 if lod_level == 0 else 0.0)
+    grille = bevel_box(f"{prefix}GrlM", 1.68, length * 0.30, height * 0.42, mats["grille"], 0.0)
+    for end in (-1.0, 1.0):
+        link_obj(f"{prefix}_{int(end)}", box, (0.0, end * y, top_z + height / 2.0 - 0.06), static_list=bucket)
+        if lod_level <= 1:
+            for k in (-0.26, 0.26):
+                link_obj(f"{prefix}Grl_{int(end)}_{int(k * 100)}", grille, (0.0, end * y + k * length, top_z + height / 2.0 - 0.02), static_list=bucket)
 
 
 def _add_pantograph_assembly(prefix, y_center, top_z, style, mats, static_objs, lod_level=0, asm=None):
@@ -103,7 +115,7 @@ def _add_pantograph_assembly(prefix, y_center, top_z, style, mats, static_objs, 
 def add_coach_roof_and_equipment(spec, body_len, car_w, base_z, body_h, mats, static_objs, lod_level=0, front_inset_y=0.0, asm=None):
     roof_style = spec.get("roofStyle", "classic_twinfan_ac")
     roof_z = base_z + body_h - 0.02
-    arch_h = 0.40 if roof_style in ("classic_twinfan_ac", "classic_vent_ac", "classic_exec_ac") else 0.35
+    arch_h = 0.40 if roof_style in ("classic_twinfan_ac", "split_ac_vents", "classic_vent_ac", "classic_exec_ac") else 0.35
     segs = 10 if lod_level == 0 else (6 if lod_level == 1 else 4)
     roof_len = max(2.0, body_len + 0.06 - front_inset_y)
     roof_y_center = front_inset_y * 0.5
@@ -134,36 +146,36 @@ def add_coach_roof_and_equipment(spec, body_len, car_w, base_z, body_h, mats, st
             for hy in (-8.3, 8.3):
                 link_obj(f"RoofHatch_{int(hy * 10)}", hatch_m, (0.0, hy, top_z + 0.01), static_list=static_objs)
 
+    elif roof_style == "split_ac_vents":
+        # The coolers hang under the floor, so the roof only carries mushroom and box ventilators
+        round_v = cyl_mesh("MushroomM", 0.36, 0.15, mats["roof"], 20 if is_ultra() else (8 if lod_level == 0 else 6), "Z")
+        for i, vy in enumerate((-5.9, -3.3, -0.9, 0.9, 3.3, 5.9)):
+            link_obj(f"Mushroom_{i}", round_v, (0.0, vy, top_z + 0.04), static_list=static_objs)
+        if lod_level <= 1:
+            box_v = bevel_box("BoxVentM", 1.02, 0.50, 0.11, mats["roof"], 0.02 if is_ultra() else 0.0)
+            slot = bevel_box("BoxVentSlotM", 1.05, 0.30, 0.04, mats["grille"], 0.0)
+            for i, vy in enumerate((-7.0, -4.6, -2.1, 2.1, 4.6, 7.0)):
+                link_obj(f"BoxVent_{i}", box_v, (0.0, vy, top_z + 0.03), static_list=static_objs)
+                link_obj(f"BoxVentSlot_{i}", slot, (0.0, vy, top_z + 0.04), static_list=static_objs)
+            hatch_m = bevel_box("EndHatchM", 1.30, 1.10, 0.09, mats["roof"], 0.015)
+            for hy in (-8.6, 8.6):
+                link_obj(f"RoofHatch_{int(hy * 10)}", hatch_m, (0.0, hy, top_z + 0.01), static_list=static_objs)
+
     elif roof_style == "ss18_hvac":
-        # Plates 04, 05, 06, 07, 08: Central twin-fan HVAC shroud + flanking rectangular vents
-        link_obj("SS18AC", bevel_box("SS18ACM", 1.92, 4.2, 0.24, mats["roof"], 0.04 if lod_level == 0 else 0.0), (0.0, 0.0, top_z + 0.06), static_list=static_objs)
+        # Low central unit with twin fans and a long cooler above each vestibule
+        link_obj("SS18AC", bevel_box("SS18ACM", 1.92, 4.3, 0.24, mats["roof"], 0.04 if lod_level == 0 else 0.0), (0.0, 0.0, top_z + 0.06), static_list=static_objs)
         _add_fan_bank("SS18Fan", (-0.90, 0.90), top_z + 0.19, 0.52, mats, static_objs, lod_level)
-        if lod_level <= 1:
-            vent_b = bevel_box("SS18VentM", 1.44, 1.45, 0.14, mats["roof"], 0.02)
-            grl_b = bevel_box("SS18GrlM", 1.18, 1.15, 0.04, mats["grille"], 0.0)
-            for vy in (-5.6, 5.6):
-                link_obj(f"SS18Vent_{int(vy * 10)}", vent_b, (0.0, vy, top_z + 0.04), static_list=static_objs)
-                link_obj(f"SS18VGrl_{int(vy * 10)}", grl_b, (0.0, vy, top_z + 0.12), static_list=static_objs)
+        _add_end_units("SS18End", 7.75, 2.70, 0.18, top_z, mats, static_objs, lod_level)
 
-    elif roof_style == "ssng_aero_hvac":
-        # Plate 09 (K1 SSNG): Sleek long low-profile aerodynamic roof HVAC fairing + recessed vents!
-        link_obj("AeroFairing", bevel_box("AeroFairM", 1.96, 8.2, 0.22, mats["roof"], 0.06 if lod_level == 0 else 0.0), (0.0, 0.0, top_z + 0.05), static_list=static_objs)
-        _add_fan_bank("AeroFan", (-2.2, 0.0, 2.2), top_z + 0.17, 0.48, mats, static_objs, lod_level)
+    elif roof_style in ("ssng_aero_hvac", "ssng_eco_hvac", "newgen_hvac"):
+        # Three tall coolers joined by pipe runs along the whole roof
+        link_obj("NGCenter", bevel_box("NGCenterM", 1.86, 4.6, 0.28, mats["roof"], 0.05 if lod_level == 0 else 0.0), (0.0, 0.0, top_z + 0.08), static_list=static_objs)
+        _add_fan_bank("NGFan", (-1.35, 0.0, 1.35), top_z + 0.23, 0.46, mats, static_objs, lod_level)
+        _add_end_units("NGEnd", 7.35, 3.40, 0.32, top_z, mats, static_objs, lod_level)
         if lod_level == 0:
-            pipe_m = cyl_mesh("AeroPipeM", 0.036, 5.2, mats["mech_steel"], 8, "Y")
-            for sx in (-0.82, 0.82):
-                link_obj(f"AeroPipe_{int(sx * 100)}", pipe_m, (sx, 0.0, top_z + 0.08), static_list=static_objs)
-
-    elif roof_style == "ssng_eco_hvac":
-        # Plate 10 (K3 SSNG): Central twin-fan HVAC + large flanking rectangular intake grilles!
-        link_obj("EcoNGAC", bevel_box("EcoNGACM", 1.96, 4.4, 0.24, mats["roof"], 0.045 if lod_level == 0 else 0.0), (0.0, 0.0, top_z + 0.06), static_list=static_objs)
-        _add_fan_bank("EcoNGFan", (-0.96, 0.96), top_z + 0.19, 0.54, mats, static_objs, lod_level)
-        if lod_level <= 1:
-            end_box = bevel_box("EcoNGEndM", 1.78, 2.65, 0.18, mats["roof"], 0.03)
-            end_grl = bevel_box("EcoNGGrlM", 1.46, 2.15, 0.04, mats["grille"], 0.0)
-            for ey in (-5.6, 5.6):
-                link_obj(f"EcoNGEnd_{int(ey * 10)}", end_box, (0.0, ey, top_z + 0.05), static_list=static_objs)
-                link_obj(f"EcoNGGrl_{int(ey * 10)}", end_grl, (0.0, ey, top_z + 0.15), static_list=static_objs)
+            pipe_m = cyl_mesh("NGPipeM", 0.032, body_len - 1.2, mats["mech_steel"], 10 if is_ultra() else 5, "Y")
+            for sx in (-1.12, 1.12):
+                link_obj(f"NGPipe_{int(sx * 100)}", pipe_m, (sx, 0.0, roof_z + arch_h * 0.72 + 0.03), static_list=static_objs)
 
     elif roof_style == "m1_classic_roof":
         # Plate 17: Two end twin-fan HVAC pods + central stainless kitchen exhaust stack!
@@ -232,30 +244,6 @@ def add_coach_roof_and_equipment(spec, body_len, car_w, base_z, body_h, mats, st
         _add_fan_bank("KRDFan", (-3.4, -1.8), top_z + 0.22, 0.48, mats, static_objs, lod_level)
         link_obj("KRDExh", cyl_mesh("KRDExhM", 0.16, 0.34, mats["underframe"], 8, "Z"), (0.45, -4.8, top_z + 0.22), static_list=static_objs)
         link_obj("KRDMedAC", bevel_box("KRDMedACM", 1.82, 3.2, 0.22, mats["roof"], 0.035), (0.0, 4.2, top_z + 0.06), static_list=static_objs)
-
-    elif roof_style == "newgen_hvac":
-        # K3 NG 72 / K1 Gen 3 / LX 22: Dual low-profile end HVAC pods + central duct manifold + twin U-pipes!
-        end_ac = bevel_box("NGACM", 1.90, 2.90, 0.24, mats["roof"], 0.04 if lod_level == 0 else 0.0)
-        for ay in (-6.4, 6.4):
-            link_obj(f"NGAC_{int(ay * 10)}", end_ac, (0.0, ay, top_z + 0.06), static_list=static_objs)
-            if lod_level == 0:
-                grille = bevel_box(f"NGACGrl_{int(ay * 10)}", 1.48, 2.15, 0.05, mats["grille"], 0.008)
-                link_obj(f"NGGrl_{int(ay * 10)}", grille, (0.0, ay, top_z + 0.19), static_list=static_objs)
-        # Central duct manifold
-        link_obj(
-            "NGManifold",
-            bevel_box("NGManiM", 1.58, 4.4, 0.20, mats["roof"], 0.03 if lod_level == 0 else 0.0),
-            (0.0, 0.0, top_z + 0.05),
-            static_list=static_objs,
-        )
-        if lod_level == 0:
-            # Twin U-bend insulated HVAC pipes + rooftop comms antenna fin
-            up_m = cyl_mesh("NGPipeUpM", 0.048, 0.36, mats["underframe"], 8, "Z")
-            br_m = cyl_mesh("NGPipeBrM", 0.048, 0.86, mats["underframe"], 8, "Y")
-            for py in (-1.5, 1.5):
-                link_obj(f"NGPipeA_{int(py * 10)}", up_m, (-0.32, py - 0.38, top_z + 0.24), static_list=static_objs)
-                link_obj(f"NGPipeB_{int(py * 10)}", up_m, (-0.32, py + 0.38, top_z + 0.24), static_list=static_objs)
-                link_obj(f"NGPipeT_{int(py * 10)}", br_m, (-0.32, py, top_z + 0.41), static_list=static_objs)
 
     elif roof_style in ("krl_cab_classic", "krl_cab_modern", "krl_cab_newgen", "krl_cab_kfw"):
         # KRL Cab Trailer Roof: KfW uses 1 iconic central dual-fan AC pod + end vents (Sheet 05); others use twin AC pods!

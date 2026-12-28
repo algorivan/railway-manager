@@ -85,9 +85,9 @@
       "coatWeight": 0.0
     },
     "gangway_modern": {
-      "baseColor": "#CFD5DA",
+      "baseColor": "#3B4147",
       "metalness": 0.06,
-      "roughness": 0.66,
+      "roughness": 0.84,
       "coatWeight": 0.0
     },
     "headlight_led": {
@@ -275,6 +275,54 @@
       "metalness": 0.06,
       "roughness": 0.36,
       "coatWeight": 0.32
+    },
+    "interior_seat_navy": {
+      "baseColor": "#1D3A8A",
+      "metalness": 0.0,
+      "roughness": 0.5,
+      "coatWeight": 0.0
+    },
+    "interior_seat_teal": {
+      "baseColor": "#1F8296",
+      "metalness": 0.0,
+      "roughness": 0.62,
+      "coatWeight": 0.0
+    },
+    "interior_seat_burgundy": {
+      "baseColor": "#5A1E2C",
+      "metalness": 0.0,
+      "roughness": 0.5,
+      "coatWeight": 0.0
+    },
+    "interior_curtain_blue": {
+      "baseColor": "#23449A",
+      "metalness": 0.0,
+      "roughness": 0.85,
+      "coatWeight": 0.0
+    },
+    "interior_seat_cream": {
+      "baseColor": "#D9CDB0",
+      "metalness": 0.0,
+      "roughness": 0.55,
+      "coatWeight": 0.0
+    },
+    "interior_suite_tan": {
+      "baseColor": "#A67B4C",
+      "metalness": 0.0,
+      "roughness": 0.55,
+      "coatWeight": 0.0
+    },
+    "interior_wood_dark": {
+      "baseColor": "#4A2A1C",
+      "metalness": 0.0,
+      "roughness": 0.4,
+      "coatWeight": 0.0
+    },
+    "interior_seat_grey": {
+      "baseColor": "#8D8F92",
+      "metalness": 0.0,
+      "roughness": 0.62,
+      "coatWeight": 0.0
     }
   }
 }
