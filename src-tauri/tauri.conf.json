@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Sepur Simulator — Nusantara Rail Manager",
+        "title": "Indonesia Railway Manager",
         "width": 1366,
         "height": 840,
         "minWidth": 960,
@@ -41,6 +41,6 @@
     ],
     "category": "Game",
     "shortDescription": "Simulasi Manajemen & Dispatch Kereta Api Pulau Jawa",
-    "longDescription": "Sepur Simulator adalah simulasi manajemen kereta api lintas Pulau Jawa: rakit rangkaian lokomotif dan gerbong, susun GAPEKA, kelola depo dan Balai Yasa, serta jelajahi diorama stasiun 3D secara real-time."
+    "longDescription": "Indonesia Railway Manager adalah simulasi manajemen kereta api lintas Pulau Jawa: rakit rangkaian lokomotif dan gerbong, susun GAPEKA, kelola depo dan Balai Yasa, serta jelajahi diorama stasiun 3D secara real-time."
   }
 }

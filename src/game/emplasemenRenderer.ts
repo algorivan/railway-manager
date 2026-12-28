@@ -487,7 +487,7 @@ export function renderVisibleEmplasemens(
         drawLocalQuad(g, layout, -maxHalfL * 1.08, maxHalfL * 1.08, minAc, maxAc)
           .stroke({ color: byStrokeCol, width: Math.max(0.022, 1.2 * invScale), alpha: byUnlocked ? 0.90 : 0.65 });
 
-        // Covered KAI-orange overhaul hall roof spanning BY1..BY2
+        // Covered orange overhaul hall roof spanning BY1..BY2
         const hallA = byLanes[0];
         const hallB = byLanes[Math.min(1, byLanes.length - 1)];
         const hallMinAc = Math.min(hallA.across, hallB.across) - layout.lanePitch * 0.22;

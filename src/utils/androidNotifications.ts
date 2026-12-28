@@ -493,7 +493,7 @@ export function buildPersuasiveNotificationPlan(
     : 0;
 
   const ctx: PersuasiveContext = {
-    companyName: game?.company.name ?? 'Sepur Simulator',
+    companyName: game?.company.name ?? 'Indonesia Railway Manager',
     fleetCount: trainList.length,
     runningCount,
     idleCount,
@@ -838,7 +838,7 @@ export async function syncScheduledPersuasiveNotifications(
 export async function sendTestAndroidNotification(
   game: GameState | null
 ): Promise<{ ok: boolean; detail: string }> {
-  const company = game?.company.name ?? 'Sepur Simulator';
+  const company = game?.company.name ?? 'Indonesia Railway Manager';
   const title = `Semboyan 5 Aman · ${company}`;
   const body = `Notifikasi Android aktif! Anda akan menerima info event penting (BLB, BBM, MoU) dan ajakan dinas terjadwal.`;
 

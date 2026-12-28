@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { labelFont, signFont } from './canvasFonts';
 import { AssetRegistry3D } from './assetRegistry';
 import type { TrackLayoutSlot } from './types';
 
@@ -26,7 +27,7 @@ function createSignalHaloTexture(registry: AssetRegistry3D, key: string, colorHe
 }
 
 function createStationClockTexture(registry: AssetRegistry3D): THREE.CanvasTexture | null {
-  return registry.getSignTexture('prop:kai-clock', 128, 128, (ctx, w, h) => {
+  return registry.getSignTexture('prop:rail-clock', 128, 128, (ctx, w, h) => {
     ctx.fillStyle = '#0f2540';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#ffffff';
@@ -69,21 +70,21 @@ function createKioskScreenTexture(registry: AssetRegistry3D): THREE.CanvasTextur
     ctx.fillStyle = '#ec7d00';
     ctx.fillRect(0, 0, w, 24);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 12px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(12);
     ctx.textAlign = 'center';
-    ctx.fillText('CHECK-IN KAI', w / 2, 16);
+    ctx.fillText('CHECK-IN KA', w / 2, 16);
     ctx.fillStyle = '#e0f2fe';
     ctx.fillRect(14, 38, w - 28, 52);
     ctx.fillStyle = '#0284c7';
     ctx.fillRect(22, 104, w - 44, 24);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+    ctx.font = labelFont(11);
     ctx.fillText('CETAK TIKET', w / 2, 120);
   });
 }
 
 /**
- * Populates station platforms with lively, realistic KAI station accessories using
+ * Populates station platforms with lively, realistic station accessories using
  * InstancedMesh batching (~10 draw calls total for 120+ props!):
  * - Check-in boarding pass kiosks, 3-color sorted waste bins, luggage trolleys & suitcases,
  *   potted ornamental palms, vending machines, PPKA dispatch booth, and hanging station clocks.
@@ -98,6 +99,8 @@ export function addLivelyPlatformProps(
     platformLengthM: number;
     canopyHeight: number;
     densityScale: number; // 0.55 on Android low, 1.0 on Desktop High/Ultra
+    /** Puts the clocks on posts where no canopy carries them */
+    standingClocks?: boolean;
   }
 ): void {
   const { elevationY, platformHeight, platformLengthM, canopyHeight, densityScale } = options;
@@ -230,7 +233,7 @@ export function addLivelyPlatformProps(
     root.add(instBags);
   }
 
-  // 4. KAI Self-Check-In Boarding Pass Kiosks & Snack Vending Machines
+  // 4. Self-Check-In Boarding Pass Kiosks & Snack Vending Machines
   const kioskBodyMat = registry.getStdMaterial('prop:kiosk-body', {
     color: '#005a9c',
     roughness: 0.36,
@@ -301,7 +304,7 @@ export function addLivelyPlatformProps(
     root.add(roof);
   }
 
-  // 6. Hanging Illuminated KAI Station Clocks
+  // 6. Hanging Illuminated Station Clocks
   const clockTex = createStationClockTexture(registry);
   if (clockTex) {
     const clockMat = registry.getBasicMaterial('prop:clock-face', { map: clockTex });
@@ -310,20 +313,29 @@ export function addLivelyPlatformProps(
       const clk = new THREE.Mesh(clockGeo, clockMat);
       clk.position.set(cx, elevationY + canopyHeight - 1.35, cz);
       root.add(clk);
+      if (options.standingClocks) {
+        const postHeight = canopyHeight - 1.35 - platformHeight;
+        const post = new THREE.Mesh(
+          registry.getBox(0.12, postHeight, 0.12),
+          registry.getStdMaterial('prop:clock-post', { color: '#334155', roughness: 0.5, metalness: 0.4 })
+        );
+        post.position.set(cx, floorY + postHeight / 2 - 0.3, cz);
+        root.add(post);
+      }
     }
   }
 }
 
 /**
- * Builds crisp, unmistakable Indonesian KAI 3-Aspect Color-Light Signals (Semboyan 5/6/7)
+ * Builds crisp, unmistakable Indonesian 3-Aspect Color-Light Signals (Semboyan 5/6/7)
  * with white/red striped masts, black sun-visors, bright emissive lenses, additive glow halos,
  * and low trackside dwarf shunt signals (Sinyal Langsir) near Depo sidings.
  */
-export function addClearKaiSignals(
+export function addClearRailSignals(
   root: THREE.Group,
   registry: AssetRegistry3D,
   trackSlots: Map<number, TrackLayoutSlot>,
-  options: { elevationY: number; platformLengthM: number }
+  options: { elevationY: number; platformLengthM: number; isTerminus?: boolean }
 ): {
   signalMap: Map<number, SignalVisualGroup>;
   updateSignals: (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => void;
@@ -366,10 +378,11 @@ export function addClearKaiSignals(
     const redHalos: THREE.Sprite[] = [];
 
     for (const end of [-1, 1]) {
+      if (end === -1 && options.isTerminus) continue;
       const sx = slot.x + 1.92;
       const sz = end * sigZ;
 
-      // Striped white-red KAI Sinyal Utama mast
+      // Striped white-red Sinyal Utama mast
       const mast = new THREE.Mesh(registry.getCylinder(0.11, 0.13, 5.6, 8), mastWhiteMat);
       mast.position.set(sx, elevationY + 2.8, sz);
       root.add(mast);

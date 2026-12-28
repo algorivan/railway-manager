@@ -4,11 +4,13 @@
   <g id="left-side">
     <rect x="0" y="0" width="1000" height="240" fill="#ECEDE5" />
     <rect x="0" y="0" width="1000" height="26" fill="#596467" />
-    <rect x="50" y="139" width="900" height="84" fill="#E87824" />
+    <rect x="249" y="139" width="727" height="101" fill="#E87824" />
+    <polygon points="891,240 976,139 976,240" fill="#596467" stroke="#ECEDE5" stroke-width="5" />
   </g>
   <g id="right-side">
     <rect x="0" y="260" width="1000" height="240" fill="#ECEDE5" />
     <rect x="0" y="260" width="1000" height="26" fill="#596467" />
-    <rect x="50" y="399" width="900" height="84" fill="#E87824" />
+    <rect x="249" y="399" width="727" height="101" fill="#E87824" />
+    <polygon points="891,500 976,399 976,500" fill="#596467" stroke="#ECEDE5" stroke-width="5" />
   </g>
 </svg>

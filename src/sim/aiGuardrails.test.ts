@@ -61,7 +61,7 @@ describe('AI Guardrails (Input, Prompt Injection, Off-Topic, Output)', () => {
     }
   });
 
-  it('allows legitimate Sepur Simulator operational & commercial questions', () => {
+  it('allows legitimate Indonesia Railway Manager operational & commercial questions', () => {
     const validQuestions = [
       'Kenapa kereta saya sering telat di lintas jalur tunggal?',
       'Apakah stok solar depo cukup dan mana yang perlu Maintenance P1?',

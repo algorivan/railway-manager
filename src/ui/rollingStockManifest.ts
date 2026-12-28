@@ -228,7 +228,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "assetVersion": 2,
     "plateNo": 16,
     "catalogGroup": "lokomotif",
-    "era": "1976\u2013sekarang \u00b7 Heritage Krem-Hijau Tua V-Chevron",
+    "era": "1976\u2013sekarang \u00b7 Heritage Krem-Hijau Tua",
     "serialCode": "BB 304 84 07",
     "rdNodeId": "rd_hydraulic_flood",
     "modelPaths": {

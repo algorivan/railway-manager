@@ -347,6 +347,10 @@ export interface IndonesianFloraOptions {
   maxTrees: number;
   /** True for Stasiun Gambir (adds lush Medan Merdeka Park Beringin & Palem Raja grove on West) */
   isGambirMedanMerdeka?: boolean;
+  /** Only plants the rows of `avenueXs` */
+  avenueOnly?: boolean;
+  /** Extra trees at known positions, with a mix of species */
+  positions?: ReadonlyArray<{ x: number; z: number }>;
 }
 
 interface TreePlacement {
@@ -423,7 +427,7 @@ export function addIndonesianFlora(
           tint: bloomColor,
         });
       } else {
-        // Signature KAI station Ketapang Kencana pagoda shade tree
+        // Signature station Ketapang Kencana pagoda shade tree
         const ketTint = new THREE.Color().setHSL(0.28 + (rand() - 0.5) * 0.04, 0.14, 0.95 + (rand() - 0.5) * 0.08);
         ketapangList.push({
           x: ax + jitterX,
@@ -436,8 +440,20 @@ export function addIndonesianFlora(
     }
   }
 
+  for (const { x, z } of options.positions ?? []) {
+    const list = [beringinList, ketapangList, trembesiList, ketapangList][Math.floor(rand() * 4)];
+    const tint = list === trembesiList ? '#3f8a42' : '#e8f3e2';
+    list.push({
+      x,
+      z,
+      scale: 0.7 + rand() * 0.35,
+      rotY: rand() * Math.PI * 2,
+      tint: new THREE.Color(tint),
+    });
+  }
+
   // 2. Natural Biome Trees distributed across Park / Kampung / Embankment / Mountain Foothills
-  const scatterBudget = Math.max(36, Math.round(maxTrees * 1.45));
+  const scatterBudget = options.avenueOnly ? 0 : Math.max(36, Math.round(maxTrees * 1.45));
   for (let i = 0; i < scatterBudget; i++) {
     const placeWest =
       station.terrain === 'coastal'

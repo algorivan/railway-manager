@@ -17,90 +17,82 @@ export const COUPLER_GAP_WORLD_PX = 0.55;
 const LOCO_DISPLAY_H = 2.55;
 const COACH_DISPLAY_H = 2.4;
 
-const loadedTextures: {
-  cc206Top: Texture | null;
-  cc205Top: Texture | null;
-  cc201Top: Texture | null;
-  coachTop: Texture | null;
-  wagonGdTop: Texture | null;
-  wagonGbTop: Texture | null;
-  wagonKkwTop: Texture | null;
-  wagonKkbwTop: Texture | null;
-} = {
-  cc206Top: null,
-  cc205Top: null,
-  cc201Top: null,
-  coachTop: null,
-  wagonGdTop: null,
-  wagonGbTop: null,
-  wagonKkwTop: null,
-  wagonKkbwTop: null,
+/**
+ * Top-down map sprites by spec id, front facing right. Those rendered from the 3D models are
+ * regenerated with `node tools/rolling-stock/render_topdown.mjs`.
+ */
+export const TRAIN_SPRITE_FILES: Readonly<Record<string, string>> = {
+  CC201: 'loco-cc201-top.webp',
+  CC203: 'loco-cc203-top.webp',
+  CC205: 'loco-cc205-top.webp',
+  CC206: 'loco-cc206-top.webp',
+  BB303: 'loco-bb303-top.webp',
+  BB304: 'loco-bb304-top.webp',
+  KRL_T8500_TC: 'krl-t8500-tc-top.webp',
+  KRL_T8500_M: 'krl-t8500-m-top.webp',
+  KRL_203_TC: 'krl-203-tc-top.webp',
+  KRL_203_M: 'krl-203-m-top.webp',
+  KRL_205_TC: 'krl-205-tc-top.webp',
+  KRL_205_M: 'krl-205-m-top.webp',
+  KRL_TM6000_TC: 'krl-tm6000-tc-top.webp',
+  KRL_TM6000_M: 'krl-tm6000-m-top.webp',
+  KRL_TM7000_TC: 'krl-tm7000-tc-top.webp',
+  KRL_TM7000_M: 'krl-tm7000-m-top.webp',
+  KRL_I9000_TC: 'krl-i9000-tc-top.webp',
+  KRL_I9000_M: 'krl-i9000-m-top.webp',
+  KRL_EA203_TC: 'krl-ea203-tc-top.webp',
+  KRL_EA203_M: 'krl-ea203-m-top.webp',
+  KRL_CLI_TC: 'krl-cli-tc-top.webp',
+  KRL_CLI_M: 'krl-cli-m-top.webp',
+  KRL_CLI225_TC: 'krl-cli225-tc-top.webp',
+  KRL_CLI225_M: 'krl-cli225-m-top.webp',
+  K1_LUXURY: 'coach-luxury-top.webp',
+  M1_DINING: 'coach-dining-top.webp',
+  P_POWER: 'coach-power-top.webp',
+  GD_FLAT: 'wagon-gd-top.webp',
+  GB_BOX: 'wagon-gb-top.webp',
+  KKW_TANK: 'wagon-kkw-top.webp',
+  KKBW_OPEN: 'wagon-kkbw-top.webp',
 };
+
+const COACH_SPRITE_FILE = 'coach-modern-top.webp';
+const loadedTextures = new Map<string, Texture>();
 
 let preloadPromise: Promise<void> | null = null;
 
-function loadOptTexture(url: string, assign: (t: Texture) => void): Promise<void> {
-  return Assets.load<Texture>(assetUrl(url))
-    .then(assign)
+function loadSpriteTexture(file: string): Promise<void> {
+  return Assets.load<Texture>(assetUrl(`/assets/trains/${file}`))
+    .then((texture) => {
+      loadedTextures.set(file, texture);
+    })
     .catch(() => undefined);
 }
 
 export function preloadTrainSpriteTextures(): Promise<void> {
-  if (!preloadPromise) {
-    preloadPromise = Promise.all([
-      loadOptTexture('/assets/trains/loco-cc206-top.webp', (t) => {
-        loadedTextures.cc206Top = t;
-      }),
-      loadOptTexture('/assets/trains/loco-cc205-top.webp', (t) => {
-        loadedTextures.cc205Top = t;
-      }),
-      loadOptTexture('/assets/trains/loco-cc201-top.webp', (t) => {
-        loadedTextures.cc201Top = t;
-      }),
-      loadOptTexture('/assets/trains/coach-modern-top.webp', (t) => {
-        loadedTextures.coachTop = t;
-      }),
-      loadOptTexture('/assets/trains/wagon-gd-top.webp', (t) => {
-        loadedTextures.wagonGdTop = t;
-      }),
-      loadOptTexture('/assets/trains/wagon-gb-top.webp', (t) => {
-        loadedTextures.wagonGbTop = t;
-      }),
-      loadOptTexture('/assets/trains/wagon-kkw-top.webp', (t) => {
-        loadedTextures.wagonKkwTop = t;
-      }),
-      loadOptTexture('/assets/trains/wagon-kkbw-top.webp', (t) => {
-        loadedTextures.wagonKkbwTop = t;
-      }),
-    ])
-      .then(() => undefined)
-      .catch(() => undefined);
-  }
+  preloadPromise ??= Promise.all(
+    [COACH_SPRITE_FILE, ...Object.values(TRAIN_SPRITE_FILES)].map(loadSpriteTexture)
+  ).then(() => undefined);
   return preloadPromise;
 }
 
+function getSpriteTexture(specId: string | undefined, fallbackFile: string): Texture {
+  const file = specId ? TRAIN_SPRITE_FILES[specId] : undefined;
+  return (
+    (file ? loadedTextures.get(file) : undefined) ??
+    loadedTextures.get(fallbackFile) ??
+    Texture.WHITE
+  );
+}
+
 export function getLocomotiveTexture(locoSpecId: string): Texture {
-  if (locoSpecId.startsWith('KRL_') && loadedTextures.coachTop) {
-    return loadedTextures.coachTop;
-  }
-  if (locoSpecId === 'CC205' && loadedTextures.cc205Top) {
-    return loadedTextures.cc205Top;
-  }
-  if (locoSpecId === 'CC206' && loadedTextures.cc206Top) {
-    return loadedTextures.cc206Top;
-  }
-  if (loadedTextures.cc201Top) {
-    return loadedTextures.cc201Top;
-  }
-  return Texture.WHITE;
+  return getSpriteTexture(
+    locoSpecId,
+    locoSpecId.startsWith('KRL_') ? COACH_SPRITE_FILE : TRAIN_SPRITE_FILES.CC201
+  );
 }
 
 export function getCarriageTexture(specId?: string): Texture {
-  if (specId === 'GD_FLAT' && loadedTextures.wagonGdTop) return loadedTextures.wagonGdTop;
-  if (specId === 'GB_BOX' && loadedTextures.wagonGbTop) return loadedTextures.wagonGbTop;
-  if (specId === 'KKW_TANK' && loadedTextures.wagonKkwTop) return loadedTextures.wagonKkwTop;
-  if (specId === 'KKBW_OPEN' && loadedTextures.wagonKkbwTop) return loadedTextures.wagonKkbwTop;
-  return loadedTextures.coachTop ?? Texture.WHITE;
+  return getSpriteTexture(specId, COACH_SPRITE_FILE);
 }
 
 export function getUnitTint(specId: string, livery: LiveryStyle, isNight: boolean): number {
@@ -118,10 +110,10 @@ export function getUnitTint(specId: string, livery: LiveryStyle, isNight: boolea
   if (specId === 'NR_RESCUE') return isNight ? 0xfacc15 : 0xfef08a;
   if (specId === 'KRD_PENOLONG') return isNight ? 0xf59e0b : 0xfde047;
   if (specId === 'MTT_TAMPER' || specId === 'PBR_BALLAST') return isNight ? 0xd97706 : 0xfcd34d;
-  if (specId === 'P_POWER') return isNight ? 0x64748b : 0x94a3b8;
+  if (specId === 'P_POWER') return isNight ? 0xb6c2d2 : 0xffffff;
   if (specId === 'MP_DINING_POWER') return isNight ? 0xd97706 : 0xfed7aa;
-  if (specId === 'K1_LUXURY') return isNight ? 0xb45309 : 0xd6c3a5;
-  if (specId === 'M1_DINING') return isNight ? 0xfca5a5 : 0xfde6d8;
+  if (specId === 'K1_LUXURY') return isNight ? 0xd9c7a0 : 0xfbf3e2;
+  if (specId === 'M1_DINING') return isNight ? 0xe8c9bd : 0xffffff;
   if (specId === 'K1_EXEC') return isNight ? 0xcbd5e1 : 0xe2ecfa;
   if (specId === 'K3_NEWGEN') return isNight ? 0xbae6fd : 0xf1f5f9;
   if (specId === 'K3_PREM') return isNight ? 0x99f6e4 : 0xe6f4f1;

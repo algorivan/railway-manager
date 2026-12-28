@@ -111,7 +111,7 @@ export function TopBar() {
           onClick={() => setActivePanel('reputation')}
           title="Rincian Reputasi & Ketepatan Waktu (OTP)"
         >
-          <Star size={12} color="var(--kai-orange)" fill="var(--kai-orange)" />
+          <Star size={12} color="var(--rail-orange)" fill="var(--rail-orange)" />
           <span className="mono topbar-kpi-val">{stars}</span>
           <span className="topbar-kpi-dot" aria-hidden="true">·</span>
           <span

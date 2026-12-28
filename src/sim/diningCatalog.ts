@@ -35,12 +35,12 @@ export const PERISHABILITY_LABEL: Record<DiningPerishability, string> = {
 export const DINING_VENDORS: DiningVendorSpec[] = [
   {
     id: 'reska_dapur',
-    name: 'Dapur Reska Nusantara',
+    name: 'Dapur Nusantara',
     tagline: 'Katering Resmi Kereta Makan',
     originCity: 'Jakarta',
     accentColor: '#005a9c',
-    badgeText: 'RSK',
-    logoPath: '/assets/dining/vendor-reska.webp',
+    badgeText: 'DPN',
+    logoPath: '/assets/dining/vendor-dapur-nusantara.webp',
     partnershipFee: 0,
     dailyLicenseFee: 0,
     isStarter: true,
@@ -48,7 +48,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
   },
   {
     id: 'sosro',
-    name: 'Tehbotol Sosro',
+    name: 'Teh Botol Sorso',
     tagline: 'Minuman Teh Legendaris Indonesia',
     originCity: 'Slawi',
     accentColor: '#15803d',
@@ -60,7 +60,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
   },
   {
     id: 'holland_bakery',
-    name: 'Holland Bakery',
+    name: 'Honlad Bakery',
     tagline: 'Roti & Jajanan Klasik Nusantara',
     originCity: 'Jakarta',
     accentColor: '#1d4ed8',
@@ -72,7 +72,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
   },
   {
     id: 'kopi_kenangan',
-    name: 'Kopi Kenangan',
+    name: 'Kopi Kangenan',
     tagline: 'Kopi Susu & Pastry Kekinian',
     originCity: 'Jakarta',
     accentColor: '#78350f',
@@ -84,11 +84,11 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
   },
   {
     id: 'bakmi_gm',
-    name: 'Bakmi GM',
+    name: 'Bakmi MG',
     tagline: 'Bakmi & Pangsit Ikonik Sejak 1959',
     originCity: 'Jakarta',
     accentColor: '#dc2626',
-    badgeText: 'BGM',
+    badgeText: 'BMG',
     logoPath: '/assets/dining/vendor-bakmi-gm.webp',
     partnershipFee: 400_000_000,
     dailyLicenseFee: 22_000_000,
@@ -96,7 +96,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
   },
   {
     id: 'hokben',
-    name: 'HokBen Express',
+    name: 'Hobken Express',
     tagline: 'Bento Lokal Favorit Keluarga',
     originCity: 'Jakarta',
     accentColor: '#d97706',
@@ -108,7 +108,7 @@ export const DINING_VENDORS: DiningVendorSpec[] = [
   },
   {
     id: 'rm_sederhana',
-    name: 'RM Sederhana Express',
+    name: 'RM Sedarhena Express',
     tagline: 'Masakan Padang Autentik Premium',
     originCity: 'Padang',
     accentColor: '#b45309',
@@ -125,7 +125,7 @@ export const DINING_VENDOR_BY_ID: Record<string, DiningVendorSpec> = Object.from
 );
 
 export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
-  // Dapur Reska Nusantara (Starter)
+  // Dapur Nusantara (Starter)
   {
     id: 'nasi_goreng_parahyangan',
     vendorId: 'reska_dapur',
@@ -175,11 +175,11 @@ export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
     tag: 'Favorit Ekonomi',
   },
 
-  // Tehbotol Sosro
+  // Teh Botol Sorso
   {
     id: 'sosro_tehbotol',
     vendorId: 'sosro',
-    name: 'Tehbotol Sosro Original',
+    name: 'Teh Botol Sorso Original',
     category: 'drink',
     imagePath: '/assets/dining/menu-tehbotol-sosro.webp',
     sellPrice: 15_000,
@@ -195,7 +195,7 @@ export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
   {
     id: 'sosro_fruit_tea',
     vendorId: 'sosro',
-    name: 'Fruit Tea Blackcurrant',
+    name: 'Fruti Tea Blackcurrant',
     category: 'drink',
     imagePath: '/assets/dining/menu-fruit-tea.webp',
     sellPrice: 16_000,
@@ -209,7 +209,7 @@ export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
     tag: 'Segar',
   },
 
-  // Holland Bakery
+  // Honlad Bakery
   {
     id: 'holland_lemper',
     vendorId: 'holland_bakery',
@@ -259,11 +259,11 @@ export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
     tag: 'Eksekutif',
   },
 
-  // Kopi Kenangan
+  // Kopi Kangenan
   {
     id: 'kenangan_mantan',
     vendorId: 'kopi_kenangan',
-    name: 'Kopi Kenangan Mantan',
+    name: 'Kopi Kangenan Mantan',
     category: 'drink',
     imagePath: '/assets/dining/menu-kopi-susu-gula-aren.webp',
     sellPrice: 28_000,
@@ -309,11 +309,11 @@ export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
     tag: 'Teman Kopi',
   },
 
-  // Bakmi GM
+  // Bakmi MG
   {
     id: 'bakmigm_spesial',
     vendorId: 'bakmi_gm',
-    name: 'Bakmi Spesial GM',
+    name: 'Bakmi Spesial MG',
     category: 'heavy',
     imagePath: '/assets/dining/menu-bakmi-spesial.webp',
     sellPrice: 48_000,
@@ -345,7 +345,7 @@ export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
   {
     id: 'bakmigm_teh_tarik',
     vendorId: 'bakmi_gm',
-    name: 'Es Teh Tarik GM',
+    name: 'Es Teh Tarik MG',
     category: 'drink',
     imagePath: '/assets/dining/menu-es-teh-tarik.webp',
     sellPrice: 20_000,
@@ -359,7 +359,7 @@ export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
     tag: 'Manis Gurih',
   },
 
-  // HokBen Express
+  // Hobken Express
   {
     id: 'hokben_bento_special',
     vendorId: 'hokben',
@@ -409,7 +409,7 @@ export const DINING_MENU_ITEMS: DiningMenuItemSpec[] = [
     tag: 'Bebas Gula',
   },
 
-  // RM Sederhana Express
+  // RM Sedarhena Express
   {
     id: 'sederhana_rendang',
     vendorId: 'rm_sederhana',
@@ -473,7 +473,7 @@ export const DINING_CATEGORY_LABEL: Record<DiningCategory, string> = {
 export function createDefaultDiningPreset(): DiningMenuPreset {
   return {
     id: DEFAULT_DINING_PRESET_ID,
-    name: 'Paket Default Reska',
+    name: 'Paket Default',
     itemIds: [...DEFAULT_STARTER_MENU_IDS],
     isDefault: true,
   };
@@ -507,6 +507,11 @@ export function ensureDiningState(state: Pick<GameState, 'dining'>): DiningState
   const normalizedPresets: DiningMenuPreset[] = hasDefault
     ? rawPresets.map((p) => ({
         ...p,
+        // Older saves stored the starter preset under a longer, retired name
+        name:
+          p.id === DEFAULT_DINING_PRESET_ID && p.name.startsWith('Paket Default ')
+            ? createDefaultDiningPreset().name
+            : p.name,
         itemIds: p.itemIds.filter((id) => {
           const spec = DINING_MENU_BY_ID[id];
           return Boolean(spec && partnered.has(spec.vendorId));
@@ -629,7 +634,7 @@ export function getTrainEffectiveDiningMenuIds(
   // Resolution order:
   // 1) Explicit route-level preset allocation (new Restorasi preset->route flow)
   // 2) Legacy train-level override (for backward compatibility & existing tests)
-  // 3) Default starter preset (Paket Default Reska)
+  // 3) Default starter preset (Paket Default)
   let source: string[];
   const mappedPresetId = train.routeId ? dining.routePresetMap?.[train.routeId] : undefined;
   if (mappedPresetId) {

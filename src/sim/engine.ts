@@ -432,7 +432,7 @@ export {
 export {
   DAILY_CHECK_COST_RP,
   DAILY_CHECK_MAX_KM,
-  KAI_PERIODIC_CYCLE,
+  PERIODIC_MAINTENANCE_CYCLE,
   MOUNTAIN_MAINT_KM_MULT,
   PA_DURATION_SEC,
   PERIODIC_SERVICE_SPEC,
@@ -5622,7 +5622,7 @@ export interface ReputationScorecard {
 export const OTP_ROLLING_WINDOW_SIZE = 20;
 
 /**
- * Scores a completed trip's punctuality (real KAI-style arrival thresholds):
+ * Scores a completed trip's punctuality (real rail-style arrival thresholds):
  * - < 8 min late (with adequate crew & turnaround >= 15m): 100 (Tepat Waktu)
  * - < 8 min late but understaffed / tight turnaround: 80 (Tepat Waktu bersyarat)
  * - 8..19 min late: 60 (Telat Ringan)
@@ -5846,7 +5846,7 @@ export function evaluateReputationFactors(state: GameState): ReputationScorecard
       estimatedDailyDelta += 0.6;
       factors.push({
         id: 'condition',
-        title: `Armada Taat Jadwal Perawatan KAI (${activeTrains.length} KA Prima)`,
+        title: `Armada Taat Jadwal Perawatan (${activeTrains.length} KA Prima)`,
         detail: 'Seluruh rangkaian aktif patuh siklus Habis Dinas, P1–P12, dan Overhaul PA.',
         impact: 'positive',
         deltaHint: '+0,6 / hari',
@@ -8835,7 +8835,7 @@ export function tickSimulation(
           'service'
         );
       } else if (!activeList.some((t) => t.status === 'breakdown')) {
-        applyRepDelta(0.6, 'Seluruh armada patuh jadwal perawatan KAI', 'service');
+        applyRepDelta(0.6, 'Seluruh armada patuh jadwal perawatan', 'service');
       }
       if (
         activeList.some(
@@ -8979,7 +8979,7 @@ export function tickSimulation(
     }
   }
 
-  // Strict KAI Priority Hierarchy:
+  // Strict Priority Hierarchy:
   // Kereta Penolong (NR, handled before priority) >
   // KA Jarak Jauh Luxury (160) > Eksekutif (130) > Ekonomi Jarak Jauh (100) >
   // KRL Commuter (30) > Parcel Express (28) > Heavy Freight (18-24).
@@ -10365,7 +10365,7 @@ export function tickSimulation(
     const dtHours = dtSimSec / 3600;
     const prevDutyHours = train.activeDutyHours ?? 0;
     train.activeDutyHours = Number((prevDutyHours + dtHours).toFixed(3));
-    // Under the 3-tier KAI maintenance model, stationary/idling trains do NOT suffer daily wear % decay.
+    // Under the 3-tier maintenance model, stationary/idling trains do NOT suffer daily wear % decay.
     // Keep legacy condition field synced from overdue evaluation.
     const preMaintEval = evaluateTrainMaintenance(train, nextSimSec);
     train.condition = preMaintEval.derivedConditionCompat;
@@ -12008,7 +12008,7 @@ export function tickSimulation(
       train.fuelLiters = 0;
     }
 
-    // Real-World 3-Tier KAI Maintenance Accumulation (NO daily wear % decay):
+    // Real-World 3-Tier Maintenance Accumulation (NO daily wear % decay):
     // 1. Pemeriksaan Habis Dinas: tracks actual km since last check (max 800 km, auto-checked at terminus turnaround)
     // 2. Perawatan Berkala (P1/P3/P6/P12): tracks effective km (mountain segments 1.25x) & calendar (30 days/step)
     // 3. Perawatan Akhir / Overhaul (PA Balai Yasa): tracks effective km (350k-450k km) & calendar (2y / 4y CC 206)
@@ -19123,7 +19123,7 @@ export function cheatRepairAllTrainsAction(state: GameState): GameState {
     newsLog: addNews(
       state.newsLog,
       state.simTimeSec,
-      'Sandbox Cheat: Semua Armada Prima (Siklus KAI Reset)',
+      'Sandbox Cheat: Semua Armada Prima (Siklus Perawatan Reset)',
       'Seluruh rangkaian telah di-reset ke kondisi prima (Habis Dinas, P1–P12, & PA Balai Yasa segar) dan bebas mogok.',
       'good'
     ),
@@ -20822,7 +20822,7 @@ export function unassignDiningPresetFromRouteAction(
 }
 
 // ============================================================================
-// BANK CREDIT, KAI BONDS & GOVERNMENT COOPERATION (KEMENTERIAN / PEMDA MoU)
+// BANK CREDIT, BONDS & GOVERNMENT COOPERATION (KEMENTERIAN / PEMDA MoU)
 // ============================================================================
 
 export function takeLoanAction(

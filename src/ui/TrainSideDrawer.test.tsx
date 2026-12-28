@@ -86,7 +86,7 @@ it('shows the route and trainset, with return-direction endpoints and only sched
   expect(markup).not.toContain('Akselerasi');
   expect(markup).toContain('Idle 12 j 0 mnt');
 
-  // Verify visual Aspek Jalur SVG graphics (when running) and redesigned Restorasi (Reska) card
+  // Verify visual Aspek Jalur SVG graphics (when running) and redesigned Restorasi card
   train.status = 'running';
   train.carriageSpecIds = ['K3_STD', 'M1_DINING'];
   const runningDiningMarkup = renderToStaticMarkup(<TrainSideDrawer />);

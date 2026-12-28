@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, Home, RotateCcw } from 'lucide-react';
+import { dismissBootShell } from '../boot/bootShell';
 import { useGameStore } from '../store/useGameStore';
 import { captureAppError } from '../utils/telemetry';
 
@@ -26,6 +27,7 @@ export class AppErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
+    dismissBootShell();
     captureAppError(error, `react.ErrorBoundary:${info.componentStack?.slice(0, 80) ?? ''}`);
   }
 
@@ -33,6 +35,7 @@ export class AppErrorBoundary extends Component<Props, State> {
     try {
       useGameStore.setState({
         showMainMenu: true,
+        launch: null,
         activePanel: null,
         selectedTrainId: null,
         selectedStationId: null,
@@ -57,7 +60,7 @@ export class AppErrorBoundary extends Component<Props, State> {
       <div className="onboarding-backdrop" role="alert">
         <div className="boot-loading-card" style={{ maxWidth: 420 }}>
           <div className="boot-loading-banner" style={{ background: 'var(--vermilion)' }}>
-            <span>SEPUR SIMULATOR · PEMULIHAN SISTEM</span>
+            <span>INDONESIA RAILWAY MANAGER · PEMULIHAN SISTEM</span>
             <AlertTriangle size={16} />
           </div>
           <div className="boot-loading-body" style={{ gap: 10, textAlign: 'left', alignItems: 'stretch' }}>

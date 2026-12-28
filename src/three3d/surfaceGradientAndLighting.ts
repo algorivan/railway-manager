@@ -219,6 +219,15 @@ export function applyTextureAntialiasing(
   const tuneTex = (tex: THREE.Texture | null | undefined) => {
     if (!tex || visited.has(tex)) return;
     visited.add(tex);
+    // Shared templates pass through here for every consist: skip the GPU re-upload when already tuned
+    if (
+      tex.anisotropy >= aniso &&
+      tex.generateMipmaps &&
+      tex.minFilter === THREE.LinearMipmapLinearFilter &&
+      tex.magFilter === THREE.LinearFilter
+    ) {
+      return;
+    }
     tex.anisotropy = Math.max(tex.anisotropy || 1, aniso);
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -439,6 +448,8 @@ export function computeTropicalSkyLighting(simTimeSec: number): TropicalSkyLight
  * - Subsurface Scattering (SSS) + wind sway on tagged tropical foliage (`__foliageSss`)
  * - Grazing Fresnel Rim Light on rolling stock metals/paint, canopies, roofs & tagged meshes
  * - Dynamic Rain Wetness puddle roughness & dampening on outdoor horizontal surfaces (`__wetSurface`)
+ * - Directional shadows that fade out before the edge of the shadow map
+ * - Parallax interiors in the night glow of tagged window glass (`setInteriorStyle`)
  */
 export function attachScenePbrShaderInjections(
   root: THREE.Object3D,
@@ -484,6 +495,8 @@ export function attachScenePbrShaderInjections(
         foliageSss: isFoliage,
         sssStrength: 0.62,
         wetnessReactive: isWet,
+        softShadowEdge: true,
+        interior: mat.userData.__interiorStyle,
       });
     }
   });

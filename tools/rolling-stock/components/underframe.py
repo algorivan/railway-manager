@@ -6,17 +6,21 @@ Mechanical Underframe Equipment Library:
   - NR & KRD Rescue  : underbody hydraulic jack storage & diesel drive tank
 """
 
-from .mesh_utils import bevel_box, cyl_mesh, link_obj
+import math
+
+from .mesh_utils import bevel_box, cyl_mesh, is_ultra, link_obj, tube_mesh
 from .wheelsets import RAIL_TOP_Z
 
 
 def add_coach_underframe(spec, body_len, car_w, mats, static_objs, lod_level=0):
     vid = spec["id"]
     uf_z = RAIL_TOP_Z + 1.00
+    # Passenger coaches hide the frame behind body-coloured skirts
+    has_skirts = not spec.get("emuStyle") and vid not in ("NR_RESCUE", "KRD_PENOLONG")
 
     link_obj(
         "Underframe",
-        bevel_box("UnderframeM", car_w - 0.08, body_len + 0.14, 0.30, mats["underframe"], 0.025 if lod_level == 0 else 0.0),
+        bevel_box("UnderframeM", car_w - (0.24 if has_skirts else 0.08), body_len + (-0.16 if has_skirts else 0.14), 0.30, mats["underframe"], 0.025 if lod_level == 0 else 0.0),
         (0.0, 0.0, uf_z),
         static_list=static_objs,
     )
@@ -38,13 +42,22 @@ def add_coach_underframe(spec, body_len, car_w, mats, static_objs, lod_level=0):
             (0.0, -2.5, RAIL_TOP_Z + 0.62),
             static_list=static_objs,
         )
-        ac_box = bevel_box("K3UFACM", 2.04, 1.08, 0.56, mats["mech_steel"], bvl)
-        fan_m = cyl_mesh("K3UFFanM", 0.21, 0.07, mats["grille"], 10 if lod_level == 0 else 6, "X")
+        # Split air-conditioner condensers in open steel cradles, one per side
+        z = RAIL_TOP_Z + 0.52
+        ac_box = bevel_box("K3UFACM", 0.62, 0.86, 0.58, mats["int_wall"], 0.03 if is_ultra() else 0.0)
+        fan_m = cyl_mesh("K3UFFanM", 0.23, 0.03, mats["grille"], 24 if is_ultra() else (10 if lod_level == 0 else 6), "X")
+        bar_m = bevel_box("K3UFBarM", 2.24, 0.06, 0.06, mats["underframe"], 0.0)
         for idx, ay in enumerate((0.8, 2.35, 3.90)):
-            link_obj(f"K3_UFAC_{idx}", ac_box, (0.0, ay, RAIL_TOP_Z + 0.60), static_list=static_objs)
-            if lod_level == 0:
-                for side in (-1.0, 1.0):
-                    link_obj(f"K3_Fan_{idx}_{int(side)}", fan_m, (side * 1.03, ay, RAIL_TOP_Z + 0.60), static_list=static_objs)
+            for end in (-0.48, 0.48):
+                for dz in (-0.32, 0.32) if lod_level == 0 else (-0.32,):
+                    link_obj(f"K3_Bar_{idx}_{int(end * 100)}_{int(dz * 100)}", bar_m, (0.0, ay + end, z + dz), static_list=static_objs)
+            for side in (-1.0, 1.0):
+                link_obj(f"K3_UFAC_{idx}_{int(side)}", ac_box, (side * 0.80, ay, z), static_list=static_objs)
+                link_obj(f"K3_Fan_{idx}_{int(side)}", fan_m, (side * 1.12, ay - 0.10, z), static_list=static_objs)
+                if is_ultra():
+                    for k in range(3):
+                        ring = [(side * 1.14, ay - 0.10 + r * math.cos(a), z + r * math.sin(a)) for r in (0.08 + 0.07 * k,) for a in (2 * math.pi * q / 24 for q in range(24))]
+                        link_obj(f"K3_Guard_{idx}_{int(side)}_{k}", tube_mesh(f"K3GuardM_{idx}_{int(side)}_{k}", ring, 0.006, mats["mech_steel"], 5, closed=True), static_list=static_objs)
     elif vid in ("P_POWER", "P_SSNG", "MP_DINING_POWER"):
         link_obj(
             "GenFuelTank",

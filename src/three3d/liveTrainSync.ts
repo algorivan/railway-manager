@@ -6,8 +6,11 @@ import {
   stationHasMapDepot,
 } from '../sim/engine';
 import { getStationFreightTerminal, isFreightRoute, isFreightTrainset } from '../sim/freight';
+import { resolveCustomLivery } from '../sim/carriageCustomization';
+import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { GameState, Route, Trainset } from '../sim/types';
-import type { StationLiveTrainTrackState, StationTrainPhase } from './types';
+import { applyStubEndToTrain, isStubEndStation } from './stationTerminus';
+import type { Scene3DMode, StationLiveTrainTrackState, StationTrainPhase } from './types';
 
 /** Visible longitudinal station corridor half-length in meters (-240m .. +240m) */
 export const STATION_3D_CORRIDOR_HALF_M = 230;
@@ -69,6 +72,45 @@ function statusToLabel(train: Trainset, phase: StationTrainPhase, isFreight = fa
     default:
       return isFreight ? 'Berhenti di Siding' : 'Berhenti di Peron';
   }
+}
+
+/** Adds the liveries that the player drew. Stock liveries keep the factory paint of the 3D models. */
+function withPlayerLiveries(
+  game: GameState,
+  states: StationLiveTrainTrackState[]
+): StationLiveTrainTrackState[] {
+  if (!game.customLiveries?.length) return states;
+  for (const state of states) {
+    const train = game.trainsets[state.trainsetId];
+    if (!train) continue;
+    const trainPaint = resolveCustomLivery(game, train.customLiveryId);
+    const carriagePaints = state.carriageSpecIds.map((_, i) => {
+      const config = train.carriageConfigs?.[i];
+      // A stock livery chosen for one carriage wins over the livery of the trainset
+      if (config?.livery && !config.customLiveryId) return null;
+      return resolveCustomLivery(game, config?.customLiveryId) ?? trainPaint;
+    });
+    if (trainPaint) state.trainPaint = trainPaint;
+    if (carriagePaints.some(Boolean)) state.carriagePaints = carriagePaints;
+  }
+  return states;
+}
+
+/** True when a train at a terminus already points at its next station instead of the buffers. */
+function isLeavingStation(
+  game: GameState,
+  state: StationLiveTrainTrackState,
+  stationId: string
+): boolean {
+  if (state.phase !== 'stopped') {
+    // A non-stop service reaches the buffers head-on as well, then leaves the way it came
+    return state.phase === 'departing' || state.positionZ * state.directionSign > 0;
+  }
+  const train = game.trainsets[state.trainsetId];
+  const stations = train ? getActiveStationSequence(train, resolveTrainRoute(game, train)) : [];
+  const last = stations.length - 1;
+  if (last < 1) return true;
+  return train.direction === -1 ? stations[0] !== stationId : stations[last] !== stationId;
 }
 
 /**
@@ -388,7 +430,11 @@ export function computeStationLiveTrains(
     }
   }
 
-  return results.sort((a, b) => {
+  if (isStubEndStation(stationId)) {
+    for (const state of results) applyStubEndToTrain(state, isLeavingStation(game, state, stationId));
+  }
+
+  return withPlayerLiveries(game, results).sort((a, b) => {
     if (a.isDepotSiding !== b.isDepotSiding) return a.isDepotSiding ? 1 : -1;
     if (a.trackIndex !== b.trackIndex) return a.trackIndex - b.trackIndex;
     return a.distanceM - b.distanceM;
@@ -523,7 +569,7 @@ export function computeDepoLiveTrains(
     });
   }
 
-  return results;
+  return withPlayerLiveries(game, results);
 }
 
 /**
@@ -604,5 +650,81 @@ export function computeBalaiYasaLiveTrains(
     }
   }
 
-  return results;
+  return withPlayerLiveries(game, results);
+}
+
+/**
+ * Lists the 3D model ids a consist needs, applying the same substitutions as
+ * `buildTrainConsist3D` (unknown specs use CC201 or K3_STD; the last KRL car reuses the cab model).
+ */
+export function getConsistSpecIds(consist: {
+  locoSpecId: string;
+  secondaryLocoSpecId?: string | null;
+  carriageSpecIds: readonly string[];
+}): string[] {
+  const loco = LOCO_CATALOG[consist.locoSpecId] ?? LOCO_CATALOG.CC201;
+  const ids = new Set<string>([loco.id]);
+  const secondary = consist.secondaryLocoSpecId
+    ? LOCO_CATALOG[consist.secondaryLocoSpecId]
+    : undefined;
+  if (secondary) ids.add(secondary.id);
+  const lastCarIsCab = loco.tractionType === 'electric_emu';
+  const cars = lastCarIsCab ? consist.carriageSpecIds.slice(0, -1) : consist.carriageSpecIds;
+  for (const carId of cars) ids.add((CARRIAGE_CATALOG[carId] ?? CARRIAGE_CATALOG.K3_STD).id);
+  return [...ids];
+}
+
+/** Stations a running or dwelling train still has to pass before `stationId`, or null if off-route. */
+function hopsUntilStation(game: GameState, train: Trainset, stationId: string): number | null {
+  const stations = getActiveStationSequence(train, resolveTrainRoute(game, train));
+  const target = stations.indexOf(stationId);
+  if (target < 0) return null;
+  const forward = train.direction !== -1;
+  const lastIndex = stations.length - 1;
+  const current = Math.max(
+    0,
+    Math.min(lastIndex, forward ? train.currentSegmentIndex : train.currentSegmentIndex + 1)
+  );
+  const ahead = forward ? target - current : current - target;
+  if (ahead >= 0) return ahead;
+  // Already passed: it comes back after reaching the terminus and turning around.
+  return forward ? lastIndex - current + (lastIndex - target) : current + target;
+}
+
+export interface Scene3DRollingStockNeeds {
+  /** Models of trains visible in the scene right now. */
+  visible: string[];
+  /** Models of trains whose active route calls at or passes the station, nearest first. */
+  upcoming: string[];
+}
+
+/**
+ * Determines which rolling stock models a 3D scene needs, so only those are downloaded up front.
+ * Pure function: reads the simulation without changing it.
+ */
+export function collectScene3DRollingStock(
+  game: GameState,
+  scene: { mode: Scene3DMode; stationId: string; balaiYasaId?: string | null }
+): Scene3DRollingStockNeeds {
+  const live =
+    scene.mode === 'depo'
+      ? computeDepoLiveTrains(game, scene.stationId)
+      : scene.mode === 'balai_yasa' && scene.balaiYasaId
+        ? computeBalaiYasaLiveTrains(game, scene.balaiYasaId)
+        : computeStationLiveTrains(game, scene.stationId);
+  const visible = new Set(live.flatMap(getConsistSpecIds));
+
+  const upcoming = new Set<string>();
+  if (scene.mode !== 'balai_yasa') {
+    const due = Object.values(game.trainsets)
+      .map((train) => ({ train, hops: hopsUntilStation(game, train, scene.stationId) }))
+      .filter((entry): entry is { train: Trainset; hops: number } => entry.hops !== null)
+      .sort((a, b) => a.hops - b.hops);
+    for (const { train } of due) {
+      for (const id of getConsistSpecIds(train)) {
+        if (!visible.has(id)) upcoming.add(id);
+      }
+    }
+  }
+  return { visible: [...visible], upcoming: [...upcoming] };
 }

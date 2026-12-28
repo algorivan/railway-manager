@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { labelFont, signFont } from './canvasFonts';
 
 /**
  * Shared low-poly BufferGeometry, Material & lightweight CanvasTexture pool
@@ -59,7 +60,7 @@ export class AssetRegistry3D {
   }
 
   /**
-   * Generates a crisp KAI-style station sign / platform badge CanvasTexture.
+   * Generates a crisp rail-style station sign / platform badge CanvasTexture.
    * Cached by key and disposed automatically on registry.dispose().
    */
   getSignTexture(
@@ -149,7 +150,7 @@ export function createStationNameboardTexture(
     ctx.fillStyle = '#005a9c';
     ctx.fillRect(0, 0, w, h);
 
-    // KAI orange bottom accent stripe
+    // orange bottom accent stripe
     ctx.fillStyle = '#ec7d00';
     ctx.fillRect(0, h - 14, w, 14);
 
@@ -174,7 +175,7 @@ export function createStationNameboardTexture(
     ctx.fill();
 
     ctx.fillStyle = '#004376';
-    ctx.font = '900 36px "JetBrains Mono", monospace';
+    ctx.font = signFont(36);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(code, rx + rw / 2, ry + rh / 2 + 2);
@@ -182,11 +183,11 @@ export function createStationNameboardTexture(
     // Station name & DAOP on right
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'left';
-    ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(34);
     ctx.fillText(name.toUpperCase(), 142, 48, w - 160);
 
     ctx.fillStyle = '#dbeafe';
-    ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+    ctx.font = labelFont(20);
     ctx.fillText(`DAOP ${daop.toUpperCase()}`, 142, 86, w - 160);
   });
 }
@@ -204,13 +205,13 @@ export function createTrackBadgeTexture(
     ctx.strokeRect(10, 10, w - 20, h - 20);
 
     ctx.fillStyle = '#93c5fd';
-    ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+    ctx.font = labelFont(22);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('JALUR', w / 2, 42);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 72px "JetBrains Mono", monospace';
+    ctx.font = signFont(72);
     ctx.fillText(String(trackNo), w / 2, 102);
   });
 }
@@ -226,7 +227,7 @@ export function createLocoPlateTexture(
     ctx.lineWidth = 4;
     ctx.strokeRect(4, 4, w - 8, h - 8);
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '800 34px "JetBrains Mono", monospace';
+    ctx.font = signFont(34);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(code, w / 2, h / 2 + 2);

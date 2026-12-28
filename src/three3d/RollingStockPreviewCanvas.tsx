@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { assetUrl } from '../utils/assetUrl';
+import { versionedRollingStockPath } from './modelVersion';
 import {
   classifyRollingStockMesh,
   getPreviewCameraPose,
@@ -17,6 +18,8 @@ import {
 } from './shaders3D';
 
 export interface RollingStockPreviewCanvasProps {
+  /** Keep showing the last frame without drawing new ones */
+  paused?: boolean;
   variant: NonKrlVariantMeta;
   cameraPreset: PreviewCameraPresetId;
   resetToken: number;
@@ -76,6 +79,7 @@ function buildReferenceTrack(lengthM: number): THREE.Group {
 }
 
 export default function RollingStockPreviewCanvas({
+  paused = false,
   variant,
   cameraPreset,
   resetToken,
@@ -99,6 +103,8 @@ export default function RollingStockPreviewCanvas({
 
   const onMeshesRef = useRef(onMeshesDiscovered);
   const onLoadRef = useRef(onLoadStateChange);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   onMeshesRef.current = onMeshesDiscovered;
   onLoadRef.current = onLoadStateChange;
 
@@ -202,6 +208,7 @@ export default function RollingStockPreviewCanvas({
     let rafId = 0;
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      if (pausedRef.current) return;
       controls.update();
       renderer.render(scene, camera);
     };
@@ -272,7 +279,7 @@ export default function RollingStockPreviewCanvas({
 
     const loader = new GLTFLoader();
     loader
-      .loadAsync(assetUrl(variant.modelPath))
+      .loadAsync(assetUrl(versionedRollingStockPath(variant.modelPath)))
       .then((gltf) => {
         if (cancelled) {
           disposeObjectTree(gltf.scene);

@@ -153,7 +153,7 @@ export function CorridorUnlockDrawer() {
       className="train-side-drawer corridor-unlock-drawer"
       aria-label={`Detail Koridor ${corridor.title}`}
     >
-      {/* KAI Boarding-Pass Top Strip */}
+      {/* Boarding-Pass Top Strip */}
       <div className={`cud-banner tone-${headerTone}`}>
         <div className="cud-banner-left">
           {!corridor.unlocked ? (
@@ -195,7 +195,7 @@ export function CorridorUnlockDrawer() {
           </div>
           <div className="cud-arrow-wrap">
             <span className="cud-dist-pill mono">{corridor.totalDistanceKm} km</span>
-            <ArrowRight size={16} color="var(--kai-orange)" />
+            <ArrowRight size={16} color="var(--rail-orange)" />
           </div>
           <div className="cud-endpoint right">
             <span className="cud-city-name">{toName}</span>
@@ -320,7 +320,7 @@ export function CorridorUnlockDrawer() {
               {evalUnlock.hasCash ? (
                 <CheckCircle2 size={14} color="var(--emerald)" />
               ) : (
-                <Circle size={14} color="var(--kai-orange)" />
+                <Circle size={14} color="var(--rail-orange)" />
               )}
               <div className="cud-check-text">
                 <strong>Biaya Konsesi: {formatRupiahCompact(corridor.totalUnlockCost)}</strong>
@@ -420,7 +420,7 @@ export function CorridorUnlockDrawer() {
           <div className="cud-actions">
             <button
               type="button"
-              className={`game-btn cud-primary-cta ${evalUnlock.canUnlock ? 'kai-orange' : ''}`}
+              className={`game-btn cud-primary-cta ${evalUnlock.canUnlock ? 'rail-orange' : ''}`}
               disabled={!evalUnlock.canUnlock}
               onClick={() => unlockSegment(corridor.id)}
             >

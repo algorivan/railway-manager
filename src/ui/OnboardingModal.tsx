@@ -47,7 +47,7 @@ export function OnboardingModal() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderBottom: '2px dashed var(--kai-orange)',
+            borderBottom: '2px dashed var(--rail-orange)',
             paddingBottom: 12,
           }}
         >

@@ -1322,7 +1322,7 @@ export interface StationMainlineMapping {
  *
  * Single-track stations ALWAYS lock their 1 straight mainline to exact 0.0 centerline:
  * - 2J: I (0.0) straight mainline; II = side passing loop
- * - 3J+: II (0.0) straight mainline; I & III+ = side passing loops (symmetric Solo Balapan / KAI standard)
+ * - 3J+: II (0.0) straight mainline; I & III+ = side passing loops (symmetric Solo Balapan standard)
  */
 export function getStationMainlineMapping(
   platformCount: number,

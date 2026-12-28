@@ -105,7 +105,7 @@ export function OfflineReportModal() {
 
             <div className="offline-report-kpi">
               <div className="offline-report-kpi-label">
-                <Gauge size={13} color="var(--kai-orange)" /> KINERJA OTP
+                <Gauge size={13} color="var(--rail-orange)" /> KINERJA OTP
               </div>
               <div className="offline-report-kpi-val mono" style={{ color: game.otpPercent >= 85 ? 'var(--emerald)' : 'var(--amber)' }}>
                 {Math.round(game.otpPercent)}%

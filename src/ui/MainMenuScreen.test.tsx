@@ -29,7 +29,9 @@ function mockStore(overrides: Partial<{
     muted: false,
     toggleMute: vi.fn(),
     settings: { ...DEFAULT_GAME_SETTINGS },
-    updateSettings: vi.fn(),
+    beginLaunch: vi.fn(),
+    launch: null,
+    mapReady: false,
     ...overrides,
   };
   vi.mocked(useGameStore).mockImplementation((selector: (s: never) => unknown) =>
@@ -37,27 +39,31 @@ function mockStore(overrides: Partial<{
   );
 }
 
-describe('MainMenuScreen (Minimal Living Railway Diorama)', () => {
-  it('renders living diorama canvas, icon controls, and 1–2 word menu buttons without descriptive copy, cards, or PPKA footer on fresh boot', () => {
+describe('MainMenuScreen', () => {
+  it('offers minimal 1–2 word menu buttons without footer or descriptive copy next to the Malang to Bandung scene', () => {
     mockStore();
     const html = renderToStaticMarkup(<MainMenuScreen />);
 
     expect(html).toContain('mm-diorama-canvas');
-    expect(html).toContain('SEPUR SIMULATOR');
-    expect(html).toContain('Main Baru');
+    expect(html).toMatch(/<h1[^>]*>Indonesia Railway Manager/);
+    expect(html).toMatch(/is-primary"[^>]*>.*?Main Baru/);
     expect(html).toContain('Simpanan');
     expect(html).toContain('Galeri 3D');
     expect(html).toContain('Panduan');
-    expect(html).toContain('Pengaturan');
+    expect(html).toContain('aria-label="Pengaturan"');
+    expect(html).toContain('aria-label="Akun cloud: Cloud Save"');
+    expect(html).toContain('aria-label="Jeda animasi"');
+    for (const beat of ['Depo', 'Malang', 'Perjalanan', 'Bandung']) {
+      expect(html).toContain(beat);
+    }
     expect(html).not.toContain('Lanjutkan');
     expect(html).not.toContain('INFO PPKA');
     expect(html).not.toContain('mm-footer');
-    expect(html).not.toContain('mm-diorama-overlay-info');
-    expect(html).not.toContain('mm-tagline');
-    expect(html).not.toContain('mm-continue-card');
+    expect(html).not.toContain('mm-cloud-label');
+    expect(html).not.toContain('dari 4');
   });
 
-  it('shows Lanjutkan primary button when a save exists and reflects connected cloud & mute states', () => {
+  it('continues the most recent save as the only primary action and reflects connected cloud & mute states', () => {
     mockStore({
       saveSlots: {
         slot_1: {
@@ -108,10 +114,11 @@ describe('MainMenuScreen (Minimal Living Railway Diorama)', () => {
     const html = renderToStaticMarkup(<MainMenuScreen />);
 
     expect(html).toContain('Lanjutkan');
-    expect(html).toContain('is-continue');
+    expect(html.match(/is-primary/g)).toHaveLength(1);
     expect(html).toContain('title="Argo Parahyangan Corp"');
     expect(html).toContain('is-connected');
     expect(html).toContain('is-muted');
     expect(html).not.toContain('INFO PPKA');
+    expect(html).not.toContain('mm-footer');
   });
 });

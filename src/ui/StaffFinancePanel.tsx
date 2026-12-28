@@ -1179,7 +1179,7 @@ export function StaffFinancePanel() {
                   </div>
                   <div className="gapeka-kpi-cell">
                     <span className="gapeka-kpi-label">UTANG</span>
-                    <strong className="mono" style={{ fontSize: 11.5, color: 'var(--kai-orange)' }}>
+                    <strong className="mono" style={{ fontSize: 11.5, color: 'var(--rail-orange)' }}>
                       {formatRupiahCompact(credit.totalDebt)}
                     </strong>
                   </div>
@@ -1251,7 +1251,7 @@ export function StaffFinancePanel() {
 
               {/* Loan & Bond Products Catalog */}
               <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase' }}>
-                Produk Kredit Bank &amp; Obligasi KAI
+                Produk Kredit Bank &amp; Obligasi
               </div>
               <div className="card-grid">
                 {LOAN_PRODUCTS.map((prod) => {
@@ -1331,7 +1331,7 @@ export function StaffFinancePanel() {
                     <strong style={{ fontSize: 12.5, color: 'var(--cobalt)' }}>
                       Kebijakan Kompensasi Delay &amp; Refund
                     </strong>
-                    <span className="mono badge-tag" style={{ background: trustMult >= 1 ? 'var(--emerald-soft)' : 'var(--kai-orange-soft)', color: trustMult >= 1 ? 'var(--emerald)' : '#b45309' }}>
+                    <span className="mono badge-tag" style={{ background: trustMult >= 1 ? 'var(--emerald-soft)' : 'var(--rail-orange-soft)', color: trustMult >= 1 ? 'var(--emerald)' : '#b45309' }}>
                       Kepercayaan ×{trustMult.toFixed(2)}
                     </span>
                   </div>

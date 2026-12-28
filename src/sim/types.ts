@@ -438,7 +438,7 @@ export interface TrainMaintenanceState {
   lastDailyCheckSimSec: number;
   /** Trips completed since last Pemeriksaan Habis Dinas */
   tripsSinceDailyCheck: number;
-  /** 12-step KAI periodic cycle index (0..11): P1,P1,P3,P1,P1,P6,P1,P1,P3,P1,P1,P12 */
+  /** 12-step periodic cycle index (0..11): P1,P1,P3,P1,P1,P6,P1,P1,P3,P1,P1,P12 */
   periodicCycleStep: number;
   /** Effective km accumulated since last periodic service (mountain segments count 1.25x) */
   periodicEffectiveKm: number;
@@ -709,7 +709,7 @@ export interface Trainset {
   breakdownSinceSimSec?: number;
   /** One-shot proactive wear alert threshold tracker (legacy compat) */
   wearAlertLevel?: 'none' | 'warn25' | 'crit20';
-  /** Real-world 3-tier KAI maintenance state (Habis Dinas, Berkala P1-P12, Overhaul PA Balai Yasa) */
+  /** Real-world 3-tier maintenance state (Habis Dinas, Berkala P1-P12, Overhaul PA Balai Yasa) */
   maintenance?: TrainMaintenanceState;
   /** Active Kereta Penolong (NR) unit ID currently dispatched to rescue this trainset */
   assignedRescueUnitId?: string | null;
@@ -1391,7 +1391,7 @@ export interface GameState {
   research?: ResearchState;
   /** Kereta Makan (Restorasi) local F&B vendor partnerships & live sales metrics */
   dining?: DiningState;
-  /** Bank credit facilities, KAI bonds, & negative-cash solvency tracking */
+  /** Bank credit facilities, bonds, & negative-cash solvency tracking */
   banking?: BankingState;
   /** Ministry & Regional Government (Pemda/Pemprov) corridor co-funding MoU contracts */
   govCoop?: GovCoopState;

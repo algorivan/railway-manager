@@ -153,8 +153,8 @@ def build_bandung_artdeco(out_dir):
     white = make_mat("ArtDecoWhite", (0.94, 0.93, 0.90, 1.0), 0.04, 0.72)
     cream = make_mat("ArtDecoCream", (0.86, 0.83, 0.77, 1.0), 0.04, 0.78)
     slate = make_mat("ArtDecoSlate", (0.20, 0.25, 0.32, 1.0), 0.25, 0.56)
-    kai_b = make_mat("KaiBlue", (0.0, 0.30, 0.58, 1.0), 0.14, 0.42, coat=0.6)
-    kai_o = make_mat("KaiOrange", (0.92, 0.44, 0.02, 1.0), 0.12, 0.38, coat=0.6)
+    rail_b = make_mat("RailBlue", (0.0, 0.30, 0.58, 1.0), 0.14, 0.42, coat=0.6)
+    rail_o = make_mat("RailOrange", (0.92, 0.44, 0.02, 1.0), 0.12, 0.38, coat=0.6)
     glass = make_mat("HeroGlass", (0.09, 0.20, 0.33, 1.0), 0.55, 0.12, coat=0.9, emission=(0.98, 0.88, 0.56, 1.0), emission_strength=0.14)
 
     # Main Art Deco horizontal concourse wings
@@ -165,19 +165,19 @@ def build_bandung_artdeco(out_dir):
     link("DecoTower", box_mesh("BDTowerM", 5.8, 6.4, 21.5, white, 0.16), (BUILDING_X - 1.2, 0.0, 10.75), objs=objs)
     for dy in (-1.6, 0.0, 1.6):
         link(f"Fin_{int(dy * 10)}", box_mesh(f"BDFinM_{int(dy * 10)}", 6.4, 0.48, 22.8, cream, 0.06), (BUILDING_X - 1.2, dy, 11.4), objs=objs)
-    link("TowerCap", box_mesh("BDCapM", 6.8, 7.2, 1.2, kai_b, 0.08), (BUILDING_X - 1.2, 0.0, 21.8), objs=objs)
+    link("TowerCap", box_mesh("BDCapM", 6.8, 7.2, 1.2, rail_b, 0.08), (BUILDING_X - 1.2, 0.0, 21.8), objs=objs)
 
     # Horizontal cantilevered Art Deco concrete sun-shading ribs (luifel)
     for z in (4.2, 7.6, 9.8):
         link(f"CanopyRib_{int(z)}", box_mesh(f"BDRib_{int(z)}", 15.2, 78.0, 0.42, cream, 0.06), (BUILDING_X, 0.0, z), objs=objs)
     link("RoofSlab", box_mesh("BDRoofM", 13.0, 77.0, 0.9, slate, 0.08), (BUILDING_X, 0.0, 10.2), objs=objs)
 
-    # Art Deco ribbon glazing & KAI accent bands
+    # Art Deco ribbon glazing & accent bands
     link("AtriumGlass", box_mesh("BDAGlassM", 14.3, 19.0, 7.8, glass, 0.04), (BUILDING_X, 0.0, 5.4), objs=objs)
     for wy in (-28.0, -18.0, 18.0, 28.0):
         link(f"WingGlass_{int(wy)}", box_mesh(f"BDWGlass_{int(wy)}", 12.5, 6.8, 3.8, glass, 0.03), (BUILDING_X, wy, 5.8), objs=objs)
-    link("BlueFascia", box_mesh("BDBlueM", 0.32, 76.0, 1.15, kai_b, 0.04), (BUILDING_X + 6.2, 0.0, 9.0), objs=objs)
-    link("OrangeTrim", box_mesh("BDOrM", 0.36, 76.0, 0.30, kai_o, 0.02), (BUILDING_X + 6.24, 0.0, 8.25), objs=objs)
+    link("BlueFascia", box_mesh("BDBlueM", 0.32, 76.0, 1.15, rail_b, 0.04), (BUILDING_X + 6.2, 0.0, 9.0), objs=objs)
+    link("OrangeTrim", box_mesh("BDOrM", 0.36, 76.0, 0.30, rail_o, 0.02), (BUILDING_X + 6.24, 0.0, 8.25), objs=objs)
 
     # Wide heritage butterfly veranda columns facing Track 1
     col_m = box_mesh("BDColM", 0.72, 0.72, 8.2, white, 0.08)
@@ -226,8 +226,8 @@ def build_gubeng_colonial(out_dir):
     stucco = make_mat("GubengStucco", (0.94, 0.91, 0.85, 1.0), 0.04, 0.76)
     brick = make_mat("GubengBrick", (0.58, 0.26, 0.18, 1.0), 0.05, 0.82)
     steel = make_mat("OverkappingSteel", (0.18, 0.26, 0.36, 1.0), 0.65, 0.40)
-    kai_b = make_mat("KaiBlue", (0.0, 0.30, 0.58, 1.0), 0.14, 0.42, coat=0.6)
-    kai_o = make_mat("KaiOrange", (0.92, 0.44, 0.02, 1.0), 0.12, 0.38, coat=0.6)
+    rail_b = make_mat("RailBlue", (0.0, 0.30, 0.58, 1.0), 0.14, 0.42, coat=0.6)
+    rail_o = make_mat("RailOrange", (0.92, 0.44, 0.02, 1.0), 0.12, 0.38, coat=0.6)
     glass = make_mat("HeroGlass", (0.09, 0.21, 0.34, 1.0), 0.58, 0.12, coat=0.9, emission=(0.98, 0.88, 0.56, 1.0), emission_strength=0.14)
 
     link("Hall", box_mesh("SGUHallM", 12.8, 82.0, 10.2, stucco, 0.12), (BUILDING_X, 0.0, 5.1), objs=objs)
@@ -237,12 +237,12 @@ def build_gubeng_colonial(out_dir):
     # Central Dutch gable clock tower
     link("ClockGable", box_mesh("SGUGableM", 14.2, 18.0, 15.8, stucco, 0.14), (BUILDING_X, 0.0, 7.9), objs=objs)
     link("ClockRoof", pitched_roof_mesh("SGUCRoofM", 15.4, 19.6, 4.4, brick, 0.10), (BUILDING_X, 0.0, 15.8), objs=objs)
-    link("ClockDial", box_mesh("SGUClockM", 14.6, 3.6, 3.6, kai_b, 0.08), (BUILDING_X, 0.0, 13.4), objs=objs)
+    link("ClockDial", box_mesh("SGUClockM", 14.6, 3.6, 3.6, rail_b, 0.08), (BUILDING_X, 0.0, 13.4), objs=objs)
 
     # Signature cantilevered Dutch vaulted iron overkapping hall projecting over Track 1
     link("OverkappingVault", barrel_vault_mesh("SGUVaultM", 13.5, 86.0, 3.8, steel), (-3.2, 0.0, 8.6), objs=objs)
-    link("FasciaB", box_mesh("SGUBM", 0.30, 82.0, 1.2, kai_b, 0.04), (BUILDING_X + 6.5, 0.0, 9.2), objs=objs)
-    link("FasciaO", box_mesh("SGUOM", 0.34, 82.0, 0.32, kai_o, 0.02), (BUILDING_X + 6.54, 0.0, 8.4), objs=objs)
+    link("FasciaB", box_mesh("SGUBM", 0.30, 82.0, 1.2, rail_b, 0.04), (BUILDING_X + 6.5, 0.0, 9.2), objs=objs)
+    link("FasciaO", box_mesh("SGUOM", 0.34, 82.0, 0.32, rail_o, 0.02), (BUILDING_X + 6.54, 0.0, 8.4), objs=objs)
 
     for wy in (-32.0, -20.0, 0.0, 20.0, 32.0):
         link(f"Win_{int(wy)}", box_mesh(f"SGUW_{int(wy)}", 14.5 if wy == 0 else 13.1, 8.2 if wy == 0 else 6.0, 5.4, glass, 0.04), (BUILDING_X, wy, 5.2), objs=objs)
@@ -257,7 +257,7 @@ def build_kota_beos_coastal(out_dir):
     limestone = make_mat("BeosLimestone", (0.92, 0.89, 0.83, 1.0), 0.04, 0.74)
     slate = make_mat("BeosVaultSlate", (0.24, 0.30, 0.38, 1.0), 0.38, 0.48)
     terracotta = make_mat("CoastalTerra", (0.66, 0.30, 0.18, 1.0), 0.06, 0.72)
-    kai_b = make_mat("KaiBlue", (0.0, 0.30, 0.58, 1.0), 0.14, 0.42, coat=0.6)
+    rail_b = make_mat("RailBlue", (0.0, 0.30, 0.58, 1.0), 0.14, 0.42, coat=0.6)
     glass = make_mat("HeroGlass", (0.08, 0.19, 0.32, 1.0), 0.62, 0.10, coat=0.95, emission=(0.98, 0.88, 0.56, 1.0), emission_strength=0.14)
 
     # Grand vaulted concourse hall (Beos barrel roof)
@@ -268,7 +268,7 @@ def build_kota_beos_coastal(out_dir):
     for ty in (-34.0, 34.0):
         link(f"Tower_{int(ty)}", box_mesh(f"BeosTow_{int(ty)}", 15.2, 13.0, 16.5, limestone, 0.16), (BUILDING_X, ty, 8.25), objs=objs)
         link(f"TowerRoof_{int(ty)}", pitched_roof_mesh(f"BeosTRoof_{int(ty)}", 16.4, 14.2, 4.2, terracotta, 0.14), (BUILDING_X, ty, 16.5), objs=objs)
-        link(f"TowerBand_{int(ty)}", box_mesh(f"BeosTBand_{int(ty)}", 15.5, 13.3, 1.1, kai_b, 0.04), (BUILDING_X, ty, 14.2), objs=objs)
+        link(f"TowerBand_{int(ty)}", box_mesh(f"BeosTBand_{int(ty)}", 15.5, 13.3, 1.1, rail_b, 0.04), (BUILDING_X, ty, 14.2), objs=objs)
 
     # Monumental glass clerestory arches along the concourse facade
     for wy in (-18.0, -6.0, 6.0, 18.0):

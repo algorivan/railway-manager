@@ -1,0 +1,6 @@
+The JSON files in this folder are derived from OpenStreetMap data published by the Overture Maps
+Foundation. (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright
+
+They are made available under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+Build script: scripts/osm/build_station_surroundings.py

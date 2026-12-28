@@ -50,12 +50,13 @@ describe('UI/UX Redesign: Guidebook, Standalone Visual Catalog, Unified Depo/BY 
 
     const html = renderToStaticMarkup(<GuidebookPanel />);
     expect(html).toContain('Guidebook Utama');
-    expect(html).toContain('Maintenance KAI');
+    expect(html).toContain('Maintenance Armada');
     expect(html).toContain('Depo &amp; Balai Yasa');
     expect(html).toContain('Peron &amp; Jalur');
     expect(html).toContain('Darurat &amp; NR');
     expect(html).toContain('Operasi &amp; GAPEKA');
     expect(html).toContain('R&amp;D &amp; Ekspansi');
+    expect(html.split('kontributor OpenStreetMap')).toHaveLength(2);
   });
 
   it('renders StandaloneStockCatalog with category tabs and SVG illustrations', () => {

@@ -197,6 +197,7 @@ describe('OptionsModal UI', () => {
     expect(html).toContain('Info Operasi (Ticker)');
     expect(html).toContain('Daftar Dinas Kereta');
     expect(html).toContain('Tema Menu Utama');
+    expect(html).toContain('Ikuti Jam');
     expect(html).toContain('Interval Auto-Save');
     expect(html).toContain('NOTIFIKASI');
     expect(html).toContain('Tes Notifikasi');
