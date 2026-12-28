@@ -16,6 +16,7 @@ import {
   evaluateStationTrackRoutingPolicy,
   getActiveMapOverrides,
   getActiveMapOverridesRev,
+  getBuiltInSegmentId,
   toTrainServiceCategory,
   type CustomEmplasemenSignalSpec,
 } from '../sim/mapOverrides';
@@ -470,6 +471,8 @@ export function getStationSegmentThroatAcross(
       return customThroat;
     }
   }
+  // A map can replace a built-in segment, or split it at a junction; the corridor stays the same.
+  const builtInSegId = getBuiltInSegmentId(segId);
   const pairCenter = (aNo: number, bNo: number): number | null => {
     const a = layout.lanes.find((l) => l.trackNo === aNo);
     const b = layout.lanes.find((l) => l.trackNo === bNo);
@@ -477,11 +480,11 @@ export function getStationSegmentThroatAcross(
   };
   if (layout.variant === 'jakarta_kota_terminus' || layout.stationId === 'JAKK') {
     if (segId === 'SEG_JAKK_KPB') return pairCenter(4, 5) ?? 0;
-    if (segId === 'SEG_JAKK_JAY') return pairCenter(11, 12) ?? 0;
+    if (builtInSegId === 'SEG_JAKK_JAY') return pairCenter(11, 12) ?? 0;
   }
   if (layout.variant === 'bks_ddt_hub_8j' || layout.stationId === 'BKS') {
     // East Double Track (`SEG_BKS_BKST`) fuses dead-straight onto North KAJJ mainlines II (-0.54) & III (-0.18) -> center -0.36!
-    if (segId === 'SEG_BKS_BKST') {
+    if (builtInSegId === 'SEG_BKS_BKST') {
       return pairCenter(2, 3) ?? -DDT_TRACK_PAIR_OFFSET;
     }
   }
@@ -2202,6 +2205,7 @@ export function buildStationEmplasemenLayout(
   const incident = getIncidentSegmentsMap(state.segments).get(station.id) ?? [];
   let leftConnCount = 0;
   let rightConnCount = 0;
+  const groundThroats: Array<{ end: 'left' | 'right'; railAcross: number[] }> = [];
 
   for (const seg of incident) {
     if (!seg.unlocked) continue;
@@ -2265,6 +2269,17 @@ export function buildStationEmplasemenLayout(
       { lanes: deck.lanes, stationId: station.id, variant: isUpperSeg ? undefined : cfg.variant },
       seg.id
     );
+
+    if (!isUpperSeg) {
+      groundThroats.push({
+        end,
+        railAcross: isDoubleDoubleTrackSegment(seg)
+          ? [-0.54, -0.18, 0.18, 0.54].map((off) => anchorAcross + off)
+          : seg.isDoubleTrack
+            ? [anchorAcross - DOUBLE_TRACK_LANE_OFFSET, anchorAcross + DOUBLE_TRACK_LANE_OFFSET]
+            : [anchorAcross],
+      });
+    }
 
     const throatCenterPt = emplasemenLocalToWorld(deck, throatAlong, anchorAcross);
     const centerLine: StraightLine2D = {
@@ -2371,12 +2386,44 @@ export function buildStationEmplasemenLayout(
     innerThroatHalfLen: groundGeom.innerThroatHalfLen,
     outerThroatHalfLen,
     totalHalfWidth: groundGeom.totalHalfWidth,
-    lanes: groundGeom.lanes,
+    lanes: alignLaneSplaysToThroats(groundGeom.lanes, groundThroats),
     platforms: groundGeom.platforms,
     wesels: groundGeom.wesels,
     signals: groundGeom.signals,
     throatConnectors,
   };
+}
+
+/**
+ * A splaying lane bends across the throat to reach the line it was drawn for. When a parallel track leaves
+ * the same end closer to the lane, the lane leads to that track instead, so its trains stay on course.
+ */
+function alignLaneSplaysToThroats(
+  lanes: EmplasemenTrackLane[],
+  throats: ReadonlyArray<{ end: 'left' | 'right'; railAcross: number[] }>
+): EmplasemenTrackLane[] {
+  const nearestRail = (lane: EmplasemenTrackLane, end: 'left' | 'right', target: number): number => {
+    const ends = throats.filter((t) => t.end === end);
+    // Rails of the line the lane was drawn for keep the drawn geometry.
+    const own = ends.find((t) => t.railAcross.some((ac) => Math.abs(ac - target) < 0.03));
+    let best = target;
+    for (const throat of ends) {
+      if (throat === own) continue;
+      for (const ac of throat.railAcross) {
+        if (Math.abs(ac - lane.across) < Math.abs(best - lane.across) - 0.03) best = ac;
+      }
+    }
+    return best;
+  };
+  return lanes.map((lane) => {
+    const { throatLeftAcross: left, throatRightAcross: right } = lane;
+    if (left === undefined && right === undefined) return lane;
+    return {
+      ...lane,
+      ...(left !== undefined ? { throatLeftAcross: nearestRail(lane, 'left', left) } : {}),
+      ...(right !== undefined ? { throatRightAcross: nearestRail(lane, 'right', right) } : {}),
+    };
+  });
 }
 
 /**
@@ -2744,7 +2791,12 @@ export function sampleStationTrackAcrossAtAlong(
   const passengerLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
   const lane =
     passengerLanes.find((l) => l.trackNo === trackNo) ??
-    passengerLanes[(Math.max(1, trackNo) - 1) % Math.max(1, passengerLanes.length)] ??
+    // The track is on the station's other deck: keep going straight on this one
+    passengerLanes.reduce<EmplasemenTrackLane | undefined>(
+      (best, l) =>
+        !best || Math.abs(l.across - throatAcross) < Math.abs(best.across - throatAcross) ? l : best,
+      undefined
+    ) ??
     layout.lanes[0];
   const platAcross = lane ? lane.across : getLaneAcrossForPlatformTrack(layout, trackNo);
   const aClamped = Math.max(0, alongAbs);

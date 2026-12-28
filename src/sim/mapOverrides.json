@@ -405,16 +405,17 @@
       "distanceKm": 2.8,
       "maxSpeedKmh": 100,
       "isDoubleTrack": true,
-      "isElectrified": false,
+      "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 0,
+      "unlockCost": 30000000,
       "doubleTrackCost": 0,
       "electrificationCost": 0,
       "grade": "flat",
       "waypoints": [],
       "curveTension": 0.5,
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_JAKK_JAY"
     },
     "SEG_DEPO_JAKK_DJAKK_848": {
       "id": "SEG_DEPO_JAKK_DJAKK_848",
@@ -453,12 +454,13 @@
       "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 45000000,
+      "unlockCost": 24000000,
       "doubleTrackCost": 0,
       "electrificationCost": 0,
       "grade": "flat",
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_BKS_BKST"
     },
     "SEG_BKS_BKST_B_401": {
       "id": "SEG_BKS_BKST_B_401",
@@ -471,12 +473,13 @@
       "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 45000000,
+      "unlockCost": 21000000,
       "doubleTrackCost": 0,
       "electrificationCost": 0,
       "grade": "flat",
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_BKS_BKST"
     },
     "SEG_SLO_SK_A_630": {
       "id": "SEG_SLO_SK_A_630",
@@ -489,9 +492,9 @@
       "isElectrified": false,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 150000000,
+      "unlockCost": 105000000,
       "doubleTrackCost": 0,
-      "electrificationCost": 450000000,
+      "electrificationCost": 315000000,
       "grade": "flat",
       "unlockReq": {
         "minTrainsets": 3,
@@ -501,7 +504,8 @@
         "tierLabel": "Tier 3 • Trans Jawa Timur"
       },
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_SLO_SK"
     },
     "SEG_SLO_SK_B_630": {
       "id": "SEG_SLO_SK_B_630",
@@ -514,9 +518,9 @@
       "isElectrified": false,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 150000000,
+      "unlockCost": 45000000,
       "doubleTrackCost": 0,
-      "electrificationCost": 450000000,
+      "electrificationCost": 135000000,
       "grade": "flat",
       "unlockReq": {
         "minTrainsets": 3,
@@ -526,7 +530,8 @@
         "tierLabel": "Tier 3 • Trans Jawa Timur"
       },
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_SLO_SK"
     },
     "SEG_KDO_SLO_A_670": {
       "id": "SEG_KDO_SLO_A_670",
@@ -539,9 +544,9 @@
       "isElectrified": false,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 50000000,
-      "doubleTrackCost": 225000000,
-      "electrificationCost": 200000000,
+      "unlockCost": 41000000,
+      "doubleTrackCost": 182000000,
+      "electrificationCost": 162000000,
       "grade": "flat",
       "unlockReq": {
         "minTrainsets": 2,
@@ -551,7 +556,8 @@
       },
       "waypoints": [],
       "preserveWaypoints": true,
-      "isDoubleDoubleTrack": false
+      "isDoubleDoubleTrack": false,
+      "replacesSegmentId": "SEG_KDO_SLO"
     },
     "SEG_KDO_SLO_B_670": {
       "id": "SEG_KDO_SLO_B_670",
@@ -564,9 +570,9 @@
       "isElectrified": false,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 50000000,
-      "doubleTrackCost": 225000000,
-      "electrificationCost": 200000000,
+      "unlockCost": 9000000,
+      "doubleTrackCost": 43000000,
+      "electrificationCost": 38000000,
       "grade": "flat",
       "unlockReq": {
         "minTrainsets": 2,
@@ -576,7 +582,8 @@
       },
       "waypoints": [],
       "preserveWaypoints": true,
-      "isDoubleDoubleTrack": false
+      "isDoubleDoubleTrack": false,
+      "replacesSegmentId": "SEG_KDO_SLO"
     },
     "SEG_CUSTOM_JNC_SLO_SK_630_JNC_KDO_SLO_670_32233": {
       "id": "SEG_CUSTOM_JNC_SLO_SK_630_JNC_KDO_SLO_670_32233",
@@ -610,12 +617,13 @@
       "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 60000000,
+      "unlockCost": 32000000,
       "doubleTrackCost": 0,
       "electrificationCost": 0,
       "grade": "flat",
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_JNG_KLD"
     },
     "SEG_JNG_KLD_B_841": {
       "id": "SEG_JNG_KLD_B_841",
@@ -629,12 +637,13 @@
       "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 60000000,
+      "unlockCost": 28000000,
       "doubleTrackCost": 0,
       "electrificationCost": 0,
       "grade": "flat",
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_JNG_KLD"
     },
     "SEG_CUSTOM_MRI_DP_DMRI_84957": {
       "id": "SEG_CUSTOM_MRI_DP_DMRI_84957",
@@ -644,7 +653,7 @@
       "distanceKm": 1.9,
       "maxSpeedKmh": 100,
       "isDoubleTrack": true,
-      "isElectrified": false,
+      "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
       "unlockCost": 0,
@@ -672,12 +681,13 @@
       "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 110000000,
+      "unlockCost": 45000000,
       "doubleTrackCost": 0,
       "electrificationCost": 0,
       "grade": "flat",
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_MTM_CKR"
     },
     "SEG_MTM_CKR_B_780": {
       "id": "SEG_MTM_CKR_B_780",
@@ -690,12 +700,13 @@
       "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 110000000,
+      "unlockCost": 65000000,
       "doubleTrackCost": 0,
       "electrificationCost": 0,
       "grade": "flat",
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_MTM_CKR"
     },
     "SEG_CUSTOM_JNC_MTM_CKR_780_CKR_99944": {
       "id": "SEG_CUSTOM_JNC_MTM_CKR_780_CKR_99944",
@@ -705,7 +716,7 @@
       "distanceKm": 2.2,
       "maxSpeedKmh": 100,
       "isDoubleTrack": true,
-      "isElectrified": false,
+      "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
       "unlockCost": 0,
@@ -727,12 +738,13 @@
       "isElectrified": false,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 60000000,
+      "unlockCost": 27000000,
       "doubleTrackCost": 0,
-      "electrificationCost": 175000000,
+      "electrificationCost": 79000000,
       "grade": "flat",
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_CKR_LMB"
     },
     "SEG_CKR_LMB_B_671": {
       "id": "SEG_CKR_LMB_B_671",
@@ -745,12 +757,13 @@
       "isElectrified": false,
       "isInactive": false,
       "unlocked": true,
-      "unlockCost": 60000000,
+      "unlockCost": 33000000,
       "doubleTrackCost": 0,
-      "electrificationCost": 175000000,
+      "electrificationCost": 96000000,
       "grade": "flat",
       "waypoints": [],
-      "preserveWaypoints": true
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_CKR_LMB"
     },
     "SEG_CUSTOM_CKR_JNC_CKR_LMB_671_29469": {
       "id": "SEG_CUSTOM_CKR_JNC_CKR_LMB_671_29469",
@@ -792,7 +805,7 @@
       "distanceKm": 1.6,
       "maxSpeedKmh": 100,
       "isDoubleTrack": true,
-      "isElectrified": false,
+      "isElectrified": true,
       "isInactive": false,
       "unlocked": true,
       "unlockCost": 0,

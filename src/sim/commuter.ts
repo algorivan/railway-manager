@@ -7,7 +7,7 @@ import {
   isCommuterRoute,
   isElectricEmuTrain,
 } from './economy';
-import { getStationBoardingTrackCount, isDoubleDoubleTrackSegment } from './facilities';
+import { getStationBoardingTrackCount, hasDepotAccess, isDoubleDoubleTrackSegment } from './facilities';
 
 export const series = {
   'Tokyu 8500': { price: 2.2, lengths: [8, 10, 12], maintenance: 1.2, speed: 90, tcId: 'KRL_T8500_TC', mId: 'KRL_T8500_M' },
@@ -194,6 +194,10 @@ export function tariff(km: number) {
   const extra = Math.max(0, Math.ceil((km - 25) / 10));
   return { fare: 3000 + 1000 * extra, subsidy: Math.min(8000, 3500 + 500 * extra) };
 }
+/** Stations whose tracks end at buffer stops, so a through train would have to reverse there. */
+const STUB_TERMINUS_STATION_IDS: ReadonlySet<string> = new Set(['JAKK']);
+const NO_STATIONS: ReadonlySet<string> = new Set();
+
 // Use only active links. A shorter diesel shortcut must never mask a viable electric path.
 // Supports both shortest non-looping point-to-point via routing AND circular round-trip loops (`from === to` with `via`, e.g. MRI -> MRI via KPB)!
 export function path(g: GameState, from: string, to: string, via = '', electric = true): Path | undefined {
@@ -237,15 +241,23 @@ export function path(g: GameState, from: string, to: string, via = '', electric 
   // Circular Round-Trip Loop (`from === to`, requires `via !== from`, e.g. MRI -> MRI via KPB!)
   if (from === to) {
     if (!via || via === from || !g.stations[via]?.unlocked) return;
-    const a = runShortest(from, via);
-    if (!a || a.segments.length === 0) return;
-    const b = runShortest(via, from, new Set(a.segments), new Set(a.stations.slice(1, -1)));
-    if (b && b.segments.length > 0) {
-      return {
-        stations: a.stations.concat(b.stations.slice(1)),
-        segments: a.segments.concat(b.segments),
-        km: Number((a.km + b.km).toFixed(1)),
-      };
+    // A loop runs around a dead-end terminus instead of reversing in it, unless no other way exists.
+    for (const avoided of [STUB_TERMINUS_STATION_IDS, NO_STATIONS]) {
+      const a = runShortest(from, via, undefined, avoided);
+      if (!a || a.segments.length === 0) continue;
+      const b = runShortest(
+        via,
+        from,
+        new Set(a.segments),
+        new Set([...a.stations.slice(1, -1), ...avoided])
+      );
+      if (b && b.segments.length > 0) {
+        return {
+          stations: a.stations.concat(b.stations.slice(1)),
+          segments: a.segments.concat(b.segments),
+          km: Number((a.km + b.km).toFixed(1)),
+        };
+      }
     }
     return;
   }
@@ -463,8 +475,8 @@ export function inspect(g: GameState, d: Draft, editing?: string) {
   if (!enabled(g)) errors.push('Selesaikan riset Commuter & LAA terlebih dahulu.');
   if (!p) errors.push('Lintas belum tersambung. Buka rel, stasiun dan LAA sepanjang rute.');
   if (
-    !g.stations[d.depot]?.hasDepot ||
-    !g.stations[d.depot].unlocked ||
+    !hasDepotAccess(g, d.depot) ||
+    !g.stations[d.depot]?.unlocked ||
     (d.depot !== d.from && !path(g, d.depot, d.from))
   )
     errors.push('Pilih depo yang terhubung ke stasiun awal melalui LAA.');
