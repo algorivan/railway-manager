@@ -6,6 +6,7 @@ import { AppUpdatePrompt } from './ui/AppUpdatePrompt';
 import { BottomDock } from './ui/BottomDock';
 import { JourneyLoadingGate } from './ui/JourneyLoadingScreen';
 import { MainMenuScreen } from './ui/MainMenuScreen';
+import { closeTopMenuPage } from './ui/menu/menuPages';
 import { NarrativeCommsBar } from './ui/NarrativeCommsBar';
 import { NotificationOverlay } from './ui/NotificationOverlay';
 import { OpsTickerBar } from './ui/OpsTickerBar';
@@ -203,6 +204,7 @@ export function App() {
 
     // Native Capacitor Android hardware back button & StatusBar/SplashScreen lifecycle
     const cleanupNative = initNativeShell(() => {
+      if (closeTopMenuPage()) return true;
       const st = useGameStore.getState();
       if (st.trackEditor.active) {
         if (st.trackEditor.draftBuild) {
