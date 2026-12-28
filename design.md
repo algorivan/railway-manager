@@ -101,3 +101,10 @@ Seluruh akses perawatan dan fasilitas disatukan dalam panel **Depo & Balai Yasa*
   - Setiap opsi menampilkan ilustrasi SVG (`CoachPartIllustrations.tsx`) dan selisih harga via `<PriceTag>`.
 - **Prasyarat R&D**: bogie, kursi & fasilitas lanjutan terkunci di mode Karier sampai komponen riset terkait terpenuhi (mis. `BOGIE-K8`, `SEAT-50`, `BOGIE-K9`, suspensi udara). Kartu terkunci menampilkan ikon gembok dan membuka node riset terkait.
 - **Blueprint**: konfigurasi gerbong dapat disimpan sebagai blueprint dan ditambahkan ulang ke rangkaian dengan 1 klik.
+
+## 9. Layar Pembuka & Layar Muat
+- **Satu Hari Dinas** (`src/ui/menu/`): animasi 38 detik berisi Rencana, Rakit, Berangkat, Tertahan, Tiba. Semua posisi dihitung dari waktu (`dutyDayTimeline.ts`), lalu digambar oleh `drawDutyDay()`. Fungsi yang sama bisa dipakai Remotion untuk membuat trailer.
+- **Adegan tidak boleh tertutup menu**: ruang bebas ditandai `.mm-stage-focus`, dan adegan dibingkai mengikuti elemen itu.
+- **Satu tombol utama**: `Lanjutkan` bila ada simpanan, selain itu `Permainan Baru`.
+- **Layar muat jujur**: kereta baru mencapai pemberhentian setelah tahapnya selesai (`journeyStages.ts`). Jangan menambah jeda buatan. Muat di bawah sekitar setengah detik tidak menampilkan layar muat.
+- **Layar muat awal** (`src/boot/`) disisipkan ke `index.html` agar tampil sebelum JavaScript terunduh. Jaga ukurannya tetap kecil.

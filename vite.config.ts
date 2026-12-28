@@ -215,6 +215,40 @@ function sepurMapEditorDevPlugin(): Plugin {
   };
 }
 
+/**
+ * Puts the loading journey straight into index.html so players see it on the first paint,
+ * before any JavaScript has downloaded. React removes it once the title screen is ready.
+ */
+function sepurBootShellPlugin(): Plugin {
+  const read = (file: string) => readFileSync(resolve(process.cwd(), 'src/boot', file), 'utf-8');
+  return {
+    name: 'sepur-boot-shell',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const css = read('journey.css')
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/\s*\n\s*/g, '');
+        const scene = read('journeyScene.html').split('%BASE_URL%').join(basePath);
+        const script = read('bootInline.js').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+        const shell =
+          `<div id="boot-shell" class="jl">${scene}<div class="jl-panel">` +
+          '<div class="jl-name">Sepur Simulator</div>' +
+          '<div class="jl-label" role="status">Menyiapkan permainan</div>' +
+          '<div class="jl-slow">Butuh waktu lebih lama dari biasanya</div>' +
+          '<button type="button" class="jl-retry" onclick="location.reload()">Muat ulang</button>' +
+          `</div></div><script>${script}</script>`;
+        // The app's stylesheet would hold back the first paint, so it follows the shell
+        const appCss = html.match(/[ \t]*<link rel="stylesheet"[^>]*href="[^"]*\/assets\/[^>]*>\n?/g) ?? [];
+        return appCss
+          .reduce((out, link) => out.replace(link, () => ''), html)
+          .replace('</head>', () => `<style>${css}</style></head>`)
+          .replace('<!--boot-shell-->', () => `${shell}${appCss.join('').trim()}`);
+      },
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   base: basePath,
   define: {
@@ -224,6 +258,7 @@ export default defineConfig(({ mode }) => ({
     react(),
     sepurAiDevProxyPlugin(mode),
     sepurMapEditorDevPlugin(),
+    sepurBootShellPlugin(),
     VitePWA({
       disable: isNativeBuild,
       registerType: 'prompt',

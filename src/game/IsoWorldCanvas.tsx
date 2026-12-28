@@ -53,6 +53,7 @@ import {
   sampleTrainUnitWithTrackSwitch,
   worldToEmplasemenLocal,
 } from './stationEmplasemen2D';
+import { captureAppError } from '../utils/telemetry';
 import { stationHasIntegratedBalaiYasa, stationHasIntegratedDepot } from './stationLayoutConfig';
 import { resolveStationLabelVisibility, type StationLabelInput } from './stationLabelLayout';
 import {
@@ -2244,7 +2245,10 @@ export function IsoWorldCanvas() {
       let fpsFrameCount = 0;
       let fpsLastSampleMs = performance.now();
 
+      let ticksSeen = 0;
       app.ticker.add(() => {
+        // Pixi paints after the callbacks, so the second tick means one full frame is on screen
+        if (ticksSeen < 2 && ++ticksSeen === 2) useGameStore.getState().setMapReady(true);
         try {
         const now = performance.now();
         const dtRealSec = Math.min(0.15, (now - lastFrameMs) / 1000);
@@ -4254,12 +4258,20 @@ export function IsoWorldCanvas() {
     };
 
     let cleanupListeners: (() => void) | undefined;
-    void init().then((fn) => {
-      cleanupListeners = fn;
-    });
+    init()
+      .then((fn) => {
+        cleanupListeners = fn;
+      })
+      .catch((err) => {
+        if (destroyed) return;
+        captureAppError(err, 'IsoWorldCanvas.init');
+        // Never leave the player stuck behind the loading screen
+        useGameStore.getState().setMapReady(true);
+      });
 
     return () => {
       destroyed = true;
+      useGameStore.getState().setMapReady(false);
       spatialAudio.silence();
       cleanupListeners?.();
       try {

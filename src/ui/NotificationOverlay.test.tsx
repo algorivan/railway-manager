@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { useGameStore } from '../store/useGameStore';
-import { BootLoadingScreen, NotificationOverlay } from './NotificationOverlay';
+import { NotificationOverlay } from './NotificationOverlay';
 
 vi.mock('../store/useGameStore', () => ({ useGameStore: vi.fn() }));
 
@@ -18,15 +18,7 @@ function bindStore(overrides: Record<string, unknown>) {
   );
 }
 
-describe('NotificationOverlay & BootLoadingScreen', () => {
-  it('renders rail-styled boot loading screen with spinner and animated track bar', () => {
-    const html = renderToStaticMarkup(<BootLoadingScreen label="Memuat Data Rel..." />);
-    expect(html).toContain('boot-loading-card');
-    expect(html).toContain('SEPUR SIMULATOR');
-    expect(html).toContain('Memuat Data Rel...');
-    expect(html).toContain('boot-loading-bar');
-  });
-
+describe('NotificationOverlay', () => {
   it('renders action loading pill and stacked pop-up toast notifications across tones', () => {
     bindStore({
       actionLoading: { id: 'a1', label: 'Menyimpan Grafik GAPEKA 24 Jam...' },
