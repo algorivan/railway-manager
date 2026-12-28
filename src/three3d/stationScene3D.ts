@@ -555,7 +555,7 @@ function addPlatformsAndCanopies(
 
     // Platform Canopy & Support Columns
     const canopyW = plat.isSide ? plat.width + 1.8 : plat.width + 2.4;
-    const isInHall = platformOneHall !== undefined && plat === platforms[0];
+    const isInHall = platformOneHall !== undefined && plat.tracks.includes(1);
     for (const [fromZ, toZ] of isInHall ? spansBesideHall : canopySpans) {
       const spanLen = toZ - fromZ;
       if (canopyStyle === 'flat') {
@@ -1394,7 +1394,7 @@ export function buildStationScene3D(
       const hMesh = new THREE.Mesh(registry.getBox(3.4, 1.68, 0.28), housingMat);
       hMesh.position.set(plat.x, canopyH - 1.45, pidsZ);
       root.add(hMesh);
-      const hasPosts = canopySpans !== undefined || (plan?.platformOneHall !== undefined && plat === layout.platforms[0]);
+      const hasPosts = canopySpans !== undefined || (plan?.platformOneHall !== undefined && plat.tracks.includes(1));
       for (const side of hasPosts ? [-1, 1] : []) {
         const post = new THREE.Mesh(registry.getBox(0.12, 4.2, 0.12), housingMat);
         post.position.set(plat.x + side * 1.5, 3.1, pidsZ);
