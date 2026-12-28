@@ -326,7 +326,7 @@ export function addStationForecourtAndRoadside(
     const instBodies = new THREE.InstancedMesh(carBodyGeo, carBodyMat, carSlots.length);
     const instCabins = new THREE.InstancedMesh(carCabinGeo, carCabinMat, carSlots.length);
     const carColors = [
-      new THREE.Color('#2563eb'), // Blue Bird taxi!
+      new THREE.Color('#2563eb'), // blue taxi
       new THREE.Color('#f8fafc'), // White MPV
       new THREE.Color('#334155'), // Charcoal SUV
       new THREE.Color('#cbd5e1'), // Silver sedan
@@ -352,7 +352,7 @@ export function addStationForecourtAndRoadside(
     root.add(instBodies, instCabins);
   }
 
-  // Airport / Damri Shuttle Bus parked neatly at the North Bus Bay
+  // Airport / Darmi Shuttle Bus parked neatly at the North Bus Bay
   const busBody = new THREE.Mesh(registry.getBox(2.55, 2.75, 10.6), railBlueMat);
   busBody.position.set(parkingCenterX - dir * 2.4, 1.72, -parkingL / 2 + 22);
   busBody.castShadow = true;

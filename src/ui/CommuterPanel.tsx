@@ -24,6 +24,7 @@ import {
   quote,
   sandbox,
   series,
+  seriesLabel,
   serviceMinutes,
   stats,
   supply,
@@ -263,7 +264,7 @@ function Editor({
               >
                 {(Object.keys(series) as Series[]).map((s) => (
                   <option key={s} disabled={isModernCommuterSeries(s) && !modern(g)}>
-                    {s}
+                    {seriesLabel(s)}
                   </option>
                 ))}
               </select>
@@ -429,7 +430,7 @@ function Editor({
             {d.from} → {d.to}
           </h2>
           <p>
-            {q.p?.km} km · {d.units} × KRL {d.series} · {d.cars.length} kereta · {timing?.departures.length}{' '}
+            {q.p?.km} km · {d.units} × KRL {seriesLabel(d.series)} · {d.cars.length} kereta · {timing?.departures.length}{' '}
             PP/hari
           </p>
           <div className="kl-grid">
@@ -786,7 +787,7 @@ export function CommuterPanel() {
                       </h2>
                       <p>
                         {l.paused ? 'Keberangkatan dijeda' : 'Berikutnya ' + time(Math.floor(l.next / 60))} ·{' '}
-                        {l.fleet.length} × Seri {d.series}
+                        {l.fleet.length} × Seri {seriesLabel(d.series)}
                       </p>
                       <div className="kl-grid">
                         {[

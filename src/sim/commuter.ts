@@ -24,6 +24,12 @@ export const series = {
 export const isModernCommuterSeries = (s: Series) =>
   s === 'Generasi Baru' || s === 'CLI-125' || s === 'CLI-225';
 export type Series = keyof typeof series;
+/** Shown name. Series keys are stored in saved KRL lines, so only the label is renamed. */
+const SERIES_LABELS: Partial<Record<Series, string>> = {
+  'Tokyu 8500': 'Toyku 8500',
+  'KfW i9000': 'KWf i9000',
+};
+export const seriesLabel = (s: Series): string => SERIES_LABELS[s] ?? s;
 export const cars = ['Tc', 'Mc', 'M', 'Mp', 'T', 'Tp'] as const;
 export type Car = (typeof cars)[number];
 export const presets = { Hemat: 120, Seimbang: 53, Padat: 30 };

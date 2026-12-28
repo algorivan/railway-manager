@@ -90,7 +90,7 @@ describe('Dynamic Demand & Competition Fare Calibration (All 337 Stations)', () 
     expect(airportMarket.fares.economy).toBeGreaterThan(commuterMarket.fares.economy);
     expect(airportMarket.fares.executive).toBeGreaterThan(commuterMarket.fares.executive);
 
-    // 2. Jakarta-Bandung (KCIC Whoosh & Tol Cipularang -> ketat) vs Highland Captive (BD -> GRT -> rendah)
+    // 2. Jakarta-Bandung (Wuush & Tol Cipularang -> ketat) vs Highland Captive (BD -> GRT -> rendah)
     const gmrBdPath = findShortestUnlockedPath(s, 'GMR', 'BD')!;
     const gmrBdMarket = evaluateCorridorFareMarket(s, {
       stationIds: gmrBdPath.stationIds,

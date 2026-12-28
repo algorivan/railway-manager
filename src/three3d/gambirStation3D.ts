@@ -767,7 +767,7 @@ export function buildGambirStation3D(
   park.receiveShadow = true;
   root.add(park);
 
-  // Detailed East-side Entrance/Exit Drop-Off Lobby, Parking Lot (cars, taxis, Damri bus, moto bay),
+  // Detailed East-side Entrance/Exit Drop-Off Lobby, Parking Lot (cars, taxis, Darmi bus, moto bay),
   // Perimeter Security Fence, Black-White Kanstin Sidewalks, Zebra Crossings & Jl. Medan Merdeka Timur
   const eastFacadeX = viaductCenterX + hallWidth / 2;
   const westFacadeX = viaductCenterX - hallWidth / 2;

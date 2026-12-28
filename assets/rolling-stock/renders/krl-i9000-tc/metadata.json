@@ -2,7 +2,7 @@
   "vehicleId": "KRL_I9000_TC",
   "slug": "krl-i9000-tc",
   "kind": "loco",
-  "code": "KfW i9000 TC",
+  "code": "KWf i9000 TC",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_I9000_TC.glb",

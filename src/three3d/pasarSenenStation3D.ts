@@ -1579,14 +1579,14 @@ function addPlazaRoadMarketAndTraffic(
   eastLane.receiveShadow = true;
   root.add(eastLane);
 
-  // Center TransJakarta Busway Corridor + Planted Concrete Median Islands (Ref #5!)
+  // Center Busway Corridor + Planted Concrete Median Islands (Ref #5!)
   const buswayMat = registry.getStdMaterial('pse:busway-asphalt', { color: '#39414d', roughness: 0.86 });
   const buswayLane = new THREE.Mesh(registry.getBox(5.6, 0.11, 480), buswayMat);
   buswayLane.position.set(rx, 0.055, 0);
   buswayLane.receiveShadow = true;
   root.add(buswayLane);
 
-  // Green planted median strips North & South of Halte TransJakarta Senen
+  // Green planted median strips North & South of Halte Transjarkata Senen
   const curbWhiteMat = registry.getStdMaterial('pse:median-curb', { color: '#cbd5e1', roughness: 0.8 });
   for (const [z0, z1] of [
     [-220, -34],
@@ -1643,14 +1643,14 @@ function addPlazaRoadMarketAndTraffic(
   instPjuBulb.instanceMatrix.needsUpdate = true;
   root.add(instPjuPole, instPjuArm, instPjuBulb);
 
-  // 6. TRANSJAKARTA BRT BUSES + LIVELY JAKARTA TRAFFIC ON JALAN RAYA & DROP-OFF (REF #5!)
+  // 6. BRT BUSES + LIVELY JAKARTA TRAFFIC ON JALAN RAYA & DROP-OFF (REF #5!)
   const tjBlueMat = registry.getStdMaterial('pse:tj-bus-blue', { color: '#0284c7', roughness: 0.36, metalness: 0.2 });
   const tjWhiteMat = registry.getStdMaterial('pse:tj-bus-white', { color: '#f8fafc', roughness: 0.36, metalness: 0.15 });
   const busGlassMat = registry.getStdMaterial('pse:bus-glass', { color: '#0f172a', roughness: 0.18, metalness: 0.6 });
   for (const [bx, bz] of [
-    [rx + 4.3, 18.0],   // TransJakarta BRT docked at Halte Senen!
-    [rx - 4.3, -64.0],  // TransJakarta BRT cruising southbound
-    [-37.5, -34.0],     // Station shuttle / Damri bus at North drop-off
+    [rx + 4.3, 18.0],   // BRT docked at Halte Senen!
+    [rx - 4.3, -64.0],  // BRT cruising southbound
+    [-37.5, -34.0],     // Station shuttle / Darmi bus at North drop-off
   ]) {
     const busBase = new THREE.Mesh(registry.getBox(2.55, 1.35, 11.4), tjBlueMat);
     busBase.position.set(bx, 1.05, bz);
@@ -1664,7 +1664,7 @@ function addPlazaRoadMarketAndTraffic(
     root.add(busWin);
   }
 
-  // Instanced Jakarta Cars, Blue Bird Taxis, Angkot & Market Pickups
+  // Instanced Jakarta Cars, Taxis, Angkot & Market Pickups
   const vehicleSlots: Array<{ x: number; z: number; rotY: number; color: string }> = [
     // Jalan Raya moving traffic
     { x: rx - 10.6, z: -92, rotY: 0, color: '#f8fafc' },
@@ -1745,7 +1745,7 @@ function addPlazaRoadMarketAndTraffic(
     },
     {
       key: 'atrium',
-      title: 'PLAZA ATRIUM SENEN',
+      title: 'PLAZA ARTIUM SENEN',
       sub: 'SHOPPING · CINEMA · CULINARY',
       bg: '#1e293b',
       accent: '#ec7d00',
@@ -1765,7 +1765,7 @@ function addPlazaRoadMarketAndTraffic(
     },
     {
       key: 'halte',
-      title: 'HALTE TRANSJAKARTA',
+      title: 'HALTE TRANSJARKATA',
       sub: 'STASIUN PASAR SENEN · KORIDOR 2 & 5',
       bg: '#005a9c',
       accent: '#38bdf8',
@@ -1899,7 +1899,7 @@ function addPlazaRoadMarketAndTraffic(
  *   branching from the Double-Track Main Line (Jalur 3 & 4) into platform tracks (Jalur 1, 2, 5, 6+)
  * - Overhead galvanized truss Signal Gantries with live 3-aspect suspended signals & LAA catenary
  * - Striped granite Plaza & sculpted bronze Monumen Perjuangan Senen, white walkway canopy & flagpole
- * - Divided Jalan Raya Pasar Senen, Halte TransJakarta Senen, colorful JPO Senen & Pasar Senen market district
+ * - Divided Jalan Raya Pasar Senen, Halte Transjarkata Senen, colorful JPO Senen & Pasar Senen market district
  */
 export function buildPasarSenenStation3D(
   game: GameState,

@@ -2,7 +2,7 @@
   "vehicleId": "KRL_T8500_M",
   "slug": "krl-t8500-m",
   "kind": "coach",
-  "code": "Tokyu 8500 M",
+  "code": "Toyku 8500 M",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_T8500_M.glb",

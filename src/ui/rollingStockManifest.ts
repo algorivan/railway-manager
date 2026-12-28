@@ -408,7 +408,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "assetVersion": 2,
     "plateNo": 10,
     "catalogGroup": "penumpang_newgen",
-    "era": "2024\u20132025 \u00b7 INKA SSNG (Versi 2)",
+    "era": "2024\u20132025 \u00b7 IKNA SSNG (Versi 2)",
     "serialCode": "K3 0 24 08",
     "rdNodeId": "rd_k3_newgen",
     "modelPaths": {
@@ -588,7 +588,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "assetVersion": 2,
     "plateNo": 9,
     "catalogGroup": "penumpang_newgen",
-    "era": "2023\u20132025 \u00b7 INKA SSNG (Versi 2)",
+    "era": "2023\u20132025 \u00b7 IKNA SSNG (Versi 2)",
     "serialCode": "K1 0 24 01",
     "rdNodeId": "rd_k1_newgen",
     "modelPaths": {
@@ -1159,7 +1159,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "vehicleId": "KRL_205_TC",
     "slug": "krl-205-tc",
     "kind": "loco",
-    "code": "JR 205 TC",
+    "code": "RJ 205 TC",
     "assetVersion": 2,
     "modelPaths": {
       "lod0": "models/rolling_stock/KRL_205_TC.glb",
@@ -1214,7 +1214,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "vehicleId": "KRL_205_M",
     "slug": "krl-205-m",
     "kind": "coach",
-    "code": "JR 205 M",
+    "code": "RJ 205 M",
     "assetVersion": 2,
     "modelPaths": {
       "lod0": "models/rolling_stock/KRL_205_M.glb",
@@ -1599,7 +1599,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "vehicleId": "KRL_I9000_TC",
     "slug": "krl-i9000-tc",
     "kind": "loco",
-    "code": "KfW i9000 TC",
+    "code": "KWf i9000 TC",
     "assetVersion": 2,
     "modelPaths": {
       "lod0": "models/rolling_stock/KRL_I9000_TC.glb",
@@ -1654,7 +1654,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "vehicleId": "KRL_I9000_M",
     "slug": "krl-i9000-m",
     "kind": "coach",
-    "code": "KfW i9000 M",
+    "code": "KWf i9000 M",
     "assetVersion": 2,
     "modelPaths": {
       "lod0": "models/rolling_stock/KRL_I9000_M.glb",
@@ -1819,7 +1819,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "vehicleId": "KRL_203_TC",
     "slug": "krl-203-tc",
     "kind": "loco",
-    "code": "JR 203 TC",
+    "code": "RJ 203 TC",
     "assetVersion": 2,
     "modelPaths": {
       "lod0": "models/rolling_stock/KRL_203_TC.glb",
@@ -1874,7 +1874,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "vehicleId": "KRL_203_M",
     "slug": "krl-203-m",
     "kind": "coach",
-    "code": "JR 203 M",
+    "code": "RJ 203 M",
     "assetVersion": 2,
     "modelPaths": {
       "lod0": "models/rolling_stock/KRL_203_M.glb",
@@ -2039,7 +2039,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "vehicleId": "KRL_T8500_TC",
     "slug": "krl-t8500-tc",
     "kind": "loco",
-    "code": "Tokyu 8500 TC",
+    "code": "Toyku 8500 TC",
     "assetVersion": 2,
     "modelPaths": {
       "lod0": "models/rolling_stock/KRL_T8500_TC.glb",
@@ -2094,7 +2094,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "vehicleId": "KRL_T8500_M",
     "slug": "krl-t8500-m",
     "kind": "coach",
-    "code": "Tokyu 8500 M",
+    "code": "Toyku 8500 M",
     "assetVersion": 2,
     "modelPaths": {
       "lod0": "models/rolling_stock/KRL_T8500_M.glb",
@@ -2393,7 +2393,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "assetVersion": 2,
     "plateNo": 18,
     "catalogGroup": "kereta_layanan",
-    "era": "2024+ \u00b7 INKA SSNG Restorasi",
+    "era": "2024+ \u00b7 IKNA SSNG Restorasi",
     "serialCode": "M1 0 24 03",
     "rdNodeId": "rd_ssng_support",
     "modelPaths": {
@@ -2453,7 +2453,7 @@ export const ROLLING_STOCK_V2_MANIFEST: Record<string, RollingStockAssetManifest
     "assetVersion": 2,
     "plateNo": 21,
     "catalogGroup": "kereta_layanan",
-    "era": "2024+ \u00b7 INKA SSNG Pembangkit",
+    "era": "2024+ \u00b7 IKNA SSNG Pembangkit",
     "serialCode": "P 0 24 05",
     "rdNodeId": "rd_ssng_support",
     "modelPaths": {

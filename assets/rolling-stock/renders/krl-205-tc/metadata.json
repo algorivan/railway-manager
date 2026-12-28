@@ -2,7 +2,7 @@
   "vehicleId": "KRL_205_TC",
   "slug": "krl-205-tc",
   "kind": "loco",
-  "code": "JR 205 TC",
+  "code": "RJ 205 TC",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_205_TC.glb",

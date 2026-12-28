@@ -245,10 +245,10 @@ function computeStationMarketProfile(station: Station): StationMarketProfile {
     modalRivalLabel = 'Taksi Bandara';
   } else if (JAKARTA_CLUSTER_IDS.has(station.id) && station.stationClass === 'besar') {
     baseModalCompetition = 0.86;
-    modalRivalLabel = 'Whoosh · Tol · Pesawat';
+    modalRivalLabel = 'Wuush · Tol · Pesawat';
   } else if (BANDUNG_CLUSTER_IDS.has(station.id)) {
     baseModalCompetition = 0.84;
-    modalRivalLabel = 'Whoosh & Travel Tol';
+    modalRivalLabel = 'Wuush & Travel Tol';
   } else if (COMMUTER_HUB_IDS.has(station.id)) {
     baseModalCompetition = 0.82;
     modalRivalLabel = 'KRL & Motor';
@@ -317,9 +317,9 @@ export function evaluateModalCompetition(
       regime: 'airport',
       score: 0.55,
       level: 'sedang',
-      label: 'Taksi Bandara & Damri',
+      label: 'Taksi Bandara & Darmi',
       rivalByClass: {
-        economy: 'Damri & Taksi',
+        economy: 'Darmi & Taksi',
         executive: 'Taksi Bandara',
         luxury: 'Taksi VIP',
       },
@@ -333,11 +333,11 @@ export function evaluateModalCompetition(
       regime: 'kcic_tol',
       score: 0.9,
       level: 'ketat',
-      label: 'Whoosh & Travel Tol',
+      label: 'Wuush & Travel Tol',
       rivalByClass: {
         economy: 'Travel & Bus Tol',
-        executive: 'Whoosh & Travel',
-        luxury: 'Whoosh First',
+        executive: 'Wuush & Travel',
+        luxury: 'Wuush First',
       },
       fareMultByClass: { economy: 0.96, executive: 0.9, luxury: 0.92 },
       elasticityMult: 1.12,
