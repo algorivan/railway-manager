@@ -4,6 +4,7 @@ import {
   getStationPlatformCount,
 } from '../sim/engine';
 import { getStationFreightTerminal, isFreightRoute, isFreightTrainset } from '../sim/freight';
+import { resolveCustomLivery } from '../sim/carriageCustomization';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { GameState, Route, Trainset } from '../sim/types';
 import type { Scene3DMode, StationLiveTrainTrackState, StationTrainPhase } from './types';
@@ -68,6 +69,28 @@ function statusToLabel(train: Trainset, phase: StationTrainPhase, isFreight = fa
     default:
       return isFreight ? 'Berhenti di Siding' : 'Berhenti di Peron';
   }
+}
+
+/** Adds the liveries that the player drew. Stock liveries keep the factory paint of the 3D models. */
+function withPlayerLiveries(
+  game: GameState,
+  states: StationLiveTrainTrackState[]
+): StationLiveTrainTrackState[] {
+  if (!game.customLiveries?.length) return states;
+  for (const state of states) {
+    const train = game.trainsets[state.trainsetId];
+    if (!train) continue;
+    const trainPaint = resolveCustomLivery(game, train.customLiveryId);
+    const carriagePaints = state.carriageSpecIds.map((_, i) => {
+      const config = train.carriageConfigs?.[i];
+      // A stock livery chosen for one carriage wins over the livery of the trainset
+      if (config?.livery && !config.customLiveryId) return null;
+      return resolveCustomLivery(game, config?.customLiveryId) ?? trainPaint;
+    });
+    if (trainPaint) state.trainPaint = trainPaint;
+    if (carriagePaints.some(Boolean)) state.carriagePaints = carriagePaints;
+  }
+  return states;
 }
 
 /**
@@ -292,7 +315,7 @@ export function computeStationLiveTrains(
     }
   }
 
-  return results.sort((a, b) => {
+  return withPlayerLiveries(game, results).sort((a, b) => {
     if (a.isDepotSiding !== b.isDepotSiding) return a.isDepotSiding ? 1 : -1;
     if (a.trackIndex !== b.trackIndex) return a.trackIndex - b.trackIndex;
     return a.distanceM - b.distanceM;
@@ -398,7 +421,7 @@ export function computeDepoLiveTrains(
     }
   }
 
-  return results;
+  return withPlayerLiveries(game, results);
 }
 
 /**
@@ -479,7 +502,7 @@ export function computeBalaiYasaLiveTrains(
     }
   }
 
-  return results;
+  return withPlayerLiveries(game, results);
 }
 
 /**

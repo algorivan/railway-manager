@@ -6,7 +6,7 @@ import { sfx } from '../audio/sfx';
 import { spatialAudio } from '../audio/spatialAmbient';
 import { compute3DStationAudioSnapshot, isDieselLocomotiveTrain } from '../audio/trainAudioRules';
 import { ensureBalaiYasaMap } from '../sim/engine';
-import type { GameState, LiveryStyle } from '../sim/types';
+import type { GameState, LiveryStyle, TrainStatus } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { isDesktopNativeApp } from '../utils/nativePlatform';
 import { AssetRegistry3D } from './assetRegistry';
@@ -20,9 +20,11 @@ import {
   pinRollingStockSpecs,
   preloadRollingStockGlbs,
   setRollingStockCacheBudget,
+  setRollingStockTier,
   streamRollingStockGlbs,
   tryLoadBlenderGlb,
 } from './glbLoader';
+import { liveryPaintKey } from './customLiveryTexture';
 import { ROLLING_STOCK_CACHE_BUDGET_BYTES } from './glbTemplateCache';
 import {
   resolveGraphicsProfile,
@@ -44,6 +46,7 @@ import {
   buildTrainConsist3D,
   type TrainConsist3DHandle,
 } from './rollingStock3D';
+import type { PlatformSide, TrainMotionState } from './rollingStockMotion';
 import {
   createAtmosphericSkyShaderMaterial,
   createPostProcessComposer,
@@ -96,6 +99,18 @@ const BLOCKING_SPEC_LIMIT = { low: 8, high: 12, ultra: 12 } as const;
 const ASSET_REFRESH_MS = 2000;
 /** A train whose model is still downloading after this long is shown with its procedural model. */
 const MODEL_WAIT_LIMIT_MS = 6000;
+
+/** Statuses in which a trainset at a platform keeps its doors open */
+const DWELL_STATUSES: ReadonlySet<TrainStatus> = new Set(['boarding', 'turnaround', 'waiting_schedule']);
+
+/** Reused every frame, so that animating trainsets allocates nothing */
+const motionState: TrainMotionState = { doorsOpen: false, platformSide: 0, pantographUp: false };
+
+function getPaintSignature(st: StationLiveTrainTrackState): string {
+  if (!st.carriagePaints && !st.trainPaint) return '';
+  const paints = [st.trainPaint ?? null, ...(st.carriagePaints ?? [])];
+  return paints.map((paint) => (paint ? liveryPaintKey(paint) : '-')).join(',');
+}
 
 interface ActiveTrainVisual {
   key: string;
@@ -424,6 +439,7 @@ export default function Station3DCanvas({
             : undefined;
 
         // Stage 2: Load only the rolling stock at, or due at, this location; the rest streams in later
+        setRollingStockTier(profile.tier);
         setRollingStockCacheBudget(ROLLING_STOCK_CACHE_BUDGET_BYTES[profile.tier]);
         const assetScene = { mode: sceneMode, stationId, balaiYasaId: byFacility?.id ?? null };
         const initialNeeds = collectScene3DRollingStock(game, assetScene);
@@ -976,7 +992,7 @@ export default function Station3DCanvas({
               ? sampleTrackXForThis(st.trackIndex, st.positionZ, st.isDepotSiding)
               : baseTrackX;
 
-            const consistSig = `${st.livery}|${st.locoSpecId}|${st.secondaryLocoSpecId ?? ''}|${st.carriageSpecIds.join(',')}|${st.routeName}`;
+            const consistSig = `${st.livery}|${st.locoSpecId}|${st.secondaryLocoSpecId ?? ''}|${st.carriageSpecIds.join(',')}|${st.routeName}|${getPaintSignature(st)}`;
             let visual = activeVisuals.get(st.trainsetId);
 
             let needsBuild = !visual || visual.consistSig !== consistSig;
@@ -1001,6 +1017,8 @@ export default function Station3DCanvas({
                   secondaryLocoSpecId: st.secondaryLocoSpecId ?? null,
                   carriageSpecIds: st.carriageSpecIds,
                   livery: st.livery,
+                  carriagePaints: st.carriagePaints,
+                  locoPaint: st.locoSpecId.startsWith('KRL_') ? st.trainPaint : null,
                   trainLabel: st.routeName !== 'Tanpa Relasi' ? st.routeName : st.name,
                 },
                 registry
@@ -1078,6 +1096,14 @@ export default function Station3DCanvas({
             if (distSq <= profile.wheelLodDistanceM * profile.wheelLodDistanceM) {
               visual.handle.updateWheels(deltaZ);
             }
+            const settled = Math.abs(visual.targetZ - visual.currentZ) < 0.3;
+            const platformSide = slot?.platformSide ?? 0;
+            motionState.doorsOpen =
+              settled && platformSide !== 0 && st.phase === 'stopped' && DWELL_STATUSES.has(st.status);
+            motionState.platformSide = (platformSide * visual.directionSign) as PlatformSide;
+            motionState.pantographUp =
+              stationHandle.isElectrified === true && !st.isDepotSiding && !st.isFreightSiding;
+            visual.handle.updateMotion(dtSec, motionState);
             visual.handle.updateRunningText(dtSec);
             visual.handle.setNightFactor(sky.nightFactor, profile.enableHeadlightBeams);
           }

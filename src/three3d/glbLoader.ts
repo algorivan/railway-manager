@@ -1,13 +1,18 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { assetUrl } from '../utils/assetUrl';
 import {
   RollingStockTemplateCache,
   type RollingStockLodIndex,
 } from './glbTemplateCache';
+import type { ResolvedGraphicsTier } from './graphicsProfile';
+import { versionedRollingStockPath } from './modelVersion';
+import { optimizeRollingStockTemplate } from './rollingStockTemplate';
 import { bakeSceneSurfaceGradientsAndLighting } from './surfaceGradientAndLighting';
 
-const gltfLoader = new GLTFLoader();
+/** The ultra models are meshopt-compressed. */
+const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 /** Station & facility shells: at most a handful of files, kept for instant re-entry. */
 const shellCache = new Map<string, THREE.Group>();
 const inFlightLoads = new Map<string, Promise<THREE.Group | null>>();
@@ -21,13 +26,66 @@ const specRevisions = new Map<string, number>();
 let globalRevision = 0;
 
 const LOD_DIRECTORIES: Record<RollingStockLodIndex, string> = {
+  ultra: 'models/rolling_stock/ultra/',
   0: 'models/rolling_stock/',
   1: 'models/rolling_stock/lod1/',
   2: 'models/rolling_stock/lod2/',
 };
 
 function rollingStockPath(specId: string, lod: RollingStockLodIndex): string {
-  return `${LOD_DIRECTORIES[lod]}${specId}.glb`;
+  return versionedRollingStockPath(`${LOD_DIRECTORIES[lod]}${specId}.glb`);
+}
+
+/** Files used per graphics mode, sharpest first, with the distance in meters where each takes over. */
+const TIER_LEVELS: Record<ResolvedGraphicsTier, ReadonlyArray<[RollingStockLodIndex, number]>> = {
+  ultra: [
+    ['ultra', 0],
+    [0, 48],
+    [1, 85],
+    [2, 145],
+  ],
+  high: [
+    [0, 0],
+    [1, 55],
+    [2, 125],
+  ],
+  // Phones never download the sharper files
+  low: [
+    [1, 0],
+    [2, 70],
+  ],
+};
+/** Freight wagons and maintenance vehicles have no high-poly master. */
+const WITHOUT_ULTRA: ReadonlySet<string> = new Set([
+  'GD_FLAT',
+  'GB_BOX',
+  'KKW_TANK',
+  'KKBW_OPEN',
+  'NR_RESCUE',
+  'KRD_PENOLONG',
+  'MTT_TAMPER',
+  'PBR_BALLAST',
+]);
+const LEVELS_WITHOUT_ULTRA = TIER_LEVELS.ultra.slice(1);
+let activeTier: ResolvedGraphicsTier = 'high';
+
+/** Selects which model files the next loads use. Call it before loading for a scene. */
+export function setRollingStockTier(tier: ResolvedGraphicsTier): void {
+  activeTier = tier;
+}
+
+function levelsFor(specId: string): ReadonlyArray<[RollingStockLodIndex, number]> {
+  return activeTier === 'ultra' && WITHOUT_ULTRA.has(specId)
+    ? LEVELS_WITHOUT_ULTRA
+    : TIER_LEVELS[activeTier];
+}
+
+/** The sharpest file that is not known to be missing, or null when every file failed. */
+function primaryLod(specId: string): RollingStockLodIndex | null {
+  for (const [lod] of levelsFor(specId)) {
+    if (!hasRecentlyFailed(rollingStockPath(specId, lod))) return lod;
+  }
+  return null;
 }
 
 function canLoadModels(): boolean {
@@ -63,6 +121,7 @@ async function fetchTemplate(
     });
     bakeSceneSurfaceGradientsAndLighting(gltf.scene, { isRollingStock });
     gltf.scene.userData.__surfaceGradientsBaked = true;
+    if (isRollingStock) optimizeRollingStockTemplate(gltf.scene);
     return gltf.scene;
   } catch {
     return null;
@@ -117,32 +176,39 @@ async function loadRollingStockLod(specId: string, lod: RollingStockLodIndex): P
   if (rollingStockCache.peek(specId)?.[lod]) return true;
   const path = rollingStockPath(specId, lod);
   if (!canLoadModels() || hasRecentlyFailed(path)) return false;
+  const isPrimary = primaryLod(specId) === lod;
   await loadOnce(path, true, (template) => {
     if (!template) {
       failedLodRetryAt.set(path, performance.now() + FAILED_LOD_RETRY_MS);
       return;
     }
     failedLodRetryAt.delete(path);
-    if (rollingStockCache.store(specId, lod, template)) bumpRevision(specId);
+    if (rollingStockCache.store(specId, lod, template, isPrimary)) bumpRevision(specId);
   });
   return Boolean(rollingStockCache.peek(specId)?.[lod]);
 }
 
-/** Loads the full-detail model of each spec and resolves once all have arrived or failed. */
+/** Loads the sharpest available file, falling back to lighter ones when it is missing. */
+async function loadPrimaryLod(specId: string): Promise<boolean> {
+  for (const [lod] of levelsFor(specId)) {
+    if (await loadRollingStockLod(specId, lod)) return true;
+  }
+  return false;
+}
+
+/** Loads the sharpest model of each spec and resolves once all have arrived or failed. */
 export async function preloadRollingStockGlbs(specIds: readonly string[]): Promise<number> {
   const results = await Promise.all(
-    Array.from(new Set(specIds), (id) => loadRollingStockLod(id, 0))
+    Array.from(new Set(specIds), loadPrimaryLod)
   );
   return results.filter(Boolean).length;
 }
 
-/** True once the LOD0 of a spec is cached, or is known to be unavailable for now. */
+/** True once the sharpest model of a spec is cached, or all are known to be unavailable for now. */
 export function isRollingStockSettled(specId: string): boolean {
-  return (
-    !canLoadModels() ||
-    rollingStockCache.has(specId) ||
-    hasRecentlyFailed(rollingStockPath(specId, 0))
-  );
+  if (!canLoadModels()) return true;
+  const lod = primaryLod(specId);
+  return lod === null || Boolean(rollingStockCache.peek(specId)?.[lod]);
 }
 
 export function setRollingStockCacheBudget(bytes: number): void {
@@ -165,11 +231,7 @@ export function getSpecsRevision(specIds: readonly string[]): { revision: number
   let busy = false;
   for (const id of specIds) {
     revision = Math.max(revision, specRevisions.get(id) ?? 0);
-    busy =
-      busy ||
-      inFlightLoads.has(rollingStockPath(id, 0)) ||
-      inFlightLoads.has(rollingStockPath(id, 1)) ||
-      inFlightLoads.has(rollingStockPath(id, 2));
+    busy ||= levelsFor(id).some(([lod]) => inFlightLoads.has(rollingStockPath(id, lod)));
   }
   return { revision, busy };
 }
@@ -191,7 +253,7 @@ function waitIdle(): Promise<void> {
 /**
  * Streams rolling stock models in the background, two at a time and only while the main thread
  * is idle. `needed` specs always load; `speculative` specs stop at 75% of the cache budget.
- * Within each group every LOD0 of a spec precedes its LOD1 and LOD2. Returns a cancel function.
+ * The sharpest file of a spec precedes its lighter ones. Returns a cancel function.
  */
 export function streamRollingStockGlbs(options: {
   needed: readonly string[];
@@ -219,11 +281,10 @@ export function streamRollingStockGlbs(options: {
       ) {
         return;
       }
-      for (const lod of [0, 1, 2] as const) {
+      for (const [lod] of levelsFor(job.specId)) {
         await waitIdle();
         if (cancelled) return;
-        const loaded = await loadRollingStockLod(job.specId, lod);
-        if (lod === 0 && !loaded) break;
+        await loadRollingStockLod(job.specId, lod);
       }
     }
   };
@@ -234,23 +295,31 @@ export function streamRollingStockGlbs(options: {
   };
 }
 
+export interface RollingStockLevel {
+  lod: RollingStockLodIndex;
+  group: THREE.Group;
+  /** Camera distance in meters from which this level is drawn. */
+  distance: number;
+}
+
 /**
- * Returns cloned LOD0, LOD1, and LOD2 groups when cached so Three.js can wrap each vehicle in a
- * native distance-switched THREE.LOD hierarchy. Clones share the template's geometry and textures,
- * so callers must invoke `release` once the vehicle leaves the scene.
+ * Returns clones of the cached files of the active graphics mode, sharpest first, for a native
+ * distance-switched THREE.LOD. Clones share the template's geometry and textures, so callers must
+ * invoke `release` once the vehicle leaves the scene.
  */
 export function getCachedRollingStockLodBundle(specId: string): {
-  lod0: THREE.Group;
-  lod1: THREE.Group | null;
-  lod2: THREE.Group | null;
+  levels: RollingStockLevel[];
   release: () => void;
 } | null {
   const lods = rollingStockCache.get(specId);
   if (!lods) return null;
-  return {
-    lod0: lods[0].clone(true),
-    lod1: lods[1]?.clone(true) ?? null,
-    lod2: lods[2]?.clone(true) ?? null,
-    release: rollingStockCache.retain(specId),
-  };
+  const levels: RollingStockLevel[] = [];
+  for (const [lod, distance] of levelsFor(specId)) {
+    const template = lods[lod];
+    if (template) {
+      levels.push({ lod, group: template.clone(true), distance: levels.length === 0 ? 0 : distance });
+    }
+  }
+  if (levels.length === 0) return null;
+  return { levels, release: rollingStockCache.retain(specId) };
 }

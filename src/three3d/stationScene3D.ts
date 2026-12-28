@@ -37,6 +37,7 @@ import {
   bakeSceneSurfaceGradientsAndLighting,
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
+import { assignPlatformSides } from './platformSides';
 import type { CameraPresetId, TrackLayoutSlot } from './types';
 import {
   addCoastalJavaSeaWithCaustics,
@@ -82,6 +83,8 @@ export interface StationScene3DHandle {
   platformLengthM: number;
   /** Rail base elevation in meters (0 for ground stations, +8.4m for elevated Stasiun Gambir) */
   trackElevationY: number;
+  /** True when overhead wire (LAA) hangs above the platform tracks */
+  isElectrified?: boolean;
   signalBulbsByTrack: Map<number, { greenMat: THREE.MeshBasicMaterial; redMat: THREE.MeshBasicMaterial }>;
   nightGlowMaterials: THREE.MeshStandardMaterial[];
   lampLightMaterials: THREE.MeshBasicMaterial[];
@@ -166,6 +169,8 @@ export function computeStationTrackLayout(
       }
     }
   }
+
+  assignPlatformSides(trackSlots, platforms);
 
   let lastTrackX = cursorX;
   let depotTrackX: number | null = null;
@@ -1202,6 +1207,7 @@ export function buildStationScene3D(
     trackSpanWidth: Math.max(18, layout.lastTrackX + 18),
     platformLengthM,
     trackElevationY: 0,
+    isElectrified: hasElectrifiedLink,
     signalBulbsByTrack,
     nightGlowMaterials,
     lampLightMaterials,
