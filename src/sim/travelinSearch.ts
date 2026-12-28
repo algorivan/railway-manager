@@ -104,7 +104,7 @@ function computeSubtripFares(
 
 /**
  * Searches all player routes & GAPEKA schedules serving originId -> destId (including intermediate stops!),
- * returning KAI Access-style ticket options with live departure/arrival times and exact class fares.
+ * returning app-style ticket options with live departure/arrival times and exact class fares.
  */
 export function searchTravelinTickets(
   state: GameState,

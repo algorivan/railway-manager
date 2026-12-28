@@ -37,7 +37,7 @@ function bindMockStore() {
   );
 }
 
-describe('Travelin! KAI Access Phone Booking App', () => {
+describe('Travelin! Phone Booking App', () => {
   it('finds live GAPEKA schedules and exact class fares for end-to-end & intermediate station trips', () => {
     let state = createNewGame(TEST_COMPANY);
     state = buyTrainsetAction(state, {
@@ -86,7 +86,7 @@ describe('Travelin! KAI Access Phone Booking App', () => {
     expect(subtrip[0].lowestPrice).toBeLessThanOrEqual(120_000);
   });
 
-  it('renders KAI Access Travelin! booking screen with live routes and ticket prices', () => {
+  it('renders Travelin! booking screen with live routes and ticket prices', () => {
     bindMockStore();
     let state = createNewGame(TEST_COMPANY);
     state = buyTrainsetAction(state, {

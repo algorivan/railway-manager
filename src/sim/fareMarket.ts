@@ -317,9 +317,9 @@ export function evaluateModalCompetition(
       regime: 'airport',
       score: 0.55,
       level: 'sedang',
-      label: 'Taksi Bandara & Damri',
+      label: 'Taksi Bandara & Darmi',
       rivalByClass: {
-        economy: 'Damri & Taksi',
+        economy: 'Darmi & Taksi',
         executive: 'Taksi Bandara',
         luxury: 'Taksi VIP',
       },

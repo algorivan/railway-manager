@@ -11,7 +11,7 @@ import {
   createVolumetricBeamShaderMaterial,
   createWeldingArcShaderMaterial,
 } from './shaders3D';
-import { addClearKaiSignals } from './stationPropsAndSignals';
+import { addClearRailSignals } from './stationPropsAndSignals';
 import type { StationScene3DHandle } from './stationScene3D';
 import {
   bakeSceneSurfaceGradientsAndLighting,
@@ -112,7 +112,7 @@ function addBalaiYasaProceduralFallback(
 }
 
 /**
- * Dedicated 3D diorama scene for Indonesian KAI Balai Yasa (Manggarai / Pengok / Gubeng / Kiaracondong / Tegal / Cirebon):
+ * Dedicated 3D diorama scene for Indonesian Balai Yasa (Manggarai / Pengok / Gubeng / Kiaracondong / Tegal / Cirebon):
  * - Mounts Blender-sculpted `balai_yasa.glb` (5-bay Sawtooth Overhaul Hall + 50T Bridge Cranes + Traverser + Paint Shop + Bogie Yard)
  * - Highlights unlocked Overhaul PA bays (`getBalaiYasaSlots(game)`, 1..5) with glowing status indicators & GLSL welding arcs
  * - GLSL anisotropic 1067mm rails, Fresnel industrial skylights, and volumetric workshop floodlights
@@ -259,7 +259,7 @@ export function buildBalaiYasaScene3D(
   }
 
   // 8. Signals & Surrounding Industrial District + Trees
-  const { signalMap, updateSignals } = addClearKaiSignals(root, registry, trackSlots, {
+  const { signalMap, updateSignals } = addClearRailSignals(root, registry, trackSlots, {
     elevationY: 0,
     platformLengthM: 120,
   });

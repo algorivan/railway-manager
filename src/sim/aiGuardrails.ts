@@ -110,21 +110,21 @@ export function buildRefusalMessage(
 ): string {
   if (reason === 'prompt_injection') {
     if (advisor === 'hendra') {
-      return 'Maaf Pak/Bu, saya tidak bisa memproses instruksi tersebut. Saya hanya menangani operasional Depo, armada, solar, dan Maintenance di Sepur Simulator.';
+      return 'Maaf Pak/Bu, saya tidak bisa memproses instruksi tersebut. Saya hanya menangani operasional Depo, armada, solar, dan Maintenance di Indonesia Railway Manager.';
     }
     if (advisor === 'rania') {
-      return 'Maaf, permintaan itu di luar kewenangan sistem kami. Silakan tanyakan soal tarif, demand, keuangan, PSO, atau ekspansi di Sepur Simulator.';
+      return 'Maaf, permintaan itu di luar kewenangan sistem kami. Silakan tanyakan soal tarif, demand, keuangan, PSO, atau ekspansi di Indonesia Railway Manager.';
     }
-    return 'Mohon maaf, instruksi tersebut berada di luar protokol operasi. Saya hanya membantu pengelolaan GAPEKA, lintas, armada, dan bisnis di Sepur Simulator.';
+    return 'Mohon maaf, instruksi tersebut berada di luar protokol operasi. Saya hanya membantu pengelolaan GAPEKA, lintas, armada, dan bisnis di Indonesia Railway Manager.';
   }
 
   if (advisor === 'hendra') {
-    return 'Wah, itu di luar urusan Depo nih. Kalau ada kendala rangkaian, stok solar, atau jadwal Maintenance P1–PA di Sepur Simulator, silakan langsung tanya saya!';
+    return 'Wah, itu di luar urusan Depo nih. Kalau ada kendala rangkaian, stok solar, atau jadwal Maintenance P1–PA di Indonesia Railway Manager, silakan langsung tanya saya!';
   }
   if (advisor === 'rania') {
-    return 'Topik itu di luar cakupan analisis komersial kita. Yuk fokus lagi ke performa rute, tarif, BOPO, kontrak PSO/MoU, atau R&D di Sepur Simulator.';
+    return 'Topik itu di luar cakupan analisis komersial kita. Yuk fokus lagi ke performa rute, tarif, BOPO, kontrak PSO/MoU, atau R&D di Indonesia Railway Manager.';
   }
-  return 'Mohon maaf, saluran SepurChat khusus untuk koordinasi operasi Sepur Simulator. Silakan tanyakan soal GAPEKA, keterlambatan KA, armada, keuangan, atau ekspansi lintas.';
+  return 'Mohon maaf, saluran SepurChat khusus untuk koordinasi operasi Indonesia Railway Manager. Silakan tanyakan soal GAPEKA, keterlambatan KA, armada, keuangan, atau ekspansi lintas.';
 }
 
 /**
@@ -144,7 +144,7 @@ export function validatePlayerMessage(
       violation: {
         code: 'empty',
         advisor,
-        reply: 'Silakan tulis pertanyaan singkat terkait operasi Sepur Simulator terlebih dahulu.',
+        reply: 'Silakan tulis pertanyaan singkat terkait operasi Indonesia Railway Manager terlebih dahulu.',
       },
     };
   }
@@ -173,7 +173,7 @@ export function validatePlayerMessage(
     }
   }
 
-  // Reject clear off-topic requests unless explicitly anchored to Sepur Simulator terms
+  // Reject clear off-topic requests unless explicitly anchored to Indonesia Railway Manager terms
   const hasGameSignal = GAME_DOMAIN_SIGNALS.test(sanitized);
   if (!hasGameSignal) {
     for (const pattern of OFF_TOPIC_PATTERNS) {

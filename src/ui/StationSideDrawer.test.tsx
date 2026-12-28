@@ -54,7 +54,7 @@ function makeBaseGame() {
   return { game, routeId, trainId: Object.keys(game.trainsets)[0] };
 }
 
-it('renders station identity, peron/jalur controls, Depo singgah, KAI departure board, and Details/Koridor actions', () => {
+it('renders station identity, peron/jalur controls, Depo singgah, departure board, and Details/Koridor actions', () => {
   const { game: baseGame, routeId, trainId } = makeBaseGame();
   const game = assignTrainsetToRouteAction(
     baseGame,

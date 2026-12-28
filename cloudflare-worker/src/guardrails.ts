@@ -84,15 +84,15 @@ export function buildWorkerRefusal(
   reason: 'prompt_injection' | 'off_topic'
 ): string {
   if (reason === 'prompt_injection') {
-    return 'Mohon maaf, instruksi tersebut berada di luar protokol operasi. Saya hanya membantu pengelolaan GAPEKA, lintas, armada, dan keuangan di Sepur Simulator.';
+    return 'Mohon maaf, instruksi tersebut berada di luar protokol operasi. Saya hanya membantu pengelolaan GAPEKA, lintas, armada, dan keuangan di Indonesia Railway Manager.';
   }
   if (advisor === 'hendra') {
-    return 'Wah, itu di luar urusan Depo nih. Silakan tanyakan kendala rangkaian, solar, atau Maintenance P1–PA di Sepur Simulator.';
+    return 'Wah, itu di luar urusan Depo nih. Silakan tanyakan kendala rangkaian, solar, atau Maintenance P1–PA di Indonesia Railway Manager.';
   }
   if (advisor === 'rania') {
-    return 'Topik itu di luar cakupan analisis komersial kita. Yuk fokus lagi ke performa rute, tarif, BOPO, kontrak PSO/MoU, atau R&D di Sepur Simulator.';
+    return 'Topik itu di luar cakupan analisis komersial kita. Yuk fokus lagi ke performa rute, tarif, BOPO, kontrak PSO/MoU, atau R&D di Indonesia Railway Manager.';
   }
-  return 'Mohon maaf, SepurChat khusus untuk koordinasi operasi Sepur Simulator. Silakan tanyakan soal GAPEKA, keterlambatan KA, armada, keuangan, atau ekspansi lintas.';
+  return 'Mohon maaf, SepurChat khusus untuk koordinasi operasi Indonesia Railway Manager. Silakan tanyakan soal GAPEKA, keterlambatan KA, armada, keuangan, atau ekspansi lintas.';
 }
 
 export function validateWorkerInput(

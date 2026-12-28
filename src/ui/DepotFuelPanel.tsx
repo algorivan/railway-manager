@@ -642,9 +642,9 @@ export function DepotFuelPanel() {
                             key={t.id}
                             className="badge-tag mono"
                             style={{
-                              background: 'var(--kai-orange-soft)',
+                              background: 'var(--rail-orange-soft)',
                               color: '#b45309',
-                              border: '1px solid var(--kai-orange)',
+                              border: '1px solid var(--rail-orange)',
                             }}
                           >
                             {t.name} ({t.maintenance?.activeBalaiYasaName ?? 'BY'}) · {hrs}j
@@ -1365,13 +1365,13 @@ export function DepotFuelPanel() {
                           borderRadius: 9,
                           background: isSelected
                             ? by.unlocked
-                              ? 'var(--kai-orange-soft)'
+                              ? 'var(--rail-orange-soft)'
                               : 'var(--surface-alt)'
                             : 'var(--paper)',
                           border: `1.5px solid ${
                             isSelected
                               ? by.unlocked
-                                ? 'var(--kai-orange)'
+                                ? 'var(--rail-orange)'
                                 : 'var(--cobalt)'
                               : 'var(--rule-soft)'
                           }`,

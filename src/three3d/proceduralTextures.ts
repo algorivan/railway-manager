@@ -8,7 +8,7 @@ import { createAnisotropicRailShaderMaterial } from './shaders3D';
 
 /**
  * Generates crisp procedural CanvasTextures for ballast gravel, terrazzo platform tiles,
- * safety markings, digital PIDS departure boards, and detailed KAI locomotive/carriage liveries.
+ * safety markings, digital PIDS departure boards, and detailed locomotive/carriage liveries.
  */
 
 export function createBallastTexture(registry: AssetRegistry3D): THREE.CanvasTexture | null {
@@ -123,7 +123,7 @@ export function createBallastBumpTexture(registry: AssetRegistry3D): THREE.Canva
 
 export function createConcreteSleeperTexture(registry: AssetRegistry3D): THREE.CanvasTexture | null {
   return registry.getSignTexture('tex:sleeper-concrete-v2', 256, 64, (ctx, w, h) => {
-    // Authentic Indonesian KAI prestressed concrete sleeper (bantalan beton prategang)
+    // Authentic Indonesian prestressed concrete sleeper (bantalan beton prategang)
     const baseGrad = ctx.createLinearGradient(0, 0, w, 0);
     baseGrad.addColorStop(0.0, '#adb3bc');
     baseGrad.addColorStop(0.18, '#bcc2cb');
@@ -238,14 +238,14 @@ export function createGambirSignboardTexture(
   elevationLabel: string
 ): THREE.CanvasTexture | null {
   return registry.getSignTexture(`tex:gambir-sign:${code}`, 512, 128, (ctx, w, h) => {
-    // Deep KAI navy-blue gradient background
+    // Deep navy-blue gradient background
     const grad = ctx.createLinearGradient(0, 0, w, 0);
     grad.addColorStop(0, '#003e73');
     grad.addColorStop(1, '#005a9c');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // KAI orange bottom bar
+    // orange bottom bar
     ctx.fillStyle = '#ec7d00';
     ctx.fillRect(0, h - 14, w, 14);
 
@@ -295,7 +295,7 @@ export function createPeronMarkerTexture(
     ctx.fillStyle = '#0c2340';
     ctx.fillRect(0, 0, w, h);
 
-    // KAI blue header strip
+    // blue header strip
     ctx.fillStyle = '#005a9c';
     ctx.fillRect(0, 0, w, 36);
     ctx.fillStyle = '#ec7d00';
@@ -334,7 +334,7 @@ export function createPeronMarkerTexture(
 }
 
 /**
- * Draws a live digital KAI PIDS (Passenger Information Display System) schedule screen onto a canvas.
+ * Draws a live digital PIDS (Passenger Information Display System) schedule screen onto a canvas.
  */
 export function drawPidsBoardCanvas(
   canvas: HTMLCanvasElement,
@@ -443,7 +443,7 @@ export function drawPidsBoardCanvas(
 
 /**
  * Generates reference-accurate Indonesian railway exterior side livery CanvasTexture
- * for procedural fallback coaches (ZERO "KAI" trademarked text!).
+ * for procedural fallback coaches (zero operator trademark text!).
  */
 export function createCoachSideLiveryTexture(
   registry: AssetRegistry3D,
@@ -566,7 +566,7 @@ export function createCoachSideLiveryTexture(
       ctx.fillRect(42, 99, w - 84, 9);
     }
 
-    // Crisp technical serial number stencil (NO KAI brand text!)
+    // Crisp technical serial number stencil (no operator brand text!)
     ctx.fillStyle = isGen2SS ? '#f8fafc' : '#0f172a';
     ctx.font = signFont(12);
     ctx.textAlign = 'left';
@@ -576,7 +576,7 @@ export function createCoachSideLiveryTexture(
     ctx.textAlign = 'right';
     ctx.fillStyle = isGen2SS ? '#e2e8f0' : isNewGenEcon ? '#9b1c63' : '#334155';
     ctx.font = labelFont(11);
-    ctx.fillText('INDONESIA RAILWAY', w - 64, 118);
+    ctx.fillText('NUSANTARA RAIL', w - 64, 118);
 
     // Subtle panel seam lines
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';

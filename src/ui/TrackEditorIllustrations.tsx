@@ -1,6 +1,6 @@
 /**
  * Cities: Skylines-inspired schematic SVG illustrations for every Track Editor & Meja VDU option.
- * Follows `design.md` iconography discipline: crisp vector schematics, KAI semantic accents, zero emojis.
+ * Follows `design.md` iconography discipline: crisp vector schematics, semantic accents, zero emojis.
  */
 
 interface IllusProps {

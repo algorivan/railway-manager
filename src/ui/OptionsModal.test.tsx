@@ -194,7 +194,8 @@ describe('OptionsModal UI', () => {
     expect(html).toContain('ANTARMUKA &amp; GAMEPLAY');
     expect(html).toContain('Running Text Info Operasi (Ops Ticker)');
     expect(html).toContain('Panel Daftar Dinas Kereta (Kiri)');
-    expect(html).toContain('Suasana Default Menu Utama');
+    expect(html).toContain('Suasana Menu Utama');
+    expect(html).toContain('Ikuti Jam');
     expect(html).toContain('Interval Auto-Save Lokal');
     expect(html).toContain('NOTIFIKASI PERANGKAT (ANDROID &amp; WEB)');
     expect(html).toContain('Kirim Tes Notifikasi');

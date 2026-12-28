@@ -659,7 +659,7 @@ class SfxEngine {
   }
 
   /**
-   * Authentic Indonesian Station Bell (uses real Bel Stasiun Kereta Api Indonesia.mp3).
+   * Authentic Indonesian Station Bell (uses the recorded station bell).
    * Plays 100% FULL natural duration (~75s) with ZERO cutoff and single-instance protection!
    * Falls back to slow soft-synth Westminster chime only while MP3 buffer is still decoding.
    */
