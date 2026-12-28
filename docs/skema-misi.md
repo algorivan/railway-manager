@@ -1,6 +1,6 @@
 # Skema misi empat lapis
 
-Status: **Chapter 1, Chapter 2, arah perusahaan, dan Rekor sudah ada di game. Chapter 3–10 dan kontrak dari pola masih rancangan.** Dokumen ini melanjutkan [spesifikasi Chapter 1](onboarding-chapter-1.md).
+Status: **Chapter 1–3, arah perusahaan, kontrak dari pola, dan Rekor sudah ada di game. Chapter 4–10 masih rancangan.** Dokumen ini melanjutkan [spesifikasi Chapter 1](onboarding-chapter-1.md).
 
 Tanda pada angka:
 
@@ -112,12 +112,15 @@ Cara lulus lain: kereta kedua dipakai di relasi baru, atau membeli rangkaian ket
 |---|---|
 | Masuk wilayah baru | Membuka stasiun di Daop yang belum dimasuki saat chapter dimulai |
 | Kontrak pertama | Satu PSO, MoU, atau kargo diterima |
-| Relasi lintas wilayah | 4 trip tuntas pada relasi yang ujungnya di dua Daop berbeda |
+| Relasi lintas wilayah | 4 trip tuntas pada relasi antara dua Daop, dengan satu ujung di wilayah baru |
 | **Ujian: Janji Ditepati** | Satu kontrak tuntas sebelum tenggat |
 
 - Tenggatnya realistis. PSO rute tuntas dalam 3,3–4 hari dari tenggat 8 hari. Kargo tuntas dalam 2,3–11,7 hari dari tenggat 12–20 hari. Keduanya diuji dengan satu kereta. [ukur]
 - Kontrak yang gagal tidak menutup chapter. Pemain membayar denda, lalu mengambil kontrak lain.
-- **Hambatan:** Yogyakarta, Semarang, dan Madiun belum punya PSO khusus daerahnya, dan lima stasiun awal belum punya kargo di dekatnya. [ukur] Kontrak dari pola (bagian 7) perlu ada sebelum chapter ini dipasang.
+- **Wilayah baru terjangkau dari mana saja.** Dari ke-26 koridor awal, Daop baru tercapai dengan 1–2 pembelian. [ukur] Kartu tujuan menyebut koridor termurahnya.
+- **Diuji di sembilan stasiun awal.** Menerima kontrak lalu diam selalu gagal, karena tarif relasi pasti di atas batas kontrak. Dengan tarif diturunkan dan satu trainset tambahan, chapter tuntas dalam sekitar 3 hari game. [ukur]
+- Kontrak yang tuntas sebelum gilirannya ikut dihitung untuk ujian, selama selesainya di dalam Chapter 3.
+- Bila kesembilan Daop sudah dimasuki sejak awal chapter (simpanan lama), misi pertama langsung selesai dan relasi antar-Daop mana pun dihitung.
 
 ### Chapter 4. Kelas dan Tarif
 
@@ -227,7 +230,7 @@ Pemain memilih satu arah setiap akhir chapter. Pilihan boleh sama atau berganti.
 | Layanan Publik | Akhir Chapter 1 | Subsidi PSO per trip naik 10% |
 | Barang | Akhir Chapter 3 | Tarif barang naik 10%, terminal barang 20% lebih murah |
 
-Barang baru muncul di akhir Chapter 3 karena membutuhkan riset. Bila Layanan Publik dipilih di akhir Chapter 1, bonusnya baru terasa saat kontrak terbuka. Karena itu bonus arah pertama berlaku sampai akhir Chapter 3.
+Barang baru muncul di akhir Chapter 3 karena membutuhkan riset. Bila Layanan Publik dipilih di akhir Chapter 1, bonusnya baru terasa saat kontrak terbuka. Karena itu bonus arah pertama berlaku sampai akhir Chapter 3. Arah kedua dipilih setelah Chapter 3 tuntas dan berlaku sampai akhir Chapter 4; selama Chapter 4 belum dipasang, arah itu berlaku terus.
 
 ## 7. Kontrak
 
@@ -243,10 +246,23 @@ Aturan yang **sudah berjalan** di game:
 
 Kontrak terbuka setelah Chapter 2 tuntas, karena pemain baru perlu paham jadwal dulu. **Sudah ada di game**; simpanan lama tidak terpengaruh.
 
-Yang masih perlu dibuat:
+### Kontrak dari pola
 
-- **Kontrak dari pola.** Ke-31 kontrak sekarang (9 PSO, 14 MoU, 8 kargo) hanya bisa dituntaskan sekali dan tidak merata antarwilayah. Kontrak baru dibuat dari relasi dan koridor di sekitar jaringan pemain, dan arah perusahaan menentukan jenis yang lebih sering muncul. Kontrak lama tetap ada sebagai "kontrak khusus".
+**Sudah ada di game.** Ke-31 kontrak lama (9 PSO, 14 MoU, 8 kargo) hanya bisa dituntaskan sekali dan tidak merata antarwilayah. Karena itu tawaran baru dibuat dari jaringan pemain sendiri, dan kontrak lama tetap ada sebagai "PSO khusus", MoU, dan kargo khusus.
 
+| Jenis | Isi | Target | Tawaran berlaku |
+|---|---|---|---|
+| Tarif Rakyat | Turunkan tarif di relasi yang sudah berjalan | 12–30 trip, sesuai jadwal relasinya | 5 hari |
+| Relasi Baru | Hubungkan dua kota yang jalurnya sudah terbuka | 12 trip | 6 hari |
+| Jembatan Wilayah | Buka koridor ke Daop baru, lalu layani | 12 trip | 12 hari |
+| Kargo | Angkut barang antara dua kota | 2.500–6.000 ton | 8 hari |
+
+- **Tarif maksimal 80% dari tarif pasar.** Inilah keputusan yang diminta kontrak PSO.
+- **Paling banyak tiga tawaran**, masing-masing beda jenis. Selama tidak ada kontrak berjalan, selalu ada satu yang bisa diterima hari itu juga. Diuji 60 hari dari sembilan stasiun awal. [ukur]
+- **Pasangan stasiun yang sama** baru ditawarkan lagi setelah 7 hari, kecuali tidak ada pilihan lain.
+- **Tenggat setelah diterima:** PSO 8 hari, kargo 12 hari. Dendanya mengikuti tabel di atas.
+- **Kargo hanya muncul setelah riset KA Barang.** MoU tidak dibuat dari pola karena surat yang ada sudah 14.
+- **Untungnya terasa tetapi tidak menggantikan tiket.** Satu Tarif Rakyat menambah Rp 1,8–2,7 M dalam 3 hari dibanding tanpa kontrak. [ukur]
 
 ## 8. Rekor
 
@@ -261,8 +277,8 @@ Ke-100 misi lama menjadi rekor. ID, syarat, dan judulnya dipertahankan.
 | Jadwal | 10 | 12 relasi terjadwal |
 | Warisan | 2 | Garut dan Demak aktif lagi |
 
-- **Tercatat otomatis**, tanpa tombol klaim. Hadiahnya tetap 25 RP dan reputasi yang sama. Kas rekor Chapter 1 dan 2 pindah ke misi utama; rekor Chapter 3–10 masih membayar kas sampai chapternya dipasang.
-- **Rekor Chapter 3–10 yang sudah tercapai saat Rekor terbuka**, misalnya karena letak stasiun awal, hanya memberi RP tanpa kas dan reputasi.
+- **Tercatat otomatis**, tanpa tombol klaim. Hadiahnya tetap 25 RP dan reputasi yang sama. Kas rekor Chapter 1–3 pindah ke misi utama; rekor Chapter 4–10 masih membayar kas sampai chapternya dipasang.
+- **Rekor Chapter 4–10 yang sudah tercapai saat Rekor terbuka**, misalnya karena letak stasiun awal, hanya memberi RP tanpa kas dan reputasi.
 - **Tidak berurutan.** Lima belas rekor yang meminta stasiun tertentu tidak lagi menghalangi siapa pun.
 - **Ditampilkan lima terdekat.** Pemain melihat target berikutnya, bukan daftar panjang. Tampilan tangga per kelompok, misalnya "Armada: 14 dari 16 rangkaian", belum dibuat.
 - **Hadiah pembuka Chapter 2.** Enam sampai delapan rekor ikut tercapai oleh langkah-langkah Chapter 1, tergantung stasiun awal. Pemain memegang 169–219 RP saat Rekor terbuka, sedangkan riset pertama paling murah butuh 29 RP. [ukur]
@@ -290,20 +306,22 @@ Total kas per chapter sama dengan sekarang. Setiap misi mendapat 20% dan ujian 4
 - Kas misi utama di sebuah chapter dikurangi kas yang sudah diklaim dari sepuluh misi lama chapter itu. Contoh: pemain sudah mengklaim Rp 7,6 M di Chapter 1, jadi misi utama Chapter 1 hanya membayar sisa Rp 7,4 M.
 - Pemain langsung ditempatkan di chapter pertama yang ujiannya belum lulus.
 - Kontrak dan mekanik yang sudah terbuka tidak dikunci lagi.
+- Simpanan yang berhenti di akhir Chapter 2 langsung melanjutkan ke misi pertama Chapter 3.
 
 ## 11. Dampak ke kode
 
-- **Sudah dibuat:** modul misi utama (`src/sim/campaign.ts`, `campaignGoals.ts`) dan pencatatan trip per hari, untuk seluruh jaringan dan per relasi. Angka patokan saat chapter dimulai belum disimpan; baru dibutuhkan di Chapter 3.
+- **Sudah dibuat:** modul misi utama (`src/sim/campaign.ts`, `campaignGoals.ts`) dan pencatatan trip per hari, untuk seluruh jaringan dan per relasi. Patokan awal chapter (Daop dan jumlah kontrak tuntas) disimpan di `chapterStart`. Kontrak dari pola ada di `contractBoard.ts`.
 - **Sudah tersedia:** laba per relasi per hari, BOPO harian, okupansi terakhir, pemicu gangguan, dan Daop stasiun.
-- **Nama Daop harus diseragamkan.** Data stasiun memakai dua versi untuk wilayah yang sama, misalnya "Barat I" dan "Jakarta I". Perbandingan harus memakai angka Romawinya. [ukur]
+- **Nama Daop dibandingkan lewat angka Romawinya** (`daop.ts`), karena data stasiun memakai dua versi untuk wilayah yang sama, misalnya "Barat I" dan "Jakarta I". [ukur]
 - **Hitungan "petak baru"** di misi lama sekarang berpatokan pada paket koridor pertama pemain.
 
 ### Urutan pengerjaan
 
 1. ~~Chapter 1 dan 2, Rekor, dan pencatatan trip harian.~~ Selesai.
-2. Kontrak dari pola, lalu Chapter 3–5.
-3. Chapter 6–8.
-4. Lonjakan permintaan Lebaran, lalu Chapter 9–10.
+2. ~~Kontrak dari pola dan Chapter 3.~~ Selesai.
+3. Chapter 4–5.
+4. Chapter 6–8.
+5. Lonjakan permintaan Lebaran, lalu Chapter 9–10.
 
 Selama sebuah chapter belum dipasang, sepuluh misi lamanya tetap membayar kas seperti sekarang. Tanpa aturan ini, ekonomi pemain berlubang di tengah pengerjaan.
 
@@ -315,10 +333,12 @@ Selama sebuah chapter belum dipasang, sepuluh misi lamanya tetap membayar kas se
 
 ## 13. Yang belum diuji
 
-- Ujian Chapter 3–5 dan 7–10 belum disimulasikan sebagai ujian. Hanya Chapter 2 dan 6 yang sudah, dan itu pun belum lengkap:
+- Ujian Chapter 4–5 dan 7–10 belum disimulasikan sebagai ujian. Hanya Chapter 2, 3, dan 6 yang sudah, dan itu pun belum lengkap:
   - Ujian Chapter 2 diuji di sembilan koridor yang disarankan, bukan di seluruh 26 pilihan.
+  - Chapter 3 diuji penuh hanya dengan kontrak Tarif Rakyat, di koridor yang disarankan.
   - Chapter 6 diuji di satu relasi dengan dua kereta.
 - Semua simulasi memakai satu seed, satu jenis rangkaian, dan solar yang selalu terisi.
 - Lama bermain tiap chapter belum diketahui.
+- Kargo dari pola diukur sebagai kontrak di tiga jaringan saja. Pada semen Cikarang–Cirebon untungnya nyaris nol.
 - Bonus arah perusahaan dan pembagian hadiah 20% dan 40% adalah perkiraan.
 - Belum ada pemain yang mencoba. Semua angka berasal dari engine.

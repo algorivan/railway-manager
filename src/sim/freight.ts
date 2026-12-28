@@ -1,3 +1,4 @@
+import { applyDirectionToFreightRate, applyDirectionToTerminalPrice } from './campaign';
 import { CARRIAGE_CATALOG } from './javaData';
 import {
   getInfrastructureProjectCost,
@@ -528,7 +529,10 @@ export function getFreightTerminalUpgradeInfo(
   }
   const nextLevel = (cur.level + 1) as 1 | 2 | 3;
   const spec = FREIGHT_TERMINAL_LEVELS[nextLevel];
-  const costRp = getInfrastructureProjectCost(state, 'freight_terminal', spec.upgradeCostRp);
+  const costRp = applyDirectionToTerminalPrice(
+    state,
+    getInfrastructureProjectCost(state, 'freight_terminal', spec.upgradeCostRp)
+  );
 
   const station = state.stations[stationId];
   if (!station || !station.unlocked) {
@@ -782,6 +786,9 @@ export function ensureFreightContracts(
     // Simpanan lama membawa angka penalti lama; yang belum diteken memakai aturan sekarang
     if (saved?.status === 'available') result[def.id].breachPenaltyRp = def.breachPenaltyRp;
   }
+  for (const contract of Object.values(existing)) {
+    if (contract.offer) result[contract.id] = contract;
+  }
   return result;
 }
 
@@ -957,7 +964,10 @@ export function estimateFreightLegLoadAndRevenue(
       : 0;
   const loadFactorRatio = capacityTons > 0 ? loadedTons / capacityTons : 0;
 
-  const effectiveRatePerTonKm = Math.round(tariffRate * (1 + contractBonusPct / 100));
+  const effectiveRatePerTonKm = applyDirectionToFreightRate(
+    state,
+    Math.round(tariffRate * (1 + contractBonusPct / 100))
+  );
   // Commercial 7-day booking cycle matching passenger economy
   const grossRevenueRp = Math.round(
     loadedTons * Math.max(10, distanceKm) * effectiveRatePerTonKm * financialCycleDays

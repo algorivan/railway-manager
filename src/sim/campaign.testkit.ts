@@ -1,4 +1,4 @@
-/** Pembantu tes: memainkan Chapter 1 dan 2 lewat aksi yang sama dengan yang dipakai layar game. */
+/** Pembantu tes: memainkan Chapter 1 sampai 3 lewat aksi yang sama dengan yang dipakai layar game. */
 import { chooseDirectionAction, advanceCampaign, type CampaignEvent } from './campaignGoals';
 import {
   assignTrainsetToRouteAction,
@@ -13,6 +13,7 @@ import {
 } from './engine';
 import { getMarketRecommendedFares } from './fareMarket';
 import { STARTER_CONSIST, getHubForHomeStation, type HomeStationId } from './homeStations';
+import { getResearchState } from './researchTree';
 import { buyStarterCorridorAction, getStarterCorridorOffers } from './starterCorridor';
 import type { GameMode, GameState, RouteSchedule } from './types';
 
@@ -127,4 +128,23 @@ export function finishChapterOne(p: Playthrough): Playthrough {
   return p
     .act('pilih arah', (s) => chooseDirectionAction(s, 'jarak_jauh'))
     .act('trainset kedua', (s) => buyStarterTrainset(s, 'KA Uji 2'));
+}
+
+/** Isi tangki lalu jalankan satu hari */
+export function runDay(p: Playthrough): Playthrough {
+  if (p.state.fuel.currentLiters < 9_000) p.act('isi solar', (s) => buyFuelAction(s, 12_000));
+  return p.tick(86_400, 120);
+}
+
+/** Chapter 1 dan 2 tuntas; dua kereta di jadwal 4× pulang-pergi */
+export function playToChapterThree(homeStationId: HomeStationId): Playthrough {
+  const p = finishChapterOne(playToExam(homeStationId));
+  p.act('tugaskan kereta kedua', (s) => assignTrainsetToRouteAction(s, p.trainIds[1], p.routeId))
+    .act('jadwal 4×', (s) => withTrips(s, p.routeId, 4))
+    .act('riset', (s) => {
+      const research = getResearchState(s);
+      return { ...s, research: { ...research, unlockedNodeIds: [...research.unlockedNodeIds, 'UJI_RISET'] } };
+    });
+  for (let day = 0; day < 9 && p.state.campaign!.chapter < 3; day++) runDay(p);
+  return p;
 }

@@ -2,6 +2,7 @@ import {
   applyDirectionToPsoSubsidy,
   createInitialCampaign,
   doesRecordPayCash,
+  countRegionTrip,
   getCorridorOrderRule,
   isCampaignFeatureOpen,
   isCampaignIntro,
@@ -122,6 +123,7 @@ import {
   evaluateGovContractEligibility,
   getGovSegmentTacDiscountRatio,
 } from './govContracts';
+import { settleContractBoard } from './contractBoard';
 import { isDeadlineNear, pauseContractClock, resumeContractClock } from './contractClock';
 import { evaluateGovMouConditions, settleGovMouLetters } from './govMou';
 import {
@@ -8670,6 +8672,8 @@ export function tickSimulation(
     freightContracts[k] = { ...v };
   }
 
+  let contractBoard = prevState.contractBoard;
+
   // 2. Daily settlement (staff payroll + infra upkeep + bank debt/overdraft + Gov MoU & Freight SLA + daily snapshot)
   const currentDay = Math.floor(nextSimSec / 86400) + 1;
   if (currentDay > lastDailySettlementDay) {
@@ -8718,7 +8722,9 @@ export function tickSimulation(
       finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + repay;
       contractNews.push({
         title: `Kontrak PSO gagal: bayar Rp ${(repay / 1_000_000_000).toFixed(2)} M`,
-        detail: `"${pso.title}" baru ${pso.completedTrips} dari ${pso.targetTrips} trip sampai Hari ${pso.deadlineDay}. Uang muka kembali ditambah denda ${PSO_BREACH_REPAY_PCT - 100}%. Bisa diambil lagi mulai Hari ${currentDay + PSO_RETRY_COOLDOWN_DAYS}.`,
+        detail: `"${pso.title}" baru ${pso.completedTrips} dari ${pso.targetTrips} trip sampai Hari ${pso.deadlineDay}. Uang muka kembali ditambah denda ${PSO_BREACH_REPAY_PCT - 100}%.${
+          pso.offer ? '' : ` Bisa diambil lagi mulai Hari ${currentDay + PSO_RETRY_COOLDOWN_DAYS}.`
+        }`,
         severity: 'alert',
       });
       failPsoContract(pso, currentDay);
@@ -9092,6 +9098,24 @@ export function tickSimulation(
       `Gaji kru dibayarkan Rp ${(totalPayroll / 1_000_000).toFixed(1)} jt. Moral kru ${staff.morale}% • Reputasi ${(reputation / 20).toFixed(1)} ★.`,
       understaffed ? 'warn' : 'info'
     );
+
+    // Kontrak dari pola: tutup tawaran yang lewat waktu, lalu terbitkan yang baru
+    const boardResult = settleContractBoard(
+      { ...prevState, simTimeSec: nextSimSec, routes, trainsets, govCoop, psoContracts, freightContracts },
+      { psoContracts, freightContracts },
+      currentDay,
+      (st, fromId, toId) => findShortestUnlockedPath(st, fromId, toId, 'passenger')
+    );
+    contractBoard = boardResult.board;
+    for (const contract of boardResult.issued) {
+      newsLog = addNews(
+        newsLog,
+        nextSimSec,
+        `Tawaran kontrak: ${contract.title}`,
+        `Berlaku sampai akhir Hari ${contract.offer!.expiresAtDay}. Baca di menu Misi, tab Kontrak.`,
+        'info'
+      );
+    }
 
     // Surat MoU: hanguskan yang lewat tenggat, lalu terbitkan yang syaratnya sudah terpenuhi
     const mou = settleGovMouLetters(
@@ -9728,13 +9752,16 @@ export function tickSimulation(
     return false;
   };
 
+  let campaign = prevState.campaign;
   const countFinishedTrip = (train: Trainset, route: Route) => {
+    campaign = countRegionTrip(campaign, prevState.stations, route);
     train.tripsCompleted += 1;
     totalTripsCompleted += 1;
     finance.todayTrips = (finance.todayTrips ?? 0) + 1;
     route.todayTrips = (route.todayTrips ?? 0) + 1;
     if (train.maintenance) train.maintenance.tripsSinceDailyCheck += 1;
   };
+  let contractsCompleted = prevState.contractsCompleted ?? 0;
 
   // Helper: Start a scheduled or auto-triggered Depot (Habis Dinas / P1-P12) or Balai Yasa (PA) service
   const tryEnterMaintenanceBay = (
@@ -12829,6 +12856,7 @@ export function tickSimulation(
               fc.deliveredTons = Math.min(fc.targetTons, fc.deliveredTons + delivered.tons);
               if (fc.deliveredTons >= fc.targetTons && fc.status === 'active') {
                 fc.status = 'completed';
+                contractsCompleted += 1;
                 cash += fc.completionBonusRp;
                 finance.todayFreightRevenue =
                   (finance.todayFreightRevenue ?? 0) + fc.completionBonusRp;
@@ -12993,8 +13021,9 @@ export function tickSimulation(
             if (pso.completedTrips >= pso.targetTrips) {
               pso.completed = true;
               pso.active = false;
+              contractsCompleted += 1;
               cash += pso.completionBonus;
-              applyRepDelta(5, `Kontrak PSO Tuntas: ${pso.title}`, 'expansion');
+              applyRepDelta(pso.rewardRep ?? 5, `Kontrak PSO Tuntas: ${pso.title}`, 'expansion');
               newsLog = addNews(
                 newsLog,
                 nextSimSec,
@@ -13023,6 +13052,7 @@ export function tickSimulation(
             finance.lifetimeRevenue += govC.subsidyPerTrip;
             if (govC.completedTrips >= govC.targetTrips) {
               govC.status = 'completed';
+              contractsCompleted += 1;
               cash += govC.completionBonus;
               finance.todayGovSubsidyRevenue =
                 (finance.todayGovSubsidyRevenue ?? 0) + govC.completionBonus;
@@ -13830,6 +13860,9 @@ export function tickSimulation(
     fuel,
     staff,
     psoContracts,
+    ...(campaign ? { campaign } : {}),
+    ...(contractBoard ? { contractBoard } : {}),
+    ...(contractsCompleted > 0 ? { contractsCompleted } : {}),
     finance,
     newsLog,
     reputationLog,

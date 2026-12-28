@@ -2,12 +2,33 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { CampaignGoalId } from '../../sim/campaign';
-import { getCampaignChapter, getCampaignGoal, getGoalHint, getMissionOfGoal } from '../../sim/campaignGoals';
+import {
+  getCampaignChapter,
+  getCampaignGoal,
+  getGoalHint,
+  getGuideStep,
+  getMissionOfGoal,
+  getRunningContracts,
+} from '../../sim/campaignGoals';
+import type { GameState } from '../../sim/types';
 import { useGameStore } from '../../store/useGameStore';
 import { SpeedControl } from './SpeedControl';
 
 /** Tujuan yang selesai dengan menunggu kereta; kontrol kecepatannya langsung ada di kartu */
 const WAITING_GOALS: ReadonlySet<CampaignGoalId> = new Set(['depart', 'first_trip', 'full_day']);
+
+function isWaitingForTrains(game: GameState, goalId: CampaignGoalId): boolean {
+  if (goalId === 'region_trips') return getGuideStep(game) === null;
+  if (goalId === 'keep_promise') return getRunningContracts(game).some((c) => !c.blocker);
+  return WAITING_GOALS.has(goalId);
+}
+
+const ACTION_LABELS: Partial<Record<CampaignGoalId, string>> = {
+  buy_corridor: 'Pilih koridor',
+  pick_direction: 'Pilih arah',
+  enter_region: 'Lihat koridor',
+};
+
 /** Tujuan yang dikerjakan di peta, bukan di dalam panel */
 const MAP_GOALS: ReadonlySet<CampaignGoalId> = new Set(['depart', 'open_detail', 'first_trip', 'full_day']);
 
@@ -32,6 +53,7 @@ export function CampaignGoalCard() {
         title: goal.getTitle(game),
         hint: getGoalHint(game),
         unguided: Boolean(goal.unguided),
+        waiting: isWaitingForTrains(game, goal.id),
         current: progress?.current ?? null,
         target: progress?.target ?? null,
         unit: progress?.unit ?? '',
@@ -60,8 +82,8 @@ export function CampaignGoalCard() {
   if (!view || sheetOpen) return null;
   if (!panelOpen && (drawerOpen || phoneOpen)) return null;
 
-  const isWaiting = WAITING_GOALS.has(view.goalId);
-  const isMapGoal = MAP_GOALS.has(view.goalId);
+  const isWaiting = view.waiting;
+  const isMapGoal = MAP_GOALS.has(view.goalId) || isWaiting;
   const progressText =
     view.target !== null
       ? `${view.current!.toLocaleString('id-ID')} dari ${view.target.toLocaleString('id-ID')} ${view.unit}`
@@ -74,7 +96,7 @@ export function CampaignGoalCard() {
       </button>
     ) : view.unguided || isWaiting ? null : (
       <button type="button" className="game-btn primary" aria-pressed={spotlightOn} onClick={toggleGuideSpotlight}>
-        {view.goalId === 'buy_corridor' ? 'Pilih koridor' : view.goalId === 'pick_direction' ? 'Pilih arah' : 'Tunjukkan'}
+        {ACTION_LABELS[view.goalId] ?? 'Tunjukkan'}
       </button>
     );
 

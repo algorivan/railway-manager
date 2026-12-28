@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight, Star, X } from 'lucide-react';
-import { CAMPAIGN_DIRECTIONS, type CampaignDirectionId, type FirstTripReport } from '../../sim/campaign';
+import {
+  FIRST_DIRECTION_LAST_CHAPTER,
+  canPickDirection,
+  getDirectionChoices,
+  isCampaignFeatureOpen,
+  type CampaignDirectionId,
+  type FirstTripReport,
+} from '../../sim/campaign';
 import { CAMPAIGN_MISSIONS, getCampaignChapter } from '../../sim/campaignGoals';
 import { getHomeStationId } from '../../sim/homeStations';
 import { getStarterCorridorOffers } from '../../sim/starterCorridor';
@@ -142,11 +149,16 @@ function StarterCorridorSheet({ onClose }: { onClose: () => void }) {
 
 function DirectionSheet({ onClose }: { onClose: () => void }) {
   const chooseDirection = useGameStore((s) => s.chooseDirection);
+  const game = useGameStore((s) => s.game);
   const [picked, setPicked] = useState<CampaignDirectionId | null>(null);
+  if (!game?.campaign) return null;
+  const choices = getDirectionChoices(game.campaign);
+  const until = Math.max(FIRST_DIRECTION_LAST_CHAPTER, game.campaign.chapter);
+  const hasContracts = isCampaignFeatureOpen(game, 'contracts');
   return (
     <Sheet
       title="Pilih arah perusahaan"
-      kicker="Berlaku sampai akhir Chapter 3"
+      kicker={`Berlaku sampai akhir Chapter ${until}`}
       onClose={onClose}
       footer={
         <button
@@ -155,12 +167,12 @@ function DirectionSheet({ onClose }: { onClose: () => void }) {
           disabled={!picked}
           onClick={() => picked && chooseDirection(picked)}
         >
-          {picked ? `Pilih ${CAMPAIGN_DIRECTIONS.find((d) => d.id === picked)!.title}` : 'Pilih satu arah'}
+          {picked ? `Pilih ${choices.find((d) => d.id === picked)!.title}` : 'Pilih satu arah'}
         </button>
       }
     >
       <div className="direction-options" role="radiogroup" aria-label="Arah perusahaan">
-        {CAMPAIGN_DIRECTIONS.map((d) => (
+        {choices.map((d) => (
           <button
             key={d.id}
             type="button"
@@ -171,11 +183,11 @@ function DirectionSheet({ onClose }: { onClose: () => void }) {
           >
             <strong>{d.title}</strong>
             <span className="direction-bonus">{d.bonus}</span>
-            <small>{d.note}</small>
+            <small>{(!hasContracts && d.earlyNote) || d.note}</small>
           </button>
         ))}
       </div>
-      <p className="campaign-sheet-note">Pilihan ini tidak bisa diganti sebelum Chapter 3 selesai.</p>
+      <p className="campaign-sheet-note">Pilihan ini tidak bisa diganti sebelum Chapter {until} selesai.</p>
     </Sheet>
   );
 }
@@ -210,7 +222,7 @@ function ChapterDoneSheet({ chapter, onClose }: { chapter: number; onClose: () =
           </div>
         )}
         <div>
-          <dt>{next ? `Chapter ${next.chapter}: ${next.title}` : 'Chapter 3'}</dt>
+          <dt>{next ? `Chapter ${next.chapter}: ${next.title}` : `Chapter ${chapter + 1}`}</dt>
           <dd>{next ? next.problem : 'Menyusul. Rekor dan kontrak tetap bisa dikejar.'}</dd>
         </div>
       </dl>
@@ -266,9 +278,15 @@ export function CampaignSheets() {
 
   if (panelOpen) return null;
   const close = () => setCampaignSheet(null);
+  // Arah pertama dipilih lewat misi Chapter 2; sesudah Chapter 3, arah lama habis masanya
+  const closeChapter = () => {
+    const campaign = useGameStore.getState().game?.campaign;
+    const needsDirection = campaign !== undefined && campaign.direction !== null && canPickDirection(campaign);
+    setCampaignSheet(needsDirection ? 'direction' : null);
+  };
   if (firstTrip && !firstTrip.seen) return <FirstTripSheet report={firstTrip} onClose={dismissFirstTripReport} />;
   if (sheet === 'corridor') return <StarterCorridorSheet onClose={close} />;
   if (sheet === 'direction') return <DirectionSheet onClose={close} />;
-  if (sheet) return <ChapterDoneSheet chapter={sheet.chapterDone} onClose={close} />;
+  if (sheet) return <ChapterDoneSheet chapter={sheet.chapterDone} onClose={closeChapter} />;
   return null;
 }

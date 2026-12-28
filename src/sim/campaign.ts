@@ -1,4 +1,5 @@
-import type { GameMode, GameState } from './types';
+import { DAOP_COUNT, getDaopNumber } from './daop';
+import type { GameMode, GameState, Route } from './types';
 
 /**
  * Misi utama: keadaan tersimpan dan gerbang fitur per chapter.
@@ -6,7 +7,7 @@ import type { GameMode, GameState } from './types';
  * mengimpor engine supaya bisa dipakai dari mana saja.
  */
 
-export type CampaignDirectionId = 'jarak_jauh' | 'layanan_publik';
+export type CampaignDirectionId = 'jarak_jauh' | 'layanan_publik' | 'barang';
 
 export interface CampaignDirectionDef {
   id: CampaignDirectionId;
@@ -14,10 +15,16 @@ export interface CampaignDirectionDef {
   bonus: string;
   /** Kapan bonusnya mulai terasa, supaya pemain tidak salah harap */
   note: string;
+  /** Pengganti catatan selama kontrak belum terbuka */
+  earlyNote?: string;
+  /** Chapter paling awal arah ini bisa dipilih */
+  fromChapter: number;
 }
 
 export const DIRECTION_CORRIDOR_DISCOUNT_PCT = 10;
 export const DIRECTION_PSO_SUBSIDY_BONUS_PCT = 10;
+export const DIRECTION_FREIGHT_RATE_BONUS_PCT = 10;
+export const DIRECTION_TERMINAL_DISCOUNT_PCT = 20;
 /** Arah pertama dipilih di Chapter 1 dan berlaku sampai akhir chapter ini */
 export const FIRST_DIRECTION_LAST_CHAPTER = 3;
 
@@ -26,13 +33,24 @@ export const CAMPAIGN_DIRECTIONS: readonly CampaignDirectionDef[] = [
     id: 'jarak_jauh',
     title: 'Jarak Jauh',
     bonus: `Harga koridor turun ${DIRECTION_CORRIDOR_DISCOUNT_PCT}%`,
-    note: 'Langsung terasa saat membeli koridor berikutnya.',
+    note: 'Kontrak antarwilayah juga lebih sering datang.',
+    earlyNote: 'Langsung terasa saat membeli koridor berikutnya.',
+    fromChapter: 1,
   },
   {
     id: 'layanan_publik',
     title: 'Layanan Publik',
     bonus: `Subsidi PSO per trip naik ${DIRECTION_PSO_SUBSIDY_BONUS_PCT}%`,
-    note: 'Baru terasa setelah kontrak terbuka di Chapter 3.',
+    note: 'Kontrak PSO juga lebih sering datang.',
+    earlyNote: 'Baru terasa setelah kontrak terbuka di Chapter 3.',
+    fromChapter: 1,
+  },
+  {
+    id: 'barang',
+    title: 'Barang',
+    bonus: `Tarif barang naik ${DIRECTION_FREIGHT_RATE_BONUS_PCT}%, terminal barang ${DIRECTION_TERMINAL_DISCOUNT_PCT}% lebih murah`,
+    note: 'Butuh riset KA Barang di menu R&D. Kontrak kargo juga lebih sering datang.',
+    fromChapter: 4,
   },
 ];
 
@@ -52,7 +70,11 @@ export type CampaignGoalId =
   | 'second_train'
   | 'schedule_two'
   | 'first_research'
-  | 'full_day';
+  | 'full_day'
+  | 'enter_region'
+  | 'first_contract'
+  | 'region_trips'
+  | 'keep_promise';
 
 export interface StarterPackageRecord {
   destinationId: string;
@@ -74,6 +96,14 @@ export interface FirstTripReport {
   seen: boolean;
 }
 
+/** Keadaan saat chapter dimulai, patokan untuk "wilayah baru" dan "kontrak di chapter ini" */
+export interface ChapterStart {
+  chapter: number;
+  /** Nomor Daop yang sudah dimasuki */
+  daops: number[];
+  contractsCompleted: number;
+}
+
 export interface CampaignState {
   /** Mode sandbox tidak memakai misi utama */
   missionsOn: boolean;
@@ -86,6 +116,13 @@ export interface CampaignState {
   /** Kartu tujuan di layar utama. "Lewati panduan" hanya menyembunyikan kartunya. */
   guideOn: boolean;
   direction: CampaignDirectionId | null;
+  /** Chapter terakhir arah ini berlaku; kosong berarti arah pertama */
+  directionUntil?: number;
+  chapterStart?: ChapterStart;
+  /** Trip tuntas di relasi yang menuju wilayah baru, sejak chapterStart */
+  regionTrips?: number;
+  /** Chapter terakhir yang misi utamanya sudah ada saat keadaan ini dibuat */
+  installedThrough?: number;
   starterPackage: StarterPackageRecord | null;
   /** Koridor yang dibeli dengan kas sendiri, termasuk paket perdana */
   corridorsBought: number;
@@ -125,8 +162,22 @@ export function isCampaignIntro(state: HasCampaign): boolean {
 
 export function getActiveDirection(state: HasCampaign | undefined): CampaignDirectionId | null {
   const campaign = state?.campaign;
-  if (!campaign || campaign.chapter > FIRST_DIRECTION_LAST_CHAPTER) return null;
+  if (!campaign || campaign.chapter > getDirectionUntil(campaign)) return null;
   return campaign.direction;
+}
+
+export function getDirectionUntil(campaign: CampaignState): number {
+  return campaign.directionUntil ?? FIRST_DIRECTION_LAST_CHAPTER;
+}
+
+/** Arah lama sudah habis masanya dan arah baru belum dipilih */
+export function canPickDirection(campaign: CampaignState | undefined): boolean {
+  if (!campaign?.missionsOn) return false;
+  return !campaign.direction || campaign.chapter > getDirectionUntil(campaign);
+}
+
+export function getDirectionChoices(campaign: CampaignState): CampaignDirectionDef[] {
+  return CAMPAIGN_DIRECTIONS.filter((d) => campaign.chapter >= d.fromChapter);
 }
 
 /** Harga koridor setelah potongan arah Jarak Jauh */
@@ -141,6 +192,49 @@ export function applyDirectionToPsoSubsidy(state: HasCampaign | undefined, subsi
   return getActiveDirection(state) === 'layanan_publik'
     ? Math.round((subsidyRp * (100 + DIRECTION_PSO_SUBSIDY_BONUS_PCT)) / 100)
     : subsidyRp;
+}
+
+export function applyDirectionToFreightRate(state: HasCampaign | undefined, rateRp: number): number {
+  return getActiveDirection(state) === 'barang'
+    ? Math.round((rateRp * (100 + DIRECTION_FREIGHT_RATE_BONUS_PCT)) / 100)
+    : rateRp;
+}
+
+export function applyDirectionToTerminalPrice(state: HasCampaign | undefined, priceRp: number): number {
+  return getActiveDirection(state) === 'barang'
+    ? Math.round((priceRp * (100 - DIRECTION_TERMINAL_DISCOUNT_PCT)) / 100)
+    : priceRp;
+}
+
+// ── Wilayah baru (Chapter 3) ─────────────────────────────────────────────
+
+/** Jaringan sudah ada di semua Daop saat chapter dimulai, jadi tidak ada lagi wilayah baru */
+export function hasEveryDaopAtStart(campaign: CampaignState): boolean {
+  return (campaign.chapterStart?.daops.length ?? 0) >= DAOP_COUNT;
+}
+
+/** Relasi antara dua Daop, dengan paling sedikit satu ujung di Daop yang baru dimasuki */
+export function isNewRegionRoute(
+  campaign: CampaignState,
+  stations: GameState['stations'],
+  route: Pick<Route, 'stationIds'>
+): boolean {
+  const from = getDaopNumber(stations[route.stationIds[0]]);
+  const to = getDaopNumber(stations[route.stationIds[route.stationIds.length - 1]]);
+  if (!campaign.chapterStart || from === null || to === null || from === to) return false;
+  const known = campaign.chapterStart.daops;
+  return hasEveryDaopAtStart(campaign) || !known.includes(from) || !known.includes(to);
+}
+
+/** Dipanggil engine setiap trip tuntas */
+export function countRegionTrip(
+  campaign: CampaignState | undefined,
+  stations: GameState['stations'],
+  route: Pick<Route, 'stationIds'>
+): CampaignState | undefined {
+  if (!campaign?.missionsOn || campaign.chapterStart?.chapter !== 3 || campaign.chapter !== 3) return campaign;
+  if (!isNewRegionRoute(campaign, stations, route)) return campaign;
+  return { ...campaign, regionTrips: (campaign.regionTrips ?? 0) + 1 };
 }
 
 export function createInitialCampaign(
@@ -165,6 +259,7 @@ export function createInitialCampaign(
     recordsOpened: !missionsOn,
     firstTrip: null,
     legacy: false,
+    installedThrough: CAMPAIGN_LAST_CHAPTER,
   };
 }
 
@@ -186,7 +281,7 @@ export function getCorridorOrderRule(corridorsBought: number): CorridorOrderRule
 }
 
 /** Chapter terakhir yang misi utamanya sudah dibuat */
-export const CAMPAIGN_LAST_CHAPTER = 2;
+export const CAMPAIGN_LAST_CHAPTER = 3;
 
 /**
  * Di chapter yang sudah punya misi utama, kasnya pindah ke misi utama dan rekor hanya memberi

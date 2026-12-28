@@ -82,6 +82,7 @@ import {
   type StopPresetId,
 } from '../sim/engine';
 import { LOCO_CATALOG } from '../sim/javaData';
+import { getGuideStep } from '../sim/campaignGoals';
 import { getStarterCorridorOffers } from '../sim/starterCorridor';
 import type { FreightCommodityId, RouteSchedule, ServiceType, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
@@ -126,6 +127,9 @@ export function RoutePanel() {
   const routeDraftAssignTrainId = useGameStore((s) => s.routeDraftAssignTrainId);
   const routeDraftFromId = useGameStore((s) => s.routeDraftFromId);
   const routeDraftIdleTrainId = useGameStore((s) => s.routeDraftIdleTrainId);
+  const routeDraftToId = useGameStore((s) => s.routeDraftToId);
+  const routeDraftFreightContractId = useGameStore((s) => s.routeDraftFreightContractId);
+  const clearRoutePairDraft = useGameStore((s) => s.clearRoutePairDraft);
   const routeInitialTab = useGameStore((s) => s.routeInitialTab);
   const clearRouteDraftFromId = useGameStore((s) => s.clearRouteDraftFromId);
   const clearRouteInitialTab = useGameStore((s) => s.clearRouteInitialTab);
@@ -152,7 +156,8 @@ export function RoutePanel() {
     if (routeDraftFromId) return 'new';
     if (game.tutorialStep === 4) return 'timetable';
     if (game.tutorialStep === 3 || firstRouteDraft) return 'new';
-    if (game.campaign?.goalId === 'add_trips' || game.campaign?.goalId === 'schedule_two') return 'timetable';
+    const guideStep = getGuideStep(game);
+    if (guideStep === 'add_trips' || guideStep === 'schedule_two') return 'timetable';
     return 'routes';
   });
 
@@ -187,10 +192,18 @@ export function RoutePanel() {
   }, [setActivePanel]);
 
   const [routeName, setRouteName] = useState('');
-  const [newRouteServiceType, setNewRouteServiceType] = useState<ServiceType>('passenger');
-  const [freightCommodityId, setFreightCommodityId] = useState<FreightCommodityId>('container');
+  // Relasi untuk kontrak kargo langsung memakai komoditas dan kontraknya
+  const draftFreightContract = routeDraftFreightContractId
+    ? game?.freightContracts?.[routeDraftFreightContractId]
+    : undefined;
+  const [newRouteServiceType, setNewRouteServiceType] = useState<ServiceType>(
+    draftFreightContract ? 'freight' : 'passenger'
+  );
+  const [freightCommodityId, setFreightCommodityId] = useState<FreightCommodityId>(
+    draftFreightContract?.commodityId ?? 'container'
+  );
   const [freightRatePerTonKm, setFreightRatePerTonKm] = useState<number>(850);
-  const [linkedContractId, setLinkedContractId] = useState<string>('');
+  const [linkedContractId, setLinkedContractId] = useState<string>(draftFreightContract?.id ?? '');
   const [fromId, setFromId] = useState(() => {
     if (routeDraftFromId && routeDraftFromId !== '__NEW__') return routeDraftFromId;
     if (routeDraftIdleTrainId && game) {
@@ -200,7 +213,10 @@ export function RoutePanel() {
     return firstRouteDraft?.fromId ?? '';
   });
   const [viaId, setViaId] = useState('');
-  const [toId, setToId] = useState(() => firstRouteDraft?.toId ?? '');
+  const [toId, setToId] = useState(() => routeDraftToId ?? firstRouteDraft?.toId ?? '');
+  useEffect(() => {
+    clearRoutePairDraft();
+  }, [clearRoutePairDraft]);
   const [selectedScheduleRouteId, setSelectedScheduleRouteId] = useState('');
   const [draftSched, setDraftSched] = useState<RouteSchedule | null>(null);
   const [draftStops, setDraftStops] = useState<string[] | null>(null);
@@ -2321,7 +2337,7 @@ export function RoutePanel() {
 
                                 <div className="responsive-2col-grid">
                                   <div
-                                    data-guide={hasScheduleDraft ? undefined : 'schedule-trips'}
+                                    data-guide={hasScheduleDraft || requiresInitialGapeka(activeSchedRoute) ? undefined : 'schedule-trips'}
                                     className={isStep4 && schedRedStep === 4 ? 'tutorial-red-box' : undefined}
                                     style={{ padding: '10px 12px', borderRadius: 16, background: 'var(--surface-alt)' }}
                                   >
@@ -2760,7 +2776,7 @@ export function RoutePanel() {
 
                               <button
                                 type="button"
-                                data-guide={hasScheduleDraft ? 'schedule-save' : undefined}
+                                data-guide={hasScheduleDraft || requiresInitialGapeka(activeSchedRoute) ? 'schedule-save' : undefined}
                                 className={`game-btn primary ${
                                   isStep4 && (schedRedStep === 6 || tutChecks.allMet)
                                     ? 'tutorial-red-box'

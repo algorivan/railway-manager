@@ -904,6 +904,24 @@ export interface ContractConsistOrder {
   summary: string;
 }
 
+export type ContractOfferKind = 'fare' | 'new_route' | 'new_region' | 'freight';
+
+/** Penanda kontrak yang dibuat dari pola jaringan pemain, bukan kontrak khusus bawaan game */
+export interface ContractOffer {
+  kind: ContractOfferKind;
+  issuedAtDay: number;
+  /** Hari terakhir (inklusif) tawaran bisa diterima */
+  expiresAtDay: number;
+  /** Hari kontraknya tuntas atau gagal dicatat papan kontrak */
+  closedAtDay?: number;
+}
+
+export interface ContractBoardState {
+  seq: number;
+  /** Pasangan stasiun yang belum boleh ditawarkan lagi, sampai hari yang tercatat */
+  pairReadyDay: Record<string, number>;
+}
+
 export interface PsoContract {
   id: string;
   title: string;
@@ -926,6 +944,10 @@ export interface PsoContract {
   breachRepayRp?: number;
   /** Hari kontrak terakhir gagal; menentukan kapan boleh diambil lagi */
   failedAtDay?: number;
+  durationDays?: number;
+  /** Reputasi saat tuntas; kontrak khusus memakai nilai bawaan */
+  rewardRep?: number;
+  offer?: ContractOffer;
 }
 
 export interface CareerMilestone {
@@ -1357,6 +1379,7 @@ export interface FreightContract {
   rewardRp: number;
   requireDoubleTractionOrCC205?: boolean;
   status: 'available' | 'active' | 'completed' | 'breached';
+  offer?: ContractOffer;
 }
 
 export interface GameState {
@@ -1380,6 +1403,10 @@ export interface GameState {
   fuel: FuelState;
   staff: StaffState;
   psoContracts: Record<string, PsoContract>;
+  /** Papan tawaran kontrak dari pola */
+  contractBoard?: ContractBoardState;
+  /** Kontrak yang tuntas sejak pencatatan ini ada: PSO, MoU, dan kargo */
+  contractsCompleted?: number;
   claimedMilestones: Record<string, boolean>;
   finance: FinanceLedger;
   newsLog: NewsLogItem[];

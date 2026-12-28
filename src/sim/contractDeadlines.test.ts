@@ -67,7 +67,7 @@ describe('Tenggat dan denda PSO', () => {
     const signed = acceptPsoContractAction(base, LOCAL);
     const { upfrontGrant, deadlineDay } = signed.psoContracts[LOCAL];
     expect(signed.cash).toBe(base.cash + upfrontGrant);
-    expect(deadlineDay).toBe(1 + getPsoDurationDays(LOCAL));
+    expect(deadlineDay).toBe(1 + getPsoDurationDays({ id: LOCAL }));
     expect(signed.psoContracts[LOCAL].breachRepayRp).toBe(getPsoBreachRepayRp({ upfrontGrant }));
     expect(getPsoBreachRepayRp({ upfrontGrant })).toBe(upfrontGrant * 1.1);
 
@@ -93,7 +93,7 @@ describe('Tenggat dan denda PSO', () => {
     expect(again.psoContracts[LOCAL]).toMatchObject({
       active: true,
       completedTrips: 0,
-      deadlineDay: dayOf(later) + getPsoDurationDays(LOCAL),
+      deadlineDay: dayOf(later) + getPsoDurationDays({ id: LOCAL }),
     });
     expect(again.psoContracts[LOCAL].failedAtDay).toBeUndefined();
   });
@@ -103,7 +103,7 @@ describe('Tenggat dan denda PSO', () => {
     const stillLearning = advanceTo({ ...learning, tutorialStep: 9 }, 30);
     expect(stillLearning.psoContracts[FIRST].active).toBe(true);
     expect(stillLearning.psoContracts[FIRST].deadlineDay! - dayOf(stillLearning)).toBe(
-      getPsoDurationDays(FIRST)
+      getPsoDurationDays({ id: FIRST })
     );
   });
 
@@ -149,7 +149,7 @@ describe('Saat permainan ditutup', () => {
     const now = Date.now();
     const { state } = applyOfflineCatchup({ ...learning, lastSavedRealMs: now - 24 * 3_600_000 }, now);
     expect(dayOf(state)).toBeGreaterThan(dayOf(learning));
-    expect(state.psoContracts[FIRST].deadlineDay! - dayOf(state)).toBe(getPsoDurationDays(FIRST));
+    expect(state.psoContracts[FIRST].deadlineDay! - dayOf(state)).toBe(getPsoDurationDays({ id: FIRST }));
   }, 60_000);
 
   it('sisa hari PSO, kargo, dan MoU tidak berkurang', () => {

@@ -273,7 +273,7 @@ describe('Chapter 2: Dua Kereta, Satu Jadwal', () => {
       p.act('isi solar', (s) => buyFuelAction(s, 12_000)).tick(DAY, 120);
     }
     expect(p.state.campaign!.chapter).toBe(3);
-    expect(p.goal).toBeNull();
+    expect(p.goal).toBe('enter_region');
     expect(isCampaignFeatureOpen(p.state, 'contracts')).toBe(true);
   });
 
@@ -346,10 +346,10 @@ describe('Rekor', () => {
     expect(result.state.cash).toBe(game.cash);
   });
 
-  it('rekor chapter 3 ke atas yang diraih kemudian tetap membayar kas', () => {
+  it('rekor chapter 4 ke atas yang diraih kemudian tetap membayar kas', () => {
     const p = finishChapterOne(playToExam('SGU'));
     const opened = collectRecords(p.state).state;
-    const target = CAREER_MILESTONES.find((m) => m.chapter > 2 && !opened.claimedMilestones[m.id])!;
+    const target = CAREER_MILESTONES.find((m) => m.chapter > 3 && !opened.claimedMilestones[m.id])!;
     const original = target.isComplete;
     target.isComplete = () => true;
     try {

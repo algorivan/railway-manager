@@ -1,5 +1,5 @@
-import { CheckCircle2, Circle, CircleDot, Lock } from 'lucide-react';
-import { CAMPAIGN_DIRECTIONS, FIRST_DIRECTION_LAST_CHAPTER, getActiveDirection } from '../../sim/campaign';
+import { CheckCircle2, ChevronDown, Circle, CircleDot, Lock } from 'lucide-react';
+import { CAMPAIGN_DIRECTIONS, canPickDirection, getActiveDirection, getDirectionUntil } from '../../sim/campaign';
 import {
   CAMPAIGN_CHAPTERS,
   CAMPAIGN_MISSIONS,
@@ -50,6 +50,8 @@ function MissionRow({ game, mission }: { game: GameState; mission: CampaignMissi
 
 export function CampaignMissionTab({ game }: { game: GameState }) {
   const setGuideOn = useGameStore((s) => s.setGuideOn);
+  const setCampaignSheet = useGameStore((s) => s.setCampaignSheet);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
   const campaign = game.campaign!;
   const direction = CAMPAIGN_DIRECTIONS.find((d) => d.id === getActiveDirection(game));
 
@@ -59,9 +61,22 @@ export function CampaignMissionTab({ game }: { game: GameState }) {
         <p className="campaign-direction">
           <strong>Arah: {direction.title}</strong>
           <span>
-            {direction.bonus} sampai akhir Chapter {FIRST_DIRECTION_LAST_CHAPTER}
+            {direction.bonus} sampai akhir Chapter {getDirectionUntil(campaign)}
           </span>
         </p>
+      )}
+
+      {campaign.direction && canPickDirection(campaign) && (
+        <button
+          type="button"
+          className="game-btn primary"
+          onClick={() => {
+            setActivePanel(null);
+            setCampaignSheet('direction');
+          }}
+        >
+          Pilih arah berikutnya
+        </button>
       )}
 
       {!campaign.guideOn && campaign.goalId && (
@@ -74,6 +89,27 @@ export function CampaignMissionTab({ game }: { game: GameState }) {
         const missions = CAMPAIGN_MISSIONS.filter((m) => m.chapter === chapter.chapter);
         const doneCount = missions.filter((m) => campaign.paidMissionIds.includes(m.id)).length;
         const isLocked = campaign.chapter < chapter.chapter;
+        const isDone = !isLocked && doneCount === missions.length;
+        if (isDone) {
+          return (
+            <details key={chapter.chapter} className="campaign-chapter is-done">
+              <summary>
+                <span>
+                  <span className="campaign-chapter-no">Chapter {chapter.chapter}</span>
+                  <strong>{chapter.title}</strong>
+                </span>
+                <span className="campaign-chapter-done">
+                  Tuntas <ChevronDown size={16} aria-hidden="true" />
+                </span>
+              </summary>
+              <ul>
+                {missions.map((m) => (
+                  <MissionRow key={m.id} game={game} mission={m} />
+                ))}
+              </ul>
+            </details>
+          );
+        }
         return (
           <section key={chapter.chapter} className={`campaign-chapter ${isLocked ? 'is-locked' : ''}`}>
             <header>
@@ -101,7 +137,7 @@ export function CampaignMissionTab({ game }: { game: GameState }) {
         );
       })}
 
-      <p className="campaign-next-note">Chapter 3 menyusul.</p>
+      <p className="campaign-next-note">Chapter {CAMPAIGN_CHAPTERS.length + 1} menyusul.</p>
     </div>
   );
 }

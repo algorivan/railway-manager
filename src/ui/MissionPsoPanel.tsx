@@ -11,6 +11,7 @@ import {
 import { sfx } from '../audio/sfx';
 import { applyDirectionToPsoSubsidy, isCampaignFeatureOpen } from '../sim/campaign';
 import type { MilestoneDefinition } from '../sim/careerMissions';
+import { getOpenOffers } from '../sim/contractBoard';
 import {
   ensureGovCoopState,
   evaluateGovContractForUi,
@@ -26,6 +27,7 @@ import {
 import { evaluatePsoConditions, getPsoBreachRepayRp, getPsoDurationDays } from '../sim/psoContracts';
 import { useGameStore } from '../store/useGameStore';
 import { CampaignMissionTab } from './campaign/CampaignMissionTab';
+import { ContractOffers } from './campaign/ContractOffers';
 import { RecordsTab } from './campaign/RecordsTab';
 import { GovMouConditions } from './GovMouConditions';
 import { PriceTag } from './PriceTag';
@@ -50,8 +52,8 @@ export function MissionPsoPanel({
   const [tab, setTab] = useState<MissionTab>(() =>
     game?.tutorialStep === 8 ? 'pso' : initialTab === 'career' && !hasMissions ? 'records' : initialTab
   );
-  const [contractView, setContractView] = useState<'gov' | 'pso'>(() =>
-    game?.tutorialStep === 8 ? 'pso' : 'gov'
+  const [contractView, setContractView] = useState<'offers' | 'gov' | 'pso'>(() =>
+    game?.tutorialStep === 8 ? 'pso' : 'offers'
   );
 
   if (!game) return null;
@@ -74,7 +76,10 @@ export function MissionPsoPanel({
     setActivePanel(target.panel);
   };
 
+  const openOfferCount = getOpenOffers(game).length;
   const openLetterCount = getOpenGovMouLetters(game).length;
+  const waitingCount = openOfferCount + openLetterCount;
+  const specialPso = Object.values(game.psoContracts).filter((c) => !c.offer);
   const showPsoGuide = tab === 'pso' && game.tutorialStep === 8;
 
   return (
@@ -134,13 +139,14 @@ export function MissionPsoPanel({
             className={`tab-btn ${tab === 'pso' ? 'active' : ''} ${
               game.tutorialStep === 8 && tab !== 'pso' ? 'tutorial-highlight' : ''
             }`}
+            data-guide={tab !== 'pso' ? 'contract-tab' : undefined}
             onClick={() => {
               sfx.click();
               setTab('pso');
             }}
           >
             Kontrak
-            {openLetterCount > 0 && <span className="mission-tab-pill">{openLetterCount}</span>}
+            {waitingCount > 0 && <span className="mission-tab-pill">{waitingCount}</span>}
           </button>
           <button
             type="button"
@@ -187,8 +193,6 @@ export function MissionPsoPanel({
                 return { c, ev, isOpenLetter, conditions, rank, letter: govState.letters[c.id] };
               })
               .sort((x, y) => x.rank - y.rank);
-            const activeGovCount = govList.filter((x) => x.c.status === 'active').length;
-            const doneGovCount = govList.filter((x) => x.c.status === 'completed').length;
 
             return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -200,14 +204,24 @@ export function MissionPsoPanel({
               <div className="mission-view-switch">
                 <button
                   type="button"
+                  className={`mission-filter-btn ${contractView === 'offers' ? 'active' : ''}`}
+                  data-guide={contractView !== 'offers' ? 'contract-offers' : undefined}
+                  onClick={() => {
+                    sfx.click();
+                    setContractView('offers');
+                  }}
+                >
+                  Penawaran{openOfferCount > 0 ? ` (${openOfferCount})` : ''}
+                </button>
+                <button
+                  type="button"
                   className={`mission-filter-btn ${contractView === 'gov' ? 'active' : ''}`}
                   onClick={() => {
                     sfx.click();
                     setContractView('gov');
                   }}
                 >
-                  MoU Kementerian &amp; Pemda ({doneGovCount}/{govList.length}
-                  {activeGovCount > 0 ? ` · ${activeGovCount} aktif` : ''})
+                  MoU{openLetterCount > 0 ? ` (${openLetterCount})` : ''}
                 </button>
                 <button
                   type="button"
@@ -219,10 +233,11 @@ export function MissionPsoPanel({
                     setContractView('pso');
                   }}
                 >
-                  Mandat PSO ({Object.values(game.psoContracts).filter((x) => x.completed).length}/
-                  {Object.keys(game.psoContracts).length})
+                  PSO khusus
                 </button>
               </div>
+
+              {contractView === 'offers' && <ContractOffers game={game} />}
 
               {contractView === 'gov' && (
                 <>
@@ -358,7 +373,7 @@ export function MissionPsoPanel({
 
               {contractView === 'pso' && (
             <div className="card-grid">
-              {Object.values(game.psoContracts).map((c) => {
+              {specialPso.map((c) => {
                 const isHighlightTutorial =
                   game.tutorialStep === 8 && c.id === 'PSO_EKSPANSI_PERDANA';
                 const conditions = evaluatePsoConditions(game, c);
@@ -461,7 +476,7 @@ export function MissionPsoPanel({
                         <span>
                           {c.active && game.tutorialStep === 'done'
                             ? `Batas akhir Hari ${c.deadlineDay}`
-                            : `${c.targetTrips} trip dalam ${getPsoDurationDays(c.id)} hari`}
+                            : `${c.targetTrips} trip dalam ${getPsoDurationDays(c)} hari`}
                         </span>
                         <span className="pso-fail-cost">
                           Bila gagal, bayar {formatRupiahCompact(c.breachRepayRp ?? getPsoBreachRepayRp(c))}

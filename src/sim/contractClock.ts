@@ -1,6 +1,6 @@
 import { ensureFreightContracts } from './freight';
 import { ensureGovCoopState } from './govContracts';
-import type { GameState } from './types';
+import type { ContractOffer, GameState } from './types';
 
 /**
  * Hitungan hari kontrak (surat MoU, MoU, PSO, kargo) berhenti selama permainan ditutup.
@@ -18,6 +18,10 @@ export function resumeContractClock(state: GameState, pausedAtSimSec: number): G
   if (daysAway <= 0) return { ...state, govCoop: gov };
 
   const shift = (day: number | undefined) => (day === undefined ? undefined : day + daysAway);
+  const shiftOffer = (offer: ContractOffer): ContractOffer => ({
+    ...offer,
+    expiresAtDay: offer.expiresAtDay + daysAway,
+  });
   for (const letter of Object.values(gov.letters)) {
     if (letter.status === 'open') letter.expiresAtDay += daysAway;
   }
@@ -30,12 +34,16 @@ export function resumeContractClock(state: GameState, pausedAtSimSec: number): G
   for (const [id, contract] of Object.entries(psoContracts)) {
     if (contract.active && contract.deadlineDay !== undefined) {
       psoContracts[id] = { ...contract, deadlineDay: contract.deadlineDay + daysAway };
+    } else if (contract.offer && !contract.completed) {
+      psoContracts[id] = { ...contract, offer: shiftOffer(contract.offer) };
     }
   }
   const freightContracts = { ...state.freightContracts };
   for (const [id, contract] of Object.entries(ensureFreightContracts(state))) {
     if (contract.status === 'active') {
       freightContracts[id] = { ...contract, deadlineDay: shift(contract.deadlineDay) };
+    } else if (contract.status === 'available' && contract.offer) {
+      freightContracts[id] = { ...contract, offer: shiftOffer(contract.offer) };
     }
   }
   return { ...state, govCoop: gov, psoContracts, freightContracts };

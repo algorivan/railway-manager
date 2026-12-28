@@ -1,6 +1,9 @@
 import {
   CAMPAIGN_LAST_CHAPTER,
+  canPickDirection,
+  FIRST_DIRECTION_LAST_CHAPTER,
   createInitialCampaign,
+  getDirectionChoices,
   isCampaignFeatureOpen,
   type CampaignDirectionId,
   type CampaignGoalId,
@@ -8,7 +11,19 @@ import {
   type FirstTripReport,
 } from './campaign';
 import { CAREER_MILESTONES, getStarterSegmentCount, type MilestoneDefinition } from './careerMissions';
-import { addNews, claimMilestoneAction, getRouteDepartureTimeSlots, isFreightTrainset } from './engine';
+import { openContractBoard } from './contractBoard';
+import { getDaopLabel, getOpenDaops } from './daop';
+import {
+  addNews,
+  claimMilestoneAction,
+  findShortestUnlockedPath,
+  getRouteDepartureTimeSlots,
+  getTrainAssignedRouteIds,
+  isFreightTrainset,
+  requiresInitialGapeka,
+} from './engine';
+import { getNearestNewRegion, getNewRegionRoutes, hasEnteredNewRegion } from './newRegion';
+import { getPsoBlocker } from './psoStatus';
 import { RESEARCH_ROOT_NODE_IDS, getResearchState } from './researchTree';
 import { litersPerRoundTrip } from './fuelAlert';
 import type { DailyFinanceSnapshot, GameState, Route, RouteSchedule, Trainset } from './types';
@@ -64,6 +79,13 @@ export const CAMPAIGN_CHAPTERS: readonly CampaignChapterDef[] = [
     title: 'Dua Kereta, Satu Jadwal',
     problem: 'Kereta kedua tidak menghasilkan apa-apa kalau jadwalnya salah.',
     unlocks: 'Kontrak PSO, MoU, dan kargo',
+    stepCount: 4,
+  },
+  {
+    chapter: 3,
+    title: 'Wilayah Kedua',
+    problem: 'Keluar dari daerah asal, dan tepati janji ke pihak lain.',
+    unlocks: 'Arah Barang',
     stepCount: 4,
   },
 ];
@@ -143,11 +165,48 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     isExam: true,
     goalIds: ['full_day'],
   },
+  {
+    id: 'CH3_NEW_REGION',
+    chapter: 3,
+    title: 'Masuk Wilayah Baru',
+    summary: 'Buka koridor sampai ke Daop yang belum kamu masuki.',
+    rewardRp: 5.2 * B,
+    isExam: false,
+    goalIds: ['enter_region'],
+  },
+  {
+    id: 'CH3_FIRST_CONTRACT',
+    chapter: 3,
+    title: 'Kontrak Pertama',
+    summary: 'Terima satu kontrak PSO, MoU, atau kargo.',
+    rewardRp: 5.2 * B,
+    isExam: false,
+    goalIds: ['first_contract'],
+  },
+  {
+    id: 'CH3_REGION_ROUTE',
+    chapter: 3,
+    title: 'Relasi Lintas Wilayah',
+    summary: 'Tuntaskan 4 trip di relasi yang berujung di wilayah baru.',
+    rewardRp: 5.2 * B,
+    isExam: false,
+    goalIds: ['region_trips'],
+  },
+  {
+    id: 'CH3_EXAM',
+    chapter: 3,
+    title: 'Janji Ditepati',
+    summary: 'Tuntaskan satu kontrak sebelum tenggatnya. Kontrak yang gagal boleh diganti.',
+    rewardRp: 10.4 * B,
+    isExam: true,
+    goalIds: ['keep_promise'],
+  },
 ];
 
 export const SCHEDULED_DEPARTURES_TARGET = 8;
 export const FULL_DAY_MIN_TRIPS = 7;
 export const FULL_DAY_STREAK_TARGET = 3;
+export const REGION_TRIPS_TARGET = 4;
 
 // ── Pembacaan keadaan game ───────────────────────────────────────────────
 
@@ -212,6 +271,73 @@ export function getFullDayStreak(state: GameState): number {
 
 const completedResearchCount = (state: GameState): number =>
   getResearchState(state).unlockedNodeIds.filter((id) => !RESEARCH_ROOT_NODE_IDS.includes(id)).length;
+
+const hasTrainOn = (state: GameState, routes: readonly Route[]): boolean =>
+  Object.values(state.trainsets).some((t) => {
+    const assigned = getTrainAssignedRouteIds(t);
+    return routes.some((r) => assigned.includes(r.id));
+  });
+
+const completedSinceStart = (state: GameState): number =>
+  (state.contractsCompleted ?? 0) - (state.campaign?.chapterStart?.contractsCompleted ?? 0);
+
+export interface RunningContract {
+  id: string;
+  title: string;
+  current: number;
+  target: number;
+  unit: string;
+  deadlineDay: number | null;
+  /** Alasan trip belum dihitung; hanya diketahui untuk PSO */
+  blocker: string | null;
+}
+
+/** Semua kontrak yang sedang berjalan, dari yang paling dekat ke target */
+export function getRunningContracts(state: GameState): RunningContract[] {
+  const list: RunningContract[] = [];
+  for (const c of Object.values(state.psoContracts)) {
+    if (!c.active) continue;
+    list.push({
+      id: c.id,
+      title: c.title,
+      current: c.completedTrips,
+      target: c.targetTrips,
+      unit: 'trip',
+      deadlineDay: c.deadlineDay ?? null,
+      blocker: getPsoBlocker(state, c)?.label ?? null,
+    });
+  }
+  for (const c of Object.values(state.govCoop?.contracts ?? {})) {
+    if (c.status !== 'active') continue;
+    list.push({
+      id: c.id,
+      title: c.title,
+      current: c.completedTrips,
+      target: c.targetTrips,
+      unit: 'trip',
+      deadlineDay: (c.routeActivated ? c.contractEndDay : c.activationDeadlineDay) ?? null,
+      blocker: null,
+    });
+  }
+  for (const c of Object.values(state.freightContracts ?? {})) {
+    if (c.status !== 'active') continue;
+    list.push({
+      id: c.id,
+      title: c.title,
+      current: Math.round(c.deliveredTons),
+      target: c.targetTons,
+      unit: 'ton',
+      deadlineDay: c.deadlineDay ?? null,
+      blocker: null,
+    });
+  }
+  return list.sort((a, b) => b.current / b.target - a.current / a.target || a.id.localeCompare(b.id));
+}
+
+const hasRunningContract = (state: GameState): boolean =>
+  Object.values(state.psoContracts).some((c) => c.active) ||
+  Object.values(state.govCoop?.contracts ?? {}).some((c) => c.status === 'active') ||
+  Object.values(state.freightContracts ?? {}).some((c) => c.status === 'active');
 
 const stationName = (state: GameState, id: string | undefined): string =>
   (id && state.stations[id]?.name) || 'kota tujuan';
@@ -354,6 +480,61 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
     unguided: true,
     isDone: (s) => getFullDayStreak(s) >= FULL_DAY_STREAK_TARGET,
   },
+  {
+    id: 'enter_region',
+    step: 1,
+    getTitle: () => 'Buka koridor ke wilayah baru',
+    getHint: (s) => {
+      const target = getNearestNewRegion(s);
+      if (!target) return null;
+      return target.purchases > 1
+        ? `Paling murah ke ${getDaopLabel(target.daop)}, ${target.purchases} koridor lagi. Mulai dari ${target.corridorTitle}.`
+        : `Paling murah ke ${getDaopLabel(target.daop)}, lewat koridor ${target.corridorTitle}.`;
+    },
+    isDone: hasEnteredNewRegion,
+  },
+  {
+    id: 'first_contract',
+    step: 2,
+    getTitle: () => 'Terima satu kontrak',
+    getHint: () => 'Uang mukanya langsung cair, tetapi harus kembali ditambah denda bila lewat tenggat.',
+    isDone: (s) => Boolean(s.campaign?.chapterStart) && (hasRunningContract(s) || completedSinceStart(s) > 0),
+  },
+  {
+    id: 'region_trips',
+    step: 3,
+    getTitle: () => `Tuntaskan ${REGION_TRIPS_TARGET} trip ke wilayah baru`,
+    getHint: (s) => {
+      const routes = getNewRegionRoutes(s);
+      if (routes.length === 0) return 'Buat relasi dengan satu ujung di wilayah baru.';
+      if (!hasTrainOn(s, routes) && routes.every(requiresInitialGapeka)) {
+        return `Simpan dulu jadwal ${routes[0].name}, baru keretanya bisa ditugaskan.`;
+      }
+      if (!hasTrainOn(s, routes)) return `Relasi ${routes[0].name} belum punya kereta.`;
+      return null;
+    },
+    getProgress: (s) => ({ current: s.campaign?.regionTrips ?? 0, target: REGION_TRIPS_TARGET, unit: 'trip' }),
+    isDone: (s) => (s.campaign?.regionTrips ?? 0) >= REGION_TRIPS_TARGET,
+  },
+  {
+    id: 'keep_promise',
+    step: 4,
+    getTitle: () => 'Tuntaskan satu kontrak sebelum tenggat',
+    getHint: (s) => {
+      const contract = getRunningContracts(s)[0];
+      if (!contract) return 'Belum ada kontrak yang berjalan. Pilih satu di menu Misi, tab Kontrak.';
+      const deadline = contract.deadlineDay === null ? '' : ` Batasnya akhir Hari ${contract.deadlineDay}.`;
+      return contract.blocker
+        ? `${contract.title}: tripnya belum dihitung. ${contract.blocker}.`
+        : `${contract.title}.${deadline}`;
+    },
+    getProgress: (s) => {
+      const contract = getRunningContracts(s)[0];
+      return contract ? { current: contract.current, target: contract.target, unit: contract.unit } : null;
+    },
+    unguided: true,
+    isDone: (s) => Boolean(s.campaign?.chapterStart) && completedSinceStart(s) > 0,
+  },
 ];
 
 const GOAL_BY_ID: ReadonlyMap<CampaignGoalId, CampaignGoalDef> = new Map(GOAL_LIST.map((g) => [g.id, g]));
@@ -373,6 +554,20 @@ export function getGoalHint(state: GameState): string | null {
     return 'Solar habis, keretamu berhenti. Isi lagi di menu Depo.';
   }
   return getCampaignGoal(goalId).getHint?.(state) ?? null;
+}
+
+/**
+ * Langkah yang sedang dibutuhkan tujuan ini, untuk memilih tombol yang disorot. Kosong berarti
+ * tinggal menunggu kereta.
+ */
+export function getGuideStep(state: GameState): CampaignGoalId | null {
+  const goalId = state.campaign?.goalId ?? null;
+  if (goalId !== 'region_trips') return goalId;
+  const routes = getNewRegionRoutes(state);
+  if (routes.length === 0) return 'create_route';
+  if (hasTrainOn(state, routes)) return null;
+  // Relasi baru harus disimpan jadwalnya dulu sebelum bisa diberi kereta
+  return routes.every(requiresInitialGapeka) ? 'add_trips' : 'second_train';
 }
 
 export function getMissionOfGoal(id: CampaignGoalId): CampaignMissionDef {
@@ -421,6 +616,25 @@ function buildFirstTripReport(state: GameState): FirstTripReport | null {
     otherCostRp: Math.round((route.totalMaintenanceCost ?? 0) + (route.totalCompensationCost ?? 0)),
     seen: false,
   };
+}
+
+/** Mencatat patokan chapter baru, lalu mengisi papan kontrak bila lapisnya baru terbuka */
+function startChapter(state: GameState, chapter: number): GameState {
+  const campaign = state.campaign!;
+  const started: GameState = {
+    ...state,
+    campaign: {
+      ...campaign,
+      chapter,
+      chapterStart: {
+        chapter,
+        daops: getOpenDaops(state),
+        contractsCompleted: state.contractsCompleted ?? 0,
+      },
+      regionTrips: 0,
+    },
+  };
+  return openContractBoard(started, (s, fromId, toId) => findShortestUnlockedPath(s, fromId, toId, 'passenger'));
 }
 
 /**
@@ -472,11 +686,7 @@ export function advanceCampaign(state: GameState, nowRealMs: number): CampaignAd
     next = {
       ...next,
       cash: next.cash + rewardRp,
-      campaign: {
-        ...current,
-        chapter: mission.isExam ? mission.chapter + 1 : current.chapter,
-        paidMissionIds: [...current.paidMissionIds, mission.id],
-      },
+      campaign: { ...current, paidMissionIds: [...current.paidMissionIds, mission.id] },
       newsLog: addNews(
         next.newsLog,
         next.simTimeSec,
@@ -488,15 +698,26 @@ export function advanceCampaign(state: GameState, nowRealMs: number): CampaignAd
       ),
     };
     events.push({ type: 'mission_done', mission, rewardRp });
-    if (mission.isExam) events.push({ type: 'chapter_done', chapter: getCampaignChapter(mission.chapter)! });
+    if (mission.isExam) {
+      next = startChapter(next, mission.chapter + 1);
+      events.push({ type: 'chapter_done', chapter: getCampaignChapter(mission.chapter)! });
+    }
   }
   return { state: next, events };
 }
 
 export function chooseDirectionAction(state: GameState, direction: CampaignDirectionId): GameState {
   const campaign = state.campaign;
-  if (!campaign?.missionsOn || campaign.direction) return state;
-  return { ...state, campaign: { ...campaign, direction } };
+  if (!campaign || !canPickDirection(campaign)) return state;
+  if (!getDirectionChoices(campaign).some((d) => d.id === direction)) return state;
+  return {
+    ...state,
+    campaign: {
+      ...campaign,
+      direction,
+      directionUntil: Math.max(FIRST_DIRECTION_LAST_CHAPTER, campaign.chapter),
+    },
+  };
 }
 
 // ── Rekor ────────────────────────────────────────────────────────────────
@@ -540,6 +761,46 @@ export const RECORD_RESEARCH_POINTS = 25;
 
 // ── Simpanan lama ────────────────────────────────────────────────────────
 
+/** Bagian hadiah kas sebuah chapter yang belum diterima lewat rekornya */
+function getUnclaimedRewardShare(state: GameState, chapter: number): number {
+  const total = CAMPAIGN_MISSIONS.filter((m) => m.chapter === chapter).reduce((sum, m) => sum + m.rewardRp, 0);
+  const claimed = CAREER_MILESTONES.filter((m) => m.chapter === chapter && state.claimedMilestones[m.id]).reduce(
+    (sum, m) => sum + m.rewardMoney,
+    0
+  );
+  return Math.max(0, total - claimed) / total;
+}
+
+/**
+ * Simpanan yang dibuat sebelum sebuah chapter dipasang: lanjutkan dari chapter itu, dan kurangi
+ * hadiahnya dengan kas yang sudah masuk lewat rekor chapter yang sama.
+ */
+export function upgradeCampaign(state: GameState, nowRealMs: number): GameState {
+  const campaign = state.campaign;
+  const installed = campaign?.installedThrough ?? 2;
+  if (!campaign || installed >= CAMPAIGN_LAST_CHAPTER) return state;
+  const rewardScale = { ...campaign.rewardScale };
+  for (let chapter = installed + 1; chapter <= CAMPAIGN_LAST_CHAPTER; chapter++) {
+    rewardScale[chapter] = getUnclaimedRewardShare(state, chapter);
+  }
+  const upgraded: GameState = {
+    ...state,
+    campaign: { ...campaign, rewardScale, installedThrough: CAMPAIGN_LAST_CHAPTER },
+  };
+  const nextMission = CAMPAIGN_MISSIONS.find((m) => m.chapter === campaign.chapter);
+  if (!campaign.missionsOn || campaign.goalId !== null || !nextMission) return upgraded;
+  const resumed = startChapter(upgraded, campaign.chapter);
+  return {
+    ...resumed,
+    campaign: {
+      ...resumed.campaign!,
+      goalId: nextMission.goalIds[0],
+      goalStartedSimSec: state.simTimeSec,
+      goalStartedRealMs: nowRealMs,
+    },
+  };
+}
+
 /**
  * Menempatkan simpanan lama di misi utama. Yang sudah terbuka tidak dikunci lagi, dan kas yang
  * sudah diklaim dari misi lama dikurangkan dari hadiah misi utama di chapter yang sama.
@@ -551,12 +812,7 @@ export function createLegacyCampaign(state: GameState, nowRealMs: number): Campa
   const unlockedSegments = Object.values(state.segments).filter((s) => s.unlocked).length;
   const rewardScale: Record<number, number> = {};
   for (let chapter = 1; chapter <= CAMPAIGN_LAST_CHAPTER; chapter++) {
-    const total = CAMPAIGN_MISSIONS.filter((m) => m.chapter === chapter).reduce((sum, m) => sum + m.rewardRp, 0);
-    const claimed = CAREER_MILESTONES.filter((m) => m.chapter === chapter && state.claimedMilestones[m.id]).reduce(
-      (sum, m) => sum + m.rewardMoney,
-      0
-    );
-    rewardScale[chapter] = Math.max(0, total - claimed) / total;
+    rewardScale[chapter] = getUnclaimedRewardShare(state, chapter);
   }
   const isRunning = state.totalTripsCompleted > 0 && assignedTrains(state).length > 0;
   return {

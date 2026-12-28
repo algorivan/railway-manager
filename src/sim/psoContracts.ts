@@ -14,8 +14,8 @@ export const PSO_DEFAULT_DURATION_DAYS = 8;
 const TUTORIAL_PSO_ID = 'PSO_EKSPANSI_PERDANA';
 const PSO_DURATION_OVERRIDES: Readonly<Record<string, number>> = { [TUTORIAL_PSO_ID]: 14 };
 
-export function getPsoDurationDays(contractId: string): number {
-  return PSO_DURATION_OVERRIDES[contractId] ?? PSO_DEFAULT_DURATION_DAYS;
+export function getPsoDurationDays(contract: Pick<PsoContract, 'id' | 'durationDays'>): number {
+  return contract.durationDays ?? PSO_DURATION_OVERRIDES[contract.id] ?? PSO_DEFAULT_DURATION_DAYS;
 }
 
 export function getPsoBreachRepayRp(contract: Pick<PsoContract, 'upfrontGrant'>): number {
@@ -88,7 +88,7 @@ export function startPsoContract(contract: PsoContract, currentDay: number): Pso
     ...rest,
     active: true,
     completedTrips: 0,
-    deadlineDay: currentDay + getPsoDurationDays(contract.id),
+    deadlineDay: currentDay + getPsoDurationDays(contract),
     breachRepayRp: getPsoBreachRepayRp(contract),
   };
 }
@@ -96,7 +96,7 @@ export function startPsoContract(contract: PsoContract, currentDay: number): Pso
 /** Target dan batas waktu dalam satu frasa; selama tutorial hitungan harinya belum berjalan */
 export function describePsoTarget(state: Pick<GameState, 'tutorialStep'>, contract: PsoContract): string {
   if (state.tutorialStep !== 'done') {
-    return `${contract.targetTrips} trip dalam ${getPsoDurationDays(contract.id)} hari setelah tutorial`;
+    return `${contract.targetTrips} trip dalam ${getPsoDurationDays(contract)} hari setelah tutorial`;
   }
   return `${contract.targetTrips} trip sampai Hari ${contract.deadlineDay}`;
 }

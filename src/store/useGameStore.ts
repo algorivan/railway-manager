@@ -4,12 +4,15 @@ import {
   chooseDirectionAction,
   collectRecords,
   createLegacyCampaign,
+  upgradeCampaign,
   dismissFirstTripReportAction,
+  getGuideStep,
   markTrainDetailSeen,
   setGuideOnAction,
   type CampaignEvent,
 } from '../sim/campaignGoals';
 import { getHomeStationId } from '../sim/homeStations';
+import { getNearestNewRegion, getSuggestedRegionPair } from '../sim/newRegion';
 import { buyStarterCorridorAction } from '../sim/starterCorridor';
 import { formatRupiahCompact } from '../ui/format';
 import { describePsoTarget } from '../sim/psoContracts';
@@ -509,6 +512,9 @@ interface GameStore {
   /** Active Balai Yasa facility ID when scene3DMode === 'balai_yasa' */
   scene3DBalaiYasaId: string | null;
   routeDraftFromId: string | null;
+  routeDraftToId: string | null;
+  /** Kontrak kargo yang relasinya sedang dibuat */
+  routeDraftFreightContractId: string | null;
   routeDraftIdleTrainId: string | null;
   routeDraftAssignTrainId: string | null;
   fleetAssignmentTarget: { trainId: string; routeId: string } | null;
@@ -619,6 +625,12 @@ interface GameStore {
   openRoutePanelTab: (tab: RoutePanelTab) => void;
   clearRouteDraftFromId: () => void;
   clearRouteInitialTab: () => void;
+  /** Pembuat relasi dengan kedua ujung sudah terisi, misalnya dari kontrak */
+  openRouteBuilderForPair: (fromId: string, toId: string, freightContractId?: string) => void;
+  /** Usulan dipakai sekali saat panel Relasi dibuka */
+  clearRoutePairDraft: () => void;
+  /** Membuka laci koridor di peta */
+  showCorridorOnMap: (segmentId: string) => void;
   setSelectedSegmentId: (id: string | null) => void;
   setFollowTrainId: (id: string | null) => void;
   setCameraMode: (mode: CameraMode) => void;
@@ -1309,6 +1321,7 @@ function migrateLoadedSave(saved: GameState): GameState {
     saved.tutorialStep = 'done';
     saved.campaign = createLegacyCampaign(saved, Date.now());
   }
+  saved = upgradeCampaign(saved, Date.now());
   return applyMapOverridesToGameState(saved);
 }
 
@@ -1496,6 +1509,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   routeDraftAssignTrainId: null,
   fleetAssignmentTarget: null,
   routeInitialTab: null,
+  routeDraftToId: null,
+  routeDraftFreightContractId: null,
   guidebookTopic: 'maintenance',
   fleetInitialTab: null,
   fleetInitialBalaiYasaId: null,
@@ -2498,6 +2513,35 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   clearRouteDraftFromId: () => set({ routeDraftFromId: null, routeDraftIdleTrainId: null, routeDraftAssignTrainId: null }),
   clearRouteInitialTab: () => set({ routeInitialTab: null }),
+  openRouteBuilderForPair: (fromId, toId, freightContractId) => {
+    get().openRouteBuilderFromStation(fromId);
+    set({ routeDraftToId: toId, routeDraftFreightContractId: freightContractId ?? null });
+  },
+  clearRoutePairDraft: () => set({ routeDraftToId: null, routeDraftFreightContractId: null }),
+  showCorridorOnMap: (segmentId) => {
+    const { game } = get();
+    const corridor = game ? getCorridorBundleForSegment(game, segmentId) : null;
+    if (!game || !corridor) return;
+    const ends = [game.stations[corridor.fromCityId], game.stations[corridor.toCityId]].filter(Boolean);
+    sfx.click();
+    set({
+      activePanel: null,
+      selectedTrainId: null,
+      selectedStationId: null,
+      followTrainId: null,
+      selectedSegmentId: corridor.id,
+      ...(ends.length > 0
+        ? {
+            mapFocusCommand: {
+              lat: ends.reduce((sum, s) => sum + s.lat, 0) / ends.length,
+              lng: ends.reduce((sum, s) => sum + s.lng, 0) / ends.length,
+              scale: 1.55,
+              nonce: Date.now() + Math.random(),
+            },
+          }
+        : {}),
+    });
+  },
   setSelectedSegmentId: (id) =>
     set({
       selectedSegmentId: id,
@@ -3573,7 +3617,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ campaignSheet: goalId === 'buy_corridor' ? 'corridor' : 'direction', activePanel: null });
       return;
     }
-    set({ guideSpotlightGoal: guideSpotlightGoal === goalId ? null : goalId });
+    if (goalId === 'enter_region') {
+      const target = getNearestNewRegion(game!);
+      if (target) get().showCorridorOnMap(target.segmentId);
+      else get().openCorridorsPanel();
+      return;
+    }
+    const turnsOn = guideSpotlightGoal !== goalId;
+    set({ guideSpotlightGoal: turnsOn ? goalId : null });
+    if (turnsOn && goalId === 'region_trips' && getGuideStep(game!) === 'create_route') {
+      const pair = getSuggestedRegionPair(game!);
+      if (pair) get().openRouteBuilderForPair(pair.fromId, pair.toId);
+    }
   },
   setGuideOn: (guideOn) => {
     const { game } = get();

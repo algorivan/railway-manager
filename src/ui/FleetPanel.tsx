@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { resolveEffectiveCarriageStats } from '../sim/carriageCustomization';
+import { isNewRegionRoute } from '../sim/campaign';
+import { getGuideStep } from '../sim/campaignGoals';
 import {
   computeConsistMetrics,
   evaluateContractConsistOrder,
@@ -144,7 +146,18 @@ function getDefaultConsist(game: GameState | null): string[] {
 /** Langkah misi yang meminta pemain menugaskan trainset */
 function isAssignGoal(game: GameState): boolean {
   const goalId = game.campaign?.goalId;
-  return goalId === 'assign_train' || goalId === 'second_train';
+  return (
+    goalId === 'assign_train' ||
+    goalId === 'second_train' ||
+    (goalId === 'region_trips' && getGuideStep(game) === 'second_train')
+  );
+}
+
+/** Chapter 3 meminta kereta di relasi wilayah baru, bukan di sembarang relasi */
+function isGuidedRoute(game: GameState, route: Route): boolean {
+  return (
+    game.campaign?.goalId !== 'region_trips' || isNewRegionRoute(game.campaign, game.stations, route)
+  );
 }
 
 export function FleetPanel() {
@@ -1499,7 +1512,7 @@ export function FleetPanel() {
                                               return (
                                                 <tr
                                                   key={r.id}
-                                                  data-guide={!t.routeId && !isDisabled ? 'assign-route' : undefined}
+                                                  data-guide={!t.routeId && !isDisabled && isGuidedRoute(game, r) ? 'assign-route' : undefined}
                                                   className={`${selected ? 'selected' : ''}${isDisabled ? ' is-disabled' : ''}`}
                                                   aria-selected={selected}
                                                   onClick={handleSelectRow}

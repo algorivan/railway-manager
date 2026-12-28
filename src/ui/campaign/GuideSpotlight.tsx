@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { CampaignGoalId } from '../../sim/campaign';
+import { getGuideStep } from '../../sim/campaignGoals';
 import { useGameStore } from '../../store/useGameStore';
 
 /**
@@ -13,8 +14,9 @@ const TARGETS: Partial<Record<CampaignGoalId, readonly string[]>> = {
   open_detail: ['train-row', 'train-list'],
   buy_fuel: ['fuel-buy', 'depot-maintenance', 'dock-depot'],
   add_trips: ['schedule-save', 'schedule-trips', 'schedule-tab', 'dock-routes'],
-  second_train: ['assign-approve', 'assign-route', 'assign-open', 'fleet-card', 'fleet-buy', 'dock-fleet'],
+  second_train: ['assign-approve', 'assign-route', 'assign-open', 'fleet-card', 'fleet-buy', 'fleet-builder', 'dock-fleet'],
   schedule_two: ['schedule-save', 'schedule-trips', 'schedule-tab', 'dock-routes'],
+  first_contract: ['contract-accept', 'contract-offers', 'contract-tab', 'dock-missions'],
   first_research: ['research-unlock', 'research-component', 'research-node', 'dock-research'],
 };
 
@@ -34,7 +36,8 @@ function findTarget(goalId: CampaignGoalId): HTMLElement | null {
 }
 
 export function GuideSpotlight() {
-  const goalId = useGameStore((s) => s.guideSpotlightGoal);
+  // Satu tujuan bisa berisi beberapa langkah; sorotan mengikuti langkah yang sedang dibutuhkan
+  const goalId = useGameStore((s) => (s.guideSpotlightGoal && s.game ? getGuideStep(s.game) : null));
   const ringRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
