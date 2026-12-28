@@ -19,15 +19,16 @@ Supported `interiorStyle` presets:
   - loco_single_cab / loco_dual_cab / loco_center_cab / mtt_dual_cab / pbr_single_cab
 """
 
-from .mesh_utils import bevel_box, cyl_mesh, link_obj
+from .mesh_utils import bevel_box, cyl_mesh, is_ultra, link_obj
 
 
 def _add_seat_unit(prefix, x, y, z_floor, width_x, seat_mat, headrest_mat, bucket, facing_sign=-1.0):
     """Lightweight low-poly molded railway seat (cushion + cleanly aligned backrest & headrest)."""
-    pan = bevel_box(f"{prefix}_PanM", width_x, 0.44, 0.14, seat_mat, 0.0)
+    soft = 0.03 if is_ultra() else 0.0
+    pan = bevel_box(f"{prefix}_PanM", width_x, 0.44, 0.14, seat_mat, soft)
     link_obj(f"{prefix}_Pan", pan, (x, y, z_floor + 0.42), static_list=bucket)
     tilt = facing_sign * 0.10
-    back = bevel_box(f"{prefix}_BackM", width_x, 0.13, 0.72, seat_mat, 0.0)
+    back = bevel_box(f"{prefix}_BackM", width_x, 0.13, 0.72, seat_mat, soft)
     link_obj(
         f"{prefix}_Back",
         back,
@@ -36,7 +37,7 @@ def _add_seat_unit(prefix, x, y, z_floor, width_x, seat_mat, headrest_mat, bucke
         static_list=bucket,
     )
     if headrest_mat is not None:
-        hr = bevel_box(f"{prefix}_HrM", width_x * 0.88, 0.13, 0.18, headrest_mat, 0.0)
+        hr = bevel_box(f"{prefix}_HrM", width_x * 0.88, 0.13, 0.18, headrest_mat, soft)
         link_obj(
             f"{prefix}_Hr",
             hr,

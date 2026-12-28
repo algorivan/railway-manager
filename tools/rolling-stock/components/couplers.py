@@ -5,7 +5,7 @@ Locomotive Crimson Pilots (Cowcatchers), Buffer Beams, & Attachment Empties.
 
 import math
 import bmesh
-from .mesh_utils import add_attachment_empty, apply_box_uv, bevel_box, cyl_mesh, finalize_mesh, link_obj
+from .mesh_utils import add_attachment_empty, apply_box_uv, bevel_box, cyl_mesh, finalize_mesh, is_ultra, link_obj
 from .wheelsets import RAIL_TOP_Z
 
 COUPLER_HEIGHT_Z = RAIL_TOP_Z + 0.78  # Standardized Indonesian coupler centerline (~1.09m above ground, 0.78m above railhead)
@@ -86,7 +86,7 @@ def add_coach_gangway(prefix, end_sign, body_half_l, base_z, gangway_style, mats
         if lod_level == 0:
             # Subtle vertical pleat ribs
             rib_m = bevel_box(f"{prefix}_PleatM", 1.76, 0.04, 2.08, mats["underframe"], 0.008)
-            for ry in (-0.08, 0.08):
+            for ry in (-0.15, -0.09, -0.03, 0.03, 0.09, 0.15) if is_ultra() else (-0.08, 0.08):
                 link_obj(f"{prefix}_Pleat_{int(ry * 100)}", rib_m, (0.0, gy + ry, base_z + 1.08), static_list=static_objs)
     else:
         link_obj(

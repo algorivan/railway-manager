@@ -42,6 +42,7 @@ def _build_nr_rescue(spec, mats, lod_level=0, keep_editable=False):
 
     asm = VehicleAssembly(vid)
     add_coach_underframe(spec, body_l, car_w, mats, asm.bucket("underframe"), lod_level=lod_level)
+    asm.set_bogie_pivots(bogie_y)
     add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_front"), lod_level=lod_level)
     add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_rear"), lod_level=lod_level)
 
@@ -86,6 +87,7 @@ def _build_krd_penolong(spec, mats, lod_level=0, keep_editable=False):
 
     asm = VehicleAssembly(vid)
     add_coach_underframe(spec, body_l, car_w, mats, asm.bucket("underframe"), lod_level=lod_level)
+    asm.set_bogie_pivots(bogie_y)
     add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_front"), lod_level=lod_level)
     add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_rear"), lod_level=lod_level)
 
@@ -173,6 +175,7 @@ def _build_mtt_tamper(spec, mats, lod_level=0, keep_editable=False):
         add_recessed_louver_bay(f"MTT_EngLv_{int(side)}", side, 0.94, 1.8, base_z + 1.66, 2.2, 0.54, mats, body_b, lod_level=lod_level, vertical_dividers=False)
 
     # 2. Bogies (2 two-axle bogies) & couplers
+    asm.set_bogie_pivots(bogie_y)
     add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_front"), lod_level=lod_level)
     add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_rear"), lod_level=lod_level)
     add_coupler_and_hoses("Front", -1.0, half_l, mats, asm.bucket("coupler_front"), lod_level=lod_level)
@@ -266,6 +269,7 @@ def _build_pbr_ballast(spec, mats, lod_level=0, keep_editable=False):
     link_obj("PBR_FrontBuffer", bevel_box("PBRFBufM", car_w - 0.26, 0.28, 0.38, mats["safety_yellow"], 0.02), (0.0, -half_l + 0.24, RAIL_TOP_Z + 0.96), static_list=uf_b)
     link_obj("PBR_RearBuffer", bevel_box("PBRRBufM", car_w - 0.26, 0.28, 0.38, mats["safety_yellow"], 0.02), (0.0, half_l - 0.24, RAIL_TOP_Z + 0.96), static_list=uf_b)
     link_obj("PBR_FuelBox", bevel_box("PBRFuelM", 1.85, 2.2, 0.44, mats["underframe"], 0.02), (0.0, 0.2, RAIL_TOP_Z + 0.56), static_list=uf_b)
+    asm.set_bogie_pivots(ax_y)
     add_bogie("FrontBogie", -ax_y, "rigid_single_axle", mats, asm.bucket("bogie_front"), lod_level=lod_level)
     add_bogie("RearBogie", ax_y, "rigid_single_axle", mats, asm.bucket("bogie_rear"), lod_level=lod_level)
     add_coupler_and_hoses("Front", -1.0, half_l, mats, asm.bucket("coupler_front"), lod_level=lod_level)

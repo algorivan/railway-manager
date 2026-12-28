@@ -11,6 +11,7 @@ Generation-Distinct Passenger, Service & Rescue Door Assemblies (Vol. 02 — 25 
 """
 
 from .mesh_utils import bevel_box, cyl_mesh, link_obj, rounded_rect_frame_mesh
+from .passenger_doors import krl_door_ys
 
 
 def _add_hollow_door_frame(prefix, side, side_x, dy, cz, width_y, height_z, thick, mat, bucket, lod_level=0):
@@ -41,8 +42,9 @@ def _add_double_service_door(prefix, side, side_x, dy, base_z, width_y, height_z
                 link_obj(f"{prefix}_Lv_{int(ls * 100)}", bevel_box(f"{prefix}_LvM_{int(ls * 100)}", 0.044, 0.56, 0.36, mats["grille"], 0.0), (side * (side_x + 0.010), dy + ls, base_z + 0.48), static_list=bucket)
 
 
-def add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_level=0, glass_bucket=None):
+def add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_level=0, glass_bucket=None, articulated=False):
     door_style = spec.get("doorStyle", "classic_manual")
+    """Fixed door hardware. With `articulated`, leaves and windows come from `passenger_doors.py`."""
     side_x = car_w / 2.0
     g_bucket = glass_bucket if glass_bucket is not None else static_objs
     g_mat = mats["glass_opaque"] if "glass_opaque" in mats else mats["glass"]
@@ -54,13 +56,7 @@ def add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_lev
         "commuter_3door_modern",
         "commuter_2door_airport",
     ):
-        is_cab = bool(spec.get("emuStyle", "").endswith("_cab"))
-        if door_style == "commuter_3door_modern":
-            door_ys = (-5.15, 0.35, 5.85) if is_cab else (-5.80, 0.00, 5.80)
-        elif door_style == "commuter_2door_airport":
-            door_ys = (-5.70, 7.35) if is_cab else (-7.45, 7.45)
-        else:
-            door_ys = (-5.75, -1.65, 2.45, 6.55) if is_cab else (-6.90, -2.30, 2.30, 6.90)
+        door_ys = krl_door_ys(spec)
         is_modern = door_style != "commuter_4door_classic"
         door_w = 1.32 if door_style == "commuter_2door_airport" else 1.38
         door_h = 1.88
@@ -68,6 +64,8 @@ def add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_lev
         for side in (-1.0, 1.0):
             for idx, dy in enumerate(door_ys):
                 _add_hollow_door_frame(f"KrlDoorFrm_{int(side)}_{idx}", side, side_x, dy, cz, door_w, door_h, 0.036, mats["rubber"], static_objs, lod_level=1)
+                if articulated:
+                    continue
                 seam_m = bevel_box(f"KrlDoorSeam_{idx}", 0.044, 0.042, door_h - 0.04, mats["rubber"], 0.0)
                 link_obj(f"KrlSeam_{int(side)}_{idx}", seam_m, (side * (side_x + 0.005), dy, cz), static_list=static_objs)
                 leaf_w = 0.42 if is_modern else 0.40
@@ -102,8 +100,10 @@ def add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_lev
                 _add_hollow_door_frame(f"SlDoorFrm_{int(side)}_{idx}", side, side_x, dy, base_z + 1.06, 1.12, 1.84, 0.042, mats["rubber"], static_objs, lod_level)
                 win_frm = rounded_rect_frame_mesh(f"SlDoorWF_{idx}", 0.050, 0.54, 0.80, 0.08, mats["rubber"], segs_corner=3 if lod_level == 0 else 1)
                 win_m = rounded_rect_frame_mesh(f"SlDoorWin_{idx}", 0.062, 0.46, 0.72, 0.06, g_mat, segs_corner=3 if lod_level == 0 else 1)
-                link_obj(f"DoorWF_{int(side)}_{idx}", win_frm, (side * (side_x - 0.002), dy, base_z + 1.40), static_list=static_objs)
-                link_obj(f"DoorWin_{int(side)}_{idx}", win_m, (side * (side_x + 0.004), dy, base_z + 1.40), static_list=g_bucket)
+                if not articulated:
+                    link_obj(f"DoorWF_{int(side)}_{idx}", win_frm, (side * (side_x - 0.002), dy, base_z + 1.40), static_list=static_objs)
+                if not articulated:
+                    link_obj(f"DoorWin_{int(side)}_{idx}", win_m, (side * (side_x + 0.004), dy, base_z + 1.40), static_list=g_bucket)
                 if lod_level == 0:
                     handle_m = cyl_mesh(f"SlGrab_{idx}", 0.018, 0.78, mats["mech_steel"], 6, "Z")
                     h_off = 0.62 if dy < 0 else -0.62
@@ -113,8 +113,10 @@ def add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_lev
                 win_h = 0.52 if door_style == "service_industrial" and idx == 1 else 0.64
                 win_frm = bevel_box(f"ClDoorWF_{idx}", 0.048, 0.54, win_h + 0.08, mats["rubber"], 0.006)
                 win_m = bevel_box(f"ClDoorWin_{idx}", 0.060, 0.46, win_h, g_mat, 0.005)
-                link_obj(f"DoorWF_{int(side)}_{idx}", win_frm, (side * (side_x - 0.002), dy, base_z + 1.42), static_list=static_objs)
-                link_obj(f"DoorWin_{int(side)}_{idx}", win_m, (side * (side_x + 0.004), dy, base_z + 1.42), static_list=g_bucket)
+                if not articulated:
+                    link_obj(f"DoorWF_{int(side)}_{idx}", win_frm, (side * (side_x - 0.002), dy, base_z + 1.42), static_list=static_objs)
+                if not articulated:
+                    link_obj(f"DoorWin_{int(side)}_{idx}", win_m, (side * (side_x + 0.004), dy, base_z + 1.42), static_list=g_bucket)
 
                 if lod_level == 0:
                     grab_m = cyl_mesh(f"ClGrab_{idx}", 0.018, 0.92, mats["mech_steel"], 6, "Z")

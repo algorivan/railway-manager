@@ -19,8 +19,10 @@ import math
 from components.bogies import add_bogie
 from components.couplers import add_coach_gangway, add_coupler_and_hoses
 from components.doors import add_coach_doors
-from components.mesh_utils import bevel_box, chamfered_body_shell, cyl_mesh, join_static_objects, link_obj
+from components.mesh_utils import VehicleAssembly, bevel_box, chamfered_body_shell, cyl_mesh, is_ultra, link_obj
+from components.passenger_doors import add_articulated_doors
 from components.roof_equipment import add_coach_roof_and_equipment
+from components.ultra_detail import add_ultra_coach_detail
 from components.underframe import add_coach_underframe
 from components.wheelsets import RAIL_TOP_Z
 from components.windows import add_coach_windows
@@ -597,18 +599,20 @@ def build_emu_commuter(spec, mats, lod_level=0):
 
     nose_slope_y = NOSE_SLOPE_BY_STYLE.get(emu_style, 0.12) if is_cab else 0.0
 
-    static_objs = []
+    asm = VehicleAssembly(vid)
+    asm.set_bogie_pivots(bogie_y)
+    static_objs = asm.bucket("body")
 
     # 1. Underframe chassis + KRL electric traction equipment (VVVF / SIV / air reservoirs)
-    add_coach_underframe(spec, body_l, car_w, mats, static_objs, lod_level=lod_level)
+    add_coach_underframe(spec, body_l, car_w, mats, asm.bucket("underframe"), lod_level=lod_level)
 
     # 2. Modern 2-axle commuter air-suspension bogies + single-mesh WheelSet_* (4 axles)
-    add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, static_objs, lod_level=lod_level)
-    add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, static_objs, lod_level=lod_level)
+    add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_front"), lod_level=lod_level)
+    add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_rear"), lod_level=lod_level)
 
     # 3. Sculpted hard-surface EMU carbody shell (exact nose rake per series!)
-    link_obj(
-        f"Body_{vid}",
+    shell = link_obj(
+        f"BodyShell_{vid}",
         chamfered_body_shell(
             f"BodyM_{vid}",
             car_w,
@@ -627,13 +631,16 @@ def build_emu_commuter(spec, mats, lod_level=0):
         static_list=static_objs,
     )
 
+    articulated = add_articulated_doors(spec, asm, shell, body_half_l, car_w, base_z, body_h, mats, lod_level=lod_level)
+
     # 4. Couplers & gangways: TC has front cab face + rear gangway; M has gangway on both ends
     for end_sign in (-1.0, 1.0):
         ep = "Front" if end_sign < 0 else "Rear"
-        add_coupler_and_hoses(ep, end_sign, half_overall, mats, static_objs, lod_level=lod_level)
+        end_bucket = asm.bucket("coupler_front" if end_sign < 0 else "coupler_rear")
+        add_coupler_and_hoses(ep, end_sign, half_overall, mats, end_bucket, lod_level=lod_level)
         if not (is_cab and end_sign < 0):
             add_coach_gangway(
-                ep, end_sign, body_half_l, base_z, spec.get("gangwayStyle", "modern_pleated"), mats, static_objs, lod_level=lod_level
+                ep, end_sign, body_half_l, base_z, spec.get("gangwayStyle", "modern_pleated"), mats, end_bucket, lod_level=lod_level
             )
 
     # 5. Reference-accurate front cab face (TC only)
@@ -641,15 +648,19 @@ def build_emu_commuter(spec, mats, lod_level=0):
         _add_krl_cab_face(spec, body_half_l, car_w, base_z, body_h, nose_slope_y, mats, static_objs, lod_level=lod_level)
 
     # 6. Sliding doors (4-door standard, 3-door KfW i9000, or 2-door EA203 Airport Express)
-    add_coach_doors(spec, body_half_l, car_w, base_z, mats, static_objs, lod_level=lod_level)
+    add_coach_doors(
+        spec, body_half_l, car_w, base_z, mats, asm.bucket("doors"), lod_level=lod_level,
+        glass_bucket=asm.bucket("glass"), articulated=articulated,
+    )
 
     # 7. Passenger windows + cab side glazing + LED destination panels
     add_coach_windows(spec, body_l, car_w, base_z, mats, static_objs, lod_level=lod_level)
 
     # 8. Cambered roof + AC pods + resistor grid + 3D 1500V DC Pantograph (Z = 4.82 m on M cars!)
     add_coach_roof_and_equipment(
-        spec, body_l, car_w, base_z, body_h, mats, static_objs, lod_level=lod_level, front_inset_y=nose_slope_y
+        spec, body_l, car_w, base_z, body_h, mats, asm.bucket("roof"), lod_level=lod_level, front_inset_y=nose_slope_y, asm=asm
     )
 
-    # Merge static body/frame/hardware into ONE clean draw-call-optimized mesh (WheelSet_* stay separate!)
-    join_static_objects(static_objs, f"EMU_{vid}")
+    if is_ultra():
+        add_ultra_coach_detail(spec, asm, body_l, car_w, base_z, body_h, mats)
+    return asm.join_by_category(lod_level=lod_level)

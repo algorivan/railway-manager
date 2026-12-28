@@ -6,7 +6,7 @@ Generation-Distinct Recessed 3D Window & Industrial Ventilation Louver Library (
   - Keeps full backward compatibility for existing KRL EMU & LX 22 window styles!
 """
 
-from .mesh_utils import bevel_box, glass_quad_mesh, hollow_rect_window_frame, link_obj, rounded_rect_frame_mesh
+from .mesh_utils import bevel_box, glass_quad_mesh, hollow_rect_window_frame, is_ultra, link_obj, rounded_rect_frame_mesh
 
 
 def add_open_window(
@@ -112,7 +112,9 @@ def add_recessed_louver_bay(
     )
     if lod_level == 0:
         n_slats = max(5, min(9, int(height_z / 0.15)))
-        slat_m = bevel_box(f"{prefix}_SlatM", 0.032, length_y - 0.07, 0.032, mats["mech_steel"], 0.0)
+        if is_ultra():
+            n_slats = max(12, int(height_z / 0.048))
+        slat_m = bevel_box(f"{prefix}_SlatM", 0.032, length_y - 0.07, 0.024 if is_ultra() else 0.032, mats["mech_steel"], 0.006 if is_ultra() else 0.0)
         for i in range(n_slats):
             sz = (z_center - height_z * 0.42) + (height_z * 0.84) * (i / max(1, n_slats - 1))
             link_obj(f"{prefix}_Slat_{i}", slat_m, (side_sign * (side_x + 0.022), y_center, sz), static_list=static_objs)
@@ -428,6 +430,7 @@ def add_coach_windows(spec, body_len, car_w, base_z, mats, static_objs, lod_leve
     ):
         is_cab = bool(spec.get("emuStyle", "").endswith("_cab"))
         is_classic = win_style == "krl_commuter_classic"
+        is_newgen = win_style == "krl_commuter_newgen"
         is_3door = win_style == "krl_commuter_3door"
         is_airport = win_style == "krl_airport_2door"
         win_h = 0.88 if is_classic else (0.82 if is_airport else 0.90)
@@ -462,10 +465,27 @@ def add_coach_windows(spec, body_len, car_w, base_z, mats, static_objs, lod_leve
                     else:
                         link_obj(f"KrlMul_{int(side)}_{idx}", mullion_m, (side * (side_x + 0.010), wy, wz), static_list=static_objs)
             if is_cab:
-                cab_wy = -8.68 if is_3door else (-8.45 if is_airport else -8.25)
+                # Driver cab side sliding window + crew access door glazing
+                cab_wy = -7.65 if is_airport else (-8.38 if is_3door else -8.08)
+                cab_wl = 1.06 if not is_airport else 0.92
                 add_recessed_window(
-                    f"KrlCabSide_{int(side)}", side, side_x, cab_wy, wz + 0.04, 0.84 if is_airport else 0.92, 0.72, mats, static_objs,
-                    lod_level=lod_level, rounded_r=0.04, frame_mat=mats["rubber"],
+                    f"KrlCabSideW_{int(side)}",
+                    side,
+                    side_x,
+                    cab_wy,
+                    wz + 0.02,
+                    cab_wl,
+                    0.78,
+                    mats,
+                    static_objs,
+                    lod_level=lod_level,
+                    rounded_r=0.05,
+                    frame_mat=mats["rubber"],
                 )
-                if lod_level == 0:
-                    link_obj(f"KrlCabDoor_{int(side)}", bevel_box(f"KrlCD_{int(side)}", 0.044, 0.66, 1.72, mats["rubber"], 0.008), (side * (side_x - 0.004), cab_wy + 0.72, base_z + 1.06), static_list=static_objs)
+            # Side LED destination display on modern / newgen KRL
+            if (is_newgen or win_style == "krl_commuter_modern") and lod_level <= 1:
+                led_housing = bevel_box(f"KrlSideLedH_{int(side)}", 0.048, 1.48, 0.22, mats["rubber"], 0.008)
+                link_obj(f"KrlSideLed_{int(side)}", led_housing, (side * (side_x + 0.020), 0.40 if is_cab else 0.0, base_z + 2.06), static_list=static_objs)
+                if is_newgen and "led_amber" in mats:
+                    led_strip = bevel_box(f"KrlSideLedS_{int(side)}", 0.056, 1.24, 0.11, mats["led_amber"], 0.0)
+                    link_obj(f"KrlSideLedGlow_{int(side)}", led_strip, (side * (side_x + 0.024), 0.40 if is_cab else 0.0, base_z + 2.06), static_list=static_objs)

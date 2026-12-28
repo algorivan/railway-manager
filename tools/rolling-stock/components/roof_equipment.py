@@ -15,7 +15,8 @@ Generation-Distinct Indonesian Roof Profiles & Rooftop Mechanical Equipment (Vol
 """
 
 import math
-from .mesh_utils import arched_roof_mesh, bevel_box, cyl_mesh, link_obj
+from .mesh_utils import arched_roof_mesh, bevel_box, cyl_mesh, is_ultra, link_obj
+from .ultra_detail import fan_guard
 
 
 def _add_fan_bank(prefix, ys, top_z, radius, mats, bucket, lod_level=0):
@@ -26,9 +27,21 @@ def _add_fan_bank(prefix, ys, top_z, radius, mats, bucket, lod_level=0):
         link_obj(f"{prefix}_Rng_{idx}", ring_m, (0.0, fy, top_z), static_list=bucket)
         if lod_level <= 1:
             link_obj(f"{prefix}_Cor_{idx}", core_m, (0.0, fy, top_z + 0.01), static_list=bucket)
+        if is_ultra():
+            fan_guard(f"{prefix}_{idx}", 0.0, fy, top_z + 0.055, radius * 0.92, mats, bucket)
 
 
-def _add_pantograph_assembly(prefix, y_center, top_z, style, mats, static_objs, lod_level=0):
+def _add_pantograph_assembly(prefix, y_center, top_z, style, mats, static_objs, lod_level=0, asm=None):
+    """
+    Raised pantograph with its shoe at Z = 4.82 m. With an assembly, the arms and the collector
+    head become separate nodes: scaling the arms around the base folds the linkage (rod lengths
+    are kept when the horizontal scale follows Pythagoras) while the head simply drops.
+    """
+    arms = head = static_objs
+    if asm is not None:
+        arms, head = asm.bucket("pantograph_arms"), asm.bucket("pantograph_head")
+        asm.set_pivot("pantograph_arms", (0.0, y_center, top_z + 0.08))
+        asm.set_pivot("pantograph_head", (0.0, y_center, 4.82))
     target_shoe_z = 4.82
     base_z = top_z + 0.08
     mid_z = 0.5 * (base_z + target_shoe_z)
@@ -52,42 +65,42 @@ def _add_pantograph_assembly(prefix, y_center, top_z, style, mats, static_objs, 
         tilt = math.atan2(dy_out, dz)
         arm_m = cyl_mesh(f"{prefix}_DiaArmM", bar_r, arm_len, arm_mat, segs, "Z")
         for sx in (-0.42, 0.42):
-            link_obj(f"{prefix}_LoF_{int(sx * 100)}", arm_m, (sx, y_center - dy_out * 0.5, base_z + dz * 0.5), rot=(-tilt, 0.0, 0.0), static_list=static_objs)
-            link_obj(f"{prefix}_LoR_{int(sx * 100)}", arm_m, (sx, y_center + dy_out * 0.5, base_z + dz * 0.5), rot=(tilt, 0.0, 0.0), static_list=static_objs)
-            link_obj(f"{prefix}_HiF_{int(sx * 100)}", arm_m, (sx, y_center - dy_out * 0.5, mid_z + dz * 0.5), rot=(tilt, 0.0, 0.0), static_list=static_objs)
-            link_obj(f"{prefix}_HiR_{int(sx * 100)}", arm_m, (sx, y_center + dy_out * 0.5, mid_z + dz * 0.5), rot=(-tilt, 0.0, 0.0), static_list=static_objs)
+            link_obj(f"{prefix}_LoF_{int(sx * 100)}", arm_m, (sx, y_center - dy_out * 0.5, base_z + dz * 0.5), rot=(-tilt, 0.0, 0.0), static_list=arms)
+            link_obj(f"{prefix}_LoR_{int(sx * 100)}", arm_m, (sx, y_center + dy_out * 0.5, base_z + dz * 0.5), rot=(tilt, 0.0, 0.0), static_list=arms)
+            link_obj(f"{prefix}_HiF_{int(sx * 100)}", arm_m, (sx, y_center - dy_out * 0.5, mid_z + dz * 0.5), rot=(tilt, 0.0, 0.0), static_list=arms)
+            link_obj(f"{prefix}_HiR_{int(sx * 100)}", arm_m, (sx, y_center + dy_out * 0.5, mid_z + dz * 0.5), rot=(-tilt, 0.0, 0.0), static_list=arms)
         if lod_level == 0:
             cross_m = cyl_mesh(f"{prefix}_CrossM", 0.020, 0.90, arm_mat, 6, "X")
-            link_obj(f"{prefix}_KnuckF", cross_m, (0.0, y_center - dy_out, mid_z), static_list=static_objs)
-            link_obj(f"{prefix}_KnuckR", cross_m, (0.0, y_center + dy_out, mid_z), static_list=static_objs)
+            link_obj(f"{prefix}_KnuckF", cross_m, (0.0, y_center - dy_out, mid_z), static_list=arms)
+            link_obj(f"{prefix}_KnuckR", cross_m, (0.0, y_center + dy_out, mid_z), static_list=arms)
     else:
         dz1 = mid_z - base_z
         dy1 = 0.94
         len1 = math.hypot(dy1, dz1)
         ang1 = math.atan2(dy1, dz1)
         lo_arm = cyl_mesh(f"{prefix}_ZLoM", bar_r * 1.25, len1, arm_mat, segs, "Z")
-        link_obj(f"{prefix}_ZLo", lo_arm, (0.0, y_center + 0.08, base_z + dz1 * 0.5), rot=(ang1, 0.0, 0.0), static_list=static_objs)
+        link_obj(f"{prefix}_ZLo", lo_arm, (0.0, y_center + 0.08, base_z + dz1 * 0.5), rot=(ang1, 0.0, 0.0), static_list=arms)
         dz2 = target_shoe_z - mid_z
         dy2 = 0.86
         len2 = math.hypot(dy2, dz2)
         ang2 = math.atan2(dy2, dz2)
         hi_arm = cyl_mesh(f"{prefix}_ZHiM", bar_r * 0.95, len2, arm_mat, segs, "Z")
         for sx in (-0.28, 0.28):
-            link_obj(f"{prefix}_ZHi_{int(sx * 100)}", hi_arm, (sx, y_center + 0.12, mid_z + dz2 * 0.5), rot=(-ang2, 0.0, 0.0), static_list=static_objs)
+            link_obj(f"{prefix}_ZHi_{int(sx * 100)}", hi_arm, (sx, y_center + 0.12, mid_z + dz2 * 0.5), rot=(-ang2, 0.0, 0.0), static_list=arms)
         if lod_level == 0:
-            link_obj(f"{prefix}_Elbow", cyl_mesh(f"{prefix}_ElbM", 0.030, 0.68, arm_mat, 8, "X"), (0.0, y_center + 0.55, mid_z), static_list=static_objs)
+            link_obj(f"{prefix}_Elbow", cyl_mesh(f"{prefix}_ElbM", 0.030, 0.68, arm_mat, 8, "X"), (0.0, y_center + 0.55, mid_z), static_list=arms)
             if style == "newgen":
                 link_obj(f"{prefix}_Fairing", bevel_box(f"{prefix}_FairM", 1.38, 1.62, 0.12, mats["roof"], 0.025), (0.0, y_center, top_z + 0.05), static_list=static_objs)
 
     pan_head = bevel_box(f"{prefix}_HeadM", 1.32, 0.24, 0.036, shoe_mat, 0.006 if lod_level == 0 else 0.0)
-    link_obj(f"{prefix}_Head", pan_head, (0.0, y_center, target_shoe_z - 0.018), static_list=static_objs)
+    link_obj(f"{prefix}_Head", pan_head, (0.0, y_center, target_shoe_z - 0.018), static_list=head)
     if lod_level <= 1:
         horn_m = bevel_box(f"{prefix}_HornM", 0.22, 0.06, 0.028, mats["mech_steel"], 0.004)
         for sx in (-1.0, 1.0):
-            link_obj(f"{prefix}_Horn_{int(sx)}", horn_m, (sx * 0.74, y_center, target_shoe_z - 0.055), rot=(0.0, sx * 0.42, 0.0), static_list=static_objs)
+            link_obj(f"{prefix}_Horn_{int(sx)}", horn_m, (sx * 0.74, y_center, target_shoe_z - 0.055), rot=(0.0, sx * 0.42, 0.0), static_list=head)
 
 
-def add_coach_roof_and_equipment(spec, body_len, car_w, base_z, body_h, mats, static_objs, lod_level=0, front_inset_y=0.0):
+def add_coach_roof_and_equipment(spec, body_len, car_w, base_z, body_h, mats, static_objs, lod_level=0, front_inset_y=0.0, asm=None):
     roof_style = spec.get("roofStyle", "classic_twinfan_ac")
     roof_z = base_z + body_h - 0.02
     arch_h = 0.40 if roof_style in ("classic_twinfan_ac", "classic_vent_ac", "classic_exec_ac") else 0.35
@@ -221,13 +234,31 @@ def add_coach_roof_and_equipment(spec, body_len, car_w, base_z, body_h, mats, st
         link_obj("KRDMedAC", bevel_box("KRDMedACM", 1.82, 3.2, 0.22, mats["roof"], 0.035), (0.0, 4.2, top_z + 0.06), static_list=static_objs)
 
     elif roof_style == "newgen_hvac":
-        # LX 22 legacy preserved
+        # K3 NG 72 / K1 Gen 3 / LX 22: Dual low-profile end HVAC pods + central duct manifold + twin U-pipes!
         end_ac = bevel_box("NGACM", 1.90, 2.90, 0.24, mats["roof"], 0.04 if lod_level == 0 else 0.0)
         for ay in (-6.4, 6.4):
             link_obj(f"NGAC_{int(ay * 10)}", end_ac, (0.0, ay, top_z + 0.06), static_list=static_objs)
-        link_obj("NGManifold", bevel_box("NGManiM", 1.58, 4.4, 0.20, mats["roof"], 0.03 if lod_level == 0 else 0.0), (0.0, 0.0, top_z + 0.05), static_list=static_objs)
+            if lod_level == 0:
+                grille = bevel_box(f"NGACGrl_{int(ay * 10)}", 1.48, 2.15, 0.05, mats["grille"], 0.008)
+                link_obj(f"NGGrl_{int(ay * 10)}", grille, (0.0, ay, top_z + 0.19), static_list=static_objs)
+        # Central duct manifold
+        link_obj(
+            "NGManifold",
+            bevel_box("NGManiM", 1.58, 4.4, 0.20, mats["roof"], 0.03 if lod_level == 0 else 0.0),
+            (0.0, 0.0, top_z + 0.05),
+            static_list=static_objs,
+        )
+        if lod_level == 0:
+            # Twin U-bend insulated HVAC pipes + rooftop comms antenna fin
+            up_m = cyl_mesh("NGPipeUpM", 0.048, 0.36, mats["underframe"], 8, "Z")
+            br_m = cyl_mesh("NGPipeBrM", 0.048, 0.86, mats["underframe"], 8, "Y")
+            for py in (-1.5, 1.5):
+                link_obj(f"NGPipeA_{int(py * 10)}", up_m, (-0.32, py - 0.38, top_z + 0.24), static_list=static_objs)
+                link_obj(f"NGPipeB_{int(py * 10)}", up_m, (-0.32, py + 0.38, top_z + 0.24), static_list=static_objs)
+                link_obj(f"NGPipeT_{int(py * 10)}", br_m, (-0.32, py, top_z + 0.41), static_list=static_objs)
 
     elif roof_style in ("krl_cab_classic", "krl_cab_modern", "krl_cab_newgen", "krl_cab_kfw"):
+        # KRL Cab Trailer Roof: KfW uses 1 iconic central dual-fan AC pod + end vents (Sheet 05); others use twin AC pods!
         is_kfw = roof_style == "krl_cab_kfw"
         ac_h = 0.26 if roof_style == "krl_cab_classic" else (0.28 if is_kfw else 0.22)
         ac_positions = (-0.8,) if is_kfw else (-2.6, 3.8)
@@ -238,17 +269,38 @@ def add_coach_roof_and_equipment(spec, body_len, car_w, base_z, body_h, mats, st
             if lod_level == 0:
                 grl = bevel_box(f"KrlCabGrl_{int(ay * 10)}", 1.54, ac_len - 0.85, 0.045, mats["grille"], 0.008)
                 link_obj(f"KrlCabACGrl_{int(ay * 10)}", grl, (0.0, ay, top_z + ac_h * 0.88), static_list=static_objs)
+                # Twin circular fan shrouds visible on top-down & 3/4 views (matching ATAS panels!)
+                fan_m = cyl_mesh(f"KrlCabFanM_{int(ay * 10)}", 0.42, 0.04, mats["underframe"], 10, "Z")
+                for fo in (-0.70, 0.70):
+                    link_obj(f"KrlCabFan_{int(ay * 10)}_{int(fo * 10)}", fan_m, (0.0, ay + fo, top_z + ac_h * 0.94), static_list=static_objs)
+        if is_kfw and lod_level <= 1:
+            aux_m = bevel_box("KrlKfwAuxM", 1.60, 1.70, 0.16, mats["mech_steel"], 0.015 if lod_level == 0 else 0.0)
+            for vy in (-5.4, 6.2):
+                link_obj(f"KrlKfwAux_{int(vy * 10)}", aux_m, (0.0, vy, top_z + 0.07), static_list=static_objs)
+        # Front radio / ATS comms antenna mast on cab end
         if lod_level <= 1:
             ant_m = bevel_box("KrlCabAntM", 0.28, 0.56, 0.16, mats["mech_steel"], 0.015)
             link_obj("KrlCabAnt", ant_m, (0.0, -7.8, top_z + 0.08), static_list=static_objs)
+            if lod_level == 0:
+                bus_m = cyl_mesh("KrlCabBusM", 0.032, 14.2, mats["mech_steel"], 6, "Y")
+                link_obj("KrlCabBus", bus_m, (0.86, 0.6, top_z + 0.06), static_list=static_objs)
 
     elif roof_style in ("krl_pantograph_classic", "krl_pantograph_modern", "krl_pantograph_newgen"):
+        # KRL Motor Car Roof: Commuter HVAC + Dynamic Brake Resistor Boxes + Precision 3D Pantograph (Z = 4.82 m)!
         p_style = "classic" if roof_style == "krl_pantograph_classic" else ("modern" if roof_style == "krl_pantograph_modern" else "newgen")
         ac_h = 0.26 if p_style == "classic" else 0.22
         ac_m = bevel_box("KrlMotACM", 1.94, 3.4, ac_h, mats["roof"], 0.04 if lod_level == 0 else 0.0)
         for ay in (-4.4, 0.6):
             link_obj(f"KrlMotAC_{int(ay * 10)}", ac_m, (0.0, ay, top_z + ac_h * 0.36), static_list=static_objs)
+            if lod_level == 0:
+                grl = bevel_box(f"KrlMotGrl_{int(ay * 10)}", 1.54, 2.5, 0.045, mats["grille"], 0.008)
+                link_obj(f"KrlMotACGrl_{int(ay * 10)}", grl, (0.0, ay, top_z + ac_h * 0.88), static_list=static_objs)
+        # Rooftop resistor / HV breaker box ahead of pantograph
         if lod_level <= 1:
             res_m = bevel_box("KrlResBoxM", 1.62, 1.45, 0.20, mats["mech_steel"], 0.02 if lod_level == 0 else 0.0)
             link_obj("KrlResBox", res_m, (0.0, 3.7, top_z + 0.09), static_list=static_objs)
-        _add_pantograph_assembly("KrlPanto", 6.2, top_z, p_style, mats, static_objs, lod_level=lod_level)
+            if lod_level == 0:
+                bus_m = cyl_mesh("KrlMotBusM", 0.032, 15.8, mats["mech_steel"], 6, "Y")
+                link_obj("KrlMotBus", bus_m, (0.86, 0.0, top_z + 0.06), static_list=static_objs)
+        # Main raised 1500V DC Pantograph positioned on rear bogie end (y = +6.2 m)
+        _add_pantograph_assembly("KrlPanto", 6.2, top_z, p_style, mats, static_objs, lod_level=lod_level, asm=asm)

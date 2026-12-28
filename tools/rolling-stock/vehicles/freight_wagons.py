@@ -15,12 +15,12 @@ import bmesh
 from components.bogies import add_bogie
 from components.couplers import add_coupler_and_hoses
 from components.mesh_utils import (
+    VehicleAssembly,
     apply_box_uv,
     bevel_box,
     chamfered_body_shell,
     cyl_mesh,
     finalize_mesh,
-    join_static_objects,
     link_obj,
 )
 from components.wheelsets import RAIL_TOP_Z
@@ -387,14 +387,16 @@ def build_freight_wagon(spec, mats, lod_level=0):
     bogie_y = float(spec["bogiePivotOffsetMeters"])
     wagon_type = spec.get("wagonType", "flat_container")
 
-    static_objs = []
+    asm = VehicleAssembly(vid)
+    asm.set_bogie_pivots(bogie_y)
+    static_objs = asm.bucket("body")
 
     # 1. Steel underframe chassis & air-brake hardware
     deck_top_z = _add_wagon_underframe(body_l, car_w, mats, static_objs, lod_level=lod_level)
 
     # 2. Rugged 2-axle Barber S2 freight bogies + single-mesh WheelSet_*
-    add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, static_objs, lod_level=lod_level)
-    add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, static_objs, lod_level=lod_level)
+    add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_front"), lod_level=lod_level)
+    add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_rear"), lod_level=lod_level)
 
     # 3. Standardized AAR couplers, air hoses & coupler_front / coupler_rear attachment empties
     for end_sign in (-1.0, 1.0):
@@ -411,5 +413,4 @@ def build_freight_wagon(spec, mats, lod_level=0):
     else:
         _build_open_coal(spec, body_l, car_w, deck_top_z, mats, static_objs, lod_level=lod_level)
 
-    # Merge static body/frame/hardware into ONE clean draw-call-optimized mesh (WheelSet_* stay separate!)
-    join_static_objects(static_objs, f"Wagon_{vid}")
+    return asm.join_by_category(lod_level=lod_level)

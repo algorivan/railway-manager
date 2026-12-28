@@ -72,6 +72,17 @@ def make_solid_material(name, preset, base_hex_override=None, alpha_override=Non
     return mat
 
 
+def _link_occlusion(nt, socket):
+    """The glTF exporter reads ambient occlusion from this specially named group."""
+    group = bpy.data.node_groups.get("glTF Material Output")
+    if group is None:
+        group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+        group.interface.new_socket("Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    node = nt.nodes.new("ShaderNodeGroup")
+    node.node_tree = group
+    nt.links.new(socket, node.inputs["Occlusion"])
+
+
 def make_pbr_livery_material(spec, livery_maps, preset, include_normal=True):
     """
     Constructs a glTF-2.0-standard PBR material with:
@@ -99,12 +110,14 @@ def make_pbr_livery_material(spec, livery_maps, preset, include_normal=True):
         nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
         nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
 
+        _link_occlusion(nt, sep.outputs["Red"])
+
         if include_normal and livery_maps.get("normal") is not None:
             img_norm = _pack_image_from_rgb(f"T_{vid}_Normal", livery_maps["normal"], "Non-Color")
             tex_norm = nt.nodes.new("ShaderNodeTexImage")
             tex_norm.image = img_norm
             nmap = nt.nodes.new("ShaderNodeNormalMap")
-            nmap.inputs["Strength"].default_value = 0.55
+            nmap.inputs["Strength"].default_value = float(livery_maps.get("normal_strength", 0.55))
             nt.links.new(tex_norm.outputs["Color"], nmap.inputs["Color"])
             nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 

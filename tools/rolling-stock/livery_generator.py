@@ -14,6 +14,8 @@ ZERO official logos, ZERO KAI text, ZERO copyrighted registration numbers.
 
 import math
 import os
+import zlib
+
 import numpy as np
 
 
@@ -654,7 +656,7 @@ def generate_vehicle_livery_assets(spec, svg_out_dir, tex_width=1024, tex_height
     """
     hi_w, hi_h = tex_width * 2, tex_height * 2
     band_h = int(hi_h * 0.46)
-    rng = np.random.default_rng(abs(hash(spec["id"])) % (2**32))
+    rng = np.random.default_rng(zlib.crc32(spec["id"].encode()))
 
     rgb_l, orm_l, h_l, svg_l = _render_side_band(spec, "left", hi_w, band_h, rng)
     rgb_r, orm_r, h_r, svg_r = _render_side_band(spec, "right", hi_w, band_h, rng)

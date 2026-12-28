@@ -24,7 +24,27 @@ COLLECTION_MAP = {
     "coupler_rear": "09_Couplers",
     "decals": "10_Decals",
     "work_equipment": "11_WorkEquipment",
+    "pantograph_arms": "02_Roof",
+    "pantograph_head": "02_Roof",
 }
+
+BOGIE_PIVOT_Z = 0.31 + 0.44  # Rail top + wheel radius: the axle line, as in `bogies.py`
+
+# Buckets exported with their own origin so Three.js can move them around it
+PIVOTED_BUCKETS = ("bogie_front", "bogie_rear", "pantograph_arms", "pantograph_head")
+
+
+_ULTRA = False
+
+
+def set_ultra(enabled):
+    """Switches the builders to the high-poly master; the lighter files reuse the same builders without it."""
+    global _ULTRA
+    _ULTRA = bool(enabled)
+
+
+def is_ultra():
+    return _ULTRA
 
 
 def clear_scene():
@@ -50,9 +70,28 @@ class VehicleAssembly:
             self.root_col.children.link(c)
             self.cols[col_name] = c
         self.buckets = {k: [] for k in COLLECTION_MAP.keys()}
+        self.pivots = {}
+        self.movers = []
 
     def bucket(self, key):
         return self.buckets[key]
+
+    def set_pivot(self, key, location):
+        """Sets the export origin of one of the PIVOTED_BUCKETS."""
+        self.pivots[key] = Vector(location)
+
+    def set_bogie_pivots(self, bogie_y):
+        for key, y in (("bogie_front", -bogie_y), ("bogie_rear", bogie_y)):
+            self.set_pivot(key, (0.0, y, BOGIE_PIVOT_Z))
+
+    def add_mover(self, name, pivot, extras):
+        """
+        Starts a separately animated part (a door leaf, a vestibule) and returns its object list.
+        `extras` become glTF node extras, read by `rollingStockMotion.ts`.
+        """
+        objs = []
+        self.movers.append((f"{name}_{self.vid}", Vector(pivot), extras, objs))
+        return objs
 
     def collection_for(self, key):
         return self.cols[COLLECTION_MAP[key]]
@@ -105,6 +144,8 @@ class VehicleAssembly:
                 if key == "wheelsets":
                     continue
                 all_static.extend(self.buckets[key])
+            for _, _, _, objs in self.movers:
+                all_static.extend(objs)
             return join_static_objects(all_static, f"Body_{self.vid}")
 
         name_map = {
@@ -120,6 +161,8 @@ class VehicleAssembly:
             "coupler_rear": f"Coupler_Rear_{self.vid}",
             "decals": f"Decal_{self.vid}",
             "work_equipment": f"WorkEquipment_{self.vid}",
+            "pantograph_arms": f"Pantograph_Arms_{self.vid}",
+            "pantograph_head": f"Pantograph_Head_{self.vid}",
         }
         joined_out = {}
         for key, out_name in name_map.items():
@@ -133,8 +176,45 @@ class VehicleAssembly:
                     target_col.objects.link(ob)
                 if bpy.context.scene.collection in ob.users_collection:
                     bpy.context.scene.collection.objects.unlink(ob)
+                if key in PIVOTED_BUCKETS and key in self.pivots:
+                    move_origin(ob, self.pivots[key])
                 joined_out[key] = ob
+        for out_name, pivot, extras, objs in self.movers:
+            ob = join_static_objects(objs, out_name)
+            if ob is None:
+                continue
+            move_origin(ob, pivot)
+            for prop, value in extras.items():
+                ob[prop] = value
+            joined_out[out_name] = ob
+        self._parent_bogies(joined_out)
         return joined_out
+
+    def _parent_bogies(self, joined):
+        """Hangs each bogie frame and its wheelsets from the bogie pivot, so the pivot can yaw."""
+        for key, empty_name, prefix in (
+            ("bogie_front", "bogie_front_pivot", "WheelSet_FrontBogie"),
+            ("bogie_rear", "bogie_rear_pivot", "WheelSet_RearBogie"),
+        ):
+            pivot = bpy.data.objects.get(empty_name)
+            if pivot is None:
+                continue
+            children = [o for o in bpy.data.objects if o.name.startswith(prefix)]
+            if key in joined:
+                children.append(joined[key])
+            for child in children:
+                child.parent = pivot
+                child.location = child.location - pivot.location
+
+
+def move_origin(ob, pivot):
+    """Moves an unparented object's origin to `pivot` without moving its geometry."""
+    bpy.context.view_layer.update()
+    ob.data.transform(Matrix.Translation(-pivot) @ ob.matrix_world)
+    ob.rotation_euler = (0.0, 0.0, 0.0)
+    ob.scale = (1.0, 1.0, 1.0)
+    ob.location = pivot
+    ob.data.update()
 
 
 def finalize_mesh(name, bm, mat, auto_smooth_deg=35.0):
@@ -202,6 +282,7 @@ def apply_dual_side_uv(bm, y_min, y_max, z_min, z_max, y_offset=0.0, y_flip=Fals
                 v = 0.02 + vn * 0.46
             else:
                 v = 0.495 + (vn - 0.5) * 0.01
+                u += co.x * 0.001  # A zero-area UV face has no tangent, so its normal map would break
             loop[uv_layer].uv = (u, v)
 
 
@@ -232,6 +313,8 @@ def bevel_box(name, sx, sy, sz, mat, bevel=0.02, uv_scale=0.22, dual_uv=None, se
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Diagonal((sx, sy, sz, 1.0)))
     if bevel > 0.0:
+        if _ULTRA:
+            segments = max(segments, 3)
         bmesh.ops.bevel(
             bm,
             geom=list(bm.edges),
@@ -248,6 +331,8 @@ def bevel_box(name, sx, sy, sz, mat, bevel=0.02, uv_scale=0.22, dual_uv=None, se
 
 
 def cyl_mesh(name, r1, depth, mat, segs=12, axis="Z", r2=None):
+    if _ULTRA:
+        segs = max(segs, 12 if r1 < 0.06 else (20 if r1 < 0.16 else 36))
     bm = bmesh.new()
     rot_m = Matrix.Identity(4)
     if axis == "X":
@@ -472,6 +557,8 @@ def hollow_coach_shell(
 def arched_roof_mesh(name, width_x, length_y, arch_h, mat, segs=10, overhang_x=0.03):
     """Smooth realistic Indonesian arched railway roof profile with cant-rail rain gutters."""
     bm = bmesh.new()
+    if _ULTRA:
+        segs = max(segs, 36)
     hx = width_x / 2.0 + overhang_x
     hy = length_y / 2.0
     front, back = [], []
@@ -496,6 +583,8 @@ def arched_roof_mesh(name, width_x, length_y, arch_h, mat, segs=10, overhang_x=0
 
 def rounded_rect_frame_mesh(name, depth_x, width_y, height_z, corner_r, mat, segs_corner=4):
     """Genuine 3D rounded-corner rectangular window bezel or glass pane oriented on YZ plane."""
+    if _ULTRA:
+        segs_corner = max(segs_corner, 8)
     bm = bmesh.new()
     hy = width_y / 2.0
     hz = height_z / 2.0
@@ -577,6 +666,72 @@ def hollow_rect_window_frame(name, depth_x, width_y, height_z, border_t, mat):
 
     apply_box_uv(bm, uv_scale=0.5)
     return finalize_mesh(name, bm, mat)
+
+
+def cut_doorway(mesh, side, half_width, y0, y1, z0, z1):
+    """
+    Cuts a rectangular doorway into one side wall of a carbody shell (hollow or solid), in the
+    shell's local coordinates. UVs are interpolated, so the livery stays aligned around the hole.
+    """
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+
+    def wall_faces():
+        return [f for f in bm.faces if all(v.co.x * side > half_width - 0.10 for v in f.verts)]
+
+    for co, no in (
+        ((0, y0, 0), (0, 1, 0)),
+        ((0, y1, 0), (0, 1, 0)),
+        ((0, 0, z0), (0, 0, 1)),
+        ((0, 0, z1), (0, 0, 1)),
+    ):
+        faces = wall_faces()
+        if no[2]:
+            faces = [f for f in faces if y0 < f.calc_center_median().y < y1]
+        geom = {f for f in faces} | {e for f in faces for e in f.edges} | {v for f in faces for v in f.verts}
+        bmesh.ops.bisect_plane(bm, geom=list(geom), dist=1e-5, plane_co=co, plane_no=no)
+    doomed = []
+    for f in wall_faces():
+        c = f.calc_center_median()
+        if y0 < c.y < y1 and z0 - 1e-4 <= c.z <= z1 + 1e-4:
+            doomed.append(f)
+    bmesh.ops.delete(bm, geom=doomed, context="FACES")
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
+def tube_mesh(name, points, radius, mat, segs=8, closed=False):
+    """Round tube swept along a polyline: pipes, hoses, handrails, coil springs, fan guards."""
+    bm = bmesh.new()
+    pts = [Vector(p) for p in points]
+    n = len(pts)
+    rings = []
+    normal = None
+    for i, p in enumerate(pts):
+        a = pts[(i - 1) % n] if (closed or i > 0) else p
+        b = pts[(i + 1) % n] if (closed or i < n - 1) else p
+        tangent = (b - a).normalized()
+        if normal is None:
+            ref = Vector((0, 0, 1)) if abs(tangent.z) < 0.9 else Vector((1, 0, 0))
+            normal = tangent.cross(ref).normalized()
+        else:
+            normal = (normal - tangent * normal.dot(tangent)).normalized()
+        binormal = tangent.cross(normal)
+        ring = []
+        for k in range(segs):
+            t = 2.0 * math.pi * k / segs
+            ring.append(bm.verts.new(p + (normal * math.cos(t) + binormal * math.sin(t)) * radius))
+        rings.append(ring)
+    for i in range(n if closed else n - 1):
+        r0, r1 = rings[i], rings[(i + 1) % n]
+        for k in range(segs):
+            bm.faces.new((r0[k], r0[(k + 1) % segs], r1[(k + 1) % segs], r1[k]))
+    if not closed:
+        bm.faces.new(rings[0][::-1])
+        bm.faces.new(rings[-1])
+    apply_box_uv(bm)
+    return finalize_mesh(name, bm, mat, auto_smooth_deg=50.0)
 
 
 def join_static_objects(objs, name="VehicleBody", parent=None):

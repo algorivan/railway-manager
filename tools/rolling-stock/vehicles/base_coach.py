@@ -17,9 +17,12 @@ from components.mesh_utils import (
     bevel_box,
     chamfered_body_shell,
     hollow_coach_shell,
+    is_ultra,
     link_obj,
 )
+from components.passenger_doors import add_articulated_doors
 from components.roof_equipment import add_coach_roof_and_equipment
+from components.ultra_detail import add_ultra_coach_detail
 from components.underframe import add_coach_underframe
 from components.wheelsets import RAIL_TOP_Z
 from components.windows import add_coach_windows, get_coach_window_openings
@@ -37,6 +40,7 @@ def build_coach(spec, mats, lod_level=0, keep_editable=False):
     bogie_y = float(spec["bogiePivotOffsetMeters"])
 
     asm = VehicleAssembly(vid)
+    asm.set_bogie_pivots(bogie_y)
 
     # 1. Underframe chassis + generation-specific underbody equipment
     add_coach_underframe(spec, body_l, car_w, mats, asm.bucket("underframe"), lod_level=lod_level)
@@ -73,7 +77,8 @@ def build_coach(spec, mats, lod_level=0, keep_editable=False):
             y_offset=0.0,
             bottom_tuck_x=0.045,
         )
-    link_obj(f"BodyShell_{vid}", shell_mesh, (0.0, 0.0, base_z), static_list=asm.bucket("body"))
+    shell = link_obj(f"BodyShell_{vid}", shell_mesh, (0.0, 0.0, base_z), static_list=asm.bucket("body"))
+    articulated = add_articulated_doors(spec, asm, shell, body_half_l, car_w, base_z, body_h, mats, lod_level=lod_level)
 
     # 4. Modeled 3D Interior (seats, aisle, tables/warm lamps, genset blocks) visible through glass & when Roof hidden!
     if use_hollow:
@@ -96,7 +101,7 @@ def build_coach(spec, mats, lod_level=0, keep_editable=False):
                 )
 
     # 6. Generation-specific doors (classic manual, yellow step, sliding, center double service)
-    add_coach_doors(spec, body_half_l, car_w, base_z, mats, asm.bucket("doors"), lod_level=lod_level, glass_bucket=asm.bucket("glass"))
+    add_coach_doors(spec, body_half_l, car_w, base_z, mats, asm.bucket("doors"), lod_level=lod_level, glass_bucket=asm.bucket("glass"), articulated=articulated)
 
     # 7. Recessed hollow-frame 3D windows + translucent Glass + industrial louver bays
     add_coach_windows(
@@ -112,6 +117,9 @@ def build_coach(spec, mats, lod_level=0, keep_editable=False):
         plate_m = bevel_box("SideCodePlateM", 0.024, 1.35, 0.14, mats["underframe"], 0.0)
         for side in (-1.0, 1.0):
             link_obj(f"SideCodePlate_{int(side)}", plate_m, (side * (car_w / 2.0 + 0.008), -0.4, base_z + 0.14), static_list=asm.bucket("decals"))
+
+    if is_ultra():
+        add_ultra_coach_detail(spec, asm, body_l, car_w, base_z, body_h, mats)
 
     if keep_editable:
         asm.move_all_to_collections()

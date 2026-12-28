@@ -16,7 +16,9 @@ import math
 from components.bogies import add_bogie
 from components.couplers import add_loco_end_assembly
 from components.interior import add_loco_cab_interior
-from components.mesh_utils import VehicleAssembly, bevel_box, chamfered_body_shell, cyl_mesh, link_obj
+from components.mesh_utils import VehicleAssembly, bevel_box, chamfered_body_shell, cyl_mesh, is_ultra, link_obj
+from components.passenger_doors import add_loco_cab_door
+from components.ultra_detail import add_ultra_loco_detail, fan_guard
 from components.wheelsets import RAIL_TOP_Z
 from components.windows import add_recessed_louver_bay, add_recessed_window
 
@@ -26,6 +28,8 @@ def _add_rooftop_fan(prefix, y_pos, z_base, radius, mats, bucket, lod_level=0):
     link_obj(f"{prefix}_Ring", cyl_mesh(f"{prefix}_RingM", radius, 0.16, mats["roof"], segs, "Z"), (0.0, y_pos, z_base + 0.08), static_list=bucket)
     if lod_level <= 1:
         link_obj(f"{prefix}_Core", cyl_mesh(f"{prefix}_CoreM", radius * 0.80, 0.18, mats["grille"], segs, "Z"), (0.0, y_pos, z_base + 0.09), static_list=bucket)
+    if is_ultra():
+        fan_guard(prefix, 0.0, y_pos, z_base + 0.18, radius * 0.90, mats, bucket)
 
 
 def _add_walkway_handrails(y_start, y_end, x_edge, z_base, mats, bucket, lod_level=0):
@@ -83,6 +87,7 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
             link_obj(f"LocoAir_{int(sx * 100)}", air_m, (sx, 0.0, RAIL_TOP_Z + 0.72), static_list=uf_b)
 
     # 2. Bogies (Co-Co 3-axle GE/EMD or Bo-Bo 2-axle Henschel/Krupp leaf-spring)
+    asm.set_bogie_pivots(bogie_y)
     add_bogie("FrontBogie", -bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_front"), lod_level=lod_level)
     add_bogie("RearBogie", bogie_y, spec["bogieStyle"], mats, asm.bucket("bogie_rear"), lod_level=lod_level)
 
@@ -93,7 +98,10 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
     wiper_m = bevel_box("WiperM", 0.028, 0.032, 0.40, mats["rubber"], 0.004)
     mirror_m = bevel_box("MirrorM", 0.14, 0.06, 0.30, mats["underframe"], 0.008)
     roof_hl_m = cyl_mesh("RoofHLM", 0.10, 0.11, mats["headlight"], 10 if lod_level == 0 else 6, "Y")
-    cab_door_m = bevel_box("LocoCabDoorM", 0.04, 0.66, 1.62, mats["rubber"], 0.006)
+
+    def add_cab_door(name, side, x, y, z):
+        add_loco_cab_door(name, side, x, y, z, half_l, base_z, body_h, mats, doors_b, lod_level=lod_level)
+
     cab_ys_for_int = []
 
     if vid == "CC206":
@@ -126,7 +134,7 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
             )
             ws_y = end * (half_l - 0.28)
             for wx in (-0.56, 0.56):
-                link_obj(f"Wind_{int(end)}_{int(wx * 10)}", bevel_box(f"CGlsM_{int(end)}", 0.94, 0.14, 0.62, mats["glass"], 0.01), (wx, ws_y, base_z + 1.62), rot=(-end * 0.16, 0.0, 0.0), static_list=glass_b)
+                link_obj(f"Wind_{int(end)}_{int(wx * 10)}", bevel_box(f"CGlsM_{int(end)}", 0.94, 0.14, 0.62, mats["glass"], 0.01), (wx, ws_y, base_z + 1.62), rot=(end * 0.103, 0.0, 0.0), static_list=glass_b)
                 if lod_level == 0:
                     link_obj(f"Wiper_{int(end)}_{int(wx * 10)}", wiper_m, (wx, ws_y + end * 0.08, base_z + 1.52), rot=(0.0, 0.22, 0.0), static_list=body_b)
             link_obj(f"HLPod_{int(end)}", bevel_box(f"HLPodM_{int(end)}", 0.64, 0.20, 0.26, mats["roof"], 0.03), (0.0, end * (half_l - 0.42), base_z + 2.15), static_list=roof_b)
@@ -134,7 +142,7 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
                 link_obj(f"RoofHL_{int(end)}_{int(hx * 100)}", roof_hl_m, (hx, end * (half_l - 0.32), base_z + 2.15), static_list=decal_b)
             for side in (-1.0, 1.0):
                 add_recessed_window(f"CC206CabSide_{int(end)}_{int(side)}", side, car_w / 2.0 - 0.01, end * (half_l - 1.55), base_z + 1.64, 1.08, 0.60, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
-                link_obj(f"CC206Door_{int(end)}_{int(side)}", cab_door_m, (side * (car_w / 2.0 - 0.01), end * (half_l - 2.38), base_z + 1.02), static_list=doors_b)
+                add_cab_door(f"CC206Door_{int(end)}_{int(side)}", side, (car_w / 2.0 - 0.01), end * (half_l - 2.46), base_z + 1.02)
                 if lod_level == 0:
                     link_obj(f"Mirror_{int(end)}_{int(side)}", mirror_m, (side * (car_w / 2.0 + 0.11), end * (half_l - 0.85), base_z + 1.60), static_list=body_b)
 
@@ -146,9 +154,9 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
         link_obj("Nose", chamfered_body_shell("CC203NoseM", car_w - 0.24, 2.30, 1.38, 0.24, 0.28, 0.38, mats["livery"], (-half_l, half_l), (0.0, body_h), y_offset=nose_y), (0.0, nose_y, base_z), static_list=body_b)
         link_obj("CabRoof", bevel_box("CC203CabRM", 2.22, 2.65, 0.10, mats["roof"], 0.02), (0.0, cab_y + 0.1, base_z + body_h + 0.03), static_list=roof_b)
         for wx in (-0.54, 0.54):
-            link_obj(f"Wind_{int(wx * 10)}", bevel_box(f"CC203Gls_{int(wx * 10)}", 0.90, 0.14, 0.62, mats["glass"], 0.01), (wx, -(half_l - 2.22), base_z + 1.70), rot=(0.24, 0.0, 0.0), static_list=glass_b)
+            link_obj(f"Wind_{int(wx * 10)}", bevel_box(f"CC203Gls_{int(wx * 10)}", 0.90, 0.14, 0.62, mats["glass"], 0.01), (wx, -(half_l - 2.45), base_z + 1.70), rot=(-0.11, 0.0, 0.0), static_list=glass_b)
             if lod_level == 0:
-                link_obj(f"Wiper_{int(wx * 10)}", wiper_m, (wx, -(half_l - 2.13), base_z + 1.60), rot=(0.0, 0.20, 0.0), static_list=body_b)
+                link_obj(f"Wiper_{int(wx * 10)}", wiper_m, (wx, -(half_l - 2.36), base_z + 1.60), rot=(0.0, 0.20, 0.0), static_list=body_b)
         link_obj("HLPod", bevel_box("CC203HLPodM", 0.60, 0.20, 0.26, mats["roof"], 0.03), (0.0, -(half_l - 2.42), base_z + 2.16), static_list=roof_b)
         for hx in (-0.15, 0.15):
             link_obj(f"RoofHL_{int(hx * 100)}", roof_hl_m, (hx, -(half_l - 2.30), base_z + 2.16), static_list=decal_b)
@@ -161,8 +169,8 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
         _add_rooftop_fan("CC203Fan2", hood_y + 2.9, base_z + 2.06, 0.64, mats, roof_b, lod_level=lod_level)
         link_obj("Exhaust", bevel_box("CC203ExhM", 0.54, 0.84, 0.28, mats["underframe"], 0.03), (0.0, hood_y - 0.3, base_z + 2.16), static_list=roof_b)
         for side in (-1.0, 1.0):
-            add_recessed_window(f"CC203CabW_{int(side)}", side, car_w / 2.0 - 0.02, cab_y, base_z + 1.66, 1.38, 0.60, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
-            link_obj(f"CC203Door_{int(side)}", cab_door_m, (side * (car_w / 2.0 - 0.02), cab_y + 0.96, base_z + 1.02), static_list=doors_b)
+            add_recessed_window(f"CC203CabW_{int(side)}", side, car_w / 2.0 - 0.02, cab_y - 0.28, base_z + 1.66, 1.10, 0.60, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
+            add_cab_door(f"CC203Door_{int(side)}", side, (car_w / 2.0 - 0.02), cab_y + 0.96, base_z + 1.02)
             add_recessed_louver_bay(f"CC203Rad_{int(side)}", side, 1.03, hood_y + 2.0, base_z + 1.46, 3.0, 0.78, mats, body_b, lod_level=lod_level, vertical_dividers=False)
             add_recessed_louver_bay(f"CC203Eng_{int(side)}", side, 1.03, hood_y - 1.4, base_z + 1.36, 2.4, 0.66, mats, body_b, lod_level=lod_level, vertical_dividers=False)
         _add_walkway_handrails(-half_l + 5.1, half_l - 0.45, car_w / 2.0 - 0.05, base_z, mats, body_b, lod_level=lod_level)
@@ -204,8 +212,8 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
                     link_obj(f"BB304V_{int(end)}_{int(sx)}", bevel_box(f"BB304VM_{int(end)}_{int(sx)}", 0.88, 0.06, 0.14, mats["int_headrest_cream"], 0.0), (sx * 0.36, end * (half_l - 0.31), base_z + 0.56), rot=(0.0, sx * 0.42, 0.0), static_list=decal_b)
 
         for side in (-1.0, 1.0):
-            add_recessed_window(f"{vid}CabW_{int(side)}", side, car_w / 2.0 - 0.03, cab_y, base_z + 1.66, 1.38, 0.58, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
-            link_obj(f"{vid}CabDoor_{int(side)}", cab_door_m, (side * (car_w / 2.0 - 0.03), cab_y - 0.82, base_z + 0.98), static_list=doors_b)
+            add_recessed_window(f"{vid}CabW_{int(side)}", side, car_w / 2.0 - 0.03, cab_y + 0.34, base_z + 1.66, 1.30, 0.58, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
+            add_cab_door(f"{vid}CabDoor_{int(side)}", side, (car_w / 2.0 - 0.03), cab_y - 0.82, base_z + 0.98)
             if is_303:
                 # Henschel BB 303: long front hood with 3 distinct dark louver bays!
                 for idx, ly in enumerate((-4.6, -2.8, -1.0)):
@@ -244,8 +252,8 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
         link_obj("Exhaust", bevel_box("CC205ExhM", 0.62, 1.05, 0.28, mats["underframe"], 0.03), (0.0, hood_y - 0.45, base_z + 2.34), static_list=roof_b)
 
         for side in (-1.0, 1.0):
-            add_recessed_window(f"CC205CabW_{int(side)}", side, car_w / 2.0 - 0.02, cab_y, base_z + 1.80, 1.62, 0.60, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
-            link_obj(f"CC205Door_{int(side)}", cab_door_m, (side * (car_w / 2.0 - 0.02), cab_y + 1.05, base_z + 1.02), static_list=doors_b)
+            add_recessed_window(f"CC205CabW_{int(side)}", side, car_w / 2.0 - 0.02, cab_y - 0.22, base_z + 1.80, 1.50, 0.60, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
+            add_cab_door(f"CC205Door_{int(side)}", side, (car_w / 2.0 - 0.02), cab_y + 1.05, base_z + 1.02)
             if lod_level == 0:
                 link_obj(f"Mirror_{int(side)}", mirror_m, (side * (car_w / 2.0 + 0.11), cab_y - 1.02, base_z + 1.72), static_list=body_b)
             add_recessed_louver_bay(f"CC205Rad_{int(side)}", side, (car_w - 0.18) / 2.0, rad_y, base_z + 1.82, 3.8, 0.64, mats, body_b, lod_level=lod_level, vertical_dividers=False)
@@ -280,8 +288,8 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
         link_obj("Exhaust", bevel_box("CC201ExhM", 0.54, 0.78, 0.28, mats["underframe"], 0.03), (0.0, hood_y - 0.5, base_z + 2.18), static_list=roof_b)
 
         for side in (-1.0, 1.0):
-            add_recessed_window(f"CC201CabW_{int(side)}", side, car_w / 2.0 - 0.02, cab_y, base_z + 1.72, 1.44, 0.58, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
-            link_obj(f"CC201Door_{int(side)}", cab_door_m, (side * (car_w / 2.0 - 0.02), cab_y + 0.90, base_z + 1.02), static_list=doors_b)
+            add_recessed_window(f"CC201CabW_{int(side)}", side, car_w / 2.0 - 0.02, cab_y - 0.28, base_z + 1.72, 1.28, 0.58, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
+            add_cab_door(f"CC201Door_{int(side)}", side, (car_w / 2.0 - 0.02), cab_y + 0.90, base_z + 1.02)
             if lod_level == 0:
                 link_obj(f"Mirror_{int(side)}", mirror_m, (side * (car_w / 2.0 + 0.11), cab_y - 0.88, base_z + 1.66), static_list=body_b)
             add_recessed_louver_bay(f"CC201Rad_{int(side)}", side, 1.01, hood_y + 2.1, base_z + 1.46, 2.8, 0.78, mats, body_b, lod_level=lod_level, vertical_dividers=False)
@@ -298,6 +306,9 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
         horn_z = base_z + body_h + (0.04 if vid in ("BB303", "BB304") else (0.18 if vid == "CC205" else 0.10))
         for hx in (-0.22, 0.22):
             link_obj(f"Horn_{int(hx * 100)}", horn_m, (hx, horn_y, horn_z), static_list=roof_b)
+
+    if is_ultra():
+        add_ultra_loco_detail(spec, asm, length_m, car_w, base_z, body_h, mats)
 
     if keep_editable:
         asm.move_all_to_collections()
