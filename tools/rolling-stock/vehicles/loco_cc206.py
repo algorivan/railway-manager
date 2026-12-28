@@ -244,7 +244,8 @@ class _Builder:
             rings.append([(-hx, y(CAB_BACK), z), (hx, y(CAB_BACK), z), (hx, y(f + CORNER), z), (hx - CORNER, y(f), z), (-hx + CORNER, y(f), z), (-hx, y(f + CORNER), z)])
         self.add("roof", _loft(f"CabRoof{tag}", rings, m["roof"], smooth=20.0))
 
-        # Windshields and side windows
+        # Windshields and side windows; only the detailed cab has a visible interior
+        glass = "glass" if open_windows else "glass_opaque"
         tilt = (end * math.atan(RAKE), 0.0, 0.0)
         z_mid = sum(WINDSHIELD_Z) / 2
         steps = 6 if is_ultra() else 2
@@ -252,7 +253,7 @@ class _Builder:
         for x0, x1 in WINDSHIELDS:
             w, x = x1 - x0, (x0 + x1) / 2
             outer = _rounded_rect(w + 0.05, win_h + 0.05, 0.11, steps)
-            pane = _loft(f"Windshield{tag}", [[(px, t, pz) for px, pz in outer] for t in (-0.008, 0.008)], m["glass"])
+            pane = _loft(f"Windshield{tag}", [[(px, t, pz) for px, pz in outer] for t in (-0.008, 0.008)], m[glass])
             self.add("glass", pane, x, y(_front(z_mid) - 0.004), z_mid, tilt)
             if self.lod <= 1:
                 seal = tube_mesh(f"WindshieldSeal{tag}", [(px, end * 0.004, pz) for px, pz in _rounded_rect(w + 0.05, win_h + 0.05, 0.11, max(2, steps))], 0.030, m["rubber"], 10 if is_ultra() else 4, closed=True)
@@ -263,7 +264,7 @@ class _Builder:
         for side in (-1.0, 1.0):
             x = side * _half_width(sz, half_w)
             rot = (0.0, -side * lean, 0.0)
-            self.box("glass", f"SideGlass{tag}", (0.014, w, h), (x, y(d_mid), sz), "glass", rot=rot)
+            self.box("glass", f"SideGlass{tag}", (0.014, w, h), (x, y(d_mid), sz), glass, rot=rot)
             if self.lod <= 1:
                 frame = [(0, w / 2, 0, 0.05, h + 0.09), (0, -w / 2, 0, 0.05, h + 0.09), (0, 0, 0, 0.045, h), (0, 0, h / 2, w + 0.09, 0.05), (0, 0, -h / 2, w + 0.09, 0.05)]
                 for _, dy, dz, sy, sz_ in frame:

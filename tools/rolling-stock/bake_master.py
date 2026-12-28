@@ -115,6 +115,9 @@ def merge_bake(livery, bake, with_normal=True):
     height = livery["orm"].shape[0]
     mask = _fit(bake["mask"][:, :, None].astype(np.float32), height)[:, :, 0]
     ao = _fit(np.where(bake["mask"], bake["ao"], 1.0)[:, :, None].astype(np.float32), height)[:, :, 0]
+    # End walls and roofs sample the plain strip between the two sides, which must stay unshaded
+    v = (np.arange(height) + 0.5) / height
+    ao[np.abs(v - 0.5) < 0.018] = 1.0
     orm = livery["orm"].copy()
     orm[:, :, 0] = np.clip(orm[:, :, 0] * ao, 0.0, 1.0)
     out["orm"] = orm

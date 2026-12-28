@@ -1261,10 +1261,12 @@ export function buildTrainConsist3D(
   const units: ConsistUnit[] = [];
   const disposableMaterials: THREE.Material[] = [];
   const releaseTemplates: Array<() => void> = [];
-  /** One window material per interior style, shared by the whole trainset to limit state changes. */
-  const blenderGlass = new Map<InteriorStyle | 'plain', THREE.MeshStandardMaterial>();
+  /** One window material per look, shared by the whole trainset to limit state changes. */
+  const blenderGlass = new Map<string, THREE.MeshStandardMaterial>();
   const adoptGlass = (source: THREE.MeshStandardMaterial, style: InteriorStyle | 'plain') => {
-    let glass = blenderGlass.get(style);
+    // Plain panes stay clear where the model has an interior and dark where it has none
+    const key = style === 'plain' && source.transparent ? 'clear' : style;
+    let glass = blenderGlass.get(key);
     if (!glass) {
       glass = source.clone();
       glass.emissive = new THREE.Color('#fef08a');
@@ -1278,7 +1280,7 @@ export function buildTrainConsist3D(
       }
       windowGlowMaterials.push(glass);
       disposableMaterials.push(glass);
-      blenderGlass.set(style, glass);
+      blenderGlass.set(key, glass);
     }
     return glass;
   };
