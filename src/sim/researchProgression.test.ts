@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveMapSegmentIds } from './mapOverrides';
 import { computeConsistMetrics, getRecommendedFares } from './economy';
 import {
   buyTrainsetAction,
@@ -180,7 +181,7 @@ describe('R&D Tech Tree (Gen 1-3), Career Expansions, Jabodetabek Ring Lock & 4 
     for (const lockedId of JABODETABEK_RING_LOCKED_STATION_IDS) {
       expect(g.stations[lockedId]?.unlocked, `${lockedId} must be locked initially`).toBe(false);
     }
-    for (const ringSegId of JABODETABEK_RING_SEGMENT_IDS) {
+    for (const ringSegId of resolveMapSegmentIds(g.segments, JABODETABEK_RING_SEGMENT_IDS)) {
       expect(g.segments[ringSegId]?.unlocked, `${ringSegId} must be locked initially`).toBe(false);
     }
 
@@ -268,7 +269,7 @@ describe('R&D Tech Tree (Gen 1-3), Career Expansions, Jabodetabek Ring Lock & 4 
     expect(g.stations['JAKK']?.unlocked).toBe(true);
     expect(g.stations['MRI']?.unlocked).toBe(true);
     expect(g.stations['THB']?.unlocked).toBe(true);
-    expect(g.segments['SEG_JAKK_JAY']?.unlocked).toBe(true);
+    expect(g.segments['SEG_CUSTOM_JAKK_JAY_51624']?.unlocked).toBe(true);
   });
 
   it('Sandbox Mode immediately unlocks all R&D Gen 1-3, all 4 expansions, Lingkar Jabodetabek & Rp 500 M', () => {

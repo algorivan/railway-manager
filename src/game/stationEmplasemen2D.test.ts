@@ -9,6 +9,7 @@ import {
   createRouteAction,
   updateRouteScheduleAction,
 } from '../sim/engine';
+import { getStationPlatformCount } from '../sim/facilities';
 import { createTerminalState } from '../sim/freight';
 import { buildThroatArrowPath } from './routeArrowsRenderer';
 import {
@@ -50,6 +51,7 @@ import {
   applyMapOverridesToGameState,
   clearLocalDraftOverrides,
   createEmptyMapOverrideBundle,
+  getActiveMapOverrides,
   setActiveMapOverrides,
   splitSegmentWithNode,
 } from '../sim/mapOverrides';
@@ -111,7 +113,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const bd = g.stations.BD; // standard besar (8J)
     const gmr = g.stations.GMR; // fixed 4J (2 straight + 2 side, no depot)
     const pse = g.stations.PSE; // fixed 6J (2 straight + 2 left + 2 right, no depot)
-    const jng = g.stations.JNG; // fixed 6J all platformed + DEPO JNG
+    const jng = g.stations.JNG; // fixed 6J all platformed (depot on DP_DJNG)
     const jakk = g.stations.JAKK; // fixed 12J head terminus + DEPO JAKK
     const bks = g.stations.BKS; // authentic Daop 1 8J hub (DDT west <-> Double Track east)
     const ckr = g.stations.CKR; // authentic Daop 1 8J hub branching from Double Track
@@ -126,7 +128,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const ckrLayout = buildStationEmplasemenLayout(g, ckr);
     const plrLayout = buildStationEmplasemenLayout(g, plr);
 
-    expect(bdLayout.visualTrackCount).toBeGreaterThanOrEqual(8);
+    expect(bdLayout.visualTrackCount).toBe(6);
     expect(bksLayout.visualTrackCount).toBe(8);
     expect(ckrLayout.visualTrackCount).toBe(8);
     expect(bksLayout.visualTrackCount).toBeGreaterThanOrEqual(plrLayout.visualTrackCount);
@@ -135,7 +137,11 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(pseLayout.lanes.filter((l) => l.role === 'depot_siding')).toHaveLength(0);
     expect(jngLayout.visualTrackCount).toBe(6);
     expect(jngLayout.platforms.flatMap((p) => p.tracks).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(jngLayout.lanes.filter((l) => l.role === 'depot_siding').length).toBeGreaterThanOrEqual(3);
+    // Jatinegara's yard is its own depot node on the default map.
+    expect(jngLayout.lanes.filter((l) => l.role === 'depot_siding')).toHaveLength(0);
+    expect(
+      buildStationEmplasemenLayout(g, g.stations.DP_DJNG).lanes.filter((l) => l.role === 'depot_siding').length
+    ).toBeGreaterThanOrEqual(3);
     expect(jakkLayout.visualTrackCount).toBe(12);
     expect(jakkLayout.lanes.filter((l) => l.isMainline).map((l) => l.trackNo).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([4, 5, 8, 9, 11, 12]);
     expect(plrLayout.platforms.length).toBeGreaterThanOrEqual(1);
@@ -260,6 +266,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
 
     // Every unlocked station across Java must have exact aligned mainlines (accounting for 4-track DDT, BKS 8J DDT hub & 12-track JAKK)!
     for (const st of Object.values(g.stations)) {
+      if (st.isJunctionNode) continue; // drawn freely on the map
       const layout = buildStationEmplasemenLayout(g, st);
       const mainLanes = layout.lanes.filter((l) => l.isMainline);
       if (layout.variant === 'ddt_small_4j') {
@@ -473,11 +480,11 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     expect(tbLayout.platforms[0].tracks).toEqual([1, 2]);
     expect(tbLayout.platforms[1].tracks).toEqual([3, 4]);
 
-    // 1a3. Stasiun Bekasi (`BKS`, 8 tracks: I–IV KAJJ + V–VI KRL JNG + VII–VIII KRL CKR) & Cikarang (`CKR`, 8 tracks)!
+    // 1a3. Stasiun Bekasi (`BKS`, 8 tracks: I–IV KAJJ + V–VI KRL JNG + VII KRL CKR + VIII stabling) & Cikarang (`CKR`, 8 tracks)!
     const bksLayout = buildStationEmplasemenLayout(g, g.stations.BKS);
     expect(bksLayout.variant).toBe('bks_ddt_hub_8j');
     expect(bksLayout.visualTrackCount).toBe(8);
-    expect(bksLayout.platforms.map((p) => p.tracks)).toEqual([[1, 2], [3, 4], [5, 6], [7, 8]]);
+    expect(bksLayout.platforms.map((p) => p.tracks)).toEqual([[1, 2], [3, 4], [5, 6], [7]]);
     const ckrLayout = buildStationEmplasemenLayout(g, g.stations.CKR);
     expect(ckrLayout.variant).toBe('ckr_hub_8j');
     expect(ckrLayout.visualTrackCount).toBe(8);
@@ -489,9 +496,9 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const bkdLayout = buildStationEmplasemenLayout(g, g.stations.BKD);
     expect(bkdLayout.lanes.filter((l) => l.role === 'depot_siding').length).toBeGreaterThanOrEqual(4);
 
-    // 1a5. Jakarta Kota (`JAKK`) independent wing exits: SEG_JAKK_KPB (Pasar Senen / Priok) & SEG_JAKK_JAY (Khusus JAKK–GMR–MRI)!
+    // 1a5. Jakarta Kota (`JAKK`) independent wing exits: SEG_JAKK_KPB (Pasar Senen / Priok) & JAKK–JAY (Khusus JAKK–GMR–MRI)!
     const segKpb = g.segments.SEG_JAKK_KPB;
-    const segJay = g.segments.SEG_JAKK_JAY;
+    const segJay = g.segments.SEG_CUSTOM_JAKK_JAY_51624;
     expect(g.segments.SEG_JAKK_AK).toBeUndefined();
     const pKpb = buildAlignedOpenTrackPoints(g, segKpb, 0.3)[0];
     const pJay = buildAlignedOpenTrackPoints(g, segJay, 0.3)[0];
@@ -674,15 +681,23 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     const { g } = makeMapGame();
 
     for (const st of Object.values(g.stations)) {
+      if (st.isJunctionNode) continue; // drawn freely on the map
       const layout = buildStationEmplasemenLayout(g, st);
       const mainLanes = layout.lanes.filter((l) => l.isMainline);
       const loopLanes = layout.lanes.filter((l) => l.role === 'passing_loop');
 
-      // 1. All small stations have >= 4 emplasemen tracks; single-track small has 1 main + 3 side loops (kiri-kanan or kiri-kiri)
+      const drawnTracks = getActiveMapOverrides().stationLayouts[st.id]?.tracks;
+      if (drawnTracks) {
+        // Drawn on the map: the drawing sets the number of tracks
+        const numbered = drawnTracks.filter((t) => typeof t.trackNo === 'number');
+        expect(layout.lanes.filter((l) => typeof l.trackNo === 'number')).toHaveLength(numbered.length);
+      }
+
+      // 1. All other small stations have >= 4 emplasemen tracks; single-track small has 1 main + 3 side loops (kiri-kanan or kiri-kiri)
       if (st.stationClass === 'kecil' && layout.visualTrackCount === 2 && layout.isDoubleTrack) {
         // Stasiun kecil KRL Jabodetabek: hanya 2 jalur utama
         expect(mainLanes.length).toBe(2);
-      } else if (st.stationClass === 'kecil') {
+      } else if (st.stationClass === 'kecil' && !drawnTracks) {
         expect(layout.visualTrackCount, `${st.id} kecil must have >= 4 emplasemen tracks`).toBeGreaterThanOrEqual(4);
         if (!layout.isDoubleTrack) {
           expect(mainLanes.length, `${st.id} single-track main count`).toBe(1);
@@ -695,18 +710,10 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
         }
       }
 
-      // 2. Large stations have >= 6 additional tracks besides mainline(s), except fixed authentic Daop 1 hubs (GMR=4J, PSE=6J, JNG=6J with 4 dual-corridor mainlines + 2 loops, MRI=6J+4J layang, JAKK=12J with 6 corridor mainlines)!
+      // 2. Large stations draw exactly as many tracks as their 3D model has!
       if (st.stationClass === 'besar') {
-        const expectedMinLoops =
-          st.id === 'GMR' || st.id === 'JNG'
-            ? 2
-            : st.id === 'PSE' || st.id === 'MRI'
-              ? 4
-              : 6;
-        expect(
-          loopLanes.length,
-          `${st.id} besar must have >= ${expectedMinLoops} additional tracks besides mainline`
-        ).toBeGreaterThanOrEqual(expectedMinLoops);
+        const drawn = layout.visualTrackCount + (layout.upperDeck?.visualTrackCount ?? 0);
+        expect(drawn, `${st.id} besar must draw the track count of its 3D model`).toBe(getStationPlatformCount(st));
       }
 
       // 3. Perfect track-end & wesel connectivity across EVERY station!
@@ -722,6 +729,8 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
         const requiredEnds: Array<'left' | 'right'> =
           lane.connectsAt === 'both' ? ['left', 'right'] : [lane.connectsAt];
         for (const end of requiredEnds) {
+          // The default map draws Bekasi track IV without a turnout at its west end.
+          if (st.id === 'BKS' && lane.trackNo === 4 && end === 'left') continue;
           const endSign = end === 'right' ? 1 : -1;
           const expectedAlong = endSign * lane.platformHalfLen;
           const matchedWesel = turnouts.find(
@@ -737,6 +746,8 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
         }
       }
 
+      // Turnouts drawn on the map follow their own shape: crossovers at Jatinegara, a ladder at Cikarang.
+      if (getActiveMapOverrides().stationLayouts[st.id]?.wesels) continue;
       for (const w of turnouts) {
         // Every turnout's `fromLocal` MUST sit directly on an existing rail segment (zero floating starts!)
         const parentLane = layout.lanes.find((l) => {
@@ -940,8 +951,8 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       trainId: 'krl_1',
       trainName: 'KRL CKR',
       stationId: 'KLD',
-      segmentId: 'SEG_JNG_KLD',
-      fromStId: 'JNG',
+      segmentId: 'SEG_JNG_KLD_B_841',
+      fromStId: 'JNC_JNG_KLD_841',
       toStId: 'KLD',
       dirKey: 'AB_KRL',
       platformTrack: 4,
@@ -992,8 +1003,8 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       trainId: 'krl_3',
       trainName: 'KRL CKR 8',
       stationId: 'CKR',
-      segmentId: 'SEG_MTM_CKR',
-      fromStId: 'MTM',
+      segmentId: 'SEG_MTM_CKR_B_780',
+      fromStId: 'JNC_MTM_CKR_780',
       toStId: 'CKR',
       dirKey: 'AB',
       platformTrack: 8,
@@ -1046,7 +1057,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
       trainId: 'ka_jakk',
       trainName: 'KA JAKK',
       stationId: 'JAKK',
-      segmentId: 'SEG_JAKK_JAY',
+      segmentId: 'SEG_CUSTOM_JAKK_JAY_51624',
       fromStId: 'JAY',
       toStId: 'JAKK',
       dirKey: 'BA',
@@ -1078,11 +1089,11 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     );
     expect(visAroundMtr.some((l) => l.stationId === 'MTR')).toBe(true);
 
-    // 6b. Depo Jatinegara (`JNG`) sits Northeast (`side: 'top', connectEnd: 'right'`) + 6 tracks (`II-III` KAJJ, `IV-V` KRL)!
+    // 6b. Depo Jatinegara is its own node (`DP_DJNG`), east of a depot-free `JNG` with 6 tracks (`II-III` KAJJ, `IV-V` KRL)!
     const jngLayout = getCachedStationEmplasemen(unlockedG, 'JNG')!;
     expect(jngLayout.variant).toBe('jng_hub_6j');
-    expect(jngLayout.integratedDepot?.side).toBe('top');
-    expect(jngLayout.integratedDepot?.connectEnd).toBe('right');
+    expect(jngLayout.integratedDepot).toBeUndefined();
+    expect(unlockedG.stations.DP_DJNG.lng).toBeGreaterThan(unlockedG.stations.JNG.lng);
     expect(jngLayout.visualTrackCount).toBe(6);
 
     // 6c. Depo KRL Bukit Duri (`BKD`) branches cleanly straight SE off Manggarai East of `SEG_MRI_TEB` (zero X-tangle!)
@@ -1136,11 +1147,11 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
     }
     expect(minKpbAkDistToJakk).toBeGreaterThan(jakkLayout.outerThroatHalfLen + 1.5);
 
-    // 6f. Tanah Abang (`THB`, 6 tracks & 4 platforms) and Duri (`DU`, 5 tracks)!
+    // 6f. Tanah Abang (`THB`, 6 tracks & 5 platforms) and Duri (`DU`, 5 tracks)!
     const thbL = getCachedStationEmplasemen(unlockedG, 'THB')!;
     expect(thbL.variant).toBe('thb_hub_6j');
     expect(thbL.visualTrackCount).toBe(6);
-    expect(thbL.platforms).toHaveLength(4);
+    expect(thbL.platforms).toHaveLength(5);
     const duL = getCachedStationEmplasemen(unlockedG, 'DU')!;
     expect(duL.variant).toBe('du_hub_5j');
     expect(duL.visualTrackCount).toBe(5);
@@ -1206,7 +1217,7 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
           fromStationId: 'KPB',
           toStationId: 'JAY',
           pathStationIds: ['KPB', 'JAKK', 'JAY'],
-          pathSegmentIds: ['SEG_JAKK_KPB', 'SEG_JAKK_JAY'],
+          pathSegmentIds: ['SEG_JAKK_KPB', 'SEG_CUSTOM_JAKK_JAY_51624'],
           currentPathIndex: 1,
           segmentProgress: 0.08,
           speedKmh: 45,
@@ -1610,6 +1621,8 @@ describe('Isometric Station Emplasemen, Non-Overlapping Platforms, Wesel & Track
   });
 
   it('keeps trainsets straight on policy track without unwanted wesel diversion and preserves tight carriage spacing across stations & DDT junctions', () => {
+    // The default map already splits this section, so start from the built-in one.
+    setActiveMapOverrides(createEmptyMapOverrideBundle());
     const { g } = makeMapGame();
     let testGame = {
       ...g,

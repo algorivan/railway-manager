@@ -1,14 +1,10 @@
+import { isDoubleTrackStation, isTrainKrlCorridorUser } from '../sim/blockSignaling';
 import {
   getDepotGeoPosition,
   getStationPlatformCount,
+  getStationTrackCount,
   isDoubleDoubleTrackSegment,
-  isDoubleTrackStation,
   stationHasMapDepot,
-} from '../sim/engine';
-import { isTrainKrlCorridorUser } from '../sim/blockSignaling';
-import {
-  resolveApproachAxisSign,
-  resolveDepartureAxisSign,
 } from '../sim/facilities';
 import {
   getStationFreightTerminal,
@@ -20,11 +16,14 @@ import {
   evaluateStationTrackRoutingPolicy,
   getActiveMapOverrides,
   getActiveMapOverridesRev,
+  getBuiltInSegmentId,
   toTrainServiceCategory,
   type CustomEmplasemenSignalSpec,
 } from '../sim/mapOverrides';
+import { pickStraightestTrack } from '../sim/straightTrack';
 import type { GameState, Route, SignalAspect, Station, TrackSegment, Trainset } from '../sim/types';
 import { geoToIso, type IsoPoint } from './isoProjection';
+import { isStationTrackRole } from '../sim/stationTrackRoles';
 import {
   resolveStationLayoutConfig,
   stationHasIntegratedDepot,
@@ -472,6 +471,8 @@ export function getStationSegmentThroatAcross(
       return customThroat;
     }
   }
+  // A map can replace a built-in segment, or split it at a junction; the corridor stays the same.
+  const builtInSegId = getBuiltInSegmentId(segId);
   const pairCenter = (aNo: number, bNo: number): number | null => {
     const a = layout.lanes.find((l) => l.trackNo === aNo);
     const b = layout.lanes.find((l) => l.trackNo === bNo);
@@ -479,11 +480,11 @@ export function getStationSegmentThroatAcross(
   };
   if (layout.variant === 'jakarta_kota_terminus' || layout.stationId === 'JAKK') {
     if (segId === 'SEG_JAKK_KPB') return pairCenter(4, 5) ?? 0;
-    if (segId === 'SEG_JAKK_JAY') return pairCenter(11, 12) ?? 0;
+    if (builtInSegId === 'SEG_JAKK_JAY') return pairCenter(11, 12) ?? 0;
   }
   if (layout.variant === 'bks_ddt_hub_8j' || layout.stationId === 'BKS') {
     // East Double Track (`SEG_BKS_BKST`) fuses dead-straight onto North KAJJ mainlines II (-0.54) & III (-0.18) -> center -0.36!
-    if (segId === 'SEG_BKS_BKST') {
+    if (builtInSegId === 'SEG_BKS_BKST') {
       return pairCenter(2, 3) ?? -DDT_TRACK_PAIR_OFFSET;
     }
   }
@@ -670,7 +671,7 @@ export function resolveVisualTrackCount(
 ): number {
   const logical = getStationPlatformCount(station);
   const cfg = resolveStationLayoutConfig(station, doubleTrack, logical);
-  return cfg.tracks.filter((t) => t.role === 'mainline' || t.role === 'passing_loop').length;
+  return cfg.tracks.filter((t) => isStationTrackRole(t.role)).length;
 }
 
 /**
@@ -1493,7 +1494,7 @@ function buildDeckGeometry(params: {
   let maxLoopDepth = 1;
   for (let i = 0; i < trackSpecs.length; i++) {
     const d = computeDepth(i);
-    if (trackSpecs[i].role === 'passing_loop' && d > maxLoopDepth) {
+    if (isStationTrackRole(trackSpecs[i].role) && d > maxLoopDepth) {
       maxLoopDepth = d;
     }
   }
@@ -1545,7 +1546,7 @@ function buildDeckGeometry(params: {
     const d = depthByIdx.get(idx) ?? 0;
     if (spec.role === 'mainline') {
       halfLenByIdx[idx] = platformHalfLen;
-    } else if (spec.role === 'passing_loop') {
+    } else if (isStationTrackRole(spec.role)) {
       const baseHalf = Math.max(minLoopHalfLen * 0.85, innerThroatHalfLen - d * loopStepAlong);
       halfLenByIdx[idx] =
         typeof spec.lengthFactor === 'number' && Number.isFinite(spec.lengthFactor)
@@ -1586,7 +1587,7 @@ function buildDeckGeometry(params: {
     ...(spec.splayFromInnerThroat ? { splayFromInnerThroat: true } : {}),
   }));
 
-  const passengerLanes = lanes.filter((l) => l.role === 'mainline' || l.role === 'passing_loop');
+  const passengerLanes = lanes.filter((l) => isStationTrackRole(l.role));
   const visualTrackCount = passengerLanes.length;
 
   const platforms: EmplasemenPlatformSlab[] = platformSpecs.map((p) => {
@@ -2204,6 +2205,7 @@ export function buildStationEmplasemenLayout(
   const incident = getIncidentSegmentsMap(state.segments).get(station.id) ?? [];
   let leftConnCount = 0;
   let rightConnCount = 0;
+  const groundThroats: Array<{ end: 'left' | 'right'; railAcross: number[] }> = [];
 
   for (const seg of incident) {
     if (!seg.unlocked) continue;
@@ -2267,6 +2269,17 @@ export function buildStationEmplasemenLayout(
       { lanes: deck.lanes, stationId: station.id, variant: isUpperSeg ? undefined : cfg.variant },
       seg.id
     );
+
+    if (!isUpperSeg) {
+      groundThroats.push({
+        end,
+        railAcross: isDoubleDoubleTrackSegment(seg)
+          ? [-0.54, -0.18, 0.18, 0.54].map((off) => anchorAcross + off)
+          : seg.isDoubleTrack
+            ? [anchorAcross - DOUBLE_TRACK_LANE_OFFSET, anchorAcross + DOUBLE_TRACK_LANE_OFFSET]
+            : [anchorAcross],
+      });
+    }
 
     const throatCenterPt = emplasemenLocalToWorld(deck, throatAlong, anchorAcross);
     const centerLine: StraightLine2D = {
@@ -2373,12 +2386,44 @@ export function buildStationEmplasemenLayout(
     innerThroatHalfLen: groundGeom.innerThroatHalfLen,
     outerThroatHalfLen,
     totalHalfWidth: groundGeom.totalHalfWidth,
-    lanes: groundGeom.lanes,
+    lanes: alignLaneSplaysToThroats(groundGeom.lanes, groundThroats),
     platforms: groundGeom.platforms,
     wesels: groundGeom.wesels,
     signals: groundGeom.signals,
     throatConnectors,
   };
+}
+
+/**
+ * A splaying lane bends across the throat to reach the line it was drawn for. When a parallel track leaves
+ * the same end closer to the lane, the lane leads to that track instead, so its trains stay on course.
+ */
+function alignLaneSplaysToThroats(
+  lanes: EmplasemenTrackLane[],
+  throats: ReadonlyArray<{ end: 'left' | 'right'; railAcross: number[] }>
+): EmplasemenTrackLane[] {
+  const nearestRail = (lane: EmplasemenTrackLane, end: 'left' | 'right', target: number): number => {
+    const ends = throats.filter((t) => t.end === end);
+    // Rails of the line the lane was drawn for keep the drawn geometry.
+    const own = ends.find((t) => t.railAcross.some((ac) => Math.abs(ac - target) < 0.03));
+    let best = target;
+    for (const throat of ends) {
+      if (throat === own) continue;
+      for (const ac of throat.railAcross) {
+        if (Math.abs(ac - lane.across) < Math.abs(best - lane.across) - 0.03) best = ac;
+      }
+    }
+    return best;
+  };
+  return lanes.map((lane) => {
+    const { throatLeftAcross: left, throatRightAcross: right } = lane;
+    if (left === undefined && right === undefined) return lane;
+    return {
+      ...lane,
+      ...(left !== undefined ? { throatLeftAcross: nearestRail(lane, 'left', left) } : {}),
+      ...(right !== undefined ? { throatRightAcross: nearestRail(lane, 'right', right) } : {}),
+    };
+  });
 }
 
 /**
@@ -2554,7 +2599,7 @@ export function getLaneAcrossForPlatformTrack(
 ): number {
   const numberedLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
   const allThroughLanes = layout.lanes.filter(
-    (l) => l.role === 'mainline' || l.role === 'passing_loop'
+    (l) => isStationTrackRole(l.role)
   );
   if (allThroughLanes.length === 0) return 0;
   if (!platformTrackNo || platformTrackNo < 1) {
@@ -2746,7 +2791,12 @@ export function sampleStationTrackAcrossAtAlong(
   const passengerLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
   const lane =
     passengerLanes.find((l) => l.trackNo === trackNo) ??
-    passengerLanes[(Math.max(1, trackNo) - 1) % Math.max(1, passengerLanes.length)] ??
+    // The track is on the station's other deck: keep going straight on this one
+    passengerLanes.reduce<EmplasemenTrackLane | undefined>(
+      (best, l) =>
+        !best || Math.abs(l.across - throatAcross) < Math.abs(best.across - throatAcross) ? l : best,
+      undefined
+    ) ??
     layout.lanes[0];
   const platAcross = lane ? lane.across : getLaneAcrossForPlatformTrack(layout, trackNo);
   const aClamped = Math.max(0, alongAbs);
@@ -3331,21 +3381,122 @@ function segmentsReverseAtBoundary(
   return dot < 0.20;
 }
 
+export interface SegmentThroat {
+  /** Station end the segment is attached to: `1` = right (+along), `-1` = left (-along) */
+  endSign: 1 | -1;
+  end: 'left' | 'right';
+  /** Physical distance along the station axis from center to the first open-line rail point */
+  outerSpan: number;
+  /** Station-local lateral position of the rail this train runs on (right-hand running, DDT pair included) */
+  throatAcross: number;
+}
+
+/**
+ * Locates the rail a train uses where `segment` meets the station throat of `deck`.
+ * Single source of truth for the renderer AND the simulation (`src/sim/trackAlignment.ts`), so both always
+ * agree on which station track lies straight ahead.
+ */
+export function computeSegmentThroat(params: {
+  segment: TrackSegment | undefined;
+  poly: AlignedSegmentPolyline;
+  /** True when the train travels the segment from `toId` to `fromId` */
+  reversed: boolean;
+  deck: EmplasemenDeckFrame;
+  /** True when the station is where the train ENTERS the segment (departing), false when arriving */
+  atStart: boolean;
+  isKrl: boolean;
+}): SegmentThroat {
+  const { segment, poly, reversed, deck, atStart, isKrl } = params;
+  const openArr = poly.openPts;
+  const refPt =
+    openArr.length >= 2
+      ? atStart !== reversed
+        ? openArr[0]
+        : openArr[openArr.length - 1]
+      : null;
+  const base = refPt ? null : samplePolylineWithNormal(poly, atStart ? 0 : poly.totalLen, reversed);
+  const refX = refPt ? refPt.x : base!.x;
+  const refY = refPt ? refPt.y : base!.y;
+  const nx = refPt ? (reversed ? -refPt.nx : refPt.nx) : base!.nx;
+  const ny = refPt ? (reversed ? -refPt.ny : refPt.ny) : base!.ny;
+  const projAlong = (refX - deck.center.x) * deck.cosA + (refY - deck.center.y) * deck.sinA;
+  const endSign: 1 | -1 =
+    deck.isTerminus && deck.terminusDeadEnd
+      ? deck.terminusDeadEnd === 'left'
+        ? 1
+        : -1
+      : projAlong >= 0
+        ? 1
+        : -1;
+  const ddtShift = isDoubleDoubleTrackSegment(segment) ? getDdtLateralPairShift(nx, ny, isKrl) : 0;
+  const laneOffset = (segment?.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + ddtShift;
+  return {
+    endSign,
+    end: endSign >= 0 ? 'right' : 'left',
+    outerSpan: refPt ? Math.max(0.18, Math.abs(projAlong)) : deck.outerThroatHalfLen,
+    throatAcross:
+      -(refX + nx * laneOffset - deck.center.x) * deck.sinA +
+      (refY + ny * laneOffset - deck.center.y) * deck.cosA,
+  };
+}
+
+export interface TraversalThroat extends SegmentThroat {
+  deck: EmplasemenDeckFrame;
+  /** Direction of travel along the station axis (+1 = toward the right end) */
+  travelAxisSign: 1 | -1;
+}
+
+/**
+ * `computeSegmentThroat` for a train arriving at (`arriving`) or departing from `stationId` over `segId`.
+ * Returns null when the segment does not touch the station.
+ */
+export function resolveTraversalThroat(
+  state: EmplasemenStateInput,
+  stationId: string,
+  segId: string,
+  movement: 'arriving' | 'departing',
+  isKrl: boolean,
+  route?: Pick<Route, 'segmentIds' | 'serviceType'> | null
+): TraversalThroat | null {
+  const segment = state.segments[segId];
+  if (!segment || (segment.fromId !== stationId && segment.toId !== stationId)) return null;
+  const root = getCachedStationEmplasemen(state, stationId);
+  if (!root) return null;
+  const deck = resolveStationDeckForSegment(root, segId, route);
+  const atStart = movement === 'departing';
+  const throat = computeSegmentThroat({
+    segment,
+    poly: getAlignedSegmentPolyline(state, segment),
+    reversed: atStart === (segment.toId === stationId),
+    deck,
+    atStart,
+    isKrl,
+  });
+  const travelAxisSign: 1 | -1 = atStart
+    ? throat.endSign
+    : throat.endSign === 1
+      ? -1
+      : 1;
+  return { ...throat, deck, travelAxisSign };
+}
+
 /**
  * Resolves the exact 1-based passenger track number for a train traversing `stationId`:
  * 1. Explicit simulation track lock (`explicitTrackNo`) if provided.
  * 2. Layer 3 Track Editor routing policy (`evaluateStationTrackRoutingPolicy`) when strict user rules exist.
- * 3. Closest legal passenger track matching open-line `throatAcross` (staying dead-straight with ZERO random wesel switch!).
+ * 3. Straightest legal track between the entry and exit rails for a train running through, otherwise the
+ *    track closest to the open-line rail.
  */
 function resolveStationTrackNoForTraversal(params: {
   game: Pick<GameState, 'stations' | 'segments'>;
   stationId: string;
   deck: EmplasemenDeckFrame;
+  route: Pick<Route, 'segmentIds' | 'serviceType'> | null;
+  isKrl: boolean;
   serviceCategory: ReturnType<typeof toTrainServiceCategory>;
   incomingSegId?: string;
   outgoingSegId?: string;
   nextStationId?: string;
-  travelAxisSign: 1 | -1;
   throatAcross: number;
   isStopping: boolean;
   explicitTrackNo?: number | null;
@@ -3353,33 +3504,46 @@ function resolveStationTrackNoForTraversal(params: {
   if (typeof params.explicitTrackNo === 'number' && params.explicitTrackNo >= 1) {
     return params.explicitTrackNo;
   }
-  const stObj = params.game.stations[params.stationId];
+  const { game, stationId, incomingSegId, outgoingSegId, isKrl, route } = params;
+  const arriving = incomingSegId
+    ? resolveTraversalThroat(game, stationId, incomingSegId, 'arriving', isKrl, route)
+    : null;
+  const departing = outgoingSegId
+    ? resolveTraversalThroat(game, stationId, outgoingSegId, 'departing', isKrl, route)
+    : null;
+  const stObj = game.stations[stationId];
   const numbered = params.deck.lanes.filter((l) => typeof l.trackNo === 'number');
-  const totalPlats = stObj ? getStationPlatformCount(stObj) : Math.max(2, numbered.length);
   const customPol = evaluateStationTrackRoutingPolicy({
-    stationId: params.stationId,
+    stationId,
     serviceCategory: params.serviceCategory,
-    corridorSegId: params.outgoingSegId ?? params.incomingSegId,
-    incomingSegId: params.incomingSegId,
-    outgoingSegId: params.outgoingSegId,
+    corridorSegId: outgoingSegId ?? incomingSegId,
+    incomingSegId,
+    outgoingSegId,
     nextStationId: params.nextStationId,
-    segments: params.game.segments,
-    travelAxisSign: params.travelAxisSign,
+    segments: game.segments,
+    travelAxisSign: (arriving ?? departing)?.travelAxisSign ?? 1,
     isStopping: params.isStopping,
-    totalPlatforms: totalPlats,
+    totalPlatforms: stObj ? getStationTrackCount(stObj) : Math.max(2, numbered.length),
   });
-  if (customPol?.isStrictUserPolicy && customPol.preferredOrder.length > 0) {
-    return customPol.preferredOrder[0];
-  }
-  const allowed = customPol?.forbiddenTracks
-    ? numbered.filter((l) => !customPol.forbiddenTracks!.has(l.trackNo!))
-    : numbered;
-  const pool = allowed.length > 0 ? allowed : numbered;
-  if (pool.length === 0) return 1;
-  const best = pool.reduce((b, cur) =>
-    Math.abs(cur.across - params.throatAcross) < Math.abs(b.across - params.throatAcross) ? cur : b
+  const ruleTracks = customPol?.isStrictUserPolicy ? customPol.preferredOrder : undefined;
+  if (ruleTracks && ruleTracks.length > 0 && params.isStopping) return ruleTracks[0];
+  const passesStraight =
+    !params.isStopping && arriving && departing && arriving.travelAxisSign === departing.travelAxisSign;
+  const entryAcross = passesStraight ? arriving.throatAcross : params.throatAcross;
+  const exitAcross = passesStraight ? departing.throatAcross : params.throatAcross;
+  return (
+    pickStraightestTrack({
+      lanes: numbered,
+      entryAcross,
+      exitAcross,
+      allowedTracks: ruleTracks,
+      forbiddenTracks: customPol?.forbiddenTracks,
+      tieBreakOrder: ruleTracks,
+    }) ??
+    pickStraightestTrack({ lanes: numbered, entryAcross, exitAcross }) ??
+    ruleTracks?.[0] ??
+    1
   );
-  return best.trackNo ?? 1;
 }
 
 export function sampleTrainUnitWithTrackSwitch(
@@ -3506,20 +3670,16 @@ export function sampleTrainUnitWithTrackSwitch(
       ): number => {
         const cached = shuntNodeTrackCache.get(nodeIdx);
         if (cached !== undefined) return cached;
-        const travelAxisSign: 1 | -1 = incomingItem
-          ? resolveApproachAxisSign(game, incomingItem.fromStId, stId, 1)
-          : outgoingItem
-            ? resolveDepartureAxisSign(game, stId, outgoingItem.toStId, 1)
-            : 1;
         const trk = resolveStationTrackNoForTraversal({
           game,
           stationId: stId,
           deck,
+          route: shRouteObj,
+          isKrl: shTrainIsKrl,
           serviceCategory: shServiceCat,
           incomingSegId: incomingItem?.segId,
           outgoingSegId: outgoingItem?.segId,
           nextStationId: outgoingItem?.toStId,
-          travelAxisSign,
           throatAcross,
           isStopping,
         });
@@ -3527,58 +3687,22 @@ export function sampleTrainUnitWithTrackSwitch(
         return trk;
       };
 
-      const computeShuntThroat = (
-        item: StitchedRouteSegment,
-        deck: EmplasemenDeckFrame,
-        atStart: boolean,
-        fallbackBase: { x: number; y: number; nx: number; ny: number }
-      ) => {
-        const openArr = item.poly.openPts;
-        const refPt =
-          openArr.length >= 2
-            ? atStart
-              ? item.reversed
-                ? openArr[openArr.length - 1]
-                : openArr[0]
-              : item.reversed
-                ? openArr[0]
-                : openArr[openArr.length - 1]
-            : null;
-        const refX = refPt ? refPt.x : fallbackBase.x;
-        const refY = refPt ? refPt.y : fallbackBase.y;
-        const projAlong = (refX - deck.center.x) * deck.cosA + (refY - deck.center.y) * deck.sinA;
-        const endSign: 1 | -1 =
-          deck.isTerminus && deck.terminusDeadEnd
-            ? deck.terminusDeadEnd === 'left'
-              ? 1
-              : -1
-            : projAlong >= 0
-              ? 1
-              : -1;
-        const end: 'left' | 'right' = endSign >= 0 ? 'right' : 'left';
-        const outerSpan = refPt
-          ? Math.max(0.18, Math.abs(projAlong))
-          : deck.outerThroatHalfLen;
-        const tnx = refPt ? (item.reversed ? -refPt.nx : refPt.nx) : fallbackBase.nx;
-        const tny = refPt ? (item.reversed ? -refPt.ny : refPt.ny) : fallbackBase.ny;
-        const segObj = game.segments[item.segId];
-        const tDdtShift = isDoubleDoubleTrackSegment(segObj)
-          ? getDdtLateralPairShift(tnx, tny, shTrainIsKrl)
-          : 0;
-        const tMainOff = (item.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + tDdtShift;
-        const throatAcross =
-          -(refX + tnx * tMainOff - deck.center.x) * deck.sinA +
-          (refY + tny * tMainOff - deck.center.y) * deck.cosA;
-        return { endSign, end, outerSpan, throatAcross };
-      };
+      const computeShuntThroat = (item: StitchedRouteSegment, deck: EmplasemenDeckFrame, atStart: boolean) =>
+        computeSegmentThroat({
+          segment: game.segments[item.segId],
+          poly: item.poly,
+          reversed: item.reversed,
+          deck,
+          atStart,
+          isKrl: shTrainIsKrl,
+        });
 
       const sampleShuntPt = (arcD: number) => {
         const d = Math.max(extChainMinArc, Math.min(extChainMaxArc, arcD));
 
         // 0a. Straight platform tail room behind `chainStartArc` (terminus / origin departure with zero bunching!)
         if (d < chainStartArc && startShDeck) {
-          const base0 = samplePolylineWithNormal(startShItem.poly, 0, startShItem.reversed);
-          const th = computeShuntThroat(startShItem, startShDeck, true, base0);
+          const th = computeShuntThroat(startShItem, startShDeck, true);
           const trk = resolveShuntNodeTrack(
             chainStartIdx,
             startShItem.fromStId,
@@ -3601,12 +3725,7 @@ export function sampleTrainUnitWithTrackSwitch(
 
         // 0b. Straight platform nose extension past `chainEndArc` (final destination docking at exact 1:1 scale!)
         if (d > chainEndArc && endShDeck) {
-          const baseEnd = samplePolylineWithNormal(
-            endShItem.poly,
-            endShItem.poly.totalLen,
-            endShItem.reversed
-          );
-          const th = computeShuntThroat(endShItem, endShDeck, false, baseEnd);
+          const th = computeShuntThroat(endShItem, endShDeck, false);
           const trk = resolveShuntNodeTrack(
             chainEndIdx + 1,
             endShItem.toStId,
@@ -3656,7 +3775,7 @@ export function sampleTrainUnitWithTrackSwitch(
               ? Math.min(fDeck.outerThroatHalfLen, item.poly.totalLen * 0.48)
               : 0;
         if (fDeck && fZone > 0.08 && localS < fZone) {
-          const th = computeShuntThroat(item, fDeck, true, base);
+          const th = computeShuntThroat(item, fDeck, true);
           const trk = resolveShuntNodeTrack(
             itemIdx,
             item.fromStId,
@@ -3693,7 +3812,7 @@ export function sampleTrainUnitWithTrackSwitch(
               ? Math.min(tDeck.outerThroatHalfLen, item.poly.totalLen * 0.48)
               : 0;
         if (tDeck && tZone > 0.08 && distToEnd < tZone) {
-          const th = computeShuntThroat(item, tDeck, false, base);
+          const th = computeShuntThroat(item, tDeck, false);
           const trk = resolveShuntNodeTrack(
             itemIdx + 1,
             item.toStId,
@@ -4089,20 +4208,16 @@ export function sampleTrainUnitWithTrackSwitch(
     } else if (nodeIdx === activeArcIdx + 1) {
       explicitTrack = train.approachingPlatformTrack;
     }
-    const travelAxisSign: 1 | -1 = incomingItem
-      ? resolveApproachAxisSign(game, incomingItem.fromStId, stId, train.direction)
-      : outgoingItem
-        ? resolveDepartureAxisSign(game, stId, outgoingItem.toStId, train.direction)
-        : train.direction;
     const trk = resolveStationTrackNoForTraversal({
       game,
       stationId: stId,
       deck,
+      route,
+      isKrl: trainIsKrlForSample,
       serviceCategory: serviceCatForSample,
       incomingSegId: incomingItem?.segId,
       outgoingSegId: outgoingItem?.segId,
       nextStationId: outgoingItem?.toStId,
-      travelAxisSign,
       throatAcross,
       isStopping: isScheduledStopAt(stId),
       explicitTrackNo: explicitTrack,
@@ -4111,52 +4226,15 @@ export function sampleTrainUnitWithTrackSwitch(
     return trk;
   };
 
-  const computeRouteThroat = (
-    segItem: StitchedRouteSegment,
-    deck: EmplasemenDeckFrame,
-    atStart: boolean,
-    fallbackBase: { x: number; y: number; nx: number; ny: number }
-  ) => {
-    const openArr = segItem.poly.openPts;
-    const throatRefPt =
-      openArr.length >= 2
-        ? atStart
-          ? segItem.reversed
-            ? openArr[openArr.length - 1]
-            : openArr[0]
-          : segItem.reversed
-            ? openArr[0]
-            : openArr[openArr.length - 1]
-        : null;
-    const refX = throatRefPt ? throatRefPt.x : fallbackBase.x;
-    const refY = throatRefPt ? throatRefPt.y : fallbackBase.y;
-    const projAlong = (refX - deck.center.x) * deck.cosA + (refY - deck.center.y) * deck.sinA;
-    const endSign: 1 | -1 =
-      deck.isTerminus && deck.terminusDeadEnd
-        ? deck.terminusDeadEnd === 'left'
-          ? 1
-          : -1
-        : projAlong >= 0
-          ? 1
-          : -1;
-    const end: 'left' | 'right' = endSign >= 0 ? 'right' : 'left';
-    const outerSpan = throatRefPt
-      ? Math.max(0.18, Math.abs(projAlong))
-      : deck.outerThroatHalfLen;
-    const tnx = throatRefPt ? (segItem.reversed ? -throatRefPt.nx : throatRefPt.nx) : fallbackBase.nx;
-    const tny = throatRefPt ? (segItem.reversed ? -throatRefPt.ny : throatRefPt.ny) : fallbackBase.ny;
-    const segObj = game.segments[segItem.segId];
-    const tDdtShift = isDoubleDoubleTrackSegment(segObj)
-      ? getDdtLateralPairShift(tnx, tny, trainIsKrlForSample)
-      : 0;
-    const tMainOff = (segItem.isDoubleTrack ? DOUBLE_TRACK_LANE_OFFSET : 0) + tDdtShift;
-    const throatWorldX = refX + tnx * tMainOff;
-    const throatWorldY = refY + tny * tMainOff;
-    const throatAcross =
-      -(throatWorldX - deck.center.x) * deck.sinA +
-      (throatWorldY - deck.center.y) * deck.cosA;
-    return { endSign, end, outerSpan, throatAcross };
-  };
+  const computeRouteThroat = (segItem: StitchedRouteSegment, deck: EmplasemenDeckFrame, atStart: boolean) =>
+    computeSegmentThroat({
+      segment: game.segments[segItem.segId],
+      poly: segItem.poly,
+      reversed: segItem.reversed,
+      deck,
+      atStart,
+      isKrl: trainIsKrlForSample,
+    });
 
   const sampleRailPointAtArc = (
     arcDist: number
@@ -4165,8 +4243,7 @@ export function sampleTrainUnitWithTrackSwitch(
 
     // 0a. Straight platform tail extension behind `runMinArc` (e.g. departing terminus JAKK with zero bunching!)
     if (distClamped < runMinArc && runStartDeck) {
-      const base0 = samplePolylineWithNormal(runStartItem.poly, 0, runStartItem.reversed);
-      const th = computeRouteThroat(runStartItem, runStartDeck, true, base0);
+      const th = computeRouteThroat(runStartItem, runStartDeck, true);
       const fLanes = runStartDeck.lanes.filter((l) => l.role === 'freight_siding');
       const useF = isFreightTrain && isScheduledStopAt(runStartItem.fromStId) && fLanes.length > 0;
       const platAcross = useF
@@ -4194,12 +4271,7 @@ export function sampleTrainUnitWithTrackSwitch(
 
     // 0b. Straight platform nose extension past `runMaxArc` (e.g. arriving at terminus stop at exact 1:1 scale!)
     if (distClamped > runMaxArc && runEndDeck) {
-      const baseEnd = samplePolylineWithNormal(
-        runEndItem.poly,
-        runEndItem.poly.totalLen,
-        runEndItem.reversed
-      );
-      const th = computeRouteThroat(runEndItem, runEndDeck, false, baseEnd);
+      const th = computeRouteThroat(runEndItem, runEndDeck, false);
       const fLanes = runEndDeck.lanes.filter((l) => l.role === 'freight_siding');
       const useF = isFreightTrain && isScheduledStopAt(runEndItem.toStId) && fLanes.length > 0;
       const platAcross = useF
@@ -4309,7 +4381,7 @@ export function sampleTrainUnitWithTrackSwitch(
           ? Math.min(fromLayout.outerThroatHalfLen, segItem.poly.totalLen * 0.48)
           : 0;
     if (fromLayout && depZoneArc > 0.08 && localS < depZoneArc) {
-      const th = computeRouteThroat(segItem, fromLayout, true, basePt);
+      const th = computeRouteThroat(segItem, fromLayout, true);
       const depTrack = resolveRouteNodeTrack(
         segIdx,
         segItem.fromStId,
@@ -4360,7 +4432,7 @@ export function sampleTrainUnitWithTrackSwitch(
           ? Math.min(toLayout.outerThroatHalfLen, segItem.poly.totalLen * 0.48)
           : 0;
     if (toLayout && appZoneArc > 0.08 && distToEnd < appZoneArc) {
-      const th = computeRouteThroat(segItem, toLayout, false, basePt);
+      const th = computeRouteThroat(segItem, toLayout, false);
       const appTrack = resolveRouteNodeTrack(
         segIdx + 1,
         segItem.toStId,

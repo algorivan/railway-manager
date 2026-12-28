@@ -4,6 +4,7 @@ import {
   getStationMainlineMapping,
   stationHasMapDepot,
 } from '../sim/facilities';
+import { getStationNonBoardingTracks, getStationStablingTracks } from '../sim/stationTrackRoles';
 import { getActiveMapOverrides, type CustomEmplasemenSignalSpec } from '../sim/mapOverrides';
 import type { Station, TrainServiceCategory } from '../sim/types';
 
@@ -15,7 +16,9 @@ export type EmplasemenTrackRole =
   | 'dead_end'
   | 'depot_siding'
   | 'balai_yasa_siding'
-  | 'freight_siding';
+  | 'freight_siding'
+  /** Numbered station track where idle trainsets are parked: counts towards the station total, has no platform */
+  | 'stabling_siding';
 
 export interface StationTrackSpec {
   /** Logical 1-based passenger track number (omitted for depot_siding, balai_yasa_siding, freight_siding & non-passenger stubs) */
@@ -1160,6 +1163,61 @@ export function resolveStationLayoutConfig(
   );
 }
 
+/** Large stations whose 3D model has islands between tracks (I, II), (III, IV) instead of a side platform at track I. */
+const ISLAND_ONLY_HUBS: ReadonlySet<string> = new Set(['GMR']);
+
+/** Side tracks of the generic hubs are passing loops, except the ones this station uses for stabling. */
+function hubSideTrackRole(stationId: string, trackNo: number | undefined): EmplasemenTrackRole {
+  return trackNo !== undefined && getStationStablingTracks(stationId).includes(trackNo)
+    ? 'stabling_siding'
+    : 'passing_loop';
+}
+
+/**
+ * Platforms of the generic medium and large hubs. `tracks` must be sorted by slot.
+ * - Medium stations pair neighbouring tracks from the left: (1st, 2nd), (3rd, 4th), ...
+ * - Large stations follow their 3D model: a side platform at track I, islands (II, III), (IV, V), ..., and a side
+ *   platform at the last track when the count is even.
+ * Stabling and relief tracks never get a platform edge.
+ */
+function buildHubPlatforms(
+  station: Pick<Station, 'id' | 'stationClass'>,
+  tracks: StationTrackSpec[]
+): StationPlatformSpec[] {
+  const noBoarding = getStationNonBoardingTracks(station.id);
+  const boardingNos = (list: StationTrackSpec[]): number[] =>
+    list.flatMap((t) => (typeof t.trackNo === 'number' && !noBoarding.includes(t.trackNo) ? [t.trackNo] : []));
+  const platforms: StationPlatformSpec[] = [];
+  const addSide = (id: string, track: StationTrackSpec, dir: -1 | 1): void => {
+    const served = boardingNos([track]);
+    if (served.length === 0) return;
+    platforms.push({
+      id,
+      kind: 'side',
+      slotCenter: track.slotIndex + dir * 0.46,
+      widthFactor: 0.4,
+      servesTracks: served,
+    });
+  };
+
+  const startsWithSide = station.stationClass === 'besar' && !ISLAND_ONLY_HUBS.has(station.id);
+  if (startsWithSide) addSide('PERON_1', tracks[0], -1);
+  let i = startsWithSide ? 1 : 0;
+  for (; i + 1 < tracks.length; i += 2) {
+    const served = boardingNos([tracks[i], tracks[i + 1]]);
+    if (served.length === 0) continue;
+    platforms.push({
+      id: `PERON_${platforms.length + 1}`,
+      kind: 'island',
+      slotCenter: (tracks[i].slotIndex + tracks[i + 1].slotIndex) * 0.5,
+      widthFactor: 0.54,
+      servesTracks: served,
+    });
+  }
+  if (i < tracks.length) addSide('PERON_SIDE', tracks[i], 1);
+  return platforms;
+}
+
 function resolveBaseStationLayoutConfig(
   station: Pick<Station, 'id' | 'stationClass' | 'platformCount'> & Partial<Pick<Station, 'hasDepot' | 'code'>>,
   override: StationLayoutOverride | undefined,
@@ -1171,15 +1229,15 @@ function resolveBaseStationLayoutConfig(
 
   // 0A. Special Case: Stasiun Jakarta Kota / Beos (`JAKK`) — Authentic 12-Track Head Terminus with Dedicated JAKK–GMR–MRI Wing!
   // - NO cross-wing scissor or shared single pinch point: each destination corridor branches independently from its own track group!
-  //   - Wing 1 (NE, -across, `SEG_JAKK_KPB` Pasar Senen): Tracks I–VI (`IV–V` straight mainlines + local `I, II, III, VI` loops)
+  //   - Wing 1 (NE, -across, `SEG_JAKK_KPB` Pasar Senen): Tracks I–VI (`IV–V` straight mainlines + local `VI` loop + `I–III` stabling without platforms)
   //   - Wing 2 (Center-SE, `SEG_JAKK_JAY` Khusus Relasi Layang JAKK–GMR–MRI / Bogor): Tracks X–XII (`XI–XII` mainlines + `X` loop, dedicated `PERON_JAKK_MRI_GMR`!)
   //   - Wing 3 (SW, +across, `SEG_JAKK_KPB` Kampung Bandan / Tanjung Priok): Tracks VII–IX (`VIII–IX` straight mainlines + local `VII` loop)
   if (override?.variant === 'jakarta_kota_terminus' && isDoubleTrack) {
     const tracks: StationTrackSpec[] = [
       // Wing 1 (NE): Pasar Senen via KPB (`IV–V` mainlines at -2.5, -1.5)
-      { trackNo: 1, label: 'I', role: 'passing_loop', slotIndex: -5.5, connectsAt: 'right', parentSlotIndex: -4.5 },
-      { trackNo: 2, label: 'II', role: 'passing_loop', slotIndex: -4.5, connectsAt: 'right', parentSlotIndex: -3.5 },
-      { trackNo: 3, label: 'III', role: 'passing_loop', slotIndex: -3.5, connectsAt: 'right', parentSlotIndex: -2.5 },
+      { trackNo: 1, label: 'I', role: 'stabling_siding', slotIndex: -5.5, connectsAt: 'right', parentSlotIndex: -4.5 },
+      { trackNo: 2, label: 'II', role: 'stabling_siding', slotIndex: -4.5, connectsAt: 'right', parentSlotIndex: -3.5 },
+      { trackNo: 3, label: 'III', role: 'stabling_siding', slotIndex: -3.5, connectsAt: 'right', parentSlotIndex: -2.5 },
       { trackNo: 4, label: 'IV', role: 'mainline', slotIndex: -2.5, connectsAt: 'right' },
       { trackNo: 5, label: 'V', role: 'mainline', slotIndex: -1.5, connectsAt: 'right' },
       { trackNo: 6, label: 'VI', role: 'passing_loop', slotIndex: -0.5, connectsAt: 'right', parentSlotIndex: -1.5 },
@@ -1194,13 +1252,12 @@ function resolveBaseStationLayoutConfig(
     ];
 
     // Strictly isolated per-wing platforms:
-    // - Wing 1 (Pasar Senen via KPB): PERON_1 [I, II], PERON_2 [III, IV], PERON_3 [V, VI]
+    // - Wing 1 (Pasar Senen via KPB): PERON_2 [IV], PERON_3 [V, VI] (I–III are stabling tracks)
     // - Wing 2 (KHUSUS Relasi Layang JAKK <-> MRI via Gambir): PERON_JAKK_MRI_GMR_1 [X, XI] + PERON_JAKK_MRI_GMR_2 [XII]
     //   (ZERO shared platform with non-Gambir/non-Manggarai corridors!)
     // - Wing 3 (Kampung Bandan / Tanjung Priok): PERON_4 [VII, VIII], PERON_5 [IX]
     const platforms: StationPlatformSpec[] = [
-      { id: 'PERON_1', kind: 'island', slotCenter: -5.0, widthFactor: 0.54, servesTracks: [1, 2] },
-      { id: 'PERON_2', kind: 'island', slotCenter: -3.0, widthFactor: 0.54, servesTracks: [3, 4] },
+      { id: 'PERON_2', kind: 'side', slotCenter: -3.0, widthFactor: 0.54, servesTracks: [4] },
       { id: 'PERON_3', kind: 'island', slotCenter: -1.0, widthFactor: 0.54, servesTracks: [5, 6] },
       {
         id: 'PERON_JAKK_MRI_GMR_1',
@@ -1332,8 +1389,8 @@ function resolveBaseStationLayoutConfig(
     };
   }
 
-  // 0H. Special Case: Stasiun Tanah Abang (`THB`, 6 tracks & 4 platforms; corridor angle ~+72° SSE so +slot = WEST, -slot = EAST!):
-  // - VI (-2.5): Emplasemen / Stabling timur (terhubung ke Depo THB di sisi timur)
+  // 0H. Special Case: Stasiun Tanah Abang (`THB`, 6 tracks & 5 platforms; corridor angle ~+72° SSE so +slot = WEST, -slot = EAST!):
+  // - VI (-2.5): Sepur samping timur dengan peron sisi (terhubung ke Depo THB di sisi timur)
   // - IV–V (-0.5, -1.5): Sepur lurus ganda arah Angke/Duri (`SEG_DU_THB`) <-> Manggarai (`SEG_THB_KAT`) di sisi TIMUR
   // - III (+0.5): Emplasemen / Stabling tengah + penghubung antar sayap
   // - I–II (+2.5, +1.5): Kereta & peron arah Rangkasbitung (`SEG_THB_PLM`) di sisi BARAT -> ZERO crossing dengan jalur Manggarai!
@@ -1347,6 +1404,7 @@ function resolveBaseStationLayoutConfig(
       { trackNo: 1, label: 'I', role: 'mainline', slotIndex: 2.5, connectsAt: 'right' },
     ];
     const platforms: StationPlatformSpec[] = [
+      { id: 'PERON_5', kind: 'side', slotCenter: -3.02, widthFactor: 0.42, servesTracks: [6] },
       { id: 'PERON_4', kind: 'island', slotCenter: -1.0, widthFactor: 0.48, servesTracks: [4, 5] },
       { id: 'PERON_3', kind: 'island', slotCenter: 0.0, widthFactor: 0.46, servesTracks: [3, 4] },
       { id: 'PERON_2', kind: 'island', slotCenter: 2.0, widthFactor: 0.48, servesTracks: [1, 2] },
@@ -1536,13 +1594,13 @@ function resolveBaseStationLayoutConfig(
         throatRightSlotIndex: -0.5,
         splayFromInnerThroat: true,
       },
-      { trackNo: 8, label: 'VIII', role: 'passing_loop', slotIndex: 4.5, connectsAt: 'both', parentSlotIndex: 3.5 },
+      { trackNo: 8, label: 'VIII', role: 'stabling_siding', slotIndex: 4.5, connectsAt: 'both', parentSlotIndex: 3.5 },
     ];
     const platforms: StationPlatformSpec[] = [
       { id: 'PERON_KAJJ_1', kind: 'island', slotCenter: -2.0, widthFactor: 0.54, servesTracks: [1, 2] },
       { id: 'PERON_KAJJ_2', kind: 'island', slotCenter: 0.0, widthFactor: 0.54, servesTracks: [3, 4] },
       { id: 'PERON_KRL_JNG', kind: 'island', slotCenter: 2.0, widthFactor: 0.54, servesTracks: [5, 6] },
-      { id: 'PERON_KRL_CKR', kind: 'island', slotCenter: 4.0, widthFactor: 0.54, servesTracks: [7, 8] },
+      { id: 'PERON_KRL_CKR', kind: 'side', slotCenter: 4.0, widthFactor: 0.54, servesTracks: [7] },
     ];
     const wesels: StationWeselSpec[] = [
       // KAJJ turnouts (I <-> II, IV <-> III)
@@ -1917,7 +1975,7 @@ function resolveBaseStationLayoutConfig(
       };
     }
 
-    // Menengah (5..8 tracks) & Besar (8..12 tracks, UNLESS an explicit fixed hub variant like GMR=4J or PSE/JNG=6J is specified!)
+    // Menengah (5..8 tracks) & Besar (6..12 tracks, the same total as the 3D model)
     const explicitFixedCount =
       override?.variant === 'double_hub_4j'
         ? 4
@@ -1930,7 +1988,7 @@ function resolveBaseStationLayoutConfig(
       explicitFixedCount !== null
         ? explicitFixedCount
         : station.stationClass === 'besar'
-          ? Math.max(8, Math.min(12, logicalPlatformCount))
+          ? Math.max(4, Math.min(12, logicalPlatformCount))
           : Math.max(5, Math.min(8, logicalPlatformCount));
     const logicalTracks = Math.max(2, Math.min(visualCount, logicalPlatformCount));
     const map = getStationMainlineMapping(logicalTracks, true);
@@ -1961,13 +2019,14 @@ function resolveBaseStationLayoutConfig(
       label: toRomanNumeral(tn),
     }));
 
-    // Rebalance overflow posSideTracks (> 2 more than negSideTracks) so large hubs (8..12J) stay symmetric!
-    while (posEntries.length > negEntries.length + 1) {
+    // Rebalance overflow posSideTracks so medium stations stay symmetric. Besar hubs keep I, II, III, ... in the
+    // same order as their 3D model.
+    while (station.stationClass !== 'besar' && posEntries.length > negEntries.length + 1) {
       const moved = posEntries.pop()!;
       negEntries.push(moved);
     }
 
-    // Pad with extra connected passing loops until visualCount is met (e.g. >= 6 side loops on Besar hubs!)
+    // Pad with extra connected passing loops until the class minimum is met
     const usedNums = new Set<number>([
       ...map.mainlineTracks,
       ...map.negSideTracks,
@@ -1990,7 +2049,7 @@ function resolveBaseStationLayoutConfig(
       const slot = -0.5 - (idx + 1);
       tracks.push({
         ...entry,
-        role: 'passing_loop',
+        role: hubSideTrackRole(station.id, entry.trackNo),
         slotIndex: slot,
         connectsAt: 'both',
         parentSlotIndex: slot + 1,
@@ -2000,7 +2059,7 @@ function resolveBaseStationLayoutConfig(
       const slot = 0.5 + (idx + 1);
       tracks.push({
         ...entry,
-        role: 'passing_loop',
+        role: hubSideTrackRole(station.id, entry.trackNo),
         slotIndex: slot,
         connectsAt: 'both',
         parentSlotIndex: slot - 1,
@@ -2009,7 +2068,7 @@ function resolveBaseStationLayoutConfig(
 
     tracks.sort((a, b) => a.slotIndex - b.slotIndex);
 
-    const platforms: StationPlatformSpec[] = [];
+    const platforms = buildHubPlatforms(station, tracks);
     const variant: StationLayoutVariantId =
       visualCount >= 8
         ? 'double_hub_8j'
@@ -2018,33 +2077,6 @@ function resolveBaseStationLayoutConfig(
           : visualCount === 5
             ? 'double_hub_5j'
             : 'double_hub_4j';
-
-    for (let i = 0; i + 1 < tracks.length; i += 2) {
-      const a = tracks[i];
-      const b = tracks[i + 1];
-      const served = [a.trackNo, b.trackNo].filter((n): n is number => typeof n === 'number');
-      if (served.length > 0) {
-        platforms.push({
-          id: `PERON_${platforms.length + 1}`,
-          kind: 'island',
-          slotCenter: (a.slotIndex + b.slotIndex) * 0.5,
-          widthFactor: 0.54,
-          servesTracks: served,
-        });
-      }
-    }
-    if (tracks.length % 2 === 1) {
-      const last = tracks[tracks.length - 1];
-      if (typeof last.trackNo === 'number') {
-        platforms.push({
-          id: 'PERON_SIDE',
-          kind: 'side',
-          slotCenter: last.slotIndex + 0.46,
-          widthFactor: 0.40,
-          servesTracks: [last.trackNo],
-        });
-      }
-    }
 
     // Optional dead-end stabling siding on configured hubs
     if (override?.includeDeadEndStub) {
@@ -2186,10 +2218,10 @@ function resolveBaseStationLayoutConfig(
     };
   }
 
-  // Single-track Menengah (4..6J) & Besar (at least 6 additional tracks besides the 1 mainline => 7..12J!)
+  // Single-track Menengah (4..6J) & Besar (6..12J, the same total as the 3D model)
   const visualCount =
     station.stationClass === 'besar'
-      ? Math.max(7, Math.min(12, logicalPlatformCount))
+      ? Math.max(4, Math.min(12, logicalPlatformCount))
       : Math.max(4, Math.min(6, logicalPlatformCount));
   const logicalTracks = Math.max(2, Math.min(visualCount, logicalPlatformCount));
   const map = getStationMainlineMapping(logicalTracks, false);
@@ -2213,7 +2245,7 @@ function resolveBaseStationLayoutConfig(
     label: toRomanNumeral(tn),
   }));
 
-  while (posEntries.length > negEntries.length + 1) {
+  while (station.stationClass !== 'besar' && posEntries.length > negEntries.length + 1) {
     const moved = posEntries.pop()!;
     negEntries.push(moved);
   }
@@ -2240,7 +2272,7 @@ function resolveBaseStationLayoutConfig(
     const slot = -(idx + 1);
     tracks.push({
       ...entry,
-      role: 'passing_loop',
+      role: hubSideTrackRole(station.id, entry.trackNo),
       slotIndex: slot,
       connectsAt: 'both',
       parentSlotIndex: slot + 1,
@@ -2250,7 +2282,7 @@ function resolveBaseStationLayoutConfig(
     const slot = idx + 1;
     tracks.push({
       ...entry,
-      role: 'passing_loop',
+      role: hubSideTrackRole(station.id, entry.trackNo),
       slotIndex: slot,
       connectsAt: 'both',
       parentSlotIndex: slot - 1,
@@ -2259,33 +2291,7 @@ function resolveBaseStationLayoutConfig(
 
   tracks.sort((a, b) => a.slotIndex - b.slotIndex);
 
-  const platforms: StationPlatformSpec[] = [];
-  for (let i = 0; i + 1 < tracks.length; i += 2) {
-    const a = tracks[i];
-    const b = tracks[i + 1];
-    const served = [a.trackNo, b.trackNo].filter((n): n is number => typeof n === 'number');
-    if (served.length > 0) {
-      platforms.push({
-        id: `PERON_${platforms.length + 1}`,
-        kind: 'island',
-        slotCenter: (a.slotIndex + b.slotIndex) * 0.5,
-        widthFactor: 0.54,
-        servesTracks: served,
-      });
-    }
-  }
-  if (tracks.length % 2 === 1) {
-    const last = tracks[tracks.length - 1];
-    if (typeof last.trackNo === 'number') {
-      platforms.push({
-        id: 'PERON_SIDE',
-        kind: 'side',
-        slotCenter: last.slotIndex + 0.46,
-        widthFactor: 0.40,
-        servesTracks: [last.trackNo],
-      });
-    }
-  }
+  const platforms = buildHubPlatforms(station, tracks);
 
   const variant: StationLayoutVariantId =
     visualCount >= 7 ? 'single_hub_7j' : visualCount >= 5 ? 'single_hub_5j' : 'single_hub_4j';

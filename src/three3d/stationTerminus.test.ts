@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createNewGame } from '../sim/engine';
+import { getStationNonBoardingTracks } from '../sim/stationTrackRoles';
 import type { GameState, Route, Trainset } from '../sim/types';
 import { AssetRegistry3D } from './assetRegistry';
 import { groupTracksByLevel } from './elevatedDeck3D';
@@ -54,13 +55,28 @@ function withTrainAtJakartaKota(
 }
 
 describe('station platforms', () => {
-  it('gives every passenger track of a generic station a platform', () => {
+  it('gives every boarding track a platform, and stabling and relief tracks none', () => {
     for (const station of Object.values(makeGame().stations)) {
-      const { trackSlots, platformCount } = computeStationTrackLayout(station, true, 1);
+      const { trackSlots, platforms, platformCount } = computeStationTrackLayout(station, true, 1);
+      const nonBoarding = getStationNonBoardingTracks(station.id);
+      const served = platforms.flatMap((platform) => platform.tracks);
       for (let track = 1; track <= platformCount; track++) {
-        expect(trackSlots.get(track)?.platformSide, `${station.id} track ${track}`).toBeDefined();
+        const slot = trackSlots.get(track);
+        const boards = !nonBoarding.includes(track);
+        expect(slot, `${station.id} track ${track}`).toBeDefined();
+        expect(slot?.platformSide !== undefined, `${station.id} track ${track}`).toBe(boards);
+        expect(served.includes(track), `${station.id} track ${track}`).toBe(boards);
       }
     }
+  });
+
+  it('keeps one edge of an island next to a stabling track', () => {
+    const { platforms, trackSlots } = computeStationTrackLayout(makeGame().stations.YK, false);
+    const outer = platforms[platforms.length - 1];
+    expect(outer.tracks).toEqual([5]);
+    expect(outer.isSide).toBe(true);
+    expect(outer.edge).toBe(-1);
+    expect(trackSlots.get(6)!.x).toBeGreaterThan(outer.x);
   });
 
   it('keeps the depot siding clear of the outer platform', () => {
@@ -103,13 +119,14 @@ describe('dedicated station models', () => {
 describe('Yogyakarta around its island building', () => {
   const [buildingFrom, buildingTo] = [21.6, 40.0];
 
-  it.each([4, 6, 8, 12])('keeps %i tracks clear of the building and gives each a platform', (platformCount) => {
+  it.each([4, 6, 8, 12])('keeps %i tracks clear of the building and gives boarding tracks a platform', (platformCount) => {
     const station = { ...makeGame().stations.YK, platformCount };
     const layout = computeStationTrackLayout(station, true);
     expect(layout.platformCount).toBe(platformCount);
     for (const [track, { x, platformSide }] of layout.trackSlots) {
       expect(x < buildingFrom - 1.6 || x > buildingTo + 1.6, `track ${track}`).toBe(true);
-      if (track >= 1) expect(platformSide, `track ${track}`).toBeDefined();
+      const boards = track >= 1 && !getStationNonBoardingTracks('YK').includes(track);
+      if (boards) expect(platformSide, `track ${track}`).toBeDefined();
     }
     for (const platform of layout.platforms) {
       const [from, to] = [platform.x - platform.width / 2, platform.x + platform.width / 2];

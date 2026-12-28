@@ -7,7 +7,7 @@ import type { StationLiveTrainTrackState } from './types';
  * building always stand at the -Z end, and trains come and go through the +Z end.
  */
 const TERMINUS_SPECS: Readonly<Record<string, TerminusSpec>> = {
-  JAKK: { headBuildingDepthM: 58, plazaDepthM: 36, plazaWidthM: 104, cameraTrackX: 8.2, cameraStreetX: -46 },
+  JAKK: { headBuildingDepthM: 58, plazaDepthM: 36, plazaWidthM: 104, cameraTrackX: 22.7, cameraStreetX: -46 },
   TPK: {
     headBuildingDepthM: 46,
     plazaDepthM: 14,

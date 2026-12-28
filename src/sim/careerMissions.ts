@@ -1,6 +1,7 @@
 import { INITIAL_SEGMENTS } from './javaData';
+import { getBundledMapOverrides, isConnectingTrack } from './mapOverrides';
 import { JABODETABEK_MAINLINE_PASSTHROUGH_SEGMENTS } from './researchTree';
-import type { CareerMilestone, GameState } from './types';
+import type { CareerMilestone, GameState, TrackSegment } from './types';
 
 export type MissionCategory =
   | 'fleet'
@@ -124,9 +125,33 @@ export const CAREER_CHAPTERS: CareerChapterMeta[] = [
 ];
 
 // ── State inspection helpers (lazy dynamic baseline from INITIAL_SEGMENTS to avoid circular init with javaData!) ──
+/**
+ * Missions count line sections ("petak") as they are in the game data. The halves of a section that
+ * the map splits at a junction count once, and connecting tracks (depot leads, parallel tracks) do
+ * not count, so editing the map never completes a mission.
+ */
+const countSections = (
+  segments: Record<string, TrackSegment>,
+  matches: (seg: TrackSegment) => boolean = () => true
+) => {
+  const sections = new Set<string>();
+  for (const seg of Object.values(segments)) {
+    if (!isConnectingTrack(seg) && matches(seg)) sections.add(seg.replacesSegmentId ?? seg.id);
+  }
+  return sections.size;
+};
 let _baseDoubleTrackSegments: number | null = null;
-const getBaseDoubleTrackSegments = () =>
-  (_baseDoubleTrackSegments ??= INITIAL_SEGMENTS.filter((seg) => seg.isDoubleTrack).length);
+const getBaseDoubleTrackSegments = () => {
+  if (_baseDoubleTrackSegments === null) {
+    const segments = Object.fromEntries(INITIAL_SEGMENTS.map((seg) => [seg.id, seg]));
+    const map = getBundledMapOverrides();
+    _baseDoubleTrackSegments = countSections(
+      { ...segments, ...map.newSegments },
+      (seg) => seg.isDoubleTrack
+    );
+  }
+  return _baseDoubleTrackSegments;
+};
 let _westStarterSegCount: number | null = null;
 const getWestStarterSegCount = () =>
   (_westStarterSegCount ??= JABODETABEK_MAINLINE_PASSTHROUGH_SEGMENTS.length + 28);
@@ -156,8 +181,8 @@ const dailyTripsScheduled = (s: GameState) =>
     0
   );
 const unlockedSegCount = (s: GameState) =>
-  Object.values(s.segments).filter((seg) => seg.unlocked).length;
-const totalSegCount = (s: GameState) => Math.max(1, Object.keys(s.segments).length);
+  countSections(s.segments, (seg) => seg.unlocked);
+const totalSegCount = (s: GameState) => Math.max(1, countSections(s.segments));
 const starterSegCount = (s: GameState) => (s.company.startingHub === 'west' ? getWestStarterSegCount() : 13);
 const expandedSegCount = (s: GameState) => Math.max(0, unlockedSegCount(s) - starterSegCount(s));
 const unlockedStationCount = (s: GameState) =>
@@ -165,7 +190,7 @@ const unlockedStationCount = (s: GameState) =>
 const upgradedDoubleTrackCount = (s: GameState) =>
   Math.max(
     0,
-    Object.values(s.segments).filter((seg) => seg.isDoubleTrack).length - getBaseDoubleTrackSegments()
+    countSections(s.segments, (seg) => seg.isDoubleTrack) - getBaseDoubleTrackSegments()
   );
 const totalStaff = (s: GameState) =>
   s.staff.masinis + s.staff.kondektur + s.staff.teknisi + s.staff.stasiun;

@@ -58,6 +58,7 @@ import {
   isCarriageUnlockedByResearch,
   isLocoUnlockedByResearch,
 } from '../sim/researchTree';
+import { getStationStablingTracks, getTracksOffLimits } from '../sim/stationTrackRoles';
 import type { GameState, LiveryStyle, RescueUnit, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -1665,6 +1666,12 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               {showPosition && controlSt && (() => {
                 const platCount = getStationPlatformCount(controlSt);
                 const occ = getStationPlatformOccupancy(game.trainsets, controlSt.id, train.id);
+                const stablingTracks = getStationStablingTracks(controlSt.id);
+                const isIdle =
+                  train.status === 'parked' || train.status === 'waiting_schedule' || train.status === 'turnaround';
+                const closedTracks = isIdle
+                  ? null
+                  : getTracksOffLimits(controlSt.id, !isFreightTrainset(train));
                 const inDepot = train.stablingLocation === 'depot' && !isMidTrackQueued;
                 const inBalaiYasa = train.stablingLocation === 'balai_yasa' && !isMidTrackQueued;
                 const locKind = inBalaiYasa ? 'balai_yasa' : inDepot ? 'depot' : 'platform';
@@ -1676,7 +1683,9 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                       ? 'DEPO SINGGAH'
                       : train.stagingStationId && train.stagingStationId !== train.lastStationId
                         ? `SIAP J${train.assignedPlatformTrack ?? 1} → ${game.stations[train.lastStationId]?.code ?? train.lastStationId}`
-                        : `PERON J${train.assignedPlatformTrack ?? 1}`;
+                        : stablingTracks.includes(train.assignedPlatformTrack ?? 0)
+                          ? `STABLING J${train.assignedPlatformTrack}`
+                          : `PERON J${train.assignedPlatformTrack ?? 1}`;
                 return (
                   <div className="tsd-position-card" aria-label="Posisi stasiun dan peron">
                     <div className="tsd-pos-head">
@@ -1697,6 +1706,13 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                       <div className="tsd-track-grid">
                         {Array.from({ length: platCount }, (_, i) => i + 1).map((tNo) => {
                           const busy = occ.has(tNo);
+                          const isStabling = stablingTracks.includes(tNo);
+                          const isClosed = closedTracks?.has(tNo) ?? false;
+                          let tileTitle = `Pindahkan rangkaian ke Jalur ${tNo}`;
+                          if (busy) tileTitle = `Jalur ${tNo} terisi`;
+                          else if (isClosed) tileTitle = `Jalur ${tNo} tidak punya peron untuk naik turun penumpang`;
+                          else if (isStabling) tileTitle = `Simpan rangkaian di jalur stabling ${tNo}`;
+                          else if (isMidTrackQueued) tileTitle = `Tarik rangkaian masuk ke Jalur ${tNo} ${controlSt.code}`;
                           const isCurrent =
                             !isMidTrackQueued && !inDepot && !inBalaiYasa && train.assignedPlatformTrack === tNo;
                           return (
@@ -1704,14 +1720,8 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
                               key={tNo}
                               type="button"
                               className={`tsd-track-tile mono${isCurrent ? ' active' : ''}`}
-                              disabled={busy || isCurrent}
-                              title={
-                                busy
-                                  ? `Jalur ${tNo} terisi`
-                                  : isMidTrackQueued
-                                    ? `Tarik rangkaian masuk ke Jalur ${tNo} ${controlSt.code}`
-                                    : `Pindahkan rangkaian ke Jalur ${tNo}`
-                              }
+                              disabled={busy || isCurrent || isClosed}
+                              title={tileTitle}
                               onClick={() => switchTrainPlatformTrack(train.id, tNo)}
                             >
                               J{tNo}
