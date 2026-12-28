@@ -10,6 +10,7 @@ import {
   getResearchPath,
   getResearchState,
   getResearchTreeGroup,
+  isResearchHeldByChapter,
   type ResearchNodeDef,
 } from '../sim/researchTree';
 import { getTutorialResearchRequirements } from '../sim/tutorialDialogue';
@@ -308,9 +309,10 @@ export function ResearchPanel() {
 
   const researchOpen = isCampaignFeatureOpen(game, 'research');
   // Riset termurah yang prasyaratnya sudah terpenuhi, untuk sorotan panduan
-  const suggestedNodeId = nodes
+  const cheapestNodeId = nodes
     .filter((node) => !unlockedNodes.has(node.id) && node.prereqIds.every((id) => unlockedNodes.has(id)))
     .sort((a, b) => a.rpCost - b.rpCost)[0]?.id;
+  const suggestedNodeId = game.campaign?.goalId === 'exec_research' ? 'rd_exec_gen1' : cheapestNodeId;
 
   return (
     <div className="fullpage-workspace rd-workspace" role="region" aria-label="Halaman Research and Development">
@@ -449,7 +451,7 @@ export function ResearchPanel() {
                         aria-haspopup="dialog"
                         aria-expanded={selected}
                         aria-controls={selected ? 'research-detail' : undefined}
-                        className={`rd-node-card ${active ? 'unlocked' : ready ? 'available' : 'locked'}${selected ? ' selected' : ''}`}
+                        className={`rd-node-card ${active ? 'unlocked' : ready && !isResearchHeldByChapter(game, node) ? 'available' : 'locked'}${selected ? ' selected' : ''}`}
                         style={{ left: x, top: y, width: NODE_WIDTH, height: NODE_HEIGHT, borderTopColor: BRANCH_COLORS[node.branch] }}
                         onPointerEnter={(event) => {
                           if (event.pointerType !== 'mouse' || isPanning || panStateRef.current?.moved) return;
@@ -478,7 +480,7 @@ export function ResearchPanel() {
                           }
                         }}
                       >
-                        <span className="rd-node-meta">{node.eraLabel}{active ? <CheckCircle2 size={14} /> : ready ? null : <Lock size={13} />}</span>
+                        <span className="rd-node-meta">{node.eraLabel}{active ? <CheckCircle2 size={14} /> : ready && !isResearchHeldByChapter(game, node) ? null : <Lock size={13} />}</span>
                         <span className="rd-node-content">
                           <ResearchComponentThumbnail art={art} />
                           <strong>{node.title}</strong>

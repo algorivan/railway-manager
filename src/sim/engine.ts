@@ -135,6 +135,7 @@ import {
   isPsoOverdue,
   startPsoContract,
 } from './psoContracts';
+import { addClassLeg, addClassTrip, closeClassDay, getSimDay } from './serviceClass';
 import {
   DEFAULT_FINANCIAL_POLICY,
   alightManifestAtStation,
@@ -377,6 +378,7 @@ import type {
   RescueUnit,
   Route,
   RouteFares,
+  RouteFinanceDay,
   RouteSchedule,
   Station,
   StoryBeatId,
@@ -8985,6 +8987,7 @@ export function tickSimulation(
       r.todayPassengers = 0;
       r.todayCargoTons = 0;
       r.todayTrips = 0;
+      r.todayClasses = undefined;
     }
 
     // Morale trends toward salary + training target
@@ -9759,6 +9762,7 @@ export function tickSimulation(
     totalTripsCompleted += 1;
     finance.todayTrips = (finance.todayTrips ?? 0) + 1;
     route.todayTrips = (route.todayTrips ?? 0) + 1;
+    route.todayClasses = addClassTrip(route.todayClasses, train);
     if (train.maintenance) train.maintenance.tripsSinceDailyCheck += 1;
   };
   let contractsCompleted = prevState.contractsCompleted ?? 0;
@@ -11777,6 +11781,7 @@ export function tickSimulation(
         route.todayMaintenanceCost = (route.todayMaintenanceCost ?? 0) + cabinOpex;
         route.todayPassengers = (route.todayPassengers ?? 0) + totalBoarded;
         route.lastLoadFactorPct = Math.round(boarding.loadFactorRatio * 100);
+        route.todayClasses = addClassLeg(route.todayClasses, metrics, boarding, currentSeg.distanceKm);
 
         // Overcrowding (>100% LF) affects station dwell time & passenger comfort/reputation — NOT fake per-stop OTP drain!
         if (boarding.overcrowdingPenalty > 0.08) {
@@ -15936,6 +15941,16 @@ export function updateRouteScheduleAction(
   };
 }
 
+/** Mencatat tarif lama dan hari perubahannya, supaya misi tarif bisa membandingkan sebelum dan sesudah */
+function trackFareChange(state: GameState, route: Route, fares: RouteFares): Partial<Route> {
+  const { economy, executive, luxury } = route.fares;
+  if (economy === fares.economy && executive === fares.executive && luxury === fares.luxury) return {};
+  return {
+    fareBefore: route.fareBefore ?? { ...route.fares },
+    fareChangedDay: getSimDay(state.simTimeSec),
+  };
+}
+
 export function updateRouteFaresAction(
   state: GameState,
   routeId: string,
@@ -15961,7 +15976,7 @@ export function updateRouteFaresAction(
     ...state,
     routes: {
       ...state.routes,
-      [routeId]: { ...route, fares: { ...fares }, localFares: nextLocal },
+      [routeId]: { ...route, ...trackFareChange(state, route, fares), fares: { ...fares }, localFares: nextLocal },
     },
   };
 }
@@ -16013,6 +16028,7 @@ export function applyMarketFaresToRouteAction(
       ...state.routes,
       [routeId]: {
         ...route,
+        ...trackFareChange(state, route, marketFares),
         fares: { ...marketFares },
         localFares: marketLocal,
       },
@@ -16078,13 +16094,14 @@ function recordRouteCompensation(route: Route | null | undefined, cost: number) 
   route.totalCompensationCost = (route.totalCompensationCost ?? 0) + cost;
 }
 
-export function getRouteFinanceDay(route: Route, day: number) {
+export function getRouteFinanceDay(route: Route, day: number): RouteFinanceDay {
   return {
     day,
     revenue: Math.round(route.todayRevenue ?? 0),
     cost: Math.round((route.todayFuelCost ?? 0) + (route.todayTrackAccessCost ?? 0) +
       (route.todayMaintenanceCost ?? 0) + (route.todayCompensationCost ?? 0)),
     trips: route.todayTrips ?? 0,
+    classes: closeClassDay(route.todayClasses),
   };
 }
 

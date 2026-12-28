@@ -730,6 +730,18 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
   },
 ];
 
+/** Kelas eksekutif di atas Gen 1; terbuka setelah Chapter 4 tuntas */
+const isPremiumResearch = (node: ResearchNodeDef): boolean => node.branch === 'coach_exec' && node.tier >= 2;
+
+/** Riset yang sudah mulai dicicil tidak dikunci lagi */
+export function isResearchHeldByChapter(state: GameState, node: ResearchNodeDef): boolean {
+  if (!isPremiumResearch(node) || isCampaignFeatureOpen(state, 'premium_research')) return false;
+  const research = getResearchState(state);
+  return !research.unlockedNodeIds.includes(node.id) && !research.fulfilledComponents?.[node.id]?.length;
+}
+
+const PREMIUM_HELD_REASON = 'Terbuka setelah Chapter 4 tuntas';
+
 export const RESEARCH_NODE_MAP: Record<string, ResearchNodeDef> = Object.fromEntries(
   RESEARCH_TREE_NODES.map((n) => [n.id, n])
 );
@@ -911,6 +923,7 @@ export function canFulfillResearchComponent(
   if (research.unlockedNodeIds.includes(nodeId)) {
     return { ok: false, reason: 'Tahap riset sudah terbuka' };
   }
+  if (isResearchHeldByChapter(state, node)) return { ok: false, reason: PREMIUM_HELD_REASON };
   const missingPrereqs = node.prereqIds.filter((pid) => !research.unlockedNodeIds.includes(pid));
   if (missingPrereqs.length > 0) {
     return { ok: false, reason: 'Buka tahap prasyarat terlebih dahulu' };
@@ -947,6 +960,9 @@ export function canUnlockResearchNode(
   }
   if (!isCampaignFeatureOpen(state, 'research')) {
     return { ok: false, reason: 'Riset terbuka di Chapter 2', missingPrereqs: [], missingComponents: [] };
+  }
+  if (isResearchHeldByChapter(state, node)) {
+    return { ok: false, reason: PREMIUM_HELD_REASON, missingPrereqs: [], missingComponents: [] };
   }
   const missingPrereqs = node.prereqIds.filter((pid) => !research.unlockedNodeIds.includes(pid));
   if (missingPrereqs.length > 0) {

@@ -1,6 +1,6 @@
 # Skema misi empat lapis
 
-Status: **Chapter 1–3, arah perusahaan, kontrak dari pola, dan Rekor sudah ada di game. Chapter 4–10 masih rancangan.** Dokumen ini melanjutkan [spesifikasi Chapter 1](onboarding-chapter-1.md).
+Status: **Chapter 1–4, arah perusahaan, kontrak dari pola, dan Rekor sudah ada di game. Chapter 5–10 masih rancangan.** Dokumen ini melanjutkan [spesifikasi Chapter 1](onboarding-chapter-1.md).
 
 Tanda pada angka:
 
@@ -59,7 +59,7 @@ Aturan keempat lahir dari pengukuran. Usulan ujian Chapter 2 sebelumnya, "3 hari
 | 1. Peluit Pertama | Membuat satu kereta berjalan dan untung | Beli koridor atau trainset kedua tanpa panduan | Riset, Rekor, arah perusahaan |
 | 2. Dua Kereta, Satu Jadwal | Kereta kedua tidak menghasilkan apa-apa bila jadwalnya salah | 3 hari berturut-turut minimal 7 trip dan untung | Kontrak |
 | 3. Wilayah Kedua | Keluar dari daerah asal | Satu kontrak tuntas sebelum tenggat | Arah Barang |
-| 4. Kelas dan Tarif | Menarik penumpang yang berbeda | Dua relasi beda kelas sama-sama untung 3 hari | Cabang riset kelas premium |
+| 4. Kelas dan Tarif | Menarik penumpang yang berbeda | 3 hari berturut-turut dua relasi beda kelas sama-sama ramai dan untung | Cabang riset kelas premium |
 | 5. Kota Besar | Jaringan panjang dan mahal | 4 trip langsung Jakarta–Surabaya, relasinya untung | Pos siaga per wilayah |
 | 6. Hari Buruk | Gangguan besar di relasi tersibuk | Besoknya trip pulih minimal 75% | Riset persinyalan |
 | 7. Rel yang Penuh | Terlalu banyak kereta di satu jalur | 20 kereta per hari di satu koridor, 3 hari | Riset traksi baru |
@@ -126,12 +126,27 @@ Cara lulus lain: kereta kedua dipakai di relasi baru, atau membeli rangkaian ket
 
 | Misi | Selesai saat |
 |---|---|
-| Kelas baru | Riset satu kereta eksekutif selesai |
-| Dua jenis penumpang | Satu relasi ekonomi dan satu relasi dengan kereta eksekutif berjalan |
-| Tarif yang pas | Tarif satu relasi diubah, lalu okupansinya tetap minimal 70% selama 2 hari |
-| **Ujian: Dua Pasar** | Kedua relasi itu sama-sama untung 3 hari berturut-turut |
+| Kelas Baru | Riset kereta eksekutif selesai |
+| Dua Jenis Penumpang | Kereta ekonomi menuntaskan trip di satu relasi, kereta eksekutif di relasi lain |
+| Tarif yang Pas | Tarif satu kelas di satu relasi berubah minimal 10%, lalu kursi kelas itu terisi minimal 70% selama 2 hari penuh |
+| **Ujian: Dua Pasar** | 3 hari berturut-turut, satu relasi ekonomi dan satu relasi eksekutif masing-masing dilayani 2 trainset kelasnya, 4 trip, kursinya terisi 70%, dan untung |
 
-Cara lulus: mengatur tarif, mengubah panjang rangkaian, atau memindahkan layanan ke relasi lain.
+Cara lulus: mengatur tarif, mengurangi jadwal, memendekkan rangkaian, atau memindahkan layanan ke relasi lain.
+
+**Ujiannya berubah dari rancangan awal.** "Sama-sama untung 3 hari" lulus sendiri di kesembilan stasiun: semua relasi untung setiap hari tanpa diatur. [ukur] Penggantinya disimulasikan dari sembilan stasiun:
+
+| Cara bermain | Hasil [ukur] |
+|---|---|
+| Diam setelah misi ketiga dimulai | Gagal di sembilan stasiun |
+| Relasi eksekutif sendiri di koridor asal, jadwal ekonomi dikurangi, tarif mengikuti petunjuk | Lulus di sembilan stasiun |
+| Kereta eksekutif di relasi antarwilayah yang disorot panduan, tarif mengikuti petunjuk | Lulus di sembilan stasiun |
+
+Catatan rancangan:
+
+- Okupansi dihitung per kelas. Bila dihitung untuk seluruh relasi, kursi ekonomi yang kosong menahan angka eksekutif, dan menurunkan tarif eksekutif tidak pernah menolong.
+- Paket eksekutif bawaan berisi dua kereta eksekutif. Dengan tiga, pemain Malang yang menuruti panduan tidak lulus dalam 20 hari. [ukur]
+- Perubahan tarif sebelum Chapter 4, misalnya demi kontrak Tarif Rakyat, tidak dihitung.
+- Yang terbuka sesudahnya: riset kereta eksekutif Gen 2 ke atas dan luxury. Riset yang sudah dibuka atau sudah dicicil tidak dikunci lagi.
 
 ### Chapter 5. Kota Besar
 
@@ -230,7 +245,7 @@ Pemain memilih satu arah setiap akhir chapter. Pilihan boleh sama atau berganti.
 | Layanan Publik | Akhir Chapter 1 | Subsidi PSO per trip naik 10% |
 | Barang | Akhir Chapter 3 | Tarif barang naik 10%, terminal barang 20% lebih murah |
 
-Barang baru muncul di akhir Chapter 3 karena membutuhkan riset. Bila Layanan Publik dipilih di akhir Chapter 1, bonusnya baru terasa saat kontrak terbuka. Karena itu bonus arah pertama berlaku sampai akhir Chapter 3. Arah kedua dipilih setelah Chapter 3 tuntas dan berlaku sampai akhir Chapter 4; selama Chapter 4 belum dipasang, arah itu berlaku terus.
+Barang baru muncul di akhir Chapter 3 karena membutuhkan riset. Bila Layanan Publik dipilih di akhir Chapter 1, bonusnya baru terasa saat kontrak terbuka. Karena itu bonus arah pertama berlaku sampai akhir Chapter 3. Arah kedua dipilih setelah Chapter 3 tuntas dan berlaku sampai akhir Chapter 4. Arah ketiga dipilih setelah Chapter 4 tuntas dan berlaku sampai akhir Chapter 5; selama Chapter 5 belum dipasang, arah itu berlaku terus.
 
 ## 7. Kontrak
 
@@ -277,8 +292,8 @@ Ke-100 misi lama menjadi rekor. ID, syarat, dan judulnya dipertahankan.
 | Jadwal | 10 | 12 relasi terjadwal |
 | Warisan | 2 | Garut dan Demak aktif lagi |
 
-- **Tercatat otomatis**, tanpa tombol klaim. Hadiahnya tetap 25 RP dan reputasi yang sama. Kas rekor Chapter 1–3 pindah ke misi utama; rekor Chapter 4–10 masih membayar kas sampai chapternya dipasang.
-- **Rekor Chapter 4–10 yang sudah tercapai saat Rekor terbuka**, misalnya karena letak stasiun awal, hanya memberi RP tanpa kas dan reputasi.
+- **Tercatat otomatis**, tanpa tombol klaim. Hadiahnya tetap 25 RP dan reputasi yang sama. Kas rekor Chapter 1–4 pindah ke misi utama; rekor Chapter 5–10 masih membayar kas sampai chapternya dipasang.
+- **Rekor Chapter 5–10 yang sudah tercapai saat Rekor terbuka**, misalnya karena letak stasiun awal, hanya memberi RP tanpa kas dan reputasi.
 - **Tidak berurutan.** Lima belas rekor yang meminta stasiun tertentu tidak lagi menghalangi siapa pun.
 - **Ditampilkan lima terdekat.** Pemain melihat target berikutnya, bukan daftar panjang. Tampilan tangga per kelompok, misalnya "Armada: 14 dari 16 rangkaian", belum dibuat.
 - **Hadiah pembuka Chapter 2.** Enam sampai delapan rekor ikut tercapai oleh langkah-langkah Chapter 1, tergantung stasiun awal. Pemain memegang 169–219 RP saat Rekor terbuka, sedangkan riset pertama paling murah butuh 29 RP. [ukur]
@@ -319,7 +334,7 @@ Total kas per chapter sama dengan sekarang. Setiap misi mendapat 20% dan ujian 4
 
 1. ~~Chapter 1 dan 2, Rekor, dan pencatatan trip harian.~~ Selesai.
 2. ~~Kontrak dari pola dan Chapter 3.~~ Selesai.
-3. Chapter 4–5.
+3. ~~Chapter 4.~~ Sudah dipasang. Berikutnya Chapter 5.
 4. Chapter 6–8.
 5. Lonjakan permintaan Lebaran, lalu Chapter 9–10.
 
@@ -333,9 +348,10 @@ Selama sebuah chapter belum dipasang, sepuluh misi lamanya tetap membayar kas se
 
 ## 13. Yang belum diuji
 
-- Ujian Chapter 4–5 dan 7–10 belum disimulasikan sebagai ujian. Hanya Chapter 2, 3, dan 6 yang sudah, dan itu pun belum lengkap:
+- Ujian Chapter 5 dan 7–10 belum disimulasikan sebagai ujian. Hanya Chapter 2, 3, 4, dan 6 yang sudah, dan itu pun belum lengkap:
   - Ujian Chapter 2 diuji di sembilan koridor yang disarankan, bukan di seluruh 26 pilihan.
   - Chapter 3 diuji penuh hanya dengan kontrak Tarif Rakyat, di koridor yang disarankan.
+  - Chapter 4 diuji dengan satu relasi baru dan maksimal dua trainset tambahan. Pemain simulasinya tidak menjawab keluhan warganet, jadi reputasinya turun tajam.
   - Chapter 6 diuji di satu relasi dengan dua kereta.
 - Semua simulasi memakai satu seed, satu jenis rangkaian, dan solar yang selalu terisi.
 - Lama bermain tiap chapter belum diketahui.

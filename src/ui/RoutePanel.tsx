@@ -83,6 +83,7 @@ import {
 } from '../sim/engine';
 import { LOCO_CATALOG } from '../sim/javaData';
 import { getGuideStep } from '../sim/campaignGoals';
+import { getRouteYesterday, isClassOnRoute } from '../sim/classMarket';
 import { getStarterCorridorOffers } from '../sim/starterCorridor';
 import type { FreightCommodityId, RouteSchedule, ServiceType, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
@@ -1260,6 +1261,7 @@ export function RoutePanel() {
                           tripsPerDay,
                           corridorMarket
                         );
+                        const yesterday = getRouteYesterday(game, r);
                         const marketNeedsSync =
                           Math.abs(eco.marketDeviationPct ?? 0) >= 8 ||
                           Math.abs(exec.marketDeviationPct ?? 0) >= 8 ||
@@ -1384,6 +1386,11 @@ export function RoutePanel() {
                               <span>
                                 Suplai <strong className="mono" style={{ color: 'var(--cobalt)' }}>{sd.existingDailySupplyPax.toLocaleString('id-ID')}</strong>
                               </span>
+                              {yesterday && (
+                                <span>
+                                  Kemarin <strong className="mono">{yesterday.trips ?? 0}</strong> trip
+                                </span>
+                              )}
                               <span className="badge-tag mono" style={{ background: stColor, color: '#ffffff', fontSize: 9, padding: '2px 8px' }}>
                                 {sd.demandStatusLabel}
                               </span>
@@ -1504,6 +1511,7 @@ export function RoutePanel() {
                                     ['luxury', 'Luxury', lux, classPool.perTripLuxury, 120_000, Math.max(1_200_000, lux.idealFare * 2)],
                                   ] as const
                                 ).map(([key, label, analysis, poolPax, minF, maxF]) => {
+                                  const actual = key === 'luxury' ? undefined : yesterday?.classes?.[key];
                                   return (
                                     <div
                                       key={key}
@@ -1515,7 +1523,10 @@ export function RoutePanel() {
                                       }}
                                     >
                                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                                        <strong>{label}</strong>
+                                        <span>
+                                          <strong>{label}</strong>
+                                          {actual && ` · kemarin terisi ${actual.loadPct}%`}
+                                        </span>
                                         <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 600 }}>
                                           {formatRupiahExact(r.fares[key])}
                                         </span>
@@ -1526,6 +1537,8 @@ export function RoutePanel() {
                                         min={minF}
                                         max={maxF}
                                         step={5_000}
+                                        aria-label={`Tarif ${label}`}
+                                        data-guide={key !== 'luxury' && isClassOnRoute(game, r.id, key) ? 'fare-slider' : undefined}
                                         value={r.fares[key]}
                                         onChange={(e) => {
                                           sfx.sliderTick();

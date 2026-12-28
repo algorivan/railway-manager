@@ -122,7 +122,7 @@ describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
     const html = renderToStaticMarkup(<MissionPsoPanel initialTab="career" />);
     expect(html).toContain('Buka Jalur Pertama');
     expect(html).toContain('0 dari 4');
-    expect(html).toContain('Chapter 4 menyusul');
+    expect(html).toContain('Chapter 5 menyusul');
     // Misi Chapter 2 belum dibuka isinya
     expect(html).toContain('Dua Kereta, Satu Jadwal');
     expect(html).not.toContain('Riset Pertama');

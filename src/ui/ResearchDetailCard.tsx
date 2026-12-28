@@ -276,7 +276,7 @@ export function ResearchDetailCard({
                   <div key={id} className="rd-unlock-preview-chip" style={{ justifyContent: 'space-between' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <div><RealTrainUnitSvg kind={kind} specId={id} livery="modern" view="side-card" hideBadge /></div>
-                      <strong>{spec.code}</strong>
+                      <strong style={{ whiteSpace: 'nowrap' }}>{spec.code}</strong>
                     </div>
                     {canInspect && (
                       <button

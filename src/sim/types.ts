@@ -853,9 +853,30 @@ export interface Route {
   todayCargoTons?: number;
   /** Trip yang tuntas hari ini */
   todayTrips?: number;
+  /** Pemakaian kursi hari ini per kelas */
+  todayClasses?: Partial<Record<ServiceClass, RouteClassToday>>;
+  /** Tarif sebelum diubah pertama kali di chapter yang sedang berjalan, dan hari perubahan terakhir */
+  fareBefore?: RouteFares;
+  fareChangedDay?: number;
   todayCompensationCost?: number;
   totalCompensationCost?: number;
   dailyFinance?: RouteFinanceDay[];
+}
+
+/** Kelas pasar penumpang; kursi luxury dihitung sebagai eksekutif */
+export type ServiceClass = 'economy' | 'executive';
+
+export interface RouteClassToday {
+  /** Kursi-km yang disediakan dan yang terisi, untuk okupansi rata-rata harian */
+  seatKm: number;
+  filledSeatKm: number;
+  /** Trainset yang sudah menuntaskan trip */
+  trainIds: string[];
+}
+
+export interface RouteClassDay {
+  trains: number;
+  loadPct: number;
 }
 
 export interface RouteFinanceDay {
@@ -864,6 +885,8 @@ export interface RouteFinanceDay {
   cost: number;
   /** Trip yang tuntas hari itu. Kosong di riwayat dari versi lama. */
   trips?: number;
+  /** Pemakaian kursi hari itu per kelas. Kosong untuk kelas yang tidak dijual. */
+  classes?: Partial<Record<ServiceClass, RouteClassDay>>;
 }
 
 export interface FuelState {

@@ -74,7 +74,11 @@ export type CampaignGoalId =
   | 'enter_region'
   | 'first_contract'
   | 'region_trips'
-  | 'keep_promise';
+  | 'keep_promise'
+  | 'exec_research'
+  | 'two_classes'
+  | 'fare_tuned'
+  | 'two_markets';
 
 export interface StarterPackageRecord {
   destinationId: string;
@@ -137,13 +141,14 @@ export interface CampaignState {
   legacy: boolean;
 }
 
-export type CampaignFeature = 'research' | 'records' | 'contracts';
+export type CampaignFeature = 'research' | 'records' | 'contracts' | 'premium_research';
 
 /** Chapter tempat sebuah fitur mulai terbuka */
 export const CAMPAIGN_FEATURE_CHAPTER: Readonly<Record<CampaignFeature, number>> = {
   research: 2,
   records: 2,
   contracts: 3,
+  premium_research: 5,
 };
 
 type HasCampaign = Pick<GameState, 'campaign'>;
@@ -281,7 +286,7 @@ export function getCorridorOrderRule(corridorsBought: number): CorridorOrderRule
 }
 
 /** Chapter terakhir yang misi utamanya sudah dibuat */
-export const CAMPAIGN_LAST_CHAPTER = 3;
+export const CAMPAIGN_LAST_CHAPTER = 4;
 
 /**
  * Di chapter yang sudah punya misi utama, kasnya pindah ke misi utama dan rekor hanya memberi

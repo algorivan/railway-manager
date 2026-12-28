@@ -17,6 +17,8 @@ const TARGETS: Partial<Record<CampaignGoalId, readonly string[]>> = {
   second_train: ['assign-approve', 'assign-route', 'assign-open', 'fleet-card', 'fleet-buy', 'fleet-builder', 'dock-fleet'],
   schedule_two: ['schedule-save', 'schedule-trips', 'schedule-tab', 'dock-routes'],
   first_contract: ['contract-accept', 'contract-offers', 'contract-tab', 'dock-missions'],
+  exec_research: ['research-unlock', 'research-component', 'research-node', 'dock-research'],
+  fare_tuned: ['fare-slider', 'dock-routes'],
   first_research: ['research-unlock', 'research-component', 'research-node', 'dock-research'],
 };
 

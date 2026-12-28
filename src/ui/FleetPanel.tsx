@@ -26,6 +26,8 @@ import { sfx } from '../audio/sfx';
 import { resolveEffectiveCarriageStats } from '../sim/carriageCustomization';
 import { isNewRegionRoute } from '../sim/campaign';
 import { getGuideStep } from '../sim/campaignGoals';
+import { getTwoClassStep, leavesEconomyRoute } from '../sim/classMarket';
+import { hasExecutiveSeats } from '../sim/serviceClass';
 import {
   computeConsistMetrics,
   evaluateContractConsistOrder,
@@ -76,7 +78,7 @@ import type {
   GameState,
   LiveryStyle,
   MaintenanceFacility,
-  Route,
+  Route, Trainset,
 } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -136,8 +138,14 @@ export function sortAssignableRoutes(
   });
 }
 
+/** Sengaja pendek: di relasi antarwilayah, tiga kereta eksekutif sulit terisi 70% */
+const EXECUTIVE_CONSIST: readonly string[] = ['K1_GEN1', 'K1_GEN1', 'P_POWER'];
+
 /** Susunan awal perakit: hanya gerbong yang sudah bisa dibeli */
 function getDefaultConsist(game: GameState | null): string[] {
+  if (game?.campaign?.goalId === 'two_classes') {
+    return getTwoClassStep(game) === 'buy' ? [...EXECUTIVE_CONSIST] : [...STARTER_CONSIST];
+  }
   return isCarriageUnlockedByResearch(game, 'K1_EXEC')
     ? ['K3_STD', 'K3_STD', 'K1_EXEC', 'P_POWER']
     : [...STARTER_CONSIST];
@@ -149,12 +157,16 @@ function isAssignGoal(game: GameState): boolean {
   return (
     goalId === 'assign_train' ||
     goalId === 'second_train' ||
-    (goalId === 'region_trips' && getGuideStep(game) === 'second_train')
+    ((goalId === 'region_trips' || goalId === 'two_classes') && getGuideStep(game) === 'second_train')
   );
 }
 
-/** Chapter 3 meminta kereta di relasi wilayah baru, bukan di sembarang relasi */
-function isGuidedRoute(game: GameState, route: Route): boolean {
+/**
+ * Chapter 3 meminta kereta di relasi wilayah baru. Chapter 4 meminta kereta eksekutif di relasi
+ * yang bukan satu-satunya relasi ekonomi.
+ */
+function isGuidedRoute(game: GameState, route: Route, train: Trainset): boolean {
+  if (game.campaign?.goalId === 'two_classes' && hasExecutiveSeats(train)) return leavesEconomyRoute(game, route.id);
   return (
     game.campaign?.goalId !== 'region_trips' || isNewRegionRoute(game.campaign, game.stations, route)
   );
@@ -1512,7 +1524,7 @@ export function FleetPanel() {
                                               return (
                                                 <tr
                                                   key={r.id}
-                                                  data-guide={!t.routeId && !isDisabled && isGuidedRoute(game, r) ? 'assign-route' : undefined}
+                                                  data-guide={!t.routeId && !isDisabled && isGuidedRoute(game, r, t) ? 'assign-route' : undefined}
                                                   className={`${selected ? 'selected' : ''}${isDisabled ? ' is-disabled' : ''}`}
                                                   aria-selected={selected}
                                                   onClick={handleSelectRow}

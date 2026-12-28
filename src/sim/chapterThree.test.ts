@@ -113,7 +113,7 @@ describe('Chapter 3: Wilayah Kedua', () => {
     const deadline = p.state.psoContracts[offer.id].deadlineDay!;
     for (let day = 0; day < 9 && p.state.campaign!.chapter < 4; day++) runDay(p);
     expect(p.state.campaign!.chapter).toBe(4);
-    expect(p.goal).toBeNull();
+    expect(p.goal).toBe('exec_research');
     expect(dayOf(p.state)).toBeLessThanOrEqual(deadline);
     expect(p.events.filter((e) => e.type === 'chapter_done')).toHaveLength(1);
   });

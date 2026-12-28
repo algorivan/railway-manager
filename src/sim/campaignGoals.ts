@@ -11,6 +11,21 @@ import {
   type FirstTripReport,
 } from './campaign';
 import { CAREER_MILESTONES, getStarterSegmentCount, type MilestoneDefinition } from './careerMissions';
+import {
+  CLASS_LABEL,
+  FARE_MIN_CHANGE_PCT,
+  FARE_STREAK_TARGET,
+  MARKET_MIN_LOAD_PCT,
+  MARKET_MIN_TRAINS,
+  MARKET_MIN_TRIPS,
+  MARKET_STREAK_TARGET,
+  describeMarketBlocker,
+  getFareTrials,
+  getMarketPair,
+  getTwoClassStep,
+  hasBothClassesRunning,
+  isFareTrialOnTrack,
+} from './classMarket';
 import { openContractBoard } from './contractBoard';
 import { getDaopLabel, getOpenDaops } from './daop';
 import {
@@ -24,7 +39,7 @@ import {
 } from './engine';
 import { getNearestNewRegion, getNewRegionRoutes, hasEnteredNewRegion } from './newRegion';
 import { getPsoBlocker } from './psoStatus';
-import { RESEARCH_ROOT_NODE_IDS, getResearchState } from './researchTree';
+import { RESEARCH_ROOT_NODE_IDS, getResearchState, isCarriageUnlockedByResearch } from './researchTree';
 import { litersPerRoundTrip } from './fuelAlert';
 import type { DailyFinanceSnapshot, GameState, Route, RouteSchedule, Trainset } from './types';
 
@@ -86,6 +101,13 @@ export const CAMPAIGN_CHAPTERS: readonly CampaignChapterDef[] = [
     title: 'Wilayah Kedua',
     problem: 'Keluar dari daerah asal, dan tepati janji ke pihak lain.',
     unlocks: 'Arah Barang',
+    stepCount: 4,
+  },
+  {
+    chapter: 4,
+    title: 'Kelas dan Tarif',
+    problem: 'Penumpang ekonomi dan eksekutif mau membayar harga yang berbeda.',
+    unlocks: 'Riset kelas premium',
     stepCount: 4,
   },
 ];
@@ -200,6 +222,42 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     rewardRp: 10.4 * B,
     isExam: true,
     goalIds: ['keep_promise'],
+  },
+  {
+    id: 'CH4_EXEC_RESEARCH',
+    chapter: 4,
+    title: 'Kelas Baru',
+    summary: 'Selesaikan riset kereta eksekutif di menu R&D.',
+    rewardRp: 6.4 * B,
+    isExam: false,
+    goalIds: ['exec_research'],
+  },
+  {
+    id: 'CH4_TWO_CLASSES',
+    chapter: 4,
+    title: 'Dua Jenis Penumpang',
+    summary: 'Jalankan kereta ekonomi di satu relasi dan kereta eksekutif di relasi lain.',
+    rewardRp: 6.4 * B,
+    isExam: false,
+    goalIds: ['two_classes'],
+  },
+  {
+    id: 'CH4_FARE',
+    chapter: 4,
+    title: 'Tarif yang Pas',
+    summary: `Ubah tarif satu relasi minimal ${FARE_MIN_CHANGE_PCT}%, lalu jaga kursinya terisi ${MARKET_MIN_LOAD_PCT}% selama ${FARE_STREAK_TARGET} hari.`,
+    rewardRp: 6.4 * B,
+    isExam: false,
+    goalIds: ['fare_tuned'],
+  },
+  {
+    id: 'CH4_EXAM',
+    chapter: 4,
+    title: 'Dua Pasar',
+    summary: `${MARKET_STREAK_TARGET} hari berturut-turut, satu relasi ekonomi dan satu relasi eksekutif sama-sama punya ${MARKET_MIN_TRAINS} trainset, ${MARKET_MIN_TRIPS} trip, terisi ${MARKET_MIN_LOAD_PCT}%, dan untung.`,
+    rewardRp: 12.8 * B,
+    isExam: true,
+    goalIds: ['two_markets'],
   },
 ];
 
@@ -535,6 +593,69 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
     unguided: true,
     isDone: (s) => Boolean(s.campaign?.chapterStart) && completedSinceStart(s) > 0,
   },
+  {
+    id: 'exec_research',
+    step: 1,
+    getTitle: () => 'Riset kereta eksekutif',
+    getHint: () => 'Kursinya lebih sedikit, tetapi tarifnya bisa tiga kali ekonomi.',
+    isDone: (s) => isCarriageUnlockedByResearch(s, 'K1_GEN1'),
+  },
+  {
+    id: 'two_classes',
+    step: 2,
+    getTitle: () => 'Jalankan relasi ekonomi dan relasi eksekutif',
+    getHint: (s) => {
+      switch (getTwoClassStep(s)) {
+        case 'buy':
+          return 'Rakit trainset dengan kereta eksekutif. Paketnya sudah disiapkan di Armada.';
+        case 'assign':
+          return 'Tugaskan trainset eksekutif ke relasi. Sisakan satu relasi lain untuk ekonomi.';
+        case 'need_economy_route':
+          return 'Kereta ekonominya harus berjalan di relasi yang berbeda.';
+        default:
+          return 'Tunggu kereta ekonomi dan eksekutif menuntaskan satu trip.';
+      }
+    },
+    isDone: hasBothClassesRunning,
+  },
+  {
+    id: 'fare_tuned',
+    step: 3,
+    getTitle: () => `Ubah satu tarif, jaga terisi ${MARKET_MIN_LOAD_PCT}%`,
+    getHint: (s) => {
+      const trial = getFareTrials(s)[0];
+      if (!trial) {
+        return `Geser tarif minimal ${FARE_MIN_CHANGE_PCT}%. Kereta yang penuh bisa lebih mahal, yang sepi bisa lebih murah.`;
+      }
+      const change = `Tarif ${CLASS_LABEL[trial.cls]} ${trial.route.name} ${trial.changePct < 0 ? 'turun' : 'naik'} ${Math.abs(trial.changePct).toLocaleString('id-ID')}%`;
+      if (Math.abs(trial.changePct) < FARE_MIN_CHANGE_PCT) return `${change}, butuh ${FARE_MIN_CHANGE_PCT}%.`;
+      if (trial.loadPct === null) return `${change}. Hasilnya dihitung mulai besok.`;
+      return isFareTrialOnTrack(trial)
+        ? `${change}. Kemarin terisi ${trial.loadPct}%.`
+        : `${change}, tetapi kemarin hanya terisi ${trial.loadPct}%. Turunkan lagi, kurangi jadwalnya, atau pilih relasi yang lebih ramai.`;
+    },
+    getProgress: (s) => ({ current: getFareTrials(s)[0]?.streak ?? 0, target: FARE_STREAK_TARGET, unit: 'hari' }),
+    isDone: (s) => (getFareTrials(s)[0]?.streak ?? 0) >= FARE_STREAK_TARGET,
+  },
+  {
+    id: 'two_markets',
+    step: 4,
+    getTitle: () => `${MARKET_STREAK_TARGET} hari: ekonomi dan eksekutif sama-sama ramai`,
+    getHint: (s) => {
+      const { economy, executive } = getMarketPair(s);
+      if (!economy || !executive || economy.route.id === executive.route.id) {
+        return 'Butuh satu relasi ekonomi dan satu relasi eksekutif yang berbeda.';
+      }
+      return (
+        describeMarketBlocker(executive) ??
+        describeMarketBlocker(economy) ??
+        'Kemarin kedua relasi memenuhi syarat. Pertahankan.'
+      );
+    },
+    getProgress: (s) => ({ current: getMarketPair(s).streak, target: MARKET_STREAK_TARGET, unit: 'hari' }),
+    unguided: true,
+    isDone: (s) => getMarketPair(s).streak >= MARKET_STREAK_TARGET,
+  },
 ];
 
 const GOAL_BY_ID: ReadonlyMap<CampaignGoalId, CampaignGoalDef> = new Map(GOAL_LIST.map((g) => [g.id, g]));
@@ -562,6 +683,14 @@ export function getGoalHint(state: GameState): string | null {
  */
 export function getGuideStep(state: GameState): CampaignGoalId | null {
   const goalId = state.campaign?.goalId ?? null;
+  if (goalId === 'two_classes') {
+    const step = getTwoClassStep(state);
+    if (step === 'buy') return 'buy_trainset';
+    return step === 'wait' ? null : 'second_train';
+  }
+  if (goalId === 'fare_tuned') {
+    return isFareTrialOnTrack(getFareTrials(state)[0]) ? null : goalId;
+  }
   if (goalId !== 'region_trips') return goalId;
   const routes = getNewRegionRoutes(state);
   if (routes.length === 0) return 'create_route';
@@ -623,6 +752,10 @@ function startChapter(state: GameState, chapter: number): GameState {
   const campaign = state.campaign!;
   const started: GameState = {
     ...state,
+    // Misi tarif hanya menilai perubahan yang dilakukan di chapter ini
+    routes: Object.fromEntries(
+      Object.entries(state.routes).map(([id, r]) => [id, { ...r, fareBefore: undefined, fareChangedDay: undefined }])
+    ),
     campaign: {
       ...campaign,
       chapter,

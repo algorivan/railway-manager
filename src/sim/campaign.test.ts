@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CAMPAIGN_LAST_CHAPTER,
   applyDirectionToPsoSubsidy,
   getCorridorOrderRule,
   isCampaignFeatureOpen,
@@ -346,10 +347,10 @@ describe('Rekor', () => {
     expect(result.state.cash).toBe(game.cash);
   });
 
-  it('rekor chapter 4 ke atas yang diraih kemudian tetap membayar kas', () => {
+  it('rekor chapter 5 ke atas yang diraih kemudian tetap membayar kas', () => {
     const p = finishChapterOne(playToExam('SGU'));
     const opened = collectRecords(p.state).state;
-    const target = CAREER_MILESTONES.find((m) => m.chapter > 3 && !opened.claimedMilestones[m.id])!;
+    const target = CAREER_MILESTONES.find((m) => m.chapter > CAMPAIGN_LAST_CHAPTER && !opened.claimedMilestones[m.id])!;
     const original = target.isComplete;
     target.isComplete = () => true;
     try {

@@ -1,18 +1,24 @@
 /** Pembantu tes: memainkan Chapter 1 sampai 3 lewat aksi yang sama dengan yang dipakai layar game. */
 import { chooseDirectionAction, advanceCampaign, type CampaignEvent } from './campaignGoals';
 import {
+  acceptPsoContractAction,
   assignTrainsetToRouteAction,
   buyFuelAction,
   buyTrainsetAction,
   createNewGame,
   createRouteAction,
   estimateRouteOneWayMinutes,
+  findShortestUnlockedPath,
   getDefaultHeadwayMin,
   tickSimulation,
+  unlockSegmentAction,
+  updateRouteFaresAction,
   updateRouteScheduleAction,
 } from './engine';
+import { getOpenOffers } from './contractBoard';
 import { getMarketRecommendedFares } from './fareMarket';
 import { STARTER_CONSIST, getHubForHomeStation, type HomeStationId } from './homeStations';
+import { getNearestNewRegion, getSuggestedRegionPair } from './newRegion';
 import { getResearchState } from './researchTree';
 import { buyStarterCorridorAction, getStarterCorridorOffers } from './starterCorridor';
 import type { GameMode, GameState, RouteSchedule } from './types';
@@ -146,5 +152,45 @@ export function playToChapterThree(homeStationId: HomeStationId): Playthrough {
       return { ...s, research: { ...research, unlockedNodeIds: [...research.unlockedNodeIds, 'UJI_RISET'] } };
     });
   for (let day = 0; day < 9 && p.state.campaign!.chapter < 3; day++) runDay(p);
+  return p;
+}
+
+/** Membuat relasi, menyimpan jadwalnya, lalu mengembalikan id-nya */
+export function openRoute(p: Playthrough, fromId: string, toId: string, tripsPerDay = 2): string {
+  const path = findShortestUnlockedPath(p.state, fromId, toId, 'passenger')!;
+  const before = new Set(Object.keys(p.state.routes));
+  p.act(`relasi ${fromId}-${toId}`, (s) =>
+    createRouteAction(s, {
+      name: '',
+      fromId,
+      toId,
+      fares: getMarketRecommendedFares(s, path.stationIds, { segmentIds: path.segmentIds }),
+      prioritizeExistingGapeka: true,
+    })
+  );
+  const routeId = Object.keys(p.state.routes).find((r) => !before.has(r))!;
+  p.act('simpan jadwal', (s) => withTrips(s, routeId, tripsPerDay, { configured: true }));
+  return routeId;
+}
+
+/** Chapter 1 sampai 3 tuntas: tiga kereta, dua relasi, satu kontrak Tarif Rakyat selesai */
+export function playToChapterFour(homeStationId: HomeStationId): Playthrough {
+  const p = playToChapterThree(homeStationId);
+  for (let n = 0; n < 4 && p.goal === 'enter_region'; n++) {
+    p.act('koridor', (s) => unlockSegmentAction(s, getNearestNewRegion(s)!.segmentId));
+  }
+  const offer = getOpenOffers(p.state).find((c) => c.offer!.kind === 'fare')!;
+  p.act('terima kontrak', (s) => acceptPsoContractAction(s, offer.id));
+  const pair = getSuggestedRegionPair(p.state)!;
+  const routeId = openRoute(p, pair.fromId, pair.toId);
+  p.act('trainset ketiga', (s) => buyStarterTrainset(s, 'KA Uji 3'))
+    .act('tugaskan', (s) => assignTrainsetToRouteAction(s, p.trainIds[2], routeId))
+    .act('turunkan tarif', (s) =>
+      updateRouteFaresAction(s, p.routeId, {
+        ...s.routes[p.routeId].fares,
+        economy: 'maxEconomyFare' in offer ? offer.maxEconomyFare : 0,
+      })
+    );
+  for (let day = 0; day < 9 && p.state.campaign!.chapter < 4; day++) runDay(p);
   return p;
 }

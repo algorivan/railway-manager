@@ -10,6 +10,7 @@ import {
   getMissionOfGoal,
   getRunningContracts,
 } from '../../sim/campaignGoals';
+import { getMarketPair } from '../../sim/classMarket';
 import type { GameState } from '../../sim/types';
 import { useGameStore } from '../../store/useGameStore';
 import { SpeedControl } from './SpeedControl';
@@ -17,8 +18,15 @@ import { SpeedControl } from './SpeedControl';
 /** Tujuan yang selesai dengan menunggu kereta; kontrol kecepatannya langsung ada di kartu */
 const WAITING_GOALS: ReadonlySet<CampaignGoalId> = new Set(['depart', 'first_trip', 'full_day']);
 
+/** Tujuan bertahap; tanpa langkah tersisa berarti tinggal menunggu */
+const STEPPED_GOALS: ReadonlySet<CampaignGoalId> = new Set(['region_trips', 'two_classes', 'fare_tuned']);
+
 function isWaitingForTrains(game: GameState, goalId: CampaignGoalId): boolean {
-  if (goalId === 'region_trips') return getGuideStep(game) === null;
+  if (STEPPED_GOALS.has(goalId)) return getGuideStep(game) === null;
+  if (goalId === 'two_markets') {
+    const { economy, executive } = getMarketPair(game);
+    return economy?.blocker === null && executive?.blocker === null;
+  }
   if (goalId === 'keep_promise') return getRunningContracts(game).some((c) => !c.blocker);
   return WAITING_GOALS.has(goalId);
 }
