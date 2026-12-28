@@ -167,7 +167,13 @@ def _rounded_rect(w, h, r, steps):
     return pts
 
 
-class _Builder:
+class LocoBuilder:
+    """Placing helpers and the parts every diesel locomotive shares; the CC206 body is built on top."""
+
+    LADDER_D = {-1.0: 2.42, 1.0: 2.42}
+    AXLES = (-1.26, 0.0, 1.26)
+    BEAM_LAMPS = True
+
     def __init__(self, spec, mats, lod_level):
         self.mats, self.lod = mats, lod_level
         self.half_l = float(spec["lengthMeters"]) / 2.0
@@ -175,6 +181,7 @@ class _Builder:
         self.bogie_y = float(spec["bogiePivotOffsetMeters"])
         self.asm = VehicleAssembly(spec["id"])
         self.count = 0
+        self.tube_segs = 10 if is_ultra() else (4 if lod_level == 0 else 3)
 
     def add(self, bucket, mesh, x=0.0, y=0.0, z=0.0, rot=(0.0, 0.0, 0.0)):
         """Places a mesh at height `z` above the deck."""
@@ -256,7 +263,7 @@ class _Builder:
             pane = _loft(f"Windshield{tag}", [[(px, t, pz) for px, pz in outer] for t in (-0.008, 0.008)], m[glass])
             self.add("glass", pane, x, y(_front(z_mid) - 0.004), z_mid, tilt)
             if self.lod <= 1:
-                seal = tube_mesh(f"WindshieldSeal{tag}", [(px, end * 0.004, pz) for px, pz in _rounded_rect(w + 0.05, win_h + 0.05, 0.11, max(2, steps))], 0.030, m["rubber"], 10 if is_ultra() else 4, closed=True)
+                seal = tube_mesh(f"WindshieldSeal{tag}", [(px, end * 0.004, pz) for px, pz in _rounded_rect(w + 0.05, win_h + 0.05, 0.11, max(2, steps))], 0.020, m["mech_steel"], self.tube_segs, closed=True)
                 self.add("body", seal, x, y(_front(z_mid)), z_mid, tilt)
         lean = math.atan(0.10 / (BROW - LEDGE))
         d_mid, sz = sum(SIDE_WINDOW_D) / 2, sum(SIDE_WINDOW_Z) / 2
@@ -307,29 +314,65 @@ class _Builder:
         plough = [[(x, y(d), z) for x, d, z in ((-0.86, 0.14, zt), (0.0, dt, zt), (0.86, 0.14, zt), (0.86, 0.18, zt), (0.0, dt + 0.05, zt), (-0.86, 0.18, zt))] for zt, dt in ((-0.70, 0.08), (-1.06, -0.20))]
         self.add(key, _loft(f"{tag}_Plough", plough, m["pilot_red"]))
         add_coupler_and_hoses(tag, end, half_l - 0.02, m, self.asm.bucket(key), lod_level=self.lod)
-        if self.lod <= 1:
+        if self.lod <= 1 and self.BEAM_LAMPS:
             segs = 32 if is_ultra() else (10 if self.lod == 0 else 6)
             for x in (-1.14, 1.14):
                 self.cyl(key, f"{tag}_Lamp", 0.105, 0.06, (x, y(0.055), -0.15), "headlight", segs, "Y")
-        if self.lod == 0:
+        if self.lod == 0 and self.BEAM_LAMPS:
             small = 24 if is_ultra() else 7
             colors = ("marker_amber", "marker_green", "marker_red", "marker_green", "marker_red", "marker_red", "marker_green", "marker_amber")
             for x, mat in zip((-0.80, -0.61, -0.42, -0.16, 0.05, 0.36, 0.57, 0.78), colors):
                 self.cyl(key, f"{tag}_Marker", 0.062, 0.05, (x, y(0.06), -0.15), mat if is_ultra() or mat == "marker_red" else "headlight", small, "Y")
         # Walkway ladder with its two hand loops
+        ladder = self.LADDER_D[end]
         for side in (-1.0, 1.0):
             if self.lod <= 1:
-                for d in (2.42, 3.12):
+                for d in ((ladder, ladder + 0.70) if ladder > 0.5 else (ladder + 0.62,)):
                     x0, x1 = side * (half_w - 0.05), side * (half_w - 0.05)
                     pts = [(x0, y(d), -0.05), (x0, y(d), 0.96), (x0, y(d + 0.05), 1.03), (x1, y(d + 0.23), 1.03), (x1, y(d + 0.28), 0.96), (x1, y(d + 0.28), -0.05)]
-                    self.tube("body", f"{tag}_Loop", pts, 0.021, "int_headrest_cream", 10 if is_ultra() else 4)
+                    self.tube("body", f"{tag}_Loop", pts, 0.021, "int_headrest_cream", self.tube_segs)
                 for k in range(3):
-                    self.box("underframe", f"{tag}_Rung", (0.24, 0.42, 0.03), (side * (half_w - 0.13), y(2.92), -0.32 - 0.24 * k), "mech_steel")
+                    self.box("underframe", f"{tag}_Rung", (0.24, 0.42, 0.03), (side * (half_w - 0.13), y(ladder + 0.50), -0.32 - 0.24 * k), "mech_steel")
             if self.lod == 0:
-                for d in (2.70, 3.14):
+                for d in (ladder + 0.28, ladder + 0.72):
                     self.box("underframe", f"{tag}_Stile", (0.22, 0.03, 0.70), (side * (half_w - 0.13), y(d), -0.50), "underframe")
 
     # ------------------------------------------------------------------ high-poly master
+
+    def hood_door(self, side, x, y0, y1, z0, z1):
+        """Seam in the body paint, two latches and two hinges."""
+        yc, half = (y0 + y1) / 2, (y1 - y0) / 2 - 0.015
+        seam = tube_mesh("USeam", [(x, yc - half, z0), (x, yc + half, z0), (x, yc + half, z1), (x, yc - half, z1)], 0.008, self.mats["livery"], 6, closed=True)
+        apply_painted_uv(seam, self.half_l, BODY_H, 0.0)
+        self.add("body", seam)
+        for z in (z0 + 0.20, z1 - 0.25):
+            self.box("body", "ULatch", (0.022, 0.050, 0.110), (x, y1 - 0.08, z), "mech_steel", 0.006)
+            self.cyl("body", "ULatchKnob", 0.020, 0.05, (x + side * 0.012, y1 - 0.08, z + 0.02), "mech_steel", 14, "X")
+            self.cyl("body", "UHinge", 0.015, 0.12, (x + side * 0.008, y0 + 0.012, z), "mech_steel", 12)
+
+    def louvres(self, side, x, y0, y1, z0, z1):
+        """Slanted slats in the body paint."""
+        slat = bevel_box("ULouvre", 0.045, y1 - y0, 0.022, self.mats["livery"], 0.006)
+        n = max(2, round((z1 - z0) / 0.063))
+        for k in range(n):
+            mesh = slat.copy()
+            mesh.transform(_translation(x, (y0 + y1) / 2, z0 + (z1 - z0) * k / (n - 1)) @ _rotation_y(side * 0.55))
+            apply_painted_uv(mesh, self.half_l, BODY_H, 0.0)
+            self.add("body", mesh)
+
+    def screen_wires(self, side, x, y0, y1, z0, z1):
+        """Steel frame, fine wires and a divider over a radiator screen."""
+        xs = side * (x + 0.030)
+        self.tube("body", "UScreenRim", [(xs, y0, z0), (xs, y1, z0), (xs, y1, z1), (xs, y0, z1)], 0.020, "mech_steel", 8, closed=True)
+        horizontal = z1 - z0 < 0.9
+        n = int(((z1 - z0) if horizontal else (y1 - y0)) / 0.055)
+        for k in range(1, n):
+            if horizontal:
+                self.box("body", "UWire", (0.045, y1 - y0, 0.014), (xs, (y0 + y1) / 2, z0 + (z1 - z0) * k / n), "mech_steel", rot=(0, side * 0.6, 0))
+            else:
+                self.box("body", "UWire", (0.016, 0.012, z1 - z0), (xs, y0 + (y1 - y0) * k / n, (z0 + z1) / 2), "mech_steel")
+        if not horizontal:
+            self.box("body", "UScreenBar", (0.030, y1 - y0, 0.035), (xs + side * 0.004, (y0 + y1) / 2, (z0 + z1) / 2), "mech_steel", 0.006)
 
     def ultra_hood(self):
         m = self.mats
@@ -339,44 +382,13 @@ class _Builder:
             doors = [(-2.20, -1.20, False)]
             doors += [(-1.20 + 0.54 * i, -0.66 + 0.54 * i, False) for i in range(7)]
             doors += [(2.58, 2.86, True), (2.86, 3.52, True), (3.52, 4.18, True), (4.18, 4.46, False), (4.46, 5.02, False), (5.02, 5.58, False)]
-            louvre = bevel_box("ULouvre", 0.045, 0.40, 0.020, m["livery"], 0.006)
             for y0, y1, vented in doors:
-                yc, w = (y0 + y1) / 2, y1 - y0
                 top = 1.00 if y0 > 4.2 else (1.20 if y0 < -1.5 else 1.84)
-                ring = [(x, yc + a * (w / 2 - 0.015), z) for a, z in ((-1, 0.10), (1, 0.10), (1, top), (-1, top))]
-                seam = tube_mesh("USeam", ring, 0.008, m["livery"], 6, closed=True)
-                apply_painted_uv(seam, self.half_l, BODY_H, 0.0)
-                self.add("body", seam)
-                for z in (0.30, top - 0.25):
-                    # Keyhole latch and hinge
-                    self.box("body", "ULatch", (0.022, 0.050, 0.110), (x, yc + w / 2 - 0.08, z), "mech_steel", 0.006)
-                    self.cyl("body", "ULatchKnob", 0.020, 0.05, (x + side * 0.012, yc + w / 2 - 0.08, z + 0.02), "mech_steel", 14, "X")
-                    self.cyl("body", "UHinge", 0.015, 0.12, (x + side * 0.008, y0 + 0.012, z), "mech_steel", 12)
+                self.hood_door(side, x, y0, y1, 0.10, top)
                 if vented:
-                    n = 24
-                    size = w - 0.20 if w < 0.4 else w - 0.24
-                    slat = bevel_box("ULouvre", 0.045, size, 0.022, m["livery"], 0.006) if abs(size - 0.40) > 0.02 else louvre
-                    for k in range(n):
-                        z = 0.24 + (top - 0.40) * k / (n - 1)
-                        mesh = slat.copy()
-                        mesh.transform(_translation(x, yc - 0.04, z) @ _rotation_y(side * 0.55))
-                        apply_painted_uv(mesh, self.half_l, BODY_H, 0.0)
-                        self.add("body", mesh)
-            # Screens: steel frame, fine wires and dividers
+                    self.louvres(side, x, y0 + 0.06, y1 - 0.14, 0.24, top - 0.16)
             for y0, y1, z0, z1 in ((-5.62, -5.30, 0.28, 1.78), (-5.14, -4.16, 0.28, 1.78), (-4.02, -3.42, 0.28, 1.78), (-3.28, -2.86, 0.62, 1.78), (-1.98, -1.42, 1.28, 1.80), (4.55, 5.45, 1.05, 1.82)):
-                xs = side * (HOOD_X + 0.030)
-                ring = [(xs, y0, z0), (xs, y1, z0), (xs, y1, z1), (xs, y0, z1)]
-                self.tube("body", "UScreenRim", ring, 0.020, "mech_steel", 8, closed=True)
-                horizontal = z1 - z0 < 0.9
-                n = int(((z1 - z0) if horizontal else (y1 - y0)) / 0.055)
-                for k in range(1, n):
-                    if horizontal:
-                        z = z0 + (z1 - z0) * k / n
-                        self.box("body", "UWire", (0.045, y1 - y0, 0.014), (xs, (y0 + y1) / 2, z), "mech_steel", rot=(0, side * 0.6, 0))
-                    else:
-                        self.box("body", "UWire", (0.016, 0.012, z1 - z0), (xs, y0 + (y1 - y0) * k / n, (z0 + z1) / 2), "mech_steel")
-                if not horizontal:
-                    self.box("body", "UScreenBar", (0.030, y1 - y0, 0.035), (xs + side * 0.004, (y0 + y1) / 2, 1.06), "mech_steel", 0.006)
+                self.screen_wires(side, HOOD_X, y0, y1, z0, z1)
             # Climbing rungs, eave rail with brackets, bolts
             for z in (0.42, 0.80, 1.18, 1.56):
                 for y in (0.96, 1.26):
@@ -413,19 +425,14 @@ class _Builder:
 
     def ultra_cab(self, end):
         m, half_l, half_w = self.mats, self.half_l, self.half_w
-        key = "coupler_front" if end < 0 else "coupler_rear"
 
         def y(d):
             return end * (half_l - d)
 
-        def ring(x, d, z, r, thick, bucket, mat="mech_steel"):
-            pts = [(x + r * math.cos(a), y(d), z + r * math.sin(a)) for a in (2 * math.pi * k / 32 for k in range(32))]
-            self.tube(bucket, "UBezel", pts, thick, mat, 8, closed=True)
-
         for x in (-0.16, 0.16):
-            ring(x, 0.295, 2.21, 0.112, 0.018, "roof", "rubber")
+            self._ring("roof", x, y(0.295), 2.21, 0.112, 0.018)
         for x in (-0.66, 0.66):
-            ring(x, 0.345, 2.17, 0.155, 0.010, "body")
+            self._ring("body", x, y(0.345), 2.17, 0.155, 0.010)
         # Wipers hang from the brow
         for x in (-0.62, 0.62):
             top = (x * 0.92, y(_front(1.97) - 0.03), 1.97)
@@ -452,7 +459,7 @@ class _Builder:
             self.tube("body", "UNoseGrab", pts, 0.017, "int_headrest_cream")
         for side in (-1.0, 1.0):
             x = side * (half_w - 0.17)
-            ring(x, 0.012, 1.07, 0.078, 0.008, "body")
+            self._ring("body", x, y(0.012), 1.07, 0.078, 0.008)
             # Rain gutter, wind deflector, window rail and cab side bolts
             pts = [(side * (_half_width(BROW, half_w) + 0.012), y(0.50), BROW), (side * (_half_width(BROW, half_w) + 0.012), y(CAB_BACK), BROW)]
             self.tube("body", "UGutter", pts, 0.017, "roof", 8)
@@ -476,15 +483,28 @@ class _Builder:
         self.box("roof", "UHornBase", (0.40, 0.08, 0.10), (0, y(1.50), CAB_TOP + 0.05), "mech_steel", 0.015)
         self.box("roof", "URoofHatch", (0.62, 0.42, 0.05), (0.0, y(1.88), CAB_TOP + 0.02), "roof", 0.015)
         self.tube("roof", "UAntenna", [(0.55, y(1.7), CAB_TOP), (0.55, y(1.7), CAB_TOP + 0.36)], 0.009, "rubber", 8)
+
+    def _ring(self, bucket, x, y, z, r, thick, mat="mech_steel"):
+        """Bezel around a lamp that faces along the track."""
+        pts = [(x + r * math.cos(a), y, z + r * math.sin(a)) for a in (2 * math.pi * k / 32 for k in range(32))]
+        self.tube(bucket, "UBezel", pts, thick, mat, 8, closed=True)
+
+    def ultra_pilot(self, end):
+        m, half_l, half_w = self.mats, self.half_l, self.half_w
+        key = "coupler_front" if end < 0 else "coupler_rear"
+
+        def y(d):
+            return end * (half_l - d)
+
         # Lamp beam: square lamp boxes, chrome rings, marker bezels
-        for x in (-1.14, 1.14):
-            ring(x, 0.02, -0.15, 0.108, 0.014, key)
+        for x in (-1.14, 1.14) if self.BEAM_LAMPS else ():
+            self._ring(key, x, y(0.02), -0.15, 0.108, 0.014)
             self.box(key, "ULampBox", (0.30, 0.03, 0.27), (x, y(0.065), -0.15), "underframe", 0.012)
             for dx in (-0.12, 0.12):
                 for dz in (-0.105, 0.105):
                     self.add(key, domes_mesh("ULampBolt", [(x + dx, y(0.048), -0.15 + dz)], 0.012, 0.010, (0, end, 0), m["mech_steel"], 8))
-        for x in (-0.80, -0.61, -0.42, -0.16, 0.05, 0.36, 0.57, 0.78):
-            ring(x, 0.032, -0.15, 0.066, 0.011, key, "int_headrest_cream")
+        for x in (-0.80, -0.61, -0.42, -0.16, 0.05, 0.36, 0.57, 0.78) if self.BEAM_LAMPS else ():
+            self._ring(key, x, y(0.032), -0.15, 0.066, 0.011, "int_headrest_cream")
         # Cut lever along the pilot, hoses, safety chains
         lever = [(-1.30, y(0.06), -0.62), (-1.30, y(0.05), -0.38), (-0.24, y(0.05), -0.36), (-0.18, y(0.02), -0.44), (0.18, y(0.02), -0.44), (0.24, y(0.05), -0.36), (1.30, y(0.05), -0.38), (1.30, y(0.06), -0.62)]
         self.tube(key, "UCutLever", lever, 0.016, "pilot_red")
@@ -503,20 +523,22 @@ class _Builder:
                 self.add(key, _chain_link(m["mech_steel"]), x, y(0.02), -0.45 - 0.075 * k, (0, 0, 0 if k % 2 else math.pi / 2))
         self.box(key, "UKnuckle", (0.30, 0.22, 0.32), (0, y(-0.20), -0.40), "mech_steel", 0.05)
         for side in (-1.0, 1.0):
-            for d in (2.72, 3.12):
+            for d in (self.LADDER_D[end] + 0.30, self.LADDER_D[end] + 0.70):
                 for z in (-0.30, -0.54, -0.78):
                     self.add("underframe", domes_mesh("UStepBolt", [(side * (half_w - 0.018), y(d), z)], 0.013, 0.010, (side, 0, 0), m["mech_steel"], 8))
 
     def ultra_bogies(self):
         """Brake cylinders with rods, dampers and hangers on the outside of both bogies."""
-        axles = (-1.26, 0.0, 1.26)
+        axles = self.AXLES
+        reach = max(axles) + 0.36
+        cylinders = ((-reach, 1), (-0.30, -1), (reach, -1)) if len(axles) == 3 else ((-reach, 1), (reach, -1))
         add_ultra_bogies(self.asm, self.bogie_y, self.mats, axles)
         add_ultra_bogie_frames(self.asm, self.bogie_y, self.mats, axles, is_loco=True)
         z_ax = RAIL_TOP_Z + 0.43 - DECK
         for key, y0 in (("bogie_front", -self.bogie_y), ("bogie_rear", self.bogie_y)):
             for side in (-1.0, 1.0):
                 x = side * 1.22
-                for y, way in ((-1.62, 1), (-0.30, -1), (1.62, -1)):
+                for y, way in cylinders:
                     self.cyl(key, "UBrakeCyl", 0.115, 0.30, (x, y0 + y, z_ax + 0.36), "underframe", 28, "Y")
                     for k in (-0.15, 0.15):
                         self.cyl(key, "UBrakeFlange", 0.130, 0.025, (x, y0 + y + k, z_ax + 0.36), "mech_steel", 28, "Y")
@@ -525,7 +547,7 @@ class _Builder:
                     pts = [(x, y0 + y + way * 0.42, z_ax + 0.42), (x - side * 0.02, y0 + y + way * 0.36, z_ax - 0.04)]
                     self.tube(key, "UBrakeHanger", pts, 0.028, "underframe", 8)
                     self.box(key, "UBrakeShoe", (0.10, 0.07, 0.30), (side * 0.56, y0 + y + way * 0.30, z_ax), "mech_steel", 0.02)
-                pts = [(x + side * 0.03, y0 - 1.75, z_ax + 0.50), (x + side * 0.03, y0 - 0.4, z_ax + 0.52), (x + side * 0.03, y0 + 0.4, z_ax + 0.52), (x + side * 0.03, y0 + 1.75, z_ax + 0.50)]
+                pts = [(x + side * 0.03, y0 - reach - 0.13, z_ax + 0.50), (x + side * 0.03, y0 - 0.4, z_ax + 0.52), (x + side * 0.03, y0 + 0.4, z_ax + 0.52), (x + side * 0.03, y0 + reach + 0.13, z_ax + 0.50)]
                 self.tube(key, "UBogiePipe", pts, 0.015, "mech_steel", 8)
 
     def build(self):
@@ -538,6 +560,7 @@ class _Builder:
             self.end_gear(sign)
             if is_ultra():
                 self.ultra_cab(sign)
+                self.ultra_pilot(sign)
         cabs = [-(self.half_l - 1.18), self.half_l - 1.18]
         add_loco_cab_interior(cabs, DECK, m, self.asm.bucket("interior"), lod_level=self.lod)
         if is_ultra():
@@ -573,12 +596,3 @@ def apply_dual_side_uv_mesh(mesh, half_l):
             loop[layer].uv = (0.02 + co.x * 0.004 + co.y * 0.001, 0.50 + co.z * 0.002)
     bm.to_mesh(mesh)
     bm.free()
-
-
-def build_cc206(spec, mats, lod_level=0, keep_editable=False):
-    builder = _Builder(spec, mats, lod_level)
-    builder.build()
-    if keep_editable:
-        builder.asm.move_all_to_collections()
-        return builder.asm
-    return builder.asm.join_by_category(lod_level=lod_level)

@@ -15,14 +15,13 @@ import math
 import bmesh
 import bpy
 
-from .coach_trim import add_door_jamb, paint_neutral
+from .coach_trim import add_door_jamb
 from .mesh_utils import (
     apply_dual_side_uv,
     bevel_box,
     cut_doorway,
     cyl_mesh,
     finalize_mesh,
-    hollow_rect_window_frame,
     is_ultra,
     link_obj,
     rounded_rect_frame_mesh,
@@ -224,29 +223,3 @@ def add_service_doors(spec, asm, shell_obj, body_half_l, car_w, base_z, body_h, 
             link_obj(prefix, mesh, (x_face - side * LEAF_THICKNESS / 2.0, y, base_z + zc), static_list=bucket)
             _add_leaf_furniture(prefix, side, x_face, y, base_z, door, 1.0, mats, bucket, lod_level)
             add_door_jamb(f"{prefix}_Jamb", side, side_x, y, base_z + zc, door["width"], door["height"], mats, bucket)
-
-
-def add_loco_cab_door(name, side, x, y, z, body_half_l, base_z, body_h, mats, bucket, lod_level=0):
-    """Cab side door in the body livery with a window, seal and handle. It does not open."""
-    width, height = 0.66, 1.62
-    leaf = _leaf_mesh(f"{name}M", width, height, y, z - base_z, body_half_l, body_h, mats["livery"])
-    link_obj(name, leaf, (side * x, y, z), static_list=bucket)
-    x_face = side * (x + LEAF_THICKNESS / 2.0)
-    if lod_level >= 2:
-        return
-    corner = 2 if lod_level == 0 else 1
-    pane = rounded_rect_frame_mesh(f"{name}_PaneM", 0.012, 0.42, 0.52, 0.05, mats["glass_opaque"], segs_corner=corner)
-    link_obj(f"{name}_Pane", pane, (x_face + side * 0.004, y, z + 0.46), static_list=bucket)
-    add_door_jamb(f"{name}_Jamb", side, x + LEAF_THICKNESS / 2.0 + 0.012, y, z, width, height, mats, bucket)
-    frames = []
-    if is_ultra():
-        frames.append(("Seal", 0.456, 0.556, z + 0.46, mats["mech_steel"]))
-    for frame_name, w, h, zc, mat in frames:
-        frame = hollow_rect_window_frame(f"{name}_{frame_name}M", 0.022, w, h, 0.032, mat)
-        link_obj(f"{name}_{frame_name}", frame, (x_face + side * 0.006, y, zc), static_list=bucket)
-    if is_ultra():
-        lever = bevel_box(f"{name}_LeverM", 0.03, 0.14, 0.03, mats["mech_steel"], 0.004)
-        link_obj(f"{name}_Lever", lever, (x_face + side * 0.015, y + 0.20, z - 0.02), static_list=bucket)
-        for dz in (-0.62, 0.0, 0.62):
-            hinge = cyl_mesh(f"{name}_HingeM", 0.018, 0.12, mats["mech_steel"], 12, "Z")
-            link_obj(f"{name}_Hinge_{int(dz * 100)}", hinge, (x_face + side * 0.012, y - width / 2.0, z + dz), static_list=bucket)

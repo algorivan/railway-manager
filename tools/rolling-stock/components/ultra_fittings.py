@@ -1,13 +1,12 @@
 """
 Second layer of the high-poly master: cabin furniture, roof units, bogie frames, brake gear and the
-fittings on locomotive noses. Generic passes read the parts that the shared builders already placed,
+shared fittings. Generic passes read the parts that the shared builders already placed,
 so every vehicle gets them without its own list.
 """
 
 import math
 
 import bmesh
-from mathutils import Vector
 
 from .mesh_utils import apply_box_uv, bevel_box, cyl_mesh, finalize_mesh, link_obj, tube_mesh
 from .ultra_detail import domes_mesh
@@ -202,153 +201,3 @@ def add_ultra_bogie_frames(asm, bogie_y, mats, axle_offsets, is_loco):
                 link_obj(f"UDisc_{key}_{i}_{int(dx * 10)}", disc, (dx, y0 + oy, z_ax), static_list=b)
 
 
-# --------------------------------------------------------------------------- locomotive
-
-
-def _tilted(x, y, z, slope, end):
-    """Offsets Y so that parts follow the rake of a cab front (`slope` meters per meter)."""
-    return (x, y - end * slope * z, z)
-
-
-def _cab_front(asm, prefix, end, y_face, slope, base_z, width, mats, z_sill, z_lamp):
-    """Nose door, lamp cluster, grab irons and bolts on one end face. Heights are above the deck."""
-    b = asm.bucket("body")
-
-    def put(name, mesh, x, dy, z, rot=(0.0, 0.0, 0.0)):
-        px, py, pz = _tilted(x, y_face + end * dy, z, slope, end)
-        link_obj(f"{prefix}_{name}", mesh, (px, py, base_z + pz), rot=rot, static_list=b)
-
-    # Nose door outline with hinges and handle
-    door_h = z_sill - 0.26
-    zc = 0.16 + door_h / 2
-    for i, (x, z, sx, sz) in enumerate(((-0.31, zc, 0.022, door_h), (0.31, zc, 0.022, door_h), (0, zc + door_h / 2, 0.64, 0.022), (0, zc - door_h / 2, 0.64, 0.022))):
-        put(f"NDoor_{i}", _plain(f"{prefix}_NDoorM_{i}", sx, 0.02, sz, mats["rubber"]), x, 0.004, z, (end * slope, 0, 0))
-    put("NHandle", _plain(f"{prefix}_NHandleM", 0.035, 0.05, 0.14, mats["mech_steel"]), 0.23, 0.025, zc)
-    for z in (zc - door_h * 0.32, zc + door_h * 0.32):
-        put(f"NHinge_{int(z * 100)}", cyl_mesh(f"{prefix}_NHingeM_{int(z * 100)}", 0.016, 0.11, mats["mech_steel"], 12, "Z"), -0.325, 0.012, z)
-
-    # Twin lamp clusters: housing, chrome rings, lenses and hood
-    for side in (-1.0, 1.0):
-        t = int(side)
-        x = side * (width / 2 - 0.42)
-        put(f"LampBox_{t}", bevel_box(f"{prefix}_LampBoxM_{t}", 0.50, 0.09, 0.25, mats["underframe"], 0.03), x, 0.02, z_lamp, (end * slope, 0, 0))
-        for k, dx in enumerate((-0.115, 0.115)):
-            mat = mats["headlight"] if k == (0 if side > 0 else 1) else mats["marker_red"]
-            put(f"Lens_{t}_{k}", cyl_mesh(f"{prefix}_LensM_{t}_{k}", 0.080, 0.05, mat, 32, "Y"), x + dx, 0.062, z_lamp)
-            ring = [(0.092 * math.cos(a), 0.0, 0.092 * math.sin(a)) for a in (2 * math.pi * q / 32 for q in range(32))]
-            put(f"Bezel_{t}_{k}", tube_mesh(f"{prefix}_BezelM_{t}_{k}", ring, 0.013, mats["mech_steel"], 8, closed=True), x + dx, 0.085, z_lamp)
-        # Grab irons
-        gx = side * (width / 2 - 0.16)
-        pts = [Vector((0, 0, -0.24)), Vector((0, end * 0.07, -0.22)), Vector((0, end * 0.07, 0.22)), Vector((0, 0, 0.24))]
-        put(f"Grab_{t}", tube_mesh(f"{prefix}_GrabM_{t}", pts, 0.015, mats["mech_steel"], 10), gx, 0.0, z_lamp + 0.42)
-        # Footstep
-        put(f"Foot_{t}", _plain(f"{prefix}_FootM_{t}", 0.34, 0.12, 0.022, mats["mech_steel"]), x, 0.06, z_lamp - 0.22)
-    bolts = [_tilted(x * width / 2 * 0.94, y_face + end * 0.004, z, slope, end) for x in (-1, 1) for z in [0.18 + 0.12 * k for k in range(int((z_sill - 0.2) / 0.12))]]
-    bolts = [(x, y, base_z + z) for x, y, z in bolts]
-    link_obj(f"{prefix}_NBolt", domes_mesh(f"{prefix}_NBoltM", bolts, 0.010, 0.008, (0, end, 0), mats["mech_steel"], 6), static_list=b)
-
-
-def _buffer_beam(asm, half_l, car_w, base_z, mats):
-    """Air hoses with gladhands, multiple-unit sockets, lifting lugs and anti-climber ribs."""
-    z = base_z - 0.18
-    for end, key in ((-1.0, "coupler_front"), (1.0, "coupler_rear")):
-        b = asm.bucket(key)
-        y = end * (half_l + 0.08)
-        for i, x in enumerate((-0.74, -0.62, -0.38, 0.38, 0.62, 0.74)):
-            drop = 0.42 + 0.05 * (i % 2)
-            pts = []
-            for q in range(13):
-                s = q / 12
-                pts.append((x + 0.03 * math.sin(s * math.pi), y + end * (0.05 + 0.13 * math.sin(s * math.pi * 0.85)), z - 0.10 - drop * s))
-            link_obj(f"UMu_{key}_{i}", tube_mesh(f"UMuM_{key}_{i}", pts, 0.019, mats["rubber"], 10), static_list=b)
-            link_obj(f"UMuV_{key}_{i}", cyl_mesh(f"UMuVM_{key}_{i}", 0.030, 0.09, mats["mech_steel"], 14, "Y"), (x, y + end * 0.02, z - 0.10), static_list=b)
-            link_obj(f"UMuG_{key}_{i}", _plain(f"UMuGM_{key}_{i}", 0.05, 0.07, 0.07, mats["mech_steel"]), (pts[-1][0], pts[-1][1], pts[-1][2] - 0.03), static_list=b)
-        for k in range(3):
-            link_obj(f"UClimb_{key}_{k}", bevel_box(f"UClimbM_{key}_{k}", car_w * 0.62, 0.05, 0.022, mats["underframe"], 0.006, segments=2), (0, end * (half_l + 0.10), z + 0.09 + 0.045 * k), static_list=b)
-        for x in (-1.36, 1.36):
-            link_obj(f"ULug_{key}_{int(x * 100)}", cyl_mesh(f"ULugM_{key}_{int(x * 100)}", 0.06, 0.05, mats["mech_steel"], 20, "Y"), (x, y + end * 0.03, z + 0.04), static_list=b)
-
-
-def _cab_roof(asm, mats, y, end, z):
-    """Air conditioner, two trumpet horns and a whip antenna."""
-    b = asm.bucket("roof")
-    t = f"{int(y * 10)}"
-    link_obj(f"UCabAC_{t}", bevel_box(f"UCabACM_{t}", 1.22, 0.92, 0.20, mats["roof"], 0.05), (0, y, z + 0.12), static_list=b)
-    grille = _plain(f"UCabACGM_{t}", 0.020, 0.74, 0.014, mats["grille"])
-    for k in range(18):
-        link_obj(f"UCabACG_{t}_{k}", grille, (-0.42 + 0.05 * k, y, z + 0.225), static_list=b)
-    for k, (x, length) in enumerate(((-0.86, 0.42), (-0.72, 0.32))):
-        horn = cyl_mesh(f"UHornM_{t}_{k}", 0.070, length, mats["mech_steel"], 24, "Y", r2=0.020)
-        link_obj(f"UHorn_{t}_{k}", horn, (x, y + end * 0.15, z + 0.13), rot=(0, 0, 0 if end > 0 else math.pi), static_list=b)
-        link_obj(f"UHornS_{t}_{k}", _plain(f"UHornSM_{t}_{k}", 0.04, 0.05, 0.10, mats["mech_steel"]), (x, y, z + 0.06), static_list=b)
-    link_obj(f"UAnt_{t}", tube_mesh(f"UAntM_{t}", [(0.82, y, z + 0.02), (0.82, y, z + 0.40)], 0.010, mats["rubber"], 8), static_list=b)
-    link_obj(f"UAntB_{t}", cyl_mesh(f"UAntBM_{t}", 0.05, 0.05, mats["mech_steel"], 18, "Z"), (0.82, y, z + 0.03), static_list=b)
-
-
-def _louver_mesh_screens(asm, mats):
-    """Vertical stiffeners in front of the radiator louvers."""
-    body = asm.bucket("body")
-    for ob in list(body):
-        if "Rad" not in ob.name and "Eng" not in ob.name and "Vent" not in ob.name and "Lv" not in ob.name:
-            continue
-        ys = [v.co.y for v in ob.data.vertices]
-        zs = [v.co.z for v in ob.data.vertices]
-        if max(ys) - min(ys) < 1.2 or max(zs) - min(zs) < 0.5:
-            continue
-        side = 1.0 if ob.location.x > 0 else -1.0
-        x = ob.location.x + side * 0.045
-        n = max(2, int((max(ys) - min(ys)) / 0.42))
-        bar = _plain(f"UM_{ob.name}_Bar", 0.014, 0.022, max(zs) - min(zs) - 0.08, mats["mech_steel"])
-        for i in range(1, n):
-            y = ob.location.y + min(ys) + (max(ys) - min(ys)) * i / n
-            link_obj(f"U_{ob.name}_Bar_{i}", bar, (x, y, ob.location.z + (max(zs) + min(zs)) / 2), static_list=body)
-        return_ring = [(x + side * 0.006, ob.location.y + (max(ys) - 0.04) * a, ob.location.z + (max(zs) - 0.04) * c) for a in (-1, 1) for c in (-1, 1)]
-        link_obj(f"U_{ob.name}_Scr", domes_mesh(f"UM_{ob.name}_Scr", return_ring, 0.016, 0.014, (side, 0, 0), mats["mech_steel"], 8), static_list=body)
-
-
-def _fuel_tank(asm, length_m, mats):
-    b = asm.bucket("underframe")
-    tank_l = max(3.0, length_m * 0.34)
-    for side in (-1.0, 1.0):
-        t = int(side)
-        link_obj(f"UGaugeP_{t}", _plain(f"UGaugePM_{t}", 0.03, 0.10, 0.34, mats["mech_steel"]), (side * 1.10, tank_l * 0.22, RAIL_TOP_Z + 0.58), static_list=b)
-        link_obj(f"UGauge_{t}", cyl_mesh(f"UGaugeM_{t}", 0.028, 0.26, mats["int_headrest_cream"], 12, "Z"), (side * 1.118, tank_l * 0.22, RAIL_TOP_Z + 0.58), static_list=b)
-        n = 9
-        seam = [(side * 1.093, -tank_l / 2 + 0.12 + (tank_l - 0.24) * i / n, RAIL_TOP_Z + z) for i in range(n + 1) for z in (0.36, 0.78)]
-        link_obj(f"UTankBolt_{t}", domes_mesh(f"UTankBoltM_{t}", seam, 0.014, 0.012, (side, 0, 0), mats["mech_steel"], 6), static_list=b)
-        for end in (-1.0, 1.0):
-            y = end * (tank_l / 2 + 0.28)
-            link_obj(f"UBatt_{t}_{int(end)}", bevel_box(f"UBattM_{t}_{int(end)}", 0.34, 0.46, 0.40, mats["underframe"], 0.02, segments=2), (side * 1.06, y, RAIL_TOP_Z + 0.64), static_list=b)
-            for k in range(5):
-                link_obj(f"UBattS_{t}_{int(end)}_{k}", _plain(f"UBattSM_{t}_{int(end)}_{k}", 0.016, 0.34, 0.016, mats["mech_steel"]), (side * 1.234, y, RAIL_TOP_Z + 0.54 + 0.05 * k), static_list=b)
-
-
-def add_ultra_loco_fittings(spec, asm, length_m, car_w, base_z, body_h, mats):
-    vid = spec["id"]
-    half_l = length_m / 2.0
-    _buffer_beam(asm, half_l, car_w, base_z, mats)
-    _louver_mesh_screens(asm, mats)
-    _fuel_tank(asm, length_m, mats)
-    style = spec["bogieStyle"]
-    axles = (-1.32, 0.0, 1.32) if style == "loco_cc_emd" else ((-1.26, 0.0, 1.26) if style == "loco_cc_ge" else (-0.82, 0.82))
-    add_ultra_bogie_frames(asm, float(spec["bogiePivotOffsetMeters"]), mats, axles, is_loco=True)
-    # (end, Y of the front face at deck height, rake, face width, window sill, lamp height, cab roof Y)
-    fronts = {
-        "CC203": [(-1.0, -(half_l - 0.20), 0.275, 2.30, 1.10, 0.52)],
-        "CC205": [(-1.0, -(half_l - 0.375), 0.108, 2.44, 0.92, 0.44)],
-        "CC201": [(-1.0, -(half_l - 0.425), 0.0, 1.80, 1.14, 0.52)],
-        "BB303": [(e, e * (half_l - 0.35), 0.0, 1.78, 0.94, 0.42) for e in (-1.0, 1.0)],
-        "BB304": [],
-    }.get(vid, [])
-    for end, y_face, slope, width, sill, lamp in fronts:
-        _cab_front(asm, f"UF{int(end)}", end, y_face, slope, base_z, width, mats, sill, lamp)
-    cab_roofs = {
-        "CC203": [(-1.0, -(half_l - 3.75))],
-        "CC205": [(-1.0, -(half_l - 3.95))],
-        "CC201": [(-1.0, -(half_l - 3.65))],
-        "BB303": [(-1.0, 1.95)],
-        "BB304": [(-1.0, -1.15)],
-    }.get(vid, [])
-    top = base_z + body_h + (0.17 if vid == "CC205" else (0.02 if vid.startswith("BB") else 0.08))
-    for end, y in cab_roofs:
-        _cab_roof(asm, mats, y, end, top)

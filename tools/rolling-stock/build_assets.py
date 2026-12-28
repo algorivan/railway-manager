@@ -21,6 +21,7 @@ Colab notebook), and derives LOD0, LOD1 and LOD2 from the same builders plus the
 import json
 import os
 import sys
+import bmesh
 import bpy
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -41,7 +42,23 @@ from livery_generator import generate_vehicle_livery_assets
 from vehicles import build_vehicle
 
 
+def _drop_slivers():
+    """Splits faces of more than four corners here, so that slivers along straight edges can be removed."""
+    for mesh in {ob.data for ob in bpy.context.scene.objects if ob.type == "MESH"}:
+        many = [face.index for face in mesh.polygons if len(face.vertices) > 4]
+        if not many:
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.triangulate(bm, faces=[bm.faces[i] for i in many])
+        bmesh.ops.delete(bm, geom=[face for face in bm.faces if face.calc_area() < 1e-7], context="FACES_ONLY")
+        bm.to_mesh(mesh)
+        bm.free()
+
+
 def export_glb(out_path, image_quality=84):
+    _drop_slivers()
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     kwargs = dict(
         filepath=out_path,

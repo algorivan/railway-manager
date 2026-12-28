@@ -352,17 +352,6 @@ def _render_side_band(spec, side_name, W, H, rng):
             # Cab technical serial stencils
             _paint_stencil_plate(rgb, orm, height, u, v, 0.062, 0.122, 0.465, 0.525, dark_bg=True)
             _paint_stencil_plate(rgb, orm, height, u, v, 0.878, 0.938, 0.465, 0.525, dark_bg=True)
-        elif vid == "CC205":
-            # Plate 13: EMD GT38ACe Heavy Coal Locomotive — off-white upper, bright orange lower band across body & wide nose!
-            _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.07, 0.42, pal["primary"], 0.06, 0.35)
-            _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.04, 0.09, pal["underframe"], 0.18, 0.48)
-            svg_elems.append(f'    <rect x="40" y="{y_off + 139}" width="920" height="84" fill="{pal["primary"]}" />')
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.16, 0.27, 0.48, 0.56, dark_bg=True)
-        elif vid == "BB303":
-            # Plate 15: Henschel DHG 1000 BB — off-white upper + bright orange lower band + dark louver trim
-            _paint_rect(rgb, orm, u, v, 0.05, 0.95, 0.07, 0.42, pal["primary"], 0.06, 0.35)
-            svg_elems.append(f'    <rect x="50" y="{y_off + 139}" width="900" height="84" fill="{pal["primary"]}" />')
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.56, 0.68, 0.25, 0.33, dark_bg=True)
         elif vid == "BB304":
             # Plate 16: Krupp M1500BB Heritage PJKA — cream upper (#E5DEC8) + deep forest green lower (#1E5B3A) + subtle cream belt line!
             _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.05, 0.45, pal["primary"], 0.06, 0.36)
@@ -371,26 +360,23 @@ def _render_side_band(spec, side_name, W, H, rng):
             svg_elems.append(f'    <rect x="40" y="{y_off + 123}" width="920" height="9" fill="{pal["secondary"]}" />')
             _paint_stencil_plate(rgb, orm, height, u, v, 0.34, 0.45, 0.24, 0.32, dark_bg=True)
         else:
-            # CC201 / CC203: asymmetric short hood + raised cab + long engine hood
-            orange_u0 = 0.33
-            _paint_rect(rgb, orm, u, v, orange_u0, 0.95, 0.07, 0.44, pal["primary"], 0.06, 0.35)
-            # Clean lower orange accent stripe continuing cleanly under the cab & short hood
-            _paint_rect(rgb, orm, u, v, 0.04, orange_u0, 0.07, 0.18, pal["primary"], 0.06, 0.35)
-            svg_elems.append(f'    <rect x="330" y="{y_off + 134}" width="620" height="89" fill="{pal["primary"]}" />')
-            svg_elems.append(f'    <rect x="40" y="{y_off + 197}" width="290" height="26" fill="{pal["primary"]}" />')
-            # Diagonal dark blue-gray geometric rear radiator accent
-            slash_m = (v >= 0.07) & (v <= 0.44) & (u >= 0.81) & (v < 0.07 + (u - 0.81) * 2.9)
-            slash_sep = (v >= 0.07) & (v <= 0.44) & (u >= 0.79) & (np.abs(v - (0.07 + (u - 0.80) * 2.9)) < 0.022)
-            rgb[slash_m] = hex_to_srgb(pal["secondary"])
-            rgb[slash_sep] = hex_to_srgb(pal["body"])
-            svg_elems.append(f'    <polygon points="810,{y_off + 223} 950,{y_off + 134} 950,{y_off + 223}" fill="{pal["secondary"]}" />')
-            # Slatted engine inspection doors along lower hood (normal + slight shadow)
-            for du in (0.40, 0.50, 0.60, 0.70, 0.80):
-                slat_zone = (u >= du) & (u <= du + 0.032) & (v >= 0.11) & (v <= 0.39)
-                slats = slat_zone & ((np.floor(v * 220.0) % 2) == 0)
-                rgb[slats] *= 0.74
-                height[slats] -= 0.42
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.20, 0.29, 0.25, 0.33, dark_bg=True)
+            # White cab and nose, orange lower band on the engine hood, dark blue wedge at the rear.
+            # (hood start, hood end, serial plate from, to) as fractions of the length
+            u0, u1, p0, p1 = {
+                "CC201": (0.264, 0.966, 0.160, 0.240),
+                "CC203": (0.219, 0.968, 0.125, 0.198),
+                "CC205": (0.162, 0.974, 0.080, 0.140),
+                "BB303": (0.249, 0.976, 0.100, 0.165),
+            }[vid]
+            top, run = 0.42, 0.085
+            _paint_rect(rgb, orm, u, v, u0, u1, 0.0, top, pal["primary"], 0.06, 0.35)
+            svg_elems.append(f'    <rect x="{u0 * 1000:.0f}" y="{y_off + 139}" width="{(u1 - u0) * 1000:.0f}" height="101" fill="{pal["primary"]}" />')
+            edge = (u - (u1 - run)) / run * top  # Diagonal from the sill up to the rear corner
+            wedge = (v <= top) & (u <= u1) & (v < edge)
+            rgb[wedge] = hex_to_srgb(pal["secondary"])
+            rgb[(v <= top) & (u <= u1) & (np.abs(v - edge) < 0.022)] = hex_to_srgb(pal["body"])
+            svg_elems.append(f'    <polygon points="{(u1 - run) * 1000:.0f},{y_off + 240} {u1 * 1000:.0f},{y_off + 139} {u1 * 1000:.0f},{y_off + 240}" fill="{pal["secondary"]}" stroke="{pal["body"]}" stroke-width="5" />')
+            _paint_stencil_plate(rgb, orm, height, u, v, p0, p1, 0.36, 0.43, dark_bg=True)
 
     elif paint_coach(spec, rgb, orm, u, v, svg_elems, y_off):
         pass
