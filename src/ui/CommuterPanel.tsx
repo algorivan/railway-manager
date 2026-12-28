@@ -81,6 +81,15 @@ function StationPicker({
     </label>
   );
 }
+/** The value stays the saved series key; only the visible text uses the spoof name. */
+export function SeriesOptions({ modernUnlocked }: { modernUnlocked: boolean }) {
+  return (Object.keys(series) as Series[]).map((s) => (
+    <option key={s} value={s} disabled={isModernCommuterSeries(s) && !modernUnlocked}>
+      {seriesLabel(s)}
+    </option>
+  ));
+}
+
 function TrainArt({ seriesKey = '205' }: { seriesKey?: Series }) {
   const meta = series[seriesKey] ?? series['205'];
   return (
@@ -262,11 +271,7 @@ function Editor({
                   change({ series: nextSeries, cars: formation(defaultLen) });
                 }}
               >
-                {(Object.keys(series) as Series[]).map((s) => (
-                  <option key={s} disabled={isModernCommuterSeries(s) && !modern(g)}>
-                    {seriesLabel(s)}
-                  </option>
-                ))}
+                <SeriesOptions modernUnlocked={modern(g)} />
               </select>
             </label>
             <label>
