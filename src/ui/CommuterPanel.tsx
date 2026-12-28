@@ -24,7 +24,6 @@ import {
   quote,
   sandbox,
   series,
-  seriesLabel,
   serviceMinutes,
   stats,
   supply,
@@ -81,15 +80,6 @@ function StationPicker({
     </label>
   );
 }
-/** The value stays the saved series key; only the visible text uses the spoof name. */
-export function SeriesOptions({ modernUnlocked }: { modernUnlocked: boolean }) {
-  return (Object.keys(series) as Series[]).map((s) => (
-    <option key={s} value={s} disabled={isModernCommuterSeries(s) && !modernUnlocked}>
-      {seriesLabel(s)}
-    </option>
-  ));
-}
-
 function TrainArt({ seriesKey = '205' }: { seriesKey?: Series }) {
   const meta = series[seriesKey] ?? series['205'];
   return (
@@ -271,7 +261,11 @@ function Editor({
                   change({ series: nextSeries, cars: formation(defaultLen) });
                 }}
               >
-                <SeriesOptions modernUnlocked={modern(g)} />
+                {(Object.keys(series) as Series[]).map((s) => (
+                  <option key={s} disabled={isModernCommuterSeries(s) && !modern(g)}>
+                    {s}
+                  </option>
+                ))}
               </select>
             </label>
             <label>
@@ -435,7 +429,7 @@ function Editor({
             {d.from} → {d.to}
           </h2>
           <p>
-            {q.p?.km} km · {d.units} × KRL {seriesLabel(d.series)} · {d.cars.length} kereta · {timing?.departures.length}{' '}
+            {q.p?.km} km · {d.units} × KRL {d.series} · {d.cars.length} kereta · {timing?.departures.length}{' '}
             PP/hari
           </p>
           <div className="kl-grid">
@@ -792,7 +786,7 @@ export function CommuterPanel() {
                       </h2>
                       <p>
                         {l.paused ? 'Keberangkatan dijeda' : 'Berikutnya ' + time(Math.floor(l.next / 60))} ·{' '}
-                        {l.fleet.length} × Seri {seriesLabel(d.series)}
+                        {l.fleet.length} × Seri {d.series}
                       </p>
                       <div className="kl-grid">
                         {[

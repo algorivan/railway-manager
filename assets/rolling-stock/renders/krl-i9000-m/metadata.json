@@ -2,7 +2,7 @@
   "vehicleId": "KRL_I9000_M",
   "slug": "krl-i9000-m",
   "kind": "coach",
-  "code": "KWf i9000 M",
+  "code": "KfW i9000 M",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_I9000_M.glb",

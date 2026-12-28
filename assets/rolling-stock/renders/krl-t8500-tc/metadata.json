@@ -2,7 +2,7 @@
   "vehicleId": "KRL_T8500_TC",
   "slug": "krl-t8500-tc",
   "kind": "loco",
-  "code": "Toyku 8500 TC",
+  "code": "Tokyu 8500 TC",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_T8500_TC.glb",

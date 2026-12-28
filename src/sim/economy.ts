@@ -871,7 +871,7 @@ export function createDefaultLocalFares(
  * Piecewise Convex Elasticity:
  * - Moderate sensitivity near benchmark fare (allows strategic premium pricing for Exec/Luxury)
  * - Steep elastic drop above knee threshold (eliminates the 2.45x gouging exploit!)
- * - Scales steepness above knee by modalElasticityMult (>1 in hyper-competitive high-speed rail/flight/KRL corridors, <1 in captive rail)
+ * - Scales steepness above knee by modalElasticityMult (>1 in hyper-competitive Whoosh/Flight/KRL corridors, <1 in captive rail)
  */
 export function calculatePowerLawElasticity(
   fare: number,

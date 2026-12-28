@@ -2,7 +2,7 @@
   "vehicleId": "KRL_203_M",
   "slug": "krl-203-m",
   "kind": "coach",
-  "code": "RJ 203 M",
+  "code": "JR 203 M",
   "assetVersion": 2,
   "modelPaths": {
     "lod0": "models/rolling_stock/KRL_203_M.glb",
