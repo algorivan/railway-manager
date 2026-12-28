@@ -233,7 +233,7 @@ function sepurBootShellPlugin(): Plugin {
         const script = read('bootInline.js').replace(/\/\*[\s\S]*?\*\//g, '').trim();
         const shell =
           `<div id="boot-shell" class="jl">${scene}<div class="jl-panel">` +
-          '<div class="jl-name">Sepur Simulator</div>' +
+          '<div class="jl-name">Indonesia Railway Manager</div>' +
           '<div class="jl-label" role="status">Menyiapkan permainan</div>' +
           '<div class="jl-slow">Butuh waktu lebih lama dari biasanya</div>' +
           '<button type="button" class="jl-retry" onclick="location.reload()">Muat ulang</button>' +
@@ -272,8 +272,8 @@ export default defineConfig(({ mode }) => ({
       ],
       manifest: {
         id: basePath,
-        name: 'Sepur Simulator — Nusantara Rail Manager',
-        short_name: 'Sepur Simulator',
+        name: 'Indonesia Railway Manager',
+        short_name: 'Railway Manager',
         description:
           'Simulasi manajemen & dispatch kereta api Pulau Jawa: rakit rangkaian, atur GAPEKA, kelola depo & ekspansi jaringan.',
         lang: 'id',

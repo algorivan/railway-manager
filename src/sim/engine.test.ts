@@ -124,7 +124,7 @@ function setupActiveTrainGame(seed = 42): GameState {
   return state;
 }
 
-describe('Sepur Simulator — Pure TypeScript Simulation Engine', () => {
+describe('Indonesia Railway Manager — Pure TypeScript Simulation Engine', () => {
   it('queues an on-line BLB at an available station and settles only interrupted passenger trips', () => {
     let state = setupActiveTrainGame();
     const [trainId] = Object.keys(state.trainsets);

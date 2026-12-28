@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'id.sepur.simulator',
-  appName: 'Sepur Simulator',
+  appName: 'Indonesia Railway Manager',
   webDir: 'dist',
   backgroundColor: '#005a9c',
   server: {

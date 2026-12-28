@@ -21,7 +21,7 @@ function makeGame() {
 
 describe('AI Context Snapshot, Handbook & Action Bridge', () => {
   it('loads the dedicated SEPUR_AI_HANDBOOK markdown with core guardrails & mechanics', () => {
-    expect(SEPUR_AI_HANDBOOK_MARKDOWN).toContain('SEPUR SIMULATOR');
+    expect(SEPUR_AI_HANDBOOK_MARKDOWN).toContain('INDONESIA RAILWAY MANAGER');
     expect(SEPUR_AI_HANDBOOK_MARKDOWN).toContain('refused_off_topic');
     expect(SEPUR_AI_HANDBOOK_MARKDOWN).toContain('BOPO');
     expect(SEPUR_AI_HANDBOOK_MARKDOWN).toContain('Balai Yasa');

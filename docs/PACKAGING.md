@@ -1,6 +1,6 @@
-# Panduan Kemasan & Pembaruan — Sepur Simulator (PWA + Capacitor Android)
+# Panduan Kemasan & Pembaruan — Indonesia Railway Manager (PWA + Capacitor Android)
 
-Sepur Simulator dikemas dari **satu codebase** untuk dua jalur distribusi resmi melalui **GitHub Pages** dan **GitHub Releases**:
+Indonesia Railway Manager dikemas dari **satu codebase** untuk dua jalur distribusi resmi melalui **GitHub Pages** dan **GitHub Releases**:
 
 ---
 

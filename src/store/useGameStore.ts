@@ -1729,7 +1729,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   loadSaveSlot: async (slotId) => {
     const yieldFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
     if (!get().launch) {
-      get().beginLaunch('load', get().saveSlots[slotId]?.companyName ?? 'Sepur Simulator');
+      get().beginLaunch('load', get().saveSlots[slotId]?.companyName ?? 'Indonesia Railway Manager');
     }
     try {
       await yieldFrame();
