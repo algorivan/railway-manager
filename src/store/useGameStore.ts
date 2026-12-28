@@ -1048,7 +1048,7 @@ function persistIfNeeded(state: GameState, force = false): void {
   }
 }
 
-function migrateLoadedSave(saved: GameState): GameState {
+export function migrateLoadedSave(saved: GameState): GameState {
   // Backfill all active Java stations & prune/migrate split segments cleanly
   for (const def of INITIAL_STATIONS) {
     if (!saved.stations[def.id]) {

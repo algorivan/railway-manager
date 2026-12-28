@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { path } from './commuter';
+import { migrateLoadedSave } from '../store/useGameStore';
+import { command, initialDraft, path } from './commuter';
 import { getRecommendedFares } from './economy';
-import { createNewGame, createRouteAction } from './engine';
+import { createNewGame, createRouteAction, tickSimulation } from './engine';
 import { hasDepotAccess } from './facilities';
 import { INITIAL_SEGMENTS } from './javaData';
 import {
@@ -109,6 +110,46 @@ describe('default map', () => {
       expect(loaded.segments[id]).toMatchObject({ unlocked: true, isElectrified: true });
     }
     expect(loaded.segments.SEG_SLO_SK_A_630.unlocked).toBe(before.segments.SEG_SLO_SK.unlocked);
+  });
+
+  it('repairs routes and commuter lines of a save from before the map', () => {
+    setActiveMapOverrides(createEmptyMapOverrideBundle(), false);
+    let before: GameState = { ...makeGame('sandbox'), cash: 1e12 };
+    before = createRouteAction(before, {
+      name: 'Gambir - Bandung',
+      fromId: 'GMR',
+      toId: 'BD',
+      fares: getRecommendedFares(175),
+    });
+    for (const [from, to, via] of [
+      ['JAKK', 'MRI', 'GMR'],
+      ['MRI', 'MRI', 'KPB'],
+    ]) {
+      before = command(before, {
+        type: 'launch',
+        draft: { ...initialDraft(), from, to, via, depot: 'MRI', minutes: [400] },
+      });
+    }
+    expect(before.commuter?.lines).toHaveLength(2);
+    const save = JSON.parse(JSON.stringify(compactGameState(before)));
+
+    clearLocalDraftOverrides();
+    let loaded = migrateLoadedSave(expandGameState(save)!);
+    const used = [
+      ...Object.values(loaded.routes).map((r) => ({ stations: r.stationIds, segments: r.segmentIds })),
+      ...loaded.commuter!.lines,
+    ];
+    expect(used).toHaveLength(3);
+    for (const { stations, segments } of used) {
+      expect(segments).toHaveLength(stations.length - 1);
+      segments.forEach((id, i) => {
+        const seg = loaded.segments[id];
+        expect(seg?.unlocked, id).toBe(true);
+        expect([seg.fromId, seg.toId].sort()).toEqual([stations[i], stations[i + 1]].sort());
+      });
+    }
+    for (let i = 0; i < 200; i++) loaded = tickSimulation(loaded, 60, 0, false).state;
+    expect(loaded.commuter!.lines.every((line) => line.total.trips > 0)).toBe(true);
   });
 
   it('recognizes the Track Editor draft it was made from, but not an edited one', () => {
