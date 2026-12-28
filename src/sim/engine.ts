@@ -170,6 +170,11 @@ import {
   toTrainServiceCategory,
 } from './mapOverrides';
 import {
+  getStationStablingTracks,
+  getTracksOffLimits,
+  isTrackOpenToService,
+} from './stationTrackRoles';
+import {
   BKS_CKR_SMALL_STATION_IDS,
   DDT_SMALL_STATION_IDS,
   DEPOT_TO_STATION_LEAD_SEC,
@@ -7698,12 +7703,32 @@ interface StationPlatformPolicy {
   preferredOrder: number[];
   forbiddenTracks?: ReadonlySet<number>;
   isStrictUserPolicy?: boolean;
+  /** Part of `forbiddenTracks` that stays closed even when a full station spills over to other tracks */
+  offLimitsTracks?: ReadonlySet<number>;
+}
+
+/** Takes stabling tracks, and tracks without a platform where one is needed, out of a policy. */
+function withTracksOffLimits(
+  policy: StationPlatformPolicy,
+  offLimitsTracks: ReadonlySet<number>
+): StationPlatformPolicy {
+  if (offLimitsTracks.size === 0) return policy;
+  const preferredOrder = policy.preferredOrder.filter((t) => !offLimitsTracks.has(t));
+  // A player rule that names nothing but such tracks still wins
+  if (preferredOrder.length === 0) return policy;
+  return {
+    ...policy,
+    preferredOrder,
+    forbiddenTracks: new Set([...(policy.forbiddenTracks ?? []), ...offLimitsTracks]),
+    offLimitsTracks,
+  };
 }
 
 /**
  * Track policy for one train at one station. A train that neither stops nor yields stays on the track
  * lying straight between its entry and exit rails; every other train follows the station policy.
  * Explicit player rules always limit the choice: a passing train takes the straightest track they allow.
+ * Stabling tracks are never offered, and a stopping passenger train only gets tracks with a platform.
  */
 export function resolveStationPlatformPolicy(
   state: Pick<GameState, 'stations' | 'segments' | 'routes'>,
@@ -7719,7 +7744,7 @@ export function resolveStationPlatformPolicy(
   incomingSegId?: string,
   nextRealStationId?: string
 ): StationPlatformPolicy {
-  const { userForbiddenTracks, ...policy } = resolveBaseStationPlatformPolicy(
+  const { userForbiddenTracks, ...basePolicy } = resolveBaseStationPlatformPolicy(
     state,
     st,
     train,
@@ -7732,6 +7757,10 @@ export function resolveStationPlatformPolicy(
     nextStationId,
     incomingSegId,
     nextRealStationId
+  );
+  const policy = withTracksOffLimits(
+    basePolicy,
+    getTracksOffLimits(st.id, isStopping && !isFreightRoute(route))
   );
   if (isStopping || mustDivert || isTerminus || !incomingSegId || !corridorSegId) return policy;
 
@@ -7985,6 +8014,40 @@ function getStationHardForbiddenTracks(
   return new Set<number>();
 }
 
+/** A wait longer than this is spent on a stabling track, so the platforms stay free for boarding. */
+const STABLING_MIN_WAIT_SEC = DEPOT_TO_STATION_LEAD_SEC + 900;
+/** Boarding time for a trainset that only got a platform after its departure time. */
+const LATE_BOARDING_SEC = 120;
+
+/** Free stabling track for an idle trainset, or null when the station has none that it may use. */
+function findFreeStablingTrack(
+  st: Station,
+  trainsets: Record<string, Trainset>,
+  train: Trainset,
+  route: Pick<Route, 'serviceType' | 'stationIds'> | undefined,
+  corridorSegId: string | undefined,
+  reservedTracks?: ReadonlySet<number>
+): number | null {
+  const stablingTracks = getStationStablingTracks(st.id);
+  if (stablingTracks.length === 0) return null;
+  const service = toTrainServiceCategory(
+    route?.serviceType ?? (isElectricEmuTrain(train) ? 'commuter' : 'passenger')
+  );
+  const total = getStationTrackCount(st);
+  const zoneForbidden = getStationHardForbiddenTracks(st, train, route, corridorSegId);
+  const occ = getStationPlatformOccupancy(trainsets, st.id, train.id);
+  return (
+    stablingTracks.find(
+      (t) =>
+        t <= total &&
+        !occ.has(t) &&
+        !reservedTracks?.has(t) &&
+        !zoneForbidden.has(t) &&
+        isTrackOpenToService(st.id, t, service)
+    ) ?? null
+  );
+}
+
 /**
  * Checks whether an opposing-direction live train is currently approaching `stationId`
  * past `minProgress`, so PPKA knows whether cross-track admission onto the opposing mainline is safe.
@@ -8135,12 +8198,13 @@ export function findNearbyStagingStationPlatform(
       if (hardForb.has(t) || pol.forbiddenTracks?.has(t)) continue;
       legalTracks.push(t);
     }
-    if (legalTracks.length < 2) continue;
+    const stablingTrack = findFreeStablingTrack(cand, trainsets, train, route, prevEdge.segId, res);
+    if (legalTracks.length < 2 && stablingTrack === null) continue;
 
     const freeSet = new Set<number>(
       legalTracks.filter((t) => !occ.has(t) && !(res && res.has(t)))
     );
-    if (freeSet.size === 0) continue;
+    if (freeSet.size === 0 && stablingTrack === null) continue;
 
     const orderedCandidates = [
       ...pol.preferredOrder.filter((t) => freeSet.has(t)),
@@ -8153,6 +8217,7 @@ export function findNearbyStagingStationPlatform(
     // Only use a straight mainline track for nearby staging if at least 2 legal tracks are free
     // so through-traffic always retains an open track!
     const chosenTrack =
+      stablingTrack ??
       divergingPick ?? (freeSet.size >= 2 ? orderedCandidates[0] : undefined);
     if (chosenTrack === undefined) continue;
 
@@ -8266,7 +8331,7 @@ export function allocateSmartStationPlatformTrack(
     const sideCandidates: number[] = [];
     const crossCandidates: number[] = [];
     for (let trk = 1; trk <= totalPlats; trk++) {
-      if (hardForbidden.has(trk)) continue;
+      if (hardForbidden.has(trk) || pol.offLimitsTracks?.has(trk)) continue;
       if (occ.has(trk) || (reservedTracks && reservedTracks.has(trk))) continue;
       const isDiverging = isPlatformTrackDiverging(trk, isDoubleSt, totalPlats, st.id);
       // On DDT/BKS/CKR/JNG hubs, NEVER bypass `pol.forbiddenTracks` (prevents bidirectional DDT deadlock
@@ -8307,7 +8372,7 @@ export function allocateSmartStationPlatformTrack(
         hasOpposingTrainApproachingStation(state, trainsets, st.id, train.id, travelAxisSign, 0.45);
       if (!opposingApproaching) {
         for (let trk = 1; trk <= totalPlats; trk++) {
-          if (hardForbidden.has(trk)) continue;
+          if (hardForbidden.has(trk) || pol.offLimitsTracks?.has(trk)) continue;
           if (!occ.has(trk) && !(reservedTracks && reservedTracks.has(trk))) {
             return trk;
           }
@@ -8367,7 +8432,20 @@ export function allocateSmartStationPlatformTrack(
       const occHardForbidden = occPol.isStrictUserPolicy
         ? new Set<number>()
         : getStationHardForbiddenTracks(st, occupant, occRoute);
-      // 3a. Shift idle occupant onto a free track permitted by the occupant's OWN policy
+      const occRemainingSec =
+        occupant.status === 'parked'
+          ? Infinity
+          : simTimeSec !== undefined && occupant.claimedDepartureSimSec !== undefined
+            ? Math.max(0, occupant.claimedDepartureSimSec - simTimeSec)
+            : Math.max(0, occupant.timerSimSec ?? 0);
+      // 3a. Shift idle occupant onto a stabling track, or onto a free track permitted by the occupant's OWN policy
+      if (occRemainingSec > DEPOT_TO_STATION_LEAD_SEC) {
+        const stablingTrack = findFreeStablingTrack(st, trainsets, occupant, occRoute, occSegId, reservedTracks);
+        if (stablingTrack !== null) {
+          occupant.assignedPlatformTrack = stablingTrack;
+          return occTrack;
+        }
+      }
       for (const alt of occPol.preferredOrder) {
         if (alt === occTrack || alt < 1 || alt > totalPlats) continue;
         if (occHardForbidden.has(alt) || occPol.forbiddenTracks?.has(alt)) continue;
@@ -8377,12 +8455,6 @@ export function allocateSmartStationPlatformTrack(
         }
       }
       // 3b. If idle occupant departs within <= 2 hours, stage it onto a free nearby station platform instead of Depo!
-      const occRemainingSec =
-        occupant.status === 'parked'
-          ? Infinity
-          : simTimeSec !== undefined && occupant.claimedDepartureSimSec !== undefined
-            ? Math.max(0, occupant.claimedDepartureSimSec - simTimeSec)
-            : Math.max(0, occupant.timerSimSec ?? 0);
       if (occupant.status !== 'parked' && occRemainingSec <= SHORT_LAYOVER_NO_SHUNT_SEC) {
         const nearbyStage = findNearbyStagingStationPlatform(
           state,
@@ -9762,7 +9834,10 @@ export function tickSimulation(
       const st = prevState.stations[stId];
       if (!st) continue;
       const occ = getStationPlatformOccupancy(trainsets, stId);
-      for (const occupant of occ.values()) {
+      const stablingTracks = getStationStablingTracks(stId);
+      for (const [occTrack, occupant] of occ) {
+        // Trainsets on a stabling track block nobody
+        if (stablingTracks.includes(occTrack)) continue;
         if (
           !(
             (occupant.status === 'waiting_schedule' && occupant.timerSimSec > 180) ||
@@ -10325,7 +10400,21 @@ export function tickSimulation(
         train.stablingLocation = 'station_platform';
         train.stablingDepotStationId = null;
         train.stagingStationId = null;
-        if (!train.assignedPlatformTrack) {
+        const isStabled = getStationStablingTracks(parkedSt.id).includes(train.assignedPlatformTrack ?? 0);
+        const stablingTrack = isStabled
+          ? null
+          : findFreeStablingTrack(
+              parkedSt,
+              trainsets,
+              train,
+              undefined,
+              undefined,
+              tickReservedPlatforms.get(parkedSt.id)
+            );
+        if (stablingTrack !== null) {
+          train.assignedPlatformTrack = stablingTrack;
+          reserveStationPlatform(parkedSt.id, stablingTrack);
+        } else if (!train.assignedPlatformTrack) {
           const parkedPol = resolveStationPlatformPolicy(
             prevState,
             parkedSt,
@@ -11318,6 +11407,50 @@ export function tickSimulation(
                 );
               }
             }
+
+            // Long waits are spent on a stabling track. The trainset returns to a platform before it boards.
+            const stablingTracks = getStationStablingTracks(curSt.id);
+            if (stablingTracks.length > 0 && train.assignedPlatformTrack && !train.stagingStationId) {
+              const isStabled = stablingTracks.includes(train.assignedPlatformTrack);
+              let nextTrack: number | null = null;
+              if (!isStabled && remWaitForStageSec > STABLING_MIN_WAIT_SEC) {
+                nextTrack = findFreeStablingTrack(
+                  curSt,
+                  trainsets,
+                  train,
+                  route,
+                  currentSegId,
+                  tickReservedPlatforms.get(curSt.id)
+                );
+              } else if (isStabled && !trainIsFreight && remWaitForStageSec <= DEPOT_TO_STATION_LEAD_SEC) {
+                nextTrack = allocateSmartStationPlatformTrack(
+                  prevState,
+                  trainsets,
+                  curSt,
+                  train,
+                  route,
+                  depAxisSignForStage,
+                  currentSegId,
+                  true,
+                  true,
+                  isStageTermPre,
+                  tickReservedPlatforms.get(curSt.id),
+                  null,
+                  currentMove.toStId,
+                  remWaitForStageSec <= 480,
+                  false,
+                  undefined,
+                  undefined,
+                  nextSimSec
+                );
+                if (nextTrack !== null) train.timerSimSec = Math.max(train.timerSimSec, LATE_BOARDING_SEC);
+              }
+              if (nextTrack !== null) {
+                unreserveStationPlatform(curSt.id, train.assignedPlatformTrack);
+                train.assignedPlatformTrack = nextTrack;
+                reserveStationPlatform(curSt.id, nextTrack);
+              }
+            }
           }
         }
       }
@@ -11348,6 +11481,19 @@ export function tickSimulation(
 
       train.timerSimSec -= dtSimSec;
       let runDtAfterDepart = 0;
+      // Passengers cannot board on a stabling track: departure waits until a platform is free
+      if (
+        train.timerSimSec <= 0 &&
+        !trainIsFreight &&
+        train.status !== 'boarding' &&
+        train.stablingLocation === 'station_platform' &&
+        !train.stagingStationId &&
+        train.assignedPlatformTrack &&
+        getStationStablingTracks(train.lastStationId).includes(train.assignedPlatformTrack)
+      ) {
+        train.timerSimSec = 0;
+        continue;
+      }
       if (train.timerSimSec <= 0) {
         runDtAfterDepart = Math.max(0, -train.timerSimSec);
         train.timerSimSec = 0;
@@ -13255,7 +13401,16 @@ export function tickSimulation(
         targetTrain.stagingStationId = null;
         targetTrain.assignedPlatformTrack = null;
       } else {
-        const freeTrack = findAvailablePlatformTrack(stObj, trainsets, targetTrain.id);
+        const offLimits = getTracksOffLimits(stObj.id, !isFreightTrainset(targetTrain));
+        const freeTrack = findAvailablePlatformTrack(
+          stObj,
+          trainsets,
+          targetTrain.id,
+          null,
+          undefined,
+          undefined,
+          offLimits
+        );
         targetTrain.stablingLocation = 'station_platform';
         targetTrain.stablingDepotStationId = null;
         targetTrain.stagingStationId = null;
@@ -14058,6 +14213,7 @@ export function switchTrainPlatformTrackAction(
     if (targetTrackNo < 1 || targetTrackNo > maxTrack) return state;
     const occ = getStationPlatformOccupancy(state.trainsets, destSt.id, ts.id);
     if (occ.has(targetTrackNo)) return state;
+    if (getTracksOffLimits(destSt.id, !isFreightTrainset(ts)).has(targetTrackNo)) return state;
 
     return {
       ...state,
@@ -14098,6 +14254,8 @@ export function switchTrainPlatformTrackAction(
   if (targetTrackNo < 1 || targetTrackNo > maxTrack) return state;
   const occ = getStationPlatformOccupancy(state.trainsets, st.id, ts.id);
   if (occ.has(targetTrackNo)) return state;
+  const isIdle = ts.status === 'parked' || ts.status === 'waiting_schedule' || ts.status === 'turnaround';
+  if (!isIdle && getTracksOffLimits(st.id, !isFreightTrainset(ts)).has(targetTrackNo)) return state;
   if (ts.stablingLocation === 'station_platform' && ts.assignedPlatformTrack === targetTrackNo) {
     return state;
   }
@@ -14124,7 +14282,9 @@ export function switchTrainPlatformTrackAction(
       state.newsLog,
       state.simTimeSec,
       `Pindah Jalur: ${formatTrainServiceLabel(state, ts)} → Jalur ${targetTrackNo}`,
-      `${ts.name} dipindahkan dari ${fromLabel} ke Peron Jalur ${targetTrackNo} Stasiun ${st.name} (${st.code}).`,
+      `${ts.name} dipindahkan dari ${fromLabel} ke ${
+        getStationStablingTracks(st.id).includes(targetTrackNo) ? 'jalur stabling' : 'Peron Jalur'
+      } ${targetTrackNo} Stasiun ${st.name} (${st.code}).`,
       'info'
     ),
   };
@@ -14212,7 +14372,20 @@ export function shuntTrainBetweenDepotAndPlatformAction(
     };
   }
 
-  const track = findAvailablePlatformTrack(st, state.trainsets, ts.id, preferredTrackNo);
+  const stablingTracks = getStationStablingTracks(st.id);
+  const track =
+    findAvailablePlatformTrack(
+      st,
+      state.trainsets,
+      ts.id,
+      preferredTrackNo,
+      undefined,
+      undefined,
+      // An explicitly chosen stabling track is fine: this action only moves idle trainsets
+      preferredTrackNo && stablingTracks.includes(preferredTrackNo)
+        ? undefined
+        : getTracksOffLimits(st.id, !isFreightTrainset(ts))
+    );
   if (!track) return state;
   return switchTrainPlatformTrackAction(state, trainsetId, track);
 }
@@ -15815,7 +15988,18 @@ export function getTrainJourneyPlans(state: GameState, train: Trainset) {
     });
   }
 
-  const stopStationId = remaining.find((id) => findAvailablePlatformTrack(state.stations[id], state.trainsets, train.id) !== null);
+  const stopStationId = remaining.find(
+    (id) =>
+      findAvailablePlatformTrack(
+        state.stations[id],
+        state.trainsets,
+        train.id,
+        null,
+        undefined,
+        undefined,
+        getTracksOffLimits(id, !isFreightTrainset(train))
+      ) !== null
+  );
   if (stopStationId) {
     plans.push({
       kind: 'reassign', mode: 'auto', journeyChange: 'blb',
@@ -15877,7 +16061,15 @@ function applyJourneyChangeAtStation(state: GameState, train: Trainset, plan: Tr
       direction,
       false
     );
-    const platform = findAvailablePlatformTrack(station, state.trainsets, train.id, null, undefined, blbPref);
+    const platform = findAvailablePlatformTrack(
+      station,
+      state.trainsets,
+      train.id,
+      null,
+      undefined,
+      blbPref,
+      getTracksOffLimits(station.id, !isFreightTrainset(train))
+    );
     if (platform === null) return null;
     next.assignedPlatformTrack = platform;
   }

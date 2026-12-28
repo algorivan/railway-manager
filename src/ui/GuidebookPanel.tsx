@@ -59,6 +59,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         points: [
           'Tersedia di jalur cabang khusus pada stasiun besar dan stasiun menengah berdepo.',
           'Kereta yang dijadwalkan berangkat kembali dalam ≤2 jam tidak perlu langsir ke Depo dan langsung disiapkan di peron stasiun keberangkatan atau stasiun sekitar terdekat.',
+          'Di stasiun yang punya jalur stabling, kereta yang menunggu lebih dari 45 menit pindah ke jalur itu, lalu kembali ke peron 30 menit sebelum berangkat. Penumpang tidak bisa naik turun di jalur stabling.',
           'Kereta dengan jeda >2 jam disimpan di Depo, lalu otomatis dilangsir kembali ke peron saat ≤30 menit sebelum berangkat.',
           'Depo menangani Maintenance rutin (Habis Dinas, P1–P12), pengisian solar, dan stok lokomotif cadangan.',
         ],

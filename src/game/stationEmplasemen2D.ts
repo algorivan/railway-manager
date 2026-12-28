@@ -22,6 +22,7 @@ import {
 import { pickStraightestTrack } from '../sim/straightTrack';
 import type { GameState, Route, SignalAspect, Station, TrackSegment, Trainset } from '../sim/types';
 import { geoToIso, type IsoPoint } from './isoProjection';
+import { isStationTrackRole } from '../sim/stationTrackRoles';
 import {
   resolveStationLayoutConfig,
   stationHasIntegratedDepot,
@@ -667,7 +668,7 @@ export function resolveVisualTrackCount(
 ): number {
   const logical = getStationPlatformCount(station);
   const cfg = resolveStationLayoutConfig(station, doubleTrack, logical);
-  return cfg.tracks.filter((t) => t.role === 'mainline' || t.role === 'passing_loop').length;
+  return cfg.tracks.filter((t) => isStationTrackRole(t.role)).length;
 }
 
 /**
@@ -1490,7 +1491,7 @@ function buildDeckGeometry(params: {
   let maxLoopDepth = 1;
   for (let i = 0; i < trackSpecs.length; i++) {
     const d = computeDepth(i);
-    if (trackSpecs[i].role === 'passing_loop' && d > maxLoopDepth) {
+    if (isStationTrackRole(trackSpecs[i].role) && d > maxLoopDepth) {
       maxLoopDepth = d;
     }
   }
@@ -1542,7 +1543,7 @@ function buildDeckGeometry(params: {
     const d = depthByIdx.get(idx) ?? 0;
     if (spec.role === 'mainline') {
       halfLenByIdx[idx] = platformHalfLen;
-    } else if (spec.role === 'passing_loop') {
+    } else if (isStationTrackRole(spec.role)) {
       const baseHalf = Math.max(minLoopHalfLen * 0.85, innerThroatHalfLen - d * loopStepAlong);
       halfLenByIdx[idx] =
         typeof spec.lengthFactor === 'number' && Number.isFinite(spec.lengthFactor)
@@ -1583,7 +1584,7 @@ function buildDeckGeometry(params: {
     ...(spec.splayFromInnerThroat ? { splayFromInnerThroat: true } : {}),
   }));
 
-  const passengerLanes = lanes.filter((l) => l.role === 'mainline' || l.role === 'passing_loop');
+  const passengerLanes = lanes.filter((l) => isStationTrackRole(l.role));
   const visualTrackCount = passengerLanes.length;
 
   const platforms: EmplasemenPlatformSlab[] = platformSpecs.map((p) => {
@@ -2551,7 +2552,7 @@ export function getLaneAcrossForPlatformTrack(
 ): number {
   const numberedLanes = layout.lanes.filter((l) => typeof l.trackNo === 'number');
   const allThroughLanes = layout.lanes.filter(
-    (l) => l.role === 'mainline' || l.role === 'passing_loop'
+    (l) => isStationTrackRole(l.role)
   );
   if (allThroughLanes.length === 0) return 0;
   if (!platformTrackNo || platformTrackNo < 1) {

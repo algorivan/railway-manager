@@ -27,7 +27,8 @@ export interface CustomEmplasemenTrackSpec {
     | 'dead_end'
     | 'depot_siding'
     | 'balai_yasa_siding'
-    | 'freight_siding';
+    | 'freight_siding'
+    | 'stabling_siding';
   slotIndex: number;
   connectsAt: 'both' | 'left' | 'right';
   parentSlotIndex?: number;

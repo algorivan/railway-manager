@@ -7,7 +7,7 @@ import {
   isCommuterRoute,
   isElectricEmuTrain,
 } from './economy';
-import { getStationPlatformCount, isDoubleDoubleTrackSegment } from './facilities';
+import { getStationBoardingTrackCount, isDoubleDoubleTrackSegment } from './facilities';
 
 export const series = {
   'Tokyu 8500': { price: 2.2, lengths: [8, 10, 12], maintenance: 1.2, speed: 90, tcId: 'KRL_T8500_TC', mId: 'KRL_T8500_M' },
@@ -885,7 +885,7 @@ function blocked(g: GameState, c: CommuterState, s: TrackSegment, from: string, 
       const r = v.run;
       if (r && v !== u && l.stations[r.index + (r.moving ? r.dir : 0)] === to) occupied++;
     }
-  if (occupied >= getStationPlatformCount(g.stations[to])) return 'Menunggu peron';
+  if (occupied >= getStationBoardingTrackCount(g.stations[to])) return 'Menunggu peron';
 }
 
 // New supply areas are grouped into 20 km sections. Existing substations

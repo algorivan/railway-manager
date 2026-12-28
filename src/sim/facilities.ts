@@ -1,5 +1,6 @@
 import { getActiveMapOverrides } from './mapOverrides';
 import { getInfrastructureProjectCost } from './researchTree';
+import { getStationNonBoardingTracks, isStationTrackRole } from './stationTrackRoles';
 import type {
   BalaiYasaFacility,
   GameState,
@@ -433,6 +434,15 @@ export function getStationPlatformCount(
   return Math.max(1, station.platformCount ?? cfg.defaultCount);
 }
 
+/** How many of the station's tracks passengers can board from: the total without stabling and relief tracks. */
+export function getStationBoardingTrackCount(
+  station: Pick<Station, 'id' | 'stationClass' | 'platformCount'>
+): number {
+  const total = getStationPlatformCount(station);
+  const offLimits = getStationNonBoardingTracks(station.id).filter((t) => t <= total).length;
+  return Math.max(1, total - offLimits);
+}
+
 /**
  * Highest track number trains may be routed to: the purchased platform count, or more when the map's
  * station layout draws extra numbered tracks. `getStationPlatformCount` stays the economic figure.
@@ -444,7 +454,7 @@ export function getStationTrackCount(
   return Math.max(
     getStationPlatformCount(station),
     ...(Array.isArray(drawn) ? drawn : [])
-      .filter((t) => t.role === 'mainline' || t.role === 'passing_loop')
+      .filter((t) => isStationTrackRole(t.role))
       .map((t) => t.trackNo ?? 0)
   );
 }
@@ -1334,7 +1344,7 @@ function getDrawnMainlineMapping(
   const tracks = (Array.isArray(layout?.tracks) ? layout.tracks : [])
     .filter(
       (t): t is typeof t & { trackNo: number } =>
-        typeof t.trackNo === 'number' && (t.role === 'mainline' || t.role === 'passing_loop')
+        typeof t.trackNo === 'number' && isStationTrackRole(t.role)
     )
     .sort((a, b) => a.slotIndex - b.slotIndex);
   const mains = tracks.filter((t) => t.role === 'mainline');
@@ -1345,7 +1355,7 @@ function getDrawnMainlineMapping(
   const centerMain = mains.reduce((best, t) =>
     Math.abs(t.slotIndex) < Math.abs(best.slotIndex) ? t : best
   );
-  const loops = tracks.filter((t) => t.role === 'passing_loop');
+  const loops = tracks.filter((t) => t.role !== 'mainline');
   const middle = isDoubleTrackStation
     ? (negMain.slotIndex + posMain.slotIndex) / 2
     : centerMain.slotIndex;

@@ -15,6 +15,7 @@ import { getActiveMapOverrides } from '../sim/mapOverrides';
 import { getStationPlatformCount, isDoubleTrackStation } from '../sim/engine';
 import { getStationFreightTerminal } from '../sim/freight';
 import { resolveStationLayoutConfig } from '../game/stationLayoutConfig';
+import { isStationTrackRole } from '../sim/stationTrackRoles';
 import { useGameStore } from '../store/useGameStore';
 import {
   VduPlatIslandIllus,
@@ -62,11 +63,11 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
   const layoutOvr = overrides.stationLayouts[station.id] ?? {};
   const hasUpperDeck = Boolean(resolvedLayout.upperDeck);
   const groundTrackCount = (layoutOvr.tracks ?? resolvedLayout.tracks).filter(
-    (t) => t.role === 'mainline' || t.role === 'passing_loop'
+    (t) => isStationTrackRole(t.role)
   ).length;
   const upperTrackCount = resolvedLayout.upperDeck
     ? (layoutOvr.upperDeck?.tracks ?? resolvedLayout.upperDeck.tracks).filter(
-        (t) => t.role === 'mainline' || t.role === 'passing_loop'
+        (t) => isStationTrackRole(t.role)
       ).length
     : 0;
   const totalPassengerTracks = groundTrackCount + upperTrackCount;

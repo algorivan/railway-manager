@@ -6,6 +6,7 @@ import {
 import { getStationFreightTerminal, isFreightRoute, isFreightTrainset } from '../sim/freight';
 import { resolveCustomLivery } from '../sim/carriageCustomization';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import { getStationNonBoardingTracks } from '../sim/stationTrackRoles';
 import type { GameState, Route, Trainset } from '../sim/types';
 import { applyStubEndToTrain, isStubEndStation } from './stationTerminus';
 import type { Scene3DMode, StationLiveTrainTrackState, StationTrainPhase } from './types';
@@ -130,6 +131,8 @@ export function computeStationLiveTrains(
   let depotCounter = 0;
   let freightSidingCounter = 0;
 
+  const nonBoardingTracks = getStationNonBoardingTracks(stationId);
+
   const allocTrack = (preferred: number | null | undefined, seed: string): number => {
     if (preferred && preferred >= 1 && preferred <= platformCount) {
       usedTracks.add(preferred);
@@ -138,7 +141,7 @@ export function computeStationLiveTrains(
     const start = (hashString(seed) % platformCount) + 1;
     for (let offset = 0; offset < platformCount; offset++) {
       const candidate = ((start - 1 + offset) % platformCount) + 1;
-      if (!usedTracks.has(candidate)) {
+      if (!usedTracks.has(candidate) && !nonBoardingTracks.includes(candidate)) {
         usedTracks.add(candidate);
         return candidate;
       }

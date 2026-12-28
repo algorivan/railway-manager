@@ -26,6 +26,7 @@ import {
   stationAllowsFreightTerminal,
 } from '../sim/freight';
 import { isExpansionUnlocked, isIntermodalLv3Unlocked } from '../sim/researchTree';
+import { getStationStablingTracks } from '../sim/stationTrackRoles';
 import type { FreightCommodityId, GameState, Station, StationClass } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
@@ -311,6 +312,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
   const maxPlatformCount = getStationMaxPlatformCount(station);
   const platformUpgradeCost = getStationPlatformUpgradeCost(station, game);
   const platformOcc = getStationPlatformOccupancy(game.trainsets, station.id);
+  const stablingTracks = getStationStablingTracks(station.id);
   const supportsDepot = stationSupportsDepotStabling(station);
   const usesRemoteDepot = stationUsesRemoteDepot(station.id);
   const effectivePartnerDepot = usesRemoteDepot
@@ -508,6 +510,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                       return destId === station.id;
                     })
                   : undefined;
+                const isStabling = stablingTracks.includes(trackNo);
                 const isPickingTarget = Boolean(switchingTrainId);
                 const isSource = Boolean(occTrain && occTrain.id === switchingTrainId);
                 const stateAttr = isSource
@@ -532,7 +535,9 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                           ? `${formatTrainServiceLabel(game, incomingTrain)} dikunci masuk ke Jalur ${trackNo}`
                           : isPickingTarget
                             ? `Pindahkan rangkaian ke Jalur ${trackNo}`
-                            : `Jalur ${trackNo} kosong`
+                            : isStabling
+                              ? `Jalur stabling ${trackNo} kosong, tanpa peron`
+                              : `Jalur ${trackNo} kosong`
                     }
                     onClick={() => {
                       if (isPickingTarget && !occTrain && switchingTrainId) {
@@ -551,6 +556,8 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                       <span className="mono">→ {incomingTrain.code}</span>
                     ) : isPickingTarget ? (
                       <span>Pilih</span>
+                    ) : isStabling ? (
+                      <span>Stabling</span>
                     ) : null}
                   </button>
                 );

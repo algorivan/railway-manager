@@ -13,6 +13,7 @@ import {
   isDoubleDoubleTrackSegment,
   stationHasMapDepot,
 } from '../sim/engine';
+import { isStationTrackRole } from '../sim/stationTrackRoles';
 import type { GameState, SignalAspect } from '../sim/types';
 import {
   DDT_TRACK_PAIR_OFFSET,
@@ -281,6 +282,7 @@ export function renderVisibleEmplasemens(
   const railLoop = isDarkTheme ? 0x94a3b8 : 0x475569;
   const railDepot = isDarkTheme ? 0x38bdf8 : 0x0369a1;
   const railFreight = isDarkTheme ? 0xf59e0b : 0xd97706;
+  const railStabling = isDarkTheme ? 0x2dd4bf : 0x0f766e;
   const railSheen = isDarkTheme ? 0xf8fafc : 0xe2e8f0;
   const railSingle = isDarkTheme ? 0xfbbf24 : 0xd97706;
   const sleeperCol = isDarkTheme ? 0x475569 : 0x94a3b8;
@@ -598,7 +600,7 @@ export function renderVisibleEmplasemens(
 
     // B3. Terminus Head Concourse Building (e.g. Stasiun Jakarta Kota / Beos dead-end head hall!)
     if (layout.isTerminus && layout.terminusDeadEnd) {
-      const passLanes = layout.lanes.filter((l) => l.role === 'mainline' || l.role === 'passing_loop');
+      const passLanes = layout.lanes.filter((l) => isStationTrackRole(l.role));
       if (passLanes.length > 0) {
         const minPassAc = Math.min(...passLanes.map((l) => l.across)) - layout.lanePitch * 0.55;
         const maxPassAc = Math.max(...passLanes.map((l) => l.across)) + layout.lanePitch * 0.55;
@@ -761,6 +763,7 @@ export function renderVisibleEmplasemens(
       const isBy = lane.role === 'balai_yasa_siding';
       const isFreight = lane.role === 'freight_siding';
       const isDeadEnd = lane.role === 'dead_end';
+      const isStabling = lane.role === 'stabling_siding';
       const laneW = isFreight
         ? railOuterW * 0.94
         : isDepot || isBy || isDeadEnd
@@ -774,11 +777,13 @@ export function renderVisibleEmplasemens(
             : railLoop
           : isFreight
             ? railFreight
-            : !layout.isDoubleTrack && lane.isMainline
-              ? railSingle
-              : lane.isMainline
-                ? railMain
-                : railLoop;
+            : isStabling
+              ? railStabling
+              : !layout.isDoubleTrack && lane.isMainline
+                ? railSingle
+                : lane.isMainline
+                  ? railMain
+                  : railLoop;
       const sheenCol = isDepot
         ? 0xbae6fd
         : isBy

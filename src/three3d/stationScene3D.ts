@@ -7,6 +7,7 @@ import {
   getStationPlatformCount,
 } from '../sim/engine';
 import { getStationFreightTerminal } from '../sim/freight';
+import { getStationNonBoardingTracks } from '../sim/stationTrackRoles';
 import type { GameState, Station } from '../sim/types';
 import {
   AssetRegistry3D,
@@ -38,7 +39,7 @@ import {
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
 import { addStyledCanopy, type CanopyStyle } from './platformCanopies3D';
-import { assignPlatformSides } from './platformSides';
+import { assignPlatformSides, withoutUnusedPlatformEdges } from './platformSides';
 import {
   getStationPlan,
   type StationCameraPresets,
@@ -177,6 +178,8 @@ export function computeStationTrackLayout(
   /** Where the building behind the last platform or the yard starts. */
   farSideX: number | null;
   lastTrackX: number;
+  /** Middle between the outer edges of the first and last platform, counting the places left empty. */
+  platformCenterX: number;
 } {
   const platformCount = Math.max(1, getStationPlatformCount(station));
   const trackSlots = new Map<number, TrackLayoutSlot>();
@@ -215,13 +218,15 @@ export function computeStationTrackLayout(
     platforms.push({ x: cursorX + 4.5, width: 4.6, isSide: true, edge: -1, tracks: [platformCount] });
     lastTrackX = cursorX + 4.3;
   }
+  // Everything beside the tracks keeps its place, with or without a platform on the outermost track
+  const outerPlatform = platforms[platforms.length - 1];
+  platforms = withoutUnusedPlatformEdges(platforms, trackSlots, getStationNonBoardingTracks(station.id));
   assignPlatformSides(trackSlots, platforms);
 
   const farSide = plan?.farSide;
   let farSideX: number | null = null;
   if (farSide?.behind === 'platforms') {
-    const outer = platforms[platforms.length - 1];
-    farSideX = Math.max(farSide.minX, lastTrackX + 3, outer.x + outer.width / 2 + 0.2);
+    farSideX = Math.max(farSide.minX, lastTrackX + 3, outerPlatform.x + outerPlatform.width / 2 + 0.2);
     lastTrackX = farSideX + farSide.depthM;
   }
 
@@ -247,7 +252,17 @@ export function computeStationTrackLayout(
 
   if (farSide?.behind === 'yard') farSideX = Math.max(farSide.minX, lastTrackX + 13);
 
-  return { platformCount, trackSlots, platforms, depotTrackX, freightTrackX, farSideX, lastTrackX };
+  const platformCenterX = (-8.6 + outerPlatform.x + outerPlatform.width / 2) / 2;
+  return {
+    platformCount,
+    trackSlots,
+    platforms,
+    depotTrackX,
+    freightTrackX,
+    farSideX,
+    lastTrackX,
+    platformCenterX,
+  };
 }
 
 function addMainStationBuilding(
@@ -1214,9 +1229,7 @@ export function buildStationScene3D(
   const bufferStopZ = isTerminus ? -(platformLengthM / 2 + 1.5) : undefined;
   const trackStartZ = bufferStopZ === undefined ? -CORRIDOR_LEN / 2 : bufferStopZ - 1;
   const platformEndZ = -(platformLengthM / 2 + TERMINUS_PLATFORM_EXTENSION_M);
-  // Platforms, tracks and scenery use the span between the outer edges of the first and last platform
-  const lastPlatform = layout.platforms[layout.platforms.length - 1];
-  const platformCenterX = (-8.6 + lastPlatform.x + lastPlatform.width / 2) / 2;
+  const { platformCenterX } = layout;
   const plan = getStationPlan(station.id);
   const site: StationSite = {
     plazas: plan ? [...plan.plazas] : [],
