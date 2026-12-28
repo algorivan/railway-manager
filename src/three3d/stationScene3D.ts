@@ -38,6 +38,11 @@ import {
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
 import { assignPlatformSides } from './platformSides';
+import {
+  addStationSurroundings,
+  getSurroundingTrees,
+  type StationSurroundings,
+} from './stationSurroundings3D';
 import { addBufferStops, isStubEndStation } from './stationTerminus';
 import type { CameraPresetId, TrackLayoutSlot } from './types';
 import {
@@ -778,6 +783,52 @@ function addElectrifiedCatenary(
   }
 }
 
+/** Paved square between the head building and the street. Returns where its shade trees stand. */
+function addStationPlaza(
+  root: THREE.Group,
+  registry: AssetRegistry3D,
+  headBuilding: { platformEndZ: number; centerX: number }
+): Array<{ x: number; z: number }> {
+  const depth = 36;
+  const width = 104;
+  const facadeZ = headBuilding.platformEndZ - HEAD_BUILDING_DEPTH_M;
+  const tileTex = registry.getSignTexture('st:plaza-tiles', 128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#8f8a80';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = ['#cbc3b3', '#c2b9a8', '#d2cabb', '#b98f78'][(i * 7 + (i >> 2)) % 4];
+      ctx.fillRect((i % 4) * 32 + 1, (i >> 2) * 32 + 1, 30, 30);
+    }
+  });
+  if (tileTex) {
+    tileTex.wrapS = THREE.RepeatWrapping;
+    tileTex.wrapT = THREE.RepeatWrapping;
+    tileTex.repeat.set(width / 4, depth / 4);
+  }
+  const material = registry.getStdMaterial('st:plaza', { map: tileTex, roughness: 0.9 });
+  material.userData.__wetSurface = true;
+  material.userData.__baseRoughness = 0.9;
+  const slab = new THREE.Mesh(registry.getBox(width, 0.1, depth), material);
+  slab.position.set(headBuilding.centerX, -0.004, facadeZ - depth / 2);
+  slab.receiveShadow = true;
+  root.add(slab);
+
+  const planterMat = registry.getStdMaterial('st:plaza-planter', { color: '#6d727b', roughness: 0.8 });
+  const spots: Array<{ x: number; z: number }> = [];
+  for (const row of [9, 25]) {
+    for (let x = -46; x <= 46; x += 11.5) {
+      // Keep the view of the entrance open
+      if (Math.abs(x) > 20) spots.push({ x: headBuilding.centerX + x, z: facadeZ - row });
+    }
+  }
+  const planters = new THREE.InstancedMesh(registry.getBox(2.4, 0.55, 2.4), planterMat, spots.length);
+  const matrix = new THREE.Matrix4();
+  spots.forEach((spot, i) => planters.setMatrixAt(i, matrix.makeTranslation(spot.x, 0.27, spot.z)));
+  planters.computeBoundingSphere();
+  root.add(planters);
+  return spots;
+}
+
 /** Concrete walls along both sides of the terminus yard, from the head building to the open end. */
 function addTerminusBoundaryWalls(
   root: THREE.Group,
@@ -808,7 +859,8 @@ function addSurroundingEnvironment(
     enableWaterCaustics: boolean;
     disposables: Array<{ dispose: () => void }>;
   },
-  headBuilding?: { platformEndZ: number; centerX: number }
+  headBuilding?: { platformEndZ: number; centerX: number },
+  surroundings?: StationSurroundings | null
 ): void {
   const rand = seededRand(`env:${station.id}`);
 
@@ -823,8 +875,14 @@ function addSurroundingEnvironment(
           : '#79a14f';
   const groundGradTex = createTropicalGroundGradientTexture(registry, station.terrain);
   const groundPbr = createTropicalGroundPbrMaps(registry, station.terrain);
-  const groundMat = registry.getStdMaterial(`st:ground-grad-v2:${station.terrain}`, {
-    ...(groundGradTex ? { color: '#ffffff', map: groundGradTex } : { color: groundColor }),
+  // Dense real neighbourhoods stand on worn paving instead of open land
+  const groundLook = surroundings
+    ? { color: '#a29c90' }
+    : groundGradTex
+      ? { color: '#ffffff', map: groundGradTex }
+      : { color: groundColor };
+  const groundMat = registry.getStdMaterial(`st:ground-grad-v2:${surroundings ? 'city' : station.terrain}`, {
+    ...groundLook,
     normalMap: groundPbr.normalMap,
     normalScale: new THREE.Vector2(0.95, 0.95),
     roughnessMap: groundPbr.ormMap,
@@ -846,6 +904,24 @@ function addSurroundingEnvironment(
   ground.position.set(isCoastal ? coastalShoreX - 180 : 0, -0.1, 0);
   ground.receiveShadow = true;
   root.add(ground);
+
+  if (surroundings && headBuilding) {
+    addTerminusBoundaryWalls(root, registry, headBuilding.platformEndZ, lastTrackX + 6.5);
+    addStationSurroundings(root, registry, surroundings, {
+      // A larger freight yard takes the ground next to the outer track
+      isClear: (x, z) => x > lastTrackX + 10 || x < -10 || z < headBuilding.platformEndZ,
+      nightGlowMaterials,
+      lampLightMaterials,
+    });
+    addIndonesianFlora(root, registry, station, {
+      westSafeX: 0,
+      eastSafeX: 0,
+      maxTrees,
+      avenueOnly: true,
+      positions: [...getSurroundingTrees(surroundings), ...addStationPlaza(root, registry, headBuilding)],
+    });
+    return;
+  }
 
   // Station Forecourt: Drop-Off Lobby, Parking Lot, Perimeter Fence, Kanstin Sidewalks & Jalan Raya
   const facadeWestX = station.stationClass === 'besar' ? -21.8 : station.stationClass === 'menengah' ? -19.5 : -17.5;
@@ -1048,6 +1124,7 @@ export function buildStationScene3D(
   options?: {
     maxTrees?: number;
     blenderShell?: THREE.Group | null;
+    surroundings?: StationSurroundings | null;
     densityScale?: number;
     enablePlanarReflection?: boolean;
     enableWaterCaustics?: boolean;
@@ -1253,7 +1330,8 @@ export function buildStationScene3D(
       enableWaterCaustics: options?.enableWaterCaustics ?? true,
       disposables: extraDisposables,
     },
-    isTerminus ? { platformEndZ, centerX: platformCenterX } : undefined
+    isTerminus ? { platformEndZ, centerX: platformCenterX } : undefined,
+    options?.surroundings
   );
 
   // 7b. GPU-animated Tropical Rain Particle volume (visible only when weatherMode === 'rain')

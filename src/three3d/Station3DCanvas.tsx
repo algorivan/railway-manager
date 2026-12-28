@@ -24,6 +24,7 @@ import {
   streamRollingStockGlbs,
   tryLoadBlenderGlb,
 } from './glbLoader';
+import { loadStationSurroundings } from './stationSurroundings3D';
 import { getTerminusTrainZ, isStubEndStation } from './stationTerminus';
 import { liveryPaintKey } from './customLiveryTexture';
 import { ROLLING_STOCK_CACHE_BUDGET_BYTES } from './glbTemplateCache';
@@ -519,7 +520,10 @@ export default function Station3DCanvas({
             : sceneMode === 'balai_yasa'
               ? resolveFacilityGlbPath('balai_yasa')
               : resolveMajorStationGlbPath(station);
-        const blenderShell = glbPath ? await tryLoadBlenderGlb(glbPath) : null;
+        const [blenderShell, surroundings] = await Promise.all([
+          glbPath ? tryLoadBlenderGlb(glbPath) : null,
+          sceneMode === 'station' ? loadStationSurroundings(station.id) : null,
+        ]);
         if (disposed) return;
 
         const densityScale = profile.tier === 'low' ? 0.55 : profile.tier === 'ultra' ? 1.2 : 1.0;
@@ -541,6 +545,7 @@ export default function Station3DCanvas({
               : buildStationScene3D(game, station, registry, {
                   maxTrees: profile.maxTrees,
                   blenderShell,
+                  surroundings,
                   densityScale,
                   enablePlanarReflection: profile.enablePlanarReflection,
                   enableWaterCaustics: profile.enableWaterCaustics,

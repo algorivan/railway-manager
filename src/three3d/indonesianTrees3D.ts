@@ -349,6 +349,8 @@ export interface IndonesianFloraOptions {
   isGambirMedanMerdeka?: boolean;
   /** Only plants the rows of `avenueXs` */
   avenueOnly?: boolean;
+  /** Extra trees at known positions, with a mix of species */
+  positions?: ReadonlyArray<{ x: number; z: number }>;
 }
 
 interface TreePlacement {
@@ -436,6 +438,18 @@ export function addIndonesianFlora(
         });
       }
     }
+  }
+
+  for (const { x, z } of options.positions ?? []) {
+    const list = [beringinList, ketapangList, trembesiList, ketapangList][Math.floor(rand() * 4)];
+    const tint = list === trembesiList ? '#3f8a42' : '#e8f3e2';
+    list.push({
+      x,
+      z,
+      scale: 0.7 + rand() * 0.35,
+      rotY: rand() * Math.PI * 2,
+      tint: new THREE.Color(tint),
+    });
   }
 
   // 2. Natural Biome Trees distributed across Park / Kampung / Embankment / Mountain Foothills

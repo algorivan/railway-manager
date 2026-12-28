@@ -1,0 +1,197 @@
+"""
+Builds the real surroundings of a station (buildings, streets, canals, trees) from OpenStreetMap.
+
+The data comes from the public Overture Maps release on S3, which republishes OpenStreetMap; rows
+from any other source are dropped. The result is one small JSON file per station that the game
+loads from its own files, so the game never calls a map server.
+
+The output is a derived database under the ODbL 1.0: (c) OpenStreetMap contributors.
+
+Usage: pip install pyarrow shapely && python scripts/osm/build_station_surroundings.py JAKK
+"""
+
+import json
+import math
+import os
+import sys
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import pyarrow.compute as pc
+import pyarrow.fs as pafs
+import pyarrow.parquet as pq
+import shapely
+from shapely.geometry import box
+
+RELEASE = "2026-12-16.0"
+BUCKET = "overturemaps-us-west-2"
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../public/models/surroundings")
+
+# `heading` is the direction of the open tracks in degrees, counter-clockwise from east.
+# `origin` is the game position (x, z) of the reference point. `keep_out` are game rectangles
+# (x0, z0, x1, z1) owned by the station itself.
+STATIONS = {
+    "JAKK": {
+        "lon": 106.8146, "lat": -6.1376, "heading": 17.5, "origin": (35.2, -150.0),
+        "keep_out": [(-12.0, -136.0, 116.0, 400.0), (-12.5, -198.0, 87.5, -130.0)],
+        "bounds": (-250.0, -430.0, 330.0, 300.0),
+    },
+}
+
+ROAD_WIDTH_M = {
+    "primary": 11.0, "secondary": 8.5, "tertiary": 8.0, "residential": 5.5, "living_street": 4.0,
+    "service": 4.0, "unclassified": 5.5, "pedestrian": 6.0, "footway": 2.0,
+}
+PAVED_FOR_WALKING = {"pedestrian", "footway"}
+THEMES = {
+    "building": ("buildings", ["num_floors", "class", "height"]),
+    "segment": ("transportation", ["class", "subtype"]),
+    "water": ("base", ["class"]),
+    "land": ("base", ["class"]),
+}
+
+
+def read_osm_rows(kind, bbox):
+    """Reads the rows of one Overture type inside a lon/lat box, using row group statistics."""
+    theme, columns = THEMES[kind]
+    west, south, east, north = bbox
+    options = {"anonymous": True, "region": "us-west-2"}
+    if os.environ.get("HTTPS_PROXY"):
+        options["proxy_options"] = os.environ["HTTPS_PROXY"]
+    if os.environ.get("SSL_CERT_FILE"):
+        options["tls_ca_file_path"] = os.environ["SSL_CERT_FILE"]
+    s3 = pafs.S3FileSystem(**options)
+    base = f"{BUCKET}/release/{RELEASE}/theme={theme}/type={kind}"
+    paths = [f.path for f in s3.get_file_info(pafs.FileSelector(base)) if f.size]
+
+    def matching_groups(path):
+        meta = pq.ParquetFile(s3.open_input_file(path)).metadata
+        names = [meta.schema.column(i).path for i in range(meta.num_columns)]
+        index = {k: names.index(f"bbox.{k}") for k in ("xmin", "xmax", "ymin", "ymax")}
+        groups = []
+        for g in range(meta.num_row_groups):
+            s = {k: meta.row_group(g).column(i).statistics for k, i in index.items()}
+            if s["xmin"].min <= east and s["xmax"].max >= west and s["ymin"].min <= north and s["ymax"].max >= south:
+                groups.append(g)
+        return path, groups
+
+    with ThreadPoolExecutor(16) as pool:
+        hits = [h for h in pool.map(matching_groups, paths) if h[1]]
+    rows = []
+    for path, groups in hits:
+        source = pq.ParquetFile(s3.open_input_file(path))
+        for batch in source.iter_batches(row_groups=groups, columns=["id", "bbox", "geometry", "sources", *columns]):
+            b = batch.column("bbox")
+            inside = pc.and_(
+                pc.and_(pc.less_equal(pc.struct_field(b, "xmin"), east), pc.greater_equal(pc.struct_field(b, "xmax"), west)),
+                pc.and_(pc.less_equal(pc.struct_field(b, "ymin"), north), pc.greater_equal(pc.struct_field(b, "ymax"), south)),
+            )
+            for row in batch.filter(inside).to_pylist():
+                if {s["dataset"] for s in row["sources"] or []} == {"OpenStreetMap"}:
+                    row["geometry"] = shapely.from_wkb(row["geometry"])
+                    rows.append(row)
+    return sorted(rows, key=lambda r: r["id"])
+
+
+def make_projection(cfg):
+    """Longitude/latitude to the game's ground plane (x, z)."""
+    a = math.radians(cfg["heading"])
+    kx, ky = 111320 * math.cos(math.radians(cfg["lat"])), 110574
+    ox, oz = cfg["origin"]
+
+    def to_game(coords):
+        east = (coords[:, 0] - cfg["lon"]) * kx
+        north = (coords[:, 1] - cfg["lat"]) * ky
+        along = east * math.cos(a) + north * math.sin(a)
+        left = -east * math.sin(a) + north * math.cos(a)
+        return np.column_stack([left + ox, along + oz])
+
+    return lambda geometry: shapely.transform(geometry, to_game)
+
+
+def flat(coords):
+    """Decimetre integers: x0, z0, x1, z1, ..."""
+    return [int(round(v * 10)) for point in coords for v in point]
+
+
+def polygons(geometry):
+    return [p for p in shapely.get_parts(geometry) if p.geom_type == "Polygon" and not p.is_empty]
+
+
+def estimate_floors(row, area):
+    """OpenStreetMap knows the floors of few buildings here; the rest is a guess from the footprint."""
+    if row["num_floors"]:
+        return min(int(row["num_floors"]), 40)
+    roll = zlib.crc32(row["id"].encode()) % 100
+    if area < 45:
+        return 1 if roll < 55 else 2
+    if area < 160:
+        return 2 if roll < 60 else 3
+    if area < 900:
+        return 2 if roll < 35 else 3 if roll < 80 else 4
+    return 2 if roll < 40 else 3
+
+
+def build(station_id):
+    cfg = STATIONS[station_id]
+    to_game = make_projection(cfg)
+    margin = 0.0048
+    bbox = (cfg["lon"] - margin, cfg["lat"] - margin, cfg["lon"] + margin, cfg["lat"] + margin)
+    area = box(*cfg["bounds"])
+    keep_out = shapely.union_all([box(*r) for r in cfg["keep_out"]])
+
+    buildings = []
+    for row in read_osm_rows("building", bbox):
+        for part in polygons(to_game(row["geometry"])):
+            if not area.contains(part.centroid) or part.area < 12 or part.intersects(keep_out):
+                continue
+            outline = part.simplify(0.6)
+            if outline.geom_type != "Polygon" or outline.area < 12:
+                continue
+            frame = shapely.minimum_rotated_rectangle(outline)
+            is_pitched = outline.area / frame.area > 0.88 and outline.area < 700
+            ring = shapely.orient_polygons(frame if is_pitched else outline).exterior.coords[:-1]
+            buildings.append([estimate_floors(row, outline.area), int(is_pitched), flat(ring)])
+
+    roads = []
+    for row in read_osm_rows("segment", bbox):
+        width = ROAD_WIDTH_M.get(row["class"])
+        if row["subtype"] != "road" or not width:
+            continue
+        line = to_game(row["geometry"]).intersection(area).difference(keep_out.buffer(width / 2))
+        for part in shapely.get_parts(line):
+            if part.geom_type == "LineString" and part.length > 4:
+                roads.append([int(width * 10), int(row["class"] in PAVED_FOR_WALKING), flat(part.simplify(0.3).coords)])
+
+    water = []
+    for row in read_osm_rows("water", bbox):
+        for part in polygons(to_game(row["geometry"]).intersection(area).difference(keep_out)):
+            if part.area > 60:
+                water.append(flat(shapely.orient_polygons(part.simplify(0.4)).exterior.coords[:-1]))
+
+    trees = []
+    for row in read_osm_rows("land", bbox):
+        shape = to_game(row["geometry"])
+        if row["class"] == "tree" and shape.geom_type == "Point":
+            trees.append(shape)
+        elif row["class"] == "tree_row" and shape.geom_type == "LineString":
+            trees += [shape.interpolate(d) for d in np.arange(0, shape.length, 9.0)]
+    trees = [t for t in trees if area.contains(t) and not keep_out.contains(t)]
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    path = os.path.normpath(os.path.join(OUT_DIR, f"{station_id}.json"))
+    data = {
+        "attribution": "(c) OpenStreetMap contributors, ODbL 1.0, via Overture Maps",
+        "buildings": buildings, "roads": roads, "water": water,
+        "trees": flat([(t.x, t.y) for t in trees]),
+    }
+    with open(path, "w") as out:
+        json.dump(data, out, separators=(",", ":"))
+    print(f"{path}: {len(buildings)} buildings, {len(roads)} roads, {len(water)} water, {len(trees)} trees, "
+          f"{os.path.getsize(path) / 1024:.0f} KB")
+
+
+if __name__ == "__main__":
+    for station in sys.argv[1:] or STATIONS:
+        build(station)
