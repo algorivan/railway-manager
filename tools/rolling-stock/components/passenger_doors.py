@@ -207,16 +207,15 @@ def add_loco_cab_door(name, side, x, y, z, body_half_l, base_z, body_h, mats, bu
     corner = 2 if lod_level == 0 else 1
     pane = rounded_rect_frame_mesh(f"{name}_PaneM", 0.012, 0.42, 0.52, 0.05, mats["glass_opaque"], segs_corner=corner)
     link_obj(f"{name}_Pane", pane, (x_face + side * 0.004, y, z + 0.46), static_list=bucket)
-    if lod_level == 0:
-        lever = bevel_box(f"{name}_LeverM", 0.03, 0.14, 0.03, mats["mech_steel"], 0.0)
-        link_obj(f"{name}_Lever", lever, (x_face + side * 0.015, y + 0.20, z - 0.02), static_list=bucket)
+    frames = [("Jamb", width + 0.07, height + 0.07, z, mats["rubber"])]
     if is_ultra():
-        for frame_name, w, h, zc, border, mat in (
-            ("Seal", 0.48, 0.58, z + 0.46, 0.032, mats["rubber"]),
-            ("Jamb", width + 0.07, height + 0.07, z, 0.032, mats["rubber"]),
-        ):
-            frame = hollow_rect_window_frame(f"{name}_{frame_name}M", 0.022, w, h, border, mat)
-            link_obj(f"{name}_{frame_name}", frame, (x_face + side * 0.006, y, zc), static_list=bucket)
+        frames.append(("Seal", 0.48, 0.58, z + 0.46, mats["rubber"]))
+    for frame_name, w, h, zc, mat in frames:
+        frame = hollow_rect_window_frame(f"{name}_{frame_name}M", 0.022, w, h, 0.032, mat)
+        link_obj(f"{name}_{frame_name}", frame, (x_face + side * 0.006, y, zc), static_list=bucket)
+    if is_ultra():
+        lever = bevel_box(f"{name}_LeverM", 0.03, 0.14, 0.03, mats["mech_steel"], 0.004)
+        link_obj(f"{name}_Lever", lever, (x_face + side * 0.015, y + 0.20, z - 0.02), static_list=bucket)
         for dz in (-0.62, 0.0, 0.62):
             hinge = cyl_mesh(f"{name}_HingeM", 0.018, 0.12, mats["mech_steel"], 12, "Z")
             link_obj(f"{name}_Hinge_{int(dz * 100)}", hinge, (x_face + side * 0.012, y - width / 2.0, z + dz), static_list=bucket)

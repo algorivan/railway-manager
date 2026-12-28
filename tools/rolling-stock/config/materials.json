@@ -104,6 +104,20 @@
       "emissionColor": "#EF4444",
       "emissionStrength": 1.1
     },
+    "marker_green": {
+      "baseColor": "#1F8F6A",
+      "metalness": 0.05,
+      "roughness": 0.2,
+      "emissionColor": "#1FA97A",
+      "emissionStrength": 0.35
+    },
+    "marker_amber": {
+      "baseColor": "#B8741F",
+      "metalness": 0.05,
+      "roughness": 0.2,
+      "emissionColor": "#C98324",
+      "emissionStrength": 0.35
+    },
     "interior_proxy": {
       "baseColor": "#141A21",
       "metalness": 0.0,

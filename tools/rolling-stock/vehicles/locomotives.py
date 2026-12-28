@@ -3,7 +3,7 @@ Indonesian Diesel Locomotive Builders (Vol. 02 — All 6 Companion Locomotives):
   - CC201 (Plate 11): GE U18C Asymmetric Short-Hood + Raised Chamfered Cab + Long Hood + Co-Co Bogies
   - CC203 (Plate 12): GE U20C Aerodynamic Sloped-Nose Hood Unit + Co-Co Bogies
   - CC205 (Plate 13): EMD GT38ACe Heavy-Haul Wide-Nose + Long Rear 3-Fan Radiator Section + Co-Co Radial Bogies
-  - CC206 (Plate 14): GE CM20EMP Symmetrical Full-Width Dual-Cab Mainliner + Co-Co Bogies
+  - CC206 (Plate 14): GE CM20EMP dual-cab, built in loco_cc206.py
   - BB303 (Plate 15): Henschel DHG 1000 BB Asymmetric Off-Center Raised Cab White/Orange + Bo-Bo Bogies
   - BB304 (Plate 16): Krupp M1500BB Heritage Cream/Dark-Green V-Chevron + Leaf-Spring Bo-Bo Bogies
 
@@ -19,8 +19,10 @@ from components.interior import add_loco_cab_interior
 from components.mesh_utils import VehicleAssembly, bevel_box, chamfered_body_shell, cyl_mesh, is_ultra, link_obj
 from components.passenger_doors import add_loco_cab_door
 from components.ultra_detail import add_ultra_loco_detail, fan_guard
+from components.ultra_fittings import add_ultra_loco_fittings
 from components.wheelsets import RAIL_TOP_Z
 from components.windows import add_recessed_louver_bay, add_recessed_window
+from vehicles.loco_cc206 import build_cc206
 
 
 def _add_rooftop_fan(prefix, y_pos, z_base, radius, mats, bucket, lod_level=0):
@@ -52,6 +54,8 @@ def _add_walkway_handrails(y_start, y_end, x_edge, z_base, mats, bucket, lod_lev
 
 def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
     vid = spec["id"]
+    if vid == "CC206":
+        return build_cc206(spec, mats, lod_level, keep_editable)
     length_m = float(spec["lengthMeters"])
     half_l = length_m / 2.0
     car_w = float(spec["widthMeters"])
@@ -104,49 +108,7 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
 
     cab_ys_for_int = []
 
-    if vid == "CC206":
-        main_l = length_m - 2.6
-        link_obj(
-            "MainBody",
-            chamfered_body_shell("CC206BodyM", car_w - 0.04, main_l, body_h, 0.28, 0.32, 0.0, mats["livery"], (-half_l, half_l), (0.0, body_h), y_offset=0.0),
-            (0.0, 0.0, base_z),
-            static_list=body_b,
-        )
-        link_obj("RoofDeck", bevel_box("CC206RoofM", 2.26, main_l + 1.0, 0.10, mats["roof"], 0.02), (0.0, 0.0, base_z + body_h + 0.03), static_list=roof_b)
-        link_obj("RadBlister", bevel_box("CC206BlistM", 2.04, 6.6, 0.24, mats["roof"], 0.04 if lod_level == 0 else 0.0), (0.0, 0.0, base_z + body_h + 0.14), static_list=roof_b)
-        for idx, fy in enumerate((-2.4, 0.0, 2.4)):
-            _add_rooftop_fan(f"CC206Fan_{idx}", fy, base_z + body_h + 0.20, 0.66, mats, roof_b, lod_level=lod_level)
-        link_obj("Exhaust", bevel_box("CC206ExhM", 0.64, 0.96, 0.26, mats["underframe"], 0.03), (0.0, -4.1, base_z + body_h + 0.18), static_list=roof_b)
-
-        for side in (-1.0, 1.0):
-            add_recessed_louver_bay(f"CC206RadA_{int(side)}", side, car_w / 2.0 - 0.01, -1.8, base_z + 1.56, 3.0, 0.78, mats, body_b, lod_level=lod_level, vertical_dividers=False)
-            add_recessed_louver_bay(f"CC206RadB_{int(side)}", side, car_w / 2.0 - 0.01, 2.2, base_z + 1.56, 3.4, 0.78, mats, body_b, lod_level=lod_level, vertical_dividers=False)
-
-        for end in (-1.0, 1.0):
-            cab_y = end * (half_l - 0.85)
-            cab_ys_for_int.append(cab_y)
-            link_obj(
-                f"Cab_{int(end)}",
-                chamfered_body_shell(f"CC206CabM_{int(end)}", car_w - 0.08, 1.48, body_h - 0.04, 0.34, 0.36, 0.24, mats["livery"], (-half_l, half_l), (0.0, body_h), y_offset=cab_y, y_flip=(end > 0)),
-                (0.0, cab_y, base_z),
-                rot=(0.0, 0.0, math.pi if end > 0 else 0.0),
-                static_list=body_b,
-            )
-            ws_y = end * (half_l - 0.28)
-            for wx in (-0.56, 0.56):
-                link_obj(f"Wind_{int(end)}_{int(wx * 10)}", bevel_box(f"CGlsM_{int(end)}", 0.94, 0.14, 0.62, mats["glass"], 0.01), (wx, ws_y, base_z + 1.62), rot=(end * 0.103, 0.0, 0.0), static_list=glass_b)
-                if lod_level == 0:
-                    link_obj(f"Wiper_{int(end)}_{int(wx * 10)}", wiper_m, (wx, ws_y + end * 0.08, base_z + 1.52), rot=(0.0, 0.22, 0.0), static_list=body_b)
-            link_obj(f"HLPod_{int(end)}", bevel_box(f"HLPodM_{int(end)}", 0.64, 0.20, 0.26, mats["roof"], 0.03), (0.0, end * (half_l - 0.42), base_z + 2.15), static_list=roof_b)
-            for hx in (-0.15, 0.15):
-                link_obj(f"RoofHL_{int(end)}_{int(hx * 100)}", roof_hl_m, (hx, end * (half_l - 0.32), base_z + 2.15), static_list=decal_b)
-            for side in (-1.0, 1.0):
-                add_recessed_window(f"CC206CabSide_{int(end)}_{int(side)}", side, car_w / 2.0 - 0.01, end * (half_l - 1.55), base_z + 1.64, 1.08, 0.60, mats, body_b, lod_level=lod_level, rounded_r=0.04, glass_bucket=glass_b)
-                add_cab_door(f"CC206Door_{int(end)}_{int(side)}", side, (car_w / 2.0 - 0.01), end * (half_l - 2.46), base_z + 1.02)
-                if lod_level == 0:
-                    link_obj(f"Mirror_{int(end)}_{int(side)}", mirror_m, (side * (car_w / 2.0 + 0.11), end * (half_l - 0.85), base_z + 1.60), static_list=body_b)
-
-    elif vid == "CC203":
+    if vid == "CC203":
         cab_y = -(half_l - 3.65)
         nose_y = -(half_l - 1.35)
         cab_ys_for_int.append(cab_y)
@@ -302,13 +264,14 @@ def build_locomotive(spec, mats, lod_level=0, keep_editable=False):
     # Rooftop twin chrome air-horn trumpets seated firmly onto cab roof
     if lod_level <= 1:
         horn_m = cyl_mesh("HornM", 0.048, 0.42, mats["mech_steel"], 8, "Y")
-        horn_y = 1.95 if vid == "BB303" else (-1.15 if vid == "BB304" else (-(half_l - 2.1) if vid == "CC206" else (-(half_l - 3.6) if vid == "CC205" else -(half_l - 2.95))))
+        horn_y = 1.95 if vid == "BB303" else (-1.15 if vid == "BB304" else (-(half_l - 3.6) if vid == "CC205" else -(half_l - 2.95)))
         horn_z = base_z + body_h + (0.04 if vid in ("BB303", "BB304") else (0.18 if vid == "CC205" else 0.10))
         for hx in (-0.22, 0.22):
             link_obj(f"Horn_{int(hx * 100)}", horn_m, (hx, horn_y, horn_z), static_list=roof_b)
 
     if is_ultra():
         add_ultra_loco_detail(spec, asm, length_m, car_w, base_z, body_h, mats)
+        add_ultra_loco_fittings(spec, asm, length_m, car_w, base_z, body_h, mats)
 
     if keep_editable:
         asm.move_all_to_collections()

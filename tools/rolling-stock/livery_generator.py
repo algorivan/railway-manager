@@ -340,20 +340,20 @@ def _render_side_band(spec, side_name, W, H, rng):
 
         if vid == "CC206":
             # Dual-Cab Mainliner: clean white cabs + bold orange center body + crisp navy diagonal wing
-            _paint_rect(rgb, orm, u, v, 0.15, 0.85, 0.07, 0.43, pal["primary"], 0.06, 0.35)
-            svg_elems.append(f'    <rect x="150" y="{y_off + 137}" width="700" height="86" fill="{pal["primary"]}" />')
+            _paint_rect(rgb, orm, u, v, 0.132, 0.868, 0.015, 0.43, pal["primary"], 0.06, 0.35)
+            svg_elems.append(f'    <rect x="132" y="{y_off + 137}" width="736" height="86" fill="{pal["primary"]}" />')
             # Diagonal dark blue-slate wing swoosh behind cab
-            wing_m = (v >= 0.07) & (v <= 0.43) & (u >= 0.15) & (v < 0.45 - (u - 0.15) * 1.9)
-            wing_gap = (v >= 0.07) & (v <= 0.43) & (np.abs(v - (0.45 - (u - 0.15) * 1.9)) < 0.022)
+            wing_m = (v >= 0.015) & (v <= 0.43) & (u >= 0.132) & (v < 0.45 - (u - 0.132) * 1.9)
+            wing_gap = (v >= 0.015) & (v <= 0.43) & (np.abs(v - (0.45 - (u - 0.132) * 1.9)) < 0.022)
             rgb[wing_m] = hex_to_srgb(pal["secondary"])
             rgb[wing_gap] = hex_to_srgb(pal["body"])
-            svg_elems.append(f'    <polygon points="150,{y_off + 137} 340,{y_off + 223} 150,{y_off + 223}" fill="{pal["secondary"]}" />')
+            svg_elems.append(f'    <polygon points="132,{y_off + 137} 340,{y_off + 223} 132,{y_off + 223}" fill="{pal["secondary"]}" />')
             # Subtle rear opposite diagonal accent
-            rwing_m = (v >= 0.07) & (v <= 0.43) & (u <= 0.85) & (v < 0.07 + (u - 0.72) * 2.4)
+            rwing_m = (v >= 0.015) & (v <= 0.43) & (u <= 0.868) & (v < 0.07 + (u - 0.72) * 2.4)
             rgb[rwing_m] = hex_to_srgb(pal["secondary"])
             # Cab technical serial stencils
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.04, 0.125, 0.36, 0.43, dark_bg=True)
-            _paint_stencil_plate(rgb, orm, height, u, v, 0.875, 0.96, 0.36, 0.43, dark_bg=True)
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.062, 0.122, 0.465, 0.525, dark_bg=True)
+            _paint_stencil_plate(rgb, orm, height, u, v, 0.878, 0.938, 0.465, 0.525, dark_bg=True)
         elif vid == "CC205":
             # Plate 13: EMD GT38ACe Heavy Coal Locomotive — off-white upper, bright orange lower band across body & wide nose!
             _paint_rect(rgb, orm, u, v, 0.04, 0.96, 0.07, 0.42, pal["primary"], 0.06, 0.35)

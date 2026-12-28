@@ -155,6 +155,8 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
         "glass_opaque": make_solid_material("CabinGlassOpaque", presets["dark_window_glass"], pal.get("glass")),
         "headlight": make_solid_material("HeadlightLED", presets["headlight_led"]),
         "marker_red": make_solid_material("MarkerRed", presets["marker_red"]),
+        "marker_green": make_solid_material("MarkerGreen", presets["marker_green"]),
+        "marker_amber": make_solid_material("MarkerAmber", presets["marker_amber"]),
         "gangway": make_solid_material(
             "M_Gangway",
             presets["gangway_modern"] if spec.get("gangwayStyle") == "modern_pleated" else presets["gangway_classic"],

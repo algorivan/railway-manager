@@ -23,6 +23,7 @@ from components.mesh_utils import (
 from components.passenger_doors import add_articulated_doors
 from components.roof_equipment import add_coach_roof_and_equipment
 from components.ultra_detail import add_ultra_coach_detail
+from components.ultra_fittings import add_roof_unit_detail, add_ultra_bogie_frames
 from components.underframe import add_coach_underframe
 from components.wheelsets import RAIL_TOP_Z
 from components.windows import add_coach_windows, get_coach_window_openings
@@ -120,6 +121,8 @@ def build_coach(spec, mats, lod_level=0, keep_editable=False):
 
     if is_ultra():
         add_ultra_coach_detail(spec, asm, body_l, car_w, base_z, body_h, mats)
+        add_roof_unit_detail(asm, mats)
+        add_ultra_bogie_frames(asm, bogie_y, mats, (-0.82, 0.82), is_loco=False)
 
     if keep_editable:
         asm.move_all_to_collections()

@@ -160,7 +160,7 @@ def add_ultra_bogies(asm, bogie_y, mats, axle_offsets, half_width=1.03):
                 (side * (half_width - 0.04), y0 + span - 0.30, z_ax + 0.24),
             ]
             link_obj(f"UBrakePipe_{tag}", tube_mesh(f"UBrakePipeM_{tag}", hose, 0.014, mats["rubber"], 8), static_list=b)
-        for sgn in (-1.0, 1.0):
+        for sgn in (-1.0, 1.0):  # Headstocks
             beam = cyl_mesh(f"UEndBeamM_{key}_{int(sgn)}", 0.055, 1.90, mats["underframe"], 16, "X")
             link_obj(f"UEndBeam_{key}_{int(sgn)}", beam, (0.0, y0 + sgn * span, z_ax + 0.06), static_list=b)
 
@@ -296,12 +296,9 @@ def add_ultra_loco_detail(spec, asm, length_m, car_w, base_z, body_h, mats):
                 pts = [(side * (side_x - 0.03), y, RAIL_TOP_Z + 1.10), (side * (side_x + 0.05), y, RAIL_TOP_Z + 1.18), (side * (side_x + 0.05), y, base_z + 0.92), (side * (side_x - 0.05), y, base_z + 1.0)]
                 link_obj(f"UGrab_{int(side)}_{int(end)}_{int(off * 100)}", tube_mesh(f"UGrabM_{int(side)}_{int(end)}_{int(off * 100)}", pts, 0.016, mats["mech_steel"], 10), static_list=body)
 
-    # Engine-room doors: raised panels with hinges and latches, on the full-width body or the long hood
-    if vid == "CC206":
-        x_wall, y_from, y_to = side_x - 0.02, -half_l + 3.0, half_l - 3.0
-    else:
-        x_wall = 1.09 if vid == "CC205" else (1.03 if vid == "CC203" else 1.01)
-        y_from, y_to = (-half_l + 6.0, half_l - 0.9) if vid not in ("BB303", "BB304") else (half_l * 0.42, half_l - 0.9)
+    # Engine-room doors: raised panels with hinges and latches on the long hood
+    x_wall = 1.09 if vid == "CC205" else (1.03 if vid == "CC203" else 1.01)
+    y_from, y_to = (-half_l + 6.0, half_l - 0.9) if vid not in ("BB303", "BB304") else (half_l * 0.42, half_l - 0.9)
     count = max(2, int((y_to - y_from) / 0.92))
     pitch = (y_to - y_from) / count
     for side in (-1.0, 1.0):
