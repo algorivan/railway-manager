@@ -74,6 +74,11 @@ describe('dedicated station models', () => {
     ['JAKK', 'jakarta_kota'],
     ['TPK', 'tanjung_priok'],
     ['MRI', 'manggarai'],
+    ['BD', 'bandung'],
+    ['YK', 'yogyakarta'],
+    ['SLO', 'solo_balapan'],
+    ['SMT', 'semarang_tawang'],
+    ['SGU', 'surabaya_gubeng'],
   ])('gives %s its own model within the station size budget', (stationId, model) => {
     const path = resolveMajorStationGlbPath(makeGame().stations[stationId])!;
     expect(path).toBe(`models/stations/${model}.glb`);
@@ -82,6 +87,42 @@ describe('dedicated station models', () => {
 
   it('treats Jakarta Kota and Tanjung Priok as terminus stations', () => {
     expect(['JAKK', 'TPK', 'MRI', 'YK'].map(isStubEndStation)).toEqual([true, true, false, false]);
+  });
+});
+
+describe('Yogyakarta around its island building', () => {
+  const [buildingFrom, buildingTo] = [21.6, 40.0];
+
+  it.each([4, 6, 8, 12])('keeps %i tracks clear of the building and gives each a platform', (platformCount) => {
+    const station = { ...makeGame().stations.YK, platformCount };
+    const layout = computeStationTrackLayout(station, true);
+    expect(layout.platformCount).toBe(platformCount);
+    for (const [track, { x, platformSide }] of layout.trackSlots) {
+      expect(x < buildingFrom - 1.6 || x > buildingTo + 1.6, `track ${track}`).toBe(true);
+      if (track >= 1) expect(platformSide, `track ${track}`).toBeDefined();
+    }
+    for (const platform of layout.platforms) {
+      const [from, to] = [platform.x - platform.width / 2, platform.x + platform.width / 2];
+      expect(to <= buildingFrom + 0.01 || from >= buildingTo - 0.01, platform.tracks.join()).toBe(true);
+      for (const { x } of layout.trackSlots.values()) expect(x < from || x > to).toBe(true);
+    }
+  });
+});
+
+describe('buildings on the far side of the tracks', () => {
+  it.each([
+    ['BD', 6, 38],
+    ['BD', 12, 38],
+    ['SGU', 6, 14],
+    ['SGU', 12, 14],
+  ])('stand clear of every track at %s with %i tracks', (stationId, platformCount, depthM) => {
+    const station = { ...makeGame().stations[stationId], platformCount };
+    const { trackSlots, platforms, farSideX } = computeStationTrackLayout(station, true, 3);
+    expect(farSideX).not.toBeNull();
+    for (const [track, { x }] of trackSlots) {
+      expect(x < farSideX! - 1.6 || x > farSideX! + depthM + 1.6, `track ${track}`).toBe(true);
+    }
+    for (const { x, width } of platforms) expect(x + width / 2).toBeLessThanOrEqual(farSideX!);
   });
 });
 

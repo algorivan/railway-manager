@@ -30,7 +30,8 @@ OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../public
 
 # `heading` is the direction of the open tracks in degrees, counter-clockwise from east.
 # `origin` is the game position (x, z) of the reference point. `keep_out` are game rectangles
-# (x0, z0, x1, z1) owned by the station itself.
+# (x0, z0, x1, z1) owned by the station itself. `widen` (x, metres) moves everything beyond x away
+# from the station, where the game's yard is wider than the real one.
 STATIONS = {
     "JAKK": {
         "lon": 106.8146, "lat": -6.1376, "heading": 17.5, "origin": (35.2, -150.0),
@@ -45,6 +46,32 @@ STATIONS = {
     "MRI": {
         "lon": 106.8502, "lat": -6.2099, "heading": 125.0, "origin": (-13.7, 0.0),
         "keep_out": [(-12.0, -400.0, 100.0, 400.0), (-34.0, -100.0, -8.0, 92.0)],
+        "bounds": (-250.0, -300.0, 330.0, 300.0),
+    },
+    "BD": {
+        "lon": 107.602528, "lat": -6.913740, "heading": -4.95, "origin": (83.8, 0.0),
+        "keep_out": [(-12.0, -400.0, 66.0, 400.0), (-26.0, -125.0, -8.0, 72.0), (60.0, -50.0, 108.0, 50.0)],
+        "bounds": (-250.0, -300.0, 330.0, 300.0),
+    },
+    "YK": {
+        "lon": 110.363213, "lat": -7.789663, "heading": -4.61, "origin": (-17.8, 0.0),
+        "keep_out": [(-12.0, -400.0, 80.0, 400.0), (-30.0, -75.0, -8.0, 114.0), (-45.0, 7.0, -28.0, 33.0)],
+        "bounds": (-250.0, -300.0, 330.0, 300.0),
+    },
+    "SLO": {
+        "lon": 110.821304, "lat": -7.557055, "heading": 12.25, "origin": (-14.8, 0.0),
+        "keep_out": [(-12.0, -400.0, 64.0, 400.0), (-28.0, -88.0, -8.0, 28.0), (-37.0, 4.0, -26.0, 15.0), (-39.0, -54.0, -26.0, -29.0)],
+        "bounds": (-250.0, -300.0, 330.0, 300.0),
+    },
+    "SMT": {
+        "lon": 110.427830, "lat": -6.964453, "heading": 40.35, "origin": (-18.7, 0.0),
+        "keep_out": [(-12.0, -400.0, 62.0, 400.0), (-34.0, -93.0, -8.0, 89.0), (-40.0, 1.0, -31.0, 22.0)],
+        "bounds": (-250.0, -300.0, 330.0, 300.0),
+    },
+    "SGU": {
+        "lon": 112.751986, "lat": -7.265446, "heading": 85.03, "origin": (37.4, 0.0),
+        "keep_out": [(-12.0, -400.0, 72.0, 400.0), (-47.0, -38.0, -8.0, 69.0), (-55.0, 6.0, -44.0, 30.0)],
+        "widen": (46.0, 26.0),
         "bounds": (-250.0, -300.0, 330.0, 300.0),
     },
 }
@@ -109,13 +136,15 @@ def make_projection(cfg):
     a = math.radians(cfg["heading"])
     kx, ky = 111320 * math.cos(math.radians(cfg["lat"])), 110574
     ox, oz = cfg["origin"]
+    split, extra = cfg.get("widen", (math.inf, 0.0))
 
     def to_game(coords):
         east = (coords[:, 0] - cfg["lon"]) * kx
         north = (coords[:, 1] - cfg["lat"]) * ky
         along = east * math.cos(a) + north * math.sin(a)
         left = -east * math.sin(a) + north * math.cos(a)
-        return np.column_stack([left + ox, along + oz])
+        x = left + ox
+        return np.column_stack([x + extra * (x > split), along + oz])
 
     return lambda geometry: shapely.transform(geometry, to_game)
 
@@ -171,7 +200,7 @@ def build(station_id):
             continue
         line = to_game(row["geometry"]).intersection(area).difference(keep_out.buffer(width / 2))
         for part in shapely.get_parts(line):
-            if part.geom_type == "LineString" and part.length > 4:
+            if part.geom_type == "LineString" and part.length > 1:
                 roads.append([int(width * 10), int(row["class"] in PAVED_FOR_WALKING), flat(part.simplify(0.3).coords)])
 
     water = []

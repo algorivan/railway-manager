@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { TrackLayoutSlot } from './types';
+import type { StationTrackPlan } from './stationPlans';
 
 /** Track bed of the elevated Bogor line. The concourse and the hall floor lie between both levels. */
 export const MANGGARAI_UPPER_DECK_Y = 12.6;
@@ -9,22 +9,10 @@ const GROUND_TRACK_XS = [0, 10, 14.5, 24.5, 29, 39];
 const UPPER_TRACK_XS = [48, 58, 62.5, 72.5];
 const ISLAND_WIDTH_M = 5.4;
 
-interface ManggaraiPlatform {
-  x: number;
-  width: number;
-  isSide: boolean;
-  tracks: number[];
-  elevationY?: number;
-}
-
 /** Tracks 1-6 at ground level and 7-10 on the elevated deck, as in the 2D layout. */
-export function computeManggaraiTracks(trackCount: number): {
-  slots: TrackLayoutSlot[];
-  platforms: ManggaraiPlatform[];
-  outerX: number;
-} {
-  const slots: TrackLayoutSlot[] = [];
-  const platforms: ManggaraiPlatform[] = [{ x: -5.4, width: 6.4, isSide: true, tracks: [1] }];
+export function computeManggaraiTracks(trackCount: number): StationTrackPlan {
+  const slots: StationTrackPlan['slots'] = [];
+  const platforms: StationTrackPlan['platforms'] = [{ x: -5.4, width: 6.4, isSide: true, tracks: [1] }];
   const addLevel = (xs: readonly number[], firstTrack: number, elevationY?: number) => {
     xs.forEach((x, i) => {
       const trackNo = firstTrack + i;

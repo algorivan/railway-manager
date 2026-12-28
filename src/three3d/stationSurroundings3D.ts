@@ -17,7 +17,9 @@ export interface StationSurroundings {
   trees: number[];
 }
 
-const STATIONS_WITH_SURROUNDINGS: ReadonlySet<string> = new Set(['JAKK', 'TPK', 'MRI']);
+const STATIONS_WITH_SURROUNDINGS: ReadonlySet<string> = new Set([
+  'JAKK', 'TPK', 'MRI', 'BD', 'YK', 'SLO', 'SMT', 'SGU',
+]);
 
 /** Loads the surroundings of a station, or null when it has none or they cannot be read. */
 export async function loadStationSurroundings(stationId: string): Promise<StationSurroundings | null> {
@@ -427,34 +429,42 @@ function addCanals(root: THREE.Group, registry: AssetRegistry3D, water: number[]
 
 type Road = StationSurroundings['roads'][number];
 
-/** Cuts a road where the station yard has grown over it. */
+/** Shortest piece of a cut road that is still worth drawing. */
+const MIN_ROAD_PIECE_M = 12;
+
+/** Cuts a road where the station yard or forecourt has grown over it. */
 function clipRoad(road: Road, isClear: (x: number, z: number) => boolean): Road[] {
   const [width, isPedestrian, line] = road;
-  const points = toPoints(line);
-  const stepM = 6;
-  const pieces: number[][] = [[]];
+  const corners = toPoints(line);
+  const stepM = 2;
+  const pieces: THREE.Vector2[][] = [];
+  let piece: THREE.Vector2[] = [];
+  let lastClear: THREE.Vector2 | null = null;
   let isCut = false;
-  const visit = (x: number, z: number, isCorner: boolean) => {
-    const piece = pieces[pieces.length - 1];
-    if (!isClear(x, z)) {
-      isCut = true;
-      if (piece.length > 0) pieces.push([]);
-    } else if (isCorner || isCut) {
-      piece.push(x / UNIT_M, z / UNIT_M);
+  const visit = (point: THREE.Vector2, isCorner: boolean) => {
+    if (isClear(point.x, point.y)) {
+      if (isCorner || piece.length === 0) piece.push(point);
+      lastClear = point;
+      return;
     }
+    isCut = true;
+    if (lastClear && piece[piece.length - 1] !== lastClear) piece.push(lastClear);
+    pieces.push(piece);
+    piece = [];
+    lastClear = null;
   };
-  points.forEach((point, i) => {
-    visit(point.x, point.y, true);
-    const next = points[i + 1];
+  corners.forEach((corner, i) => {
+    visit(corner, true);
+    const next = corners[i + 1];
     if (!next) return;
-    const steps = Math.floor(point.distanceTo(next) / stepM);
-    for (let k = 1; k <= steps; k++) {
-      const t = k / (steps + 1);
-      visit(point.x + (next.x - point.x) * t, point.y + (next.y - point.y) * t, false);
-    }
+    const steps = Math.floor(corner.distanceTo(next) / stepM);
+    for (let k = 1; k <= steps; k++) visit(corner.clone().lerp(next, k / (steps + 1)), false);
   });
   if (!isCut) return [road];
-  return pieces.filter((piece) => piece.length >= 4).map((piece): Road => [width, isPedestrian, piece]);
+  pieces.push(piece);
+  return pieces
+    .filter((points) => points.slice(1).reduce((sum, point, i) => sum + point.distanceTo(points[i]), 0) >= MIN_ROAD_PIECE_M)
+    .map((points): Road => [width, isPedestrian, points.flatMap(({ x, y }) => [x / UNIT_M, y / UNIT_M])]);
 }
 
 function isOnRoad(x: number, z: number, roads: readonly Road[]): boolean {

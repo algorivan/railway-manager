@@ -24,7 +24,7 @@ import {
   streamRollingStockGlbs,
   tryLoadBlenderGlb,
 } from './glbLoader';
-import { MANGGARAI_PREVIEW_TRACK } from './manggaraiStation';
+import { getStationPlan } from './stationPlans';
 import { loadStationSurroundings } from './stationSurroundings3D';
 import { getTerminusTrainZ, isStubEndStation } from './stationTerminus';
 import { liveryPaintKey } from './customLiveryTexture';
@@ -268,7 +268,7 @@ export default function Station3DCanvas({
         sample && sample.carriageSpecIds.length > 0
           ? [...sample.carriageSpecIds]
           : ['K1_EXEC', 'K1_EXEC', 'M1_DINING', 'K1_LUXURY', 'P_POWER'],
-      trackIndex: stationId === 'MRI' ? MANGGARAI_PREVIEW_TRACK : 1,
+      trackIndex: getStationPlan(stationId)?.previewTrack ?? 1,
       positionZ: (isTerminus ? 1 : -1) * STATION_3D_CORRIDOR_HALF_M,
       directionSign: isTerminus ? -1 : 1,
       speedMs: PREVIEW_CRUISE_MS,
