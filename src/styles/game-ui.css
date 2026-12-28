@@ -18317,6 +18317,12 @@ g[data-selected='true'] .route-map-station { fill: var(--kai-orange); stroke: va
   color: #4f5a6b;
 }
 
+.pso-fail-cost {
+  flex: none;
+  font-weight: 700;
+  color: var(--vermilion);
+}
+
 .mou-card-actions {
   display: flex;
   gap: 6px;

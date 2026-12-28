@@ -137,7 +137,7 @@ export interface AiGameSnapshot {
       missingComponentsCount: number;
     }>;
     activeMissions: Array<{ id: string; title: string; rewardRp?: number; rewardMoney: number }>;
-    activePso: Array<{ id: string; title: string; progress: string; maxEcoFare: number; minOtp: number }>;
+    activePso: Array<{ id: string; title: string; progress: string; maxEcoFare: number; minOtp: number; deadlineDay?: number; repayIfFailedRp?: number }>;
     openMouLetters: Array<{ agency: string; title: string; lastDayToSign: number }>;
     activeGovContracts: Array<{
       id: string;
@@ -444,6 +444,8 @@ export function buildAiGameSnapshot(
       progress: `${p.completedTrips}/${p.targetTrips} trip`,
       maxEcoFare: p.maxEconomyFare,
       minOtp: p.minOtpPercent,
+      deadlineDay: p.deadlineDay,
+      repayIfFailedRp: p.breachRepayRp,
     }));
 
   const openMouLetters = getOpenGovMouLetters(game).map((letter) => ({

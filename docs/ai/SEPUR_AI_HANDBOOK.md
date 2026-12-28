@@ -84,7 +84,9 @@
 - **Upkeep Prasarana:** Setiap stasiun terbuka, Depo, BY, jalur ganda, dan LAA membebankan biaya tetap harian—jangan membuka koridor sebelum siap menghasilkan pendapatan.
 - **Overdraft & Kredit Bank:** Kas negatif (<Rp 0) kena bunga overdraft **1,5%/hari** + penalti reputasi **-1,5/hari**. Gunakan KMK, KIA, atau Obligasi Prasarana di Tab Keuangan → Kredit (pelunasan dini menghapus sisa bunga). Defisit <-Rp 15 M selama 3 hari berturut-turut memicu Restrukturisasi KemenBUMN.
 - **Kontrak PSO & MoU Pemerintah:**
-  - **PSO:** Syarat tarif maksimum ekonomi, OTP minimum, atau komposisi rangkaian; memberi dana awal & subsidi per trip.
+  - **PSO:** Syarat tarif maksimum ekonomi, OTP minimum, atau komposisi rangkaian; memberi dana awal & subsidi per trip. Bisa diterima setelah stasiun terbuka dan sarana pesanan diriset (kecuali Kontrak Ekspansi Perdana). Tenggat 8 hari (Perdana 14 hari, mulai dihitung setelah tutorial). Gagal: uang muka kembali + denda 10%, bisa diambil lagi 7 hari kemudian.
+  - **Kargo:** Tenggat 12–20 hari per kontrak. Gagal: uang muka kembali + denda 25% dan reputasi -6.
+  - Hitungan hari semua kontrak (PSO, MoU, kargo) berhenti saat permainan ditutup.
   - **MoU Koridor (14 kontrak Kementerian/Pemda):** Menanggung sebagian biaya buka koridor terkunci + diskon TAC/upkeep. Datang sebagai **surat** setelah jaringan sampai ke koridor dan syarat trip, OTP, serta reputasi terpenuhi (cek Misi → Kerja Sama & PSO). Surat punya batas hari: bila tidak ditandatangani, hangus dan bisa terbit lagi 5 hari kemudian. Sisa hari berhenti saat permainan ditutup. Wajib memenuhi stasiun singgah wajib, OTP, dan kuota trip sebelum tenggat. Bila gagal, seluruh dana patungan dikembalikan + denda 10%, reputasi turun, dan MoU baru dibekukan 7 hari.
 
 ### F. R&D & Career Expansion

@@ -1,3 +1,4 @@
+import { describePsoTarget } from '../sim/psoContracts';
 import { command, type Command } from '../sim/commuter';
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
@@ -3513,11 +3514,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.milestone();
       persistIfNeeded(next, true);
       set({ game: next });
-      const title = next.psoContracts[contractId]?.title ?? 'Kontrak PSO';
+      const contract = next.psoContracts[contractId];
       get().flashActionLoading('Memproses kontrak & pencairan modal...', 380);
       get().pushToast({
         title: 'Kontrak PSO Diterima!',
-        message: `${title} aktif beroperasi.`,
+        message: `${contract.title}: tuntaskan ${describePsoTarget(next, contract)}.`,
         tone: 'success',
       });
     }

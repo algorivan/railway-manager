@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  acceptPsoContractAction,
   createNewGame,
   evaluateSegmentUnlock,
   getInterCityCorridorBundles,
@@ -96,6 +97,23 @@ describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
 
     const upgraded = upgradeSegmentDoubleTrackAction(game, unlockedSingle!.id);
     expect(upgraded.segments[unlockedSingle!.id].isDoubleTrack).toBe(true);
+  });
+
+  it('kartu PSO menulis tenggat, biaya gagal, dan syarat yang belum terpenuhi', () => {
+    const game = { ...createNewGame({ ...TEST_COMPANY, gameMode: 'career' }), tutorialStep: 8 as const };
+    bindStore({ game });
+    const offers = renderToStaticMarkup(<MissionPsoPanel initialTab="pso" />);
+    expect(offers).toContain('6 trip dalam 14 hari');
+    expect(offers).toContain('8 trip dalam 8 hari');
+    expect(offers).toContain('Bila gagal, bayar Rp 11');
+    expect(offers).toContain('Stasiun Cirebon dan Yogyakarta terbuka');
+    expect(offers).toContain('Sarana pesanan sudah diriset');
+
+    const signed = acceptPsoContractAction(game, 'PSO_EKSPANSI_PERDANA');
+    bindStore({ game: { ...signed, tutorialStep: 8 as const } });
+    const learning = renderToStaticMarkup(<MissionPsoPanel initialTab="pso" />);
+    expect(learning).toContain('Tenggat mulai setelah tutorial');
+    expect(learning).not.toContain('Batas akhir Hari');
   });
 
   it('renders only the current active mission queue (max 4) and keeps future missions locked', () => {

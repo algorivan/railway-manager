@@ -914,6 +914,12 @@ export interface PsoContract {
   consistOrder?: ContractConsistOrder;
   active: boolean;
   completed: boolean;
+  /** Hari terakhir (inklusif) untuk menuntaskan kontrak; kosong pada kontrak dari simpanan lama */
+  deadlineDay?: number;
+  /** Jumlah yang dibayar bila gagal, dikunci saat kontrak diterima */
+  breachRepayRp?: number;
+  /** Hari kontrak terakhir gagal; menentukan kapan boleh diambil lagi */
+  failedAtDay?: number;
 }
 
 export interface CareerMilestone {
@@ -1109,8 +1115,8 @@ export interface GovCoopState {
   letters: Record<string, GovMouLetter>;
   /** Nomor urut surat terakhir yang diterbitkan */
   letterSeq: number;
-  /** Aktif selama catch-up offline: surat tidak terbit dan tidak hangus */
-  lettersPaused?: boolean;
+  /** Aktif selama catch-up offline: surat dan semua tenggat kontrak berhenti dihitung */
+  contractsPaused?: boolean;
   /** Sim day until which new government MoUs are frozen after a breach */
   breachCooldownUntilDay: number;
   totalCoFundedCapexRp: number;

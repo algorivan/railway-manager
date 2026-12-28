@@ -591,6 +591,13 @@ export function getMinFreightSidingLengthM(
   return Math.max(320, minLen);
 }
 
+/** Kontrak kargo gagal: uang muka kembali ditambah denda 25% */
+export const FREIGHT_BREACH_REPAY_PCT = 125;
+
+export function getFreightBreachPenaltyRp(upfrontGrantRp: number): number {
+  return Math.round((upfrontGrantRp * FREIGHT_BREACH_REPAY_PCT) / 100);
+}
+
 export const INITIAL_FREIGHT_CONTRACTS: readonly FreightContract[] = [
   {
     id: 'FC_CONT_TPK_GDB',
@@ -605,7 +612,7 @@ export const INITIAL_FREIGHT_CONTRACTS: readonly FreightContract[] = [
     rateBonusPct: 18,
     upfrontGrantRp: 1_200_000_000,
     completionBonusRp: 2_600_000_000,
-    breachPenaltyRp: 900_000_000,
+    breachPenaltyRp: getFreightBreachPenaltyRp(1_200_000_000),
     minOtpPercent: 80,
     durationDays: 14,
     rewardRep: 6,
@@ -625,7 +632,7 @@ export const INITIAL_FREIGHT_CONTRACTS: readonly FreightContract[] = [
     rateBonusPct: 22,
     upfrontGrantRp: 1_400_000_000,
     completionBonusRp: 3_100_000_000,
-    breachPenaltyRp: 1_100_000_000,
+    breachPenaltyRp: getFreightBreachPenaltyRp(1_400_000_000),
     minOtpPercent: 85,
     durationDays: 14,
     rewardRep: 7,
@@ -645,7 +652,7 @@ export const INITIAL_FREIGHT_CONTRACTS: readonly FreightContract[] = [
     rateBonusPct: 16,
     upfrontGrantRp: 1_100_000_000,
     completionBonusRp: 2_400_000_000,
-    breachPenaltyRp: 850_000_000,
+    breachPenaltyRp: getFreightBreachPenaltyRp(1_100_000_000),
     minOtpPercent: 78,
     durationDays: 16,
     rewardRep: 5,
@@ -665,7 +672,7 @@ export const INITIAL_FREIGHT_CONTRACTS: readonly FreightContract[] = [
     rateBonusPct: 24,
     upfrontGrantRp: 1_600_000_000,
     completionBonusRp: 3_500_000_000,
-    breachPenaltyRp: 1_200_000_000,
+    breachPenaltyRp: getFreightBreachPenaltyRp(1_600_000_000),
     minOtpPercent: 78,
     durationDays: 12,
     rewardRep: 7,
@@ -686,7 +693,7 @@ export const INITIAL_FREIGHT_CONTRACTS: readonly FreightContract[] = [
     rateBonusPct: 20,
     upfrontGrantRp: 1_000_000_000,
     completionBonusRp: 2_800_000_000,
-    breachPenaltyRp: 950_000_000,
+    breachPenaltyRp: getFreightBreachPenaltyRp(1_000_000_000),
     minOtpPercent: 88,
     durationDays: 14,
     rewardRep: 8,
@@ -706,7 +713,7 @@ export const INITIAL_FREIGHT_CONTRACTS: readonly FreightContract[] = [
     rateBonusPct: 18,
     upfrontGrantRp: 1_150_000_000,
     completionBonusRp: 2_500_000_000,
-    breachPenaltyRp: 850_000_000,
+    breachPenaltyRp: getFreightBreachPenaltyRp(1_150_000_000),
     minOtpPercent: 80,
     durationDays: 15,
     rewardRep: 6,
@@ -726,7 +733,7 @@ export const INITIAL_FREIGHT_CONTRACTS: readonly FreightContract[] = [
     rateBonusPct: 25,
     upfrontGrantRp: 2_200_000_000,
     completionBonusRp: 5_200_000_000,
-    breachPenaltyRp: 1_800_000_000,
+    breachPenaltyRp: getFreightBreachPenaltyRp(2_200_000_000),
     minOtpPercent: 84,
     durationDays: 20,
     rewardRep: 10,
@@ -747,7 +754,7 @@ export const INITIAL_FREIGHT_CONTRACTS: readonly FreightContract[] = [
     rateBonusPct: 22,
     upfrontGrantRp: 1_500_000_000,
     completionBonusRp: 3_600_000_000,
-    breachPenaltyRp: 1_200_000_000,
+    breachPenaltyRp: getFreightBreachPenaltyRp(1_500_000_000),
     minOtpPercent: 84,
     durationDays: 16,
     rewardRep: 8,
@@ -770,7 +777,10 @@ export function ensureFreightContracts(
   const existing = state.freightContracts ?? {};
   const result: Record<string, FreightContract> = {};
   for (const def of INITIAL_FREIGHT_CONTRACTS) {
-    result[def.id] = existing[def.id] ? { ...def, ...existing[def.id] } : { ...def };
+    const saved = existing[def.id];
+    result[def.id] = { ...def, ...saved };
+    // Simpanan lama membawa angka penalti lama; yang belum diteken memakai aturan sekarang
+    if (saved?.status === 'available') result[def.id].breachPenaltyRp = def.breachPenaltyRp;
   }
   return result;
 }

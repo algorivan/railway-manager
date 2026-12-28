@@ -149,7 +149,7 @@ describe('Surat MoU: syarat terbit, nomor, dan masa berlaku', () => {
     expect(letters(state)[id].status).toBe('open');
     expect(letters(state)[id].expiresAtDay - dayOf(state)).toBe(leftBefore);
     expect(Object.keys(letters(state))).toEqual([id]);
-    expect(ensureGovCoopState(state).lettersPaused).toBeUndefined();
+    expect(ensureGovCoopState(state).contractsPaused).toBeUndefined();
   }, 60_000);
 
   it('gagal selalu lebih mahal daripada membeli koridornya sendiri', () => {

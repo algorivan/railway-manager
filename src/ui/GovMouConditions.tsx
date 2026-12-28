@@ -1,8 +1,7 @@
 import { CheckCircle2, Circle } from 'lucide-react';
-import type { GovMouConditionItem } from '../sim/govMou';
 
-/** Daftar periksa: apa yang masih kurang sebelum instansi mengirim surat MoU */
-export function GovMouConditions({ items }: { items: GovMouConditionItem[] }) {
+/** Daftar periksa syarat kontrak: yang sudah dan yang belum terpenuhi */
+export function GovMouConditions({ items }: { items: ReadonlyArray<{ id: string; label: string; met: boolean }> }) {
   return (
     <ul className="mou-condition-list">
       {items.map((item) => (

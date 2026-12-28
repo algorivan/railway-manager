@@ -432,7 +432,7 @@ export const TUTORIAL_STEP_BINDINGS: Record<Exclude<TutorialStep, 'done'>, Tutor
     guidedChecklist:
       '8/10 · Kontrak PSO: Misi / Kontrak PSO / Terima Kontrak Ekspansi (+Rp 10 miliar)',
     primaryCtaLabel: 'Buka Misi / Kontrak PSO',
-    consequence: 'Kontrak ekspansi memberi Rp 10 miliar di muka + subsidi per trip dengan syarat tarif, OTP, dan rangkaian.',
+    consequence: 'Rp 10 miliar cair di muka. Tuntaskan 6 trip dalam 14 hari setelah tutorial, atau uang muka kembali ditambah denda 10%.',
     openPanel: 'missions',
     agreeReply: {
       id: 's8_agree',

@@ -112,12 +112,17 @@ import {
   evaluateGovContractEligibility,
   getGovSegmentTacDiscountRatio,
 } from './govContracts';
+import { isDeadlineNear, pauseContractClock, resumeContractClock } from './contractClock';
+import { evaluateGovMouConditions, settleGovMouLetters } from './govMou';
 import {
-  evaluateGovMouConditions,
-  pauseGovMouLetters,
-  resumeGovMouLetters,
-  settleGovMouLetters,
-} from './govMou';
+  PSO_BREACH_REPAY_PCT,
+  PSO_RETRY_COOLDOWN_DAYS,
+  describePsoTarget,
+  evaluatePsoConditions,
+  failPsoContract,
+  isPsoOverdue,
+  startPsoContract,
+} from './psoContracts';
 import {
   DEFAULT_FINANCIAL_POLICY,
   alightManifestAtStation,
@@ -8549,23 +8554,66 @@ export function tickSimulation(
     const totalDiningFees = dailyDiningFees * daysPassed;
     const totalInfraUpkeep = dailyInfraUpkeep * daysPassed;
 
+    // Berita kontrak ditulis sesudah berita tutup buku supaya muncul sebagai pop-up
+    const contractNews: Array<{ title: string; detail: string; severity: NewsLogItem['severity'] }> = [];
+    const contractsPaused = Boolean(govCoop.contractsPaused);
+    const warnIfNear = (deadlineDay: number | undefined, title: string, progress: string) => {
+      if (contractsPaused || !isDeadlineNear(deadlineDay, lastDailySettlementDay, currentDay)) return;
+      contractNews.push({
+        title: `Tenggat dekat: ${title}`,
+        detail: `${progress}. Batasnya akhir Hari ${deadlineDay}.`,
+        severity: 'warn',
+      });
+    };
+
+    // PSO: tenggat berhenti selama tutorial, lalu yang lewat mengembalikan uang muka dan denda
+    for (const pso of Object.values(psoContracts)) {
+      if (!pso.active || pso.deadlineDay === undefined || contractsPaused) continue;
+      if (prevState.tutorialStep !== 'done') {
+        pso.deadlineDay += daysPassed;
+        continue;
+      }
+      if (!isPsoOverdue(pso, currentDay)) {
+        warnIfNear(pso.deadlineDay, pso.title, `${pso.completedTrips} dari ${pso.targetTrips} trip`);
+        continue;
+      }
+      const repay = pso.breachRepayRp ?? 0;
+      cash -= repay;
+      finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + repay;
+      contractNews.push({
+        title: `Kontrak PSO gagal: bayar Rp ${(repay / 1_000_000_000).toFixed(2)} M`,
+        detail: `"${pso.title}" baru ${pso.completedTrips} dari ${pso.targetTrips} trip sampai Hari ${pso.deadlineDay}. Uang muka kembali ditambah denda ${PSO_BREACH_REPAY_PCT - 100}%. Bisa diambil lagi mulai Hari ${currentDay + PSO_RETRY_COOLDOWN_DAYS}.`,
+        severity: 'alert',
+      });
+      failPsoContract(pso, currentDay);
+      if (emitVisualEvents) cues.push('alert');
+    }
+
     // Evaluate active B2B Freight Contracts for deadline breaches
     let freightPenaltyToday = 0;
     for (const fc of Object.values(freightContracts)) {
       if (fc.status !== 'active') continue;
-      if (fc.deadlineDay !== undefined && currentDay > fc.deadlineDay && fc.deliveredTons < fc.targetTons) {
+      const delivered = `${Math.round(fc.deliveredTons).toLocaleString('id-ID')} dari ${fc.targetTons.toLocaleString('id-ID')} ton`;
+      warnIfNear(fc.deadlineDay, fc.title, delivered);
+      if (
+        !contractsPaused &&
+        fc.deadlineDay !== undefined &&
+        currentDay > fc.deadlineDay &&
+        fc.deliveredTons < fc.targetTons
+      ) {
         fc.status = 'breached';
         freightPenaltyToday += fc.breachPenaltyRp;
         cash -= fc.breachPenaltyRp;
         finance.todayCompensationCost = (finance.todayCompensationCost ?? 0) + fc.breachPenaltyRp;
         applyRepDelta(-6, `Wanprestasi Kontrak Kargo: ${fc.title}`, 'service');
-        newsLog = addNews(
-          newsLog,
-          nextSimSec,
-          `Kontrak Kargo Gagal Tenggat: ${fc.title}`,
-          `Pengiriman hanya ${fc.deliveredTons.toLocaleString('id-ID')}/${fc.targetTons.toLocaleString('id-ID')} ton saat tenggat H${fc.deadlineDay}. Denda Rp ${(fc.breachPenaltyRp / 1_000_000).toFixed(0)} jt & reputasi -6.`,
-          'alert'
-        );
+        const finePct = Math.round((fc.breachPenaltyRp / Math.max(1, fc.upfrontGrantRp)) * 100) - 100;
+        contractNews.push({
+          title: `Kontrak kargo gagal: bayar Rp ${(fc.breachPenaltyRp / 1_000_000_000).toFixed(2)} M`,
+          detail: `"${fc.title}" baru ${delivered} sampai Hari ${fc.deadlineDay}. ${
+            finePct > 0 ? `Uang muka kembali ditambah denda ${finePct}%. ` : ''
+          }Reputasi -6.`,
+          severity: 'alert',
+        });
         if (emitVisualEvents) cues.push('alert');
       }
     }
@@ -8586,6 +8634,12 @@ export function tickSimulation(
       if (hasServingRoute) {
         c.routeActivated = true;
       }
+      warnIfNear(
+        c.routeActivated ? c.contractEndDay : c.activationDeadlineDay,
+        c.title,
+        c.routeActivated ? `${c.completedTrips} dari ${c.targetTrips} trip` : 'Relasinya belum berjalan'
+      );
+      if (contractsPaused) continue;
 
       const missedActivation =
         !c.routeActivated &&
@@ -8612,11 +8666,9 @@ export function tickSimulation(
           `Wanprestasi MoU ${c.agencyName}: ${c.title}`,
           'expansion'
         );
-        newsLog = addNews(
-          newsLog,
-          nextSimSec,
-          `Wanprestasi MoU ${c.agencyName}! Bayar Rp ${(clawback / 1_000_000_000).toFixed(2)} M`,
-          `${
+        contractNews.push({
+          title: `Wanprestasi MoU ${c.agencyName}! Bayar Rp ${(clawback / 1_000_000_000).toFixed(2)} M`,
+          detail: `${
             missedActivation
               ? `Relasi untuk "${c.title}" tidak berjalan sampai Hari ${c.activationDeadlineDay}.`
               : `Target "${c.title}" tidak tercapai (${c.completedTrips} dari ${c.targetTrips} trip).`
@@ -8625,8 +8677,8 @@ export function tickSimulation(
               ? `Dana patungan kembali ditambah denda ${c.clawbackPct - 100}%.`
               : `Dana patungan kembali ${c.clawbackPct}%.`
           } Surat MoU baru dibekukan ${GOV_BREACH_COOLDOWN_DAYS} hari.`,
-          'alert'
-        );
+          severity: 'alert',
+        });
         if (emitVisualEvents) cues.push('alert');
       }
     }
@@ -8934,6 +8986,11 @@ export function tickSimulation(
         `Berlaku sampai akhir Hari ${letter.expiresAtDay}. Baca di menu Misi, tab Kerja Sama & PSO.`,
         'good'
       );
+    }
+
+    // Kegagalan ditulis paling akhir supaya tidak tertutup berita lain
+    for (const item of contractNews.sort((a, b) => Number(a.severity === 'alert') - Number(b.severity === 'alert'))) {
+      newsLog = addNews(newsLog, nextSimSec, item.title, item.detail, item.severity);
     }
   }
 
@@ -13717,7 +13774,7 @@ export function applyOfflineCatchup(
   const startTrips = state.totalTripsCompleted;
   const startNewsCount = state.newsLog.length;
 
-  let cur = pauseGovMouLetters(state);
+  let cur = pauseContractClock(state);
   let remaining = totalSimSec;
   const stepSec = 120; // 2 sim-minute deterministic slices
   while (remaining > 0) {
@@ -13726,7 +13783,7 @@ export function applyOfflineCatchup(
     remaining -= dt;
   }
 
-  cur = resumeGovMouLetters(cur, state.simTimeSec);
+  cur = resumeContractClock(cur, state.simTimeSec);
   const stoppedForFuel = Object.values(cur.trainsets).some((t) => t.status === 'waiting_fuel');
   const newAlerts = cur.newsLog
     .slice(0, Math.max(0, cur.newsLog.length - startNewsCount + 3))
@@ -13778,7 +13835,7 @@ export async function applyOfflineCatchupAsync(
   const startTrips = state.totalTripsCompleted;
   const startNewsCount = state.newsLog.length;
 
-  let cur = pauseGovMouLetters(state);
+  let cur = pauseContractClock(state);
   let remaining = totalSimSec;
   let stepSec = totalSimSec > 48 * 3600 ? 240 : totalSimSec > 12 * 3600 ? 180 : 120;
   const overallStartMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -13813,7 +13870,7 @@ export async function applyOfflineCatchupAsync(
   onProgress?.(100);
   const simulatedSimSec = Math.max(0, totalSimSec - remaining);
   const simulatedRealSec = Math.round(simulatedSimSec / Math.max(1, mult));
-  cur = resumeGovMouLetters(cur, state.simTimeSec);
+  cur = resumeContractClock(cur, state.simTimeSec);
   const stoppedForFuel = Object.values(cur.trainsets).some((t) => t.status === 'waiting_fuel');
   const newAlerts = cur.newsLog
     .slice(0, Math.max(0, cur.newsLog.length - startNewsCount + 3))
@@ -18390,15 +18447,16 @@ export function setSalaryAndTrainingAction(
 
 export function acceptPsoContractAction(state: GameState, contractId: string): GameState {
   const c = state.psoContracts[contractId];
-  if (!c || c.active || c.completed) return state;
+  if (!c || c.active || c.completed || !evaluatePsoConditions(state, c).canAccept) return state;
   const grant = c.upfrontGrant ?? 0;
+  const started = startPsoContract(c, Math.floor(state.simTimeSec / 86_400) + 1);
   return {
     ...state,
     cash: state.cash + grant,
     tutorialStep: state.tutorialStep === 8 ? 9 : state.tutorialStep,
     psoContracts: {
       ...state.psoContracts,
-      [contractId]: { ...c, active: true },
+      [contractId]: started,
     },
     newsLog: addNews(
       state.newsLog,
@@ -18406,7 +18464,7 @@ export function acceptPsoContractAction(state: GameState, contractId: string): G
       grant > 0
         ? `Suntikan Modal Cair +Rp ${(grant / 1_000_000_000).toFixed(1)} M!`
         : `Mandat PSO Diterima: ${c.title}`,
-      `Kontrak "${c.title}" aktif. Gunakan dana untuk merakit armada baru & jaga OTP ≥ ${c.minOtpPercent}%.`,
+      `"${c.title}" aktif. Tuntaskan ${describePsoTarget(state, started)} dengan OTP minimal ${c.minOtpPercent}%.`,
       'good'
     ),
   };

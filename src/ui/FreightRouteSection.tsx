@@ -4,6 +4,7 @@ import {
   FREIGHT_COMMODITY_CATALOG,
   FREIGHT_TERMINAL_LEVELS,
   calculateFreightTariffElasticity,
+  ensureFreightContracts,
   getFreightMarketBenchmarkRate,
   getFreightTerminalUpgradeInfo,
   getStationFreightProfile,
@@ -354,7 +355,7 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
   const acceptFreightContract = useGameStore((s) => s.acceptFreightContract);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const freightUnlocked = isExpansionUnlocked(game, 'freight');
-  const contracts = Object.values(game.freightContracts ?? {});
+  const contracts = Object.values(ensureFreightContracts(game));
   const activeContracts = contracts.filter((c) => c.status === 'active');
   const availableContracts = contracts.filter((c) => c.status === 'available');
   const completedContracts = contracts.filter((c) => c.status === 'completed');
@@ -417,7 +418,7 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
                 {c.title}
               </span>
               <span className="mono" style={{ fontSize: 9.2, fontWeight: 800, color: '#b45309' }}>
-                Sisa {daysLeft} hr
+                Sisa {daysLeft} hari
               </span>
             </div>
             <div className="mono" style={{ fontSize: 9.2, color: 'var(--muted)' }}>
@@ -430,7 +431,11 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
               <strong>
                 {Math.round(c.deliveredTons).toLocaleString('id-ID')} / {c.targetTons.toLocaleString('id-ID')} ton ({pct}%)
               </strong>
-              <span style={{ color: 'var(--emerald)' }}>Bonus +{formatRupiahCompact(c.completionBonusRp)}</span>
+              <span>
+                <span style={{ color: 'var(--emerald)' }}>Bonus +{formatRupiahCompact(c.completionBonusRp)}</span>
+                {' · '}
+                <span style={{ color: 'var(--vermilion)' }}>Bila gagal, bayar {formatRupiahCompact(c.breachPenaltyRp)}</span>
+              </span>
             </div>
           </div>
         );
@@ -464,7 +469,10 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
                   {c.partnerName} · {c.fromId} → {c.toId} · Target {c.targetTons.toLocaleString('id-ID')}t ({c.durationDays} hr)
                 </div>
                 <div className="mono" style={{ fontSize: 9, color: 'var(--emerald)' }}>
-                  DP +{formatRupiahCompact(c.upfrontGrantRp)} · Bonus +{formatRupiahCompact(c.completionBonusRp)} · Penalti -{formatRupiahCompact(c.breachPenaltyRp)}
+                  DP +{formatRupiahCompact(c.upfrontGrantRp)} · Bonus +{formatRupiahCompact(c.completionBonusRp)}
+                </div>
+                <div className="mono" style={{ fontSize: 9, color: 'var(--vermilion)' }}>
+                  Bila gagal, bayar {formatRupiahCompact(c.breachPenaltyRp)}
                 </div>
               </div>
               <button

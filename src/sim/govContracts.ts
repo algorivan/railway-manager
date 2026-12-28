@@ -520,7 +520,7 @@ export function ensureGovCoopState(state: Pick<GameState, 'govCoop'>): GovCoopSt
     contracts,
     letters,
     letterSeq: prev.letterSeq ?? 0,
-    ...(prev.lettersPaused ? { lettersPaused: true } : {}),
+    ...(prev.contractsPaused ? { contractsPaused: true } : {}),
     breachCooldownUntilDay: prev.breachCooldownUntilDay ?? 0,
     totalCoFundedCapexRp: prev.totalCoFundedCapexRp ?? 0,
     totalClawbackPaidRp: prev.totalClawbackPaidRp ?? 0,

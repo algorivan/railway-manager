@@ -203,6 +203,15 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
           'Kegagalan mengaktifkan relasi (termasuk stasiun wajib singgah) atau memenuhi kuota trip sebelum tenggat membuat seluruh dana patungan harus dikembalikan ditambah denda 10%. Reputasi turun dan MoU baru dibekukan 7 hari.',
         ],
       },
+      {
+        heading: '5. Tenggat & Denda Kontrak PSO dan Kargo',
+        points: [
+          'Kontrak PSO baru bisa diterima setelah stasiunnya terbuka dan sarana pesanannya diriset. Kontrak ekspansi perdana dari tutorial tidak menunggu riset.',
+          'PSO harus tuntas dalam 8 hari (kontrak ekspansi perdana 14 hari). Bila gagal, uang muka kembali ditambah denda 10%, lalu kontrak bisa diambil lagi setelah 7 hari dengan trip dari nol.',
+          'Kontrak kargo yang gagal mengembalikan uang muka ditambah denda 25% dan mengurangi 6 poin reputasi.',
+          'Hitungan hari semua kontrak berhenti saat permainan ditutup. Peringatan muncul sehari sebelum tenggat.',
+        ],
+      },
     ],
   },
   {

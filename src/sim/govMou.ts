@@ -1,4 +1,4 @@
-import { ensureGovCoopState, resolveGovContractGeometry } from './govContracts';
+import { resolveGovContractGeometry } from './govContracts';
 import { isExpansionUnlocked } from './researchTree';
 import type {
   GameState,
@@ -231,7 +231,7 @@ export function settleGovMouLetters(
   getBundle: BundleLookup
 ): GovMouSettlement {
   const result: GovMouSettlement = { issued: [], expired: [], withdrawn: [] };
-  if (gov.lettersPaused) return result;
+  if (gov.contractsPaused) return result;
 
   let openCount = 0;
   for (const letter of Object.values(gov.letters)) {
@@ -286,22 +286,4 @@ export function settleGovMouLetters(
     break;
   }
   return result;
-}
-
-/** Bekukan surat selama catch-up offline agar tawaran tidak hangus saat pemain pergi */
-export function pauseGovMouLetters(state: GameState): GameState {
-  return { ...state, govCoop: { ...ensureGovCoopState(state), lettersPaused: true } };
-}
-
-/** Cairkan surat setelah catch-up: sisa hari berlaku sama seperti saat pemain pergi */
-export function resumeGovMouLetters(state: GameState, pausedAtSimSec: number): GameState {
-  const gov = ensureGovCoopState(state);
-  delete gov.lettersPaused;
-  const daysAway = Math.floor(state.simTimeSec / 86_400) - Math.floor(pausedAtSimSec / 86_400);
-  if (daysAway > 0) {
-    for (const letter of Object.values(gov.letters)) {
-      if (letter.status === 'open') letter.expiresAtDay += daysAway;
-    }
-  }
-  return { ...state, govCoop: gov };
 }

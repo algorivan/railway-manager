@@ -36,6 +36,7 @@ import {
   getGovMouDaysLeft,
   getOpenGovMouLetters,
 } from '../sim/govMou';
+import { evaluatePsoConditions, getPsoBreachRepayRp, getPsoDurationDays } from '../sim/psoContracts';
 import { useGameStore } from '../store/useGameStore';
 import { GovMouConditions } from './GovMouConditions';
 import { PriceTag } from './PriceTag';
@@ -708,6 +709,9 @@ export function MissionPsoPanel({
               {Object.values(game.psoContracts).map((c) => {
                 const isHighlightTutorial =
                   game.tutorialStep === 8 && c.id === 'PSO_EKSPANSI_PERDANA';
+                const conditions = evaluatePsoConditions(game, c);
+                const daysLeft =
+                  c.active && c.deadlineDay !== undefined ? Math.max(0, c.deadlineDay - currentDay) : null;
                 return (
                   <div
                     key={c.id}
@@ -735,6 +739,15 @@ export function MissionPsoPanel({
                         <FileText size={14} color="var(--cobalt)" />
                         <span>{c.title}</span>
                       </div>
+                      {daysLeft !== null && (
+                        <span className={`mou-status tone-${daysLeft <= 1 ? 'urgent' : 'open'}`}>
+                          {game.tutorialStep !== 'done'
+                            ? 'Tenggat mulai setelah tutorial'
+                            : daysLeft === 0
+                              ? 'Berakhir hari ini'
+                              : `Sisa ${daysLeft} hari`}
+                        </span>
+                      )}
                     </div>
 
                     {c.upfrontGrant > 0 && (
@@ -791,6 +804,22 @@ export function MissionPsoPanel({
                       <strong className="mono">{formatRupiahCompact(c.completionBonus)}</strong>
                     </div>
 
+                    {!c.completed && (!c.active || c.deadlineDay !== undefined) && (
+                      <div className="mou-card-meta">
+                        <span>
+                          {c.active && game.tutorialStep === 'done'
+                            ? `Batas akhir Hari ${c.deadlineDay}`
+                            : `${c.targetTrips} trip dalam ${getPsoDurationDays(c.id)} hari`}
+                        </span>
+                        <span className="pso-fail-cost">
+                          Bila gagal, bayar {formatRupiahCompact(c.breachRepayRp ?? getPsoBreachRepayRp(c))}
+                        </span>
+                      </div>
+                    )}
+                    {!c.completed && !c.active && !conditions.canAccept && (
+                      <GovMouConditions items={conditions.items} />
+                    )}
+
                     {c.completed ? (
                       <div style={{ fontSize: 12, color: 'var(--emerald)', fontWeight: 800 }}>
                         ✓ Kontrak Tuntas!
@@ -819,6 +848,7 @@ export function MissionPsoPanel({
                         className={`game-btn success ${
                           isHighlightTutorial ? 'tutorial-red-box' : ''
                         }`}
+                        disabled={!conditions.canAccept}
                         onClick={() => {
                           acceptPsoContract(c.id);
                           if (isHighlightTutorial && useGameStore.getState().game?.tutorialStep === 9) {
