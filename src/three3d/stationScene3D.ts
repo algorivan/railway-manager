@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { adoptShellGlass, setInteriorStyle } from './interiorParallax';
 import {
   computeStationTimetable,
   formatSimClock,
@@ -230,6 +231,7 @@ function addMainStationBuilding(
     emissiveIntensity: 0.1,
   });
   nightGlowMaterials.push(glassMat);
+  setInteriorStyle(glassMat, 'room');
 
   if (station.stationClass === 'besar') {
     // Grand Indonesian Terminal Hall (Gambir / Bandung / Yogyakarta / Surabaya Gubeng style)
@@ -989,6 +991,9 @@ export function buildStationScene3D(
   if (options?.blenderShell) {
     options.blenderShell.name = `station:glb:${station.id}`;
     root.add(options.blenderShell);
+    const shellGlass = adoptShellGlass(options.blenderShell);
+    nightGlowMaterials.push(...shellGlass);
+    extraDisposables.push(...shellGlass);
     // Keep illuminated KAI station nameboard facing platforms
     const boardTex = createStationNameboardTexture(registry, station.code, station.name, station.daop);
     if (boardTex) {

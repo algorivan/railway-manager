@@ -25,6 +25,14 @@ import type { ResolvedGraphicsProfile, ResolvedGraphicsTier } from './graphicsPr
  *    -> Atmospheric Grade/Vignette -> OutputPass (Official ACES Filmic Tone Mapping + sRGB)
  */
 
+import {
+  INTERIOR_VERTEX_MAIN,
+  INTERIOR_VERTEX_PARS,
+  interiorFragmentPars,
+  setInteriorStyle,
+  type InteriorStyle,
+} from './interiorParallax';
+
 export interface SharedPbrUniforms {
   uTime: { value: number };
   uSunDir: { value: THREE.Vector3 };
@@ -62,7 +70,34 @@ export interface PbrInjectionOptions {
   foliageSss?: boolean;
   sssStrength?: number;
   wetnessReactive?: boolean;
+  /** Fades directional shadows out towards the edge of the shadow map instead of cutting them off. */
+  softShadowEdge?: boolean;
+  /** Draws a parallax interior into the night glow of window glass. */
+  interior?: InteriorStyle;
 }
+
+/**
+ * Three.js returns "fully lit" outside the shadow frustum, which cuts shadows off along a straight
+ * line that moves with the camera target. This patch fades them over the outer quarter of the map.
+ */
+const SOFT_EDGE_SHADOW_PARS = (() => {
+  const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+  const directionalEnd = chunk.indexOf('getPointShadow(');
+  const split = directionalEnd < 0 ? chunk.length : directionalEnd;
+  const faded = chunk.slice(0, split).replaceAll(
+    'return mix( 1.0, shadow, shadowIntensity );',
+    /* glsl */ `
+      vec2 irmEdge = shadowCoord.xy * 2.0 - 1.0;
+      irmEdge *= irmEdge;
+      float irmEdgeFade = 1.0 - smoothstep( 0.56, 0.98, sqrt( dot( irmEdge, irmEdge ) ) );
+      return mix( 1.0, shadow, shadowIntensity * irmEdgeFade );
+    `
+  );
+  return faded + chunk.slice(split);
+})();
+
+/** Uniform set each material currently renders with; templates outlive scenes and must be re-bound. */
+const injectedUniforms = new WeakMap<THREE.Material, SharedPbrUniforms>();
 
 /**
  * Safely injects Height Volumetric Fog + Sun Mie In-Scattering, Grazing Fresnel Rim Light,
@@ -79,13 +114,18 @@ export function injectPbrEnhancements(
   const enableSss = Boolean(options.foliageSss);
   const enableWet = Boolean(options.wetnessReactive);
 
-  if (!enableFog && !enableRim && !enableSss && !enableWet) return;
-  if (material.userData.__irmPbrInjected) return;
+  const softShadowEdge = Boolean(options.softShadowEdge);
+  const interior = options.interior;
+
+  if (!enableFog && !enableRim && !enableSss && !enableWet && !softShadowEdge && !interior) return;
+  // Tracked outside userData, which Material.clone() copies without copying onBeforeCompile
+  if (injectedUniforms.get(material) === shared) return;
+  injectedUniforms.set(material, shared);
   material.userData.__irmPbrInjected = true;
 
   const rimStrength = options.rimStrength ?? 0.34;
   const sssStrength = options.sssStrength ?? 0.58;
-  const cacheKey = `irm-pbr:f${enableFog ? 1 : 0}:r${enableRim ? rimStrength.toFixed(2) : 0}:s${enableSss ? sssStrength.toFixed(2) : 0}:w${enableWet ? 1 : 0}`;
+  const cacheKey = `irm-pbr:f${enableFog ? 1 : 0}:r${enableRim ? rimStrength.toFixed(2) : 0}:s${enableSss ? sssStrength.toFixed(2) : 0}:w${enableWet ? 1 : 0}:e${softShadowEdge ? 1 : 0}:i${interior ?? 0}`;
   material.customProgramCacheKey = () => cacheKey;
 
   material.onBeforeCompile = (shader) => {
@@ -108,6 +148,7 @@ export function injectPbrEnhancements(
       #include <common>
       uniform float uIrmTime;
       varying vec3 vIrmWorldPos;
+      ${interior ? `uniform float uIrmFogBaseY;\n${INTERIOR_VERTEX_PARS}` : ''}
       `
     );
 
@@ -138,6 +179,15 @@ export function injectPbrEnhancements(
       #endif
       irmWp = modelMatrix * irmWp;
       vIrmWorldPos = irmWp.xyz;
+      ${
+        interior
+          ? `{
+        mat3 irmRot = mat3(normalize(modelMatrix[0].xyz), normalize(modelMatrix[1].xyz), normalize(modelMatrix[2].xyz));
+        float irmBaseY = uIrmFogBaseY;
+        ${INTERIOR_VERTEX_MAIN}
+      }`
+          : ''
+      }
       `
     );
 
@@ -175,8 +225,26 @@ export function injectPbrEnhancements(
           u.y
         );
       }
+      ${interior ? interiorFragmentPars(interior) : ''}
       `
     );
+
+    if (softShadowEdge) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <shadowmap_pars_fragment>',
+        SOFT_EDGE_SHADOW_PARS
+      );
+    }
+
+    if (interior) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        /* glsl */ `
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance *= irmInteriorGlow(length(vViewPosition), uIrmNightFactor);
+        `
+      );
+    }
 
     // 3. Dynamic Rain Wetness roughness modulation (puddle sheen + darkened damp stone/asphalt)
     if (enableWet) {
@@ -516,16 +584,21 @@ export function createArchitecturalGlassShaderMaterial(options?: {
       varying vec2 vUv;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
+      ${INTERIOR_VERTEX_PARS}
       void main() {
         vUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vec4 irmWp = wp;
+        mat3 irmRot = mat3(normalize(modelMatrix[0].xyz), normalize(modelMatrix[1].xyz), normalize(modelMatrix[2].xyz));
+        float irmBaseY = 0.0;
+        ${INTERIOR_VERTEX_MAIN}
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: /* glsl */ `
-      precision mediump float;
+      precision highp float;
       uniform float uTime;
       uniform vec3 uBaseTint;
       uniform vec3 uSkyColor;
@@ -537,6 +610,8 @@ export function createArchitecturalGlassShaderMaterial(options?: {
       varying vec2 vUv;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
+
+      ${interiorFragmentPars('room')}
 
       float hash1(float n) {
         return fract(sin(n) * 43758.5453);
@@ -554,7 +629,8 @@ export function createArchitecturalGlassShaderMaterial(options?: {
 
         // Warm interior station/hall light glow at dusk & night (HDR > 1.0 for subtle bloom)
         float verticalGrad = smoothstep(0.05, 0.75, 1.0 - vUv.y);
-        col += uInteriorGlow * uNightFactor * (0.48 + 0.38 * verticalGrad);
+        vec3 interior = irmInteriorGlow(length(cameraPosition - vWorldPos), uNightFactor) * 1.45;
+        col += uInteriorGlow * uNightFactor * (0.48 + 0.38 * verticalGrad) * interior;
 
         // Animated tropical rain streaks along glass panes
         if (uRainIntensity > 0.01) {
@@ -574,6 +650,7 @@ export function createArchitecturalGlassShaderMaterial(options?: {
     side: THREE.DoubleSide,
   });
   mat.name = 'glsl:architectural-glass';
+  setInteriorStyle(mat, 'room');
   return mat;
 }
 

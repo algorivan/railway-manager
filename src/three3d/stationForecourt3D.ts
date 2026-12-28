@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { labelFont, signFont } from './canvasFonts';
 import type { Station } from '../sim/types';
 import { AssetRegistry3D } from './assetRegistry';
 import { createAsphaltRoadPbrMaps, createTerrazzoPlatformPbrMaps } from './proceduralNoise';
@@ -94,13 +95,13 @@ function createLobbySignTexture(
     ctx.fillRect(0, h - 6, w, 6);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 22px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(22);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(title, 24, 26, w - 34);
 
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 13px "JetBrains Mono", monospace';
+    ctx.font = labelFont(13);
     ctx.fillText(subtitle, 24, 52, w - 34);
   });
 }

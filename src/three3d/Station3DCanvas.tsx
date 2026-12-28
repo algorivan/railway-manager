@@ -6,22 +6,36 @@ import { sfx } from '../audio/sfx';
 import { spatialAudio } from '../audio/spatialAmbient';
 import { compute3DStationAudioSnapshot, isDieselLocomotiveTrain } from '../audio/trainAudioRules';
 import { ensureBalaiYasaMap } from '../sim/engine';
-import type { LiveryStyle } from '../sim/types';
+import type { GameState, LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { isDesktopNativeApp } from '../utils/nativePlatform';
 import { AssetRegistry3D } from './assetRegistry';
 import { buildBalaiYasaScene3D } from './balaiYasaScene3D';
+import { ensureCanvasFontsReady } from './canvasFonts';
 import { buildDepoScene3D } from './depoScene3D';
-import { preloadRollingStockGlbs, tryLoadBlenderGlb } from './glbLoader';
+import {
+  getRollingStockRevision,
+  getSpecsRevision,
+  isRollingStockSettled,
+  pinRollingStockSpecs,
+  preloadRollingStockGlbs,
+  setRollingStockCacheBudget,
+  streamRollingStockGlbs,
+  tryLoadBlenderGlb,
+} from './glbLoader';
+import { ROLLING_STOCK_CACHE_BUDGET_BYTES } from './glbTemplateCache';
 import {
   resolveGraphicsProfile,
   type GraphicsQualityMode,
   type Weather3DMode,
 } from './graphicsProfile';
+import { makeWallGlassOpaque } from './interiorParallax';
 import {
+  collectScene3DRollingStock,
   computeBalaiYasaLiveTrains,
   computeDepoLiveTrains,
   computeStationLiveTrains,
+  getConsistSpecIds,
   STATION_3D_CORRIDOR_HALF_M,
 } from './liveTrainSync';
 import {
@@ -76,9 +90,18 @@ export interface Station3DCanvasProps {
   onLiveTrainsUpdate: (trains: StationLiveTrainTrackState[]) => void;
 }
 
+/** Models fetched before the scene opens; the remaining scheduled trains stream in afterwards. */
+const BLOCKING_SPEC_LIMIT = { low: 8, high: 12, ultra: 12 } as const;
+/** How often the set of scheduled trains is re-read to prefetch newly due models. */
+const ASSET_REFRESH_MS = 2000;
+/** A train whose model is still downloading after this long is shown with its procedural model. */
+const MODEL_WAIT_LIMIT_MS = 6000;
+
 interface ActiveTrainVisual {
   key: string;
   consistSig: string;
+  specIds: string[];
+  assetRevision: number;
   handle: TrainConsist3DHandle;
   currentZ: number;
   targetZ: number;
@@ -393,17 +416,6 @@ export default function Station3DCanvas({
         controls.maxDistance = 195;
         controls.panSpeed = 0.85;
 
-        // Stage 2: Preload Blender-exported rolling stock .glb assets
-        emitProgress({
-          stage: 'rolling_stock',
-          percent: 48,
-          label: 'Memuat Aset 3D Sarana (Blender GLB)',
-          detail: `${ALL_3D_LOCO_IDS.length} Lokomotif & ${ALL_3D_CARRIAGE_IDS.length} tipe gerbong siap dirakit`,
-        });
-        await preloadRollingStockGlbs([...ALL_3D_LOCO_IDS, ...ALL_3D_CARRIAGE_IDS]);
-        if (disposed) return;
-
-        // Stage 3: Load Blender Facility/Station GLB & assemble 3D environment
         const byFacility =
           sceneMode === 'balai_yasa'
             ? (balaiYasaId ? ensureBalaiYasaMap(game)[balaiYasaId] : undefined) ??
@@ -411,6 +423,32 @@ export default function Station3DCanvas({
               Object.values(ensureBalaiYasaMap(game))[0]
             : undefined;
 
+        // Stage 2: Load only the rolling stock at, or due at, this location; the rest streams in later
+        setRollingStockCacheBudget(ROLLING_STOCK_CACHE_BUDGET_BYTES[profile.tier]);
+        const assetScene = { mode: sceneMode, stationId, balaiYasaId: byFacility?.id ?? null };
+        const initialNeeds = collectScene3DRollingStock(game, assetScene);
+        const blockingLimit = Math.max(
+          initialNeeds.visible.length,
+          BLOCKING_SPEC_LIMIT[profile.tier]
+        );
+        const blockingSpecs = [...initialNeeds.visible, ...initialNeeds.upcoming].slice(
+          0,
+          blockingLimit
+        );
+        pinRollingStockSpecs(blockingSpecs);
+        emitProgress({
+          stage: 'rolling_stock',
+          percent: 48,
+          label: 'Memuat Aset 3D Sarana (Blender GLB)',
+          detail:
+            blockingSpecs.length > 0
+              ? `${blockingSpecs.length} tipe sarana yang berada atau dijadwalkan di sini`
+              : 'Belum ada kereta dijadwalkan di sini',
+        });
+        await Promise.all([preloadRollingStockGlbs(blockingSpecs), ensureCanvasFontsReady()]);
+        if (disposed) return;
+
+        // Stage 3: Load Blender Facility/Station GLB & assemble 3D environment
         const envLabel =
           sceneMode === 'depo'
             ? `Merakit Depo Lokomotif ${station.name}`
@@ -473,6 +511,7 @@ export default function Station3DCanvas({
           enableFresnelRim: profile.enableFresnelRim,
         });
 
+        if (profile.tier === 'low') makeWallGlassOpaque(stationHandle.root);
         applyTextureAntialiasing(stationHandle.root, effectiveAnisotropy);
         scene.add(stationHandle.root);
 
@@ -620,6 +659,51 @@ export default function Station3DCanvas({
         window.addEventListener('blur', onWindowBlur);
 
         const activeVisuals = new Map<string, ActiveTrainVisual>();
+        const modelWaitSince = new Map<string, number>();
+        let lastAssetRefreshMs = -Infinity;
+        let lastStreamKey = '';
+        let cancelStream: () => void = () => undefined;
+        let checkedAssetRevision = getRollingStockRevision();
+
+        /** Prefetches models of newly scheduled trains and keeps them safe from LRU eviction. */
+        const refreshRollingStockAssets = (curGame: GameState) => {
+          const needs = collectScene3DRollingStock(curGame, assetScene);
+          const previewSpecs = previewPassRef.current?.active
+            ? getConsistSpecIds(previewPassRef.current)
+            : [];
+          const needed = [...previewSpecs, ...needs.visible, ...needs.upcoming];
+          const streamKey = needed.join(',');
+          if (streamKey === lastStreamKey) return;
+          lastStreamKey = streamKey;
+          pinRollingStockSpecs([
+            ...previewSpecs,
+            ...needs.visible,
+            ...needs.upcoming.slice(0, BLOCKING_SPEC_LIMIT[profile.tier]),
+          ]);
+          cancelStream();
+          cancelStream = streamRollingStockGlbs({
+            needed,
+            speculative: [
+              ...Object.values(curGame.trainsets).flatMap(getConsistSpecIds),
+              ...(profile.tier === 'low' ? [] : [...ALL_3D_LOCO_IDS, ...ALL_3D_CARRIAGE_IDS]),
+            ],
+          });
+        };
+
+        /** True while a consist should stay hidden because its models are still downloading. */
+        const isAwaitingModels = (trainsetId: string, specIds: string[], nowMs: number) => {
+          if (specIds.every(isRollingStockSettled)) {
+            modelWaitSince.delete(trainsetId);
+            return false;
+          }
+          const since = modelWaitSince.get(trainsetId);
+          if (since === undefined) {
+            modelWaitSince.set(trainsetId, nowMs);
+            void preloadRollingStockGlbs(specIds);
+            return true;
+          }
+          return nowMs - since < MODEL_WAIT_LIMIT_MS;
+        };
         let prevAudioPhases = new Map<string, StationTrainPhase>();
         let audioAccumSec = 0;
         let lastAppliedCamNonce = cameraPresetRef.current.nonce;
@@ -829,8 +913,15 @@ export default function Station3DCanvas({
                 ? computeBalaiYasaLiveTrains(curGame, byFacility.id)
                 : computeStationLiveTrains(curGame, stationId);
           const preview = previewPassRef.current;
+          if (nowMs - lastAssetRefreshMs > ASSET_REFRESH_MS) {
+            lastAssetRefreshMs = nowMs;
+            refreshRollingStockAssets(curGame);
+          }
           if (sceneMode === 'station' && preview && preview.active) {
-            preview.positionZ += preview.directionSign * preview.speedMs * dtSec;
+            // Hold the pass-by at the corridor edge until its models are ready
+            if (activeVisuals.has(preview.trainsetId)) {
+              preview.positionZ += preview.directionSign * preview.speedMs * dtSec;
+            }
             if (Math.abs(preview.positionZ) > STATION_3D_CORRIDOR_HALF_M + 45) {
               preview.active = false;
             } else {
@@ -859,6 +950,10 @@ export default function Station3DCanvas({
           const occupiedTracks = new Set<number>();
           const approachingTracks = new Set<number>();
           const seenIds = new Set<string>();
+          // A model or LOD arrived since the last check: rebuild at most one consist per frame
+          const assetRevision = getRollingStockRevision();
+          let canRebuildForAssets = assetRevision !== checkedAssetRevision;
+          let rebuildsPending = false;
 
           for (const st of liveList) {
             seenIds.add(st.trainsetId);
@@ -884,11 +979,22 @@ export default function Station3DCanvas({
             const consistSig = `${st.livery}|${st.locoSpecId}|${st.secondaryLocoSpecId ?? ''}|${st.carriageSpecIds.join(',')}|${st.routeName}`;
             let visual = activeVisuals.get(st.trainsetId);
 
-            if (!visual || visual.consistSig !== consistSig) {
-              if (visual) {
-                trainsGroup.remove(visual.handle.group);
-                visual.handle.dispose();
+            let needsBuild = !visual || visual.consistSig !== consistSig;
+            if (visual && !needsBuild && assetRevision !== checkedAssetRevision) {
+              const assets = getSpecsRevision(visual.specIds);
+              if (assets.revision > visual.assetRevision) {
+                if (canRebuildForAssets && !assets.busy) {
+                  canRebuildForAssets = false;
+                  needsBuild = true;
+                } else {
+                  rebuildsPending = true;
+                }
               }
+            }
+
+            const specIds = needsBuild ? getConsistSpecIds(st) : [];
+            if (needsBuild && !isAwaitingModels(st.trainsetId, specIds, nowMs)) {
+              const previousZ = visual?.consistSig === consistSig ? visual.currentZ : st.positionZ;
               const handle = buildTrainConsist3D(
                 {
                   locoSpecId: st.locoSpecId,
@@ -916,17 +1022,25 @@ export default function Station3DCanvas({
                 );
               }
               trainsGroup.add(handle.group);
+              // Dispose the old consist last: its references keep shared templates cached until now
+              if (visual) {
+                trainsGroup.remove(visual.handle.group);
+                visual.handle.dispose();
+              }
               visual = {
                 key: st.trainsetId,
                 consistSig,
+                specIds,
+                assetRevision: getSpecsRevision(specIds).revision,
                 handle,
-                currentZ: st.positionZ,
+                currentZ: previousZ,
                 targetZ: st.positionZ,
                 trackX: initialTrackX,
                 directionSign: st.directionSign,
               };
               activeVisuals.set(st.trainsetId, visual);
             }
+            if (!visual) continue;
 
             visual.targetZ = st.positionZ;
             visual.directionSign = st.directionSign;
@@ -967,6 +1081,7 @@ export default function Station3DCanvas({
             visual.handle.updateRunningText(dtSec);
             visual.handle.setNightFactor(sky.nightFactor, profile.enableHeadlightBeams);
           }
+          if (!rebuildsPending) checkedAssetRevision = assetRevision;
 
           // Zero-allocation pooled diesel exhaust puffs (Desktop High/Ultra)
           if (profile.enableDieselExhaust && exhaustPool.length > 0) {
@@ -1038,6 +1153,11 @@ export default function Station3DCanvas({
               trainsGroup.remove(vis.handle.group);
               vis.handle.dispose();
               activeVisuals.delete(id);
+            }
+          }
+          if (modelWaitSince.size > 0) {
+            for (const id of modelWaitSince.keys()) {
+              if (!seenIds.has(id)) modelWaitSince.delete(id);
             }
           }
 
@@ -1160,6 +1280,8 @@ export default function Station3DCanvas({
           spatialAudio.silence();
           renderer?.domElement.removeEventListener('webglcontextlost', onContextLost);
           renderer?.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+          cancelStream();
+          pinRollingStockSpecs([]);
           for (const vis of activeVisuals.values()) {
             vis.handle.dispose();
           }

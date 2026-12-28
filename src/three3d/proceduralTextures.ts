@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fillTabularText, labelFont, signFont } from './canvasFonts';
 import type { LiveryStyle } from '../sim/types';
 import type { StationScheduledEvent } from '../sim/engine';
 import { AssetRegistry3D } from './assetRegistry';
@@ -269,18 +270,18 @@ export function createGambirSignboardTexture(
     ctx.fill();
 
     ctx.fillStyle = '#004376';
-    ctx.font = '900 36px "JetBrains Mono", monospace';
+    ctx.font = signFont(36);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(code, rx + rw / 2, ry + rh / 2 + 2);
 
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'left';
-    ctx.font = '900 34px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(34);
     ctx.fillText(name.toUpperCase(), 146, 48, w - 164);
 
     ctx.fillStyle = '#fde68a';
-    ctx.font = '700 18px "JetBrains Mono", monospace';
+    ctx.font = labelFont(18);
     ctx.fillText(elevationLabel, 146, 86, w - 164);
   });
 }
@@ -301,7 +302,7 @@ export function createPeronMarkerTexture(
     ctx.fillRect(0, 36, w, 6);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 18px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(18);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('PERON LAYANG', w / 2, 18);
@@ -317,17 +318,17 @@ export function createPeronMarkerTexture(
     ctx.fill();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 54px "JetBrains Mono", monospace';
+    ctx.font = signFont(54);
     ctx.fillText(String(trackNo), bx + bw / 2, by + bh / 2 + 3);
 
     // Track info on right
     ctx.textAlign = 'left';
     ctx.fillStyle = '#93c5fd';
-    ctx.font = '800 18px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(18);
     ctx.fillText(`JALUR ${trackNo}`, 120, 78);
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 16px "Plus Jakarta Sans", sans-serif';
+    ctx.font = labelFont(16);
     ctx.fillText(directionHint, 120, 114, w - 130);
   });
 }
@@ -360,21 +361,21 @@ export function drawPidsBoardCanvas(
   ctx.fillRect(0, 46, w, 5);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 20px "Plus Jakarta Sans", sans-serif';
+  ctx.font = signFont(20);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(`KEBERANGKATAN KA · ${stationName.toUpperCase()}`, 14, 23, w - 130);
 
   ctx.fillStyle = '#fde68a';
-  ctx.font = '900 22px "JetBrains Mono", monospace';
+  ctx.font = signFont(22);
   ctx.textAlign = 'right';
-  ctx.fillText(clockHHMM, w - 14, 24);
+  fillTabularText(ctx, clockHHMM, w - 14, 24);
 
   // Column labels
   ctx.fillStyle = '#112947';
   ctx.fillRect(0, 51, w, 28);
   ctx.fillStyle = '#93c5fd';
-  ctx.font = '800 13px "JetBrains Mono", monospace';
+  ctx.font = labelFont(13);
   ctx.textAlign = 'left';
   ctx.fillText('WAKTU', 14, 65);
   ctx.fillText('KERETA API', 96, 65);
@@ -386,7 +387,7 @@ export function drawPidsBoardCanvas(
   const rows = events.slice(0, 4);
   if (rows.length === 0) {
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+    ctx.font = labelFont(18);
     ctx.textAlign = 'center';
     ctx.fillText('BELUM ADA JADWAL KEBERANGKATAN AKTIF', w / 2, 165);
     return;
@@ -399,15 +400,15 @@ export function drawPidsBoardCanvas(
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#fde68a';
-    ctx.font = '800 18px "JetBrains Mono", monospace';
-    ctx.fillText(ev.departureHHMM.slice(0, 5), 14, y + 21);
+    ctx.font = signFont(18);
+    fillTabularText(ctx, ev.departureHHMM.slice(0, 5), 14, y + 21);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 16px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(16);
     ctx.fillText(ev.routeName, 96, y + 21, 186);
 
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
+    ctx.font = labelFont(15);
     ctx.fillText(ev.destName, 292, y + 21, 102);
 
     // Track badge
@@ -415,7 +416,7 @@ export function drawPidsBoardCanvas(
     ctx.fillStyle = '#1e3a5f';
     ctx.fillRect(398, y + 8, 36, 24);
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '800 14px "JetBrains Mono", monospace';
+    ctx.font = signFont(14);
     ctx.textAlign = 'center';
     ctx.fillText(trackText, 416, y + 21);
 
@@ -435,8 +436,8 @@ export function drawPidsBoardCanvas(
     ctx.fillStyle = statusBg;
     ctx.fillRect(w - 78, y + 8, 66, 24);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 13px "JetBrains Mono", monospace';
-    ctx.fillText(statusText, w - 45, y + 21);
+    ctx.font = signFont(13);
+    fillTabularText(ctx, statusText, w - 45, y + 21);
   });
 }
 
@@ -567,14 +568,14 @@ export function createCoachSideLiveryTexture(
 
     // Crisp technical serial number stencil (NO KAI brand text!)
     ctx.fillStyle = isGen2SS ? '#f8fafc' : '#0f172a';
-    ctx.font = '800 12px "JetBrains Mono", monospace';
+    ctx.font = signFont(12);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(`${params.code} · 0 24 01`, 64, 118);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = isGen2SS ? '#e2e8f0' : isNewGenEcon ? '#9b1c63' : '#334155';
-    ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+    ctx.font = labelFont(11);
     ctx.fillText('INDONESIA RAILWAY', w - 64, 118);
 
     // Subtle panel seam lines

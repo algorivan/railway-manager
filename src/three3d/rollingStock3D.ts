@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { signFont } from './canvasFonts';
 import { isFreightCarriageSpec } from '../sim/freight';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import type { LiveryStyle } from '../sim/types';
 import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
 import { getCachedRollingStockLodBundle } from './glbLoader';
+import { setInteriorStyle, type InteriorStyle } from './interiorParallax';
 import { createContactAoShadowTexture } from './proceduralNoise';
 import { createCoachSideLiveryTexture } from './proceduralTextures';
 import { createVolumetricBeamShaderMaterial } from './shaders3D';
@@ -1174,7 +1176,7 @@ function createLedRunningTextTexture(
     }
 
     ctx.fillStyle = accentHex;
-    ctx.font = '900 28px "JetBrains Mono", monospace';
+    ctx.font = signFont(28);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const msg = `◆  ${label.toUpperCase()}  ◆  `;
@@ -1198,11 +1200,19 @@ function createStaticNameplateTexture(
     ctx.fillStyle = '#ec7d00';
     ctx.fillRect(0, h - 6, w, 6);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 18px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(18);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label.toUpperCase(), w / 2, h / 2 - 2, w - 16);
   });
+}
+
+/** Which fake interior a vehicle's windows show; locomotives and power cars keep plain glass. */
+function resolveInteriorStyle(specId: string): InteriorStyle | 'plain' {
+  if (specId.startsWith('KRL_')) return 'commuter';
+  const car = CARRIAGE_CATALOG[specId];
+  if (!car || isFreightCarriageSpec(car) || specId.startsWith('P_')) return 'plain';
+  return 'coach';
 }
 
 /**
@@ -1232,7 +1242,28 @@ export function buildTrainConsist3D(
 
   const units: Array<{ group: THREE.Group; lengthM: number; preBaked?: boolean }> = [];
   const disposableMaterials: THREE.Material[] = [];
-  let sharedBlenderGlassMat: THREE.MeshStandardMaterial | null = null;
+  const releaseTemplates: Array<() => void> = [];
+  /** One window material per interior style, shared by the whole trainset to limit state changes. */
+  const blenderGlass = new Map<InteriorStyle | 'plain', THREE.MeshStandardMaterial>();
+  const adoptGlass = (source: THREE.MeshStandardMaterial, style: InteriorStyle | 'plain') => {
+    let glass = blenderGlass.get(style);
+    if (!glass) {
+      glass = source.clone();
+      glass.emissive = new THREE.Color('#fef08a');
+      glass.emissiveIntensity = 0.08;
+      if (style !== 'plain') {
+        // The parallax interior is drawn in the pane itself, so it needs no alpha blending
+        setInteriorStyle(glass, style);
+        glass.transparent = false;
+        glass.opacity = 1;
+        glass.depthWrite = true;
+      }
+      windowGlowMaterials.push(glass);
+      disposableMaterials.push(glass);
+      blenderGlass.set(style, glass);
+    }
+    return glass;
+  };
   let allUnitsPreBaked = true;
 
   const adoptBlenderUnit = (
@@ -1243,6 +1274,8 @@ export function buildTrainConsist3D(
   ): { group: THREE.Group; lengthM: number; preBaked: boolean } | null => {
     const bundle = getCachedRollingStockLodBundle(specId);
     if (!bundle) return null;
+    releaseTemplates.push(bundle.release);
+    const interiorStyle = resolveInteriorStyle(specId);
 
     const prepareBranch = (branch: THREE.Group, branchTag: string) => {
       branch.name = `${isLoco ? 'loco' : 'carriage'}:glb:${specId}:${branchTag}`;
@@ -1253,6 +1286,8 @@ export function buildTrainConsist3D(
           wheelSets.push(obj);
           if (isReversed) reversedWheelSets.add(obj);
         }
+        // Modelled seats can no longer be seen through opaque passenger glass
+        if (interiorStyle !== 'plain' && obj.name.startsWith('Interior_')) obj.visible = false;
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh || !mesh.material) return;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -1260,14 +1295,7 @@ export function buildTrainConsist3D(
           if (!(m instanceof THREE.MeshStandardMaterial)) return m;
           const mName = m.name || '';
           if (mName.includes('CabinGlass') || mName.endsWith('_Glass')) {
-            if (!sharedBlenderGlassMat) {
-              sharedBlenderGlassMat = m.clone();
-              sharedBlenderGlassMat.emissive = new THREE.Color('#fef08a');
-              sharedBlenderGlassMat.emissiveIntensity = 0.08;
-              windowGlowMaterials.push(sharedBlenderGlassMat);
-              disposableMaterials.push(sharedBlenderGlassMat);
-            }
-            return sharedBlenderGlassMat;
+            return adoptGlass(m, interiorStyle);
           }
           if (params.livery === 'vintage' && (mName.endsWith('_Livery') || mName.includes('KaiBodyWhite'))) {
             const cloned = m.clone();
@@ -1627,6 +1655,8 @@ export function buildTrainConsist3D(
         headlightMaterials[i].dispose();
       }
     }
+    // Last: lets the template cache evict models no other consist is using
+    for (let i = 0; i < releaseTemplates.length; i++) releaseTemplates[i]();
   };
 
   return {
