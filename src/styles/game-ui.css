@@ -16831,9 +16831,9 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   position: fixed;
   inset: 0;
   z-index: 60;
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
+  /* Pages wait outside the screen, and nothing may scroll them into view */
+  overflow: clip;
   background: #0f1c2e;
   color: #ffffff;
 }
@@ -16846,6 +16846,35 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
 .mm-shell.is-leaving {
   opacity: 0;
   transition: opacity 0.3s ease;
+}
+
+/* Title screen and its pages are layers that slide sideways. Only transform moves, so the phone
+   can do it without repainting. */
+.mm-home,
+.mm-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  transition: transform var(--mm-slide-ms, 340ms) cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.mm-home.is-covered,
+.mm-page.is-covered {
+  transform: translateX(-24%);
+  visibility: hidden;
+  transition:
+    transform var(--mm-slide-ms, 340ms) cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s linear var(--mm-slide-ms, 340ms);
+}
+
+.mm-page.is-ahead {
+  transform: translateX(100%);
+}
+
+.mm-shell.is-instant .mm-home,
+.mm-shell.is-instant .mm-page {
+  transition: none;
 }
 
 .mm-diorama-stage {
@@ -17180,74 +17209,118 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   color: #dbe6f3;
 }
 
-/* Sub-Overlay Modals (New Game Wizard, Save Slots, Cloud Sync) */
-.mm-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: rgba(6, 15, 30, 0.72);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: calc(14px + var(--safe-top)) 14px calc(14px + var(--safe-bottom));
-}
-
-.mm-modal-card {
-  width: min(640px, 100%);
-  max-height: calc(100dvh - 36px);
-  border-radius: 20px;
-  background: var(--surface);
+/* Pages opened from the title screen */
+.mm-page {
+  --mm-gutter: max(16px, calc((100% - 760px) / 2));
+  background: var(--paper);
   color: var(--ink);
-  border: 1px solid rgba(0, 90, 156, 0.16);
-  box-shadow: 0 28px 64px rgba(2, 8, 23, 0.45);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  outline: none;
 }
 
-.mm-modal-header {
+/* Soft edge on the page that is sliding over the previous one */
+.mm-page::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: 28px;
+  background: linear-gradient(to left, rgba(2, 8, 23, 0.3), rgba(2, 8, 23, 0));
+  pointer-events: none;
+}
+
+.mm-page-head {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 14px 18px;
-  background: linear-gradient(135deg, #f0f7ff 0%, #ffffff 100%);
-  border-bottom: 1px solid var(--rule-soft);
+  gap: 12px;
+  padding: calc(8px + var(--safe-top)) calc(16px + var(--safe-right)) 8px calc(10px + var(--safe-left));
+  background: linear-gradient(135deg, #0066b2 0%, #005191 100%);
+  color: #ffffff;
 }
 
-.mm-modal-title {
-  font-size: 15px;
-  font-weight: 900;
-  color: var(--cobalt);
+.mm-page-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
 }
 
-.mm-modal-sub {
-  font-size: 9.5px;
-  font-weight: 800;
-  color: var(--muted);
-  letter-spacing: 0.5px;
+.mm-page-back {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  cursor: pointer;
+  transition: background 0.15s ease;
 }
 
-.mm-modal-body {
-  padding: 16px 18px;
-  overflow-y: auto;
+.mm-page-back:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.mm-page-back:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.mm-page-step {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.mm-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 16px var(--mm-gutter) calc(20px + var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  contain: layout style paint;
+  will-change: scroll-position;
 }
 
-.mm-loading-pill {
-  display: inline-flex;
+/* A column that is too tall must scroll, not squeeze its cards */
+.mm-page-body > * {
+  flex-shrink: 0;
+}
+
+.mm-page .panel-tabs {
+  padding-inline: var(--mm-gutter);
+}
+
+.mm-page .panel-body {
+  padding: 16px var(--mm-gutter) calc(20px + var(--safe-bottom));
+}
+
+.mm-page .opt-footer {
+  padding: 10px var(--mm-gutter) calc(10px + var(--safe-bottom));
+}
+
+.mm-page-loading {
+  flex: 1;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 18px;
-  border-radius: 999px;
-  background: #ffffff;
-  color: var(--ink);
-  font-size: 12.5px;
-  font-weight: 800;
-  box-shadow: 0 12px 30px rgba(2, 8, 23, 0.35);
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .main-menu-mode-card.career.is-selected {
@@ -17437,6 +17510,171 @@ g[data-selected='true'] .route-map-station { fill: var(--rail-orange); stroke: v
   }
 }
 
+
+/* ==========================================================================
+   3D ROLLING STOCK GALLERY (.rsp-*): list, 3D view and details side by side
+   ========================================================================== */
+.rsp-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  color: #0f172a;
+}
+
+.rsp-list {
+  width: 248px;
+  flex-shrink: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #cbd5e1;
+  background: #f1f5f9;
+}
+
+.rsp-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.rsp-variants {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.rsp-view {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rsp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #cbd5e1;
+  background: #e2e8f0;
+}
+
+.rsp-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rsp-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 280px;
+}
+
+.rsp-info {
+  width: 268px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-left: 1px solid #cbd5e1;
+  background: #ffffff;
+  overflow-y: auto;
+}
+
+.rsp-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Upright phones: 3D view on top, the list as a strip under it, then the details */
+@media (max-width: 859px) and (orientation: portrait) {
+  .rsp-body {
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .rsp-view,
+  .rsp-list,
+  .rsp-info {
+    width: 100%;
+    flex: 0 0 auto;
+  }
+
+  .rsp-view {
+    order: -1;
+  }
+
+  .rsp-toolbar,
+  .rsp-presets,
+  .rsp-groups {
+    flex-wrap: nowrap;
+  }
+
+  .rsp-toolbar,
+  .rsp-groups,
+  .rsp-variants {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .rsp-toolbar > *,
+  .rsp-toolbar .game-btn,
+  .rsp-groups > *,
+  .rsp-variants > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .rsp-canvas {
+    flex: none;
+    height: 44dvh;
+  }
+
+  .rsp-list {
+    border-right: 0;
+    border-bottom: 1px solid #cbd5e1;
+  }
+
+  .rsp-variants {
+    flex-direction: row;
+    overflow-y: hidden;
+  }
+
+  .rsp-info {
+    border-left: 0;
+    padding: 14px 16px calc(20px + var(--safe-bottom));
+    overflow-y: visible;
+  }
+}
+
+/* Phones on their side: narrower columns leave room for the 3D view */
+@media (max-height: 520px) and (orientation: landscape) {
+  .rsp-list {
+    width: 190px;
+  }
+
+  .rsp-info {
+    width: 200px;
+  }
+
+  .rsp-canvas {
+    min-height: 0;
+  }
+}
 
 /* ==========================================================================
    OPTIONS / SETTINGS MODAL (.opt-*) & LIVE FPS BADGE (.hud-fps-badge)

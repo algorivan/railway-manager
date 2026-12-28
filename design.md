@@ -110,3 +110,6 @@ Seluruh akses perawatan dan fasilitas disatukan dalam panel **Depo & Balai Yasa*
 - **Satu tombol utama**: `Lanjutkan` bila ada simpanan, selain itu `Permainan Baru`.
 - **Layar muat jujur**: kereta baru mencapai pemberhentian setelah tahapnya selesai (`journeyStages.ts`). Jangan menambah jeda buatan. Muat di bawah sekitar setengah detik tidak menampilkan layar muat.
 - **Layar muat awal** (`src/boot/`) disisipkan ke `index.html` agar tampil sebelum JavaScript terunduh. Jaga ukurannya tetap kecil.
+- **Menu berupa laman yang bergeser** (`src/ui/menu/`): Permainan Baru, Muat Simpanan, Akun Cloud, Galeri Armada, Panduan, dan Pengaturan dibuka sebagai laman penuh (`MenuPage`) yang bergeser masuk dari kanan, bukan jendela melayang. Kembali menggeser ke arah sebaliknya, juga lewat tombol atau gestur kembali perangkat (`useMenuPages`).
+  - Hanya `transform` yang dianimasikan. Adegan latar dijeda dan kanvas 3D menunggu sampai laman tiba.
+  - `Kurangi Animasi Dekoratif` dan setelan sistem `prefers-reduced-motion` mengganti laman tanpa geseran.
