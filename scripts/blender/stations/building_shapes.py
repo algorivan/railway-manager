@@ -210,3 +210,62 @@ def flag_pole(m, steel, u, v, z0, z1, red=None, white=None):
     if red:
         for mat, a, b in ((red, z1 - 0.9, z1 - 0.15), (white, z1 - 1.65, z1 - 0.9)):
             m.box(mat, u + 0.06, u + 2.2, v - 0.02, v + 0.02, a, b)
+
+
+def sheet_roof(m, mat, ceiling, line, v0, v1, thick=0.25, edge=None):
+    """Roof sheet that follows `line`, a list of (u, z) from left to right, between v0 and v1."""
+    for (ua, za), (ub, zb) in zip(line, line[1:]):
+        m.poly(mat, [(ua, v0, za), (ub, v0, zb), (ub, v1, zb), (ua, v1, za)])
+        m.poly(ceiling, [(ua, v1, za - thick), (ub, v1, zb - thick), (ub, v0, zb - thick), (ua, v0, za - thick)])
+        m.poly(edge or mat, [(ua, v0, za - thick), (ub, v0, zb - thick), (ub, v0, zb), (ua, v0, za)])
+        m.poly(edge or mat, [(ub, v1, zb - thick), (ua, v1, za - thick), (ua, v1, za), (ub, v1, zb)])
+    for (u, z), flip in ((line[0], False), (line[-1], True)):
+        end = [(u, v1, z - thick), (u, v0, z - thick), (u, v0, z), (u, v1, z)]
+        m.poly(edge or mat, end[::-1] if flip else end)
+
+
+def glazed_front(m, glass, bar, line, v, sill, rails=(), facing=-1, bar_width=0.12):
+    """Glass wall between `sill` and the roof `line`, with a mullion at every point of the line."""
+    for (ua, za), (ub, zb) in zip(line, line[1:]):
+        quad = [(ua, v, sill), (ub, v, sill), (ub, v, max(zb, sill)), (ua, v, max(za, sill))]
+        m.poly(glass, quad if facing < 0 else quad[::-1])
+        for z in rails:
+            if sill < z < min(za, zb):
+                m.box(bar, ua, ub, v - 0.1, v + 0.1, z - 0.05, z + 0.05, skip="xX")
+    for u, z in line:
+        if z > sill:
+            m.box(bar, u - bar_width / 2, u + bar_width / 2, v - 0.14, v + 0.14, sill, z, skip="zZ")
+
+
+def platform_shed(m, roof, ceiling, steel, u0, u1, v0, v1, eave, ridge, base=1.02, bay=7.0, over=1.0):
+    """Steel gable roof on two rows of columns over the first platform and its track."""
+    mid = (v0 + v1) / 2
+    slope = (ridge - eave) / (mid - v0)
+    low = eave - slope * over
+    for v, sign in ((v0 - over, 1), (v1 + over, -1)):
+        quad = [(u0, v, low), (u1, v, low), (u1, mid, ridge), (u0, mid, ridge)]
+        under = [(a, b, z - 0.12) for a, b, z in quad]
+        m.poly(roof, quad if sign > 0 else quad[::-1])
+        m.poly(ceiling, under[::-1] if sign > 0 else under)
+        m.beam(steel, (u0, v, low - 0.06), (u1, v, low - 0.06), 0.1, 0.22)
+        for u in (u0, u1):
+            m.beam(steel, (u, v, low - 0.08), (u, mid, ridge - 0.08), 0.12, 0.26)
+    m.box(roof, u0, u1, mid - 0.9, mid + 0.9, ridge + 0.25, ridge + 0.4)
+    for u in steps_between(u0 + 0.4, u1 - 0.4, bay):
+        m.beam(steel, (u, v0, eave - 0.25), (u, v1, eave - 0.25), 0.16, 0.2)
+        m.beam(steel, (u, mid, eave - 0.25), (u, mid, ridge - 0.2), 0.12, 0.12)
+        for v, sign in ((v0, 1), (v1, -1)):
+            m.box(steel, u - 0.13, u + 0.13, v - 0.13, v + 0.13, base, eave - 0.15, skip="zZ")
+            quarter = v + sign * (mid - v0) / 2
+            m.beam(steel, (u, v, eave - 0.2), (u, mid, ridge - 0.2), 0.14, 0.16)
+            m.beam(steel, (u, quarter, eave - 0.25), (u, quarter, eave - 0.2 + slope * (mid - v0) / 2), 0.1, 0.1)
+            m.beam(steel, (u, quarter, eave - 0.25), (u, mid, ridge - 0.25), 0.1, 0.1)
+            m.beam(steel, (u, v, eave - 1.7), (u, v + sign * 1.4, eave - 0.3), 0.1, 0.12)
+
+
+def round_clock(m, face, rim, hand, u, v, z, radius):
+    """Clock that faces the street."""
+    disc(m, rim, u, v - 0.02, z, radius * 1.14)
+    disc(m, face, u, v - 0.06, z, radius)
+    m.beam(hand, (u, v - 0.1, z), (u, v - 0.1, z + radius * 0.72), 0.03, radius * 0.09)
+    m.beam(hand, (u, v - 0.1, z), (u + radius * 0.42, v - 0.1, z + radius * 0.24), 0.03, radius * 0.11)

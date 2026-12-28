@@ -17,6 +17,14 @@ const TERMINUS_SPECS: Readonly<Record<string, TerminusSpec>> = {
     cameraTrackX: 11.4,
     cameraStreetX: 44,
   },
+  BST: {
+    headBuildingDepthM: 84,
+    plazaDepthM: 30,
+    plazaWidthM: 84,
+    cameraTrackX: 8,
+    cameraStreetX: -40,
+    cameraStreetZ: -150,
+  },
 };
 
 export interface TerminusSpec {
@@ -33,6 +41,8 @@ export interface TerminusSpec {
   cameraTrackX: number;
   /** X of the street camera, relative to the model's axis. */
   cameraStreetX: number;
+  /** Z of the street camera, relative to the platform ends. */
+  cameraStreetZ?: number;
 }
 
 /** Free track between the front of a stopped train and the buffer stop. */
