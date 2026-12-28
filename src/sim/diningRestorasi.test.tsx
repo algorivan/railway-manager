@@ -112,7 +112,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
     );
     expect(rejectedBeforePartner).toBe(g);
 
-    // Partner with Kopi Kenangan, Bakmi GM, and RM Sederhana
+    // Partner with Kopi Kangenan, Bakmi MG, and RM Sedarhena
     const cashBefore = g.cash;
     const repBefore = g.reputation;
     g = signDiningVendorAction(g, 'kopi_kenangan');
@@ -151,7 +151,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
     const noDiningAttempt = setTrainsetDiningMenuAction(g, noDiningTrain.id, ['teh_manis_hangat']);
     expect(noDiningAttempt).toBe(g);
 
-    // Cancelling Kopi Kenangan strips its items from trainsets automatically; starter cannot be cancelled
+    // Cancelling Kopi Kangenan strips its items from trainsets automatically; starter cannot be cancelled
     expect(cancelDiningVendorAction(g, STARTER_DINING_VENDOR_ID)).toBe(g);
     g = cancelDiningVendorAction(g, 'kopi_kenangan');
     expect(g.dining?.partneredVendorIds).not.toContain('kopi_kenangan');
@@ -241,7 +241,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
       (t) => t.name === 'KA Cikuray Hybrid'
     )!;
 
-    // Assign both trains to route -> both default to Paket Default Reska
+    // Assign both trains to route -> both default to Paket Default
     g = assignTrainsetToRouteAction(g, fullDiningTrain.id, route.id);
     g = assignTrainsetToRouteAction(g, hybridDiningTrain.id, route.id);
     expect(getRouteAllocatedDiningPreset(g, route.id).id).toBe(DEFAULT_DINING_PRESET_ID);
@@ -281,7 +281,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
       'Paket Argo Prima'
     );
 
-    // Unassigning route tag reverts cleanly to Paket Default Reska
+    // Unassigning route tag reverts cleanly to Paket Default
     g = unassignDiningPresetFromRouteAction(g, route.id);
     expect(getRouteAllocatedDiningPreset(g, route.id).id).toBe(DEFAULT_DINING_PRESET_ID);
 
@@ -374,10 +374,10 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
       expect(existsSync(resolve(process.cwd(), 'public', item.imagePath.slice(1)))).toBe(true);
     }
     expect(hubHtml).toContain('Paket Menu &amp; Alokasi Relasi');
-    expect(hubHtml).toContain('Paket Default Reska');
+    expect(hubHtml).toContain('Paket Default');
     expect(hubHtml).toContain('Alokasi ke Relasi');
     expect(hubHtml).toContain('KA Parahyangan');
-    expect(hubHtml).toContain('Kopi Kenangan Mantan');
+    expect(hubHtml).toContain('Kopi Kangenan Mantan');
     expect(hubHtml).toContain('Paket Komplit +12%');
     expect(hubHtml).toContain('Segar · Basi Tinggi');
     expect(hubHtml).toContain('dining-vendor-logo');
@@ -387,7 +387,7 @@ describe('Restorasi Kereta Makan — Local Vendor Partnerships & Per-Trainset Me
     const stripHtml = renderToStaticMarkup(
       <TrainDiningSummaryStrip game={g} train={fullDiningTrain} />
     );
-    expect(stripHtml).toContain('Paket Default Reska');
+    expect(stripHtml).toContain('Paket Default');
     expect(stripHtml).toContain('Atur di Restorasi');
 
     const editorHtml = renderToStaticMarkup(

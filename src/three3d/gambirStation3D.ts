@@ -22,7 +22,7 @@ import {
   drawPidsBoardCanvas,
 } from './proceduralTextures';
 import { addStationForecourtAndRoadside } from './stationForecourt3D';
-import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
+import { addClearRailSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
 import { createArchitecturalGlassShaderMaterial, createSceneShaderUpdater } from './shaders3D';
 import {
   bakeSceneSurfaceGradientsAndLighting,
@@ -103,7 +103,7 @@ export function computeGambirElevatedLayout(station: Station): {
  * - 3-level building (Ground Drop-Off Lobby, Lantai 2 Mezzanine Concourse, Lantai 3 Elevated Platforms)
  * - Iconic green-terracotta Betawi/Javanese pitched roofs + arched glass-truss train shed
  * - Detailed terrazzo platforms, yellow tactile safety strips, rounded-square Jalur 1..4 markers,
- *   escalator wells, KAI benches, live-updating digital PIDS departure boards
+ *   escalator wells, benches, live-updating digital PIDS departure boards
  * - High-accuracy 1067mm Vignoles rails, concrete sleepers, Pandrol clips & viaduct guard rails
  * - Jakarta Medan Merdeka surroundings including distant Tugu Monas silhouette
  */
@@ -164,12 +164,12 @@ export function buildGambirStation3D(
     roughness: 0.45,
     metalness: 0.55,
   });
-  const kaiBlueMat = registry.getStdMaterial('gmr:kai-blue', {
+  const railBlueMat = registry.getStdMaterial('gmr:rail-blue', {
     color: '#005a9c',
     roughness: 0.45,
     metalness: 0.16,
   });
-  const kaiOrangeMat = registry.getStdMaterial('gmr:kai-orange', {
+  const railOrangeMat = registry.getStdMaterial('gmr:rail-orange', {
     color: '#ec7d00',
     roughness: 0.42,
     metalness: 0.14,
@@ -321,7 +321,7 @@ export function buildGambirStation3D(
       root.add(pavilionRoofTop);
     }
 
-    // Large illuminated KAI Gambir facade signboard on East & West
+    // Large illuminated Gambir facade signboard on East & West
     const facadeTex = createGambirSignboardTexture(
       registry,
       station.code,
@@ -418,7 +418,7 @@ export function buildGambirStation3D(
       }
     }
 
-    // Even with Blender GLB architecture, always mount dynamic illuminated KAI facade signboards
+    // Even with Blender GLB architecture, always mount dynamic illuminated facade signboards
     const facadeTex = createGambirSignboardTexture(
       registry,
       station.code,
@@ -565,7 +565,7 @@ export function buildGambirStation3D(
         root.add(tactile);
       }
 
-      // Central steel canopy columns + KAI stainless waiting benches + sorted trash bins
+      // Central steel canopy columns + stainless waiting benches + sorted trash bins
       for (let z = -76; z <= 76; z += 19) {
         const col = new THREE.Mesh(registry.getCylinder(0.22, 0.26, canopyH - platH, 10), gambirGreenMat);
         col.position.set(plat.x, elevY + platH + (canopyH - platH) / 2, z);
@@ -573,16 +573,16 @@ export function buildGambirStation3D(
         root.add(col);
 
         // Decorative orange collar band on column
-        const collar = new THREE.Mesh(registry.getCylinder(0.27, 0.27, 0.26, 10), kaiOrangeMat);
+        const collar = new THREE.Mesh(registry.getCylinder(0.27, 0.27, 0.26, 10), railOrangeMat);
         collar.position.set(plat.x, elevY + platH + 2.4, z);
         root.add(collar);
 
         if (Math.abs(z) <= 60) {
-          // Double-sided KAI stainless bench
+          // Double-sided stainless bench
           const benchSeat = new THREE.Mesh(registry.getBox(1.15, 0.14, 3.2), benchMat);
           benchSeat.position.set(plat.x, elevY + platH + 0.48, z + 9.5);
           root.add(benchSeat);
-          const benchBack = new THREE.Mesh(registry.getBox(0.14, 0.56, 3.2), kaiBlueMat);
+          const benchBack = new THREE.Mesh(registry.getBox(0.14, 0.56, 3.2), railBlueMat);
           benchBack.position.set(plat.x, elevY + platH + 0.78, z + 9.5);
           root.add(benchBack);
         }
@@ -716,9 +716,9 @@ export function buildGambirStation3D(
   });
 
   // ============================================================================
-  // 6. ELEVATED 3-ASPECT KAI SIGNALS (WITH CLEAR GLOW HALOS) & LAA CATENARY
+  // 6. ELEVATED 3-ASPECT SIGNALS (WITH CLEAR GLOW HALOS) & LAA CATENARY
   // ============================================================================
-  const { signalMap, updateSignals } = addClearKaiSignals(root, registry, layout.trackSlots, {
+  const { signalMap, updateSignals } = addClearRailSignals(root, registry, layout.trackSlots, {
     elevationY: elevY,
     platformLengthM,
   });
@@ -772,7 +772,7 @@ export function buildGambirStation3D(
   park.receiveShadow = true;
   root.add(park);
 
-  // Detailed East-side Entrance/Exit Drop-Off Lobby, Parking Lot (cars, taxis, Damri bus, moto bay),
+  // Detailed East-side Entrance/Exit Drop-Off Lobby, Parking Lot (cars, taxis, Darmi bus, moto bay),
   // Perimeter Security Fence, Black-White Kanstin Sidewalks, Zebra Crossings & Jl. Medan Merdeka Timur
   const eastFacadeX = viaductCenterX + hallWidth / 2;
   const westFacadeX = viaductCenterX - hallWidth / 2;

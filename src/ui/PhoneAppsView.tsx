@@ -136,7 +136,7 @@ function OneUiAppGlyph({ id }: { id: PhoneAppId | 'guide' }) {
             </linearGradient>
           </defs>
           <rect width="48" height="48" rx="16" fill="url(#ou-trv)" />
-          {/* KAI Access Boarding-Pass Ticket Silhouette */}
+          {/* Boarding-Pass Ticket Silhouette */}
           <path
             d="M10 17a3 3 0 0 1 3-3h22a3 3 0 0 1 3 3v4a3 3 0 0 0 0 6v4a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3v-4a3 3 0 0 0 0-6v-4z"
             fill="#ffffff"

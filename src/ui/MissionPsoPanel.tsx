@@ -43,7 +43,7 @@ const CATEGORY_META: Record<
   { label: string; color: string; bg: string }
 > = {
   fleet: { label: 'Armada', color: 'var(--cobalt)', bg: 'var(--cobalt-soft)' },
-  corridor: { label: 'Koridor', color: 'var(--kai-orange)', bg: 'var(--kai-orange-soft)' },
+  corridor: { label: 'Koridor', color: 'var(--rail-orange)', bg: 'var(--rail-orange-soft)' },
   schedule: { label: 'GAPEKA', color: '#6d28d9', bg: '#f3e8ff' },
   ops: { label: 'Operasi', color: 'var(--emerald)', bg: 'var(--emerald-soft)' },
   finance: { label: 'Modal', color: '#0f766e', bg: '#ccfbf1' },
@@ -238,7 +238,7 @@ export function MissionPsoPanel({
                   {readyEntries.length > 0 && (
                     <button
                       type="button"
-                      className="game-btn kai-orange mission-claim-all-btn"
+                      className="game-btn rail-orange mission-claim-all-btn"
                       onClick={() => {
                         for (const entry of readyEntries) {
                           claimMilestone(entry.mission.id);
@@ -372,7 +372,7 @@ export function MissionPsoPanel({
                             ) : (
                               <button
                                 type="button"
-                                className="game-btn kai-orange"
+                                className="game-btn rail-orange"
                                 onClick={() => executeMissionTarget(primaryMission.mission)}
                               >
                                 {primaryMission.mission.actionTarget.kind === 'map_corridor' ? (
@@ -615,7 +615,7 @@ export function MissionPsoPanel({
                                   c.status === 'completed'
                                     ? 'var(--emerald)'
                                     : c.status === 'active'
-                                      ? 'var(--kai-orange)'
+                                      ? 'var(--rail-orange)'
                                       : c.status === 'breached'
                                         ? 'var(--vermilion)'
                                         : 'var(--emerald-soft)',

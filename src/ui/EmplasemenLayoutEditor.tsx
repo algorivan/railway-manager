@@ -24,7 +24,7 @@ import {
 } from './TrackEditorIllustrations';
 
 /**
- * Compact, non-wordy KAI Station Summary & Full-Screen Meja VDU Launcher (`design.md` compliant).
+ * Compact, non-wordy Station Summary & Full-Screen Meja VDU Launcher (`design.md` compliant).
  * All track, platform, wesel, signal, depot, and policy edits happen cleanly in `StationVduEditor`
  * with zero duplicated controls in the map sidebar.
  */
@@ -76,7 +76,7 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
 
   return (
     <div className="te-section-stack">
-      {/* Compact KAI Station Header with Rounded-Square Code Badge */}
+      {/* Compact Station Header with Rounded-Square Code Badge */}
       <div className="te-entity-header">
         <div className="te-entity-id-row">
           <span className="te-code-square mono">{station.code}</span>

@@ -23,8 +23,8 @@ export const DAILY_CHECK_MIN_TURNAROUND_MIN = 20;
 /** Petak pegunungan (grade === 'mountain') menghitung beban jarak 1,25x lebih cepat */
 export const MOUNTAIN_MAINT_KM_MULT = 1.25;
 
-/** Siklus 12 langkah perawatan berkala KAI (1 langkah = 1 bulan kalender atau 1x batas km/bln) */
-export const KAI_PERIODIC_CYCLE: readonly PeriodicMaintenanceKind[] = [
+/** Siklus 12 langkah perawatan berkala (1 langkah = 1 bulan kalender atau 1x batas km/bln) */
+export const PERIODIC_MAINTENANCE_CYCLE: readonly PeriodicMaintenanceKind[] = [
   'P1',
   'P1',
   'P3',
@@ -263,7 +263,7 @@ export function createInitialTrainMaintenance(simTimeSec: number): TrainMaintena
 }
 
 /**
- * Smooth migration for pre-KAI saves: populates 3-tier maintenance counters
+ * Smooth migration for pre-3-tier saves: populates 3-tier maintenance counters
  * using current odometer / sim time without causing immediate overdue breakdowns.
  */
 export function ensureTrainMaintenanceState(
@@ -285,12 +285,12 @@ export function ensureTrainMaintenanceState(
     dailyKmSinceCheck: 0,
     lastDailyCheckSimSec: simTimeSec,
     tripsSinceDailyCheck: 0,
-    periodicCycleStep: completedSteps % KAI_PERIODIC_CYCLE.length,
+    periodicCycleStep: completedSteps % PERIODIC_MAINTENANCE_CYCLE.length,
     periodicEffectiveKm: safePeriodicKm,
     lastPeriodicCheckSimSec: simTimeSec,
     paEffectiveKm: safePaKm,
     lastPaSimSec: simTimeSec,
-    activeServiceKind: inMaint ? KAI_PERIODIC_CYCLE[completedSteps % KAI_PERIODIC_CYCLE.length] : null,
+    activeServiceKind: inMaint ? PERIODIC_MAINTENANCE_CYCLE[completedSteps % PERIODIC_MAINTENANCE_CYCLE.length] : null,
     activeServiceFacility: inMaint ? 'depot' : null,
     activeBalaiYasaName: null,
     lastAlertKey: null,
@@ -327,8 +327,8 @@ export function evaluateTrainMaintenance(
   };
 
   // 2. Perawatan Berkala (P1, P3, P6, P12) — 30 hari kalender atau 15k-20k km (mana duluan)
-  const cycleStep = ((m.periodicCycleStep % KAI_PERIODIC_CYCLE.length) + KAI_PERIODIC_CYCLE.length) % KAI_PERIODIC_CYCLE.length;
-  const nextPeriodicKind = KAI_PERIODIC_CYCLE[cycleStep];
+  const cycleStep = ((m.periodicCycleStep % PERIODIC_MAINTENANCE_CYCLE.length) + PERIODIC_MAINTENANCE_CYCLE.length) % PERIODIC_MAINTENANCE_CYCLE.length;
+  const nextPeriodicKind = PERIODIC_MAINTENANCE_CYCLE[cycleStep];
   const periodicKm = Math.max(0, m.periodicEffectiveKm);
   const periodicDays = Math.max(0, (simTimeSec - m.lastPeriodicCheckSimSec) / SIM_DAY_SEC);
   const periodicKmRatio = periodicKm / limits.periodicKmInterval;
@@ -483,7 +483,7 @@ export function applyMaintenanceCompletion(
     dailyKmSinceCheck: 0,
     lastDailyCheckSimSec: simTimeSec,
     tripsSinceDailyCheck: 0,
-    periodicCycleStep: (prev.periodicCycleStep + 1) % KAI_PERIODIC_CYCLE.length,
+    periodicCycleStep: (prev.periodicCycleStep + 1) % PERIODIC_MAINTENANCE_CYCLE.length,
     periodicEffectiveKm: 0,
     lastPeriodicCheckSimSec: simTimeSec,
     activeServiceKind: null,

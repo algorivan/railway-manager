@@ -32,7 +32,7 @@ import {
 } from './proceduralTextures';
 import { createArchitecturalGlassShaderMaterial, createSceneShaderUpdater } from './shaders3D';
 import { addStationForecourtAndRoadside } from './stationForecourt3D';
-import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
+import { addClearRailSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
 import {
   bakeSceneSurfaceGradientsAndLighting,
   createTropicalGroundGradientTexture,
@@ -203,12 +203,12 @@ function addMainStationBuilding(
     roughness: 0.78,
     metalness: 0.04,
   });
-  const kaiBlueMat = registry.getStdMaterial('st:kai-blue', {
+  const railBlueMat = registry.getStdMaterial('st:rail-blue', {
     color: '#005a9c',
     roughness: 0.48,
     metalness: 0.14,
   });
-  const kaiOrangeMat = registry.getStdMaterial('st:kai-orange', {
+  const railOrangeMat = registry.getStdMaterial('st:rail-orange', {
     color: '#ec7d00',
     roughness: 0.44,
     metalness: 0.12,
@@ -263,16 +263,16 @@ function addMainStationBuilding(
     clockTower.castShadow = true;
     root.add(clockTower);
 
-    const towerCap = new THREE.Mesh(registry.getBox(7.4, 1.6, 7.4), kaiBlueMat);
+    const towerCap = new THREE.Mesh(registry.getBox(7.4, 1.6, 7.4), railBlueMat);
     towerCap.position.set(buildingX, 19.2, 0);
     root.add(towerCap);
 
-    // KAI Blue & Orange fascia ribbon facing tracks
-    const fascia = new THREE.Mesh(registry.getBox(0.3, 1.35, hallLen), kaiBlueMat);
+    // Blue & Orange fascia ribbon facing tracks
+    const fascia = new THREE.Mesh(registry.getBox(0.3, 1.35, hallLen), railBlueMat);
     fascia.position.set(buildingX + 6.32, 9.6, 0);
     root.add(fascia);
 
-    const accent = new THREE.Mesh(registry.getBox(0.34, 0.35, hallLen), kaiOrangeMat);
+    const accent = new THREE.Mesh(registry.getBox(0.34, 0.35, hallLen), railOrangeMat);
     accent.position.set(buildingX + 6.34, 8.75, 0);
     root.add(accent);
 
@@ -304,15 +304,15 @@ function addMainStationBuilding(
     roof.position.set(buildingX + 1.2, hallH + 0.75, 0);
     root.add(roof);
 
-    const gable = new THREE.Mesh(registry.getBox(11.4, 2.8, 14), kaiBlueMat);
+    const gable = new THREE.Mesh(registry.getBox(11.4, 2.8, 14), railBlueMat);
     gable.position.set(buildingX + 1.2, hallH + 1.4, 0);
     root.add(gable);
 
-    const fascia = new THREE.Mesh(registry.getBox(0.28, 0.95, hallLen), kaiBlueMat);
+    const fascia = new THREE.Mesh(registry.getBox(0.28, 0.95, hallLen), railBlueMat);
     fascia.position.set(buildingX + 6.38, hallH - 0.8, 0);
     root.add(fascia);
 
-    const orangeTrim = new THREE.Mesh(registry.getBox(0.3, 0.28, hallLen), kaiOrangeMat);
+    const orangeTrim = new THREE.Mesh(registry.getBox(0.3, 0.28, hallLen), railOrangeMat);
     orangeTrim.position.set(buildingX + 6.4, hallH - 1.4, 0);
     root.add(orangeTrim);
 
@@ -339,7 +339,7 @@ function addMainStationBuilding(
     roofTop.position.set(buildingX + 2.2, hallH + 1.9, 0);
     root.add(roofTop);
 
-    const fascia = new THREE.Mesh(registry.getBox(0.25, 0.7, hallLen), kaiBlueMat);
+    const fascia = new THREE.Mesh(registry.getBox(0.25, 0.7, hallLen), railBlueMat);
     fascia.position.set(buildingX + 6.46, hallH - 0.7, 0);
     root.add(fascia);
 
@@ -350,7 +350,7 @@ function addMainStationBuilding(
     }
   }
 
-  // Prominent KAI Station Nameboard facing the platforms
+  // Prominent Station Nameboard facing the platforms
   const boardTex = createStationNameboardTexture(registry, station.code, station.name, station.daop);
   if (boardTex) {
     const boardMat = registry.getBasicMaterial(`st:nameboard:${station.code}`, { map: boardTex });
@@ -578,7 +578,7 @@ function addDepotWorkshopShed(
     roughness: 0.36,
     metalness: 0.32,
   });
-  const stripeMat = registry.getStdMaterial('st:kai-orange', {
+  const stripeMat = registry.getStdMaterial('st:rail-orange', {
     color: '#ec7d00',
     roughness: 0.42,
     metalness: 0.14,
@@ -632,7 +632,7 @@ function addDepotWorkshopShed(
     root.add(upperWall);
   }
 
-  // Front & rear portal headers with KAI orange stripe (clear height >= 6.0m)
+  // Front & rear portal headers with orange stripe (clear height >= 6.0m)
   for (const dz of [-shedLen / 2, shedLen / 2]) {
     const header = new THREE.Mesh(registry.getBox(shedW + 0.8, shedH - 6.0, 0.55), roofMat);
     header.position.set(depotTrackX, 6.0 + (shedH - 6.0) / 2, shedZ + dz);
@@ -657,7 +657,7 @@ function addDepotWorkshopShed(
   monitorCap.position.set(depotTrackX, shedH + 2.2, shedZ);
   root.add(monitorCap);
 
-  // Twin Diesel Fuel Storage Tanks + KAI orange band + sanding tower next to depot
+  // Twin Diesel Fuel Storage Tanks + orange band + sanding tower next to depot
   for (const tz of [11, 17.5]) {
     const tank = new THREE.Mesh(registry.getCylinder(2.1, 2.1, 5.6, 14), tankMat);
     tank.position.set(depotTrackX + 8.6, 2.8, tz);
@@ -994,7 +994,7 @@ export function buildStationScene3D(
     const shellGlass = adoptShellGlass(options.blenderShell);
     nightGlowMaterials.push(...shellGlass);
     extraDisposables.push(...shellGlass);
-    // Keep illuminated KAI station nameboard facing platforms
+    // Keep illuminated station nameboard facing platforms
     const boardTex = createStationNameboardTexture(registry, station.code, station.name, station.daop);
     if (boardTex) {
       const boardMat = registry.getBasicMaterial(`st:nameboard:${station.code}`, { map: boardTex });
@@ -1108,8 +1108,8 @@ export function buildStationScene3D(
     addElectrifiedCatenary(root, registry, passengerXs);
   }
 
-  // 6. Vivid 3-aspect KAI color-light signals (Semboyan 5/6/7 + HDR bloom glow halos + dwarf shunt signal)
-  const { signalMap, updateSignals } = addClearKaiSignals(root, registry, layout.trackSlots, {
+  // 6. Vivid 3-aspect color-light signals (Semboyan 5/6/7 + HDR bloom glow halos + dwarf shunt signal)
+  const { signalMap, updateSignals } = addClearRailSignals(root, registry, layout.trackSlots, {
     elevationY: 0,
     platformLengthM,
   });

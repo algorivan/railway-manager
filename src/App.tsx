@@ -1,11 +1,13 @@
 import { lazy, Suspense, useEffect } from 'react';
+import { dismissBootShell } from './boot/bootShell';
 import { flushPendingPersist, useGameStore } from './store/useGameStore';
 import { ActiveTrainsRail } from './ui/ActiveTrainsRail';
 import { AppUpdatePrompt } from './ui/AppUpdatePrompt';
 import { BottomDock } from './ui/BottomDock';
+import { JourneyLoadingGate } from './ui/JourneyLoadingScreen';
 import { MainMenuScreen } from './ui/MainMenuScreen';
 import { NarrativeCommsBar } from './ui/NarrativeCommsBar';
-import { BootLoadingScreen, NotificationOverlay } from './ui/NotificationOverlay';
+import { NotificationOverlay } from './ui/NotificationOverlay';
 import { OpsTickerBar } from './ui/OpsTickerBar';
 import { StationTrainsBubblePopover } from './ui/StationTrainsBubblePopover';
 import { TopBar } from './ui/TopBar';
@@ -123,13 +125,20 @@ function PanelLoadingShell() {
   );
 }
 
+/** Fades out the static loading screen from index.html once real content is on the page */
+function BootShellExit() {
+  useEffect(dismissBootShell, []);
+  return null;
+}
+
 export function App() {
   // Standalone local GLB 3D preview mode (`?preview=rolling-stock&id=K3_STD`) before entering game
   const previewParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   if (previewParams?.get('preview') === 'rolling-stock') {
     return (
-      <Suspense fallback={<BootLoadingScreen />}>
+      <Suspense fallback={null}>
+        <BootShellExit />
         <RollingStockPreviewModal
           standalone
           initialVariantId={previewParams.get('id') ?? 'K3_STD'}
@@ -142,6 +151,11 @@ export function App() {
   const hasGame = useGameStore((s) => Boolean(s.game));
   const showMainMenu = useGameStore((s) => s.showMainMenu);
   const loading = useGameStore((s) => s.loading);
+  const inMenu = showMainMenu || !hasGame;
+  // The title screen stays until the loading journey covers it or the map is ready
+  const menuVisible = useGameStore((s) =>
+    s.launch ? s.launch.fromMenu && !s.launch.covered : s.showMainMenu || !s.game
+  );
   const activePanel = useGameStore((s) => s.activePanel);
   const trackEditorActive = useGameStore((s) => s.trackEditor.active);
   const hydrate = useGameStore((s) => s.hydrate);
@@ -289,16 +303,10 @@ export function App() {
   return (
     <div className="mobile-portrait-stage">
       <div className="game-viewport">
-        {loading ? (
-          <BootLoadingScreen />
-        ) : showMainMenu || !hasGame ? (
+        {!loading && <BootShellExit />}
+        {!loading && !inMenu && (
           <>
-            <MainMenuScreen />
-            <NotificationOverlay />
-          </>
-        ) : (
-          <>
-            <Suspense fallback={<BootLoadingScreen />}>
+            <Suspense fallback={null}>
               <IsoWorldCanvas />
             </Suspense>
 
@@ -344,6 +352,9 @@ export function App() {
             <NotificationOverlay />
           </>
         )}
+        {!loading && menuVisible && <MainMenuScreen />}
+        {!loading && inMenu && <NotificationOverlay />}
+        <JourneyLoadingGate />
         <AppUpdatePrompt />
       </div>
     </div>

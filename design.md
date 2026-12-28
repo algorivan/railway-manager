@@ -1,6 +1,6 @@
-# Sepur Simulator — UI/UX Redesign Style Guide (`design.md`)
+# Indonesia Railway Manager — UI/UX Redesign Style Guide (`design.md`)
 
-Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar penuh, pohon riset R&D, dan visualisasi peta untuk **Sepur Simulator**.
+Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar penuh, pohon riset R&D, dan visualisasi peta untuk **Indonesia Railway Manager**.
 
 ---
 
@@ -8,9 +8,9 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
 - **Estetika Soft-Touch Modern (Bukan B2B SaaS Dashboard)**:
   - Gunakan pasangan tipografi **`Outfit`** (`500–700`, `tabular-nums` untuk kode stasiun besar, jam, harga, dan judul) + **`DM Sans`** (`400–600` untuk label sentence-case yang lembut). Hindari dominasi kapsul huruf kapital `800` monospace kaku.
   - Gunakan palet permukaan hangat: **Warm Porcelain (`#F7F6F2`)** untuk latar panel, **Pure White (`#FFFFFF`, `border-radius: 20px`)** dengan bayangan ambient lembut untuk kartu utama, serta **Soft Ivory (`#FAF8F4`)** tanpa garis tepi abu-abu kasar untuk placeholder form/input — **dilarang memakai kotak atau pill abu-abu dingin (`#eef3f8` + border `#c5d4e4`)**.
-  - Pertahankan aksen identitas **Biru KAI (`var(--cobalt)` / `#005A9C`)** dan **Oranye KAI (`var(--kai-orange)` / `#EC7D00`)** pada CTA kapsul (`border-radius: 999px`), filter aktif, dan indikator operasional.
+  - Pertahankan aksen identitas **Biru Sepur (`var(--cobalt)` / `#005A9C`)** dan **Oranye Sepur (`var(--rail-orange)` / `#EC7D00`)** pada CTA kapsul (`border-radius: 999px`), filter aktif, dan indikator operasional.
 - **Wajib non-wordy & bebas mikro-telemetri berlebihan di SEMUA segmen, menu, drawer, dan kartu**:
-  - Dilarang menaruh deskripsi detail, paragraf penjelasan, rumus teknis/akuntansi (`Bebas Solar · Regen -10%`, `BOPO`, `BELF`, `RASK`, `CASK`, `kWh/km`), maupun rincian `Laba hari ini` / `porsi` pada strip ringkasan seperti `Paket Default Reska`.
+  - Dilarang menaruh deskripsi detail, paragraf penjelasan, rumus teknis/akuntansi (`Bebas Solar · Regen -10%`, `BOPO`, `BELF`, `RASK`, `CASK`, `kWh/km`), maupun rincian `Laba hari ini` / `porsi` pada strip ringkasan seperti `Paket Default`.
   - Pemain cukup disajikan metrik inti yang relevan secara instan (mis. kecepatan & kapasitas pada katalog sarana, kode stasiun & jam keberangkatan–kedatangan bergaya boarding-pass, serta Pendapatan/Biaya/Laba Bersih pada keuangan).
 - **Seluruh deskripsi detail & panduan wajib dimuat dalam ikon representasi `Info`**:
   - Setiap mekanik, tahap riset, atau segmen yang memerlukan penjelasan detail wajib diakses lewat **ikon/tombol kecil `Info`** (`<InfoGuideButton />` menuju **Guidebook Utama**) atau **kartu detail mengambang on-demand saat hover/klik** (khusus elemen interaktif seperti node pohon riset R&D).
@@ -25,7 +25,7 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
 - Menu berdensitas data/kanvas tinggi — **R&D (`ResearchPanel`)**, **Jadwal (`TimetableBoardPanel`)**, dan **Rute (`RoutePanel`)** — **tidak lagi menggunakan kotak modal floating sempit** yang memotong konten.
 - Ketiga menu tersebut wajib dirender sebagai **halaman workspace penuh (`fullpage-workspace`)** dengan header navigasi terpadu (tombol kembali ke peta, judul + ikon `Info`, tab segmen, dan metrik inti).
 - **Bottom Navigation Bar Persisten + Margin Bawah Menu**: `.hud-bottom-dock` (`z-index: 52`) wajib tetap tampil dan dapat diklik saat membuka menu apa pun (baik modal maupun full-page workspace). Seluruh menu (`game-panel-backdrop`, `fullpage-workspace`, dan `train-side-drawer`) wajib menyediakan ruang/margin bawah `--hud-dock-clearance` agar konten terbawah tidak pernah tertutup dock.
-- **Smooth Scrolling & Custom Scrollbar KAI**: hindari `backdrop-filter: blur()` pada overlay besar yang memicu recomposition berat saat scroll; gunakan `overscroll-behavior: contain`, `contain: layout style paint`, `will-change: scroll-position`, dan scrollbar ramping bertema biru-oranye KAI (`--cobalt` / `--kai-orange`).
+- **Smooth Scrolling & Custom Scrollbar**: hindari `backdrop-filter: blur()` pada overlay besar yang memicu recomposition berat saat scroll; gunakan `overscroll-behavior: contain`, `contain: layout style paint`, `will-change: scroll-position`, dan scrollbar ramping bertema biru-oranye (`--cobalt` / `--rail-orange`).
 
 ---
 
@@ -45,9 +45,9 @@ Panduan standar wajib desain antarmuka, mikro-kopi, ikonografi, tata letak layar
 ## 4. Disiplin Ikonografi
 - Hindari penggunaan emoji dekoratif (`🔧`, `🏭`, `⚠`, `⛽`, `🔒`) secara berulang di dalam label, badge, atau tombol.
 - Gunakan ikon vektor `lucide-react` secara hemat (maksimal 1 ikon representatif per header, tombol primer, atau pemicu `Info`; chip data cukup memakai tipografi bold/monospace + aksen warna).
-- Warna semantik KAI:
+- Warna semantik:
   - **Biru Aksen (`var(--cobalt)` / `#0064ad`)**: aksi utama & navigasi primer (termasuk tombol `+ Rakit` pada toolbar Armada dan penanda Depo).
-  - **Oranye KAI (`var(--kai-orange)` / `#f37021`)**: tab aktif, Balai Yasa, dan peringatan jatuh tempo.
+  - **Oranye Sepur (`var(--rail-orange)` / `#f37021`)**: tab aktif, Balai Yasa, dan peringatan jatuh tempo.
   - **Hijau (`var(--emerald)`)**: kondisi prima, komponen terpenuhi, teknologi aktif, keuntungan.
   - **Merah (`var(--vermilion)`)**: gangguan aktif, overdue kritis, insiden/korban jiwa.
 - **Iconic Price Tag (`<PriceTag />` / `.ui-price-tag`)**:
@@ -101,3 +101,12 @@ Seluruh akses perawatan dan fasilitas disatukan dalam panel **Depo & Balai Yasa*
   - Setiap opsi menampilkan ilustrasi SVG (`CoachPartIllustrations.tsx`) dan selisih harga via `<PriceTag>`.
 - **Prasyarat R&D**: bogie, kursi & fasilitas lanjutan terkunci di mode Karier sampai komponen riset terkait terpenuhi (mis. `BOGIE-K8`, `SEAT-50`, `BOGIE-K9`, suspensi udara). Kartu terkunci menampilkan ikon gembok dan membuka node riset terkait.
 - **Blueprint**: konfigurasi gerbong dapat disimpan sebagai blueprint dan ditambahkan ulang ke rangkaian dengan 1 klik.
+
+## 9. Layar Pembuka & Layar Muat
+- **Malang ke Bandung** (`src/ui/menu/`): animasi 44 detik berisi Depo, Malang, Perjalanan, Bandung. Rangkaian selalu CC206, 4 Eksekutif, 1 Restorasi, 4 Ekonomi Premium, 1 Pembangkit. Semua posisi dihitung dari waktu (`dutyDayTimeline.ts`), lalu digambar oleh `drawDutyDay()`. Fungsi yang sama bisa dipakai Remotion untuk membuat trailer.
+- **Urutan lapisan**: muka Stasiun Malang (`dutyDayBuildings.ts`) digambar setelah kereta, jadi kereta masuk ke balik bangunan. Terowongan menjadi transisi ke Bandung, dan kartu peta Jawa membesar selama kereta di dalamnya.
+- **Bangunan tanpa merek**: bentuk mengikuti stasiun aslinya, tetapi logo operator dan nama toko nyata tidak digambar.
+- **Adegan tidak boleh tertutup menu**: ruang bebas ditandai `.mm-stage-focus`, dan adegan dibingkai mengikuti elemen itu.
+- **Satu tombol utama**: `Lanjutkan` bila ada simpanan, selain itu `Permainan Baru`.
+- **Layar muat jujur**: kereta baru mencapai pemberhentian setelah tahapnya selesai (`journeyStages.ts`). Jangan menambah jeda buatan. Muat di bawah sekitar setengah detik tidak menampilkan layar muat.
+- **Layar muat awal** (`src/boot/`) disisipkan ke `index.html` agar tampil sebelum JavaScript terunduh. Jaga ukurannya tetap kecil.

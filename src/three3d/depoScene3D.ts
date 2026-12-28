@@ -10,7 +10,7 @@ import {
   createVolumetricBeamShaderMaterial,
   createWeldingArcShaderMaterial,
 } from './shaders3D';
-import { addClearKaiSignals } from './stationPropsAndSignals';
+import { addClearRailSignals } from './stationPropsAndSignals';
 import type { StationScene3DHandle } from './stationScene3D';
 import {
   bakeSceneSurfaceGradientsAndLighting,
@@ -119,7 +119,7 @@ function addDepoProceduralFallback(
 }
 
 /**
- * Dedicated 3D diorama scene for Indonesian KAI Depo Lokomotif & Kereta:
+ * Dedicated 3D diorama scene for Indonesian Depo Lokomotif & Kereta:
  * - Mounts Blender-sculpted `depo_lokomotif.glb` (3-bay Los Perawatan + inspection pits + 24m Turntable + Solar Farm + Sanding Tower)
  * - Dynamically adds East Maintenance Annex canopies when `game.fuel.serviceSlots` reaches 4–5 bays
  * - GLSL anisotropic Vignoles rails, animated electric welding arcs in active bays, and volumetric yard floodlights
@@ -164,7 +164,7 @@ export function buildDepoScene3D(
     addDepoProceduralFallback(root, registry, nightGlowMaterials);
   }
 
-  // 3. Dynamic KAI Depo Signboard on front shed fascia (+Z = +18.35)
+  // 3. Dynamic Depo Signboard on front shed fascia (+Z = +18.35)
   const signTex = createStationNameboardTexture(
     registry,
     `DP ${station.code}`,
@@ -281,7 +281,7 @@ export function buildDepoScene3D(
   }
 
   // 8. Shunting Dwarf Signals & Surrounding City / Tropical Trees
-  const { signalMap, updateSignals } = addClearKaiSignals(root, registry, trackSlots, {
+  const { signalMap, updateSignals } = addClearRailSignals(root, registry, trackSlots, {
     elevationY: 0,
     platformLengthM: 120,
   });

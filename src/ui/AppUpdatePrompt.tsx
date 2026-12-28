@@ -201,7 +201,7 @@ export function AppUpdatePrompt() {
         <div className="app-update-banner-text">
           <Smartphone size={15} />
           <div>
-            <strong>Pasang Sepur Simulator</strong>
+            <strong>Pasang Indonesia Railway Manager</strong>
             <span>Main layar penuh &amp; offline langsung dari beranda perangkat.</span>
           </div>
         </div>

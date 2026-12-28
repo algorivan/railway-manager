@@ -9,7 +9,7 @@ aligned millimeter-accurately with Three.js (`src/three3d/pasarSenenStation3D.ts
     * Warm cream colonial facade with semi-circular ground arcade arches & paired upper windows
     * Full-width two-story dark-steel gridded glass curtain-wall atrium (Hall Kaca Depan)
     * Projecting entrance veranda canopy supported by grey cylindrical columns
-  - Modern KAI Development Hall & Elevated Glass Skybridge (Rencana Pengembangan KAI):
+  - Modern Development Hall & Elevated Glass Skybridge (Rencana Pengembangan):
     * Slatted bronze-timber & dark-steel concourse hall at the North end
     * Interior curved steel portal arches, central staircase & twin escalators
     * Full-span glazed Skybridge (Crossing Penumpang) crossing over all 6 tracks (Y=+7.8m)
@@ -122,7 +122,7 @@ def make_maroon_terracotta_tile_image(size=128):
 
 
 def make_timber_slat_image(size=128):
-    """Modern KAI development hall warm slatted bronze-timber louver facade texture."""
+    """Modern development hall warm slatted bronze-timber louver facade texture."""
     rng = random.Random(2026)
     buf = array.array("f", [1.0] * (size * size * 4))
     idx = 0
@@ -551,7 +551,7 @@ def build_pasar_senen_station_glb():
         batch.add_box_t(f"QueueRailMid_{b_idx}", 0.06, 0.06, 3.2, mat_canopy_silver, (-26.55, 0.58, bz))
 
     # =========================================================================
-    # 3. MODERN KAI DEVELOPMENT HALL & ELEVATED GLASS SKYBRIDGE (REFS #2 & #3!)
+    # 3. MODERN DEVELOPMENT HALL & ELEVATED GLASS SKYBRIDGE (REFS #2 & #3!)
     # =========================================================================
     # Section A Modern Concourse Hall directly North of Heritage Wing: Z=[-68 .. -38], X=[-26.6 .. -8.1]
     hall_z = -53.0

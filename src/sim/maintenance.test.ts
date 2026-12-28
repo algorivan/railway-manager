@@ -3,7 +3,7 @@ import { getRecommendedFares } from './economy';
 import {
   DAILY_CHECK_COST_RP,
   DAILY_CHECK_MAX_KM,
-  KAI_PERIODIC_CYCLE,
+  PERIODIC_MAINTENANCE_CYCLE,
   PA_DURATION_SEC,
   assignTrainsetToRouteAction,
   buyFuelAction,
@@ -26,8 +26,8 @@ import {
 function makeBase() {
   let g = createNewGame(
     {
-      name: 'PT KAI Uji Perawatan',
-      code: 'KAI',
+      name: 'PT Sepur Uji Perawatan',
+      code: 'SPR',
       primaryColor: '#184a8c',
       accentColor: '#f37021',
       tempoMode: 'realistic',
@@ -42,7 +42,7 @@ function makeBase() {
   return g;
 }
 
-describe('Real-World 3-Tier KAI Maintenance System (Habis Dinas, P1-P12, PA Balai Yasa)', () => {
+describe('Real-World 3-Tier Maintenance System (Habis Dinas, P1-P12, PA Balai Yasa)', () => {
   it('eliminates 7-day wear exhaustion: train stays prima across 7 days with automatic Pemeriksaan Habis Dinas at terminus', () => {
     let g = makeBase();
     g = buyTrainsetAction(g, {
@@ -82,7 +82,7 @@ describe('Real-World 3-Tier KAI Maintenance System (Habis Dinas, P1-P12, PA Bala
     expect(mEval.periodic.ratio).toBeLessThan(0.85);
   });
 
-  it('tracks locomotive series thresholds (CC201/BB304 vs CC203 vs CC206) and 12-step KAI periodic cycle (P1->P3->P6->P12)', () => {
+  it('tracks locomotive series thresholds (CC201/BB304 vs CC203 vs CC206) and 12-step periodic cycle (P1->P3->P6->P12)', () => {
     const cc201 = getLocoMaintenanceLimits('CC201');
     const bb304 = getLocoMaintenanceLimits('BB304');
     const cc203 = getLocoMaintenanceLimits('CC203');
@@ -114,8 +114,8 @@ describe('Real-World 3-Tier KAI Maintenance System (Habis Dinas, P1-P12, PA Bala
     });
     const tid = Object.keys(g.trainsets)[0];
 
-    for (let step = 0; step < KAI_PERIODIC_CYCLE.length; step++) {
-      const expectedTier = KAI_PERIODIC_CYCLE[step];
+    for (let step = 0; step < PERIODIC_MAINTENANCE_CYCLE.length; step++) {
+      const expectedTier = PERIODIC_MAINTENANCE_CYCLE[step];
       const mEval = evaluateTrainMaintenance(g.trainsets[tid], g.simTimeSec);
       expect(mEval.periodic.kind).toBe(expectedTier);
 

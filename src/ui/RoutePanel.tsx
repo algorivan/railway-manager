@@ -2260,7 +2260,7 @@ export function RoutePanel() {
                                     )}
                                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
                                       <strong>Kembali ({destCode})</strong>
-                                      <span className="mono" style={{ color: 'var(--kai-orange)', fontWeight: 600 }}>
+                                      <span className="mono" style={{ color: 'var(--rail-orange)', fontWeight: 600 }}>
                                         {formatMinutesWithDay(currentSched.returnDepartureMin)}
                                       </span>
                                     </div>
@@ -2912,7 +2912,7 @@ export function RoutePanel() {
                           ? `KRL ${game.stations[effectiveFrom]?.code ?? 'BOO'}–${game.stations[effectiveTo]?.code ?? 'JAKK'}`
                           : newRouteServiceType === 'freight'
                             ? 'KA Peti Kemas TPK–SBI'
-                            : 'KA Argo Wilis'
+                            : 'KA Anda'
                       }
                     />
                   </div>

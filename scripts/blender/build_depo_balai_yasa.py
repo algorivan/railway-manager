@@ -1,16 +1,16 @@
 """
-Blender CLI Production Pipeline: Indonesian KAI Depo Lokomotif & Balai Yasa 3D Models
+Blender CLI Production Pipeline: Indonesian Depo Lokomotif & Balai Yasa 3D Models
 =====================================================================================
 Exports 2 authentic, lightweight, batched PBR `.glb` facility models:
   1. `public/models/facilities/depo_lokomotif.glb`
-     - KAI Depo Lokomotif (inspired by Cipinang / Bandung / Sidotopo):
+     - Depo Lokomotif (inspired by Cipinang / Bandung / Sidotopo):
        * 3-bay drive-through Los Perawatan (steel portal hall + clerestory skylight monitor)
        * Recessed inspection pits (lubang periksa) aligned with bay tracks X = -6, 0, +6
        * Depo Head Office & Spare Parts Wing (west flank)
        * 24m Locomotive Turntable (Meja Putar) at (X=0, Z=+54) with pit & operator booth
-       * Twin KAI Diesel Fuel Storage Tanks + bund wall + refueling canopy + sanding tower (east flank)
+       * Twin Diesel Fuel Storage Tanks + bund wall + refueling canopy + sanding tower (east flank)
   2. `public/models/facilities/balai_yasa.glb`
-     - KAI Balai Yasa (inspired by Manggarai / Yogyakarta Pengok / Surabaya Gubeng):
+     - Balai Yasa (inspired by Manggarai / Yogyakarta Pengok / Surabaya Gubeng):
        * 5-bay Heritage Sawtooth-Roof Overhaul Hall (Los Utama PA, X = -12.8..+12.8)
        * Interior 50-Ton Overhead Bridge Crane (Crane Jembatan kuning-hitam)
        * Transverse Traverser Pit & Transfer Table (Meja Geser) across front of hall (Z = +12..+34)
@@ -240,14 +240,14 @@ def build_depo_lokomotif():
     clear_scene()
     b = MaterialBatcher()
 
-    # Calibrated KAI Industrial PBR Palette
+    # Calibrated Industrial PBR Palette
     mat_concrete = make_mat("DepoConcrete", (0.76, 0.78, 0.80, 1.0), 0.04, 0.88)
     mat_concrete_dark = make_mat("DepoConcreteDark", (0.48, 0.51, 0.55, 1.0), 0.05, 0.90)
     mat_pit = make_mat("DepoPit", (0.18, 0.20, 0.23, 1.0), 0.06, 0.92)
     mat_wall = make_mat("DepoWallStucco", (0.91, 0.92, 0.94, 1.0), 0.05, 0.72)
     mat_corrugated = make_mat("DepoCorrugated", (0.78, 0.82, 0.86, 1.0), 0.22, 0.56)
-    mat_kai_blue = make_mat("DepoKaiBlue", (0.04, 0.28, 0.54, 1.0), 0.16, 0.42, coat=0.2)
-    mat_kai_orange = make_mat("DepoKaiOrange", (0.91, 0.43, 0.04, 1.0), 0.14, 0.38, coat=0.2)
+    mat_rail_blue = make_mat("DepoRailBlue", (0.04, 0.28, 0.54, 1.0), 0.16, 0.42, coat=0.2)
+    mat_rail_orange = make_mat("DepoRailOrange", (0.91, 0.43, 0.04, 1.0), 0.14, 0.38, coat=0.2)
     mat_steel = make_mat("DepoSteel", (0.26, 0.31, 0.37, 1.0), 0.65, 0.44)
     mat_yellow = make_mat("DepoSafetyYellow", (0.94, 0.76, 0.10, 1.0), 0.12, 0.40)
     mat_tank_white = make_mat("DepoTankWhite", (0.95, 0.96, 0.97, 1.0), 0.32, 0.34, coat=0.25)
@@ -286,15 +286,15 @@ def build_depo_lokomotif():
         b.add_box(0.32, 3.2, shed_len, mat_wall, (wx, 1.6, shed_z_center))
         b.add_box(0.28, 2.2, shed_len, mat_glass, (wx, 4.3, shed_z_center))
         b.add_box(0.32, 2.8, shed_len, mat_corrugated, (wx, 6.8, shed_z_center))
-        # KAI orange & blue horizontal architectural stripe along exterior walls
-        b.add_box(0.38, 0.55, shed_len + 0.2, mat_kai_blue, (wx, 7.9, shed_z_center))
-        b.add_box(0.38, 0.32, shed_len + 0.2, mat_kai_orange, (wx, 7.35, shed_z_center))
+        # orange & blue horizontal architectural stripe along exterior walls
+        b.add_box(0.38, 0.55, shed_len + 0.2, mat_rail_blue, (wx, 7.9, shed_z_center))
+        b.add_box(0.38, 0.32, shed_len + 0.2, mat_rail_orange, (wx, 7.35, shed_z_center))
 
     # Front (+Z = +18) and Rear (-Z = -58) portal facades with 3 drive-through open bay gates
     for fz in (-58.0, 18.0):
         # Upper header fascia above the 6.2m tall bay openings
-        b.add_box(shed_w + 0.6, 2.3, 0.45, mat_kai_blue, (0.0, 7.35, fz))
-        b.add_box(shed_w + 0.8, 0.42, 0.52, mat_kai_orange, (0.0, 6.32, fz))
+        b.add_box(shed_w + 0.6, 2.3, 0.45, mat_rail_blue, (0.0, 7.35, fz))
+        b.add_box(shed_w + 0.8, 0.42, 0.52, mat_rail_orange, (0.0, 6.32, fz))
         # Vertical piers between bays
         for px in (-12.2, -9.0, -3.0, 3.0, 9.0, 12.2):
             b.add_box(0.65, 6.2, 0.55, mat_wall, (px, 3.1, fz))
@@ -304,25 +304,25 @@ def build_depo_lokomotif():
         # Gable pediment triangle
         b.add_prism_gable(shed_w + 0.8, 3.0, 0.42, mat_corrugated, (0.0, wall_h, fz))
 
-    # Pitched KAI blue industrial roof slopes + central clerestory skylight monitor
+    # Pitched blue industrial roof slopes + central clerestory skylight monitor
     slope_w = shed_w * 0.54
     for side in (-1, 1):
         b.add_box(
             slope_w,
             0.24,
             shed_len + 2.4,
-            mat_kai_blue,
+            mat_rail_blue,
             (side * (shed_w * 0.255), wall_h + 1.48, shed_z_center),
             rot_z=side * -0.22,
         )
     # Raised clerestory skylight monitor running down the roof spine
     b.add_box(4.6, 1.45, shed_len - 4.0, mat_glass, (0.0, wall_h + 3.1, shed_z_center))
-    b.add_box(5.4, 0.28, shed_len - 2.0, mat_kai_orange, (0.0, wall_h + 3.92, shed_z_center))
+    b.add_box(5.4, 0.28, shed_len - 2.0, mat_rail_orange, (0.0, wall_h + 3.92, shed_z_center))
 
     # 3. West-Flank Depo Administration Office & Spare Parts Store (X = -19.5 .. -12.5, Z = -34 .. +6)
     b.add_box(7.2, 6.8, 40.0, mat_wall, (-16.1, 3.4, -14.0), bevel=0.06)
-    b.add_box(7.8, 0.45, 41.0, mat_kai_blue, (-16.1, 6.95, -14.0))
-    b.add_box(7.9, 0.25, 41.2, mat_kai_orange, (-16.1, 6.55, -14.0))
+    b.add_box(7.8, 0.45, 41.0, mat_rail_blue, (-16.1, 6.95, -14.0))
+    b.add_box(7.9, 0.25, 41.2, mat_rail_orange, (-16.1, 6.55, -14.0))
     # Office windows + concrete sunshade louvers
     for wz in range(-30, 6, 6):
         b.add_box(0.18, 1.5, 3.2, mat_glass, (-19.72, 2.2, float(wz)))
@@ -330,7 +330,7 @@ def build_depo_lokomotif():
         b.add_box(0.55, 0.14, 3.6, mat_concrete_dark, (-19.95, 3.1, float(wz)))
         b.add_box(0.55, 0.14, 3.6, mat_concrete_dark, (-19.95, 5.8, float(wz)))
     # Office entrance canopy on front (+Z = +6)
-    b.add_box(4.6, 0.22, 2.8, mat_kai_orange, (-16.1, 3.3, 7.4))
+    b.add_box(4.6, 0.22, 2.8, mat_rail_orange, (-16.1, 3.3, 7.4))
 
     # 4. Iconic 24m Locomotive Turntable (Meja Putar Lokomotif) at (X=0, Z=+54)
     tt_z = 54.0
@@ -345,9 +345,9 @@ def build_depo_lokomotif():
     for side in (-1, 1):
         b.add_box(0.24, 1.05, tt_r * 1.92, mat_yellow, (side * 1.38, 0.78, tt_z))
     # Turntable operator control cab on east side of bridge
-    b.add_box(1.9, 2.5, 2.4, mat_kai_blue, (2.35, 1.55, tt_z - 5.2))
+    b.add_box(1.9, 2.5, 2.4, mat_rail_blue, (2.35, 1.55, tt_z - 5.2))
     b.add_box(1.95, 1.1, 2.45, mat_glass, (2.35, 2.05, tt_z - 5.2))
-    b.add_box(2.15, 0.2, 2.65, mat_kai_orange, (2.35, 2.9, tt_z - 5.2))
+    b.add_box(2.15, 0.2, 2.65, mat_rail_orange, (2.35, 2.9, tt_z - 5.2))
 
     # 5. East-Flank Diesel Fuel Farm (BBM Solar) & Sanding Tower (X = +18 .. +29, Z = -14 .. +22)
     # Concrete safety bund wall enclosure around twin vertical fuel tanks
@@ -356,21 +356,21 @@ def build_depo_lokomotif():
         b.add_box(0.35, 1.15, 18.0, mat_concrete, (bx_s, 0.65, -4.0))
     for bz_s in (-12.8, 4.8):
         b.add_box(9.6, 1.15, 0.35, mat_concrete, (23.2, 0.65, bz_s))
-    # Twin vertical white solar storage tanks with KAI orange & blue bands
+    # Twin vertical white solar storage tanks with orange & blue bands
     for tz in (-8.2, 0.2):
         b.add_cylinder(2.9, 2.9, 7.4, 20, mat_tank_white, (23.2, 3.95, tz))
-        b.add_cylinder(2.96, 2.96, 0.85, 20, mat_kai_orange, (23.2, 4.8, tz))
-        b.add_cylinder(2.96, 2.96, 0.45, 20, mat_kai_blue, (23.2, 3.95, tz))
+        b.add_cylinder(2.96, 2.96, 0.85, 20, mat_rail_orange, (23.2, 4.8, tz))
+        b.add_cylinder(2.96, 2.96, 0.45, 20, mat_rail_blue, (23.2, 3.95, tz))
         b.add_cylinder(2.6, 2.95, 0.55, 20, mat_tank_white, (23.2, 7.9, tz))
     # Refueling dispenser island & canopy at Z = +14
     b.add_box(6.4, 0.28, 12.0, mat_concrete, (21.0, 0.14, 14.0))
-    b.add_box(7.2, 0.32, 12.8, mat_kai_blue, (21.0, 5.4, 14.0))
-    b.add_box(7.4, 0.26, 13.0, mat_kai_orange, (21.0, 5.1, 14.0))
+    b.add_box(7.2, 0.32, 12.8, mat_rail_blue, (21.0, 5.4, 14.0))
+    b.add_box(7.4, 0.26, 13.0, mat_rail_orange, (21.0, 5.1, 14.0))
     for cz in (9.2, 18.8):
         for cx in (18.4, 23.6):
             b.add_box(0.34, 5.0, 0.34, mat_steel, (cx, 2.6, cz))
     for dz in (11.5, 16.5):
-        b.add_box(0.85, 1.65, 0.75, mat_kai_orange, (19.4, 1.0, dz))
+        b.add_box(0.85, 1.65, 0.75, mat_rail_orange, (19.4, 1.0, dz))
     # Elevated Sanding Tower (Menara Pasir Lokomotif)
     b.add_cylinder(1.5, 1.5, 3.6, 14, mat_corrugated, (17.5, 7.6, -24.0))
     b.add_cylinder(0.3, 1.5, 1.6, 14, mat_steel, (17.5, 5.0, -24.0))
@@ -394,8 +394,8 @@ def build_balai_yasa():
     mat_stucco = make_mat("ByHeritageStucco", (0.94, 0.92, 0.86, 1.0), 0.04, 0.76)
     mat_brick = make_mat("ByHeritageBrick", (0.64, 0.27, 0.19, 1.0), 0.05, 0.82)
     mat_roof_terra = make_mat("BySawtoothRoof", (0.58, 0.23, 0.16, 1.0), 0.14, 0.66)
-    mat_kai_blue = make_mat("ByKaiBlue", (0.04, 0.28, 0.54, 1.0), 0.16, 0.42, coat=0.2)
-    mat_kai_orange = make_mat("ByKaiOrange", (0.91, 0.43, 0.04, 1.0), 0.14, 0.38, coat=0.2)
+    mat_rail_blue = make_mat("ByRailBlue", (0.04, 0.28, 0.54, 1.0), 0.16, 0.42, coat=0.2)
+    mat_rail_orange = make_mat("ByRailOrange", (0.91, 0.43, 0.04, 1.0), 0.14, 0.38, coat=0.2)
     mat_steel = make_mat("BySteel", (0.24, 0.29, 0.35, 1.0), 0.68, 0.44)
     mat_crane_yellow = make_mat("ByCraneYellow", (0.95, 0.74, 0.08, 1.0), 0.24, 0.36)
     mat_glass = make_mat("ByIndustrialGlass", (0.20, 0.42, 0.60, 1.0), 0.22, 0.14, alpha=0.56)
@@ -426,7 +426,7 @@ def build_balai_yasa():
             if z < -2:
                 b.add_box(0.48, 4.6, 6.2, mat_glass, (wx, 6.2, float(z) + 5.0))
         # Upper cornice trim
-        b.add_box(0.75, 0.55, hall_len + 0.6, mat_kai_blue, (wx, wall_h + 0.1, hall_z_center))
+        b.add_box(0.75, 0.55, hall_len + 0.6, mat_rail_blue, (wx, wall_h + 0.1, hall_z_center))
 
     # Rear wall (-Z = -72) solid heritage masonry with clerestory arches
     b.add_box(hall_w + 0.5, 3.0, 0.5, mat_brick, (0.0, 1.5, -72.0))
@@ -437,8 +437,8 @@ def build_balai_yasa():
     # Front monumental portal facade (+Z = +2.0) facing the Traverser Pit with 5 huge overhaul gates (clear height = 6.8m)
     front_z = 2.0
     b.add_box(hall_w + 0.8, 3.8, 0.6, mat_stucco, (0.0, 8.7, front_z))
-    b.add_box(hall_w + 1.0, 0.65, 0.72, mat_kai_blue, (0.0, 10.45, front_z))
-    b.add_box(hall_w + 1.0, 0.35, 0.75, mat_kai_orange, (0.0, 9.95, front_z))
+    b.add_box(hall_w + 1.0, 0.65, 0.72, mat_rail_blue, (0.0, 10.45, front_z))
+    b.add_box(hall_w + 1.0, 0.35, 0.75, mat_rail_orange, (0.0, 9.95, front_z))
     # Heritage central crown pediment on front facade
     b.add_box(13.0, 2.2, 0.78, mat_stucco, (0.0, 11.7, front_z))
     b.add_box(13.6, 0.45, 0.85, mat_roof_terra, (0.0, 12.9, front_z))
@@ -492,14 +492,14 @@ def build_balai_yasa():
     for side in (-1, 1):
         b.add_box(0.28, 0.95, trav_len - 1.2, mat_crane_yellow, (side * 2.25, 0.82, trav_z))
     # Traverser operator cab + overhead power collector arch
-    b.add_box(2.2, 2.6, 2.6, mat_kai_blue, (3.4, 1.55, trav_z + 6.5))
+    b.add_box(2.2, 2.6, 2.6, mat_rail_blue, (3.4, 1.55, trav_z + 6.5))
     b.add_box(2.25, 1.1, 2.65, mat_glass, (3.4, 2.05, trav_z + 6.5))
-    b.add_box(2.4, 0.2, 2.8, mat_kai_orange, (3.4, 2.95, trav_z + 6.5))
+    b.add_box(2.4, 0.2, 2.8, mat_rail_orange, (3.4, 2.95, trav_z + 6.5))
 
     # 4. West-Flank Paint & Livery Shop (Los Cat) at X = -30 .. -21.5, Z = -56 .. -4
     b.add_box(8.8, 7.2, 52.0, mat_stucco, (-26.2, 3.6, -30.0), bevel=0.06)
-    b.add_box(9.4, 0.45, 53.0, mat_kai_blue, (-26.2, 7.35, -30.0))
-    b.add_box(9.5, 0.3, 53.2, mat_kai_orange, (-26.2, 6.95, -30.0))
+    b.add_box(9.4, 0.45, 53.0, mat_rail_blue, (-26.2, 7.35, -30.0))
+    b.add_box(9.5, 0.3, 53.2, mat_rail_orange, (-26.2, 6.95, -30.0))
     # Ventilation cyclone exhaust stacks on Paint Shop roof
     for vz in (-44.0, -30.0, -16.0):
         b.add_cylinder(0.55, 0.65, 3.4, 12, mat_steel, (-26.2, 9.2, vz))

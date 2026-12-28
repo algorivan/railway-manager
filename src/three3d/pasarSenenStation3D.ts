@@ -195,7 +195,7 @@ export function samplePasarSenenTrackX(
 
   // Secondary outer branch tracks (Jalur 1 on West, Jalur 6+ & Depo on East):
   // Share the main ladder lead curve from MAIN_TURNOUT_Z down to LADDER_SPLIT_Z, then split via
-  // a C1-tangent Cubic Hermite curve down to PLAT_STRAIGHT_Z — just like a real KAI ladder throat!
+  // a C1-tangent Cubic Hermite curve down to PLAT_STRAIGHT_Z — just like a real ladder throat!
   const leadTrackX = isWestBranch ? 4.4 : 28.8;
   const leadSpan = MAIN_TURNOUT_Z - INNER_TURNOUT_Z;
   if (az >= LADDER_SPLIT_Z) {
@@ -412,7 +412,7 @@ function createMarketBillboardTexture(
 
 function createSwitchTargetTexture(registry: AssetRegistry3D): THREE.CanvasTexture | null {
   return registry.getSignTexture('pse:switch-target', 64, 64, (ctx, w, h) => {
-    // Classic Indonesian KAI black-and-white `+` turnout point indicator lantern (Ref #4!)
+    // Classic Indonesian black-and-white `+` turnout point indicator lantern (Ref #4!)
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#f8fafc';
@@ -810,7 +810,7 @@ function addPasarSenenTracksAndTurnouts(
   if (instSleepers.instanceColor) instSleepers.instanceColor.needsUpdate = true;
   root.add(instSleepers);
 
-  // 4. Authentic KAI Turnout Switch Hardware (Point Machines, Throw Rods, Check Rails & `+` Target Lanterns — Ref #4!)
+  // 4. Authentic Turnout Switch Hardware (Point Machines, Throw Rods, Check Rails & `+` Target Lanterns — Ref #4!)
   const motorBoxMat = registry.getStdMaterial('pse:wesel-motor', {
     color: '#334155',
     roughness: 0.52,
@@ -867,7 +867,7 @@ function addPasarSenenTracksAndTurnouts(
     check.position.set(sp.x - sp.side * 0.36, 0.26, sp.z);
     root.add(check);
 
-    // Iconic black-and-white `+` KAI switch indicator lantern post (Ref #4!)
+    // Iconic black-and-white `+` switch indicator lantern post (Ref #4!)
     const post = new THREE.Mesh(postGeo, motorBoxMat);
     post.position.set(mx + sp.side * 0.45, 0.72, sp.z);
     root.add(post);
@@ -939,7 +939,7 @@ function addPasarSenenPlatformsAndCanopies(
     roughness: 0.32,
     metalness: 0.7,
   });
-  const kaiBlueMat = registry.getStdMaterial('pse:kai-blue', { color: '#005a9c', roughness: 0.46 });
+  const railBlueMat = registry.getStdMaterial('pse:rail-blue', { color: '#005a9c', roughness: 0.46 });
   const lampMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
   lampLightMaterials.push(lampMat);
 
@@ -1044,7 +1044,7 @@ function addPasarSenenPlatformsAndCanopies(
           const benchSeat = new THREE.Mesh(registry.getBox(1.0, 0.12, 2.8), benchMat);
           benchSeat.position.set(plat.x, platH + 0.46, z + 7);
           root.add(benchSeat);
-          const benchBack = new THREE.Mesh(registry.getBox(0.12, 0.52, 2.8), kaiBlueMat);
+          const benchBack = new THREE.Mesh(registry.getBox(0.12, 0.52, 2.8), railBlueMat);
           benchBack.position.set(plat.x, platH + 0.74, z + 7);
           root.add(benchBack);
         }
@@ -1104,7 +1104,7 @@ function addPasarSenenPlatformsAndCanopies(
 
 /**
  * Builds Pasar Senen's iconic galvanized steel Lattice Truss Signal Gantries (Gantri Sinyal Rangka Baja)
- * & LAA Overhead Electrified Catenary Portals (Ref #4!) with live 3-aspect suspended KAI signals.
+ * & LAA Overhead Electrified Catenary Portals (Ref #4!) with live 3-aspect suspended signals.
  */
 function addGantrySignalsAndLaaCatenary(
   root: THREE.Group,
@@ -1188,7 +1188,7 @@ function addGantrySignalsAndLaaCatenary(
     }
   }
 
-  // Suspend live 3-aspect KAI signals from the overhead lattice gantries directly over each platform track!
+  // Suspend live 3-aspect signals from the overhead lattice gantries directly over each platform track!
   for (const [trackIdx, slot] of layout.trackSlots.entries()) {
     if (slot.isDepotSiding) continue;
     const greenMat = new THREE.MeshBasicMaterial({ color: '#22c55e' });
@@ -1209,7 +1209,7 @@ function addGantrySignalsAndLaaCatenary(
         root.add(dropBar);
       }
 
-      // Vertical 3-aspect KAI color-light signal head suspended above track centerline
+      // Vertical 3-aspect color-light signal head suspended above track centerline
       const head = new THREE.Mesh(registry.getBox(0.56, 1.66, 0.38), headMat);
       head.position.set(sx, 6.75, sz);
       root.add(head);
@@ -1404,7 +1404,7 @@ function addPlazaRoadMarketAndTraffic(
     root.add(signPlane);
   }
 
-  // Trackside KAI Blue Station Nameboard facing Platform 1
+  // Trackside Blue Station Nameboard facing Platform 1
   const boardTex = createStationNameboardTexture(registry, 'PSE', 'Pasar Senen', 'Jakarta I');
   if (boardTex) {
     const boardMat = registry.getBasicMaterial('pse:track-nameboard', { map: boardTex });
@@ -1478,8 +1478,8 @@ function addPlazaRoadMarketAndTraffic(
   instCones.instanceMatrix.needsUpdate = true;
   root.add(instCones);
 
-  // Dark-blue KAI Wayfinding Totem beside entrance walkway (Ref #6!)
-  const totemMat = registry.getStdMaterial('pse:kai-totem', { color: '#0f2d5e', roughness: 0.35 });
+  // Dark-blue Wayfinding Totem beside entrance walkway (Ref #6!)
+  const totemMat = registry.getStdMaterial('pse:rail-totem', { color: '#0f2d5e', roughness: 0.35 });
   const totem = new THREE.Mesh(registry.getBox(0.28, 2.7, 1.15), totemMat);
   totem.position.set(-41.8, 1.35, zc - 2.2);
   root.add(totem);
@@ -1582,14 +1582,14 @@ function addPlazaRoadMarketAndTraffic(
   eastLane.receiveShadow = true;
   root.add(eastLane);
 
-  // Center TransJakarta Busway Corridor + Planted Concrete Median Islands (Ref #5!)
+  // Center Busway Corridor + Planted Concrete Median Islands (Ref #5!)
   const buswayMat = registry.getStdMaterial('pse:busway-asphalt', { color: '#39414d', roughness: 0.86 });
   const buswayLane = new THREE.Mesh(registry.getBox(5.6, 0.11, 480), buswayMat);
   buswayLane.position.set(rx, 0.055, 0);
   buswayLane.receiveShadow = true;
   root.add(buswayLane);
 
-  // Green planted median strips North & South of Halte TransJakarta Senen
+  // Green planted median strips North & South of Halte Transjarkata Senen
   const curbWhiteMat = registry.getStdMaterial('pse:median-curb', { color: '#cbd5e1', roughness: 0.8 });
   for (const [z0, z1] of [
     [-220, -34],
@@ -1646,14 +1646,14 @@ function addPlazaRoadMarketAndTraffic(
   instPjuBulb.instanceMatrix.needsUpdate = true;
   root.add(instPjuPole, instPjuArm, instPjuBulb);
 
-  // 6. TRANSJAKARTA BRT BUSES + LIVELY JAKARTA TRAFFIC ON JALAN RAYA & DROP-OFF (REF #5!)
+  // 6. BRT BUSES + LIVELY JAKARTA TRAFFIC ON JALAN RAYA & DROP-OFF (REF #5!)
   const tjBlueMat = registry.getStdMaterial('pse:tj-bus-blue', { color: '#0284c7', roughness: 0.36, metalness: 0.2 });
   const tjWhiteMat = registry.getStdMaterial('pse:tj-bus-white', { color: '#f8fafc', roughness: 0.36, metalness: 0.15 });
   const busGlassMat = registry.getStdMaterial('pse:bus-glass', { color: '#0f172a', roughness: 0.18, metalness: 0.6 });
   for (const [bx, bz] of [
-    [rx + 4.3, 18.0],   // TransJakarta BRT docked at Halte Senen!
-    [rx - 4.3, -64.0],  // TransJakarta BRT cruising southbound
-    [-37.5, -34.0],     // Station shuttle / Damri bus at North drop-off
+    [rx + 4.3, 18.0],   // BRT docked at Halte Senen!
+    [rx - 4.3, -64.0],  // BRT cruising southbound
+    [-37.5, -34.0],     // Station shuttle / Darmi bus at North drop-off
   ]) {
     const busBase = new THREE.Mesh(registry.getBox(2.55, 1.35, 11.4), tjBlueMat);
     busBase.position.set(bx, 1.05, bz);
@@ -1667,7 +1667,7 @@ function addPlazaRoadMarketAndTraffic(
     root.add(busWin);
   }
 
-  // Instanced Jakarta Cars, Blue Bird Taxis, Angkot & Market Pickups
+  // Instanced Jakarta Cars, Taxis, Angkot & Market Pickups
   const vehicleSlots: Array<{ x: number; z: number; rotY: number; color: string }> = [
     // Jalan Raya moving traffic
     { x: rx - 10.6, z: -92, rotY: 0, color: '#f8fafc' },
@@ -1748,7 +1748,7 @@ function addPlazaRoadMarketAndTraffic(
     },
     {
       key: 'atrium',
-      title: 'PLAZA ATRIUM SENEN',
+      title: 'PLAZA ARTIUM SENEN',
       sub: 'SHOPPING · CINEMA · CULINARY',
       bg: '#1e293b',
       accent: '#ec7d00',
@@ -1768,7 +1768,7 @@ function addPlazaRoadMarketAndTraffic(
     },
     {
       key: 'halte',
-      title: 'HALTE TRANSJAKARTA',
+      title: 'HALTE TRANSJARKATA',
       sub: 'STASIUN PASAR SENEN · KORIDOR 2 & 5',
       bg: '#005a9c',
       accent: '#38bdf8',
@@ -1897,12 +1897,12 @@ function addPlazaRoadMarketAndTraffic(
  * Dedicated authentic 3D diorama builder for Stasiun Pasar Senen (PSE):
  * - 1925 Heritage Staats Spoorwegen station with maroon-terracotta hipped roofs, twin white cupolas,
  *   full-width glass curtain-wall atrium & glowing red `STASIUN PASAR SENEN` lettering
- * - Modern KAI Development Hall & Elevated Glass Skybridge spanning over all 6 tracks
+ * - Modern Development Hall & Elevated Glass Skybridge spanning over all 6 tracks
  * - Realistic 6-track emplasemen with North & South Yard Throat Turnouts (percabangan rel wesel)
  *   branching from the Double-Track Main Line (Jalur 3 & 4) into platform tracks (Jalur 1, 2, 5, 6+)
  * - Overhead galvanized truss Signal Gantries with live 3-aspect suspended signals & LAA catenary
  * - Striped granite Plaza & sculpted bronze Monumen Perjuangan Senen, white walkway canopy & flagpole
- * - Divided Jalan Raya Pasar Senen, Halte TransJakarta Senen, colorful JPO Senen & Pasar Senen market district
+ * - Divided Jalan Raya Pasar Senen, Halte Transjarkata Senen, colorful JPO Senen & Pasar Senen market district
  */
 export function buildPasarSenenStation3D(
   game: GameState,
@@ -2041,7 +2041,7 @@ export function buildPasarSenenStation3D(
     }
   }
 
-  // 4d. Trackside KAI Depo Inspection Shed on East Siding when station has a Depo
+  // 4d. Trackside Depo Inspection Shed on East Siding when station has a Depo
   if (layout.depotTrackX !== null) {
     const depX = layout.depotTrackX;
     const depWallMat = registry.getStdMaterial('pse:dep-wall', { color: '#e2e8f0', roughness: 0.72 });
