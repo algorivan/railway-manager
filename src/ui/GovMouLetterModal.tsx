@@ -420,17 +420,31 @@ function GovMouLetterDialog({ contractId }: { contractId: string }) {
               <ol className="mou-clauses">
                 <li>wajib membayar dana patungan pada saat naskah ditandatangani;</li>
                 <li>wajib mencairkan subsidi setiap kali perjalanan yang sah tuntas;</li>
-                <li>berhak menarik kembali dana patungan sesuai Pasal 6.</li>
+                <li>berhak menarik kembali dana patungan beserta denda sesuai Pasal 6.</li>
               </ol>
             </Article>
 
             <Article no={6} title="Sanksi">
               <p>
                 Bila relasi tidak berjalan sampai batas Pasal 4 huruf a, atau target perjalanan tidak
-                tercapai, PIHAK KEDUA mengembalikan {terms.clawbackPct}% dana patungan sebesar{' '}
-                <strong>{rp(refund)}</strong>, kehilangan {terms.breachRepPenalty} poin
-                reputasi, dan tidak menerima surat MoU baru selama {GOV_BREACH_COOLDOWN_DAYS} hari.
+                tercapai, PIHAK KEDUA wajib:
               </p>
+              <ol className="mou-clauses">
+                <li>
+                  {terms.clawbackPct > 100 ? (
+                    <>
+                      mengembalikan seluruh dana patungan ditambah denda {terms.clawbackPct - 100}%, dengan
+                      jumlah <strong>{rp(refund)}</strong>;
+                    </>
+                  ) : (
+                    <>
+                      mengembalikan {terms.clawbackPct}% dana patungan sebesar <strong>{rp(refund)}</strong>;
+                    </>
+                  )}
+                </li>
+                <li>menerima pengurangan {terms.breachRepPenalty} poin reputasi;</li>
+                <li>menunggu {GOV_BREACH_COOLDOWN_DAYS} hari sebelum menerima surat MoU baru.</li>
+              </ol>
             </Article>
 
             <Article no={7} title="Masa Berlaku Penawaran">

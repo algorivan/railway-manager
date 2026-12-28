@@ -200,7 +200,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
           'Instansi baru mengirim surat MoU setelah jaringan Anda sampai ke koridornya serta syarat trip, OTP, dan reputasi terpenuhi. Syaratnya tertera di Misi, tab Kerja Sama & PSO. Paling banyak dua surat menunggu bersamaan.',
           'Setiap surat punya batas hari. Surat yang tidak ditandatangani akan hangus, lalu bisa terbit lagi dengan nomor baru. Sisa hari tidak berkurang saat permainan ditutup.',
           'Pilih Skema A (dana patungan besar, syarat ketat) atau Skema B (dana lebih kecil, tarif & tenggat lebih longgar) di dalam surat, lalu tanda tangani.',
-          'Kegagalan mengaktifkan relasi (termasuk stasiun wajib singgah) atau memenuhi kuota trip sebelum tenggat memicu denda clawback & pembekuan MoU baru selama 7 hari.',
+          'Kegagalan mengaktifkan relasi (termasuk stasiun wajib singgah) atau memenuhi kuota trip sebelum tenggat membuat seluruh dana patungan harus dikembalikan ditambah denda 10%. Reputasi turun dan MoU baru dibekukan 7 hari.',
         ],
       },
     ],

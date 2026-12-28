@@ -248,6 +248,10 @@
   margin-top: 20px;
 }
 
+.mou-page .mou-article p + ol {
+  margin-top: 5px;
+}
+
 .mou-article h3 {
   margin-bottom: 8px;
   font-size: 15px;

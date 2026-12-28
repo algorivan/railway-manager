@@ -96,6 +96,17 @@ describe('Naskah surat MoU', () => {
     expect(html).not.toContain('Tanda tangan di sini');
   });
 
+  it('pasal sanksi menulis denda baru, dan denda lama untuk naskah yang diteken sebelum aturan berubah', () => {
+    expect(render(game, id)).toContain('seluruh dana patungan ditambah denda 10%');
+
+    const signed = signGovCoopContractAction(game, id, 'high_cofund_strict');
+    const gov = ensureGovCoopState(signed);
+    gov.contracts[id].clawbackPct = 55;
+    const html = render({ ...signed, govCoop: gov }, id);
+    expect(html).toContain('mengembalikan 55% dana patungan');
+    expect(html).not.toContain('ditambah denda');
+  });
+
   it('semua 14 MoU bisa ditulis sebagai surat', () => {
     for (const contract of INITIAL_GOV_COOP_CONTRACTS) {
       const gov = ensureGovCoopState(game);

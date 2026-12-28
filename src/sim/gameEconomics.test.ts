@@ -350,14 +350,16 @@ describe('Balanced Tycoon Game Economics (Pillars 1–7)', () => {
     const garutRoute = Object.values(s.routes)[0];
     expect(getGovCorridorDemandMultiplier(s, garutRoute, 'SEG_BD_GRT')).toBeCloseTo(1.25, 2);
 
-    // 5. Failing activation deadline triggers breach clawback (55% of co-fund), rep drop, & 7-day freeze!
+    // 5. Failing activation deadline triggers breach clawback (110% of co-fund), rep drop, & 7-day freeze!
     const repBeforeBreach = s.reputation;
     const cashBeforeBreach = s.cash;
     // Advance 6 sim days without assigning any trainset to garutRoute
     const afterDeadline = tickSimulation(s, 6 * 86_400, Date.now(), false).state;
     const breached = ensureGovCoopState(afterDeadline).contracts['GOV_JABAR_GARUT'];
     expect(breached.status).toBe('breached');
-    expect(ensureGovCoopState(afterDeadline).totalClawbackPaidRp).toBeGreaterThan(0);
+    expect(ensureGovCoopState(afterDeadline).totalClawbackPaidRp).toBe(
+      Math.round(strictEval.quote.coFundAmountRp * 1.1)
+    );
     expect(afterDeadline.cash).toBeLessThan(cashBeforeBreach - strictEval.quote.clawbackAmountRp * 0.9);
     expect(afterDeadline.reputation).toBeLessThan(repBeforeBreach);
     expect(ensureGovCoopState(afterDeadline).breachCooldownUntilDay).toBeGreaterThanOrEqual(

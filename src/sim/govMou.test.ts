@@ -152,6 +152,37 @@ describe('Surat MoU: syarat terbit, nomor, dan masa berlaku', () => {
     expect(ensureGovCoopState(state).lettersPaused).toBeUndefined();
   }, 60_000);
 
+  it('gagal selalu lebih mahal daripada membeli koridornya sendiri', () => {
+    const game = qualifiedGame();
+    for (const { id } of INITIAL_GOV_COOP_CONTRACTS) {
+      for (const scheme of ['high_cofund_strict', 'flexible_ops'] as const) {
+        const { quote } = evaluateGovContractForUi(game, id, scheme)!;
+        expect(quote.clawbackAmountRp, id).toBe(Math.round(quote.coFundAmountRp * 1.1));
+        expect(quote.playerPaidUnlockRp + quote.clawbackAmountRp, id).toBeGreaterThan(
+          quote.fullCorridorCostRp
+        );
+      }
+    }
+  });
+
+  it('simpanan lama: tawaran memakai denda baru, kontrak berjalan memakai denda saat diteken', () => {
+    const { game, id } = gameWithLetter();
+    const gov = ensureGovCoopState(game);
+    for (const contract of Object.values(gov.contracts)) contract.clawbackPct = 55;
+    const old = { ...game, govCoop: gov };
+    expect(evaluateGovContractForUi(old, id, 'high_cofund_strict')!.quote.clawbackPct).toBe(110);
+
+    const signed = signGovCoopContractAction(old, id, 'high_cofund_strict');
+    expect(ensureGovCoopState(signed).contracts[id].clawbackPct).toBe(110);
+
+    const running = ensureGovCoopState(signed);
+    running.contracts[id].clawbackPct = 55;
+    const { coFundAmountRp } = running.contracts[id];
+    const breached = tickSimulation({ ...signed, govCoop: running }, 8 * DAY, Date.now(), false).state;
+    expect(ensureGovCoopState(breached).contracts[id].status).toBe('breached');
+    expect(ensureGovCoopState(breached).totalClawbackPaidRp).toBe(Math.round(coFundAmountRp * 0.55));
+  });
+
   it('menerima simpanan lama yang belum punya data surat', () => {
     const old = qualifiedGame();
     const { letters: _letters, letterSeq: _seq, ...legacy } = ensureGovCoopState(old);

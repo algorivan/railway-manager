@@ -1082,6 +1082,7 @@ export interface GovCoopContract {
   completionBonus: number;
   rewardRep: number;
   rewardRp: number;
+  /** Persen dana patungan yang dibayar saat wanprestasi; di atas 100 berarti ditambah denda */
   clawbackPct: number;
   breachRepPenalty: number;
   status: GovContractStatus;

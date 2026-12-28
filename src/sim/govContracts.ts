@@ -9,11 +9,13 @@ import type {
 } from './types';
 
 export const GOV_BREACH_COOLDOWN_DAYS = 7;
+/** MoU gagal: seluruh dana patungan kembali ditambah denda 10%, sama untuk kedua skema */
+export const GOV_BREACH_REPAY_PCT = 110;
 
 /**
  * 14 Authentic Indonesian Ministry & Regional Government Corridor Co-Funding MoUs.
  * Base parameters correspond to Scheme A ('high_cofund_strict'); Scheme B ('flexible_ops')
- * derives lighter co-funding + looser SLA + gentler clawback cleanly via `computeGovSchemeTerms`.
+ * derives lighter co-funding + looser SLA + gentler reputation penalty cleanly via `computeGovSchemeTerms`.
  */
 export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
   {
@@ -44,7 +46,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 2_800_000_000,
     rewardRep: 6,
     rewardRp: 30,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 9,
     status: 'available',
   },
@@ -76,7 +78,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 3_200_000_000,
     rewardRep: 5,
     rewardRp: 35,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 9,
     status: 'available',
   },
@@ -108,7 +110,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 2_200_000_000,
     rewardRep: 5,
     rewardRp: 25,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 8,
     status: 'available',
   },
@@ -140,7 +142,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 2_400_000_000,
     rewardRep: 5,
     rewardRp: 25,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 8,
     status: 'available',
   },
@@ -172,7 +174,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 1_800_000_000,
     rewardRep: 4,
     rewardRp: 20,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 8,
     status: 'available',
   },
@@ -206,7 +208,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 3_000_000_000,
     rewardRep: 7,
     rewardRp: 40,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 10,
     status: 'available',
   },
@@ -238,7 +240,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 3_500_000_000,
     rewardRep: 6,
     rewardRp: 35,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 9,
     status: 'available',
   },
@@ -270,7 +272,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 2_600_000_000,
     rewardRep: 6,
     rewardRp: 30,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 9,
     status: 'available',
   },
@@ -302,7 +304,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 1_900_000_000,
     rewardRep: 4,
     rewardRp: 22,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 8,
     status: 'available',
   },
@@ -335,7 +337,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 3_800_000_000,
     rewardRep: 7,
     rewardRp: 40,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 10,
     status: 'available',
   },
@@ -367,7 +369,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 3_200_000_000,
     rewardRep: 6,
     rewardRp: 35,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 9,
     status: 'available',
   },
@@ -399,7 +401,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 3_600_000_000,
     rewardRep: 7,
     rewardRp: 40,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 9,
     status: 'available',
   },
@@ -432,7 +434,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 3_400_000_000,
     rewardRep: 7,
     rewardRp: 40,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 9,
     status: 'available',
   },
@@ -465,7 +467,7 @@ export const INITIAL_GOV_COOP_CONTRACTS: readonly GovCoopContract[] = [
     completionBonus: 3_200_000_000,
     rewardRep: 7,
     rewardRp: 38,
-    clawbackPct: 55,
+    clawbackPct: GOV_BREACH_REPAY_PCT,
     breachRepPenalty: 9,
     status: 'available',
   },
@@ -573,7 +575,8 @@ export function computeGovSchemeTerms(
   const contractDurationDays = isStrict ? contract.contractDurationDays : contract.contractDurationDays + 4;
   const subsidyPerTrip = isStrict ? contract.subsidyPerTrip : Math.round(contract.subsidyPerTrip * 0.75);
   const completionBonus = isStrict ? contract.completionBonus : Math.round(contract.completionBonus * 0.7);
-  const clawbackPct = isStrict ? contract.clawbackPct : 25;
+  // Dibaca dari konstanta, bukan dari kontrak: simpanan lama masih membawa angka 55%
+  const clawbackPct = GOV_BREACH_REPAY_PCT;
   const clawbackAmountRp = Math.round((coFundAmountRp * clawbackPct) / 100);
   const breachRepPenalty = isStrict ? contract.breachRepPenalty : Math.max(4, Math.round(contract.breachRepPenalty * 0.45));
 

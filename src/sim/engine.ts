@@ -8615,10 +8615,16 @@ export function tickSimulation(
         newsLog = addNews(
           newsLog,
           nextSimSec,
-          `Wanprestasi MoU ${c.agencyName}! Denda Rp ${(clawback / 1_000_000_000).toFixed(2)} M`,
-          missedActivation
-            ? `Relasi wajib pada "${c.title}" gagal diaktifkan sebelum batas Hari ${c.activationDeadlineDay}. Akses MoU dibekukan ${GOV_BREACH_COOLDOWN_DAYS} hari.`
-            : `Kuota ${c.completedTrips}/${c.targetTrips} trip pada "${c.title}" tidak tercapai. Denda clawback ${c.clawbackPct}% ditarik & akses MoU dibekukan ${GOV_BREACH_COOLDOWN_DAYS} hari.`,
+          `Wanprestasi MoU ${c.agencyName}! Bayar Rp ${(clawback / 1_000_000_000).toFixed(2)} M`,
+          `${
+            missedActivation
+              ? `Relasi untuk "${c.title}" tidak berjalan sampai Hari ${c.activationDeadlineDay}.`
+              : `Target "${c.title}" tidak tercapai (${c.completedTrips} dari ${c.targetTrips} trip).`
+          } ${
+            c.clawbackPct > 100
+              ? `Dana patungan kembali ditambah denda ${c.clawbackPct - 100}%.`
+              : `Dana patungan kembali ${c.clawbackPct}%.`
+          } Surat MoU baru dibekukan ${GOV_BREACH_COOLDOWN_DAYS} hari.`,
           'alert'
         );
         if (emitVisualEvents) cues.push('alert');
