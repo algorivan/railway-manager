@@ -9,12 +9,21 @@ import {
   type StationSurroundings,
 } from './stationSurroundings3D';
 
-const FILE = resolve(process.cwd(), 'public/models/surroundings/JAKK.json');
-const data = JSON.parse(readFileSync(FILE, 'utf8')) as StationSurroundings & { attribution: string };
+/** Ground owned by the station itself: x and z from, x and z to. */
+const YARDS = {
+  JAKK: [-10, -195, 85, 280],
+  TPK: [-10, -178, 58, 280],
+  MRI: [-29, -90, 95, 85],
+} as const;
+type StationId = keyof typeof YARDS;
 
-function build(isClear: (x: number, z: number) => boolean) {
+const fileOf = (id: StationId) => resolve(process.cwd(), `public/models/surroundings/${id}.json`);
+const load = (id: StationId) =>
+  JSON.parse(readFileSync(fileOf(id), 'utf8')) as StationSurroundings & { attribution: string };
+
+function build(id: StationId, isClear: (x: number, z: number) => boolean) {
   const root = new THREE.Group();
-  addStationSurroundings(root, new AssetRegistry3D(), data, {
+  addStationSurroundings(root, new AssetRegistry3D(), load(id), {
     isClear,
     nightGlowMaterials: [],
     lampLightMaterials: [],
@@ -35,14 +44,17 @@ function build(isClear: (x: number, z: number) => boolean) {
   return { triangles, meshes };
 }
 
-describe('Jakarta Kota surroundings', () => {
+describe.each(Object.keys(YARDS) as StationId[])('surroundings of %s', (id) => {
+  const data = load(id);
+
   it('ship as a small file that carries its OpenStreetMap credit', () => {
-    expect(statSync(FILE).size).toBeLessThan(100 * 1024);
+    expect(statSync(fileOf(id)).size).toBeLessThan(100 * 1024);
     expect(data.attribution).toContain('OpenStreetMap');
   });
 
   it('keep buildings and trees off the platforms and the head building', () => {
-    const inYard = (x: number, z: number) => x > -10 && x < 85 && z > -195 && z < 280;
+    const [x0, z0, x1, z1] = YARDS[id];
+    const inYard = (x: number, z: number) => x > x0 && x < x1 && z > z0 && z < z1;
     for (const [, , ring] of data.buildings) {
       for (let i = 0; i < ring.length; i += 2) {
         expect(inYard(ring[i] / 10, ring[i + 1] / 10)).toBe(false);
@@ -52,12 +64,12 @@ describe('Jakarta Kota surroundings', () => {
   });
 
   it('build into few meshes within a phone-friendly triangle count', () => {
-    const { meshes, triangles } = build(() => true);
+    const { meshes, triangles } = build(id, () => true);
     expect(meshes).toBeLessThanOrEqual(16);
     expect(triangles).toBeLessThan(60_000);
   });
 
   it('leave out buildings where the yard needs the ground', () => {
-    expect(build(() => false).triangles).toBeLessThan(build(() => true).triangles);
+    expect(build(id, () => false).triangles).toBeLessThan(build(id, () => true).triangles);
   });
 });

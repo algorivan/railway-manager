@@ -114,8 +114,8 @@ class StationMesh:
                     za, zb = max(h0, z - bar), min(h1, z + bar)
                     self.poly(frame, [at(u0, za, r - 0.05), at(u1, za, r - 0.05), at(u1, zb, r - 0.05), at(u0, zb, r - 0.05)])
 
-    def text(self, mat, body, size, center, depth):
-        """Raised lettering that faces the street."""
+    def text(self, mat, body, size, center, depth, facing="Y"):
+        """Raised lettering that faces the street, towards +Y or towards -X."""
         curve = bpy.data.curves.new("Lettering", "FONT")
         curve.body = body
         curve.size = size
@@ -126,7 +126,10 @@ class StationMesh:
         bpy.context.scene.collection.objects.link(ob)
         mesh = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
         cx, cy, cz = center
-        points = [(cx - v.co.x, cy + v.co.z, cz + v.co.y) for v in mesh.vertices]
+        if facing == "-X":
+            points = [(cx - v.co.z, cy - v.co.x, cz + v.co.y) for v in mesh.vertices]
+        else:
+            points = [(cx - v.co.x, cy + v.co.z, cz + v.co.y) for v in mesh.vertices]
         for face in mesh.polygons:
             self.poly(mat, [points[i] for i in face.vertices])
         bpy.data.objects.remove(ob)

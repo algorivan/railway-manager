@@ -6,13 +6,44 @@ import type { StationLiveTrainTrackState } from './types';
  * Terminus stations whose dedicated 3D scene has stub-end tracks. Their buffer stops and head
  * building always stand at the -Z end, and trains come and go through the +Z end.
  */
-const STUB_END_STATIONS: ReadonlySet<string> = new Set(['JAKK']);
+const TERMINUS_SPECS: Readonly<Record<string, TerminusSpec>> = {
+  JAKK: { headBuildingDepthM: 58, plazaDepthM: 36, plazaWidthM: 104, cameraTrackX: 8.2, cameraStreetX: -46 },
+  TPK: {
+    headBuildingDepthM: 46,
+    plazaDepthM: 14,
+    plazaWidthM: 86,
+    modelCenterX: 15.5,
+    trainShedLengthM: 184,
+    cameraTrackX: 11.4,
+    cameraStreetX: 44,
+  },
+};
+
+export interface TerminusSpec {
+  /** Distance from the platform ends to the street front of the head building model. */
+  headBuildingDepthM: number;
+  /** Paved square between the head building and the street. */
+  plazaDepthM: number;
+  plazaWidthM: number;
+  /** World X of the model's axis. Without it the model is centred on the platforms. */
+  modelCenterX?: number;
+  /** Length of a train shed that starts at the head building and replaces the platform canopies. */
+  trainShedLengthM?: number;
+  /** World X of the platform camera. */
+  cameraTrackX: number;
+  /** X of the street camera, relative to the model's axis. */
+  cameraStreetX: number;
+}
 
 /** Free track between the front of a stopped train and the buffer stop. */
 const BUFFER_CLEARANCE_M = 4;
 
 export function isStubEndStation(stationId: string): boolean {
-  return STUB_END_STATIONS.has(stationId);
+  return stationId in TERMINUS_SPECS;
+}
+
+export function getTerminusSpec(stationId: string): TerminusSpec | null {
+  return TERMINUS_SPECS[stationId] ?? null;
 }
 
 /**

@@ -99,6 +99,8 @@ export function addLivelyPlatformProps(
     platformLengthM: number;
     canopyHeight: number;
     densityScale: number; // 0.55 on Android low, 1.0 on Desktop High/Ultra
+    /** Puts the clocks on posts where no canopy carries them */
+    standingClocks?: boolean;
   }
 ): void {
   const { elevationY, platformHeight, platformLengthM, canopyHeight, densityScale } = options;
@@ -311,6 +313,15 @@ export function addLivelyPlatformProps(
       const clk = new THREE.Mesh(clockGeo, clockMat);
       clk.position.set(cx, elevationY + canopyHeight - 1.35, cz);
       root.add(clk);
+      if (options.standingClocks) {
+        const postHeight = canopyHeight - 1.35 - platformHeight;
+        const post = new THREE.Mesh(
+          registry.getBox(0.12, postHeight, 0.12),
+          registry.getStdMaterial('prop:clock-post', { color: '#334155', roughness: 0.5, metalness: 0.4 })
+        );
+        post.position.set(cx, floorY + postHeight / 2 - 0.3, cz);
+        root.add(post);
+      }
     }
   }
 }

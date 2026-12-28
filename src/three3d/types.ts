@@ -65,4 +65,6 @@ export interface TrackLayoutSlot {
   isFreightSiding?: boolean;
   /** Side of the platform on the X axis; missing when no platform serves the track */
   platformSide?: -1 | 1;
+  /** Height of the track bed above the ground in meters; missing for ground level */
+  elevationY?: number;
 }

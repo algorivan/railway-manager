@@ -17,7 +17,7 @@ export interface StationSurroundings {
   trees: number[];
 }
 
-const STATIONS_WITH_SURROUNDINGS: ReadonlySet<string> = new Set(['JAKK']);
+const STATIONS_WITH_SURROUNDINGS: ReadonlySet<string> = new Set(['JAKK', 'TPK', 'MRI']);
 
 /** Loads the surroundings of a station, or null when it has none or they cannot be read. */
 export async function loadStationSurroundings(stationId: string): Promise<StationSurroundings | null> {
@@ -425,6 +425,54 @@ function addCanals(root: THREE.Group, registry: AssetRegistry3D, water: number[]
   );
 }
 
+type Road = StationSurroundings['roads'][number];
+
+/** Cuts a road where the station yard has grown over it. */
+function clipRoad(road: Road, isClear: (x: number, z: number) => boolean): Road[] {
+  const [width, isPedestrian, line] = road;
+  const points = toPoints(line);
+  const stepM = 6;
+  const pieces: number[][] = [[]];
+  let isCut = false;
+  const visit = (x: number, z: number, isCorner: boolean) => {
+    const piece = pieces[pieces.length - 1];
+    if (!isClear(x, z)) {
+      isCut = true;
+      if (piece.length > 0) pieces.push([]);
+    } else if (isCorner || isCut) {
+      piece.push(x / UNIT_M, z / UNIT_M);
+    }
+  };
+  points.forEach((point, i) => {
+    visit(point.x, point.y, true);
+    const next = points[i + 1];
+    if (!next) return;
+    const steps = Math.floor(point.distanceTo(next) / stepM);
+    for (let k = 1; k <= steps; k++) {
+      const t = k / (steps + 1);
+      visit(point.x + (next.x - point.x) * t, point.y + (next.y - point.y) * t, false);
+    }
+  });
+  if (!isCut) return [road];
+  return pieces.filter((piece) => piece.length >= 4).map((piece): Road => [width, isPedestrian, piece]);
+}
+
+function isOnRoad(x: number, z: number, roads: readonly Road[]): boolean {
+  return roads.some(([width, isPedestrian, line]) => {
+    if (isPedestrian) return false;
+    const reach = width / 2;
+    const px = x / UNIT_M;
+    const pz = z / UNIT_M;
+    for (let i = 0; i + 3 < line.length; i += 2) {
+      const dx = line[i + 2] - line[i];
+      const dz = line[i + 3] - line[i + 1];
+      const t = Math.max(0, Math.min(1, ((px - line[i]) * dx + (pz - line[i + 1]) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(px - line[i] - dx * t, pz - line[i + 1] - dz * t) < reach) return true;
+    }
+    return false;
+  });
+}
+
 /** Lamp posts along the wider streets, on alternating sides. */
 function addStreetLamps(
   root: THREE.Group,
@@ -448,7 +496,9 @@ function addStreetLamps(
         const nx = -direction.y * side;
         const nz = direction.x * side;
         const p = points[i].clone().addScaledVector(direction, untilNext);
-        spots.push({ x: p.x + nx * offset, z: p.y + nz * offset, angle: Math.atan2(nz, -nx) });
+        const x = p.x + nx * offset;
+        const z = p.y + nz * offset;
+        if (!isOnRoad(x, z, roads)) spots.push({ x, z, angle: Math.atan2(nz, -nx) });
       }
       untilNext -= length;
     }
@@ -490,8 +540,9 @@ export function addStationSurroundings(
     lampLightMaterials: THREE.MeshBasicMaterial[];
   }
 ): void {
-  addStreets(root, registry, data.roads);
-  addStreetLamps(root, registry, data.roads, options.lampLightMaterials);
+  const roads = data.roads.flatMap((road) => clipRoad(road, options.isClear));
+  addStreets(root, registry, roads);
+  addStreetLamps(root, registry, roads, options.lampLightMaterials);
   addCanals(root, registry, data.water);
   addBuildings(root, registry, data.buildings, options.isClear, options.nightGlowMaterials);
 }

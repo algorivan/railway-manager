@@ -3,9 +3,11 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createNewGame } from '../sim/engine';
 import type { GameState, Route, Trainset } from '../sim/types';
+import { groupTracksByLevel } from './elevatedDeck3D';
 import { computeStationLiveTrains } from './liveTrainSync';
+import { MANGGARAI_UPPER_DECK_Y } from './manggaraiStation';
 import { computeStationTrackLayout, resolveMajorStationGlbPath } from './stationScene3D';
-import { getTerminusTrainZ } from './stationTerminus';
+import { getTerminusTrainZ, isStubEndStation } from './stationTerminus';
 
 const DEDICATED_STATION_MAX_BYTES = 650 * 1024;
 
@@ -67,12 +69,45 @@ describe('station platforms', () => {
   });
 });
 
-describe('Jakarta Kota terminus', () => {
-  it('has a dedicated model within the station size budget', () => {
-    const path = resolveMajorStationGlbPath(makeGame().stations.JAKK)!;
-    expect(path).toBe('models/stations/jakarta_kota.glb');
+describe('dedicated station models', () => {
+  it.each([
+    ['JAKK', 'jakarta_kota'],
+    ['TPK', 'tanjung_priok'],
+    ['MRI', 'manggarai'],
+  ])('gives %s its own model within the station size budget', (stationId, model) => {
+    const path = resolveMajorStationGlbPath(makeGame().stations[stationId])!;
+    expect(path).toBe(`models/stations/${model}.glb`);
     expect(statSync(resolve(process.cwd(), 'public', path)).size).toBeLessThan(DEDICATED_STATION_MAX_BYTES);
   });
+
+  it('treats Jakarta Kota and Tanjung Priok as terminus stations', () => {
+    expect(['JAKK', 'TPK', 'MRI', 'YK'].map(isStubEndStation)).toEqual([true, true, false, false]);
+  });
+});
+
+describe('Manggarai on two levels', () => {
+  it('puts tracks 1-6 on the ground and 7-10 on the elevated deck', () => {
+    const { trackSlots, platforms } = computeStationTrackLayout(makeGame().stations.MRI, true);
+    const heights = Array.from({ length: 10 }, (_, i) => trackSlots.get(i + 1)?.elevationY ?? 0);
+    expect(heights.slice(0, 6)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(new Set(heights.slice(6))).toEqual(new Set([MANGGARAI_UPPER_DECK_Y]));
+    expect(trackSlots.get(0)?.elevationY).toBeUndefined();
+    for (const platform of platforms) {
+      for (const track of platform.tracks) {
+        expect(trackSlots.get(track)?.elevationY, platform.tracks.join()).toBe(platform.elevationY);
+      }
+    }
+  });
+
+  it('separates the levels so wires, signals and decks can be built per height', () => {
+    const { trackSlots } = computeStationTrackLayout(makeGame().stations.MRI, true);
+    const levels = groupTracksByLevel(trackSlots);
+    expect([...levels.keys()]).toEqual([0, MANGGARAI_UPPER_DECK_Y]);
+    expect([...levels.get(MANGGARAI_UPPER_DECK_Y)!.keys()]).toEqual([7, 8, 9, 10]);
+  });
+});
+
+describe('Jakarta Kota terminus', () => {
 
   it('stops trains of any length with their front just before the buffers', () => {
     for (const length of [20, 140, 250]) {
