@@ -88,7 +88,7 @@ export function SaveSlotsPanel() {
         <div className="panel-header">
           <div className="panel-title">
             <HardDrive size={16} />
-            <span>Simpan &amp; Muat Permainan (4 Slot)</span>
+            <span>Simpanan</span>
           </div>
           <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
             <X size={15} />
@@ -131,9 +131,9 @@ export function SaveSlotsPanel() {
                       setNotifPerm(nextPerm);
                       if (nextPerm === 'granted') {
                         await syncScheduledPersuasiveNotifications(game, notifPrefs);
-                        setNotifFeedback('Izin aktif & jadwal notifikasi tersinkron.');
+                        setNotifFeedback('Notifikasi aktif.');
                       } else {
-                        setNotifFeedback('Izin belum diberikan. Cek Pengaturan Aplikasi Android.');
+                        setNotifFeedback('Izin notifikasi belum diberikan.');
                       }
                     }}
                   >
@@ -199,7 +199,7 @@ export function SaveSlotsPanel() {
                   ))}
                 </div>
                 <span className="android-notif-hint mono">
-                  Jadwal {CADENCE_LABELS[notifPrefs.cadence].scheduleHint} · Hening {String(notifPrefs.quietHoursStart).padStart(2, '0')}:00–{String(notifPrefs.quietHoursEnd).padStart(2, '0')}:00
+                  {CADENCE_LABELS[notifPrefs.cadence].scheduleHint} · Hening {String(notifPrefs.quietHoursStart).padStart(2, '0')}:00–{String(notifPrefs.quietHoursEnd).padStart(2, '0')}:00
                 </span>
               </div>
             )}
@@ -210,13 +210,8 @@ export function SaveSlotsPanel() {
           </div>
 
           <div className="game-card highlight" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <div>
-              <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--cobalt)' }}>
-                Sesi Aktif: {game.company.name} ({game.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'})
-              </div>
-              <div className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                Auto-save aktif pada Slot {activeSaveSlotId.replace('slot_', '')} · Simpan manual ke slot mana saja di bawah.
-              </div>
+            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--cobalt)' }}>
+              {game.company.name} · Slot {activeSaveSlotId.replace('slot_', '')} ({game.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'})
             </div>
             <button
               type="button"
@@ -224,7 +219,7 @@ export function SaveSlotsPanel() {
               style={{ padding: '7px 12px', fontSize: 11 }}
               onClick={() => void returnToMainMenu()}
             >
-              <Home size={13} /> Simpan &amp; Menu Utama
+              <Home size={13} /> Menu Utama
             </button>
           </div>
 
@@ -261,7 +256,7 @@ export function SaveSlotsPanel() {
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <strong style={{ fontSize: 13 }}>
-                            Slot {idx + 1}: {meta ? meta.companyName : 'Slot Kosong'}
+                            Slot {idx + 1}: {meta ? meta.companyName : 'Kosong'}
                           </strong>
                           {isActive && (
                             <span className="badge-tag" style={{ background: 'var(--cobalt)', color: '#fff', fontSize: 8.5 }}>
@@ -287,13 +282,9 @@ export function SaveSlotsPanel() {
                             </span>
                           )}
                         </div>
-                        {meta ? (
+                        {meta && (
                           <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
-                            Hari {meta.day} · {formatRupiahCompact(meta.cash)} · {meta.fleetCount} KA · {meta.routeCount} Rute · {formatDateTime(meta.savedAtMs)}
-                          </div>
-                        ) : (
-                          <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                            Belum ada data tersimpan pada slot ini.
+                            H{meta.day} · {formatRupiahCompact(meta.cash)} · {meta.fleetCount} KA · {meta.routeCount} Rute · {formatDateTime(meta.savedAtMs)}
                           </div>
                         )}
                       </div>

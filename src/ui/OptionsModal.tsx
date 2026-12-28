@@ -45,17 +45,16 @@ export interface OptionsModalProps {
 const QUALITY_OPTIONS: Array<{
   id: GraphicsQualityMode;
   label: string;
-  desc: string;
 }> = [
-  { id: 'auto', label: 'Otomatis', desc: 'Adaptif sesuai perangkat' },
-  { id: 'low', label: 'Hemat', desc: 'Bayangan 512px · Hemat baterai' },
-  { id: 'high', label: 'Tinggi', desc: 'Bayangan 1024px · Shader & AA' },
-  { id: 'ultra', label: 'Ultra', desc: 'Bayangan 2048px · Maksimal' },
+  { id: 'auto', label: 'Otomatis' },
+  { id: 'low', label: 'Hemat' },
+  { id: 'high', label: 'Tinggi' },
+  { id: 'ultra', label: 'Ultra' },
 ];
 
 const FPS_OPTIONS: Array<{ id: FpsLimitOption; label: string }> = [
-  { id: 30, label: '30 FPS (Hemat)' },
-  { id: 60, label: '60 FPS (Stabil)' },
+  { id: 30, label: '30 FPS' },
+  { id: 60, label: '60 FPS' },
   { id: 0, label: 'Tanpa Batas' },
 ];
 
@@ -67,7 +66,7 @@ const RESOLUTION_OPTIONS: Array<{ id: ResolutionCapOption; label: string }> = [
 ];
 
 const BASEMAP_OPTIONS: Array<{ id: BasemapStyleOption; label: string; dark: boolean }> = [
-  { id: 'relief', label: 'Atlas Relief', dark: false },
+  { id: 'relief', label: 'Relief', dark: false },
   { id: 'natgeo', label: 'Topografi', dark: false },
   { id: 'minimal', label: 'Minimalis', dark: false },
   { id: 'dark', label: 'Radar Gelap', dark: true },
@@ -81,29 +80,26 @@ const AUTOSAVE_OPTIONS: Array<{ sec: AutoSaveIntervalSec; label: string }> = [
 ];
 
 const DIORAMA_THEME_OPTIONS: Array<{ id: DioramaTheme; label: string }> = [
-  { id: 'morning', label: 'Pagi Cerah' },
-  { id: 'dusk', label: 'Senja Parahyangan' },
-  { id: 'night', label: 'Dinas Malam' },
+  { id: 'morning', label: 'Pagi' },
+  { id: 'dusk', label: 'Senja' },
+  { id: 'night', label: 'Malam' },
 ];
 
 function OptionSwitch({
   checked,
   onChange,
   label,
-  description,
   disabled = false,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
-  description?: string;
   disabled?: boolean;
 }) {
   return (
     <div className={`opt-row${disabled ? ' is-disabled' : ''}`}>
       <div className="opt-row-copy">
         <strong>{label}</strong>
-        {description && <small>{description}</small>}
       </div>
       <button
         type="button"
@@ -125,13 +121,11 @@ function OptionSwitch({
 
 function VolumeSliderRow({
   label,
-  description,
   value,
   disabled,
   onChange,
 }: {
   label: string;
-  description: string;
   value: number;
   disabled?: boolean;
   onChange: (next: number) => void;
@@ -141,7 +135,6 @@ function VolumeSliderRow({
       <div className="opt-slider-head">
         <div className="opt-row-copy">
           <strong>{label}</strong>
-          <small>{description}</small>
         </div>
         <span className="opt-slider-val mono">{value}%</span>
       </div>
@@ -208,7 +201,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
     sfx.click();
     setTestNotifStatus('Mengirim...');
     const res = await sendTestAndroidNotification(game);
-    setTestNotifStatus(res.ok ? 'Notifikasi uji terkirim!' : res.detail);
+    setTestNotifStatus(res.ok ? 'Notifikasi terkirim.' : res.detail);
     window.setTimeout(() => setTestNotifStatus(null), 3500);
   };
 
@@ -218,7 +211,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
       onClick={handleClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Pengaturan Permainan (Options)"
+      aria-label="Pengaturan"
     >
       <div
         className="game-panel opt-panel"
@@ -228,7 +221,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
         <div className="panel-header">
           <div className="panel-title">
             <Settings size={15} />
-            <span>Pengaturan Permainan (Options)</span>
+            <span>Pengaturan</span>
           </div>
           <button
             type="button"
@@ -255,7 +248,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
               setActiveTab('graphics');
             }}
           >
-            <Monitor size={13} /> Grafis &amp; Tampilan
+            <Monitor size={13} /> Grafis
           </button>
           <button
             type="button"
@@ -267,7 +260,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
               setActiveTab('audio');
             }}
           >
-            <Volume2 size={13} /> Audio &amp; Suara
+            <Volume2 size={13} /> Audio
           </button>
           <button
             type="button"
@@ -293,7 +286,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
               <div className="game-card opt-card">
                 <div className="opt-card-title">
                   <Sparkles size={13} color="var(--cobalt)" />
-                  <span>KUALITAS RENDER 3D &amp; 2D</span>
+                  <span>KUALITAS RENDER</span>
                 </div>
 
                 <div className="opt-quality-grid">
@@ -313,7 +306,6 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                           <strong>{q.label}</strong>
                           {selected && <Check size={13} />}
                         </div>
-                        <small>{q.desc}</small>
                       </button>
                     );
                   })}
@@ -321,8 +313,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
 
                 <div className="opt-seg-row">
                   <div className="opt-row-copy">
-                    <strong>Batas Frame Rate (FPS)</strong>
-                    <small>Batasi FPS untuk menjaga suhu &amp; baterai perangkat</small>
+                    <strong>Batas FPS</strong>
                   </div>
                   <div className="opt-seg-group">
                     {FPS_OPTIONS.map((opt) => (
@@ -343,8 +334,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
 
                 <div className="opt-seg-row">
                   <div className="opt-row-copy">
-                    <strong>Skala Resolusi (DPR)</strong>
-                    <small>Ketajaman kanvas peta 2D &amp; stasiun 3D (efektif penuh saat muat ulang peta)</small>
+                    <strong>Skala Resolusi</strong>
                   </div>
                   <div className="opt-seg-group">
                     {RESOLUTION_OPTIONS.map((opt) => (
@@ -367,13 +357,12 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
               <div className="game-card opt-card">
                 <div className="opt-card-title">
                   <Monitor size={13} color="var(--cobalt)" />
-                  <span>GAYA PETA &amp; ELEMEN VISUAL</span>
+                  <span>TAMPILAN PETA</span>
                 </div>
 
                 <div className="opt-seg-row">
                   <div className="opt-row-copy">
-                    <strong>Gaya Peta Lintas Jawa</strong>
-                    <small>Ubah tampilan atlas siang atau mode radar malam</small>
+                    <strong>Gaya Peta</strong>
                   </div>
                   <div className="opt-seg-group">
                     {BASEMAP_OPTIONS.map((bm) => (
@@ -396,32 +385,27 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                 </div>
 
                 <OptionSwitch
-                  label="Label & Badge Kereta di Peta"
-                  description="Tampilkan nama KA, kode dinas, dan status sinyal mengambang di atas rangkaian"
+                  label="Label & Badge Kereta"
                   checked={settings.showTrainBadges}
                   onChange={(v) => updateSettings({ showTrainBadges: v })}
                 />
                 <OptionSwitch
-                  label="Panah Arah Jalur & Sinyal Dinamis"
-                  description="Tampilkan indikator arah jalur masuk/keluar stasiun dan lampu blok PPKA"
+                  label="Panah Jalur & Sinyal"
                   checked={settings.showRouteArrows}
                   onChange={(v) => updateSettings({ showRouteArrows: v })}
                 />
                 <OptionSwitch
-                  label="Notifikasi Mengambang (+Rp / +Pnp)"
-                  description="Efek teks pendapatan tiket & kejadian operasional langsung di atas stasiun"
+                  label="Notifikasi Peta (+Rp)"
                   checked={settings.showFloatingEvents}
                   onChange={(v) => updateSettings({ showFloatingEvents: v })}
                 />
                 <OptionSwitch
-                  label="Kurangi Animasi Dekoratif"
-                  description="Jeda animasi latar diorama menu utama untuk kenyamanan mata & hemat daya"
+                  label="Kurangi Animasi"
                   checked={settings.reduceMotion}
                   onChange={(v) => updateSettings({ reduceMotion: v })}
                 />
                 <OptionSwitch
-                  label="Tampilkan Counter FPS"
-                  description="Tampilkan indikator FPS & frame time (ms) real-time di pojok layar peta"
+                  label="Counter FPS"
                   checked={settings.showFpsCounter}
                   onChange={(v) => updateSettings({ showFpsCounter: v })}
                 />
@@ -441,43 +425,38 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                   ) : (
                     <Volume2 size={13} color="var(--cobalt)" />
                   )}
-                  <span>MIXER VOLUME PER KANAL</span>
+                  <span>VOLUME</span>
                 </div>
 
                 <OptionSwitch
-                  label="Bisukan Semua Suara (Mute)"
-                  description="Matikan seluruh efek kereta, pengumuman PA stasiun, dan klik antarmuka"
+                  label="Bisukan Semua Suara"
                   checked={settings.muted}
                   onChange={(v) => updateSettings({ muted: v })}
                 />
 
                 <VolumeSliderRow
-                  label="Volume Utama (Master)"
-                  description="Kontrol kekerasan keseluruhan semua kanal suara permainan"
+                  label="Volume Utama"
                   value={settings.masterVolume}
                   disabled={settings.muted}
                   onChange={(v) => updateSettings({ masterVolume: v })}
                 />
 
                 <VolumeSliderRow
-                  label="Efek Kereta, Klakson & Rel (SFX)"
-                  description="Semboyan 35 (klakson lokomotif), peluit kondektur, rem, deru rel, dan JPL"
+                  label="Efek Kereta & Rel"
                   value={settings.sfxVolume}
                   disabled={settings.muted}
                   onChange={(v) => updateSettings({ sfxVolume: v })}
                 />
 
                 <VolumeSliderRow
-                  label="Pengumuman PA & Bel Stasiun"
-                  description="Suara penyiar stasiun KAI Bahasa Indonesia dan bel kedatangan Westminster"
+                  label="Pengumuman PA & Bel"
                   value={settings.paVolume}
                   disabled={settings.muted || !settings.paAnnouncementsEnabled}
                   onChange={(v) => updateSettings({ paVolume: v })}
                 />
 
                 <VolumeSliderRow
-                  label="Suasana Stasiun & Antarmuka (UI)"
-                  description="Ambience peron stasiun dan efek klik tombol menu"
+                  label="Suasana & Antarmuka"
                   value={settings.ambienceVolume}
                   disabled={settings.muted}
                   onChange={(v) => updateSettings({ ambienceVolume: v })}
@@ -487,20 +466,18 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
               <div className="game-card opt-card">
                 <div className="opt-card-title">
                   <Radio size={13} color="var(--cobalt)" />
-                  <span>PREFERENSI &amp; UJI AUDIO</span>
+                  <span>UJI AUDIO</span>
                 </div>
 
                 <OptionSwitch
-                  label="Pengumuman PA Stasiun Indonesia"
-                  description="Putar pengumuman keberangkatan, kedatangan, dan keselamatan penumpang"
+                  label="Pengumuman PA Stasiun"
                   checked={settings.paAnnouncementsEnabled}
                   disabled={settings.muted}
                   onChange={(v) => updateSettings({ paAnnouncementsEnabled: v })}
                 />
 
                 <OptionSwitch
-                  label="Suara Klik Tombol (UI SFX)"
-                  description="Umpan balik suara saat menekan menu, tab, dan tombol aksi"
+                  label="Suara Klik Tombol"
                   checked={settings.uiSoundsEnabled}
                   disabled={settings.muted}
                   onChange={(v) => updateSettings({ uiSoundsEnabled: v })}
@@ -516,7 +493,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                       sfx.horn(0, 0.7);
                     }}
                   >
-                    Tes Klakson (S.35)
+                    Tes Klakson
                   </button>
                   <button
                     type="button"
@@ -527,7 +504,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                       sfx.playWestminsterChime(1, 0.72, true);
                     }}
                   >
-                    Tes Bel Stasiun
+                    Tes Bel
                   </button>
                   <button
                     type="button"
@@ -538,7 +515,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                       void sfx.playDynamicPaAnnouncement('departure', 'GMR', { force: true });
                     }}
                   >
-                    Tes Pengumuman PA
+                    Tes PA
                   </button>
                 </div>
               </div>
@@ -553,26 +530,23 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
               <div className="game-card opt-card">
                 <div className="opt-card-title">
                   <SlidersHorizontal size={13} color="var(--cobalt)" />
-                  <span>ANTARMUKA &amp; GAMEPLAY</span>
+                  <span>GAMEPLAY</span>
                 </div>
 
                 <OptionSwitch
-                  label="Running Text Info Operasi (Ops Ticker)"
-                  description="Tampilkan bar informasi perjalanan KA di bawah TopBar (PLH darurat tetap muncul)"
+                  label="Info Operasi (Ticker)"
                   checked={settings.showOpsTicker}
                   onChange={(v) => updateSettings({ showOpsTicker: v })}
                 />
                 <OptionSwitch
-                  label="Panel Daftar Dinas Kereta (Kiri)"
-                  description="Tampilkan tombol cepat daftar dinas KA aktif pada sisi kiri peta"
+                  label="Daftar Dinas Kereta"
                   checked={settings.showActiveTrainsRail}
                   onChange={(v) => updateSettings({ showActiveTrainsRail: v })}
                 />
 
                 <div className="opt-seg-row">
                   <div className="opt-row-copy">
-                    <strong>Suasana Default Menu Utama</strong>
-                    <small>Tema waktu awal diorama saat permainan pertama kali dibuka</small>
+                    <strong>Tema Menu Utama</strong>
                   </div>
                   <div className="opt-seg-group">
                     {DIORAMA_THEME_OPTIONS.map((th) => (
@@ -593,8 +567,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
 
                 <div className="opt-seg-row">
                   <div className="opt-row-copy">
-                    <strong>Interval Auto-Save Lokal</strong>
-                    <small>Jeda penyimpanan otomatis progres ke slot aktif</small>
+                    <strong>Interval Auto-Save</strong>
                   </div>
                   <div className="opt-seg-group">
                     {AUTOSAVE_OPTIONS.map((opt) => (
@@ -618,25 +591,22 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
               <div className="game-card opt-card">
                 <div className="opt-card-title">
                   <Bell size={13} color="var(--cobalt)" />
-                  <span>NOTIFIKASI PERANGKAT (ANDROID &amp; WEB)</span>
+                  <span>NOTIFIKASI</span>
                 </div>
 
                 <OptionSwitch
-                  label="Aktifkan Notifikasi Permainan"
-                  description="Terima peringatan saat aplikasi di latar belakang atau perangkat Android"
+                  label="Notifikasi Permainan"
                   checked={notifPrefs.enabled}
                   onChange={(v) => patchNotifPrefs({ enabled: v })}
                 />
                 <OptionSwitch
-                  label="Peringatan Kritis & Operasional (BLB, PLH, BBM)"
-                  description="Segera beritahu jika terjadi mogok sarana, gangguan lintas, stok solar rendah, atau defisit kas"
+                  label="Peringatan Operasional"
                   checked={notifPrefs.importantEvents}
                   disabled={!notifPrefs.enabled}
                   onChange={(v) => patchNotifPrefs({ importantEvents: v })}
                 />
                 <OptionSwitch
-                  label="Pengingat Harian & Jadwal Puncak"
-                  description="Pengingat santai anti-spam di luar jam tenang (22:00–07:00)"
+                  label="Pengingat Berkala"
                   checked={notifPrefs.persuasiveReminders}
                   disabled={!notifPrefs.enabled}
                   onChange={(v) => patchNotifPrefs({ persuasiveReminders: v })}
@@ -645,7 +615,6 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                 <div className={`opt-seg-row${!notifPrefs.enabled || !notifPrefs.persuasiveReminders ? ' is-disabled' : ''}`}>
                   <div className="opt-row-copy">
                     <strong>Frekuensi Pengingat</strong>
-                    <small>Jadwal: {CADENCE_LABELS[notifPrefs.cadence].scheduleHint}</small>
                   </div>
                   <div className="opt-seg-group">
                     {(['gentle', 'balanced', 'active'] as PersuasiveCadence[]).map((cad) => (
@@ -667,8 +636,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
 
                 <div className="opt-notif-footer">
                   <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-                    Jam Tenang: {String(notifPrefs.quietHoursStart).padStart(2, '0')}:00 –{' '}
-                    {String(notifPrefs.quietHoursEnd).padStart(2, '0')}:00
+                    Hening {String(notifPrefs.quietHoursStart).padStart(2, '0')}:00–{String(notifPrefs.quietHoursEnd).padStart(2, '0')}:00
                   </span>
                   <button
                     type="button"
@@ -677,7 +645,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                     disabled={!notifPrefs.enabled}
                     onClick={() => void handleSendTestNotif()}
                   >
-                    <Bell size={11} /> Kirim Tes Notifikasi
+                    <Bell size={11} /> Tes Notifikasi
                   </button>
                 </div>
                 {testNotifStatus && (
@@ -691,7 +659,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
               <div className="game-card opt-card">
                 <div className="opt-card-title">
                   <Settings size={13} color="var(--cobalt)" />
-                  <span>SISTEM &amp; LAYAR</span>
+                  <span>SISTEM</span>
                 </div>
                 <div className="opt-sys-actions">
                   <button
@@ -699,7 +667,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                     className="game-btn"
                     onClick={() => void handleFullscreen()}
                   >
-                    <Maximize2 size={13} /> Layar Penuh (Fullscreen)
+                    <Maximize2 size={13} /> Layar Penuh
                   </button>
 
                   {confirmReset ? (
@@ -711,7 +679,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                         setConfirmReset(false);
                       }}
                     >
-                      <RotateCcw size={13} /> Konfirmasi Reset Default?
+                      <RotateCcw size={13} /> Reset?
                     </button>
                   ) : (
                     <button
@@ -723,7 +691,7 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
                         setConfirmReset(true);
                       }}
                     >
-                      <RotateCcw size={13} /> Reset ke Default
+                      <RotateCcw size={13} /> Reset Default
                     </button>
                   )}
                 </div>
@@ -734,13 +702,10 @@ export function OptionsModal({ initialTab = 'graphics', onClose }: OptionsModalP
 
         {/* Clean Footer */}
         <div className="opt-footer">
-          <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-            Tersimpan otomatis di perangkat · Sepur Simulator v0.3.20
-          </span>
           <button
             type="button"
             className="game-btn primary"
-            style={{ padding: '7px 16px', fontSize: 11.5 }}
+            style={{ padding: '7px 18px', fontSize: 11.5 }}
             onClick={() => {
               sfx.click();
               handleClose();

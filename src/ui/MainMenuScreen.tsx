@@ -5,13 +5,11 @@ import {
   BookOpen,
   Box,
   CheckCircle2,
-  ChevronRight,
   Cloud,
   CloudOff,
   Compass,
   FolderOpen,
   Gauge,
-  Layers,
   Loader2,
   Moon,
   Play,
@@ -30,7 +28,6 @@ import {
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { DEFAULT_GAME_SETTINGS } from '../sim/gameSettings';
-import { CAREER_EXPANSIONS } from '../sim/researchTree';
 import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { GameMode, SaveSlotId, StartingHub, TempoMode } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
@@ -51,15 +48,6 @@ const OptionsModal = lazy(() =>
 );
 
 const EMBLEM_COLORS = ['#ec7d00', '#005a9c', '#2ea44f', '#c81e2b', '#004376', '#6d28d9'];
-const APP_VERSION = 'v0.3.24';
-
-const OPERATIONAL_TIPS = [
-  'PPKA 3-Aspek: Kereta lintas langsung (LS) otomatis memilih sepur lurus agar kecepatan terjaga tanpa belok wesel.',
-  'Balai Yasa: Buka Balai Yasa baru (Kiaracondong, Yogyakarta, Gubeng) untuk menambah bay Overhaul PA & perakitan.',
-  'KRL Commuter: Rangkaian KRL menggunakan Depo khusus (Depok, Manggarai, Bukit Duri, Bogor) dengan tarif subsidi PSO.',
-  'Track Editor: Anda dapat menggambar percabangan jalur, mengatur batas kecepatan, dan memasang sinyal elektrik langsung di peta.',
-  'Pemeriksaan Habis Dinas: Pastikan jeda turnaround minimal 20 menit sim agar lokomotif selalu prima tanpa penalti BLB.',
-];
 
 function formatSavedTime(ts: number): string {
   try {
@@ -94,7 +82,6 @@ export function MainMenuScreen() {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [newGameStep, setNewGameStep] = useState<1 | 2>(1);
   const [isEntering, setIsEntering] = useState(false);
-  const [tipIndex, setTipIndex] = useState(0);
 
   useEffect(() => {
     setDioramaTheme(settings.defaultDioramaTheme);
@@ -112,13 +99,6 @@ export function MainMenuScreen() {
   const [accentColor, setAccentColor] = useState(EMBLEM_COLORS[0]);
   const [startingHub, setStartingHub] = useState<StartingHub>('west');
   const [tempoMode, setTempoMode] = useState<TempoMode>('easy');
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setTipIndex((i) => (i + 1) % OPERATIONAL_TIPS.length);
-    }, 7500);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const latestSlot = useMemo(() => {
     const filled = SAVE_SLOT_IDS.map((id) => saveSlots[id]).filter(Boolean);
@@ -200,12 +180,6 @@ export function MainMenuScreen() {
     }
   };
 
-  const themeMeta: Record<DioramaTheme, { label: string; tag: string }> = {
-    morning: { label: 'Pagi', tag: 'PAGI CERAH · LINTAS PARAHYANGAN' },
-    dusk: { label: 'Senja', tag: 'SENJA PARAHYANGAN · CC 206 & KRL' },
-    night: { label: 'Malam', tag: 'DINAS MALAM · SINYAL PPKA 3-ASPEK' },
-  };
-
   return (
     <div className={`mm-shell${isEntering ? ' is-entering' : ''}`}>
       {/* Full-Bleed 60fps Living Railway Diorama Background */}
@@ -217,24 +191,10 @@ export function MainMenuScreen() {
         <div className="mm-diorama-scrim" aria-hidden="true" />
       </div>
 
-      {/* Floating Minimal Header */}
+      {/* Minimal Top-Right Utility Controls (Icon-Only) */}
       <header className="mm-header">
-        <div className="mm-brand-lockup">
-          <div className="mm-brand-crest" aria-hidden="true">
-            <TrainFront size={19} strokeWidth={2.4} />
-          </div>
-          <div className="mm-brand-text">
-            <div className="mm-brand-title-row">
-              <span className="mm-brand-name">SEPUR SIMULATOR</span>
-              <span className="mm-version-pill mono">{APP_VERSION}</span>
-            </div>
-            <span className="mm-brand-sub">NUSANTARA RAIL MANAGER</span>
-          </div>
-        </div>
-
         <div className="mm-header-controls">
-          {/* Interactive Time-of-Day Switcher */}
-          <div className="mm-theme-switcher" role="group" aria-label="Suasana Diorama">
+          <div className="mm-theme-switcher" role="group" aria-label="Waktu">
             <button
               type="button"
               className={`mm-theme-btn${dioramaTheme === 'morning' ? ' active' : ''}`}
@@ -243,10 +203,10 @@ export function MainMenuScreen() {
                 setDioramaTheme('morning');
                 updateSettings?.({ defaultDioramaTheme: 'morning' });
               }}
-              title="Suasana Pagi"
+              aria-label="Pagi"
+              title="Pagi"
             >
-              <Sun size={13} />
-              <span>Pagi</span>
+              <Sun size={14} />
             </button>
             <button
               type="button"
@@ -256,10 +216,10 @@ export function MainMenuScreen() {
                 setDioramaTheme('dusk');
                 updateSettings?.({ defaultDioramaTheme: 'dusk' });
               }}
-              title="Suasana Senja"
+              aria-label="Senja"
+              title="Senja"
             >
-              <Sunrise size={13} />
-              <span>Senja</span>
+              <Sunrise size={14} />
             </button>
             <button
               type="button"
@@ -269,231 +229,131 @@ export function MainMenuScreen() {
                 setDioramaTheme('night');
                 updateSettings?.({ defaultDioramaTheme: 'night' });
               }}
-              title="Suasana Malam"
+              aria-label="Malam"
+              title="Malam"
             >
-              <Moon size={13} />
-              <span>Malam</span>
+              <Moon size={14} />
             </button>
           </div>
 
-          {/* Compact Cloud Account Pill */}
           <button
             type="button"
-            className={`mm-pill-btn${cloudUser ? ' is-connected' : ''}`}
+            className={`mm-icon-btn${cloudUser ? ' is-connected' : ''}`}
             onClick={() => {
               sfx.click();
               setActiveModal('cloud');
             }}
-            aria-label="Akun Cloud Save"
+            aria-label={cloudUser ? `Cloud (${cloudUser.displayName ?? 'Aktif'})` : 'Cloud'}
+            title={cloudUser ? (cloudUser.displayName ?? 'Cloud') : 'Cloud'}
           >
             {cloudSyncStatus === 'syncing' ? (
-              <Loader2 size={13} className="spin-icon" />
+              <Loader2 size={15} className="spin-icon" />
             ) : cloudSyncStatus === 'error' ? (
-              <CloudOff size={13} />
+              <CloudOff size={15} />
             ) : cloudUser ? (
-              <CheckCircle2 size={13} />
+              <CheckCircle2 size={15} />
             ) : (
-              <Cloud size={13} />
+              <Cloud size={15} />
             )}
-            <span className="mm-pill-label">
-              {cloudUser ? (cloudUser.displayName ?? 'Cloud Aktif') : 'Cloud Save'}
-            </span>
           </button>
 
-          {/* Audio Ambience Mute Toggle */}
           <button
             type="button"
             className={`mm-icon-btn${muted ? ' is-muted' : ''}`}
             onClick={handleToggleAudio}
-            aria-label={muted ? 'Aktifkan Audio' : 'Bisukan Audio'}
-            title={muted ? 'Aktifkan Audio Stasiun' : 'Bisukan Audio'}
+            aria-label={muted ? 'Audio Mati' : 'Audio Aktif'}
+            title={muted ? 'Audio Mati' : 'Audio Aktif'}
           >
             {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-          </button>
-
-          {/* Options / Pengaturan Quick Trigger */}
-          <button
-            type="button"
-            className="mm-icon-btn"
-            onClick={() => {
-              sfx.click();
-              setActiveModal('options');
-            }}
-            aria-label="Pengaturan Permainan (Options)"
-            title="Pengaturan (Options)"
-          >
-            <Settings size={15} />
           </button>
         </div>
       </header>
 
-      {/* Main Asymmetric Split Content */}
+      {/* Clean Cardless Title + 1–2 Word Menu List */}
       <main className="mm-main">
-        {/* Left Action Rail */}
         <section className="mm-rail" aria-label="Menu Utama">
-          <div className="mm-hero-copy">
-            <div className="mm-eyebrow mono">
-              <span className="mm-live-dot" />
-              KONSESI PERKERETAAPIAN JAWA
+          <div className="mm-title-block">
+            <div className="mm-brand-crest" aria-hidden="true">
+              <TrainFront size={22} strokeWidth={2.4} />
             </div>
-            <h1 className="mm-headline">Kendalikan Lintas Nusantara.</h1>
-            <p className="mm-tagline">
-              Rancang relasi KA Jarak Jauh, KRL Commuter, dan Angkutan Barang dengan persinyalan PPKA nyata dari era Gen 1 hingga elektrifikasi modern.
-            </p>
+            <h1 className="mm-brand-title">SEPUR SIMULATOR</h1>
           </div>
 
-          {/* Hero Continue CTA (when save exists) */}
-          {latestSlot && (
-            <button
-              type="button"
-              className="mm-continue-card"
-              onClick={handleContinueLatest}
-              disabled={isEntering}
-            >
-              <div className="mm-continue-top">
-                <span className="mm-continue-eyebrow">
-                  <Play size={12} fill="currentColor" /> LANJUTKAN PERJALANAN
-                </span>
-                <span
-                  className={`mm-mode-tag mono ${latestSlot.gameMode === 'sandbox' ? 'sandbox' : 'career'}`}
-                >
-                  {latestSlot.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · SLOT{' '}
-                  {latestSlot.slotId.replace('slot_', '')}
-                </span>
-              </div>
-              <div className="mm-continue-body">
-                <span
-                  className="mm-slot-crest mono"
-                  style={{ background: latestSlot.accentColor || '#ec7d00' }}
-                >
-                  {latestSlot.companyCode}
-                </span>
-                <div className="mm-continue-meta">
-                  <strong className="mm-continue-company">{latestSlot.companyName}</strong>
-                  <span className="mm-continue-stats mono">
-                    Hari {latestSlot.day} · {formatRupiahCompact(latestSlot.cash)} ·{' '}
-                    {latestSlot.fleetCount} KA
-                  </span>
-                </div>
-                <ArrowRight size={17} className="mm-continue-arrow" />
-              </div>
-            </button>
-          )}
-
-          {/* Clean Primary Action Stack */}
           <nav className="mm-action-stack" aria-label="Navigasi Awal">
+            {latestSlot && (
+              <button
+                type="button"
+                className="mm-menu-btn is-continue"
+                onClick={handleContinueLatest}
+                disabled={isEntering}
+                title={latestSlot.companyName}
+              >
+                <Play size={16} fill="currentColor" />
+                <span>Lanjutkan</span>
+              </button>
+            )}
+
             <button
               type="button"
-              className={`mm-action-item${!latestSlot ? ' is-primary' : ''}`}
+              className={`mm-menu-btn${!latestSlot ? ' is-primary' : ''}`}
               onClick={() => openNewGameFlow()}
             >
-              <span className="mm-action-ico career">
-                <Plus size={16} />
-              </span>
-              <span className="mm-action-copy">
-                <strong>Permainan Baru</strong>
-                <small>Rintis Career Mode atau bangun bebas di Sandbox</small>
-              </span>
-              <ChevronRight size={16} className="mm-action-chevron" />
+              <Plus size={16} />
+              <span>Main Baru</span>
             </button>
 
             <button
               type="button"
-              className="mm-action-item"
+              className="mm-menu-btn"
               onClick={() => {
                 sfx.click();
                 setConfirmDeleteSlot(null);
                 setActiveModal('saves');
               }}
             >
-              <span className="mm-action-ico saves">
-                <FolderOpen size={15} />
-              </span>
-              <span className="mm-action-copy">
-                <strong>Muat &amp; Kelola Simpanan</strong>
-                <small>
-                  {filledCount > 0
-                    ? `${filledCount} dari 4 slot terisi · Lokal & Cloud`
-                    : '4 slot penyimpanan siap dipakai'}
-                </small>
-              </span>
-              <span className="mm-action-badge mono">{filledCount}/4</span>
+              <FolderOpen size={15} />
+              <span>Simpanan</span>
             </button>
-
-            <div className="mm-action-split">
-              <button
-                type="button"
-                className="mm-action-tile"
-                onClick={() => {
-                  sfx.unlockAndPreload();
-                  sfx.click();
-                  setActiveModal('gallery');
-                }}
-              >
-                <span className="mm-action-ico gallery">
-                  <Box size={15} />
-                </span>
-                <strong>Galeri Armada 3D</strong>
-                <small>Inspeksi lokomotif &amp; kereta</small>
-              </button>
-
-              <button
-                type="button"
-                className="mm-action-tile"
-                onClick={() => {
-                  sfx.click();
-                  setActiveModal('guidebook');
-                }}
-              >
-                <span className="mm-action-ico guide">
-                  <BookOpen size={15} />
-                </span>
-                <strong>Panduan Operasi</strong>
-                <small>PPKA, Balai Yasa &amp; GAPEKA</small>
-              </button>
-            </div>
 
             <button
               type="button"
-              className="mm-action-item"
+              className="mm-menu-btn"
+              onClick={() => {
+                sfx.unlockAndPreload();
+                sfx.click();
+                setActiveModal('gallery');
+              }}
+            >
+              <Box size={15} />
+              <span>Galeri 3D</span>
+            </button>
+
+            <button
+              type="button"
+              className="mm-menu-btn"
+              onClick={() => {
+                sfx.click();
+                setActiveModal('guidebook');
+              }}
+            >
+              <BookOpen size={15} />
+              <span>Panduan</span>
+            </button>
+
+            <button
+              type="button"
+              className="mm-menu-btn"
               onClick={() => {
                 sfx.click();
                 setActiveModal('options');
               }}
             >
-              <span className="mm-action-ico options">
-                <Settings size={15} />
-              </span>
-              <span className="mm-action-copy">
-                <strong>Pengaturan (Options)</strong>
-                <small>Grafis 3D/2D, mixer audio, notifikasi &amp; gameplay</small>
-              </span>
-              <ChevronRight size={16} className="mm-action-chevron" />
+              <Settings size={15} />
+              <span>Pengaturan</span>
             </button>
           </nav>
         </section>
-
-        {/* Right Open Diorama Breathing Space + Subtle Telemetry Pill */}
-        <aside className="mm-diorama-overlay-info" aria-hidden="true">
-          <div className="mm-live-telemetry">
-            <span className="mm-signal-dot" />
-            <span className="mono">{themeMeta[dioramaTheme].tag}</span>
-          </div>
-        </aside>
       </main>
-
-      {/* Slim Bottom Operational Tip Strip */}
-      <footer className="mm-footer">
-        <div className="mm-tip-strip">
-          <span className="mm-tip-badge mono">INFO PPKA</span>
-          <span className="mm-tip-text">{OPERATIONAL_TIPS[tipIndex]}</span>
-        </div>
-        <div className="mm-footer-specs mono">
-          <span>367 Stasiun Jawa</span>
-          <span>·</span>
-          <span>3D &amp; 2D Emplasemen</span>
-        </div>
-      </footer>
 
       {/* ====================================================================
           SUB-OVERLAY 1: NEW GAME 2-STEP WIZARD (CAREER / SANDBOX)
@@ -504,7 +364,7 @@ export function MainMenuScreen() {
           onClick={() => setActiveModal(null)}
           role="dialog"
           aria-modal="true"
-          aria-label="Buat Permainan Baru"
+          aria-label="Main Baru"
         >
           <div className="mm-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="mm-modal-header">
@@ -522,20 +382,14 @@ export function MainMenuScreen() {
                     <ArrowLeft size={13} />
                   </button>
                 )}
-                <div>
-                  <div className="mm-modal-title">
-                    {newGameStep === 1 ? 'Pilih Mode & Markas Konsesi' : 'Identitas Operator & Slot'}
-                  </div>
-                  <div className="mm-modal-sub mono">
-                    LANGKAH {newGameStep} DARI 2 ·{' '}
-                    {selectedMode === 'career' ? 'CAREER MODE' : 'SANDBOX MODE'}
-                  </div>
+                <div className="mm-modal-title">
+                  {newGameStep === 1 ? 'Mode Permainan' : 'Profil Operator'}
                 </div>
               </div>
               <button
                 type="button"
                 className="panel-close"
-                aria-label="Tutup Permainan Baru"
+                aria-label="Tutup"
                 onClick={() => setActiveModal(null)}
               >
                 <X size={15} />
@@ -560,25 +414,18 @@ export function MainMenuScreen() {
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                         <span className="main-menu-mode-pill career">
-                          <Trophy size={12} /> CAREER MODE
+                          <Trophy size={12} /> CAREER
                         </span>
                         <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: 'var(--cobalt)' }}>
-                          GEN 1 → GEN 3
+                          GEN 1–3
                         </span>
                       </div>
                       <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--ink)', marginTop: 4 }}>
-                        Rintis Konsesi dari Nol
+                        Rintis Konsesi
                       </div>
-                      <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.4, textAlign: 'left' }}>
-                        Mulai dari Ekonomi Gen 1 (K3 106) &amp; 5 stasiun inti. Kembangkan armada lewat R&amp;D dan buka 4 tahap ekspansi.
+                      <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, textAlign: 'left' }}>
+                        Mulai dari 5 stasiun inti dan kembangkan armada lewat R&amp;D.
                       </p>
-                      <div className="main-menu-expansion-chips">
-                        {CAREER_EXPANSIONS.map((exp) => (
-                          <span key={exp.id} className="expansion-mini-chip">
-                            {exp.order}. {exp.shortTitle}
-                          </span>
-                        ))}
-                      </div>
                     </button>
 
                     <button
@@ -595,30 +442,25 @@ export function MainMenuScreen() {
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                         <span className="main-menu-mode-pill sandbox">
-                          <Sparkles size={12} /> SANDBOX MODE
+                          <Sparkles size={12} /> SANDBOX
                         </span>
                         <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: '#0f766e' }}>
-                          BEBAS PENUH
+                          Rp 500 M
                         </span>
                       </div>
                       <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--ink)', marginTop: 4 }}>
-                        Eksperimen &amp; Desain Bebas
+                        Operasi Bebas
                       </div>
-                      <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.4, textAlign: 'left' }}>
-                        Seluruh R&amp;D Gen 1–3, semua kelas gerbong, Lingkar Jabodetabek &amp; 4 ekspansi langsung terbuka dengan kas Rp 500 M.
+                      <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, textAlign: 'left' }}>
+                        Semua sarana, koridor, dan R&amp;D langsung terbuka.
                       </p>
-                      <div className="main-menu-expansion-chips">
-                        <span className="expansion-mini-chip unlocked">✓ Semua Gen 1–3</span>
-                        <span className="expansion-mini-chip unlocked">✓ Lingkar Jabodetabek</span>
-                        <span className="expansion-mini-chip unlocked">✓ Rp 500 M</span>
-                      </div>
                     </button>
                   </div>
 
                   {/* Starting Hub Selector */}
                   <div className="game-card" style={{ gap: 8 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                      <Compass size={13} color="var(--cobalt)" /> MARKAS KONSESI AWAL
+                      <Compass size={13} color="var(--cobalt)" /> KORIDOR AWAL
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 7 }}>
                       <button
@@ -632,7 +474,7 @@ export function MainMenuScreen() {
                       >
                         <span style={{ textAlign: 'left' }}>
                           <strong style={{ display: 'block', fontSize: 12 }}>Koridor Barat</strong>
-                          <span style={{ fontSize: 10, opacity: 0.85 }}>Gambir / Senen – Bandung</span>
+                          <span style={{ fontSize: 10, opacity: 0.85 }}>Jakarta – Bandung</span>
                         </span>
                         <span className="mono" style={{ fontSize: 10 }}>175 KM</span>
                       </button>
@@ -663,67 +505,39 @@ export function MainMenuScreen() {
                       setNewGameStep(2);
                     }}
                   >
-                    Lanjut ke Profil Perusahaan <ArrowRight size={14} />
+                    Lanjut <ArrowRight size={14} />
                   </button>
                 </>
               ) : (
                 <>
-                  {/* Career Roadmap Summary */}
-                  {selectedMode === 'career' && (
-                    <div className="game-card" style={{ background: 'var(--cobalt-soft)', borderColor: 'rgba(0,90,156,0.2)', gap: 6 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--cobalt)' }}>
-                        <Layers size={13} /> TAHAP EKSPANSI CAREER MODE
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                        {CAREER_EXPANSIONS.map((exp) => (
-                          <div
-                            key={exp.id}
-                            style={{
-                              padding: '6px 8px',
-                              borderRadius: 8,
-                              background: '#ffffff',
-                              border: exp.order === 1 ? '1.5px solid var(--emerald)' : '1px solid var(--rule-soft)',
-                            }}
-                          >
-                            <div style={{ fontSize: 10, fontWeight: 800, color: exp.order === 1 ? 'var(--emerald)' : 'var(--ink)' }}>
-                              {exp.order}. {exp.shortTitle} {exp.order === 1 ? '✓' : '🔒'}
-                            </div>
-                            <div style={{ fontSize: 9, color: 'var(--muted)', lineHeight: 1.25, marginTop: 1 }}>
-                              {exp.order === 1 ? 'Aktif Awal (Gen 1 K3 106)' : 'Dibuka melalui R&D'}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
                   {/* Company Profile */}
                   <div className="game-card" style={{ gap: 8 }}>
                     <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: 0.5 }}>
-                      NAMA PERUSAHAAN OPERATOR
+                      NAMA OPERATOR
                     </label>
                     <input
                       className="game-input"
                       value={name}
                       maxLength={24}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Contoh: Jawa Ekspres"
+                      placeholder="Nama perusahaan"
                     />
                     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                       <div style={{ flex: '1 1 130px' }}>
                         <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                          KODE LOKO (2–4 HURUF)
+                          KODE
                         </label>
                         <input
                           className="game-input mono"
                           value={code}
                           maxLength={4}
+                          placeholder="Kode"
                           onChange={(e) => setCode(e.target.value.toUpperCase())}
                         />
                       </div>
                       <div>
                         <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                          WARNA EMBLEM
+                          WARNA
                         </label>
                         <div style={{ display: 'flex', gap: 5, marginTop: 6 }}>
                           {EMBLEM_COLORS.map((c) => (
@@ -751,32 +565,32 @@ export function MainMenuScreen() {
                   {/* Tempo & Save Slot */}
                   <div className="game-card" style={{ gap: 8 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                      <Gauge size={13} color="var(--cobalt)" /> MODE TEMPO WAKTU
+                      <Gauge size={13} color="var(--cobalt)" /> TEMPO
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                       <button
                         type="button"
                         className={`game-btn ${tempoMode === 'easy' ? 'success' : ''}`}
                         onClick={() => setTempoMode('easy')}
-                        style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '8px 10px', textAlign: 'left' }}
+                        style={{ justifyContent: 'space-between', padding: '9px 11px' }}
                       >
-                        <div style={{ fontSize: 12, fontWeight: 800 }}>EASY</div>
-                        <div className="mono" style={{ fontSize: 10, opacity: 0.85 }}>4× Real-Time</div>
+                        <strong style={{ fontSize: 12 }}>Easy</strong>
+                        <span className="mono" style={{ fontSize: 10, opacity: 0.85 }}>4×</span>
                       </button>
                       <button
                         type="button"
                         className={`game-btn ${tempoMode === 'realistic' ? 'primary' : ''}`}
                         onClick={() => setTempoMode('realistic')}
-                        style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '8px 10px', textAlign: 'left' }}
+                        style={{ justifyContent: 'space-between', padding: '9px 11px' }}
                       >
-                        <div style={{ fontSize: 12, fontWeight: 800 }}>REALISTIC</div>
-                        <div className="mono" style={{ fontSize: 10, opacity: 0.85 }}>1× Real-Time</div>
+                        <strong style={{ fontSize: 12 }}>Realistic</strong>
+                        <span className="mono" style={{ fontSize: 10, opacity: 0.85 }}>1×</span>
                       </button>
                     </div>
 
                     <div style={{ marginTop: 2 }}>
                       <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
-                        SIMPAN KE SLOT (1–4)
+                        SLOT
                       </label>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5, marginTop: 4 }}>
                         {SAVE_SLOT_IDS.map((sid, idx) => {
@@ -807,7 +621,7 @@ export function MainMenuScreen() {
                     disabled={isEntering}
                     style={{ width: '100%', padding: '12px 18px', fontSize: 13 }}
                   >
-                    <Zap size={14} /> Mulai {selectedMode === 'career' ? 'Career Mode' : 'Sandbox Mode'} (Slot {targetSlot.replace('slot_', '')})
+                    <Zap size={14} /> Mulai
                   </button>
                 </>
               )}
@@ -825,14 +639,11 @@ export function MainMenuScreen() {
           onClick={() => setActiveModal(null)}
           role="dialog"
           aria-modal="true"
-          aria-label="Kelola 4 Slot Penyimpanan"
+          aria-label="Simpanan"
         >
           <div className="mm-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="mm-modal-header">
-              <div>
-                <div className="mm-modal-title">Slot Penyimpanan ({filledCount}/4)</div>
-                <div className="mm-modal-sub mono">CAREER &amp; SANDBOX · LOKAL &amp; CLOUD</div>
-              </div>
+              <div className="mm-modal-title">Simpanan ({filledCount}/4)</div>
               <button
                 type="button"
                 className="panel-close"
@@ -870,14 +681,9 @@ export function MainMenuScreen() {
                             <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)' }}>
                               Slot {idx + 1}: {meta ? meta.companyName : 'Kosong'}
                             </div>
-                            <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-                              {meta
-                                ? `${meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · Hari ${meta.day} · ${formatRupiahCompact(meta.cash)} · ${meta.fleetCount} KA · ${meta.routeCount} Rute`
-                                : 'Siap untuk penyimpanan Career Mode atau Sandbox Mode'}
-                            </div>
                             {meta && (
-                              <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
-                                Tersimpan {formatSavedTime(meta.savedAtMs)} · {meta.expansionsUnlockedCount}/4 Ekspansi
+                              <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                {meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · H{meta.day} · {formatRupiahCompact(meta.cash)} · {meta.fleetCount} KA · {formatSavedTime(meta.savedAtMs)}
                               </div>
                             )}
                           </div>
@@ -904,7 +710,7 @@ export function MainMenuScreen() {
                                     setConfirmDeleteSlot(null);
                                   }}
                                 >
-                                  Yakin Hapus?
+                                  Hapus?
                                 </button>
                               ) : (
                                 <button
@@ -958,14 +764,11 @@ export function MainMenuScreen() {
           onClick={() => setActiveModal(null)}
           role="dialog"
           aria-modal="true"
-          aria-label="Sinkronisasi Akun Cloud"
+          aria-label="Cloud Save"
         >
           <div className="mm-modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
             <div className="mm-modal-header">
-              <div>
-                <div className="mm-modal-title">Akun &amp; Cloud Save</div>
-                <div className="mm-modal-sub mono">SINKRONISASI WEB · ANDROID · DESKTOP</div>
-              </div>
+              <div className="mm-modal-title">Cloud Save</div>
               <button
                 type="button"
                 className="panel-close"
@@ -990,7 +793,7 @@ export function MainMenuScreen() {
           fallback={
             <div className="mm-modal-backdrop">
               <div className="mm-loading-pill">
-                <Loader2 size={15} className="spin-icon" /> Memuat Galeri Armada 3D...
+                <Loader2 size={15} className="spin-icon" /> Memuat...
               </div>
             </div>
           }
@@ -1007,7 +810,7 @@ export function MainMenuScreen() {
           fallback={
             <div className="mm-modal-backdrop">
               <div className="mm-loading-pill">
-                <Loader2 size={15} className="spin-icon" /> Memuat Panduan Operasi...
+                <Loader2 size={15} className="spin-icon" /> Memuat...
               </div>
             </div>
           }
@@ -1024,7 +827,7 @@ export function MainMenuScreen() {
           fallback={
             <div className="mm-modal-backdrop">
               <div className="mm-loading-pill">
-                <Loader2 size={15} className="spin-icon" /> Memuat Pengaturan...
+                <Loader2 size={15} className="spin-icon" /> Memuat...
               </div>
             </div>
           }

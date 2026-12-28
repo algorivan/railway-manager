@@ -13,7 +13,10 @@ import {
   DEPOT_TO_STATION_LEAD_SEC,
   KRL_DEPOT_STATION_IDS,
   MAX_NEARBY_STAGING_DISTANCE_KM,
+  NO_DEPOT_STATION_IDS,
   SHORT_LAYOVER_NO_SHUNT_SEC,
+  stationHasMapDepot,
+  stationSupportsDepotStabling,
   adaptRouteForIdleTrainAction,
   addRouteToTrainsetRosterAction,
   allocateSmartStationPlatformTrack,
@@ -451,16 +454,25 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     expect(bksKrlCkr.preferredOrder).toEqual([7, 8]);
     expect(bksKrlCkr.forbiddenTracks.has(5)).toBe(true);
 
-    // 2d. Cikarang (CKR, 8J): I-IV North KAJJ (II-III LS), V-VIII South KRL, NO KRL Depot!
+    // 2d. Cikarang (CKR, 8J) & Bogor (BOO, 8J), Gambir (GMR, 4J), Pasar Senen (PSE, 6J): NO hardcoded depots!
     expect(getStationPlatformCount(g.stations.CKR)).toBe(8);
     expect(g.stations.CKR.hasDepot).toBe(false);
+    expect(g.stations.BOO.hasDepot).toBe(false);
+    expect(g.stations.GMR.hasDepot).toBe(false);
+    expect(g.stations.PSE.hasDepot).toBe(false);
+    for (const noDepId of ['GMR', 'PSE', 'CKR', 'BOO'] as const) {
+      expect(NO_DEPOT_STATION_IDS.has(noDepId)).toBe(true);
+      expect(stationHasMapDepot(g.stations[noDepId])).toBe(false);
+      expect(stationSupportsDepotStabling(g.stations[noDepId], false)).toBe(false);
+      expect(stationSupportsDepotStabling(g.stations[noDepId], true)).toBe(false);
+    }
     expect(getCikarangStationPreferredOrder(1, false, false, false).preferredOrder[0]).toBe(3);
     expect(getCikarangStationPreferredOrder(1, true, true, false).preferredOrder[0]).toBe(7);
 
-    // 2e. Exclusive 4 KRL Depots ONLY (DP, MRI, BKD, BOO): assembly & stabling forbidden at KA Jarak Jauh depots!
-    expect(Array.from(KRL_DEPOT_STATION_IDS).sort()).toEqual(['BKD', 'BOO', 'DP', 'MRI']);
+    // 2e. Exclusive 3 KRL Depots ONLY (DP, MRI, BKD): assembly & stabling forbidden at KA Jarak Jauh depots & BOO!
+    expect(Array.from(KRL_DEPOT_STATION_IDS).sort()).toEqual(['BKD', 'DP', 'MRI']);
     const beforeKrlCount = Object.keys(g.trainsets).length;
-    // Rejected at KA Jarak Jauh depot JNG / JAKK!
+    // Rejected at KA Jarak Jauh depot JNG / JAKK and no-depot BOO!
     const rejectedKrl = buyTrainsetAction(g, {
       name: 'KRL Ilegal JNG',
       locoSpecId: 'KRL_205_TC',
@@ -468,6 +480,13 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
       krlDepotStationId: 'JNG',
     });
     expect(Object.keys(rejectedKrl.trainsets).length).toBe(beforeKrlCount);
+    const rejectedBooKrl = buyTrainsetAction(g, {
+      name: 'KRL Ilegal BOO',
+      locoSpecId: 'KRL_205_TC',
+      carriageSpecIds: ['KRL_205_M', 'KRL_205_M', 'KRL_205_M'],
+      krlDepotStationId: 'BOO',
+    });
+    expect(Object.keys(rejectedBooKrl.trainsets).length).toBe(beforeKrlCount);
     // Accepted at official Depo KRL Bukit Duri (`BKD`)!
     g = buyTrainsetAction(g, {
       name: 'KRL Resmi BKD',

@@ -37,28 +37,27 @@ function mockStore(overrides: Partial<{
   );
 }
 
-describe('MainMenuScreen (Option A: Living Railway Diorama)', () => {
-  it('renders living diorama canvas, floating header controls, primary action stack, and operational tip strip on fresh boot', () => {
+describe('MainMenuScreen (Minimal Living Railway Diorama)', () => {
+  it('renders living diorama canvas, icon controls, and 1–2 word menu buttons without descriptive copy, cards, or PPKA footer on fresh boot', () => {
     mockStore();
     const html = renderToStaticMarkup(<MainMenuScreen />);
 
     expect(html).toContain('mm-diorama-canvas');
     expect(html).toContain('SEPUR SIMULATOR');
-    expect(html).toContain('Pagi');
-    expect(html).toContain('Senja');
-    expect(html).toContain('Malam');
-    expect(html).toContain('Cloud Save');
-    expect(html).toContain('Permainan Baru');
-    expect(html).toContain('Muat &amp; Kelola Simpanan');
-    expect(html).toContain('Galeri Armada 3D');
-    expect(html).toContain('Panduan Operasi');
-    expect(html).toContain('Pengaturan (Options)');
-    expect(html).toContain('0/4');
-    expect(html).toContain('INFO PPKA');
-    expect(html).not.toContain('LANJUTKAN PERJALANAN');
+    expect(html).toContain('Main Baru');
+    expect(html).toContain('Simpanan');
+    expect(html).toContain('Galeri 3D');
+    expect(html).toContain('Panduan');
+    expect(html).toContain('Pengaturan');
+    expect(html).not.toContain('Lanjutkan');
+    expect(html).not.toContain('INFO PPKA');
+    expect(html).not.toContain('mm-footer');
+    expect(html).not.toContain('mm-diorama-overlay-info');
+    expect(html).not.toContain('mm-tagline');
+    expect(html).not.toContain('mm-continue-card');
   });
 
-  it('highlights the most recently saved slot in the Hero Continue CTA and displays connected cloud user status', () => {
+  it('shows Lanjutkan primary button when a save exists and reflects connected cloud & mute states', () => {
     mockStore({
       saveSlots: {
         slot_1: {
@@ -108,14 +107,11 @@ describe('MainMenuScreen (Option A: Living Railway Diorama)', () => {
 
     const html = renderToStaticMarkup(<MainMenuScreen />);
 
-    expect(html).toContain('LANJUTKAN PERJALANAN');
-    expect(html).toContain('Argo Parahyangan Corp');
-    expect(html).toContain('SANDBOX · SLOT 2');
-    expect(html).toContain('Hari 14');
-    expect(html).toContain('18 KA');
-    expect(html).toContain('2/4');
-    expect(html).toContain('Masinis Andi');
+    expect(html).toContain('Lanjutkan');
+    expect(html).toContain('is-continue');
+    expect(html).toContain('title="Argo Parahyangan Corp"');
     expect(html).toContain('is-connected');
     expect(html).toContain('is-muted');
+    expect(html).not.toContain('INFO PPKA');
   });
 });

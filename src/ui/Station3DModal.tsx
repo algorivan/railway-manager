@@ -1,15 +1,24 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Box,
   Camera,
+  ChevronDown,
+  ChevronUp,
   CloudRain,
   Eye,
   Info,
   Maximize2,
+  RotateCcw,
+  RotateCw,
   SlidersHorizontal,
   Sun,
   TrainFront,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import {
@@ -27,6 +36,7 @@ import {
 } from '../three3d/graphicsProfile';
 import { countStationLiveTrains } from '../three3d/liveTrainSync';
 import type {
+  CameraMoveControl,
   CameraPresetId,
   Scene3DMode,
   Station3DLoadProgress,
@@ -206,6 +216,42 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
   const [followTrainId, setFollowTrainId] = useState<string | null>(null);
   const [previewPassNonce, setPreviewPassNonce] = useState(0);
   const [liveTrains, setLiveTrains] = useState<StationLiveTrainTrackState[]>([]);
+  const [cornerMenuOpen, setCornerMenuOpen] = useState(true);
+  const activeMoveControlsRef = useRef<Set<CameraMoveControl>>(new Set());
+
+  const releaseAllMoveControls = useCallback(() => {
+    activeMoveControlsRef.current.clear();
+  }, []);
+
+  const holdMoveProps = useCallback(
+    (control: CameraMoveControl) => ({
+      onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+        e.preventDefault();
+        setFollowTrainId(null);
+        activeMoveControlsRef.current.add(control);
+      },
+      onPointerUp: () => {
+        activeMoveControlsRef.current.delete(control);
+      },
+      onPointerLeave: () => {
+        activeMoveControlsRef.current.delete(control);
+      },
+      onPointerCancel: () => {
+        activeMoveControlsRef.current.delete(control);
+      },
+    }),
+    []
+  );
+
+  useEffect(() => {
+    window.addEventListener('pointerup', releaseAllMoveControls);
+    window.addEventListener('blur', releaseAllMoveControls);
+    return () => {
+      window.removeEventListener('pointerup', releaseAllMoveControls);
+      window.removeEventListener('blur', releaseAllMoveControls);
+      releaseAllMoveControls();
+    };
+  }, [releaseAllMoveControls]);
 
   const station = station3DId && game ? game.stations[station3DId] : undefined;
 
@@ -363,6 +409,7 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
           cameraPresetNonce={cameraPresetNonce}
           followTrainId={followTrainId}
           previewPassNonce={previewPassNonce}
+          activeMoveControlsRef={activeMoveControlsRef}
           onLoadProgress={handleLoadProgress}
           onLiveTrainsUpdate={handleLiveTrainsUpdate}
         />
@@ -554,109 +601,253 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
         </div>
       </header>
 
-      {/* Bottom Floating HUD: Camera Presets + Live Train Activity Strip */}
-      <footer
-        className="st3d-bottombar"
+      {/* Unified Corner Menu: All 3D Movement, Zoom/Orbit, Camera Presets & Live Train Follow */}
+      <aside
+        className={`st3d-corner-dock${cornerMenuOpen ? ' is-open' : ' is-collapsed'}`}
+        aria-label="Kontrol gerak dan kamera 3D"
         hidden={hudHidden}
         style={hudHidden ? { display: 'none' } : undefined}
       >
-        <div className="st3d-camera-bar" role="group" aria-label="Sudut kamera 3D">
-          <span className="st3d-cam-icon" aria-hidden="true">
+        <div className="st3d-corner-head">
+          <button
+            type="button"
+            className="st3d-corner-toggle"
+            aria-expanded={cornerMenuOpen}
+            onClick={() => {
+              sfx.click();
+              setCornerMenuOpen((v) => !v);
+            }}
+          >
             <Camera size={13} />
-          </span>
-          {cameraPresets.map((preset) => (
+            <span>Kamera &amp; Gerak</span>
+            {cornerMenuOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          </button>
+          {cornerMenuOpen && (
             <button
-              key={preset.id}
               type="button"
-              className={`st3d-cam-btn${cameraPreset === preset.id && !followTrainId ? ' active' : ''}`}
+              className="st3d-corner-reset"
+              title="Reset sudut kamera"
+              aria-label="Reset kamera"
               onClick={() => {
                 sfx.click();
                 setFollowTrainId(null);
-                setCameraPreset(preset.id);
+                setCameraPreset('overview');
                 setCameraPresetNonce((n) => n + 1);
               }}
             >
-              {preset.label}
-            </button>
-          ))}
-          {scene3DMode === 'station' && (
-            <button
-              type="button"
-              className="st3d-cam-btn is-accent"
-              title="Jalankan animasi pratinjau rangkaian KA melintas langsung di Jalur 1"
-              onClick={() => {
-                sfx.unlockAndPreload();
-                sfx.click();
-                setPreviewPassNonce((n) => n + 1);
-              }}
-            >
-              <Box size={12} />
-              <span>Simulasi KA Melintas</span>
+              <RotateCcw size={12} />
             </button>
           )}
-          <span className="st3d-desktop-hints mono" aria-hidden="true">
-            WASD Geser · 1–4 Kamera · P KA Melintas · Shift+H HUD · Spasi Jeda · F11 Layar Penuh
-          </span>
         </div>
 
-        <div className="st3d-live-rail" aria-label="Kereta aktif di tampilan 3D">
-          {liveTrains.length === 0 ? (
-            <div className="st3d-live-empty">
-              <TrainFront size={13} />
-              <span>
-                {scene3DMode === 'depo'
-                  ? `Belum ada KA perawatan, stabling, atau lokomotif cadangan di Depo ${station.code}.`
-                  : scene3DMode === 'balai_yasa' && activeBalaiYasa
-                    ? `Belum ada rangkaian Overhaul PA aktif di ${activeBalaiYasa.name}.`
-                    : `Belum ada KA di koridor ${station.code}. Percepat simulasi atau klik Simulasi KA Melintas.`}
-              </span>
-            </div>
-          ) : (
-            liveTrains.map((lt) => {
-              const isFocused = followTrainId === lt.trainsetId;
-              const trackBadge =
-                scene3DMode === 'depo'
-                  ? lt.trackIndex <= 3
-                    ? `BAY ${lt.trackIndex}`
-                    : `STAB ${lt.trackIndex - 3}`
-                  : scene3DMode === 'balai_yasa'
-                    ? lt.trackIndex <= 5
-                      ? `PA ${lt.trackIndex}`
-                      : 'UJI'
-                    : lt.isDepotSiding
-                      ? 'DEPO'
-                      : `J${lt.trackIndex}`;
-              return (
+        {cornerMenuOpen && (
+          <div className="st3d-corner-body">
+            {/* 1. Directional Pan, Orbit, Elevation & Zoom Pad */}
+            <div className="st3d-move-row" role="group" aria-label="Kontrol gerak kamera 3D">
+              <div className="st3d-dpad">
                 <button
-                  key={lt.trainsetId}
                   type="button"
-                  className={`st3d-live-chip${isFocused ? ' active' : ''}`}
+                  className="st3d-pad-btn is-subtle"
+                  aria-label="Putar kiri"
+                  title="Putar kiri"
+                  {...holdMoveProps('rotate_left')}
+                >
+                  <RotateCcw size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="st3d-pad-btn"
+                  aria-label="Gerak maju (W)"
+                  title="Maju (W)"
+                  {...holdMoveProps('forward')}
+                >
+                  <ArrowUp size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="st3d-pad-btn is-subtle"
+                  aria-label="Putar kanan"
+                  title="Putar kanan"
+                  {...holdMoveProps('rotate_right')}
+                >
+                  <RotateCw size={12} />
+                </button>
+
+                <button
+                  type="button"
+                  className="st3d-pad-btn"
+                  aria-label="Geser kiri (A)"
+                  title="Kiri (A)"
+                  {...holdMoveProps('left')}
+                >
+                  <ArrowLeft size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="st3d-pad-btn is-center"
+                  aria-label="Pusatkan kamera"
+                  title="Pusatkan"
                   onClick={() => {
                     sfx.click();
-                    if (isFocused) {
-                      setFollowTrainId(null);
-                    } else {
-                      setFollowTrainId(lt.trainsetId);
-                      setCameraPreset('follow');
-                      setCameraPresetNonce((n) => n + 1);
-                    }
+                    setFollowTrainId(null);
+                    setCameraPresetNonce((n) => n + 1);
                   }}
                 >
-                  <span className="st3d-live-track mono">{trackBadge}</span>
-                  <span className="st3d-live-info">
-                    <strong>{lt.name}</strong>
-                    <small>
-                      {lt.statusLabel}
-                      {lt.speedKmh > 0 ? ` · ${lt.speedKmh} kmh` : ''}
-                    </small>
-                  </span>
-                  <Eye size={12} className="st3d-live-eye" />
+                  <Camera size={12} />
                 </button>
-              );
-            })
-          )}
-        </div>
-      </footer>
+                <button
+                  type="button"
+                  className="st3d-pad-btn"
+                  aria-label="Geser kanan (D)"
+                  title="Kanan (D)"
+                  {...holdMoveProps('right')}
+                >
+                  <ArrowRight size={13} />
+                </button>
+
+                <button
+                  type="button"
+                  className="st3d-pad-btn is-subtle"
+                  aria-label="Perkecil zoom"
+                  title="Zoom keluar"
+                  {...holdMoveProps('zoom_out')}
+                >
+                  <ZoomOut size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="st3d-pad-btn"
+                  aria-label="Gerak mundur (S)"
+                  title="Mundur (S)"
+                  {...holdMoveProps('backward')}
+                >
+                  <ArrowDown size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="st3d-pad-btn is-subtle"
+                  aria-label="Perbesar zoom"
+                  title="Zoom masuk"
+                  {...holdMoveProps('zoom_in')}
+                >
+                  <ZoomIn size={12} />
+                </button>
+              </div>
+
+              <div className="st3d-elev-rail">
+                <button
+                  type="button"
+                  className="st3d-elev-btn"
+                  aria-label="Kamera naik (E)"
+                  title="Naik (E)"
+                  {...holdMoveProps('up')}
+                >
+                  <ChevronUp size={13} />
+                  <span>Naik</span>
+                </button>
+                <button
+                  type="button"
+                  className="st3d-elev-btn"
+                  aria-label="Kamera turun (Q)"
+                  title="Turun (Q)"
+                  {...holdMoveProps('down')}
+                >
+                  <ChevronDown size={13} />
+                  <span>Turun</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 2. Camera Presets Grid + Simulasi KA Melintas */}
+            <div className="st3d-preset-grid" role="group" aria-label="Sudut kamera 3D">
+              {cameraPresets.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`st3d-cam-btn${cameraPreset === preset.id && !followTrainId ? ' active' : ''}`}
+                  onClick={() => {
+                    sfx.click();
+                    setFollowTrainId(null);
+                    setCameraPreset(preset.id);
+                    setCameraPresetNonce((n) => n + 1);
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            {scene3DMode === 'station' && (
+              <button
+                type="button"
+                className="st3d-cam-btn is-accent st3d-preview-btn"
+                title="Jalankan animasi pratinjau rangkaian KA melintas langsung di Jalur 1"
+                onClick={() => {
+                  sfx.unlockAndPreload();
+                  sfx.click();
+                  setPreviewPassNonce((n) => n + 1);
+                }}
+              >
+                <Box size={12} />
+                <span>Simulasi KA Melintas</span>
+              </button>
+            )}
+
+            {/* 3. Compact Live 3D Trains Follow List */}
+            <div className="st3d-corner-trains" aria-label="Kereta aktif di tampilan 3D">
+              {liveTrains.length === 0 ? (
+                <div className="st3d-corner-empty">
+                  <TrainFront size={12} />
+                  <span>Belum ada KA aktif</span>
+                </div>
+              ) : (
+                liveTrains.map((lt) => {
+                  const isFocused = followTrainId === lt.trainsetId;
+                  const trackBadge =
+                    scene3DMode === 'depo'
+                      ? lt.trackIndex <= 3
+                        ? `BAY ${lt.trackIndex}`
+                        : `STAB ${lt.trackIndex - 3}`
+                      : scene3DMode === 'balai_yasa'
+                        ? lt.trackIndex <= 5
+                          ? `PA ${lt.trackIndex}`
+                          : 'UJI'
+                        : lt.isDepotSiding
+                          ? 'DEPO'
+                          : `J${lt.trackIndex}`;
+                  return (
+                    <button
+                      key={lt.trainsetId}
+                      type="button"
+                      className={`st3d-live-chip${isFocused ? ' active' : ''}`}
+                      onClick={() => {
+                        sfx.click();
+                        if (isFocused) {
+                          setFollowTrainId(null);
+                        } else {
+                          setFollowTrainId(lt.trainsetId);
+                          setCameraPreset('follow');
+                          setCameraPresetNonce((n) => n + 1);
+                        }
+                      }}
+                    >
+                      <span className="st3d-live-track mono">{trackBadge}</span>
+                      <span className="st3d-live-info">
+                        <strong>{lt.name}</strong>
+                        <small>
+                          {lt.statusLabel}
+                          {lt.speedKmh > 0 ? ` · ${lt.speedKmh} kmh` : ''}
+                        </small>
+                      </span>
+                      <Eye size={12} className="st3d-live-eye" />
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </aside>
 
       {/* Dedicated Loading Transition Screen */}
       {overlayVisible && (

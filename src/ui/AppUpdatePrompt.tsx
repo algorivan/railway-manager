@@ -133,8 +133,8 @@ export function AppUpdatePrompt() {
         <div className="app-update-banner-text">
           <RefreshCw size={15} className={updating ? 'spin-icon' : ''} />
           <div>
-            <strong>Pembaruan Tersedia!</strong>
-            <span>Data simpanan aman. Muat ulang untuk versi terbaru.</span>
+            <strong>Pembaruan Tersedia</strong>
+            <span>Muat ulang untuk memperbarui.</span>
           </div>
         </div>
         <div className="app-update-banner-actions">
@@ -145,7 +145,7 @@ export function AppUpdatePrompt() {
             disabled={updating}
             onClick={() => void handleApplyPwaUpdate()}
           >
-            {updating ? 'Memperbarui...' : 'Perbarui'}
+            {updating ? 'Memuat...' : 'Perbarui'}
           </button>
           <button
             type="button"
@@ -167,8 +167,8 @@ export function AppUpdatePrompt() {
         <div className="app-update-banner-text">
           <Download size={15} />
           <div>
-            <strong>Versi v{nativeUpdate.latestVersion} Tersedia!</strong>
-            <span>Saat ini v{APP_VERSION} · Unduh APK terbaru dari GitHub Releases.</span>
+            <strong>Versi v{nativeUpdate.latestVersion} Tersedia</strong>
+            <span>Saat ini v{APP_VERSION}.</span>
           </div>
         </div>
         <div className="app-update-banner-actions">
@@ -201,8 +201,8 @@ export function AppUpdatePrompt() {
         <div className="app-update-banner-text">
           <Smartphone size={15} />
           <div>
-            <strong>Pasang Sepur Simulator</strong>
-            <span>Main layar penuh &amp; offline langsung dari beranda perangkat.</span>
+            <strong>Pasang Aplikasi</strong>
+            <span>Main layar penuh &amp; offline.</span>
           </div>
         </div>
         <div className="app-update-banner-actions">

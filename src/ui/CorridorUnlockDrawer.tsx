@@ -472,7 +472,7 @@ export function CorridorUnlockDrawer() {
           ) : (
             <div className="cud-active-ok">
               <CheckCircle2 size={15} color="var(--emerald)" />
-              <span>Seluruh petak koridor ini sudah Jalur Ganda (2T) dan siap operasi ekspres!</span>
+              <span>Semua petak sudah Jalur Ganda (2T).</span>
             </div>
           )}
 

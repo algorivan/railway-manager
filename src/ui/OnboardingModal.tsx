@@ -37,7 +37,7 @@ export function OnboardingModal() {
     <div className="onboarding-backdrop">
       <div className="onboarding-card">
         <div className="onboarding-pass-banner">
-          <span>BOARDING PASS · KONSESI REL JAWA</span>
+          <span>SEPUR SIMULATOR</span>
           <TrainFront size={18} color="#ffffff" />
         </div>
 
@@ -58,45 +58,38 @@ export function OnboardingModal() {
             >
               {code.toUpperCase().slice(0, 3) || 'NR'}
             </div>
-            <div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--cobalt)', letterSpacing: '-0.02em', lineHeight: 1.15 }}>
-                SEPUR SIMULATOR
-              </div>
-              <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)', marginTop: 2 }}>
-                Java Railway Management &amp; Dispatch
-              </div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--cobalt)', letterSpacing: '-0.02em', lineHeight: 1.15 }}>
+              Profil Operator
             </div>
           </div>
-          <span className="badge-tag mono" style={{ background: 'var(--cobalt-soft)', color: 'var(--cobalt)' }}>
-            NUSANTARA
-          </span>
         </div>
 
         <div className="game-card">
           <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: 0.6 }}>
-            NAMA PERUSAHAAN OPERATOR
+            NAMA OPERATOR
           </label>
           <input
             className="game-input"
             value={name}
             maxLength={24}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Contoh: Jawa Ekspres"
+            placeholder="Nama perusahaan"
           />
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
             <div style={{ flex: 1 }}>
               <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-                KODE LOKO (2–4 HURUF)
+                KODE
               </label>
               <input
                 className="game-input mono"
                 value={code}
                 maxLength={4}
+                placeholder="Kode"
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
               />
             </div>
             <div>
-              <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>WARNA EMBLEM</label>
+              <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>WARNA</label>
               <div style={{ display: 'flex', gap: 5, marginTop: 6 }}>
                 {EMBLEM_COLORS.map((c) => (
                   <button
@@ -121,7 +114,7 @@ export function OnboardingModal() {
 
         <div className="game-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-            <Compass size={13} color="var(--cobalt)" /> PILIH MARKAS KONSESI AWAL
+            <Compass size={13} color="var(--cobalt)" /> KORIDOR AWAL
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <button
@@ -130,7 +123,7 @@ export function OnboardingModal() {
               onClick={() => setStartingHub('west')}
               style={{ justifyContent: 'space-between' }}
             >
-              <span>Koridor Barat: Gambir – Bandung</span>
+              <span>Koridor Barat (Jakarta – Bandung)</span>
               <span className="mono" style={{ fontSize: 10 }}>175 KM</span>
             </button>
             <button
@@ -139,7 +132,7 @@ export function OnboardingModal() {
               onClick={() => setStartingHub('east')}
               style={{ justifyContent: 'space-between' }}
             >
-              <span>Koridor Timur: Surabaya – Malang</span>
+              <span>Koridor Timur (Surabaya – Malang)</span>
               <span className="mono" style={{ fontSize: 10 }}>96 KM</span>
             </button>
           </div>
@@ -147,30 +140,26 @@ export function OnboardingModal() {
 
         <div className="game-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
-            <Gauge size={13} color="var(--cobalt)" /> MODE TEMPO WAKTU
+            <Gauge size={13} color="var(--cobalt)" /> TEMPO
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <button
               type="button"
               className={`game-btn ${tempoMode === 'easy' ? 'success' : ''}`}
               onClick={() => setTempoMode('easy')}
-              style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '9px 10px', textAlign: 'left', textTransform: 'none' }}
+              style={{ justifyContent: 'space-between', padding: '9px 10px', textTransform: 'none' }}
             >
-              <div style={{ fontSize: 12, fontWeight: 800 }}>EASY</div>
-              <div className="mono" style={{ fontSize: 10, fontWeight: 700, opacity: 0.85 }}>
-                4× Real-Time
-              </div>
+              <strong>Easy</strong>
+              <span className="mono" style={{ fontSize: 10 }}>4×</span>
             </button>
             <button
               type="button"
               className={`game-btn ${tempoMode === 'realistic' ? 'primary' : ''}`}
               onClick={() => setTempoMode('realistic')}
-              style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '9px 10px', textAlign: 'left', textTransform: 'none' }}
+              style={{ justifyContent: 'space-between', padding: '9px 10px', textTransform: 'none' }}
             >
-              <div style={{ fontSize: 12, fontWeight: 800 }}>REALISTIC</div>
-              <div className="mono" style={{ fontSize: 10, fontWeight: 700, opacity: 0.85 }}>
-                1× Real-Time
-              </div>
+              <strong>Realistic</strong>
+              <span className="mono" style={{ fontSize: 10 }}>1×</span>
             </button>
           </div>
         </div>
@@ -181,7 +170,7 @@ export function OnboardingModal() {
           onClick={handleStart}
           style={{ width: '100%', padding: '12px 18px', fontSize: 13 }}
         >
-          Mulai Operasi Konsesi
+          Mulai
         </button>
         </div>
       </div>

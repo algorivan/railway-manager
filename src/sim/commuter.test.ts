@@ -205,7 +205,7 @@ describe('Network integration', () => {
       ['JAKK', 'MRI', 'GMR', 'JAKK'],
       ['MRI', 'MRI', 'KPB', 'MRI'],
       ['YK', 'SLO', '', 'YK'],
-      ['JAKK', 'BOO', 'MRI', 'BOO'],
+      ['JAKK', 'BOO', 'MRI', 'DP'],
       ['THB', 'RK', '', 'MRI'],
     ]) {
       const q = inspect(g, { ...initialDraft(), from, to, via, depot });
@@ -248,15 +248,15 @@ describe('Mixed fleet', () => {
         locoSpecId: 'CC203',
         carriageSpecIds: ['K1_GEN2', 'K1_GEN2', 'M1_DINING', 'P_POWER'],
       });
-    for (const [from, to, via, units] of [
-      ['JAKK', 'MRI', 'GMR', 20],
-      ['YK', 'SLO', '', 20],
-      ['BOO', 'MRI', '', 10],
+    for (const [from, to, via, depot, units] of [
+      ['JAKK', 'MRI', 'GMR', 'JAKK', 20],
+      ['YK', 'SLO', '', 'YK', 20],
+      ['BOO', 'MRI', '', 'DP', 10],
     ] as const) {
-      const draft = { ...initialDraft(), from, to, via, depot: from, pattern: 'Padat' as const };
+      const draft = { ...initialDraft(), from, to, via, depot, pattern: 'Padat' as const };
       g = command(g, { type: 'launch', draft });
-      g = command(g, { type: 'upgrade', depot: from });
-      g = command(g, { type: 'upgrade', depot: from });
+      g = command(g, { type: 'upgrade', depot });
+      g = command(g, { type: 'upgrade', depot });
       const id = g.commuter!.lines.at(-1)!.id;
       g = command(g, { type: 'pause', id });
       g = command(g, { type: 'edit', id, draft: { ...draft, units } });

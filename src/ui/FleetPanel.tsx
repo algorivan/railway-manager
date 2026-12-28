@@ -42,6 +42,8 @@ import {
   getDepotInventory,
   getDepotInventoryCount,
   getIdleRotationRecommendations,
+  getRescueUnitConsist,
+  getRescueUnitGeoPosition,
   getRouteDepartureTimeSlots,
   getRouteSlotCoverageSummary,
   getSignalHoldLabel,
@@ -59,7 +61,7 @@ import {
   isFreightRoute,
   isFreightTrainset,
 } from '../sim/freight';
-import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
+import { CARRIAGE_CATALOG, LOCO_CATALOG, MAINTENANCE_RESCUE_CATALOG } from '../sim/javaData';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
 import {
   getResearchNodeRequirementForSpec,
@@ -138,6 +140,7 @@ export function FleetPanel() {
   const openRouteBuilderFromStation = useGameStore((s) => s.openRouteBuilderFromStation);
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
+  const focusMapLocation = useGameStore((s) => s.focusMapLocation);
   const assignTrainsetToRoute = useGameStore((s) => s.assignTrainsetToRoute);
   const setTrainsetDispatchMode = useGameStore((s) => s.setTrainsetDispatchMode);
   const addRouteToTrainsetRoster = useGameStore((s) => s.addRouteToTrainsetRoster);
@@ -229,7 +232,7 @@ export function FleetPanel() {
   }, [fleetAssignmentTarget, clearFleetAssignmentTarget]);
   const [attachTargetBySpec, setAttachTargetBySpec] = useState<Record<string, string>>({});
   const [fleetSearch, setFleetSearch] = useState('');
-  const [fleetFilter, setFleetFilter] = useState<'all' | 'operating' | 'depot' | 'krl' | 'idle_rotation' | 'alert'>('all');
+  const [fleetFilter, setFleetFilter] = useState<'all' | 'operating' | 'depot' | 'krl' | 'idle_rotation' | 'rescue' | 'alert'>('all');
   const [assignSortBy, setAssignSortBy] = useState<AssignRouteSortKey>('newest');
   const [assignSortDir, setAssignSortDir] = useState<AssignRouteSortDir>('desc');
   const livery: LiveryStyle = 'modern';
@@ -286,6 +289,7 @@ export function FleetPanel() {
   if (!game) return null;
 
   const trains = Object.values(game.trainsets);
+  const rescueUnits = Object.values(game.rescueUnits ?? {});
   const routes = sortRoutesNewestFirst(game.routes);
   const activeRoutes = routes.filter((r) => r.active);
   const newestRouteId = activeRoutes[0]?.id ?? null;
@@ -719,11 +723,12 @@ export function FleetPanel() {
                     }
                     return (
                       [
-                        ['all', `Semua (${trains.length})`],
+                        ['all', `Semua (${trains.length + rescueUnits.length})`],
                         ['operating', `Operasi (${operatingCount})`],
                         ['depot', `Depo (${depotCount})`],
                         ['krl', `KRL (${krlCount})`],
                         ['idle_rotation', `Rotasi (${rotasiCount})`],
+                        ['rescue', `Evakuasi (${rescueUnits.length})`],
                         ['alert', `Gangguan (${alertCount})`],
                       ] as const
                     ).map(([id, label]) => (
@@ -757,7 +762,7 @@ export function FleetPanel() {
                 </button>
               </div>
 
-              {trains.length === 0 ? (
+              {trains.length === 0 && rescueUnits.length === 0 ? (
                 <div className="game-card">
                   <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
                     Belum ada armada / klik <strong>+ Rakit</strong> di atas.
@@ -766,39 +771,54 @@ export function FleetPanel() {
               ) : (
                 (() => {
                   const q = fleetSearch.trim().toLowerCase();
-                  const filteredTrains = trains.filter((tr) => {
-                    const rIds = getTrainAssignedRouteIds(tr).filter((rid) => Boolean(game.routes[rid]));
-                    if (fleetFilter === 'operating') {
-                      if (!tr.routeId || tr.status === 'parked' || tr.status === 'maintenance') return false;
-                    } else if (fleetFilter === 'depot') {
-                      if (tr.routeId && tr.status !== 'parked' && tr.status !== 'maintenance') return false;
-                    } else if (fleetFilter === 'krl') {
-                      if (!isElectricEmuTrain(tr)) return false;
-                    } else if (fleetFilter === 'idle_rotation') {
-                      if (rIds.length <= 1) return false;
-                    } else if (fleetFilter === 'alert') {
-                      if (
-                        tr.status !== 'breakdown' &&
-                        tr.status !== 'waiting_fuel' &&
-                        !evaluateTrainMaintenance(tr, game.simTimeSec).isDueOrOverdue
-                      ) {
-                        return false;
-                      }
-                    }
+                  const filteredTrains =
+                    fleetFilter === 'rescue'
+                      ? []
+                      : trains.filter((tr) => {
+                          const rIds = getTrainAssignedRouteIds(tr).filter((rid) => Boolean(game.routes[rid]));
+                          if (fleetFilter === 'operating') {
+                            if (!tr.routeId || tr.status === 'parked' || tr.status === 'maintenance') return false;
+                          } else if (fleetFilter === 'depot') {
+                            if (tr.routeId && tr.status !== 'parked' && tr.status !== 'maintenance') return false;
+                          } else if (fleetFilter === 'krl') {
+                            if (!isElectricEmuTrain(tr)) return false;
+                          } else if (fleetFilter === 'idle_rotation') {
+                            if (rIds.length <= 1) return false;
+                          } else if (fleetFilter === 'alert') {
+                            if (
+                              tr.status !== 'breakdown' &&
+                              tr.status !== 'waiting_fuel' &&
+                              !evaluateTrainMaintenance(tr, game.simTimeSec).isDueOrOverdue
+                            ) {
+                              return false;
+                            }
+                          }
 
+                          if (!q) return true;
+                          const serviceLbl = formatTrainServiceLabel(game, tr);
+                          const routeNames = rIds
+                            .map((rid) => {
+                              const rr = game.routes[rid];
+                              return rr ? `${rr.name} ${rr.stationIds[0]} ${rr.stationIds[rr.stationIds.length - 1]}` : '';
+                            })
+                            .join(' ');
+                          const hay = `${serviceLbl} ${tr.name} ${tr.code} ${tr.locoSpecId} ${routeNames}`.toLowerCase();
+                          return hay.includes(q);
+                        });
+
+                  const filteredRescueUnits = rescueUnits.filter((ru) => {
+                    if (fleetFilter === 'krl' || fleetFilter === 'idle_rotation' || fleetFilter === 'alert') {
+                      return false;
+                    }
+                    if (fleetFilter === 'operating' && ru.status === 'standby') return false;
+                    if (fleetFilter === 'depot' && ru.status !== 'standby') return false;
                     if (!q) return true;
-                    const serviceLbl = formatTrainServiceLabel(game, tr);
-                    const routeNames = rIds
-                      .map((rid) => {
-                        const rr = game.routes[rid];
-                        return rr ? `${rr.name} ${rr.stationIds[0]} ${rr.stationIds[rr.stationIds.length - 1]}` : '';
-                      })
-                      .join(' ');
-                    const hay = `${serviceLbl} ${tr.name} ${tr.code} ${tr.locoSpecId} ${routeNames}`.toLowerCase();
+                    const homeSt = game.stations[ru.homeDepotStationId];
+                    const hay = `${ru.name} ${ru.code} evakuasi penolong nr ${homeSt?.name ?? ''} ${homeSt?.code ?? ''}`.toLowerCase();
                     return hay.includes(q);
                   });
 
-                  if (filteredTrains.length === 0) {
+                  if (filteredTrains.length === 0 && filteredRescueUnits.length === 0) {
                     return (
                       <div className="game-card">
                         <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
@@ -808,7 +828,16 @@ export function FleetPanel() {
                     );
                   }
 
-                  return filteredTrains.map((t) => {
+                  return (
+                    <>
+                      {trains.length === 0 && fleetFilter !== 'rescue' && (
+                        <div className="game-card">
+                          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                            Belum ada rangkaian komersial / klik <strong>+ Rakit</strong> di atas.
+                          </div>
+                        </div>
+                      )}
+                      {filteredTrains.map((t) => {
                   const trainIsFreight = isFreightTrainset(t);
                   const m = computeConsistMetrics(
                     t.locoSpecId,
@@ -1414,8 +1443,8 @@ export function FleetPanel() {
                                       {trainCompatibleRoutes.length === 0 ? (
                                         <div className="fleet-assign-empty">
                                           {trainIsFreight
-                                            ? 'Belum ada relasi KA Barang aktif. Buat relasi KA Barang baru di menu Rute & Jadwal.'
-                                            : 'Belum ada relasi aktif. Buat relasi baru untuk menugaskan armada ini.'}
+                                            ? 'Belum ada relasi KA Barang aktif.'
+                                            : 'Belum ada relasi aktif.'}
                                         </div>
                                       ) : (
                                         <table className="fleet-assign-table">
@@ -2081,7 +2110,119 @@ export function FleetPanel() {
                       )}
                     </div>
                   );
-                });
+                })}
+                      {filteredRescueUnits.map((ru) => {
+                        const consist = getRescueUnitConsist(ru);
+                        const isExpanded = expandedTrainId === ru.id;
+                        const homeSt = game.stations[ru.homeDepotStationId];
+                        const curSt = game.stations[ru.currentStationId];
+                        const ruLocKind: 'alert' | 'depot' | 'line' =
+                          ru.status === 'en_route' || ru.status === 'recovering'
+                            ? 'alert'
+                            : ru.status === 'returning'
+                              ? 'line'
+                              : 'depot';
+                        const ruLocLabel =
+                          ru.status === 'en_route'
+                            ? `Prioritas · Menuju ${curSt?.code ?? ru.currentStationId}`
+                            : ru.status === 'recovering'
+                              ? `Evakuasi · ${curSt?.name ?? ru.currentStationId}`
+                              : ru.status === 'returning'
+                                ? `Kembali ke Depo ${homeSt?.code ?? ru.homeDepotStationId}`
+                                : `Depo ${homeSt?.name ?? ru.homeDepotStationId}`;
+
+                        return (
+                          <div
+                            key={ru.id}
+                            className={`game-card fleet-card${ru.status !== 'standby' ? ' highlight' : ''}${isExpanded ? ' is-open' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              className="fleet-card-head fleet-card-bar"
+                              aria-expanded={isExpanded}
+                              onClick={() => {
+                                sfx.click();
+                                setExpandedTrainId(isExpanded ? null : ru.id);
+                                setExpandedMode('menu');
+                              }}
+                            >
+                              <strong className="fleet-card-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                                <span
+                                  className="badge-tag mono"
+                                  style={{ background: '#d97706', color: '#fff', fontSize: 8, padding: '1px 5px' }}
+                                >
+                                  EVAKUASI · {ru.code}
+                                </span>
+                                <span>{ru.name}</span>
+                              </strong>
+                              <span className="fleet-card-bar-right">
+                                <span className="fleet-card-location" data-kind={ruLocKind}>
+                                  <span className="fleet-card-dot" aria-hidden="true" />
+                                  <span className="fleet-card-location-text">{ruLocLabel}</span>
+                                </span>
+                                <span className="fleet-card-chevron" aria-hidden="true">
+                                  {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                                </span>
+                              </span>
+                            </button>
+
+                            {isExpanded && (
+                              <div className="fleet-card-body" style={{ display: 'grid', gap: 8, paddingTop: 8 }}>
+                                <div className="consist-strip" style={{ overflowX: 'auto' }}>
+                                  {consist.carriageSpecIds.map((cid, idx) => {
+                                    const rSpec = MAINTENANCE_RESCUE_CATALOG[cid];
+                                    const cSpec = CARRIAGE_CATALOG[cid];
+                                    return (
+                                      <RealTrainUnitSvg
+                                        key={`${ru.id}_${cid}_${idx}`}
+                                        kind={rSpec ? 'special' : 'coach'}
+                                        specId={cid}
+                                        livery={consist.livery}
+                                        title={rSpec?.name ?? cSpec?.name ?? cid}
+                                        compact
+                                        view="consist"
+                                      />
+                                    );
+                                  })}
+                                  <RealTrainUnitSvg
+                                    kind="loco"
+                                    specId={consist.locoSpecId}
+                                    livery={consist.livery}
+                                    title={LOCO_CATALOG[consist.locoSpecId]?.name ?? consist.locoSpecId}
+                                    compact
+                                    view="consist"
+                                  />
+                                </div>
+                                <div className="mono" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 10, color: 'var(--muted)' }}>
+                                  <span>{LOCO_CATALOG[consist.locoSpecId]?.code ?? consist.locoSpecId} + {consist.carriageSpecIds.length} Sarana</span>
+                                  <span>· {consist.totalLengthM} m</span>
+                                  <span>· Kondisi {Math.round(consist.condition)}%</span>
+                                  <span>· {ru.rescuesCompleted}× evakuasi</span>
+                                </div>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    className="game-btn primary"
+                                    style={{ padding: '5px 10px', fontSize: 10.5 }}
+                                    onClick={() => {
+                                      sfx.horn();
+                                      const geo = getRescueUnitGeoPosition(game, ru);
+                                      setActivePanel(null);
+                                      focusMapLocation(geo.lat, geo.lng, 2.2);
+                                      setSelectedTrainId(ru.id);
+                                      setFollowTrainId(ru.id);
+                                    }}
+                                  >
+                                    <Eye size={12} /> Buka di Peta &amp; Evakuasi
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </>
+                  );
                 })()
               )}
             </div>
@@ -2440,7 +2581,7 @@ export function FleetPanel() {
                     </div>
                     {unlockedKrlDeps.length === 0 && (
                       <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--vermilion)' }}>
-                        Buka minimal 1 Stasiun Depo KRL (MRI / DP / BKD / BOO) untuk merakit KRL.
+                        Buka minimal 1 Stasiun Depo KRL (MRI / DP / BKD) untuk merakit KRL.
                       </div>
                     )}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 6 }}>
@@ -2845,7 +2986,7 @@ export function FleetPanel() {
                   className="game-input"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder={builderMode === 'freight' ? 'Contoh: KA Barang 01' : 'Contoh: Trainset 01'}
+                  placeholder={builderMode === 'freight' ? 'KA Barang 01' : 'Trainset 01'}
                 />
 
                 <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', marginTop: 4 }}>
@@ -2989,8 +3130,8 @@ export function FleetPanel() {
                     </div>
                     <div style={{ fontSize: 9.5, color: 'var(--muted)' }}>
                       {doubleTractionUnlocked
-                        ? 'Menambah +90% daya tarik tonase & tangki solar ganda untuk rangkaian kargo panjang.'
-                        : 'Terkunci · Selesaikan riset "Gerbong Khusus & Traksi Ganda" di menu R&D.'}
+                        ? '+90% daya tarik & tangki solar ganda.'
+                        : 'Terkunci · Riset di R&D.'}
                     </div>
                     {doubleTractionUnlocked && activeSecondaryLocoId && (
                       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>

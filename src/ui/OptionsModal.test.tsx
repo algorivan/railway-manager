@@ -127,7 +127,7 @@ describe('gameSettings module', () => {
 });
 
 describe('OptionsModal UI', () => {
-  it('renders Graphics & Display tab controls with quality presets, FPS, DPR, basemap, and visual toggles', () => {
+  it('renders concise Graphics tab controls without wordy descriptive subtitles', () => {
     mockStore({
       graphicsQuality: 'high',
       fpsLimit: 30,
@@ -138,24 +138,25 @@ describe('OptionsModal UI', () => {
 
     const html = renderToStaticMarkup(<OptionsModal initialTab="graphics" />);
 
-    expect(html).toContain('Pengaturan Permainan (Options)');
-    expect(html).toContain('Grafis &amp; Tampilan');
-    expect(html).toContain('Audio &amp; Suara');
+    expect(html).toContain('Pengaturan');
+    expect(html).toContain('Grafis');
+    expect(html).toContain('Audio');
     expect(html).toContain('Tambahan');
-    expect(html).toContain('KUALITAS RENDER 3D &amp; 2D');
+    expect(html).toContain('KUALITAS RENDER');
     expect(html).toContain('Otomatis');
     expect(html).toContain('Hemat');
     expect(html).toContain('Tinggi');
     expect(html).toContain('Ultra');
-    expect(html).toContain('30 FPS (Hemat)');
-    expect(html).toContain('60 FPS (Stabil)');
+    expect(html).toContain('30 FPS');
+    expect(html).toContain('60 FPS');
     expect(html).toContain('Tanpa Batas');
     expect(html).toContain('Radar Gelap');
-    expect(html).toContain('Label &amp; Badge Kereta di Peta');
-    expect(html).toContain('Tampilkan Counter FPS');
+    expect(html).toContain('Label &amp; Badge Kereta');
+    expect(html).toContain('Counter FPS');
+    expect(html).not.toContain('<small>');
   });
 
-  it('renders Audio & Mixer tab controls with 4 channel sliders and live audio test buttons', () => {
+  it('renders concise Audio tab controls with 4 channel sliders and test buttons without descriptive bloat', () => {
     mockStore({
       muted: false,
       masterVolume: 95,
@@ -166,22 +167,23 @@ describe('OptionsModal UI', () => {
 
     const html = renderToStaticMarkup(<OptionsModal initialTab="audio" />);
 
-    expect(html).toContain('MIXER VOLUME PER KANAL');
-    expect(html).toContain('Bisukan Semua Suara (Mute)');
-    expect(html).toContain('Volume Utama (Master)');
+    expect(html).toContain('VOLUME');
+    expect(html).toContain('Bisukan Semua Suara');
+    expect(html).toContain('Volume Utama');
     expect(html).toContain('95%');
-    expect(html).toContain('Efek Kereta, Klakson &amp; Rel (SFX)');
+    expect(html).toContain('Efek Kereta &amp; Rel');
     expect(html).toContain('75%');
-    expect(html).toContain('Pengumuman PA &amp; Bel Stasiun');
+    expect(html).toContain('Pengumuman PA &amp; Bel');
     expect(html).toContain('80%');
-    expect(html).toContain('Suasana Stasiun &amp; Antarmuka (UI)');
+    expect(html).toContain('Suasana &amp; Antarmuka');
     expect(html).toContain('50%');
-    expect(html).toContain('Tes Klakson (S.35)');
-    expect(html).toContain('Tes Bel Stasiun');
-    expect(html).toContain('Tes Pengumuman PA');
+    expect(html).toContain('Tes Klakson');
+    expect(html).toContain('Tes Bel');
+    expect(html).toContain('Tes PA');
+    expect(html).not.toContain('<small>');
   });
 
-  it('renders Additional & Gameplay tab with HUD toggles, autosave, diorama theme, notifications, fullscreen, and reset', () => {
+  it('renders concise Additional tab with HUD toggles, autosave, theme, notifications, fullscreen, and reset', () => {
     mockStore({
       autoSaveIntervalSec: 120,
       defaultDioramaTheme: 'night',
@@ -191,14 +193,15 @@ describe('OptionsModal UI', () => {
 
     const html = renderToStaticMarkup(<OptionsModal initialTab="additional" />);
 
-    expect(html).toContain('ANTARMUKA &amp; GAMEPLAY');
-    expect(html).toContain('Running Text Info Operasi (Ops Ticker)');
-    expect(html).toContain('Panel Daftar Dinas Kereta (Kiri)');
-    expect(html).toContain('Suasana Default Menu Utama');
-    expect(html).toContain('Interval Auto-Save Lokal');
-    expect(html).toContain('NOTIFIKASI PERANGKAT (ANDROID &amp; WEB)');
-    expect(html).toContain('Kirim Tes Notifikasi');
-    expect(html).toContain('Layar Penuh (Fullscreen)');
-    expect(html).toContain('Reset ke Default');
+    expect(html).toContain('GAMEPLAY');
+    expect(html).toContain('Info Operasi (Ticker)');
+    expect(html).toContain('Daftar Dinas Kereta');
+    expect(html).toContain('Tema Menu Utama');
+    expect(html).toContain('Interval Auto-Save');
+    expect(html).toContain('NOTIFIKASI');
+    expect(html).toContain('Tes Notifikasi');
+    expect(html).toContain('Layar Penuh');
+    expect(html).toContain('Reset Default');
+    expect(html).not.toContain('<small>');
   });
 });

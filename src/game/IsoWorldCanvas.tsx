@@ -18,10 +18,12 @@ import {
   getBalaiYasaGeoPosition,
   getCorridorBundleForSegment,
   getDepotGeoPosition,
-  getRescueUnitGeoPosition,
+  getRescueUnitConsist,
   getRouteStopStationIds,
   getStationPlatformCount,
   getTempoMultiplier,
+  getUnitLengthMeters,
+  rescueUnitToDisplayTrainset,
   stationHasMapDepot,
 } from '../sim/engine';
 import { getFreightTerminalGeoPosition } from '../sim/facilities';
@@ -1746,6 +1748,26 @@ export function IsoWorldCanvas() {
           }
         }
 
+        for (const ru of Object.values(curGame.rescueUnits ?? {})) {
+          const visual = trainPool.get(ru.id);
+          if (!visual || !visual.badge.visible) continue;
+          const bW = visual.cachedBadgeLocalW * invZoom;
+          const bH = visual.cachedBadgeLocalH * invZoom;
+          const bHalfW = Math.max(bW * 0.5 + 4 * invZoom, 18 * invZoom);
+          const bHalfH = Math.max(bH * 0.5 + 1.5 * invZoom, 6 * invZoom);
+          const bCenterY = visual.badge.y - bH * 0.5;
+          if (
+            Math.abs(wp.x - visual.badge.x) <= bHalfW &&
+            Math.abs(wp.y - bCenterY) <= bHalfH
+          ) {
+            const bDist = Math.hypot(wp.x - visual.badge.x, wp.y - bCenterY);
+            if (bDist < bestBadgeDist) {
+              bestBadgeDist = bDist;
+              bestBadgeTrainId = ru.id;
+            }
+          }
+        }
+
         if (bestBadgeTrainId) {
           sfx.horn();
           store.setSelectedTrainId(bestBadgeTrainId);
@@ -1780,6 +1802,27 @@ export function IsoWorldCanvas() {
           if (trainHitDist !== null && trainHitDist < bestTrainDist) {
             bestTrainDist = trainHitDist;
             bestTrainId = train.id;
+          }
+        }
+
+        // Also hit-test Kereta Penolong (NR) multi-car consists on the map & in Depo sidings!
+        for (const ru of Object.values(curGame.rescueUnits ?? {})) {
+          const visual = trainPool.get(ru.id);
+          if (!visual || !visual.loco.visible) continue;
+          let ruHitDist: number | null = null;
+          const locoHit = testOrientedSpriteHit(visual.loco);
+          if (locoHit !== null) ruHitDist = locoHit;
+          for (let i = 0; i < visual.carriages.length; i++) {
+            const cSprite = visual.carriages[i];
+            if (!cSprite.visible) continue;
+            const cHit = testOrientedSpriteHit(cSprite);
+            if (cHit !== null && (ruHitDist === null || cHit < ruHitDist)) {
+              ruHitDist = cHit;
+            }
+          }
+          if (ruHitDist !== null && ruHitDist < bestTrainDist) {
+            bestTrainDist = ruHitDist;
+            bestTrainId = ru.id;
           }
         }
 
@@ -2311,6 +2354,9 @@ export function IsoWorldCanvas() {
         const getVisualProgress = (train: Trainset): number => {
           if (train.activeShuntRun) {
             const sh = train.activeShuntRun;
+            if (typeof sh.speedKmh === 'number' && sh.speedKmh <= 0) {
+              return sh.segmentProgress;
+            }
             const shSeg = curGame.segments[sh.pathSegmentIds[sh.currentPathIndex]];
             const shDist = Math.max(0.4, shSeg?.distanceKm ?? 2.5);
             const extraKm = ((sh.speedKmh || 45) * (simAccumRealSec * tempoMult)) / 3600;
@@ -2335,6 +2381,12 @@ export function IsoWorldCanvas() {
         if (store.followTrainId && curGame.trainsets[store.followTrainId]) {
           const ft = curGame.trainsets[store.followTrainId];
           const tp = sampleTrainAlongSpline(curGame, ft, 0, getVisualProgress(ft));
+          camera.targetX = tp.x;
+          camera.targetY = tp.y;
+        } else if (store.followTrainId && curGame.rescueUnits?.[store.followTrainId]) {
+          const ru = curGame.rescueUnits[store.followTrainId];
+          const ruDisplay = rescueUnitToDisplayTrainset(curGame, ru);
+          const tp = sampleTrainAlongSpline(curGame, ruDisplay, 0, getVisualProgress(ruDisplay));
           camera.targetX = tp.x;
           camera.targetY = tp.y;
         }
@@ -3667,6 +3719,247 @@ export function IsoWorldCanvas() {
           }
         }
 
+        // 4-NR. Render Kereta Penolong / Evakuasi (NR) units as full clickable multi-car consists
+        // (locomotive + coupled rescue cars) both on mainline tracks AND stabled at their home Depo!
+        const activeRescueHeads: Array<{ x: number; y: number; active: boolean; selected: boolean }> = [];
+        const ruDetailZoomT = Math.max(
+          0,
+          Math.min(1, (camera.scale - 10) / Math.max(1, EMPLASEMEN_FULL_DETAIL_ZOOM - 10))
+        );
+        const RU_LEN_SCALE = 0.095 * (1 - ruDetailZoomT) + 0.022 * ruDetailZoomT;
+        const RU_WIDTH_SCALE = 0.16 * (1 - ruDetailZoomT) + 0.038 * ruDetailZoomT;
+
+        for (const ru of Object.values(curGame.rescueUnits ?? {})) {
+          const ruDisplay = rescueUnitToDisplayTrainset(curGame, ru);
+          const consist = getRescueUnitConsist(ru);
+          const isSelectedOrFollowed =
+            ru.id === activeSelectedTrainId || ru.id === activeFollowTrainId;
+
+          activeTrainIds.add(ru.id);
+          const ruOnUpperDeck = isEmplasemenDetail && isTrainOnElevatedDeck(curGame, ruDisplay);
+          const targetLocoHost = ruOnUpperDeck ? upperLocomotivesLayer : locomotivesLayer;
+          const targetCarHost = ruOnUpperDeck ? upperCarriagesLayer : carriagesLayer;
+
+          let visual = trainPool.get(ru.id);
+          if (!visual) {
+            const locoSprite = new Sprite(getLocomotiveTexture(consist.locoSpecId));
+            locoSprite.anchor.set(0.5);
+            targetLocoHost.addChild(locoSprite);
+
+            const badge = new Text({ text: ru.code, style: badgeStyleAlert, resolution: 2 });
+            badge.anchor.set(0.5, 1);
+            trainBadgesLayer.addChild(badge);
+
+            visual = {
+              loco: locoSprite,
+              secondaryLoco: null,
+              carriages: [],
+              badge,
+              lastBadgeText: ru.code,
+              lastBadgeAlert: true,
+              cachedBadgeLocalW: badge.width,
+              cachedBadgeLocalH: badge.height,
+              badgeOffsetX: 0,
+              badgeOffsetY: -6,
+              lastLocoSpecId: consist.locoSpecId,
+              lastSecondaryLocoSpecId: null,
+              lastCarriageSpecSig: '',
+              isElevated: ruOnUpperDeck,
+            };
+            trainPool.set(ru.id, visual);
+          } else if (visual.isElevated !== ruOnUpperDeck) {
+            visual.isElevated = ruOnUpperDeck;
+            targetLocoHost.addChild(visual.loco);
+            for (const cs of visual.carriages) targetCarHost.addChild(cs);
+          }
+          if (visual.secondaryLoco) visual.secondaryLoco.visible = false;
+
+          const totalCarriages = consist.carriageSpecIds.length;
+          while (visual.carriages.length < totalCarriages) {
+            const specAt = consist.carriageSpecIds[visual.carriages.length];
+            const cs = new Sprite(getCarriageTexture(specAt));
+            cs.anchor.set(0.5);
+            targetCarHost.addChild(cs);
+            visual.carriages.push(cs);
+          }
+          for (let i = totalCarriages; i < visual.carriages.length; i++) {
+            visual.carriages[i].visible = false;
+          }
+
+          const carriageSpecSig = consist.carriageSpecIds.join(',');
+          if (texturesReloaded || visual.lastLocoSpecId !== consist.locoSpecId) {
+            visual.loco.texture = getLocomotiveTexture(consist.locoSpecId);
+            visual.lastLocoSpecId = consist.locoSpecId;
+          }
+          if (texturesReloaded || visual.lastCarriageSpecSig !== carriageSpecSig) {
+            for (let i = 0; i < totalCarriages; i++) {
+              visual.carriages[i].texture = getCarriageTexture(consist.carriageSpecIds[i]);
+            }
+            visual.lastCarriageSpecSig = carriageSpecSig;
+          }
+
+          let depoSlotIdx = 0;
+          if (ru.status === 'standby') {
+            const physYardKey = `depot:${ru.homeDepotStationId}`;
+            depoSlotIdx = depoSlotCounterByStation.get(physYardKey) ?? 0;
+            depoSlotCounterByStation.set(physYardKey, depoSlotIdx + 1);
+          }
+
+          const locoSpec = LOCO_CATALOG[consist.locoSpecId] ?? LOCO_CATALOG.CC201;
+          const locoDims = getUnitSpriteDimensions(locoSpec.lengthM, 'loco');
+          const locoW = locoDims.w * RU_LEN_SCALE;
+          const locoH = locoDims.h * RU_WIDTH_SCALE;
+          const gapW = COUPLER_GAP_WORLD_PX * RU_LEN_SCALE;
+
+          const carLayouts: Array<{ specId: string; w: number; h: number; centerOffset: number }> = [];
+          let totalConsistWorldLen = locoW;
+          for (let i = 0; i < totalCarriages; i++) {
+            const specId = consist.carriageSpecIds[i];
+            const coachDims = getUnitSpriteDimensions(getUnitLengthMeters(specId), 'coach');
+            const cW = coachDims.w * RU_LEN_SCALE;
+            const cH = coachDims.h * RU_WIDTH_SCALE;
+            const centerOffset = totalConsistWorldLen + gapW + cW * 0.5;
+            totalConsistWorldLen += gapW + cW;
+            carLayouts.push({ specId, w: cW, h: cH, centerOffset });
+          }
+
+          const ruVisualProg =
+            ruDisplay.activeShuntRun && ru.status !== 'recovering'
+              ? getVisualProgress(ruDisplay)
+              : ru.segmentProgress;
+          const headSample = sampleTrainAlongSpline(
+            curGame,
+            ruDisplay,
+            locoW * 0.5,
+            ruVisualProg,
+            totalConsistWorldLen,
+            depoSlotIdx,
+            locoW
+          );
+
+          // At network zoom (<85%), keep standby rescue trainsets at Depo clearly readable & clickable
+          // rather than shrinking them into a sub-pixel emplasemen siding; at 85%+ zoom fit exact D1..D4 tracks!
+          const useNetworkStandbyScale =
+            ru.status === 'standby' && !isEmplasemenDetail && headSample.fitScale < 0.78;
+          const fitScale = useNetworkStandbyScale ? Math.max(headSample.fitScale, 0.82) : headSample.fitScale;
+
+          const trainCullPad = Math.max(30, totalConsistWorldLen * fitScale + 24 * invScale);
+          if (
+            headSample.x < viewBounds.minX - trainCullPad ||
+            headSample.x > viewBounds.maxX + trainCullPad ||
+            headSample.y < viewBounds.minY - trainCullPad ||
+            headSample.y > viewBounds.maxY + trainCullPad
+          ) {
+            visual.loco.visible = false;
+            visual.badge.visible = false;
+            for (let i = 0; i < visual.carriages.length; i++) visual.carriages[i].visible = false;
+            continue;
+          }
+
+          const renderDetailedCarriages = !isStrategic || isSelectedOrFollowed || ru.status !== 'standby';
+          if (renderDetailedCarriages) {
+            const cosA = Math.cos(headSample.angle);
+            const sinA = Math.sin(headSample.angle);
+            for (let i = 0; i < totalCarriages; i++) {
+              const layout = carLayouts[i];
+              const cSprite = visual.carriages[i];
+              if (useNetworkStandbyScale) {
+                const behind = (layout.centerOffset - locoW * 0.5) * fitScale;
+                cSprite.position.set(headSample.x - cosA * behind, headSample.y - sinA * behind);
+                cSprite.rotation = headSample.angle;
+              } else {
+                const cSample = sampleTrainAlongSpline(
+                  curGame,
+                  ruDisplay,
+                  layout.centerOffset,
+                  ruVisualProg,
+                  totalConsistWorldLen,
+                  depoSlotIdx,
+                  layout.w
+                );
+                cSprite.position.set(cSample.x, cSample.y);
+                cSprite.rotation = cSample.angle;
+              }
+              cSprite.visible = true;
+              cSprite.width = layout.w * fitScale;
+              cSprite.height = layout.h * fitScale;
+              cSprite.tint = getUnitTint(layout.specId, consist.livery, isNight);
+            }
+          } else {
+            for (let i = 0; i < visual.carriages.length; i++) visual.carriages[i].visible = false;
+          }
+
+          visual.loco.visible = true;
+          visual.loco.width = (renderDetailedCarriages ? locoW : Math.max(locoW * 1.45, 5.2)) * fitScale;
+          visual.loco.height = (renderDetailedCarriages ? locoH : Math.max(locoH * 1.3, 2.4)) * fitScale;
+          visual.loco.tint = getUnitTint(consist.locoSpecId, consist.livery, isNight);
+          visual.loco.position.set(headSample.x, headSample.y);
+          visual.loco.rotation = headSample.angle;
+
+          if (
+            spawnSmoke &&
+            !isStrategic &&
+            smokeParticles.length < 36 &&
+            (ru.status === 'en_route' || ru.status === 'returning')
+          ) {
+            smokeParticles.push({
+              x: headSample.x,
+              y: headSample.y - 3.5 * RU_WIDTH_SCALE,
+              vx: (-Math.cos(headSample.angle) * 7 + (Math.random() - 0.5) * 3) * RU_WIDTH_SCALE,
+              vy: (-10 - Math.random() * 5) * RU_WIDTH_SCALE,
+              alpha: 0.36,
+              radius: 2.2 * RU_WIDTH_SCALE,
+            });
+          }
+
+          if (ru.status !== 'standby' || isSelectedOrFollowed) {
+            activeRescueHeads.push({
+              x: headSample.x,
+              y: headSample.y,
+              active: ru.status !== 'standby',
+              selected: isSelectedOrFollowed,
+            });
+          }
+
+          const homeCode = curGame.stations[ru.homeDepotStationId]?.code ?? ru.homeDepotStationId;
+          const ruBadgeText =
+            ru.status === 'en_route'
+              ? `${ru.code} • PRIORITAS`
+              : ru.status === 'recovering'
+                ? `${ru.code} • EVAKUASI`
+                : ru.status === 'returning'
+                  ? `${ru.code} • KEMBALI ${homeCode}`
+                  : `${ru.code} • DEPO ${homeCode}`;
+          const ruIsAlert = ru.status !== 'standby';
+
+          visual.badge.visible = true;
+          let badgeMeasuredDirty = false;
+          if (ruBadgeText !== visual.lastBadgeText) {
+            visual.badge.text = ruBadgeText;
+            visual.lastBadgeText = ruBadgeText;
+            badgeMeasuredDirty = true;
+          }
+          if (ruIsAlert !== visual.lastBadgeAlert) {
+            visual.badge.style = ruIsAlert ? badgeStyleAlert : badgeStyleNormal;
+            visual.lastBadgeAlert = ruIsAlert;
+            badgeMeasuredDirty = true;
+          }
+          if (badgeMeasuredDirty) {
+            visual.badge.scale.set(1);
+            visual.cachedBadgeLocalW = visual.badge.width;
+            visual.cachedBadgeLocalH = visual.badge.height;
+          }
+          visual.badge.scale.set(invScale);
+          labelInputs.push({
+            id: ru.id,
+            anchorX: headSample.x,
+            anchorY: headSample.y,
+            width: visual.cachedBadgeLocalW * invScale,
+            height: visual.cachedBadgeLocalH * invScale,
+            priority: isSelectedOrFollowed ? 0 : ruIsAlert ? 1 : 2,
+          });
+        }
+
         // Resolve overlapping train badges (~14Hz or on count/zoom change) while keeping every badge anchored at 60 FPS!
         const badgeLayoutIntervalMs = isActivelyInteracting ? 120 : 72;
         const shouldRunBadgeLayout =
@@ -3787,44 +4080,20 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // 4b. Render active Kereta Penolong (NR) units on the rail network with pulsing amber beacon & priority label
+        // 4b. Pulsing amber strobe halo around active/selected Kereta Penolong (NR) consists
         const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 220);
-        const activeNrLabelKeys = new Set<string>();
-        for (const ru of Object.values(curGame.rescueUnits ?? {})) {
-          if (ru.status === 'standby') continue;
-          const pos = getRescueUnitGeoPosition(curGame, ru);
-          const pt = geoToIso(pos.lat, pos.lng);
+        for (const rh of activeRescueHeads) {
           badgeLeadersLayer
-            .circle(pt.x, pt.y, (8 + pulse * 4) * invScale)
-            .fill({ color: 0xf59e0b, alpha: 0.25 + pulse * 0.25 });
-          badgeLeadersLayer
-            .circle(pt.x, pt.y, 5.2 * invScale)
-            .fill({ color: 0xf59e0b, alpha: 0.98 })
-            .stroke({ width: 1.8 * invScale, color: 0x111827, alpha: 1 });
+            .circle(rh.x, rh.y, (rh.active ? 7 + pulse * 4 : 6 + pulse * 2.5) * invScale)
+            .stroke({
+              width: (rh.selected ? 2.0 : 1.5) * invScale,
+              color: 0xf59e0b,
+              alpha: rh.active ? 0.45 + pulse * 0.45 : 0.65,
+            });
           badgeLeadersHasContent = true;
-
-          const nrKey = `NR_${ru.id}`;
-          activeNrLabelKeys.add(nrKey);
-          let nrLbl = facilityLabelMap.get(nrKey);
-          if (!nrLbl) {
-            nrLbl = new Text({ text: `🚑 ${ru.code}`, style: badgeStyleAlert, resolution: 2 });
-            nrLbl.anchor.set(0.5, 1);
-            labelsLayer.addChild(nrLbl);
-            facilityLabelMap.set(nrKey, nrLbl);
-          }
-          const nrTxt =
-            ru.status === 'en_route'
-              ? `${ru.code} • PRIORITAS`
-              : ru.status === 'recovering'
-                ? `${ru.code} • EVAKUASI`
-                : `${ru.code} • KEMBALI`;
-          if (nrLbl.text !== nrTxt) nrLbl.text = nrTxt;
-          nrLbl.visible = true;
-          nrLbl.position.set(pt.x, pt.y - 8 * invScale);
-          nrLbl.scale.set(invScale);
         }
         for (const [key, lbl] of facilityLabelMap.entries()) {
-          if (key.startsWith('NR_') && !activeNrLabelKeys.has(key)) {
+          if (key.startsWith('NR_')) {
             lbl.visible = false;
           }
         }
@@ -3925,9 +4194,9 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // Cleanup pooled trains that no longer exist (e.g., resetGame)
+        // Cleanup pooled trains & rescue units that no longer exist (e.g., resetGame)
         for (const [tid, vis] of trainPool.entries()) {
-          if (!curGame.trainsets[tid]) {
+          if (!curGame.trainsets[tid] && !curGame.rescueUnits?.[tid]) {
             vis.loco.destroy();
             vis.secondaryLoco?.destroy();
             vis.badge.destroy();
