@@ -56,7 +56,7 @@ export function RoutePanel() {
     if (game.tutorialStep === 4) return 'timetable';
     if (game.tutorialStep === 3 || firstRouteDraft) return 'new';
     const guideStep = getGuideStep(game);
-    if (guideStep === 'add_trips' || guideStep === 'schedule_two') return 'timetable';
+    if (guideStep === 'add_trips' || guideStep === 'schedule_two' || guideStep === 'extra_trains') return 'timetable';
     return 'routes';
   });
 

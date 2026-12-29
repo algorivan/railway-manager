@@ -1,6 +1,6 @@
 # Skema misi empat lapis
 
-Status: **Chapter 1–4, arah perusahaan, kontrak dari pola, dan Rekor sudah ada di game. Chapter 5–10 masih rancangan.** Dokumen ini melanjutkan [spesifikasi Chapter 1](onboarding-chapter-1.md).
+Status: **Kesepuluh chapter, arah perusahaan, kontrak dari pola, musim Lebaran, dan Rekor sudah ada di game.** Dokumen ini melanjutkan [spesifikasi Chapter 1](onboarding-chapter-1.md).
 
 Tanda pada angka:
 
@@ -19,7 +19,7 @@ Tanda pada angka:
 7. Kontrak baru terbuka di Chapter 3.
 8. Harga koridor perdana maksimal Rp 60 juta per km, dan stasiun pertama punya bengkel gratis.
 
-Lonjakan permintaan Lebaran belum diputuskan.
+Lonjakan permintaan Lebaran dibuat sebagai fitur baru untuk Chapter 9.
 
 ## 2. Kenapa 100 misi lama ditata ulang
 
@@ -62,9 +62,9 @@ Aturan keempat lahir dari pengukuran. Usulan ujian Chapter 2 sebelumnya, "3 hari
 | 4. Kelas dan Tarif | Menarik penumpang yang berbeda | 3 hari berturut-turut dua relasi beda kelas sama-sama ramai dan untung | Cabang riset kelas premium |
 | 5. Kota Besar | Jaringan panjang dan mahal | 4 trip langsung Jakarta–Surabaya, relasinya untung | Pos siaga per wilayah |
 | 6. Hari Buruk | Gangguan besar di relasi tersibuk | Besoknya trip pulih minimal 75% | Riset persinyalan |
-| 7. Rel yang Penuh | Terlalu banyak kereta di satu jalur | 20 kereta per hari di satu koridor, 3 hari | Riset traksi baru |
-| 8. Tenaga Baru | Biaya operasi terlalu tinggi | BOPO turun 10 poin selama 5 hari | Musim Lebaran |
-| 9. Musim Lebaran | Permintaan melonjak, armada terbatas | Penumpang 130% dari hari biasa tanpa pembatalan | Tender nasional |
+| 7. Rel yang Penuh | Terlalu banyak kereta di satu jalur | 20 kereta per hari di satu petak, 3 hari | Riset lokomotif berat dan kereta listrik |
+| 8. Tenaga Baru | Biaya operasi terlalu tinggi | Rata-rata BOPO 5 hari turun 10 poin | Musim Lebaran |
+| 9. Musim Lebaran | Permintaan melonjak, armada terbatas | Penumpang 130% dari hari biasa dengan 2 trip tambahan per hari | Tender nasional |
 | 10. Menyatukan Jawa | Satu jaringan Merak–Ketapang | 7 hari untung dengan relasi aktif di 9 Daop | Permainan bebas: kontrak dan rekor |
 
 BOPO adalah biaya operasi dibagi pendapatan; makin kecil makin baik.
@@ -153,30 +153,25 @@ Catatan rancangan:
 | Misi | Selesai saat |
 |---|---|
 | Kota besar pertama | Jaringan mencapai Jakarta atau Surabaya |
-| Pangkalan di tengah | Unit penolong atau Balai Yasa kedua di luar wilayah asal |
 | Dari barat ke timur | Jakarta dan Surabaya terhubung dalam satu jaringan |
+| Pangkalan kedua | Unit penolong atau Balai Yasa kedua di luar wilayah asal |
 | **Ujian: Lintas Jawa** | 4 trip langsung Jakarta–Surabaya tuntas dan relasinya untung |
 
-Draf sebelumnya mengarahkan pemain ke "kota seberang". Itu tidak adil: Madiun dan Malang sudah sampai Surabaya lewat koridor pertamanya. Target yang sama untuk semua orang lebih merata.
+Misi kedua dan ketiga ditukar dari rancangan awal. Gambir, Bandung, Surabaya, dan Malang tidak punya depo di Daop lain sebelum jaringannya tersambung, jadi pangkalan kedua mustahil didahulukan. [ukur]
 
-| Stasiun awal | Biaya koridor yang masih harus dibeli [ukur] |
-|---|---|
-| Gambir | Rp 34 M |
-| Cirebon, Semarang, Madiun | Rp 55 M |
-| Surabaya, Malang | Rp 56 M |
-| Yogyakarta | Rp 58 M |
-| Jember | Rp 70 M |
-| Bandung | Rp 71 M |
+Target yang sama untuk semua orang lebih merata daripada "kota seberang": Madiun dan Malang sudah sampai Surabaya lewat koridor pertamanya. Pemain dari Gambir, Surabaya, Malang, dan Madiun karena itu langsung melewati misi pertama.
 
-Angka ini harga asli jalur terpendek setelah koridor perdana yang disarankan. Hadiah misi utama Chapter 1–4 berjumlah Rp 93,5 M, jadi bebannya masuk akal bersama laba harian, tetapi belum disimulasikan.
+Dari sembilan stasiun awal, chapter ini tuntas dalam 5–7 hari game dengan satu trainset ekonomi di relasi langsungnya. [ukur]
 
 Cara lulus: lewat Pantura atau lintas selatan, dan MoU untuk menanggung sebagian harga koridor.
+
+Yang terbuka sesudahnya: unit penolong pertama di tiap Daop berharga separuh.
 
 ### Chapter 6. Hari Buruk
 
 | Misi | Selesai saat |
 |---|---|
-| Siaga di setiap wilayah | Setiap Daop dengan relasi aktif terjangkau satu unit penolong |
+| Siaga di setiap wilayah | Setiap Daop dengan relasi aktif berjarak maksimal 240 km (3 jam) dari satu unit penolong |
 | Kereta cadangan | Satu rangkaian siap pakai yang sengaja tidak ditugaskan |
 | Latihan | Satu gangguan ditangani sampai bersih |
 | **Ujian: Badai** | Game memicu gangguan besar di relasi tersibuk. Besoknya, trip relasi itu minimal 75% dari rata-rata 3 hari sebelumnya |
@@ -191,38 +186,68 @@ Hasil simulasi di Semarang–Solo dengan dua kereta, dari 8 trip per hari, denga
 | Longsor | Unit penolong dikirim setelah 24 jam | 0 | Gagal |
 | Longsor atau anjlok | Dibiarkan | 0, dan tetap 0 sampai simulasi berakhir 5 hari kemudian | Gagal |
 
-Gangguan diumumkan sehari sebelumnya supaya terasa sebagai ujian, bukan nasib buruk. Bila gagal, ujian datang lagi setelah 3 hari [usul].
+Gangguan diumumkan sehari sebelumnya supaya terasa sebagai ujian, bukan nasib buruk. Bila gagal, ujian datang lagi setelah 3 hari.
+
+Di game, badai datang pukul 15.00 di relasi tersibuk. Pada pukul 18.00, Cirebon gagal walaupun bantuannya dikirim dalam satu jam. Diam selalu gagal; bantuan dalam 1 jam dan 6 jam lulus. Varian 6 jam belum diuji untuk Bandung. [ukur]
+
+Daop yang tidak punya depo terbuka dalam jangkauan tidak ikut dihitung, supaya misinya tidak mustahil.
 
 ### Chapter 7. Rel yang Penuh
 
 | Misi | Selesai saat |
 |---|---|
 | Cari sumbatan | Panel jalur tersibuk dibuka dan satu petak ditandai |
-| Lebarkan jalur | Satu petak tunggal di koridor tersibuk menjadi jalur ganda, atau slotnya diatur ulang |
-| Berbagi rel | Dua jenis layanan memakai koridor yang sama |
-| **Ujian: Jam Sibuk** | 20 kereta per hari melewati satu koridor, 3 hari berturut-turut, dengan rata-rata keterlambatan maksimal 5 menit |
+| Lebarkan jalur | Satu petak tunggal di koridor yang ditandai menjadi jalur ganda, atau jadwal relasi yang lewat sana diatur ulang |
+| Berbagi rel | Dua jenis layanan memakai petak yang sama |
+| **Ujian: Jam Sibuk** | 20 kereta per hari melewati satu petak, 3 hari berturut-turut, dengan rata-rata keterlambatan maksimal 5 menit |
 
-Empat dari sembilan koridor yang disarankan sudah jalur ganda penuh. [ukur] Misi kedua karena itu menerima pengaturan slot sebagai pengganti. Angka 20 kereta belum diuji.
+Empat dari sembilan koridor yang disarankan sudah jalur ganda penuh. [ukur] Misi kedua karena itu menerima pengaturan jadwal sebagai pengganti.
+
+Hasil simulasi dari sembilan stasiun awal [ukur]:
+
+| Cara bermain | Kereta di petak tersibuk | Rata-rata terlambat | Ujian |
+|---|---|---|---|
+| Diam | 9–14 per hari | 0–5 menit | Gagal di sembilan stasiun |
+| Empat trainset tambahan dan jadwal rapat, jalur tetap | 20–28 | 0–18 menit | Lulus di lima stasiun; gagal di Bandung, Semarang, Surabaya, dan Malang yang jalurnya tunggal |
+| Sama, ditambah jalur ganda di koridornya | 20–28 | 0–3 menit | Lulus di sembilan stasiun |
+
+Misi Berbagi Rel sering langsung tuntas, karena relasi ekonomi dan eksekutif dari Chapter 4 biasanya sudah berbagi petak.
 
 ### Chapter 8. Tenaga Baru
 
 | Misi | Selesai saat |
 |---|---|
-| Traksi baru | Satu riset lokomotif generasi baru atau elektrifikasi selesai |
+| Traksi baru | Satu riset lokomotif baru atau kereta listrik selesai |
 | Ganti armada | Satu relasi dilayani sarana hasil riset itu |
-| Pensiunkan yang boros | Satu rangkaian lama dipindah, dijual, atau dibongkar |
-| **Ujian: Lebih Hemat** | BOPO 10 poin di bawah rata-rata 5 hari sebelum chapter ini, bertahan 5 hari, tanpa mengurangi jumlah trip |
+| Pensiunkan yang boros | Satu rangkaian lama dipindah tugas, diganti lokomotifnya, atau dibongkar |
+| **Ujian: Lebih Hemat** | Rata-rata BOPO 5 hari turun 10 poin dari sebelum chapter ini, tanpa mengurangi jumlah trip |
+
+**Ujiannya berubah dari rancangan awal.** Semula BOPO harus rendah lima hari berturut-turut. Nilai hariannya naik turun sampai 30 poin karena kereta jarak jauh tidak tiba setiap hari, jadi yang dinilai sekarang rata-ratanya. [ukur]
+
+| Cara bermain | Perubahan BOPO rata-rata [ukur] |
+|---|---|
+| Diam | Antara turun 9 dan naik 10 poin; gagal di sembilan stasiun |
+| Tarif relasi sepi diturunkan 15%, atau hanya menambah lokomotif baru di koridor asal | Gagal di sembilan stasiun |
+| Dua trainset CC 203 di relasi Jakarta–Surabaya | Turun 9–27 poin; lulus di sembilan stasiun |
+
+**Lokomotif baru tidak lebih hemat solar.** CC 203 memakai 3,3 liter per km, CC 201 memakai 2,8. Penghematan datang dari memindahkan kereta ke relasi yang ramai, dan itulah yang disebut petunjuk ujiannya.
 
 ### Chapter 9. Musim Lebaran
 
 | Misi | Selesai saat |
 |---|---|
-| Hitung kebutuhan | Pemain melihat ramalan permintaan per relasi |
-| Semua siap jalan | Tidak ada rangkaian yang jatuh tempo perawatan |
-| Kereta tambahan | Jadwal tambahan tersimpan |
-| **Ujian: Arus Mudik** | Selama 7 hari, penumpang minimal 130% dari hari biasa, tanpa pembatalan, dan reputasi tidak turun |
+| Hitung kebutuhan | Pemain membuka ramalan Lebaran per relasi |
+| Semua siap jalan | Tidak ada rangkaian yang lewat jadwal perawatan |
+| Kereta tambahan | Keberangkatan terjadwal bertambah 10%, minimal 4 per hari |
+| **Ujian: Arus Mudik** | Selama 7 hari, penumpang minimal 130% dari hari biasa, 2 trip tambahan per hari benar-benar jalan, dan reputasi di akhir minimal 4 bintang |
 
-**Belum ada di game.** Acara Lebaran sekarang hanya pilihan di SepurChat yang memberi Rp 6–12 M. Permintaan penumpang tidak ikut naik. [ukur] Lonjakan permintaan harus dibuat dulu.
+- **Permintaan antarkota naik 60%** selama tujuh hari. Kereta komuter tidak ikut naik.
+- **Diumumkan dua hari sebelumnya.** Bila gagal, musimnya datang lagi tiga hari kemudian. Setelah chapter tuntas, musim berikutnya datang 30 hari sekali tanpa dinilai.
+- **Syarat trip tambahan menggantikan "tanpa pembatalan".** Game tidak mencatat trip yang batal. Tanpa syarat ini, pemain yang diam mencapai 123–157% dan lulus di enam dari sembilan stasiun, karena kursi kosong terisi sendiri. [ukur]
+- **Reputasi awal di bawah 4 bintang** cukup dipertahankan.
+- **Penumpang ditimbang jarak.** Penghitung lama menghitung orang yang sama di setiap petak.
+- **Hasil simulasi:** diam gagal di sembilan stasiun. Dua trainset tambahan lulus pada percobaan pertama di delapan stasiun; Bandung lulus pada percobaan kedua. [ukur]
+- **Tender nasional:** kontrak dari pola menjangkau sampai 900 km, dan empat tawaran bisa terbuka bersamaan.
 
 ### Chapter 10. Menyatukan Jawa
 
@@ -233,7 +258,9 @@ Empat dari sembilan koridor yang disarankan sudah jalur ganda penuh. [ukur] Misi
 | Sembilan Daop | Setiap Daop punya minimal satu relasi aktif |
 | **Ujian: Satu Jawa** | 7 hari berturut-turut untung dengan relasi aktif di 9 Daop dan reputasi minimal 4,5 bintang |
 
-Jakarta–Merak berharga Rp 10 M dan Surabaya–Ketapang Rp 25 M. Seluruh jalur di Pulau Jawa Rp 240 M. [ukur]
+- **Merak membutuhkan riset Commuter Line & Elektrifikasi Jabodetabek**, karena relnya keluar dari Jakarta lewat Tanah Abang di lingkar komuter. Kartu tujuan menyebut riset yang harus didahulukan.
+- **Biaya sampai sembilan Daop terlayani:** Rp 71–114 M dari kas awal chapter sekitar Rp 230–360 M. [ukur]
+- **Hasil simulasi:** tanpa mengisi solar, mengirim bantuan, dan menjawab keluhan, ujiannya gagal di sembilan stasiun. Dengan operasi yang dijaga, lulus dalam 8 hari di sembilan stasiun. [ukur]
 
 ## 6. Arah perusahaan
 
@@ -245,7 +272,7 @@ Pemain memilih satu arah setiap akhir chapter. Pilihan boleh sama atau berganti.
 | Layanan Publik | Akhir Chapter 1 | Subsidi PSO per trip naik 10% |
 | Barang | Akhir Chapter 3 | Tarif barang naik 10%, terminal barang 20% lebih murah |
 
-Barang baru muncul di akhir Chapter 3 karena membutuhkan riset. Bila Layanan Publik dipilih di akhir Chapter 1, bonusnya baru terasa saat kontrak terbuka. Karena itu bonus arah pertama berlaku sampai akhir Chapter 3. Arah kedua dipilih setelah Chapter 3 tuntas dan berlaku sampai akhir Chapter 4. Arah ketiga dipilih setelah Chapter 4 tuntas dan berlaku sampai akhir Chapter 5; selama Chapter 5 belum dipasang, arah itu berlaku terus.
+Barang baru muncul di akhir Chapter 3 karena membutuhkan riset. Bila Layanan Publik dipilih di akhir Chapter 1, bonusnya baru terasa saat kontrak terbuka. Karena itu bonus arah pertama berlaku sampai akhir Chapter 3. Arah kedua dipilih setelah Chapter 3 tuntas dan berlaku sampai akhir Chapter 4. Setelah itu, arah dipilih lagi setiap chapter tuntas. Pilihan setelah Chapter 10 berlaku seterusnya.
 
 ## 7. Kontrak
 
@@ -292,8 +319,7 @@ Ke-100 misi lama menjadi rekor. ID, syarat, dan judulnya dipertahankan.
 | Jadwal | 10 | 12 relasi terjadwal |
 | Warisan | 2 | Garut dan Demak aktif lagi |
 
-- **Tercatat otomatis**, tanpa tombol klaim. Hadiahnya tetap 25 RP dan reputasi yang sama. Kas rekor Chapter 1–4 pindah ke misi utama; rekor Chapter 5–10 masih membayar kas sampai chapternya dipasang.
-- **Rekor Chapter 5–10 yang sudah tercapai saat Rekor terbuka**, misalnya karena letak stasiun awal, hanya memberi RP tanpa kas dan reputasi.
+- **Tercatat otomatis**, tanpa tombol klaim. Hadiahnya tetap 25 RP dan reputasi yang sama. Kas semua rekor sudah pindah ke misi utama.
 - **Tidak berurutan.** Lima belas rekor yang meminta stasiun tertentu tidak lagi menghalangi siapa pun.
 - **Ditampilkan lima terdekat.** Pemain melihat target berikutnya, bukan daftar panjang. Tampilan tangga per kelompok, misalnya "Armada: 14 dari 16 rangkaian", belum dibuat.
 - **Hadiah pembuka Chapter 2.** Enam sampai delapan rekor ikut tercapai oleh langkah-langkah Chapter 1, tergantung stasiun awal. Pemain memegang 169–219 RP saat Rekor terbuka, sedangkan riset pertama paling murah butuh 29 RP. [ukur]
@@ -334,25 +360,21 @@ Total kas per chapter sama dengan sekarang. Setiap misi mendapat 20% dan ujian 4
 
 1. ~~Chapter 1 dan 2, Rekor, dan pencatatan trip harian.~~ Selesai.
 2. ~~Kontrak dari pola dan Chapter 3.~~ Selesai.
-3. ~~Chapter 4.~~ Sudah dipasang. Berikutnya Chapter 5.
-4. Chapter 6–8.
-5. Lonjakan permintaan Lebaran, lalu Chapter 9–10.
+3. ~~Chapter 4.~~ Selesai.
+4. ~~Chapter 5–8.~~ Selesai.
+5. ~~Lonjakan permintaan Lebaran, lalu Chapter 9–10.~~ Selesai.
 
-Selama sebuah chapter belum dipasang, sepuluh misi lamanya tetap membayar kas seperti sekarang. Tanpa aturan ini, ekonomi pemain berlubang di tengah pengerjaan.
+## 12. Perubahan keseimbangan yang ikut terpasang
 
-## 12. Yang perlu diputuskan
-
-| Pertanyaan | Saran |
-|---|---|
-| Lonjakan permintaan Lebaran dibuat sebagai fitur baru? | Ya, tetapi terakhir, untuk Chapter 9 |
+- **Penalti kabin sesak dihitung sekali per perjalanan.** Dulu dihitung di setiap petak, sehingga relasi panjang yang laris menjatuhkan reputasi ke 5–30 dari 100. [ukur]
+- **Reputasi sekarang mudah penuh.** Pemain simulasi yang menjawab keluhan bertahan di 94–100. [ukur] Syarat reputasi di Chapter 9 dan 10 jadi ringan bagi pemain yang rajin.
 
 ## 13. Yang belum diuji
 
-- Ujian Chapter 5 dan 7–10 belum disimulasikan sebagai ujian. Hanya Chapter 2, 3, 4, dan 6 yang sudah, dan itu pun belum lengkap:
-  - Ujian Chapter 2 diuji di sembilan koridor yang disarankan, bukan di seluruh 26 pilihan.
-  - Chapter 3 diuji penuh hanya dengan kontrak Tarif Rakyat, di koridor yang disarankan.
-  - Chapter 4 diuji dengan satu relasi baru dan maksimal dua trainset tambahan. Pemain simulasinya tidak menjawab keluhan warganet, jadi reputasinya turun tajam.
-  - Chapter 6 diuji di satu relasi dengan dua kereta.
+- Ujian Chapter 2 diuji di sembilan koridor yang disarankan, bukan di seluruh 26 pilihan.
+- Chapter 3 diuji penuh hanya dengan kontrak Tarif Rakyat, di koridor yang disarankan.
+- Chapter 5–10 diuji dengan satu gaya bermain: menambah kereta di relasi Jakarta–Surabaya. Cara lulus lain belum disimulasikan.
+- Kas menumpuk sejak Chapter 8, sampai Rp 230–360 M di awal Chapter 10. Mungkin terlalu longgar.
 - Semua simulasi memakai satu seed, satu jenis rangkaian, dan solar yang selalu terisi.
 - Lama bermain tiap chapter belum diketahui.
 - Kargo dari pola diukur sebagai kontrak di tiga jaringan saja. Pada semen Cikarang–Cirebon untungnya nyaris nol.

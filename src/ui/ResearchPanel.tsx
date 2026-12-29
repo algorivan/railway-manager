@@ -135,6 +135,11 @@ const GUIDED_RESEARCH: Partial<Record<string, string>> = {
   west_end: WEST_RESEARCH_ID,
 };
 
+function getGuidedResearch(game: GameState): ResearchNodeDef | undefined {
+  const nodeId = GUIDED_RESEARCH[game.campaign?.goalId ?? ''];
+  return nodeId ? getMissingResearch(game, nodeId)[0] : undefined;
+}
+
 export function ResearchPanel() {
   const game = usePacedGame();
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -143,7 +148,11 @@ export function ResearchPanel() {
   const fundResearchGrant = useGameStore((s) => s.fundResearchGrant);
   const openFleetAssembly = useGameStore((s) => s.openFleetAssembly);
 
-  const [tab, setTab] = useState<ResearchTab>('rolling_stock');
+  // Riset yang diminta misi bisa berada di tab lain
+  const [tab, setTab] = useState<ResearchTab>(() => {
+    const next = game && getGuidedResearch(game);
+    return next ? getResearchTreeGroup(next) : 'rolling_stock';
+  });
   const [detail, setDetail] = useState<DetailSelection | null>(null);
   const [previewVariantId, setPreviewVariantId] = useState<string | null>(null);
   const [manualZoom, setManualZoom] = useState<number | null>(null);
@@ -322,8 +331,7 @@ export function ResearchPanel() {
   const cheapestNodeId = nodes
     .filter((node) => !unlockedNodes.has(node.id) && node.prereqIds.every((id) => unlockedNodes.has(id)))
     .sort((a, b) => a.rpCost - b.rpCost)[0]?.id;
-  const guidedNodeId = GUIDED_RESEARCH[game.campaign?.goalId ?? ''];
-  const suggestedNodeId = (guidedNodeId && getMissingResearch(game, guidedNodeId)[0]?.id) ?? cheapestNodeId;
+  const suggestedNodeId = getGuidedResearch(game)?.id ?? cheapestNodeId;
 
   return (
     <div className="fullpage-workspace rd-workspace" role="region" aria-label="Halaman Research and Development">
