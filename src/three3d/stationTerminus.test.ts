@@ -105,6 +105,7 @@ describe('dedicated station models', () => {
     ['CLP', 'cilacap'],
     ['TNG', 'tangerang'],
     ['BST', 'soekarno_hatta'],
+    ['ML', 'malang'],
   ])('gives %s its own model within the station size budget', (stationId, model) => {
     const path = resolveMajorStationGlbPath(makeGame().stations[stationId])!;
     expect(path).toBe(`models/stations/${model}.glb`);
@@ -142,6 +143,8 @@ describe('buildings on the far side of the tracks', () => {
     ['BD', 12, 38],
     ['SGU', 6, 14],
     ['SGU', 12, 14],
+    ['ML', 4, 31],
+    ['ML', 10, 31],
   ])('stand clear of every track at %s with %i tracks', (stationId, platformCount, depthM) => {
     const station = { ...makeGame().stations[stationId], platformCount };
     const { trackSlots, platforms, farSideX } = computeStationTrackLayout(station, true, 3);

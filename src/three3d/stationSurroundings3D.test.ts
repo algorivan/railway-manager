@@ -26,6 +26,7 @@ const YARDS = {
   CLP: [-31, -45, 64, 44],
   TNG: [-32, -31, 64, 32],
   BST: [-10, -226, 56, 280],
+  ML: [-22, -97, 58, -10],
 } as const;
 type StationId = keyof typeof YARDS;
 
