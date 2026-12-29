@@ -95,6 +95,23 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
       platform: { pos: at(-6.6, 3.9, 41.4), target: at(-2.6, 2.7, 28.4) },
     }),
   },
+  ML: {
+    model: 'malang',
+    canopy: 'gableSteel',
+    canopySpans: [[-104, 104]],
+    hasFootbridge: false,
+    farSide: { depthM: 31, behind: 'yard', minX: 58 },
+    plazas: [
+      { x: -28, z: -55, width: 16, depth: 100, trees: treesAt(-34, [-100, -88, -20, -8]) },
+      { x: 111, z: 65, width: 34, depth: 92, trees: treesAt(124, [66, 84, 102]) },
+    ],
+    cameraPresets: () => ({
+      overview: { pos: at(142, 11, 20), target: at(80, 7, 56) },
+      platform: { pos: at(-6.6, 3.9, 40), target: at(-2.6, 2.7, 27) },
+      signal: { pos: at(-66, 12, -30), target: at(-16, 5, -58) },
+      aerial: { pos: at(132, 58, 126), target: at(38, 2, 14) },
+    }),
+  },
   YK: {
     model: 'yogyakarta',
     computeTracks: computeYogyakartaTracks,
