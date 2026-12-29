@@ -56,8 +56,7 @@ export function StationTrainsBubblePopover() {
         </div>
         <button
           type="button"
-          className="game-btn"
-          style={{ padding: '4px 6px' }}
+          className="game-btn u-p-4-6"
           aria-label="Tutup daftar kereta stasiun"
           onClick={() => {
             sfx.click();
@@ -116,8 +115,7 @@ export function StationTrainsBubblePopover() {
                 <div className="sbp-row-actions">
                   <button
                     type="button"
-                    className="game-btn primary"
-                    style={{ padding: '4px 8px', fontSize: 10.5 }}
+                    className="game-btn primary u-p-4-8 u-fs-10-5"
                     onClick={() => {
                       sfx.click();
                       setSelectedTrainId(train.id);
@@ -127,8 +125,7 @@ export function StationTrainsBubblePopover() {
                   </button>
                   <button
                     type="button"
-                    className="game-btn"
-                    style={{ padding: '4px 6px', fontSize: 10.5 }}
+                    className="game-btn u-p-4-6 u-fs-10-5"
                     title="Ikuti kereta"
                     aria-label={`Ikuti ${serviceLabel}`}
                     onClick={() => {
@@ -149,8 +146,7 @@ export function StationTrainsBubblePopover() {
       <div className="sbp-footer">
         <button
           type="button"
-          className="game-btn"
-          style={{ width: '100%', justifyContent: 'center', fontSize: 11, padding: '6px 10px' }}
+          className="game-btn u-w-full u-justify-center u-fs-11 u-p-6-10"
           onClick={() => {
             sfx.click();
             setSelectedStationId(station.id);

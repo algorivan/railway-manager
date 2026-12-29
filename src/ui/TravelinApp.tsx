@@ -482,8 +482,7 @@ export function TravelinApp({
                         )}
                         {ticket.pricePosition === 'kompetitif' && (
                           <span
-                            className="travelin-cls-badge"
-                            style={{ background: 'var(--emerald-soft)', color: 'var(--emerald)' }}
+                            className="travelin-cls-badge u-bg-emerald-soft u-c-emerald"
                             title="Lebih hemat dibanding relasi pesaing pada rute ini"
                           >
                             Hemat
@@ -491,8 +490,7 @@ export function TravelinApp({
                         )}
                         {ticket.pricePosition === 'premium' && (
                           <span
-                            className="travelin-cls-badge"
-                            style={{ background: 'var(--amber-soft)', color: 'var(--amber)' }}
+                            className="travelin-cls-badge u-bg-amber-soft u-c-amber"
                             title="Tarif premium dibanding relasi lain pada rute ini"
                           >
                             Premium

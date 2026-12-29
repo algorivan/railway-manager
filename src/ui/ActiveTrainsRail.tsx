@@ -52,55 +52,27 @@ const ActiveTrainRow = memo(function ActiveTrainRow({
       className={`am4-train-row ${isFollowing ? 'following' : ''} ${isAlert ? 'alert' : ''}`}
       onClick={() => onSelect(id, isFollowing)}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 5, fontSize: 11 }}>
-        <span
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 5,
-            fontWeight: 800,
-            minWidth: 0,
-            flex: 1,
-          }}
+      <div className="u-row u-between u-gap-5 u-fs-11">
+        <span className="u-row u-gap-5 u-fw-800 u-min-w-0 u-flex-1"
         >
-          <span className="am4-status-dot" style={{ background: statusColor, flexShrink: 0 }} />
-          <span
-            style={{
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
+          <span className="am4-status-dot u-shrink-0" style={{ background: statusColor }} />
+          <span className="u-truncate"
           >
             {serviceName}
           </span>
         </span>
-        <span style={{ fontSize: 9, color: statusColor, fontWeight: 800, flexShrink: 0 }}>
+        <span className="u-fs-9 u-fw-800 u-shrink-0" style={{ color: statusColor }}>
           {statusLabel}
         </span>
       </div>
       <div
-        className="mono"
-        style={{
-          fontSize: 9.5,
-          color: 'var(--muted)',
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-        }}
+        className="mono u-truncate u-fs-9-5 u-c-muted"
       >
-        <strong style={{ color: 'var(--cobalt)' }}>{trainCodeLabel}</strong>
+        <strong className="u-c-cobalt">{trainCodeLabel}</strong>
         {dirText}
       </div>
       {otherRoutesText && (
-        <div
-          style={{
-            fontSize: 8.5,
-            fontWeight: 700,
-            color: '#0f766e',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
+        <div className="u-truncate u-fs-8-5 u-fw-700 u-c-teal-ink"
         >
           ⇄ Rotasi: {otherRoutesText}
         </div>
@@ -311,13 +283,8 @@ function ActiveTrainsListDrawer({ onClose }: { onClose: () => void }) {
     <div className="am4-ops-list">
       {counts.all > 8 && (
         <div
-          style={{
-            display: 'flex',
-            gap: 3,
-            padding: '2px 2px 5px',
-            borderBottom: '1px solid var(--line)',
-            marginBottom: 4,
-          }}
+          className="u-flex u-gap-3 u-mb-4"
+          style={{ padding: '2px 2px 5px', borderBottom: '1px solid var(--line)' }}
         >
           {(
             [
@@ -328,6 +295,7 @@ function ActiveTrainsListDrawer({ onClose }: { onClose: () => void }) {
             ] as Array<[OpsFilter, string]>
           ).map(([key, label]) => (
             <button
+              className="u-flex-1 u-fs-9 u-fw-800 u-pointer u-nowrap"
               key={key}
               type="button"
               onClick={() => {
@@ -335,21 +303,16 @@ function ActiveTrainsListDrawer({ onClose }: { onClose: () => void }) {
                 setFilter(key);
               }}
               style={{
-                flex: 1,
-                fontSize: 9,
-                fontWeight: 800,
                 padding: '3px 4px',
                 borderRadius: 5,
                 border: '1px solid var(--line)',
                 background:
-                  filter === key
-                    ? key === 'alert' && counts.alert > 0
-                      ? 'var(--vermilion)'
-                      : 'var(--cobalt)'
-                    : 'transparent',
+                    filter === key
+                      ? key === 'alert' && counts.alert > 0
+                        ? 'var(--vermilion)'
+                        : 'var(--cobalt)'
+                      : 'transparent',
                 color: filter === key ? '#ffffff' : 'var(--ink)',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
               }}
             >
               {label}
@@ -360,7 +323,7 @@ function ActiveTrainsListDrawer({ onClose }: { onClose: () => void }) {
 
       {rows.length === 0 ? (
         <div className="am4-train-row" style={{ cursor: 'default' }}>
-          <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+          <span className="u-fs-10-5 u-c-muted">
             {counts.all === 0 ? 'Belum ada kereta berdinas.' : 'Tidak ada KA pada filter ini.'}
           </span>
         </div>

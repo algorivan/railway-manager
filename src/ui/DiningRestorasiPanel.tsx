@@ -278,29 +278,20 @@ export function TrainDiningSummaryStrip({
 
   return (
     <div
-      style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: 10,
-        flexWrap: 'wrap',
-        padding: '10px 12px',
-        background: 'var(--surface-alt)',
-        border: '1px solid transparent',
-        borderRadius: 16,
-      }}
+      className="u-row u-between u-gap-10 u-wrap u-p-10-12 u-bg-surface-alt u-r-16"
+      style={{ border: '1px solid transparent' }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', fontSize: 11.5 }}>
+      <div className="u-row u-gap-7 u-wrap u-fs-11-5">
         <UtensilsCrossed size={13} color="var(--cobalt)" aria-hidden="true" />
         <strong>{summary.activePresetName}</strong>
-        <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 500 }}>
+        <span className="mono u-fs-10-5 u-c-muted u-fw-500">
           {summary.selectedIds.length}/{summary.capacity} menu
         </span>
       </div>
       <button
         type="button"
-        className="game-btn primary"
-        style={{ padding: '6px 12px', fontSize: 10.5 }}
+        className="game-btn primary u-fs-10-5"
+        style={{ padding: '6px 12px' }}
         onClick={() => {
           sfx.click();
           openDiningHub();
@@ -427,8 +418,7 @@ export function DiningVendorHub() {
           </div>
           <button
             type="button"
-            className="game-btn primary"
-            style={{ padding: '4px 9px', fontSize: 10 }}
+            className="game-btn primary u-p-4-9 u-fs-10"
             onClick={() => {
               sfx.click();
               setCreatingNew((v) => !v);
@@ -442,36 +432,27 @@ export function DiningVendorHub() {
         {/* Inline New Preset Creation Bar */}
         {creatingNew && (
           <form
-            style={{
-              display: 'flex',
-              gap: 6,
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              padding: '8px 10px',
-              background: 'var(--surface-alt)',
-              border: '1px solid var(--cobalt)',
-              borderRadius: 8,
-            }}
+            className="u-row u-gap-6 u-wrap u-p-8-10 u-bg-surface-alt u-r-8"
+            style={{ border: '1px solid var(--cobalt)' }}
             onSubmit={(e) => {
               e.preventDefault();
               handleCreatePreset();
             }}
           >
             <input
-              className="game-input"
-              style={{ flex: 1, minWidth: 160, padding: '5px 8px', fontSize: 11 }}
+              className="game-input u-flex-1 u-p-5-8 u-fs-11"
+              style={{ minWidth: 160 }}
               placeholder="Nama paket"
               maxLength={36}
               value={newPresetName}
               onChange={(e) => setNewPresetName(e.target.value)}
             />
-            <button type="submit" className="game-btn primary" style={{ padding: '5px 10px', fontSize: 10.5 }}>
+            <button type="submit" className="game-btn primary u-p-5-10 u-fs-10-5">
               <Check size={12} /> Simpan Paket
             </button>
             <button
               type="button"
-              className="game-btn"
-              style={{ padding: '5px 8px', fontSize: 10.5 }}
+              className="game-btn u-p-5-8 u-fs-10-5"
               onClick={() => setCreatingNew(false)}
             >
               Batal
@@ -514,7 +495,7 @@ export function DiningVendorHub() {
               <div className="dining-editor-title-wrap">
                 {editingPresetName ? (
                   <form
-                    style={{ display: 'flex', gap: 4, alignItems: 'center' }}
+                    className="u-row u-gap-4"
                     onSubmit={(e) => {
                       e.preventDefault();
                       updateDiningPreset(activePreset.id, { name: editNameDraft });
@@ -522,19 +503,18 @@ export function DiningVendorHub() {
                     }}
                   >
                     <input
-                      className="game-input"
-                      style={{ padding: '3px 7px', fontSize: 11, width: 170 }}
+                      className="game-input u-p-3-7 u-fs-11"
+                      style={{ width: 170 }}
                       value={editNameDraft}
                       maxLength={36}
                       onChange={(e) => setEditNameDraft(e.target.value)}
                     />
-                    <button type="submit" className="game-btn primary" style={{ padding: '3px 6px' }}>
+                    <button type="submit" className="game-btn primary u-p-3-6">
                       <Check size={11} />
                     </button>
                     <button
                       type="button"
-                      className="game-btn"
-                      style={{ padding: '3px 6px' }}
+                      className="game-btn u-p-3-6"
                       onClick={() => setEditingPresetName(false)}
                     >
                       <X size={11} />
@@ -555,17 +535,15 @@ export function DiningVendorHub() {
                     )}
                     {presetFitPreview && (
                       <span
-                        className="badge-tag mono"
+                        className="badge-tag mono u-c-white u-fs-9"
                         style={{
                           background: perishabilityColor(
-                            presetFitPreview.riskLevel === 'tinggi'
-                              ? 'high'
-                              : presetFitPreview.riskLevel === 'sedang'
-                                ? 'medium'
-                                : 'low'
-                          ),
-                          color: '#fff',
-                          fontSize: 9,
+                              presetFitPreview.riskLevel === 'tinggi'
+                                ? 'high'
+                                : presetFitPreview.riskLevel === 'sedang'
+                                  ? 'medium'
+                                  : 'low'
+                            ),
                           padding: '1.5px 6px',
                         }}
                       >
@@ -577,11 +555,10 @@ export function DiningVendorHub() {
               </div>
 
               {!editingPresetName && (
-                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                <div className="u-row u-gap-4">
                   <button
                     type="button"
-                    className="game-btn"
-                    style={{ padding: '3px 7px', fontSize: 9.5 }}
+                    className="game-btn u-p-3-7 u-fs-9-5"
                     onClick={() => {
                       sfx.click();
                       setEditingPresetName(true);
@@ -593,8 +570,7 @@ export function DiningVendorHub() {
                   {!isDefaultPreset && (
                     <button
                       type="button"
-                      className="game-btn"
-                      style={{ padding: '3px 7px', fontSize: 9.5, color: 'var(--vermilion)' }}
+                      className="game-btn u-p-3-7 u-fs-9-5 u-c-vermilion"
                       onClick={() => {
                         deleteDiningPreset(activePreset.id);
                         setSelectedPresetId(DEFAULT_DINING_PRESET_ID);
@@ -609,27 +585,12 @@ export function DiningVendorHub() {
 
             {/* Step 2: Route Allocation Box (Existing Routes as Tags + Compact Dropdown) */}
             <div
-              style={{
-                padding: '8px 10px',
-                background: 'var(--paper)',
-                border: '1px solid var(--rule-soft)',
-                borderRadius: 8,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 7,
-              }}
+              className="u-col u-p-8-10 u-bg-paper u-r-8 u-gap-7"
+              style={{ border: '1px solid var(--rule-soft)' }}
             >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 6,
-                  flexWrap: 'wrap',
-                  fontSize: 11,
-                }}
+              <div className="u-row u-between u-gap-6 u-wrap u-fs-11"
               >
-                <span style={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span className="u-iflex u-fw-600 u-items-center u-gap-5">
                   <RouteIcon size={12} color="var(--cobalt)" aria-hidden="true" />
                   Alokasi ke Relasi
                 </span>
@@ -637,12 +598,12 @@ export function DiningVendorHub() {
 
               {/* Existing Allocated Routes Displayed as Tags */}
               <div
+                className="u-row u-wrap u-gap-5"
                 role="list"
                 aria-label="Relasi yang menggunakan paket ini"
-                style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}
               >
                 {allocatedRoutes.length === 0 ? (
-                  <span style={{ fontSize: 10, color: 'var(--muted)' }}>
+                  <span className="u-fs-10 u-c-muted">
                     Belum ada relasi dialokasikan ke paket ini.
                   </span>
                 ) : (
@@ -654,6 +615,7 @@ export function DiningVendorHub() {
                       route.stationIds[route.stationIds.length - 1];
                     return (
                       <span
+                        className="u-iflex u-items-center u-gap-5 u-p-3-7 u-r-full u-bg-surface u-fs-10 u-fw-700"
                         key={route.id}
                         role="listitem"
                         title={
@@ -661,37 +623,16 @@ export function DiningVendorHub() {
                             ? `Grade ${fit.grade} (${fit.warnings.join('; ')})`
                             : `Grade ${fit.grade} · ${fit.tags.join(' · ') || 'Sesuai'}`
                         }
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 5,
-                          padding: '3px 7px',
-                          borderRadius: 999,
-                          background: 'var(--surface)',
-                          border: `1px solid ${fit.warnings.length > 0 ? 'var(--amber)' : 'var(--rule)'}`,
-                          fontSize: 10,
-                          fontWeight: 700,
-                        }}
+                        style={{ border: `1px solid ${fit.warnings.length > 0 ? 'var(--amber)' : 'var(--rule)'}` }}
                       >
                         <span
-                          className="mono"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            width: 16,
-                            height: 16,
-                            borderRadius: 999,
-                            background: gradeColor(fit.grade),
-                            color: '#fff',
-                            fontSize: 9,
-                            fontWeight: 800,
-                          }}
+                          className="mono u-iflex u-items-center u-justify-center u-r-full u-c-white u-fs-9 u-fw-800"
+                          style={{ width: 16, height: 16, background: gradeColor(fit.grade) }}
                         >
                           {fit.grade}
                         </span>
                         <span>{route.name}</span>
-                        <small className="mono" style={{ color: 'var(--muted)', fontSize: 9 }}>
+                        <small className="mono u-c-muted u-fs-9">
                           {origCode}↔{destCode}
                         </small>
                         {fit.warnings.length > 0 && (
@@ -699,18 +640,11 @@ export function DiningVendorHub() {
                         )}
                         {!isDefaultPreset && (
                           <button
+                            className="u-iflex u-border-none u-bg-none u-c-muted u-pointer u-items-center"
                             type="button"
                             aria-label={`Lepas ${route.name} dari paket`}
                             title="Kembalikan relasi ke Paket Default"
-                            style={{
-                              border: 'none',
-                              background: 'transparent',
-                              color: 'var(--muted)',
-                              cursor: 'pointer',
-                              padding: 0,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                            }}
+                            style={{ padding: 0 }}
                             onClick={() => unassignDiningPresetFromRoute(route.id)}
                           >
                             <X size={11} />
@@ -724,8 +658,8 @@ export function DiningVendorHub() {
 
               {/* Compact Route Picker Dropdown to Allocate Preset */}
               {allRoutes.length > 0 && allocatableRoutes.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <div style={{ flex: 1, minWidth: 190, maxWidth: 340 }}>
+                <div className="u-row u-gap-6 u-wrap">
+                  <div className="u-flex-1" style={{ minWidth: 190, maxWidth: 340 }}>
                     <SearchableSelect
                       value={allocRouteDraft}
                       placeholder="Pilih relasi"
@@ -754,8 +688,7 @@ export function DiningVendorHub() {
                   </div>
                   <button
                     type="button"
-                    className="game-btn primary"
-                    style={{ padding: '6px 10px', fontSize: 10.5 }}
+                    className="game-btn primary u-p-6-10 u-fs-10-5"
                     disabled={!allocRouteDraft}
                     onClick={() => handleAllocateRoute(allocRouteDraft)}
                   >
@@ -768,16 +701,7 @@ export function DiningVendorHub() {
               {allocatedRoutes.some(
                 (r) => evaluateDiningPresetFit(game, activePreset.itemIds, r).warnings.length > 0
               ) && (
-                <div
-                  style={{
-                    fontSize: 9.5,
-                    color: 'var(--amber)',
-                    fontWeight: 700,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    flexWrap: 'wrap',
-                  }}
+                <div className="u-row u-fs-9-5 u-c-amber u-fw-700 u-gap-5 u-wrap"
                 >
                   <AlertTriangle size={11} aria-hidden="true" />
                   <span>
@@ -858,18 +782,14 @@ export function DiningVendorHub() {
                         <span className="dining-menu-vendor-sub">
                           {vendor?.name ?? item.vendorId} · {item.tag}
                         </span>
-                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <div className="u-row u-gap-4 u-wrap">
                           <span className="dining-cat-chip">
                             <CategoryIcon category={item.category} />
                             {DINING_CATEGORY_LABEL[item.category]}
                           </span>
                           <span
-                            className="mono"
-                            style={{
-                              fontSize: 8.5,
-                              fontWeight: 800,
-                              color: perishabilityColor(item.perishability),
-                            }}
+                            className="mono u-fs-8-5 u-fw-800"
+                            style={{ color: perishabilityColor(item.perishability) }}
                           >
                             {PERISHABILITY_LABEL[item.perishability]}
                           </span>

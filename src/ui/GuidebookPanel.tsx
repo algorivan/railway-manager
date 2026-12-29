@@ -322,25 +322,18 @@ export function GuidebookContent() {
       </div>
 
       <div className="panel-body">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>
+        <div className="u-col u-gap-10">
+          <div className="u-fs-13-5 u-fw-800 u-c-ink">
             {current.title}
           </div>
           {current.items.map((item) => (
-            <div key={item.heading} className="game-card" style={{ gap: 6 }}>
-              <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--cobalt)' }}>
+            <div key={item.heading} className="game-card u-gap-6">
+              <div className="u-fs-11-5 u-fw-800 u-c-cobalt">
                 {item.heading}
               </div>
               <ul
-                style={{
-                  margin: 0,
-                  paddingLeft: 16,
-                  display: 'grid',
-                  gap: 4,
-                  fontSize: 11.5,
-                  lineHeight: 1.45,
-                  color: 'var(--ink)',
-                }}
+                className="u-grid u-m-0 u-gap-4 u-fs-11-5 u-c-ink"
+                style={{ paddingLeft: 16, lineHeight: 1.45 }}
               >
                 {item.points.map((pt) => (
                   <li key={pt}>{pt}</li>
@@ -348,7 +341,7 @@ export function GuidebookContent() {
               </ul>
             </div>
           ))}
-          <div style={{ fontSize: 9.5, color: 'var(--ink)', opacity: 0.6 }}>
+          <div className="u-fs-9-5 u-c-ink" style={{ opacity: 0.6 }}>
             Data lingkungan stasiun ©{' '}
             <a
               href="https://www.openstreetmap.org/copyright"

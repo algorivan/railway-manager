@@ -127,6 +127,9 @@ Seluruh akses perawatan dan fasilitas disatukan dalam panel **Depo & Balai Yasa*
   - `Kurangi Animasi Dekoratif` dan setelan sistem `prefers-reduced-motion` mengganti laman tanpa geseran.
 
 ## 10. Struktur CSS
-- Gaya dibagi per area di `src/styles/` dan diimpor berurutan oleh `src/styles/index.css`: `tokens`, `components`, `workspace`, `hud`, `phone`, `phone-apps`, `drawers`, `fleet`, `routes-timetable`, `depot-finance`, `research`, `missions`, `menu`, `editors`, `station3d`. Urutan impor menentukan aturan mana yang menang, jadi jangan diacak.
+- Gaya dibagi per area di `src/styles/` dan diimpor berurutan oleh `src/styles/index.css`: `tokens`, `utilities`, `components`, `workspace`, `hud`, `phone`, `phone-apps`, `drawers`, `fleet`, `routes-timetable`, `depot-finance`, `research`, `missions`, `menu`, `editors`, `station3d`. Urutan impor menentukan aturan mana yang menang, jadi jangan diacak.
 - Aturan baru ditaruh di modul areanya. Warna, bayangan, dan ukuran HUD diambil dari variabel di `tokens.css`.
-- `src/ui/designGuards.test.ts` menggagalkan tes bila ada `backdrop-filter`, emoji dekoratif di antarmuka, atau modul CSS yang lupa diimpor.
+- Gaya kecil yang berulang (jarak, ukuran huruf, warna teks, flex) memakai kelas utilitas `u-` dari `utilities.css`, misalnya `u-row u-gap-6 u-fs-11 u-c-muted`. `style={{}}` hanya untuk nilai yang dihitung saat berjalan atau yang jarang dipakai.
+- Kelas utilitas selalu menang atas kelas komponen, sama seperti gaya inline. Kalau sebuah gaya harus berubah saat hover, aktif, atau di layar sempit, tulis di kelas komponen, bukan sebagai utilitas.
+- Panel besar dipecah per tab dan per kartu di foldernya: `src/ui/fleet/`, `route/`, `depot/`, `finance/`, `trainDrawer/`, `vdu/`. Berkas panel hanya memegang tab dan state yang harus bertahan saat pindah tab.
+- `src/ui/designGuards.test.ts` menggagalkan tes bila ada `backdrop-filter`, emoji dekoratif di antarmuka, modul CSS yang lupa diimpor, atau kelas `u-` yang tidak ada di `utilities.css`.

@@ -139,12 +139,12 @@ export function CoachConfiguratorModal({
       }}
     >
       <div
-        className="game-panel"
-        style={{ width: 'min(700px, 96vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
+        className="game-panel u-col"
+        style={{ width: 'min(700px, 96vw)', maxHeight: '88vh' }}
       >
         {/* Header */}
         <div className="game-panel-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          <div className="u-row u-gap-7">
             <Sliders size={16} color="var(--cobalt)" />
             <span className="game-panel-title">Kustomisasi {baseSpec.code}</span>
           </div>
@@ -153,15 +153,11 @@ export function CoachConfiguratorModal({
           </button>
         </div>
 
-        <div className="game-panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="game-panel-body u-col u-gap-10">
           {/* Live Coach Preview + Summary Metrics */}
           <div
-            className="game-card highlight"
-            style={{
-              padding: '10px 12px',
-              background: 'linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%)',
-              gap: 8,
-            }}
+            className="game-card highlight u-p-10-12 u-gap-8"
+            style={{ background: 'linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%)' }}
           >
             <LiveryCoachPreviewSvg
               livery={livery}
@@ -170,20 +166,20 @@ export function CoachConfiguratorModal({
               bogieId={bogieId}
               trainmark={draftConfig.trainmark}
             />
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+            <div className="u-row u-wrap u-gap-6 u-between">
+              <div className="u-flex u-wrap u-gap-5">
                 {effective.seats > 0 && (
-                  <span className="badge-tag mono" style={{ background: 'var(--cobalt-soft)', color: 'var(--cobalt)' }}>
+                  <span className="badge-tag mono u-bg-cobalt-soft u-c-cobalt">
                     {effective.seats} Kursi
                   </span>
                 )}
-                <span className="badge-tag mono" style={{ background: 'var(--emerald-soft)', color: 'var(--emerald)' }}>
+                <span className="badge-tag mono u-bg-emerald-soft u-c-emerald">
                   Nyaman {effective.comfort}
                 </span>
-                <span className="badge-tag mono" style={{ background: 'var(--surface)', color: 'var(--ink)' }}>
+                <span className="badge-tag mono u-bg-surface u-c-ink">
                   Maks {effective.maxSpeedKmh} km/j
                 </span>
-                <span className="badge-tag mono" style={{ background: 'var(--surface)', color: 'var(--ink)' }}>
+                <span className="badge-tag mono u-bg-surface u-c-ink">
                   {effective.powerKw >= 0 ? `+${effective.powerKw}` : effective.powerKw} kW
                 </span>
               </div>
@@ -197,11 +193,11 @@ export function CoachConfiguratorModal({
           </div>
 
           {/* 1. Bogie Selector with Technical SVG Illustrations */}
-          <div className="game-card" style={{ gap: 7 }}>
-            <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+          <div className="game-card u-gap-7">
+            <div className="u-fs-10-5 u-fw-800 u-c-muted">
               JENIS BOGIE
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 7 }}>
+            <div className="u-grid u-gap-7" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
               {BOGIE_LIST.map((b) => {
                 const unlocked = isBogieUnlocked(game, b.id);
                 const selected = bogieId === b.id;
@@ -210,14 +206,8 @@ export function CoachConfiguratorModal({
                   <button
                     key={b.id}
                     type="button"
-                    className={`catalog-unit-card ${selected ? 'selected' : ''}`}
-                    style={{
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '7px 9px',
-                      opacity: unlocked ? 1 : 0.65,
-                      borderStyle: unlocked ? 'solid' : 'dashed',
-                    }}
+                    className={`catalog-unit-card ${selected ? 'selected' : ''} u-items-center u-gap-8 u-p-7-9`}
+                    style={{ opacity: unlocked ? 1 : 0.65, borderStyle: unlocked ? 'solid' : 'dashed' }}
                     onClick={() => {
                       if (!unlocked) {
                         handleJumpToResearch();
@@ -228,11 +218,11 @@ export function CoachConfiguratorModal({
                     }}
                   >
                     <BogieIllustrationSvg bogieId={b.id} width={86} height={42} />
-                    <div style={{ flex: 1, minWidth: 0, textAlign: 'left', display: 'grid', gap: 2 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                        <strong style={{ fontSize: 11.5 }}>{b.name}</strong>
+                    <div className="u-grid u-flex-1 u-min-w-0 u-text-left u-gap-2">
+                      <div className="u-row u-between u-gap-4">
+                        <strong className="u-fs-11-5">{b.name}</strong>
                         {!unlocked ? (
-                          <span className="badge-tag mono" style={{ background: '#ede9fe', color: '#6d28d9', fontSize: 8.5 }}>
+                          <span className="badge-tag mono u-bg-violet-soft u-c-violet-ink u-fs-8-5">
                             <Lock size={8} /> R&amp;D
                           </span>
                         ) : b.priceDelta === 0 ? (
@@ -241,7 +231,7 @@ export function CoachConfiguratorModal({
                           <PriceTag amount={b.priceDelta} tone="cost" size="xs" />
                         )}
                       </div>
-                      <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                      <div className="mono u-fs-9-5 u-c-muted">
                         {unlocked
                           ? `${b.maxSpeedKmh} km/j · Nyaman +${b.comfortDelta} · ${b.suspensionLabel}`
                           : `Riset: ${req?.componentName ?? 'R&D'}`}
@@ -255,11 +245,11 @@ export function CoachConfiguratorModal({
 
           {/* 2. Seat Layout & Count Selector with Top-Down Floorplan SVG Illustrations */}
           {seatOptions.length > 0 && (
-            <div className="game-card" style={{ gap: 7 }}>
-              <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+            <div className="game-card u-gap-7">
+              <div className="u-fs-10-5 u-fw-800 u-c-muted">
                 SUSUNAN &amp; JUMLAH KURSI
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: 7 }}>
+              <div className="u-grid u-gap-7" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))' }}>
                 {seatOptions.map((s) => {
                   const unlocked = isSeatLayoutUnlocked(game, s.id);
                   const selected = seatLayoutId === s.id;
@@ -268,15 +258,8 @@ export function CoachConfiguratorModal({
                     <button
                       key={s.id}
                       type="button"
-                      className={`catalog-unit-card ${selected ? 'selected' : ''}`}
-                      style={{
-                        flexDirection: 'column',
-                        alignItems: 'stretch',
-                        gap: 6,
-                        padding: '8px 9px',
-                        opacity: unlocked ? 1 : 0.65,
-                        borderStyle: unlocked ? 'solid' : 'dashed',
-                      }}
+                      className={`catalog-unit-card ${selected ? 'selected' : ''} u-column u-gap-6`}
+                      style={{ alignItems: 'stretch', padding: '8px 9px', opacity: unlocked ? 1 : 0.65, borderStyle: unlocked ? 'solid' : 'dashed' }}
                       onClick={() => {
                         if (!unlocked) {
                           handleJumpToResearch();
@@ -286,13 +269,13 @@ export function CoachConfiguratorModal({
                         setSeatLayoutId(s.id);
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'center' }}>
+                      <div className="u-flex u-justify-center">
                         <SeatFloorplanSvg seatLayoutId={s.id} width={156} height={60} />
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                        <strong style={{ fontSize: 11 }}>{s.name}</strong>
+                      <div className="u-row u-between u-gap-4">
+                        <strong className="u-fs-11">{s.name}</strong>
                         {!unlocked ? (
-                          <span className="badge-tag mono" style={{ background: '#ede9fe', color: '#6d28d9', fontSize: 8.5 }}>
+                          <span className="badge-tag mono u-bg-violet-soft u-c-violet-ink u-fs-8-5">
                             <Lock size={8} /> R&amp;D
                           </span>
                         ) : s.priceDelta === 0 ? (
@@ -301,7 +284,7 @@ export function CoachConfiguratorModal({
                           <PriceTag amount={s.priceDelta} tone="cost" size="xs" />
                         )}
                       </div>
-                      <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', textAlign: 'left' }}>
+                      <div className="mono u-fs-9-5 u-c-muted u-text-left">
                         {unlocked
                           ? `${s.seats} Kursi · Pola ${s.arrangement} · Nyaman +${s.comfortDelta}`
                           : `Riset: ${req?.componentName ?? 'R&D'}`}
@@ -314,11 +297,11 @@ export function CoachConfiguratorModal({
           )}
 
           {/* 3. Onboard Facilities with Schematic SVG Illustrations */}
-          <div className="game-card" style={{ gap: 7 }}>
-            <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+          <div className="game-card u-gap-7">
+            <div className="u-fs-10-5 u-fw-800 u-c-muted">
               FASILITAS KABIN
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 7 }}>
+            <div className="u-grid u-gap-7" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
               {FACILITY_LIST.map((f) => {
                 const unlocked = isFacilityUnlocked(game, f.id);
                 const enabled = facilityIds.includes(f.id);
@@ -344,15 +327,15 @@ export function CoachConfiguratorModal({
                     }}
                   >
                     <FacilityIllustrationSvg facilityId={f.id} size={38} />
-                    <div style={{ flex: 1, minWidth: 0, textAlign: 'left', display: 'grid', gap: 2 }}>
-                      <strong style={{ fontSize: 10.5 }}>{f.name}</strong>
-                      <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+                    <div className="u-grid u-flex-1 u-min-w-0 u-text-left u-gap-2">
+                      <strong className="u-fs-10-5">{f.name}</strong>
+                      <div className="mono u-fs-9 u-c-muted">
                         {unlocked
                           ? `+${f.comfortDelta} Nyaman · ${f.powerDeltaKw} kW`
                           : req?.componentName ?? 'Terkunci R&D'}
                       </div>
                       {!unlocked ? (
-                        <span className="badge-tag mono" style={{ background: '#ede9fe', color: '#6d28d9', fontSize: 8, width: 'fit-content' }}>
+                        <span className="badge-tag mono u-bg-violet-soft u-c-violet-ink u-fs-8" style={{ width: 'fit-content' }}>
                           <FlaskConical size={8} /> R&amp;D
                         </span>
                       ) : (
@@ -366,26 +349,25 @@ export function CoachConfiguratorModal({
           </div>
 
           {/* 4. Trainmark Identity */}
-          <div className="game-card" style={{ gap: 6 }}>
-            <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+          <div className="game-card u-gap-6">
+            <div className="u-fs-10-5 u-fw-800 u-c-muted">
               TRAINMARK GERBONG
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="u-row u-gap-8 u-wrap">
               <input
-                className="game-input mono"
-                style={{ flex: '1 1 170px', fontWeight: 800, letterSpacing: '0.06em' }}
+                className="game-input mono u-fw-800"
+                style={{ flex: '1 1 170px', letterSpacing: '0.06em' }}
                 value={trainmark}
                 maxLength={20}
                 onChange={(e) => setTrainmark(e.target.value.toUpperCase())}
                 placeholder="K1 0 26 01 JAKK"
               />
-              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+              <div className="u-flex u-gap-4 u-wrap">
                 {DEPOT_CODE_PRESETS.map((code) => (
                   <button
                     key={code}
                     type="button"
-                    className="game-btn mono"
-                    style={{ padding: '4px 7px', fontSize: 9.5 }}
+                    className="game-btn mono u-p-4-7 u-fs-9-5"
                     onClick={() => applyDepotCodeToTrainmark(code)}
                   >
                     {code}
@@ -396,9 +378,9 @@ export function CoachConfiguratorModal({
           </div>
 
           {/* Footer Actions + Blueprint Save */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="u-row u-between u-gap-8 u-wrap">
             {showBlueprintInput ? (
-              <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+              <div className="u-row u-gap-5">
                 <input
                   className="game-input"
                   style={{ width: 175 }}
@@ -414,8 +396,7 @@ export function CoachConfiguratorModal({
             ) : (
               <button
                 type="button"
-                className="game-btn"
-                style={{ fontSize: 10.5 }}
+                className="game-btn u-fs-10-5"
                 onClick={() => {
                   sfx.click();
                   setShowBlueprintInput(true);
@@ -425,7 +406,7 @@ export function CoachConfiguratorModal({
               </button>
             )}
 
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div className="u-flex u-gap-6">
               <button type="button" className="game-btn" onClick={onClose}>
                 Batal
               </button>

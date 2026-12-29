@@ -41,4 +41,14 @@ describe('design.md guards', () => {
     const modules = readdirSync(resolve(ROOT, 'src/styles')).filter((name) => name !== 'index.css' && name !== 'commuter.css');
     expect([...imported].sort()).toEqual(modules.sort());
   });
+
+  it('uses only utility classes that exist', () => {
+    const css = readFileSync(resolve(ROOT, 'src/styles/utilities.css'), 'utf-8');
+    const known = new Set([...css.matchAll(/^\.(u-[\w-]+) \{/gm)].map((match) => match[1]));
+    const used = sources
+      .filter(({ file }) => file.endsWith('.tsx'))
+      .flatMap(({ file, code }) => [...code.matchAll(/(?<=["'`\s])u-[a-z][\w-]*/g)].map((match) => ({ file, name: match[0] })));
+    expect(used.length).toBeGreaterThan(0);
+    expect(used.filter(({ name }) => !known.has(name))).toEqual([]);
+  });
 });

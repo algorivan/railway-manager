@@ -87,22 +87,8 @@ function TrainArt({ seriesKey = '205' }: { seriesKey?: Series }) {
   const meta = series[seriesKey] ?? series['205'];
   return (
     <div
-      className="kl-art"
-      style={{
-        display: 'flex',
-        flexWrap: 'nowrap',
-        alignItems: 'flex-end',
-        justifyContent: 'flex-start',
-        gap: 0,
-        padding: '10px 8px 6px',
-        background: 'linear-gradient(180deg, rgba(14,116,144,0.06) 0%, rgba(15,23,42,0.04) 100%)',
-        borderRadius: 10,
-        border: '1px solid var(--rule-soft)',
-        overflowX: 'auto',
-        overflowY: 'hidden',
-        maxWidth: '100%',
-        minWidth: 0,
-      }}
+      className="kl-art u-flex u-items-end u-r-10 u-max-w-full u-min-w-0"
+      style={{ flexWrap: 'nowrap', justifyContent: 'flex-start', gap: 0, padding: '10px 8px 6px', background: 'linear-gradient(180deg, rgba(14,116,144,0.06) 0%, rgba(15,23,42,0.04) 100%)', border: '1px solid var(--rule-soft)', overflowX: 'auto', overflowY: 'hidden' }}
     >
       <RealTrainUnitSvg kind="loco" specId={meta.tcId} livery="modern" view="side-left" compact hideBadge />
       <RealTrainUnitSvg kind="coach" specId={meta.mId} livery="modern" view="consist" compact hideBadge />

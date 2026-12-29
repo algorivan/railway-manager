@@ -411,39 +411,31 @@ export function StationSearchSelect({
   }, [selectableStations, query]);
 
   return (
-    <div ref={wrapperRef} style={{ position: 'relative' }}>
+    <div className="u-relative" ref={wrapperRef}>
       <button
         type="button"
-        className="game-select"
+        className="game-select u-row u-between u-gap-6 u-text-left u-pointer"
         aria-expanded={open}
         aria-label={ariaLabel && `${ariaLabel}: ${selectedStation?.name ?? emptyOptionLabel ?? placeholder}`}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 6,
-          textAlign: 'left',
-          cursor: 'pointer',
-          paddingRight: 8,
-        }}
+        style={{ paddingRight: 8 }}
         onClick={() => {
           sfx.click();
           setOpen((prev) => !prev);
         }}
       >
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>
+        <span className="u-truncate u-flex-1 u-min-w-0">
           {selectedStation ? (
             <>
               <strong>{selectedStation.name}</strong>{' '}
-              <span className="mono" style={{ fontSize: 10, color: 'var(--cobalt)' }}>
+              <span className="mono u-fs-10 u-c-cobalt">
                 ({selectedStation.code})
               </span>{' '}
-              <span style={{ fontSize: 10, color: 'var(--muted)' }}>
+              <span className="u-fs-10 u-c-muted">
                 • {getStationCityName(selectedStation)}
               </span>
             </>
           ) : (
-            <span style={{ color: 'var(--muted)' }}>{emptyOptionLabel ?? placeholder}</span>
+            <span className="u-c-muted">{emptyOptionLabel ?? placeholder}</span>
           )}
         </span>
         <ChevronDown size={13} color="var(--muted)" style={{ flexShrink: 0 }} />
@@ -466,65 +458,36 @@ export function StationSearchSelect({
           }}
         >
           <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '6px 8px',
-              borderBottom: '1px solid var(--rule-soft)',
-              background: 'var(--paper)',
-            }}
+            className="u-row u-gap-6 u-p-6-8 u-bg-paper"
+            style={{ borderBottom: '1px solid var(--rule-soft)' }}
           >
             <Search size={12} color="var(--cobalt)" style={{ flexShrink: 0 }} />
             <input
+              className="u-border-none u-bg-none u-fs-11-5 u-fw-600 u-w-full u-c-ink"
               ref={inputRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Cari stasiun, kota, atau kode..."
-              style={{
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
-                fontSize: 11.5,
-                fontWeight: 600,
-                width: '100%',
-                color: 'var(--ink)',
-              }}
+              style={{ outline: 'none' }}
             />
             {query && (
               <button
+                className="u-border-none u-bg-none u-pointer u-p-2 u-c-muted"
                 type="button"
                 onClick={() => setQuery('')}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  padding: 2,
-                  color: 'var(--muted)',
-                }}
               >
                 <X size={11} />
               </button>
             )}
           </div>
 
-          <div style={{ overflowY: 'auto', flex: 1 }}>
+          <div className="u-scroll-y u-flex-1">
             {emptyOptionLabel && !query.trim() && (
               <button
+                className="u-w-full u-text-left u-p-7-9 u-pointer u-fs-11 u-fw-700 u-c-cobalt"
                 type="button"
-                style={{
-                  width: '100%',
-                  textAlign: 'left',
-                  padding: '7px 9px',
-                  border: 'none',
-                  borderBottom: '1px solid var(--rule-soft)',
-                  background: value === '' ? 'var(--cobalt-soft)' : '#ffffff',
-                  cursor: 'pointer',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: 'var(--cobalt)',
-                }}
+                style={{ border: 'none', borderBottom: '1px solid var(--rule-soft)', background: value === '' ? 'var(--cobalt-soft)' : '#ffffff' }}
                 onClick={() => {
                   sfx.click();
                   onChange('');
@@ -536,7 +499,7 @@ export function StationSearchSelect({
             )}
 
             {filteredStations.length === 0 ? (
-              <div style={{ padding: '12px 10px', fontSize: 11, color: 'var(--muted)', textAlign: 'center' }}>
+              <div className="u-fs-11 u-c-muted u-text-center" style={{ padding: '12px 10px' }}>
                 Tidak ditemukan
               </div>
             ) : (
@@ -554,59 +517,33 @@ export function StationSearchSelect({
 
                 return (
                   <button
+                    className="u-row u-w-full u-text-left u-p-6-9 u-pointer u-between u-gap-6"
                     key={st.id}
                     type="button"
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '6px 9px',
-                      border: 'none',
-                      borderBottom: '1px solid var(--rule-soft)',
-                      background: isSelected ? 'var(--cobalt-soft)' : '#ffffff',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 6,
-                    }}
+                    style={{ border: 'none', borderBottom: '1px solid var(--rule-soft)', background: isSelected ? 'var(--cobalt-soft)' : '#ffffff' }}
                     onClick={() => {
                       sfx.click();
                       onChange(st.id);
                       setOpen(false);
                     }}
                   >
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: 11.5, fontWeight: tier < 2 ? 800 : 700, color: 'var(--ink)' }}>
+                    <div className="u-min-w-0 u-flex-1">
+                      <div className="u-row u-gap-5 u-wrap">
+                        <span className="u-fs-11-5 u-c-ink" style={{ fontWeight: tier < 2 ? 800 : 700 }}>
                           {st.name}
                         </span>
-                        <span className="mono" style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--cobalt)' }}>
+                        <span className="mono u-fs-9-5 u-fw-800 u-c-cobalt">
                           ({st.code})
                         </span>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 2,
-                            fontSize: 9.5,
-                            fontWeight: 700,
-                            color: 'var(--muted)',
-                          }}
+                        <span className="u-iflex u-items-center u-gap-2 u-fs-9-5 u-fw-700 u-c-muted"
                         >
                           <MapPin size={9} /> {city}
                         </span>
                       </div>
                     </div>
                     <span
-                      className="badge-tag"
-                      style={{
-                        background: badgeBg,
-                        color: badgeColor,
-                        border: `1px solid ${badgeColor}`,
-                        fontSize: 7.5,
-                        padding: '1px 4px',
-                        flexShrink: 0,
-                      }}
+                      className="badge-tag u-fs-7-5 u-p-1-4 u-shrink-0"
+                      style={{ background: badgeBg, color: badgeColor, border: `1px solid ${badgeColor}` }}
                     >
                       {badgeText}
                     </span>

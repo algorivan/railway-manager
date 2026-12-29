@@ -264,15 +264,8 @@ export function TimetableBoardPanel() {
           </button>
           {isPendingTab && (
             <span
-              style={{
-                marginLeft: 'auto',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                fontSize: 10.5,
-                fontWeight: 700,
-                color: 'var(--cobalt)',
-              }}
+              className="u-iflex u-items-center u-gap-5 u-fs-10-5 u-fw-700 u-c-cobalt"
+              style={{ marginLeft: 'auto' }}
             >
               <Loader2 size={12} className="spin-icon" /> Memuat...
             </span>
@@ -282,52 +275,32 @@ export function TimetableBoardPanel() {
     >
 
         <div
-          className="panel-body"
-          style={{
-            padding: '10px 14px 12px',
-            gap: 8,
-            overflowY: 'hidden',
-            overflowX: 'hidden',
-          }}
+          className="panel-body u-gap-8"
+          style={{ padding: '10px 14px 12px', overflowY: 'hidden', overflowX: 'hidden' }}
         >
           {/* Compact 2-Column Top Bar: Left = Search & Filter | Right = Compact Live Status Summary */}
           <div className="tt-top-grid">
             <div className="tt-filter-col">
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div className="u-row u-gap-6 u-wrap">
                 {tab !== 'chart' && (
                   <div
-                    style={{
-                      flex: '1 1 170px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '7px 12px',
-                      borderRadius: 999,
-                      background: 'var(--surface-alt)',
-                      border: '1px solid var(--rule-soft)',
-                    }}
+                    className="u-row u-gap-6 u-p-7-12 u-r-full u-bg-surface-alt"
+                    style={{ flex: '1 1 170px', border: '1px solid var(--rule-soft)' }}
                   >
                     <Search size={12} color="var(--cobalt)" style={{ flexShrink: 0 }} />
                     <input
+                      className="u-border-none u-bg-none u-fs-11-5 u-fw-500 u-w-full u-c-ink"
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Cari KA atau stasiun..."
-                      style={{
-                        border: 'none',
-                        outline: 'none',
-                        background: 'transparent',
-                        fontSize: 11.5,
-                        fontWeight: 500,
-                        width: '100%',
-                        color: 'var(--ink)',
-                      }}
+                      style={{ outline: 'none' }}
                     />
                     {searchQuery && (
                       <button
+                        className="u-border-none u-bg-none u-pointer u-p-2 u-c-muted"
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 2, color: 'var(--muted)' }}
                       >
                         <X size={11} />
                       </button>
@@ -354,9 +327,9 @@ export function TimetableBoardPanel() {
               </div>
 
               {tab !== 'chart' && (
-                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+                <div className="u-row u-gap-5 u-wrap">
                   <Filter size={11} color="var(--muted)" />
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  <div className="u-flex u-gap-4 u-wrap">
                     {(
                       [
                         ['all', 'Semua Arah'],
@@ -367,8 +340,7 @@ export function TimetableBoardPanel() {
                       <button
                         key={id}
                         type="button"
-                        className={`game-btn ${directionFilter === id ? 'primary' : ''}`}
-                        style={{ padding: '2px 7px', fontSize: 9.5 }}
+                        className={`game-btn ${directionFilter === id ? 'primary' : ''} u-p-2-7 u-fs-9-5`}
                         onClick={() => {
                           sfx.click();
                           setDirectionFilter(id);
@@ -380,7 +352,7 @@ export function TimetableBoardPanel() {
                   </div>
 
                   {tab === 'live' && (
-                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginLeft: 'auto' }}>
+                    <div className="u-flex u-gap-4 u-wrap" style={{ marginLeft: 'auto' }}>
                       {(
                         [
                           ['all', 'Semua'],
@@ -391,8 +363,7 @@ export function TimetableBoardPanel() {
                         <button
                           key={id}
                           type="button"
-                          className={`game-btn ${statusFilter === id ? 'primary' : ''}`}
-                          style={{ padding: '2px 7px', fontSize: 9.5 }}
+                          className={`game-btn ${statusFilter === id ? 'primary' : ''} u-p-2-7 u-fs-9-5`}
                           onClick={() => {
                             sfx.click();
                             setStatusFilter(id);
@@ -411,27 +382,27 @@ export function TimetableBoardPanel() {
             <div className="tt-status-col" aria-label="Status Operasi Saat Ini">
               <div className="tt-status-pill">
                 <span className="tt-status-lbl">MELAJU</span>
-                <strong className="mono" style={{ fontSize: 12, color: 'var(--emerald)' }}>
+                <strong className="mono u-fs-12 u-c-emerald">
                   {runningCount} KA
                 </strong>
               </div>
               <div className="tt-status-pill">
                 <span className="tt-status-lbl">DI STASIUN</span>
-                <strong className="mono" style={{ fontSize: 12, color: 'var(--cobalt)' }}>
+                <strong className="mono u-fs-12 u-c-cobalt">
                   {stationCount} KA
                 </strong>
               </div>
               <div className="tt-status-pill">
                 <span className="tt-status-lbl">JADWAL/HR</span>
-                <strong className="mono" style={{ fontSize: 12 }}>
+                <strong className="mono u-fs-12">
                   {dailyScheduleRows.length}
                 </strong>
               </div>
               <div className="tt-status-pill">
                 <span className="tt-status-lbl">GANGGUAN</span>
                 <strong
-                  className="mono"
-                  style={{ fontSize: 12, color: alertCount > 0 ? 'var(--vermilion)' : 'var(--muted)' }}
+                  className="mono u-fs-12"
+                  style={{ color: alertCount > 0 ? 'var(--vermilion)' : 'var(--muted)' }}
                 >
                   {alertCount}
                 </strong>
@@ -442,18 +413,18 @@ export function TimetableBoardPanel() {
           {tab === 'live' ? (
             filteredLive.length === 0 ? (
               <div className="game-card">
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                <div className="u-fs-12 u-c-muted">
                   Belum ada perjalanan aktif
                 </div>
               </div>
             ) : (
               <div className="tt-scroll-container">
-                <table className="tt-table" style={{ textAlign: 'left', fontSize: 10.5 }}>
+                <table className="tt-table u-text-left u-fs-10-5">
                   <thead>
                     <tr>
-                      <th className="tt-sticky-col" style={{ textAlign: 'left', width: '20%' }}>KA</th>
-                      <th style={{ textAlign: 'left', width: '31%' }}>Relasi</th>
-                      <th style={{ textAlign: 'left', width: '14%' }}>Berikut</th>
+                      <th className="tt-sticky-col u-text-left" style={{ width: '20%' }}>KA</th>
+                      <th className="u-text-left" style={{ width: '31%' }}>Relasi</th>
+                      <th className="u-text-left" style={{ width: '14%' }}>Berikut</th>
                       <th style={{ width: '10%' }}>Tiba</th>
                       <th style={{ width: '11%' }}>Laju dan pax</th>
                       <th style={{ width: '9%' }}>Status</th>
@@ -478,21 +449,16 @@ export function TimetableBoardPanel() {
                           title="Klik untuk membuka Detail KA & jadwalkan pindah slot atau servis"
                           onClick={openTrainDetail}
                         >
-                          <td className="tt-sticky-col" style={{ textAlign: 'left' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <td className="tt-sticky-col u-text-left">
+                            <div className="u-row u-gap-5">
                               <span
-                                style={{
-                                  width: 4,
-                                  height: 22,
-                                  background: row.routeColor,
-                                  display: 'inline-block',
-                                  flexShrink: 0,
-                                }}
+                                className="u-shrink-0"
+                                style={{ width: 4, height: 22, background: row.routeColor, display: 'inline-block' }}
                               />
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ fontWeight: 800, color: 'var(--ink)' }}>{row.name}</div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 3, marginTop: 1, flexWrap: 'wrap' }}>
-                                  <span className="mono" style={{ fontSize: 8.5, fontWeight: 700, color: 'var(--cobalt)' }}>
+                              <div className="u-min-w-0">
+                                <div className="u-fw-800 u-c-ink">{row.name}</div>
+                                <div className="u-row u-gap-3 u-mt-1 u-wrap">
+                                  <span className="mono u-fs-8-5 u-fw-700 u-c-cobalt">
                                     {seqCode}
                                   </span>
                                   {row.serviceClasses.map((cls) => {
@@ -500,14 +466,8 @@ export function TimetableBoardPanel() {
                                     return (
                                       <span
                                         key={cls}
-                                        className="mono"
-                                        style={{
-                                          fontSize: 7.5,
-                                          fontWeight: 800,
-                                          padding: '0 3px',
-                                          background: st.bg,
-                                          color: st.color,
-                                        }}
+                                        className="mono u-fs-7-5 u-fw-800"
+                                        style={{ padding: '0 3px', background: st.bg, color: st.color }}
                                       >
                                         {cls}
                                       </span>
@@ -515,28 +475,16 @@ export function TimetableBoardPanel() {
                                   })}
                                   {row.isIdleRotation && (
                                     <span
-                                      className="mono"
-                                      style={{
-                                        fontSize: 7.5,
-                                        fontWeight: 800,
-                                        padding: '0 3px',
-                                        background: 'rgba(15,118,110,0.14)',
-                                        color: '#0f766e',
-                                      }}
+                                      className="mono u-fs-7-5 u-fw-800 u-c-teal-ink"
+                                      style={{ padding: '0 3px', background: 'rgba(15,118,110,0.14)' }}
                                     >
                                       IDLE
                                     </span>
                                   )}
                                   {liveTrain?.pendingTransition && (
                                     <span
-                                      className="mono"
-                                      style={{
-                                        fontSize: 7.5,
-                                        fontWeight: 800,
-                                        padding: '0 3px',
-                                        background: 'var(--amber-soft)',
-                                        color: '#9a5b00',
-                                      }}
+                                      className="mono u-fs-7-5 u-fw-800 u-bg-amber-soft"
+                                      style={{ padding: '0 3px', color: '#9a5b00' }}
                                     >
                                       TERJADWAL
                                     </span>
@@ -545,51 +493,45 @@ export function TimetableBoardPanel() {
                               </div>
                             </div>
                           </td>
-                          <td style={{ textAlign: 'left' }}>
-                            <div style={{ fontWeight: 800, color: 'var(--ink)', fontSize: 10.5 }}>
-                              {row.originName} <span className="mono" style={{ color: 'var(--cobalt)' }}>({row.originCode})</span>
+                          <td className="u-text-left">
+                            <div className="u-fw-800 u-c-ink u-fs-10-5">
+                              {row.originName} <span className="mono u-c-cobalt">({row.originCode})</span>
                               {' → '}
-                              {row.destName} <span className="mono" style={{ color: 'var(--cobalt)' }}>({row.destCode})</span>
+                              {row.destName} <span className="mono u-c-cobalt">({row.destCode})</span>
                             </div>
-                            <div style={{ fontSize: 9.5, color: '#0f766e', fontWeight: 700, marginTop: 1 }}>
+                            <div className="u-fs-9-5 u-c-teal-ink u-fw-700 u-mt-1">
                               {row.viaSummary}
                             </div>
-                            <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginTop: 2, flexWrap: 'wrap' }}>
+                            <div className="u-row u-gap-4 u-mt-2 u-wrap">
                               <span
-                                className="badge-tag"
-                                style={{
-                                  background: 'var(--cobalt-soft)',
-                                  color: 'var(--cobalt)',
-                                  fontSize: 7.5,
-                                  padding: '0 4px',
-                                }}
+                                className="badge-tag u-bg-cobalt-soft u-c-cobalt u-fs-7-5 u-p-0-4"
                               >
                                 {row.corridorLabel}
                               </span>
-                              <span className="mono" style={{ fontSize: 8.5, color: 'var(--muted)' }}>
+                              <span className="mono u-fs-8-5 u-c-muted">
                                 {row.direction === 1 ? '▲ Ganjil' : '▼ Genap'} • {row.stopPatternLabel} ({row.overallProgressPct}%)
                               </span>
                             </div>
                           </td>
-                          <td style={{ textAlign: 'left' }}>
+                          <td className="u-text-left">
                             {row.routeId ? (
                               <>
-                                <div style={{ fontWeight: 800 }}>
+                                <div className="u-fw-800">
                                   <span className="mono">{row.nextStopCode}</span> {row.nextStopName}
                                 </div>
-                                <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                                <div className="mono u-fs-9-5 u-c-muted">
                                   ~{fmtDur(row.etaNextStopMin)} lagi
                                 </div>
                               </>
                             ) : (
-                              <span style={{ color: 'var(--muted)' }}>Depo {row.currentStationCode}</span>
+                              <span className="u-c-muted">Depo {row.currentStationCode}</span>
                             )}
                           </td>
                           <td className="mono">
                             {row.routeId ? (
                               <>
-                                <div style={{ fontWeight: 800 }}>{row.etaTerminusHHMM}</div>
-                                <div style={{ fontSize: 9, color: 'var(--muted)' }}>
+                                <div className="u-fw-800">{row.etaTerminusHHMM}</div>
+                                <div className="u-fs-9 u-c-muted">
                                   {row.destCode} ({fmtDur(row.etaTerminusMin)})
                                 </div>
                               </>
@@ -598,51 +540,43 @@ export function TimetableBoardPanel() {
                             )}
                           </td>
                           <td className="mono">
-                            <div style={{ fontWeight: 800, color: row.effectiveSpeedKmh > 0 ? 'var(--cobalt)' : 'var(--muted)' }}>
+                            <div
+                              className="u-fw-800"
+                              style={{ color: row.effectiveSpeedKmh > 0 ? 'var(--cobalt)' : 'var(--muted)' }}
+                            >
                               <Gauge size={10} style={{ verticalAlign: 'middle', marginRight: 2 }} />
                               {row.effectiveSpeedKmh} km/j
                             </div>
-                            <div style={{ fontSize: 9, color: 'var(--muted)' }}>
+                            <div className="u-fs-9 u-c-muted">
                               {row.paxOnboard}/{row.totalSeats} ({row.loadFactorPct}%)
                             </div>
                           </td>
                           <td>
                             <div>
                               <span
-                                className="badge-tag"
-                                style={{
-                                  background: badge.bg,
-                                  color: badge.color,
-                                  fontSize: 8,
-                                  padding: '2px 5px',
-                                }}
+                                className="badge-tag u-fs-8 u-p-2-5"
+                                style={{ background: badge.bg, color: badge.color }}
                               >
                                 {badge.label}
                               </span>
                             </div>
                             {row.routeId && (
                               <div
-                                className="mono"
-                                style={{
-                                  fontSize: 8,
-                                  fontWeight: 800,
-                                  marginTop: 2,
-                                  color: row.delayMin >= 5 ? 'var(--vermilion)' : 'var(--emerald)',
-                                }}
+                                className="mono u-fs-8 u-fw-800 u-mt-2"
+                                style={{ color: row.delayMin >= 5 ? 'var(--vermilion)' : 'var(--emerald)' }}
                               >
                                 {row.delayMin >= 2 ? `+${row.delayMin}m` : 'Tepat'}
                               </div>
                             )}
                           </td>
                           <td onClick={(e) => e.stopPropagation()}>
-                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <div className="u-flex u-gap-4 u-justify-center">
                               {row.routeId && (
                                 <button
                                   type="button"
                                   className={`game-btn ${
                                     row.status === 'waiting_schedule' || row.status === 'turnaround' ? 'success' : ''
-                                  }`}
-                                  style={{ padding: '4px 6px', fontSize: 9 }}
+                                  } u-p-4-6 u-fs-9`}
                                   title="Atur Dinas Idle"
                                   onClick={() => {
                                     sfx.click();
@@ -654,8 +588,7 @@ export function TimetableBoardPanel() {
                               )}
                               <button
                                 type="button"
-                                className="game-btn primary"
-                                style={{ padding: '4px 6px', fontSize: 9 }}
+                                className="game-btn primary u-p-4-6 u-fs-9"
                                 title="Buka Detail KA"
                                 onClick={openTrainDetail}
                               >
@@ -675,15 +608,15 @@ export function TimetableBoardPanel() {
               if (filteredChartRoutes.length === 0) {
                 return (
                   <div className="game-card">
-                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    <div className="u-fs-12 u-c-muted">
                       Belum ada relasi
                     </div>
                   </div>
                 );
               }
               return (
-                <div className="tt-scroll-container" style={{ background: 'transparent', border: 'none', boxShadow: 'none', paddingRight: 2 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="tt-scroll-container u-bg-none u-border-none" style={{ boxShadow: 'none', paddingRight: 2 }}>
+                  <div className="u-col u-gap-10">
                   {pagedChartRoutes.map((route) => {
                     const analysis = evaluateRouteGapeka(game, route);
                     const assigned = Object.values(game.trainsets).filter((t) =>
@@ -692,9 +625,9 @@ export function TimetableBoardPanel() {
                     const orig = route.stationIds[0];
                     const dest = route.stationIds[route.stationIds.length - 1];
                     return (
-                      <div key={route.id} className="game-card" style={{ gap: 8 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div key={route.id} className="game-card u-gap-8">
+                        <div className="u-row u-between u-gap-6 u-wrap">
+                          <div className="u-row u-gap-6">
                             <span
                               style={{
                                 width: 9,
@@ -704,22 +637,28 @@ export function TimetableBoardPanel() {
                                 display: 'inline-block',
                               }}
                             />
-                            <strong style={{ fontSize: 12.5 }}>{route.name}</strong>
-                            <span className="mono" style={{ fontSize: 10, color: 'var(--cobalt)', fontWeight: 700 }}>
+                            <strong className="u-fs-12-5">{route.name}</strong>
+                            <span className="mono u-fs-10 u-c-cobalt u-fw-700">
                               {orig} ↔ {dest} ({route.totalDistanceKm} km)
                             </span>
                           </div>
-                          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-                            <span className="badge-tag mono" style={{ background: 'var(--paper)', border: '1px solid var(--rule-soft)', fontSize: 9 }}>
+                          <div className="u-row u-gap-5 u-wrap">
+                            <span className="badge-tag mono u-bg-paper u-fs-9" style={{ border: '1px solid var(--rule-soft)' }}>
                               {analysis.blocks.length}× PP • {assigned.length} Armada
                             </span>
                             {analysis.singleTrackCrossings > 0 && (
-                              <span className="badge-tag mono" style={{ background: 'var(--vermilion-soft)', color: 'var(--vermilion)', border: '1px solid var(--vermilion)', fontSize: 9 }}>
+                              <span
+                                className="badge-tag mono u-bg-vermilion-soft u-c-vermilion u-fs-9"
+                                style={{ border: '1px solid var(--vermilion)' }}
+                              >
                                 ⊗ {analysis.singleTrackCrossings} Silang
                               </span>
                             )}
                             {analysis.overtakes.length > 0 && (
-                              <span className="badge-tag mono" style={{ background: 'rgba(15,118,110,0.1)', color: '#0f766e', border: '1px solid #0f766e', fontSize: 9 }}>
+                              <span
+                                className="badge-tag mono u-c-teal-ink u-fs-9"
+                                style={{ background: 'rgba(15,118,110,0.1)', border: '1px solid #0f766e' }}
+                              >
                                 » {analysis.overtakes.length} Susul
                               </span>
                             )}
@@ -736,19 +675,19 @@ export function TimetableBoardPanel() {
             })()
           ) : filteredDaily.length === 0 ? (
             <div className="game-card">
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+              <div className="u-fs-12 u-c-muted">
                 Belum ada jadwal
               </div>
             </div>
           ) : (
             /* Standard Railway Timetable Board (Buku Perjalanan KA) — Vertical-only scroll, zero horizontal scroll + clickable trainsets! */
             <div className="tt-scroll-container">
-              <table className="tt-table" style={{ textAlign: 'left', fontSize: 10.5 }}>
+              <table className="tt-table u-text-left u-fs-10-5">
                 <thead>
                   <tr>
-                    <th className="tt-sticky-col" style={{ textAlign: 'left', width: '18%' }}>Layanan</th>
+                    <th className="tt-sticky-col u-text-left" style={{ width: '18%' }}>Layanan</th>
                     <th style={{ width: '10%' }}>No. KA</th>
-                    <th style={{ textAlign: 'left', width: '32%' }}>Relasi</th>
+                    <th className="u-text-left" style={{ width: '32%' }}>Relasi</th>
                     <th style={{ width: '9%' }}>Berangkat</th>
                     <th style={{ width: '9%' }}>Tiba</th>
                     <th style={{ width: '10%' }}>Tempuh</th>
@@ -769,33 +708,22 @@ export function TimetableBoardPanel() {
                         setActivePanel(null);
                       }}
                     >
-                      <td className="tt-sticky-col" style={{ textAlign: 'left' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <td className="tt-sticky-col u-text-left">
+                        <div className="u-row u-gap-5">
                           <span
-                            style={{
-                              width: 4,
-                              height: 22,
-                              background: row.routeColor,
-                              display: 'inline-block',
-                              flexShrink: 0,
-                            }}
+                            className="u-shrink-0"
+                            style={{ width: 4, height: 22, background: row.routeColor, display: 'inline-block' }}
                           />
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: 800, color: 'var(--ink)' }}>{row.routeName}</div>
-                            <div style={{ display: 'flex', gap: 3, marginTop: 1, flexWrap: 'wrap' }}>
+                          <div className="u-min-w-0">
+                            <div className="u-fw-800 u-c-ink">{row.routeName}</div>
+                            <div className="u-flex u-gap-3 u-mt-1 u-wrap">
                               {row.serviceClasses.map((cls) => {
                                 const st = CLASS_BADGE_STYLE[cls] ?? { bg: 'var(--paper)', color: 'var(--ink)' };
                                 return (
                                   <span
                                     key={cls}
-                                    className="mono"
-                                    style={{
-                                      fontSize: 7.5,
-                                      fontWeight: 800,
-                                      padding: '0 3px',
-                                      background: st.bg,
-                                      color: st.color,
-                                    }}
+                                    className="mono u-fs-7-5 u-fw-800"
+                                    style={{ padding: '0 3px', background: st.bg, color: st.color }}
                                   >
                                     {cls}
                                   </span>
@@ -806,99 +734,75 @@ export function TimetableBoardPanel() {
                         </div>
                       </td>
                       <td className="mono">
-                        <div style={{ fontWeight: 800, color: 'var(--ink)' }}>
+                        <div className="u-fw-800 u-c-ink">
                           {row.trainNumberLabel}
                         </div>
                         <div
-                          style={{
-                            fontSize: 8.5,
-                            fontWeight: 700,
-                            color: row.direction === 1 ? 'var(--cobalt)' : 'var(--vermilion)',
-                          }}
+                          className="u-fs-8-5 u-fw-700"
+                          style={{ color: row.direction === 1 ? 'var(--cobalt)' : 'var(--vermilion)' }}
                         >
                           {row.direction === 1 ? '▲ Ganjil' : '▼ Genap'}
                         </div>
                         {row.isExtraIdleFreq && (
                           <span
-                            className="badge-tag"
-                            style={{
-                              marginTop: 2,
-                              background: 'rgba(15,118,110,0.12)',
-                              color: '#0f766e',
-                              border: '1px solid #0f766e',
-                              fontSize: 7,
-                              padding: '0 3px',
-                            }}
+                            className="badge-tag u-mt-2 u-c-teal-ink"
+                            style={{ background: 'rgba(15,118,110,0.12)', border: '1px solid #0f766e', fontSize: 7, padding: '0 3px' }}
                           >
                             +FREK IDLE
                           </span>
                         )}
                       </td>
-                      <td style={{ textAlign: 'left' }}>
-                        <div style={{ fontWeight: 800, color: 'var(--ink)', fontSize: 10.5 }}>
+                      <td className="u-text-left">
+                        <div className="u-fw-800 u-c-ink u-fs-10-5">
                           {row.originName}{' '}
-                          <span className="mono" style={{ color: 'var(--cobalt)' }}>({row.originCode})</span>
+                          <span className="mono u-c-cobalt">({row.originCode})</span>
                           {' → '}
                           {row.destName}{' '}
-                          <span className="mono" style={{ color: 'var(--cobalt)' }}>({row.destCode})</span>
+                          <span className="mono u-c-cobalt">({row.destCode})</span>
                         </div>
-                        <div style={{ fontSize: 9.5, fontWeight: 700, color: '#0f766e', marginTop: 1 }}>
+                        <div className="u-fs-9-5 u-fw-700 u-c-teal-ink u-mt-1">
                           {row.viaSummary}
                         </div>
-                        <div style={{ marginTop: 2 }}>
+                        <div className="u-mt-2">
                           <span
-                            className="badge-tag"
-                            style={{
-                              background: 'var(--cobalt-soft)',
-                              color: 'var(--cobalt)',
-                              fontSize: 7.5,
-                              padding: '0 4px',
-                            }}
+                            className="badge-tag u-bg-cobalt-soft u-c-cobalt u-fs-7-5 u-p-0-4"
                           >
                             {row.corridorLabel}
                           </span>
                         </div>
                       </td>
                       <td className="mono">
-                        <strong style={{ color: 'var(--cobalt)', fontSize: 11.5 }}>{row.departureHHMM}</strong>
-                        <div style={{ fontSize: 9, color: 'var(--muted)' }}>
+                        <strong className="u-c-cobalt u-fs-11-5">{row.departureHHMM}</strong>
+                        <div className="u-fs-9 u-c-muted">
                           {row.originCode}
                         </div>
                       </td>
                       <td className="mono">
-                        <strong style={{ color: row.isOvernight ? 'var(--cobalt)' : 'var(--ink)', fontSize: 11.5 }}>
+                        <strong className="u-fs-11-5" style={{ color: row.isOvernight ? 'var(--cobalt)' : 'var(--ink)' }}>
                           {row.arrivalHHMM}
                         </strong>
-                        <div style={{ fontSize: 9, color: 'var(--muted)' }}>
+                        <div className="u-fs-9 u-c-muted">
                           {row.destCode}{row.isOvernight ? ' · +1' : ''}
                         </div>
                       </td>
                       <td className="mono">
-                        <div style={{ fontWeight: 800 }}>
+                        <div className="u-fw-800">
                           <Clock size={9.5} style={{ verticalAlign: 'middle', marginRight: 2 }} />
                           {fmtDur(row.oneWayMin)}
                         </div>
-                        <div style={{ fontSize: 8.5, color: 'var(--muted)' }}>
+                        <div className="u-fs-8-5 u-c-muted">
                           {row.stopPatternLabel} • {row.stopCount}/{row.totalStationCount}
                         </div>
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         {row.assignedTrainsets.length > 0 ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'center' }}>
+                          <div className="u-row u-column u-gap-3">
                             {row.assignedTrainsets.slice(0, 2).map((tsRef) => (
-                              <div key={tsRef.id} style={{ display: 'flex', gap: 3, width: '100%' }}>
+                              <div className="u-flex u-gap-3 u-w-full" key={tsRef.id}>
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{
-                                    padding: '2px 5px',
-                                    fontSize: 8.5,
-                                    flex: 1,
-                                    minWidth: 0,
-                                    justifyContent: 'center',
-                                    borderColor: tsRef.hasPendingTransition ? 'var(--amber)' : 'var(--cobalt)',
-                                    color: tsRef.hasPendingTransition ? '#9a5b00' : 'var(--cobalt)',
-                                  }}
+                                  className="game-btn u-p-2-5 u-fs-8-5 u-flex-1 u-min-w-0 u-justify-center"
+                                  style={{ borderColor: tsRef.hasPendingTransition ? 'var(--amber)' : 'var(--cobalt)', color: tsRef.hasPendingTransition ? '#9a5b00' : 'var(--cobalt)' }}
                                   title="Detail KA"
                                   onClick={() => {
                                     sfx.horn();
@@ -908,15 +812,15 @@ export function TimetableBoardPanel() {
                                   }}
                                 >
                                   <TrainFront size={9} />
-                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 82 }}>
+                                  <span className="u-truncate" style={{ maxWidth: 82 }}>
                                     {tsRef.hasPendingTransition && <Clock size={9} aria-label="Perubahan terjadwal" />}
                                     {tsRef.label}
                                   </span>
                                 </button>
                                 <button
                                   type="button"
-                                  className="game-btn"
-                                  style={{ padding: '2px 5px', fontSize: 8.5, color: '#0f766e', borderColor: '#0f766e', flexShrink: 0 }}
+                                  className="game-btn u-p-2-5 u-fs-8-5 u-c-teal-ink u-shrink-0"
+                                  style={{ borderColor: '#0f766e' }}
                                   title="Dinas Idle"
                                   aria-label={`Dinas Idle ${tsRef.label}`}
                                   onClick={() => {
@@ -929,13 +833,13 @@ export function TimetableBoardPanel() {
                               </div>
                             ))}
                             {row.assignedTrainsets.length > 2 && (
-                              <span className="mono" style={{ fontSize: 8, color: 'var(--muted)' }}>
+                              <span className="mono u-fs-8 u-c-muted">
                                 +{row.assignedTrainsets.length - 2} KA lain
                               </span>
                             )}
                           </div>
                         ) : (
-                          <span className="mono" style={{ color: 'var(--amber)', fontWeight: 800, fontSize: 9.5 }}>
+                          <span className="mono u-c-amber u-fw-800 u-fs-9-5">
                             Kosong
                           </span>
                         )}
@@ -949,9 +853,9 @@ export function TimetableBoardPanel() {
 
           {activeTotalCount > 0 && (
             <div className="tt-pagination-bar">
-              <span className="mono" style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)' }}>
-                <strong style={{ color: 'var(--ink)' }}>{pageStartIdx + 1}–{pageEndIdx}</strong> /{' '}
-                <strong style={{ color: 'var(--cobalt)' }}>{activeTotalCount}</strong>
+              <span className="mono u-fs-11 u-fw-600 u-c-muted">
+                <strong className="u-c-ink">{pageStartIdx + 1}–{pageEndIdx}</strong> /{' '}
+                <strong className="u-c-cobalt">{activeTotalCount}</strong>
               </span>
 
               {totalPages > 1 && (
@@ -972,8 +876,7 @@ export function TimetableBoardPanel() {
                     item === 'ellipsis' ? (
                       <span
                         key={`el-${idx}`}
-                        className="mono"
-                        style={{ padding: '0 4px', fontSize: 11, color: 'var(--muted)' }}
+                        className="mono u-p-0-4 u-fs-11 u-c-muted"
                       >
                         …
                       </span>

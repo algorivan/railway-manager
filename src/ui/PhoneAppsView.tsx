@@ -762,7 +762,7 @@ export function TaspatMonitorApp({
           })
         )}
 
-        <div className="phone-section-label" style={{ marginTop: 8 }}>
+        <div className="phone-section-label u-mt-8">
           ZONA PERMANEN (PEGUNUNGAN DAN TIKUNGAN)
         </div>
         {permanentZones.length === 0 ? (
@@ -845,7 +845,7 @@ export function DemandPulseApp({
           </div>
         </div>
 
-        <div className="phone-section-label" style={{ marginTop: 8 }}>
+        <div className="phone-section-label u-mt-8">
           TOP 5 STASIUN RAMAI SAAT INI
         </div>
         {topStations.map(({ st, dyn }) => (
@@ -871,7 +871,7 @@ export function DemandPulseApp({
           </button>
         ))}
 
-        <div className="phone-section-label" style={{ marginTop: 8 }}>
+        <div className="phone-section-label u-mt-8">
           DEMAND RELASI AKTIF ({activeRoutes.length})
         </div>
         {activeRoutes.length === 0 ? (
@@ -1007,18 +1007,8 @@ export function FareFuelCalcApp({
               </div>
               {market && (
                 <div
-                  className="mono"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: 9.5,
-                    color: 'var(--muted)',
-                    padding: '4px 6px',
-                    background: 'var(--surface-alt)',
-                    border: '1px solid var(--rule-soft)',
-                  }}
+                  className="mono u-row u-between u-gap-6 u-fs-9-5 u-c-muted u-p-4-6 u-bg-surface-alt"
+                  style={{ border: '1px solid var(--rule-soft)' }}
                 >
                   <span>Daya Beli {market.wtpLabel}</span>
                   <span>{market.modal.label}</span>
@@ -1026,8 +1016,7 @@ export function FareFuelCalcApp({
               )}
               <button
                 type="button"
-                className="game-btn primary"
-                style={{ width: '100%' }}
+                className="game-btn primary u-w-full"
                 onClick={() => {
                   onMinimize();
                   openRouteBuilderFromStation(fromId);
@@ -1043,7 +1032,7 @@ export function FareFuelCalcApp({
           )}
         </div>
 
-        <div className="phone-section-label" style={{ marginTop: 8 }}>
+        <div className="phone-section-label u-mt-8">
           MONITOR TANGKI & HARGA SOLAR
         </div>
         <div className="phone-calc-card">
@@ -1059,8 +1048,7 @@ export function FareFuelCalcApp({
           </div>
           <button
             type="button"
-            className="game-btn"
-            style={{ width: '100%' }}
+            className="game-btn u-w-full"
             onClick={() => {
               onMinimize();
               openPanelWithRouteTab('depot');

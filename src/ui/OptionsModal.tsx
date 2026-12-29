@@ -605,13 +605,12 @@ export function OptionsContent({ initialTab = 'graphics', onClose }: OptionsModa
               </div>
 
               <div className="opt-notif-footer">
-                <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                <span className="mono u-fs-10 u-c-muted">
                   Hening {String(notifPrefs.quietHoursStart).padStart(2, '0')}:00–{String(notifPrefs.quietHoursEnd).padStart(2, '0')}:00
                 </span>
                 <button
                   type="button"
-                  className="game-btn"
-                  style={{ padding: '5px 10px', fontSize: 10.5 }}
+                  className="game-btn u-p-5-10 u-fs-10-5"
                   disabled={!notifPrefs.enabled}
                   onClick={() => void handleSendTestNotif()}
                 >
@@ -619,7 +618,7 @@ export function OptionsContent({ initialTab = 'graphics', onClose }: OptionsModa
                 </button>
               </div>
               {testNotifStatus && (
-                <div className="mono" style={{ fontSize: 10.5, color: 'var(--cobalt)', fontWeight: 700 }}>
+                <div className="mono u-fs-10-5 u-c-cobalt u-fw-700">
                   {testNotifStatus}
                 </div>
               )}
@@ -654,8 +653,7 @@ export function OptionsContent({ initialTab = 'graphics', onClose }: OptionsModa
                 ) : (
                   <button
                     type="button"
-                    className="game-btn"
-                    style={{ color: 'var(--vermilion)' }}
+                    className="game-btn u-c-vermilion"
                     onClick={() => {
                       sfx.click();
                       setConfirmReset(true);
@@ -674,8 +672,8 @@ export function OptionsContent({ initialTab = 'graphics', onClose }: OptionsModa
       <div className="opt-footer">
         <button
           type="button"
-          className="game-btn primary"
-          style={{ padding: '7px 18px', fontSize: 11.5 }}
+          className="game-btn primary u-fs-11-5"
+          style={{ padding: '7px 18px' }}
           onClick={() => {
             sfx.click();
             onClose?.();

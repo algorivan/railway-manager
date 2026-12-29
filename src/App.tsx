@@ -104,24 +104,12 @@ const TrainSideDrawer = lazy(() =>
 function PanelLoadingShell() {
   return (
     <div
-      className="fullpage-workspace"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        pointerEvents: 'auto',
-      }}
+      className="fullpage-workspace u-row u-justify-center"
+      style={{ pointerEvents: 'auto' }}
     >
       <div
-        style={{
-          padding: '14px 22px',
-          borderRadius: 12,
-          background: 'var(--surface, #ffffff)',
-          color: 'var(--ink, #0f172a)',
-          boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
-          fontWeight: 700,
-          fontSize: 13,
-        }}
+        className="u-r-12 u-fw-700 u-fs-13"
+        style={{ padding: '14px 22px', background: 'var(--surface, #ffffff)', color: 'var(--ink, #0f172a)', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)' }}
       >
         Memuat menu...
       </div>

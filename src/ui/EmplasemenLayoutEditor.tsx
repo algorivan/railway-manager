@@ -81,7 +81,7 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
       <div className="te-entity-header">
         <div className="te-entity-id-row">
           <span className="te-code-square mono">{station.code}</span>
-          <div style={{ minWidth: 0 }}>
+          <div className="u-min-w-0">
             <div className="te-entity-title">{station.name}</div>
             <div className="te-metric-row">
               <span className="te-metric-chip mono">{totalPassengerTracks} Jalur</span>
