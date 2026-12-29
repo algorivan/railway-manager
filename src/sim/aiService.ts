@@ -11,7 +11,6 @@ import {
   type AiChatHistoryTurn,
   type AiStructuredReply,
 } from './aiGuardrails';
-import { getFirebaseServices } from './firebaseCloud';
 import type { AdvisorId, GameState } from './types';
 
 export interface AiRequestResult {
@@ -34,17 +33,6 @@ export function resolveAiProxyUrl(): string | null {
     // ignore in non-Vite test environments
   }
   return null;
-}
-
-async function readOptionalFirebaseIdToken(): Promise<string | null> {
-  try {
-    const services = getFirebaseServices();
-    const user = services?.auth.currentUser;
-    if (!user) return null;
-    return await user.getIdToken();
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -166,21 +154,13 @@ export async function requestAiAdvisorReply(params: {
       ),
     };
   }
-  const idToken = await readOptionalFirebaseIdToken();
   const controller = new AbortController();
   const timeoutHandle = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (idToken) {
-      headers.Authorization = `Bearer ${idToken}`;
-    }
-
     const res = await fetch(proxyUrl, {
       method: 'POST',
-      headers,
+      headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
         advisorPreference,

@@ -4,3 +4,20 @@ compatibility_date = "2026-01-01"
 
 [vars]
 DEEPSEEK_MODEL = "deepseek-flash"
+
+# Requests per 60 seconds, counted per Cloudflare location (approximate)
+[[ratelimits]]
+name = "PLAYER_RATE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "TOTAL_RATE_LIMITER"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
