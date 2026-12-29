@@ -9,6 +9,7 @@ import {
 } from '../sim/engine';
 import type { GameState, Station } from '../sim/types';
 import { AssetRegistry3D, createStationNameboardTexture } from './assetRegistry';
+import { createSoilMaterial } from './groundSoil3D';
 import { addDetailedCityAndKampung } from './cityEnvironment3D';
 import { addIndonesianFlora } from './indonesianTrees3D';
 import {
@@ -24,7 +25,6 @@ import { createArchitecturalGlassShaderMaterial, createSceneShaderUpdater } from
 import type { StationScene3DHandle } from './stationScene3D';
 import {
   bakeSceneSurfaceGradientsAndLighting,
-  createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
 import { assignPlatformSides } from './platformSides';
 import type { CameraPresetId, TrackLayoutSlot } from './types';
@@ -1931,13 +1931,7 @@ export function buildPasarSenenStation3D(
   const lampLightMaterials: THREE.MeshBasicMaterial[] = [];
 
   // 1. Urban Jakarta Ground Plane
-  const groundGradTex = createTropicalGroundGradientTexture(registry, 'urban');
-  const groundMat = registry.getStdMaterial('pse:ground-urban', {
-    ...(groundGradTex ? { color: '#ffffff', map: groundGradTex } : { color: '#c6cdd4' }),
-    roughness: 0.94,
-    metalness: 0.02,
-  });
-  groundMat.userData.__wetSurface = true;
+  const groundMat = createSoilMaterial(registry, 'pse:ground-soil', '#aba596', { grass: 0.45 });
   const ground = new THREE.Mesh(registry.getBox(760, 0.2, 760), groundMat);
   ground.position.set(-20, -0.1, 0);
   ground.receiveShadow = true;

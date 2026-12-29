@@ -791,9 +791,9 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(lowProf.enablePlanarReflection).toBe(false);
     expect(lowProf.enableWaterCaustics).toBe(false);
 
-    // High tier enables HDR Bloom, Caustics & Planar Reflection while skipping GTAO
+    // High tier enables HDR Bloom, Caustics, Planar Reflection & half-size GTAO
     expect(highProf.enableHdrBloom).toBe(true);
-    expect(highProf.enableGtao).toBe(false);
+    expect(highProf.enableGtao).toBe(true);
     expect(highProf.enablePlanarReflection).toBe(true);
     expect(highProf.enableWaterCaustics).toBe(true);
   });

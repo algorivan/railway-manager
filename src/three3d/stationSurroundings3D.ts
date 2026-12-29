@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { assetUrl } from '../utils/assetUrl';
 import type { AssetRegistry3D } from './assetRegistry';
+import { createContactShade, type GroundRect, type GroundSoil } from './groundSoil3D';
 import { createAsphaltRoadPbrMaps } from './proceduralNoise';
 
 /**
@@ -359,11 +360,6 @@ function addStreets(
     if (w > 7.5) addRibbon(markings, points, 0.16, y + 0.015, white);
   }
   const maps = createAsphaltRoadPbrMaps(registry, 1, 1);
-  const wet = (material: THREE.MeshStandardMaterial, roughness: number) => {
-    material.userData.__wetSurface = true;
-    material.userData.__baseRoughness = roughness;
-    return material;
-  };
   paving.addTo(
     root,
     registry,
@@ -390,6 +386,12 @@ function addStreets(
     'surroundings:markings',
     registry.getStdMaterial('osm:marking', { color: '#e8e4d8', roughness: 0.8 })
   );
+}
+
+function wet(material: THREE.MeshStandardMaterial, roughness = material.roughness): THREE.MeshStandardMaterial {
+  material.userData.__wetSurface = true;
+  material.userData.__baseRoughness = roughness;
+  return material;
 }
 
 function addCanals(root: THREE.Group, registry: AssetRegistry3D, water: number[][]): void {
@@ -423,7 +425,8 @@ function addCanals(root: THREE.Group, registry: AssetRegistry3D, water: number[]
     root,
     registry,
     'surroundings:water',
-    registry.getStdMaterial('osm:water', { color: '#5f6f5c', roughness: 0.16, metalness: 0.25 })
+    // A little rough, so that the mirror image blurs like on a slow canal
+    wet(registry.getStdMaterial('osm:water', { color: '#5f6f5c', roughness: 0.16, metalness: 0.25 }))
   );
   banks.addTo(
     root,
@@ -561,6 +564,18 @@ export function addStationSurroundings(
   addStreetLamps(root, registry, roads, options.lampLightMaterials);
   addCanals(root, registry, data.water);
   addBuildings(root, registry, data.buildings, options.isClear, options.nightGlowMaterials);
+}
+
+/** Shade at the foot of the buildings that stand clear of the station. */
+export function createBuildingShade(
+  registry: AssetRegistry3D,
+  key: string,
+  data: StationSurroundings,
+  isClear: (x: number, z: number) => boolean,
+  rect: GroundRect
+): GroundSoil['contactShade'] {
+  const footprints = data.buildings.map(([, , ring]) => toPoints(ring)).filter((ring) => ring.every((p) => isClear(p.x, p.y)));
+  return createContactShade(registry, key, footprints, rect);
 }
 
 /** Tree positions in metres. */

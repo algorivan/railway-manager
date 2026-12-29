@@ -458,6 +458,8 @@ export function attachScenePbrShaderInjections(
     enableFoliageSss?: boolean;
     enableFresnelRim?: boolean;
     isRollingStock?: boolean;
+    /** Lets wet and polished level surfaces mirror the scene. */
+    enablePlanarReflection?: boolean;
   }
 ): void {
   const allowSss = options?.enableFoliageSss ?? true;
@@ -469,6 +471,12 @@ export function attachScenePbrShaderInjections(
     if (!mesh.isMesh || !mesh.material) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const rawMat of mats) {
+      if (options?.enablePlanarReflection && rawMat instanceof THREE.ShaderMaterial && rawMat.userData.__mirrorWater) {
+        rawMat.uniforms.tReflect = shared.reflection.uReflectMap;
+        rawMat.uniforms.uReflectMatrix = shared.reflection.uReflectMatrix;
+        rawMat.uniforms.uReflectY = shared.reflection.uReflectY;
+        rawMat.uniforms.uHasReflector = shared.reflection.uReflectStrength;
+      }
       if (!rawMat || !(rawMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) continue;
       const mat = rawMat as THREE.MeshStandardMaterial;
       const isFoliage = allowSss && Boolean(mat.userData.__foliageSss);
@@ -495,6 +503,8 @@ export function attachScenePbrShaderInjections(
         foliageSss: isFoliage,
         sssStrength: 0.62,
         wetnessReactive: isWet,
+        planarReflection: isWet && Boolean(options?.enablePlanarReflection),
+        groundSoil: mat.userData.__groundSoil,
         softShadowEdge: true,
         interior: mat.userData.__interiorStyle,
       });
