@@ -49,7 +49,7 @@ export interface StationLiveTrainTrackState {
   carriageSpecIds: string[];
   /** Livery drawn by the player, per carriage; missing when the trainset has none */
   carriagePaints?: Array<CustomLivery | null>;
-  /** Livery drawn by the player for the whole trainset; only KRL cabs show it */
+  /** Livery drawn by the player for the whole trainset, worn by its locomotives and KRL cabs */
   trainPaint?: CustomLivery | null;
   status: TrainStatus;
   /** 1-based platform track index (1..platformCount), 0 for Depo/Balai Yasa siding, or -1 for Freight Terminal siding */

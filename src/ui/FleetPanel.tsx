@@ -12,6 +12,7 @@ import {
   Lock,
   Minus,
   Package,
+  Palette,
   Pencil,
   Plus,
   RefreshCw,
@@ -155,6 +156,7 @@ export function FleetPanel() {
   const disbandTrainsetToInventory = useGameStore((s) => s.disbandTrainsetToInventory);
   const buyTrainset = useGameStore((s) => s.buyTrainset);
   const duplicateTrainset = useGameStore((s) => s.duplicateTrainset);
+  const openLiveryStudio = useGameStore((s) => s.openLiveryStudio);
   const unlockBalaiYasa = useGameStore((s) => s.unlockBalaiYasa);
   const fleetInitialTab = useGameStore((s) => s.fleetInitialTab);
   const fleetInitialBalaiYasaId = useGameStore((s) => s.fleetInitialBalaiYasaId);
@@ -739,6 +741,16 @@ export function FleetPanel() {
 
                 <button
                   type="button"
+                  className="game-btn"
+                  onClick={() => {
+                    sfx.click();
+                    openLiveryStudio();
+                  }}
+                >
+                  <Palette size={13} /> Livery
+                </button>
+                <button
+                  type="button"
                   className={`fleet-rakit-btn ${
                     game.tutorialStep === 2 || game.tutorialStep === 9 ? 'tutorial-highlight' : ''
                   }`}
@@ -1090,6 +1102,18 @@ export function FleetPanel() {
                                   }}
                                 >
                                   <Pencil size={10.5} /> Ubah Nama
+                                </button>
+                                <button
+                                  type="button"
+                                  className="game-btn"
+                                  style={{ padding: '5px 11px', fontSize: 10.5 }}
+                                  title="Buat atau pasang livery"
+                                  onClick={() => {
+                                    sfx.click();
+                                    openLiveryStudio(t.id);
+                                  }}
+                                >
+                                  <Palette size={10.5} /> Livery
                                 </button>
                                 <button
                                   type="button"

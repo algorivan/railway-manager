@@ -12,6 +12,7 @@ import {
   Lock,
   Minus,
   Pause,
+  Palette,
   Pencil,
   Play,
   Plus,
@@ -800,6 +801,7 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
   const dispatchRescueToHazard = useGameStore((s) => s.dispatchRescueToHazard);
   const openDiningHub = useGameStore((s) => s.openDiningHub);
   const duplicateTrainset = useGameStore((s) => s.duplicateTrainset);
+  const openLiveryStudio = useGameStore((s) => s.openLiveryStudio);
   const [editDraft, setEditDraft] = useState<TrainsetEditDraft | null>(null);
   const [showDuplicateBar, setShowDuplicateBar] = useState(false);
   const [dupQty, setDupQty] = useState(1);
@@ -904,6 +906,18 @@ function TrainDetails({ game, train }: { game: GameState; train: Trainset }) {
               onClick={toggleEditor}
             >
               <Pencil size={13} />
+            </button>
+            <button
+              className="game-btn"
+              type="button"
+              aria-label="Livery kereta"
+              title="Buat atau pasang livery"
+              onClick={() => {
+                sfx.click();
+                openLiveryStudio(train.id);
+              }}
+            >
+              <Palette size={13} />
             </button>
             <button
               className={`game-btn${showDuplicateBar ? ' primary' : ''}`}

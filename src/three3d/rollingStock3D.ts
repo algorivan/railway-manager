@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { signFont } from './canvasFonts';
 import { isFreightCarriageSpec } from '../sim/freight';
 import { CARRIAGE_CATALOG, LOCO_CATALOG, MAINTENANCE_RESCUE_CATALOG } from '../sim/javaData';
-import type { LiveryStyle } from '../sim/types';
+import type { CustomLivery, LiveryStyle } from '../sim/types';
 import { AssetRegistry3D, createLocoPlateTexture } from './assetRegistry';
-import { applyLiveryPaint, type LiveryPaint } from './customLiveryTexture';
+import { requestLiveryImages } from '../livery/imageStore';
+import { getLiveryRole, resolveLiveryVariant } from '../livery/model';
+import { applyLiveryPaint, ensureLiveryUv, getLiveryPaintTexture } from './customLiveryTexture';
 import { createBellowsGeometry, updateBellows, type GangwayJoint } from './gangwayBellows';
-import { getCachedRollingStockLodBundle } from './glbLoader';
+import { getCachedRollingStockLodBundle, getRollingStockTier } from './glbLoader';
 import { setInteriorStyle, type InteriorStyle } from './interiorParallax';
 import { collectUnitMotion, TrainMotion, type TrainMotionState, type UnitMotion } from './rollingStockMotion';
 import { createContactAoShadowTexture } from './proceduralNoise';
@@ -1238,9 +1240,9 @@ export function buildTrainConsist3D(
     livery: LiveryStyle;
     trainLabel?: string;
     /** Player paint per carriage; null keeps the factory livery of the model. */
-    carriagePaints?: ReadonlyArray<LiveryPaint | null>;
+    carriagePaints?: ReadonlyArray<CustomLivery | null>;
     /** Paint of locomotives and KRL cabs; null keeps the factory livery. */
-    locoPaint?: LiveryPaint | null;
+    locoPaint?: CustomLivery | null;
   },
   registry: AssetRegistry3D
 ): TrainConsist3DHandle {
@@ -1293,12 +1295,17 @@ export function buildTrainConsist3D(
     lengthM: number,
     isLoco: boolean,
     isReversed = false,
-    paint: LiveryPaint | null = null
+    paint: CustomLivery | null = null
   ): (ConsistUnit & { preBaked: boolean }) | null => {
     const bundle = getCachedRollingStockLodBundle(specId);
     if (!bundle) return null;
     releaseTemplates.push(bundle.release);
     const interiorStyle = resolveInteriorStyle(specId);
+    const role = getLiveryRole(specId);
+    const variant = paint ? resolveLiveryVariant(paint, role) : null;
+    const paintMap =
+      paint && variant ? getLiveryPaintTexture(registry, paint, variant, role, getRollingStockTier()) : null;
+    if (paint) requestLiveryImages(paint);
 
     const prepareBranch = (branch: THREE.Group, branchTag: string) => {
       // Ultra models have real seats behind the coach windows instead of the drawn interior
@@ -1306,6 +1313,7 @@ export function buildTrainConsist3D(
       const glassStyle = showsSeats ? 'plain' : interiorStyle;
       const paintedMaterials = new Map<THREE.Material, THREE.Material>();
       branch.name = `${isLoco ? 'loco' : 'carriage'}:glb:${specId}:${branchTag}`;
+      if (variant) ensureLiveryUv(branch);
       // Share ONE single cloned window-glow material across the whole trainset (cuts shader state swaps!)
       // and preserve each unit's authentic V2 Blender PBR BaseColor + ORM + Normal maps.
       branch.traverse((obj) => {
@@ -1324,10 +1332,10 @@ export function buildTrainConsist3D(
           if (mName.includes('CabinGlass') || mName.endsWith('_Glass')) {
             return adoptGlass(m, glassStyle);
           }
-          if (paint) {
+          if (variant) {
             const known = paintedMaterials.get(m);
             if (known) return known;
-            const painted = applyLiveryPaint(m, paint, registry);
+            const painted = applyLiveryPaint(m, variant, paintMap);
             if (painted) {
               disposableMaterials.push(painted);
               paintedMaterials.set(m, painted);

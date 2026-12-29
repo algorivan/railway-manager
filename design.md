@@ -99,8 +99,12 @@ Seluruh akses perawatan dan fasilitas disatukan dalam panel **Depo & Balai Yasa*
 ---
 
 ## 8. Livery, Trainmark & Kustomisasi Gerbong
-- **Livery Polosan Pabrik**: setiap rangkaian & gerbong baru tiba dengan livery `Polosan` (abu primer). Livery dipilih saat merakit atau kapan saja lewat tombol **Livery** di Armada.
-- **Editor Livery** (`LiveryEditorModal`): 2 tab `Bawaan` (Polosan, Modern, Stainless, Klasik) & `Kustom` (palet cepat, warna badan, atap, strip utama & aksen, pola strip, finishing cat atau stainless, teks operator). Pratinjau elevasi gerbong live (`LiveryCoachPreviewSvg`).
+- **Cat pabrik**: rangkaian baru memakai cat pabrik, kecuali pemain sudah memilih livery perusahaan lewat `Pakai untuk kereta baru`. Ganti livery gratis.
+- **Studio Livery** (`src/ui/livery/LiveryStudio.tsx`): halaman penuh yang dibuka dari tombol **Livery** di Armada atau di detail kereta. Pratinjau 3D selalu terlihat, dengan 3 tab: `Desain` (koleksi, impor, ekspor, preset), `Lapisan` (warna dasar, motif, teks, gambar), `Pasang` (pilih rangkaian).
+- **Lapisan**: maksimal 12 per desain, digambar dari bawah ke atas. Lokomotif dan KRL mengikuti desain kereta sampai pemain mengaktifkan desain khusus.
+- **Cat ditempel dengan proyeksi samping** (`src/three3d/customLiveryTexture.ts`) pada tinggi yang sama untuk semua sarana, supaya garis menyambung antar kereta. File GLB tidak berubah.
+- **Gambar pemain** disimpan di perangkat (`src/livery/imageStore.ts`), bukan di simpanan game. Berbagi dan pindah perangkat lewat file `.sepurlivery`.
+- **Tanpa merek**: preset tidak boleh memuat logo atau nama operator nyata.
 - **Trainmark**: dibuat otomatis berformat `K3 0 26 01 JAKK` (kelas, 0, tahun, nomor urut, kode depo) dan dapat diubah di konfigurator.
 - **Konfigurator Gerbong** (`CoachConfiguratorModal`): opsional via tombol **Kustom** pada kartu gerbong. Jalur cepat beli standar tetap 1 klik.
   - **Bogie** K5, K8, K9, K10 (batas kecepatan, kenyamanan, bobot).

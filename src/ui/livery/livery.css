@@ -1,0 +1,486 @@
+/* Livery studio: a full-screen page with the 3D preview beside (or above) the controls */
+.lv-studio {
+  position: absolute;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: var(--paper);
+  color: var(--ink);
+  pointer-events: auto;
+}
+
+.lv-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  z-index: 1;
+}
+
+.lv-header .lv-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 340px;
+  margin-right: auto;
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+.lv-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--cobalt);
+  cursor: pointer;
+}
+
+.lv-icon:hover:not(:disabled) {
+  background: var(--cobalt-soft);
+}
+
+.lv-icon:disabled,
+.lv-studio .game-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.lv-studio :is(button, input, select):focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+
+.lv-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--rail-orange-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lv-confirm > span {
+  margin-right: auto;
+}
+
+.lv-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+}
+
+.lv-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #e9edf0;
+}
+
+.lv-canvas {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.lv-canvas canvas {
+  display: block;
+}
+
+.lv-stage-note {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lv-stage-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.lv-stage-bar > * {
+  pointer-events: auto;
+}
+
+.lv-stage-bar .lv-vehicle {
+  width: auto;
+  max-width: 240px;
+  padding-block: 6px;
+  background: var(--surface);
+  font-size: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.lv-segment {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.lv-segment button {
+  min-height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lv-segment button[aria-pressed='true'] {
+  background: var(--cobalt);
+  color: #fff;
+}
+
+.lv-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.lv-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.lv-tabs button {
+  min-height: 44px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lv-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--rail-orange);
+  color: var(--ink);
+}
+
+.lv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lv-scroll > * {
+  flex-shrink: 0;
+}
+
+.lv-scroll h3 {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.lv-count,
+.lv-hint,
+.lv-empty {
+  margin: 0;
+  color: #5d6675;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lv-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lv-cards:empty {
+  display: none;
+}
+
+.lv-card {
+  min-width: 0;
+  padding: 10px 8px 7px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lv-card:hover {
+  background: var(--cobalt-soft);
+}
+
+.lv-card[aria-pressed='true'] {
+  border-color: var(--cobalt);
+}
+
+.lv-card > span {
+  display: block;
+  margin-top: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lv-thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+}
+
+.lv-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lv-studio .game-btn.lv-danger {
+  background: var(--vermilion-soft);
+  color: var(--vermilion);
+}
+
+.lv-colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lv-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 14px;
+  background: var(--surface-alt);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lv-color input {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+}
+
+.lv-color input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.lv-color input::-webkit-color-swatch {
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  border-radius: 10px;
+}
+
+.lv-layers,
+.lv-trains {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lv-layer {
+  border-radius: 14px;
+  background: var(--surface-alt);
+}
+
+.lv-layer.is-open {
+  background: var(--cobalt-soft);
+}
+
+.lv-layer.is-hidden .lv-layer-name {
+  opacity: 0.5;
+}
+
+.lv-layer-head {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+
+.lv-layer-name {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lv-layer-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lv-dot {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  border-radius: 6px;
+}
+
+.lv-layer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 12px;
+}
+
+.lv-layer-body .lv-color {
+  background: var(--surface);
+}
+
+.lv-warning {
+  margin: 0;
+  color: var(--vermilion);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lv-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lv-slider output {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-scroll > .lv-segment {
+  align-self: flex-start;
+  background: var(--surface-alt);
+  box-shadow: none;
+}
+
+.lv-slider input {
+  accent-color: var(--cobalt);
+  grid-column: 1 / -1;
+}
+
+.lv-switch {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--surface-alt);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lv-switch input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--cobalt);
+}
+
+.lv-switch small {
+  margin-left: auto;
+  color: #5d6675;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.lv-actions {
+  position: sticky;
+  bottom: -24px;
+  justify-content: flex-end;
+  padding: 10px 0;
+  background: var(--surface);
+}
+
+@media (max-width: 860px) {
+  .lv-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(190px, 36%) minmax(0, 1fr);
+  }
+
+  .lv-stage-bar {
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    gap: 5px;
+  }
+
+  .lv-segment button {
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+
+  .lv-stage-bar .lv-vehicle {
+    max-width: 130px;
+  }
+
+  .lv-studio .game-btn {
+    min-height: 38px;
+  }
+}

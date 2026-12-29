@@ -67,6 +67,9 @@ const OfflineReportModal = lazy(() =>
 const OptionsModal = lazy(() =>
   import('./ui/OptionsModal').then((m) => ({ default: m.OptionsModal }))
 );
+const LiveryStudio = lazy(() =>
+  import('./ui/livery/LiveryStudio').then((m) => ({ default: m.LiveryStudio }))
+);
 const TrackEditorPanel = lazy(() =>
   import('./ui/TrackEditorPanel').then((m) => ({ default: m.TrackEditorPanel }))
 );
@@ -159,6 +162,7 @@ export function App() {
   );
   const activePanel = useGameStore((s) => s.activePanel);
   const trackEditorActive = useGameStore((s) => s.trackEditor.active);
+  const liveryStudioOpen = useGameStore((s) => Boolean(s.liveryStudio));
   const hydrate = useGameStore((s) => s.hydrate);
 
   useEffect(() => {
@@ -206,6 +210,11 @@ export function App() {
     const cleanupNative = initNativeShell(() => {
       if (closeTopMenuPage()) return true;
       const st = useGameStore.getState();
+      if (st.liveryStudio) {
+        // The studio asks first when the design has not been saved
+        window.dispatchEvent(new Event('livery-studio-back'));
+        return true;
+      }
       if (st.trackEditor.active) {
         if (st.trackEditor.draftBuild) {
           st.cancelDraftTrack();
@@ -307,6 +316,11 @@ export function App() {
     <div className="mobile-portrait-stage">
       <div className="game-viewport">
         {!loading && <BootShellExit />}
+        {!loading && !inMenu && liveryStudioOpen && (
+          <Suspense fallback={<PanelLoadingShell />}>
+            <LiveryStudio />
+          </Suspense>
+        )}
         {!loading && !inMenu && (
           <>
             <Suspense fallback={null}>
