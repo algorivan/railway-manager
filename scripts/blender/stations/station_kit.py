@@ -20,6 +20,7 @@ import numpy as np
 BAKE_SIZE = 1024
 AO_DISTANCE_M = 5.0
 AO_FLOOR = 0.34
+MAX_BYTES = 640 * 1024  # just below the station budget that the tests check
 
 
 class StationMesh:
@@ -203,7 +204,26 @@ def arc_points(radius, start_deg, end_deg, segments):
         yield radius * math.cos(a), radius * math.sin(a)
 
 
-def bake_occlusion(objects, samples):
+def pick_bake_device(scene):
+    """Uses the graphics card where there is one, such as on Google Colab, and else the processor."""
+    preferences = bpy.context.preferences.addons["cycles"].preferences
+    for kind in ("OPTIX", "CUDA"):
+        try:
+            preferences.compute_device_type = kind
+        except TypeError:
+            continue
+        preferences.refresh_devices()
+        cards = [d for d in preferences.devices if d.type == kind]
+        if cards:
+            for device in preferences.devices:
+                device.use = device.type == kind
+            scene.cycles.device = "GPU"
+            return f"{kind} {cards[0].name}"
+    scene.cycles.device = "CPU"
+    return "CPU"
+
+
+def bake_occlusion(objects, samples, size=BAKE_SIZE):
     """Unwraps all meshes into one shared atlas and bakes ambient occlusion with Cycles."""
     materials = list(dict.fromkeys(ob.active_material for ob in objects))
     groups = list(dict.fromkeys(ob.parent for ob in objects if ob.parent))
@@ -211,7 +231,7 @@ def bake_occlusion(objects, samples):
         group.location.x = 500.0 * (i + 1)  # out of the shade of the other buildings
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    scene.cycles.device = "CPU"
+    print(f"[STATION] baking {size} px with {samples} samples on {pick_bake_device(scene)}")
     scene.cycles.samples = samples
     if scene.world is None:
         scene.world = bpy.data.worlds.new("World")
@@ -226,7 +246,7 @@ def bake_occlusion(objects, samples):
     bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.0012, area_weight=0.0)
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    img = bpy.data.images.new("StationOcclusion", BAKE_SIZE, BAKE_SIZE)
+    img = bpy.data.images.new("StationOcclusion", size, size)
     img.colorspace_settings.name = "Non-Color"
     for mat in materials:
         nodes = mat.node_tree.nodes
@@ -236,13 +256,13 @@ def bake_occlusion(objects, samples):
     for group in groups:
         group.location.x = 0.0
 
-    pixels = np.empty(BAKE_SIZE * BAKE_SIZE * 4, dtype=np.float32)
+    pixels = np.empty(size * size * 4, dtype=np.float32)
     img.pixels.foreach_get(pixels)
     pixels = pixels.reshape(-1, 4)
     shade = AO_FLOOR + (1.0 - AO_FLOOR) * np.clip(pixels[:, 0], 0.0, 1.0)
     pixels[:, :3] = shade[:, None]
     pixels[:, 3] = 1.0
-    shaded = bpy.data.images.new("StationShade", BAKE_SIZE, BAKE_SIZE)
+    shaded = bpy.data.images.new("StationShade", size, size)
     shaded.pixels.foreach_set(pixels.ravel())
     shaded.pack()
 
@@ -261,31 +281,35 @@ def bake_occlusion(objects, samples):
 
 
 def export_station(path):
-    """Writes the GLB and compresses its geometry with meshopt."""
+    """Writes the GLB with meshopt geometry; a lower image quality keeps a large texture in budget."""
     raw = path.replace(".glb", ".raw.glb")
-    bpy.ops.export_scene.gltf(
-        filepath=raw, export_format="GLB", export_yup=True, export_apply=True,
-        export_image_format="WEBP", export_image_quality=82, export_animations=False,
-    )
-    subprocess.run(
-        ["npx", "--yes", "@gltf-transform/cli@4", "meshopt", raw, path, "--level", "medium"],
-        check=True, stdout=subprocess.DEVNULL,
-    )
-    os.remove(raw)
-    print(f"[STATION] {os.path.basename(path)} {os.path.getsize(path) / 1024:.0f} KB")
+    for quality in (82, 70, 55, 40):
+        bpy.ops.export_scene.gltf(
+            filepath=raw, export_format="GLB", export_yup=True, export_apply=True,
+            export_image_format="WEBP", export_image_quality=quality, export_animations=False,
+        )
+        subprocess.run(
+            ["npx", "--yes", "@gltf-transform/cli@4", "meshopt", raw, path, "--level", "medium"],
+            check=True, stdout=subprocess.DEVNULL,
+        )
+        os.remove(raw)
+        print(f"[STATION] {os.path.basename(path)} {os.path.getsize(path) / 1024:.0f} KB, image quality {quality}")
+        if os.path.getsize(path) <= MAX_BYTES:
+            return
 
 
 def run_station(name, model):
     """Builds, bakes and exports one station. `model` fills the StationMesh."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     samples = int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 64
+    size = int(argv[argv.index("--size") + 1]) if "--size" in argv else BAKE_SIZE
     bpy.ops.wm.read_factory_settings(use_empty=True)
     m = StationMesh()
     model(m)
     objects = m.build()
     tris = sum(len(p.vertices) - 2 for ob in objects for p in ob.data.polygons)
     print(f"[STATION] {tris} triangles, {len(objects)} materials")
-    bake_occlusion(objects, samples)
+    bake_occlusion(objects, samples, size)
     if "--blend" in argv:
         bpy.ops.wm.save_as_mainfile(filepath=argv[argv.index("--blend") + 1])
     for group in {ob.parent for ob in objects if ob.parent}:
