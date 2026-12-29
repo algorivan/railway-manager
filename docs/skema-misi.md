@@ -211,7 +211,7 @@ Hasil simulasi dari sembilan stasiun awal [ukur]:
 | Empat trainset tambahan dan jadwal rapat, jalur tetap | 20–28 | 0–18 menit | Lulus di lima stasiun; gagal di Bandung, Semarang, Surabaya, dan Malang yang jalurnya tunggal |
 | Sama, ditambah jalur ganda di koridornya | 20–28 | 0–3 menit | Lulus di sembilan stasiun |
 
-Misi Berbagi Rel sering langsung tuntas, karena relasi ekonomi dan eksekutif dari Chapter 4 biasanya sudah berbagi petak.
+**Misi Berbagi Rel tidak meminta apa-apa.** Syaratnya sudah terpenuhi sejak awal Chapter 5 di kesembilan permainan simulasi, karena relasi ekonomi dan eksekutif dari Chapter 4 berbagi petak. [ukur] Misi ini perlu diganti.
 
 ### Chapter 8. Tenaga Baru
 
@@ -229,6 +229,9 @@ Misi Berbagi Rel sering langsung tuntas, karena relasi ekonomi dan eksekutif dar
 | Diam | Antara turun 9 dan naik 10 poin; gagal di sembilan stasiun |
 | Tarif relasi sepi diturunkan 15%, atau hanya menambah lokomotif baru di koridor asal | Gagal di sembilan stasiun |
 | Dua trainset CC 203 di relasi Jakarta–Surabaya | Turun 9–27 poin; lulus di sembilan stasiun |
+| Dua trainset lama dipindah ke relasi Jakarta–Surabaya | Lulus di sembilan stasiun |
+| Dua trainset eksekutif ditambah di relasi Jakarta–Surabaya | Lulus di Bandung dan Madiun saja |
+| Dua trainset lama dibongkar | Gagal di sembilan stasiun |
 
 **Lokomotif baru tidak lebih hemat solar.** CC 203 memakai 3,3 liter per km, CC 201 memakai 2,8. Penghematan datang dari memindahkan kereta ke relasi yang ramai, dan itulah yang disebut petunjuk ujiannya.
 
@@ -246,7 +249,7 @@ Misi Berbagi Rel sering langsung tuntas, karena relasi ekonomi dan eksekutif dar
 - **Syarat trip tambahan menggantikan "tanpa pembatalan".** Game tidak mencatat trip yang batal. Tanpa syarat ini, pemain yang diam mencapai 123–157% dan lulus di enam dari sembilan stasiun, karena kursi kosong terisi sendiri. [ukur]
 - **Reputasi awal di bawah 4 bintang** cukup dipertahankan.
 - **Penumpang ditimbang jarak.** Penghitung lama menghitung orang yang sama di setiap petak.
-- **Hasil simulasi:** diam gagal di sembilan stasiun. Dua trainset tambahan lulus pada percobaan pertama di delapan stasiun; Bandung lulus pada percobaan kedua. [ukur]
+- **Hasil simulasi:** diam gagal di sembilan stasiun. Dua trainset tambahan lulus pada percobaan pertama di delapan stasiun; Bandung lulus pada percobaan kedua. Menambah trainset dan jadwal di luar relasi Jakarta–Surabaya juga lulus di sembilan stasiun, pada percobaan pertama. [ukur]
 - **Tender nasional:** kontrak dari pola menjangkau sampai 900 km, dan empat tawaran bisa terbuka bersamaan.
 
 ### Chapter 10. Menyatukan Jawa
@@ -367,15 +370,22 @@ Total kas per chapter sama dengan sekarang. Setiap misi mendapat 20% dan ujian 4
 ## 12. Perubahan keseimbangan yang ikut terpasang
 
 - **Penalti kabin sesak dihitung sekali per perjalanan.** Dulu dihitung di setiap petak, sehingga relasi panjang yang laris menjatuhkan reputasi ke 5–30 dari 100. [ukur]
-- **Reputasi sekarang mudah penuh.** Pemain simulasi yang menjawab keluhan bertahan di 94–100. [ukur] Syarat reputasi di Chapter 9 dan 10 jadi ringan bagi pemain yang rajin.
+- **Reputasi sekarang mudah penuh.** Pemain simulasi yang menjawab keluhan bertahan di 94–100. Tanpa menjawab satu keluhan pun selama 12 hari dari awal Chapter 10, reputasi tetap 94–100 di delapan stasiun; hanya Bandung yang jatuh, ke 26. [ukur] Syarat reputasi di Chapter 9 dan 10 hampir selalu terpenuhi.
 
 ## 13. Yang belum diuji
 
 - Ujian Chapter 2 diuji di sembilan koridor yang disarankan, bukan di seluruh 26 pilihan.
 - Chapter 3 diuji penuh hanya dengan kontrak Tarif Rakyat, di koridor yang disarankan.
-- Chapter 5–10 diuji dengan satu gaya bermain: menambah kereta di relasi Jakarta–Surabaya. Cara lulus lain belum disimulasikan.
-- Kas menumpuk sejak Chapter 8, sampai Rp 230–360 M di awal Chapter 10. Mungkin terlalu longgar.
-- Semua simulasi memakai satu seed, satu jenis rangkaian, dan solar yang selalu terisi.
+- Cara lulus lain baru dicoba untuk ujian Chapter 8 dan 9.
+- Kas terlalu longgar sejak Chapter 8: Rp 231–320 M di awal Chapter 10. Permainan Chapter 5–10 diulang dengan hadiah misi utama yang dipotong [ukur]:
+
+| Hadiah Chapter 5–10 | Kas di awal Chapter 10 | Tamat |
+|---|---|---|
+| Penuh | Rp 231–320 M | Sembilan stasiun |
+| Separuh | Rp 128–204 M | Sembilan stasiun |
+| Nol | Rp 48–147 M | Enam stasiun; Yogyakarta, Bandung, dan Semarang tersendat |
+
+- Chapter 5–10 lulus dengan dua seed di sembilan stasiun; simulasi lain memakai satu seed. Semuanya memakai satu jenis rangkaian, dan solar yang selalu terisi.
 - Lama bermain tiap chapter belum diketahui.
 - Kargo dari pola diukur sebagai kontrak di tiga jaringan saja. Pada semen Cikarang–Cirebon untungnya nyaris nol.
 - Bonus arah perusahaan dan pembagian hadiah 20% dan 40% adalah perkiraan.
