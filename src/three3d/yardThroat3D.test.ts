@@ -5,7 +5,7 @@ import { MANGGARAI_DECK, MANGGARAI_STAIR_ZONES, MANGGARAI_THROAT, MANGGARAI_UPPE
 import { computeStationTrackLayout } from './stationScene3D';
 import { planYardThroat } from './yardThroat3D';
 
-const CORRIDOR = 520;
+const CORRIDOR = [-260, 260] as const;
 const HALF = 130;
 
 function layoutOf(platformCount = 10) {
@@ -71,15 +71,15 @@ describe('yard throat', () => {
     for (const { xs, throat } of throatsOf(count)) {
       for (const branch of throat.branches) {
         for (const z of [branch.fromZ, branch.toZ]) {
-          if (Math.abs(z) >= CORRIDOR / 2) continue;
+          if (Math.abs(z) >= CORRIDOR[1]) continue;
           const x = branch.xAt(z);
           const meets = Array.from(xs.keys()).filter((track) => Math.abs(throat.sampleX(track, z)! - x) < 1e-6);
           expect(meets.length).toBeGreaterThan(0);
         }
       }
-      for (const [track, reach] of throat.straightTo) {
+      for (const [track, [from, to]] of throat.straight) {
         const isJoin = MANGGARAI_THROAT.joins.some((join) => join.track === track && 'into' in join);
-        expect(reach).toBeGreaterThan(HALF);
+        expect(Math.min(-from, to)).toBeGreaterThan(HALF);
         for (const end of isJoin ? [-1, 1] : []) {
           const x = throat.sampleX(track, end * 250)!;
           expect(Array.from(xs.keys()).some((other) => other !== track && throat.sampleX(other, end * 250) === x)).toBe(true);

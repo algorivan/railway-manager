@@ -9,13 +9,14 @@ export function rectOpening(x0: number, x1: number, z0: number, z1: number): Ope
 
 /**
  * Replaces a box where stairs or a pit go down: the same size, place around the middle and texture
- * scale, but with real holes.
+ * scale, but with real holes. A slab that is longer than the box keeps the scale of `textureDepth`.
  */
 export function buildSlabWithOpenings(
   width: number,
   height: number,
   depth: number,
-  openings: readonly Opening[]
+  openings: readonly Opening[],
+  textureDepth = depth
 ): THREE.BufferGeometry {
   const outline = new THREE.Shape(
     rectOpening(-width / 2, width / 2, -depth / 2, depth / 2).map(([x, z]) => new THREE.Vector2(x, -z))
@@ -27,7 +28,7 @@ export function buildSlabWithOpenings(
   const position = slab.getAttribute('position');
   const uv = slab.getAttribute('uv');
   for (let i = 0; i < position.count; i++) {
-    uv.setXY(i, position.getX(i) / width + 0.5, 0.5 - position.getZ(i) / depth);
+    uv.setXY(i, position.getX(i) / width + 0.5, 0.5 - position.getZ(i) / textureDepth);
   }
   return slab;
 }

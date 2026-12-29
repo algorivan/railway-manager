@@ -57,6 +57,25 @@ STATIONS = {
         "lon": 112.637049, "lat": -7.977513, "heading": -85.63, "origin": (-15.2, -55.0),
         "keep_out": [(-12.0, -400.0, 58.0, 400.0), (-22.0, -103.0, -8.0, -5.0), (-32.0, -72.0, -8.0, -46.0), (56.0, 14.0, 93.0, 115.0)],
         "bounds": (-250.0, -300.0, 330.0, 300.0),
+        # The river south of the station with its bridges and the painted kampung. It is really about
+        # 640 m away: everything beyond the river moves by `shift`, the ground in between is left
+        # out. `river` holds x, z and half the width of the valley. The first points, west of the
+        # road bridge, do not follow the map, because the real river turns back towards the station.
+        "valley": {
+            "shift": (-87.0, -310.0),
+            "river": [
+                (-318, 166, 22), (-262, 163, 22), (-205, 158, 22), (-162, 160, 22), (-136, 174, 21), (-119, 190, 20.5),
+                (-101, 214, 25), (-82, 235, 33), (-66, 256, 37.5), (-50, 278, 38), (-37, 296, 37), (-20, 314, 35),
+                (4.5, 327, 31.5), (28, 333, 33), (52, 329, 32), (76, 315, 30), (100, 309, 28), (130, 313, 26),
+                (162, 333, 25), (200, 350, 25), (255, 356, 24), (318, 352, 24),
+            ],
+            "keep_out": [(-3.5, 280.0, 12.5, 600.0)],
+            "bounds": (-318.0, 150.0, 318.0, 590.0),
+            # The road bridge, joined to the street that is nearest to it in the game
+            "links": [(11.0, [(-147.0, 242.5), (-129.8, 208.0), (-102.8, 154.3)])],
+            # The street that dips below the railway: from ramp to ramp
+            "underpass": [(-44.5, 384.3), (44.5, 470.6)],
+        },
     },
     "YK": {
         "lon": 110.363213, "lat": -7.789663, "heading": -4.61, "origin": (-17.8, 0.0),
@@ -217,17 +236,56 @@ def estimate_floors(row, area):
     return 2 if roll < 40 else 3
 
 
+def smooth_river(points, step=6.0):
+    """Catmull-Rom curve through (x, z, half width), with a point about every `step` metres."""
+    p = np.array(points, float)
+    p = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        count = max(1, round(math.hypot(*(c - b)[:2]) / step))
+        for i in range(count):
+            t = i / count
+            out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t**2 + (3 * b - a - 3 * c + d) * t**3))
+    out.append(p[-2])
+    return np.array(out)
+
+
+def regions_of(cfg, to_game):
+    """
+    Regions of the ground as (area, keep_out, projection), and the river of a station that has a
+    valley: then the far side of the river is a region of its own, pulled closer.
+    """
+    area = box(*cfg["bounds"])
+    keep_out = shapely.union_all([box(*r) for r in cfg["keep_out"]])
+    valley = cfg.get("valley")
+    if not valley:
+        return [(area, keep_out, to_game)], None
+    river = smooth_river(valley["river"])
+    line = shapely.LineString(river[:, :2])
+    gap = shapely.union_all([
+        shapely.LineString([a[:2], b[:2]]).buffer(max(a[2], b[2]) + 2.5) for a, b in zip(river, river[1:])
+    ])
+    x0, z0, x1, z1 = valley["bounds"]
+    south = shapely.Polygon([*line.coords, (x1, z1), (x0, z1)])
+    street = shapely.LineString(valley["underpass"]).buffer(6.5, cap_style="flat")
+    far_keep_out = shapely.union_all([gap, street, *(box(*r) for r in valley["keep_out"])])
+    move = valley["shift"]
+    return [
+        (area.difference(south), shapely.union_all([keep_out, gap]), to_game),
+        (south, far_keep_out, lambda geometry: shapely.transform(to_game(geometry), lambda c: c + move)),
+    ], river
+
+
 def build(station_id):
     cfg = STATIONS[station_id]
     to_game = make_projection(cfg)
-    margin = 0.0048
+    margin = 0.009 if "valley" in cfg else 0.0048
     bbox = (cfg["lon"] - margin, cfg["lat"] - margin, cfg["lon"] + margin, cfg["lat"] + margin)
-    area = box(*cfg["bounds"])
-    keep_out = shapely.union_all([box(*r) for r in cfg["keep_out"]])
+    regions, river = regions_of(cfg, to_game)
 
     buildings = []
     for row in read_osm_rows("building", bbox):
-        for part in polygons(to_game(row["geometry"])):
+        for part, area, keep_out in ((p, *r[:2]) for r in regions for p in polygons(r[2](row["geometry"]))):
             if not area.contains(part.centroid) or part.area < 12 or part.intersects(keep_out):
                 continue
             outline = part.simplify(0.6)
@@ -243,25 +301,27 @@ def build(station_id):
         width = ROAD_WIDTH_M.get(row["class"])
         if row["subtype"] != "road" or not width:
             continue
-        line = to_game(row["geometry"]).intersection(area).difference(keep_out.buffer(width / 2))
-        for part in shapely.get_parts(line):
+        lines = [to(row["geometry"]).intersection(area).difference(blocked.buffer(width / 2)) for area, blocked, to in regions]
+        for part in (part for line in lines for part in shapely.get_parts(line)):
             if part.geom_type == "LineString" and part.length > 1:
                 roads.append([int(width * 10), int(row["class"] in PAVED_FOR_WALKING), flat(part.simplify(0.3).coords)])
 
     water = []
     for row in read_osm_rows("water", bbox):
-        for part in polygons(to_game(row["geometry"]).intersection(area).difference(keep_out)):
+        for part in (p for area, blocked, to in regions for p in polygons(to(row["geometry"]).intersection(area).difference(blocked))):
             if part.area > 60:
                 water.append(flat(shapely.orient_polygons(part.simplify(0.4)).exterior.coords[:-1]))
 
     trees = []
     for row in read_osm_rows("land", bbox):
-        shape = to_game(row["geometry"])
-        if row["class"] == "tree" and shape.geom_type == "Point":
-            trees.append(shape)
-        elif row["class"] == "tree_row" and shape.geom_type == "LineString":
-            trees += [shape.interpolate(d) for d in np.arange(0, shape.length, 9.0)]
-    trees = [t for t in trees if area.contains(t) and not keep_out.contains(t)]
+        for area, blocked, to in regions:
+            shape = to(row["geometry"])
+            found = []
+            if row["class"] == "tree" and shape.geom_type == "Point":
+                found = [shape]
+            elif row["class"] == "tree_row" and shape.geom_type == "LineString":
+                found = [shape.interpolate(d) for d in np.arange(0, shape.length, 9.0)]
+            trees += [t for t in found if area.contains(t) and not blocked.contains(t)]
 
     os.makedirs(OUT_DIR, exist_ok=True)
     path = os.path.normpath(os.path.join(OUT_DIR, f"{station_id}.json"))
@@ -270,6 +330,9 @@ def build(station_id):
         "buildings": buildings, "roads": roads, "water": water,
         "trees": flat([(t.x, t.y) for t in trees]),
     }
+    if river is not None:
+        data["roads"] += [[int(width * 10), 0, flat(line)] for width, line in cfg["valley"]["links"]]
+        data["valley"] = {"river": flat(river), "underpass": flat(cfg["valley"]["underpass"])}
     with open(path, "w") as out:
         json.dump(data, out, separators=(",", ":"))
     print(f"{path}: {len(buildings)} buildings, {len(roads)} roads, {len(water)} water, {len(trees)} trees, "

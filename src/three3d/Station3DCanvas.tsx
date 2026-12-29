@@ -574,7 +574,7 @@ export default function Station3DCanvas({
                 });
 
         // Shared PBR GLSL enhancement uniforms (Height Volumetric Fog, Foliage SSS, Fresnel Rim, Rain Wetness)
-        const sharedPbrUniforms = createSharedPbrUniforms(stationHandle.trackElevationY);
+        const sharedPbrUniforms = createSharedPbrUniforms(stationHandle.mistY ?? stationHandle.trackElevationY);
         sharedPbrUniforms.uFogHeightFalloff.value =
           station.terrain === 'highland' ? 0.028 : station.terrain === 'valley' ? 0.036 : 0.042;
         attachScenePbrShaderInjections(stationHandle.root, sharedPbrUniforms, {
@@ -1023,6 +1023,13 @@ export default function Station3DCanvas({
               : sceneMode === 'balai_yasa' && byFacility
                 ? computeBalaiYasaLiveTrains(curGame, byFacility.id)
                 : computeStationLiveTrains(curGame, stationId);
+          // A longer line on the +Z side shows trains further away
+          const trainsToZ = stationHandle.trainsToZ ?? STATION_3D_CORRIDOR_HALF_M;
+          if (sceneMode === 'station' && trainsToZ !== STATION_3D_CORRIDOR_HALF_M) {
+            for (const train of liveList) {
+              if (train.positionZ > 0) train.positionZ *= trainsToZ / STATION_3D_CORRIDOR_HALF_M;
+            }
+          }
           const preview = previewPassRef.current;
           if (nowMs - lastAssetRefreshMs > ASSET_REFRESH_MS) {
             lastAssetRefreshMs = nowMs;
@@ -1033,7 +1040,7 @@ export default function Station3DCanvas({
             if (activeVisuals.has(preview.trainsetId)) {
               advancePreviewPass(preview, dtSec, stationHandle.bufferStopZ !== undefined);
             }
-            if (Math.abs(preview.positionZ) > STATION_3D_CORRIDOR_HALF_M + 45) {
+            if (preview.positionZ > trainsToZ + 45 || preview.positionZ < -STATION_3D_CORRIDOR_HALF_M - 45) {
               preview.active = false;
             } else {
               const isDwelling = preview.speedMs === 0;

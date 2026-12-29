@@ -7,6 +7,8 @@ export interface YardThroat {
   joins: ReadonlyArray<{ track: number; into: number } | { track: number; shiftToX: number }>;
   /** Pairs of neighbouring tracks with a connection right behind the platforms. */
   crossovers: ReadonlyArray<readonly [number, number]>;
+  /** Ends of the station where the tracks come together: both unless given. */
+  ends?: ReadonlyArray<-1 | 1>;
 }
 
 const CROSSOVER_START_M = 5;
@@ -17,20 +19,20 @@ const JOIN_LENGTH_M = 70;
 const DEPOT_TRACK = 0;
 
 export interface YardThroatLayout {
-  /** Half length of the straight part of every track that changes its place. */
-  straightTo: ReadonlyMap<number, number>;
+  /** Z range of the straight part of every track that changes its place. */
+  straight: ReadonlyMap<number, readonly [number, number]>;
   branches: TrackBranch[];
   switches: TrackSwitch[];
   /** Middle of a track at Z, along the curves; undefined for tracks that this level does not have. */
   sampleX: (track: number, z: number) => number | undefined;
 }
 
-/** The layout is the same at both ends. `halfLengthM` is half the length of the platforms. */
+/** `halfLengthM` is half the length of the platforms, `corridor` the Z range of all tracks. */
 export function planYardThroat(
   trackXs: ReadonlyMap<number, number>,
-  { joins, crossovers }: YardThroat,
+  { joins, crossovers, ends = [-1, 1] }: YardThroat,
   halfLengthM: number,
-  corridorLen: number
+  corridor: readonly [number, number]
 ): YardThroatLayout {
   const crossFrom = halfLengthM + CROSSOVER_START_M;
   const joinTo = halfLengthM + JOIN_START_M + JOIN_LENGTH_M;
@@ -40,23 +42,24 @@ export function planYardThroat(
   const sampleX = (track: number, z: number): number | undefined => {
     const x = trackXs.get(track);
     const join = joinByTrack.get(track);
-    if (x === undefined || !join) return x;
+    if (x === undefined || !join || !ends.includes(z < 0 ? -1 : 1)) return x;
     const target = 'into' in join ? sampleX(join.into, z) : join.shiftToX;
     if (target === undefined) return x;
     return x + (target - x) * THREE.MathUtils.smoothstep(Math.abs(z), joinFrom(track), joinTo);
   };
 
-  const straightTo = new Map<number, number>();
+  const straight = new Map<number, readonly [number, number]>();
   const branches: TrackBranch[] = [];
   const switches: TrackSwitch[] = [];
   for (const join of joins) {
     const { track } = join;
     const x = trackXs.get(track);
     if (x === undefined || ('into' in join && !trackXs.has(join.into))) continue;
-    straightTo.set(track, joinFrom(track));
-    for (const end of [-1, 1]) {
-      const toZ = end * ('into' in join ? joinTo : corridorLen / 2);
-      branches.push({ fromZ: end * joinFrom(track), toZ, xAt: (z) => sampleX(track, z)! });
+    const from = joinFrom(track);
+    straight.set(track, [ends.includes(-1) ? -from : corridor[0], ends.includes(1) ? from : corridor[1]]);
+    for (const end of ends) {
+      const toZ = 'into' in join ? end * joinTo : corridor[end < 0 ? 0 : 1];
+      branches.push({ fromZ: end * from, toZ, xAt: (z) => sampleX(track, z)! });
       if ('into' in join) {
         const intoX = sampleX(join.into, end * joinTo)!;
         switches.push({ x: intoX, z: end * joinTo, side: x > intoX ? -1 : 1 });
@@ -66,12 +69,12 @@ export function planYardThroat(
   for (const [a, b] of crossovers) {
     const [xa, xb] = [trackXs.get(a), trackXs.get(b)];
     if (xa === undefined || xb === undefined) continue;
-    for (const end of [-1, 1]) {
+    for (const end of ends) {
       const [from, to] = [end * crossFrom, end * (crossFrom + CROSSOVER_LENGTH_M)];
       branches.push(connectingTrack(xa, from, xb, to));
       const outward = xb > xa ? 1 : -1;
       switches.push({ x: xa, z: from, side: -outward as 1 | -1 }, { x: xb, z: to, side: outward });
     }
   }
-  return { straightTo, branches, switches, sampleX };
+  return { straight, branches, switches, sampleX };
 }
