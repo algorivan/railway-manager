@@ -123,7 +123,7 @@ describe('Katalog 25 Varian Non-KRL Indonesia (Vol. 02) & Previewer Three.js', (
     expect(html).toContain('Bawah');
     expect(html).toContain('Atap (Roof &amp; HVAC)');
     expect(html).toContain('Underframe &amp; Tangki');
-    expect(html).toContain('Interior (Kursi / Kabin)');
+    expect(html).toContain('Interior (Kursi &amp; Kabin)');
     expect(html).toContain('Grid');
   });
 

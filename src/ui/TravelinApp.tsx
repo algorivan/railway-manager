@@ -23,7 +23,7 @@ import {
 } from '../sim/travelinSearch';
 import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahExact } from './format';
+import { PriceTag } from './PriceTag';
 import { SearchableSelect } from './SearchableSelect';
 
 const CLASS_FILTERS: Array<{ id: TravelinClassFilter; label: string }> = [
@@ -115,7 +115,7 @@ export function TravelinApp({
 
   return (
     <div className="phone-subapp travelin-app">
-      {/* KAI Access Ocean Blue Top Header */}
+      {/* Ocean Blue Top Header */}
       <div className="travelin-header">
         <button
           type="button"
@@ -136,7 +136,7 @@ export function TravelinApp({
         <div className="travelin-brand">
           <Ticket size={14} color="#ffd08a" />
           <strong>Travelin!</strong>
-          <span className="travelin-kai-tag">RAIL</span>
+          <span className="travelin-rail-tag">RAIL</span>
         </div>
 
         <button
@@ -150,7 +150,7 @@ export function TravelinApp({
         </button>
       </div>
 
-      {/* Screen 2: KAI Boarding Pass & Ticket Detail */}
+      {/* Screen 2: Boarding Pass & Ticket Detail */}
       {selectedTicket ? (
         <div className="travelin-scroll travelin-detail-wrap">
           <div className="travelin-bp-card">
@@ -168,7 +168,7 @@ export function TravelinApp({
                 </div>
 
                 <div className="travelin-bp-mid">
-                  <ArrowRight size={16} color="var(--kai-orange)" />
+                  <ArrowRight size={16} color="var(--rail-orange)" />
                   <span className="travelin-bp-dur mono">{selectedTicket.durationLabel}</span>
                   <small className="mono">{selectedTicket.distanceKm} km</small>
                 </div>
@@ -197,7 +197,7 @@ export function TravelinApp({
                 </div>
                 <div>
                   <span className="travelin-bp-label">KODE BOOKING</span>
-                  <strong className="mono" style={{ color: 'var(--kai-orange)' }}>
+                  <strong className="mono" style={{ color: 'var(--rail-orange)' }}>
                     {selectedTicket.bookingCode}
                   </strong>
                 </div>
@@ -226,7 +226,7 @@ export function TravelinApp({
                           </small>
                         </div>
                         <span className="mono travelin-fare-opt-price">
-                          {formatRupiahExact(opt.price)}
+                          <PriceTag amount={opt.price} exact total size="xs" />
                         </span>
                       </button>
                     );
@@ -296,7 +296,7 @@ export function TravelinApp({
           </div>
         </div>
       ) : (
-        /* Screen 1: KAI Access Ticket Search & Results */
+        /* Screen 1: Ticket Search & Results */
         <div className="travelin-scroll">
           {/* Blue Curved Hero Backdrop + Floating Booking Card */}
           <div className="travelin-hero-bg">
@@ -482,8 +482,7 @@ export function TravelinApp({
                         )}
                         {ticket.pricePosition === 'kompetitif' && (
                           <span
-                            className="travelin-cls-badge"
-                            style={{ background: 'var(--emerald-soft)', color: 'var(--emerald)' }}
+                            className="travelin-cls-badge u-bg-emerald-soft u-c-emerald"
                             title="Lebih hemat dibanding relasi pesaing pada rute ini"
                           >
                             Hemat
@@ -491,8 +490,7 @@ export function TravelinApp({
                         )}
                         {ticket.pricePosition === 'premium' && (
                           <span
-                            className="travelin-cls-badge"
-                            style={{ background: 'var(--amber-soft)', color: 'var(--amber)' }}
+                            className="travelin-cls-badge u-bg-amber-soft u-c-amber"
                             title="Tarif premium dibanding relasi lain pada rute ini"
                           >
                             Premium
@@ -501,7 +499,7 @@ export function TravelinApp({
                       </div>
                       <div className="travelin-tc-price">
                         <small>Mulai</small>
-                        <strong className="mono">{formatRupiahExact(ticket.lowestPrice)}</strong>
+                        <PriceTag amount={ticket.lowestPrice} exact total size="sm" />
                       </div>
                     </div>
                   </button>

@@ -31,6 +31,7 @@ import { ContractOffers } from './campaign/ContractOffers';
 import { RecordsTab } from './campaign/RecordsTab';
 import { GovMouConditions } from './GovMouConditions';
 import { PriceTag } from './PriceTag';
+import { StatusMark } from './Chips';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { PanelSideGuide } from './PanelSideGuide';
 
@@ -489,7 +490,7 @@ export function MissionPsoPanel({
 
                     {c.completed ? (
                       <div style={{ fontSize: 12, color: 'var(--emerald)', fontWeight: 800 }}>
-                        ✓ Kontrak Tuntas!
+                        <StatusMark ok /> Kontrak Tuntas
                       </div>
                     ) : c.active ? (
                       <div>

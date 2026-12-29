@@ -1,5 +1,7 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { JAVA_ISLAND_POLYGON, JAVA_VOLCANOES, WORLD_HEIGHT, WORLD_WIDTH, geoToIso } from './isoProjection';
+import { URBAN_ZONES } from './cityNightLights';
+import { JAVA_RIVERS, RIVER_WIDTH_WORLD } from './riverBridges';
 import type { Station } from '../sim/types';
 
 // Provincial & regional cartographic boundaries across Pulau Jawa (clean dashed lines — ZERO cluttered roads!)
@@ -38,61 +40,6 @@ const PROVINCE_BORDERS: Array<Array<[number, number]>> = [
     [-7.75, 111.18],
     [-8.22, 111.02],
   ],
-];
-
-// Iconic major rivers of Java (subtle blue cartographic accent)
-const JAVA_RIVERS: Array<Array<[number, number]>> = [
-  // Citarum
-  [
-    [-7.12, 107.68],
-    [-6.95, 107.52],
-    [-6.65, 107.38],
-    [-6.32, 107.28],
-    [-6.05, 107.02],
-  ],
-  // Cimanuk
-  [
-    [-7.25, 107.88],
-    [-6.92, 108.08],
-    [-6.55, 108.28],
-    [-6.26, 108.34],
-  ],
-  // Serayu
-  [
-    [-7.24, 109.92],
-    [-7.42, 109.52],
-    [-7.55, 109.18],
-    [-7.72, 109.12],
-  ],
-  // Bengawan Solo
-  [
-    [-7.95, 110.95],
-    [-7.56, 110.85],
-    [-7.35, 111.28],
-    [-7.16, 111.62],
-    [-7.14, 112.22],
-    [-6.96, 112.56],
-  ],
-  // Brantas
-  [
-    [-7.85, 112.52],
-    [-8.14, 112.35],
-    [-7.82, 112.02],
-    [-7.58, 112.14],
-    [-7.46, 112.46],
-    [-7.32, 112.78],
-  ],
-];
-
-const URBAN_ZONES: Array<[number, number, number, number]> = [
-  [-6.2, 106.86, 76, 42], // Jabodetabek
-  [-6.91, 107.6, 52, 30], // Bandung Raya
-  [-6.71, 108.55, 32, 20], // Cirebon
-  [-6.98, 110.42, 48, 26], // Semarang
-  [-7.78, 110.37, 44, 24], // Yogyakarta
-  [-7.56, 110.82, 38, 22], // Solo
-  [-7.28, 112.74, 66, 36], // Surabaya-Sidoarjo
-  [-7.97, 112.64, 40, 22], // Malang
 ];
 
 const REGION_WATERMARKS: Array<{ name: string; lat: number; lng: number }> = [
@@ -207,7 +154,7 @@ export function buildJavaTerrainLayer(theme: 'light' | 'dark' = 'light'): Contai
     });
     rivers.stroke({
       color: isDark ? 0x1e4b75 : 0x8dc2e6,
-      width: 2.2,
+      width: RIVER_WIDTH_WORLD,
       alpha: 0.72,
       cap: 'round',
       join: 'round',

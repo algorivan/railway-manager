@@ -1,10 +1,2897 @@
 {
   "version": 1,
-  "stations": {},
-  "newStations": {},
+  "updatedAt": "2026-12-28T14:47:13.155Z",
+  "stations": {
+    "JNG": {
+      "lat": -6.21471,
+      "lng": 106.87562,
+      "hasDepot": false
+    },
+    "MTR": {
+      "lat": -6.21107,
+      "lng": 106.86006
+    },
+    "JAKK": {
+      "lat": -6.1299,
+      "lng": 106.80255,
+      "hasDepot": false
+    },
+    "AK": {
+      "lat": -6.13582,
+      "lng": 106.79435
+    },
+    "KPB": {
+      "lat": -6.12504,
+      "lng": 106.82832
+    },
+    "JAY": {
+      "lat": -6.14188,
+      "lng": 106.8248
+    },
+    "DU": {
+      "lat": -6.1487,
+      "lng": 106.79842
+    },
+    "SW": {
+      "lat": -6.15997,
+      "lng": 106.82911
+    },
+    "JUA": {
+      "lat": -6.16757,
+      "lng": 106.83011
+    },
+    "GMR": {
+      "lat": -6.17718,
+      "lng": 106.83206
+    },
+    "GDD": {
+      "lat": -6.18758,
+      "lng": 106.83525
+    },
+    "MRI": {
+      "lat": -6.20972,
+      "lng": 106.85035,
+      "hasDepot": false
+    },
+    "THB": {
+      "lat": -6.18367,
+      "lng": 106.80983,
+      "hasDepot": false
+    },
+    "KAT": {
+      "lat": -6.19681,
+      "lng": 106.81782
+    },
+    "RW": {
+      "lat": -6.16478,
+      "lng": 106.72707
+    },
+    "BOI": {
+      "lat": -6.15735,
+      "lng": 106.73791
+    },
+    "CUK": {
+      "lat": -6.22682,
+      "lng": 106.95652
+    },
+    "SMC": {
+      "lat": -6.97036,
+      "lng": 110.40856
+    },
+    "SMT": {
+      "lat": -6.96505,
+      "lng": 110.42835
+    },
+    "SK": {
+      "lat": -7.56271,
+      "lng": 110.8434
+    },
+    "PSE": {
+      "hasDepot": false
+    }
+  },
+  "newStations": {
+    "DP_DJNG": {
+      "id": "DP_DJNG",
+      "code": "DJNG",
+      "name": "Depo Jatinegara",
+      "daop": "Jakarta I",
+      "stationClass": "kecil",
+      "lat": -6.20893,
+      "lng": 106.89306,
+      "isMajorHub": false,
+      "hasDepot": true,
+      "isDepotOnly": true,
+      "depotType": "intercity",
+      "platformLengthM": 260,
+      "platformCount": 2,
+      "maxPlatformCount": 2,
+      "dailyDemand": 0,
+      "terrain": "urban",
+      "unlocked": true,
+      "stationPolicy": {
+        "allowedPassThrough": [
+          "intercity",
+          "freight"
+        ],
+        "allowedStopping": []
+      }
+    },
+    "DP_DJAKK": {
+      "id": "DP_DJAKK",
+      "code": "DJAKK",
+      "name": "Depo Jakarta Kota (Beos)",
+      "daop": "Jakarta I",
+      "stationClass": "kecil",
+      "lat": -6.1283,
+      "lng": 106.82051,
+      "isMajorHub": false,
+      "hasDepot": true,
+      "isDepotOnly": true,
+      "depotType": "intercity",
+      "platformLengthM": 260,
+      "platformCount": 2,
+      "maxPlatformCount": 2,
+      "dailyDemand": 0,
+      "terrain": "urban",
+      "unlocked": true,
+      "stationPolicy": {
+        "allowedPassThrough": [
+          "intercity",
+          "freight"
+        ],
+        "allowedStopping": []
+      }
+    },
+    "JNC_BKS_BKST_401": {
+      "id": "JNC_BKS_BKST_401",
+      "code": "W401",
+      "name": "Wesel BKS–BKST",
+      "daop": "Barat I",
+      "stationClass": "kecil",
+      "lat": -6.23831,
+      "lng": 107.01263,
+      "isMajorHub": false,
+      "hasDepot": false,
+      "platformLengthM": 220,
+      "platformCount": 2,
+      "maxPlatformCount": 2,
+      "dailyDemand": 0,
+      "terrain": "urban",
+      "unlocked": true,
+      "isJunctionNode": true,
+      "stationPolicy": {
+        "allowedPassThrough": [
+          "intercity",
+          "commuter",
+          "freight"
+        ],
+        "allowedStopping": []
+      }
+    },
+    "JNC_SLO_SK_630": {
+      "id": "JNC_SLO_SK_630",
+      "code": "W630",
+      "name": "Wesel SLO–SK",
+      "daop": "Mataram VI",
+      "stationClass": "kecil",
+      "lat": -7.5608,
+      "lng": 110.83703,
+      "isMajorHub": false,
+      "hasDepot": false,
+      "platformLengthM": 220,
+      "platformCount": 2,
+      "maxPlatformCount": 2,
+      "dailyDemand": 0,
+      "terrain": "valley",
+      "unlocked": true,
+      "isJunctionNode": true,
+      "stationPolicy": {
+        "allowedPassThrough": [
+          "intercity",
+          "commuter",
+          "freight"
+        ],
+        "allowedStopping": []
+      }
+    },
+    "JNC_KDO_SLO_670": {
+      "id": "JNC_KDO_SLO_670",
+      "code": "W670",
+      "name": "Wesel KDO–SLO",
+      "daop": "Yogyakarta VI",
+      "stationClass": "kecil",
+      "lat": -7.55017,
+      "lng": 110.83437,
+      "isMajorHub": false,
+      "hasDepot": false,
+      "platformLengthM": 220,
+      "platformCount": 2,
+      "maxPlatformCount": 2,
+      "dailyDemand": 0,
+      "terrain": "valley",
+      "unlocked": true,
+      "isJunctionNode": true,
+      "stationPolicy": {
+        "allowedPassThrough": [
+          "intercity",
+          "commuter",
+          "freight"
+        ],
+        "allowedStopping": []
+      }
+    },
+    "JNC_JNG_KLD_841": {
+      "id": "JNC_JNG_KLD_841",
+      "code": "W841",
+      "name": "Wesel JNG–KLD",
+      "daop": "Barat I",
+      "stationClass": "kecil",
+      "lat": -6.21636,
+      "lng": 106.88567,
+      "isMajorHub": false,
+      "hasDepot": false,
+      "platformLengthM": 220,
+      "platformCount": 2,
+      "maxPlatformCount": 2,
+      "dailyDemand": 0,
+      "terrain": "urban",
+      "unlocked": true,
+      "isJunctionNode": true,
+      "stationPolicy": {
+        "allowedPassThrough": [
+          "intercity",
+          "commuter",
+          "freight"
+        ],
+        "allowedStopping": []
+      }
+    },
+    "DP_DMRI": {
+      "id": "DP_DMRI",
+      "code": "DMRI",
+      "name": "Depo Manggarai",
+      "daop": "Jakarta I",
+      "stationClass": "kecil",
+      "lat": -6.22311,
+      "lng": 106.85064,
+      "isMajorHub": false,
+      "hasDepot": true,
+      "isDepotOnly": true,
+      "depotType": "mixed",
+      "platformLengthM": 260,
+      "platformCount": 2,
+      "maxPlatformCount": 2,
+      "dailyDemand": 0,
+      "terrain": "urban",
+      "unlocked": true,
+      "stationPolicy": {
+        "allowedPassThrough": [
+          "intercity",
+          "commuter",
+          "freight"
+        ],
+        "allowedStopping": []
+      }
+    },
+    "JNC_MTM_CKR_780": {
+      "id": "JNC_MTM_CKR_780",
+      "code": "W780",
+      "name": "Wesel MTM–CKR",
+      "daop": "Jakarta I",
+      "stationClass": "kecil",
+      "lat": -6.25431,
+      "lng": 107.12698,
+      "isMajorHub": false,
+      "hasDepot": false,
+      "platformLengthM": 220,
+      "platformCount": 2,
+      "maxPlatformCount": 2,
+      "dailyDemand": 0,
+      "terrain": "urban",
+      "unlocked": true,
+      "isJunctionNode": true,
+      "stationPolicy": {
+        "allowedPassThrough": [
+          "intercity",
+          "commuter",
+          "freight"
+        ],
+        "allowedStopping": []
+      }
+    },
+    "JNC_CKR_LMB_671": {
+      "id": "JNC_CKR_LMB_671",
+      "code": "W671",
+      "name": "Wesel CKR–LMB",
+      "daop": "Barat I",
+      "stationClass": "kecil",
+      "lat": -6.25905,
+      "lng": 107.162,
+      "isMajorHub": false,
+      "hasDepot": false,
+      "platformLengthM": 220,
+      "platformCount": 2,
+      "maxPlatformCount": 2,
+      "dailyDemand": 0,
+      "terrain": "urban",
+      "unlocked": true,
+      "isJunctionNode": true,
+      "stationPolicy": {
+        "allowedPassThrough": [
+          "intercity",
+          "commuter",
+          "freight"
+        ],
+        "allowedStopping": []
+      }
+    }
+  },
   "deletedStationIds": [],
-  "segments": {},
-  "newSegments": {},
-  "deletedSegmentIds": [],
-  "stationLayouts": {}
+  "segments": {
+    "SEG_KPB_AK": {
+      "waypoints": [
+        [
+          -6.11965,
+          106.82218
+        ],
+        [
+          -6.11913,
+          106.81267
+        ],
+        [
+          -6.11972,
+          106.80033
+        ],
+        [
+          -6.12378,
+          106.79501
+        ],
+        [
+          -6.12741,
+          106.79384
+        ]
+      ],
+      "preserveWaypoints": true,
+      "distanceKm": 5.8
+    },
+    "SEG_DU_GRG": {
+      "waypoints": [
+        [
+          -6.16078,
+          106.7978
+        ]
+      ],
+      "preserveWaypoints": true,
+      "distanceKm": 2.5
+    },
+    "SEG_CKI_MRI": {
+      "curveSpeedLimitKmh": 100
+    }
+  },
+  "newSegments": {
+    "SEG_DEPO_JNG_DJNG_512": {
+      "id": "SEG_DEPO_JNG_DJNG_512",
+      "fromId": "JNG",
+      "toId": "DP_DJNG",
+      "name": "Jatinegara – Depo Jatinegara",
+      "distanceKm": 2.5,
+      "maxSpeedKmh": 50,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 0,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "curveTension": 0.45,
+      "preserveWaypoints": true,
+      "accessPolicy": {
+        "allowedServices": [
+          "intercity",
+          "freight"
+        ],
+        "allowedDirection": "both"
+      },
+      "isDoubleDoubleTrack": false
+    },
+    "SEG_CUSTOM_JAKK_JAY_51624": {
+      "id": "SEG_CUSTOM_JAKK_JAY_51624",
+      "fromId": "JAKK",
+      "toId": "JAY",
+      "name": "Jakarta Kota (Beos) – Jayakarta",
+      "distanceKm": 2.8,
+      "maxSpeedKmh": 100,
+      "isDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 30000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "curveTension": 0.5,
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_JAKK_JAY"
+    },
+    "SEG_DEPO_JAKK_DJAKK_848": {
+      "id": "SEG_DEPO_JAKK_DJAKK_848",
+      "fromId": "JAKK",
+      "toId": "DP_DJAKK",
+      "name": "Jakarta Kota (Beos) – Depo Jakarta Kota (Beos)",
+      "distanceKm": 2.5,
+      "maxSpeedKmh": 50,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 0,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "curveTension": 0.75,
+      "preserveWaypoints": true,
+      "accessPolicy": {
+        "allowedServices": [
+          "intercity",
+          "freight"
+        ],
+        "allowedDirection": "both"
+      }
+    },
+    "SEG_BKS_BKST_A_401": {
+      "id": "SEG_BKS_BKST_A_401",
+      "fromId": "BKS",
+      "toId": "JNC_BKS_BKST_401",
+      "name": "Bekasi – Wesel BKS–BKST",
+      "distanceKm": 1.4,
+      "maxSpeedKmh": 110,
+      "isDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 24000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_BKS_BKST"
+    },
+    "SEG_BKS_BKST_B_401": {
+      "id": "SEG_BKS_BKST_B_401",
+      "fromId": "JNC_BKS_BKST_401",
+      "toId": "BKST",
+      "name": "Wesel BKS–BKST – Bekasi Timur",
+      "distanceKm": 1.2,
+      "maxSpeedKmh": 110,
+      "isDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 21000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_BKS_BKST"
+    },
+    "SEG_SLO_SK_A_630": {
+      "id": "SEG_SLO_SK_A_630",
+      "fromId": "SLO",
+      "toId": "JNC_SLO_SK_630",
+      "name": "Solo Balapan – Wesel SLO–SK",
+      "distanceKm": 2.8,
+      "maxSpeedKmh": 95,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 105000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 315000000,
+      "grade": "flat",
+      "unlockReq": {
+        "minTrainsets": 3,
+        "minTripsCompleted": 3,
+        "minOtpPercent": 78,
+        "minConfiguredRoutes": 2,
+        "tierLabel": "Tier 3 • Trans Jawa Timur"
+      },
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_SLO_SK"
+    },
+    "SEG_SLO_SK_B_630": {
+      "id": "SEG_SLO_SK_B_630",
+      "fromId": "JNC_SLO_SK_630",
+      "toId": "SK",
+      "name": "Wesel SLO–SK – Solo Jebres",
+      "distanceKm": 1.2,
+      "maxSpeedKmh": 95,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 45000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 135000000,
+      "grade": "flat",
+      "unlockReq": {
+        "minTrainsets": 3,
+        "minTripsCompleted": 3,
+        "minOtpPercent": 78,
+        "minConfiguredRoutes": 2,
+        "tierLabel": "Tier 3 • Trans Jawa Timur"
+      },
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_SLO_SK"
+    },
+    "SEG_KDO_SLO_A_670": {
+      "id": "SEG_KDO_SLO_A_670",
+      "fromId": "KDO",
+      "toId": "JNC_KDO_SLO_670",
+      "name": "Kalioso – Wesel KDO–SLO",
+      "distanceKm": 7.3,
+      "maxSpeedKmh": 90,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 41000000,
+      "doubleTrackCost": 182000000,
+      "electrificationCost": 162000000,
+      "grade": "flat",
+      "unlockReq": {
+        "minTrainsets": 2,
+        "minTripsCompleted": 1,
+        "minOtpPercent": 75,
+        "tierLabel": "Tier 2 • Lintas Tengah"
+      },
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "isDoubleDoubleTrack": false,
+      "replacesSegmentId": "SEG_KDO_SLO"
+    },
+    "SEG_KDO_SLO_B_670": {
+      "id": "SEG_KDO_SLO_B_670",
+      "fromId": "JNC_KDO_SLO_670",
+      "toId": "SLO",
+      "name": "Wesel KDO–SLO – Solo Balapan",
+      "distanceKm": 1.7,
+      "maxSpeedKmh": 90,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 9000000,
+      "doubleTrackCost": 43000000,
+      "electrificationCost": 38000000,
+      "grade": "flat",
+      "unlockReq": {
+        "minTrainsets": 2,
+        "minTripsCompleted": 1,
+        "minOtpPercent": 75,
+        "tierLabel": "Tier 2 • Lintas Tengah"
+      },
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "isDoubleDoubleTrack": false,
+      "replacesSegmentId": "SEG_KDO_SLO"
+    },
+    "SEG_CUSTOM_JNC_SLO_SK_630_JNC_KDO_SLO_670_32233": {
+      "id": "SEG_CUSTOM_JNC_SLO_SK_630_JNC_KDO_SLO_670_32233",
+      "fromId": "JNC_SLO_SK_630",
+      "toId": "JNC_KDO_SLO_670",
+      "name": "Wesel SLO–SK – Wesel KDO–SLO",
+      "distanceKm": 1,
+      "maxSpeedKmh": 100,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 0,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "curveTension": 0.5,
+      "preserveWaypoints": true,
+      "isDoubleDoubleTrack": false
+    },
+    "SEG_JNG_KLD_A_841": {
+      "id": "SEG_JNG_KLD_A_841",
+      "fromId": "JNG",
+      "toId": "JNC_JNG_KLD_841",
+      "name": "Jatinegara – Wesel JNG–KLD",
+      "distanceKm": 2.1,
+      "maxSpeedKmh": 100,
+      "isDoubleTrack": true,
+      "isDoubleDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 32000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_JNG_KLD"
+    },
+    "SEG_JNG_KLD_B_841": {
+      "id": "SEG_JNG_KLD_B_841",
+      "fromId": "JNC_JNG_KLD_841",
+      "toId": "KLD",
+      "name": "Wesel JNG–KLD – Klender",
+      "distanceKm": 1.9,
+      "maxSpeedKmh": 100,
+      "isDoubleTrack": true,
+      "isDoubleDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 28000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_JNG_KLD"
+    },
+    "SEG_CUSTOM_MRI_DP_DMRI_84957": {
+      "id": "SEG_CUSTOM_MRI_DP_DMRI_84957",
+      "fromId": "MRI",
+      "toId": "DP_DMRI",
+      "name": "Manggarai – Depo Manggarai",
+      "distanceKm": 1.9,
+      "maxSpeedKmh": 100,
+      "isDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 0,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [
+        [
+          -6.21651,
+          106.85511
+        ]
+      ],
+      "curveTension": 0.5,
+      "preserveWaypoints": true,
+      "curveSpeedLimitKmh": 95
+    },
+    "SEG_MTM_CKR_A_780": {
+      "id": "SEG_MTM_CKR_A_780",
+      "fromId": "MTM",
+      "toId": "JNC_MTM_CKR_780",
+      "name": "Metland Telagamurni – Wesel MTM–CKR",
+      "distanceKm": 1.5,
+      "maxSpeedKmh": 110,
+      "isDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 45000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_MTM_CKR"
+    },
+    "SEG_MTM_CKR_B_780": {
+      "id": "SEG_MTM_CKR_B_780",
+      "fromId": "JNC_MTM_CKR_780",
+      "toId": "CKR",
+      "name": "Wesel MTM–CKR – Cikarang",
+      "distanceKm": 2.2,
+      "maxSpeedKmh": 110,
+      "isDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 65000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_MTM_CKR"
+    },
+    "SEG_CUSTOM_JNC_MTM_CKR_780_CKR_99944": {
+      "id": "SEG_CUSTOM_JNC_MTM_CKR_780_CKR_99944",
+      "fromId": "JNC_MTM_CKR_780",
+      "toId": "CKR",
+      "name": "Wesel MTM–CKR – Cikarang",
+      "distanceKm": 2.2,
+      "maxSpeedKmh": 100,
+      "isDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 0,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "curveTension": 0.5,
+      "preserveWaypoints": true
+    },
+    "SEG_CKR_LMB_A_671": {
+      "id": "SEG_CKR_LMB_A_671",
+      "fromId": "CKR",
+      "toId": "JNC_CKR_LMB_671",
+      "name": "Cikarang – Wesel CKR–LMB",
+      "distanceKm": 1.8,
+      "maxSpeedKmh": 115,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 27000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 79000000,
+      "grade": "flat",
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_CKR_LMB"
+    },
+    "SEG_CKR_LMB_B_671": {
+      "id": "SEG_CKR_LMB_B_671",
+      "fromId": "JNC_CKR_LMB_671",
+      "toId": "LMB",
+      "name": "Wesel CKR–LMB – Lemahabang",
+      "distanceKm": 2.2,
+      "maxSpeedKmh": 115,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 33000000,
+      "doubleTrackCost": 0,
+      "electrificationCost": 96000000,
+      "grade": "flat",
+      "waypoints": [],
+      "preserveWaypoints": true,
+      "replacesSegmentId": "SEG_CKR_LMB"
+    },
+    "SEG_CUSTOM_CKR_JNC_CKR_LMB_671_29469": {
+      "id": "SEG_CUSTOM_CKR_JNC_CKR_LMB_671_29469",
+      "fromId": "CKR",
+      "toId": "JNC_CKR_LMB_671",
+      "name": "Cikarang – Wesel CKR–LMB",
+      "distanceKm": 2,
+      "maxSpeedKmh": 100,
+      "isDoubleTrack": true,
+      "isElectrified": false,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 0,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [
+        [
+          -6.25598,
+          107.14989
+        ],
+        [
+          -6.25658,
+          107.15399
+        ],
+        [
+          -6.25776,
+          107.15787
+        ]
+      ],
+      "curveTension": 0.5,
+      "preserveWaypoints": true
+    },
+    "SEG_CUSTOM_BKS_JNC_BKS_BKST_401_63290": {
+      "id": "SEG_CUSTOM_BKS_JNC_BKS_BKST_401_63290",
+      "fromId": "BKS",
+      "toId": "JNC_BKS_BKST_401",
+      "name": "Bekasi – Wesel BKS–BKST",
+      "distanceKm": 1.6,
+      "maxSpeedKmh": 100,
+      "isDoubleTrack": true,
+      "isElectrified": true,
+      "isInactive": false,
+      "unlocked": true,
+      "unlockCost": 0,
+      "doubleTrackCost": 0,
+      "electrificationCost": 0,
+      "grade": "flat",
+      "waypoints": [],
+      "curveTension": 0.5,
+      "preserveWaypoints": true
+    }
+  },
+  "deletedSegmentIds": [
+    "SEG_JAKK_AK",
+    "SEG_JAKK_JAY",
+    "SEG_BKS_BKST",
+    "SEG_SLO_SK",
+    "SEG_KDO_SLO",
+    "SEG_JNG_KLD",
+    "SEG_MTM_CKR",
+    "SEG_CKR_LMB"
+  ],
+  "stationLayouts": {
+    "JNG": {
+      "integratedDepot": null,
+      "throatAcrossBySegId": {
+        "SEG_DEPO_JNG_DJNG_512": -0.36
+      },
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "passing_loop",
+          "slotIndex": -2.5,
+          "connectsAt": "both",
+          "parentSlotIndex": -1.5
+        },
+        {
+          "trackNo": 2,
+          "label": "II",
+          "role": "mainline",
+          "slotIndex": -1.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 3,
+          "label": "III",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 4,
+          "label": "IV",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 5,
+          "label": "V",
+          "role": "mainline",
+          "slotIndex": 1.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 6,
+          "label": "VI",
+          "role": "passing_loop",
+          "slotIndex": 2.5,
+          "connectsAt": "both",
+          "parentSlotIndex": 1.5
+        }
+      ],
+      "platforms": [
+        {
+          "id": "PERON_KAJJ_1",
+          "kind": "island",
+          "slotCenter": -2,
+          "widthFactor": 0.5,
+          "servesTracks": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "PERON_TENGAH",
+          "kind": "island",
+          "slotCenter": 0,
+          "widthFactor": 0.5,
+          "servesTracks": [
+            3,
+            4
+          ]
+        },
+        {
+          "id": "PERON_KRL_1",
+          "kind": "island",
+          "slotCenter": 2,
+          "widthFactor": 0.5,
+          "servesTracks": [
+            5,
+            6
+          ]
+        }
+      ],
+      "wesels": [
+        {
+          "id": "W1A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -1.5,
+          "toSlot": -2.5,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W1B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -1.5,
+          "toSlot": -2.5,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W2A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 1.5,
+          "toSlot": 2.5,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W2B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 1.5,
+          "toSlot": 2.5,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W3A",
+          "end": "left",
+          "kind": "scissor_upper",
+          "fromSlot": -1.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "W4A",
+          "end": "left",
+          "kind": "scissor_lower",
+          "fromSlot": -0.5,
+          "toSlot": -1.5
+        },
+        {
+          "id": "W5A",
+          "end": "right",
+          "kind": "scissor_upper",
+          "fromSlot": -1.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "W6A",
+          "end": "right",
+          "kind": "scissor_lower",
+          "fromSlot": -0.5,
+          "toSlot": -1.5
+        },
+        {
+          "id": "W7A",
+          "end": "left",
+          "kind": "scissor_upper",
+          "fromSlot": 0.5,
+          "toSlot": 1.5
+        },
+        {
+          "id": "W8A",
+          "end": "left",
+          "kind": "scissor_lower",
+          "fromSlot": 1.5,
+          "toSlot": 0.5
+        },
+        {
+          "id": "W9A",
+          "end": "right",
+          "kind": "scissor_upper",
+          "fromSlot": 0.5,
+          "toSlot": 1.5
+        },
+        {
+          "id": "W10A",
+          "end": "right",
+          "kind": "scissor_lower",
+          "fromSlot": 1.5,
+          "toSlot": 0.5
+        },
+        {
+          "id": "W13_L",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": -0.5,
+          "fromAlongRatio": -0.62,
+          "toAlongRatio": -0.88,
+          "targetTrackNo": 3,
+          "targetLabel": "III"
+        },
+        {
+          "id": "W14_L",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": 0.5,
+          "fromAlongRatio": -0.62,
+          "toAlongRatio": -0.88,
+          "targetTrackNo": 4,
+          "targetLabel": "IV"
+        },
+        {
+          "id": "W15_R",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": -0.5,
+          "fromAlongRatio": 0.62,
+          "toAlongRatio": 0.88,
+          "targetTrackNo": 3,
+          "targetLabel": "III"
+        },
+        {
+          "id": "W16_R",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": -0.5,
+          "fromAlongRatio": 0.88,
+          "toAlongRatio": 0.62,
+          "targetTrackNo": 3,
+          "targetLabel": "III"
+        },
+        {
+          "id": "W17A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": 0.5,
+          "fromAlongRatio": -1,
+          "toAlongRatio": -1,
+          "targetTrackNo": 4,
+          "targetLabel": "IV"
+        }
+      ],
+      "signals": [],
+      "trackRoutingRules": [
+        {
+          "id": "RULE_74728",
+          "label": "Aturan #1",
+          "serviceType": "all",
+          "stopMode": "any",
+          "preferredTracks": [
+            3
+          ],
+          "forbiddenTracks": []
+        }
+      ]
+    },
+    "DP_DJNG": {
+      "integratedDepot": {
+        "label": "DEPO LOKO DJNG",
+        "connectEnd": "left",
+        "sidingLabels": [
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6"
+        ],
+        "side": "top",
+        "hasShed": true
+      },
+      "angleDegOverride": -6
+    },
+    "MTR": {
+      "angleDegOverride": 2
+    },
+    "JAKK": {
+      "angleDegOverride": -1,
+      "throatAcrossBySegId": {
+        "SEG_CUSTOM_JAKK_JAY_51624": 1.8,
+        "SEG_DEPO_JAKK_DJAKK_848": 0.72
+      },
+      "integratedDepot": null
+    },
+    "JAY": {
+      "angleDegOverride": 73,
+      "throatAcrossBySegId": {
+        "SEG_JAKK_JAY": 0
+      }
+    },
+    "GRG": {
+      "angleDegOverride": -3
+    },
+    "AK": {
+      "angleDegOverride": 84,
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 2,
+          "label": "II",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 3,
+          "label": "3",
+          "role": "passing_loop",
+          "slotIndex": -1.5,
+          "connectsAt": "both",
+          "parentSlotIndex": -0.5
+        }
+      ],
+      "platforms": [
+        {
+          "id": "PERON_1",
+          "kind": "side",
+          "slotCenter": -0.98,
+          "widthFactor": 0.44,
+          "servesTracks": [
+            1
+          ]
+        },
+        {
+          "id": "PERON_2",
+          "kind": "side",
+          "slotCenter": 0.98,
+          "widthFactor": 0.44,
+          "servesTracks": [
+            2
+          ]
+        }
+      ],
+      "wesels": [
+        {
+          "id": "W1_L",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": -1.5,
+          "targetTrackNo": 3,
+          "targetLabel": "3"
+        },
+        {
+          "id": "W2_R",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": -1.5,
+          "targetTrackNo": 3,
+          "targetLabel": "3"
+        },
+        {
+          "id": "W3_R",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": 0.5,
+          "fromAlongRatio": 0.88,
+          "toAlongRatio": 1,
+          "targetTrackNo": 2,
+          "targetLabel": "II"
+        },
+        {
+          "id": "W4_L",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": 0.5,
+          "fromAlongRatio": -0.88,
+          "toAlongRatio": -1,
+          "targetTrackNo": 2,
+          "targetLabel": "II"
+        }
+      ],
+      "signals": []
+    },
+    "DP_DJAKK": {
+      "depotMainlineMode": "double",
+      "integratedDepot": {
+        "label": "DEPO LOKO DJAKK",
+        "connectEnd": "left",
+        "sidingLabels": [
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6"
+        ],
+        "side": "bottom",
+        "hasShed": true
+      },
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "L1",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 2,
+          "label": "L2",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        },
+        {
+          "label": "D1",
+          "role": "depot_siding",
+          "slotIndex": 1.55,
+          "connectsAt": "left",
+          "parentSlotIndex": 0.5,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D2",
+          "role": "depot_siding",
+          "slotIndex": 2.27,
+          "connectsAt": "left",
+          "parentSlotIndex": 1.55,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D3",
+          "role": "depot_siding",
+          "slotIndex": 2.99,
+          "connectsAt": "left",
+          "parentSlotIndex": 2.27,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D4",
+          "role": "depot_siding",
+          "slotIndex": 3.71,
+          "connectsAt": "left",
+          "parentSlotIndex": 2.99,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D5",
+          "role": "depot_siding",
+          "slotIndex": 4.43,
+          "connectsAt": "left",
+          "parentSlotIndex": 3.71,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D6",
+          "role": "depot_siding",
+          "slotIndex": 5.15,
+          "connectsAt": "left",
+          "parentSlotIndex": 4.43,
+          "lengthFactor": 0.9
+        }
+      ],
+      "platforms": [],
+      "wesels": [
+        {
+          "id": "WDX_L1",
+          "end": "left",
+          "kind": "scissor_upper",
+          "fromSlot": -0.5,
+          "toSlot": 0.5
+        },
+        {
+          "id": "WDX_L2",
+          "end": "left",
+          "kind": "scissor_lower",
+          "fromSlot": 0.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "WD1A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 0.5,
+          "toSlot": 1.55,
+          "targetLabel": "D1"
+        },
+        {
+          "id": "WD2A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 1.55,
+          "toSlot": 2.27,
+          "targetLabel": "D2"
+        },
+        {
+          "id": "WD3A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 2.27,
+          "toSlot": 2.99,
+          "targetLabel": "D3"
+        },
+        {
+          "id": "WD4A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 2.99,
+          "toSlot": 3.71,
+          "targetLabel": "D4"
+        },
+        {
+          "id": "WD5A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 3.71,
+          "toSlot": 4.43,
+          "targetLabel": "D5"
+        },
+        {
+          "id": "WD6A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 4.43,
+          "toSlot": 5.15,
+          "targetLabel": "D6"
+        }
+      ],
+      "angleDegOverride": -8
+    },
+    "MRI": {
+      "trackRoutingRules": [
+        {
+          "id": "RULE_89510",
+          "label": "Aturan Jalur #1",
+          "serviceType": "all",
+          "stopMode": "any",
+          "preferredTracks": [],
+          "forbiddenTracks": []
+        }
+      ],
+      "throatAcrossBySegId": {
+        "SEG_CKI_MRI": 0,
+        "SEG_CUSTOM_MRI_DP_DMRI_84957": 0.72
+      },
+      "integratedDepot": null
+    },
+    "GMR": {
+      "trackRoutingRules": [
+        {
+          "id": "RULE_49230",
+          "label": "Aturan Jalur #1",
+          "serviceType": "all",
+          "stopMode": "pass_through",
+          "preferredTracks": [],
+          "forbiddenTracks": [
+            1,
+            4
+          ]
+        }
+      ]
+    },
+    "KAT": {
+      "angleDegOverride": 54
+    },
+    "THB": {
+      "integratedDepot": null,
+      "tracks": [
+        {
+          "trackNo": 6,
+          "label": "VI",
+          "role": "passing_loop",
+          "slotIndex": -2.5,
+          "connectsAt": "both",
+          "parentSlotIndex": -1.5
+        },
+        {
+          "trackNo": 5,
+          "label": "V",
+          "role": "mainline",
+          "slotIndex": -1.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 4,
+          "label": "IV",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 3,
+          "label": "III",
+          "role": "passing_loop",
+          "slotIndex": 0.5,
+          "connectsAt": "both",
+          "parentSlotIndex": -0.5
+        },
+        {
+          "trackNo": 2,
+          "label": "II",
+          "role": "mainline",
+          "slotIndex": 1.5,
+          "connectsAt": "right"
+        },
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "mainline",
+          "slotIndex": 2.5,
+          "connectsAt": "right"
+        }
+      ],
+      "platforms": [
+        {
+          "id": "PERON_5",
+          "kind": "side",
+          "slotCenter": -3.02,
+          "widthFactor": 0.42,
+          "servesTracks": [
+            6
+          ]
+        },
+        {
+          "id": "PERON_4",
+          "kind": "island",
+          "slotCenter": -1,
+          "widthFactor": 0.48,
+          "servesTracks": [
+            4,
+            5
+          ]
+        },
+        {
+          "id": "PERON_3",
+          "kind": "island",
+          "slotCenter": 0,
+          "widthFactor": 0.46,
+          "servesTracks": [
+            3,
+            4
+          ]
+        },
+        {
+          "id": "PERON_2",
+          "kind": "island",
+          "slotCenter": 2,
+          "widthFactor": 0.48,
+          "servesTracks": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "PERON_1",
+          "kind": "side",
+          "slotCenter": 3.02,
+          "widthFactor": 0.42,
+          "servesTracks": [
+            1
+          ]
+        }
+      ],
+      "wesels": [
+        {
+          "id": "W1A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": 0.5,
+          "targetTrackNo": 3,
+          "targetLabel": "III"
+        },
+        {
+          "id": "W1B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": 0.5,
+          "targetTrackNo": 3,
+          "targetLabel": "III"
+        },
+        {
+          "id": "W2A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -1.5,
+          "toSlot": -2.5,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W2B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -1.5,
+          "toSlot": -2.5,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W3B",
+          "end": "right",
+          "kind": "scissor_upper",
+          "fromSlot": 1.5,
+          "toSlot": 2.5
+        },
+        {
+          "id": "W4B",
+          "end": "right",
+          "kind": "scissor_lower",
+          "fromSlot": 2.5,
+          "toSlot": 1.5
+        },
+        {
+          "id": "W9B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 1.5,
+          "toSlot": 0.5,
+          "targetTrackNo": 3,
+          "targetLabel": "III"
+        },
+        {
+          "id": "W5A",
+          "end": "left",
+          "kind": "scissor_upper",
+          "fromSlot": -1.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "W6A",
+          "end": "left",
+          "kind": "scissor_lower",
+          "fromSlot": -0.5,
+          "toSlot": -1.5
+        },
+        {
+          "id": "W7A",
+          "end": "right",
+          "kind": "scissor_upper",
+          "fromSlot": -1.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "W8A",
+          "end": "right",
+          "kind": "scissor_lower",
+          "fromSlot": -0.5,
+          "toSlot": -1.5
+        }
+      ],
+      "angleDegOverride": 71,
+      "trackRoutingRules": [
+        {
+          "id": "RULE_70494",
+          "label": "Aturan Jalur #4",
+          "serviceType": "all",
+          "stopMode": "any",
+          "preferredTracks": [
+            4
+          ],
+          "forbiddenTracks": [],
+          "segmentId": "SEG_DU_THB",
+          "nextStationId": "KAT"
+        },
+        {
+          "id": "RULE_12329",
+          "label": "Aturan Jalur #5",
+          "serviceType": "all",
+          "stopMode": "any",
+          "preferredTracks": [
+            5
+          ],
+          "forbiddenTracks": [],
+          "segmentId": "SEG_THB_KAT",
+          "nextStationId": "DU"
+        }
+      ],
+      "signals": []
+    },
+    "KPB": {
+      "trackRoutingRules": [
+        {
+          "id": "RULE_84705",
+          "label": "Aturan Jalur #5",
+          "serviceType": "all",
+          "stopMode": "any",
+          "preferredTracks": [
+            5
+          ],
+          "forbiddenTracks": [],
+          "segmentId": "SEG_KPB_AK",
+          "nextStationId": "RJW"
+        },
+        {
+          "id": "RULE_38848",
+          "label": "Aturan Jalur #4",
+          "serviceType": "all",
+          "stopMode": "any",
+          "preferredTracks": [
+            4
+          ],
+          "forbiddenTracks": [],
+          "segmentId": "SEG_KPB_RJW",
+          "nextStationId": "AK"
+        }
+      ]
+    },
+    "BKS": {
+      "trackRoutingRules": [
+        {
+          "id": "RULE_95811",
+          "label": "Aturan Jalur #2",
+          "serviceType": "intercity",
+          "stopMode": "any",
+          "preferredTracks": [
+            2,
+            3
+          ],
+          "forbiddenTracks": []
+        },
+        {
+          "id": "RULE_63791",
+          "label": "Aturan Jalur #2",
+          "serviceType": "all",
+          "stopMode": "any",
+          "preferredTracks": [
+            5,
+            6,
+            4
+          ],
+          "forbiddenTracks": [],
+          "nextStationId": "KRJ",
+          "segmentId": "SEG_BKS_BKST"
+        },
+        {
+          "id": "RULE_39422",
+          "label": "Aturan Jalur #3",
+          "serviceType": "all",
+          "stopMode": "any",
+          "preferredTracks": [
+            7,
+            8
+          ],
+          "forbiddenTracks": [],
+          "segmentId": "SEG_KRJ_BKS",
+          "nextStationId": "BKST"
+        }
+      ],
+      "throatAcrossBySegId": {
+        "SEG_BKS_BKST_A_401": -0.36,
+        "SEG_KRJ_BKS": 0,
+        "SEG_CUSTOM_BKS_JNC_BKS_BKST_401_63290": 0.72
+      },
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "passing_loop",
+          "slotIndex": -2.5,
+          "connectsAt": "both",
+          "parentSlotIndex": -1.5
+        },
+        {
+          "trackNo": 2,
+          "label": "II",
+          "role": "mainline",
+          "slotIndex": -1.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 3,
+          "label": "III",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 4,
+          "label": "IV",
+          "role": "passing_loop",
+          "slotIndex": 0.5,
+          "connectsAt": "both",
+          "parentSlotIndex": -0.5
+        },
+        {
+          "trackNo": 5,
+          "label": "V",
+          "role": "mainline",
+          "slotIndex": 1.5,
+          "connectsAt": "both",
+          "throatLeftSlotIndex": 0.5,
+          "throatRightSlotIndex": -0.5,
+          "splayFromInnerThroat": true
+        },
+        {
+          "trackNo": 6,
+          "label": "VI",
+          "role": "passing_loop",
+          "slotIndex": 2.5,
+          "connectsAt": "both",
+          "parentSlotIndex": 1.5
+        },
+        {
+          "trackNo": 7,
+          "label": "VII",
+          "role": "mainline",
+          "slotIndex": 3.5,
+          "connectsAt": "both",
+          "throatLeftSlotIndex": 1.5,
+          "throatRightSlotIndex": -0.5,
+          "splayFromInnerThroat": true
+        },
+        {
+          "trackNo": 8,
+          "label": "VIII",
+          "role": "stabling_siding",
+          "slotIndex": 4.5,
+          "connectsAt": "both",
+          "parentSlotIndex": 3.5
+        }
+      ],
+      "platforms": [
+        {
+          "id": "PERON_KAJJ_1",
+          "kind": "island",
+          "slotCenter": -2,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "PERON_KAJJ_2",
+          "kind": "island",
+          "slotCenter": 0,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            3,
+            4
+          ]
+        },
+        {
+          "id": "PERON_KRL_JNG",
+          "kind": "island",
+          "slotCenter": 2,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            5,
+            6
+          ]
+        },
+        {
+          "id": "PERON_KRL_CKR",
+          "kind": "side",
+          "slotCenter": 4,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            7
+          ]
+        }
+      ],
+      "wesels": [
+        {
+          "id": "W1A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -1.5,
+          "toSlot": -2.5,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W1B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -1.5,
+          "toSlot": -2.5,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W2B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": 0.5,
+          "targetTrackNo": 4,
+          "targetLabel": "IV"
+        },
+        {
+          "id": "W3B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 1.5,
+          "toSlot": 2.5,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W4B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 3.5,
+          "toSlot": 4.5,
+          "targetTrackNo": 8,
+          "targetLabel": "VIII"
+        },
+        {
+          "id": "W5A",
+          "end": "left",
+          "kind": "scissor_upper",
+          "fromSlot": -1.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "W6A",
+          "end": "left",
+          "kind": "scissor_lower",
+          "fromSlot": -0.5,
+          "toSlot": -1.5
+        },
+        {
+          "id": "W7A",
+          "end": "right",
+          "kind": "scissor_upper",
+          "fromSlot": -1.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "W8A",
+          "end": "right",
+          "kind": "scissor_lower",
+          "fromSlot": -0.5,
+          "toSlot": -1.5
+        },
+        {
+          "id": "W10_L",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 1.5,
+          "toSlot": 2.5,
+          "fromAlongRatio": -0.78,
+          "toAlongRatio": -0.62,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W11_L",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 3.5,
+          "toSlot": 4.5,
+          "fromAlongRatio": -0.78,
+          "toAlongRatio": -0.62,
+          "targetTrackNo": 8,
+          "targetLabel": "VIII"
+        }
+      ],
+      "signals": []
+    },
+    "JNC_BKS_BKST_401": {
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 2,
+          "label": "II",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        }
+      ],
+      "platforms": [],
+      "wesels": [
+        {
+          "id": "W1_R",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": 0.5,
+          "fromAlongRatio": 1,
+          "toAlongRatio": 0.62,
+          "targetTrackNo": 2,
+          "targetLabel": "II"
+        }
+      ],
+      "signals": []
+    },
+    "RW": {
+      "angleDegOverride": -43
+    },
+    "BOI": {
+      "angleDegOverride": -18
+    },
+    "CUK": {
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "mainline",
+          "slotIndex": -1.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 2,
+          "label": "II",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 3,
+          "label": "III",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 4,
+          "label": "IV",
+          "role": "mainline",
+          "slotIndex": 1.5,
+          "connectsAt": "both"
+        }
+      ],
+      "platforms": [
+        {
+          "id": "PERON_KRL",
+          "kind": "island",
+          "slotCenter": 2,
+          "widthFactor": 0.44,
+          "servesTracks": [
+            3,
+            4
+          ],
+          "alongOffset": 0
+        }
+      ],
+      "wesels": [],
+      "signals": []
+    },
+    "JNC_KDO_SLO_670": {
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 2,
+          "label": "2",
+          "role": "passing_loop",
+          "slotIndex": -0.5,
+          "connectsAt": "both",
+          "parentSlotIndex": 0.5
+        }
+      ],
+      "platforms": [],
+      "wesels": [
+        {
+          "id": "W1_L",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": -0.5,
+          "targetTrackNo": 2,
+          "targetLabel": "2"
+        },
+        {
+          "id": "W2_R",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": -0.5,
+          "targetTrackNo": 2,
+          "targetLabel": "2"
+        }
+      ],
+      "signals": []
+    },
+    "ML": {
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "passing_loop",
+          "slotIndex": -1,
+          "connectsAt": "both",
+          "parentSlotIndex": 0
+        },
+        {
+          "trackNo": 2,
+          "label": "II",
+          "role": "mainline",
+          "slotIndex": 0,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 3,
+          "label": "III",
+          "role": "passing_loop",
+          "slotIndex": 1,
+          "connectsAt": "both",
+          "parentSlotIndex": 0
+        },
+        {
+          "label": "IV",
+          "role": "passing_loop",
+          "slotIndex": 2,
+          "connectsAt": "both",
+          "parentSlotIndex": 1
+        },
+        {
+          "label": "D1",
+          "role": "depot_siding",
+          "slotIndex": 3,
+          "connectsAt": "right",
+          "parentSlotIndex": 2,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D2",
+          "role": "depot_siding",
+          "slotIndex": 3.7699999999999996,
+          "connectsAt": "right",
+          "parentSlotIndex": 3.05,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D3",
+          "role": "depot_siding",
+          "slotIndex": 4.49,
+          "connectsAt": "right",
+          "parentSlotIndex": 3.7699999999999996,
+          "lengthFactor": 0.9
+        }
+      ],
+      "platforms": [
+        {
+          "id": "PERON_1",
+          "kind": "island",
+          "slotCenter": -0.5,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "PERON_2",
+          "kind": "side",
+          "slotCenter": 1.44,
+          "widthFactor": 0.4,
+          "servesTracks": [
+            3
+          ]
+        }
+      ],
+      "wesels": [
+        {
+          "id": "W1A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 0,
+          "toSlot": -1,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W1B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 0,
+          "toSlot": -1,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W2A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 0,
+          "toSlot": 1,
+          "targetTrackNo": 3,
+          "targetLabel": "III"
+        },
+        {
+          "id": "W2B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 0,
+          "toSlot": 1,
+          "targetTrackNo": 3,
+          "targetLabel": "III"
+        },
+        {
+          "id": "W3A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 1,
+          "toSlot": 2,
+          "targetLabel": "IV"
+        },
+        {
+          "id": "W3B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 1,
+          "toSlot": 2,
+          "targetLabel": "IV"
+        },
+        {
+          "id": "WD7B",
+          "end": "right",
+          "kind": "depot_lead",
+          "fromSlot": 2,
+          "toSlot": 3,
+          "targetLabel": "D1"
+        },
+        {
+          "id": "WD8B",
+          "end": "right",
+          "kind": "depot_lead",
+          "fromSlot": 3,
+          "toSlot": 3.7699999999999996,
+          "targetLabel": "D2"
+        },
+        {
+          "id": "WD9B",
+          "end": "right",
+          "kind": "depot_lead",
+          "fromSlot": 3.7699999999999996,
+          "toSlot": 4.49,
+          "targetLabel": "D3"
+        }
+      ],
+      "signals": []
+    },
+    "JNC_JNG_KLD_841": {
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "II",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 2,
+          "label": "III",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 3,
+          "label": "I",
+          "role": "mainline",
+          "slotIndex": -1.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 4,
+          "label": "IV",
+          "role": "mainline",
+          "slotIndex": 1.5,
+          "connectsAt": "both"
+        }
+      ],
+      "platforms": [],
+      "wesels": [
+        {
+          "id": "W1B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 1.5,
+          "toSlot": 0.5,
+          "fromAlongRatio": 0.5,
+          "toAlongRatio": 0.25,
+          "targetTrackNo": 2,
+          "targetLabel": "II"
+        },
+        {
+          "id": "W2A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": -1.5,
+          "fromAlongRatio": -0.25,
+          "toAlongRatio": -0.5,
+          "targetTrackNo": 3,
+          "targetLabel": "III"
+        },
+        {
+          "id": "W3B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": -0.5,
+          "fromAlongRatio": 0.15,
+          "toAlongRatio": -0.1,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W4B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": -0.5,
+          "fromAlongRatio": -0.1,
+          "toAlongRatio": 0.15,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W5B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -1.5,
+          "toSlot": -0.5,
+          "fromAlongRatio": 0.5,
+          "toAlongRatio": 0.25,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W6A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": 1.5,
+          "fromAlongRatio": -0.25,
+          "toAlongRatio": -0.5,
+          "targetTrackNo": 4,
+          "targetLabel": "IV"
+        }
+      ],
+      "signals": [],
+      "trackRoutingRules": [
+        {
+          "id": "RULE_56587",
+          "label": "Aturan #4",
+          "serviceType": "commuter",
+          "stopMode": "any",
+          "preferredTracks": [
+            4
+          ],
+          "forbiddenTracks": [],
+          "segmentId": "SEG_JNG_KLD_B_841",
+          "nextStationId": "KLD"
+        }
+      ]
+    },
+    "PSE": {
+      "integratedDepot": null,
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "passing_loop",
+          "slotIndex": -2.5,
+          "connectsAt": "both",
+          "parentSlotIndex": -1.5
+        },
+        {
+          "trackNo": 2,
+          "label": "II",
+          "role": "passing_loop",
+          "slotIndex": -1.5,
+          "connectsAt": "both",
+          "parentSlotIndex": -0.5
+        },
+        {
+          "trackNo": 3,
+          "label": "III",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 4,
+          "label": "IV",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 5,
+          "label": "V",
+          "role": "passing_loop",
+          "slotIndex": 1.5,
+          "connectsAt": "both",
+          "parentSlotIndex": 0.5
+        },
+        {
+          "trackNo": 6,
+          "label": "VI",
+          "role": "passing_loop",
+          "slotIndex": 2.5,
+          "connectsAt": "both",
+          "parentSlotIndex": 1.5
+        }
+      ],
+      "platforms": [
+        {
+          "id": "PERON_1",
+          "kind": "side",
+          "slotCenter": -2.96,
+          "widthFactor": 0.4,
+          "servesTracks": [
+            1
+          ]
+        },
+        {
+          "id": "PERON_2",
+          "kind": "island",
+          "slotCenter": -1,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            2,
+            3
+          ]
+        },
+        {
+          "id": "PERON_3",
+          "kind": "island",
+          "slotCenter": 1,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            4,
+            5
+          ]
+        },
+        {
+          "id": "PERON_SIDE",
+          "kind": "side",
+          "slotCenter": 2.96,
+          "widthFactor": 0.4,
+          "servesTracks": [
+            6
+          ]
+        }
+      ],
+      "wesels": [
+        {
+          "id": "W1A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -1.5,
+          "toSlot": -2.5,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W1B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -1.5,
+          "toSlot": -2.5,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W2A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": -1.5,
+          "targetTrackNo": 2,
+          "targetLabel": "II"
+        },
+        {
+          "id": "W2B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": -1.5,
+          "targetTrackNo": 2,
+          "targetLabel": "II"
+        },
+        {
+          "id": "W3A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": 1.5,
+          "targetTrackNo": 5,
+          "targetLabel": "V"
+        },
+        {
+          "id": "W3B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": 1.5,
+          "targetTrackNo": 5,
+          "targetLabel": "V"
+        },
+        {
+          "id": "W4A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 1.5,
+          "toSlot": 2.5,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W4B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 1.5,
+          "toSlot": 2.5,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W5A",
+          "end": "left",
+          "kind": "scissor_upper",
+          "fromSlot": -0.5,
+          "toSlot": 0.5
+        },
+        {
+          "id": "W6A",
+          "end": "left",
+          "kind": "scissor_lower",
+          "fromSlot": 0.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "W7A",
+          "end": "right",
+          "kind": "scissor_upper",
+          "fromSlot": -0.5,
+          "toSlot": 0.5
+        },
+        {
+          "id": "W8A",
+          "end": "right",
+          "kind": "scissor_lower",
+          "fromSlot": 0.5,
+          "toSlot": -0.5
+        }
+      ]
+    },
+    "DP_DMRI": {
+      "depotMainlineMode": "double",
+      "integratedDepot": {
+        "label": "DEPO DMRI",
+        "connectEnd": "left",
+        "sidingLabels": [
+          "D1",
+          "D2",
+          "D3",
+          "D4"
+        ],
+        "side": "bottom",
+        "hasShed": true
+      },
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "L1",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 2,
+          "label": "L2",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        },
+        {
+          "label": "D1",
+          "role": "depot_siding",
+          "slotIndex": 1.55,
+          "connectsAt": "left",
+          "parentSlotIndex": 0.5,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D2",
+          "role": "depot_siding",
+          "slotIndex": 2.27,
+          "connectsAt": "left",
+          "parentSlotIndex": 1.55,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D3",
+          "role": "depot_siding",
+          "slotIndex": 2.99,
+          "connectsAt": "left",
+          "parentSlotIndex": 2.27,
+          "lengthFactor": 0.9
+        },
+        {
+          "label": "D4",
+          "role": "depot_siding",
+          "slotIndex": 3.71,
+          "connectsAt": "left",
+          "parentSlotIndex": 2.99,
+          "lengthFactor": 0.9
+        }
+      ],
+      "wesels": [
+        {
+          "id": "WDX_L1",
+          "end": "left",
+          "kind": "scissor_upper",
+          "fromSlot": -0.5,
+          "toSlot": 0.5
+        },
+        {
+          "id": "WDX_L2",
+          "end": "left",
+          "kind": "scissor_lower",
+          "fromSlot": 0.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "WD1A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 0.5,
+          "toSlot": 1.55,
+          "targetLabel": "D1"
+        },
+        {
+          "id": "WD2A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 1.55,
+          "toSlot": 2.27,
+          "targetLabel": "D2"
+        },
+        {
+          "id": "WD3A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 2.27,
+          "toSlot": 2.99,
+          "targetLabel": "D3"
+        },
+        {
+          "id": "WD4A",
+          "end": "left",
+          "kind": "depot_lead",
+          "fromSlot": 2.99,
+          "toSlot": 3.71,
+          "targetLabel": "D4"
+        }
+      ]
+    },
+    "CKR": {
+      "throatAcrossBySegId": {
+        "SEG_CUSTOM_JNC_MTM_CKR_780_CKR_99944": 0.72,
+        "SEG_CKR_LMB_A_671": 0.72
+      },
+      "tracks": [
+        {
+          "trackNo": 1,
+          "label": "I",
+          "role": "passing_loop",
+          "slotIndex": -1.5,
+          "connectsAt": "both",
+          "parentSlotIndex": -0.5
+        },
+        {
+          "trackNo": 2,
+          "label": "II",
+          "role": "mainline",
+          "slotIndex": -0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 3,
+          "label": "III",
+          "role": "mainline",
+          "slotIndex": 0.5,
+          "connectsAt": "both"
+        },
+        {
+          "trackNo": 4,
+          "label": "IV",
+          "role": "passing_loop",
+          "slotIndex": 1.5,
+          "connectsAt": "both",
+          "parentSlotIndex": 0.5
+        },
+        {
+          "trackNo": 5,
+          "label": "V",
+          "role": "passing_loop",
+          "slotIndex": 2.5,
+          "connectsAt": "left",
+          "parentSlotIndex": 1.5
+        },
+        {
+          "trackNo": 6,
+          "label": "VI",
+          "role": "passing_loop",
+          "slotIndex": 3.5,
+          "connectsAt": "left",
+          "parentSlotIndex": 2.5
+        },
+        {
+          "trackNo": 7,
+          "label": "VII",
+          "role": "passing_loop",
+          "slotIndex": 4.5,
+          "connectsAt": "left",
+          "parentSlotIndex": 3.5
+        },
+        {
+          "trackNo": 8,
+          "label": "VIII",
+          "role": "passing_loop",
+          "slotIndex": 5.5,
+          "connectsAt": "left",
+          "parentSlotIndex": 4.5
+        },
+        {
+          "label": "K1",
+          "role": "freight_siding",
+          "slotIndex": -2.65,
+          "connectsAt": "both",
+          "parentSlotIndex": -1.5,
+          "lengthFactor": 0.92
+        },
+        {
+          "label": "K2",
+          "role": "freight_siding",
+          "slotIndex": -3.4299999999999997,
+          "connectsAt": "both",
+          "parentSlotIndex": -2.65,
+          "lengthFactor": 0.92
+        }
+      ],
+      "platforms": [
+        {
+          "id": "PERON_KAJJ_1",
+          "kind": "island",
+          "slotCenter": -1,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "PERON_KAJJ_2",
+          "kind": "island",
+          "slotCenter": 1,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            3,
+            4
+          ]
+        },
+        {
+          "id": "PERON_KRL_1",
+          "kind": "island",
+          "slotCenter": 3,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            5,
+            6
+          ]
+        },
+        {
+          "id": "PERON_KRL_2",
+          "kind": "island",
+          "slotCenter": 5,
+          "widthFactor": 0.54,
+          "servesTracks": [
+            7,
+            8
+          ]
+        }
+      ],
+      "wesels": [
+        {
+          "id": "W1A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": -1.5,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W1B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": -0.5,
+          "toSlot": -1.5,
+          "targetTrackNo": 1,
+          "targetLabel": "I"
+        },
+        {
+          "id": "W2A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": 1.5,
+          "targetTrackNo": 4,
+          "targetLabel": "IV"
+        },
+        {
+          "id": "W2B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 0.5,
+          "toSlot": 1.5,
+          "targetTrackNo": 4,
+          "targetLabel": "IV"
+        },
+        {
+          "id": "W3A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 1.5,
+          "toSlot": 2.5,
+          "targetTrackNo": 5,
+          "targetLabel": "V"
+        },
+        {
+          "id": "W4A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 2.5,
+          "toSlot": 3.5,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W5A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 3.5,
+          "toSlot": 4.5,
+          "targetTrackNo": 7,
+          "targetLabel": "VII"
+        },
+        {
+          "id": "W6A",
+          "end": "left",
+          "kind": "turnout",
+          "fromSlot": 4.5,
+          "toSlot": 5.5,
+          "targetTrackNo": 8,
+          "targetLabel": "VIII"
+        },
+        {
+          "id": "W5A",
+          "end": "left",
+          "kind": "scissor_upper",
+          "fromSlot": -0.5,
+          "toSlot": 0.5
+        },
+        {
+          "id": "W6A",
+          "end": "left",
+          "kind": "scissor_lower",
+          "fromSlot": 0.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "W7A",
+          "end": "right",
+          "kind": "scissor_upper",
+          "fromSlot": -0.5,
+          "toSlot": 0.5
+        },
+        {
+          "id": "W8A",
+          "end": "right",
+          "kind": "scissor_lower",
+          "fromSlot": 0.5,
+          "toSlot": -0.5
+        },
+        {
+          "id": "WD13A",
+          "end": "left",
+          "kind": "freight_lead",
+          "fromSlot": -1.5,
+          "toSlot": -2.65,
+          "targetLabel": "K1"
+        },
+        {
+          "id": "WD14B",
+          "end": "right",
+          "kind": "freight_lead",
+          "fromSlot": -1.5,
+          "toSlot": -2.65,
+          "targetLabel": "K1"
+        },
+        {
+          "id": "WD15A",
+          "end": "left",
+          "kind": "freight_lead",
+          "fromSlot": -2.65,
+          "toSlot": -3.4299999999999997,
+          "targetLabel": "K2"
+        },
+        {
+          "id": "WD16B",
+          "end": "right",
+          "kind": "freight_lead",
+          "fromSlot": -2.65,
+          "toSlot": -3.4299999999999997,
+          "targetLabel": "K2"
+        },
+        {
+          "id": "W17B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 2.5,
+          "toSlot": 1.5,
+          "fromAlongRatio": 0.7,
+          "toAlongRatio": 0.79,
+          "targetTrackNo": 4,
+          "targetLabel": "IV"
+        },
+        {
+          "id": "W18B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 3.5,
+          "toSlot": 2.5,
+          "fromAlongRatio": 0.62,
+          "toAlongRatio": 0.7,
+          "targetTrackNo": 5,
+          "targetLabel": "V"
+        },
+        {
+          "id": "W19B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 4.5,
+          "toSlot": 3.5,
+          "fromAlongRatio": 0.53,
+          "toAlongRatio": 0.62,
+          "targetTrackNo": 6,
+          "targetLabel": "VI"
+        },
+        {
+          "id": "W20B",
+          "end": "right",
+          "kind": "turnout",
+          "fromSlot": 5.5,
+          "toSlot": 4.5,
+          "fromAlongRatio": 0.44,
+          "toAlongRatio": 0.53,
+          "targetTrackNo": 7,
+          "targetLabel": "VII"
+        }
+      ],
+      "signals": []
+    }
+  }
 }

@@ -240,7 +240,7 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
     tier: 1,
     row: 1,
     branch: 'coach_exec',
-    title: 'Eksekutif Gen 1 (Era Argo Klasik)',
+    title: 'Eksekutif Gen 1 (Era Klasik)',
     eraLabel: '1995 · Jendela Kotak Lebar',
     shortDesc: 'Kereta Eksekutif K1 Gen 1 bodi baja karbon (52 kursi) dengan jendela kotak lebar khas era Argo perdana.',
     prereqIds: ['rd_base_ops'],

@@ -481,7 +481,7 @@ export function TrackEditorPanel() {
         onChange={handleImportFile}
       />
 
-      {/* TOP KAI OCEAN BLUE TOOLBAR */}
+      {/* TOP OCEAN BLUE TOOLBAR */}
       <div className="te-toolbar">
         <div className="te-brand">
           <span className="te-brand-dot" />
@@ -940,7 +940,7 @@ export function TrackEditorPanel() {
                     </span>
                   </div>
                   <div className="te-card-body">
-                    <div className="te-seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                    <div className="te-seg-control u-cols-2">
                       <button
                         type="button"
                         className={ed.addStationPreset.mode === 'station' ? 'active' : ''}

@@ -923,7 +923,8 @@ describe('Track Editor — Inverse Projection, Split/Connect Tracks, Policies, S
       'SEG_KRJ_BKS', // incoming
       'BKST'
     );
-    expect(krlEast.preferredOrder.slice(0, 2)).toEqual([7, 8]);
+    // The rule names VII and VIII, but VIII is a stabling track without a platform
+    expect(krlEast.preferredOrder).toEqual([7]);
 
     const krlWest = resolveStationPlatformPolicy(
       healed,

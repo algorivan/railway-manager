@@ -74,7 +74,7 @@ Rincian inflasi hadiah misi per blok (`src/sim/careerMissions.ts`):
 - Namun, karena misi mencetak puluhan hingga ratusan miliar rupiah secara instan, pemain jarang merasakan urgensi mengoptimalkan tarif kelas, rotasi *idle*, bahan bakar saat harga murah, maupun strategi menu restorasi.
 
 ### 2.4 Temuan #4: Risiko "Silent Squeeze" di Awal Permainan Jika Di-nerf Sembarangan
-- Jika hadiah misi dan kas awal dipangkas terlalu agresif **tanpa** menyediakan instrumen penyangga (*grace period*, kredit darurat/obligasi KAI, atau PSO awal), pemain pemula yang salah mengatur tarif atau terkena BLB/gangguan awal bisa bangkrut permanen (*soft-lock*).
+- Jika hadiah misi dan kas awal dipangkas terlalu agresif **tanpa** menyediakan instrumen penyangga (*grace period*, kredit darurat/obligasi, atau PSO awal), pemain pemula yang salah mengatur tarif atau terkena BLB/gangguan awal bisa bangkrut permanen (*soft-lock*).
 
 ---
 
@@ -203,7 +203,7 @@ Parameter terkalibrasi (ringan di awal, terasa saat jaringan meluas):
 - **Segmen Rel Aktif (per km per hari):**
   - Jalur Tunggal (*Single Track*): **Rp 35 rb / km / hari**
   - Jalur Ganda (*Double Track*): **Rp 68 rb / km / hari** *(~1,94×; memaksa pemain memprioritaskan double-track pada koridor padat, bukan asal klik di jalur sepi!)*
-  - Jalur Elektrifikasi (LAA 1500V DC): **+Rp 28 rb / km / hari** *(ditutup oleh penghematan energi & kapasitas KRL/KAI listrik)*
+  - Jalur Elektrifikasi (LAA 1500V DC): **+Rp 28 rb / km / hari** *(ditutup oleh penghematan energi & kapasitas KRL listrik)*
 - **Balai Yasa Aktif:** **Rp 4,5 jt / hari** + Rp 1,8 jt per level slot tambahan.
 
 *Efek Gameplay:* Pada Hari 1 (koridor `GMR–BD`, ~175 km jalur tunggal, ~7 stasiun), total *infra upkeep* hanya ~**Rp 14 jt/hari** (sangat ringan). Namun jika pemain membuka seluruh 343 segmen + double-track tanpa mengoperasikan kereta yang cukup di atasnya, *infra upkeep* membengkak hingga **Rp 350–550 jt/hari**—menciptakan keputusan bisnis nyata (*"Buka koridor baru hanya jika sudah siap diisi armada!"*).

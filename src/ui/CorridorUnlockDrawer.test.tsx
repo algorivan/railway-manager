@@ -12,6 +12,8 @@ import type { CompanyProfile } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { CorridorUnlockDrawer } from './CorridorUnlockDrawer';
 import { MissionPsoPanel } from './MissionPsoPanel';
+import { NetworkTab } from './route/NetworkTab';
+import type { CorridorFilterState } from './route/routePanelState';
 
 vi.mock('../store/useGameStore', () => ({ useGameStore: vi.fn() }));
 
@@ -49,7 +51,7 @@ function bindStore(overrides: Record<string, unknown>) {
 }
 
 describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
-  it('renders KAI Boarding-Pass drawer for locked corridor and unlocks entire bundle', () => {
+  it('renders Boarding-Pass drawer for locked corridor and unlocks entire bundle', () => {
     let game = createNewGame(TEST_COMPANY);
     game = { ...game, cash: 500_000_000_000 };
 
@@ -139,5 +141,28 @@ describe('CorridorUnlockDrawer & 100-Mission MissionPsoPanel', () => {
     expect(html.match(/class="record-card"/g)).toHaveLength(5);
     expect(html).not.toContain('Maharaja Rel Nusantara');
     expect(html).not.toContain('>Misi</button>');
+  });
+
+  it('shows every corridor distance with one decimal at most', () => {
+    const game = createNewGame(TEST_COMPANY, 1_000, 42);
+    const long = getInterCityCorridorBundles(game).flatMap((corridor) => {
+      bindStore({ game, selectedSegmentId: corridor.segmentIds[0] });
+      const html = renderToStaticMarkup(<CorridorUnlockDrawer />);
+      return html.match(/\d+\.\d{2,}(?= km)/g) ?? [];
+    });
+    expect(long).toEqual([]);
+
+    bindStore({ game });
+    const corridors: CorridorFilterState = {
+      corridorSearch: '',
+      setCorridorSearch: vi.fn(),
+      corridorFilter: 'all',
+      setCorridorFilter: vi.fn(),
+      expandedCorridorId: null,
+      setExpandedCorridorId: vi.fn(),
+    };
+    const cards = renderToStaticMarkup(<NetworkTab game={game} corridors={corridors} unlockedStations={[]} routes={[]} />);
+    expect(cards).toContain(' km');
+    expect(cards.match(/\d+\.\d{2,}(?= km)/g)).toBeNull();
   });
 });

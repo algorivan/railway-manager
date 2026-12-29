@@ -17,6 +17,7 @@ import {
 import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { SaveSlotId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import {
   CADENCE_LABELS,
   getNotificationPermissionStatus,
@@ -30,7 +31,7 @@ import {
   type PersuasiveCadence,
 } from '../utils/androidNotifications';
 import { CloudAccountCard } from './CloudAccountCard';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 
 function formatDateTime(ts: number): string {
   try {
@@ -46,7 +47,7 @@ function formatDateTime(ts: number): string {
 }
 
 export function SaveSlotsPanel() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const saveSlots = useGameStore((s) => s.saveSlots);
   const activeSaveSlotId = useGameStore((s) => s.activeSaveSlotId);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -88,7 +89,7 @@ export function SaveSlotsPanel() {
         <div className="panel-header">
           <div className="panel-title">
             <HardDrive size={16} />
-            <span>Simpan &amp; Muat Permainan (4 Slot)</span>
+            <span>Simpanan</span>
           </div>
           <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
             <X size={15} />
@@ -131,9 +132,9 @@ export function SaveSlotsPanel() {
                       setNotifPerm(nextPerm);
                       if (nextPerm === 'granted') {
                         await syncScheduledPersuasiveNotifications(game, notifPrefs);
-                        setNotifFeedback('Izin aktif & jadwal notifikasi tersinkron.');
+                        setNotifFeedback('Notifikasi aktif.');
                       } else {
-                        setNotifFeedback('Izin belum diberikan. Cek Pengaturan Aplikasi Android.');
+                        setNotifFeedback('Izin notifikasi belum diberikan.');
                       }
                     }}
                   >
@@ -199,7 +200,7 @@ export function SaveSlotsPanel() {
                   ))}
                 </div>
                 <span className="android-notif-hint mono">
-                  Jadwal {CADENCE_LABELS[notifPrefs.cadence].scheduleHint} · Hening {String(notifPrefs.quietHoursStart).padStart(2, '0')}:00–{String(notifPrefs.quietHoursEnd).padStart(2, '0')}:00
+                  {CADENCE_LABELS[notifPrefs.cadence].scheduleHint} · Hening {String(notifPrefs.quietHoursStart).padStart(2, '0')}:00–{String(notifPrefs.quietHoursEnd).padStart(2, '0')}:00
                 </span>
               </div>
             )}
@@ -209,26 +210,20 @@ export function SaveSlotsPanel() {
             )}
           </div>
 
-          <div className="game-card highlight" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <div>
-              <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--cobalt)' }}>
-                Sesi Aktif: {game.company.name} ({game.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'})
-              </div>
-              <div className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                Auto-save aktif pada Slot {activeSaveSlotId.replace('slot_', '')} · Simpan manual ke slot mana saja di bawah.
-              </div>
+          <div className="game-card highlight u-items-center u-between u-wrap u-gap-8" style={{ flexDirection: 'row' }}>
+            <div className="u-fs-12 u-fw-800 u-c-cobalt">
+              {game.company.name} · Slot {activeSaveSlotId.replace('slot_', '')} ({game.company.gameMode === 'sandbox' ? 'Sandbox' : 'Career'})
             </div>
             <button
               type="button"
-              className="game-btn"
-              style={{ padding: '7px 12px', fontSize: 11 }}
+              className="game-btn u-p-7-12 u-fs-11"
               onClick={() => void returnToMainMenu()}
             >
-              <Home size={13} /> Simpan &amp; Menu Utama
+              <Home size={13} /> Menu Utama
             </button>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="u-col u-gap-8">
             {SAVE_SLOT_IDS.map((sid, idx) => {
               const meta = saveSlots[sid];
               const cloudMeta = cloudSlots[sid];
@@ -237,46 +232,31 @@ export function SaveSlotsPanel() {
               return (
                 <div
                   key={sid}
-                  className="game-card"
-                  style={{
-                    borderColor: isActive ? 'var(--cobalt)' : undefined,
-                    background: isActive ? 'var(--cobalt-soft)' : undefined,
-                    gap: 6,
-                  }}
+                  className="game-card u-gap-6"
+                  style={{ borderColor: isActive ? 'var(--cobalt)' : undefined, background: isActive ? 'var(--cobalt-soft)' : undefined }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                  <div className="u-row u-between u-gap-8 u-wrap">
+                    <div className="u-row u-gap-9">
                       <div
-                        className="company-crest"
-                        style={{
-                          width: 36,
-                          height: 36,
-                          fontSize: 12,
-                          borderRadius: 10,
-                          background: meta?.accentColor ?? '#cbd5e1',
-                        }}
+                        className="company-crest u-fs-12 u-r-10"
+                        style={{ width: 36, height: 36, background: meta?.accentColor ?? '#cbd5e1' }}
                       >
                         {meta ? meta.companyCode : `S${idx + 1}`}
                       </div>
                       <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <strong style={{ fontSize: 13 }}>
-                            Slot {idx + 1}: {meta ? meta.companyName : 'Slot Kosong'}
+                        <div className="u-row u-gap-6 u-wrap">
+                          <strong className="u-fs-13">
+                            Slot {idx + 1}: {meta ? meta.companyName : 'Kosong'}
                           </strong>
                           {isActive && (
-                            <span className="badge-tag" style={{ background: 'var(--cobalt)', color: '#fff', fontSize: 8.5 }}>
+                            <span className="badge-tag u-bg-cobalt u-c-white u-fs-8-5">
                               AKTIF
                             </span>
                           )}
                           {meta && (
                             <span
-                              className="badge-tag mono"
-                              style={{
-                                fontSize: 8.5,
-                                background: meta.gameMode === 'sandbox' ? '#ccfbf1' : '#ffffff',
-                                color: meta.gameMode === 'sandbox' ? '#0f766e' : 'var(--cobalt)',
-                                border: '1px solid var(--rule-soft)',
-                              }}
+                              className="badge-tag mono u-fs-8-5"
+                              style={{ background: meta.gameMode === 'sandbox' ? '#ccfbf1' : '#ffffff', color: meta.gameMode === 'sandbox' ? '#0f766e' : 'var(--cobalt)', border: '1px solid var(--rule-soft)' }}
                             >
                               {meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'}
                             </span>
@@ -287,23 +267,18 @@ export function SaveSlotsPanel() {
                             </span>
                           )}
                         </div>
-                        {meta ? (
-                          <div className="mono" style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
-                            Hari {meta.day} · {formatRupiahCompact(meta.cash)} · {meta.fleetCount} KA · {meta.routeCount} Rute · {formatDateTime(meta.savedAtMs)}
-                          </div>
-                        ) : (
-                          <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                            Belum ada data tersimpan pada slot ini.
+                        {meta && (
+                          <div className="mono u-fs-10 u-c-muted u-mt-2">
+                            H{meta.day} · <PriceTag amount={meta.cash} total plain /> · {meta.fleetCount} KA · {meta.routeCount} Rute · {formatDateTime(meta.savedAtMs)}
                           </div>
                         )}
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    <div className="u-flex u-gap-5 u-wrap">
                       <button
                         type="button"
-                        className="game-btn success"
-                        style={{ padding: '6px 10px', fontSize: 10.5 }}
+                        className="game-btn success u-p-6-10 u-fs-10-5"
                         onClick={() => void saveToSlot(sid)}
                       >
                         <Save size={12} /> Simpan
@@ -311,8 +286,7 @@ export function SaveSlotsPanel() {
                       {cloudUser && meta && (
                         <button
                           type="button"
-                          className="game-btn"
-                          style={{ padding: '6px 9px', fontSize: 10.5 }}
+                          className="game-btn u-p-6-9 u-fs-10-5"
                           disabled={cloudBusy}
                           title="Unggah slot lokal ini ke Cloud"
                           onClick={() => void uploadSlotToCloud(sid)}
@@ -323,8 +297,8 @@ export function SaveSlotsPanel() {
                       {cloudUser && cloudMeta && (
                         <button
                           type="button"
-                          className="game-btn"
-                          style={{ padding: '6px 9px', fontSize: 10.5, color: 'var(--cobalt)', borderColor: 'var(--cobalt)' }}
+                          className="game-btn u-p-6-9 u-fs-10-5 u-c-cobalt"
+                          style={{ borderColor: 'var(--cobalt)' }}
                           disabled={cloudBusy}
                           title="Unduh versi Cloud ke perangkat ini"
                           onClick={() => void downloadSlotFromCloud(sid)}
@@ -336,8 +310,7 @@ export function SaveSlotsPanel() {
                         <>
                           <button
                             type="button"
-                            className="game-btn primary"
-                            style={{ padding: '6px 10px', fontSize: 10.5 }}
+                            className="game-btn primary u-p-6-10 u-fs-10-5"
                             onClick={() => void loadSaveSlot(sid)}
                           >
                             {isActive ? <FolderOpen size={12} /> : <Play size={12} />} Muat
@@ -345,8 +318,7 @@ export function SaveSlotsPanel() {
                           {confirmDelete === sid ? (
                             <button
                               type="button"
-                              className="game-btn danger"
-                              style={{ padding: '6px 9px', fontSize: 10 }}
+                              className="game-btn danger u-p-6-9 u-fs-10"
                               onClick={() => {
                                 void deleteSlot(sid);
                                 setConfirmDelete(null);
@@ -357,8 +329,7 @@ export function SaveSlotsPanel() {
                           ) : (
                             <button
                               type="button"
-                              className="game-btn"
-                              style={{ padding: '6px 8px', color: 'var(--vermilion)' }}
+                              className="game-btn u-p-6-8 u-c-vermilion"
                               onClick={() => setConfirmDelete(sid)}
                               title="Hapus Slot"
                             >

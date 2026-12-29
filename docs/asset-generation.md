@@ -58,6 +58,11 @@ python3 tools/rolling-stock/optimize_assets.py
 blender --background --python tools/rolling-stock/validate_assets.py
 ```
 
+Sprite peta 2D tampak atas (`public/assets/trains/*-top.webp`) dirender langsung dari GLB LOD0 tanpa Blender, cukup Node.js dan Playwright:
+```bash
+node tools/rolling-stock/render_topdown.mjs
+```
+
 Atau lewat script `package.json`:
 ```bash
 npm run rolling-stock:build

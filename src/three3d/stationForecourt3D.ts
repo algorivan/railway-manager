@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { labelFont, signFont } from './canvasFonts';
 import type { Station } from '../sim/types';
 import { AssetRegistry3D } from './assetRegistry';
 import { createAsphaltRoadPbrMaps, createTerrazzoPlatformPbrMaps } from './proceduralNoise';
@@ -94,13 +95,13 @@ function createLobbySignTexture(
     ctx.fillRect(0, h - 6, w, 6);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 22px "Plus Jakarta Sans", sans-serif';
+    ctx.font = signFont(22);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(title, 24, 26, w - 34);
 
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 13px "JetBrains Mono", monospace';
+    ctx.font = labelFont(13);
     ctx.fillText(subtitle, 24, 52, w - 34);
   });
 }
@@ -124,8 +125,10 @@ export function addStationForecourtAndRoadside(
     facadeX: number;
     /** Direction facing outward from building to street/parking (-1 = West side, +1 = East side) */
     outwardDir: -1 | 1;
-    /** Opposite side outer X edge for rail corridor security fence */
-    oppositeTrackEdgeX: number;
+    /** Opposite side outer X edge for rail corridor security fence, or null for no fence */
+    oppositeTrackEdgeX: number | null;
+    /** False when the station model already has its own entrance canopy */
+    withLobby?: boolean;
     densityScale: number;
     lampLightMaterials: THREE.MeshBasicMaterial[];
   }
@@ -157,8 +160,8 @@ export function addStationForecourtAndRoadside(
     ...(curbTex ? { map: curbTex } : {}),
     roughness: 0.8,
   });
-  const kaiBlueMat = registry.getStdMaterial('fc:kai-blue', { color: '#005a9c', roughness: 0.44 });
-  const kaiOrangeMat = registry.getStdMaterial('fc:kai-orange', { color: '#ec7d00', roughness: 0.42 });
+  const railBlueMat = registry.getStdMaterial('fc:rail-blue', { color: '#005a9c', roughness: 0.44 });
+  const railOrangeMat = registry.getStdMaterial('fc:rail-orange', { color: '#ec7d00', roughness: 0.42 });
   const steelMat = registry.getStdMaterial('fc:steel-dark', { color: '#1e293b', roughness: 0.5, metalness: 0.55 });
   const concreteWallMat = registry.getStdMaterial('fc:fence-plinth', { color: '#cbd5e1', roughness: 0.88 });
   const glassLobbyMat = registry.getStdMaterial('fc:lobby-glass', {
@@ -182,19 +185,19 @@ export function addStationForecourtAndRoadside(
       ]
     : [{ z: 0, title: 'LOBI STASIUN', sub: 'MASUK · KELUAR', accent: '#ec7d00', key: 'main' }];
 
-  for (const lz of lobbyZones) {
+  for (const lz of options.withLobby === false ? [] : lobbyZones) {
     // Glass entrance vestibule jutting cleanly from station facade
     const vest = new THREE.Mesh(registry.getBox(3.4, 3.8, 12.0), glassLobbyMat);
     vest.position.set(facadeX + dir * 1.6, 1.9, lz.z);
     root.add(vest);
 
     // Cantilevered porte-cochère drop-off canopy
-    const canopy = new THREE.Mesh(registry.getBox(8.6, 0.38, 18.0), kaiBlueMat);
+    const canopy = new THREE.Mesh(registry.getBox(8.6, 0.38, 18.0), railBlueMat);
     canopy.position.set(dropOffCenterX, 4.4, lz.z);
     canopy.castShadow = true;
     root.add(canopy);
 
-    const canopyAccent = new THREE.Mesh(registry.getBox(8.7, 0.16, 18.1), kaiOrangeMat);
+    const canopyAccent = new THREE.Mesh(registry.getBox(8.7, 0.16, 18.1), railOrangeMat);
     canopyAccent.position.set(dropOffCenterX, 4.14, lz.z);
     root.add(canopyAccent);
 
@@ -279,7 +282,7 @@ export function addStationForecourtAndRoadside(
     booth.position.set(parkingCenterX - dir * 5.2, 1.18, gz);
     root.add(booth);
 
-    const roof = new THREE.Mesh(registry.getBox(2.2, 0.24, 2.6), kaiBlueMat);
+    const roof = new THREE.Mesh(registry.getBox(2.2, 0.24, 2.6), railBlueMat);
     roof.position.set(parkingCenterX - dir * 5.2, 2.42, gz);
     root.add(roof);
 
@@ -326,7 +329,7 @@ export function addStationForecourtAndRoadside(
     const instBodies = new THREE.InstancedMesh(carBodyGeo, carBodyMat, carSlots.length);
     const instCabins = new THREE.InstancedMesh(carCabinGeo, carCabinMat, carSlots.length);
     const carColors = [
-      new THREE.Color('#2563eb'), // Blue Bird taxi!
+      new THREE.Color('#2563eb'), // blue taxi
       new THREE.Color('#f8fafc'), // White MPV
       new THREE.Color('#334155'), // Charcoal SUV
       new THREE.Color('#cbd5e1'), // Silver sedan
@@ -352,8 +355,8 @@ export function addStationForecourtAndRoadside(
     root.add(instBodies, instCabins);
   }
 
-  // Airport / Damri Shuttle Bus parked neatly at the North Bus Bay
-  const busBody = new THREE.Mesh(registry.getBox(2.55, 2.75, 10.6), kaiBlueMat);
+  // Airport / Darmi Shuttle Bus parked neatly at the North Bus Bay
+  const busBody = new THREE.Mesh(registry.getBox(2.55, 2.75, 10.6), railBlueMat);
   busBody.position.set(parkingCenterX - dir * 2.4, 1.72, -parkingL / 2 + 22);
   busBody.castShadow = true;
   root.add(busBody);
@@ -457,9 +460,11 @@ export function addStationForecourtAndRoadside(
   root.add(instPosts);
 
   // Opposite-side railway corridor concrete security boundary wall (separating tracks from kampung!)
-  const corridorWall = new THREE.Mesh(registry.getBox(0.42, 2.35, 380), concreteWallMat);
-  corridorWall.position.set(oppositeTrackEdgeX, 1.18, 0);
-  root.add(corridorWall);
+  if (oppositeTrackEdgeX !== null) {
+    const corridorWall = new THREE.Mesh(registry.getBox(0.42, 2.35, 380), concreteWallMat);
+    corridorWall.position.set(oppositeTrackEdgeX, 1.18, 0);
+    root.add(corridorWall);
+  }
 
   // ============================================================================
   // 4. GLOWING ROADSIDE PJU STREETLAMPS ALONG TROTOAR & PARKING LOT

@@ -72,6 +72,17 @@ def make_solid_material(name, preset, base_hex_override=None, alpha_override=Non
     return mat
 
 
+def _link_occlusion(nt, socket):
+    """The glTF exporter reads ambient occlusion from this specially named group."""
+    group = bpy.data.node_groups.get("glTF Material Output")
+    if group is None:
+        group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+        group.interface.new_socket("Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    node = nt.nodes.new("ShaderNodeGroup")
+    node.node_tree = group
+    nt.links.new(socket, node.inputs["Occlusion"])
+
+
 def make_pbr_livery_material(spec, livery_maps, preset, include_normal=True):
     """
     Constructs a glTF-2.0-standard PBR material with:
@@ -99,12 +110,14 @@ def make_pbr_livery_material(spec, livery_maps, preset, include_normal=True):
         nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
         nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
 
+        _link_occlusion(nt, sep.outputs["Red"])
+
         if include_normal and livery_maps.get("normal") is not None:
             img_norm = _pack_image_from_rgb(f"T_{vid}_Normal", livery_maps["normal"], "Non-Color")
             tex_norm = nt.nodes.new("ShaderNodeTexImage")
             tex_norm.image = img_norm
             nmap = nt.nodes.new("ShaderNodeNormalMap")
-            nmap.inputs["Strength"].default_value = 0.55
+            nmap.inputs["Strength"].default_value = float(livery_maps.get("normal_strength", 0.55))
             nt.links.new(tex_norm.outputs["Color"], nmap.inputs["Color"])
             nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
@@ -119,6 +132,29 @@ def make_pbr_livery_material(spec, livery_maps, preset, include_normal=True):
     return mat
 
 
+# First match wins; styles without a match use the classic blue cloth
+SEAT_COLORS = (
+    ("navy", "navy"),
+    ("teal", "teal"),
+    ("luxury", "cream"),
+    ("maroon_ng", "burgundy"),
+    ("maroon", "maroon"),
+    ("dining_classic", "maroon"),
+    ("dining_plus", "maroon"),
+    ("tan", "tan"),
+    ("dark", "charcoal"),
+    ("ssng", "charcoal"),
+    ("loco", "charcoal"),
+    ("mtt", "charcoal"),
+    ("pbr", "charcoal"),
+)
+
+
+def has_interior(spec):
+    """Vehicles with a hollow body, so their glass is see-through."""
+    return bool(spec.get("plateNo")) or bool(spec.get("interiorStyle"))
+
+
 def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
     """
     Returns a clean draw-call-budgeted PBR material palette tailored per vehicle generation,
@@ -127,7 +163,7 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
     """
     pal = spec["palette"]
     body_preset = presets[spec.get("materialPreset", "painted_mild_steel")]
-    use_translucent_glass = bool(spec.get("plateNo")) and lod_level <= 1
+    use_translucent_glass = has_interior(spec) and lod_level <= 1
     glass_preset = presets["cabin_glass_translucent"] if use_translucent_glass else presets["dark_window_glass"]
 
     mats = {
@@ -142,6 +178,8 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
         "glass_opaque": make_solid_material("CabinGlassOpaque", presets["dark_window_glass"], pal.get("glass")),
         "headlight": make_solid_material("HeadlightLED", presets["headlight_led"]),
         "marker_red": make_solid_material("MarkerRed", presets["marker_red"]),
+        "marker_green": make_solid_material("MarkerGreen", presets["marker_green"]),
+        "marker_amber": make_solid_material("MarkerAmber", presets["marker_amber"]),
         "gangway": make_solid_material(
             "M_Gangway",
             presets["gangway_modern"] if spec.get("gangwayStyle") == "modern_pleated" else presets["gangway_classic"],
@@ -149,6 +187,7 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
         # Interior & special-purpose shared materials
         "int_floor": make_solid_material("M_IntFloor", presets["interior_floor"]),
         "int_wall": make_solid_material("M_IntWall", presets["interior_wall"]),
+        "int_vestibule": make_solid_material("M_IntVestibule", presets["interior_vestibule"]),
         "int_wood": make_solid_material("M_IntWood", presets["interior_wood"]),
         "int_lamp": make_solid_material("M_IntWarmLamp", presets["interior_warm_lamp"]),
         "int_cabin_light": make_solid_material(
@@ -164,19 +203,20 @@ def build_vehicle_materials(spec, livery_maps, presets, lod_level=0):
     }
 
     # Variant-specific seat upholstery material
-    istyle = spec.get("interiorStyle", "")
-    if "maroon" in istyle or istyle in ("dining_classic_lamps", "dining_plus_genset"):
-        mats["int_seat"] = make_solid_material("M_IntSeatMaroon", presets["interior_seat_maroon"])
-    elif "tan" in istyle:
-        mats["int_seat"] = make_solid_material("M_IntSeatTan", presets["interior_seat_tan"])
-    elif "captain" in istyle or "ssng" in istyle or "loco" in istyle or "mtt" in istyle or "pbr" in istyle:
-        mats["int_seat"] = make_solid_material("M_IntSeatCharcoal", presets["interior_seat_charcoal"])
-    else:
-        mats["int_seat"] = make_solid_material("M_IntSeatBlue", presets["interior_seat_blue"])
+    istyle = spec.get("interiorStyle") or ""
+    seat = next((color for key, color in SEAT_COLORS if key in istyle), "blue")
+    mats["int_seat"] = make_solid_material(f"M_IntSeat{seat.title()}", presets[f"interior_seat_{seat}"])
+    if "teal" in istyle:
+        mats["int_headrest_cream"] = make_solid_material("M_IntHeadrestGrey", presets["interior_seat_grey"])
+    if istyle in ("eco_tan_106", "exec_teal_curtain"):
+        mats["int_curtain"] = make_solid_material("M_IntCurtainBlue", presets["interior_curtain_blue"])
+    if istyle == "luxury_suite":
+        mats["int_suite"] = make_solid_material("M_IntSuite", presets["interior_suite_tan"])
+        mats["int_wood_dark"] = make_solid_material("M_IntWoodDark", presets["interior_wood_dark"])
 
     # Door paint & rescue/medical accents
     if pal.get("door"):
-        door_preset = body_preset if spec.get("materialPreset", "").endswith("stainless_steel") and pal["door"].upper() in ("#CDD3D8", "#CCD2D7", "#CBD1D6") else presets["painted_mild_steel"]
+        door_preset = body_preset if spec.get("materialPreset", "").endswith("stainless_steel") and pal["door"].upper() in ("#CDD3D8", "#CCD2D7", "#CBD1D6", "#9FA6AC", "#B4BCC3") else presets["painted_mild_steel"]
         mats["door_paint"] = make_solid_material(f"M_{spec['id']}_Door", door_preset, pal["door"])
     else:
         mats["door_paint"] = mats["mech_steel"]

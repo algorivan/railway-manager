@@ -24,7 +24,7 @@ interface SearchableSelectProps {
 }
 
 /**
- * Universal Search Box + Dropdown component used across all panels in Sepur Simulator.
+ * Universal Search Box + Dropdown component used across all panels in Indonesia Railway Manager.
  */
 export function SearchableSelect({
   options,
@@ -84,35 +84,26 @@ export function SearchableSelect({
       <button
         type="button"
         disabled={disabled}
-        className={`game-select ${className}`.trim()}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 6,
-          textAlign: 'left',
-          cursor: disabled ? 'not-allowed' : 'pointer',
-          opacity: disabled ? 0.6 : 1,
-          paddingRight: 8,
-        }}
+        className={`${`game-select ${className}`.trim()} u-row u-between u-gap-6 u-text-left`}
+        style={{ cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1, paddingRight: 8 }}
         onClick={() => {
           if (disabled) return;
           sfx.click();
           setOpen((prev) => !prev);
         }}
       >
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>
+        <span className="u-truncate u-flex-1 u-min-w-0">
           {selected ? (
             <>
               <strong>{selected.label}</strong>
               {selected.sublabel && (
-                <span className="mono" style={{ fontSize: 10, color: 'var(--muted)', marginLeft: 5 }}>
+                <span className="mono u-fs-10 u-c-muted" style={{ marginLeft: 5 }}>
                   {selected.sublabel}
                 </span>
               )}
             </>
           ) : (
-            <span style={{ color: 'var(--muted)' }}>{placeholder}</span>
+            <span className="u-c-muted">{placeholder}</span>
           )}
         </span>
         <ChevronDown size={13} color="var(--muted)" style={{ flexShrink: 0 }} />
@@ -120,69 +111,37 @@ export function SearchableSelect({
 
       {open && !disabled && (
         <div
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 5px)',
-            left: 0,
-            right: 0,
-            zIndex: 70,
-            background: '#ffffff',
-            border: '1px solid var(--rule)',
-            borderRadius: 12,
-            overflow: 'hidden',
-            boxShadow: 'var(--shadow-float)',
-            display: 'flex',
-            flexDirection: 'column',
-            maxHeight: 240,
-          }}
+          className="u-col u-r-12 u-clip"
+          style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, zIndex: 70, background: '#ffffff', border: '1px solid var(--rule)', boxShadow: 'var(--shadow-float)', maxHeight: 240 }}
         >
           <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '6px 8px',
-              borderBottom: '1px solid var(--rule-soft)',
-              background: 'var(--paper)',
-            }}
+            className="u-row u-gap-6 u-p-6-8 u-bg-paper"
+            style={{ borderBottom: '1px solid var(--rule-soft)' }}
           >
             <Search size={12} color="var(--cobalt)" style={{ flexShrink: 0 }} />
             <input
+              className="u-border-none u-bg-none u-fs-11-5 u-fw-600 u-w-full u-c-ink"
               ref={inputRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={searchPlaceholder}
-              style={{
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
-                fontSize: 11.5,
-                fontWeight: 600,
-                width: '100%',
-                color: 'var(--ink)',
-              }}
+              style={{ outline: 'none' }}
             />
             {query && (
               <button
+                className="u-border-none u-bg-none u-pointer u-p-2 u-c-muted"
                 type="button"
                 onClick={() => setQuery('')}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  padding: 2,
-                  color: 'var(--muted)',
-                }}
               >
                 <X size={11} />
               </button>
             )}
           </div>
 
-          <div style={{ overflowY: 'auto', flex: 1 }}>
+          <div className="u-scroll-y u-flex-1">
             {filtered.length === 0 ? (
-              <div style={{ padding: '10px 8px', fontSize: 11, color: 'var(--muted)', textAlign: 'center' }}>
+              <div className="u-fs-11 u-c-muted u-text-center" style={{ padding: '10px 8px' }}>
                 Tidak ada hasil untuk "{query}".
               </div>
             ) : (
@@ -190,48 +149,30 @@ export function SearchableSelect({
                 const isSelected = opt.value === value;
                 return (
                   <button
+                    className="u-row u-w-full u-text-left u-p-6-9 u-pointer u-between u-gap-6"
                     key={opt.value}
                     type="button"
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '6px 9px',
-                      border: 'none',
-                      borderBottom: '1px solid var(--rule-soft)',
-                      background: isSelected ? 'var(--cobalt-soft)' : '#ffffff',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 6,
-                    }}
+                    style={{ border: 'none', borderBottom: '1px solid var(--rule-soft)', background: isSelected ? 'var(--cobalt-soft)' : '#ffffff' }}
                     onClick={() => {
                       sfx.click();
                       onChange(opt.value);
                       setOpen(false);
                     }}
                   >
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 11.5, fontWeight: isSelected ? 800 : 700, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div className="u-min-w-0 u-flex-1">
+                      <div className="u-truncate u-fs-11-5 u-c-ink" style={{ fontWeight: isSelected ? 800 : 700 }}>
                         {opt.label}
                       </div>
                       {opt.sublabel && (
-                        <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                        <div className="mono u-fs-9-5 u-c-muted">
                           {opt.sublabel}
                         </div>
                       )}
                     </div>
                     {opt.badge && (
                       <span
-                        className="badge-tag mono"
-                        style={{
-                          fontSize: 8,
-                          padding: '1px 4px',
-                          background: 'var(--paper)',
-                          color: opt.badgeColor ?? 'var(--cobalt)',
-                          border: `1px solid ${opt.badgeColor ?? 'var(--cobalt)'}`,
-                          flexShrink: 0,
-                        }}
+                        className="badge-tag mono u-fs-8 u-p-1-4 u-bg-paper u-shrink-0"
+                        style={{ color: opt.badgeColor ?? 'var(--cobalt)', border: `1px solid ${opt.badgeColor ?? 'var(--cobalt)'}` }}
                       >
                         {opt.badge}
                       </span>

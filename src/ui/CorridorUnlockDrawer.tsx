@@ -31,8 +31,8 @@ import { getGovMouDaysLeft, getOpenGovMouLetters } from '../sim/govMou';
 import { isExpansionUnlocked } from '../sim/researchTree';
 import { useGameStore } from '../store/useGameStore';
 import { GovMouConditions } from './GovMouConditions';
+import { formatKm } from './format';
 import { PriceTag } from './PriceTag';
-import { formatRupiahCompact } from './format';
 
 export function CorridorUnlockDrawer() {
   const selectedSegmentId = useGameStore((s) => s.selectedSegmentId);
@@ -172,7 +172,7 @@ export function CorridorUnlockDrawer() {
       className="train-side-drawer corridor-unlock-drawer"
       aria-label={`Detail Koridor ${corridor.title}`}
     >
-      {/* KAI Boarding-Pass Top Strip */}
+      {/* Boarding-Pass Top Strip */}
       <div className={`cud-banner tone-${headerTone}`}>
         <div className="cud-banner-left">
           {!corridor.unlocked ? (
@@ -213,8 +213,8 @@ export function CorridorUnlockDrawer() {
             <strong className="cud-code mono">{fromCode}</strong>
           </div>
           <div className="cud-arrow-wrap">
-            <span className="cud-dist-pill mono">{corridor.totalDistanceKm} km</span>
-            <ArrowRight size={16} color="var(--kai-orange)" />
+            <span className="cud-dist-pill mono">{formatKm(corridor.totalDistanceKm)}</span>
+            <ArrowRight size={16} color="var(--rail-orange)" />
           </div>
           <div className="cud-endpoint right">
             <span className="cud-city-name">{toName}</span>
@@ -241,13 +241,8 @@ export function CorridorUnlockDrawer() {
           </span>
           {electrifiedCount > 0 && (
             <span
-              className="cud-meta-pill mono"
-              style={{
-                background: 'rgba(2, 132, 199, 0.14)',
-                color: '#0369a1',
-                borderColor: 'rgba(2, 132, 199, 0.35)',
-                fontWeight: 700,
-              }}
+              className="cud-meta-pill mono u-c-sky-ink u-fw-700"
+              style={{ background: 'rgba(2, 132, 199, 0.14)', borderColor: 'rgba(2, 132, 199, 0.35)' }}
             >
               <Zap size={10} />
               {isAllElectrified ? 'LAA 1500V Siap' : `LAA ${electrifiedCount} dari ${bundleSegments.length}`}
@@ -339,14 +334,14 @@ export function CorridorUnlockDrawer() {
               {evalUnlock.hasCash ? (
                 <CheckCircle2 size={14} color="var(--emerald)" />
               ) : (
-                <Circle size={14} color="var(--kai-orange)" />
+                <Circle size={14} color="var(--rail-orange)" />
               )}
               <div className="cud-check-text">
-                <strong>Biaya Konsesi: {formatRupiahCompact(corridor.totalUnlockCost)}</strong>
+                <strong>Biaya Konsesi: <PriceTag amount={corridor.totalUnlockCost} size="xs" /></strong>
                 <small className="mono">
-                  Kas saat ini: {formatRupiahCompact(game.cash)}
+                  Kas saat ini: <PriceTag amount={game.cash} total size="xs" />
                   {!evalUnlock.hasCash
-                    ? ` (kurang ${formatRupiahCompact(corridor.totalUnlockCost - game.cash)})`
+                    ? <> kurang <PriceTag amount={corridor.totalUnlockCost - game.cash} size="xs" /></>
                     : ' · Siap bayar'}
                 </small>
               </div>
@@ -384,7 +379,9 @@ export function CorridorUnlockDrawer() {
               {govLetter ? (
                 <>
                   <div className="mou-offer-price">
-                    <s>{formatRupiahCompact(govEval.quote.fullCorridorCostRp)}</s>
+                    <s>
+                      <PriceTag amount={govEval.quote.fullCorridorCostRp} size="xs" />
+                    </s>
                     <PriceTag amount={govEval.quote.playerPaidUnlockRp} tone="profit" size="xs" prefix="mulai " />
                   </div>
                   <button
@@ -405,7 +402,7 @@ export function CorridorUnlockDrawer() {
           <div className="cud-actions">
             <button
               type="button"
-              className={`game-btn cud-primary-cta ${evalUnlock.canUnlock ? 'kai-orange' : ''}`}
+              className={`game-btn cud-primary-cta ${evalUnlock.canUnlock ? 'rail-orange' : ''}`}
               disabled={!evalUnlock.canUnlock}
               onClick={() => unlockSegment(corridor.id)}
             >
@@ -415,10 +412,10 @@ export function CorridorUnlockDrawer() {
                 : !evalUnlock.reqsMet
                   ? 'Penuhi Syarat Operasi di Atas'
                   : !evalUnlock.hasCash
-                    ? `Kas Kurang (${formatRupiahCompact(corridor.totalUnlockCost)})`
+                    ? <>Kas Kurang <PriceTag amount={corridor.totalUnlockCost} size="xs" /></>
                     : corridor.isInactive
-                      ? `Reaktivasi Heritage (${formatRupiahCompact(corridor.totalUnlockCost)})`
-                      : `Buka Koridor Sekarang (${formatRupiahCompact(corridor.totalUnlockCost)})`}
+                      ? <>Reaktivasi Heritage <PriceTag amount={corridor.totalUnlockCost} size="xs" /></>
+                      : <>Buka Koridor Sekarang <PriceTag amount={corridor.totalUnlockCost} size="xs" /></>}
             </button>
             <button
               type="button"
@@ -437,7 +434,7 @@ export function CorridorUnlockDrawer() {
             <div className="cud-upgrade-box">
               <div className="cud-upgrade-head">
                 <strong>Upgrade ke Jalur Ganda (Double Track)</strong>
-                <span className="mono">{formatRupiahCompact(getDoubleTrackUpgradeCost(game, nextUpgradeSeg))}</span>
+                <PriceTag amount={getDoubleTrackUpgradeCost(game, nextUpgradeSeg)} size="xs" />
               </div>
               <p>
                 Petak <strong>{nextUpgradeSeg.name}</strong> · bebas antrean silang &amp; +10 km/j.
@@ -450,26 +447,22 @@ export function CorridorUnlockDrawer() {
               >
                 <TrendingUp size={14} />
                 {game.cash < getDoubleTrackUpgradeCost(game, nextUpgradeSeg)
-                  ? `Kas Kurang (${formatRupiahCompact(getDoubleTrackUpgradeCost(game, nextUpgradeSeg))})`
-                  : `Upgrade Jalur Ganda (${formatRupiahCompact(getDoubleTrackUpgradeCost(game, nextUpgradeSeg))})`}
+                  ? <>Kas Kurang <PriceTag amount={getDoubleTrackUpgradeCost(game, nextUpgradeSeg)} size="xs" /></>
+                  : <>Upgrade Jalur Ganda <PriceTag amount={getDoubleTrackUpgradeCost(game, nextUpgradeSeg)} size="xs" /></>}
               </button>
             </div>
           ) : (
             <div className="cud-active-ok">
               <CheckCircle2 size={15} color="var(--emerald)" />
-              <span>Seluruh petak koridor ini sudah Jalur Ganda (2T) dan siap operasi ekspres!</span>
+              <span>Semua petak sudah Jalur Ganda (2T).</span>
             </div>
           )}
 
           {/* Elektrifikasi LAA 1500V DC Card (KRL Commuter Line) */}
           {isAllElectrified ? (
             <div
-              className="cud-active-ok"
-              style={{
-                borderColor: 'rgba(2, 132, 199, 0.35)',
-                background: 'rgba(2, 132, 199, 0.08)',
-                color: '#0369a1',
-              }}
+              className="cud-active-ok u-c-sky-ink"
+              style={{ borderColor: 'rgba(2, 132, 199, 0.35)', background: 'rgba(2, 132, 199, 0.08)' }}
             >
               <Zap size={15} color="#0284c7" />
               <span>LAA 1500V DC aktif penuh · siap relasi KRL Commuter</span>
@@ -483,7 +476,7 @@ export function CorridorUnlockDrawer() {
               }}
             >
               <div className="cud-upgrade-head">
-                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#0369a1' }}>
+                <strong className="u-iflex u-items-center u-gap-5 u-c-sky-ink">
                   <Zap size={13} /> Pasang LAA 1500V DC
                 </strong>
                 <PriceTag amount={getSegmentElectrificationCost(game, nextElecSeg)} tone="price" size="xs" />
@@ -504,25 +497,25 @@ export function CorridorUnlockDrawer() {
                   <Lock size={13} /> Buka Ekspansi Commuter & LAA di R&D
                 </button>
               ) : (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <div className="u-flex u-gap-6 u-wrap">
                   <button
                     type="button"
-                    className="game-btn primary"
-                    style={{ flex: 1, minWidth: 130 }}
+                    className="game-btn primary u-flex-1"
+                    style={{ minWidth: 130 }}
                     disabled={game.cash < getSegmentElectrificationCost(game, nextElecSeg)}
                     onClick={() => electrifySegment(nextElecSeg.id)}
                   >
-                    <Zap size={13} /> Petak Ini ({formatRupiahCompact(getSegmentElectrificationCost(game, nextElecSeg))})
+                    <Zap size={13} /> Petak Ini <PriceTag amount={getSegmentElectrificationCost(game, nextElecSeg)} size="xs" />
                   </button>
                   {corridorElecQuote.count > 1 && (
                     <button
                       type="button"
-                      className="game-btn success"
-                      style={{ flex: 1, minWidth: 145 }}
+                      className="game-btn success u-flex-1"
+                      style={{ minWidth: 145 }}
                       disabled={!corridorElecQuote.canElectrify}
                       onClick={() => electrifyCorridor(corridorElecQuote.segmentIds)}
                     >
-                      <Zap size={13} /> Semua {corridorElecQuote.count} Petak ({formatRupiahCompact(corridorElecQuote.totalCost)})
+                      <Zap size={13} /> Semua {corridorElecQuote.count} Petak <PriceTag amount={corridorElecQuote.totalCost} size="xs" />
                     </button>
                   )}
                 </div>

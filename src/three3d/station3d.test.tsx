@@ -791,9 +791,9 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     expect(lowProf.enablePlanarReflection).toBe(false);
     expect(lowProf.enableWaterCaustics).toBe(false);
 
-    // High tier enables HDR Bloom, Caustics & Planar Reflection while skipping GTAO
+    // High tier enables HDR Bloom, Caustics, Planar Reflection & half-size GTAO
     expect(highProf.enableHdrBloom).toBe(true);
-    expect(highProf.enableGtao).toBe(false);
+    expect(highProf.enableGtao).toBe(true);
     expect(highProf.enablePlanarReflection).toBe(true);
     expect(highProf.enableWaterCaustics).toBe(true);
   });
@@ -901,6 +901,38 @@ describe('3D Station & Rolling Stock Pipeline', () => {
     });
     expect(() => pseHandle.disposeExtras?.()).not.toThrow();
 
+    registry.dispose();
+  });
+
+  it('syncs standby Kereta Penolong (NR) consists into 3D Depo & Station views and builds 3D rescue rolling stock', () => {
+    const { g } = makeTestGame();
+    const nr01 = g.rescueUnits?.NR_01;
+    expect(nr01).toBeDefined();
+    const homeDepotId = nr01!.homeDepotStationId;
+
+    const depoTrains = computeDepoLiveTrains(g, homeDepotId);
+    const nrInDepo = depoTrains.find((t) => t.trainsetId === 'NR_01');
+    expect(nrInDepo).toBeDefined();
+    expect(nrInDepo?.locoSpecId).toBe('CC201');
+    expect(nrInDepo?.carriageSpecIds).toContain('NR_RESCUE');
+    expect(nrInDepo?.carriageSpecIds).toContain('KRD_PENOLONG');
+
+    const stationTrains = computeStationLiveTrains(g, homeDepotId);
+    const nrInStation = stationTrains.find((t) => t.trainsetId === 'NR_01');
+    expect(nrInStation).toBeDefined();
+    expect(nrInStation?.isDepotSiding).toBe(true);
+
+    const registry = new AssetRegistry3D();
+    const consist = buildTrainConsist3D(
+      {
+        locoSpecId: nrInDepo!.locoSpecId,
+        carriageSpecIds: nrInDepo!.carriageSpecIds,
+        livery: nrInDepo!.livery,
+      },
+      registry
+    );
+    expect(consist.totalLengthM).toBeGreaterThan(40);
+    consist.dispose();
     registry.dispose();
   });
 });

@@ -21,9 +21,19 @@ import type { ResolvedGraphicsProfile, ResolvedGraphicsTier } from './graphicsPr
  *    - Height-Aware Exponential Volumetric Fog + Sun Mie In-Scattering (tropical morning mist & sunset shafts)
  *    - Dynamic Rain Wetness roughness/puddle darkening for platforms, roads & ballast
  * 7. Tropical Water & Dual-Octave Voronoi RGB Chromatic Water Caustics Shader (with Planar Reflection blend)
- * 8. True HDR Half-Float EffectComposer: RenderPass -> GTAOPass (Ultra) -> UnrealBloomPass (Emissive > 1.0)
+ * 8. True HDR Half-Float EffectComposer: RenderPass -> GTAOPass (High, Ultra) -> UnrealBloomPass (Emissive > 1.0)
  *    -> Atmospheric Grade/Vignette -> OutputPass (Official ACES Filmic Tone Mapping + sRGB)
  */
+
+import {
+  INTERIOR_VERTEX_MAIN,
+  INTERIOR_VERTEX_PARS,
+  interiorFragmentPars,
+  setInteriorStyle,
+  type InteriorStyle,
+} from './interiorParallax';
+import { SOIL_TILE_M, type GroundSoil } from './groundSoil3D';
+import { createPlanarReflectionUniforms, type PlanarReflectionUniforms } from './planarReflection3D';
 
 export interface SharedPbrUniforms {
   uTime: { value: number };
@@ -37,6 +47,8 @@ export interface SharedPbrUniforms {
   uFogHeightFalloff: { value: number };
   uFogScatterColor: { value: THREE.Color };
   uFogScatterStrength: { value: number };
+  /** Mirror image that wet and polished surfaces read. */
+  reflection: PlanarReflectionUniforms;
 }
 
 export function createSharedPbrUniforms(fogBaseY = 0): SharedPbrUniforms {
@@ -52,6 +64,7 @@ export function createSharedPbrUniforms(fogBaseY = 0): SharedPbrUniforms {
     uFogHeightFalloff: { value: 0.032 },
     uFogScatterColor: { value: new THREE.Color('#ffbe78') },
     uFogScatterStrength: { value: 0.24 },
+    reflection: createPlanarReflectionUniforms(),
   };
 }
 
@@ -62,7 +75,60 @@ export interface PbrInjectionOptions {
   foliageSss?: boolean;
   sssStrength?: number;
   wetnessReactive?: boolean;
+  /** Lets level, smooth surfaces show the mirror image of `SharedPbrUniforms.reflection`. */
+  planarReflection?: boolean;
+  /** Lays the soil texture out in metres and adds grass, hollows and shade along walls. */
+  groundSoil?: GroundSoil;
+  /** Fades directional shadows out towards the edge of the shadow map instead of cutting them off. */
+  softShadowEdge?: boolean;
+  /** Draws a parallax interior into the night glow of window glass. */
+  interior?: InteriorStyle;
 }
+
+/**
+ * Three.js returns "fully lit" outside the shadow frustum, which cuts shadows off along a straight
+ * line that moves with the camera target. This patch fades them over the outer quarter of the map.
+ */
+const SOFT_EDGE_SHADOW_PARS = (() => {
+  const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+  const directionalEnd = chunk.indexOf('getPointShadow(');
+  const split = directionalEnd < 0 ? chunk.length : directionalEnd;
+  const faded = chunk.slice(0, split).replaceAll(
+    'return mix( 1.0, shadow, shadowIntensity );',
+    /* glsl */ `
+      vec2 irmEdge = shadowCoord.xy * 2.0 - 1.0;
+      irmEdge *= irmEdge;
+      float irmEdgeFade = 1.0 - smoothstep( 0.56, 0.98, sqrt( dot( irmEdge, irmEdge ) ) );
+      return mix( 1.0, shadow, shadowIntensity * irmEdgeFade );
+    `
+  );
+  return faded + chunk.slice(split);
+})();
+
+/** Declares the mirror image, and the lookup for a surface point with its view-space normal. */
+const REFLECTION_PARS = /* glsl */ `
+  uniform sampler2D uIrmReflectMap;
+  uniform mat4 uIrmReflectMatrix;
+  uniform float uIrmReflectY;
+  uniform float uIrmReflectStrength;
+
+  // rgb: mirror image blurred by the roughness, a: how much of it shows
+  vec4 irmPlanarReflection(vec3 surfaceNormal, vec3 upView, float rough) {
+    float level = 1.0 - smoothstep(0.12, 0.4, abs(vIrmWorldPos.y - uIrmReflectY));
+    float gloss = 1.0 - smoothstep(0.12, 0.62, rough);
+    float facing = dot(surfaceNormal, upView);
+    float amount = uIrmReflectStrength * level * gloss * smoothstep(0.7, 0.95, facing);
+    if (amount < 0.004) return vec4(0.0);
+    vec4 place = uIrmReflectMatrix * vec4(vIrmWorldPos, 1.0);
+    vec2 bend = (surfaceNormal - upView * facing).xy * 0.06;
+    vec2 at = clamp(place.xy / place.w + bend, 0.002, 0.998);
+    float grazing = pow(1.0 - clamp(dot(surfaceNormal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
+    return vec4(textureLod(uIrmReflectMap, at, rough * 7.0).rgb, amount * (0.22 + 0.72 * grazing));
+  }
+`;
+
+/** Uniform set each material currently renders with; templates outlive scenes and must be re-bound. */
+const injectedUniforms = new WeakMap<THREE.Material, SharedPbrUniforms>();
 
 /**
  * Safely injects Height Volumetric Fog + Sun Mie In-Scattering, Grazing Fresnel Rim Light,
@@ -79,13 +145,20 @@ export function injectPbrEnhancements(
   const enableSss = Boolean(options.foliageSss);
   const enableWet = Boolean(options.wetnessReactive);
 
-  if (!enableFog && !enableRim && !enableSss && !enableWet) return;
-  if (material.userData.__irmPbrInjected) return;
+  const soil = options.groundSoil;
+  const enableMirror = Boolean(options.planarReflection);
+  const softShadowEdge = Boolean(options.softShadowEdge);
+  const interior = options.interior;
+
+  if (!enableFog && !enableRim && !enableSss && !enableWet && !softShadowEdge && !interior && !soil && !enableMirror) return;
+  // Tracked outside userData, which Material.clone() copies without copying onBeforeCompile
+  if (injectedUniforms.get(material) === shared) return;
+  injectedUniforms.set(material, shared);
   material.userData.__irmPbrInjected = true;
 
   const rimStrength = options.rimStrength ?? 0.34;
   const sssStrength = options.sssStrength ?? 0.58;
-  const cacheKey = `irm-pbr:f${enableFog ? 1 : 0}:r${enableRim ? rimStrength.toFixed(2) : 0}:s${enableSss ? sssStrength.toFixed(2) : 0}:w${enableWet ? 1 : 0}`;
+  const cacheKey = `irm-pbr:f${enableFog ? 1 : 0}:r${enableRim ? rimStrength.toFixed(2) : 0}:s${enableSss ? sssStrength.toFixed(2) : 0}:w${enableWet ? 1 : 0}:e${softShadowEdge ? 1 : 0}:i${interior ?? 0}:m${enableMirror ? 1 : 0}:g${soil ? soil.grass.toFixed(2) + (soil.contactShade ? 'c' : '') : 0}`;
   material.customProgramCacheKey = () => cacheKey;
 
   material.onBeforeCompile = (shader) => {
@@ -100,6 +173,17 @@ export function injectPbrEnhancements(
     shader.uniforms.uIrmFogHeightFalloff = shared.uFogHeightFalloff;
     shader.uniforms.uIrmFogScatterColor = shared.uFogScatterColor;
     shader.uniforms.uIrmFogScatterStrength = shared.uFogScatterStrength;
+    if (enableMirror) {
+      shader.uniforms.uIrmReflectMap = shared.reflection.uReflectMap;
+      shader.uniforms.uIrmReflectMatrix = shared.reflection.uReflectMatrix;
+      shader.uniforms.uIrmReflectY = shared.reflection.uReflectY;
+      shader.uniforms.uIrmReflectStrength = shared.reflection.uReflectStrength;
+    }
+    if (soil?.contactShade) {
+      const [x, z, width, depth] = soil.contactShade.rect;
+      shader.uniforms.uIrmContactShade = { value: soil.contactShade.texture };
+      shader.uniforms.uIrmContactRect = { value: new THREE.Vector4(x, z, 1 / width, 1 / depth) };
+    }
 
     // 1. Vertex shader: pass world position + optional gentle tropical wind sway on foliage crowns
     shader.vertexShader = shader.vertexShader.replace(
@@ -108,8 +192,31 @@ export function injectPbrEnhancements(
       #include <common>
       uniform float uIrmTime;
       varying vec3 vIrmWorldPos;
+      ${interior ? `uniform float uIrmFogBaseY;\n${INTERIOR_VERTEX_PARS}` : ''}
       `
     );
+
+    if (soil) {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <uv_vertex>',
+        /* glsl */ `
+        #include <uv_vertex>
+        vec2 irmSoilUv = (modelMatrix * vec4(position, 1.0)).xz / ${SOIL_TILE_M.toFixed(1)};
+        #ifdef USE_MAP
+          vMapUv = irmSoilUv;
+        #endif
+        #ifdef USE_NORMALMAP
+          vNormalMapUv = irmSoilUv;
+        #endif
+        #ifdef USE_ROUGHNESSMAP
+          vRoughnessMapUv = irmSoilUv;
+        #endif
+        #ifdef USE_AOMAP
+          vAoMapUv = irmSoilUv;
+        #endif
+        `
+      );
+    }
 
     if (enableSss) {
       shader.vertexShader = shader.vertexShader.replace(
@@ -138,6 +245,15 @@ export function injectPbrEnhancements(
       #endif
       irmWp = modelMatrix * irmWp;
       vIrmWorldPos = irmWp.xyz;
+      ${
+        interior
+          ? `{
+        mat3 irmRot = mat3(normalize(modelMatrix[0].xyz), normalize(modelMatrix[1].xyz), normalize(modelMatrix[2].xyz));
+        float irmBaseY = uIrmFogBaseY;
+        ${INTERIOR_VERTEX_MAIN}
+      }`
+          : ''
+      }
       `
     );
 
@@ -175,8 +291,59 @@ export function injectPbrEnhancements(
           u.y
         );
       }
+      ${interior ? interiorFragmentPars(interior) : ''}
+      ${soil?.contactShade ? 'uniform sampler2D uIrmContactShade;\nuniform vec4 uIrmContactRect;' : ''}
       `
     );
+    if (enableMirror) {
+      // After the varyings of the normal and the view position
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${REFLECTION_PARS}\nvoid main() {`);
+    }
+
+    if (soil) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        {
+          vec2 ground = vIrmWorldPos.xz;
+          #ifdef USE_MAP
+            // A second, larger and turned copy hides that the texture repeats
+            vec3 near = texture2D(map, vMapUv).rgb;
+            vec3 wide = texture2D(map, vMapUv.yx * 0.29 + 0.37).rgb;
+            diffuseColor.rgb *= mix(near, wide, 0.25 + 0.4 * smoothstep(0.3, 0.7, irmNoise2(ground * 0.13))) * 1.62;
+          #endif
+          diffuseColor.rgb *= 0.84 + 0.3 * irmNoise2(ground * 0.023 + 7.0);
+          float overgrown = irmNoise2(ground * 0.05) * 0.62 + irmNoise2(ground * 0.37) * 0.26 + irmNoise2(ground * 1.7) * 0.12;
+          float grass = smoothstep(0.52, 0.64, overgrown) * ${soil.grass.toFixed(2)};
+          float tone = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.88, 0.3) * tone, grass);
+          ${
+            soil.contactShade
+              ? `vec2 shadeUv = (ground - uIrmContactRect.xy) * uIrmContactRect.zw;
+          diffuseColor.rgb *= texture2D(uIrmContactShade, vec2(shadeUv.x, 1.0 - shadeUv.y)).rgb;`
+              : ''
+          }
+        }
+        `
+      );
+    }
+
+    if (softShadowEdge) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <shadowmap_pars_fragment>',
+        SOFT_EDGE_SHADOW_PARS
+      );
+    }
+
+    if (interior) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        /* glsl */ `
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance *= irmInteriorGlow(length(vViewPosition), uIrmNightFactor);
+        `
+      );
+    }
 
     // 3. Dynamic Rain Wetness roughness modulation (puddle sheen + darkened damp stone/asphalt)
     if (enableWet) {
@@ -184,12 +351,50 @@ export function injectPbrEnhancements(
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        if (uIrmWetness > 0.01) {
+        float irmPuddle = 0.0;
+        ${
+          soil
+            ? `{
+          // Water collects where the ground is low: a few hollows stay damp in dry weather
+          float height = texture2D(roughnessMap, vRoughnessMapUv).b;
+          float low = irmNoise2(vIrmWorldPos.xz * 0.14 + 3.0) * 0.65 + irmNoise2(vIrmWorldPos.xz * 0.42) * 0.35 + (0.42 - height) * 0.7;
+          float level = mix(0.92, 0.52, uIrmWetness);
+          float damp = smoothstep(level - 0.16, level, low);
+          irmPuddle = smoothstep(level, level + 0.05, low);
+          roughnessFactor = mix(roughnessFactor, 0.6, max(damp * 0.6, uIrmWetness * 0.5));
+          roughnessFactor = mix(roughnessFactor, 0.05, irmPuddle);
+          diffuseColor.rgb *= 1.0 - 0.34 * max(damp, uIrmWetness * 0.7) - 0.22 * irmPuddle;
+        }`
+            : `if (uIrmWetness > 0.01) {
           float puddleN = irmNoise2(vIrmWorldPos.xz * 0.14) * 0.65 + irmNoise2(vIrmWorldPos.xz * 0.42) * 0.35;
-          float puddleMask = smoothstep(0.32, 0.78, puddleN) * uIrmWetness;
-          roughnessFactor = mix(roughnessFactor, 0.08, clamp(uIrmWetness * 0.55 + puddleMask * 0.45, 0.0, 0.92));
-          diffuseColor.rgb *= mix(1.0, 0.72, clamp(uIrmWetness * 0.6 + puddleMask * 0.25, 0.0, 0.85));
+          irmPuddle = smoothstep(0.32, 0.78, puddleN) * uIrmWetness;
+          roughnessFactor = mix(roughnessFactor, 0.08, clamp(uIrmWetness * 0.55 + irmPuddle * 0.45, 0.0, 0.92));
+          diffuseColor.rgb *= mix(1.0, 0.72, clamp(uIrmWetness * 0.6 + irmPuddle * 0.25, 0.0, 0.85));
+        }`
         }
+        `
+      );
+    }
+
+    if (enableWet) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `
+        #include <normal_fragment_maps>
+        // Standing water is level, whatever lies below it
+        normal = normalize(mix(normal, nonPerturbedNormal, irmPuddle * 0.92));
+        `
+      );
+    }
+    if (enableMirror) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `
+        {
+          vec4 mirrored = irmPlanarReflection(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), roughnessFactor);
+          outgoingLight = mix(outgoingLight, mirrored.rgb, mirrored.a);
+        }
+        #include <opaque_fragment>
         `
       );
     }
@@ -516,16 +721,21 @@ export function createArchitecturalGlassShaderMaterial(options?: {
       varying vec2 vUv;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
+      ${INTERIOR_VERTEX_PARS}
       void main() {
         vUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vec4 irmWp = wp;
+        mat3 irmRot = mat3(normalize(modelMatrix[0].xyz), normalize(modelMatrix[1].xyz), normalize(modelMatrix[2].xyz));
+        float irmBaseY = 0.0;
+        ${INTERIOR_VERTEX_MAIN}
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: /* glsl */ `
-      precision mediump float;
+      precision highp float;
       uniform float uTime;
       uniform vec3 uBaseTint;
       uniform vec3 uSkyColor;
@@ -537,6 +747,8 @@ export function createArchitecturalGlassShaderMaterial(options?: {
       varying vec2 vUv;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
+
+      ${interiorFragmentPars('room')}
 
       float hash1(float n) {
         return fract(sin(n) * 43758.5453);
@@ -554,7 +766,8 @@ export function createArchitecturalGlassShaderMaterial(options?: {
 
         // Warm interior station/hall light glow at dusk & night (HDR > 1.0 for subtle bloom)
         float verticalGrad = smoothstep(0.05, 0.75, 1.0 - vUv.y);
-        col += uInteriorGlow * uNightFactor * (0.48 + 0.38 * verticalGrad);
+        vec3 interior = irmInteriorGlow(length(cameraPosition - vWorldPos), uNightFactor) * 1.45;
+        col += uInteriorGlow * uNightFactor * (0.48 + 0.38 * verticalGrad) * interior;
 
         // Animated tropical rain streaks along glass panes
         if (uRainIntensity > 0.01) {
@@ -574,6 +787,7 @@ export function createArchitecturalGlassShaderMaterial(options?: {
     side: THREE.DoubleSide,
   });
   mat.name = 'glsl:architectural-glass';
+  setInteriorStyle(mat, 'room');
   return mat;
 }
 
@@ -732,6 +946,7 @@ export function createTropicalWaterShaderMaterial(options?: {
       uCausticsEnabled: { value: options?.enableCaustics === false ? 0.0 : 1.0 },
       uHasReflector: { value: hasReflector ? 1.0 : 0.0 },
       uReflectStrength: { value: options?.reflectStrength ?? 0.62 },
+      uReflectY: { value: 0 },
       tReflect: { value: options?.reflectTexture ?? null },
       uReflectMatrix: { value: options?.reflectMatrix ?? new THREE.Matrix4() },
       uShoreUvEdge: { value: options?.shoreEdgeUvX ?? 0.08 },
@@ -770,6 +985,7 @@ export function createTropicalWaterShaderMaterial(options?: {
       uniform float uCausticsEnabled;
       uniform float uHasReflector;
       uniform float uReflectStrength;
+      uniform float uReflectY;
       uniform sampler2D tReflect;
       uniform float uShoreUvEdge;
       varying vec2 vUv;
@@ -852,12 +1068,14 @@ export function createTropicalWaterShaderMaterial(options?: {
         vec3 skyRefl = mix(uSkyColor, vec3(1.0, 0.62, 0.32), uSunsetFactor * 0.72);
         skyRefl = mix(skyRefl, vec3(0.08, 0.14, 0.28), uNightFactor * 0.88);
         vec3 reflCol = skyRefl;
-        if (uHasReflector > 0.5) {
+        // The mirror image is only right for water at its own level
+        float mirrored = uHasReflector * (1.0 - smoothstep(0.3, 0.8, abs(vWorldPos.y - uReflectY)));
+        if (mirrored > 0.01) {
           vec4 projUv = vReflectUv;
           projUv.xy += N.xz * (0.045 * projUv.w);
           vec2 rUv = clamp(projUv.xy / max(0.0001, projUv.w), 0.002, 0.998);
           vec3 planarSample = texture2D(tReflect, rUv).rgb;
-          reflCol = mix(skyRefl, planarSample, uReflectStrength);
+          reflCol = mix(skyRefl, planarSample, uReflectStrength * mirrored);
         }
 
         vec3 col = mix(waterCol, reflCol, clamp(fresnel * 0.88 + 0.12, 0.0, 0.92));
@@ -894,7 +1112,7 @@ export function createTropicalWaterShaderMaterial(options?: {
 
 /**
  * True HDR Half-Float Post-Processing Composer:
- *   RenderPass (HDR Linear) -> Optional GTAOPass (Ultra) -> UnrealBloomPass (Emissive > 1.02)
+ *   RenderPass (HDR Linear) -> Optional GTAOPass (High, Ultra) -> UnrealBloomPass (Emissive > 1.02)
  *   -> Atmospheric Grade & Vignette -> OutputPass (Official ACES Filmic Tone Mapping + sRGB)
  */
 export interface PostProcessComposerHandle {
@@ -951,6 +1169,53 @@ const AtmosphericGradeShader = {
   `,
 };
 
+/**
+ * Ambient occlusion from the depth that the scene pass has already written. The stock pass draws the
+ * whole scene a second time for it, which costs too much outside the Ultra mode.
+ */
+class SceneDepthGtaoPass extends GTAOPass {
+  constructor(scene: THREE.Scene, camera: THREE.Camera, depthTexture: THREE.DepthTexture, isFine: boolean) {
+    super(scene, camera, 1, 1, { depthTexture });
+    this.isFine = isFine;
+    this.output = GTAOPass.OUTPUT.Default;
+    this.blendIntensity = 0.85;
+    // Radius in metres: wide enough for the foot of a wall, a stall counter or a bogie
+    this.updateGtaoMaterial({
+      radius: 1.5,
+      distanceExponent: 1.4,
+      thickness: 0.5,
+      scale: 1.15,
+      samples: isFine ? 16 : 8,
+      distanceFallOff: 1.0,
+    });
+    this.updatePdMaterial({
+      lumaPhi: 10,
+      depthPhi: 2,
+      normalPhi: 3,
+      radius: isFine ? 6 : 4,
+      radiusExponent: 1.4,
+      rings: 2,
+      samples: isFine ? 12 : 8,
+    });
+  }
+
+  private readonly isFine: boolean;
+
+  /** The composer passes the full size; the light modes work at half of it. */
+  setSize(width: number, height: number): void {
+    const scale = this.isFine ? 1 : 0.5;
+    super.setSize(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
+  }
+
+  render(...args: Parameters<GTAOPass['render']>): void {
+    // The composer swaps its two buffers, each with a depth texture of its own
+    const { depthTexture } = args[2];
+    this.gtaoMaterial.uniforms.tDepth.value = depthTexture;
+    this.pdMaterial.uniforms.tDepth.value = depthTexture;
+    super.render(...args);
+  }
+}
+
 export function createPostProcessComposer(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -980,6 +1245,7 @@ export function createPostProcessComposer(
       format: THREE.RGBAFormat,
       type: isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType,
       samples: 0,
+      ...(enableGtao && isWebGL2 ? { depthTexture: new THREE.DepthTexture(rtW, rtH) } : {}),
     });
   } catch {
     renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
@@ -997,29 +1263,11 @@ export function createPostProcessComposer(
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
-  // Optional Screen-Space Ground-Truth Ambient Occlusion (GTAO) on Ultra Desktop
-  let gtaoPass: GTAOPass | null = null;
-  if (enableGtao && isWebGL2) {
+  // Screen-space ambient occlusion where walls, stalls and trains meet the ground
+  let gtaoPass: SceneDepthGtaoPass | null = null;
+  if (enableGtao && isWebGL2 && renderTarget.depthTexture) {
     try {
-      gtaoPass = new GTAOPass(scene, camera, Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5)));
-      gtaoPass.output = GTAOPass.OUTPUT.Default;
-      gtaoPass.updateGtaoMaterial({
-        radius: 0.34,
-        distanceExponent: 1.6,
-        thickness: 1.0,
-        scale: 0.68,
-        samples: 6,
-        distanceFallOff: 1.0,
-      });
-      gtaoPass.updatePdMaterial({
-        lumaPhi: 8,
-        depthPhi: 2,
-        normalPhi: 3,
-        radius: 3,
-        radiusExponent: 1,
-        rings: 1,
-        samples: 4,
-      });
+      gtaoPass = new SceneDepthGtaoPass(scene, camera, renderTarget.depthTexture, tier === 'ultra');
       composer.addPass(gtaoPass);
     } catch {
       gtaoPass = null;
@@ -1063,9 +1311,6 @@ export function createPostProcessComposer(
       composer.setPixelRatio(pr);
       composer.setSize(w, h);
       bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
-      if (gtaoPass) {
-        gtaoPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
-      }
     },
     dispose: () => {
       gtaoPass?.dispose();

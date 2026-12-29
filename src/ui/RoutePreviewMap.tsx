@@ -248,7 +248,7 @@ export function RoutePreviewMap({ game, stationIds, segmentIds, stopIds, viaId }
                   }
                 }}
               >
-                <title>{`${station.name} / ${station.code}`}</title>
+                <title>{`${station.name} (${station.code})`}</title>
                 <circle className="route-map-hit" r={radius + 3.5} />
                 <circle className="route-map-station" r={radius} />
                 {(isAnchor || isSelected || (camera.scale >= 2 && station.stationClass === 'besar')) && (

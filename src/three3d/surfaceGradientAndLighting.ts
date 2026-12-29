@@ -219,6 +219,15 @@ export function applyTextureAntialiasing(
   const tuneTex = (tex: THREE.Texture | null | undefined) => {
     if (!tex || visited.has(tex)) return;
     visited.add(tex);
+    // Shared templates pass through here for every consist: skip the GPU re-upload when already tuned
+    if (
+      tex.anisotropy >= aniso &&
+      tex.generateMipmaps &&
+      tex.minFilter === THREE.LinearMipmapLinearFilter &&
+      tex.magFilter === THREE.LinearFilter
+    ) {
+      return;
+    }
     tex.anisotropy = Math.max(tex.anisotropy || 1, aniso);
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -439,6 +448,8 @@ export function computeTropicalSkyLighting(simTimeSec: number): TropicalSkyLight
  * - Subsurface Scattering (SSS) + wind sway on tagged tropical foliage (`__foliageSss`)
  * - Grazing Fresnel Rim Light on rolling stock metals/paint, canopies, roofs & tagged meshes
  * - Dynamic Rain Wetness puddle roughness & dampening on outdoor horizontal surfaces (`__wetSurface`)
+ * - Directional shadows that fade out before the edge of the shadow map
+ * - Parallax interiors in the night glow of tagged window glass (`setInteriorStyle`)
  */
 export function attachScenePbrShaderInjections(
   root: THREE.Object3D,
@@ -447,6 +458,8 @@ export function attachScenePbrShaderInjections(
     enableFoliageSss?: boolean;
     enableFresnelRim?: boolean;
     isRollingStock?: boolean;
+    /** Lets wet and polished level surfaces mirror the scene. */
+    enablePlanarReflection?: boolean;
   }
 ): void {
   const allowSss = options?.enableFoliageSss ?? true;
@@ -458,6 +471,12 @@ export function attachScenePbrShaderInjections(
     if (!mesh.isMesh || !mesh.material) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const rawMat of mats) {
+      if (options?.enablePlanarReflection && rawMat instanceof THREE.ShaderMaterial && rawMat.userData.__mirrorWater) {
+        rawMat.uniforms.tReflect = shared.reflection.uReflectMap;
+        rawMat.uniforms.uReflectMatrix = shared.reflection.uReflectMatrix;
+        rawMat.uniforms.uReflectY = shared.reflection.uReflectY;
+        rawMat.uniforms.uHasReflector = shared.reflection.uReflectStrength;
+      }
       if (!rawMat || !(rawMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) continue;
       const mat = rawMat as THREE.MeshStandardMaterial;
       const isFoliage = allowSss && Boolean(mat.userData.__foliageSss);
@@ -484,6 +503,10 @@ export function attachScenePbrShaderInjections(
         foliageSss: isFoliage,
         sssStrength: 0.62,
         wetnessReactive: isWet,
+        planarReflection: isWet && Boolean(options?.enablePlanarReflection),
+        groundSoil: mat.userData.__groundSoil,
+        softShadowEdge: true,
+        interior: mat.userData.__interiorStyle,
       });
     }
   });

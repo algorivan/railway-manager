@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
+import { dismissBootShell } from './boot/bootShell';
 import { flushPendingPersist, useGameStore } from './store/useGameStore';
 import { ActiveTrainsRail } from './ui/ActiveTrainsRail';
 import { AppUpdatePrompt } from './ui/AppUpdatePrompt';
@@ -6,9 +7,11 @@ import { CampaignGoalCard } from './ui/campaign/CampaignGoalCard';
 import { CampaignSheets } from './ui/campaign/CampaignSheets';
 import { GuideSpotlight } from './ui/campaign/GuideSpotlight';
 import { BottomDock } from './ui/BottomDock';
+import { JourneyLoadingGate } from './ui/JourneyLoadingScreen';
 import { MainMenuScreen } from './ui/MainMenuScreen';
+import { closeTopMenuPage } from './ui/menu/menuPages';
 import { NarrativeCommsBar } from './ui/NarrativeCommsBar';
-import { BootLoadingScreen, NotificationOverlay } from './ui/NotificationOverlay';
+import { NotificationOverlay } from './ui/NotificationOverlay';
 import { OpsTickerBar } from './ui/OpsTickerBar';
 import { StationTrainsBubblePopover } from './ui/StationTrainsBubblePopover';
 import { TopBar } from './ui/TopBar';
@@ -71,6 +74,9 @@ const OfflineReportModal = lazy(() =>
 const OptionsModal = lazy(() =>
   import('./ui/OptionsModal').then((m) => ({ default: m.OptionsModal }))
 );
+const LiveryStudio = lazy(() =>
+  import('./ui/livery/LiveryStudio').then((m) => ({ default: m.LiveryStudio }))
+);
 const TrackEditorPanel = lazy(() =>
   import('./ui/TrackEditorPanel').then((m) => ({ default: m.TrackEditorPanel }))
 );
@@ -105,29 +111,23 @@ const TrainSideDrawer = lazy(() =>
 function PanelLoadingShell() {
   return (
     <div
-      className="fullpage-workspace"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        pointerEvents: 'auto',
-      }}
+      className="fullpage-workspace u-row u-justify-center"
+      style={{ pointerEvents: 'auto' }}
     >
       <div
-        style={{
-          padding: '14px 22px',
-          borderRadius: 12,
-          background: 'var(--surface, #ffffff)',
-          color: 'var(--ink, #0f172a)',
-          boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
-          fontWeight: 700,
-          fontSize: 13,
-        }}
+        className="u-r-12 u-fw-700 u-fs-13"
+        style={{ padding: '14px 22px', background: 'var(--surface, #ffffff)', color: 'var(--ink, #0f172a)', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)' }}
       >
         Memuat menu...
       </div>
     </div>
   );
+}
+
+/** Fades out the static loading screen from index.html once real content is on the page */
+function BootShellExit() {
+  useEffect(dismissBootShell, []);
+  return null;
 }
 
 export function App() {
@@ -136,7 +136,8 @@ export function App() {
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   if (previewParams?.get('preview') === 'rolling-stock') {
     return (
-      <Suspense fallback={<BootLoadingScreen />}>
+      <Suspense fallback={null}>
+        <BootShellExit />
         <RollingStockPreviewModal
           standalone
           initialVariantId={previewParams.get('id') ?? 'K3_STD'}
@@ -149,8 +150,14 @@ export function App() {
   const hasGame = useGameStore((s) => Boolean(s.game));
   const showMainMenu = useGameStore((s) => s.showMainMenu);
   const loading = useGameStore((s) => s.loading);
+  const inMenu = showMainMenu || !hasGame;
+  // The title screen stays until the loading journey covers it or the map is ready
+  const menuVisible = useGameStore((s) =>
+    s.launch ? s.launch.fromMenu && !s.launch.covered : s.showMainMenu || !s.game
+  );
   const activePanel = useGameStore((s) => s.activePanel);
   const trackEditorActive = useGameStore((s) => s.trackEditor.active);
+  const liveryStudioOpen = useGameStore((s) => Boolean(s.liveryStudio));
   const hydrate = useGameStore((s) => s.hydrate);
 
   useEffect(() => {
@@ -196,7 +203,13 @@ export function App() {
 
     // Native Capacitor Android hardware back button & StatusBar/SplashScreen lifecycle
     const cleanupNative = initNativeShell(() => {
+      if (closeTopMenuPage()) return true;
       const st = useGameStore.getState();
+      if (st.liveryStudio) {
+        // The studio asks first when the design has not been saved
+        window.dispatchEvent(new Event('livery-studio-back'));
+        return true;
+      }
       if (st.trackEditor.active) {
         if (st.trackEditor.draftBuild) {
           st.cancelDraftTrack();
@@ -210,7 +223,8 @@ export function App() {
         return true;
       }
       if (st.station3DId) {
-        st.closeStation3DView();
+        if (st.scene3DCinematic) st.setScene3DCinematic(false);
+        else st.closeStation3DView();
         return true;
       }
       if (st.activePanel) {
@@ -301,16 +315,15 @@ export function App() {
   return (
     <div className="mobile-portrait-stage">
       <div className="game-viewport">
-        {loading ? (
-          <BootLoadingScreen />
-        ) : showMainMenu || !hasGame ? (
+        {!loading && <BootShellExit />}
+        {!loading && !inMenu && liveryStudioOpen && (
+          <Suspense fallback={<PanelLoadingShell />}>
+            <LiveryStudio />
+          </Suspense>
+        )}
+        {!loading && !inMenu && (
           <>
-            <MainMenuScreen />
-            <NotificationOverlay />
-          </>
-        ) : (
-          <>
-            <Suspense fallback={<BootLoadingScreen />}>
+            <Suspense fallback={null}>
               <IsoWorldCanvas />
             </Suspense>
 
@@ -362,6 +375,9 @@ export function App() {
             <NotificationOverlay />
           </>
         )}
+        {!loading && menuVisible && <MainMenuScreen />}
+        {!loading && inMenu && <NotificationOverlay />}
+        <JourneyLoadingGate />
         <AppUpdatePrompt />
       </div>
     </div>

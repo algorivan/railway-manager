@@ -15,6 +15,7 @@ import { getActiveMapOverrides } from '../sim/mapOverrides';
 import { getStationPlatformCount, isDoubleTrackStation } from '../sim/engine';
 import { getStationFreightTerminal } from '../sim/freight';
 import { resolveStationLayoutConfig } from '../game/stationLayoutConfig';
+import { isStationTrackRole } from '../sim/stationTrackRoles';
 import { useGameStore } from '../store/useGameStore';
 import {
   VduPlatIslandIllus,
@@ -24,7 +25,7 @@ import {
 } from './TrackEditorIllustrations';
 
 /**
- * Compact, non-wordy KAI Station Summary & Full-Screen Meja VDU Launcher (`design.md` compliant).
+ * Compact, non-wordy Station Summary & Full-Screen Meja VDU Launcher (`design.md` compliant).
  * All track, platform, wesel, signal, depot, and policy edits happen cleanly in `StationVduEditor`
  * with zero duplicated controls in the map sidebar.
  */
@@ -62,11 +63,11 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
   const layoutOvr = overrides.stationLayouts[station.id] ?? {};
   const hasUpperDeck = Boolean(resolvedLayout.upperDeck);
   const groundTrackCount = (layoutOvr.tracks ?? resolvedLayout.tracks).filter(
-    (t) => t.role === 'mainline' || t.role === 'passing_loop'
+    (t) => isStationTrackRole(t.role)
   ).length;
   const upperTrackCount = resolvedLayout.upperDeck
     ? (layoutOvr.upperDeck?.tracks ?? resolvedLayout.upperDeck.tracks).filter(
-        (t) => t.role === 'mainline' || t.role === 'passing_loop'
+        (t) => isStationTrackRole(t.role)
       ).length
     : 0;
   const totalPassengerTracks = groundTrackCount + upperTrackCount;
@@ -76,11 +77,11 @@ export function EmplasemenLayoutEditor({ stationId }: { stationId: string }) {
 
   return (
     <div className="te-section-stack">
-      {/* Compact KAI Station Header with Rounded-Square Code Badge */}
+      {/* Compact Station Header with Rounded-Square Code Badge */}
       <div className="te-entity-header">
         <div className="te-entity-id-row">
           <span className="te-code-square mono">{station.code}</span>
-          <div style={{ minWidth: 0 }}>
+          <div className="u-min-w-0">
             <div className="te-entity-title">{station.name}</div>
             <div className="te-metric-row">
               <span className="te-metric-chip mono">{totalPassengerTracks} Jalur</span>

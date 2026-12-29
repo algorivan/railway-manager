@@ -29,7 +29,7 @@ import {
 import { getSocialSummary } from '../sim/netizenEngine';
 import type { GameState } from '../sim/types';
 import { useGameStore, type PhoneAppId } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { SearchableSelect } from './SearchableSelect';
 
 const ARCHETYPE_BADGE: Record<string, string> = {
@@ -136,7 +136,7 @@ function OneUiAppGlyph({ id }: { id: PhoneAppId | 'guide' }) {
             </linearGradient>
           </defs>
           <rect width="48" height="48" rx="16" fill="url(#ou-trv)" />
-          {/* KAI Access Boarding-Pass Ticket Silhouette */}
+          {/* Boarding-Pass Ticket Silhouette */}
           <path
             d="M10 17a3 3 0 0 1 3-3h22a3 3 0 0 1 3 3v4a3 3 0 0 0 0 6v4a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3v-4a3 3 0 0 0 0-6v-4z"
             fill="#ffffff"
@@ -489,7 +489,7 @@ export function StationDatabaseApp({
           <Search size={13} />
           <input
             aria-label="Cari stasiun di database"
-            placeholder="Cari nama, kode (GMR), Daop..."
+            placeholder="Cari stasiun..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -605,7 +605,7 @@ export function TrainRadarApp({
             [
               ['all', 'Semua'],
               ['running', 'Jalan'],
-              ['idle', 'Idle/Depo'],
+              ['idle', 'Idle & Depo'],
               ['alert', 'Gangguan'],
             ] as const
           ).map(([id, label]) => (
@@ -762,8 +762,8 @@ export function TaspatMonitorApp({
           })
         )}
 
-        <div className="phone-section-label" style={{ marginTop: 8 }}>
-          ZONA PERMANEN (PEGUNUNGAN / TIKUNGAN)
+        <div className="phone-section-label u-mt-8">
+          ZONA PERMANEN (PEGUNUNGAN DAN TIKUNGAN)
         </div>
         {permanentZones.length === 0 ? (
           <div className="phone-empty-note">Semua petak terbuka berprofil datar lurus.</div>
@@ -845,7 +845,7 @@ export function DemandPulseApp({
           </div>
         </div>
 
-        <div className="phone-section-label" style={{ marginTop: 8 }}>
+        <div className="phone-section-label u-mt-8">
           TOP 5 STASIUN RAMAI SAAT INI
         </div>
         {topStations.map(({ st, dyn }) => (
@@ -871,7 +871,7 @@ export function DemandPulseApp({
           </button>
         ))}
 
-        <div className="phone-section-label" style={{ marginTop: 8 }}>
+        <div className="phone-section-label u-mt-8">
           DEMAND RELASI AKTIF ({activeRoutes.length})
         </div>
         {activeRoutes.length === 0 ? (
@@ -994,31 +994,21 @@ export function FareFuelCalcApp({
               <div className="phone-kpi-widget mono">
                 <div>
                   <span>Ekonomi</span>
-                  <strong>{formatRupiahCompact(fares.economy)}</strong>
+                  <PriceTag amount={fares.economy} total size="xs" />
                 </div>
                 <div>
                   <span>Eksekutif</span>
-                  <strong>{formatRupiahCompact(fares.executive)}</strong>
+                  <PriceTag amount={fares.executive} total size="xs" />
                 </div>
                 <div>
                   <span>Luxury</span>
-                  <strong>{formatRupiahCompact(fares.luxury)}</strong>
+                  <PriceTag amount={fares.luxury} total size="xs" />
                 </div>
               </div>
               {market && (
                 <div
-                  className="mono"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: 9.5,
-                    color: 'var(--muted)',
-                    padding: '4px 6px',
-                    background: 'var(--surface-alt)',
-                    border: '1px solid var(--rule-soft)',
-                  }}
+                  className="mono u-row u-between u-gap-6 u-fs-9-5 u-c-muted u-p-4-6 u-bg-surface-alt"
+                  style={{ border: '1px solid var(--rule-soft)' }}
                 >
                   <span>Daya Beli {market.wtpLabel}</span>
                   <span>{market.modal.label}</span>
@@ -1026,8 +1016,7 @@ export function FareFuelCalcApp({
               )}
               <button
                 type="button"
-                className="game-btn primary"
-                style={{ width: '100%' }}
+                className="game-btn primary u-w-full"
                 onClick={() => {
                   onMinimize();
                   openRouteBuilderFromStation(fromId);
@@ -1043,7 +1032,7 @@ export function FareFuelCalcApp({
           )}
         </div>
 
-        <div className="phone-section-label" style={{ marginTop: 8 }}>
+        <div className="phone-section-label u-mt-8">
           MONITOR TANGKI & HARGA SOLAR
         </div>
         <div className="phone-calc-card">
@@ -1059,8 +1048,7 @@ export function FareFuelCalcApp({
           </div>
           <button
             type="button"
-            className="game-btn"
-            style={{ width: '100%' }}
+            className="game-btn u-w-full"
             onClick={() => {
               onMinimize();
               openPanelWithRouteTab('depot');

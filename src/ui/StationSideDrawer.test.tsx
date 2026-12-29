@@ -54,7 +54,7 @@ function makeBaseGame() {
   return { game, routeId, trainId: Object.keys(game.trainsets)[0] };
 }
 
-it('renders station identity, peron/jalur controls, Depo singgah, KAI departure board, and Details/Koridor actions', () => {
+it('renders station identity, peron/jalur controls, Depo singgah, departure board, and Details/Koridor actions', () => {
   const { game: baseGame, routeId, trainId } = makeBaseGame();
   const game = assignTrainsetToRouteAction(
     baseGame,
@@ -119,6 +119,14 @@ it('renders station identity, peron/jalur controls, Depo singgah, KAI departure 
   );
   const bdMarkup = renderToStaticMarkup(<StationSideDrawer />);
   expect(bdMarkup).toContain('+1 Peron');
+
+  // Stations without a 3D model of their own do not offer the 3D view
+  vi.mocked(useGameStore).mockImplementation((select) =>
+    select({ ...store, selectedStationId: 'CN' })
+  );
+  const cnMarkup = renderToStaticMarkup(<StationSideDrawer />);
+  expect(cnMarkup).toContain('Details');
+  expect(cnMarkup).not.toContain('Lihat Stasiun');
 
   // Verify Full Station Schedule Modal (Details) renders all trains passing through the station
   const fullBoard = computeStationTimetable(finalGame, 'GMR');

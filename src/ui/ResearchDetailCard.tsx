@@ -245,7 +245,7 @@ export function ResearchDetailCard({
                       className="game-btn primary"
                       disabled={!check.ok}
                       title={check.reason ?? `Penuhi ${def.name}`}
-                      aria-label={`Penuhi ${def.name}, ${def.rpCost} RP / ${formatRupiahCompact(def.cashCost)}`}
+                      aria-label={`Penuhi ${def.name}, ${def.rpCost} RP dan ${formatRupiahCompact(def.cashCost)}`}
                       onClick={() => onFulfill(node.id, def.id)}
                     >Penuhi</button>
                   )}
@@ -273,16 +273,15 @@ export function ResearchDetailCard({
                       : MAINTENANCE_RESCUE_CATALOG[id];
                 const canInspect = Boolean(onInspect3D && NON_KRL_VARIANT_BY_ID[id]);
                 return spec ? (
-                  <div key={id} className="rd-unlock-preview-chip" style={{ justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div key={id} className="rd-unlock-preview-chip u-between">
+                    <div className="u-row u-gap-8">
                       <div><RealTrainUnitSvg kind={kind} specId={id} livery="modern" view="side-card" hideBadge /></div>
                       <strong style={{ whiteSpace: 'nowrap' }}>{spec.code}</strong>
                     </div>
                     {canInspect && (
                       <button
                         type="button"
-                        className="game-btn"
-                        style={{ fontSize: 10, padding: '3px 7px' }}
+                        className="game-btn u-fs-10 u-p-3-7"
                         title={`Inspeksi 3D ${spec.code}`}
                         onClick={() => onInspect3D?.(id)}
                       >

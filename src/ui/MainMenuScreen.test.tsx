@@ -29,7 +29,9 @@ function mockStore(overrides: Partial<{
     muted: false,
     toggleMute: vi.fn(),
     settings: { ...DEFAULT_GAME_SETTINGS },
-    updateSettings: vi.fn(),
+    beginLaunch: vi.fn(),
+    launch: null,
+    mapReady: false,
     ...overrides,
   };
   vi.mocked(useGameStore).mockImplementation((selector: (s: never) => unknown) =>
@@ -37,28 +39,31 @@ function mockStore(overrides: Partial<{
   );
 }
 
-describe('MainMenuScreen (Option A: Living Railway Diorama)', () => {
-  it('renders living diorama canvas, floating header controls, primary action stack, and operational tip strip on fresh boot', () => {
+describe('MainMenuScreen', () => {
+  it('offers minimal 1–2 word menu buttons without footer or descriptive copy next to the Malang to Bandung scene', () => {
     mockStore();
     const html = renderToStaticMarkup(<MainMenuScreen />);
 
     expect(html).toContain('mm-diorama-canvas');
-    expect(html).toContain('SEPUR SIMULATOR');
-    expect(html).toContain('Pagi');
-    expect(html).toContain('Senja');
-    expect(html).toContain('Malam');
-    expect(html).toContain('Cloud Save');
-    expect(html).toContain('Permainan Baru');
-    expect(html).toContain('Muat &amp; Kelola Simpanan');
-    expect(html).toContain('Galeri Armada 3D');
-    expect(html).toContain('Panduan Operasi');
-    expect(html).toContain('Pengaturan (Options)');
-    expect(html).toContain('0/4');
-    expect(html).toContain('INFO PPKA');
-    expect(html).not.toContain('LANJUTKAN PERJALANAN');
+    expect(html).toMatch(/<h1[^>]*>Indonesia Railway Manager/);
+    expect(html).toMatch(/is-primary"[^>]*>.*?Main Baru/);
+    expect(html).toContain('Simpanan');
+    expect(html).toContain('Galeri 3D');
+    expect(html).toContain('Panduan');
+    expect(html).toContain('aria-label="Pengaturan"');
+    expect(html).toContain('aria-label="Akun cloud: Cloud Save"');
+    expect(html).toContain('aria-label="Jeda animasi"');
+    for (const beat of ['Depo', 'Malang', 'Perjalanan', 'Bandung']) {
+      expect(html).toContain(beat);
+    }
+    expect(html).not.toContain('Lanjutkan');
+    expect(html).not.toContain('INFO PPKA');
+    expect(html).not.toContain('mm-footer');
+    expect(html).not.toContain('mm-cloud-label');
+    expect(html).not.toContain('dari 4');
   });
 
-  it('highlights the most recently saved slot in the Hero Continue CTA and displays connected cloud user status', () => {
+  it('continues the most recent save as the only primary action and reflects connected cloud & mute states', () => {
     mockStore({
       saveSlots: {
         slot_1: {
@@ -108,14 +113,12 @@ describe('MainMenuScreen (Option A: Living Railway Diorama)', () => {
 
     const html = renderToStaticMarkup(<MainMenuScreen />);
 
-    expect(html).toContain('LANJUTKAN PERJALANAN');
-    expect(html).toContain('Argo Parahyangan Corp');
-    expect(html).toContain('SANDBOX · SLOT 2');
-    expect(html).toContain('Hari 14');
-    expect(html).toContain('18 KA');
-    expect(html).toContain('2/4');
-    expect(html).toContain('Masinis Andi');
+    expect(html).toContain('Lanjutkan');
+    expect(html.match(/is-primary/g)).toHaveLength(1);
+    expect(html).toContain('title="Argo Parahyangan Corp"');
     expect(html).toContain('is-connected');
     expect(html).toContain('is-muted');
+    expect(html).not.toContain('INFO PPKA');
+    expect(html).not.toContain('mm-footer');
   });
 });

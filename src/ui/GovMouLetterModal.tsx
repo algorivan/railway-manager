@@ -9,7 +9,6 @@ import { useGameStore } from '../store/useGameStore';
 import { PriceTag } from './PriceTag';
 import { formatRupiahCompact, formatRupiahExact } from './format';
 import { terbilang } from './terbilang';
-import '../styles/mou-letter.css';
 
 const SCHEMES: ReadonlyArray<{ id: GovContractSchemeId; name: string; note: string }> = [
   { id: 'high_cofund_strict', name: 'Skema A', note: 'dana patungan besar, syarat ketat' },
@@ -91,7 +90,7 @@ function RoundStamp({ text, tone, fresh }: { text: string; tone: 'agency' | 'com
       <circle cx="60" cy="60" r="36" strokeWidth="1.5" />
       <text fontSize={label.length > 34 ? 9 : 10.5}>
         <textPath href={`#${arcId}`} textLength="262" lengthAdjust="spacing">
-          {label} ★
+          {label} •
         </textPath>
       </text>
       <path d="M42 74 L52 44 M78 74 L68 44 M46 63 H74 M49 54 H71 M44 70 H76" strokeWidth="3" />

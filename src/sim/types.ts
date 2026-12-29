@@ -13,6 +13,59 @@ export interface CustomLivery {
   finish: 'painted' | 'stainless';
   operatorText?: string;
   trainmarkColor?: string;
+  /** Drawn from bottom to top. Missing on liveries saved before the livery studio, which only have `pattern`. */
+  layers?: LiveryLayer[];
+  /** Own paint for locomotives; without it they follow the coaches */
+  loco?: LiveryVariant;
+  /** Own paint for KRL; without it they follow the coaches */
+  krl?: LiveryVariant;
+}
+
+export type LiveryLayerKind =
+  | 'stripe'
+  | 'sash'
+  | 'wave'
+  | 'swoosh'
+  | 'wedge'
+  | 'chevron'
+  | 'gradient'
+  | 'block'
+  | 'kawung'
+  | 'parang'
+  | 'megamendung'
+  | 'text'
+  | 'image'
+  | 'wrap';
+
+/** Positions and sizes are fractions of the side wall: x runs front to rear, y runs roof to sill. */
+export interface LiveryLayer {
+  id: string;
+  kind: LiveryLayerKind;
+  color: string;
+  color2?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Degrees */
+  tilt: number;
+  count: number;
+  /** Size of the pattern tiles, or height of the waves */
+  scale: number;
+  opacity: number;
+  flip?: boolean;
+  hidden?: boolean;
+  text?: string;
+  /** Key of a picture kept on the device, not in the save */
+  imageId?: string;
+}
+
+/** Everything that is painted on one kind of vehicle. */
+export interface LiveryVariant {
+  bodyColor: string;
+  roofColor: string;
+  finish: 'painted' | 'stainless';
+  layers: LiveryLayer[];
 }
 
 export type BogieTypeId = 'bogie_k5' | 'bogie_k8' | 'bogie_k9' | 'bogie_k10';
@@ -291,6 +344,8 @@ export interface TrackSegment {
   customBlockSignals?: CustomBlockSignalSpec[];
   /** Custom TASPAT permanent speed restriction zones along fractional ranges of this segment */
   customSpeedZones?: CustomSpeedZoneSpec[];
+  /** Built-in segment this map edit stands in for (one half of a split, or a redrawn track) */
+  replacesSegmentId?: string;
 }
 
 export interface LocoSpec {
@@ -438,7 +493,7 @@ export interface TrainMaintenanceState {
   lastDailyCheckSimSec: number;
   /** Trips completed since last Pemeriksaan Habis Dinas */
   tripsSinceDailyCheck: number;
-  /** 12-step KAI periodic cycle index (0..11): P1,P1,P3,P1,P1,P6,P1,P1,P3,P1,P1,P12 */
+  /** 12-step periodic cycle index (0..11): P1,P1,P3,P1,P1,P6,P1,P1,P3,P1,P1,P12 */
   periodicCycleStep: number;
   /** Effective km accumulated since last periodic service (mountain segments count 1.25x) */
   periodicEffectiveKm: number;
@@ -709,7 +764,7 @@ export interface Trainset {
   breakdownSinceSimSec?: number;
   /** One-shot proactive wear alert threshold tracker (legacy compat) */
   wearAlertLevel?: 'none' | 'warn25' | 'crit20';
-  /** Real-world 3-tier KAI maintenance state (Habis Dinas, Berkala P1-P12, Overhaul PA Balai Yasa) */
+  /** Real-world 3-tier maintenance state (Habis Dinas, Berkala P1-P12, Overhaul PA Balai Yasa) */
   maintenance?: TrainMaintenanceState;
   /** Active Kereta Penolong (NR) unit ID currently dispatched to rescue this trainset */
   assignedRescueUnitId?: string | null;
@@ -1290,6 +1345,14 @@ export interface RescueUnit {
   id: string;
   code: string;
   name: string;
+  /** Trainset consist metadata so Kereta Penolong is treated like a full fleet trainset with evacuation role */
+  locoSpecId?: string;
+  carriageSpecIds?: string[];
+  livery?: LiveryStyle;
+  condition?: number; // 0 - 100
+  fuelLiters?: number;
+  totalKm?: number;
+  currentSpeedKmh?: number;
   /** Big Station Depot ID where this Kereta Penolong (NR) is stationed */
   homeDepotStationId: string;
   currentStationId: string;
@@ -1473,7 +1536,7 @@ export interface GameState {
   research?: ResearchState;
   /** Kereta Makan (Restorasi) local F&B vendor partnerships & live sales metrics */
   dining?: DiningState;
-  /** Bank credit facilities, KAI bonds, & negative-cash solvency tracking */
+  /** Bank credit facilities, bonds, & negative-cash solvency tracking */
   banking?: BankingState;
   /** Ministry & Regional Government (Pemda/Pemprov) corridor co-funding MoU contracts */
   govCoop?: GovCoopState;
@@ -1483,6 +1546,8 @@ export interface GameState {
   freightContracts?: Record<string, FreightContract>;
   /** Player-designed custom liveries created in the built-in Livery Editor */
   customLiveries?: CustomLivery[];
+  /** Livery that new trainsets get, from customLiveries */
+  companyLiveryId?: string | null;
   /** Saved custom carriage blueprints (bogie + seat layout + facilities + livery) for 1-click ordering */
   coachBlueprints?: CoachBlueprint[];
   /** Running serial numbers per rolling-stock class prefix for auto-generated authentic trainmarks */

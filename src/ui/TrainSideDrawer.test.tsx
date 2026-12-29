@@ -12,6 +12,8 @@ import {
 } from '../sim/engine';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../sim/javaData';
 import { useGameStore } from '../store/useGameStore';
+import { OfflineReportModal } from './OfflineReportModal';
+import { Station3DModal } from './Station3DModal';
 import { TrainSideDrawer, TrainsetEditor } from './TrainSideDrawer';
 
 vi.mock('../store/useGameStore', () => ({ useGameStore: vi.fn() }));
@@ -84,7 +86,7 @@ it('shows the route and trainset, with return-direction endpoints and only sched
   expect(markup).not.toContain('Akselerasi');
   expect(markup).toContain('Idle 12 j 0 mnt');
 
-  // Verify visual Aspek Jalur SVG graphics (when running) and redesigned Restorasi (Reska) card
+  // Verify visual Aspek Jalur SVG graphics (when running) and redesigned Restorasi card
   train.status = 'running';
   train.carriageSpecIds = ['K3_STD', 'M1_DINING'];
   const runningDiningMarkup = renderToStaticMarkup(<TrainSideDrawer />);
@@ -205,4 +207,146 @@ it('edits trainset name, livery, locomotive, and consist formation with fair dep
   expect(editorMarkup).toContain('tsd-mod-facility');
   expect(editorMarkup).toContain('Menu Armada');
   expect(editorMarkup).not.toContain('tsd-editor-car-chip');
+});
+
+it('renders full trainset details & evacuation controls when a Kereta Penolong (NR) unit is selected', () => {
+  let game = createNewGame(
+    {
+      name: 'Kereta Nusantara',
+      code: 'KN',
+      primaryColor: '#184a8c',
+      accentColor: '#d9381e',
+      tempoMode: 'easy',
+      startingHub: 'west',
+      createdAtRealMs: 0,
+    },
+    11
+  );
+  game = { ...game, cash: 80_000_000_000 };
+  game = buyTrainsetAction(game, {
+    name: 'KA Mogok Uji',
+    livery: 'modern',
+    locoSpecId: 'CC201',
+    carriageSpecIds: ['K3_STD', 'P_POWER'],
+  });
+  const brokenId = Object.keys(game.trainsets)[0];
+  game = {
+    ...game,
+    trainsets: {
+      ...game.trainsets,
+      [brokenId]: {
+        ...game.trainsets[brokenId],
+        status: 'breakdown',
+        lastStationId: 'CKP',
+      },
+    },
+  };
+
+  const store = {
+    game,
+    activePanel: null,
+    selectedTrainId: 'NR_01',
+    followTrainId: null,
+    setFollowTrainId: vi.fn(),
+    setSelectedTrainId: vi.fn(),
+    dispatchRescueUnit: vi.fn(),
+    dispatchRescueToHazard: vi.fn(),
+    relocateRescueUnit: vi.fn(),
+    updateRescueUnit: vi.fn(),
+  } as unknown as ReturnType<typeof useGameStore.getState>;
+  vi.mocked(useGameStore).mockImplementation((select) => select(store));
+
+  const markup = renderToStaticMarkup(<TrainSideDrawer />);
+  expect(markup).toContain('tsd-rescue-drawer');
+  expect(markup).toContain('tsd-carousel-viewport');
+  expect(markup).toContain('SIAGA DI DEPO');
+  expect(markup).toContain('Operasi Evakuasi Khusus');
+  expect(markup).toContain('KA Mogok Uji');
+  expect(markup).toContain('Kerahkan');
+  expect(markup).toContain('Depo Induk Penempatan');
+  expect(markup).toContain('aria-label="Edit rangkaian penolong"');
+});
+
+it('renders compact detailed desktop OfflineReportModal with KPI grid, fuel bar, and fleet breakdown', () => {
+  const game = createNewGame(
+    {
+      name: 'Nusantara Express',
+      code: 'NE',
+      primaryColor: '#184a8c',
+      accentColor: '#d9381e',
+      tempoMode: 'easy',
+      startingHub: 'west',
+      createdAtRealMs: 0,
+    },
+    12
+  );
+  const store = {
+    game,
+    offlineReport: {
+      elapsedRealSec: 1800,
+      elapsedSimMin: 180,
+      tripsCompleted: 4,
+      passengersCarried: 1240,
+      revenueEarned: 385_000_000,
+      fuelUsedLiters: 420,
+      stoppedForFuel: false,
+      incidents: ['KA 12 sempat antre sinyal di Cikampek'],
+    },
+    dismissOfflineReport: vi.fn(),
+  } as unknown as ReturnType<typeof useGameStore.getState>;
+  vi.mocked(useGameStore).mockImplementation((select) => select(store));
+
+  const html = renderToStaticMarkup(<OfflineReportModal />);
+  expect(html).toContain('offline-report-panel');
+  expect(html).toContain('offline-report-kpi-grid');
+  expect(html).toContain('Laporan Operasi — Nusantara Express');
+  expect(html).toContain('1.240');
+  expect(html).toContain('4 trip tuntas');
+  expect(html).toContain('Solar Depo');
+  expect(html).toContain('Status Armada');
+  expect(html).toContain('NR 1');
+  expect(html).toContain('KA 12 sempat antre sinyal di Cikampek');
+});
+
+it('renders unified corner movement and camera control menu in Station3DModal without legacy bottom bar', () => {
+  const game = createNewGame(
+    {
+      name: 'Nusantara Express',
+      code: 'NE',
+      primaryColor: '#184a8c',
+      accentColor: '#d9381e',
+      tempoMode: 'easy',
+      startingHub: 'west',
+      createdAtRealMs: 0,
+    },
+    13
+  );
+  const store = {
+    game,
+    station3DId: 'GMR',
+    scene3DMode: 'station',
+    scene3DBalaiYasaId: null,
+    selectedStationId: null,
+    selectedTrainId: null,
+    activePanel: null,
+    setSelectedStationId: vi.fn(),
+    openStation3DView: vi.fn(),
+    openDepo3DView: vi.fn(),
+    openBalaiYasa3DView: vi.fn(),
+    closeStation3DView: vi.fn(),
+    setTimeSpeedMultiplier: vi.fn(),
+  } as unknown as ReturnType<typeof useGameStore.getState>;
+  vi.mocked(useGameStore).mockImplementation((select) => select(store));
+
+  const html = renderToStaticMarkup(<Station3DModal />);
+  expect(html).toContain('st3d-corner-dock');
+  expect(html).toContain('Kamera &amp; Gerak');
+  expect(html).toContain('st3d-dpad');
+  expect(html).toContain('st3d-elev-rail');
+  expect(html).toContain('aria-label="Gerak maju (W)"');
+  expect(html).toContain('aria-label="Kamera naik (E)"');
+  expect(html).toContain('aria-label="Perbesar zoom"');
+  expect(html).toContain('st3d-preset-grid');
+  expect(html).not.toContain('st3d-bottombar');
+  expect(html).not.toContain('st3d-desktop-hints');
 });

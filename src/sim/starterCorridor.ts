@@ -12,6 +12,7 @@ import {
   findStarterCorridorPath,
   getHomeStation,
 } from './homeStations';
+import { openConnectingTracks } from './mapOverrides';
 import { getInfrastructureProjectCost } from './researchTree';
 import type { GameState, Route } from './types';
 
@@ -95,7 +96,9 @@ export function buyStarterCorridorAction(state: GameState, destinationId: string
   const title = `${homeName} – ${offer.destinationName}`;
   const segments = { ...state.segments };
   for (const id of offer.segmentIds) segments[id] = { ...segments[id], unlocked: true };
-  const openCount = offer.stationIds.filter((id) => !staysClosedForCommuterRing(state, id)).length;
+  const openCount = offer.stationIds.filter(
+    (id) => !state.stations[id]?.isJunctionNode && !staysClosedForCommuterRing(state, id)
+  ).length;
 
   const next: GameState = {
     ...state,
@@ -108,8 +111,7 @@ export function buyStarterCorridorAction(state: GameState, destinationId: string
       `Pembukaan koridor ${title}`,
       'expansion'
     ),
-    segments,
-    stations: openStations(state, offer.stationIds),
+    ...openConnectingTracks({ segments, stations: openStations(state, offer.stationIds) }),
     campaign: {
       ...state.campaign,
       corridorsBought: state.campaign.corridorsBought + 1,

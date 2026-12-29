@@ -10,13 +10,14 @@ import {
 } from '../sim/engine';
 import type { AccidentIncident, GameState, TrackHazard, TrainStatus } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 
 const STATUS_SHORT: Record<TrainStatus, string> = {
   running: 'MELAJU',
   boarding: 'BOARDING',
   turnaround: 'LANGSIR',
   waiting_schedule: 'TUNGGU JADWAL',
-  waiting_signal: 'SILANG/SUSUL',
+  waiting_signal: 'SILANG ATAU SUSUL',
   waiting_fuel: 'BBM HABIS',
   breakdown: 'BLB',
   maintenance: 'SERVIS DEPO',
@@ -97,7 +98,7 @@ export function buildOpsTickerModel(
       key: `plh_acc_${acc.id}`,
       trainId: game.trainsets[acc.trainsetId]?.status === 'breakdown' ? acc.trainsetId : undefined,
       openMaintenance: game.trainsets[acc.trainsetId]?.status !== 'breakdown',
-      text: `🚨 ${kindLbl} • ${acc.trainName} di ${segName}${casNote} • ${actionHint}`,
+      text: `${kindLbl} • ${acc.trainName} di ${segName}${casNote} • ${actionHint}`,
       tone: 'plh',
     });
   }
@@ -115,7 +116,7 @@ export function buildOpsTickerModel(
     plhItems.push({
       key: `plh_hz_${hz.id}`,
       openMaintenance: true,
-      text: `🚨 ${kindLbl} • ${hz.title} (${segName}) • ${nrStatus}`,
+      text: `${kindLbl} • ${hz.title} (${segName}) • ${nrStatus}`,
       tone: 'plh',
     });
   }
@@ -153,10 +154,10 @@ export function buildOpsTickerModel(
   const summaryItem: OpsTickerItem = {
     key: 'summary',
     text: `HARI ${clock.day} ${clock.hhmm} WIB • ${
-      hasPlh ? `🚨 ${plhItems.length} PLH AKTIF • ` : ''
+      hasPlh ? `${plhItems.length} PLH AKTIF • ` : ''
     }${runningCount} KA MELAJU • ${stationCount} DI STASIUN • ${mainlineScheduleCount} JADWAL KA/HR${
-      alertCount > 0 ? ` • ⚠ ${alertCount} GANGGUAN` : ''
-    }${overdueMaintCount > 0 ? ` • ⚠ ${overdueMaintCount} OVERDUE PERAWATAN` : ''}${
+      alertCount > 0 ? ` • ${alertCount} GANGGUAN` : ''
+    }${overdueMaintCount > 0 ? ` • ${overdueMaintCount} OVERDUE PERAWATAN` : ''}${
       !hasPlh && alertCount === 0 && overdueMaintCount === 0 ? ' • OPERASI NORMAL' : ''
     }`,
     tone: hasPlh ? 'plh' : alertCount > 0 || overdueMaintCount > 0 ? 'alert' : 'summary',
@@ -187,7 +188,7 @@ export function buildOpsTickerModel(
     const isWarn = row.status === 'waiting_signal' || row.delayMin >= 5 || isDueMaint;
     const statusText = STATUS_SHORT[row.status] ?? 'DEPO';
     const maintTag =
-      (isOverdueMaint || isDueMaint) && maintEval ? ` • ⚠ ${maintEval.summaryLabel}` : '';
+      (isOverdueMaint || isDueMaint) && maintEval ? ` • ${maintEval.summaryLabel}` : '';
 
     const detail = row.routeId
       ? row.status === 'running'
@@ -236,7 +237,8 @@ export function buildOpsTickerModel(
  * Displays mainline KA operations summary & prioritizes active PLH bulletins in a calm, readable FIDS marquee.
  */
 export function OpsTickerBar() {
-  const game = useGameStore((s) => (!s.activePanel ? s.game : null));
+  const game = usePacedGame(2000, true);
+  const underPanel = useGameStore((s) => Boolean(s.activePanel));
   const showOpsTicker = useGameStore((s) => s.settings?.showOpsTicker ?? true);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openDepotHub = useGameStore((s) => s.openDepotHub);
@@ -266,7 +268,7 @@ export function OpsTickerBar() {
     return buildOpsTickerModel(snap);
   }, [simMinBucket, routeCount, trainStatusKey, plhKey]);
 
-  if (!game || !model || (!showOpsTicker && !model.hasPlh)) return null;
+  if (underPanel || !game || !model || (!showOpsTicker && !model.hasPlh)) return null;
 
   const { hasPlh, items: tickerItems, durationSec } = model;
 

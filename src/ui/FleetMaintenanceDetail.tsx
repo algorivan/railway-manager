@@ -10,7 +10,7 @@ import {
 } from '../sim/engine';
 import type { GameState, MaintenanceKind, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { InfoGuideButton } from './GuidebookPanel';
 
 const numberFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
@@ -176,7 +176,7 @@ export function FleetMaintenanceDetail({
             disabled={game.cash < train.breakdownFixCost}
             onClick={() => repairBreakdown(train.id)}
           >
-            Evakuasi BLB · {formatRupiahCompact(train.breakdownFixCost)}
+            Evakuasi BLB · <PriceTag amount={train.breakdownFixCost} size="xs" />
           </button>
         </div>
       ) : train.status === 'maintenance' ? (
@@ -233,7 +233,7 @@ export function FleetMaintenanceDetail({
           <dl className="maintenance-quote" aria-label="Biaya dan durasi Maintenance">
             <div className="maintenance-quote-tile">
               <dt>Biaya</dt>
-              <dd className="mono">{formatRupiahCompact(spec.costRp)}</dd>
+              <dd className="mono"><PriceTag amount={spec.costRp} size="xs" /></dd>
             </div>
             <div className="maintenance-quote-tile">
               <dt>Durasi</dt>

@@ -1,6 +1,6 @@
 /**
  * Cities: Skylines-inspired schematic SVG illustrations for every Track Editor & Meja VDU option.
- * Follows `design.md` iconography discipline: crisp vector schematics, KAI semantic accents, zero emojis.
+ * Follows `design.md` iconography discipline: crisp vector schematics, semantic accents, zero emojis.
  */
 
 interface IllusProps {
@@ -225,6 +225,16 @@ export function VduRoleLoopIllus({ className, size = 32 }: IllusProps) {
     <svg className={className} width={size} height={Math.round(size * 0.56)} viewBox="0 0 36 20" fill="none">
       <line x1="2" y1="15" x2="34" y2="15" stroke="currentColor" strokeOpacity="0.4" strokeWidth="2.4" />
       <path d="M5 15 L11 6 H25 L31 15" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function VduRoleStablingIllus({ className, size = 32 }: IllusProps) {
+  return (
+    <svg className={className} width={size} height={Math.round(size * 0.56)} viewBox="0 0 36 20" fill="none">
+      <line x1="2" y1="15" x2="34" y2="15" stroke="currentColor" strokeOpacity="0.4" strokeWidth="2.4" />
+      <path d="M5 15 L11 8 H25 L31 15" stroke="#0f9488" strokeWidth="2.8" strokeLinejoin="round" />
+      <rect x="11" y="2.5" width="14" height="4.5" rx="1.4" fill="#0f9488" />
     </svg>
   );
 }

@@ -1,3 +1,4 @@
+import { DataChips } from './Chips';
 import { useState } from 'react';
 import { Check, Plus, Repeat, Route as RouteIcon, X } from 'lucide-react';
 import { sfx } from '../audio/sfx';
@@ -44,9 +45,9 @@ export function DepartureSlotTile({
         <strong className="mono">{slot.departureHHMM} <small>WIB</small></strong>
         <span className="ops-chip" data-tone={selected ? 'accent' : slot.isAvailable ? 'positive' : 'warning'}>{status}</span>
       </span>
-      <span className="mono">#{slot.tripNo} / {slot.originCode} → {slot.destCode}</span>
+      <DataChips items={[`#${slot.tripNo}`, `${slot.originCode} → ${slot.destCode}`]} />
       {note && (
-        <span className="ops-slot-occupant" style={{ color: 'var(--cobalt)' }} title={note}>{note}</span>
+        <span className="ops-slot-occupant u-c-cobalt" title={note}>{note}</span>
       )}
       {!note && !slot.isAvailable && slot.occupiedByTrainNames[0] && (
         <span className="ops-slot-occupant" title={slot.occupiedByTrainNames[0]}>{slot.occupiedByTrainNames[0]}</span>
@@ -198,7 +199,7 @@ export function IdleDutyPicker({
       </div>
 
       {rosteredIds.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+        <div className="u-flex u-wrap u-gap-4">
           {rosteredIds.map((rid, idx) => {
             const r = game.routes[rid];
             if (!r) return null;
@@ -206,15 +207,8 @@ export function IdleDutyPicker({
             return (
               <span
                 key={rid}
-                className="badge-tag"
-                style={{
-                  background: isActive ? 'var(--cobalt)' : 'var(--surface)',
-                  color: isActive ? '#ffffff' : 'var(--ink)',
-                  border: `1px solid ${isActive ? 'var(--cobalt)' : 'var(--rule)'}`,
-                  fontSize: 9.5,
-                  gap: 4,
-                  padding: '2px 6px',
-                }}
+                className="badge-tag u-fs-9-5 u-gap-4 u-p-2-6"
+                style={{ background: isActive ? 'var(--cobalt)' : 'var(--surface)', color: isActive ? '#ffffff' : 'var(--ink)', border: `1px solid ${isActive ? 'var(--cobalt)' : 'var(--rule)'}` }}
               >
                 <span>
                   {isActive ? '▶ ' : '⇄ '}
@@ -223,17 +217,10 @@ export function IdleDutyPicker({
                 </span>
                 {rosteredIds.length > 1 && (
                   <button
+                    className="u-iflex u-border-none u-bg-none u-pointer u-items-center"
                     type="button"
                     aria-label={`Lepas ${r.name}`}
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      color: isActive ? '#fde68a' : 'var(--vermilion)',
-                      cursor: 'pointer',
-                      padding: 0,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                    }}
+                    style={{ color: isActive ? '#fde68a' : 'var(--vermilion)', padding: 0 }}
                     onClick={() => removeRouteFromTrainsetRoster(train.id, rid)}
                   >
                     <X size={10} />
@@ -246,7 +233,7 @@ export function IdleDutyPicker({
       )}
 
       {candidateRoutes.length > 0 ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 240, overflowY: 'auto' }}>
+        <div className="u-col u-gap-4 u-scroll-y" style={{ maxHeight: 240 }}>
           {candidateRoutes.map(({ route: r, check }) => {
             const isPicking = pickingRouteId === r.id;
             const sharedCode = check.sharedStationId
@@ -258,10 +245,13 @@ export function IdleDutyPicker({
                 <div className="ops-line">
                   <div className="ops-summary">
                     <strong>{r.name}</strong>
-                    <span className="mono">
-                      {game.stations[r.stationIds[0]]?.code ?? r.stationIds[0]} / {game.stations[r.stationIds.at(-1) ?? '']?.code ?? r.stationIds.at(-1)}
-                    </span>
-                    <span className="mono">{sharedCode ? `${sharedCode} / ` : ''}{check.candidateWindowSummary}</span>
+                    <DataChips
+                      items={[
+                        `${game.stations[r.stationIds[0]]?.code ?? r.stationIds[0]} → ${game.stations[r.stationIds.at(-1) ?? '']?.code ?? r.stationIds.at(-1)}`,
+                        sharedCode,
+                        check.candidateWindowSummary,
+                      ]}
+                    />
                   </div>
                   {check.compatible ? (
                     <button
@@ -278,14 +268,13 @@ export function IdleDutyPicker({
                   ) : check.canAdaptFrequency ? (
                     <button
                       type="button"
-                      className="game-btn primary"
-                      style={{ padding: '3px 7px', fontSize: 9.5, flexShrink: 0 }}
+                      className="game-btn primary u-p-3-7 u-fs-9-5 u-shrink-0"
                       onClick={() => adaptRouteForIdleTrain(train.id, r.id)}
                     >
-                      ⚡ +1 Frek
+                      <Plus size={10} /> 1 Frekuensi
                     </button>
                   ) : (
-                    <span className="mono" style={{ fontSize: 9, color: 'var(--muted)', flexShrink: 0 }}>
+                    <span className="mono u-fs-9 u-c-muted u-shrink-0">
                       Bentrok
                     </span>
                   )}
@@ -310,13 +299,13 @@ export function IdleDutyPicker({
           })}
         </div>
       ) : (
-        <div style={{ fontSize: 10, color: 'var(--muted)' }}>
-          Belum ada relasi terhubung di {anchorStationIds.map((id) => game.stations[id]?.code ?? id).join(' / ')}
+        <div className="u-fs-10 u-c-muted">
+          Belum ada relasi terhubung di {anchorStationIds.map((id) => game.stations[id]?.code ?? id).join(', ')}
         </div>
       )}
 
       {anchorStationIds.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+        <div className="u-flex u-wrap u-gap-4">
           {anchorStationIds.map((stId) => {
             const stCode = game.stations[stId]?.code ?? stId;
             const win = stationWindows.find((w) => w.stationId === stId);
@@ -324,15 +313,8 @@ export function IdleDutyPicker({
               <button
                 key={stId}
                 type="button"
-                className="game-btn"
-                style={{
-                  flex: 1,
-                  minWidth: 115,
-                  padding: '5px 7px',
-                  fontSize: 9.5,
-                  color: 'var(--cobalt)',
-                  borderColor: 'var(--cobalt)',
-                }}
+                className="game-btn u-flex-1 u-p-5-7 u-fs-9-5 u-c-cobalt"
+                style={{ minWidth: 115, borderColor: 'var(--cobalt)' }}
                 onClick={() => {
                   sfx.click();
                   onAfterCreateRoute?.();

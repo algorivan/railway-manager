@@ -60,7 +60,7 @@ export const LOAN_PRODUCTS: readonly LoanProductSpec[] = [
   {
     id: 'obligasi_prasarana',
     code: 'OBL',
-    title: 'Obligasi Prasarana KAI',
+    title: 'Obligasi Prasarana',
     subtitle: 'Tenor panjang untuk pembukaan koridor, jalur ganda & R&D',
     principalOptionsRp: [45_000_000_000, 75_000_000_000],
     tenorDays: 45,

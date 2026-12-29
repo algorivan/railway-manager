@@ -5,6 +5,8 @@ import {
   getRecommendedFares,
   getStationCityPopulationProfile,
 } from './economy';
+import { hasDepotAccess } from './facilities';
+import { resolveMapSegmentIds } from './mapOverrides';
 import {
   BALAI_YASA_CATALOG,
   BKS_CKR_SMALL_STATION_IDS,
@@ -13,7 +15,10 @@ import {
   DEPOT_TO_STATION_LEAD_SEC,
   KRL_DEPOT_STATION_IDS,
   MAX_NEARBY_STAGING_DISTANCE_KM,
+  NO_DEPOT_STATION_IDS,
   SHORT_LAYOVER_NO_SHUNT_SEC,
+  stationHasMapDepot,
+  stationSupportsDepotStabling,
   adaptRouteForIdleTrainAction,
   addRouteToTrainsetRosterAction,
   allocateSmartStationPlatformTrack,
@@ -81,8 +86,8 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     let g = makeGame('west');
     const gmr = g.stations['GMR']; // fixed 4 tracks, NO depot!
     const pse = g.stations['PSE']; // fixed 6 tracks, NO depot!
-    const jng = g.stations['JNG']; // fixed 6 tracks, HAS depot!
-    const jakk = g.stations['JAKK']; // fixed 12 tracks, HAS depot!
+    const jng = g.stations['JNG']; // fixed 6 tracks, depot on its own node (DP_DJNG)
+    const jakk = g.stations['JAKK']; // fixed 12 tracks, depot on its own node (DP_DJAKK)
     const bd = g.stations['BD']; // standard besar (6 -> 12)
     const kac = g.stations['KAC']; // menengah
     const cmi = g.stations['CMI']; // kecil
@@ -99,11 +104,14 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
 
     expect(getStationPlatformCount(jng)).toBe(6);
     expect(getStationMaxPlatformCount(jng)).toBe(6);
-    expect(jng.hasDepot).toBe(true);
+    expect(jng.hasDepot).toBe(false);
+    expect(g.stations.DP_DJNG.hasDepot).toBe(true);
+    expect(hasDepotAccess(g, 'JNG')).toBe(true);
 
     expect(getStationPlatformCount(jakk)).toBe(12);
     expect(getStationMaxPlatformCount(jakk)).toBe(12);
-    expect(jakk.hasDepot).toBe(true);
+    expect(jakk.hasDepot).toBe(false);
+    expect(g.stations.DP_DJAKK.hasDepot).toBe(true);
 
     expect(bd.stationClass).toBe('besar');
     expect(getStationPlatformCount(bd)).toBe(6);
@@ -396,7 +404,7 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
 
     // 2. DDT Jatinegara–Bekasi: 6 segments marked isDoubleDoubleTrack, independent KAJJ vs KRL block keys,
     //    and 5 intermediate 4-track small stations (KLD, BUA, KLDB, CUK, KRJ): I-II North KAJJ no-platform + III-IV South KRL center island platform!
-    for (const segId of DDT_SEGMENT_IDS) {
+    for (const segId of resolveMapSegmentIds(g.segments, DDT_SEGMENT_IDS)) {
       const seg = g.segments[segId];
       expect(seg, `missing DDT segment ${segId}`).toBeDefined();
       expect(isDoubleDoubleTrackSegment(seg)).toBe(true);
@@ -422,7 +430,13 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     }
 
     // 2b. Bekasi – Cikarang Double Track (NOT DDT): 4-track small stations (`BKST, TB, CIT, MTM`), KRL diverts to side loop I/IV when overtaken!
-    for (const segId of ['SEG_BKS_BKST', 'SEG_BKST_TB', 'SEG_TB_CIT', 'SEG_CIT_MTM', 'SEG_MTM_CKR']) {
+    for (const segId of resolveMapSegmentIds(g.segments, [
+      'SEG_BKS_BKST',
+      'SEG_BKST_TB',
+      'SEG_TB_CIT',
+      'SEG_CIT_MTM',
+      'SEG_MTM_CKR',
+    ])) {
       const seg = g.segments[segId];
       expect(seg).toBeDefined();
       expect(seg.isDoubleTrack).toBe(true);
@@ -451,16 +465,25 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
     expect(bksKrlCkr.preferredOrder).toEqual([7, 8]);
     expect(bksKrlCkr.forbiddenTracks.has(5)).toBe(true);
 
-    // 2d. Cikarang (CKR, 8J): I-IV North KAJJ (II-III LS), V-VIII South KRL, NO KRL Depot!
+    // 2d. Cikarang (CKR, 8J) & Bogor (BOO, 8J), Gambir (GMR, 4J), Pasar Senen (PSE, 6J): NO hardcoded depots!
     expect(getStationPlatformCount(g.stations.CKR)).toBe(8);
     expect(g.stations.CKR.hasDepot).toBe(false);
+    expect(g.stations.BOO.hasDepot).toBe(false);
+    expect(g.stations.GMR.hasDepot).toBe(false);
+    expect(g.stations.PSE.hasDepot).toBe(false);
+    for (const noDepId of ['GMR', 'PSE', 'CKR', 'BOO'] as const) {
+      expect(NO_DEPOT_STATION_IDS.has(noDepId)).toBe(true);
+      expect(stationHasMapDepot(g.stations[noDepId])).toBe(false);
+      expect(stationSupportsDepotStabling(g.stations[noDepId], false)).toBe(false);
+      expect(stationSupportsDepotStabling(g.stations[noDepId], true)).toBe(false);
+    }
     expect(getCikarangStationPreferredOrder(1, false, false, false).preferredOrder[0]).toBe(3);
     expect(getCikarangStationPreferredOrder(1, true, true, false).preferredOrder[0]).toBe(7);
 
-    // 2e. Exclusive 4 KRL Depots ONLY (DP, MRI, BKD, BOO): assembly & stabling forbidden at KA Jarak Jauh depots!
-    expect(Array.from(KRL_DEPOT_STATION_IDS).sort()).toEqual(['BKD', 'BOO', 'DP', 'MRI']);
+    // 2e. Exclusive 3 KRL Depots ONLY (DP, MRI, BKD): assembly & stabling forbidden at KA Jarak Jauh depots & BOO!
+    expect(Array.from(KRL_DEPOT_STATION_IDS).sort()).toEqual(['BKD', 'DP', 'MRI']);
     const beforeKrlCount = Object.keys(g.trainsets).length;
-    // Rejected at KA Jarak Jauh depot JNG / JAKK!
+    // Rejected at KA Jarak Jauh depot JNG / JAKK and no-depot BOO!
     const rejectedKrl = buyTrainsetAction(g, {
       name: 'KRL Ilegal JNG',
       locoSpecId: 'KRL_205_TC',
@@ -468,6 +491,13 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
       krlDepotStationId: 'JNG',
     });
     expect(Object.keys(rejectedKrl.trainsets).length).toBe(beforeKrlCount);
+    const rejectedBooKrl = buyTrainsetAction(g, {
+      name: 'KRL Ilegal BOO',
+      locoSpecId: 'KRL_205_TC',
+      carriageSpecIds: ['KRL_205_M', 'KRL_205_M', 'KRL_205_M'],
+      krlDepotStationId: 'BOO',
+    });
+    expect(Object.keys(rejectedBooKrl.trainsets).length).toBe(beforeKrlCount);
     // Accepted at official Depo KRL Bukit Duri (`BKD`)!
     g = buyTrainsetAction(g, {
       name: 'KRL Resmi BKD',
@@ -621,7 +651,7 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
       name: 'KRL Idle Test 01',
       locoSpecId: 'KRL_205_TC',
       carriageSpecIds: ['KRL_205_M', 'KRL_205_M', 'KRL_205_M'],
-      krlDepotStationId: 'MRI',
+      krlDepotStationId: 'DP_DMRI',
     });
     const krl = Object.values(g.trainsets).find((t) => t.name === 'KRL Idle Test 01')!;
     g = assignTrainsetToRouteAction(g, krl.id, r1.id, 'origin');
@@ -876,7 +906,7 @@ describe('Station Platforms, Track Switching, Depo 1-Hour Staging & 6 Balai Yasa
       krlT,
       { serviceType: 'commuter', stationIds: ['JNG', 'KLD', 'BKS'] },
       1,
-      'SEG_JNG_KLD',
+      'SEG_JNG_KLD_B_841',
       true,
       false,
       false,

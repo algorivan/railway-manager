@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -6,22 +6,42 @@ import { sfx } from '../audio/sfx';
 import { spatialAudio } from '../audio/spatialAmbient';
 import { compute3DStationAudioSnapshot, isDieselLocomotiveTrain } from '../audio/trainAudioRules';
 import { ensureBalaiYasaMap } from '../sim/engine';
-import type { LiveryStyle } from '../sim/types';
+import type { GameState, LiveryStyle, TrainStatus } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { isDesktopNativeApp } from '../utils/nativePlatform';
 import { AssetRegistry3D } from './assetRegistry';
 import { buildBalaiYasaScene3D } from './balaiYasaScene3D';
+import { ensureCanvasFontsReady } from './canvasFonts';
 import { buildDepoScene3D } from './depoScene3D';
-import { preloadRollingStockGlbs, tryLoadBlenderGlb } from './glbLoader';
+import {
+  getRollingStockRevision,
+  getSpecsRevision,
+  isRollingStockSettled,
+  pinRollingStockSpecs,
+  preloadRollingStockGlbs,
+  setRollingStockCacheBudget,
+  setRollingStockTier,
+  streamRollingStockGlbs,
+  tryLoadBlenderGlb,
+} from './glbLoader';
+import { getExtraModels, getStationPlan } from './stationPlans';
+import { loadStationSurroundings } from './stationSurroundings3D';
+import { getTerminusTrainZ, isStubEndStation } from './stationTerminus';
+import { liveryPaintKey } from './customLiveryTexture';
+import { ROLLING_STOCK_CACHE_BUDGET_BYTES } from './glbTemplateCache';
 import {
   resolveGraphicsProfile,
   type GraphicsQualityMode,
   type Weather3DMode,
 } from './graphicsProfile';
+import { makeWallGlassOpaque } from './interiorParallax';
+import { createPlanarReflection } from './planarReflection3D';
 import {
+  collectScene3DRollingStock,
   computeBalaiYasaLiveTrains,
   computeDepoLiveTrains,
   computeStationLiveTrains,
+  getConsistSpecIds,
   STATION_3D_CORRIDOR_HALF_M,
 } from './liveTrainSync';
 import {
@@ -30,6 +50,8 @@ import {
   buildTrainConsist3D,
   type TrainConsist3DHandle,
 } from './rollingStock3D';
+import type { PlatformSide, TrainMotionState } from './rollingStockMotion';
+import { TrainPicker } from './trainPicking';
 import {
   createAtmosphericSkyShaderMaterial,
   createPostProcessComposer,
@@ -47,6 +69,7 @@ import {
   createDynamicSkyPmremTexture,
 } from './surfaceGradientAndLighting';
 import type {
+  CameraMoveControl,
   CameraPresetId,
   Scene3DMode,
   Station3DLoadProgress,
@@ -72,13 +95,44 @@ export interface Station3DCanvasProps {
   cameraPresetNonce: number;
   followTrainId: string | null;
   previewPassNonce: number;
+  activeMoveControlsRef?: RefObject<Set<CameraMoveControl>>;
   onLoadProgress: (progress: Station3DLoadProgress) => void;
   onLiveTrainsUpdate: (trains: StationLiveTrainTrackState[]) => void;
+  /** Called with the trainset under a click or tap, or null when it hit none */
+  onPickTrain?: (trainsetId: string | null) => void;
+}
+
+/** Models fetched before the scene opens; the remaining scheduled trains stream in afterwards. */
+const BLOCKING_SPEC_LIMIT = { low: 8, high: 12, ultra: 12 } as const;
+/** How often the set of scheduled trains is re-read to prefetch newly due models. */
+const ASSET_REFRESH_MS = 2000;
+/** A train whose model is still downloading after this long is shown with its procedural model. */
+const MODEL_WAIT_LIMIT_MS = 6000;
+
+/** A press that moves or lasts longer than this turns the camera instead of picking a train. */
+const PICK_MAX_MOVE_PX = 8;
+const PICK_MAX_PRESS_MS = 500;
+/** Extra pick room in meters per meter of distance; fingers need more than a mouse. */
+const PICK_SLACK_MOUSE = 0.003;
+const PICK_SLACK_TOUCH = 0.012;
+
+/** Statuses in which a trainset at a platform keeps its doors open */
+const DWELL_STATUSES: ReadonlySet<TrainStatus> = new Set(['boarding', 'turnaround', 'waiting_schedule']);
+
+/** Reused every frame, so that animating trainsets allocates nothing */
+const motionState: TrainMotionState = { doorsOpen: false, platformSide: 0, pantographUp: false };
+
+function getPaintSignature(st: StationLiveTrainTrackState): string {
+  if (!st.carriagePaints && !st.trainPaint) return '';
+  const paints = [st.trainPaint ?? null, ...(st.carriagePaints ?? [])];
+  return paints.map((paint) => (paint ? liveryPaintKey(paint) : '-')).join(',');
 }
 
 interface ActiveTrainVisual {
   key: string;
   consistSig: string;
+  specIds: string[];
+  assetRevision: number;
   handle: TrainConsist3DHandle;
   currentZ: number;
   targetZ: number;
@@ -99,6 +153,31 @@ interface PreviewPassState {
   positionZ: number;
   directionSign: 1 | -1;
   speedMs: number;
+  /** Seconds left at the platform of a terminus, where the pass-by turns around. */
+  dwellSec: number;
+}
+
+const PREVIEW_CRUISE_MS = 24; // ~86 km/h smooth visual cruise
+const PREVIEW_BRAKING_MS2 = 1.6;
+
+/** Moves the pass-by one frame. At a terminus it brakes to a stand, waits, and leaves again. */
+function advancePreviewPass(preview: PreviewPassState, dtSec: number, isTerminus: boolean): void {
+  if (!isTerminus) {
+    preview.positionZ += preview.directionSign * preview.speedMs * dtSec;
+    return;
+  }
+  if (preview.directionSign === -1 && preview.positionZ <= 0) {
+    preview.speedMs = 0;
+    preview.dwellSec -= dtSec;
+    if (preview.dwellSec <= 0) preview.directionSign = 1;
+    return;
+  }
+  const curveSpeed = Math.sqrt(2 * PREVIEW_BRAKING_MS2 * Math.max(0, preview.positionZ)) + 0.6;
+  preview.speedMs = Math.min(PREVIEW_CRUISE_MS, curveSpeed);
+  preview.positionZ = Math.max(
+    0,
+    preview.positionZ + preview.directionSign * preview.speedMs * dtSec
+  );
 }
 
 function getCameraPresetVectors(
@@ -150,8 +229,10 @@ export default function Station3DCanvas({
   cameraPresetNonce,
   followTrainId,
   previewPassNonce,
+  activeMoveControlsRef,
   onLoadProgress,
   onLiveTrainsUpdate,
+  onPickTrain,
 }: Station3DCanvasProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -169,11 +250,15 @@ export default function Station3DCanvas({
   const savedCamRef = useRef<{ sceneKey: string; pos: THREE.Vector3; target: THREE.Vector3 } | null>(
     null
   );
+  const externalMoveControlsRef = useRef(activeMoveControlsRef);
   const onLoadProgressRef = useRef(onLoadProgress);
   const onLiveTrainsUpdateRef = useRef(onLiveTrainsUpdate);
+  const onPickTrainRef = useRef(onPickTrain);
 
+  externalMoveControlsRef.current = activeMoveControlsRef;
   onLoadProgressRef.current = onLoadProgress;
   onLiveTrainsUpdateRef.current = onLiveTrainsUpdate;
+  onPickTrainRef.current = onPickTrain;
   followTrainIdRef.current = followTrainId;
   weatherModeRef.current = weatherMode;
 
@@ -189,11 +274,12 @@ export default function Station3DCanvas({
     const ownedTrains = g ? Object.values(g.trainsets) : [];
     const sample =
       ownedTrains.find((t) => isDieselLocomotiveTrain(t.locoSpecId)) ?? ownedTrains[0];
+    const isTerminus = isStubEndStation(stationId);
     previewPassRef.current = {
       active: true,
       trainsetId: '__preview_ka__',
       code: sample?.code ?? 'KA 01',
-      name: sample?.name ?? 'Argo Parahyangan Pratinjau',
+      name: sample?.name ?? 'KA Pratinjau',
       routeName: 'Pratinjau Rangkaian 3D',
       livery: sample?.livery ?? 'modern',
       locoSpecId: sample?.locoSpecId ?? 'CC206',
@@ -201,12 +287,13 @@ export default function Station3DCanvas({
         sample && sample.carriageSpecIds.length > 0
           ? [...sample.carriageSpecIds]
           : ['K1_EXEC', 'K1_EXEC', 'M1_DINING', 'K1_LUXURY', 'P_POWER'],
-      trackIndex: 1,
-      positionZ: -STATION_3D_CORRIDOR_HALF_M,
-      directionSign: 1,
-      speedMs: 24, // ~86 km/h smooth visual cruise
+      trackIndex: getStationPlan(stationId)?.previewTrack ?? 1,
+      positionZ: (isTerminus ? 1 : -1) * STATION_3D_CORRIDOR_HALF_M,
+      directionSign: isTerminus ? -1 : 1,
+      speedMs: PREVIEW_CRUISE_MS,
+      dwellSec: 9,
     };
-  }, [previewPassNonce]);
+  }, [previewPassNonce, stationId]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -393,17 +480,6 @@ export default function Station3DCanvas({
         controls.maxDistance = 195;
         controls.panSpeed = 0.85;
 
-        // Stage 2: Preload Blender-exported rolling stock .glb assets
-        emitProgress({
-          stage: 'rolling_stock',
-          percent: 48,
-          label: 'Memuat Aset 3D Sarana (Blender GLB)',
-          detail: `${ALL_3D_LOCO_IDS.length} Lokomotif & ${ALL_3D_CARRIAGE_IDS.length} tipe gerbong siap dirakit`,
-        });
-        await preloadRollingStockGlbs([...ALL_3D_LOCO_IDS, ...ALL_3D_CARRIAGE_IDS]);
-        if (disposed) return;
-
-        // Stage 3: Load Blender Facility/Station GLB & assemble 3D environment
         const byFacility =
           sceneMode === 'balai_yasa'
             ? (balaiYasaId ? ensureBalaiYasaMap(game)[balaiYasaId] : undefined) ??
@@ -411,6 +487,33 @@ export default function Station3DCanvas({
               Object.values(ensureBalaiYasaMap(game))[0]
             : undefined;
 
+        // Stage 2: Load only the rolling stock at, or due at, this location; the rest streams in later
+        setRollingStockTier(profile.tier);
+        setRollingStockCacheBudget(ROLLING_STOCK_CACHE_BUDGET_BYTES[profile.tier]);
+        const assetScene = { mode: sceneMode, stationId, balaiYasaId: byFacility?.id ?? null };
+        const initialNeeds = collectScene3DRollingStock(game, assetScene);
+        const blockingLimit = Math.max(
+          initialNeeds.visible.length,
+          BLOCKING_SPEC_LIMIT[profile.tier]
+        );
+        const blockingSpecs = [...initialNeeds.visible, ...initialNeeds.upcoming].slice(
+          0,
+          blockingLimit
+        );
+        pinRollingStockSpecs(blockingSpecs);
+        emitProgress({
+          stage: 'rolling_stock',
+          percent: 48,
+          label: 'Memuat Aset 3D Sarana (Blender GLB)',
+          detail:
+            blockingSpecs.length > 0
+              ? `${blockingSpecs.length} tipe sarana yang berada atau dijadwalkan di sini`
+              : 'Belum ada kereta dijadwalkan di sini',
+        });
+        await Promise.all([preloadRollingStockGlbs(blockingSpecs), ensureCanvasFontsReady()]);
+        if (disposed) return;
+
+        // Stage 3: Load Blender Facility/Station GLB & assemble 3D environment
         const envLabel =
           sceneMode === 'depo'
             ? `Merakit Depo Lokomotif ${station.name}`
@@ -437,7 +540,12 @@ export default function Station3DCanvas({
             : sceneMode === 'balai_yasa'
               ? resolveFacilityGlbPath('balai_yasa')
               : resolveMajorStationGlbPath(station);
-        const blenderShell = glbPath ? await tryLoadBlenderGlb(glbPath) : null;
+        const extraNames = sceneMode === 'station' ? getExtraModels(getStationPlan(station.id)) : [];
+        const [blenderShell, surroundings, ...extras] = await Promise.all([
+          glbPath ? tryLoadBlenderGlb(glbPath) : null,
+          sceneMode === 'station' ? loadStationSurroundings(station.id) : null,
+          ...extraNames.map((name) => tryLoadBlenderGlb(`models/stations/${name}.glb`)),
+        ]);
         if (disposed) return;
 
         const densityScale = profile.tier === 'low' ? 0.55 : profile.tier === 'ultra' ? 1.2 : 1.0;
@@ -459,20 +567,34 @@ export default function Station3DCanvas({
               : buildStationScene3D(game, station, registry, {
                   maxTrees: profile.maxTrees,
                   blenderShell,
+                  extraModels: new Map(extraNames.map((name, i) => [name, extras[i]])),
+                  surroundings,
                   densityScale,
                   enablePlanarReflection: profile.enablePlanarReflection,
                   enableWaterCaustics: profile.enableWaterCaustics,
                 });
 
         // Shared PBR GLSL enhancement uniforms (Height Volumetric Fog, Foliage SSS, Fresnel Rim, Rain Wetness)
-        const sharedPbrUniforms = createSharedPbrUniforms(stationHandle.trackElevationY);
+        const sharedPbrUniforms = createSharedPbrUniforms(stationHandle.mistY ?? stationHandle.trackElevationY);
         sharedPbrUniforms.uFogHeightFalloff.value =
           station.terrain === 'highland' ? 0.028 : station.terrain === 'valley' ? 0.036 : 0.042;
         attachScenePbrShaderInjections(stationHandle.root, sharedPbrUniforms, {
           enableFoliageSss: profile.enableFoliageSss,
           enableFresnelRim: profile.enableFresnelRim,
+          enablePlanarReflection: profile.enablePlanarReflection,
         });
+        const planarReflection =
+          profile.enablePlanarReflection && stationHandle.reflectionPlanes
+            ? createPlanarReflection(renderer, sharedPbrUniforms.reflection, stationHandle.reflectionPlanes, {
+                width: initW,
+                height: initH,
+                scale: profile.tier === 'ultra' ? 0.6 : 0.4,
+                everyFrames: profile.tier === 'ultra' ? 1 : 2,
+                mirrorsDryFloors: profile.tier === 'ultra',
+              })
+            : null;
 
+        if (profile.tier === 'low') makeWallGlassOpaque(stationHandle.root);
         applyTextureAntialiasing(stationHandle.root, effectiveAnisotropy);
         scene.add(stationHandle.root);
 
@@ -620,6 +742,90 @@ export default function Station3DCanvas({
         window.addEventListener('blur', onWindowBlur);
 
         const activeVisuals = new Map<string, ActiveTrainVisual>();
+
+        // A short press without a drag picks the train under it; drags stay with the orbit camera
+        const canvas = renderer.domElement;
+        const picker = new TrainPicker();
+        const press = { id: -1, x: 0, y: 0, timeMs: 0 };
+        let lastHoverMs = 0;
+        const pickAt = (e: PointerEvent) => {
+          const rect = canvas.getBoundingClientRect();
+          return picker.pick(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            1 - ((e.clientY - rect.top) / rect.height) * 2,
+            camera,
+            activeVisuals.values(),
+            e.pointerType === 'mouse' ? PICK_SLACK_MOUSE : PICK_SLACK_TOUCH,
+            stationHandle.root
+          );
+        };
+        const onPointerDown = (e: PointerEvent) => {
+          // A second finger starts a pinch, which is never a pick
+          press.id = e.isPrimary && e.button === 0 ? e.pointerId : -1;
+          press.x = e.clientX;
+          press.y = e.clientY;
+          press.timeMs = e.timeStamp;
+        };
+        const onPointerUp = (e: PointerEvent) => {
+          if (e.pointerId !== press.id) return;
+          press.id = -1;
+          const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+          if (moved > PICK_MAX_MOVE_PX || e.timeStamp - press.timeMs > PICK_MAX_PRESS_MS) return;
+          onPickTrainRef.current?.(pickAt(e));
+        };
+        const onPointerHover = (e: PointerEvent) => {
+          if (e.pointerType !== 'mouse' || e.buttons !== 0 || e.timeStamp - lastHoverMs < 200) return;
+          lastHoverMs = e.timeStamp;
+          canvas.style.cursor = pickAt(e) ? 'pointer' : '';
+        };
+        canvas.addEventListener('pointerdown', onPointerDown);
+        canvas.addEventListener('pointerup', onPointerUp);
+        canvas.addEventListener('pointermove', onPointerHover);
+        const modelWaitSince = new Map<string, number>();
+        let lastAssetRefreshMs = -Infinity;
+        let lastStreamKey = '';
+        let cancelStream: () => void = () => undefined;
+        let checkedAssetRevision = getRollingStockRevision();
+
+        /** Prefetches models of newly scheduled trains and keeps them safe from LRU eviction. */
+        const refreshRollingStockAssets = (curGame: GameState) => {
+          const needs = collectScene3DRollingStock(curGame, assetScene);
+          const previewSpecs = previewPassRef.current?.active
+            ? getConsistSpecIds(previewPassRef.current)
+            : [];
+          const needed = [...previewSpecs, ...needs.visible, ...needs.upcoming];
+          const streamKey = needed.join(',');
+          if (streamKey === lastStreamKey) return;
+          lastStreamKey = streamKey;
+          pinRollingStockSpecs([
+            ...previewSpecs,
+            ...needs.visible,
+            ...needs.upcoming.slice(0, BLOCKING_SPEC_LIMIT[profile.tier]),
+          ]);
+          cancelStream();
+          cancelStream = streamRollingStockGlbs({
+            needed,
+            speculative: [
+              ...Object.values(curGame.trainsets).flatMap(getConsistSpecIds),
+              ...(profile.tier === 'low' ? [] : [...ALL_3D_LOCO_IDS, ...ALL_3D_CARRIAGE_IDS]),
+            ],
+          });
+        };
+
+        /** True while a consist should stay hidden because its models are still downloading. */
+        const isAwaitingModels = (trainsetId: string, specIds: string[], nowMs: number) => {
+          if (specIds.every(isRollingStockSettled)) {
+            modelWaitSince.delete(trainsetId);
+            return false;
+          }
+          const since = modelWaitSince.get(trainsetId);
+          if (since === undefined) {
+            modelWaitSince.set(trainsetId, nowMs);
+            void preloadRollingStockGlbs(specIds);
+            return true;
+          }
+          return nowMs - since < MODEL_WAIT_LIMIT_MS;
+        };
         let prevAudioPhases = new Map<string, StationTrainPhase>();
         let audioAccumSec = 0;
         let lastAppliedCamNonce = cameraPresetRef.current.nonce;
@@ -631,6 +837,7 @@ export default function Station3DCanvas({
           if (document.hidden) spatialAudio.silence();
         };
         document.addEventListener('visibilitychange', onVisibilityAudio);
+        const followTarget = new THREE.Vector3();
         const tmpForward = new THREE.Vector3();
         const tmpRight = new THREE.Vector3();
         const tmpMove = new THREE.Vector3();
@@ -646,6 +853,7 @@ export default function Station3DCanvas({
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
           postComposer?.setSize(w, h, profile.pixelRatio);
+          planarReflection?.setSize(w, h);
         };
         resizeObserver = new ResizeObserver(handleResize);
         resizeObserver.observe(container);
@@ -828,12 +1036,27 @@ export default function Station3DCanvas({
               : sceneMode === 'balai_yasa' && byFacility
                 ? computeBalaiYasaLiveTrains(curGame, byFacility.id)
                 : computeStationLiveTrains(curGame, stationId);
+          // A longer line on the +Z side shows trains further away
+          const trainsToZ = stationHandle.trainsToZ ?? STATION_3D_CORRIDOR_HALF_M;
+          if (sceneMode === 'station' && trainsToZ !== STATION_3D_CORRIDOR_HALF_M) {
+            for (const train of liveList) {
+              if (train.positionZ > 0) train.positionZ *= trainsToZ / STATION_3D_CORRIDOR_HALF_M;
+            }
+          }
           const preview = previewPassRef.current;
+          if (nowMs - lastAssetRefreshMs > ASSET_REFRESH_MS) {
+            lastAssetRefreshMs = nowMs;
+            refreshRollingStockAssets(curGame);
+          }
           if (sceneMode === 'station' && preview && preview.active) {
-            preview.positionZ += preview.directionSign * preview.speedMs * dtSec;
-            if (Math.abs(preview.positionZ) > STATION_3D_CORRIDOR_HALF_M + 45) {
+            // Hold the pass-by at the corridor edge until its models are ready
+            if (activeVisuals.has(preview.trainsetId)) {
+              advancePreviewPass(preview, dtSec, stationHandle.bufferStopZ !== undefined);
+            }
+            if (preview.positionZ > trainsToZ + 45 || preview.positionZ < -STATION_3D_CORRIDOR_HALF_M - 45) {
               preview.active = false;
             } else {
+              const isDwelling = preview.speedMs === 0;
               liveList.push({
                 trainsetId: preview.trainsetId,
                 code: preview.code,
@@ -842,16 +1065,16 @@ export default function Station3DCanvas({
                 livery: preview.livery,
                 locoSpecId: preview.locoSpecId,
                 carriageSpecIds: preview.carriageSpecIds,
-                status: 'running',
+                status: isDwelling ? 'boarding' : 'running',
                 trackIndex: preview.trackIndex,
                 isDepotSiding: false,
-                phase: 'preview',
+                phase: isDwelling ? 'stopped' : 'preview',
                 positionZ: preview.positionZ,
                 directionSign: preview.directionSign,
                 speedKmh: Math.round(preview.speedMs * 3.6),
                 distanceM: Math.round(Math.abs(preview.positionZ)),
                 isStopping: false,
-                statusLabel: 'Pratinjau Melintas',
+                statusLabel: isDwelling ? 'Pratinjau di Peron' : 'Pratinjau Melintas',
               });
             }
           }
@@ -859,6 +1082,10 @@ export default function Station3DCanvas({
           const occupiedTracks = new Set<number>();
           const approachingTracks = new Set<number>();
           const seenIds = new Set<string>();
+          // A model or LOD arrived since the last check: rebuild at most one consist per frame
+          const assetRevision = getRollingStockRevision();
+          let canRebuildForAssets = assetRevision !== checkedAssetRevision;
+          let rebuildsPending = false;
 
           for (const st of liveList) {
             seenIds.add(st.trainsetId);
@@ -876,25 +1103,40 @@ export default function Station3DCanvas({
                 ? stationHandle.trackSlots.get(-1) ?? stationHandle.trackSlots.get(1)
                 : stationHandle.trackSlots.get(st.trackIndex) ?? stationHandle.trackSlots.get(1);
             const baseTrackX = slot?.x ?? 0;
+            const trackY = stationHandle.trackElevationY + (slot?.elevationY ?? 0);
             const sampleTrackXForThis = st.isFreightSiding ? undefined : stationHandle.sampleTrackX;
             const initialTrackX = sampleTrackXForThis
               ? sampleTrackXForThis(st.trackIndex, st.positionZ, st.isDepotSiding)
               : baseTrackX;
 
-            const consistSig = `${st.livery}|${st.locoSpecId}|${st.secondaryLocoSpecId ?? ''}|${st.carriageSpecIds.join(',')}|${st.routeName}`;
+            const consistSig = `${st.livery}|${st.locoSpecId}|${st.secondaryLocoSpecId ?? ''}|${st.carriageSpecIds.join(',')}|${st.routeName}|${getPaintSignature(st)}`;
             let visual = activeVisuals.get(st.trainsetId);
 
-            if (!visual || visual.consistSig !== consistSig) {
-              if (visual) {
-                trainsGroup.remove(visual.handle.group);
-                visual.handle.dispose();
+            const isFirstBuild = !visual;
+            let needsBuild = !visual || visual.consistSig !== consistSig;
+            if (visual && !needsBuild && assetRevision !== checkedAssetRevision) {
+              const assets = getSpecsRevision(visual.specIds);
+              if (assets.revision > visual.assetRevision) {
+                if (canRebuildForAssets && !assets.busy) {
+                  canRebuildForAssets = false;
+                  needsBuild = true;
+                } else {
+                  rebuildsPending = true;
+                }
               }
+            }
+
+            const specIds = needsBuild ? getConsistSpecIds(st) : [];
+            if (needsBuild && !isAwaitingModels(st.trainsetId, specIds, nowMs)) {
+              const previousZ = visual?.consistSig === consistSig ? visual.currentZ : st.positionZ;
               const handle = buildTrainConsist3D(
                 {
                   locoSpecId: st.locoSpecId,
                   secondaryLocoSpecId: st.secondaryLocoSpecId ?? null,
                   carriageSpecIds: st.carriageSpecIds,
                   livery: st.livery,
+                  carriagePaints: st.carriagePaints,
+                  locoPaint: st.trainPaint ?? null,
                   trainLabel: st.routeName !== 'Tanpa Relasi' ? st.routeName : st.name,
                 },
                 registry
@@ -905,7 +1147,7 @@ export default function Station3DCanvas({
                 isRollingStock: true,
               });
               applyTextureAntialiasing(handle.group, effectiveAnisotropy);
-              handle.group.position.set(initialTrackX, stationHandle.trackElevationY, st.positionZ);
+              handle.group.position.set(initialTrackX, trackY, st.positionZ);
               handle.group.rotation.y = st.directionSign === 1 ? 0 : Math.PI;
               if (sampleTrackXForThis) {
                 handle.alignUnitsToTrackCurve(
@@ -916,21 +1158,38 @@ export default function Station3DCanvas({
                 );
               }
               trainsGroup.add(handle.group);
+              // Dispose the old consist last: its references keep shared templates cached until now
+              if (visual) {
+                trainsGroup.remove(visual.handle.group);
+                visual.handle.dispose();
+              }
               visual = {
                 key: st.trainsetId,
                 consistSig,
+                specIds,
+                assetRevision: getSpecsRevision(specIds).revision,
                 handle,
-                currentZ: st.positionZ,
+                currentZ: previousZ,
                 targetZ: st.positionZ,
                 trackX: initialTrackX,
                 directionSign: st.directionSign,
               };
               activeVisuals.set(st.trainsetId, visual);
             }
+            if (!visual) continue;
 
-            visual.targetZ = st.positionZ;
+            visual.targetZ =
+              stationHandle.bufferStopZ === undefined || st.isDepotSiding || st.isFreightSiding
+                ? st.positionZ
+                : getTerminusTrainZ(
+                    st.positionZ,
+                    visual.handle.totalLengthM,
+                    stationHandle.bufferStopZ,
+                    STATION_3D_CORRIDOR_HALF_M
+                  );
             visual.directionSign = st.directionSign;
 
+            if (isFirstBuild) visual.currentZ = visual.targetZ;
             // Smooth interpolation so movement is buttery 60 FPS across simulation ticks
             const prevZ = visual.currentZ;
             const snapJump = Math.abs(visual.targetZ - visual.currentZ) > 95;
@@ -947,7 +1206,7 @@ export default function Station3DCanvas({
             visual.trackX = trackX;
 
             visual.handle.group.position.x = trackX;
-            visual.handle.group.position.y = stationHandle.trackElevationY;
+            visual.handle.group.position.y = trackY;
             visual.handle.group.position.z = visual.currentZ;
             visual.handle.group.rotation.y = visual.directionSign === 1 ? 0 : Math.PI;
             if (sampleTrackXForThis) {
@@ -964,9 +1223,18 @@ export default function Station3DCanvas({
             if (distSq <= profile.wheelLodDistanceM * profile.wheelLodDistanceM) {
               visual.handle.updateWheels(deltaZ);
             }
+            const settled = Math.abs(visual.targetZ - visual.currentZ) < 0.3;
+            const platformSide = slot?.platformSide ?? 0;
+            motionState.doorsOpen =
+              settled && platformSide !== 0 && st.phase === 'stopped' && DWELL_STATUSES.has(st.status);
+            motionState.platformSide = (platformSide * visual.directionSign) as PlatformSide;
+            motionState.pantographUp =
+              stationHandle.isElectrified === true && !st.isDepotSiding && !st.isFreightSiding;
+            visual.handle.updateMotion(dtSec, motionState);
             visual.handle.updateRunningText(dtSec);
             visual.handle.setNightFactor(sky.nightFactor, profile.enableHeadlightBeams);
           }
+          if (!rebuildsPending) checkedAssetRevision = assetRevision;
 
           // Zero-allocation pooled diesel exhaust puffs (Desktop High/Ultra)
           if (profile.enableDieselExhaust && exhaustPool.length > 0) {
@@ -1006,29 +1274,59 @@ export default function Station3DCanvas({
             }
           }
 
-          // Desktop keyboard smooth camera panning (WASD / Arrow / Q / E)
-          if (heldKeys.size > 0) {
+          // Smooth camera pan, elevation, zoom & orbit (keyboard WASD/QE + on-screen 3D corner controls)
+          const uiMoves = externalMoveControlsRef.current?.current;
+          const hasMoveInput = heldKeys.size > 0 || Boolean(uiMoves && uiMoves.size > 0);
+          if (hasMoveInput) {
             camLerpGoal = null;
             camera.getWorldDirection(tmpForward);
             tmpForward.y = 0;
             if (tmpForward.lengthSq() > 1e-4) tmpForward.normalize();
             tmpRight.crossVectors(tmpForward, camera.up).normalize();
             tmpMove.set(0, 0, 0);
-            if (heldKeys.has('w') || heldKeys.has('arrowup')) tmpMove.add(tmpForward);
-            if (heldKeys.has('s') || heldKeys.has('arrowdown')) tmpMove.sub(tmpForward);
-            if (heldKeys.has('d') || heldKeys.has('arrowright')) tmpMove.add(tmpRight);
-            if (heldKeys.has('a') || heldKeys.has('arrowleft')) tmpMove.sub(tmpRight);
+            if (heldKeys.has('w') || heldKeys.has('arrowup') || uiMoves?.has('forward')) tmpMove.add(tmpForward);
+            if (heldKeys.has('s') || heldKeys.has('arrowdown') || uiMoves?.has('backward')) tmpMove.sub(tmpForward);
+            if (heldKeys.has('d') || heldKeys.has('arrowright') || uiMoves?.has('right')) tmpMove.add(tmpRight);
+            if (heldKeys.has('a') || heldKeys.has('arrowleft') || uiMoves?.has('left')) tmpMove.sub(tmpRight);
             const panStep = 44 * dtSec;
             if (tmpMove.lengthSq() > 0) {
               tmpMove.normalize().multiplyScalar(panStep);
               camera.position.add(tmpMove);
               controls.target.add(tmpMove);
             }
-            if (heldKeys.has('e')) {
-              camera.position.y = Math.min(130, camera.position.y + 24 * dtSec);
+            if (heldKeys.has('e') || uiMoves?.has('up')) {
+              const lift = 24 * dtSec;
+              camera.position.y = Math.min(130, camera.position.y + lift);
+              controls.target.y = Math.min(80, controls.target.y + lift * 0.35);
             }
-            if (heldKeys.has('q')) {
-              camera.position.y = Math.max(3.5, camera.position.y - 24 * dtSec);
+            if (heldKeys.has('q') || uiMoves?.has('down')) {
+              const drop = 24 * dtSec;
+              camera.position.y = Math.max(3.5, camera.position.y - drop);
+              controls.target.y = Math.max(0.5, controls.target.y - drop * 0.35);
+            }
+            if (uiMoves?.has('zoom_in') || uiMoves?.has('zoom_out')) {
+              tmpMove.copy(camera.position).sub(controls.target);
+              const curDist = tmpMove.length();
+              const zoomFactor = uiMoves.has('zoom_in') ? Math.max(0.5, 1 - 1.15 * dtSec) : 1 + 1.15 * dtSec;
+              const nextDist = Math.max(
+                controls.minDistance,
+                Math.min(controls.maxDistance, curDist * zoomFactor)
+              );
+              if (curDist > 1e-4) {
+                tmpMove.multiplyScalar(nextDist / curDist);
+                camera.position.copy(controls.target).add(tmpMove);
+              }
+            }
+            if (uiMoves?.has('rotate_left') || uiMoves?.has('rotate_right')) {
+              const rotAngle = (uiMoves.has('rotate_left') ? 1 : -1) * 1.15 * dtSec;
+              tmpMove.copy(camera.position).sub(controls.target);
+              const cosA = Math.cos(rotAngle);
+              const sinA = Math.sin(rotAngle);
+              const nx = tmpMove.x * cosA - tmpMove.z * sinA;
+              const nz = tmpMove.x * sinA + tmpMove.z * cosA;
+              tmpMove.x = nx;
+              tmpMove.z = nz;
+              camera.position.copy(controls.target).add(tmpMove);
             }
           }
 
@@ -1038,6 +1336,11 @@ export default function Station3DCanvas({
               trainsGroup.remove(vis.handle.group);
               vis.handle.dispose();
               activeVisuals.delete(id);
+            }
+          }
+          if (modelWaitSince.size > 0) {
+            for (const id of modelWaitSince.keys()) {
+              if (!seenIds.has(id)) modelWaitSince.delete(id);
             }
           }
 
@@ -1093,12 +1396,12 @@ export default function Station3DCanvas({
           const followId = followTrainIdRef.current;
           if (followId && activeVisuals.has(followId)) {
             const targetVis = activeVisuals.get(followId)!;
-            const desiredTarget = new THREE.Vector3(
+            followTarget.set(
               targetVis.trackX,
-              stationHandle.trackElevationY + 2.4,
+              targetVis.handle.group.position.y + 2.4,
               targetVis.currentZ
             );
-            controls.target.lerp(desiredTarget, 1 - Math.exp(-5.5 * dtSec));
+            controls.target.lerp(followTarget, 1 - Math.exp(-5.5 * dtSec));
             camLerpGoal = null;
           } else if (camLerpGoal) {
             const k = 1 - Math.exp(-6.0 * dtSec);
@@ -1121,6 +1424,7 @@ export default function Station3DCanvas({
             renderer.shadowMap.needsUpdate = true;
           }
           if (renderer.getContext().isContextLost()) return;
+          planarReflection?.update(scene, camera, controls.target, currentWetness, dtSec);
           if (postComposer) {
             try {
               postComposer.render(scene, camera, {
@@ -1158,8 +1462,13 @@ export default function Station3DCanvas({
           window.removeEventListener('blur', onWindowBlur);
           document.removeEventListener('visibilitychange', onVisibilityAudio);
           spatialAudio.silence();
+          canvas.removeEventListener('pointerdown', onPointerDown);
+          canvas.removeEventListener('pointerup', onPointerUp);
+          canvas.removeEventListener('pointermove', onPointerHover);
           renderer?.domElement.removeEventListener('webglcontextlost', onContextLost);
           renderer?.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+          cancelStream();
+          pinRollingStockSpecs([]);
           for (const vis of activeVisuals.values()) {
             vis.handle.dispose();
           }
@@ -1175,6 +1484,7 @@ export default function Station3DCanvas({
             }
           });
           postComposer?.dispose();
+          planarReflection?.dispose();
           envRenderTarget?.dispose();
           skyShader.material.dispose();
         };

@@ -132,7 +132,7 @@ export function resolveGraphicsProfile(
       enableDieselExhaust: true,
       enablePostProcess: true,
       enableHdrBloom: true,
-      enableGtao: false,
+      enableGtao: true,
       enablePlanarReflection: true,
       enableWaterCaustics: true,
       enableFoliageSss: true,

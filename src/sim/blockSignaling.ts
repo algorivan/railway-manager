@@ -17,14 +17,19 @@ import {
   getStraightMainlineTrack,
   getTanahAbangPreferredOrder,
   isDoubleDoubleTrackSegment,
+} from './facilities';
+import {
   resolveApproachAxisSign,
   resolveDepartureAxisSign,
-} from './facilities';
+  resolveStraightThroughTrack,
+} from './trackAlignment';
 import { isCommuterRoute, isElectricEmuTrain } from './economy';
+import { isFreightRoute } from './freight';
 import {
   evaluateStationTrackRoutingPolicy,
   toTrainServiceCategory,
 } from './mapOverrides';
+import { getTracksOffLimits } from './stationTrackRoles';
 import type {
   GameState,
   Route,
@@ -476,11 +481,22 @@ export function computeSignalQueuePositions(
   return result;
 }
 
+/** Whether a train on this route stops at the station for passengers. */
+function needsPlatformAt(route: Route | undefined, stationId: string): boolean {
+  if (!route || isFreightRoute(route)) return false;
+  return (
+    stationId === route.stationIds[0] ||
+    stationId === route.stationIds[route.stationIds.length - 1] ||
+    !route.stopStationIds?.length ||
+    route.stopStationIds.includes(stationId)
+  );
+}
+
 /**
  * Single-track deadlock prevention interlock:
  * Prevents sending a train into a single-track petak toward `toStId` when ALL platforms at `toStId`
  * are full (including reserved approaching trains) AND an opposing train at `toStId` is already queued
- * to exit onto the exact same single-track petak.
+ * to exit onto the exact same single-track petak. Tracks this train may not use do not count as free.
  */
 export function wouldCauseSingleTrackDeadlock(
   state: Pick<GameState, 'stations' | 'segments' | 'routes' | 'trainsets'>,
@@ -500,6 +516,11 @@ export function wouldCauseSingleTrackDeadlock(
   const usedTracks = new Set<number>(occ.keys());
   if (reservedAtDest) {
     for (const r of reservedAtDest) usedTracks.add(r);
+  }
+  const self = state.trainsets[selfId];
+  const selfRoute = self?.routeId ? state.routes[self.routeId] : undefined;
+  for (const t of getTracksOffLimits(toStId, needsPlatformAt(selfRoute, toStId))) {
+    if (t <= totalPlatforms) usedTracks.add(t);
   }
   if (usedTracks.size < totalPlatforms) return null;
 
@@ -591,6 +612,11 @@ export function detectDeadlockedTrains(
     const dirKey = getBlockDirectionKey(seg, mv.fromStId, trainIsKrl);
 
     const computeForbiddenDestTracks = (destId: string, totalPlats: number): Set<number> => {
+      const forbidden = computePolicyForbiddenDestTracks(destId, totalPlats);
+      for (const trk of getTracksOffLimits(destId, needsPlatformAt(route, destId))) forbidden.add(trk);
+      return forbidden;
+    };
+    const computePolicyForbiddenDestTracks = (destId: string, totalPlats: number): Set<number> => {
       const axis = resolveApproachAxisSign(state, mv.fromStId, destId, t.direction);
       const nextAfterDest = resolveTrainSegEndpoints(
         route,
@@ -668,7 +694,7 @@ export function detectDeadlockedTrains(
         for (const f of userPol.forbiddenTracks) forb.add(f);
       }
       if (!isTerminusDest && isDoubleTrackStation(state, destId)) {
-        const oppMain = getOpposingMainlineTrack(totalPlats, true, axis);
+        const oppMain = getOpposingMainlineTrack(totalPlats, true, axis, destId);
         if (oppMain !== null) forb.add(oppMain);
       }
       return forb;
@@ -888,7 +914,7 @@ export function isPlatformTrackDiverging(
     // I-II (Tangerang) & III-IV (Angke/THB) direct corridor tracks; V stabling diverges!
     return platformTrack === 5;
   }
-  const mapping = getStationMainlineMapping(platformCount, doubleTrackStation);
+  const mapping = getStationMainlineMapping(platformCount, doubleTrackStation, stationId);
   return !mapping.mainlineTracks.includes(platformTrack);
 }
 
@@ -922,8 +948,9 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
   for (const st of Object.values(state.stations)) {
     if (!st.unlocked) continue;
     const total = getStationPlatformCount(st);
-    const occ = getStationPlatformOccupancy(state.trainsets, st.id);
-    stationFreePlatforms.set(st.id, Math.max(0, total - occ.size));
+    const used = new Set(getStationPlatformOccupancy(state.trainsets, st.id).keys());
+    for (const t of getTracksOffLimits(st.id, false)) if (t <= total) used.add(t);
+    stationFreePlatforms.set(st.id, Math.max(0, total - used.size));
     stationDoubleMap.set(st.id, isDoubleTrackStation(state, st.id));
   }
 
@@ -1082,9 +1109,20 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
         isStopping,
         totalPlatforms: pCount,
       });
-      if (customPol?.isStrictUserPolicy && customPol.preferredOrder.length > 0) {
-        return customPol.preferredOrder[0];
+      const ruleTracks = customPol?.isStrictUserPolicy ? customPol.preferredOrder : undefined;
+      if (!isStopping && incomingSeg) {
+        const straight = resolveStraightThroughTrack(state, {
+          stationId: stId,
+          incomingSegId: incomingSeg,
+          outgoingSegId: corridorSeg,
+          isKrl: trainIsKrlLock,
+          route,
+          allowedTracks: ruleTracks,
+          forbiddenTracks: customPol?.forbiddenTracks,
+        });
+        if (straight !== null) return straight;
       }
+      if (ruleTracks && ruleTracks.length > 0) return ruleTracks[0];
       if (state.stations[stId]?.isJunctionNode && isDoubleDoubleTrackSegment(seg)) {
         return getDdtSmallStationPreferredOrder(axisSign, trainIsKrlLock, false, false).preferredOrder[0];
       }
@@ -1148,7 +1186,7 @@ export function computeNetworkSignalSnapshot(state: GameState): NetworkSignalSna
       if (stId === 'DU') {
         return getDuriPreferredOrder(axisSign, corridorSeg, route?.stationIds, false).preferredOrder[0];
       }
-      return getStraightMainlineTrack(pCount, isDouble, axisSign);
+      return getStraightMainlineTrack(pCount, isDouble, axisSign, stId);
     };
 
     if (train.status === 'waiting_signal') {

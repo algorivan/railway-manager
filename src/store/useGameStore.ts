@@ -16,11 +16,18 @@ import { getNearestNewRegion, getSuggestedRegionPair } from '../sim/newRegion';
 import { buyStarterCorridorAction } from '../sim/starterCorridor';
 import { formatRupiahCompact } from '../ui/format';
 import { describePsoTarget } from '../sim/psoContracts';
-import { command, type Command } from '../sim/commuter';
+import { command, path as findCommuterPath, type Command } from '../sim/commuter';
 import { create } from 'zustand';
 import { sfx } from '../audio/sfx';
+import {
+  firstStage,
+  type LaunchKind,
+  type LaunchStageId,
+  type LaunchState,
+} from '../ui/menu/journeyStages';
 import { dispatchImportantGameNotifications } from '../utils/androidNotifications';
 import {
+  NO_DEPOT_STATION_IDS,
   migrateDaop1InfrastructureAndDepots,
 } from '../sim/facilities';
 import {
@@ -86,6 +93,7 @@ import {
   dispatchRescueUnitAction,
   evaluateSegmentUnlock,
   executePendingTransitionNowAction,
+  alignRoutesToParallelTracks,
   findPathViaStation,
   findShortestUnlockedPath,
   fulfillResearchComponentAction,
@@ -108,7 +116,11 @@ import {
   rerouteRouteViaAction,
   rerouteTrainAroundHazardAction,
   resolveStationBlbPassengersAction,
+  DEFAULT_RESCUE_CARRIAGE_SPEC_IDS,
+  DEFAULT_RESCUE_LOCO_SPEC_ID,
+  getRescueUnitConsist,
   updateFinancialPolicyAction,
+  updateRescueUnitAction,
   updateTrainsetAction,
   removeRouteFromTrainsetRosterAction,
   repairBreakdownAction,
@@ -164,7 +176,9 @@ import {
   repayLoanEarlyAction,
   signGovCoopContractAction,
   stationSupportsDepotStabling,
+  applyLiveryToTrainsetsAction,
   applyTrainsetLiveryAction,
+  setCompanyLiveryAction,
   deleteCoachBlueprintAction,
   deleteCustomLiveryAction,
   saveCoachBlueprintAction,
@@ -215,7 +229,6 @@ import {
   clearLocalDraftOverrides,
   cloneMapOverrideBundle,
   computeHaversinePolylineKm,
-  createEmptyMapOverrideBundle,
   createStandaloneDepotNode,
   detachDepotToStandalone,
   getActiveMapOverrides,
@@ -236,6 +249,7 @@ import {
 } from '../sim/mapOverrides';
 import { getStationFreightTerminal } from '../sim/freight';
 import { invalidateEmplasemenGeometryCaches } from '../game/stationEmplasemen2D';
+import { markTickedGame } from './tickedGames';
 import {
   rebuildDepotTracksAndWesels,
   resolveStationLayoutConfig,
@@ -447,7 +461,13 @@ export interface TrackEditorState {
   emplasemenCanvasMode: EmplasemenCanvasMode;
   emplasemenShowGrid: boolean;
   emplasemenWeselKind: EmplasemenWeselKindOption;
-  emplasemenTrackRole: 'passing_loop' | 'mainline' | 'dead_end' | 'depot_siding' | 'freight_siding';
+  emplasemenTrackRole:
+    | 'passing_loop'
+    | 'mainline'
+    | 'dead_end'
+    | 'depot_siding'
+    | 'freight_siding'
+    | 'stabling_siding';
   emplasemenPlatformKind: 'island' | 'side';
   emplasemenSignalKind: 'starter' | 'home' | 'shunt';
   weselDraft: EmplasemenWeselDraft | null;
@@ -492,6 +512,10 @@ interface GameStore {
   cloudError: string | null;
   lastCloudSyncMs: number | null;
   actionLoading: ActionLoadingState | null;
+  /** Set while a game is being opened. Drives the loading journey. */
+  launch: LaunchState | null;
+  /** The map has drawn its first frame */
+  mapReady: boolean;
   toasts: ToastNotification[];
   activePanel: ActivePanel;
   selectedTrainId: string | null;
@@ -511,6 +535,8 @@ interface GameStore {
   scene3DMode: 'station' | 'depo' | 'balai_yasa';
   /** Active Balai Yasa facility ID when scene3DMode === 'balai_yasa' */
   scene3DBalaiYasaId: string | null;
+  /** 3D view without any menus around it. Lives only while a 3D scene is open. */
+  scene3DCinematic: boolean;
   routeDraftFromId: string | null;
   routeDraftToId: string | null;
   /** Kontrak kargo yang relasinya sedang dibuat */
@@ -562,6 +588,11 @@ interface GameStore {
   staffInitialTab: 'finance' | 'bank' | 'policy' | 'staff' | 'dining' | null;
 
   hydrate: () => Promise<void>;
+  beginLaunch: (kind: LaunchKind, title: string) => void;
+  advanceLaunch: (stage: LaunchStageId, percent?: number | null) => void;
+  setLaunchCovered: () => void;
+  endLaunch: () => void;
+  setMapReady: (ready: boolean) => void;
   refreshSaveSlots: () => Promise<void>;
   loadSaveSlot: (slotId: SaveSlotId) => Promise<void>;
   saveToSlot: (slotId: SaveSlotId) => Promise<void>;
@@ -616,6 +647,7 @@ interface GameStore {
   openDepo3DView: (stationId: string) => void;
   openBalaiYasa3DView: (balaiYasaId: string) => void;
   closeStation3DView: () => void;
+  setScene3DCinematic: (on: boolean) => void;
   openRouteBuilderFromStation: (stationId: string, idleTrainId?: string | null) => void;
   openNewRouteBuilder: (idleTrainId?: string | null) => void;
   openRouteBuilderForAssignment: (trainId: string) => void;
@@ -755,6 +787,13 @@ interface GameStore {
     livery: LiveryStyle,
     customLiveryId?: string | null
   ) => void;
+  /** Open livery studio; `trainId` is the trainset it was opened for */
+  liveryStudio: { trainId: string | null } | null;
+  openLiveryStudio: (trainId?: string | null) => void;
+  closeLiveryStudio: () => void;
+  /** Paints trainsets; null brings back the factory paint */
+  applyLiveryToTrainsets: (trainsetIds: readonly string[], customLiveryId: string | null) => void;
+  setCompanyLivery: (liveryId: string | null) => void;
   saveCoachBlueprint: (blueprint: CoachBlueprint) => void;
   deleteCoachBlueprint: (blueprintId: string) => void;
   renameRoute: (routeId: string, newName: string) => void;
@@ -791,6 +830,15 @@ interface GameStore {
   ) => void;
   rerouteTrainAroundHazard: (trainsetId: string) => void;
   dispatchRescueToHazard: (hazardId: string, preferredRescueUnitId?: string) => void;
+  updateRescueUnit: (
+    rescueUnitId: string,
+    patch: {
+      name?: string;
+      locoSpecId?: string;
+      carriageSpecIds?: string[];
+      livery?: LiveryStyle;
+    }
+  ) => void;
   triggerTrackHazard: (kind: TrackHazardKind, segmentId?: string) => void;
   payAccidentCompensation: (accidentId: string) => void;
   deployLocoToStationDepot: (locoSpecId: string, stationId: string) => void;
@@ -1077,7 +1125,7 @@ function persistIfNeeded(state: GameState, force = false): void {
   }
 }
 
-function migrateLoadedSave(saved: GameState): GameState {
+export function migrateLoadedSave(saved: GameState): GameState {
   // Backfill all active Java stations & prune/migrate split segments cleanly
   for (const def of INITIAL_STATIONS) {
     if (!saved.stations[def.id]) {
@@ -1144,6 +1192,10 @@ function migrateLoadedSave(saved: GameState): GameState {
       };
     }
   }
+  // Tracks and nodes added by the map keep what the player opened or upgraded on them
+  for (const segId of Object.keys(getActiveMapOverrides().newSegments)) {
+    if (prevSegs[segId]) nextSegs[segId] = prevSegs[segId];
+  }
   saved.segments = nextSegs;
 
   // Unlock intermediate stations inside already-unlocked inter-city corridors (respecting Jabodetabek Ring lock)
@@ -1166,12 +1218,15 @@ function migrateLoadedSave(saved: GameState): GameState {
 
   // Apply custom Track Editor map overrides BEFORE route repair so deleted/replaced segments
   // are already resolved and gap-splicing repairs routes onto the real active track graph!
-  const withOverrides = applyMapOverridesToGameState(saved);
+  const withOverrides = applyMapOverridesToGameState(saved, getActiveMapOverrides(), {
+    keepProgress: true,
+  });
   saved.stations = withOverrides.stations;
   saved.segments = withOverrides.segments;
   const repairedLoaded = repairBrokenRoutesAndTrainsets(saved);
   saved.routes = repairedLoaded.routes;
   saved.trainsets = repairedLoaded.trainsets;
+  saved.routes = alignRoutesToParallelTracks(saved);
 
   for (const r of Object.values(saved.routes)) {
     if (!r.schedule) {
@@ -1191,8 +1246,14 @@ function migrateLoadedSave(saved: GameState): GameState {
           (line.config.via === 'DU' || line.config.via === 'THB' || line.config.via === 'AK')
             ? 'GMR'
             : line.config.via || undefined;
-        const rebuilt =
-          findPathViaStation(saved, line.config.from, legacyVia, line.config.to, 'commuter') ??
+        const commuterPath = findCommuterPath(saved, line.config.from, line.config.to, legacyVia);
+        const rebuilt = commuterPath
+          ? {
+              stationIds: commuterPath.stations,
+              segmentIds: commuterPath.segments,
+              distanceKm: commuterPath.km,
+            }
+          : findPathViaStation(saved, line.config.from, legacyVia, line.config.to, 'commuter') ??
           findShortestUnlockedPath(saved, line.config.from, line.config.to, 'commuter') ??
           findShortestUnlockedPath(saved, line.config.from, line.config.to);
         if (rebuilt) {
@@ -1226,12 +1287,19 @@ function migrateLoadedSave(saved: GameState): GameState {
   if (!saved.seenStoryBeats) saved.seenStoryBeats = {};
   if (saved.activeStoryBeat === undefined) saved.activeStoryBeat = null;
   if (!saved.rescueUnits || Object.keys(saved.rescueUnits).length === 0) {
-    const homeDepot = saved.company.startingHub === 'west' ? 'GMR' : 'SGU';
+    const homeDepot = saved.company.startingHub === 'west' ? 'JNG' : 'SGU';
     saved.rescueUnits = {
       NR_01: {
         id: 'NR_01',
         code: 'NR-01',
         name: 'Kereta Penolong NR-01',
+        locoSpecId: DEFAULT_RESCUE_LOCO_SPEC_ID,
+        carriageSpecIds: [...DEFAULT_RESCUE_CARRIAGE_SPEC_IDS],
+        livery: 'vintage',
+        condition: 100,
+        fuelLiters: 3200,
+        totalKm: 0,
+        currentSpeedKmh: 0,
         homeDepotStationId: homeDepot,
         currentStationId: homeDepot,
         status: 'standby',
@@ -1245,8 +1313,21 @@ function migrateLoadedSave(saved: GameState): GameState {
         rescuesCompleted: 0,
       },
     };
+  } else {
+    for (const ru of Object.values(saved.rescueUnits)) {
+      const consist = getRescueUnitConsist(ru);
+      if (!ru.locoSpecId) ru.locoSpecId = consist.locoSpecId;
+      if (!ru.carriageSpecIds || ru.carriageSpecIds.length === 0) {
+        ru.carriageSpecIds = [...consist.carriageSpecIds];
+      }
+      if (!ru.livery) ru.livery = consist.livery;
+      if (typeof ru.condition !== 'number') ru.condition = consist.condition;
+      if (typeof ru.fuelLiters !== 'number') ru.fuelLiters = consist.fuelLiters;
+      if (typeof ru.totalKm !== 'number') ru.totalKm = consist.totalKm;
+      if (typeof ru.currentSpeedKmh !== 'number') ru.currentSpeedKmh = consist.currentSpeedKmh;
+    }
   }
-  // Smooth migration to 3-tier KAI maintenance (Habis Dinas, P1-P12, PA Balai Yasa) without sudden overdue
+  // Smooth migration to 3-tier maintenance (Habis Dinas, P1-P12, PA Balai Yasa) without sudden overdue
   if (saved.fuel) {
     if (saved.fuel.balaiYasaSlots === undefined) saved.fuel.balaiYasaSlots = 2;
     if (saved.fuel.balaiYasaSlotLevel === undefined) saved.fuel.balaiYasaSlotLevel = 1;
@@ -1300,12 +1381,11 @@ function migrateLoadedSave(saved: GameState): GameState {
   for (const st of Object.values(saved.stations ?? {})) {
     if (st.platformCount === undefined) st.platformCount = getStationPlatformCount(st);
     if (st.maxPlatformCount === undefined) st.maxPlatformCount = getStationMaxPlatformCount(st);
-    if (st.id === 'GMR') {
+    if (NO_DEPOT_STATION_IDS.has(st.id)) {
       st.hasDepot = false;
     } else if (
       st.stationClass === 'besar' ||
       st.id === 'BWI' ||
-      st.id === 'CKR' ||
       st.id === 'THB' ||
       st.id === 'JNG'
     ) {
@@ -1322,7 +1402,7 @@ function migrateLoadedSave(saved: GameState): GameState {
     saved.campaign = createLegacyCampaign(saved, Date.now());
   }
   saved = upgradeCampaign(saved, Date.now());
-  return applyMapOverridesToGameState(saved);
+  return applyMapOverridesToGameState(saved, getActiveMapOverrides(), { keepProgress: true });
 }
 
 function isDevEditorEnvironment(devWritable = false): boolean {
@@ -1405,6 +1485,12 @@ function rebuildGameWithMapOverrides(
           ? cur.unlocked
           : def.unlocked || endpointsUnlocked,
     };
+  }
+  for (const segId of Object.keys(nextBundle.newSegments)) {
+    if (game.segments[segId]) baseSegments[segId] = game.segments[segId];
+  }
+  for (const stId of Object.keys(nextBundle.newStations)) {
+    if (game.stations[stId]) baseStations[stId] = game.stations[stId];
   }
   const rebuilt = applyMapOverridesToGameState(
     { ...game, stations: baseStations, segments: baseSegments },
@@ -1492,6 +1578,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   cloudError: null,
   lastCloudSyncMs: null,
   actionLoading: null,
+  launch: null,
+  mapReady: false,
   toasts: [],
   activePanel: null,
   selectedTrainId: null,
@@ -1502,6 +1590,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   mouLetterContractId: null,
   campaignSheet: null,
   guideSpotlightGoal: null,
+  scene3DCinematic: false,
   scene3DMode: 'station',
   scene3DBalaiYasaId: null,
   routeDraftFromId: null,
@@ -1541,6 +1630,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
   aiQuotaUsedToday: readClientQuotaState().count,
   scenarioOutcomeSceneId: null,
   scenarioOutcomeOpenTarget: null,
+
+  beginLaunch: (kind, title) =>
+    set((s) => ({
+      launch: {
+        kind,
+        title,
+        stage: firstStage(kind),
+        percent: null,
+        fromMenu: s.showMainMenu || !s.game,
+        covered: false,
+        done: false,
+      },
+    })),
+  advanceLaunch: (stage, percent = null) =>
+    set((s) => (s.launch ? { launch: { ...s.launch, stage, percent } } : s)),
+  setLaunchCovered: () =>
+    set((s) => (s.launch && !s.launch.covered ? { launch: { ...s.launch, covered: true } } : s)),
+  endLaunch: () => set({ launch: null }),
+  setMapReady: (ready) => set((s) => (s.mapReady === ready ? s : { mapReady: ready })),
 
   hydrate: async () => {
     const slots = await listAllSaveSlots();
@@ -1747,14 +1855,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   loadSaveSlot: async (slotId) => {
-    const loadId = `load_${Date.now()}`;
     const yieldFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-    set({ actionLoading: { id: loadId, label: 'Memuat data penyimpanan...' } });
+    if (!get().launch) {
+      get().beginLaunch('load', get().saveSlots[slotId]?.companyName ?? 'Indonesia Railway Manager');
+    }
     try {
       await yieldFrame();
       const raw = await loadGameFromSlot(slotId);
       if (!raw || !raw.initialized) {
-        set({ actionLoading: null });
+        set({ launch: null });
         get().pushToast({
           title: 'Slot Kosong',
           message: 'Belum ada data permainan pada slot ini.',
@@ -1774,7 +1883,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         invalidateEmplasemenGeometryCaches();
         restoredSlotOverrides = true;
       }
-      set({ actionLoading: { id: loadId, label: 'Memverifikasi jaringan & armada...' } });
+      get().advanceLaunch('network');
       await yieldFrame();
       const migrated = migrateLoadedSave(raw);
 
@@ -1785,24 +1894,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
         (pct) => {
           if (pct !== lastPct) {
             lastPct = pct;
-            set({
-              actionLoading: {
-                id: loadId,
-                label: `Menyinkronkan simulasi offline... ${pct}%`,
-              },
-            });
+            get().advanceLaunch('offline', pct);
           }
         }
       );
 
       let state = caughtUp;
       if (caughtUp.gapekaSyncedVersion !== 2) {
-        set({ actionLoading: { id: loadId, label: 'Menyelaraskan jadwal GAPEKA...' } });
+        get().advanceLaunch('timetable');
         await yieldFrame();
         state = resyncFleetToGapekaScheduleAction(caughtUp);
       }
 
-      set({ actionLoading: { id: loadId, label: 'Menyiapkan tampilan peta...' } });
+      get().advanceLaunch('map');
       await yieldFrame();
       let meta = extractSaveSlotMeta(slotId, state);
       try {
@@ -1821,7 +1925,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         saveSlots: { ...s.saveSlots, [slotId]: meta },
         showMainMenu: false,
         activePanel: null,
-        actionLoading: null,
+        launch: s.launch ? { ...s.launch, done: true } : null,
         offlineReport: report,
         dialogueMinimized: !hasUrgentChat,
         phoneApp: hasUrgentChat ? 'chat' : 'home',
@@ -1851,7 +1955,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       });
     } catch (err) {
       captureAppError(err, 'loadSaveSlot');
-      set({ actionLoading: null });
+      set({ launch: null });
       get().pushToast({
         title: 'Gagal Memuat Penyimpanan',
         message:
@@ -1953,10 +2057,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   startNewCompanyInSlot: async (slotId, profile) => {
-    get().flashActionLoading('Menyiapkan jaringan rel Pulau Jawa...', 420);
-    setActiveSaveSlotId(slotId);
-    const fresh = createNewGame(profile, Date.now());
-    const meta = await saveGameToSlot(slotId, fresh, true);
+    if (!get().launch) get().beginLaunch('new', profile.name);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    let fresh: GameState;
+    let meta: SaveSlotMeta;
+    try {
+      setActiveSaveSlotId(slotId);
+      fresh = createNewGame(profile, Date.now());
+      get().advanceLaunch('save');
+      meta = await saveGameToSlot(slotId, fresh, true);
+      get().advanceLaunch('map');
+    } catch (err) {
+      captureAppError(err, 'startNewCompanyInSlot');
+      set({ launch: null });
+      get().pushToast({
+        title: 'Permainan Baru Gagal Dibuat',
+        message: 'Perusahaan belum tersimpan. Coba lagi atau periksa sisa ruang penyimpanan.',
+        tone: 'warning',
+      });
+      return;
+    }
     const uid = get().cloudUser?.uid;
     if (uid) {
       void uploadSaveSlotToCloud(uid, slotId, fresh, meta)
@@ -1978,6 +2098,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeSaveSlotId: slotId,
       saveSlots: { ...s.saveSlots, [slotId]: meta },
       showMainMenu: false,
+      launch: s.launch ? { ...s.launch, done: true } : null,
       activePanel: null,
       followTrainId: null,
       selectedTrainId: null,
@@ -2089,6 +2210,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         allEvents.length > 0 ? [...activeFloaters, ...allEvents].slice(-16) : activeFloaters;
 
       persistIfNeeded(curState, false);
+      markTickedGame(curState);
       set({ game: curState, floatingEvents: mergedFloaters });
 
       // Track daily economy balancing telemetry on day rollover
@@ -2346,7 +2468,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ game: next });
     get().pushToast({
       title: 'Paket Menu Dihapus',
-      message: 'Relasi terkait otomatis kembali ke Paket Default Reska.',
+      message: 'Relasi terkait otomatis kembali ke Paket Default.',
       tone: 'info',
     });
   },
@@ -2449,9 +2571,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedSegmentId: null,
     });
   },
+  setScene3DCinematic: (on) => set({ scene3DCinematic: on }),
   closeStation3DView: () => {
     set({
       station3DId: null,
+      scene3DCinematic: false,
       scene3DMode: 'station',
       scene3DBalaiYasaId: null,
     });
@@ -2951,7 +3075,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const reason = locked
         ? 'Sarana masih terkunci. Buka melalui menu Riset & R&D terlebih dahulu.'
         : isKrl && unlockedKrlCount === 0
-          ? 'Belum ada Depo KRL terbuka. Buka Stasiun Manggarai (MRI), Depok (DP), Bukit Duri (BKD), atau Bogor (BOO) dahulu.'
+          ? 'Belum ada Depo KRL terbuka. Buka Stasiun Manggarai (MRI), Depok (DP), atau Bukit Duri (BKD) dahulu.'
           : !metrics.isValid
             ? metrics.warnings[0] ?? 'Susunan rangkaian belum memenuhi syarat operasi.'
             : 'Pastikan kas cukup dan lokasi perakitan (Depo KRL / Balai Yasa) sudah aktif.';
@@ -3317,6 +3441,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
       get().pushToast({ title: 'Livery kustom dihapus', tone: 'info' });
     }
   },
+  liveryStudio: null,
+  openLiveryStudio: (trainId = null) => set({ liveryStudio: { trainId } }),
+  closeLiveryStudio: () => set({ liveryStudio: null }),
+  applyLiveryToTrainsets: (trainsetIds, customLiveryId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = applyLiveryToTrainsetsAction(game, trainsetIds, customLiveryId);
+    if (next === game) return;
+    persistIfNeeded(next, true);
+    set({ game: next });
+    get().pushToast({
+      title: customLiveryId ? 'Livery diterapkan' : 'Cat pabrik dipasang',
+      message: `${trainsetIds.length} rangkaian`,
+      tone: 'success',
+    });
+  },
+  setCompanyLivery: (liveryId) => {
+    const { game } = get();
+    if (!game) return;
+    const next = setCompanyLiveryAction(game, liveryId);
+    if (next === game) return;
+    persistIfNeeded(next, true);
+    set({ game: next });
+  },
   applyTrainsetLivery: (trainsetId, livery, customLiveryId = null) => {
     const { game } = get();
     if (!game) return;
@@ -3502,7 +3650,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.repair();
       persistIfNeeded(next, true);
       set({ game: next });
-      get().flashActionLoading('Menjadwalkan perawatan massal KAI...', 360);
+      get().flashActionLoading('Menjadwalkan perawatan massal...', 360);
       get().pushToast({
         title: 'Perawatan Massal Dijadwalkan',
         message: 'Armada terjadwal otomatis masuk Depo / Balai Yasa setiba di stasiun akhir.',
@@ -4150,6 +4298,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
         title: 'Kereta Penolong (NR) Dikerahkan!',
         message: 'Makin banyak unit NR = waktu evakuasi makin singkat.',
         tone: 'info',
+      });
+    }
+  },
+  updateRescueUnit: (rescueUnitId, patch) => {
+    const { game } = get();
+    if (!game) return;
+    const next = updateRescueUnitAction(game, rescueUnitId, patch);
+    if (next !== game) {
+      sfx.click();
+      persistIfNeeded(next, true);
+      set({ game: next });
+      get().pushToast({
+        title: 'Rangkaian Penolong Diperbarui',
+        message: `${next.rescueUnits?.[rescueUnitId]?.name ?? rescueUnitId} siap bertugas.`,
+        tone: 'success',
       });
     }
   },
@@ -5851,7 +6014,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : '1T Single';
     get().pushToast({
       title: `Jalur Di-Upgrade (${seg.name})`,
-      message: `${trackLabel}${def.isElectrified ? ' · ⚡ LAA' : ''} · ${def.maxSpeedKmh} km/j`,
+      message: `${trackLabel}${def.isElectrified ? ' · LAA' : ''} · ${def.maxSpeedKmh} km/j`,
       tone: 'success',
     });
   },
@@ -6283,13 +6446,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!game) return;
     const prevBundle = cloneMapOverrideBundle(getActiveMapOverrides());
     const backedUp = saveMapOverridesBackup(prevBundle);
-    clearLocalDraftOverrides();
-    const empty = createEmptyMapOverrideBundle();
-    setActiveMapOverrides(empty, true);
+    const defaultMap = clearLocalDraftOverrides();
     invalidateEmplasemenGeometryCaches();
     const rebuilt = rebuildGameWithMapOverrides(
       game,
-      empty,
+      defaultMap,
       isDevEditorEnvironment(get().trackEditor.devWritable)
     );
     const nextGame: GameState = {

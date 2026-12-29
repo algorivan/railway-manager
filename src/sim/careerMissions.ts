@@ -1,6 +1,7 @@
 import { INITIAL_SEGMENTS } from './javaData';
+import { getBundledMapOverrides, isConnectingTrack } from './mapOverrides';
 import { JABODETABEK_MAINLINE_PASSTHROUGH_SEGMENTS } from './researchTree';
-import type { CareerMilestone, GameState } from './types';
+import type { CareerMilestone, GameState, TrackSegment } from './types';
 
 export type MissionCategory =
   | 'fleet'
@@ -82,7 +83,7 @@ export const CAREER_CHAPTERS: CareerChapterMeta[] = [
   {
     chapter: 5,
     title: 'Integrasi Trans-Jawa (Barat ↔ Timur)',
-    subtitle: 'Hubungkan Jakarta Gambir & Surabaya Gubeng, luncurkan kelas Luxury, dan capai reputasi 4,0★.',
+    subtitle: 'Hubungkan Jakarta Gambir & Surabaya Gubeng, luncurkan kelas Luxury, dan capai reputasi 4,0 bintang.',
     badge: 'Chapter 5',
     missionRange: [41, 50],
   },
@@ -124,9 +125,33 @@ export const CAREER_CHAPTERS: CareerChapterMeta[] = [
 ];
 
 // ── State inspection helpers (lazy dynamic baseline from INITIAL_SEGMENTS to avoid circular init with javaData!) ──
+/**
+ * Missions count line sections ("petak") as they are in the game data. The halves of a section that
+ * the map splits at a junction count once, and connecting tracks (depot leads, parallel tracks) do
+ * not count, so editing the map never completes a mission.
+ */
+const countSections = (
+  segments: Record<string, TrackSegment>,
+  matches: (seg: TrackSegment) => boolean = () => true
+) => {
+  const sections = new Set<string>();
+  for (const seg of Object.values(segments)) {
+    if (!isConnectingTrack(seg) && matches(seg)) sections.add(seg.replacesSegmentId ?? seg.id);
+  }
+  return sections.size;
+};
 let _baseDoubleTrackSegments: number | null = null;
-const getBaseDoubleTrackSegments = () =>
-  (_baseDoubleTrackSegments ??= INITIAL_SEGMENTS.filter((seg) => seg.isDoubleTrack).length);
+const getBaseDoubleTrackSegments = () => {
+  if (_baseDoubleTrackSegments === null) {
+    const segments = Object.fromEntries(INITIAL_SEGMENTS.map((seg) => [seg.id, seg]));
+    const map = getBundledMapOverrides();
+    _baseDoubleTrackSegments = countSections(
+      { ...segments, ...map.newSegments },
+      (seg) => seg.isDoubleTrack
+    );
+  }
+  return _baseDoubleTrackSegments;
+};
 let _westStarterSegCount: number | null = null;
 const getWestStarterSegCount = () =>
   (_westStarterSegCount ??= JABODETABEK_MAINLINE_PASSTHROUGH_SEGMENTS.length + 28);
@@ -156,11 +181,14 @@ const dailyTripsScheduled = (s: GameState) =>
     0
   );
 const unlockedSegCount = (s: GameState) =>
-  Object.values(s.segments).filter((seg) => seg.unlocked).length;
-const totalSegCount = (s: GameState) => Math.max(1, Object.keys(s.segments).length);
+  countSections(s.segments, (seg) => seg.unlocked);
+const totalSegCount = (s: GameState) => Math.max(1, countSections(s.segments));
 /** Petak yang terbuka tanpa usaha ekspansi: paket perdana, atau konsesi awal di simpanan lama */
 export function getStarterSegmentCount(s: GameState): number {
-  if (s.company.homeStationId) return s.campaign?.starterPackage?.segmentIds.length ?? 0;
+  if (s.company.homeStationId) {
+    const starterIds = new Set(s.campaign?.starterPackage?.segmentIds ?? []);
+    return countSections(s.segments, (seg) => starterIds.has(seg.id));
+  }
   return s.company.startingHub === 'west' ? getWestStarterSegCount() : 13;
 }
 const expandedSegCount = (s: GameState) => Math.max(0, unlockedSegCount(s) - getStarterSegmentCount(s));
@@ -169,7 +197,7 @@ const unlockedStationCount = (s: GameState) =>
 const upgradedDoubleTrackCount = (s: GameState) =>
   Math.max(
     0,
-    Object.values(s.segments).filter((seg) => seg.isDoubleTrack).length - getBaseDoubleTrackSegments()
+    countSections(s.segments, (seg) => seg.isDoubleTrack) - getBaseDoubleTrackSegments()
   );
 const totalStaff = (s: GameState) =>
   s.staff.masinis + s.staff.kondektur + s.staff.teknisi + s.staff.stasiun;
@@ -705,7 +733,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 15_000_000_000,
     rewardRep: 6,
     actionTarget: { kind: 'panel', panel: 'timetable', label: 'Evaluasi OTP Jadwal' },
-    getMetricText: (s) => `${s.totalTripsCompleted}/15 trip · OTP ${Math.round(s.otpPercent)}% · ${repStars(s)}★`,
+    getMetricText: (s) => `${s.totalTripsCompleted}/15 trip · OTP ${Math.round(s.otpPercent)}% · ${repStars(s)} bintang`,
     steps: [
       {
         id: 's1',
@@ -714,7 +742,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
       },
       {
         id: 's2',
-        label: 'Pertahankan OTP ≥ 85% & reputasi minimal 3,3★ (66 poin)',
+        label: 'Pertahankan OTP ≥ 85% & reputasi minimal 3,3 bintang (66 poin)',
         isDone: (s) => s.otpPercent >= 85 && s.reputation >= 66,
       },
     ],
@@ -953,12 +981,12 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     chapter: 3,
     category: 'ops',
     title: '35 Perjalanan Andal',
-    description: 'Selesaikan 35 perjalanan penumpang dengan stok solar aman & reputasi ≥ 3,6★.',
+    description: 'Selesaikan 35 perjalanan penumpang dengan stok solar aman & reputasi ≥ 3,6 bintang.',
     capitalPurpose: 'Modal membeli rangkaian ke-5 & unit Penolong NR tambahan',
     rewardMoney: 22_000_000_000,
     rewardRep: 7,
     actionTarget: { kind: 'panel', panel: 'timetable', label: 'Pantau Operasi' },
-    getMetricText: (s) => `${s.totalTripsCompleted}/35 trip · ${repStars(s)}★/3.6★`,
+    getMetricText: (s) => `${s.totalTripsCompleted}/35 trip · ${repStars(s)} dari 3,6 bintang`,
     steps: [
       {
         id: 's1',
@@ -967,7 +995,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
       },
       {
         id: 's2',
-        label: 'Capai reputasi layanan minimal 3,6★ (72 poin)',
+        label: 'Capai reputasi layanan minimal 3,6 bintang (72 poin)',
         isDone: (s) => s.reputation >= 72,
       },
     ],
@@ -1221,13 +1249,13 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     id: 'M40_CHAPTER4_MILESTONE',
     chapter: 4,
     category: 'ops',
-    title: '75 Perjalanan & Reputasi 3,8★',
+    title: '75 Perjalanan & Reputasi 3,8 bintang',
     description: 'Tuntaskan 75 perjalanan penumpang dengan OTP ≥ 85% dan reputasi ≥ 3,8 bintang.',
     capitalPurpose: 'Modal besar integrasi Trans-Jawa Jakarta ↔ Surabaya di Chapter 5 (Rp 34 M!)',
     rewardMoney: 34_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'panel', panel: 'timetable', label: 'Pantau Kinerja Jaringan' },
-    getMetricText: (s) => `${s.totalTripsCompleted}/75 trip · ${repStars(s)}★/3.8★`,
+    getMetricText: (s) => `${s.totalTripsCompleted}/75 trip · ${repStars(s)} dari 3,8 bintang`,
     steps: [
       {
         id: 's1',
@@ -1236,7 +1264,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
       },
       {
         id: 's2',
-        label: 'Jaga OTP ≥ 85% dan reputasi minimal 3,8★ (76 poin)',
+        label: 'Jaga OTP ≥ 85% dan reputasi minimal 3,8 bintang (76 poin)',
         isDone: (s) => s.otpPercent >= 85 && s.reputation >= 76,
       },
     ],
@@ -1279,7 +1307,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 30_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'map_corridor', label: 'Buka Jalur SMT & YK', focusStationId: 'SMT' },
-    getMetricText: (s) => `SMT: ${stOpen(s, 'SMT') ? '✓' : '○'} · YK: ${stOpen(s, 'YK') ? '✓' : '○'}`,
+    getMetricText: (s) => `SMT: ${stOpen(s, 'SMT') ? 'terbuka' : 'terkunci'} · YK: ${stOpen(s, 'YK') ? 'terbuka' : 'terkunci'}`,
     steps: [
       {
         id: 's1',
@@ -1303,7 +1331,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 30_000_000_000,
     rewardRep: 7,
     actionTarget: { kind: 'map_corridor', label: 'Buka Koridor PWT & SLO', focusStationId: 'SLO' },
-    getMetricText: (s) => `PWT: ${stOpen(s, 'PWT') ? '✓' : '○'} · SLO: ${stOpen(s, 'SLO') ? '✓' : '○'}`,
+    getMetricText: (s) => `PWT: ${stOpen(s, 'PWT') ? 'terbuka' : 'terkunci'} · SLO: ${stOpen(s, 'SLO') ? 'terbuka' : 'terkunci'}`,
     steps: [
       {
         id: 's1',
@@ -1375,7 +1403,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 40_000_000_000,
     rewardRep: 15,
     actionTarget: { kind: 'map_corridor', label: 'Sambungkan GMR ↔ SGU di Peta', focusStationId: 'SGU' },
-    getMetricText: (s) => `GMR:${stOpen(s, 'GMR') ? '✓' : '○'} SGU:${stOpen(s, 'SGU') ? '✓' : '○'} · ${repStars(s)}★/4.0★`,
+    getMetricText: (s) => `GMR: ${stOpen(s, 'GMR') ? 'terbuka' : 'terkunci'} SGU: ${stOpen(s, 'SGU') ? 'terbuka' : 'terkunci'} · ${repStars(s)} dari 4,0 bintang`,
     isComplete: (s) => stOpen(s, 'GMR') && stOpen(s, 'SGU') && s.reputation >= 80,
     steps: [
       {
@@ -1385,7 +1413,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
       },
       {
         id: 's2',
-        label: 'Capai reputasi perusahaan minimal 4,0★ (80 poin)',
+        label: 'Capai reputasi perusahaan minimal 4,0 bintang (80 poin)',
         isDone: (s) => s.reputation >= 80,
       },
     ],
@@ -1500,7 +1528,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 34_000_000_000,
     rewardRep: 7,
     actionTarget: { kind: 'map_corridor', label: 'Buka Jalur SBI & SGU', focusStationId: 'SBI' },
-    getMetricText: (s) => `SGU: ${stOpen(s, 'SGU') ? '✓' : '○'} · SBI: ${stOpen(s, 'SBI') ? '✓' : '○'}`,
+    getMetricText: (s) => `SGU: ${stOpen(s, 'SGU') ? 'terbuka' : 'terkunci'} · SBI: ${stOpen(s, 'SBI') ? 'terbuka' : 'terkunci'}`,
     steps: [
       {
         id: 's1',
@@ -1549,7 +1577,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 40_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'map_corridor', label: 'Buka Jalur ke Jember (JR)', focusStationId: 'JR' },
-    getMetricText: (s) => `Jember (JR): ${stOpen(s, 'JR') ? 'Terbuka ✓' : 'Terkunci'}`,
+    getMetricText: (s) => `Jember (JR): ${stOpen(s, 'JR') ? 'Terbuka' : 'Terkunci'}`,
     steps: [
       {
         id: 's1',
@@ -1573,7 +1601,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 48_000_000_000,
     rewardRep: 10,
     actionTarget: { kind: 'map_corridor', label: 'Buka Koridor Ketapang (BWI)', focusStationId: 'BWI' },
-    getMetricText: (s) => `Banyuwangi Ketapang (BWI): ${stOpen(s, 'BWI') ? 'Terbuka ✓' : 'Terkunci'}`,
+    getMetricText: (s) => `Banyuwangi Ketapang (BWI): ${stOpen(s, 'BWI') ? 'Terbuka' : 'Terkunci'}`,
     steps: [
       {
         id: 's1',
@@ -1687,13 +1715,13 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     id: 'M59_TRIPS_240_REP_42',
     chapter: 6,
     category: 'ops',
-    title: '240 Perjalanan & Reputasi 4,2★',
-    description: 'Tuntaskan 240 perjalanan penumpang dengan reputasi minimal 4,2★ dan OTP ≥ 86%.',
+    title: '240 Perjalanan & Reputasi 4,2 bintang',
+    description: 'Tuntaskan 240 perjalanan penumpang dengan reputasi minimal 4,2 bintang dan OTP ≥ 86%.',
     capitalPurpose: 'Modal persiapan modernisasi jalur ganda Chapter 7',
     rewardMoney: 50_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'panel', panel: 'timetable', label: 'Pantau Ketepatan Waktu' },
-    getMetricText: (s) => `${s.totalTripsCompleted}/240 trip · ${repStars(s)}★/4.2★`,
+    getMetricText: (s) => `${s.totalTripsCompleted}/240 trip · ${repStars(s)} dari 4,2 bintang`,
     steps: [
       {
         id: 's1',
@@ -1702,7 +1730,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
       },
       {
         id: 's2',
-        label: 'Pertahankan reputasi ≥ 4,2★ (84 poin) & OTP ≥ 86%',
+        label: 'Pertahankan reputasi ≥ 4,2 bintang (84 poin) & OTP ≥ 86%',
         isDone: (s) => s.reputation >= 84 && s.otpPercent >= 86,
       },
     ],
@@ -1956,16 +1984,16 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     chapter: 7,
     category: 'finance',
     title: '360 Perjalanan & Rp 120 Miliar',
-    description: 'Selesaikan 360 perjalanan dengan reputasi ≥ 4,4★ dan pendapatan kumulatif Rp 120 Miliar.',
+    description: 'Selesaikan 360 perjalanan dengan reputasi ≥ 4,4 bintang dan pendapatan kumulatif Rp 120 Miliar.',
     capitalPurpose: 'Modal penyatuan seluruh Daop & jalur cabang di Chapter 8 (Rp 75 M!)',
     rewardMoney: 75_000_000_000,
     rewardRep: 9,
     actionTarget: { kind: 'panel', panel: 'staff', label: 'Lihat Laporan Keuangan' },
-    getMetricText: (s) => `${s.totalTripsCompleted}/360 trip · ${fmtM(s.finance.lifetimeRevenue)}/Rp 120 M · ${repStars(s)}★`,
+    getMetricText: (s) => `${s.totalTripsCompleted}/360 trip · ${fmtM(s.finance.lifetimeRevenue)}/Rp 120 M · ${repStars(s)} bintang`,
     steps: [
       {
         id: 's1',
-        label: 'Selesaikan minimal 360 perjalanan & reputasi ≥ 4,4★ (88 poin)',
+        label: 'Selesaikan minimal 360 perjalanan & reputasi ≥ 4,4 bintang (88 poin)',
         isDone: (s) => s.totalTripsCompleted >= 360 && s.reputation >= 88,
       },
       {
@@ -1989,7 +2017,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 58_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'map_corridor', label: 'Buka Koridor Merak (MER)', focusStationId: 'MER' },
-    getMetricText: (s) => `RK: ${stOpen(s, 'RK') ? '✓' : '○'} · MER: ${stOpen(s, 'MER') ? '✓' : '○'}`,
+    getMetricText: (s) => `RK: ${stOpen(s, 'RK') ? 'terbuka' : 'terkunci'} · MER: ${stOpen(s, 'MER') ? 'terbuka' : 'terkunci'}`,
     steps: [
       {
         id: 's1',
@@ -2013,7 +2041,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 56_000_000_000,
     rewardRep: 8,
     actionTarget: { kind: 'map_corridor', label: 'Buka Jalur BOO – SI', focusStationId: 'SI' },
-    getMetricText: (s) => `BOO: ${stOpen(s, 'BOO') ? '✓' : '○'} · SI: ${stOpen(s, 'SI') ? '✓' : '○'}`,
+    getMetricText: (s) => `BOO: ${stOpen(s, 'BOO') ? 'terbuka' : 'terkunci'} · SI: ${stOpen(s, 'SI') ? 'terbuka' : 'terkunci'}`,
     steps: [
       {
         id: 's1',
@@ -2037,7 +2065,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     rewardMoney: 68_000_000_000,
     rewardRep: 12,
     actionTarget: { kind: 'map_corridor', label: 'Reaktivasi GRT & DMK', focusStationId: 'DMK' },
-    getMetricText: (s) => `${s.reactivatedLinesCount}/2 jalur heritage (GRT:${stOpen(s, 'GRT') ? '✓' : '○'} DMK:${stOpen(s, 'DMK') ? '✓' : '○'})`,
+    getMetricText: (s) => `${s.reactivatedLinesCount}/2 jalur heritage (GRT: ${stOpen(s, 'GRT') ? 'terbuka' : 'terkunci'} DMK: ${stOpen(s, 'DMK') ? 'terbuka' : 'terkunci'})`,
     steps: [
       {
         id: 's1',
@@ -2374,7 +2402,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     category: 'fleet',
     title: '25 Rangkaian & 8 Kereta Luxury',
     description: 'Miliki 25 rangkaian kereta aktif dengan minimal 8 Kereta Luxury / Suite (LX).',
-    capitalPurpose: 'Modal mempercepat target 700 trip & reputasi 4,7★',
+    capitalPurpose: 'Modal mempercepat target 700 trip & reputasi 4,7 bintang',
     rewardMoney: 105_000_000_000,
     rewardRep: 9,
     actionTarget: { kind: 'panel', panel: 'fleet', label: 'Capai 25 Armada' },
@@ -2396,13 +2424,13 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     id: 'M88_REP_47_OTP_90',
     chapter: 9,
     category: 'ops',
-    title: 'Standar Emas: Reputasi 4,7★ & OTP 90%',
+    title: 'Standar Emas: Reputasi 4,7 bintang & OTP 90%',
     description: 'Raih reputasi 4,7 bintang (94 poin) dengan ketepatan waktu jaringan minimal 90%.',
     capitalPurpose: 'Modal penyelesaian seluruh Kontrak PSO & ekspansi Chapter 10',
     rewardMoney: 110_000_000_000,
     rewardRep: 10,
     actionTarget: { kind: 'panel', panel: 'timetable', label: 'Evaluasi OTP 90%' },
-    getMetricText: (s) => `Reputasi ${repStars(s)}★/4.7★ · OTP ${Math.round(s.otpPercent)}%/90%`,
+    getMetricText: (s) => `Reputasi ${repStars(s)} dari 4,7 bintang · OTP ${Math.round(s.otpPercent)}%/90%`,
     steps: [
       {
         id: 's1',
@@ -2411,7 +2439,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
       },
       {
         id: 's2',
-        label: 'Capai reputasi layanan minimal 4,7★ (94 poin)',
+        label: 'Capai reputasi layanan minimal 4,7 bintang (94 poin)',
         isDone: (s) => s.reputation >= 94,
       },
     ],
@@ -2691,13 +2719,13 @@ const RAW_MISSIONS: RawMissionSpec[] = [
     chapter: 10,
     category: 'ops',
     title: 'Maharaja Rel Nusantara (Misi #100)',
-    description: 'Puncak kejayaan: 35+ rangkaian, 20+ relasi GAPEKA, 1.000+ trip, reputasi 4,9★+, dan OTP ≥ 92%!',
+    description: 'Puncak kejayaan: 35+ rangkaian, 20+ relasi GAPEKA, 1.000+ trip, reputasi 4,9 bintang ke atas, dan OTP ≥ 92%!',
     capitalPurpose: 'Penghargaan Tertinggi Perkeretaapian Nusantara (+Rp 10 M!)',
     rewardMoney: 250_000_000_000,
     rewardRep: 15,
     actionTarget: { kind: 'panel', panel: 'fleet', label: 'Sempurnakan Armada' },
     getMetricText: (s) =>
-      `${trainCount(s)}/35 KA · ${configuredRouteCount(s)}/20 GAPEKA · ${s.totalTripsCompleted}/1000 trip · ${repStars(s)}★`,
+      `${trainCount(s)}/35 KA · ${configuredRouteCount(s)}/20 GAPEKA · ${s.totalTripsCompleted}/1000 trip · ${repStars(s)} bintang`,
     steps: [
       {
         id: 's1',
@@ -2711,7 +2739,7 @@ const RAW_MISSIONS: RawMissionSpec[] = [
       },
       {
         id: 's3',
-        label: 'Pertahankan reputasi ≥ 4,9★ (98 poin) & OTP ≥ 92%',
+        label: 'Pertahankan reputasi ≥ 4,9 bintang (98 poin) & OTP ≥ 92%',
         isDone: (s) => s.reputation >= 98 && s.otpPercent >= 92,
       },
     ],

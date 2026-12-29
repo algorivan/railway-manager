@@ -416,7 +416,7 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 </div>
 <div class="dlg-bubble dlg-rania">
 <div class="dlg-speaker"><span>Rania</span><span class="dlg-role">Analis Komersial</span></div>
-"Mengetuk kereta memberi hadiah inspeksi <strong>+Rp 10 Miliar &amp; +4 Reputasi</strong>. Anda juga bisa mengetuk nama stasiun untuk melihat <strong>Papan Keberangkatan KAI (FIDS)</strong>."
+"Mengetuk kereta memberi hadiah inspeksi <strong>+Rp 10 Miliar &amp; +4 Reputasi</strong>. Anda juga bisa mengetuk nama stasiun untuk melihat <strong>Papan Keberangkatan (FIDS)</strong>."
 </div>
 </div>
 
@@ -427,13 +427,13 @@ tw-link:hover, .enchantment-link:hover { color: #d9381e; border-bottom-color: #d
 
 
 :: Act5_DeepDive_Peta [deep-dive wibowo] {"position":"2420,560","size":"150,110"}
-## Penjelasan · Detail Kereta & Papan Stasiun KAI
+## Penjelasan · Detail Kereta & Papan Stasiun
 
 <div class="dialogue-stack">
 <div class="dlg-bubble dlg-wibowo">
 <div class="dlg-speaker"><span>Pak Wibowo</span><span class="dlg-role">Inspektur Perkeretaapian</span></div>
 "• <strong>Detail Kereta:</strong> menampilkan kecepatan, penumpang terangkut, sisa solar, progres perjalanan, daftar stasiun berhenti, hingga tombol <strong>+ Dinas Idle</strong>.<br>
-• <strong>Detail Stasiun:</strong> menampilkan Papan Keberangkatan KAI (<em>ON TIME / DELAY / BATAL</em>) yang barisnya bisa diklik untuk langsung melompat ke kereta tersebut!"
+• <strong>Detail Stasiun:</strong> menampilkan Papan Keberangkatan (<em>ON TIME / DELAY / BATAL</em>) yang barisnya bisa diklik untuk langsung melompat ke kereta tersebut!"
 </div>
 </div>
 

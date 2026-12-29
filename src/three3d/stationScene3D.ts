@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { adoptShellGlass, setInteriorStyle } from './interiorParallax';
 import {
   computeStationTimetable,
   formatSimClock,
@@ -6,6 +7,7 @@ import {
   getStationPlatformCount,
 } from '../sim/engine';
 import { getStationFreightTerminal } from '../sim/freight';
+import { getStationNonBoardingTracks } from '../sim/stationTrackRoles';
 import type { GameState, Station } from '../sim/types';
 import {
   AssetRegistry3D,
@@ -31,17 +33,43 @@ import {
 } from './proceduralTextures';
 import { createArchitecturalGlassShaderMaterial, createSceneShaderUpdater } from './shaders3D';
 import { addStationForecourtAndRoadside } from './stationForecourt3D';
-import { addClearKaiSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
+import { addClearRailSignals, addLivelyPlatformProps } from './stationPropsAndSignals';
 import {
   bakeSceneSurfaceGradientsAndLighting,
   createTropicalGroundGradientTexture,
 } from './surfaceGradientAndLighting';
-import type { CameraPresetId, TrackLayoutSlot } from './types';
+import { addStyledCanopy, type CanopyStyle } from './platformCanopies3D';
+import { assignPlatformSides, withoutUnusedPlatformEdges } from './platformSides';
+import {
+  getStationPlan,
+  type StationCameraPresets,
+  type StationPlatform3D,
+  type StationPlaza,
+} from './stationPlans';
+import {
+  addStationSurroundings,
+  createBuildingShade,
+  getSurroundingTrees,
+  type StationSurroundings,
+} from './stationSurroundings3D';
+import { addOverTrackHallSupports } from './overTrackHall3D';
+import { addDepotYard, CARRIAGE_SHED_TRACKS_M, getTurntableOpening, planDepotYard } from './depotYard3D';
+import { addPlatformTunnel, getTunnelOpenings, getTunnelZone } from './platformTunnel3D';
+import { addSkybridge, getSkybridgeZone } from './skybridge3D';
+import { buildSlabWithOpenings, type Opening } from './slabWithOpenings';
+import { addTrackBranches, addWireBranches, type TrackBranch } from './trackBranches3D';
+import { addRiverOutskirts, getOutskirtsOpenings, planOutskirts } from './riverOutskirts3D';
+import { VALLEY_BOTTOM_Y, WATER_Y } from './riverValley3D';
+import { createSoilMaterial } from './groundSoil3D';
+import type { ReflectionPlane } from './planarReflection3D';
+import { planYardThroat, type YardThroatLayout } from './yardThroat3D';
+import { addElevatedDeck, groupTracksByLevel } from './elevatedDeck3D';
+import { addBufferStops, getTerminusSpec, type TerminusSpec } from './stationTerminus';
+import type { TrackLayoutSlot } from './types';
 import {
   addCoastalJavaSeaWithCaustics,
   addTropicalRainParticles,
   addValleyIrrigationCanal,
-  addWetPlatformPlanarOverlay,
 } from './waterFeatures3D';
 
 /**
@@ -61,14 +89,12 @@ export function resolveFacilityGlbPath(mode: 'depo' | 'balai_yasa'): string {
 export function resolveMajorStationGlbPath(station: Station): string | null {
   if (station.id === 'GMR') return 'models/gambir_station.glb';
   if (station.id === 'PSE') return 'models/pasar_senen_station.glb';
+  if (station.id === 'JAKK') return 'models/stations/jakarta_kota.glb';
+  if (station.id === 'TPK') return 'models/stations/tanjung_priok.glb';
+  if (station.id === 'BST') return 'models/stations/soekarno_hatta.glb';
+  const plan = getStationPlan(station.id);
+  if (plan) return `models/stations/${plan.model}.glb`;
   if (station.stationClass !== 'besar') return null;
-  if (station.id === 'BD' || station.id === 'BOO') return 'models/stations/bandung_artdeco.glb';
-  if (station.id === 'YK' || station.id === 'SLO' || station.id === 'SI') {
-    return 'models/stations/yogya_heritage.glb';
-  }
-  if (station.id === 'JAKK' || station.id === 'SMT' || station.id === 'TPK' || station.id === 'CLP') {
-    return 'models/stations/kota_beos_coastal.glb';
-  }
   return 'models/stations/gubeng_colonial.glb';
 }
 
@@ -81,6 +107,8 @@ export interface StationScene3DHandle {
   platformLengthM: number;
   /** Rail base elevation in meters (0 for ground stations, +8.4m for elevated Stasiun Gambir) */
   trackElevationY: number;
+  /** True when overhead wire (LAA) hangs above the platform tracks */
+  isElectrified?: boolean;
   signalBulbsByTrack: Map<number, { greenMat: THREE.MeshBasicMaterial; redMat: THREE.MeshBasicMaterial }>;
   nightGlowMaterials: THREE.MeshStandardMaterial[];
   lampLightMaterials: THREE.MeshBasicMaterial[];
@@ -102,14 +130,45 @@ export interface StationScene3DHandle {
   /** Optional cleanup hook for scene-owned Reflectors, water targets, and rain particles */
   disposeExtras?: () => void;
   /** Optional station-specific camera presets (e.g. Pasar Senen hero plaza + yard throat views) */
-  cameraPresets?: Partial<
-    Record<Exclude<CameraPresetId, 'follow'>, { pos: THREE.Vector3; target: THREE.Vector3 }>
-  >;
+  cameraPresets?: StationCameraPresets;
+  /** World Z of the buffer stops on terminus stations. Trains stop short of them. */
+  bufferStopZ?: number;
   /** Optional curved turnout centerline X(z) sampler so trains articulate smoothly across switches */
   sampleTrackX?: (trackIndex: number, worldZ: number, isDepotSiding?: boolean) => number;
+  /** Z of the farthest trains on the +Z side, where the line runs on beyond the usual corridor. */
+  trainsToZ?: number;
+  /** Levels that can show a mirror image, where the scene leaves that to its materials. */
+  reflectionPlanes?: readonly ReflectionPlane[];
+  /** Height where the ground mist is densest, where a valley lies below the station. */
+  mistY?: number;
 }
 
 const CORRIDOR_LEN = 520; // -260m .. +260m
+const GROUND_M = 640;
+/** Top of a platform above its rails. */
+const PLATFORM_TOP_M = 1.02;
+/** Platforms of a terminus run this far past the buffer stops, up to the head building. */
+const TERMINUS_PLATFORM_EXTENSION_M = 4;
+/** Moves houses, towers and trees away from the closed end, towards the open tracks. */
+const TERMINUS_SCENERY_SHIFT_M = 40;
+
+/** Where a dedicated station model stands and what the scenery has to leave free. */
+interface StationSite {
+  /** Terminus only: Z of the platform ends at the head building, and the model's axis. */
+  headBuilding?: TerminusSpec & { platformEndZ: number; centerX: number };
+  /** Paved areas around the building, with the shade trees on them. */
+  plazas: StationPlaza[];
+  /** Forecourts that the surrounding roads stop at. */
+  pavedAreas: readonly StationPlaza[];
+  /** Scenery beyond this X stays; closer ground belongs to the yard. */
+  clearBeyondX: number;
+  /** Holes in the ground for stairs and pits. */
+  groundOpenings?: readonly Opening[];
+  /** End of the ground on the +Z side, where it reaches further than usual. */
+  groundToZ?: number;
+  /** Trees of the square in front. */
+  squareTrees?: ReadonlyArray<{ x: number; z: number }>;
+}
 
 function seededRand(seedStr: string): () => number {
   let h = 2166136261;
@@ -126,7 +185,7 @@ function seededRand(seedStr: string): () => number {
 
 /**
  * Computes X coordinates for every passenger platform track (Jalur 1..N),
- * platforms (Side Platform 1 + Island Platforms between track pairs), optional Depo/Balai Yasa siding,
+ * platforms (side platforms on the outer tracks + islands between track pairs), optional Depo/Balai Yasa siding,
  * and optional Freight Terminal siding track (-1).
  * Main station building sits at negative X; tracks expand toward +X.
  */
@@ -137,21 +196,32 @@ export function computeStationTrackLayout(
 ): {
   platformCount: number;
   trackSlots: Map<number, TrackLayoutSlot>;
-  platforms: Array<{ x: number; width: number; isSide: boolean; tracks: number[] }>;
+  platforms: StationPlatform3D[];
   depotTrackX: number | null;
   freightTrackX: number | null;
+  /** Where the building behind the last platform or the yard starts. */
+  farSideX: number | null;
   lastTrackX: number;
+  /** Middle between the outer edges of the first and last platform, counting the places left empty. */
+  platformCenterX: number;
 } {
   const platformCount = Math.max(1, getStationPlatformCount(station));
   const trackSlots = new Map<number, TrackLayoutSlot>();
-  const platforms: Array<{ x: number; width: number; isSide: boolean; tracks: number[] }> = [];
+  let platforms: StationPlatform3D[] = [];
 
   // Main Side Platform 1 centered at X = -5.4, width 6.4 (-8.6 .. -2.2)
   platforms.push({ x: -5.4, width: 6.4, isSide: true, tracks: [1] });
 
   // Track 1 sits directly beside Side Platform 1 at X = 0
   let cursorX = 0;
-  for (let t = 1; t <= platformCount; t++) {
+  const plan = getStationPlan(station.id);
+  const planned = plan?.computeTracks?.(platformCount);
+  if (planned) {
+    for (const slot of planned.slots) trackSlots.set(slot.trackIndex, slot);
+    platforms = planned.platforms;
+    cursorX = planned.outerX;
+  }
+  for (let t = 1; t <= platformCount && !planned; t++) {
     trackSlots.set(t, { trackIndex: t, x: cursorX, isDepotSiding: false, isFreightSiding: false });
     if (t < platformCount) {
       const needsIslandAfter = platformCount === 2 ? t === 1 : t % 2 === 0;
@@ -167,11 +237,28 @@ export function computeStationTrackLayout(
   }
 
   let lastTrackX = cursorX;
+  // Even track counts leave the outermost track without an island: give it a side platform
+  if (!planned && platformCount > 2 && platformCount % 2 === 0) {
+    platforms.push({ x: cursorX + 4.5, width: 4.6, isSide: true, edge: -1, tracks: [platformCount] });
+    lastTrackX = cursorX + 4.3;
+  }
+  // Everything beside the tracks keeps its place, with or without a platform on the outermost track
+  const outerPlatform = platforms[platforms.length - 1];
+  platforms = withoutUnusedPlatformEdges(platforms, trackSlots, getStationNonBoardingTracks(station.id));
+  assignPlatformSides(trackSlots, platforms);
+
+  const farSide = plan?.farSide;
+  let farSideX: number | null = null;
+  if (farSide?.behind === 'platforms') {
+    farSideX = Math.max(farSide.minX, lastTrackX + 3, outerPlatform.x + outerPlatform.width / 2 + 0.2);
+    lastTrackX = farSideX + farSide.depthM;
+  }
+
   let depotTrackX: number | null = null;
   if (station.hasDepot || hasBalaiYasa) {
     depotTrackX = lastTrackX + 9.5;
     trackSlots.set(0, { trackIndex: 0, x: depotTrackX, isDepotSiding: true, isFreightSiding: false });
-    lastTrackX = depotTrackX;
+    lastTrackX = depotTrackX + (plan?.depotYard && !hasBalaiYasa ? CARRIAGE_SHED_TRACKS_M : 0);
   }
 
   let freightTrackX: number | null = null;
@@ -187,7 +274,19 @@ export function computeStationTrackLayout(
     lastTrackX = freightTrackX + (freightTerminalLevel >= 3 ? 21 : 15);
   }
 
-  return { platformCount, trackSlots, platforms, depotTrackX, freightTrackX, lastTrackX };
+  if (farSide?.behind === 'yard') farSideX = Math.max(farSide.minX, lastTrackX + 13);
+
+  const platformCenterX = (-8.6 + outerPlatform.x + outerPlatform.width / 2) / 2;
+  return {
+    platformCount,
+    trackSlots,
+    platforms,
+    depotTrackX,
+    freightTrackX,
+    farSideX,
+    lastTrackX,
+    platformCenterX,
+  };
 }
 
 function addMainStationBuilding(
@@ -202,12 +301,12 @@ function addMainStationBuilding(
     roughness: 0.78,
     metalness: 0.04,
   });
-  const kaiBlueMat = registry.getStdMaterial('st:kai-blue', {
+  const railBlueMat = registry.getStdMaterial('st:rail-blue', {
     color: '#005a9c',
     roughness: 0.48,
     metalness: 0.14,
   });
-  const kaiOrangeMat = registry.getStdMaterial('st:kai-orange', {
+  const railOrangeMat = registry.getStdMaterial('st:rail-orange', {
     color: '#ec7d00',
     roughness: 0.44,
     metalness: 0.12,
@@ -230,6 +329,7 @@ function addMainStationBuilding(
     emissiveIntensity: 0.1,
   });
   nightGlowMaterials.push(glassMat);
+  setInteriorStyle(glassMat, 'room');
 
   if (station.stationClass === 'besar') {
     // Grand Indonesian Terminal Hall (Gambir / Bandung / Yogyakarta / Surabaya Gubeng style)
@@ -261,16 +361,16 @@ function addMainStationBuilding(
     clockTower.castShadow = true;
     root.add(clockTower);
 
-    const towerCap = new THREE.Mesh(registry.getBox(7.4, 1.6, 7.4), kaiBlueMat);
+    const towerCap = new THREE.Mesh(registry.getBox(7.4, 1.6, 7.4), railBlueMat);
     towerCap.position.set(buildingX, 19.2, 0);
     root.add(towerCap);
 
-    // KAI Blue & Orange fascia ribbon facing tracks
-    const fascia = new THREE.Mesh(registry.getBox(0.3, 1.35, hallLen), kaiBlueMat);
+    // Blue & Orange fascia ribbon facing tracks
+    const fascia = new THREE.Mesh(registry.getBox(0.3, 1.35, hallLen), railBlueMat);
     fascia.position.set(buildingX + 6.32, 9.6, 0);
     root.add(fascia);
 
-    const accent = new THREE.Mesh(registry.getBox(0.34, 0.35, hallLen), kaiOrangeMat);
+    const accent = new THREE.Mesh(registry.getBox(0.34, 0.35, hallLen), railOrangeMat);
     accent.position.set(buildingX + 6.34, 8.75, 0);
     root.add(accent);
 
@@ -302,15 +402,15 @@ function addMainStationBuilding(
     roof.position.set(buildingX + 1.2, hallH + 0.75, 0);
     root.add(roof);
 
-    const gable = new THREE.Mesh(registry.getBox(11.4, 2.8, 14), kaiBlueMat);
+    const gable = new THREE.Mesh(registry.getBox(11.4, 2.8, 14), railBlueMat);
     gable.position.set(buildingX + 1.2, hallH + 1.4, 0);
     root.add(gable);
 
-    const fascia = new THREE.Mesh(registry.getBox(0.28, 0.95, hallLen), kaiBlueMat);
+    const fascia = new THREE.Mesh(registry.getBox(0.28, 0.95, hallLen), railBlueMat);
     fascia.position.set(buildingX + 6.38, hallH - 0.8, 0);
     root.add(fascia);
 
-    const orangeTrim = new THREE.Mesh(registry.getBox(0.3, 0.28, hallLen), kaiOrangeMat);
+    const orangeTrim = new THREE.Mesh(registry.getBox(0.3, 0.28, hallLen), railOrangeMat);
     orangeTrim.position.set(buildingX + 6.4, hallH - 1.4, 0);
     root.add(orangeTrim);
 
@@ -337,7 +437,7 @@ function addMainStationBuilding(
     roofTop.position.set(buildingX + 2.2, hallH + 1.9, 0);
     root.add(roofTop);
 
-    const fascia = new THREE.Mesh(registry.getBox(0.25, 0.7, hallLen), kaiBlueMat);
+    const fascia = new THREE.Mesh(registry.getBox(0.25, 0.7, hallLen), railBlueMat);
     fascia.position.set(buildingX + 6.46, hallH - 0.7, 0);
     root.add(fascia);
 
@@ -348,7 +448,7 @@ function addMainStationBuilding(
     }
   }
 
-  // Prominent KAI Station Nameboard facing the platforms
+  // Prominent Station Nameboard facing the platforms
   const boardTex = createStationNameboardTexture(registry, station.code, station.name, station.daop);
   if (boardTex) {
     const boardMat = registry.getBasicMaterial(`st:nameboard:${station.code}`, { map: boardTex });
@@ -366,10 +466,24 @@ function addPlatformsAndCanopies(
   root: THREE.Group,
   registry: AssetRegistry3D,
   station: Station,
-  platforms: Array<{ x: number; width: number; isSide: boolean; tracks: number[] }>,
+  platforms: StationPlatform3D[],
   platformLengthM: number,
-  lampLightMaterials: THREE.MeshBasicMaterial[]
+  lampLightMaterials: THREE.MeshBasicMaterial[],
+  options: {
+    isTerminus?: boolean;
+    /** Z ranges with a canopy, where a hall covers the rest. Without it one canopy spans the middle. */
+    canopySpans?: ReadonlyArray<readonly [number, number]>;
+    canopyStyle?: CanopyStyle;
+    /** Z range of platform 1 below a roof of the station model. */
+    platformOneHall?: readonly [number, number];
+    hasFootbridge?: boolean;
+    /** Holes for stairs in the platforms, by height of the track bed. */
+    openings?: ReadonlyMap<number, readonly Opening[]>;
+    /** Elevated deck that shelters the platforms below it. */
+    deck?: { fromX: number; toX: number; undersideY: number };
+  } = {}
 ): void {
+  const { isTerminus = false, canopyStyle = 'flat', platformOneHall, hasFootbridge = !isTerminus } = options;
   const tileTex = createPlatformTileTexture(registry);
   const repeatZPlat = Math.max(8, Math.round(platformLengthM / 4.2));
   if (tileTex) {
@@ -436,53 +550,93 @@ function addPlatformsAndCanopies(
   lampLightMaterials.push(lampMat);
 
   const platH = 1.02; // High Indonesian platform level
-  const canopyLen = Math.min(platformLengthM * 0.72, station.stationClass === 'besar' ? 140 : 88);
-  const canopyH = station.stationClass === 'besar' ? 6.6 : 5.4;
+  const canopyLen = isTerminus
+    ? platformLengthM - 14
+    : Math.min(platformLengthM * 0.72, station.stationClass === 'besar' ? 140 : 88);
+  const canopySpans = options.canopySpans ?? [[-canopyLen / 2, canopyLen / 2]];
+  const spansBesideHall = canopySpans.flatMap(([from, to]) =>
+    platformOneHall ? [[from, platformOneHall[0]], [platformOneHall[1], to]].filter(([a, b]) => b - a > 12) : []
+  );
+  const badgeZs = options.canopySpans ? options.canopySpans.map(([from, to]) => (from + to) / 2) : [-22, 22];
 
   for (const plat of platforms) {
+    const baseY = plat.elevationY ?? 0;
+    const canopyH = baseY + (station.stationClass === 'besar' ? 6.6 : 5.4);
+    const floorY = baseY + platH;
     // Raised concrete deck
-    const deck = new THREE.Mesh(registry.getBox(plat.width, platH, platformLengthM), concreteMat);
-    deck.position.set(plat.x, platH / 2, 0);
+    const openings = (options.openings?.get(baseY) ?? [])
+      .filter((ring) => ring.every(([x]) => Math.abs(x - plat.x) < plat.width / 2))
+      .map((ring): Opening => ring.map(([x, z]) => [x - plat.x, z]));
+    const deckGeo =
+      openings.length > 0
+        ? registry.getGeometry(`st:deck-open:${baseY}:${plat.x}:${plat.width}:${platformLengthM}`, () =>
+            buildSlabWithOpenings(plat.width, platH, platformLengthM, openings)
+          )
+        : registry.getBox(plat.width, platH, platformLengthM);
+    const deck = new THREE.Mesh(deckGeo, concreteMat);
+    deck.position.set(plat.x, baseY + platH / 2, 0);
     deck.receiveShadow = true;
     deck.castShadow = true;
     root.add(deck);
 
     // Side safety curbs + yellow tactile warning strip
-    const edges = plat.isSide ? [1] : [-1, 1];
+    const edges = plat.isSide ? [plat.edge ?? 1] : [-1, 1];
     for (const edge of edges) {
       const curb = new THREE.Mesh(registry.getBox(0.24, platH + 0.02, platformLengthM), curbMat);
-      curb.position.set(plat.x + edge * (plat.width / 2 - 0.1), platH / 2, 0);
+      curb.position.set(plat.x + edge * (plat.width / 2 - 0.1), baseY + platH / 2, 0);
       root.add(curb);
 
       const tactile = new THREE.Mesh(registry.getBox(0.28, 0.03, platformLengthM - 2), tactileMat);
-      tactile.position.set(plat.x + edge * (plat.width / 2 - 0.55), platH + 0.02, 0);
+      tactile.position.set(plat.x + edge * (plat.width / 2 - 0.55), floorY + 0.02, 0);
       root.add(tactile);
     }
 
     // Platform Canopy & Support Columns
     const canopyW = plat.isSide ? plat.width + 1.8 : plat.width + 2.4;
-    const canopy = new THREE.Mesh(registry.getBox(canopyW, 0.24, canopyLen), canopyRoofMat);
-    canopy.position.set(plat.x, canopyH, 0);
-    canopy.castShadow = true;
-    root.add(canopy);
+    const { deck: roofDeck } = options;
+    const isBelowDeck = roofDeck !== undefined && baseY === 0 && plat.x > roofDeck.fromX && plat.x < roofDeck.toX;
+    const isInHall = platformOneHall !== undefined && plat.tracks.includes(1);
+    for (const [fromZ, toZ] of isInHall ? spansBesideHall : canopySpans) {
+      const spanLen = toZ - fromZ;
+      if (isBelowDeck) {
+        // The deck is the roof: only a rail with lamps and signs hangs below it
+        const rail = new THREE.Mesh(registry.getBox(0.6, 0.14, spanLen - 4), steelMat);
+        rail.position.set(plat.x, canopyH, (fromZ + toZ) / 2);
+        root.add(rail);
+      } else if (canopyStyle === 'flat') {
+        const canopy = new THREE.Mesh(registry.getBox(canopyW, 0.24, spanLen), canopyRoofMat);
+        canopy.position.set(plat.x, canopyH, (fromZ + toZ) / 2);
+        canopy.castShadow = true;
+        root.add(canopy);
+      } else {
+        addStyledCanopy(root, registry, canopyStyle, { x: plat.x, width: canopyW, fromZ, toZ, floorY, canopyY: canopyH });
+      }
 
-    // Glowing overhead LED canopy strips
-    const ledStrip = new THREE.Mesh(registry.getBox(0.36, 0.08, canopyLen - 6), lampMat);
-    ledStrip.position.set(plat.x, canopyH - 0.16, 0);
-    root.add(ledStrip);
+      // Glowing overhead LED canopy strips
+      const ledStrip = new THREE.Mesh(registry.getBox(0.36, 0.08, spanLen - 6), lampMat);
+      ledStrip.position.set(plat.x, canopyH - 0.16, (fromZ + toZ) / 2);
+      root.add(ledStrip);
 
-    const postStep = 14;
-    for (let z = -canopyLen / 2 + 6; z <= canopyLen / 2 - 6; z += postStep) {
-      const post = new THREE.Mesh(registry.getCylinder(0.14, 0.18, canopyH - platH, 8), steelMat);
-      post.position.set(plat.x, platH + (canopyH - platH) / 2, z);
-      post.castShadow = true;
-      root.add(post);
+      const postStep = 14;
+      for (let z = fromZ + 6; z <= toZ - 6; z += postStep) {
+        if (isBelowDeck) {
+          const hanger = new THREE.Mesh(registry.getBox(0.09, roofDeck.undersideY - canopyH, 0.09), steelMat);
+          hanger.position.set(plat.x, (roofDeck.undersideY + canopyH) / 2, z);
+          root.add(hanger);
+        } else if (canopyStyle === 'flat') {
+          const post = new THREE.Mesh(registry.getCylinder(0.14, 0.18, canopyH - floorY, 8), steelMat);
+          post.position.set(plat.x, floorY + (canopyH - floorY) / 2, z);
+          post.castShadow = true;
+          root.add(post);
+        }
 
-      // Passenger waiting bench between posts
-      if (Math.abs(z) <= canopyLen / 2 - 14) {
-        const bench = new THREE.Mesh(registry.getBox(0.75, 0.52, 2.8), benchMat);
-        bench.position.set(plat.x, platH + 0.26, z + postStep / 2);
-        root.add(bench);
+        // Passenger waiting bench between posts
+        if (z >= fromZ + 14 && z <= toZ - 14) {
+          const bench = new THREE.Mesh(registry.getBox(0.75, 0.52, 2.8), benchMat);
+          // The piers of the deck stand in the middle
+          bench.position.set(plat.x + (isBelowDeck ? 1.25 : 0), floorY + 0.26, z + postStep / 2);
+          root.add(bench);
+        }
       }
     }
 
@@ -491,18 +645,19 @@ function addPlatformsAndCanopies(
       const badgeTex = createTrackBadgeTexture(registry, trackNo);
       if (badgeTex) {
         const badgeMat = registry.getBasicMaterial(`st:track-badge:${trackNo}`, { map: badgeTex });
-        const offsetSide = plat.isSide ? 1.8 : plat.tracks.indexOf(trackNo) === 0 ? -1.4 : 1.4;
-        for (const bz of [-22, 22]) {
+        const offsetSide = plat.isSide ? (plat.edge ?? 1) * 1.8 : plat.tracks.indexOf(trackNo) === 0 ? -1.4 : 1.4;
+        for (const bz of badgeZs) {
           const badge = new THREE.Mesh(registry.getBox(0.14, 1.05, 1.05), badgeMat);
-          badge.position.set(plat.x + offsetSide, canopyH - 0.78, bz);
+          badge.position.set(plat.x + offsetSide, canopyH + (isInHall ? 0.3 : -0.78), bz);
           root.add(badge);
         }
       }
     }
   }
 
-  // Elevated Glass JPO Skybridge connecting all platforms on Stasiun Besar
-  if (station.stationClass === 'besar' && platforms.length >= 2) {
+  // Elevated Glass JPO Skybridge connecting all platforms on Stasiun Besar.
+  // A terminus needs none: passengers walk around the buffer stops.
+  if (hasFootbridge && station.stationClass === 'besar' && platforms.length >= 2) {
     const firstX = platforms[0].x;
     const lastX = platforms[platforms.length - 1].x;
     const bridgeW = lastX - firstX + 4.5;
@@ -576,7 +731,7 @@ function addDepotWorkshopShed(
     roughness: 0.36,
     metalness: 0.32,
   });
-  const stripeMat = registry.getStdMaterial('st:kai-orange', {
+  const stripeMat = registry.getStdMaterial('st:rail-orange', {
     color: '#ec7d00',
     roughness: 0.42,
     metalness: 0.14,
@@ -630,7 +785,7 @@ function addDepotWorkshopShed(
     root.add(upperWall);
   }
 
-  // Front & rear portal headers with KAI orange stripe (clear height >= 6.0m)
+  // Front & rear portal headers with orange stripe (clear height >= 6.0m)
   for (const dz of [-shedLen / 2, shedLen / 2]) {
     const header = new THREE.Mesh(registry.getBox(shedW + 0.8, shedH - 6.0, 0.55), roofMat);
     header.position.set(depotTrackX, 6.0 + (shedH - 6.0) / 2, shedZ + dz);
@@ -655,7 +810,7 @@ function addDepotWorkshopShed(
   monitorCap.position.set(depotTrackX, shedH + 2.2, shedZ);
   root.add(monitorCap);
 
-  // Twin Diesel Fuel Storage Tanks + KAI orange band + sanding tower next to depot
+  // Twin Diesel Fuel Storage Tanks + orange band + sanding tower next to depot
   for (const tz of [11, 17.5]) {
     const tank = new THREE.Mesh(registry.getCylinder(2.1, 2.1, 5.6, 14), tankMat);
     tank.position.set(depotTrackX + 8.6, 2.8, tz);
@@ -679,11 +834,17 @@ function addDepotWorkshopShed(
 function addElectrifiedCatenary(
   root: THREE.Group,
   registry: AssetRegistry3D,
-  passengerXs: number[]
+  passengerXs: number[],
+  { zMin = -190, elevationY = 0, throat, trackNumbers = [] }: {
+    zMin?: number;
+    elevationY?: number;
+    /** Curves beyond the platforms, with the track number for every X. */
+    throat?: YardThroatLayout;
+    trackNumbers?: readonly number[];
+  } = {}
 ): void {
   if (passengerXs.length === 0) return;
-  const minTrackX = Math.min(...passengerXs);
-  const maxTrackX = Math.max(...passengerXs);
+  const xAt = (i: number, z: number) => throat?.sampleX(trackNumbers[i], z) ?? passengerXs[i];
   const mastMat = registry.getStdMaterial('st:catenary-mast', {
     color: '#64748b',
     roughness: 0.52,
@@ -697,16 +858,20 @@ function addElectrifiedCatenary(
   const wireMat = registry.getBasicMaterial('st:catenary-wire', { color: '#334155' });
   const contactWireMat = registry.getBasicMaterial('st:catenary-contact', { color: '#1e293b' });
 
-  const spanW = maxTrackX - minTrackX + 6;
-  const midX = (minTrackX + maxTrackX) / 2;
-  const CONTACT_WIRE_Y = 4.82; // Exact match with Blender V2 KRL pantograph collector shoe (Z = 4.82 m)!
-  const MESSENGER_WIRE_Y = 5.65;
-  const CROSS_BEAM_Y = 6.35;
+  const CONTACT_WIRE_Y = elevationY + 4.82; // Exact match with Blender V2 KRL pantograph collector shoe (Z = 4.82 m)!
+  const MESSENGER_WIRE_Y = elevationY + 5.65;
+  const CROSS_BEAM_Y = elevationY + 6.35;
 
   for (let z = -180; z <= 180; z += 45) {
+    if (z < zMin) continue;
+    const xsHere = passengerXs.map((_, i) => xAt(i, z));
+    const minTrackX = Math.min(...xsHere);
+    const maxTrackX = Math.max(...xsHere);
+    const spanW = maxTrackX - minTrackX + 6;
+    const midX = (minTrackX + maxTrackX) / 2;
     for (const mx of [minTrackX - 2.8, maxTrackX + 2.8]) {
       const mast = new THREE.Mesh(registry.getBox(0.32, 7.0, 0.32), mastMat);
-      mast.position.set(mx, 3.5, z);
+      mast.position.set(mx, elevationY + 3.5, z);
       root.add(mast);
     }
     const crossBeam = new THREE.Mesh(registry.getBox(spanW, 0.24, 0.26), mastMat);
@@ -714,7 +879,7 @@ function addElectrifiedCatenary(
     root.add(crossBeam);
 
     // Per-track insulator + cantilever dropper hanging down to messenger & contact wire!
-    for (const tx of passengerXs) {
+    for (const tx of xsHere) {
       const ins = new THREE.Mesh(registry.getCylinder(0.08, 0.08, 0.28, 6), insulatorMat);
       ins.position.set(tx, CROSS_BEAM_Y - 0.32, z);
       root.add(ins);
@@ -728,15 +893,124 @@ function addElectrifiedCatenary(
   }
 
   // Per-track 1500V DC contact wire (Y = 4.82m) + messenger wire (Y = 5.65m) over EVERY passenger track!
-  for (const tx of passengerXs) {
-    const contactWire = new THREE.Mesh(registry.getBox(0.032, 0.032, 380), contactWireMat);
-    contactWire.position.set(tx, CONTACT_WIRE_Y, 0);
+  const curvedWires: TrackBranch[] = [];
+  passengerXs.forEach((tx, i) => {
+    const straight = throat?.straight.get(trackNumbers[i]) ?? [-190, 190];
+    for (const [end, reach] of [[-190, straight[0]], [190, straight[1]]]) {
+      if (Math.abs(reach) < 190) curvedWires.push({ fromZ: reach, toZ: end, xAt: (z) => xAt(i, z) });
+    }
+    const startZ = Math.max(zMin, -190, straight[0]);
+    const endZ = Math.min(190, straight[1]);
+    const wireLen = endZ - startZ;
+    const wireZ = (endZ + startZ) / 2;
+    const contactWire = new THREE.Mesh(registry.getBox(0.032, 0.032, wireLen), contactWireMat);
+    contactWire.position.set(tx, CONTACT_WIRE_Y, wireZ);
     root.add(contactWire);
 
-    const messengerWire = new THREE.Mesh(registry.getBox(0.026, 0.026, 380), wireMat);
-    messengerWire.position.set(tx, MESSENGER_WIRE_Y, 0);
+    const messengerWire = new THREE.Mesh(registry.getBox(0.026, 0.026, wireLen), wireMat);
+    messengerWire.position.set(tx, MESSENGER_WIRE_Y, wireZ);
     root.add(messengerWire);
+  });
+  addWireBranches(root, contactWireMat, curvedWires, CONTACT_WIRE_Y);
+  addWireBranches(root, wireMat, curvedWires, MESSENGER_WIRE_Y);
+}
+
+/** Paved squares around a dedicated station model, with planters for their shade trees. */
+function addPlazas(root: THREE.Group, registry: AssetRegistry3D, plazas: StationSite['plazas']): void {
+  const tileTex = registry.getSignTexture('st:plaza-tiles', 128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#8f8a80';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = ['#cbc3b3', '#c2b9a8', '#d2cabb', '#b98f78'][(i * 7 + (i >> 2)) % 4];
+      ctx.fillRect((i % 4) * 32 + 1, (i >> 2) * 32 + 1, 30, 30);
+    }
+  });
+  if (tileTex) {
+    tileTex.wrapS = THREE.RepeatWrapping;
+    tileTex.wrapT = THREE.RepeatWrapping;
   }
+  const material = registry.getStdMaterial('st:plaza', { map: tileTex, roughness: 0.9 });
+  material.userData.__wetSurface = true;
+  material.userData.__baseRoughness = 0.9;
+  plazas.forEach(({ x, z, width, depth }) => {
+    const geometry = registry.getGeometry(`st:plaza:${width}:${depth}`, () => {
+      const slab = new THREE.BoxGeometry(width, 0.1, depth);
+      const uv = slab.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (width / 4), uv.getY(i) * (depth / 4));
+      return slab;
+    });
+    const slab = new THREE.Mesh(geometry, material);
+    slab.position.set(x, -0.004, z);
+    slab.receiveShadow = true;
+    root.add(slab);
+  });
+
+  const spots = plazas.flatMap((plaza) => plaza.trees);
+  if (spots.length === 0) return;
+  const planterMat = registry.getStdMaterial('st:plaza-planter', { color: '#6d727b', roughness: 0.8 });
+  const planters = new THREE.InstancedMesh(registry.getBox(2.4, 0.55, 2.4), planterMat, spots.length);
+  const matrix = new THREE.Matrix4();
+  spots.forEach((spot, i) => planters.setMatrixAt(i, matrix.makeTranslation(spot.x, 0.27, spot.z)));
+  planters.computeBoundingSphere();
+  root.add(planters);
+}
+
+/** The square in front of a terminus. Its trees keep the view of the entrance open. */
+function getTerminusPlaza(site: NonNullable<StationSite['headBuilding']>): StationSite['plazas'][number] {
+  const { centerX, plazaDepthM: depth, plazaWidthM: width } = site;
+  const facadeZ = site.platformEndZ - site.headBuildingDepthM;
+  const trees: Array<{ x: number; z: number }> = [];
+  for (let row = 9; row < depth; row += 16) {
+    for (let x = -46; x <= 46; x += 11.5) {
+      if (Math.abs(x) > 20 && Math.abs(x) < width / 2 - 2) trees.push({ x: centerX + x, z: facadeZ - row });
+    }
+  }
+  return { x: centerX, z: facadeZ - depth / 2, width, depth, trees };
+}
+
+/** Concrete walls along both sides of the terminus yard, from the head building to the open end. */
+function addTerminusBoundaryWalls(
+  root: THREE.Group,
+  registry: AssetRegistry3D,
+  platformEndZ: number,
+  eastX: number
+): void {
+  const wallMat = registry.getStdMaterial('fc:fence-plinth', { color: '#cbd5e1', roughness: 0.88 });
+  const openZ = 200;
+  const length = openZ - platformEndZ;
+  for (const x of [-10.4, eastX]) {
+    const wall = new THREE.Mesh(registry.getBox(0.42, 2.35, length), wallMat);
+    wall.position.set(x, 1.18, (openZ + platformEndZ) / 2);
+    root.add(wall);
+  }
+}
+
+/** Bare earth between houses and streets, by region. */
+const SOIL_COLORS: Record<Station['terrain'], string> = {
+  urban: '#a89c8a',
+  coastal: '#b3a58a',
+  highland: '#a08a6e',
+  valley: '#a18f72',
+};
+
+/** Open land of stations without known surroundings, tinted by terrain. */
+function createOpenGroundMaterial(registry: AssetRegistry3D, terrain: Station['terrain']): THREE.MeshStandardMaterial {
+  const fallbackColors = { urban: '#b8c2cc', coastal: '#cbb996', highland: '#628b4f', valley: '#79a14f' };
+  const map = createTropicalGroundGradientTexture(registry, terrain);
+  const pbr = createTropicalGroundPbrMaps(registry, terrain);
+  const material = registry.getStdMaterial(`st:ground-grad-v2:${terrain}`, {
+    ...(map ? { color: '#ffffff', map } : { color: fallbackColors[terrain] }),
+    normalMap: pbr.normalMap,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: pbr.ormMap,
+    aoMap: pbr.ormMap,
+    aoMapIntensity: 0.85,
+    roughness: 1.0,
+    metalness: 0.02,
+  });
+  material.userData.__wetSurface = true;
+  material.userData.__baseRoughness = 1.0;
+  return material;
 }
 
 function addSurroundingEnvironment(
@@ -746,73 +1020,121 @@ function addSurroundingEnvironment(
   lastTrackX: number,
   nightGlowMaterials: THREE.MeshStandardMaterial[],
   lampLightMaterials: THREE.MeshBasicMaterial[],
-  maxTrees = 64,
-  waterOpts?: {
+  maxTrees: number,
+  waterOpts: {
     enablePlanarReflection: boolean;
     enableWaterCaustics: boolean;
     disposables: Array<{ dispose: () => void }>;
-  }
+  } | undefined,
+  site: StationSite,
+  surroundings?: StationSurroundings | null
 ): void {
+  const { headBuilding, groundOpenings = [], groundToZ = GROUND_M / 2 } = site;
   const rand = seededRand(`env:${station.id}`);
 
-  // Ground plane tinted by terrain + procedural FBM/Voronoi Normal + ORM (Roughness + AO)
-  const groundColor =
-    station.terrain === 'urban'
-      ? '#b8c2cc'
-      : station.terrain === 'coastal'
-        ? '#cbb996'
-        : station.terrain === 'highland'
-          ? '#628b4f'
-          : '#79a14f';
-  const groundGradTex = createTropicalGroundGradientTexture(registry, station.terrain);
-  const groundPbr = createTropicalGroundPbrMaps(registry, station.terrain);
-  const groundMat = registry.getStdMaterial(`st:ground-grad-v2:${station.terrain}`, {
-    ...(groundGradTex ? { color: '#ffffff', map: groundGradTex } : { color: groundColor }),
-    normalMap: groundPbr.normalMap,
-    normalScale: new THREE.Vector2(0.95, 0.95),
-    roughnessMap: groundPbr.ormMap,
-    aoMap: groundPbr.ormMap,
-    aoMapIntensity: 0.85,
-    roughness: 1.0,
-    metalness: 0.02,
-  });
-  groundMat.userData.__wetSurface = true;
-  groundMat.userData.__baseRoughness = 1.0;
+  const isClear = (x: number, z: number) =>
+    // A larger freight yard takes the ground next to the outer track
+    (x > site.clearBeyondX || x < -10 || (headBuilding !== undefined && z < headBuilding.platformEndZ)) &&
+    !site.pavedAreas.some((area) => Math.abs(x - area.x) < area.width / 2 && Math.abs(z - area.z) < area.depth / 2);
+  const groundMat = surroundings
+    ? createSoilMaterial(registry, `st:ground-soil:${station.id}`, SOIL_COLORS[station.terrain], {
+        grass: station.terrain === 'urban' ? 0.55 : 0.8,
+        contactShade: createBuildingShade(registry, `st:ground-shade:${station.id}`, surroundings, isClear, [
+          -GROUND_M / 2,
+          -GROUND_M / 2,
+          GROUND_M,
+          groundToZ + GROUND_M / 2,
+        ]),
+      })
+    : createOpenGroundMaterial(registry, station.terrain);
 
   // Clip coastal ground cleanly at the port quay edge so submerged seabed & water caustics shine!
-  const isCoastal = station.terrain === 'coastal';
+  const isCoastal = station.terrain === 'coastal' && !surroundings;
   const coastalShoreX = lastTrackX + 36;
+  const groundDepth = groundToZ + GROUND_M / 2;
+  const groundZ = groundToZ - groundDepth / 2;
   const ground = new THREE.Mesh(
-    registry.getBox(isCoastal ? 360 : 640, 0.2, 640),
+    groundOpenings.length > 0
+      ? registry.getGeometry(`st:ground-open:${station.id}`, () => {
+          const holes = groundOpenings.map((ring) => ring.map(([x, z]) => [x, z - groundZ] as const));
+          return buildSlabWithOpenings(GROUND_M, 0.2, groundDepth, holes, GROUND_M);
+        })
+      : registry.getBox(isCoastal ? 360 : GROUND_M, 0.2, GROUND_M),
     groundMat
   );
-  ground.position.set(isCoastal ? coastalShoreX - 180 : 0, -0.1, 0);
+  ground.position.set(isCoastal ? coastalShoreX - 180 : 0, -0.1, groundZ);
   ground.receiveShadow = true;
   root.add(ground);
 
+  if (surroundings) {
+    if (headBuilding) addTerminusBoundaryWalls(root, registry, headBuilding.platformEndZ, lastTrackX + 6.5);
+    addPlazas(root, registry, site.plazas);
+    addStationSurroundings(root, registry, surroundings, {
+      isClear,
+      nightGlowMaterials,
+      lampLightMaterials,
+    });
+    addIndonesianFlora(root, registry, station, {
+      westSafeX: 0,
+      eastSafeX: 0,
+      maxTrees,
+      avenueOnly: true,
+      positions: [...getSurroundingTrees(surroundings), ...site.plazas.flatMap((plaza) => plaza.trees), ...(site.squareTrees ?? [])],
+    });
+    return;
+  }
+
   // Station Forecourt: Drop-Off Lobby, Parking Lot, Perimeter Fence, Kanstin Sidewalks & Jalan Raya
   const facadeWestX = station.stationClass === 'besar' ? -21.8 : station.stationClass === 'menengah' ? -19.5 : -17.5;
-  addStationForecourtAndRoadside(root, registry, station, {
-    facadeX: facadeWestX,
+  // At a terminus the street side lies beyond the buffer stops: turn the whole forecourt by 90 degrees
+  let forecourtRoot = root;
+  let forecourtFacadeX = facadeWestX;
+  if (headBuilding) {
+    forecourtRoot = new THREE.Group();
+    forecourtRoot.position.x = headBuilding.centerX;
+    forecourtRoot.rotation.y = -Math.PI / 2;
+    root.add(forecourtRoot);
+    forecourtFacadeX = headBuilding.platformEndZ - headBuilding.headBuildingDepthM;
+    addTerminusBoundaryWalls(root, registry, headBuilding.platformEndZ, lastTrackX + 6.5);
+  }
+  addStationForecourtAndRoadside(forecourtRoot, registry, station, {
+    facadeX: forecourtFacadeX,
     outwardDir: -1,
-    oppositeTrackEdgeX: lastTrackX + 6.5,
+    oppositeTrackEdgeX: headBuilding ? null : lastTrackX + 6.5,
+    withLobby: !headBuilding,
     densityScale: maxTrees / 64,
     lampLightMaterials,
   });
 
   // Authentic varied Indonesian local flora (Beringin, Ketapang Kencana, Palem Raja/Kelapa,
   // Trembesi/Tabebuya/Flamboyan, & Pisang clumps) lining sidewalks, plazas & kampung edges
-  addIndonesianFlora(root, registry, station, {
-    westSafeX: facadeWestX - 49,
+  const sceneryRoot = headBuilding ? new THREE.Group() : root;
+  if (headBuilding) {
+    // Keep the neighbourhood clear of the street in front of the head building
+    sceneryRoot.position.z = TERMINUS_SCENERY_SHIFT_M;
+    root.add(sceneryRoot);
+  }
+  addIndonesianFlora(sceneryRoot, registry, station, {
+    westSafeX: headBuilding ? -12 : facadeWestX - 49,
     eastSafeX: lastTrackX + 9,
-    avenueXs: [facadeWestX - 29.5, facadeWestX - 49.5],
+    avenueXs: headBuilding ? [] : [facadeWestX - 29.5, facadeWestX - 49.5],
     maxTrees,
     isGambirMedanMerdeka: false,
   });
 
   // Terrain-specific Landmarks + Detailed Per-Window Skyscrapers & Dense Indonesian Kampung
-  addDetailedCityAndKampung(root, registry, station, {
-    westEdgeX: facadeWestX - 52,
+  if (headBuilding) {
+    addIndonesianFlora(forecourtRoot, registry, station, {
+      westSafeX: 0,
+      eastSafeX: 0,
+      avenueXs: [forecourtFacadeX + 5, forecourtFacadeX - 29.5, forecourtFacadeX - 49.5],
+      maxTrees,
+      avenueOnly: true,
+    });
+  }
+
+  addDetailedCityAndKampung(sceneryRoot, registry, station, {
+    westEdgeX: headBuilding ? -14 : facadeWestX - 52,
     eastEdgeX: lastTrackX + 12,
     densityScale: maxTrees / 64,
     nightGlowMaterials,
@@ -939,6 +1261,25 @@ function addSurroundingEnvironment(
   }
 }
 
+function terminusCameraPresets({
+  centerX,
+  platformEndZ,
+  cameraTrackX,
+  cameraStreetX,
+  cameraStreetZ = -122,
+}: NonNullable<StationSite['headBuilding']>): StationCameraPresets {
+  const at = (x: number, y: number, z: number) => new THREE.Vector3(centerX + x, y, platformEndZ + z);
+  return {
+    overview: { pos: at(cameraStreetX, 30, cameraStreetZ), target: at(2, 9, -22) },
+    platform: {
+      pos: at(cameraTrackX - centerX, 4.0, 48),
+      target: at(cameraTrackX - centerX - 2.4, 2.8, 35),
+    },
+    signal: { pos: at(52, 14, 232), target: at(0, 3, 90) },
+    aerial: { pos: at(56, 88, 118), target: at(0, 4, 18) },
+  };
+}
+
 /**
  * Builds the complete 3D Station, multi-track rails, platforms, canopies, signals,
  * optional Depo/Balai Yasa workshop, electrified catenary, and surrounding terrain environment.
@@ -950,6 +1291,9 @@ export function buildStationScene3D(
   options?: {
     maxTrees?: number;
     blenderShell?: THREE.Group | null;
+    /** Models of `getExtraModels`, by name; null where one could not be read. */
+    extraModels?: ReadonlyMap<string, THREE.Group | null>;
+    surroundings?: StationSurroundings | null;
     densityScale?: number;
     enablePlanarReflection?: boolean;
     enableWaterCaustics?: boolean;
@@ -973,74 +1317,206 @@ export function buildStationScene3D(
   const platformLengthM = Math.max(130, Math.min(260, station.platformLengthM || 180));
   const densityScale = options?.densityScale ?? (options?.maxTrees ? options.maxTrees / 64 : 1.0);
 
+  const terminus = getTerminusSpec(station.id);
+  const isTerminus = terminus !== null;
+  const bufferStopZ = isTerminus ? -(platformLengthM / 2 + 1.5) : undefined;
+  const trackStartZ = bufferStopZ === undefined ? -CORRIDOR_LEN / 2 : bufferStopZ - 1;
+  const platformEndZ = -(platformLengthM / 2 + TERMINUS_PLATFORM_EXTENSION_M);
+  const { platformCenterX } = layout;
+  const plan = getStationPlan(station.id);
+  const site: StationSite = {
+    plazas: plan ? [...plan.plazas] : [],
+    pavedAreas: plan?.plazas ?? [],
+    clearBeyondX: Math.max(layout.lastTrackX + 10, (layout.farSideX ?? 0) + (plan?.farSide?.depthM ?? 0) + 1),
+  };
+  if (terminus) {
+    site.headBuilding = { ...terminus, platformEndZ, centerX: terminus.modelCenterX ?? platformCenterX };
+    site.plazas.push(getTerminusPlaza(site.headBuilding));
+  }
+  // The deck of an elevated part carries its own tracks, platforms, wires and signals
+  const levels = groupTracksByLevel(layout.trackSlots);
+  // Beyond the platforms the line may run on over a river; without the map there is none
+  const outskirts = options?.surroundings?.valley && plan?.outskirts;
+  const corridorEndZ = outskirts ? outskirts.tracksToZ : CORRIDOR_LEN / 2;
+  const throats = new Map<number, YardThroatLayout>();
+  if (plan?.throat) {
+    for (const [elevationY, slots] of levels) {
+      const xs = new Map(Array.from(slots, ([trackNo, slot]) => [trackNo, slot.x]));
+      throats.set(elevationY, planYardThroat(xs, plan.throat, platformLengthM / 2, [-CORRIDOR_LEN / 2, corridorEndZ]));
+    }
+  }
+  const sampleTrackX = (trackIndex: number, z: number): number => {
+    const slot = layout.trackSlots.get(trackIndex) ?? layout.trackSlots.get(1);
+    return throats.get(slot?.elevationY ?? 0)?.sampleX(slot?.trackIndex ?? trackIndex, z) ?? slot?.x ?? 0;
+  };
+  // Inside a hall the platforms have no canopies of their own
+  const canopySpans: ReadonlyArray<readonly [number, number]> | undefined =
+    options?.blenderShell && terminus?.trainShedLengthM
+      ? [[platformEndZ + terminus.trainShedLengthM + 6, platformLengthM / 2 - 6]]
+      : options?.blenderShell
+        ? plan?.canopySpans
+        : undefined;
+
   const nightGlowMaterials: THREE.MeshStandardMaterial[] = [];
   const lampLightMaterials: THREE.MeshBasicMaterial[] = [];
   const extraDisposables: Array<{ dispose: () => void }> = [];
 
   // 1. Accurate 1067mm Vignoles steel rails, trapezoidal sleepers, Pandrol clips & gravel ballast
-  const allTrackXs = Array.from(layout.trackSlots.values()).map((s) => s.x);
-  addAccurateTrackAssembly(root, registry, allTrackXs, {
-    corridorLen: CORRIDOR_LEN,
-    elevationY: 0,
-    isElevatedViaduct: false,
-  });
+  for (const [elevationY, slots] of levels) {
+    const trackXs = Array.from(slots.values()).map((s) => s.x);
+    const throat = throats.get(elevationY);
+    const xsBySpan = new Map<string, { span: readonly [number, number]; xs: number[] }>();
+    for (const [trackNo, { x, isFreightSiding }] of slots) {
+      const span = throat?.straight.get(trackNo) ?? [-CORRIDOR_LEN / 2, isFreightSiding ? CORRIDOR_LEN / 2 : corridorEndZ];
+      const same = xsBySpan.get(span.join()) ?? { span, xs: [] };
+      same.xs.push(x);
+      xsBySpan.set(span.join(), same);
+    }
+    for (const { span, xs } of xsBySpan.values()) {
+      const startZ = Math.max(trackStartZ, span[0]);
+      addAccurateTrackAssembly(root, registry, xs, {
+        corridorLen: span[1] - startZ,
+        elevationY,
+        isElevatedViaduct: elevationY > 0,
+        zCenter: (span[1] + startZ) / 2,
+      });
+    }
+    if (throat) {
+      addTrackBranches(root, registry, throat.branches, {
+        corridorLen: CORRIDOR_LEN,
+        elevationY,
+        switches: throat.switches,
+      });
+    }
+    if (elevationY > 0) {
+      addElevatedDeck(root, registry, {
+        fromX: Math.min(...trackXs) - 3,
+        toX: Math.max(...trackXs) + 3,
+        topY: elevationY,
+        lengthM: CORRIDOR_LEN,
+        openings: plan?.deck?.openings,
+        girderXs: plan?.deck?.girderXs,
+        below: plan?.deck && {
+          trackXsAt: (z) => Array.from(levels.get(0)?.values() ?? [], (slot) => sampleTrackX(slot.trackIndex, z)),
+          platformXs: layout.platforms.filter((plat) => !plat.elevationY).map((plat) => plat.x),
+          platformHalfLengthM: platformLengthM / 2,
+          buildingHalfLengthM: options?.blenderShell ? plan.deck.buildingHalfLengthM : 0,
+        },
+      });
+    }
+    if (bufferStopZ !== undefined) addBufferStops(root, registry, trackXs, bufferStopZ);
+  }
 
   // 2. Main station building — mount Blender-exported major station hero architecture when available!
   if (options?.blenderShell) {
     options.blenderShell.name = `station:glb:${station.id}`;
     root.add(options.blenderShell);
-    // Keep illuminated KAI station nameboard facing platforms
+    const shellGlass = adoptShellGlass(options.blenderShell);
+    nightGlowMaterials.push(...shellGlass);
+    extraDisposables.push(...shellGlass);
+    if (site.headBuilding) {
+      // Head buildings are modelled with their platform side at the origin and the street towards -Z
+      options.blenderShell.position.set(site.headBuilding.centerX, 0, platformEndZ);
+    }
+    const farSide = options.blenderShell.getObjectByName('FarSide');
+    if (farSide && layout.farSideX !== null) farSide.position.x = layout.farSideX;
+    // Keep illuminated station nameboard facing platforms
     const boardTex = createStationNameboardTexture(registry, station.code, station.name, station.daop);
-    if (boardTex) {
+    if (boardTex && !isTerminus && !plan) {
       const boardMat = registry.getBasicMaterial(`st:nameboard:${station.code}`, { map: boardTex });
       const board = new THREE.Mesh(registry.getBox(0.24, 3.6, 16), boardMat);
       board.position.set(-8.6, 10.6, 0);
       root.add(board);
     }
-  } else {
+  } else if (!isTerminus) {
     addMainStationBuilding(root, registry, station, nightGlowMaterials);
   }
 
   // 3. Raised side & island platforms, canopies, benches, LED lighting & JPO skybridge
+  let platformRoot = root;
+  if (isTerminus) {
+    platformRoot = new THREE.Group();
+    platformRoot.position.z = -TERMINUS_PLATFORM_EXTENSION_M / 2;
+    root.add(platformRoot);
+  }
+  const upperSlots = Array.from(levels).filter(([y]) => y > 0);
+  const upperXs = upperSlots.flatMap(([, slots]) => Array.from(slots.values(), (slot) => slot.x));
+  const tunnel = plan?.tunnel;
+  const tunnelParts = tunnel && options?.extraModels?.get(tunnel.model);
+  const tunnelOpenings = tunnel && tunnelParts ? getTunnelOpenings(layout.platforms, tunnel) : [];
+  const stairZones = [
+    ...(plan?.skybridge && options?.extraModels?.get(plan.skybridge.model) ? [getSkybridgeZone(plan.skybridge)] : []),
+    ...(tunnel && tunnelParts ? [getTunnelZone(tunnel)] : []),
+  ];
   addPlatformsAndCanopies(
-    root,
+    platformRoot,
     registry,
     station,
     layout.platforms,
-    platformLengthM,
-    lampLightMaterials
+    isTerminus ? platformLengthM + TERMINUS_PLATFORM_EXTENSION_M : platformLengthM,
+    lampLightMaterials,
+    {
+      isTerminus,
+      canopySpans,
+      canopyStyle: plan?.canopy,
+      platformOneHall: options?.blenderShell ? plan?.platformOneHall : undefined,
+      hasFootbridge: plan ? plan.hasFootbridge : !isTerminus,
+      openings: new Map<number, readonly Opening[]>([
+        [0, tunnelOpenings],
+        ...upperSlots.map(([y]) => [y, plan?.deck?.openings ?? []] as const),
+      ]),
+      deck: plan?.deck && upperXs.length > 0
+        ? { fromX: Math.min(...upperXs) - 3, toX: Math.max(...upperXs) + 3, undersideY: upperSlots[0][0] - 0.55 }
+        : undefined,
+    }
   );
 
-  // 3a. Single-pass shared Wet/Polished Platform Planar Reflection (strictly aligned to platform decks, never over tracks!)
-  // Coastal & valley stations already devote their Reflector pass to Java Sea / Irrigation Canal so every station uses <= 1 Reflector.
-  if (
-    layout.platforms.length > 0 &&
-    options?.enablePlanarReflection &&
-    station.terrain !== 'coastal' &&
-    station.terrain !== 'valley'
-  ) {
-    const wetOverlay = addWetPlatformPlanarOverlay(root, {
-      strips: layout.platforms.slice(0, 2).map((plat) => ({
-        centerX: plat.x,
-        width: Math.max(2.4, plat.width - 0.6),
-        length: platformLengthM - 4,
-      })),
-      surfaceY: 1.02,
-      enablePlanarReflection: true,
-      basePolishedGloss: 0.0,
+  if (options?.blenderShell && plan?.overTrackHall) {
+    addOverTrackHallSupports(root, registry, layout.platforms, plan.overTrackHall);
+  }
+  const bridgeParts = plan?.skybridge && options?.extraModels?.get(plan.skybridge.model);
+  if (bridgeParts && plan.skybridge && layout.farSideX !== null) {
+    addSkybridge(root, registry, bridgeParts, { ...layout, farSideX: layout.farSideX }, plan.skybridge);
+  }
+  if (tunnel && tunnelParts) addPlatformTunnel(root, tunnelParts, layout.platforms, tunnel);
+
+  const square = plan?.square && options?.extraModels?.get(plan.square.model);
+  if (square) {
+    root.add(square);
+    site.squareTrees = plan.square?.trees;
+  }
+
+  // 3a. Levels that show a mirror image: every platform deck, the ground with its streets, and the river
+  const reflectionPlanes: ReflectionPlane[] = [{ y: 0.03 }];
+  for (const elevationY of levels.keys()) {
+    const decks = layout.platforms.filter((plat) => (plat.elevationY ?? 0) === elevationY);
+    if (decks.length === 0) continue;
+    const reach = platformLengthM / 2;
+    reflectionPlanes.push({
+      y: elevationY + PLATFORM_TOP_M,
+      area: [
+        Math.min(...decks.map((plat) => plat.x - plat.width / 2)),
+        Math.max(...decks.map((plat) => plat.x + plat.width / 2)),
+        -reach,
+        reach,
+      ],
     });
-    extraDisposables.push(...wetOverlay.disposables);
   }
 
   // 3b. Lively platform accessories (kiosks, 3-bin waste, luggage, planters, vending, PPKA booth, clocks)
   const canopyH = station.stationClass === 'besar' ? 6.6 : 5.4;
-  addLivelyPlatformProps(root, registry, layout.platforms, {
-    elevationY: 0,
-    platformHeight: 1.02,
-    platformLengthM,
-    canopyHeight: canopyH,
-    densityScale,
-  });
+  for (const elevationY of levels.keys()) {
+    const platforms = layout.platforms.filter((plat) => (plat.elevationY ?? 0) === elevationY);
+    addLivelyPlatformProps(root, registry, platforms, {
+      elevationY,
+      platformHeight: 1.02,
+      platformLengthM,
+      canopyHeight: canopyH,
+      densityScale,
+      standingClocks: canopySpans !== undefined,
+      keepClearZ: [...stairZones, ...(plan?.stairZones?.get(elevationY) ?? [])],
+    });
+  }
 
   // 3c. Live Digital PIDS Departure Boards on all Stasiun Besar platforms
   let pidsCanvas: HTMLCanvasElement | null = null;
@@ -1063,13 +1539,21 @@ export function buildStationScene3D(
     extraDisposables.push(pidsTexture, pidsMat);
     const housingMat = registry.getStdMaterial('st:pids-housing', { color: '#0f172a', roughness: 0.4 });
     const screenGeo = registry.getBox(3.2, 1.5, 0.04);
+    // Under a train shed nothing hangs low enough: the boards stand on posts near the concourse
+    const pidsZ = canopySpans ? platformEndZ + 26 : 0;
     for (const plat of layout.platforms) {
       const hMesh = new THREE.Mesh(registry.getBox(3.4, 1.68, 0.28), housingMat);
-      hMesh.position.set(plat.x, canopyH - 1.45, 0);
+      hMesh.position.set(plat.x, canopyH - 1.45, pidsZ);
       root.add(hMesh);
+      const hasPosts = canopySpans !== undefined || (plan?.platformOneHall !== undefined && plat.tracks.includes(1));
+      for (const side of hasPosts ? [-1, 1] : []) {
+        const post = new THREE.Mesh(registry.getBox(0.12, 4.2, 0.12), housingMat);
+        post.position.set(plat.x + side * 1.5, 3.1, pidsZ);
+        root.add(post);
+      }
       for (const face of [-1, 1]) {
         const scr = new THREE.Mesh(screenGeo, pidsMat);
-        scr.position.set(plat.x, canopyH - 1.45, face * 0.16);
+        scr.position.set(plat.x, canopyH - 1.45, pidsZ + face * 0.16);
         if (face === -1) scr.rotation.y = Math.PI;
         root.add(scr);
       }
@@ -1077,8 +1561,39 @@ export function buildStationScene3D(
   }
 
   // 4. Optional Depo / Balai Yasa workshop shed & diesel fuel tank
-  if (layout.depotTrackX !== null) {
+  site.groundOpenings = tunnelOpenings;
+  const depotModel = plan?.depotYard && !balaiYasaHere && options?.extraModels?.get(plan.depotYard.model);
+  if (layout.depotTrackX !== null && depotModel) {
+    const yard = planDepotYard(layout.depotTrackX, layout.lastTrackX);
+    addDepotYard(root, registry, depotModel, yard, CORRIDOR_LEN);
+    site.groundOpenings = [...tunnelOpenings, getTurntableOpening(yard)];
+  } else if (layout.depotTrackX !== null) {
     addDepotWorkshopShed(root, registry, layout.depotTrackX, Boolean(balaiYasaHere));
+  }
+
+  // 4a. The line beyond the platforms: river, bridges, kampung and stalls beside the rails
+  const { surroundings } = options ?? {};
+  if (outskirts && surroundings?.valley) {
+    const passengerTracks = Array.from(layout.trackSlots.values()).filter((s) => !s.isDepotSiding && !s.isFreightSiding);
+    const outerTrackX = (side: -1 | 1, z: number) =>
+      side * Math.max(...passengerTracks.map((slot) => side * sampleTrackX(slot.trackIndex, z)));
+    const riverside = planOutskirts(outskirts, surroundings.valley, outerTrackX(1, corridorEndZ));
+    site.groundOpenings = [...site.groundOpenings, ...getOutskirtsOpenings(riverside)];
+    site.groundToZ = outskirts.groundToZ;
+    const [xs, zs] = [riverside.river.map((point) => point.x), riverside.river.map((point) => point.z)];
+    reflectionPlanes.push({
+      y: WATER_Y,
+      area: [Math.min(...xs) - 20, Math.max(...xs) + 20, Math.min(...zs) - 20, Math.max(...zs) + 20],
+      isWater: true,
+    });
+    extraDisposables.push(
+      ...addRiverOutskirts(root, registry, outskirts, riverside, {
+        models: options?.extraModels ?? new Map(),
+        surroundings,
+        outerTrackX,
+        density: densityScale,
+      })
+    );
   }
 
   // 4b. Optional Freight Terminal Siding Yard props (Lv 1 apron/containers, Lv 2 reachstacker/silos, Lv 3 RMG Gantry)
@@ -1097,23 +1612,29 @@ export function buildStationScene3D(
     (seg) => seg.isElectrified && (seg.fromId === station.id || seg.toId === station.id)
   );
   if (hasElectrifiedLink) {
-    const passengerXs = Array.from(layout.trackSlots.values())
-      .filter((s) => !s.isDepotSiding && !s.isFreightSiding)
-      .map((s) => s.x);
-    addElectrifiedCatenary(root, registry, passengerXs);
+    for (const [elevationY, slots] of levels) {
+      const wired = Array.from(slots.values()).filter((s) => !s.isDepotSiding && !s.isFreightSiding);
+      addElectrifiedCatenary(root, registry, wired.map((s) => s.x), {
+        zMin: bufferStopZ,
+        elevationY,
+        throat: throats.get(elevationY),
+        trackNumbers: wired.map((s) => s.trackIndex),
+      });
+    }
   }
 
-  // 6. Vivid 3-aspect KAI color-light signals (Semboyan 5/6/7 + HDR bloom glow halos + dwarf shunt signal)
-  const { signalMap, updateSignals } = addClearKaiSignals(root, registry, layout.trackSlots, {
-    elevationY: 0,
-    platformLengthM,
-  });
+  // 6. Vivid 3-aspect color-light signals (Semboyan 5/6/7 + HDR bloom glow halos + dwarf shunt signal)
+  const signalLevels = Array.from(levels, ([elevationY, slots]) =>
+    addClearRailSignals(root, registry, slots, { elevationY, platformLengthM, isTerminus })
+  );
   const signalBulbsByTrack = new Map<
     number,
     { greenMat: THREE.MeshBasicMaterial; redMat: THREE.MeshBasicMaterial }
   >();
-  for (const [tIdx, grp] of signalMap.entries()) {
-    signalBulbsByTrack.set(tIdx, { greenMat: grp.greenMat, redMat: grp.redMat });
+  for (const { signalMap } of signalLevels) {
+    for (const [tIdx, grp] of signalMap.entries()) {
+      signalBulbsByTrack.set(tIdx, { greenMat: grp.greenMat, redMat: grp.redMat });
+    }
   }
 
   // 7. Surrounding environment tailored to station.terrain + coastal/valley water caustics & planar reflections
@@ -1129,7 +1650,9 @@ export function buildStationScene3D(
       enablePlanarReflection: Boolean(options?.enablePlanarReflection),
       enableWaterCaustics: options?.enableWaterCaustics ?? true,
       disposables: extraDisposables,
-    }
+    },
+    site,
+    options?.surroundings
   );
 
   // 7b. GPU-animated Tropical Rain Particle volume (visible only when weatherMode === 'rain')
@@ -1156,7 +1679,7 @@ export function buildStationScene3D(
     : undefined;
 
   const updateSignalOccupancy = (occupiedTracks: Set<number>, approachingTracks?: Set<number>) => {
-    updateSignals(occupiedTracks, approachingTracks);
+    for (const level of signalLevels) level.updateSignals(occupiedTracks, approachingTracks);
   };
 
   const setNightFactor = (nightFactor: number) => {
@@ -1192,11 +1715,15 @@ export function buildStationScene3D(
   return {
     root,
     trackSlots: layout.trackSlots,
+    ...(plan?.throat
+      ? { sampleTrackX: (trackIndex, z, isDepotSiding = false) => sampleTrackX(isDepotSiding ? 0 : trackIndex, z) }
+      : {}),
     depotTrackX: layout.depotTrackX,
     freightTrackX: layout.freightTrackX,
     trackSpanWidth: Math.max(18, layout.lastTrackX + 18),
     platformLengthM,
     trackElevationY: 0,
+    isElectrified: hasElectrifiedLink,
     signalBulbsByTrack,
     nightGlowMaterials,
     lampLightMaterials,
@@ -1204,7 +1731,13 @@ export function buildStationScene3D(
     setNightFactor,
     updateScheduleBoards,
     updateShaders,
-    cameraPresets: coastalCameraPresets,
+    cameraPresets: site.headBuilding
+      ? terminusCameraPresets(site.headBuilding)
+      : (plan?.cameraPresets() ?? coastalCameraPresets),
+    bufferStopZ,
+    // The sea and the irrigation canal of open land bring a mirror of their own
+    ...(options?.surroundings ? { reflectionPlanes } : {}),
+    ...(outskirts ? { trainsToZ: outskirts.trainsToZ, mistY: VALLEY_BOTTOM_Y } : {}),
     disposeExtras,
   };
 }

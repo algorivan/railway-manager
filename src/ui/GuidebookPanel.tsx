@@ -12,7 +12,7 @@ interface GuideSection {
 export const GUIDEBOOK_SECTIONS: GuideSection[] = [
   {
     id: 'maintenance',
-    tabLabel: 'Maintenance KAI',
+    tabLabel: 'Maintenance Armada',
     title: 'Sistem Maintenance Sarana 3 Tingkat',
     items: [
       {
@@ -24,16 +24,16 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         ],
       },
       {
-        heading: '2. Maintenance Berkala (P1, P3, P6, P12) / Depo',
+        heading: '2. Maintenance Berkala (P1, P3, P6, P12) di Depo',
         points: [
-          'Mengikuti siklus 12 langkah KAI: P1 → P1 → P3 → P1 → P1 → P6 → P1 → P1 → P3 → P1 → P1 → P12.',
+          'Mengikuti siklus 12 langkah: P1 → P1 → P3 → P1 → P1 → P6 → P1 → P1 → P3 → P1 → P1 → P12.',
           'Dihitung mana yang tercapai lebih dulu: 30 hari kalender atau batas jarak seri lokomotif (CC 201 & BB 304: 15.000 km; CC 203: 17.500 km; CC 206: 20.000 km).',
           'Petak pegunungan (mountain) menghitung akumulasi jarak Maintenance 1,25× lebih cepat.',
           'Durasi & biaya di Bengkel Depo: P1 (3j · Rp 75 jt), P3 (6j · Rp 175 jt), P6 (12j · Rp 340 jt), P12 (24j · Rp 620 jt).',
         ],
       },
       {
-        heading: '3. Overhaul / Maintenance Akhir (PA) / Balai Yasa',
+        heading: '3. Overhaul PA di Balai Yasa',
         points: [
           'Dilakukan di Balai Yasa setiap 2 tahun (720 hari) untuk CC 201/BB 304 (350k km) & CC 203 (400k km), atau 4 tahun (1.440 hari) untuk CC 206 (450k km).',
           'Memakai bay khusus Balai Yasa (terpisah dari Bengkel Depo), durasi 72 jam sim, biaya 15% harga beli lokomotif, dan mereset seluruh siklus.',
@@ -59,6 +59,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         points: [
           'Tersedia di jalur cabang khusus pada stasiun besar dan stasiun menengah berdepo.',
           'Kereta yang dijadwalkan berangkat kembali dalam ≤2 jam tidak perlu langsir ke Depo dan langsung disiapkan di peron stasiun keberangkatan atau stasiun sekitar terdekat.',
+          'Di stasiun yang punya jalur stabling, kereta yang menunggu lebih dari 45 menit pindah ke jalur itu, lalu kembali ke peron 30 menit sebelum berangkat. Penumpang tidak bisa naik turun di jalur stabling.',
           'Kereta dengan jeda >2 jam disimpan di Depo, lalu otomatis dilangsir kembali ke peron saat ≤30 menit sebelum berangkat.',
           'Depo menangani Maintenance rutin (Habis Dinas, P1–P12), pengisian solar, dan stok lokomotif cadangan.',
         ],
@@ -90,7 +91,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         heading: 'Pindah Jalur & Langsir Manual',
         points: [
           'Buka drawer stasiun atau kereta untuk melihat isi Jalur 1..N secara real-time.',
-          'Klik kereta pada jalur terisi lalu pilih jalur kosong untuk Pindah Jalur, atau klik Ke Depo / Langsir ke Peron untuk mengatur emplasemen secara manual.',
+          'Klik kereta pada jalur terisi lalu pilih jalur kosong untuk Pindah Jalur, atau klik Ke Depo atau Langsir ke Peron untuk mengatur emplasemen secara manual.',
         ],
       },
     ],
@@ -101,7 +102,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
     title: 'Kereta Penolong (NR), Hambatan & Insiden',
     items: [
       {
-        heading: 'Kereta Penolong (NR) / Prioritas Utama #1',
+        heading: 'Kereta Penolong (NR), prioritas utama',
         points: [
           'Ditempatkan di Depo Stasiun Besar dan dikerahkan langsung ke titik kereta BLB atau hambatan jalur.',
           'NR memiliki prioritas tertinggi: melaju tanpa silang atau disusul (kereta reguler otomatis mengalah di stasiun).',
@@ -186,7 +187,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         ],
       },
       {
-        heading: '3. Upkeep Prasarana, Overdraft & Kredit Bank KAI',
+        heading: '3. Upkeep Prasarana, Overdraft & Kredit Bank',
         points: [
           'Setiap stasiun terbuka, Depo, Balai Yasa, dan jalur ganda/LAA membebankan biaya tetap harian (Upkeep Prasarana) sehingga ekspansi peta harus diimbangi pendapatan.',
           'Kas negatif (< Rp 0) memicu bunga overdraft 1,5%/hari & penalti reputasi -1,5/hari. Manfaatkan KMK, KIA, atau Obligasi Prasarana di Tab Keuangan → Kredit (pelunasan dini menghapus seluruh bunga sisa tenor).',
@@ -266,7 +267,7 @@ export const GUIDEBOOK_SECTIONS: GuideSection[] = [
         ],
       },
       {
-        heading: '3. Hire KOL / Influencer PR & Risiko Backfire #ad',
+        heading: '3. Sewa KOL dan Influencer PR & Risiko Backfire #ad',
         points: [
           'Anda dapat mengontrak 8 KOL/influencer untuk meredam keluhan atau kampanye promosi rute sesuai profil audiens masing-masing.',
           'Perhatikan indikator risiko (Aman, Waspada #ad, Rawan Buzzer): menyewa artis atau akun meme saat OTP rendah (<75%) atau akar masalah berat belum beres berisiko tinggi dicap buzzer bayaran (#ad) dan memicu krisis viral baru.',
@@ -305,14 +306,73 @@ export function InfoGuideButton({
   );
 }
 
-export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
+/** Topic tabs and text without a frame, for the window in the game and the title screen page */
+export function GuidebookContent() {
   const activeTopic = useGameStore((s) => s.guidebookTopic);
   const setGuidebookTopic = useGameStore((s) => s.setGuidebookTopic);
-  const setActivePanel = useGameStore((s) => s.setActivePanel);
-  const handleClose = onClose ?? (() => setActivePanel(null));
 
   const current =
     GUIDEBOOK_SECTIONS.find((s) => s.id === activeTopic) ?? GUIDEBOOK_SECTIONS[0];
+
+  return (
+    <>
+      <div className="panel-tabs">
+        {GUIDEBOOK_SECTIONS.map((sec) => (
+          <button
+            key={sec.id}
+            type="button"
+            className={`tab-btn ${current.id === sec.id ? 'active' : ''}`}
+            onClick={() => {
+              sfx.click();
+              setGuidebookTopic(sec.id);
+            }}
+          >
+            {sec.tabLabel}
+          </button>
+        ))}
+      </div>
+
+      <div className="panel-body">
+        <div className="u-col u-gap-10">
+          <div className="u-fs-13-5 u-fw-800 u-c-ink">
+            {current.title}
+          </div>
+          {current.items.map((item) => (
+            <div key={item.heading} className="game-card u-gap-6">
+              <div className="u-fs-11-5 u-fw-800 u-c-cobalt">
+                {item.heading}
+              </div>
+              <ul
+                className="u-grid u-m-0 u-gap-4 u-fs-11-5 u-c-ink"
+                style={{ paddingLeft: 16, lineHeight: 1.45 }}
+              >
+                {item.points.map((pt) => (
+                  <li key={pt}>{pt}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <div className="u-fs-9-5 u-c-ink" style={{ opacity: 0.6 }}>
+            Data lingkungan stasiun ©{' '}
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: 'inherit' }}
+            >
+              kontributor OpenStreetMap
+            </a>{' '}
+            (ODbL).
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const handleClose = onClose ?? (() => setActivePanel(null));
 
   return (
     <div className="game-panel-backdrop" onClick={handleClose}>
@@ -321,7 +381,7 @@ export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
         style={{ maxWidth: 680 }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Guidebook Utama Sepur Simulator"
+        aria-label="Guidebook Utama Indonesia Railway Manager"
       >
         <div className="panel-header">
           <div className="panel-title">
@@ -338,51 +398,7 @@ export function GuidebookPanel({ onClose }: { onClose?: () => void } = {}) {
           </button>
         </div>
 
-        <div className="panel-tabs">
-          {GUIDEBOOK_SECTIONS.map((sec) => (
-            <button
-              key={sec.id}
-              type="button"
-              className={`tab-btn ${current.id === sec.id ? 'active' : ''}`}
-              onClick={() => {
-                sfx.click();
-                setGuidebookTopic(sec.id);
-              }}
-            >
-              {sec.tabLabel}
-            </button>
-          ))}
-        </div>
-
-        <div className="panel-body">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>
-              {current.title}
-            </div>
-            {current.items.map((item) => (
-              <div key={item.heading} className="game-card" style={{ gap: 6 }}>
-                <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--cobalt)' }}>
-                  {item.heading}
-                </div>
-                <ul
-                  style={{
-                    margin: 0,
-                    paddingLeft: 16,
-                    display: 'grid',
-                    gap: 4,
-                    fontSize: 11.5,
-                    lineHeight: 1.45,
-                    color: 'var(--ink)',
-                  }}
-                >
-                  {item.points.map((pt) => (
-                    <li key={pt}>{pt}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
+        <GuidebookContent />
       </div>
     </div>
   );
