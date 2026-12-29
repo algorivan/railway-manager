@@ -224,7 +224,8 @@ export function App() {
         return true;
       }
       if (st.station3DId) {
-        st.closeStation3DView();
+        if (st.scene3DCinematic) st.setScene3DCinematic(false);
+        else st.closeStation3DView();
         return true;
       }
       if (st.activePanel) {

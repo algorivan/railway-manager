@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import {
   Bell,
   Bot,
@@ -57,11 +57,12 @@ import {
 } from './PhoneAppsView';
 import { TravelinApp } from './TravelinApp';
 import { SocialMediaApp } from './SocialMediaApp';
-import { formatRupiahCompact } from './format';
+import { DataChips } from './Chips';
+import { PriceTag } from './PriceTag';
 import { PhoneOperationsGuide } from './PhoneOperationsGuide';
 
 const PANEL_LABELS = {
-  fleet: 'Armada', routes: 'Rute', timetable: 'Jadwal', depot: 'Depo / Maintenance',
+  fleet: 'Armada', routes: 'Rute', timetable: 'Jadwal', depot: 'Depo',
   staff: 'Keuangan', missions: 'Misi',
 };
 
@@ -83,23 +84,23 @@ export function getPhoneSwipeAction({
   return fromEdge && dx > 0 ? 'back' : null;
 }
 
-function getScenarioConsequence(game: GameState, effect: ScenarioChoiceEffect): string {
-  const changes: string[] = [];
+function getScenarioConsequence(game: GameState, effect: ScenarioChoiceEffect): ReactNode {
+  const changes: ReactNode[] = [];
   const signed = (value: number) => `${value > 0 ? '+' : ''}${Number(value.toFixed(1)).toLocaleString('id-ID')}`;
   const rep = Math.min(100, Math.max(0, game.reputation + (effect.reputationDelta ?? 0))) - game.reputation;
   const otp = Math.min(100, Math.max(40, game.otpPercent + (effect.otpDelta ?? 0))) - game.otpPercent;
   const fuel = Math.min(game.fuel.maxCapacityLiters, Math.max(0,
     game.fuel.currentLiters + (effect.fuelDeltaLiters ?? 0))) - game.fuel.currentLiters;
 
-  if (effect.cashDelta) changes.push(`${effect.cashDelta > 0 ? '+' : ''}${formatRupiahCompact(effect.cashDelta)}`);
+  if (effect.cashDelta) changes.push(<PriceTag amount={effect.cashDelta} tone={effect.cashDelta > 0 ? 'profit' : 'cost'} signed plain />);
   if (rep) changes.push(`${signed(rep)} reputasi`);
   if (otp) changes.push(`${signed(otp)} pp OTP`);
   if (fuel) changes.push(`${signed(fuel)} L solar`);
-  if (effect.repairAllLowTrains) changes.push('Pulihkan KA mogok / Maintenance jatuh tempo');
-  if (effect.outcomeSceneId === 'SC40_B') changes.push('TASPAT 40 km/j / 6 jam');
-  if (effect.outcomeSceneId === 'SC41_B') changes.push('TASPAT 45 km/j / 6 jam');
+  if (effect.repairAllLowTrains) changes.push('Pulihkan KA mogok dan Maintenance jatuh tempo');
+  if (effect.outcomeSceneId === 'SC40_B') changes.push('TASPAT 40 km/j selama 6 jam');
+  if (effect.outcomeSceneId === 'SC41_B') changes.push('TASPAT 45 km/j selama 6 jam');
   if (effect.openPanel) changes.push(`Lanjut ke ${PANEL_LABELS[effect.openPanel]}`);
-  return changes.join(' / ') || 'Status operasi tetap';
+  return changes.length > 0 ? <DataChips items={changes} /> : 'Status operasi tetap';
 }
 
 function RichDialogueText({ spans }: { spans: DialogueTextSpan[] }) {
@@ -1385,7 +1386,7 @@ export function NarrativeCommsBar({
                           </strong>
                           <small className="phone-action-impact">
                             {missingResearch.length
-                              ? `Penuhi komponen dan buka ${missingResearch.map((node) => node.title).join(' / ')}. Setelah itu, kembali ke Armada.`
+                              ? `Penuhi komponen dan buka ${missingResearch.map((node) => node.title).join(', ')}. Setelah itu, kembali ke Armada.`
                               : reply.nextSceneId
                                 ? 'Buka arahan berikutnya di SepurChat.'
                                 : stepBinding.consequence}

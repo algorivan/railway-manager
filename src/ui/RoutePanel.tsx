@@ -83,7 +83,8 @@ import {
 import { LOCO_CATALOG } from '../sim/javaData';
 import type { FreightCommodityId, RouteSchedule, ServiceType, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact, formatRupiahExact } from './format';
+import { DataChips, StatusMark } from './Chips';
+import { formatRupiahExact } from './format';
 import { DailyDemandChart } from './DailyDemandChart';
 import { FreightCommodityIcon } from './FreightIcons';
 import {
@@ -92,6 +93,7 @@ import {
   FreightRouteDetailCard,
 } from './FreightRouteSection';
 import { GapekaChart } from './GapekaChart';
+import { FullpageWorkspace } from './FullpageWorkspace';
 import { InfoGuideButton } from './GuidebookPanel';
 import { PanelSideGuide } from './PanelSideGuide';
 import { PriceTag } from './PriceTag';
@@ -364,10 +366,14 @@ export function RoutePanel() {
   const showRouteSideGuide = showNewRouteGuide || showScheduleGuide;
 
   return (
-    <div className="fullpage-workspace" role="region" aria-label="Halaman Rute, Jadwal dan Jaringan">
-      <div className="fullpage-workspace-shell">
-        {showRouteSideGuide && (
-          <div className="fullpage-guide-rail">
+    <FullpageWorkspace
+      label="Halaman Rute, Jadwal dan Jaringan"
+      icon={<Map size={16} />}
+      title="Rute, Jadwal & Jaringan"
+      info={<InfoGuideButton topic="ops" />}
+      guide={
+        showRouteSideGuide && (
+          <>
             {showNewRouteGuide && (
               <PanelSideGuide
                 tag={`RELASI ${newRouteRedStep}/5`}
@@ -408,7 +414,7 @@ export function RoutePanel() {
                 title="Panduan GAPEKA (Nilai A)"
                 instruction={
                   schedRedStep === 1
-                    ? '1. Pilih Stasiun Pemberhentian (Ekspres / Antarkota / Lokal).'
+                    ? '1. Pilih Stasiun Pemberhentian (Ekspres, Antarkota, atau Lokal).'
                     : schedRedStep === 2
                       ? '2. Geser slider Berangkat ke jam pagi 06:00–08:30 WIB.'
                       : schedRedStep === 3
@@ -451,31 +457,11 @@ export function RoutePanel() {
                 }
               />
             )}
-          </div>
-        )}
-      <div className="fullpage-panel">
-        <div className="panel-header">
-          <div className="panel-title">
-            <button
-              type="button"
-              className="fullpage-back-btn"
-              onClick={() => {
-                sfx.click();
-                setActivePanel(null);
-              }}
-            >
-              <ArrowLeft size={13} /> Peta
-            </button>
-            <Map size={16} />
-            <span>Rute, Jadwal &amp; Jaringan</span>
-            <InfoGuideButton topic="ops" />
-          </div>
-          <button type="button" className="panel-close" onClick={() => setActivePanel(null)}>
-            <X size={15} />
-          </button>
-        </div>
-
-        <div className="panel-tabs">
+          </>
+        )
+      }
+      tabs={
+        <>
           <button type="button" className="tab-btn" onClick={() => setActivePanel('commuter')}>KRL</button>
           {tab === 'new' ? (
             <button type="button" className="tab-btn" onClick={() => { clearRouteDraftFromId(); setTab('routes'); }}>
@@ -497,7 +483,9 @@ export function RoutePanel() {
           >
             Koridor
           </button>
-        </div>
+        </>
+      }
+    >
 
         <div className="panel-body">
           {(tab === 'routes' || tab === 'timetable') && (() => {
@@ -660,7 +648,7 @@ export function RoutePanel() {
                             )}
                             {route.name}
                           </strong>
-                          <span className="mono">{game.stations[firstId]?.code ?? firstId} / {game.stations[lastId]?.code ?? lastId}</span>
+                          <span className="mono">{game.stations[firstId]?.code ?? firstId} ↔ {game.stations[lastId]?.code ?? lastId}</span>
                         </span>
                         {isFreightRoute(route) ? (
                           <span className="route-fare-tokens" aria-label="Info kargo relasi">
@@ -691,7 +679,7 @@ export function RoutePanel() {
                             ] as const).map(([key, label]) => (
                               <span key={key} data-class={key} title={formatRupiahExact(route.fares[key])}>
                                 <span>{label}</span>
-                                <strong className="mono">{formatRupiahCompact(route.fares[key])}</strong>
+                                <PriceTag amount={route.fares[key]} total size="xs" />
                               </span>
                             ))}
                           </span>
@@ -732,7 +720,7 @@ export function RoutePanel() {
                             isi
                           </span>
                           <span data-tone={todayNet < 0 ? 'negative' : todayNet > 0 ? 'positive' : 'neutral'}>
-                            <strong className="mono" title={formatRupiahExact(todayNet)}>{todayNet > 0 ? '+' : ''}{formatRupiahCompact(todayNet)}</strong>
+                            <strong className="mono" title={formatRupiahExact(todayNet)}><PriceTag amount={todayNet} signed total plain /></strong>
                             hari ini
                           </span>
                         </span>
@@ -924,7 +912,7 @@ export function RoutePanel() {
                                 <label style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>
                                   {isEditLoop
                                     ? 'STASIUN VIA LINGKAR (WAJIB MIN. 1)'
-                                    : 'STASIUN VIA / LINTASAN TAMBAHAN (OPSIONAL)'}
+                                    : 'STASIUN VIA (OPSIONAL)'}
                                 </label>
                                 {editPathViaIds.length > 0 && (
                                   <div className="route-via-chips">
@@ -1434,7 +1422,7 @@ export function RoutePanel() {
                                     />
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 10 }}>
                                       <span className="mono" style={{ color: 'var(--muted)' }}>
-                                        Acuan pasar: <strong>{formatRupiahExact(krlBenchmark)}</strong>
+                                        Acuan pasar: <PriceTag amount={krlBenchmark} exact size="xs" />
                                       </span>
                                       <span
                                         className="badge-tag mono"
@@ -1447,7 +1435,7 @@ export function RoutePanel() {
                                         }}
                                       >
                                         {psoActive
-                                          ? `PSO Aktif (+${formatRupiahExact(psoPerPax)})`
+                                          ? <>PSO Aktif <PriceTag amount={psoPerPax} exact signed size="xs" /></>
                                           : 'PSO Nonaktif'}
                                       </span>
                                     </div>
@@ -1475,7 +1463,7 @@ export function RoutePanel() {
                                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
                                         <strong>{label}</strong>
                                         <span className="mono" style={{ color: 'var(--cobalt)', fontWeight: 600 }}>
-                                          {formatRupiahExact(r.fares[key])}
+                                          <PriceTag amount={r.fares[key]} exact total size="xs" />
                                         </span>
                                       </div>
                                       <input
@@ -1583,7 +1571,7 @@ export function RoutePanel() {
                                         <div style={{ marginTop: 4 }}>
                                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
                                             <span>Ekonomi</span>
-                                            <strong className="mono">{formatRupiahExact(lf.economy)}</strong>
+                                            <PriceTag amount={lf.economy} exact total size="xs" />
                                           </div>
                                           <input
                                             type="range"
@@ -1605,7 +1593,7 @@ export function RoutePanel() {
                                         <div>
                                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5 }}>
                                             <span>Eksekutif (LF {Math.round(segExec.loadFactor * 100)}%)</span>
-                                            <strong className="mono">{formatRupiahExact(lf.executive)}</strong>
+                                            <PriceTag amount={lf.executive} exact total size="xs" />
                                           </div>
                                           <input
                                             type="range"
@@ -1980,7 +1968,7 @@ export function RoutePanel() {
                                           isEndpoint
                                             ? `${st?.name ?? sid} (Stasiun Asal/Tujuan — wajib berhenti)`
                                             : isKrlOnlyLocked
-                                              ? `${st?.name ?? sid} (Stasiun Kecil Khusus KRL — KA Jarak Jauh melintas langsung lurus / LS)`
+                                              ? `${st?.name ?? sid} (Stasiun Kecil Khusus KRL — KA Jarak Jauh melintas langsung)`
                                               : isStop
                                                 ? `${st?.name ?? sid} — Klik agar KERETA LANGSUNG (LS)`
                                                 : `${st?.name ?? sid} — Klik agar KERETA BERHENTI`
@@ -2008,7 +1996,7 @@ export function RoutePanel() {
                                       >
                                         <span className="mono">{st?.code ?? sid}</span>
                                         <span style={{ fontSize: 9, fontWeight: 600 }}>
-                                          {isEndpoint ? '★' : isKrlOnlyLocked ? 'KRL·LS' : isStop ? '●' : 'LS'}
+                                          {isEndpoint ? 'Ujung' : isKrlOnlyLocked ? 'KRL' : isStop ? 'Stop' : 'LS'}
                                         </span>
                                       </button>
                                     );
@@ -2088,7 +2076,7 @@ export function RoutePanel() {
                                           }}
                                         >
                                           {fulfilled
-                                            ? `✓ ${routeSlotCov.coveredByOthersSlotIds.length}/${routeSlotCov.totalSlots} slot`
+                                            ? <><StatusMark ok size={9} /> {routeSlotCov.coveredByOthersSlotIds.length}/{routeSlotCov.totalSlots} slot</>
                                             : `Sisa butuh +${Math.max(routeSlotCov.remainingTrainsetsNeeded, 1)} KA`}
                                         </span>
                                       )}
@@ -3041,8 +3029,14 @@ export function RoutePanel() {
                               </div>
                               <div className="ops-summary">
                                 <strong>{idleInfo.trainLabel}</strong>
-                                <span className="mono">{idleFit.windowRangeHHMM} / PP {fmtHM(requiredPpMin)}</span>
-                                <span className="mono">{formatMinutesHHMM(idleFit.schedule.firstDepartureMin)} → {formatMinutesWithDay(idleFit.schedule.returnDepartureMin)} / {idleFit.schedule.tripsPerDay}× PP</span>
+                                <DataChips
+                                  items={[
+                                    idleFit.windowRangeHHMM,
+                                    `PP ${fmtHM(requiredPpMin)}`,
+                                    `${formatMinutesHHMM(idleFit.schedule.firstDepartureMin)} → ${formatMinutesWithDay(idleFit.schedule.returnDepartureMin)}`,
+                                    `${idleFit.schedule.tripsPerDay}× PP`,
+                                  ]}
+                                />
                               </div>
                               {idleInfo.stationWindows.length > 1 && (
                                 <div className="ops-action-row">
@@ -3054,7 +3048,7 @@ export function RoutePanel() {
                                       aria-pressed={effectiveFrom === window.stationId}
                                       onClick={() => setFromId(window.stationId)}
                                     >
-                                      {game.stations[window.stationId]?.code ?? window.stationId} / {fmtHM(window.idleMin)}
+                                      {game.stations[window.stationId]?.code ?? window.stationId} <span className="data-chip mono">{fmtHM(window.idleMin)}</span>
                                     </button>
                                   ))}
                                 </div>
@@ -3094,7 +3088,7 @@ export function RoutePanel() {
               <section className="game-card route-builder-demand">
                 <h2>
                   <Users size={16} aria-hidden="true" />{' '}
-                  {newRouteServiceType === 'freight' ? 'Kontrak Kargo B2B / BUMN' : 'Supply & Demand'}
+                  {newRouteServiceType === 'freight' ? 'Kontrak Kargo B2B dan BUMN' : 'Supply & Demand'}
                 </h2>
                 <div className="route-builder-scroll">
                   {newRouteServiceType === 'freight' ? (
@@ -3163,12 +3157,19 @@ export function RoutePanel() {
                           </table>
                         </div>
                         <details className="ops-inset route-demand-by-class">
-                          <summary>Demand / Supply per kelas</summary>
+                          <summary>Demand dan supply per kelas</summary>
                           <dl className="route-demand-kpis">
                             {(['economy', 'executive', 'luxury'] as const).map((seatClass, index) => (
                               <div key={seatClass}>
                                 <dt>{['Ekonomi', 'Eksekutif', 'Luxury'][index]}</dt>
-                                <dd className="mono">{sd.dailyDemandByClass[seatClass].toLocaleString('id-ID')} / {sd.existingSupplyByClass[seatClass].toLocaleString('id-ID')}</dd>
+                                <dd>
+                                  <DataChips
+                                    items={[
+                                      `Demand ${sd.dailyDemandByClass[seatClass].toLocaleString('id-ID')}`,
+                                      `Supply ${sd.existingSupplyByClass[seatClass].toLocaleString('id-ID')}`,
+                                    ]}
+                                  />
+                                </dd>
                               </div>
                             ))}
                           </dl>
@@ -3198,7 +3199,7 @@ export function RoutePanel() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <div style={{ fontSize: 12, fontWeight: 800, color: ketapangUnlocked ? 'var(--emerald)' : 'var(--cobalt)' }}>
                     {ketapangUnlocked
-                      ? '✓ KORIDOR TRANS-JAWA HINGGA KETAPANG (BWI) TERBUKA!'
+                      ? 'KORIDOR TRANS-JAWA HINGGA KETAPANG (BWI) TERBUKA'
                       : 'EKSPEDISI LINTAS JAWA → BANYUWANGI KETAPANG (BWI)'}
                   </div>
                   <span className="mono" style={{ fontSize: 11, fontWeight: 800 }}>
@@ -3425,7 +3426,7 @@ export function RoutePanel() {
                                 <div className="mono" style={{ fontSize: 9.5, color: 'var(--muted)', marginTop: 2 }}>
                                   {corridor.totalDistanceKm} km • {corridor.isDoubleTrackAll ? 'Jalur Ganda' : 'Jalur Tunggal'}
                                   {corridor.smallStationIds.length > 0 ? ` • +${corridor.smallStationIds.length} Stasiun` : ''}
-                                  {!corridor.unlocked ? ` • ${formatRupiahCompact(corridor.totalUnlockCost)}` : ''}
+                                  {!corridor.unlocked ? <> • <PriceTag amount={corridor.totalUnlockCost} size="xs" /></> : ''}
                                 </div>
                               </div>
 
@@ -3469,7 +3470,7 @@ export function RoutePanel() {
                                           border: `1px solid ${item.met ? 'var(--emerald)' : 'var(--rule-soft)'}`,
                                         }}
                                       >
-                                        {item.met ? '✓' : '○'} {item.label}
+                                        <StatusMark ok={item.met} size={10} /> {item.label}
                                       </span>
                                     ))}
                                   </div>
@@ -3491,8 +3492,8 @@ export function RoutePanel() {
                                       : !evalU.reqsMet
                                         ? 'Syarat Belum Terpenuhi'
                                         : !evalU.hasCash
-                                          ? `Kas Kurang (${formatRupiahCompact(corridor.totalUnlockCost)})`
-                                          : `${corridor.isInactive ? 'Reaktivasi' : 'Buka Koridor'} (${formatRupiahCompact(corridor.totalUnlockCost)})`}
+                                          ? <>Kas Kurang <PriceTag amount={corridor.totalUnlockCost} size="xs" /></>
+                                          : <>{corridor.isInactive ? 'Reaktivasi' : 'Buka Koridor'} <PriceTag amount={corridor.totalUnlockCost} size="xs" /></>}
                                   </button>
                                 ) : (
                                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
@@ -3503,12 +3504,12 @@ export function RoutePanel() {
                                         disabled={game.cash < getDoubleTrackUpgradeCost(game, firstSingleSeg)}
                                         onClick={() => upgradeSegmentDoubleTrack(firstSingleSeg.id)}
                                       >
-                                        <TrendingUp size={13} /> Jalur Ganda {firstSingleSeg.fromId}–{firstSingleSeg.toId} (
-                                        {formatRupiahCompact(getDoubleTrackUpgradeCost(game, firstSingleSeg))})
+                                        <TrendingUp size={13} /> Jalur Ganda {firstSingleSeg.fromId}–{firstSingleSeg.toId}{' '}
+                                        <PriceTag amount={getDoubleTrackUpgradeCost(game, firstSingleSeg)} size="xs" />
                                       </button>
                                     ) : (
                                       <span style={{ fontSize: 10.5, color: 'var(--emerald)', fontWeight: 800 }}>
-                                        ✓ Jalur Ganda Aktif
+                                        <StatusMark ok /> Jalur Ganda Aktif
                                       </span>
                                     )}
                                     {(() => {
@@ -3541,7 +3542,7 @@ export function RoutePanel() {
                                           title={elecQ.reason}
                                           onClick={() => electrifyCorridor(elecQ.segmentIds)}
                                         >
-                                          <Zap size={11} /> Pasang LAA ({elecQ.count} petak · {formatRupiahCompact(elecQ.totalCost)})
+                                          <Zap size={11} /> Pasang LAA {elecQ.count} petak <PriceTag amount={elecQ.totalCost} size="xs" />
                                         </button>
                                       );
                                     })()}
@@ -3559,8 +3560,6 @@ export function RoutePanel() {
             </div>
           )}
         </div>
-      </div>
-      </div>
-    </div>
+    </FullpageWorkspace>
   );
 }

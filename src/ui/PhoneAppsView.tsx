@@ -29,7 +29,7 @@ import {
 import { getSocialSummary } from '../sim/netizenEngine';
 import type { GameState } from '../sim/types';
 import { useGameStore, type PhoneAppId } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { SearchableSelect } from './SearchableSelect';
 
 const ARCHETYPE_BADGE: Record<string, string> = {
@@ -605,7 +605,7 @@ export function TrainRadarApp({
             [
               ['all', 'Semua'],
               ['running', 'Jalan'],
-              ['idle', 'Idle/Depo'],
+              ['idle', 'Idle & Depo'],
               ['alert', 'Gangguan'],
             ] as const
           ).map(([id, label]) => (
@@ -763,7 +763,7 @@ export function TaspatMonitorApp({
         )}
 
         <div className="phone-section-label" style={{ marginTop: 8 }}>
-          ZONA PERMANEN (PEGUNUNGAN / TIKUNGAN)
+          ZONA PERMANEN (PEGUNUNGAN DAN TIKUNGAN)
         </div>
         {permanentZones.length === 0 ? (
           <div className="phone-empty-note">Semua petak terbuka berprofil datar lurus.</div>
@@ -994,15 +994,15 @@ export function FareFuelCalcApp({
               <div className="phone-kpi-widget mono">
                 <div>
                   <span>Ekonomi</span>
-                  <strong>{formatRupiahCompact(fares.economy)}</strong>
+                  <PriceTag amount={fares.economy} total size="xs" />
                 </div>
                 <div>
                   <span>Eksekutif</span>
-                  <strong>{formatRupiahCompact(fares.executive)}</strong>
+                  <PriceTag amount={fares.executive} total size="xs" />
                 </div>
                 <div>
                   <span>Luxury</span>
-                  <strong>{formatRupiahCompact(fares.luxury)}</strong>
+                  <PriceTag amount={fares.luxury} total size="xs" />
                 </div>
               </div>
               {market && (

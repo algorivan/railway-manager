@@ -36,7 +36,9 @@ import {
   type Pattern,
   type Series,
 } from '../sim/commuter';
+import { StatusMark } from './Chips';
 import { formatRupiahCompact as rp, formatRupiahExact as exact } from './format';
+import { PriceTag } from './PriceTag';
 import { RealTrainUnitSvg } from './RealTrainUnitSvg';
 import '../styles/commuter.css';
 
@@ -213,7 +215,7 @@ function Editor({
             </div>
           </details>
           {q.p ? (
-            <p className="kl-ok">✓ LAA tersambung · {q.p.stations.join(' → ')}</p>
+            <p className="kl-ok"><StatusMark ok /> LAA tersambung · {q.p.stations.join(' → ')}</p>
           ) : (
             <p className="kl-warn">Belum ada jalur listrik yang dapat dilalui.</p>
           )}
@@ -228,7 +230,7 @@ function Editor({
             {g.commuter?.depots[d.depot]
               ? 'Menggunakan depo yang tersedia.'
               : Object.keys(g.commuter?.depots ?? {}).length
-                ? 'Depo baru · Rp12 miliar'
+                ? <>Depo baru <PriceTag amount={12e9} size="xs" /></>
                 : 'Depo pertama termasuk dalam riset · 4 rangkaian'}
           </p>
           {q.errors
@@ -289,7 +291,7 @@ function Editor({
           <p>
             {count(q.cap)} penumpang per rangkaian · {d.cars.length * 20} m · {series[d.series].speed} km/jam
           </p>
-          <strong>Armada {rp(q.purchase)}</strong>
+          <strong>Armada <PriceTag amount={q.purchase} /></strong>
           <details open={d.manual}>
             <summary>Susunan teknis</summary>
             <p>
@@ -328,7 +330,7 @@ function Editor({
           {formationError(d.series, d.cars) && (
             <button onClick={() => change({ cars: formation(d.cars.length) })}>Perbaiki otomatis</button>
           )}
-          {!formationError(d.series, d.cars) && <p className="kl-ok">✓ Susunan valid</p>}
+          {!formationError(d.series, d.cars) && <p className="kl-ok"><StatusMark ok /> Susunan valid</p>}
         </>
       )}
       {step === 3 && (
@@ -435,12 +437,12 @@ function Editor({
           </p>
           <div className="kl-grid">
             {[
-              ['Investasi', rp(q.cost)],
-              ['Kas tersisa', rp(g.cash - q.cost)],
-              ['Biaya per hari', rp(q.dailyCost)],
-              ['Laba layanan per hari', rp(q.profit)],
+              ['Investasi', <PriceTag amount={q.cost} total plain />],
+              ['Kas tersisa', <PriceTag amount={g.cash - q.cost} total plain />],
+              ['Biaya per hari', <PriceTag amount={q.dailyCost} total plain />],
+              ['Laba layanan per hari', <PriceTag amount={q.profit} total plain />],
             ].map(([k, v]) => (
-              <div key={k}>
+              <div key={String(k)}>
                 <small>{k}</small>
                 <strong>{v}</strong>
               </div>
@@ -512,7 +514,7 @@ function Projects({ g, send }: { g: GameState; send: Send }) {
               pertahankan ketepatan waktu 85% selama {c.streak}/7 hari berturut-turut.
             </p>
             <button disabled={!canResearch(g, c)} onClick={() => send({ type: 'research' })}>
-              Riset · Rp25 miliar + 250 RP
+              Riset <PriceTag amount={25e9} size="xs" /> + 250 RP
             </button>
           </>
         ) : (
@@ -525,13 +527,13 @@ function Projects({ g, send }: { g: GameState; send: Send }) {
             {p ? (
               <>
                 <p>
-                  {p.km} km · {p.substations} gardu · {p.days} hari · {rp(p.cost)}
+                  {p.km} km · {p.substations} gardu · {p.days} hari <PriceTag amount={p.cost} size="xs" />
                 </p>
                 <small>{p.segments.map((id) => g.segments[id].name).join(' · ')}</small>
                 <ol>
                   {phases.map((name, i) => (
                     <li key={name}>
-                      {name} · {rp(installment({ ...p, stage: i }))}
+                      {name} <PriceTag amount={installment({ ...p, stage: i })} size="xs" />
                     </li>
                   ))}
                 </ol>
@@ -543,7 +545,7 @@ function Projects({ g, send }: { g: GameState; send: Send }) {
                   }
                   onClick={() => send({ type: 'build', from, to, via })}
                 >
-                  Bayar survei {rp(installment(p))}
+                  Bayar survei <PriceTag amount={installment(p)} size="xs" />
                 </button>
               </>
             ) : (
@@ -558,7 +560,7 @@ function Projects({ g, send }: { g: GameState; send: Send }) {
                   jalur ganda.
                 </p>
                 <button onClick={() => send({ type: 'parallel' })}>
-                  Riset · Rp15 miliar {sandbox(g) ? '' : '+ 100 RP'}
+                  Riset <PriceTag amount={15e9} size="xs" /> {sandbox(g) ? '' : '+ 100 RP'}
                 </button>
               </details>
             )}
@@ -572,12 +574,12 @@ function Projects({ g, send }: { g: GameState; send: Send }) {
           </h3>
           <progress value={x.stage} max={5} />
           <p>
-            {phases[x.stage] ?? '✓ Listrik aktif'}{' '}
+            {phases[x.stage] ?? 'Listrik aktif'}{' '}
             {x.finish > 0 && ' · ' + Math.ceil((x.finish - g.simTimeSec) / 3600) + ' jam tersisa'}
           </p>
           {x.stage < 5 && !x.finish && (
             <button disabled={g.cash < installment(x)} onClick={() => send({ type: 'pay', index: i })}>
-              Bayar tahap berikut · {rp(installment(x))}
+              Bayar tahap berikut <PriceTag amount={installment(x)} size="xs" />
             </button>
           )}
         </section>
@@ -663,7 +665,7 @@ export function CommuterPanel() {
                 <ol>
                   {missions.map(([title, rp], i) => (
                     <li key={title}>
-                      {c.awards.includes(i) ? '✓ ' : ''}
+                      <StatusMark ok={c.awards.includes(i)} />{' '}
                       {title} {rp > 0 ? ' · +' + rp + ' RP' : ''}
                     </li>
                   ))}
@@ -706,7 +708,7 @@ export function CommuterPanel() {
             ) : (
               <>
                 <section className="kl-card kl-hero">
-                  <small>SEPUR / COMMUTER LINE</small>
+                  <small>COMMUTER LINE</small>
                   <h2>{c.lines.length ? 'Pusat operasi' : 'Selamat datang di Commuter Line!'}</h2>
                   {!c.lines.length && (
                     <>
@@ -732,7 +734,7 @@ export function CommuterPanel() {
                     <h3>Jaringan · {count(t.trips)} perjalanan</h3>
                     <p>
                       {count(t.pax)} penumpang tiba · {percent(t.onTime, t.trips)} tepat waktu · biaya tetap
-                      depo dan gardu {rp(upkeep(c))}/hari
+                      depo dan gardu <PriceTag amount={upkeep(c)} suffix="per hari" total size="xs" />
                     </p>
                     <p>
                       {t.trips < 1
@@ -794,7 +796,7 @@ export function CommuterPanel() {
                           ['Tiba hari ini', count(f.pax)],
                           ['Keterisian', percent(f.load, f.capacity)],
                           ['Tepat waktu', percent(f.onTime, f.trips)],
-                          ['Laba berjalan', rp(net(f))],
+                          ['Laba berjalan', <PriceTag amount={net(f)} total plain />],
                           [
                             'Armada tersedia',
                             l.fleet.filter(
@@ -810,7 +812,7 @@ export function CommuterPanel() {
                               : 'Normal',
                           ],
                         ].map(([a, b]) => (
-                          <div key={a}>
+                          <div key={String(a)}>
                             <small>{a}</small>
                             <strong>{b}</strong>
                           </div>
@@ -853,7 +855,7 @@ export function CommuterPanel() {
                                 l.stations[u.run.index] +
                                   (u.run.moving ? ' → ' + l.stations[u.run.index + u.run.dir] : ''))
                               : u.serviceUntil > g.simTimeSec
-                                ? 'Persiapan / servis'
+                                ? 'Persiapan atau servis'
                                 : u.km >= u.nextService
                                   ? 'Perlu servis'
                                   : 'Siap'}{' '}
@@ -889,7 +891,7 @@ export function CommuterPanel() {
                               disabled={g.cash < 15e9}
                               onClick={() => send({ type: 'power', segment: id })}
                             >
-                              +2 · Rp15 miliar
+                              +2 <PriceTag amount={15e9} size="xs" />
                             </button>
                           </div>
                         ))}

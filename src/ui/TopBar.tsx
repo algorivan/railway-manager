@@ -1,8 +1,75 @@
-import { Bell, BookOpen, Fuel, Moon, Save, Settings, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet, Wrench } from 'lucide-react';
+import { Bell, BookOpen, Fuel, Menu, Moon, Pause, Save, Settings, Smartphone, Star, Sun, Sunrise, Volume2, VolumeX, Wallet, Wrench } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { formatSimClock, getTempoMultiplier } from '../sim/engine';
 import { getSocialSummary } from '../sim/netizenEngine';
 import { useGameStore } from '../store/useGameStore';
 import { formatRupiahCompact } from './format';
+
+/** Secondary actions of the top bar, gathered in one popover on phones */
+function TopBarMenu({ muted }: { muted: boolean }) {
+  const toggleMute = useGameStore((s) => s.toggleMute);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
+    // Capture: the map and the 3D view below stop some of these events
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  const openPanel = (panel: 'guidebook' | 'saves' | 'options') => {
+    setOpen(false);
+    setActivePanel(panel);
+  };
+
+  return (
+    <div className="topbar-menu" ref={rootRef}>
+      <button
+        type="button"
+        ref={buttonRef}
+        className={`topbar-icon-btn ${open ? 'active' : ''}`}
+        aria-label="Menu lainnya"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Menu size={18} />
+      </button>
+      {open && (
+        <div className="topbar-menu-list" role="group" aria-label="Menu lainnya">
+          <button type="button" className="topbar-menu-item" onClick={() => openPanel('saves')}>
+            <Save size={17} /> Simpan dan Muat
+          </button>
+          <button type="button" className="topbar-menu-item" onClick={() => openPanel('options')}>
+            <Settings size={17} /> Pengaturan
+          </button>
+          <button type="button" className="topbar-menu-item" onClick={() => openPanel('guidebook')}>
+            <BookOpen size={17} /> Guidebook
+          </button>
+          <button type="button" className="topbar-menu-item" aria-pressed={!muted} onClick={toggleMute}>
+            {muted ? <VolumeX size={17} /> : <Volume2 size={17} />} Suara
+            <span className="topbar-menu-state">{muted ? 'Mati' : 'Nyala'}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function TopBar() {
   const game = useGameStore((s) => (!s.activePanel ? s.game : null));
@@ -146,7 +213,7 @@ export function TopBar() {
                     : ''
             }`}
           >
-            {timeSpeedMultiplier === 0 ? '⏸' : `${effectiveTempo}×`}
+            {timeSpeedMultiplier === 0 ? <Pause size={10} aria-label="Jeda" /> : `${effectiveTempo}×`}
           </span>
         </button>
 
@@ -167,7 +234,7 @@ export function TopBar() {
               }
               setDialogueMinimized(!dialogueMinimized);
             }}
-            title="SepurOS / Panduan & Skenario"
+            title="SepurOS, panduan dan skenario"
             aria-label={isPhoneActive ? 'Geser ponsel ke samping' : 'Buka layar ponsel'}
             aria-expanded={isPhoneActive}
           >
@@ -190,9 +257,9 @@ export function TopBar() {
 
           <button
             type="button"
-            className="topbar-icon-btn"
+            className="topbar-icon-btn is-secondary"
             onClick={() => setActivePanel('guidebook')}
-            title="Guidebook Utama / Panduan Mekanik Permainan"
+            title="Guidebook Utama"
             aria-label="Buka Guidebook Utama"
           >
             <BookOpen size={14} />
@@ -210,9 +277,9 @@ export function TopBar() {
 
           <button
             type="button"
-            className="topbar-icon-btn"
+            className="topbar-icon-btn is-secondary"
             onClick={() => setActivePanel('saves')}
-            title="Simpan / Muat (4 Slot) & Menu Utama"
+            title="Simpan, muat, dan menu utama"
             aria-label="Simpan dan Menu Utama"
           >
             <Save size={14} />
@@ -220,7 +287,7 @@ export function TopBar() {
 
           <button
             type="button"
-            className="topbar-icon-btn"
+            className="topbar-icon-btn is-secondary"
             onClick={() => setActivePanel('options')}
             title="Pengaturan Permainan (Grafis, Audio & Gameplay)"
             aria-label="Pengaturan Permainan (Options)"
@@ -230,13 +297,15 @@ export function TopBar() {
 
           <button
             type="button"
-            className={`topbar-icon-btn ${muted ? 'is-muted' : ''}`}
+            className={`topbar-icon-btn is-secondary ${muted ? 'is-muted' : ''}`}
             onClick={toggleMute}
             title={muted ? 'Nyalakan Suara' : 'Bisukan Suara'}
             aria-label={muted ? 'Nyalakan Suara' : 'Bisukan Suara'}
           >
             {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
+
+          <TopBarMenu muted={muted} />
         </div>
       </div>
     </header>

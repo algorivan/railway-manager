@@ -28,7 +28,7 @@ import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { GameMode, SaveSlotId, StartingHub, TempoMode } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { CloudAccountCard } from './CloudAccountCard';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { MainMenuDioramaCanvas } from './MainMenuDioramaCanvas';
 import { resolveDioramaTheme } from './menu/dutyDayPalettes';
 import { DUTY_BEATS } from './menu/dutyDayTimeline';
@@ -276,9 +276,7 @@ export function MainMenuScreen() {
                   <span className="main-menu-mode-pill sandbox">
                     <Sparkles size={12} /> SANDBOX
                   </span>
-                  <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: '#0f766e' }}>
-                    Rp 500 M
-                  </span>
+                  <PriceTag amount={500_000_000_000} size="xs" />
                 </div>
                 <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--ink)', marginTop: 4 }}>
                   Operasi Bebas
@@ -490,7 +488,7 @@ export function MainMenuScreen() {
                           </div>
                           {meta && (
                             <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-                              {meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · H{meta.day} · {formatRupiahCompact(meta.cash)} · {meta.fleetCount} KA · {formatSavedTime(meta.savedAtMs)}
+                              {meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · H{meta.day} · <PriceTag amount={meta.cash} total plain /> · {meta.fleetCount} KA · {formatSavedTime(meta.savedAtMs)}
                             </div>
                           )}
                         </div>

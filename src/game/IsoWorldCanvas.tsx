@@ -3261,7 +3261,7 @@ export function IsoWorldCanvas() {
             const txt =
               isStrategic && st.stationClass !== 'besar'
                 ? st.code
-                : `${st.name}${st.unlocked ? '' : ' 🔒'}`;
+                : `${st.name}${st.unlocked ? '' : ' (terkunci)'}`;
             labelAnchorBySt.set(st.id, { x: ax, y: ay, text: txt });
             labelCandidates.push({
               id: st.id,
@@ -3696,22 +3696,22 @@ export function IsoWorldCanvas() {
                     ? `${serviceLabel} • LANGSIR → DEPO ${shuntToCode} (${shuntSpeed} km/j)`
                     : `${serviceLabel} • LANGSIR → ${shuntToCode} (${shuntSpeed} km/j)`
                   : train.status === 'breakdown'
-                  ? `${serviceLabel} • ⚠ BLB`
+                  ? `${serviceLabel} • BLB`
                   : train.status === 'waiting_fuel'
-                    ? `${serviceLabel} • ⛽ BBM HABIS`
+                    ? `${serviceLabel} • BBM HABIS`
                     : isOverdueMaint
-                      ? `${serviceLabel} • ⚠ ${maintEval.summaryLabel}`
+                      ? `${serviceLabel} • ${maintEval.summaryLabel}`
                       : train.status === 'waiting_signal'
                         ? train.signalHoldReason === 'overtake'
                           ? `${serviceLabel}${locSuffix} • » SUSUL${qSuffix}`
                           : train.signalHoldReason === 'platform_queue'
-                            ? `${serviceLabel} • 🚦 ANTRE PERON${qSuffix}`
+                            ? `${serviceLabel} • ANTRE PERON${qSuffix}`
                             : train.signalHoldReason === 'block_occupied' ||
                                 train.signalHoldReason === 'headway'
-                              ? `${serviceLabel}${locSuffix} • 🚦 ANTRE BLOK${qSuffix}`
+                              ? `${serviceLabel}${locSuffix} • ANTRE BLOK${qSuffix}`
                               : `${serviceLabel}${locSuffix} • ⊗ SILANG${qSuffix}`
                         : train.status === 'waiting_schedule' && train.scheduledDepartureMin !== undefined
-                          ? `${serviceLabel}${locSuffix} • ⏱${formatMinutesHHMM(train.scheduledDepartureMin)}`
+                          ? `${serviceLabel}${locSuffix} • ${formatMinutesHHMM(train.scheduledDepartureMin)}`
                           : `${serviceLabel}${locSuffix}`;
               badgeMeta = { text: statusText, isAlert };
               trainBadgeMetaCache.set(train.id, badgeMeta);
@@ -4037,7 +4037,7 @@ export function IsoWorldCanvas() {
           }
         }
 
-        // 4a. Render clickable Station Waiting-Train Notification Bubbles (`🚆 N` pill per station) — dirty-checked!
+        // 4a. Render clickable Station Waiting-Train Notification Bubbles (`N KA` pill per station) — dirty-checked!
         const activeOpenBubbleId = store.stationBubbleStationId;
         const bubbleScaleKey = Math.round(invScale * 8);
         const visibleBubbles: Array<{ stId: string; waitCount: number; sp: { x: number; y: number } }> = [];
@@ -4068,7 +4068,7 @@ export function IsoWorldCanvas() {
             activeBubbleIds.add(stId);
             const bx = sp.x + 15 * invScale;
             const by = sp.y - 14 * invScale;
-            const txt = `🚆 ${waitCount}`;
+            const txt = `${waitCount} KA`;
             const pillW = (waitCount >= 10 ? 34 : 28) * invScale;
             const pillH = 17 * invScale;
             const isOpen = activeOpenBubbleId === stId;

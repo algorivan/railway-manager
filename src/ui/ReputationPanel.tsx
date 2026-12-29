@@ -46,7 +46,7 @@ export function ReputationPanel() {
               <div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
                   <span className="mono" style={{ fontSize: 22, fontWeight: 900, color: 'var(--ink)' }}>
-                    {rep.stars.toFixed(1)} ★
+                    {rep.stars.toFixed(1)} <Star size={18} fill="var(--rail-orange)" color="var(--rail-orange)" aria-label="bintang" />
                   </span>
                   <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>
                     ({rep.score}/100)
@@ -240,7 +240,7 @@ export function ReputationPanel() {
               </span>
             </div>
 
-            <div className="gapeka-kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+            <div className="gapeka-kpi-strip">
               <div className="gapeka-kpi-cell">
                 <span className="gapeka-kpi-label">Tepat</span>
                 <strong className="mono" style={{ fontSize: 13, color: 'var(--emerald)' }}>

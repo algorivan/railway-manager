@@ -66,7 +66,7 @@ All 14 vehicles are completely **unbranded** (zero KAI logos, zero KAI lettering
   - Preloads `LOD0` first and streams `LOD1`/`LOD2` in the background into a shared singleton cache (`getCachedRollingStockLodBundle`).
   - Wraps each Blender vehicle inside `THREE.LOD` with distance thresholds `0 m` (`LOD0`), `55 m` (`LOD1`), and `125 m` (`LOD2`).
   - Collects `WheelSet_*` across all LOD branches so wheel rotation remains continuous across LOD switches, and shares a single `sharedBlenderGlassMat` per trainset for unified night window glow.
-- **Shop & Consist Builder UI (`src/ui/RealTrainUnitSvg.tsx`, `src/ui/FleetPanel.tsx`, `src/ui/TrainSideDrawer.tsx`, `src/styles/game-ui.css`)**:
+- **Shop & Consist Builder UI (`src/ui/RealTrainUnitSvg.tsx`, `src/ui/FleetPanel.tsx`, `src/ui/TrainSideDrawer.tsx`, `src/styles/fleet.css`)**:
   - Shop, R&D detail, warehouse, and unit-picker cards (`compact` / `view="preview"`) render crisp **3/4 perspective WebP previews** against clean soft studio cards (distracting blueprint grid background removed).
   - Consist builders (`consist-stage`, `fleet-consist-track`) and the live moving train carousel (`tsd-carousel-consist`) render **`view="consist"`** using uniform `40 px/m` `side-right.webp` sprites at identical CSS height with programmatic coupler margin trimming computed from `rearCouplerPx`/`frontCouplerPx`, ensuring realistic locomotive-vs-coach length proportions and aligned railhead wheel seating.
 

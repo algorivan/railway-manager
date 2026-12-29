@@ -8,10 +8,13 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  Clapperboard,
   CloudRain,
   Eye,
   Info,
   Maximize2,
+  Pause,
+  Play,
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
@@ -23,6 +26,7 @@ import {
 import { sfx } from '../audio/sfx';
 import {
   ensureBalaiYasaMap,
+  formatSimClock,
   getBalaiYasaSlots,
   getStationPlatformCount,
 } from '../sim/engine';
@@ -35,6 +39,7 @@ import {
   type Weather3DMode,
 } from '../three3d/graphicsProfile';
 import { countStationLiveTrains } from '../three3d/liveTrainSync';
+import { hasStation3DView } from '../three3d/station3dAvailability';
 import type {
   CameraMoveControl,
   CameraPresetId,
@@ -43,6 +48,8 @@ import type {
   StationLiveTrainTrackState,
 } from '../three3d/types';
 import { toggleDesktopFullscreen } from '../utils/nativePlatform';
+import { Station3DCinematicBar } from './Station3DCinematicBar';
+import { Station3DTrainCard } from './Station3DTrainCard';
 
 const LazyStation3DCanvas = lazy(() => import('../three3d/Station3DCanvas'));
 
@@ -82,6 +89,13 @@ const CAMERA_PRESETS_BY_MODE: Record<
     { id: 'aerial', label: 'Udara' },
   ],
 };
+
+/** Short name of the track a train stands on in the current 3D scene */
+function getTrackLabel(mode: Scene3DMode, train: StationLiveTrainTrackState): string {
+  if (mode === 'depo') return train.trackIndex <= 3 ? `BAY ${train.trackIndex}` : `STAB ${train.trackIndex - 3}`;
+  if (mode === 'balai_yasa') return train.trackIndex <= 5 ? `PA ${train.trackIndex}` : 'UJI';
+  return train.isDepotSiding ? 'DEPO' : `J${train.trackIndex}`;
+}
 
 const INITIAL_PROGRESS: Station3DLoadProgress = {
   stage: 'engine',
@@ -193,6 +207,11 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
     (s) => s.activePanel === null && Boolean(s.selectedTrainId || s.selectedStationId)
   );
   const setSelectedStationId = useGameStore((s) => s.setSelectedStationId);
+  const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
+  const panelOpen = useGameStore((s) => s.activePanel !== null);
+  const cinematic = useGameStore((s) => Boolean(s.scene3DCinematic));
+  const setCinematic = useGameStore((s) => s.setScene3DCinematic);
+  const isPaused = useGameStore((s) => s.timeSpeedMultiplier === 0);
   const setTimeSpeedMultiplier = useGameStore((s) => s.setTimeSpeedMultiplier);
   const openStation3DView = useGameStore((s) => s.openStation3DView);
   const openDepo3DView = useGameStore((s) => s.openDepo3DView);
@@ -214,6 +233,7 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
     getInitialWeather3DMode
   );
   const [followTrainId, setFollowTrainId] = useState<string | null>(null);
+  const [pickedTrainId, setPickedTrainId] = useState<string | null>(null);
   const [previewPassNonce, setPreviewPassNonce] = useState(0);
   const [liveTrains, setLiveTrains] = useState<StationLiveTrainTrackState[]>([]);
   const [cornerMenuOpen, setCornerMenuOpen] = useState(true);
@@ -265,6 +285,11 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
       });
   }, [game, station3DId]);
 
+  const viewableStations = useMemo(
+    () => unlockedStations.filter((s) => hasStation3DView(s.id) || s.id === station3DId),
+    [unlockedStations, station3DId]
+  );
+
   const unlockedDepotStations = useMemo(
     () => unlockedStations.filter((s) => stationHasMapDepot(s) || s.id === station3DId),
     [unlockedStations, station3DId]
@@ -293,6 +318,7 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
     setOverlayFading(false);
     setCameraPreset('overview');
     setFollowTrainId(null);
+    setPickedTrainId(null);
     setLiveTrains([]);
   }, [station3DId, scene3DMode, scene3DBalaiYasaId]);
 
@@ -307,7 +333,28 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
     };
   }, [station3DId, scene3DMode, scene3DBalaiYasaId, loadProgress.stage]);
 
-  // Desktop keyboard shortcuts inside 3D view: Esc close, 1-4 camera presets, Space pause/play
+  const togglePause = useCallback(() => {
+    sfx.click();
+    setTimeSpeedMultiplier(useGameStore.getState().timeSpeedMultiplier === 0 ? 1 : 0);
+  }, [setTimeSpeedMultiplier]);
+
+  const toggleCinematic = useCallback(() => {
+    sfx.click();
+    const next = !useGameStore.getState().scene3DCinematic;
+    if (next) {
+      setSelectedStationId(null);
+      setSelectedTrainId(null);
+      setPickedTrainId(null);
+    }
+    setCinematic(next);
+  }, [setCinematic, setSelectedStationId, setSelectedTrainId]);
+
+  // A panel or drawer that opens by itself (a notification, the train card) brings the menus back
+  useEffect(() => {
+    if (cinematic && (panelOpen || hasDrawerOpen)) setCinematic(false);
+  }, [cinematic, panelOpen, hasDrawerOpen, setCinematic]);
+
+  // Desktop keyboard shortcuts inside 3D view: Esc back, H cinematic, 1-4 camera presets, Space pause/play
   useEffect(() => {
     if (!station3DId) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -317,15 +364,21 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
         return;
       }
       if (e.key === 'Escape') {
+        if (useGameStore.getState().scene3DCinematic) {
+          toggleCinematic();
+          return;
+        }
         sfx.click();
         closeStation3DView();
         return;
       }
+      if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        toggleCinematic();
+        return;
+      }
       if (e.key === ' ' || e.code === 'Space') {
         e.preventDefault();
-        sfx.click();
-        const curSpd = useGameStore.getState().timeSpeedMultiplier;
-        setTimeSpeedMultiplier(curSpd === 0 ? 1 : 0);
+        togglePause();
         return;
       }
       if (
@@ -355,7 +408,7 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [station3DId, scene3DMode, closeStation3DView, setTimeSpeedMultiplier]);
+  }, [station3DId, scene3DMode, closeStation3DView, toggleCinematic, togglePause]);
 
   const handleLoadProgress = useCallback((next: Station3DLoadProgress) => {
     setLoadProgress(next);
@@ -363,6 +416,11 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
 
   const handleLiveTrainsUpdate = useCallback((next: StationLiveTrainTrackState[]) => {
     setLiveTrains(next);
+  }, []);
+
+  const handlePickTrain = useCallback((trainsetId: string | null) => {
+    if (trainsetId) sfx.click();
+    setPickedTrainId(trainsetId);
   }, []);
 
   if (!station3DId || !game || !station) return null;
@@ -383,6 +441,28 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
   const preferredBalaiYasa =
     unlockedBalaiYasa.find((b) => b.stationId === station.id) ?? unlockedBalaiYasa[0];
   const cameraPresets = CAMERA_PRESETS_BY_MODE[scene3DMode];
+  const chromeHidden = hudHidden || cinematic;
+  const pickedTrain = pickedTrainId ? liveTrains.find((lt) => lt.trainsetId === pickedTrainId) : undefined;
+  const toggleWeather = () => {
+    sfx.click();
+    setWeatherMode((prev) => (prev === 'rain' ? 'clear' : 'rain'));
+  };
+  const showPreset = (id: CameraPresetId) => {
+    sfx.click();
+    setFollowTrainId(null);
+    setCameraPreset(id);
+    setCameraPresetNonce((n) => n + 1);
+  };
+  const toggleFollow = (trainsetId: string) => {
+    sfx.click();
+    if (followTrainId === trainsetId) {
+      setFollowTrainId(null);
+      return;
+    }
+    setFollowTrainId(trainsetId);
+    setCameraPreset('follow');
+    setCameraPresetNonce((n) => n + 1);
+  };
   const sceneAriaLabel =
     scene3DMode === 'depo'
       ? `Tampilan 3D Depo Lokomotif ${station.name}`
@@ -392,7 +472,7 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
 
   return (
     <div
-      className={`st3d-stage${hasDrawerOpen && !hudHidden ? ' drawer-shifted' : ''}`}
+      className={`st3d-stage${hasDrawerOpen && !hudHidden ? ' drawer-shifted' : ''}${cinematic ? ' is-cinematic' : ''}`}
       role="region"
       aria-label={sceneAriaLabel}
     >
@@ -412,42 +492,46 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
           activeMoveControlsRef={activeMoveControlsRef}
           onLoadProgress={handleLoadProgress}
           onLiveTrainsUpdate={handleLiveTrainsUpdate}
+          onPickTrain={handlePickTrain}
         />
       </Suspense>
 
       {/* Top Floating HUD Bar: Back to Map, Mode Switcher, Target Selector, Detail Toggle & Graphics Quality */}
       <header
         className="st3d-topbar"
-        hidden={hudHidden}
-        style={hudHidden ? { display: 'none' } : undefined}
+        hidden={chromeHidden}
+        style={chromeHidden ? { display: 'none' } : undefined}
       >
         <div className="st3d-topbar-left">
           <button
             type="button"
             className="st3d-back-btn"
+            aria-label="Kembali ke peta"
             onClick={() => {
               sfx.click();
               closeStation3DView();
             }}
           >
             <ArrowLeft size={14} />
-            <span>Peta</span>
+            <span className="st3d-btn-label">Peta</span>
           </button>
 
           {/* Compact Mode Switcher: Stasiun · Depo · Balai Yasa */}
           <div className="st3d-mode-switch" role="group" aria-label="Mode tampilan 3D">
-            <button
-              type="button"
-              className={`st3d-mode-btn${scene3DMode === 'station' ? ' active' : ''}`}
-              aria-pressed={scene3DMode === 'station'}
-              onClick={() => {
-                if (scene3DMode === 'station') return;
-                sfx.click();
-                openStation3DView(station.id);
-              }}
-            >
-              Stasiun
-            </button>
+            {(scene3DMode === 'station' || hasStation3DView(station.id)) && (
+              <button
+                type="button"
+                className={`st3d-mode-btn${scene3DMode === 'station' ? ' active' : ''}`}
+                aria-pressed={scene3DMode === 'station'}
+                onClick={() => {
+                  if (scene3DMode === 'station') return;
+                  sfx.click();
+                  openStation3DView(station.id);
+                }}
+              >
+                Stasiun
+              </button>
+            )}
             {canOpenDepoHere && (
               <button
                 type="button"
@@ -520,7 +604,7 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
                   }
                 }}
               >
-                {(scene3DMode === 'depo' ? unlockedDepotStations : unlockedStations).map((st) => {
+                {(scene3DMode === 'depo' ? unlockedDepotStations : viewableStations).map((st) => {
                   const cnt = countStationLiveTrains(game, st.id);
                   return (
                     <option key={st.id} value={st.id}>
@@ -538,17 +622,29 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
             className={`st3d-back-btn${isDetailOpen ? ' active' : ''}`}
             aria-pressed={isDetailOpen}
             title={isDetailOpen ? 'Tutup Detail Stasiun' : 'Buka Detail Stasiun'}
+            aria-label="Detail"
             onClick={() => {
               sfx.click();
               setSelectedStationId(isDetailOpen ? null : station.id);
             }}
           >
             <Info size={14} />
-            <span>Detail</span>
+            <span className="st3d-btn-label">Detail</span>
           </button>
         </div>
 
         <div className="st3d-topbar-right">
+          <button
+            type="button"
+            className={`st3d-icon-btn${isPaused ? ' active' : ''}`}
+            aria-pressed={isPaused}
+            aria-label={isPaused ? 'Lanjutkan waktu' : 'Jeda waktu'}
+            title={isPaused ? 'Lanjutkan waktu (Spasi)' : 'Jeda waktu (Spasi)'}
+            onClick={togglePause}
+          >
+            {isPaused ? <Play size={14} /> : <Pause size={14} />}
+          </button>
+
           <button
             type="button"
             data-weather-toggle="true"
@@ -559,13 +655,11 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
                 ? 'Cuaca Hujan Tropis aktif — klik untuk kembali Cerah'
                 : 'Aktifkan cuaca Hujan Tropis & pantulan peron basah'
             }
-            onClick={() => {
-              sfx.click();
-              setWeatherMode((prev) => (prev === 'rain' ? 'clear' : 'rain'));
-            }}
+            aria-label={weatherMode === 'rain' ? 'Cuaca hujan' : 'Cuaca cerah'}
+            onClick={toggleWeather}
           >
             {weatherMode === 'rain' ? <CloudRain size={13} /> : <Sun size={13} />}
-            <span>{weatherMode === 'rain' ? 'Hujan' : 'Cerah'}</span>
+            <span className="st3d-btn-label">{weatherMode === 'rain' ? 'Hujan' : 'Cerah'}</span>
           </button>
 
           <div className="st3d-quality-picker" title="Kualitas grafis 3D adaptif">
@@ -588,6 +682,17 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
 
           <button
             type="button"
+            className="st3d-back-btn"
+            title="Sembunyikan semua menu (H)"
+            aria-label="Mode sinematik"
+            onClick={toggleCinematic}
+          >
+            <Clapperboard size={14} />
+            <span>Sinematik</span>
+          </button>
+
+          <button
+            type="button"
             className="st3d-icon-btn"
             title="Layar Penuh (F11)"
             aria-label="Layar Penuh"
@@ -601,12 +706,51 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
         </div>
       </header>
 
+      {pickedTrain && !hudHidden && (
+        <Station3DTrainCard
+          train={pickedTrain}
+          trackLabel={getTrackLabel(scene3DMode, pickedTrain)}
+          isFollowed={followTrainId === pickedTrain.trainsetId}
+          onToggleFollow={() => {
+            toggleFollow(pickedTrain.trainsetId);
+            if (cinematic) setPickedTrainId(null);
+          }}
+          onOpenDetail={
+            game.trainsets[pickedTrain.trainsetId]
+              ? () => {
+                  sfx.click();
+                  setPickedTrainId(null);
+                  setSelectedTrainId(pickedTrain.trainsetId);
+                }
+              : undefined
+          }
+          onClose={() => handlePickTrain(null)}
+        />
+      )}
+
+      {cinematic && (
+        <Station3DCinematicBar
+          clock={formatSimClock(game.simTimeSec).hhmm}
+          paused={isPaused}
+          raining={weatherMode === 'rain'}
+          cameraLabel={
+            followTrainId ? 'Ikuti KA' : cameraPresets.find((p) => p.id === cameraPreset)?.label ?? cameraPresets[0].label
+          }
+          onTogglePause={togglePause}
+          onToggleWeather={toggleWeather}
+          onNextCamera={() =>
+            showPreset(cameraPresets[(cameraPresets.findIndex((p) => p.id === cameraPreset) + 1) % cameraPresets.length].id)
+          }
+          onExit={toggleCinematic}
+        />
+      )}
+
       {/* Unified Corner Menu: All 3D Movement, Zoom/Orbit, Camera Presets & Live Train Follow */}
       <aside
         className={`st3d-corner-dock${cornerMenuOpen ? ' is-open' : ' is-collapsed'}`}
         aria-label="Kontrol gerak dan kamera 3D"
-        hidden={hudHidden}
-        style={hudHidden ? { display: 'none' } : undefined}
+        hidden={chromeHidden}
+        style={chromeHidden ? { display: 'none' } : undefined}
       >
         <div className="st3d-corner-head">
           <button
@@ -765,12 +909,7 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
                   key={preset.id}
                   type="button"
                   className={`st3d-cam-btn${cameraPreset === preset.id && !followTrainId ? ' active' : ''}`}
-                  onClick={() => {
-                    sfx.click();
-                    setFollowTrainId(null);
-                    setCameraPreset(preset.id);
-                    setCameraPresetNonce((n) => n + 1);
-                  }}
+                  onClick={() => showPreset(preset.id)}
                 >
                   {preset.label}
                 </button>
@@ -803,35 +942,17 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
               ) : (
                 liveTrains.map((lt) => {
                   const isFocused = followTrainId === lt.trainsetId;
-                  const trackBadge =
-                    scene3DMode === 'depo'
-                      ? lt.trackIndex <= 3
-                        ? `BAY ${lt.trackIndex}`
-                        : `STAB ${lt.trackIndex - 3}`
-                      : scene3DMode === 'balai_yasa'
-                        ? lt.trackIndex <= 5
-                          ? `PA ${lt.trackIndex}`
-                          : 'UJI'
-                        : lt.isDepotSiding
-                          ? 'DEPO'
-                          : `J${lt.trackIndex}`;
                   return (
                     <button
                       key={lt.trainsetId}
                       type="button"
                       className={`st3d-live-chip${isFocused ? ' active' : ''}`}
                       onClick={() => {
-                        sfx.click();
-                        if (isFocused) {
-                          setFollowTrainId(null);
-                        } else {
-                          setFollowTrainId(lt.trainsetId);
-                          setCameraPreset('follow');
-                          setCameraPresetNonce((n) => n + 1);
-                        }
+                        toggleFollow(lt.trainsetId);
+                        setPickedTrainId(isFocused ? null : lt.trainsetId);
                       }}
                     >
-                      <span className="st3d-live-track mono">{trackBadge}</span>
+                      <span className="st3d-live-track mono">{getTrackLabel(scene3DMode, lt)}</span>
                       <span className="st3d-live-info">
                         <strong>{lt.name}</strong>
                         <small>

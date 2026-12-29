@@ -355,7 +355,7 @@ export function detectImportantGameNotifications(
       dedupKey: `daily_${next.lastDailySettlementDay}`,
       channelId: 'sepur_ops',
       title: `Laporan Hari ${next.lastDailySettlementDay} · ${companyName}`,
-      body: `Laba bersih ${profitText} · OTP ${Math.round(next.otpPercent)}% · Reputasi ${(next.reputation / 20).toFixed(1)}★.`,
+      body: `Laba bersih ${profitText} · OTP ${Math.round(next.otpPercent)}% · Reputasi ${(next.reputation / 20).toFixed(1)} bintang.`,
       cooldownMs: 90 * 60_000,
       bypassQuietHours: false,
       deepLink: { kind: 'panel', panel: 'staff' },

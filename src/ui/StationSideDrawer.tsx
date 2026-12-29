@@ -29,7 +29,8 @@ import { isExpansionUnlocked, isIntermodalLv3Unlocked } from '../sim/researchTre
 import { getStationStablingTracks } from '../sim/stationTrackRoles';
 import type { FreightCommodityId, GameState, Station, StationClass } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { hasStation3DView } from '../three3d/station3dAvailability';
+import { PriceTag } from './PriceTag';
 import { FreightCommodityIcon, FreightTerminalIcon } from './FreightIcons';
 import { InfoGuideButton } from './GuidebookPanel';
 
@@ -489,7 +490,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                   disabled={game.cash < platformUpgradeCost}
                   onClick={() => upgradeStationPlatforms(station.id)}
                 >
-                  +1 Peron ({formatRupiahCompact(platformUpgradeCost)})
+                  +1 Peron <PriceTag amount={platformUpgradeCost} size="xs" />
                 </button>
               )}
             </div>
@@ -676,7 +677,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 <div className="ssd-facility-row">
                   <strong className="mono" style={{ fontSize: 10, color: 'var(--cobalt)' }}>
                     {usesRemoteDepot
-                      ? `DEPO PENYIMPANAN: ${effectivePartnerDepot ? `DEPO ${effectivePartnerDepot.code}` : 'JNG / JAKK'}`
+                      ? `DEPO PENYIMPANAN: ${effectivePartnerDepot ? `DEPO ${effectivePartnerDepot.code}` : 'JNG · JAKK'}`
                       : 'DEPO SINGGAH'}
                   </strong>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -686,7 +687,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                 </div>
                 {usesRemoteDepot && (
                   <div className="ssd-facility-note">
-                    Khusus penumpang (tanpa depo) · simpan di Depo JAKK / JNG.
+                    Khusus penumpang (tanpa depo) · simpan di Depo JAKK atau JNG.
                   </div>
                 )}
                 {(depotTrains.length > 0 || depotRescueUnits.length > 0) && (
@@ -772,7 +773,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                       disabled={!canUnlockByHere}
                       onClick={() => unlockBalaiYasa(balaiYasaHere.id)}
                     >
-                      <Lock size={10} /> Buka ({formatRupiahCompact(balaiYasaHere.unlockCost)})
+                      <Lock size={10} /> Buka <PriceTag amount={balaiYasaHere.unlockCost} size="xs" />
                     </button>
                   )}
                 </div>
@@ -858,7 +859,7 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
                               buildOrUpgradeFreightTerminal(station.id);
                             }}
                           >
-                            {ft.level === 0 ? 'Bangun Lv 1' : `Lv ${nextLevel}`} ({formatRupiahCompact(upgradeCost)})
+                            {ft.level === 0 ? 'Bangun Lv 1' : `Lv ${nextLevel}`} <PriceTag amount={upgradeCost} size="xs" />
                           </button>
                         )
                       ) : (
@@ -986,24 +987,27 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
 
         {/* Placeholder 3: Aksi Cepat (Lihat Stasiun, Details Jadwal & Koridor) */}
         <section className="ssd-actions-bar" aria-label="Navigasi stasiun">
-          <button
-            type="button"
-            className="game-btn primary"
-            onClick={() => {
-              sfx.click();
-              if (station3DId === station.id) {
-                closeStation3DView();
-              } else {
-                openStation3DView(station.id);
-              }
-            }}
-          >
-            <Box size={13} />
-            {station3DId === station.id ? 'Kembali ke Peta' : 'Lihat Stasiun'}
-          </button>
+          {(hasStation3DView(station.id) || station3DId === station.id) && (
+            <button
+              type="button"
+              className="game-btn primary"
+              onClick={() => {
+                sfx.click();
+                if (station3DId === station.id) {
+                  closeStation3DView();
+                } else {
+                  openStation3DView(station.id);
+                }
+              }}
+            >
+              <Box size={13} />
+              {station3DId === station.id ? 'Kembali ke Peta' : 'Lihat Stasiun'}
+            </button>
+          )}
           <button
             type="button"
             className="game-btn"
+            style={{ gridColumn: 'auto' }}
             onClick={() => {
               sfx.click();
               setShowDetails(true);
