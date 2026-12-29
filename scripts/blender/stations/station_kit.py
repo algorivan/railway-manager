@@ -223,8 +223,14 @@ def pick_bake_device(scene):
     return "CPU"
 
 
-def bake_occlusion(objects, samples, size=BAKE_SIZE):
-    """Unwraps all meshes into one shared atlas and bakes ambient occlusion with Cycles."""
+def bake_occlusion(objects, samples, size=BAKE_SIZE, distance=AO_DISTANCE_M, clear=()):
+    """
+    Unwraps all meshes into one shared atlas and bakes ambient occlusion with Cycles. Materials in
+    `clear` are panes that cast no shade.
+    """
+    for ob in objects:
+        if ob.active_material.name in clear:
+            ob.visible_shadow = ob.visible_diffuse = False
     materials = list(dict.fromkeys(ob.active_material for ob in objects))
     groups = list(dict.fromkeys(ob.parent for ob in objects if ob.parent))
     for i, group in enumerate(groups):
@@ -235,7 +241,7 @@ def bake_occlusion(objects, samples, size=BAKE_SIZE):
     scene.cycles.samples = samples
     if scene.world is None:
         scene.world = bpy.data.worlds.new("World")
-    scene.world.light_settings.distance = AO_DISTANCE_M
+    scene.world.light_settings.distance = distance
 
     bpy.ops.object.select_all(action="DESELECT")
     for ob in objects:
@@ -298,8 +304,8 @@ def export_station(path):
             return
 
 
-def run_station(name, model):
-    """Builds, bakes and exports one station. `model` fills the StationMesh."""
+def run_station(name, model, **shading):
+    """Builds, bakes and exports one station. `model` fills the StationMesh, `shading` goes to the bake."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     samples = int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 64
     size = int(argv[argv.index("--size") + 1]) if "--size" in argv else BAKE_SIZE
@@ -309,7 +315,7 @@ def run_station(name, model):
     objects = m.build()
     tris = sum(len(p.vertices) - 2 for ob in objects for p in ob.data.polygons)
     print(f"[STATION] {tris} triangles, {len(objects)} materials")
-    bake_occlusion(objects, samples, size)
+    bake_occlusion(objects, samples, size, **shading)
     if "--blend" in argv:
         bpy.ops.wm.save_as_mainfile(filepath=argv[argv.index("--blend") + 1])
     for group in {ob.parent for ob in objects if ob.parent}:
