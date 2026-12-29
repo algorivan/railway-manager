@@ -4,6 +4,7 @@ import { sfx } from '../audio/sfx';
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
 import { getTrainIdleWindowSummary } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import { FullpageWorkspace } from './FullpageWorkspace';
 import { InfoGuideButton } from './GuidebookPanel';
 import { PanelSideGuide } from './PanelSideGuide';
@@ -17,7 +18,7 @@ import { NewRouteTab } from './route/NewRouteTab';
 import { NetworkTab } from './route/NetworkTab';
 
 export function RoutePanel() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const routeDraftFromId = useGameStore((s) => s.routeDraftFromId);
   const routeDraftIdleTrainId = useGameStore((s) => s.routeDraftIdleTrainId);

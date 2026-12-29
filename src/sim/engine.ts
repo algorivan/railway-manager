@@ -75,6 +75,7 @@ import {
   computeEmuSegmentElectricityCost,
   createDefaultLocalFares,
   estimateSegmentBoarding,
+  type SegmentBoardingMemo,
   evaluateContractConsistOrder,
   evaluateRouteDynamicDemand,
   getConsistEconomicsProfile,
@@ -3864,12 +3865,12 @@ export function getScheduledStationDwellInfo(
   state: GameState,
   route: Route,
   stationId: string,
-  analysisOverride?: GapekaAnalysis
+  analysisOverride?: GapekaAnalysis,
+  stopSet: ReadonlySet<string> = new Set(getRouteStopStationIds(route))
 ): StationDynamicDwellInfo {
   const idx = route.stationIds.indexOf(stationId);
   const st = state.stations[stationId];
   const isEndpoint = idx <= 0 || idx >= route.stationIds.length - 1;
-  const stopSet = new Set(getRouteStopStationIds(route));
   const isStop = isEndpoint || stopSet.has(stationId);
 
   const baseMin = !isStop
@@ -3934,7 +3935,7 @@ export function computeRouteGapekaStopTimes(
   const totalDist = Math.max(1, route.totalDistanceKm);
 
   const dwellInfos = orderedStations.map((sid) =>
-    getScheduledStationDwellInfo(state, route, sid, analysis)
+    getScheduledStationDwellInfo(state, route, sid, analysis, stopSet)
   );
   const totalBaseIntermediateDwellMin = dwellInfos.reduce((sum, info, idx) => {
     if (idx === 0 || idx === orderedStations.length - 1) return sum;
@@ -19561,7 +19562,17 @@ export interface NetworkFinancialAnalysis {
  * including exact cost breakdown: BBM Solar, Akses Rel (TAC), Gaji Kru, Perawatan/Kabin,
  * Upkeep Prasarana Tetap, Beban Bunga Kredit, serta KPI Eksekutif (BOPO, BELF, RASK/CASK, ROI).
  */
+const networkFinancialAnalysisCache = new WeakMap<GameState, NetworkFinancialAnalysis>();
+
 export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinancialAnalysis {
+  const cached = networkFinancialAnalysisCache.get(state);
+  if (cached) return cached;
+  const result = computeNetworkFinancialAnalysisUncached(state);
+  networkFinancialAnalysisCache.set(state, result);
+  return result;
+}
+
+function computeNetworkFinancialAnalysisUncached(state: GameState): NetworkFinancialAnalysis {
   const f = state.finance;
   const infraUpkeep = computeDailyInfrastructureUpkeep(state);
   const creditProfile = evaluateCreditProfile(state);
@@ -19602,6 +19613,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
   const bulkFuelDiscount = state.fuel.currentLiters >= state.fuel.maxCapacityLiters * 0.45 ? 0.92 : 1.0;
 
   const reports: RouteFinancialReport[] = [];
+  const segmentMemo: SegmentBoardingMemo = new Map();
   let totalNetworkAsk = 0;
 
   for (const r of Object.values(state.routes)) {
@@ -19696,7 +19708,7 @@ export function computeNetworkFinancialAnalysis(state: GameState): NetworkFinanc
       for (const segId of r.segmentIds) {
         const seg = state.segments[segId];
         if (!seg) continue;
-        const boarding = estimateSegmentBoarding(state, ts, r, segId, seg.distanceKm);
+        const boarding = estimateSegmentBoarding(state, ts, r, segId, seg.distanceKm, segmentMemo);
         tsLegRev += boarding.ticketRevenue + boarding.diningRevenue + (boarding.commuterPsoRevenue ?? 0);
         const tacDisc = getGovSegmentTacDiscountRatio(state, segId);
         const isEmuTs = Boolean(metrics.isElectricEmu);

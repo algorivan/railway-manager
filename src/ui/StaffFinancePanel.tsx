@@ -9,6 +9,7 @@ import {
 } from '../sim/engine';
 import type { LoanProductId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import { DiningVendorHub } from './DiningRestorasiPanel';
 import { FullpageWorkspace } from './FullpageWorkspace';
 import { InfoGuideButton } from './GuidebookPanel';
@@ -20,7 +21,7 @@ import { PolicyTab } from './finance/PolicyTab';
 import { StaffTab } from './finance/StaffTab';
 
 export function StaffFinancePanel() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const staffInitialTab = useGameStore((s) => s.staffInitialTab);
   const clearStaffInitialState = useGameStore((s) => s.clearStaffInitialState);
@@ -45,18 +46,15 @@ export function StaffFinancePanel() {
   );
   const [expandedRouteId, setExpandedRouteId] = useState<string | null>(null);
 
-  const financeKey = game
-    ? `${Math.floor(game.simTimeSec / 10)}_${Math.round(game.cash)}_${Math.round(game.finance.todayTicketRevenue + game.finance.todayDiningRevenue + (game.finance.todayFreightRevenue ?? 0))}_${Math.round(game.finance.todayFuelSpend + game.finance.todayMaintenanceCost + (game.finance.todayCompensationCost ?? 0))}_${game.finance.dailyHistory?.length ?? 0}_${Object.keys(game.routes).length}_${Object.keys(game.trainsets).length}_${game.staff.masinis}_${game.staff.kondektur}_${game.staff.teknisi}_${game.staff.stasiun}_${game.banking?.loans.length ?? 0}_${game.financialPolicy?.delaySnackMinHours ?? ''}_${game.financialPolicy?.cancelRefundPct ?? ''}`
-    : '';
+  // The analysis walks every train over every segment, so it follows the clock more slowly than the page
+  const analysedGame = usePacedGame(4000);
   const analysis = useMemo(
-    () => (game ? computeNetworkFinancialAnalysis(game) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [financeKey],
+    () => (analysedGame ? computeNetworkFinancialAnalysis(analysedGame) : null),
+    [analysedGame],
   );
   const series = useMemo(
-    () => (game ? buildFinancialPerformanceSeries(game, timelineRange) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [financeKey, timelineRange],
+    () => (analysedGame ? buildFinancialPerformanceSeries(analysedGame, timelineRange) : null),
+    [analysedGame, timelineRange],
   );
 
   if (!game || !analysis || !series) return null;

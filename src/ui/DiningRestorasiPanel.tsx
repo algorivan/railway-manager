@@ -34,6 +34,7 @@ import {
 import { sortRoutesNewestFirst } from '../sim/opsSystems';
 import type { DiningCategory, DiningPerishability, GameState, Trainset } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import { assetUrl } from '../utils/assetUrl';
 import { formatRupiahCompact } from './format';
 import { PriceTag, formatMenuRupiah } from './PriceTag';
@@ -304,7 +305,7 @@ export function TrainDiningSummaryStrip({
 }
 
 export function DiningVendorHub() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const signDiningVendor = useGameStore((s) => s.signDiningVendor);
   const cancelDiningVendor = useGameStore((s) => s.cancelDiningVendor);
   const createDiningPreset = useGameStore((s) => s.createDiningPreset);

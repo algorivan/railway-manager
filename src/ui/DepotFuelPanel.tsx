@@ -10,6 +10,7 @@ import {
 } from '../sim/engine';
 import { stationHasMapDepot } from '../sim/facilities';
 import { useGameStore, type DepotHubTab } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import { InfoGuideButton } from './GuidebookPanel';
 import { FullpageWorkspace } from './FullpageWorkspace';
 import { PanelSideGuide } from './PanelSideGuide';
@@ -20,7 +21,7 @@ import { BalaiYasaTab } from './depot/BalaiYasaTab';
 import { DepotInventoryTab } from './depot/DepotInventoryTab';
 
 export function DepotFuelPanel() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const depotInitialTab = useGameStore((s) => s.depotInitialTab);
   const depotInitialTargetId = useGameStore((s) => s.depotInitialTargetId);

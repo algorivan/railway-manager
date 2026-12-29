@@ -3,6 +3,7 @@ import { TrainFront } from 'lucide-react';
 import { getDepotInventory, getDepotInventoryCount, getTrainAssignedRouteIds } from '../sim/engine';
 import type { LiveryStyle } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import { InfoGuideButton } from './GuidebookPanel';
 import { FullpageWorkspace } from './FullpageWorkspace';
 import { PanelSideGuide } from './PanelSideGuide';
@@ -18,7 +19,7 @@ import { FleetBuilderTab } from './fleet/FleetBuilderTab';
 export { sortAssignableRoutes } from './fleet/assignSort';
 
 export function FleetPanel() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const fleetInitialTab = useGameStore((s) => s.fleetInitialTab);
   const fleetInitialBalaiYasaId = useGameStore((s) => s.fleetInitialBalaiYasaId);
   const fleetInitialTrainId = useGameStore((s) => s.fleetInitialTrainId);

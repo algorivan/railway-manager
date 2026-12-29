@@ -26,6 +26,7 @@ import {
 } from '../sim/engine';
 import type { TrainStatus } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import { FullpageWorkspace } from './FullpageWorkspace';
 import { GapekaChart } from './GapekaChart';
 import { InfoGuideButton } from './GuidebookPanel';
@@ -80,7 +81,7 @@ function buildPageNumbers(current: number, total: number): Array<number | 'ellip
 }
 
 export function TimetableBoardPanel() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const setSelectedTrainId = useGameStore((s) => s.setSelectedTrainId);
   const setFollowTrainId = useGameStore((s) => s.setFollowTrainId);
@@ -95,18 +96,13 @@ export function TimetableBoardPanel() {
   const [page, setPage] = useState(1);
   const [idlePickerTrainId, setIdlePickerTrainId] = useState<string | null>(null);
 
-  // Throttle heavy timetable board computation to 30-second sim buckets (or route/fleet structure changes)
-  const simBucket = game ? Math.floor(game.simTimeSec / 30) : 0;
+  // The board computes every train's whole timetable, so it follows the clock more slowly than the page
+  const boardGame = usePacedGame(3000);
   const routesRef = game?.routes;
-  const trainsetsRef = game?.trainsets;
-  const routeCountKey = routesRef ? Object.keys(routesRef).length : 0;
-  const trainCountKey = trainsetsRef ? Object.keys(trainsetsRef).length : 0;
-
-  const boardData = useMemo(() => {
-    if (!game) return { liveRows: [], dailyScheduleRows: [] };
-    return computeNetworkTimetableBoard(game);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routesRef, routeCountKey, trainCountKey, simBucket]);
+  const boardData = useMemo(
+    () => (boardGame ? computeNetworkTimetableBoard(boardGame) : { liveRows: [], dailyScheduleRows: [] }),
+    [boardGame]
+  );
 
   const { liveRows, dailyScheduleRows } = boardData;
   const routes = useMemo(() => (routesRef ? Object.values(routesRef) : []), [routesRef]);

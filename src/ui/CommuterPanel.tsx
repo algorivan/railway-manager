@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { ArrowLeft, TrainFront, Zap, CheckCircle2 } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 import type { GameState } from '../sim/types';
 import { hasDepotAccess } from '../sim/facilities';
 import {
@@ -575,7 +576,7 @@ function Projects({ g, send }: { g: GameState; send: Send }) {
 }
 
 export function CommuterPanel() {
-  const g = useGameStore((s) => s.game),
+  const g = usePacedGame(),
     panel = useGameStore((s) => s.setActivePanel),
     dispatch = useGameStore((s) => s.commuterAction);
   const [view, open] = useState<'home' | 'editor' | 'projects' | 'guide'>('home');

@@ -4,13 +4,14 @@ import { ISSUE_CATEGORY_LABELS } from '../sim/netizenCatalog';
 import { getSocialSummary } from '../sim/netizenEngine';
 import { getReachTierLabel } from '../sim/netizenTextGen';
 import { useGameStore } from '../store/useGameStore';
+import { usePacedGame } from './usePacedGame';
 
 /**
  * Reputation Breakdown & Quality Audit Modal (opened by tapping the Star ★ / OTP pill in TopBar).
  * Shows real-time positive & negative drivers, commercial impact on demand/fares, and recent log.
  */
 export function ReputationPanel() {
-  const game = useGameStore((s) => s.game);
+  const game = usePacedGame();
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const openSocialFromReputation = useGameStore((s) => s.openSocialFromReputation);
 

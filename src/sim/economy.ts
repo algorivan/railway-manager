@@ -1843,12 +1843,25 @@ const segmentBoardingCorridorMarketCache = new WeakMap<
   Map<string, ReturnType<typeof evaluateCorridorFareMarket>>
 >();
 
+/**
+ * Results that do not depend on the train, shared by callers that evaluate many trains on one unchanged
+ * state. Never keep one across simulation ticks.
+ */
+export type SegmentBoardingMemo = Map<string, unknown>;
+
+function memoize<T>(memo: SegmentBoardingMemo | undefined, key: string, compute: () => T): T {
+  if (!memo) return compute();
+  if (!memo.has(key)) memo.set(key, compute());
+  return memo.get(key) as T;
+}
+
 export function estimateSegmentBoarding(
   state: GameState,
   train: Trainset,
   route: Route,
   segmentId: string,
-  segmentDistanceKm: number
+  segmentDistanceKm: number,
+  memo?: SegmentBoardingMemo
 ): {
   economyBoarded: number;
   executiveBoarded: number;
@@ -1873,7 +1886,9 @@ export function estimateSegmentBoarding(
   const econProfile = getConsistEconomicsProfile(train.carriageSpecIds);
   const isCommuterOps = isCommuterRoute(route) || Boolean(metrics.isElectricEmu);
   const diningSummary = !isCommuterOps && metrics.hasDining ? computeTrainDiningSummary(state, train) : null;
-  const dyn = evaluateRouteDynamicDemand(state, route, segmentId, state.simTimeSec);
+  const dyn = memoize(memo, `demand|${route.id}|${segmentId}`, () =>
+    evaluateRouteDynamicDemand(state, route, segmentId, state.simTimeSec)
+  );
   const govDemandMult = getGovCorridorDemandMultiplier(state, route, segmentId);
   const socialDemandMult = getSocialRouteDemandMultiplier(state.social, route.id, state.simTimeSec);
   const moraleBonus = 0.85 + (state.staff.morale / 100) * 0.25;
@@ -2017,13 +2032,15 @@ export function estimateSegmentBoarding(
   if (localFare) {
     const segObj = state.segments[segmentId];
     segDefaultMarket = segObj
-      ? evaluateCorridorFareMarket(state, {
-          stationIds: [segObj.fromId, segObj.toId],
-          segmentIds: [segmentId],
-          distanceKm: segmentDistanceKm,
-          routeId: route.id,
-          segmentId,
-        }).fares
+      ? memoize(memo, `fares|${route.id}|${segmentId}`, () =>
+          evaluateCorridorFareMarket(state, {
+            stationIds: [segObj.fromId, segObj.toId],
+            segmentIds: [segmentId],
+            distanceKm: segmentDistanceKm,
+            routeId: route.id,
+            segmentId,
+          })
+        ).fares
       : getRecommendedFares(segmentDistanceKm);
   }
 
