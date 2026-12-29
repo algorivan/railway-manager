@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAMPAIGN_LAST_CHAPTER, isCampaignFeatureOpen } from './campaign';
 import { playToChapterFour, withTrips } from './campaign.testkit';
 import { CAMPAIGN_CHAPTERS, CAMPAIGN_MISSIONS, getCampaignGoal, markForecastSeen, upgradeCampaign } from './campaignGoals';
-import { RESCUE_POST_DISCOUNT_PCT, RESCUE_UNIT_PURCHASE_COST, getEligibleRescueDepotStations, getRescueUnitPrice } from './engine';
+import { RESCUE_POST_DISCOUNT_PCT, RESCUE_UNIT_PURCHASE_COST, getEligibleRescueDepotStations, getRescueUnitPrice, getDailyTripReputationLimit } from './engine';
 import { estimateCorridorClassDemandPerTrip } from './economy';
 import { getLeanProgress } from './fleetRenewal';
 import { HOLIDAY_DAYS, HOLIDAY_DEMAND_PCT, HOLIDAY_INTERVAL_DAYS, getGameDay } from './holidaySeason';
@@ -39,7 +39,8 @@ describe('Daftar chapter', () => {
       expect(missions[3].rewardRp / total).toBeCloseTo(0.4, 2);
       return total / 1e9;
     });
-    [38, 44.5, 51, 58, 65, 78.1].forEach((rp, i) => expect(totals[i]).toBeCloseTo(rp, 3));
+    // Separuh hadiah misi lama, supaya kas tidak menumpuk menjelang Chapter 10
+    [19, 22.4, 25.5, 29, 32.5, 39.1].forEach((rp, i) => expect(totals[i]).toBeCloseTo(rp, 3));
   });
 
   it('simpanan yang berhenti setelah Chapter 4 melanjutkan ke Chapter 5', () => {
@@ -108,6 +109,24 @@ describe('Chapter 7', () => {
     expect(hasRelievedTrack(withTrips(marked, routeId, trips + 1))).toBe(true);
     expect(markTrackAction(state, 'TIDAK_ADA')).toBe(state);
   });
+
+  it('Berbagi Rel hanya menghitung relasi yang dibuka setelah jalurnya ditandai', () => {
+    const state = busy();
+    const marked = markTrackAction(state, getBottlenecks(state)[0].segmentId);
+    const goal = getCampaignGoal('share_track');
+    expect(goal.isDone(marked)).toBe(false);
+    const old = marked.routes[Object.keys(marked.campaign!.markedTrack!.schedules)[0]];
+    const withNew = (todayTrips: number, segmentIds = old.segmentIds) => ({
+      ...marked,
+      routes: { ...marked.routes, BARU: { ...old, id: 'BARU', segmentIds, dailyFinance: [], todayTrips } },
+    });
+    expect(goal.isDone(withNew(3))).toBe(false);
+    expect(goal.isDone(withNew(4))).toBe(true);
+    expect(goal.isDone(withNew(4, []))).toBe(false);
+    // Menandai ulang tidak menghapus relasi baru yang sudah dibuka
+    const again = markTrackAction(withNew(4), getBottlenecks(state)[0].segmentId);
+    expect(goal.isDone(again)).toBe(true);
+  });
 });
 
 describe('Chapter 8', () => {
@@ -118,10 +137,16 @@ describe('Chapter 8', () => {
     )!;
 
   it('menilai rata-rata lima hari penuh dan tidak menerima trip yang berkurang', () => {
-    expect(lean(50, 10).isPassed).toBe(true);
-    expect(lean(51, 10).isPassed).toBe(false);
+    expect(lean(48, 10).isPassed).toBe(true);
+    expect(lean(49, 10).isPassed).toBe(false);
     expect(lean(40, 9).isPassed).toBe(false);
     expect(lean(40, 10, 4).isPassed).toBe(false);
+  });
+});
+
+describe('Reputasi dari kereta tepat waktu', () => {
+  it('batas hariannya mengecil makin dekat lima bintang', () => {
+    expect([20, 60, 80, 90, 100].map(getDailyTripReputationLimit)).toEqual([8, 8, 4, 2, 0]);
   });
 });
 

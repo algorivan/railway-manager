@@ -38,7 +38,7 @@ export function testFullCampaign(home: HomeStationId): void {
     await playToChapterEight(p);
     expect(p.state.campaign!.chapter).toBe(8);
 
-    expect(await passesUnprepared(p, 'lean_days', 8)).toBe(false);
+    expect(await passesUnprepared(p, 'lean_days', 14)).toBe(false);
     await playToChapterNine(p);
     expect(p.state.campaign!.chapter).toBe(9);
 

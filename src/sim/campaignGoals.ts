@@ -51,7 +51,7 @@ import {
   startDrill,
 } from './disruption';
 import {
-  LEAN_BOPO_DROP,
+  LEAN_BOPO_DROP_PCT,
   LEAN_DAYS,
   getCostBaseline,
   getLeanProgress,
@@ -67,7 +67,8 @@ import {
   RUSH_TRIPS_TARGET,
   getRushHour,
   hasRelievedTrack,
-  hasSharedTrack,
+  getSharedRoute,
+  SHARE_TRIPS_TARGET,
 } from './trackLoad';
 import {
   HOLIDAY_EXTRA_TRIPS,
@@ -75,6 +76,7 @@ import {
   advanceHolidayExam,
   countDailyDepartures,
   getDepartureTarget,
+  getHolidayForecast,
   getHolidayProgress,
   getOverdueTrains,
   getTrafficBaseline,
@@ -374,7 +376,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 5,
     title: 'Kota Besar Pertama',
     summary: 'Buka jaringan sampai Jakarta atau Surabaya.',
-    rewardRp: 7.6 * B,
+    rewardRp: 3.8 * B,
     isExam: false,
     goalIds: ['metro_city'],
   },
@@ -383,7 +385,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 5,
     title: 'Dari Barat ke Timur',
     summary: 'Hubungkan Jakarta dan Surabaya dalam satu jaringan.',
-    rewardRp: 7.6 * B,
+    rewardRp: 3.8 * B,
     isExam: false,
     goalIds: ['coast_link'],
   },
@@ -392,7 +394,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 5,
     title: 'Pangkalan di Tengah',
     summary: 'Tempatkan unit penolong kedua atau buka Balai Yasa di luar Daop asalmu.',
-    rewardRp: 7.6 * B,
+    rewardRp: 3.8 * B,
     isExam: false,
     goalIds: ['second_base'],
   },
@@ -401,7 +403,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 5,
     title: 'Lintas Jawa',
     summary: `Tuntaskan ${JAVA_TRIPS_TARGET} trip langsung Jakarta–Surabaya di relasi yang untung.`,
-    rewardRp: 15.2 * B,
+    rewardRp: 7.6 * B,
     isExam: true,
     goalIds: ['java_direct'],
   },
@@ -410,7 +412,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 6,
     title: 'Siaga di Setiap Wilayah',
     summary: `Setiap Daop yang kamu layani terjangkau unit penolong dalam ${RESCUE_REACH_HOURS} jam.`,
-    rewardRp: 8.9 * B,
+    rewardRp: 4.5 * B,
     isExam: false,
     goalIds: ['rescue_reach'],
   },
@@ -419,7 +421,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 6,
     title: 'Kereta Cadangan',
     summary: 'Siapkan satu trainset penumpang yang tidak ditugaskan.',
-    rewardRp: 8.9 * B,
+    rewardRp: 4.5 * B,
     isExam: false,
     goalIds: ['spare_train'],
   },
@@ -428,7 +430,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 6,
     title: 'Latihan',
     summary: 'Tangani satu gangguan dengan unit penolong sampai jalurnya bersih.',
-    rewardRp: 8.9 * B,
+    rewardRp: 4.5 * B,
     isExam: false,
     goalIds: ['drill'],
   },
@@ -437,7 +439,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 6,
     title: 'Badai',
     summary: `Longsor menutup relasi tersibukmu. Sehari sesudahnya, tripnya harus minimal ${STORM_KEEP_PCT}% dari biasanya.`,
-    rewardRp: 17.8 * B,
+    rewardRp: 8.9 * B,
     isExam: true,
     goalIds: ['storm'],
   },
@@ -446,7 +448,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 7,
     title: 'Cari Sumbatan',
     summary: 'Buka daftar jalur tersibuk dan tandai satu petak.',
-    rewardRp: 10.2 * B,
+    rewardRp: 5.1 * B,
     isExam: false,
     goalIds: ['find_bottleneck'],
   },
@@ -455,7 +457,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 7,
     title: 'Lebarkan Jalur',
     summary: 'Jadikan satu petak di koridor yang ditandai jalur ganda, atau atur ulang jadwal kereta yang lewat sana.',
-    rewardRp: 10.2 * B,
+    rewardRp: 5.1 * B,
     isExam: false,
     goalIds: ['relieve_track'],
   },
@@ -463,8 +465,8 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     id: 'CH7_SHARE',
     chapter: 7,
     title: 'Berbagi Rel',
-    summary: 'Jalankan dua jenis layanan di petak yang sama.',
-    rewardRp: 10.2 * B,
+    summary: `Buka relasi baru lewat jalur yang ditandai, sampai ${SHARE_TRIPS_TARGET} trip tuntas.`,
+    rewardRp: 5.1 * B,
     isExam: false,
     goalIds: ['share_track'],
   },
@@ -473,7 +475,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 7,
     title: 'Jam Sibuk',
     summary: `${RUSH_STREAK_TARGET} hari berturut-turut, ${RUSH_TRIPS_TARGET} kereta melewati satu petak dengan rata-rata terlambat maksimal ${RUSH_MAX_DELAY_MIN} menit.`,
-    rewardRp: 20.4 * B,
+    rewardRp: 10.2 * B,
     isExam: true,
     goalIds: ['rush_hour'],
   },
@@ -482,7 +484,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 8,
     title: 'Traksi Baru',
     summary: 'Selesaikan satu riset lokomotif baru atau kereta listrik.',
-    rewardRp: 11.6 * B,
+    rewardRp: 5.8 * B,
     isExam: false,
     goalIds: ['new_traction'],
   },
@@ -491,7 +493,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 8,
     title: 'Ganti Armada',
     summary: 'Layani satu relasi dengan lokomotif atau kereta listrik dari riset itu.',
-    rewardRp: 11.6 * B,
+    rewardRp: 5.8 * B,
     isExam: false,
     goalIds: ['renew_fleet'],
   },
@@ -500,7 +502,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 8,
     title: 'Pensiunkan yang Boros',
     summary: 'Pindahkan, ganti lokomotifnya, atau bongkar satu rangkaian lama.',
-    rewardRp: 11.6 * B,
+    rewardRp: 5.8 * B,
     isExam: false,
     goalIds: ['retire_train'],
   },
@@ -508,8 +510,8 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     id: 'CH8_EXAM',
     chapter: 8,
     title: 'Lebih Hemat',
-    summary: `Rata-rata BOPO ${LEAN_DAYS} hari turun ${LEAN_BOPO_DROP} poin dari sebelum chapter ini, tanpa mengurangi trip.`,
-    rewardRp: 23.2 * B,
+    summary: `Rata-rata BOPO ${LEAN_DAYS} hari turun ${LEAN_BOPO_DROP_PCT}% dari sebelum chapter ini, tanpa mengurangi trip.`,
+    rewardRp: 11.6 * B,
     isExam: true,
     goalIds: ['lean_days'],
   },
@@ -518,7 +520,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 9,
     title: 'Hitung Kebutuhan',
     summary: 'Buka ramalan Lebaran dan lihat relasi yang bakal kekurangan kursi.',
-    rewardRp: 13.0 * B,
+    rewardRp: 6.5 * B,
     isExam: false,
     goalIds: ['holiday_forecast'],
   },
@@ -527,7 +529,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 9,
     title: 'Semua Siap Jalan',
     summary: 'Pastikan tidak ada rangkaian yang jatuh tempo perawatan.',
-    rewardRp: 13.0 * B,
+    rewardRp: 6.5 * B,
     isExam: false,
     goalIds: ['fleet_ready'],
   },
@@ -536,7 +538,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 9,
     title: 'Kereta Tambahan',
     summary: 'Tambah keberangkatan untuk musim ramai.',
-    rewardRp: 13.0 * B,
+    rewardRp: 6.5 * B,
     isExam: false,
     goalIds: ['extra_trains'],
   },
@@ -545,7 +547,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 9,
     title: 'Arus Mudik',
     summary: `${HOLIDAY_DAYS} hari Lebaran: angkut ${HOLIDAY_PASSENGER_PCT}% penumpang hari biasa dengan ${HOLIDAY_EXTRA_TRIPS} trip tambahan per hari, tanpa menjatuhkan reputasi.`,
-    rewardRp: 26.0 * B,
+    rewardRp: 13.0 * B,
     isExam: true,
     goalIds: ['holiday_rush'],
   },
@@ -554,7 +556,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 10,
     title: 'Ujung Barat',
     summary: 'Hubungkan jaringanmu sampai Merak.',
-    rewardRp: 15.6 * B,
+    rewardRp: 7.8 * B,
     isExam: false,
     goalIds: ['west_end'],
   },
@@ -563,7 +565,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 10,
     title: 'Ujung Timur',
     summary: 'Hubungkan jaringanmu sampai Ketapang.',
-    rewardRp: 15.6 * B,
+    rewardRp: 7.8 * B,
     isExam: false,
     goalIds: ['east_end'],
   },
@@ -572,7 +574,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 10,
     title: 'Sembilan Daop',
     summary: 'Jalankan minimal satu relasi di setiap Daop.',
-    rewardRp: 15.6 * B,
+    rewardRp: 7.8 * B,
     isExam: false,
     goalIds: ['all_daops'],
   },
@@ -581,7 +583,7 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     chapter: 10,
     title: 'Satu Jawa',
     summary: `${UNION_DAYS} hari berturut-turut untung, dengan relasi di sembilan Daop dan reputasi minimal ${UNION_STARS_LABEL} bintang.`,
-    rewardRp: 31.3 * B,
+    rewardRp: 15.7 * B,
     isExam: true,
     goalIds: ['one_java'],
   },
@@ -1113,9 +1115,17 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
   {
     id: 'share_track',
     step: 3,
-    getTitle: () => 'Jalankan dua jenis layanan di satu jalur',
-    getHint: () => 'Misalnya ekonomi dan eksekutif, kereta langsung dan yang berhenti di jalan, atau penumpang dan barang.',
-    isDone: hasSharedTrack,
+    getTitle: () => 'Buka relasi baru lewat jalur yang ditandai',
+    getHint: (s) => {
+      const best = getSharedRoute(s);
+      if (!best) return `Lewat ${s.campaign?.markedTrack?.title ?? 'jalur tersibukmu'}. Pilih kota tujuan, kelas, atau perhentian yang belum kamu layani.`;
+      if (hasTrainOn(s, [best.route])) return null;
+      return requiresInitialGapeka(best.route)
+        ? `Simpan jadwal relasi ${best.route.name} dulu.`
+        : `Relasi ${best.route.name} belum punya kereta.`;
+    },
+    getProgress: (s) => ({ current: getSharedRoute(s)?.trips ?? 0, target: SHARE_TRIPS_TARGET, unit: 'trip' }),
+    isDone: (s) => (getSharedRoute(s)?.trips ?? 0) >= SHARE_TRIPS_TARGET,
   },
   {
     id: 'rush_hour',
@@ -1200,7 +1210,12 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
     id: 'extra_trains',
     step: 3,
     getTitle: (s) => `Jadwalkan ${getDepartureTarget(s)} keberangkatan per hari`,
-    getHint: () => 'Tambah jadwal atau trainset di relasi yang ramalannya paling penuh.',
+    getHint: (s) => {
+      const [first] = getHolidayForecast(s);
+      return first?.shortSeats
+        ? `${first.route.name} paling kekurangan kursi. Tambah jadwal dan trainset di sana.`
+        : 'Tambah jadwal atau trainset di relasi yang ramalannya paling penuh.';
+    },
     getProgress: (s) => ({ current: countDailyDepartures(s), target: getDepartureTarget(s), unit: 'keberangkatan' }),
     isDone: (s) => countDailyDepartures(s) >= getDepartureTarget(s),
   },
@@ -1311,11 +1326,16 @@ export function getGuideStep(state: GameState): CampaignGoalId | null {
     return isFareTrialOnTrack(getFareTrials(state)[0]) ? null : goalId;
   }
   if (goalId === 'spare_train' || goalId === 'renew_fleet') return 'buy_trainset';
-  if (goalId !== 'region_trips' && goalId !== 'all_daops') return goalId;
+  if (goalId !== 'region_trips' && goalId !== 'all_daops' && goalId !== 'share_track') return goalId;
   // Di Chapter 10, relasi yang belum punya kereta didahulukan sebelum membuat yang baru
+  const shared = getSharedRoute(state);
   const routes =
     goalId === 'region_trips'
       ? getNewRegionRoutes(state)
+      : goalId === 'share_track'
+      ? shared
+        ? [shared.route]
+        : []
       : Object.values(state.routes).filter((r) => r.active && !hasTrainOn(state, [r]));
   if (routes.length === 0) return 'create_route';
   if (hasTrainOn(state, routes)) return null;

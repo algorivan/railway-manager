@@ -1,3 +1,4 @@
+import { getSharedRoute } from '../../sim/trackLoad';
 import { isNewRegionRoute } from '../../sim/campaign';
 import { getGuideStep } from '../../sim/campaignGoals';
 import { getTwoClassStep, leavesEconomyRoute } from '../../sim/classMarket';
@@ -25,7 +26,7 @@ export function isAssignGoal(game: GameState): boolean {
   return (
     goalId === 'assign_train' ||
     goalId === 'second_train' ||
-    ((goalId === 'region_trips' || goalId === 'two_classes') && getGuideStep(game) === 'second_train')
+    ((goalId === 'region_trips' || goalId === 'share_track' || goalId === 'two_classes') && getGuideStep(game) === 'second_train')
   );
 }
 
@@ -40,6 +41,7 @@ export function opensOnAssign(game: GameState): boolean {
  */
 export function isGuidedRoute(game: GameState, route: Route, train: Trainset): boolean {
   if (game.campaign?.goalId === 'two_classes' && hasExecutiveSeats(train)) return leavesEconomyRoute(game, route.id);
+  if (game.campaign?.goalId === 'share_track') return getSharedRoute(game)?.route.id === route.id;
   return (
     game.campaign?.goalId !== 'region_trips' || isNewRegionRoute(game.campaign, game.stations, route)
   );

@@ -1,6 +1,6 @@
 import type { CampaignDirectionId, CampaignGoalId } from '../sim/campaign';
 import { getLinkPath, isLinkGoal } from '../sim/javaLink';
-import { markTrackAction } from '../sim/trackLoad';
+import { getSuggestedSharedPair, markTrackAction } from '../sim/trackLoad';
 import {
   advanceCampaign,
   chooseDirectionAction,
@@ -3804,8 +3804,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (corridorId) return get().showCorridorOnMap(corridorId);
     const turnsOn = guideSpotlightGoal !== goalId;
     set({ guideSpotlightGoal: turnsOn ? goalId : null });
-    if (turnsOn && goalId === 'region_trips' && getGuideStep(game!) === 'create_route') {
-      const pair = getSuggestedRegionPair(game!);
+    if (turnsOn && (goalId === 'region_trips' || goalId === 'share_track') && getGuideStep(game!) === 'create_route') {
+      const pair = goalId === 'region_trips' ? getSuggestedRegionPair(game!) : getSuggestedSharedPair(game!);
       if (pair) get().openRouteBuilderForPair(pair.fromId, pair.toId);
     }
   },

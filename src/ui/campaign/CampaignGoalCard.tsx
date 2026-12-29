@@ -20,7 +20,7 @@ import { SpeedControl } from './SpeedControl';
 const WAITING_GOALS: ReadonlySet<CampaignGoalId> = new Set(['depart', 'first_trip', 'full_day']);
 
 /** Tujuan bertahap; tanpa langkah tersisa berarti tinggal menunggu */
-const STEPPED_GOALS: ReadonlySet<CampaignGoalId> = new Set(['region_trips', 'two_classes', 'fare_tuned']);
+const STEPPED_GOALS: ReadonlySet<CampaignGoalId> = new Set(['region_trips', 'share_track', 'two_classes', 'fare_tuned']);
 
 /** Tindakannya selesai, tetapi hasilnya baru terlihat setelah hari ditutup */
 const hasSentHelp = (game: GameState): boolean =>

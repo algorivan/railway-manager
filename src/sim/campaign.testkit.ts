@@ -29,7 +29,8 @@ import { getMarketRecommendedFares } from './fareMarket';
 import { STARTER_CONSIST, getHubForHomeStation, type HomeStationId } from './homeStations';
 import { JAKARTA_IDS, SURABAYA_IDS, isJavaRoute } from './campaign';
 import { getDaopNumber } from './daop';
-import { getBottlenecks, markTrackAction } from './trackLoad';
+import { getHolidayForecast } from './holidayExam';
+import { getBottlenecks, getSuggestedSharedPair, markTrackAction } from './trackLoad';
 import { getActiveHazards, getRescueCoverage } from './disruption';
 import { findCheapestCorridorPath } from './corridorPath';
 import { getLinkPath, getWestResearch, type LinkGoal } from './javaLink';
@@ -394,10 +395,11 @@ export async function playToChapterEight(p: Playthrough): Promise<Playthrough> {
       withTrips(s, routeId, 6, { configured: true, headwayMin: 120, firstDepartureMin: start, returnDepartureMin: start + 60 })
     );
   }
+  const pair = getSuggestedSharedPair(p.state)!;
+  await addTrain(p, openRoute(p, pair.fromId, pair.toId, 2), 'origin');
   await operate(p, 14, () => p.state.campaign!.chapter > 7);
   return p;
 }
-
 
 /** Chapter 8 tuntas: riset lokomotif, lokomotif baru di relasi paling hemat, satu rangkaian lama dibongkar */
 export async function playToChapterNine(p: Playthrough): Promise<Playthrough> {
@@ -433,7 +435,12 @@ export async function renewCheapestRoute(p: Playthrough, count: number): Promise
 export async function playToChapterTen(p: Playthrough): Promise<Playthrough> {
   p.act('buka ramalan', markForecastSeen);
   await operate(p, 3, () => p.goal === 'extra_trains');
-  await renewCheapestRoute(p, 2);
+  // Dua relasi yang paling kekurangan kursi menurut ramalan
+  for (const { route } of getHolidayForecast(p.state).slice(0, 2)) {
+    const trips = p.state.routes[route.id].schedule.tripsPerDay + 2;
+    await addTrain(p, route.id, 'terminus');
+    p.act('jadwal tambahan', (s) => withTrips(s, route.id, trips, { configured: true, headwayMin: Math.floor(1080 / trips) }));
+  }
   await operate(p, 14, () => p.state.campaign!.chapter > 9);
   return p;
 }

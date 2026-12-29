@@ -1,5 +1,6 @@
 import { getServedRoutes } from './disruption';
 import { addNews, evaluateTrainMaintenance, getRouteDepartureTimeSlots, getTrainAssignedRouteIds } from './engine';
+import { computeConsistMetrics } from './economy';
 import {
   HOLIDAY_DAYS,
   HOLIDAY_DEMAND_PCT,
@@ -60,8 +61,8 @@ export interface HolidayForecast {
   /** Kursi terisi di hari biasa dan ramalannya saat Lebaran, dalam persen */
   loadPct: number;
   forecastPct: number;
-  /** Tambahan kursi supaya tidak ada yang tertinggal */
-  extraSeatPct: number;
+  /** Tambahan kursi per hari supaya tidak ada yang tertinggal */
+  shortSeats: number;
 }
 
 function getLoadPct(route: Route): number | null {
@@ -71,7 +72,19 @@ function getLoadPct(route: Route): number | null {
   return loads.length ? loads.reduce((sum, l) => sum + l, 0) / loads.length : null;
 }
 
-/** Ramalan per relasi, dari yang paling kekurangan kursi */
+/** Kursi yang ditawarkan relasi ini per hari, dari trip tiga hari terakhir */
+function getDailySeats(state: GameState, route: Route): number {
+  const trains = Object.values(state.trainsets).filter((t) => getTrainAssignedRouteIds(t).includes(route.id));
+  const days = (route.dailyFinance ?? []).slice(-3);
+  if (trains.length === 0 || days.length === 0) return 0;
+  const seats = trains.reduce((sum, t) => sum + computeConsistMetrics(t.locoSpecId, t.carriageSpecIds).totalSeats, 0);
+  return ((seats / trains.length) * days.reduce((sum, d) => sum + (d.trips ?? 0), 0)) / days.length;
+}
+
+/**
+ * Ramalan per relasi, dari yang paling banyak kekurangan kursi. Bukan menurut persennya: relasi
+ * pendek yang penuh hanya butuh sedikit kursi tambahan.
+ */
 export function getHolidayForecast(state: GameState): HolidayForecast[] {
   return getServedRoutes(state)
     .flatMap((route): HolidayForecast[] => {
@@ -83,11 +96,11 @@ export function getHolidayForecast(state: GameState): HolidayForecast[] {
           route,
           loadPct: Math.round(load),
           forecastPct: Math.round(forecast),
-          extraSeatPct: Math.max(0, Math.round(forecast - 100)),
+          shortSeats: Math.round((Math.max(0, forecast - 100) / 100) * getDailySeats(state, route)),
         },
       ];
     })
-    .sort((a, b) => b.forecastPct - a.forecastPct);
+    .sort((a, b) => b.shortSeats - a.shortSeats || b.forecastPct - a.forecastPct);
 }
 
 // ── Semua siap jalan ─────────────────────────────────────────────────────

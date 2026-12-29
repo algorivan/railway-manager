@@ -5719,6 +5719,14 @@ export const OTP_ROLLING_WINDOW_SIZE = 20;
 export const CROWDED_TRIP_REP_PENALTY = 1;
 
 /**
+ * Reputasi yang bisa didapat sehari dari kereta yang tiba tepat waktu. Makin tinggi bintangnya makin
+ * kecil, supaya banyaknya trip tidak menutupi keluhan dan kabin sesak yang dibiarkan.
+ */
+export function getDailyTripReputationLimit(reputation: number): number {
+  return Math.max(0, Math.min(8, (100 - reputation) / 5));
+}
+
+/**
  * Scores a completed trip's punctuality (real rail-style arrival thresholds):
  * - < 8 min late (with adequate crew & turnaround >= 15m): 100 (Tepat Waktu)
  * - < 8 min late but understaffed / tight turnaround: 80 (Tepat Waktu bersyarat)
@@ -8852,6 +8860,14 @@ export function tickSimulation(
     }
   };
 
+  const applyTripRepGain = (gain: number, reason: string, category: ReputationEvent['category']) => {
+    const earned = finance.todayTripReputation ?? 0;
+    const allowed = Math.min(gain, Math.max(0, getDailyTripReputationLimit(reputation) - earned));
+    if (allowed < 0.01) return;
+    finance.todayTripReputation = earned + allowed;
+    applyRepDelta(allowed, reason, category);
+  };
+
   // 1. Update fluctuating solar market price every 30 sim-minutes
   const prevHalfHour = Math.floor(prevSimSec / 1800);
   const nextHalfHour = Math.floor(nextSimSec / 1800);
@@ -9160,6 +9176,7 @@ export function tickSimulation(
     finance.todayLoanInterestCost = Math.round(totalDebtInterest / Math.max(1, daysPassed));
     finance.todayLoanPrincipalPaid = Math.round(bankRes.principalPaid / Math.max(1, daysPassed));
     finance.todayTrips = 0;
+    finance.todayTripReputation = 0;
     finance.todayTicketRevenue = 0;
     finance.todayDiningRevenue = 0;
     finance.todayPsoRevenue = 0;
@@ -13287,7 +13304,7 @@ export function tickSimulation(
           const qualityBonus =
             (metrics.hasDining ? 0.2 : 0) +
             (metrics.netPowerKw >= 0 && train.condition >= 85 ? 0.15 : 0);
-          applyRepDelta(
+          applyTripRepGain(
             Number((0.45 + qualityBonus).toFixed(2)),
             qualityBonus > 0
               ? `${train.name} tiba tepat waktu dengan layanan kabin prima`
@@ -13295,7 +13312,7 @@ export function tickSimulation(
             'service'
           );
         } else {
-          applyRepDelta(0.15, `${train.name} menyelesaikan perjalanan ke ${arrivedStationId}`, 'otp');
+          applyTripRepGain(0.15, `${train.name} menyelesaikan perjalanan ke ${arrivedStationId}`, 'otp');
         }
 
         // Check active PSO contracts matching route endpoints

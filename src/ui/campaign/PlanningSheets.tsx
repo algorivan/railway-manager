@@ -91,8 +91,8 @@ export function HolidayForecastSheet({ onClose }: { onClose: () => void }) {
             <span className="mono">
               Terisi {row.loadPct}%, ramalan {row.forecastPct}%
             </span>
-            <small className={row.extraSeatPct > 0 ? 'is-short' : undefined}>
-              {row.extraSeatPct > 0 ? `Kursi kurang ${row.extraSeatPct}%` : 'Kursinya cukup'}
+            <small className={row.shortSeats > 0 ? 'is-short' : undefined}>
+              {row.shortSeats > 0 ? `Kurang ${row.shortSeats.toLocaleString('id-ID')} kursi per hari` : 'Kursinya cukup'}
             </small>
           </li>
         ))}

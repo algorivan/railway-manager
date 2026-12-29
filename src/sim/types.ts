@@ -1091,6 +1091,8 @@ export interface FinanceLedger {
   todayTicketRevenue: number;
   /** Trip antarkota dan barang yang tuntas hari ini */
   todayTrips?: number;
+  /** Reputasi yang sudah didapat hari ini dari kereta yang tiba tepat waktu */
+  todayTripReputation?: number;
   todayDiningRevenue: number;
   todayPsoRevenue: number;
   /** Freight cargo & B2B logistics contract revenue booked today */

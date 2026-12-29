@@ -1,6 +1,6 @@
-import { getInterCityCorridorBundles, getRouteStopStationIds, getTrainAssignedRouteIds, isFreightTrainset } from './engine';
+import { canServiceStopAtStation } from './mapOverrides';
+import { findShortestUnlockedPath, getInterCityCorridorBundles } from './engine';
 import { getServedRoutes } from './disruption';
-import { hasExecutiveSeats } from './serviceClass';
 import type { GameState, Route, RouteFinanceDay, RouteSchedule } from './types';
 
 /** Chapter 7: kepadatan jalur, petak yang ditandai, dan ujian Jam Sibuk */
@@ -87,6 +87,8 @@ export interface MarkedTrack {
   segmentIds: string[];
   doubleCount: number;
   schedules: Record<string, string>;
+  /** Semua relasi yang sudah ada saat jalur pertama kali ditandai */
+  routeIds?: string[];
 }
 
 const countDouble = (state: GameState, ids: readonly string[]): number =>
@@ -108,6 +110,7 @@ export function markTrackAction(state: GameState, segmentId: string): GameState 
     segmentIds: row.segmentIds,
     doubleCount: countDouble(state, row.segmentIds),
     schedules: Object.fromEntries(routesOn(state, row.segmentIds).map((r) => [r.id, scheduleKey(r.schedule)])),
+    routeIds: campaign.markedTrack?.routeIds ?? Object.keys(state.routes),
   };
   return { ...state, campaign: { ...campaign, markedTrack: marked } };
 }
@@ -125,27 +128,45 @@ export function hasRelievedTrack(state: GameState): boolean {
 
 // ── Berbagi rel ──────────────────────────────────────────────────────────
 
-/** Jenis layanan sebuah relasi: barang, kelasnya, dan apakah berhenti di jalan */
-function getServiceKind(state: GameState, route: Route): string {
-  const trains = Object.values(state.trainsets).filter((t) => getTrainAssignedRouteIds(t).includes(route.id));
-  if (route.serviceType === 'freight' || trains.some(isFreightTrainset)) return 'barang';
-  const cls = trains.some(hasExecutiveSeats) ? 'eksekutif' : 'ekonomi';
-  return `${cls}-${getRouteStopStationIds(route).length <= 2 ? 'langsung' : 'berhenti'}`;
+export const SHARE_TRIPS_TARGET = 4;
+
+/** Relasi yang dibuka setelah jalurnya ditandai dan lewat di sana, yang tripnya paling banyak */
+export function getSharedRoute(state: GameState): { route: Route; trips: number } | null {
+  const marked = state.campaign?.markedTrack;
+  if (!marked) return null;
+  const known = new Set(marked.routeIds ?? Object.keys(marked.schedules));
+  let best: { route: Route; trips: number } | null = null;
+  for (const route of Object.values(state.routes)) {
+    if (known.has(route.id) || !route.segmentIds.some((id) => marked.segmentIds.includes(id))) continue;
+    const trips = (route.dailyFinance ?? []).reduce((sum, d) => sum + (d.trips ?? 0), route.todayTrips ?? 0);
+    if (!best || trips > best.trips) best = { route, trips };
+  }
+  return best;
 }
 
-/** Dua jenis layanan sama-sama menuntaskan trip kemarin atau hari ini di petak yang sama */
-export function hasSharedTrack(state: GameState): boolean {
-  const kindBySegment = new Map<string, string>();
-  for (const route of getServedRoutes(state)) {
-    if (!route.todayTrips && !dayOf(route, state.lastDailySettlementDay - 1)?.trips) continue;
-    const kind = getServiceKind(state, route);
-    for (const id of route.segmentIds) {
-      const other = kindBySegment.get(id);
-      if (other && other !== kind) return true;
-      kindBySegment.set(id, kind);
-    }
+const SUGGESTED_MIN_KM = 50;
+const SUGGESTED_MAX_KM = 350;
+
+/** Usulan relasi baru: dua stasiun ramai yang belum berelasi langsung dan melewati jalur yang ditandai */
+export function getSuggestedSharedPair(state: GameState): { fromId: string; toId: string } | null {
+  const marked = state.campaign?.markedTrack;
+  if (!marked) return null;
+  const pairKey = (a: string, b: string) => [a, b].sort().join('|');
+  const served = new Set(Object.values(state.routes).map((r) => pairKey(r.stationIds[0], r.stationIds.at(-1)!)));
+  const stops = Object.values(state.stations)
+    .filter((s) => s.unlocked && !s.isJunctionNode && !s.isDepotOnly && canServiceStopAtStation(s, 'intercity'))
+    .sort((a, b) => b.dailyDemand - a.dailyDemand || a.id.localeCompare(b.id))
+    .slice(0, 40);
+  const pairs = stops
+    .flatMap((from, i) => stops.slice(i + 1).map((to) => ({ from, to, demand: Math.min(from.dailyDemand, to.dailyDemand) })))
+    .filter(({ from, to }) => !served.has(pairKey(from.id, to.id)))
+    .sort((a, b) => b.demand - a.demand);
+  for (const { from, to } of pairs) {
+    const path = findShortestUnlockedPath(state, from.id, to.id, 'passenger');
+    if (!path || path.distanceKm < SUGGESTED_MIN_KM || path.distanceKm > SUGGESTED_MAX_KM) continue;
+    if (path.segmentIds.some((id) => marked.segmentIds.includes(id))) return { fromId: from.id, toId: to.id };
   }
-  return false;
+  return null;
 }
 
 // ── Jam Sibuk ────────────────────────────────────────────────────────────
