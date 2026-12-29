@@ -188,8 +188,8 @@ describe('Indonesia Railway Manager — Pure TypeScript Simulation Engine', () =
       routes: { [routeId]: route }, trainsets: {},
     };
     const after = tickSimulation(before, 1, 1_700_000_000_500, false).state;
-    expect(after.routes[routeId].dailyFinance).toEqual([{ day: 1, revenue: 500_000, cost: 190_000, trips: 0 }]);
-    expect(getRouteFinanceDay(after.routes[routeId], 2)).toEqual({ day: 2, revenue: 0, cost: 0, trips: 0 });
+    expect(after.routes[routeId].dailyFinance).toEqual([{ day: 1, revenue: 500_000, cost: 190_000, trips: 0, delayMin: 0 }]);
+    expect(getRouteFinanceDay(after.routes[routeId], 2)).toEqual({ day: 2, revenue: 0, cost: 0, trips: 0, delayMin: 0 });
   });
 
   it('keeps seconds of runtime delay when the simulation advances in small steps', () => {

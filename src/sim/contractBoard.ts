@@ -43,6 +43,14 @@ export const FARE_CAP_PCT = 80;
 const KEPT_COMPLETED = 12;
 const MIN_ROUTE_KM = 50;
 const MAX_ROUTE_KM = 350;
+/** Tender nasional, setelah Chapter 9: satu tawaran per jenis kontrak, dengan jarak yang lebih jauh */
+export const NATIONAL_MAX_OPEN_OFFERS = 4;
+const NATIONAL_MAX_ROUTE_KM = 900;
+
+const getMaxRouteKm = (state: Pick<GameState, 'campaign'>): number =>
+  isCampaignFeatureOpen(state, 'national_tender') ? NATIONAL_MAX_ROUTE_KM : MAX_ROUTE_KM;
+const getMaxOffers = (state: Pick<GameState, 'campaign'>): number =>
+  isCampaignFeatureOpen(state, 'national_tender') ? NATIONAL_MAX_OPEN_OFFERS : MAX_OPEN_OFFERS;
 
 interface PsoPattern {
   title: string;
@@ -143,7 +151,7 @@ function isRailUsable(state: GameState, segment: TrackSegment): boolean {
   if (segment.unlocked) return true;
   return (
     !segment.isInactive &&
-    (!JABODETABEK_RING_SEGMENT_IDS.has(segment.id) || isExpansionUnlocked(state, 'commuter_electrification'))
+    (!JABODETABEK_RING_SEGMENT_IDS.has(segment.replacesSegmentId ?? segment.id) || isExpansionUnlocked(state, 'commuter_electrification'))
   );
 }
 
@@ -206,7 +214,7 @@ function newRouteCandidates(state: GameState, findPath: PathLookup): Candidate[]
     for (let j = i + 1; j < cities.length; j++) {
       const [a, b] = [cities[i], cities[j]];
       const distanceKm = gapKm(a.id, b.id);
-      if (distanceKm < MIN_ROUTE_KM || distanceKm > MAX_ROUTE_KM || isNearServed(a.id, b.id)) continue;
+      if (distanceKm < MIN_ROUTE_KM || distanceKm > getMaxRouteKm(state) || isNearServed(a.id, b.id)) continue;
       out.push({ fromId: a.id, toId: b.id, distanceKm, fareCap: 0, score: a.dailyDemand + b.dailyDemand });
     }
   }
@@ -254,7 +262,7 @@ function newRegionCandidates(state: GameState): Candidate[] {
     );
     const inRange = origins.filter((s) => {
       const km = reach.get(s.id)?.distanceKm ?? Infinity;
-      return km >= MIN_ROUTE_KM && km <= MAX_ROUTE_KM;
+      return km >= MIN_ROUTE_KM && km <= getMaxRouteKm(state);
     });
     const origin =
       inRange.find((s) => s.id === homeId) ?? inRange.sort((a, b) => b.dailyDemand - a.dailyDemand)[0];
@@ -516,7 +524,7 @@ export function settleContractBoard(
   if (!hasReadyOffer && !hasRunning) {
     if (issue(['fare']) || issue(['new_route']) || issue(['fare', 'new_route'], true)) openCount += 1;
   }
-  if (openCount < MAX_OPEN_OFFERS && (issued.length === 0 || open.length === 0)) {
+  if (openCount < getMaxOffers(state) && (issued.length === 0 || open.length === 0)) {
     issue(['fare', 'new_route', 'new_region', 'freight']);
   }
   return { board, issued };

@@ -1,4 +1,6 @@
 import type { CampaignDirectionId, CampaignGoalId } from '../sim/campaign';
+import { getLinkPath, isLinkGoal } from '../sim/javaLink';
+import { markTrackAction } from '../sim/trackLoad';
 import {
   advanceCampaign,
   chooseDirectionAction,
@@ -7,6 +9,7 @@ import {
   upgradeCampaign,
   dismissFirstTripReportAction,
   getGuideStep,
+  markForecastSeen,
   markTrainDetailSeen,
   setGuideOnAction,
   type CampaignEvent,
@@ -495,7 +498,7 @@ export interface TrackEditorState {
 }
 
 /** Lembar misi utama: pilihan koridor, pilihan arah, atau ringkasan chapter yang baru tuntas */
-export type CampaignSheet = 'corridor' | 'direction' | { chapterDone: number };
+export type CampaignSheet = 'corridor' | 'direction' | 'tracks' | 'forecast' | { chapterDone: number };
 
 interface GameStore {
   game: GameState | null;
@@ -859,6 +862,9 @@ interface GameStore {
   buyStarterCorridor: (destinationId: string) => void;
   chooseDirection: (direction: CampaignDirectionId) => void;
   dismissFirstTripReport: () => void;
+  openTrackList: () => void;
+  openHolidayForecast: () => void;
+  markTrack: (segmentId: string) => void;
   advanceTutorialIntro: () => void;
   skipTutorial: () => void;
   dismissStoryBeat: () => void;
@@ -3757,6 +3763,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
   },
   setCampaignSheet: (sheet) => set({ campaignSheet: sheet }),
+  openTrackList: () => set({ campaignSheet: 'tracks', activePanel: null }),
+  openHolidayForecast: () => {
+    const { game } = get();
+    if (!game) return;
+    const next = markForecastSeen(game);
+    if (next !== game) persistIfNeeded(next, true);
+    set({ game: next, campaignSheet: 'forecast', activePanel: null });
+  },
+  markTrack: (segmentId) => {
+    const { game } = get();
+    const next = game && markTrackAction(game, segmentId);
+    if (!next || next === game) return;
+    sfx.click();
+    persistIfNeeded(next, true);
+    set({ game: next, campaignSheet: null });
+  },
   toggleGuideSpotlight: () => {
     const { game, guideSpotlightGoal } = get();
     const goalId = game?.campaign?.goalId ?? null;
@@ -3771,6 +3793,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       else get().openCorridorsPanel();
       return;
     }
+    if (goalId === 'find_bottleneck') return get().openTrackList();
+    if (goalId === 'holiday_forecast') return get().openHolidayForecast();
+    const corridorId =
+      goalId === 'relieve_track'
+        ? game!.campaign!.markedTrack?.segmentId
+        : isLinkGoal(goalId)
+          ? getLinkPath(game!, goalId)?.corridors[0].id
+          : undefined;
+    if (corridorId) return get().showCorridorOnMap(corridorId);
     const turnsOn = guideSpotlightGoal !== goalId;
     set({ guideSpotlightGoal: turnsOn ? goalId : null });
     if (turnsOn && goalId === 'region_trips' && getGuideStep(game!) === 'create_route') {

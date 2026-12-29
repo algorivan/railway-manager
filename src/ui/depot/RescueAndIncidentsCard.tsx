@@ -1,11 +1,12 @@
 import { Crosshair, Plus } from 'lucide-react';
 import { sfx } from '../../audio/sfx';
 import {
-  RESCUE_UNIT_PURCHASE_COST,
+  getRescueUnitPrice,
   estimateRescueDispatch,
   getEligibleRescueDepotStations,
   getRescueUnitGeoPosition,
 } from '../../sim/engine';
+import { getSuggestedRescueDepot } from '../../sim/disruption';
 import { useGameStore } from '../../store/useGameStore';
 import { InfoGuideButton } from '../GuidebookPanel';
 import { PriceTag } from '../PriceTag';
@@ -44,7 +45,8 @@ export function RescueAndIncidentsCard({
   const selectedRescueDepotId =
     newRescueDepotId && eligibleRescueDepots.some((s) => s.id === newRescueDepotId)
       ? newRescueDepotId
-      : (eligibleRescueDepots[0]?.id ?? '');
+      : (getSuggestedRescueDepot(game) ?? eligibleRescueDepots[0]?.id ?? '');
+  const unitPrice = getRescueUnitPrice(game, selectedRescueDepotId);
 
   return (
     <div className="game-card">
@@ -130,6 +132,7 @@ export function RescueAndIncidentsCard({
               {!hz.autoClearAtSimSec && (
                 <button
                   type="button"
+                  data-guide={hz.assignedRescueIds.length === 0 ? 'rescue-send' : undefined}
                   className="game-btn primary u-p-4-8 u-fs-10 u-shrink-0"
                   onClick={() => dispatchRescueToHazard(hz.id)}
                 >
@@ -269,10 +272,11 @@ export function RescueAndIncidentsCard({
           <button
             type="button"
             className="game-btn primary u-shrink-0 u-fs-10-5 u-p-6-9"
-            disabled={!selectedRescueDepotId || game.cash < RESCUE_UNIT_PURCHASE_COST}
+            data-guide="rescue-buy"
+            disabled={!selectedRescueDepotId || game.cash < unitPrice}
             onClick={() => buyRescueUnit(selectedRescueDepotId)}
           >
-            <Plus size={11} /> Beli NR <PriceTag amount={RESCUE_UNIT_PURCHASE_COST} size="xs" />
+            <Plus size={11} /> Beli NR <PriceTag amount={unitPrice} size="xs" />
           </button>
         </div>
       )}

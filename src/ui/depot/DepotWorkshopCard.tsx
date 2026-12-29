@@ -104,6 +104,7 @@ export function DepotWorkshopCard({ game, fuel, trains, evaluatedTrains }: Depot
           <button
             type="button"
             className={`game-btn${overdueDepotTrains.length > 0 ? ' danger' : ''} u-flex-1 u-fs-10-5 u-p-5-7`}
+            data-guide="maintenance-overdue"
             disabled={overdueDepotTrains.length === 0}
             onClick={() => scheduleBulkMaintenance({ minUrgency: 'overdue', includePa: false })}
           >

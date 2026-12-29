@@ -1,27 +1,46 @@
 /** Pembantu tes: memainkan Chapter 1 sampai 3 lewat aksi yang sama dengan yang dipakai layar game. */
-import { chooseDirectionAction, advanceCampaign, type CampaignEvent } from './campaignGoals';
+import { chooseDirectionAction, advanceCampaign, markForecastSeen, type CampaignEvent } from './campaignGoals';
 import {
   acceptPsoContractAction,
   assignTrainsetToRouteAction,
+  buyRescueUnitAction,
   buyFuelAction,
   buyTrainsetAction,
   createNewGame,
   createRouteAction,
+  dispatchRescueToHazardAction,
+  disbandTrainsetToInventoryAction,
+  dispatchRescueUnitAction,
   estimateRouteOneWayMinutes,
   findShortestUnlockedPath,
+  fulfillResearchComponentAction,
   getDefaultHeadwayMin,
+  getEligibleRescueDepotStations,
+  handleSocialComplaintAction,
   tickSimulation,
+  unlockResearchNodeAction,
   unlockSegmentAction,
   updateRouteFaresAction,
   updateRouteScheduleAction,
+  upgradeSegmentDoubleTrackAction,
 } from './engine';
 import { getOpenOffers } from './contractBoard';
 import { getMarketRecommendedFares } from './fareMarket';
 import { STARTER_CONSIST, getHubForHomeStation, type HomeStationId } from './homeStations';
+import { JAKARTA_IDS, SURABAYA_IDS, isJavaRoute } from './campaign';
+import { getDaopNumber } from './daop';
+import { getBottlenecks, markTrackAction } from './trackLoad';
+import { getActiveHazards, getRescueCoverage } from './disruption';
+import { findCheapestCorridorPath } from './corridorPath';
+import { getLinkPath, getWestResearch, type LinkGoal } from './javaLink';
+import { canServiceStopAtStation } from './mapOverrides';
+import { getUnservedDaops } from './javaUnion';
+import { ensureSocialState } from './netizenEngine';
 import { getNearestNewRegion, getSuggestedRegionPair } from './newRegion';
-import { getResearchState } from './researchTree';
+import { RESEARCH_NODE_MAP, getResearchState } from './researchTree';
+import { MARKET_MIN_LOAD_PCT, getFareTrials, getMarketPair } from './classMarket';
 import { buyStarterCorridorAction, getStarterCorridorOffers } from './starterCorridor';
-import type { GameMode, GameState, RouteSchedule } from './types';
+import type { GameMode, GameState, RouteSchedule, ServiceClass, Station } from './types';
 
 export function newHomeGame(homeStationId: HomeStationId, gameMode: GameMode = 'career', seed = 42): GameState {
   return createNewGame(
@@ -192,5 +211,272 @@ export function playToChapterFour(homeStationId: HomeStationId): Playthrough {
       })
     );
   for (let day = 0; day < 9 && p.state.campaign!.chapter < 4; day++) runDay(p);
+  return p;
+}
+
+export function researchExecutive(p: Playthrough): Playthrough {
+  for (const component of RESEARCH_NODE_MAP.rd_exec_gen1.components!) {
+    p.act(component.id, (s) => fulfillResearchComponentAction(s, 'rd_exec_gen1', component.id));
+  }
+  return p.act('riset eksekutif', (s) => unlockResearchNodeAction(s, 'rd_exec_gen1'));
+}
+
+export function addExecutiveTrain(p: Playthrough, routeId: string, end?: 'origin' | 'terminus'): Playthrough {
+  return p
+    .act('beli eksekutif', (s) =>
+      buyTrainsetAction(s, {
+        name: 'KA Eksekutif',
+        locoSpecId: 'CC201',
+        carriageSpecIds: ['K1_GEN1', 'K1_GEN1', 'P_POWER'],
+      })
+    )
+    .act('tugaskan eksekutif', (s) => assignTrainsetToRouteAction(s, p.trainIds.at(-1)!, routeId, end));
+}
+
+export const scaleFare = (s: GameState, routeId: string, cls: ServiceClass, factor: number): GameState => {
+  const round = factor > 1 ? Math.ceil : Math.floor;
+  const { fares } = s.routes[routeId];
+  return updateRouteFaresAction(s, routeId, { ...fares, [cls]: round((fares[cls] * factor) / 5_000) * 5_000 });
+};
+
+/** Lima kereta menghabiskan lebih banyak solar daripada isian runDay */
+export async function runDays(p: Playthrough, days: number, isDone: () => boolean = () => false): Promise<void> {
+  for (let half = 0; half < days * 2 && !isDone(); half++) {
+    if (p.state.fuel.currentLiters < 15_000) p.act('isi solar', (s) => buyFuelAction(s, 20_000));
+    p.tick(43_200, 120);
+    // Memberi giliran ke Vitest di antara simulasi panjang
+    await new Promise((resolve) => setTimeout(resolve));
+  }
+}
+
+/** Pemain yang menuruti petunjuk kartu: setiap hari menurunkan tarif kelas yang masih sepi */
+export async function followHints(p: Playthrough, tunedRouteId: string): Promise<void> {
+  const isDone = () => p.state.campaign!.chapter > 4;
+  for (let day = 0; day < 20 && !isDone(); day++) {
+    await runDays(p, 1, isDone);
+    if (p.goal === 'fare_tuned') {
+      const trial = getFareTrials(p.state)[0];
+      if (Math.abs(trial.changePct) < 10 || (trial.loadPct ?? 100) < MARKET_MIN_LOAD_PCT) {
+        p.act('turunkan tarif', (s) => scaleFare(s, tunedRouteId, 'executive', 0.9));
+      }
+    } else if (p.goal === 'two_markets') {
+      const pair = getMarketPair(p.state);
+      for (const m of [pair.economy, pair.executive]) {
+        if (m?.blocker === 'load') p.act('turunkan tarif', (s) => scaleFare(s, m.route.id, m.cls, 0.9));
+      }
+    }
+  }
+}
+
+/** Kereta eksekutif di relasi tersendiri pada koridor asal, sampai misi kedua tuntas */
+export async function openExecutiveRoute(p: Playthrough): Promise<{ economy: string; executive: string }> {
+  const economy = Object.keys(p.state.routes)[0];
+  const { stationIds } = p.state.routes[economy];
+  const executive = openRoute(p, stationIds[0], stationIds.at(-1)!, 2);
+  addExecutiveTrain(p, executive);
+  await runDays(p, 3, () => p.goal !== 'two_classes');
+  return { economy, executive };
+}
+
+/** Chapter 4 tuntas lewat jalan yang sama dengan pemain yang menuruti petunjuk */
+export async function playToChapterFive(start: Playthrough): Promise<Playthrough> {
+  const p = researchExecutive(start);
+  const { economy, executive } = await openExecutiveRoute(p);
+  p.act('naikkan tarif', (s) => scaleFare(s, executive, 'executive', 1.1))
+    .act('kurangi ekonomi', (s) => withTrips(s, economy, 2))
+    .act('tambah eksekutif', (s) => withTrips(s, executive, 3));
+  addExecutiveTrain(p, executive, 'terminus');
+  await followHints(p, executive);
+  return p;
+}
+
+// ── Chapter 5 dan 6 ──────────────────────────────────────────────────────
+
+/** Mengirim unit penolong ke gangguan jalur dan kereta mogok yang belum ditangani */
+export function sendRescue(p: Playthrough): void {
+  for (const hazard of getActiveHazards(p.state)) {
+    if (hazard.assignedRescueIds.length === 0) p.state = dispatchRescueToHazardAction(p.state, hazard.id);
+  }
+  for (const train of Object.values(p.state.trainsets)) {
+    if (train.status === 'breakdown' && !train.assignedRescueUnitId) p.state = dispatchRescueUnitAction(p.state, train.id);
+  }
+}
+
+/** Menjawab keluhan warganet: bukti perbaikan bila bisa, kompensasi bila belum */
+export function answerComplaints(p: Playthrough): void {
+  for (const post of ensureSocialState(p.state).posts ?? []) {
+    if (post.kind !== 'complaint' || post.status === 'resolved' || post.handledAction) continue;
+    const proved = handleSocialComplaintAction(p.state, post.id, 'prove_fix');
+    p.state = (proved.outcome.outcome === 'blocked' ? handleSocialComplaintAction(p.state, post.id, 'compensate') : proved).state;
+  }
+}
+
+/** Pemain yang memeriksa perusahaannya tiap dua jam: solar terisi, gangguan ditangani, perawatan otomatis */
+export async function operate(p: Playthrough, days: number, isDone: () => boolean = () => false): Promise<void> {
+  p.state = { ...p.state, fuel: { ...p.state.fuel, autoSchedulePeriodic: true, autoSchedulePa: true } };
+  for (let step = 0; step < days * 12 && !isDone(); step++) {
+    if (p.state.fuel.currentLiters < 15_000) p.state = buyFuelAction(p.state, 20_000);
+    sendRescue(p);
+    answerComplaints(p);
+    p.tick(7_200, 120);
+    if (step % 6 === 5) await new Promise((resolve) => setTimeout(resolve));
+  }
+}
+
+/** Menunggu sampai kasnya cukup, lalu menjalankan aksinya */
+export async function actWhenAffordable(
+  p: Playthrough,
+  name: string,
+  action: (state: GameState) => GameState,
+  maxDays = 40
+): Promise<void> {
+  for (let day = 0; day < maxDays && action(p.state) === p.state; day++) await operate(p, 1);
+  p.act(name, action);
+}
+
+/** Membeli koridor termurah satu per satu sampai tujuannya tercapai */
+export async function buyLink(p: Playthrough, goal: LinkGoal): Promise<void> {
+  for (let n = 0; n < 40 && p.goal === goal; n++) {
+    await actWhenAffordable(p, goal, (s) => unlockSegmentAction(s, getLinkPath(s, goal)!.corridors[0].id));
+  }
+}
+
+/** Relasi langsung Jakarta–Surabaya lewat jalur terpendek yang sudah terbuka */
+export function openJavaRoute(p: Playthrough): string {
+  const pairs = JAKARTA_IDS.flatMap((from) =>
+    SURABAYA_IDS.map((to) => ({ from, to, km: findShortestUnlockedPath(p.state, from, to, 'passenger')?.distanceKm ?? Infinity }))
+  ).sort((a, b) => a.km - b.km);
+  return openRoute(p, pairs[0].from, pairs[0].to, 1);
+}
+
+export async function addTrain(p: Playthrough, routeId: string, end?: 'origin' | 'terminus'): Promise<void> {
+  await actWhenAffordable(p, 'beli trainset', (s) => buyStarterTrainset(s, `KA Uji ${p.trainIds.length + 1}`));
+  p.act('tugaskan', (s) => assignTrainsetToRouteAction(s, p.trainIds.at(-1)!, routeId, end));
+}
+
+/** Chapter 5 tuntas: jaringan Jakarta–Surabaya, dua unit penolong, satu relasi langsung */
+export async function playToChapterSix(p: Playthrough): Promise<Playthrough> {
+  await buyLink(p, 'metro_city');
+  await buyLink(p, 'coast_link');
+  const home = getDaopNumber(p.state.stations[p.state.company.homeStationId!]);
+  await actWhenAffordable(p, 'pangkalan kedua', (s) => {
+    const depot = getEligibleRescueDepotStations(s).find((d) => getDaopNumber(d) !== home);
+    return depot ? buyRescueUnitAction(s, depot.id) : s;
+  });
+  await addTrain(p, openJavaRoute(p), 'origin');
+  await operate(p, 12, () => p.state.campaign!.chapter > 5);
+  return p;
+}
+
+/** Chapter 6 tuntas: unit penolong tersebar, satu trainset cadangan, badai ditangani dalam dua jam */
+export async function playToChapterSeven(p: Playthrough): Promise<Playthrough> {
+  for (let n = 0; n < 9 && p.goal === 'rescue_reach'; n++) {
+    await actWhenAffordable(p, 'unit penolong', (s) => buyRescueUnitAction(s, getRescueCoverage(s).missing!.depotId));
+  }
+  if (p.goal === 'spare_train') await actWhenAffordable(p, 'cadangan', (s) => buyStarterTrainset(s, 'Cadangan'));
+  await operate(p, 14, () => p.state.campaign!.chapter > 6);
+  return p;
+}
+
+/** Chapter 7 tuntas: koridor asal menjadi jalur ganda, dua relasi di sana mendapat kereta dan jadwal rapat */
+export async function playToChapterEight(p: Playthrough): Promise<Playthrough> {
+  p.act('tandai petak', (s) => markTrackAction(s, getBottlenecks(s)[0].segmentId));
+  // Dua relasi di koridor asal: ekonomi pertama dan eksekutif dari Chapter 4
+  const [economy, , executive] = Object.keys(p.state.routes);
+  for (const id of p.state.routes[economy].segmentIds) {
+    if (!p.state.segments[id].isDoubleTrack) await actWhenAffordable(p, 'jalur ganda', (s) => upgradeSegmentDoubleTrackAction(s, id));
+  }
+  for (const [i, routeId] of [economy, executive].entries()) {
+    await addTrain(p, routeId, 'origin');
+    await addTrain(p, routeId, 'terminus');
+    const start = 300 + i * 30;
+    p.act('jadwal rapat', (s) =>
+      withTrips(s, routeId, 6, { configured: true, headwayMin: 120, firstDepartureMin: start, returnDepartureMin: start + 60 })
+    );
+  }
+  await operate(p, 14, () => p.state.campaign!.chapter > 7);
+  return p;
+}
+
+
+/** Chapter 8 tuntas: riset lokomotif, lokomotif baru di relasi paling hemat, satu rangkaian lama dibongkar */
+export async function playToChapterNine(p: Playthrough): Promise<Playthrough> {
+  for (const c of RESEARCH_NODE_MAP.rd_loco_aero.components ?? []) {
+    p.state = fulfillResearchComponentAction(p.state, 'rd_loco_aero', c.id);
+  }
+  p.act('riset CC 203', (s) => unlockResearchNodeAction(s, 'rd_loco_aero'));
+  await renewCheapestRoute(p, 2);
+  const economy = Object.keys(p.state.routes)[0];
+  const old = p.trainIds.find((id) => p.state.trainsets[id].routeId === economy)!;
+  p.act('bongkar rangkaian lama', (s) => disbandTrainsetToInventoryAction(s, old));
+  await operate(p, 14, () => p.state.campaign!.chapter > 8);
+  return p;
+}
+
+/** Menambah kereta CC 203 beserta jadwalnya di relasi Jakarta–Surabaya, relasi paling hemat */
+export async function renewCheapestRoute(p: Playthrough, count: number): Promise<void> {
+  const java = Object.values(p.state.routes).find(isJavaRoute)!;
+  const trips = java.schedule.tripsPerDay + count;
+  p.act('jadwal tambahan', (s) => withTrips(s, java.id, trips, { configured: true, headwayMin: Math.floor(1080 / trips) }));
+  for (let i = 0; i < count; i++) {
+    await actWhenAffordable(p, 'kereta CC 203', (s) =>
+      buyTrainsetAction(s, {
+        name: 'Armada Baru',
+        locoSpecId: 'CC203',
+        carriageSpecIds: [...Object.values(s.trainsets)[0].carriageSpecIds],
+      })
+    );
+    p.act('tugaskan', (s) => assignTrainsetToRouteAction(s, p.trainIds.at(-1)!, java.id, i % 2 ? 'origin' : 'terminus'));
+  }
+}
+
+export async function playToChapterTen(p: Playthrough): Promise<Playthrough> {
+  p.act('buka ramalan', markForecastSeen);
+  await operate(p, 3, () => p.goal === 'extra_trains');
+  await renewCheapestRoute(p, 2);
+  await operate(p, 14, () => p.state.campaign!.chapter > 9);
+  return p;
+}
+
+/** Relasi 40–350 km dengan kedua ujung di Daop yang sama, atau satu ujung bila tidak ada */
+function findDaopPair(state: GameState, daop: number): { from: string; to: string } | null {
+  const isStop = (s: Station) =>
+    s.unlocked && !s.isJunctionNode && !s.isHeritageInactive && s.stationClass !== 'kecil' && canServiceStopAtStation(s, 'intercity');
+  const cities = Object.values(state.stations).filter(isStop).sort((a, b) => b.dailyDemand - a.dailyDemand);
+  const local = cities.filter((s) => getDaopNumber(s) === daop).slice(0, 5);
+  for (const others of [local, cities.slice(0, 40)]) {
+    for (const from of local) {
+      for (const to of others) {
+        const km = from === to ? 0 : (findShortestUnlockedPath(state, from.id, to.id, 'passenger')?.distanceKm ?? 0);
+        if (km >= 40 && km <= 350) return { from: from.id, to: to.id };
+      }
+    }
+  }
+  return null;
+}
+
+/** Sampai ujian Satu Jawa dimulai: kedua ujung terhubung dan sembilan Daop dilayani */
+export async function playToOneJava(p: Playthrough): Promise<Playthrough> {
+  for (const node of getWestResearch(p.state)) {
+    for (const c of node.components ?? []) {
+      if (getResearchState(p.state).fulfilledComponents?.[node.id]?.includes(c.id)) continue;
+      await actWhenAffordable(p, c.id, (s) => fulfillResearchComponentAction(s, node.id, c.id));
+    }
+    await actWhenAffordable(p, node.id, (s) => unlockResearchNodeAction(s, node.id));
+  }
+  await buyLink(p, 'west_end');
+  await buyLink(p, 'east_end');
+  for (let n = 0; n < 20 && p.goal === 'all_daops'; n++) {
+    const daop = getUnservedDaops(p.state)[0];
+    const pair = findDaopPair(p.state, daop);
+    if (!pair) {
+      await actWhenAffordable(p, `jalur Daop ${daop}`, (s) => {
+        const path = findCheapestCorridorPath(s, (c) => c.stationIds.some((id) => getDaopNumber(s.stations[id]) === daop && !s.stations[id].unlocked));
+        return path ? unlockSegmentAction(s, path.corridors[0].id) : s;
+      });
+      continue;
+    }
+    await addTrain(p, openRoute(p, pair.from, pair.to, 1));
+  }
   return p;
 }

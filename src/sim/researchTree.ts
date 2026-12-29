@@ -1,4 +1,9 @@
-import { applyDirectionToCorridorPrice, isCampaignFeatureOpen } from './campaign';
+import {
+  CAMPAIGN_FEATURE_CHAPTER,
+  applyDirectionToCorridorPrice,
+  isCampaignFeatureOpen,
+  type CampaignFeature,
+} from './campaign';
 import type {
   CareerExpansionId,
   GameMode,
@@ -730,17 +735,26 @@ export const RESEARCH_TREE_NODES: ResearchNodeDef[] = [
   },
 ];
 
-/** Kelas eksekutif di atas Gen 1; terbuka setelah Chapter 4 tuntas */
-const isPremiumResearch = (node: ResearchNodeDef): boolean => node.branch === 'coach_exec' && node.tier >= 2;
+/** Riset yang baru terbuka setelah sebuah chapter tuntas */
+const RESEARCH_GATES: ReadonlyArray<{ feature: CampaignFeature; isHeld: (node: ResearchNodeDef) => boolean }> = [
+  { feature: 'premium_research', isHeld: (node) => node.branch === 'coach_exec' && node.tier >= 2 },
+  { feature: 'signal_research', isHeld: (node) => node.id === 'rd_signalling_interlocking' },
+  { feature: 'traction_research', isHeld: (node) => node.branch === 'traction' && node.tier >= 3 },
+];
 
-/** Riset yang sudah mulai dicicil tidak dikunci lagi */
-export function isResearchHeldByChapter(state: GameState, node: ResearchNodeDef): boolean {
-  if (!isPremiumResearch(node) || isCampaignFeatureOpen(state, 'premium_research')) return false;
+/** Chapter yang harus dituntaskan dulu, atau null. Riset yang sudah mulai dicicil tidak dikunci lagi. */
+function getResearchHold(state: GameState, node: ResearchNodeDef): number | null {
+  const gate = RESEARCH_GATES.find((g) => g.isHeld(node) && !isCampaignFeatureOpen(state, g.feature));
+  if (!gate) return null;
   const research = getResearchState(state);
-  return !research.unlockedNodeIds.includes(node.id) && !research.fulfilledComponents?.[node.id]?.length;
+  if (research.unlockedNodeIds.includes(node.id) || research.fulfilledComponents?.[node.id]?.length) return null;
+  return CAMPAIGN_FEATURE_CHAPTER[gate.feature] - 1;
 }
 
-const PREMIUM_HELD_REASON = 'Terbuka setelah Chapter 4 tuntas';
+export const isResearchHeldByChapter = (state: GameState, node: ResearchNodeDef): boolean =>
+  getResearchHold(state, node) !== null;
+
+const describeHold = (chapter: number): string => `Terbuka setelah Chapter ${chapter} tuntas`;
 
 export const RESEARCH_NODE_MAP: Record<string, ResearchNodeDef> = Object.fromEntries(
   RESEARCH_TREE_NODES.map((n) => [n.id, n])
@@ -923,7 +937,8 @@ export function canFulfillResearchComponent(
   if (research.unlockedNodeIds.includes(nodeId)) {
     return { ok: false, reason: 'Tahap riset sudah terbuka' };
   }
-  if (isResearchHeldByChapter(state, node)) return { ok: false, reason: PREMIUM_HELD_REASON };
+  const hold = getResearchHold(state, node);
+  if (hold !== null) return { ok: false, reason: describeHold(hold) };
   const missingPrereqs = node.prereqIds.filter((pid) => !research.unlockedNodeIds.includes(pid));
   if (missingPrereqs.length > 0) {
     return { ok: false, reason: 'Buka tahap prasyarat terlebih dahulu' };
@@ -961,8 +976,9 @@ export function canUnlockResearchNode(
   if (!isCampaignFeatureOpen(state, 'research')) {
     return { ok: false, reason: 'Riset terbuka di Chapter 2', missingPrereqs: [], missingComponents: [] };
   }
-  if (isResearchHeldByChapter(state, node)) {
-    return { ok: false, reason: PREMIUM_HELD_REASON, missingPrereqs: [], missingComponents: [] };
+  const hold = getResearchHold(state, node);
+  if (hold !== null) {
+    return { ok: false, reason: describeHold(hold), missingPrereqs: [], missingComponents: [] };
   }
   const missingPrereqs = node.prereqIds.filter((pid) => !research.unlockedNodeIds.includes(pid));
   if (missingPrereqs.length > 0) {
@@ -1000,4 +1016,19 @@ export function canUnlockResearchNode(
     };
   }
   return { ok: true, missingPrereqs: [], missingComponents: [] };
+}
+
+/** Riset yang masih kurang sampai node ini terbuka, urut dari syarat paling awal */
+export function getMissingResearch(state: GameState, nodeId: string): ResearchNodeDef[] {
+  const done = new Set(getResearchState(state).unlockedNodeIds);
+  const missing: ResearchNodeDef[] = [];
+  const visit = (id: string) => {
+    const node = RESEARCH_NODE_MAP[id];
+    if (!node || done.has(id)) return;
+    done.add(id);
+    node.prereqIds.forEach(visit);
+    missing.push(node);
+  };
+  visit(nodeId);
+  return missing;
 }

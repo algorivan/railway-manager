@@ -27,7 +27,7 @@ import {
   isFareTrialOnTrack,
 } from './classMarket';
 import { openContractBoard } from './contractBoard';
-import { getDaopLabel, getOpenDaops } from './daop';
+import { DAOP_COUNT, getDaopLabel, getOpenDaops } from './daop';
 import {
   addNews,
   claimMilestoneAction,
@@ -37,9 +37,74 @@ import {
   isFreightTrainset,
   requiresInitialGapeka,
 } from './engine';
+import {
+  RESCUE_REACH_HOURS,
+  STORM_HOUR,
+  STORM_KEEP_PCT,
+  advanceStorm,
+  countRescues,
+  getActiveHazards,
+  getRescueCoverage,
+  getSpareTrains,
+  getStormTarget,
+  hasFinishedDrill,
+  startDrill,
+} from './disruption';
+import {
+  LEAN_BOPO_DROP,
+  LEAN_DAYS,
+  getCostBaseline,
+  getLeanProgress,
+  getRouteCostRange,
+  hasNewTraction,
+  hasRenewedRoute,
+  hasRetiredTrain,
+  listOldTrains,
+} from './fleetRenewal';
+import {
+  RUSH_MAX_DELAY_MIN,
+  RUSH_STREAK_TARGET,
+  RUSH_TRIPS_TARGET,
+  getRushHour,
+  hasRelievedTrack,
+  hasSharedTrack,
+} from './trackLoad';
+import {
+  HOLIDAY_EXTRA_TRIPS,
+  HOLIDAY_PASSENGER_PCT,
+  advanceHolidayExam,
+  countDailyDepartures,
+  getDepartureTarget,
+  getHolidayProgress,
+  getOverdueTrains,
+  getTrafficBaseline,
+  repeatHoliday,
+} from './holidayExam';
+import { HOLIDAY_DAYS, HOLIDAY_DEMAND_PCT, isHoliday } from './holidaySeason';
+import {
+  UNION_DAYS,
+  UNION_MIN_STARS,
+  advanceUnion,
+  getUnionBlocker,
+  getUnionStreak,
+  getUnservedDaops,
+} from './javaUnion';
+import {
+  JAVA_TRIPS_TARGET,
+  WEST_RESEARCH_ID,
+  getBestJavaRoute,
+  getLinkPath,
+  getWestResearch,
+  hasMetroCity,
+  hasSecondBase,
+  isEastEndLinked,
+  isJavaLinked,
+  isWestEndLinked,
+  type LinkGoal,
+} from './javaLink';
 import { getNearestNewRegion, getNewRegionRoutes, hasEnteredNewRegion } from './newRegion';
 import { getPsoBlocker } from './psoStatus';
-import { RESEARCH_ROOT_NODE_IDS, getResearchState, isCarriageUnlockedByResearch } from './researchTree';
+import { RESEARCH_NODE_MAP, RESEARCH_ROOT_NODE_IDS, getResearchState, isCarriageUnlockedByResearch } from './researchTree';
 import { litersPerRoundTrip } from './fuelAlert';
 import type { DailyFinanceSnapshot, GameState, Route, RouteSchedule, Trainset } from './types';
 
@@ -81,6 +146,9 @@ export interface CampaignChapterDef {
   stepCount: number;
 }
 
+const getWestResearchTitle = () => RESEARCH_NODE_MAP[WEST_RESEARCH_ID].title;
+const UNION_STARS_LABEL = UNION_MIN_STARS.toLocaleString('id-ID');
+
 export const CAMPAIGN_CHAPTERS: readonly CampaignChapterDef[] = [
   {
     chapter: 1,
@@ -108,6 +176,48 @@ export const CAMPAIGN_CHAPTERS: readonly CampaignChapterDef[] = [
     title: 'Kelas dan Tarif',
     problem: 'Penumpang ekonomi dan eksekutif mau membayar harga yang berbeda.',
     unlocks: 'Riset kelas premium',
+    stepCount: 4,
+  },
+  {
+    chapter: 5,
+    title: 'Kota Besar',
+    problem: 'Jaringan panjang mahal, dan bantuan harus datang dari dekat.',
+    unlocks: 'Pos siaga: unit penolong pertama di tiap Daop separuh harga',
+    stepCount: 4,
+  },
+  {
+    chapter: 6,
+    title: 'Hari Buruk',
+    problem: 'Satu gangguan bisa menghentikan seluruh relasi.',
+    unlocks: 'Riset persinyalan',
+    stepCount: 4,
+  },
+  {
+    chapter: 7,
+    title: 'Rel yang Penuh',
+    problem: 'Kereta tambahan percuma kalau jalurnya sudah macet.',
+    unlocks: 'Riset lokomotif berat dan kereta listrik',
+    stepCount: 4,
+  },
+  {
+    chapter: 8,
+    title: 'Tenaga Baru',
+    problem: 'Armada lama tetap jalan, tetapi biayanya terus naik.',
+    unlocks: 'Musim Lebaran',
+    stepCount: 4,
+  },
+  {
+    chapter: 9,
+    title: 'Musim Lebaran',
+    problem: 'Seminggu ini semua orang mau pulang di hari yang sama.',
+    unlocks: 'Tender nasional',
+    stepCount: 4,
+  },
+  {
+    chapter: 10,
+    title: 'Menyatukan Jawa',
+    problem: 'Dari Merak sampai Ketapang masih ada wilayah yang belum kamu layani.',
+    unlocks: 'Permainan bebas',
     stepCount: 4,
   },
 ];
@@ -259,6 +369,222 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMissionDef[] = [
     isExam: true,
     goalIds: ['two_markets'],
   },
+  {
+    id: 'CH5_METRO',
+    chapter: 5,
+    title: 'Kota Besar Pertama',
+    summary: 'Buka jaringan sampai Jakarta atau Surabaya.',
+    rewardRp: 7.6 * B,
+    isExam: false,
+    goalIds: ['metro_city'],
+  },
+  {
+    id: 'CH5_LINK',
+    chapter: 5,
+    title: 'Dari Barat ke Timur',
+    summary: 'Hubungkan Jakarta dan Surabaya dalam satu jaringan.',
+    rewardRp: 7.6 * B,
+    isExam: false,
+    goalIds: ['coast_link'],
+  },
+  {
+    id: 'CH5_BASE',
+    chapter: 5,
+    title: 'Pangkalan di Tengah',
+    summary: 'Tempatkan unit penolong kedua atau buka Balai Yasa di luar Daop asalmu.',
+    rewardRp: 7.6 * B,
+    isExam: false,
+    goalIds: ['second_base'],
+  },
+  {
+    id: 'CH5_EXAM',
+    chapter: 5,
+    title: 'Lintas Jawa',
+    summary: `Tuntaskan ${JAVA_TRIPS_TARGET} trip langsung Jakarta–Surabaya di relasi yang untung.`,
+    rewardRp: 15.2 * B,
+    isExam: true,
+    goalIds: ['java_direct'],
+  },
+  {
+    id: 'CH6_REACH',
+    chapter: 6,
+    title: 'Siaga di Setiap Wilayah',
+    summary: `Setiap Daop yang kamu layani terjangkau unit penolong dalam ${RESCUE_REACH_HOURS} jam.`,
+    rewardRp: 8.9 * B,
+    isExam: false,
+    goalIds: ['rescue_reach'],
+  },
+  {
+    id: 'CH6_SPARE',
+    chapter: 6,
+    title: 'Kereta Cadangan',
+    summary: 'Siapkan satu trainset penumpang yang tidak ditugaskan.',
+    rewardRp: 8.9 * B,
+    isExam: false,
+    goalIds: ['spare_train'],
+  },
+  {
+    id: 'CH6_DRILL',
+    chapter: 6,
+    title: 'Latihan',
+    summary: 'Tangani satu gangguan dengan unit penolong sampai jalurnya bersih.',
+    rewardRp: 8.9 * B,
+    isExam: false,
+    goalIds: ['drill'],
+  },
+  {
+    id: 'CH6_EXAM',
+    chapter: 6,
+    title: 'Badai',
+    summary: `Longsor menutup relasi tersibukmu. Sehari sesudahnya, tripnya harus minimal ${STORM_KEEP_PCT}% dari biasanya.`,
+    rewardRp: 17.8 * B,
+    isExam: true,
+    goalIds: ['storm'],
+  },
+  {
+    id: 'CH7_FIND',
+    chapter: 7,
+    title: 'Cari Sumbatan',
+    summary: 'Buka daftar jalur tersibuk dan tandai satu petak.',
+    rewardRp: 10.2 * B,
+    isExam: false,
+    goalIds: ['find_bottleneck'],
+  },
+  {
+    id: 'CH7_RELIEVE',
+    chapter: 7,
+    title: 'Lebarkan Jalur',
+    summary: 'Jadikan satu petak di koridor yang ditandai jalur ganda, atau atur ulang jadwal kereta yang lewat sana.',
+    rewardRp: 10.2 * B,
+    isExam: false,
+    goalIds: ['relieve_track'],
+  },
+  {
+    id: 'CH7_SHARE',
+    chapter: 7,
+    title: 'Berbagi Rel',
+    summary: 'Jalankan dua jenis layanan di petak yang sama.',
+    rewardRp: 10.2 * B,
+    isExam: false,
+    goalIds: ['share_track'],
+  },
+  {
+    id: 'CH7_EXAM',
+    chapter: 7,
+    title: 'Jam Sibuk',
+    summary: `${RUSH_STREAK_TARGET} hari berturut-turut, ${RUSH_TRIPS_TARGET} kereta melewati satu petak dengan rata-rata terlambat maksimal ${RUSH_MAX_DELAY_MIN} menit.`,
+    rewardRp: 20.4 * B,
+    isExam: true,
+    goalIds: ['rush_hour'],
+  },
+  {
+    id: 'CH8_TRACTION',
+    chapter: 8,
+    title: 'Traksi Baru',
+    summary: 'Selesaikan satu riset lokomotif baru atau kereta listrik.',
+    rewardRp: 11.6 * B,
+    isExam: false,
+    goalIds: ['new_traction'],
+  },
+  {
+    id: 'CH8_RENEW',
+    chapter: 8,
+    title: 'Ganti Armada',
+    summary: 'Layani satu relasi dengan lokomotif atau kereta listrik dari riset itu.',
+    rewardRp: 11.6 * B,
+    isExam: false,
+    goalIds: ['renew_fleet'],
+  },
+  {
+    id: 'CH8_RETIRE',
+    chapter: 8,
+    title: 'Pensiunkan yang Boros',
+    summary: 'Pindahkan, ganti lokomotifnya, atau bongkar satu rangkaian lama.',
+    rewardRp: 11.6 * B,
+    isExam: false,
+    goalIds: ['retire_train'],
+  },
+  {
+    id: 'CH8_EXAM',
+    chapter: 8,
+    title: 'Lebih Hemat',
+    summary: `Rata-rata BOPO ${LEAN_DAYS} hari turun ${LEAN_BOPO_DROP} poin dari sebelum chapter ini, tanpa mengurangi trip.`,
+    rewardRp: 23.2 * B,
+    isExam: true,
+    goalIds: ['lean_days'],
+  },
+  {
+    id: 'CH9_FORECAST',
+    chapter: 9,
+    title: 'Hitung Kebutuhan',
+    summary: 'Buka ramalan Lebaran dan lihat relasi yang bakal kekurangan kursi.',
+    rewardRp: 13.0 * B,
+    isExam: false,
+    goalIds: ['holiday_forecast'],
+  },
+  {
+    id: 'CH9_READY',
+    chapter: 9,
+    title: 'Semua Siap Jalan',
+    summary: 'Pastikan tidak ada rangkaian yang jatuh tempo perawatan.',
+    rewardRp: 13.0 * B,
+    isExam: false,
+    goalIds: ['fleet_ready'],
+  },
+  {
+    id: 'CH9_EXTRA',
+    chapter: 9,
+    title: 'Kereta Tambahan',
+    summary: 'Tambah keberangkatan untuk musim ramai.',
+    rewardRp: 13.0 * B,
+    isExam: false,
+    goalIds: ['extra_trains'],
+  },
+  {
+    id: 'CH9_EXAM',
+    chapter: 9,
+    title: 'Arus Mudik',
+    summary: `${HOLIDAY_DAYS} hari Lebaran: angkut ${HOLIDAY_PASSENGER_PCT}% penumpang hari biasa dengan ${HOLIDAY_EXTRA_TRIPS} trip tambahan per hari, tanpa menjatuhkan reputasi.`,
+    rewardRp: 26.0 * B,
+    isExam: true,
+    goalIds: ['holiday_rush'],
+  },
+  {
+    id: 'CH10_WEST',
+    chapter: 10,
+    title: 'Ujung Barat',
+    summary: 'Hubungkan jaringanmu sampai Merak.',
+    rewardRp: 15.6 * B,
+    isExam: false,
+    goalIds: ['west_end'],
+  },
+  {
+    id: 'CH10_EAST',
+    chapter: 10,
+    title: 'Ujung Timur',
+    summary: 'Hubungkan jaringanmu sampai Ketapang.',
+    rewardRp: 15.6 * B,
+    isExam: false,
+    goalIds: ['east_end'],
+  },
+  {
+    id: 'CH10_DAOPS',
+    chapter: 10,
+    title: 'Sembilan Daop',
+    summary: 'Jalankan minimal satu relasi di setiap Daop.',
+    rewardRp: 15.6 * B,
+    isExam: false,
+    goalIds: ['all_daops'],
+  },
+  {
+    id: 'CH10_EXAM',
+    chapter: 10,
+    title: 'Satu Jawa',
+    summary: `${UNION_DAYS} hari berturut-turut untung, dengan relasi di sembilan Daop dan reputasi minimal ${UNION_STARS_LABEL} bintang.`,
+    rewardRp: 31.3 * B,
+    isExam: true,
+    goalIds: ['one_java'],
+  },
 ];
 
 export const SCHEDULED_DEPARTURES_TARGET = 8;
@@ -399,6 +725,13 @@ const hasRunningContract = (state: GameState): boolean =>
 
 const stationName = (state: GameState, id: string | undefined): string =>
   (id && state.stations[id]?.name) || 'kota tujuan';
+
+function describeLinkPath(state: GameState, goal: LinkGoal): string | null {
+  const path = getLinkPath(state, goal);
+  if (!path) return null;
+  const count = path.corridors.length > 1 ? `${path.corridors.length} koridor lagi, mulai dari` : 'Tinggal koridor';
+  return `Jalur termurah: ${count} ${path.corridors[0].title}.`;
+}
 
 // ── Daftar tujuan ────────────────────────────────────────────────────────
 
@@ -656,6 +989,292 @@ const GOAL_LIST: readonly CampaignGoalDef[] = [
     unguided: true,
     isDone: (s) => getMarketPair(s).streak >= MARKET_STREAK_TARGET,
   },
+  {
+    id: 'metro_city',
+    step: 1,
+    getTitle: () => 'Buka jalur ke Jakarta atau Surabaya',
+    getHint: (s) => describeLinkPath(s, 'metro_city'),
+    isDone: hasMetroCity,
+  },
+  {
+    id: 'coast_link',
+    step: 2,
+    getTitle: () => 'Hubungkan Jakarta dan Surabaya',
+    getHint: (s) => describeLinkPath(s, 'coast_link'),
+    isDone: isJavaLinked,
+  },
+  {
+    id: 'second_base',
+    step: 3,
+    getTitle: () => 'Siapkan pangkalan kedua',
+    getHint: () => 'Beli unit penolong di Daop lain, atau buka Balai Yasa di sana.',
+    isDone: hasSecondBase,
+  },
+  {
+    id: 'java_direct',
+    step: 4,
+    getTitle: () => `Tuntaskan ${JAVA_TRIPS_TARGET} trip langsung Jakarta–Surabaya`,
+    getHint: (s) => {
+      const best = getBestJavaRoute(s);
+      if (!best) return 'Buat relasi dengan ujung di Jakarta dan Surabaya.';
+      if (!hasTrainOn(s, [best.route])) return `Relasi ${best.route.name} belum punya kereta.`;
+      return best.trips > 0 && best.netRp <= 0 ? `Relasi ${best.route.name} masih rugi. Periksa tarif dan rangkaiannya.` : null;
+    },
+    getProgress: (s) => ({ current: getBestJavaRoute(s)?.trips ?? 0, target: JAVA_TRIPS_TARGET, unit: 'trip' }),
+    unguided: true,
+    isDone: (s) => {
+      const best = getBestJavaRoute(s);
+      return best !== null && best.trips >= JAVA_TRIPS_TARGET && best.netRp > 0;
+    },
+  },
+  {
+    id: 'rescue_reach',
+    step: 1,
+    getTitle: () => 'Siagakan unit penolong di setiap wilayah',
+    getHint: (s) => {
+      const { missing } = getRescueCoverage(s);
+      if (!missing) return null;
+      return `${getDaopLabel(missing.daop)} belum terjangkau dalam ${RESCUE_REACH_HOURS} jam. Tempatkan satu unit di ${stationName(s, missing.depotId)}.`;
+    },
+    getProgress: (s) => {
+      const { covered, total } = getRescueCoverage(s);
+      return { current: covered, target: total, unit: 'Daop' };
+    },
+    isDone: (s) => {
+      const { covered, total } = getRescueCoverage(s);
+      return total > 0 && covered >= total;
+    },
+  },
+  {
+    id: 'spare_train',
+    step: 2,
+    getTitle: () => 'Siapkan satu trainset cadangan',
+    getHint: () => 'Biarkan satu trainset penumpang tanpa tugas supaya bisa menggantikan yang mogok.',
+    isDone: (s) => getSpareTrains(s).length > 0,
+  },
+  {
+    id: 'drill',
+    step: 3,
+    getTitle: () => 'Bersihkan satu gangguan',
+    getHint: (s) => {
+      const hazard = getActiveHazards(s)[0];
+      if (!hazard) return 'Kirim unit penolong ke kereta yang mogok.';
+      return hazard.assignedRescueIds.length > 0
+        ? `Unit penolong menangani ${hazard.title}. Tunggu sampai jalurnya bersih.`
+        : `${hazard.title}. Kirim unit penolong dari menu Depo.`;
+    },
+    isDone: hasFinishedDrill,
+  },
+  {
+    id: 'storm',
+    step: 4,
+    getTitle: () => 'Hadapi badai',
+    getHint: (s) => {
+      const storm = s.campaign?.storm;
+      const route = storm && s.routes[storm.routeId];
+      if (!storm || !route) return null;
+      if (storm.hazardId === null) {
+        return `Diperkirakan datang Hari ${storm.hitDay} pukul ${STORM_HOUR}.00 di ${route.name}.`;
+      }
+      const hazard = s.trackHazards?.[storm.hazardId];
+      const target = `Hari ${storm.hitDay + 1} harus ada ${getStormTarget(storm)} trip di ${route.name}.`;
+      if (hazard && !hazard.resolved && hazard.assignedRescueIds.length === 0) return `Longsor menutup jalur. Kirim unit penolong. ${target}`;
+      return target;
+    },
+    getProgress: (s) => {
+      const storm = s.campaign?.storm;
+      if (!storm?.hazardId || s.lastDailySettlementDay !== storm.hitDay + 1) return null;
+      return { current: s.routes[storm.routeId]?.todayTrips ?? 0, target: getStormTarget(storm), unit: 'trip' };
+    },
+    unguided: true,
+    isDone: (s) => Boolean(s.campaign?.storm?.isPassed),
+  },
+  {
+    id: 'find_bottleneck',
+    step: 1,
+    getTitle: () => 'Tandai petak yang menghambat',
+    getHint: () => 'Lihat jalur tersibukmu, lalu pilih satu yang mau dibenahi.',
+    isDone: (s) => Boolean(s.campaign?.markedTrack),
+  },
+  {
+    id: 'relieve_track',
+    step: 2,
+    getTitle: () => 'Longgarkan jalur yang ditandai',
+    getHint: (s) => {
+      const marked = s.campaign?.markedTrack;
+      if (!marked) return null;
+      const hasSingle = marked.segmentIds.some((id) => s.segments[id] && !s.segments[id].isDoubleTrack);
+      return hasSingle
+        ? `${marked.title} masih punya petak tunggal. Jadikan jalur ganda, atau atur ulang jadwal relasi yang lewat sana.`
+        : `${marked.title} sudah jalur ganda. Atur ulang jadwal salah satu relasinya supaya keretanya lebih tersebar.`;
+    },
+    isDone: hasRelievedTrack,
+  },
+  {
+    id: 'share_track',
+    step: 3,
+    getTitle: () => 'Jalankan dua jenis layanan di satu jalur',
+    getHint: () => 'Misalnya ekonomi dan eksekutif, kereta langsung dan yang berhenti di jalan, atau penumpang dan barang.',
+    isDone: hasSharedTrack,
+  },
+  {
+    id: 'rush_hour',
+    step: 4,
+    getTitle: () => `${RUSH_STREAK_TARGET} hari: ${RUSH_TRIPS_TARGET} kereta di satu petak, terlambat maksimal ${RUSH_MAX_DELAY_MIN} menit`,
+    getHint: (s) => {
+      const rush = getRushHour(s);
+      const segment = rush.segmentId && s.segments[rush.segmentId];
+      if (!segment) return 'Kemarin belum ada kereta yang menuntaskan trip.';
+      const facts = `Kemarin ${segment.name} dilewati ${rush.trips} kereta, rata-rata terlambat ${Math.round(rush.avgDelayMin)} menit.`;
+      if (rush.trips < RUSH_TRIPS_TARGET) return `${facts} Tambah jadwal atau trainset di sana.`;
+      return rush.avgDelayMin > RUSH_MAX_DELAY_MIN ? `${facts} Lebarkan petak tunggal atau sebar jadwalnya.` : facts;
+    },
+    getProgress: (s) => ({ current: getRushHour(s).streak, target: RUSH_STREAK_TARGET, unit: 'hari' }),
+    unguided: true,
+    isDone: (s) => getRushHour(s).streak >= RUSH_STREAK_TARGET,
+  },
+  {
+    id: 'new_traction',
+    step: 1,
+    getTitle: () => 'Riset tenaga penggerak baru',
+    getHint: () => 'CC 203 paling cepat dicapai. Lokomotif berat dan kereta listrik kini juga bisa diriset.',
+    isDone: hasNewTraction,
+  },
+  {
+    id: 'renew_fleet',
+    step: 2,
+    getTitle: () => 'Tugaskan sarana baru ke satu relasi',
+    getHint: () => 'Rakit trainset dengan lokomotif baru, atau ganti lokomotif trainset yang ada.',
+    isDone: hasRenewedRoute,
+  },
+  {
+    id: 'retire_train',
+    step: 3,
+    getTitle: () => 'Pensiunkan satu rangkaian lama',
+    getHint: () => 'Pindahkan ke relasi lain, ganti lokomotifnya, atau bongkar menjadi suku cadang.',
+    isDone: hasRetiredTrain,
+  },
+  {
+    id: 'lean_days',
+    step: 4,
+    getTitle: (s) => `Turunkan BOPO ${LEAN_DAYS} hari ke ${getLeanProgress(s)?.targetBopo ?? 0}%`,
+    getHint: (s) => {
+      const lean = getLeanProgress(s);
+      if (!lean?.average) return 'BOPO adalah biaya dibagi pendapatan. Makin kecil makin hemat.';
+      const facts = `Rata-rata ${lean.days} hari: BOPO ${lean.average.bopoPct}%.`;
+      if (lean.average.trips < lean.minTrips) {
+        return `${facts} Tripnya ${lean.average.trips} per hari, minimal ${lean.minTrips}.`;
+      }
+      const range = getRouteCostRange(s);
+      if (!range || lean.average.bopoPct <= lean.targetBopo || range.cheapest === range.priciest) return facts;
+      const { cheapest, priciest } = range;
+      return `${facts} ${cheapest.route.name} paling hemat (${cheapest.bopoPct}%), ${priciest.route.name} paling boros (${priciest.bopoPct}%). Tambah atau pindahkan kereta ke yang hemat.`;
+    },
+    getProgress: (s) => {
+      const lean = getLeanProgress(s);
+      return lean && lean.days < LEAN_DAYS ? { current: lean.days, target: LEAN_DAYS, unit: 'hari' } : null;
+    },
+    unguided: true,
+    isDone: (s) => Boolean(getLeanProgress(s)?.isPassed),
+  },
+  {
+    id: 'holiday_forecast',
+    step: 1,
+    getTitle: () => 'Lihat ramalan penumpang Lebaran',
+    getHint: () => `Permintaan antarkota akan naik ${HOLIDAY_DEMAND_PCT - 100}% selama ${HOLIDAY_DAYS} hari.`,
+    isDone: (s) => Boolean(s.campaign?.hasSeenForecast),
+  },
+  {
+    id: 'fleet_ready',
+    step: 2,
+    getTitle: () => 'Tuntaskan perawatan yang jatuh tempo',
+    getHint: (s) => {
+      const late = getOverdueTrains(s);
+      return late.length > 0
+        ? `${late.length} rangkaian lewat jadwal perawatan, termasuk ${late[0].name}. Kirim ke depo.`
+        : null;
+    },
+    isDone: (s) => getOverdueTrains(s).length === 0,
+  },
+  {
+    id: 'extra_trains',
+    step: 3,
+    getTitle: (s) => `Jadwalkan ${getDepartureTarget(s)} keberangkatan per hari`,
+    getHint: () => 'Tambah jadwal atau trainset di relasi yang ramalannya paling penuh.',
+    getProgress: (s) => ({ current: countDailyDepartures(s), target: getDepartureTarget(s), unit: 'keberangkatan' }),
+    isDone: (s) => countDailyDepartures(s) >= getDepartureTarget(s),
+  },
+  {
+    id: 'holiday_rush',
+    step: 4,
+    getTitle: (s) => {
+      const progress = getHolidayProgress(s);
+      return progress
+        ? `Angkut ${progress.targetPassengers.toLocaleString('id-ID')} penumpang selama Lebaran`
+        : 'Lewati musim Lebaran';
+    },
+    getHint: (s) => {
+      const season = s.campaign?.season;
+      const progress = getHolidayProgress(s);
+      if (!season?.exam || !progress) return null;
+      const retry = season.exam.attempt > 1 ? 'Musim lalu belum lulus. ' : '';
+      if (!isHoliday(s)) return `${retry}Lebaran mulai Hari ${season.startDay}. Tambah kursi sebelum hari itu.`;
+      const facts = `${progress.passengers.toLocaleString('id-ID')} penumpang sejauh ini.`;
+      if (progress.daysDone > 0 && progress.tripsPerDay < progress.minTrips) {
+        return `${facts} Baru ${progress.tripsPerDay} trip per hari, minimal ${progress.minTrips}.`;
+      }
+      return s.reputation < season.exam.minReputation
+        ? `${facts} Reputasi harus kembali ke ${(season.exam.minReputation / 20).toLocaleString('id-ID', { maximumFractionDigits: 1 })} bintang.`
+        : facts;
+    },
+    getProgress: (s) => ({ current: getHolidayProgress(s)?.daysDone ?? 0, target: HOLIDAY_DAYS, unit: 'hari' }),
+    unguided: true,
+    isDone: (s) => Boolean(s.campaign?.season?.exam?.isPassed),
+  },
+  {
+    id: 'west_end',
+    step: 1,
+    getTitle: () => 'Hubungkan jaringan sampai Merak',
+    getHint: (s) => {
+      const research = getWestResearch(s);
+      return research.length > 0
+        ? `Relnya lewat Tanah Abang, yang terbuka setelah riset ${getWestResearchTitle()}. Berikutnya: ${research[0].title}.`
+        : describeLinkPath(s, 'west_end');
+    },
+    isDone: isWestEndLinked,
+  },
+  {
+    id: 'east_end',
+    step: 2,
+    getTitle: () => 'Hubungkan jaringan sampai Ketapang',
+    getHint: (s) => describeLinkPath(s, 'east_end'),
+    isDone: isEastEndLinked,
+  },
+  {
+    id: 'all_daops',
+    step: 3,
+    getTitle: () => 'Jalankan relasi di sembilan Daop',
+    getHint: (s) => {
+      const missing = getUnservedDaops(s);
+      return missing.length > 0 ? `Belum dilayani: ${missing.map(getDaopLabel).join(', ')}.` : null;
+    },
+    getProgress: (s) => ({ current: DAOP_COUNT - getUnservedDaops(s).length, target: DAOP_COUNT, unit: 'Daop' }),
+    isDone: (s) => getUnservedDaops(s).length === 0,
+  },
+  {
+    id: 'one_java',
+    step: 4,
+    getTitle: () => `Untung ${UNION_DAYS} hari berturut-turut di seluruh Jawa`,
+    getHint: (s) => {
+      const blocker = getUnionBlocker(s);
+      if (blocker === 'daops') return `Belum dilayani: ${getUnservedDaops(s).map(getDaopLabel).join(', ')}.`;
+      if (blocker === 'reputation') return `Reputasi harus minimal ${UNION_STARS_LABEL} bintang. Jawab keluhan dan kurangi keterlambatan.`;
+      return 'Hitungan diulang bila sehari rugi, satu Daop berhenti dilayani, atau reputasi turun.';
+    },
+    getProgress: (s) => ({ current: Math.min(getUnionStreak(s), UNION_DAYS), target: UNION_DAYS, unit: 'hari' }),
+    unguided: true,
+    isDone: (s) => getUnionBlocker(s) === null && getUnionStreak(s) >= UNION_DAYS,
+  },
 ];
 
 const GOAL_BY_ID: ReadonlyMap<CampaignGoalId, CampaignGoalDef> = new Map(GOAL_LIST.map((g) => [g.id, g]));
@@ -691,8 +1310,13 @@ export function getGuideStep(state: GameState): CampaignGoalId | null {
   if (goalId === 'fare_tuned') {
     return isFareTrialOnTrack(getFareTrials(state)[0]) ? null : goalId;
   }
-  if (goalId !== 'region_trips') return goalId;
-  const routes = getNewRegionRoutes(state);
+  if (goalId === 'spare_train' || goalId === 'renew_fleet') return 'buy_trainset';
+  if (goalId !== 'region_trips' && goalId !== 'all_daops') return goalId;
+  // Di Chapter 10, relasi yang belum punya kereta didahulukan sebelum membuat yang baru
+  const routes =
+    goalId === 'region_trips'
+      ? getNewRegionRoutes(state)
+      : Object.values(state.routes).filter((r) => r.active && !hasTrainOn(state, [r]));
   if (routes.length === 0) return 'create_route';
   if (hasTrainOn(state, routes)) return null;
   // Relasi baru harus disimpan jadwalnya dulu sebelum bisa diberi kereta
@@ -763,18 +1387,41 @@ function startChapter(state: GameState, chapter: number): GameState {
         chapter,
         daops: getOpenDaops(state),
         contractsCompleted: state.contractsCompleted ?? 0,
+        rescues: countRescues(state),
+        day: state.lastDailySettlementDay,
+        oldTrains: chapter === 8 ? listOldTrains(state) : undefined,
+        cost: chapter === 8 ? getCostBaseline(state) : undefined,
+        traffic: chapter === 9 ? getTrafficBaseline(state) : undefined,
       },
       regionTrips: 0,
+      javaTrips: undefined,
+      storm: undefined,
+      markedTrack: undefined,
+      hasSeenForecast: undefined,
+      // Musim yang sedang berjalan tetap berlaku di chapter berikutnya
+      season: chapter === 9 ? undefined : campaign.season,
+      unionFromDay: undefined,
     },
   };
   return openContractBoard(started, (s, fromId, toId) => findShortestUnlockedPath(s, fromId, toId, 'passenger'));
+}
+
+/** Kejadian yang dibuat game sendiri untuk tujuan yang sedang aktif */
+function runGoalEvents(state: GameState): GameState {
+  if (!state.campaign?.missionsOn) return state;
+  if (state.campaign.goalId === 'drill') return startDrill(state);
+  if (state.campaign.goalId === 'storm') return advanceStorm(state);
+  if (state.campaign.goalId === 'holiday_rush') return advanceHolidayExam(state);
+  const seasonal = state.campaign.chapter > 9 ? repeatHoliday(state) : state;
+  return state.campaign.goalId === 'one_java' ? advanceUnion(seasonal) : seasonal;
 }
 
 /**
  * Memajukan misi utama sejauh keadaan game mengizinkan. Pemain yang sudah melakukan langkah
  * berikutnya otomatis maju. Mengembalikan state yang sama bila tidak ada yang berubah.
  */
-export function advanceCampaign(state: GameState, nowRealMs: number): CampaignAdvance {
+export function advanceCampaign(before: GameState, nowRealMs: number): CampaignAdvance {
+  const state = runGoalEvents(before);
   const campaign = state.campaign;
   if (!campaign?.missionsOn) return { state, events: [] };
 
@@ -837,6 +1484,14 @@ export function advanceCampaign(state: GameState, nowRealMs: number): CampaignAd
     }
   }
   return { state: next, events };
+}
+
+/** Mencatat bahwa pemain sudah membuka ramalan Lebaran */
+export function markForecastSeen(state: GameState): GameState {
+  const campaign = state.campaign;
+  return campaign?.goalId === 'holiday_forecast' && !campaign.hasSeenForecast
+    ? { ...state, campaign: { ...campaign, hasSeenForecast: true } }
+    : state;
 }
 
 export function chooseDirectionAction(state: GameState, direction: CampaignDirectionId): GameState {

@@ -1,13 +1,15 @@
+import { getHolidayDemandMultiplier } from './holidaySeason';
 import {
   applyDirectionToPsoSubsidy,
   createInitialCampaign,
   doesRecordPayCash,
-  countRegionTrip,
+  countCampaignTrip,
   getCorridorOrderRule,
   isCampaignFeatureOpen,
   isCampaignIntro,
   type CampaignState,
 } from './campaign';
+import { getDaopNumber } from './daop';
 import { getHomeStationDef, getHomeWorkshop } from './homeStations';
 import { normalizeLivery } from '../livery/model';
 import { advanceCommuter, block as commuterBlock, construction, upkeep as commuterUpkeep } from './commuter';
@@ -5713,6 +5715,8 @@ export interface ReputationScorecard {
  * surfaced transparently when clicking the Star/OTP pill in TopBar.
  */
 export const OTP_ROLLING_WINDOW_SIZE = 20;
+/** Reputasi yang hilang bila kabinnya sesak sepanjang perjalanan */
+export const CROWDED_TRIP_REP_PENALTY = 1;
 
 /**
  * Scores a completed trip's punctuality (real rail-style arrival thresholds):
@@ -5985,7 +5989,7 @@ export function evaluateReputationFactors(state: GameState): ReputationScorecard
       title: `Kabin Sesak / Overcrowding (${crowdedRoutes.length} Relasi)`,
       detail: 'Okupansi >105% memicu keluhan penumpang — tambah gerbong atau naikkan tarif sedikit.',
       impact: 'negative',
-      deltaHint: '-0,35 / leg',
+      deltaHint: '-1,0 / trip',
       category: 'fare',
     });
   } else if (overpricedRoutes.length > 0) {
@@ -6993,6 +6997,7 @@ export function evaluateCorridorSupplyDemand(
   const repExec = getReputationDemandMultiplier(state.reputation, 'executive');
   const repLux = getReputationDemandMultiplier(state.reputation, 'luxury');
   const dayVarSummary = getDailyCommuterDemandVariation(state.simTimeSec, origId);
+  const holidayMult = isCommuterEval ? 1 : getHolidayDemandMultiplier(state);
 
   for (const sid of activeIds) {
     const st = state.stations[sid];
@@ -7011,14 +7016,14 @@ export function evaluateCorridorSupplyDemand(
         ? extraRatio * stDayVar
         : (1 + (extraRatio - 1) * 0.45) * (0.85 + stDayVar * 0.15);
     }
-    const eco = Math.max(10, Math.round(byCls.economy * captureWeight * repEco * commuterScale));
+    const eco = Math.max(10, Math.round(byCls.economy * captureWeight * repEco * commuterScale * holidayMult));
     const exec = Math.max(
       2,
-      Math.round(byCls.executive * captureWeight * repExec * (isCommuterEval ? 0.35 : 1))
+      Math.round(byCls.executive * captureWeight * repExec * (isCommuterEval ? 0.35 : holidayMult))
     );
     const lux = Math.max(
       0,
-      Math.round(byCls.luxury * captureWeight * repLux * (isCommuterEval ? 0 : 1))
+      Math.round(byCls.luxury * captureWeight * repLux * (isCommuterEval ? 0 : holidayMult))
     );
     stationDemandMeta.set(sid, {
       st,
@@ -9119,6 +9124,12 @@ export function tickSimulation(
       bopoPct: closingBopo,
       otpPercent: Math.round(otpPercent),
       trips: finance.todayTrips ?? 0,
+      passengers: Math.round(
+        Object.values(prevState.routes).reduce(
+          (sum, r) => sum + (r.serviceType === 'commuter' ? 0 : (r.todayRiders ?? 0)),
+          0
+        )
+      ),
     });
     for (let d = lastDailySettlementDay + 1; d < currentDay; d++) {
       const idleDailyCost = dailyPayroll + dailyDiningFees + dailyInfraUpkeep;
@@ -9184,8 +9195,10 @@ export function tickSimulation(
       r.todayFuelCost = 0;
       r.todayMaintenanceCost = 0;
       r.todayPassengers = 0;
+      r.todayRiders = 0;
       r.todayCargoTons = 0;
       r.todayTrips = 0;
+      r.todayDelayMin = 0;
       r.todayClasses = undefined;
     }
 
@@ -9966,12 +9979,19 @@ export function tickSimulation(
   };
 
   let campaign = prevState.campaign;
-  const countFinishedTrip = (train: Trainset, route: Route) => {
-    campaign = countRegionTrip(campaign, prevState.stations, route);
+  const countFinishedTrip = (train: Trainset, route: Route, delayMin = train.delayMin ?? 0) => {
+    campaign = countCampaignTrip(campaign, prevState.stations, route);
     train.tripsCompleted += 1;
     totalTripsCompleted += 1;
+    // Dihitung sekali per perjalanan menurut jarak yang sesak, supaya relasi panjang tidak dihukum berkali-kali
+    const crowdedShare = Math.min(1, (train.crowdedKm ?? 0) / Math.max(1, route.totalDistanceKm));
+    train.crowdedKm = undefined;
+    if (crowdedShare >= 0.05) {
+      applyRepDelta(-CROWDED_TRIP_REP_PENALTY * crowdedShare, `Kabin ${train.name} terlalu sesak`, 'fare');
+    }
     finance.todayTrips = (finance.todayTrips ?? 0) + 1;
     route.todayTrips = (route.todayTrips ?? 0) + 1;
+    route.todayDelayMin = (route.todayDelayMin ?? 0) + Math.max(0, delayMin);
     route.todayClasses = addClassTrip(route.todayClasses, train);
     if (train.maintenance) train.maintenance.tripsSinceDailyCheck += 1;
   };
@@ -12064,12 +12084,15 @@ export function tickSimulation(
         route.todayFuelCost = (route.todayFuelCost ?? 0) + legFuelCost;
         route.todayMaintenanceCost = (route.todayMaintenanceCost ?? 0) + cabinOpex;
         route.todayPassengers = (route.todayPassengers ?? 0) + totalBoarded;
+        route.todayRiders =
+          (route.todayRiders ?? 0) +
+          (totalBoarded * currentSeg.distanceKm) / Math.max(currentSeg.distanceKm, route.totalDistanceKm);
         route.lastLoadFactorPct = Math.round(boarding.loadFactorRatio * 100);
         route.todayClasses = addClassLeg(route.todayClasses, metrics, boarding, currentSeg.distanceKm);
 
         // Overcrowding (>100% LF) affects station dwell time & passenger comfort/reputation — NOT fake per-stop OTP drain!
         if (boarding.overcrowdingPenalty > 0.08) {
-          applyRepDelta(-0.35, `Kabin ${train.name} terlalu sesak (overcrowding)`, 'fare');
+          train.crowdedKm = (train.crowdedKm ?? 0) + currentSeg.distanceKm;
         }
         // Fare-gouging reputation penalty if operator sets tariffs aggressively above fair benchmark
         if (boarding.fareGougingPenalty > 0 && train.currentSegmentIndex === 0) {
@@ -13083,7 +13106,7 @@ export function tickSimulation(
         train.signalHoldReason = undefined;
         train.signalBlockedByTrain = undefined;
         train.signalBlockedSegId = undefined;
-        countFinishedTrip(train, route);
+        countFinishedTrip(train, route, tripDelayMin);
 
         // Freight cargo delivery, revenue booking, B2B contract crediting & terminal handling dwell!
         if (isFreightRoute(route) || trainIsFreight) {
@@ -16417,6 +16440,7 @@ export function getRouteFinanceDay(route: Route, day: number): RouteFinanceDay {
     cost: Math.round((route.todayFuelCost ?? 0) + (route.todayTrackAccessCost ?? 0) +
       (route.todayMaintenanceCost ?? 0) + (route.todayCompensationCost ?? 0)),
     trips: route.todayTrips ?? 0,
+    delayMin: Math.round(route.todayDelayMin ?? 0),
     classes: closeClassDay(route.todayClasses),
   };
 }
@@ -18735,6 +18759,20 @@ export function repairBreakdownAction(state: GameState, trainsetId: string): Gam
 // ============================================================================
 
 export const RESCUE_UNIT_PURCHASE_COST = 3_800_000_000;
+/** Setelah Chapter 5, unit penolong pertama di tiap Daop lebih murah */
+export const RESCUE_POST_DISCOUNT_PCT = 50;
+
+export function getRescueUnitPrice(state: GameState, depotStationId: string): number {
+  const daop = getDaopNumber(state.stations[depotStationId]);
+  const hasPost = Object.values(state.rescueUnits ?? {}).some(
+    (u) => getDaopNumber(state.stations[u.homeDepotStationId]) === daop
+  );
+  const campaign = state.campaign;
+  const isOpen = Boolean(campaign?.missionsOn) && isCampaignFeatureOpen(state, 'rescue_posts');
+  return isOpen && daop !== null && !hasPost
+    ? (RESCUE_UNIT_PURCHASE_COST * (100 - RESCUE_POST_DISCOUNT_PCT)) / 100
+    : RESCUE_UNIT_PURCHASE_COST;
+}
 export const RESCUE_DISPATCH_FEE = 45_000_000;
 
 export const DEFAULT_RESCUE_LOCO_SPEC_ID = 'CC201';
@@ -19106,7 +19144,8 @@ export function buyRescueUnitAction(state: GameState, depotStationId: string): G
   const st = resolvedSt ?? undefined;
   if (!isEligibleRescueDepotStation(st)) return state;
   const targetDepotId = st.id;
-  if (state.cash < RESCUE_UNIT_PURCHASE_COST) return state;
+  const priceRp = getRescueUnitPrice(state, targetDepotId);
+  if (state.cash < priceRp) return state;
 
   const existing = state.rescueUnits ?? {};
   const nextNum = Object.keys(existing).length + 1;
@@ -19138,7 +19177,7 @@ export function buyRescueUnitAction(state: GameState, depotStationId: string): G
 
   return {
     ...state,
-    cash: state.cash - RESCUE_UNIT_PURCHASE_COST,
+    cash: state.cash - priceRp,
     rescueUnits: {
       ...existing,
       [id]: newUnit,

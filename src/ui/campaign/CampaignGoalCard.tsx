@@ -11,6 +11,7 @@ import {
   getRunningContracts,
 } from '../../sim/campaignGoals';
 import { getMarketPair } from '../../sim/classMarket';
+import { getActiveHazards } from '../../sim/disruption';
 import type { GameState } from '../../sim/types';
 import { useGameStore } from '../../store/useGameStore';
 import { SpeedControl } from './SpeedControl';
@@ -21,12 +22,17 @@ const WAITING_GOALS: ReadonlySet<CampaignGoalId> = new Set(['depart', 'first_tri
 /** Tujuan bertahap; tanpa langkah tersisa berarti tinggal menunggu */
 const STEPPED_GOALS: ReadonlySet<CampaignGoalId> = new Set(['region_trips', 'two_classes', 'fare_tuned']);
 
+/** Tindakannya selesai, tetapi hasilnya baru terlihat setelah hari ditutup */
+const hasSentHelp = (game: GameState): boolean =>
+  getActiveHazards(game).every((h) => h.assignedRescueIds.length > 0 || Boolean(h.autoClearAtSimSec));
+
 function isWaitingForTrains(game: GameState, goalId: CampaignGoalId): boolean {
   if (STEPPED_GOALS.has(goalId)) return getGuideStep(game) === null;
   if (goalId === 'two_markets') {
     const { economy, executive } = getMarketPair(game);
     return economy?.blocker === null && executive?.blocker === null;
   }
+  if (goalId === 'drill') return hasSentHelp(game);
   if (goalId === 'keep_promise') return getRunningContracts(game).some((c) => !c.blocker);
   return WAITING_GOALS.has(goalId);
 }
@@ -35,6 +41,12 @@ const ACTION_LABELS: Partial<Record<CampaignGoalId, string>> = {
   buy_corridor: 'Pilih koridor',
   pick_direction: 'Pilih arah',
   enter_region: 'Lihat koridor',
+  metro_city: 'Lihat koridor',
+  coast_link: 'Lihat koridor',
+  find_bottleneck: 'Lihat jalur tersibuk',
+  relieve_track: 'Lihat koridor',
+  holiday_forecast: 'Lihat ramalan',
+  east_end: 'Lihat koridor',
 };
 
 /** Tujuan yang dikerjakan di peta, bukan di dalam panel */

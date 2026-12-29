@@ -1,5 +1,5 @@
 import { CheckCircle2, ChevronDown, Circle, CircleDot, Lock } from 'lucide-react';
-import { CAMPAIGN_DIRECTIONS, canPickDirection, getActiveDirection, getDirectionUntil } from '../../sim/campaign';
+import { CAMPAIGN_DIRECTIONS, CAMPAIGN_LAST_CHAPTER, canPickDirection, getActiveDirection, getDirectionUntil } from '../../sim/campaign';
 import {
   CAMPAIGN_CHAPTERS,
   CAMPAIGN_MISSIONS,
@@ -52,6 +52,8 @@ export function CampaignMissionTab({ game }: { game: GameState }) {
   const setGuideOn = useGameStore((s) => s.setGuideOn);
   const setCampaignSheet = useGameStore((s) => s.setCampaignSheet);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const openTrackList = useGameStore((s) => s.openTrackList);
+  const openHolidayForecast = useGameStore((s) => s.openHolidayForecast);
   const campaign = game.campaign!;
   const direction = CAMPAIGN_DIRECTIONS.find((d) => d.id === getActiveDirection(game));
 
@@ -61,7 +63,8 @@ export function CampaignMissionTab({ game }: { game: GameState }) {
         <p className="campaign-direction">
           <strong>Arah: {direction.title}</strong>
           <span>
-            {direction.bonus} sampai akhir Chapter {getDirectionUntil(campaign)}
+            {direction.bonus}
+            {getDirectionUntil(campaign) <= CAMPAIGN_LAST_CHAPTER && ` sampai akhir Chapter ${getDirectionUntil(campaign)}`}
           </span>
         </p>
       )}
@@ -83,6 +86,19 @@ export function CampaignMissionTab({ game }: { game: GameState }) {
         <button type="button" className="game-btn campaign-show-guide" onClick={() => setGuideOn(true)}>
           Tampilkan panduan di layar
         </button>
+      )}
+
+      {campaign.chapter >= 7 && (
+        <div className="campaign-tools">
+          <button type="button" className="game-btn" onClick={openTrackList}>
+            Jalur tersibuk
+          </button>
+          {campaign.chapter >= 9 && (
+            <button type="button" className="game-btn" onClick={openHolidayForecast}>
+              Ramalan Lebaran
+            </button>
+          )}
+        </div>
       )}
 
       {CAMPAIGN_CHAPTERS.map((chapter) => {
@@ -137,7 +153,9 @@ export function CampaignMissionTab({ game }: { game: GameState }) {
         );
       })}
 
-      <p className="campaign-next-note">Chapter {CAMPAIGN_CHAPTERS.length + 1} menyusul.</p>
+      {campaign.chapter > CAMPAIGN_LAST_CHAPTER && (
+        <p className="campaign-next-note">Semua chapter tuntas. Selamat bermain bebas.</p>
+      )}
     </div>
   );
 }

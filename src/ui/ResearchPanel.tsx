@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight, Box, CheckCircle2, Lock, Maximize2, Minus, Plu
 import { sfx } from '../audio/sfx';
 import { isCampaignFeatureOpen } from '../sim/campaign';
 import {
+  getMissingResearch,
   CAREER_EXPANSIONS,
   RESEARCH_NODE_MAP,
   RESEARCH_TREE_NODES,
@@ -13,6 +14,7 @@ import {
   isResearchHeldByChapter,
   type ResearchNodeDef,
 } from '../sim/researchTree';
+import { WEST_RESEARCH_ID } from '../sim/javaLink';
 import { getTutorialResearchRequirements } from '../sim/tutorialDialogue';
 import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
@@ -125,6 +127,13 @@ function CareerExpansionCards({
     </div>
   );
 }
+
+/** Riset yang diminta misi; sorotannya mulai dari syarat pertama yang belum ada */
+const GUIDED_RESEARCH: Partial<Record<string, string>> = {
+  exec_research: 'rd_exec_gen1',
+  new_traction: 'rd_loco_aero',
+  west_end: WEST_RESEARCH_ID,
+};
 
 export function ResearchPanel() {
   const game = usePacedGame();
@@ -313,7 +322,8 @@ export function ResearchPanel() {
   const cheapestNodeId = nodes
     .filter((node) => !unlockedNodes.has(node.id) && node.prereqIds.every((id) => unlockedNodes.has(id)))
     .sort((a, b) => a.rpCost - b.rpCost)[0]?.id;
-  const suggestedNodeId = game.campaign?.goalId === 'exec_research' ? 'rd_exec_gen1' : cheapestNodeId;
+  const guidedNodeId = GUIDED_RESEARCH[game.campaign?.goalId ?? ''];
+  const suggestedNodeId = (guidedNodeId && getMissingResearch(game, guidedNodeId)[0]?.id) ?? cheapestNodeId;
 
   return (
     <div className="fullpage-workspace rd-workspace" role="region" aria-label="Halaman Research and Development">

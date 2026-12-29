@@ -744,6 +744,8 @@ export interface Trainset {
   /** Simulation clock in seconds when the current one-way trip departed */
   tripDepartureSimSec?: number;
   /** Active GAPEKA PP trip number (1..6) */
+  /** Jarak perjalanan ini yang ditempuh dengan kabin sesak */
+  crowdedKm?: number;
   currentTripNo?: number;
   /** Assigned departure time slot ID on active route (e.g. "out_1", "ret_2") */
   assignedSlotId?: string;
@@ -904,10 +906,14 @@ export interface Route {
   todayFuelCost?: number;
   todayMaintenanceCost?: number;
   todayPassengers?: number;
+  /** Penumpang hari ini ditimbang jarak; todayPassengers menghitung ulang orang yang sama di tiap petak */
+  todayRiders?: number;
   /** Today's rolling metric tons hauled on this freight route */
   todayCargoTons?: number;
   /** Trip yang tuntas hari ini */
   todayTrips?: number;
+  /** Jumlah menit terlambat dari semua trip hari ini */
+  todayDelayMin?: number;
   /** Pemakaian kursi hari ini per kelas */
   todayClasses?: Partial<Record<ServiceClass, RouteClassToday>>;
   /** Tarif sebelum diubah pertama kali di chapter yang sedang berjalan, dan hari perubahan terakhir */
@@ -940,6 +946,8 @@ export interface RouteFinanceDay {
   cost: number;
   /** Trip yang tuntas hari itu. Kosong di riwayat dari versi lama. */
   trips?: number;
+  /** Jumlah menit terlambat dari semua trip hari itu */
+  delayMin?: number;
   /** Pemakaian kursi hari itu per kelas. Kosong untuk kelas yang tidak dijual. */
   classes?: Partial<Record<ServiceClass, RouteClassDay>>;
 }
@@ -1056,6 +1064,8 @@ export interface DailyFinanceSnapshot {
   otpPercent: number;
   /** Trip antarkota dan barang yang tuntas hari itu. Kosong di riwayat dari versi lama. */
   trips?: number;
+  /** Penumpang antarkota hari itu. Kosong di riwayat dari versi lama. */
+  passengers?: number;
 }
 
 export interface IntradayFinanceSnapshot {

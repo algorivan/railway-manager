@@ -8,6 +8,7 @@ import {
   getSignalHoldLabel,
   resolveNearestUnlockedBalaiYasa,
 } from '../../sim/engine';
+import { isNewTraction } from '../../sim/fleetRenewal';
 import { isFreightTrainset } from '../../sim/freight';
 import { useGameStore } from '../../store/useGameStore';
 import { TrainDiningSummaryStrip } from '../DiningRestorasiPanel';
@@ -157,7 +158,9 @@ export function FleetTrainCard({
       {/* Single-line Bar Header: Nama + Posisi + Chevron (Tugaskan Relasi & Detail muncul di dropdown) */}
       <button
         type="button"
-        data-guide={!t.routeId && !isExpanded ? 'fleet-card' : undefined}
+        data-guide={
+          !isExpanded ? (!t.routeId ? 'fleet-card' : !isNewTraction(t.locoSpecId) ? 'fleet-old' : undefined) : undefined
+        }
         className={`fleet-card-head fleet-card-bar${
           (game.tutorialStep === 6 || game.tutorialStep === 10) && !t.routeId && !isExpanded
             ? ' tutorial-red-box'

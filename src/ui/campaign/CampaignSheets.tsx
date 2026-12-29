@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowRight, Star, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowRight, Star } from 'lucide-react';
 import {
+  CAMPAIGN_LAST_CHAPTER,
   FIRST_DIRECTION_LAST_CHAPTER,
   canPickDirection,
   getDirectionChoices,
@@ -14,6 +15,8 @@ import { getStarterCorridorOffers } from '../../sim/starterCorridor';
 import { useGameStore } from '../../store/useGameStore';
 import { formatRupiahCompact } from '../format';
 import { PriceTag } from '../PriceTag';
+import { HolidayForecastSheet, TrackListSheet } from './PlanningSheets';
+import { Sheet } from './Sheet';
 import { JavaRailMap, type JavaRailMapPoint } from './JavaRailMap';
 
 function formatDuration(min: number): string {
@@ -22,52 +25,6 @@ function formatDuration(min: number): string {
   const minutes = total % 60;
   if (hours === 0) return `${minutes} mnt`;
   return minutes === 0 ? `${hours} jam` : `${hours} jam ${minutes} mnt`;
-}
-
-function Sheet({
-  title,
-  kicker,
-  onClose,
-  children,
-  footer,
-}: {
-  title: string;
-  kicker?: string;
-  onClose: () => void;
-  children: ReactNode;
-  footer?: ReactNode;
-}) {
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
-
-  return (
-    <div className="campaign-sheet-backdrop" onClick={onClose}>
-      <section
-        className="campaign-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="campaign-sheet-head">
-          <div>
-            {kicker && <span className="campaign-sheet-kicker">{kicker}</span>}
-            <h2>{title}</h2>
-          </div>
-          <button type="button" className="campaign-icon-btn" aria-label="Tutup" onClick={onClose}>
-            <X size={18} />
-          </button>
-        </header>
-        <div className="campaign-sheet-body">{children}</div>
-        {footer && <footer className="campaign-sheet-foot">{footer}</footer>}
-      </section>
-    </div>
-  );
 }
 
 function StarterCorridorSheet({ onClose }: { onClose: () => void }) {
@@ -154,11 +111,12 @@ function DirectionSheet({ onClose }: { onClose: () => void }) {
   if (!game?.campaign) return null;
   const choices = getDirectionChoices(game.campaign);
   const until = Math.max(FIRST_DIRECTION_LAST_CHAPTER, game.campaign.chapter);
+  const isLast = until > CAMPAIGN_LAST_CHAPTER;
   const hasContracts = isCampaignFeatureOpen(game, 'contracts');
   return (
     <Sheet
       title="Pilih arah perusahaan"
-      kicker={`Berlaku sampai akhir Chapter ${until}`}
+      kicker={isLast ? 'Berlaku seterusnya' : `Berlaku sampai akhir Chapter ${until}`}
       onClose={onClose}
       footer={
         <button
@@ -187,7 +145,9 @@ function DirectionSheet({ onClose }: { onClose: () => void }) {
           </button>
         ))}
       </div>
-      <p className="campaign-sheet-note">Pilihan ini tidak bisa diganti sebelum Chapter {until} selesai.</p>
+      <p className="campaign-sheet-note">
+        {isLast ? 'Pilihan ini tidak bisa diganti lagi.' : `Pilihan ini tidak bisa diganti sebelum Chapter ${until} selesai.`}
+      </p>
     </Sheet>
   );
 }
@@ -222,8 +182,8 @@ function ChapterDoneSheet({ chapter, onClose }: { chapter: number; onClose: () =
           </div>
         )}
         <div>
-          <dt>{next ? `Chapter ${next.chapter}: ${next.title}` : `Chapter ${chapter + 1}`}</dt>
-          <dd>{next ? next.problem : 'Menyusul. Rekor dan kontrak tetap bisa dikejar.'}</dd>
+          <dt>{next ? `Chapter ${next.chapter}: ${next.title}` : 'Semua chapter tuntas'}</dt>
+          <dd>{next ? next.problem : 'Rekor, kontrak, dan musim Lebaran berikutnya tetap bisa dikejar.'}</dd>
         </div>
       </dl>
     </Sheet>
@@ -287,6 +247,8 @@ export function CampaignSheets() {
   if (firstTrip && !firstTrip.seen) return <FirstTripSheet report={firstTrip} onClose={dismissFirstTripReport} />;
   if (sheet === 'corridor') return <StarterCorridorSheet onClose={close} />;
   if (sheet === 'direction') return <DirectionSheet onClose={close} />;
+  if (sheet === 'tracks') return <TrackListSheet onClose={close} />;
+  if (sheet === 'forecast') return <HolidayForecastSheet onClose={close} />;
   if (sheet) return <ChapterDoneSheet chapter={sheet.chapterDone} onClose={closeChapter} />;
   return null;
 }

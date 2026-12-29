@@ -19,6 +19,15 @@ const TARGETS: Partial<Record<CampaignGoalId, readonly string[]>> = {
   first_contract: ['contract-accept', 'contract-offers', 'contract-tab', 'dock-missions'],
   exec_research: ['research-unlock', 'research-component', 'research-node', 'dock-research'],
   fare_tuned: ['fare-slider', 'dock-routes'],
+  second_base: ['rescue-buy', 'dock-depot'],
+  rescue_reach: ['rescue-buy', 'dock-depot'],
+  drill: ['rescue-send', 'dock-depot'],
+  share_track: ['route-create', 'route-destination', 'route-new', 'dock-routes'],
+  new_traction: ['research-unlock', 'research-component', 'research-node', 'dock-research'],
+  retire_train: ['fleet-old', 'dock-fleet'],
+  fleet_ready: ['maintenance-overdue', 'dock-depot'],
+  extra_trains: ['schedule-save', 'schedule-trips', 'schedule-tab', 'dock-routes'],
+  west_end: ['research-unlock', 'research-component', 'research-node', 'dock-research'],
   first_research: ['research-unlock', 'research-component', 'research-node', 'dock-research'],
 };
 

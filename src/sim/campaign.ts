@@ -1,4 +1,9 @@
 import { DAOP_COUNT, getDaopNumber } from './daop';
+import type { StormState } from './disruption';
+import type { CostBaseline } from './fleetRenewal';
+import type { TrafficBaseline } from './holidayExam';
+import type { HolidaySeason } from './holidaySeason';
+import type { MarkedTrack } from './trackLoad';
 import type { GameMode, GameState, Route } from './types';
 
 /**
@@ -78,7 +83,31 @@ export type CampaignGoalId =
   | 'exec_research'
   | 'two_classes'
   | 'fare_tuned'
-  | 'two_markets';
+  | 'two_markets'
+  | 'metro_city'
+  | 'second_base'
+  | 'coast_link'
+  | 'java_direct'
+  | 'rescue_reach'
+  | 'spare_train'
+  | 'drill'
+  | 'storm'
+  | 'find_bottleneck'
+  | 'relieve_track'
+  | 'share_track'
+  | 'rush_hour'
+  | 'new_traction'
+  | 'renew_fleet'
+  | 'retire_train'
+  | 'lean_days'
+  | 'holiday_forecast'
+  | 'fleet_ready'
+  | 'extra_trains'
+  | 'holiday_rush'
+  | 'west_end'
+  | 'east_end'
+  | 'all_daops'
+  | 'one_java';
 
 export interface StarterPackageRecord {
   destinationId: string;
@@ -106,6 +135,16 @@ export interface ChapterStart {
   /** Nomor Daop yang sudah dimasuki */
   daops: number[];
   contractsCompleted: number;
+  /** Evakuasi yang sudah dituntaskan semua unit penolong */
+  rescues?: number;
+  /** Hari chapter dimulai */
+  day?: number;
+  /** Rangkaian bertenaga generasi awal dan relasi yang dilayaninya */
+  oldTrains?: Record<string, string[]>;
+  /** BOPO dan trip rata-rata lima hari sebelum chapter */
+  cost?: CostBaseline;
+  /** Penumpang, trip, dan keberangkatan hari biasa sebelum Lebaran */
+  traffic?: TrafficBaseline;
 }
 
 export interface CampaignState {
@@ -125,6 +164,17 @@ export interface CampaignState {
   chapterStart?: ChapterStart;
   /** Trip tuntas di relasi yang menuju wilayah baru, sejak chapterStart */
   regionTrips?: number;
+  /** Trip tuntas per relasi Jakarta–Surabaya selama Chapter 5 */
+  javaTrips?: Record<string, number>;
+  /** Ujian Chapter 6 yang sedang berjalan */
+  storm?: StormState;
+  /** Petak yang ditandai pemain di Chapter 7 */
+  markedTrack?: MarkedTrack;
+  /** Pemain sudah membuka ramalan Lebaran */
+  hasSeenForecast?: boolean;
+  season?: HolidaySeason;
+  /** Hari pertama yang ikut dihitung untuk ujian Satu Jawa */
+  unionFromDay?: number;
   /** Chapter terakhir yang misi utamanya sudah ada saat keadaan ini dibuat */
   installedThrough?: number;
   starterPackage: StarterPackageRecord | null;
@@ -141,7 +191,7 @@ export interface CampaignState {
   legacy: boolean;
 }
 
-export type CampaignFeature = 'research' | 'records' | 'contracts' | 'premium_research';
+export type CampaignFeature = 'research' | 'records' | 'contracts' | 'premium_research' | 'rescue_posts' | 'signal_research' | 'traction_research' | 'national_tender';
 
 /** Chapter tempat sebuah fitur mulai terbuka */
 export const CAMPAIGN_FEATURE_CHAPTER: Readonly<Record<CampaignFeature, number>> = {
@@ -149,6 +199,10 @@ export const CAMPAIGN_FEATURE_CHAPTER: Readonly<Record<CampaignFeature, number>>
   records: 2,
   contracts: 3,
   premium_research: 5,
+  rescue_posts: 6,
+  signal_research: 7,
+  traction_research: 8,
+  national_tender: 10,
 };
 
 type HasCampaign = Pick<GameState, 'campaign'>;
@@ -231,13 +285,34 @@ export function isNewRegionRoute(
   return hasEveryDaopAtStart(campaign) || !known.includes(from) || !known.includes(to);
 }
 
+// ── Lintas Jawa (Chapter 5) ──────────────────────────────────────────────
+
+export const JAKARTA_IDS: readonly string[] = ['GMR', 'PSE'];
+export const SURABAYA_IDS: readonly string[] = ['SGU', 'SBI'];
+
+/** Relasi penumpang dengan satu ujung di Jakarta dan ujung lain di Surabaya */
+export function isJavaRoute(route: Pick<Route, 'stationIds' | 'serviceType'>): boolean {
+  if (route.serviceType === 'commuter' || route.serviceType === 'freight') return false;
+  const from = route.stationIds[0];
+  const to = route.stationIds[route.stationIds.length - 1];
+  return (
+    (JAKARTA_IDS.includes(from) && SURABAYA_IDS.includes(to)) ||
+    (SURABAYA_IDS.includes(from) && JAKARTA_IDS.includes(to))
+  );
+}
+
 /** Dipanggil engine setiap trip tuntas */
-export function countRegionTrip(
+export function countCampaignTrip(
   campaign: CampaignState | undefined,
   stations: GameState['stations'],
-  route: Pick<Route, 'stationIds'>
+  route: Pick<Route, 'id' | 'stationIds' | 'serviceType'>
 ): CampaignState | undefined {
-  if (!campaign?.missionsOn || campaign.chapterStart?.chapter !== 3 || campaign.chapter !== 3) return campaign;
+  if (!campaign?.missionsOn || campaign.chapterStart?.chapter !== campaign.chapter) return campaign;
+  if (campaign.chapter === 5 && isJavaRoute(route)) {
+    const trips = campaign.javaTrips ?? {};
+    return { ...campaign, javaTrips: { ...trips, [route.id]: (trips[route.id] ?? 0) + 1 } };
+  }
+  if (campaign.chapter !== 3) return campaign;
   if (!isNewRegionRoute(campaign, stations, route)) return campaign;
   return { ...campaign, regionTrips: (campaign.regionTrips ?? 0) + 1 };
 }
@@ -286,7 +361,7 @@ export function getCorridorOrderRule(corridorsBought: number): CorridorOrderRule
 }
 
 /** Chapter terakhir yang misi utamanya sudah dibuat */
-export const CAMPAIGN_LAST_CHAPTER = 4;
+export const CAMPAIGN_LAST_CHAPTER = 10;
 
 /**
  * Di chapter yang sudah punya misi utama, kasnya pindah ke misi utama dan rekor hanya memberi

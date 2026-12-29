@@ -1,25 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canPickDirection } from './campaign';
-import { Playthrough, openRoute, playToChapterFour, withTrips } from './campaign.testkit';
+import {
+  Playthrough,
+  addExecutiveTrain,
+  followHints,
+  openExecutiveRoute,
+  playToChapterFour,
+  researchExecutive,
+  runDays,
+  scaleFare,
+  withTrips,
+} from './campaign.testkit';
 import { CAMPAIGN_MISSIONS, getGoalHint, getGuideStep, upgradeCampaign } from './campaignGoals';
 import {
-  MARKET_MIN_LOAD_PCT,
   getFareTrials,
   getMarketPair,
   hasBothClassesRunning,
   leavesEconomyRoute,
 } from './classMarket';
 import {
-  assignTrainsetToRouteAction,
-  buyFuelAction,
-  buyTrainsetAction,
   fulfillResearchComponentAction,
-  unlockResearchNodeAction,
   updateRouteFaresAction,
 } from './engine';
 import { HOME_STATIONS, type HomeStationId } from './homeStations';
 import { RESEARCH_NODE_MAP, canUnlockResearchNode, isResearchHeldByChapter } from './researchTree';
-import type { GameState, RouteFinanceDay, ServiceClass } from './types';
+import type { GameState, RouteFinanceDay } from './types';
 
 // Simulasinya berhari-hari; batas bawaan 5 detik terlewati bila prosesornya sibuk
 vi.setConfig({ testTimeout: 90_000 });
@@ -30,70 +35,6 @@ const chapterFour = (id: HomeStationId): Playthrough => {
   if (!started.has(id)) started.set(id, playToChapterFour(id).state);
   return new Playthrough(started.get(id)!);
 };
-
-function researchExecutive(p: Playthrough): Playthrough {
-  for (const component of RESEARCH_NODE_MAP.rd_exec_gen1.components!) {
-    p.act(component.id, (s) => fulfillResearchComponentAction(s, 'rd_exec_gen1', component.id));
-  }
-  return p.act('riset eksekutif', (s) => unlockResearchNodeAction(s, 'rd_exec_gen1'));
-}
-
-function addExecutiveTrain(p: Playthrough, routeId: string, end?: 'origin' | 'terminus'): Playthrough {
-  return p
-    .act('beli eksekutif', (s) =>
-      buyTrainsetAction(s, {
-        name: 'KA Eksekutif',
-        locoSpecId: 'CC201',
-        carriageSpecIds: ['K1_GEN1', 'K1_GEN1', 'P_POWER'],
-      })
-    )
-    .act('tugaskan eksekutif', (s) => assignTrainsetToRouteAction(s, p.trainIds.at(-1)!, routeId, end));
-}
-
-const scaleFare = (s: GameState, routeId: string, cls: ServiceClass, factor: number): GameState => {
-  const round = factor > 1 ? Math.ceil : Math.floor;
-  const { fares } = s.routes[routeId];
-  return updateRouteFaresAction(s, routeId, { ...fares, [cls]: round((fares[cls] * factor) / 5_000) * 5_000 });
-};
-
-/** Lima kereta menghabiskan lebih banyak solar daripada isian runDay */
-async function run(p: Playthrough, days: number, isDone: () => boolean = () => false): Promise<void> {
-  for (let half = 0; half < days * 2 && !isDone(); half++) {
-    if (p.state.fuel.currentLiters < 15_000) p.act('isi solar', (s) => buyFuelAction(s, 20_000));
-    p.tick(43_200, 120);
-    // Memberi giliran ke Vitest di antara simulasi panjang
-    await new Promise((resolve) => setTimeout(resolve));
-  }
-}
-
-/** Pemain yang menuruti petunjuk kartu: setiap hari menurunkan tarif kelas yang masih sepi */
-async function followHints(p: Playthrough, tunedRouteId: string): Promise<void> {
-  const isDone = () => p.state.campaign!.chapter > 4;
-  for (let day = 0; day < 20 && !isDone(); day++) {
-    await run(p, 1, isDone);
-    if (p.goal === 'fare_tuned') {
-      const trial = getFareTrials(p.state)[0];
-      if (Math.abs(trial.changePct) < 10 || (trial.loadPct ?? 100) < MARKET_MIN_LOAD_PCT) {
-        p.act('turunkan tarif', (s) => scaleFare(s, tunedRouteId, 'executive', 0.9));
-      }
-    } else if (p.goal === 'two_markets') {
-      const pair = getMarketPair(p.state);
-      for (const m of [pair.economy, pair.executive]) {
-        if (m?.blocker === 'load') p.act('turunkan tarif', (s) => scaleFare(s, m.route.id, m.cls, 0.9));
-      }
-    }
-  }
-}
-
-/** Kereta eksekutif di relasi tersendiri pada koridor asal, sampai misi kedua tuntas */
-async function openExecutiveRoute(p: Playthrough): Promise<{ economy: string; executive: string }> {
-  const economy = Object.keys(p.state.routes)[0];
-  const { stationIds } = p.state.routes[economy];
-  const executive = openRoute(p, stationIds[0], stationIds.at(-1)!, 2);
-  addExecutiveTrain(p, executive);
-  await run(p, 3, () => p.goal !== 'two_classes');
-  return { economy, executive };
-}
 
 describe('Chapter 4 dari sembilan stasiun awal', () => {
   it.each(homes)('%s: diam gagal, mengatur armada, jadwal, dan tarif lulus', async (home) => {
@@ -110,7 +51,7 @@ describe('Chapter 4 dari sembilan stasiun awal', () => {
     p.act('naikkan tarif', (s) => scaleFare(s, executive, 'executive', 1.1));
 
     const idle = new Playthrough(p.state);
-    await run(idle, 6);
+    await runDays(idle, 6);
     expect(idle.state.campaign!.chapter).toBe(4);
     expect(getMarketPair(idle.state).streak).toBe(0);
 
@@ -118,7 +59,8 @@ describe('Chapter 4 dari sembilan stasiun awal', () => {
     addExecutiveTrain(p, executive, 'terminus');
     await followHints(p, executive);
     expect(p.state.campaign!.chapter).toBe(5);
-    expect(p.goal).toBeNull();
+    // Kota besar sendiri sudah memenuhi langkah pertama Chapter 5
+    expect(['metro_city', 'coast_link']).toContain(p.goal);
     expect(canPickDirection(p.state.campaign!)).toBe(true);
   });
 });
@@ -195,7 +137,7 @@ describe('Dua Pasar', () => {
     addExecutiveTrain(p, shared);
     addExecutiveTrain(p, shared, 'terminus');
     p.act('kurangi ekonomi', (s) => withTrips(s, economy, 2));
-    await run(p, 3, () => p.goal !== 'two_classes');
+    await runDays(p, 3, () => p.goal !== 'two_classes');
     p.act('turunkan tarif', (s) => scaleFare(s, shared, 'executive', 0.85));
     await followHints(p, shared);
     expect(p.state.campaign!.chapter).toBe(5);

@@ -1,9 +1,9 @@
 import { hasEveryDaopAtStart, isNewRegionRoute, type CampaignState } from './campaign';
 import { getDaopNumber, getOpenDaops } from './daop';
-import { getInterCityCorridorBundles } from './engine';
+import { findCheapestCorridorPath } from './corridorPath';
 import { canServiceStopAtStation } from './mapOverrides';
 import { reachStations } from './networkReach';
-import { JABODETABEK_RING_SEGMENT_IDS, isExpansionUnlocked } from './researchTree';
+import { isExpansionUnlocked } from './researchTree';
 import type { GameState, Route } from './types';
 
 export interface NewRegionTarget {
@@ -15,9 +15,6 @@ export interface NewRegionTarget {
   purchases: number;
 }
 
-/** Tiap pembelian tambahan menaikkan syarat jumlah kereta, jadi jalur sekali beli didahulukan */
-const EXTRA_PURCHASE_WEIGHT_RP = 2_000_000_000;
-
 const targetCache = new WeakMap<GameState['segments'], { key: string; target: NewRegionTarget | null }>();
 
 /** Wilayah baru termurah dari jaringan pemain, dan koridor pertama ke sana */
@@ -28,18 +25,12 @@ export function getNearestNewRegion(state: GameState): NewRegionTarget | null {
   const cached = targetCache.get(state.segments);
   if (cached?.key === key) return cached.target;
 
-  const target = findNearestNewRegion(state, known, ringOpen);
+  const target = findNearestNewRegion(state, known);
   targetCache.set(state.segments, { key, target });
   return target;
 }
 
-function findNearestNewRegion(state: GameState, known: number[], ringOpen: boolean): NewRegionTarget | null {
-  const corridors = getInterCityCorridorBundles(state).filter(
-    (c) =>
-      !c.unlocked &&
-      !c.isInactive &&
-      (ringOpen || !c.segmentIds.some((id) => JABODETABEK_RING_SEGMENT_IDS.has(id)))
-  );
+function findNearestNewRegion(state: GameState, known: number[]): NewRegionTarget | null {
   const newDaopOf = (stationIds: string[]): number | null => {
     for (const id of stationIds) {
       const station = state.stations[id];
@@ -48,49 +39,15 @@ function findNearestNewRegion(state: GameState, known: number[], ringOpen: boole
     }
     return null;
   };
-
-  // Seluruh stasiun sebuah koridor terbuka sekaligus, jadi langkahnya per koridor, bukan per petak
-  type Reached = { cost: number; purchases: number; first: (typeof corridors)[number] | null };
-  const reached = new Map<string, Reached>();
-  for (const station of Object.values(state.stations)) {
-    if (station.unlocked) reached.set(station.id, { cost: 0, purchases: 0, first: null });
-  }
-  let best: { cost: number; daop: number; purchases: number; first: (typeof corridors)[number] } | null = null;
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const corridor of corridors) {
-      const from = corridor.stationIds
-        .map((id) => reached.get(id))
-        .reduce<Reached | null>((low, r) => (r && (!low || r.cost < low.cost) ? r : low), null);
-      if (!from) continue;
-      const next: Reached = {
-        cost: from.cost + corridor.totalUnlockCost + EXTRA_PURCHASE_WEIGHT_RP,
-        purchases: from.purchases + 1,
-        first: from.first ?? corridor,
-      };
-      if (best && next.cost >= best.cost) continue;
-      const daop = newDaopOf(corridor.stationIds);
-      if (daop !== null) {
-        best = { cost: next.cost, purchases: next.purchases, daop, first: next.first! };
-        changed = true;
-        continue;
-      }
-      for (const id of corridor.stationIds) {
-        if (next.cost < (reached.get(id)?.cost ?? Infinity)) {
-          reached.set(id, next);
-          changed = true;
-        }
-      }
-    }
-  }
-  return best
-    ? {
-        daop: best.daop,
-        segmentId: best.first.id,
-        corridorTitle: best.first.title,
-        purchases: best.purchases,
-      }
-    : null;
+  const path = findCheapestCorridorPath(state, (c) => newDaopOf(c.stationIds) !== null);
+  if (!path) return null;
+  const [first] = path.corridors;
+  return {
+    daop: newDaopOf(path.corridors.at(-1)!.stationIds)!,
+    segmentId: first.id,
+    corridorTitle: first.title,
+    purchases: path.corridors.length,
+  };
 }
 
 export function hasEnteredNewRegion(state: GameState): boolean {

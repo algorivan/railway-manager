@@ -347,16 +347,17 @@ describe('Rekor', () => {
     expect(result.state.cash).toBe(game.cash);
   });
 
-  it('rekor chapter 5 ke atas yang diraih kemudian tetap membayar kas', () => {
+  it('kas datang dari misi utama; rekor chapter mana pun hanya memberi Poin Riset', () => {
     const p = finishChapterOne(playToExam('SGU'));
     const opened = collectRecords(p.state).state;
-    const target = CAREER_MILESTONES.find((m) => m.chapter > CAMPAIGN_LAST_CHAPTER && !opened.claimedMilestones[m.id])!;
+    const target = CAREER_MILESTONES.find((m) => m.chapter === CAMPAIGN_LAST_CHAPTER && !opened.claimedMilestones[m.id])!;
     const original = target.isComplete;
     target.isComplete = () => true;
     try {
       const { state, records } = collectRecords(opened);
       expect(records).toContain(target);
-      expect(state.cash - opened.cash).toBeGreaterThan(0);
+      expect(state.cash).toBe(opened.cash);
+      expect(state.research!.researchPoints).toBeGreaterThan(opened.research!.researchPoints);
     } finally {
       target.isComplete = original;
     }

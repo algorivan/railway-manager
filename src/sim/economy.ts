@@ -1,3 +1,4 @@
+import { getHolidayDemandMultiplier } from './holidaySeason';
 import { resolveEffectiveCarriageStats } from './carriageCustomization';
 import { computeLegDiningSales, computeTrainDiningSummary } from './diningCatalog';
 import { ensureBalaiYasaMap, getStationPlatformCount, STATION_PLATFORM_CONFIG } from './facilities';
@@ -1631,7 +1632,9 @@ export function estimateCorridorClassDemandPerTrip(
   const captureRatio =
     (isCommuter
       ? (0.21 * (0.78 + 0.58 * freqFactor)) / Math.pow(oneWayTrips, 0.48)
-      : (0.145 * (0.72 + 0.55 * freqFactor)) / Math.pow(oneWayTrips, 0.72)) * fleetReliefFactor;
+      : (0.145 * (0.72 + 0.55 * freqFactor)) / Math.pow(oneWayTrips, 0.72)) *
+    fleetReliefFactor *
+    (isCommuter ? 1 : getHolidayDemandMultiplier(state));
 
   return {
     dailyEconomy,
