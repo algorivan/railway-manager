@@ -39,6 +39,7 @@ import {
   type Weather3DMode,
 } from '../three3d/graphicsProfile';
 import { countStationLiveTrains } from '../three3d/liveTrainSync';
+import { hasStation3DView } from '../three3d/station3dAvailability';
 import type {
   CameraMoveControl,
   CameraPresetId,
@@ -284,6 +285,11 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
       });
   }, [game, station3DId]);
 
+  const viewableStations = useMemo(
+    () => unlockedStations.filter((s) => hasStation3DView(s.id) || s.id === station3DId),
+    [unlockedStations, station3DId]
+  );
+
   const unlockedDepotStations = useMemo(
     () => unlockedStations.filter((s) => stationHasMapDepot(s) || s.id === station3DId),
     [unlockedStations, station3DId]
@@ -512,18 +518,20 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
 
           {/* Compact Mode Switcher: Stasiun · Depo · Balai Yasa */}
           <div className="st3d-mode-switch" role="group" aria-label="Mode tampilan 3D">
-            <button
-              type="button"
-              className={`st3d-mode-btn${scene3DMode === 'station' ? ' active' : ''}`}
-              aria-pressed={scene3DMode === 'station'}
-              onClick={() => {
-                if (scene3DMode === 'station') return;
-                sfx.click();
-                openStation3DView(station.id);
-              }}
-            >
-              Stasiun
-            </button>
+            {(scene3DMode === 'station' || hasStation3DView(station.id)) && (
+              <button
+                type="button"
+                className={`st3d-mode-btn${scene3DMode === 'station' ? ' active' : ''}`}
+                aria-pressed={scene3DMode === 'station'}
+                onClick={() => {
+                  if (scene3DMode === 'station') return;
+                  sfx.click();
+                  openStation3DView(station.id);
+                }}
+              >
+                Stasiun
+              </button>
+            )}
             {canOpenDepoHere && (
               <button
                 type="button"
@@ -596,7 +604,7 @@ export function Station3DModal({ hudHidden = false }: { hudHidden?: boolean } = 
                   }
                 }}
               >
-                {(scene3DMode === 'depo' ? unlockedDepotStations : unlockedStations).map((st) => {
+                {(scene3DMode === 'depo' ? unlockedDepotStations : viewableStations).map((st) => {
                   const cnt = countStationLiveTrains(game, st.id);
                   return (
                     <option key={st.id} value={st.id}>
