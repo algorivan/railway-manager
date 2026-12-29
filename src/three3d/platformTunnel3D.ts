@@ -42,7 +42,7 @@ export function planPlatformTunnel(
     TunnelPassage: passages,
     TunnelEnd: [
       { x: xs[0] - STAIRS_HALF_WIDTH_M, scaleX: 1 },
-      { x: xs[xs.length - 1] + STAIRS_HALF_WIDTH_M, scaleX: -1 },
+      { x: xs[xs.length - 1] + STAIRS_HALF_WIDTH_M, scaleX: 1 },
     ],
   };
 }

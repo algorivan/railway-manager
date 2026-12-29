@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export interface PartPlacement {
   x: number;
-  /** Stretch across the tracks, so that a row of parts fills a gap exactly; negative mirrors the part. */
+  /** Stretch across the tracks, so that a row of parts fills a gap exactly. Never negative: that shows back faces. */
   scaleX: number;
 }
 

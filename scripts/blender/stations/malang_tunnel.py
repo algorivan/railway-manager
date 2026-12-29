@@ -100,7 +100,9 @@ def parapet(m):
 
 
 def tunnel_end(m):
+    """Closes the passage on either side: one face for the first platform, one for the last."""
     tiled_wall(m, ((0.0, FAR), (0.0, BOTTOM)), FLOOR, CEILING)
+    tiled_wall(m, ((-0.05, BOTTOM), (-0.05, FAR)), FLOOR, CEILING)
 
 
 def model(m):
