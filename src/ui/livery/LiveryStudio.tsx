@@ -32,7 +32,7 @@ import { LIVERY_PRESETS } from '../../livery/presets';
 import { CARRIAGE_CATALOG, LOCO_CATALOG } from '../../sim/javaData';
 import type { CustomLivery, GameState, LiveryLayer, LiveryVariant } from '../../sim/types';
 import { useGameStore } from '../../store/useGameStore';
-import '../../styles/livery.css';
+import './livery.css';
 import { ColorField, LayerEditor } from './LayerEditor';
 import type { LiveryPreviewHandle, LiveryView } from './LiveryPreviewCanvas';
 import { LiveryThumbnail } from './LiveryThumbnail';
