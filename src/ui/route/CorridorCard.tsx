@@ -9,6 +9,7 @@ import {
 } from '../../sim/engine';
 import { useGameStore } from '../../store/useGameStore';
 import { StatusMark } from '../Chips';
+import { formatKm } from '../format';
 import { PriceTag } from '../PriceTag';
 import type { GameState } from '../../sim/types';
 import type { CorridorFilterState } from './routePanelState';
@@ -89,7 +90,7 @@ export function CorridorCard({ game, corridors, corridor, evalU }: CorridorCardP
             )}
           </div>
           <div className="mono u-fs-9-5 u-c-muted u-mt-2">
-            {corridor.totalDistanceKm} km • {corridor.isDoubleTrackAll ? 'Jalur Ganda' : 'Jalur Tunggal'}
+            {formatKm(corridor.totalDistanceKm)} • {corridor.isDoubleTrackAll ? 'Jalur Ganda' : 'Jalur Tunggal'}
             {corridor.smallStationIds.length > 0 ? ` • +${corridor.smallStationIds.length} Stasiun` : ''}
             {!corridor.unlocked ? (
               <>

@@ -29,6 +29,7 @@ import {
 import { isExpansionUnlocked } from '../sim/researchTree';
 import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { formatKm } from './format';
 import { PriceTag } from './PriceTag';
 
 export function CorridorUnlockDrawer() {
@@ -193,7 +194,7 @@ export function CorridorUnlockDrawer() {
             <strong className="cud-code mono">{fromCode}</strong>
           </div>
           <div className="cud-arrow-wrap">
-            <span className="cud-dist-pill mono">{corridor.totalDistanceKm} km</span>
+            <span className="cud-dist-pill mono">{formatKm(corridor.totalDistanceKm)}</span>
             <ArrowRight size={16} color="var(--rail-orange)" />
           </div>
           <div className="cud-endpoint right">
