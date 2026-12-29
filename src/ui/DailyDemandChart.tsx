@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { DataChips } from './Chips';
 import type { DemandHistoryPoint } from '../sim/demandHistory';
 
 const number = new Intl.NumberFormat('id-ID');
@@ -47,7 +48,7 @@ export function DailyDemandChart({ history }: { history: DemandHistoryPoint[] })
               data-source={point.source}
               aria-pressed={active.day === point.day}
               aria-label={`Hari ${point.day}, ${number.format(point.total)} penumpang, ${sourceLabels[point.source]}`}
-              title={`${number.format(point.total)} pax / ${sourceLabels[point.source]}`}
+              title={`${number.format(point.total)} pax, ${sourceLabels[point.source]}`}
               onClick={() => setSelectedDay(point.day)}
               onPointerEnter={(event) => { if (event.pointerType === 'mouse') setSelectedDay(point.day); }}
             >
@@ -58,7 +59,13 @@ export function DailyDemandChart({ history }: { history: DemandHistoryPoint[] })
       </div>
       <div className="daily-demand-caption" aria-live="polite">
         <span>{sourceLabels[active.source]}</span>
-        <span className="mono">Eko {number.format(active.economy)} / Eks {number.format(active.executive)} / Lux {number.format(active.luxury)}</span>
+        <DataChips
+          items={[
+            `Eko ${number.format(active.economy)}`,
+            `Eks ${number.format(active.executive)}`,
+            `Lux ${number.format(active.luxury)}`,
+          ]}
+        />
       </div>
     </section>
   );

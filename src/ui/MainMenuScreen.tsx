@@ -28,7 +28,7 @@ import { SAVE_SLOT_IDS } from '../sim/storage';
 import type { GameMode, SaveSlotId, StartingHub, TempoMode } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
 import { CloudAccountCard } from './CloudAccountCard';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { MainMenuDioramaCanvas } from './MainMenuDioramaCanvas';
 import { resolveDioramaTheme } from './menu/dutyDayPalettes';
 import { DUTY_BEATS } from './menu/dutyDayTimeline';
@@ -244,18 +244,18 @@ export function MainMenuScreen() {
                   }
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                <div className="u-row u-between u-w-full">
                   <span className="main-menu-mode-pill career">
                     <Trophy size={12} /> CAREER
                   </span>
-                  <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: 'var(--cobalt)' }}>
+                  <span className="mono u-fs-10 u-fw-800 u-c-cobalt">
                     GEN 1–3
                   </span>
                 </div>
-                <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--ink)', marginTop: 4 }}>
+                <div className="u-fs-14 u-fw-900 u-c-ink u-mt-4">
                   Rintis Konsesi
                 </div>
-                <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, textAlign: 'left' }}>
+                <p className="u-m-0 u-fs-11 u-c-muted u-text-left" style={{ lineHeight: 1.35 }}>
                   Mulai dari 5 stasiun inti dan kembangkan armada lewat R&amp;D.
                 </p>
               </button>
@@ -272,66 +272,62 @@ export function MainMenuScreen() {
                   }
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                <div className="u-row u-between u-w-full">
                   <span className="main-menu-mode-pill sandbox">
                     <Sparkles size={12} /> SANDBOX
                   </span>
-                  <span className="mono" style={{ fontSize: 10, fontWeight: 800, color: '#0f766e' }}>
-                    Rp 500 M
-                  </span>
+                  <PriceTag amount={500_000_000_000} size="xs" />
                 </div>
-                <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--ink)', marginTop: 4 }}>
+                <div className="u-fs-14 u-fw-900 u-c-ink u-mt-4">
                   Operasi Bebas
                 </div>
-                <p style={{ margin: 0, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, textAlign: 'left' }}>
+                <p className="u-m-0 u-fs-11 u-c-muted u-text-left" style={{ lineHeight: 1.35 }}>
                   Semua sarana, koridor, dan R&amp;D langsung terbuka.
                 </p>
               </button>
             </div>
 
             {/* Starting Hub Selector */}
-            <div className="game-card" style={{ gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+            <div className="game-card u-gap-8">
+              <div className="u-row u-gap-6 u-fs-10-5 u-fw-800 u-c-muted">
                 <Compass size={13} color="var(--cobalt)" /> KORIDOR AWAL
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 7 }}>
+              <div className="u-grid u-gap-7" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
                 <button
                   type="button"
-                  className={`game-btn ${startingHub === 'west' ? 'primary' : ''}`}
+                  className={`game-btn ${startingHub === 'west' ? 'primary' : ''} u-between u-p-10-12`}
                   onClick={() => {
                     sfx.click();
                     setStartingHub('west');
                   }}
-                  style={{ justifyContent: 'space-between', padding: '10px 12px' }}
                 >
-                  <span style={{ textAlign: 'left' }}>
-                    <strong style={{ display: 'block', fontSize: 12 }}>Koridor Barat</strong>
-                    <span style={{ fontSize: 10, opacity: 0.85 }}>Jakarta – Bandung</span>
+                  <span className="u-text-left">
+                    <strong className="u-block u-fs-12">Koridor Barat</strong>
+                    <span className="u-fs-10" style={{ opacity: 0.85 }}>Jakarta – Bandung</span>
                   </span>
-                  <span className="mono" style={{ fontSize: 10 }}>175 KM</span>
+                  <span className="mono u-fs-10">175 KM</span>
                 </button>
                 <button
                   type="button"
-                  className={`game-btn ${startingHub === 'east' ? 'primary' : ''}`}
+                  className={`game-btn ${startingHub === 'east' ? 'primary' : ''} u-between u-p-10-12`}
                   onClick={() => {
                     sfx.click();
                     setStartingHub('east');
                   }}
-                  style={{ justifyContent: 'space-between', padding: '10px 12px' }}
                 >
-                  <span style={{ textAlign: 'left' }}>
-                    <strong style={{ display: 'block', fontSize: 12 }}>Koridor Timur</strong>
-                    <span style={{ fontSize: 10, opacity: 0.85 }}>Surabaya – Malang</span>
+                  <span className="u-text-left">
+                    <strong className="u-block u-fs-12">Koridor Timur</strong>
+                    <span className="u-fs-10" style={{ opacity: 0.85 }}>Surabaya – Malang</span>
                   </span>
-                  <span className="mono" style={{ fontSize: 10 }}>96 KM</span>
+                  <span className="mono u-fs-10">96 KM</span>
                 </button>
               </div>
             </div>
 
             <button
               type="button"
-              className="game-btn primary"
-              style={{ width: '100%', padding: '11px 16px', fontSize: 12.5 }}
+              className="game-btn primary u-w-full u-fs-12-5"
+              style={{ padding: '11px 16px' }}
               onClick={() => {
                 sfx.click();
                 open('new_profile');
@@ -345,8 +341,8 @@ export function MainMenuScreen() {
         return (
           <div className="mm-page-body">
             {/* Company Profile */}
-            <div className="game-card" style={{ gap: 8 }}>
-              <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: 0.5 }}>
+            <div className="game-card u-gap-8">
+              <label className="u-fs-10-5 u-fw-800 u-c-muted" style={{ letterSpacing: 0.5 }}>
                 NAMA OPERATOR
               </label>
               <input
@@ -356,9 +352,9 @@ export function MainMenuScreen() {
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Nama perusahaan"
               />
-              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div className="u-flex u-gap-10 u-items-end u-wrap">
                 <div style={{ flex: '1 1 130px' }}>
-                  <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+                  <label className="u-fs-10-5 u-fw-800 u-c-muted">
                     KODE
                   </label>
                   <input
@@ -370,25 +366,18 @@ export function MainMenuScreen() {
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+                  <label className="u-fs-10-5 u-fw-800 u-c-muted">
                     WARNA
                   </label>
-                  <div style={{ display: 'flex', gap: 5, marginTop: 6 }}>
+                  <div className="u-flex u-gap-5 u-mt-6">
                     {EMBLEM_COLORS.map((c) => (
                       <button
+                        className="u-r-full u-pointer"
                         key={c}
                         type="button"
                         aria-label={`Warna ${c}`}
                         onClick={() => setAccentColor(c)}
-                        style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: 999,
-                          background: c,
-                          border: accentColor === c ? '2.5px solid var(--cobalt)' : '1.5px solid var(--rule-soft)',
-                          boxShadow: accentColor === c ? '0 0 0 2px #ffffff inset' : undefined,
-                          cursor: 'pointer',
-                        }}
+                        style={{ width: 24, height: 24, background: c, border: accentColor === c ? '2.5px solid var(--cobalt)' : '1.5px solid var(--rule-soft)', boxShadow: accentColor === c ? '0 0 0 2px #ffffff inset' : undefined }}
                       />
                     ))}
                   </div>
@@ -397,48 +386,46 @@ export function MainMenuScreen() {
             </div>
 
             {/* Tempo & Save Slot */}
-            <div className="game-card" style={{ gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, color: 'var(--muted)' }}>
+            <div className="game-card u-gap-8">
+              <div className="u-row u-gap-6 u-fs-10-5 u-fw-800 u-c-muted">
                 <Gauge size={13} color="var(--cobalt)" /> TEMPO
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div className="u-grid u-cols-2 u-gap-8">
                 <button
                   type="button"
-                  className={`game-btn ${tempoMode === 'easy' ? 'success' : ''}`}
+                  className={`game-btn ${tempoMode === 'easy' ? 'success' : ''} u-between u-p-9-11`}
                   onClick={() => setTempoMode('easy')}
-                  style={{ justifyContent: 'space-between', padding: '9px 11px' }}
                 >
-                  <strong style={{ fontSize: 12 }}>Easy</strong>
-                  <span className="mono" style={{ fontSize: 10, opacity: 0.85 }}>4×</span>
+                  <strong className="u-fs-12">Easy</strong>
+                  <span className="mono u-fs-10" style={{ opacity: 0.85 }}>4×</span>
                 </button>
                 <button
                   type="button"
-                  className={`game-btn ${tempoMode === 'realistic' ? 'primary' : ''}`}
+                  className={`game-btn ${tempoMode === 'realistic' ? 'primary' : ''} u-between u-p-9-11`}
                   onClick={() => setTempoMode('realistic')}
-                  style={{ justifyContent: 'space-between', padding: '9px 11px' }}
                 >
-                  <strong style={{ fontSize: 12 }}>Realistic</strong>
-                  <span className="mono" style={{ fontSize: 10, opacity: 0.85 }}>1×</span>
+                  <strong className="u-fs-12">Realistic</strong>
+                  <span className="mono u-fs-10" style={{ opacity: 0.85 }}>1×</span>
                 </button>
               </div>
 
-              <div style={{ marginTop: 2 }}>
-                <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
+              <div className="u-mt-2">
+                <label className="u-fs-10 u-fw-800 u-c-muted">
                   SLOT
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5, marginTop: 4 }}>
+                <div className="u-grid u-gap-5 u-mt-4" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
                   {SAVE_SLOT_IDS.map((sid, idx) => {
                     const occupied = Boolean(saveSlots[sid]);
                     return (
                       <button
                         key={sid}
                         type="button"
-                        className={`game-btn ${targetSlot === sid ? 'primary' : ''}`}
-                        style={{ padding: '6px 4px', fontSize: 10, flexDirection: 'column', gap: 1 }}
+                        className={`game-btn ${targetSlot === sid ? 'primary' : ''} u-fs-10 u-column`}
+                        style={{ padding: '6px 4px', gap: 1 }}
                         onClick={() => setTargetSlot(sid)}
                       >
                         <span className="mono">Slot {idx + 1}</span>
-                        <span style={{ fontSize: 8.5, opacity: 0.85 }}>
+                        <span className="u-fs-8-5" style={{ opacity: 0.85 }}>
                           {occupied ? 'Timpa' : 'Kosong'}
                         </span>
                       </button>
@@ -450,10 +437,10 @@ export function MainMenuScreen() {
 
             <button
               type="button"
-              className="game-btn primary"
+              className="game-btn primary u-w-full u-fs-13"
               onClick={handleStartNew}
               disabled={isEntering}
-              style={{ width: '100%', padding: '12px 18px', fontSize: 13 }}
+              style={{ padding: '12px 18px' }}
             >
               <Zap size={14} /> Mulai
             </button>
@@ -464,45 +451,38 @@ export function MainMenuScreen() {
           <div className="mm-page-body">
             <CloudAccountCard compact />
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="u-col u-gap-8">
               {SAVE_SLOT_IDS.map((sid, idx) => {
                 const meta = saveSlots[sid];
                 return (
-                  <div key={sid} className="game-card" style={{ gap: 6 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                  <div key={sid} className="game-card u-gap-6">
+                    <div className="u-row u-between u-gap-8 u-wrap">
+                      <div className="u-row u-gap-9 u-min-w-0">
                         <span
-                          className="company-crest"
-                          style={{
-                            width: 36,
-                            height: 36,
-                            fontSize: 12,
-                            borderRadius: 10,
-                            background: meta?.accentColor ?? '#cbd5e1',
-                            flexShrink: 0,
-                          }}
+                          className="company-crest u-fs-12 u-r-10 u-shrink-0"
+                          style={{ width: 36, height: 36, background: meta?.accentColor ?? '#cbd5e1' }}
                         >
                           {meta ? meta.companyCode : `S${idx + 1}`}
                         </span>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)' }}>
+                        <div className="u-min-w-0">
+                          <div className="u-fs-13 u-fw-800 u-c-ink">
                             Slot {idx + 1}: {meta ? meta.companyName : 'Kosong'}
                           </div>
                           {meta && (
-                            <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
-                              {meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · H{meta.day} · {formatRupiahCompact(meta.cash)} · {meta.fleetCount} KA · {formatSavedTime(meta.savedAtMs)}
+                            <div className="mono u-fs-10 u-c-muted">
+                              {meta.gameMode === 'sandbox' ? 'SANDBOX' : 'CAREER'} · H{meta.day} · <PriceTag amount={meta.cash} total plain /> · {meta.fleetCount} KA · {formatSavedTime(meta.savedAtMs)}
                             </div>
                           )}
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      <div className="u-flex u-gap-5 u-wrap u-justify-end">
                         {meta ? (
                           <>
                             <button
                               type="button"
-                              className="game-btn primary"
-                              style={{ padding: '6px 11px', fontSize: 11 }}
+                              className="game-btn primary u-fs-11"
+                              style={{ padding: '6px 11px' }}
                               onClick={() => handleLoadSlot(sid)}
                             >
                               <Play size={11} /> Muat
@@ -510,8 +490,7 @@ export function MainMenuScreen() {
                             {confirmDeleteSlot === sid ? (
                               <button
                                 type="button"
-                                className="game-btn danger"
-                                style={{ padding: '6px 10px', fontSize: 10.5 }}
+                                className="game-btn danger u-p-6-10 u-fs-10-5"
                                 onClick={() => {
                                   void deleteSlot(sid);
                                   setConfirmDeleteSlot(null);
@@ -522,8 +501,7 @@ export function MainMenuScreen() {
                             ) : (
                               <button
                                 type="button"
-                                className="game-btn"
-                                style={{ padding: '6px 8px', fontSize: 11, color: 'var(--vermilion)' }}
+                                className="game-btn u-p-6-8 u-fs-11 u-c-vermilion"
                                 onClick={() => setConfirmDeleteSlot(sid)}
                                 title="Hapus Slot"
                               >
@@ -535,16 +513,14 @@ export function MainMenuScreen() {
                           <>
                             <button
                               type="button"
-                              className="game-btn primary"
-                              style={{ padding: '5px 10px', fontSize: 10.5 }}
+                              className="game-btn primary u-p-5-10 u-fs-10-5"
                               onClick={() => openNewGameFlow('career', sid)}
                             >
                               + Career
                             </button>
                             <button
                               type="button"
-                              className="game-btn success"
-                              style={{ padding: '5px 10px', fontSize: 10.5 }}
+                              className="game-btn success u-p-5-10 u-fs-10-5"
                               onClick={() => openNewGameFlow('sandbox', sid)}
                             >
                               + Sandbox

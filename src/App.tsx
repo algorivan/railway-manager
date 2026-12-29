@@ -67,6 +67,9 @@ const OfflineReportModal = lazy(() =>
 const OptionsModal = lazy(() =>
   import('./ui/OptionsModal').then((m) => ({ default: m.OptionsModal }))
 );
+const LiveryStudio = lazy(() =>
+  import('./ui/livery/LiveryStudio').then((m) => ({ default: m.LiveryStudio }))
+);
 const TrackEditorPanel = lazy(() =>
   import('./ui/TrackEditorPanel').then((m) => ({ default: m.TrackEditorPanel }))
 );
@@ -101,24 +104,12 @@ const TrainSideDrawer = lazy(() =>
 function PanelLoadingShell() {
   return (
     <div
-      className="fullpage-workspace"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        pointerEvents: 'auto',
-      }}
+      className="fullpage-workspace u-row u-justify-center"
+      style={{ pointerEvents: 'auto' }}
     >
       <div
-        style={{
-          padding: '14px 22px',
-          borderRadius: 12,
-          background: 'var(--surface, #ffffff)',
-          color: 'var(--ink, #0f172a)',
-          boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
-          fontWeight: 700,
-          fontSize: 13,
-        }}
+        className="u-r-12 u-fw-700 u-fs-13"
+        style={{ padding: '14px 22px', background: 'var(--surface, #ffffff)', color: 'var(--ink, #0f172a)', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)' }}
       >
         Memuat menu...
       </div>
@@ -159,6 +150,7 @@ export function App() {
   );
   const activePanel = useGameStore((s) => s.activePanel);
   const trackEditorActive = useGameStore((s) => s.trackEditor.active);
+  const liveryStudioOpen = useGameStore((s) => Boolean(s.liveryStudio));
   const hydrate = useGameStore((s) => s.hydrate);
 
   useEffect(() => {
@@ -206,6 +198,11 @@ export function App() {
     const cleanupNative = initNativeShell(() => {
       if (closeTopMenuPage()) return true;
       const st = useGameStore.getState();
+      if (st.liveryStudio) {
+        // The studio asks first when the design has not been saved
+        window.dispatchEvent(new Event('livery-studio-back'));
+        return true;
+      }
       if (st.trackEditor.active) {
         if (st.trackEditor.draftBuild) {
           st.cancelDraftTrack();
@@ -215,7 +212,8 @@ export function App() {
         return true;
       }
       if (st.station3DId) {
-        st.closeStation3DView();
+        if (st.scene3DCinematic) st.setScene3DCinematic(false);
+        else st.closeStation3DView();
         return true;
       }
       if (st.activePanel) {
@@ -306,6 +304,11 @@ export function App() {
     <div className="mobile-portrait-stage">
       <div className="game-viewport">
         {!loading && <BootShellExit />}
+        {!loading && !inMenu && liveryStudioOpen && (
+          <Suspense fallback={<PanelLoadingShell />}>
+            <LiveryStudio />
+          </Suspense>
+        )}
         {!loading && !inMenu && (
           <>
             <Suspense fallback={null}>

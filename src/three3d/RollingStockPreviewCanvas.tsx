@@ -381,8 +381,9 @@ export default function RollingStockPreviewCanvas({
 
   return (
     <div
+      className="u-w-full u-h-full u-relative"
       ref={mountRef}
-      style={{ width: '100%', height: '100%', position: 'relative', cursor: 'grab' }}
+      style={{ cursor: 'grab' }}
       aria-label={`Preview 3D ${variant.displayName}`}
     />
   );

@@ -1,3 +1,4 @@
+import { normalizeLivery } from '../livery/model';
 import { advanceCommuter, block as commuterBlock, construction, upkeep as commuterUpkeep } from './commuter';
 import {
   DELAY_CAUSE_DEFAULT_LABELS,
@@ -9081,7 +9082,7 @@ export function tickSimulation(
       newsLog,
       nextSimSec,
       `Tutup Buku Hari ke-${currentDay - 1}`,
-      `Gaji kru dibayarkan Rp ${(totalPayroll / 1_000_000).toFixed(1)} jt. Moral kru ${staff.morale}% • Reputasi ${(reputation / 20).toFixed(1)} ★.`,
+      `Gaji kru dibayarkan Rp ${(totalPayroll / 1_000_000).toFixed(1)} jt. Moral kru ${staff.morale}% • Reputasi ${(reputation / 20).toFixed(1)} bintang.`,
       understaffed ? 'warn' : 'info'
     );
   }
@@ -12315,7 +12316,7 @@ export function tickSimulation(
               id: `evt_maint_crit_${train.id}_${Math.floor(nextSimSec)}`,
               lat: pos.lat,
               lng: pos.lng,
-              text: `⚠ ${maintEval.summaryLabel}`,
+              text: maintEval.summaryLabel,
               kind: 'alert',
               createdAtMs: nowRealMs,
             });
@@ -15111,6 +15112,12 @@ export function buyTrainsetAction(
   const loco = LOCO_CATALOG[payload.locoSpecId];
   if (!loco) return state;
   if (!isLocoUnlockedByResearch(state, payload.locoSpecId)) return state;
+  // New trainsets wear the company livery unless the caller chose something else
+  const wantedLiveryId =
+    payload.customLiveryId === undefined ? state.companyLiveryId : payload.customLiveryId;
+  const customLiveryId = state.customLiveries?.some((l) => l.id === wantedLiveryId)
+    ? wantedLiveryId
+    : null;
   const secondaryLocoId = payload.secondaryLocoSpecId || null;
   if (secondaryLocoId) {
     if (!LOCO_CATALOG[secondaryLocoId]) return state;
@@ -15233,7 +15240,7 @@ export function buyTrainsetAction(
       code: `${state.company.code}-${String(idx).padStart(2, '0')}`,
       name: formatBatchTrainsetName(payload.name, u, qty, idx),
       livery: payload.livery ?? 'plain',
-      ...(payload.customLiveryId ? { customLiveryId: payload.customLiveryId } : {}),
+      ...(customLiveryId ? { customLiveryId } : {}),
       locoSpecId: payload.locoSpecId,
       ...(secondaryLocoId ? { secondaryLocoSpecId: secondaryLocoId } : {}),
       carriageSpecIds: [...payload.carriageSpecIds],
@@ -15361,6 +15368,7 @@ export function duplicateTrainsetAction(
   return buyTrainsetAction(state, {
     name: duplicateName,
     livery: source.livery,
+    customLiveryId: source.customLiveryId ?? null,
     locoSpecId: source.locoSpecId,
     carriageSpecIds: [...source.carriageSpecIds],
     balaiYasaId: preferredBy,
@@ -17540,13 +17548,7 @@ export function updateTrainsetAction(
 
 /** Creates or updates a player-designed custom livery in GameState.customLiveries */
 export function saveCustomLiveryAction(state: GameState, livery: CustomLivery): GameState {
-  const cleanName = livery.name.trim().slice(0, 32) || 'Livery Kustom';
-  const normalized: CustomLivery = {
-    ...livery,
-    id: livery.id || `liv_${Date.now().toString(36)}`,
-    name: cleanName,
-    operatorText: livery.operatorText?.trim().slice(0, 24) || undefined,
-  };
+  const normalized = normalizeLivery(livery);
   const existing = state.customLiveries ?? [];
   const idx = existing.findIndex((item) => item.id === normalized.id);
   const nextList =
@@ -17575,7 +17577,32 @@ export function deleteCustomLiveryAction(state: GameState, liveryId: string): Ga
     ...state,
     customLiveries: nextLiveries,
     trainsets: nextTrainsets,
+    ...(state.companyLiveryId === liveryId ? { companyLiveryId: null } : {}),
   };
+}
+
+/** Paints several trainsets at once; null brings back the factory paint. */
+export function applyLiveryToTrainsetsAction(
+  state: GameState,
+  trainsetIds: readonly string[],
+  customLiveryId: string | null
+): GameState {
+  if (customLiveryId && !state.customLiveries?.some((l) => l.id === customLiveryId)) return state;
+  const trainsets = { ...state.trainsets };
+  let changed = false;
+  for (const id of trainsetIds) {
+    const ts = trainsets[id];
+    if (!ts || (ts.customLiveryId ?? null) === customLiveryId) continue;
+    trainsets[id] = { ...ts, customLiveryId };
+    changed = true;
+  }
+  return changed ? { ...state, trainsets } : state;
+}
+
+/** Chooses the livery that new trainsets get; null leaves them in factory paint. */
+export function setCompanyLiveryAction(state: GameState, liveryId: string | null): GameState {
+  if (liveryId && !state.customLiveries?.some((l) => l.id === liveryId)) return state;
+  return (state.companyLiveryId ?? null) === liveryId ? state : { ...state, companyLiveryId: liveryId };
 }
 
 /** Applies a default or custom livery directly to a trainset */

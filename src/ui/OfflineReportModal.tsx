@@ -1,7 +1,7 @@
 import { AlertTriangle, Clock, Fuel, Gauge, Newspaper, TrainFront, Users, Wallet } from 'lucide-react';
 import { formatSimClock } from '../sim/engine';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 
 function formatMinutesCompact(totalMin: number): string {
   const m = Math.max(1, Math.round(totalMin));
@@ -85,11 +85,11 @@ export function OfflineReportModal() {
               <div className="offline-report-kpi-label">
                 <Wallet size={13} color="var(--emerald)" /> PENDAPATAN
               </div>
-              <div className="offline-report-kpi-val mono" style={{ color: 'var(--emerald)' }}>
-                +{formatRupiahCompact(report.revenueEarned)}
+              <div className="offline-report-kpi-val mono u-c-emerald">
+                <PriceTag amount={report.revenueEarned} signed total plain />
               </div>
               <div className="offline-report-kpi-sub mono">
-                {avgPerTrip > 0 ? `${formatRupiahCompact(avgPerTrip)} / trip` : `Kas ${formatRupiahCompact(game.cash)}`}
+                {avgPerTrip > 0 ? <PriceTag amount={avgPerTrip} suffix="per trip" size="xs" /> : <PriceTag amount={game.cash} prefix="Kas" total size="xs" />}
               </div>
             </div>
 
@@ -97,7 +97,7 @@ export function OfflineReportModal() {
               <div className="offline-report-kpi-label">
                 <Users size={13} color="var(--cobalt)" /> PENUMPANG
               </div>
-              <div className="offline-report-kpi-val mono" style={{ color: 'var(--cobalt)' }}>
+              <div className="offline-report-kpi-val mono u-c-cobalt">
                 {report.passengersCarried.toLocaleString('id-ID')} org
               </div>
               <div className="offline-report-kpi-sub mono">{report.tripsCompleted} trip tuntas</div>
@@ -118,10 +118,10 @@ export function OfflineReportModal() {
                 <Wallet size={13} color="var(--cobalt)" /> POSISI KAS
               </div>
               <div className="offline-report-kpi-val mono" style={{ color: game.cash < 0 ? 'var(--vermilion)' : 'var(--ink)' }}>
-                {formatRupiahCompact(game.cash)}
+                <PriceTag amount={game.cash} total plain />
               </div>
               <div className="offline-report-kpi-sub mono" style={{ color: todayNet >= 0 ? 'var(--emerald)' : 'var(--vermilion)' }}>
-                Hari ini {todayNet >= 0 ? '+' : ''}{formatRupiahCompact(todayNet)}
+                Hari ini <PriceTag amount={todayNet} signed total plain />
               </div>
             </div>
           </div>
@@ -135,7 +135,7 @@ export function OfflineReportModal() {
                 <span className="offline-report-sec-title">
                   <Fuel size={13} color="var(--cobalt)" /> Solar Depo
                 </span>
-                <strong className="mono" style={{ fontSize: 12 }}>
+                <strong className="mono u-fs-12">
                   -{report.fuelUsedLiters.toLocaleString('id-ID')} L
                 </strong>
               </div>
@@ -148,7 +148,7 @@ export function OfflineReportModal() {
                   }}
                 />
               </div>
-              <div className="offline-report-row mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+              <div className="offline-report-row mono u-fs-10 u-c-muted">
                 <span>Sisa {Math.round(fuel.currentLiters).toLocaleString('id-ID')} L ({fuelPct}%)</span>
                 <span>Maks {fuel.maxCapacityLiters.toLocaleString('id-ID')} L</span>
               </div>
@@ -164,7 +164,7 @@ export function OfflineReportModal() {
                 <span className="offline-report-sec-title">
                   <TrainFront size={13} color="var(--cobalt)" /> Status Armada
                 </span>
-                <strong className="mono" style={{ fontSize: 11.5 }}>{trains.length} KA</strong>
+                <strong className="mono u-fs-11-5">{trains.length} KA</strong>
               </div>
               <div className="offline-report-pills mono">
                 <span className="offline-pill ok">Dinas {activeCount}</span>
@@ -178,7 +178,7 @@ export function OfflineReportModal() {
 
           {report.incidents.length > 0 && (
             <div className="game-card offline-report-incidents">
-              <div className="offline-report-sec-title" style={{ color: 'var(--vermilion)' }}>
+              <div className="offline-report-sec-title u-c-vermilion">
                 <AlertTriangle size={13} /> Catatan Kejadian
               </div>
               <ul>
@@ -189,7 +189,7 @@ export function OfflineReportModal() {
             </div>
           )}
 
-          <button type="button" className="game-btn primary" onClick={dismiss} style={{ width: '100%', padding: '10px 14px' }}>
+          <button type="button" className="game-btn primary u-w-full" onClick={dismiss} style={{ padding: '10px 14px' }}>
             Lanjutkan Kendali Operasi
           </button>
         </div>

@@ -1,0 +1,541 @@
+/* Kelas utilitas untuk gaya kecil yang berulang. Satu kelas berisi satu aturan, dengan nilai dari tokens.css bila ada.
+   Nama angka memakai tanda hubung untuk koma: u-fs-10-5 berarti 10.5px, u-p-4-8 berarti 4px 8px.
+   !important membuat utilitas selalu menang atas kelas komponen, sama seperti gaya inline yang digantikannya. */
+
+/* Tata letak */
+.u-row {
+  display: flex !important;
+  align-items: center !important;
+}
+
+.u-col {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.u-gap-2 {
+  gap: 2px !important;
+}
+
+.u-gap-3 {
+  gap: 3px !important;
+}
+
+.u-gap-4 {
+  gap: 4px !important;
+}
+
+.u-gap-5 {
+  gap: 5px !important;
+}
+
+.u-gap-6 {
+  gap: 6px !important;
+}
+
+.u-gap-7 {
+  gap: 7px !important;
+}
+
+.u-gap-8 {
+  gap: 8px !important;
+}
+
+.u-gap-9 {
+  gap: 9px !important;
+}
+
+.u-gap-10 {
+  gap: 10px !important;
+}
+
+.u-block {
+  display: block !important;
+}
+
+.u-flex {
+  display: flex !important;
+}
+
+.u-grid {
+  display: grid !important;
+}
+
+.u-iflex {
+  display: inline-flex !important;
+}
+
+.u-wrap {
+  flex-wrap: wrap !important;
+}
+
+.u-items-center {
+  align-items: center !important;
+}
+
+.u-items-end {
+  align-items: flex-end !important;
+}
+
+.u-items-start {
+  align-items: flex-start !important;
+}
+
+.u-column {
+  flex-direction: column !important;
+}
+
+.u-between {
+  justify-content: space-between !important;
+}
+
+.u-justify-center {
+  justify-content: center !important;
+}
+
+.u-justify-end {
+  justify-content: flex-end !important;
+}
+
+.u-cols-2 {
+  grid-template-columns: 1fr 1fr !important;
+}
+
+.u-cols-3 {
+  grid-template-columns: repeat(3, 1fr) !important;
+}
+
+/* Ukuran dan posisi */
+.u-flex-1 {
+  flex: 1 !important;
+}
+
+.u-w-full {
+  width: 100% !important;
+}
+
+.u-h-full {
+  height: 100% !important;
+}
+
+.u-clip {
+  overflow: hidden !important;
+}
+
+.u-max-w-full {
+  max-width: 100% !important;
+}
+
+.u-min-w-0 {
+  min-width: 0 !important;
+}
+
+.u-relative {
+  position: relative !important;
+}
+
+.u-scroll-y {
+  overflow-y: auto !important;
+}
+
+.u-shrink-0 {
+  flex-shrink: 0 !important;
+}
+
+/* Jarak */
+.u-m-0 {
+  margin: 0 !important;
+}
+
+.u-p-0-4 {
+  padding: 0 4px !important;
+}
+
+.u-p-1-4 {
+  padding: 1px 4px !important;
+}
+
+.u-p-2 {
+  padding: 2px !important;
+}
+
+.u-p-2-5 {
+  padding: 2px 5px !important;
+}
+
+.u-p-2-6 {
+  padding: 2px 6px !important;
+}
+
+.u-p-2-7 {
+  padding: 2px 7px !important;
+}
+
+.u-p-3-6 {
+  padding: 3px 6px !important;
+}
+
+.u-p-3-7 {
+  padding: 3px 7px !important;
+}
+
+.u-p-3-8 {
+  padding: 3px 8px !important;
+}
+
+.u-p-4-6 {
+  padding: 4px 6px !important;
+}
+
+.u-p-4-7 {
+  padding: 4px 7px !important;
+}
+
+.u-p-4-8 {
+  padding: 4px 8px !important;
+}
+
+.u-p-4-9 {
+  padding: 4px 9px !important;
+}
+
+.u-p-4-10 {
+  padding: 4px 10px !important;
+}
+
+.u-p-5-6 {
+  padding: 5px 6px !important;
+}
+
+.u-p-5-7 {
+  padding: 5px 7px !important;
+}
+
+.u-p-5-8 {
+  padding: 5px 8px !important;
+}
+
+.u-p-5-9 {
+  padding: 5px 9px !important;
+}
+
+.u-p-5-10 {
+  padding: 5px 10px !important;
+}
+
+.u-p-5-11 {
+  padding: 5px 11px !important;
+}
+
+.u-p-6-8 {
+  padding: 6px 8px !important;
+}
+
+.u-p-6-9 {
+  padding: 6px 9px !important;
+}
+
+.u-p-6-10 {
+  padding: 6px 10px !important;
+}
+
+.u-p-7-9 {
+  padding: 7px 9px !important;
+}
+
+.u-p-7-10 {
+  padding: 7px 10px !important;
+}
+
+.u-p-7-12 {
+  padding: 7px 12px !important;
+}
+
+.u-p-8-10 {
+  padding: 8px 10px !important;
+}
+
+.u-p-9-10 {
+  padding: 9px 10px !important;
+}
+
+.u-p-9-11 {
+  padding: 9px 11px !important;
+}
+
+.u-p-10-12 {
+  padding: 10px 12px !important;
+}
+
+.u-mt-1 {
+  margin-top: 1px !important;
+}
+
+.u-mt-2 {
+  margin-top: 2px !important;
+}
+
+.u-mt-4 {
+  margin-top: 4px !important;
+}
+
+.u-mt-6 {
+  margin-top: 6px !important;
+}
+
+.u-mt-8 {
+  margin-top: 8px !important;
+}
+
+.u-mb-3 {
+  margin-bottom: 3px !important;
+}
+
+.u-mb-4 {
+  margin-bottom: 4px !important;
+}
+
+/* Teks */
+.u-truncate {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.u-fs-7-5 {
+  font-size: 7.5px !important;
+}
+
+.u-fs-8 {
+  font-size: 8px !important;
+}
+
+.u-fs-8-5 {
+  font-size: 8.5px !important;
+}
+
+.u-fs-9 {
+  font-size: 9px !important;
+}
+
+.u-fs-9-2 {
+  font-size: 9.2px !important;
+}
+
+.u-fs-9-5 {
+  font-size: 9.5px !important;
+}
+
+.u-fs-10 {
+  font-size: 10px !important;
+}
+
+.u-fs-10-5 {
+  font-size: 10.5px !important;
+}
+
+.u-fs-11 {
+  font-size: 11px !important;
+}
+
+.u-fs-11-5 {
+  font-size: 11.5px !important;
+}
+
+.u-fs-12 {
+  font-size: 12px !important;
+}
+
+.u-fs-12-5 {
+  font-size: 12.5px !important;
+}
+
+.u-fs-13 {
+  font-size: 13px !important;
+}
+
+.u-fs-13-5 {
+  font-size: 13.5px !important;
+}
+
+.u-fs-14 {
+  font-size: 14px !important;
+}
+
+.u-fs-15 {
+  font-size: 15px !important;
+}
+
+.u-text-center {
+  text-align: center !important;
+}
+
+.u-text-left {
+  text-align: left !important;
+}
+
+.u-fw-500 {
+  font-weight: 500 !important;
+}
+
+.u-fw-600 {
+  font-weight: 600 !important;
+}
+
+.u-fw-700 {
+  font-weight: 700 !important;
+}
+
+.u-fw-800 {
+  font-weight: 800 !important;
+}
+
+.u-fw-900 {
+  font-weight: 900 !important;
+}
+
+.u-nowrap {
+  white-space: nowrap !important;
+}
+
+.u-ellipsis {
+  text-overflow: ellipsis !important;
+}
+
+/* Warna */
+.u-c-amber {
+  color: var(--amber) !important;
+}
+
+.u-c-amber-ink {
+  color: var(--amber-ink) !important;
+}
+
+.u-c-cobalt {
+  color: var(--cobalt) !important;
+}
+
+.u-c-emerald {
+  color: var(--emerald) !important;
+}
+
+.u-c-ink {
+  color: var(--ink) !important;
+}
+
+.u-c-muted {
+  color: var(--muted) !important;
+}
+
+.u-c-sky-ink {
+  color: var(--sky-ink) !important;
+}
+
+.u-c-slate-ink {
+  color: var(--slate-ink) !important;
+}
+
+.u-c-teal-ink {
+  color: var(--teal-ink) !important;
+}
+
+.u-c-vermilion {
+  color: var(--vermilion) !important;
+}
+
+.u-c-violet {
+  color: var(--violet) !important;
+}
+
+.u-c-violet-ink {
+  color: var(--violet-ink) !important;
+}
+
+.u-c-white {
+  color: var(--white) !important;
+}
+
+.u-bg-amber-ink {
+  background: var(--amber-ink) !important;
+}
+
+.u-bg-amber-soft {
+  background: var(--amber-soft) !important;
+}
+
+.u-bg-amber-strong {
+  background: var(--amber-strong) !important;
+}
+
+.u-bg-cobalt {
+  background: var(--cobalt) !important;
+}
+
+.u-bg-cobalt-soft {
+  background: var(--cobalt-soft) !important;
+}
+
+.u-bg-emerald {
+  background: var(--emerald) !important;
+}
+
+.u-bg-emerald-soft {
+  background: var(--emerald-soft) !important;
+}
+
+.u-bg-none {
+  background: transparent !important;
+}
+
+.u-bg-paper {
+  background: var(--paper) !important;
+}
+
+.u-bg-surface {
+  background: var(--surface) !important;
+}
+
+.u-bg-surface-alt {
+  background: var(--surface-alt) !important;
+}
+
+.u-bg-vermilion-soft {
+  background: var(--vermilion-soft) !important;
+}
+
+.u-bg-violet-soft {
+  background: var(--violet-soft) !important;
+}
+
+/* Lainnya */
+.u-border-none {
+  border: none !important;
+}
+
+.u-pointer {
+  cursor: pointer !important;
+}
+
+.u-r-4 {
+  border-radius: 4px !important;
+}
+
+.u-r-8 {
+  border-radius: 8px !important;
+}
+
+.u-r-10 {
+  border-radius: 10px !important;
+}
+
+.u-r-12 {
+  border-radius: 12px !important;
+}
+
+.u-r-16 {
+  border-radius: 16px !important;
+}
+
+.u-r-full {
+  border-radius: 999px !important;
+}

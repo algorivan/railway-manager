@@ -75,6 +75,10 @@ export function setRollingStockTier(tier: ResolvedGraphicsTier): void {
   activeTier = tier;
 }
 
+export function getRollingStockTier(): ResolvedGraphicsTier {
+  return activeTier;
+}
+
 function levelsFor(specId: string): ReadonlyArray<[RollingStockLodIndex, number]> {
   return activeTier === 'ultra' && WITHOUT_ULTRA.has(specId)
     ? LEVELS_WITHOUT_ULTRA

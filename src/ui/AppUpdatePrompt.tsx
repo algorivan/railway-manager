@@ -140,8 +140,7 @@ export function AppUpdatePrompt() {
         <div className="app-update-banner-actions">
           <button
             type="button"
-            className="game-btn primary"
-            style={{ padding: '5px 10px', fontSize: 10.5 }}
+            className="game-btn primary u-p-5-10 u-fs-10-5"
             disabled={updating}
             onClick={() => void handleApplyPwaUpdate()}
           >
@@ -176,8 +175,8 @@ export function AppUpdatePrompt() {
             href={nativeUpdate.apkUrl ?? nativeUpdate.releaseUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="game-btn primary"
-            style={{ padding: '5px 10px', fontSize: 10.5, textDecoration: 'none' }}
+            className="game-btn primary u-p-5-10 u-fs-10-5"
+            style={{ textDecoration: 'none' }}
           >
             Unduh APK
           </a>
@@ -208,8 +207,7 @@ export function AppUpdatePrompt() {
         <div className="app-update-banner-actions">
           <button
             type="button"
-            className="game-btn primary"
-            style={{ padding: '5px 10px', fontSize: 10.5 }}
+            className="game-btn primary u-p-5-10 u-fs-10-5"
             onClick={() => void handleInstallPwa()}
           >
             Pasang

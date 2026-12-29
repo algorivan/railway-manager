@@ -133,7 +133,7 @@ export function BottomDock() {
         <Award size={18} />
         <span>Misi</span>
         {(claimableMilestones > 0 || tut === 8) && (
-          <span className="dock-badge" style={{ background: 'var(--emerald)' }}>
+          <span className="dock-badge u-bg-emerald">
             {tut === 8 ? '!' : claimableMilestones}
           </span>
         )}

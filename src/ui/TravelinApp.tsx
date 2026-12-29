@@ -23,7 +23,7 @@ import {
 } from '../sim/travelinSearch';
 import type { GameState } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahExact } from './format';
+import { PriceTag } from './PriceTag';
 import { SearchableSelect } from './SearchableSelect';
 
 const CLASS_FILTERS: Array<{ id: TravelinClassFilter; label: string }> = [
@@ -226,7 +226,7 @@ export function TravelinApp({
                           </small>
                         </div>
                         <span className="mono travelin-fare-opt-price">
-                          {formatRupiahExact(opt.price)}
+                          <PriceTag amount={opt.price} exact total size="xs" />
                         </span>
                       </button>
                     );
@@ -482,8 +482,7 @@ export function TravelinApp({
                         )}
                         {ticket.pricePosition === 'kompetitif' && (
                           <span
-                            className="travelin-cls-badge"
-                            style={{ background: 'var(--emerald-soft)', color: 'var(--emerald)' }}
+                            className="travelin-cls-badge u-bg-emerald-soft u-c-emerald"
                             title="Lebih hemat dibanding relasi pesaing pada rute ini"
                           >
                             Hemat
@@ -491,8 +490,7 @@ export function TravelinApp({
                         )}
                         {ticket.pricePosition === 'premium' && (
                           <span
-                            className="travelin-cls-badge"
-                            style={{ background: 'var(--amber-soft)', color: 'var(--amber)' }}
+                            className="travelin-cls-badge u-bg-amber-soft u-c-amber"
                             title="Tarif premium dibanding relasi lain pada rute ini"
                           >
                             Premium
@@ -501,7 +499,7 @@ export function TravelinApp({
                       </div>
                       <div className="travelin-tc-price">
                         <small>Mulai</small>
-                        <strong className="mono">{formatRupiahExact(ticket.lowestPrice)}</strong>
+                        <PriceTag amount={ticket.lowestPrice} exact total size="sm" />
                       </div>
                     </div>
                   </button>

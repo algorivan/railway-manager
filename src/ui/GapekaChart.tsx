@@ -115,18 +115,19 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
   return (
     <div className="gapeka-svg-frame">
       <div className="gapeka-header-bar">
-        <span style={{ fontWeight: 800, letterSpacing: 0.4 }}>
+        <span className="u-fw-800" style={{ letterSpacing: 0.4 }}>
           GAPEKA · JARAK × WAKTU
         </span>
-        <span className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+        <span className="mono u-fs-9-5 u-c-muted">
           WIB {formatMinutesHHMM(simMinOfDay)}
         </span>
       </div>
 
       <svg
+        className="u-block"
         viewBox={`0 0 ${W} ${H}`}
         width="100%"
-        style={{ display: 'block', background: '#ffffff' }}
+        style={{ background: '#ffffff' }}
         role="img"
         aria-label={`Diagram GAPEKA ${route.name}`}
       >
@@ -548,7 +549,7 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
 
       <div className="gapeka-legend-bar">
         <span>
-          <i style={{ background: '#005a9c' }} /> Berangkat (Ganjil)
+          <i className="u-bg-cobalt" /> Berangkat (Ganjil)
         </span>
         <span>
           <i style={{ background: turnStroke }} /> Langsir ({analysis.turnaroundMin}m)
@@ -557,22 +558,22 @@ export function GapekaChart({ game, route, analysis, stopStationIds }: GapekaCha
           <i style={{ background: '#ec7d00' }} /> Kembali (Genap)
         </span>
         {analysis.hasOvernightService && (
-          <span style={{ color: 'var(--cobalt)', fontWeight: 800 }}>
+          <span className="u-c-cobalt u-fw-800">
             ⇢ Lintas Hari (+1)
           </span>
         )}
         {analysis.singleTrackSegments > 0 && (
-          <span style={{ color: '#b45309', fontWeight: 700 }}>
+          <span className="u-c-amber-ink u-fw-700">
             <i style={{ background: '#f59e0b', height: 6 }} /> Jalur Tunggal ({analysis.singleTrackSegments})
           </span>
         )}
         {analysis.singleTrackCrossings > 0 && (
-          <span style={{ color: 'var(--vermilion)', fontWeight: 800 }}>
+          <span className="u-c-vermilion u-fw-800">
             ⊗ {analysis.singleTrackCrossings} Persilangan
           </span>
         )}
         {analysis.overtakes.length > 0 && (
-          <span style={{ color: '#0f766e', fontWeight: 800 }}>
+          <span className="u-c-teal-ink u-fw-800">
             » {analysis.overtakes.length} Susul
           </span>
         )}

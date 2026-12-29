@@ -32,8 +32,9 @@ import {
 } from '../sim/engine';
 import type { GovContractSchemeId } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { StatusMark } from './Chips';
 import { PriceTag } from './PriceTag';
-import { formatRupiahCompact, formatRupiahExact } from './format';
+import { formatRupiahExact } from './format';
 import { PanelSideGuide } from './PanelSideGuide';
 
 const MAX_ACTIVE_QUEUE = 4; // Best practice: 1 Primary Mission + 3 Upcoming Active Missions
@@ -232,7 +233,7 @@ export function MissionPsoPanel({
                       {currentChapterMeta.badge} · {currentChapterMeta.title}
                     </div>
                     <div className="mission-hero-title">
-                      {claimedEntries.length} / {totalCount} Tuntas
+                      {claimedEntries.length} dari {totalCount} tuntas
                     </div>
                   </div>
                   {readyEntries.length > 0 && (
@@ -246,7 +247,7 @@ export function MissionPsoPanel({
                       }}
                     >
                       <Banknote size={14} />
-                      Klaim {readyEntries.length} (+{formatRupiahCompact(readyTotalMoney)})
+                      Klaim {readyEntries.length} <PriceTag amount={readyTotalMoney} signed size="xs" />
                     </button>
                   )}
                 </div>
@@ -282,8 +283,8 @@ export function MissionPsoPanel({
               {careerView === 'active' && (
                 <>
                   {!primaryMission ? (
-                    <div className="game-card" style={{ textAlign: 'center', padding: 20 }}>
-                      <strong style={{ color: 'var(--emerald)', fontSize: 14 }}>
+                    <div className="game-card u-text-center" style={{ padding: 20 }}>
+                      <strong className="u-c-emerald u-fs-14">
                         Semua 100 Misi Tuntas!
                       </strong>
                     </div>
@@ -302,7 +303,7 @@ export function MissionPsoPanel({
 
                         <div className="mission-spotlight-body">
                           <div className="mission-spotlight-head">
-                            <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="u-flex-1 u-min-w-0">
                               <div className="mission-spotlight-badges">
                                 <span
                                   className="mission-cat-pill"
@@ -325,7 +326,7 @@ export function MissionPsoPanel({
 
                             <div className="mission-reward-box">
                               <strong className="mono">
-                                +{formatRupiahCompact(primaryMission.mission.rewardMoney)}
+                                <PriceTag amount={primaryMission.mission.rewardMoney} signed size="xs" />
                               </strong>
                               <small>+{primaryMission.mission.rewardRep} Rep</small>
                             </div>
@@ -367,7 +368,7 @@ export function MissionPsoPanel({
                                 onClick={() => claimMilestone(primaryMission.mission.id)}
                               >
                                 <CheckCircle2 size={14} /> Klaim +
-                                {formatRupiahCompact(primaryMission.mission.rewardMoney)}
+                                <PriceTag amount={primaryMission.mission.rewardMoney} size="xs" />
                               </button>
                             ) : (
                               <button
@@ -412,7 +413,7 @@ export function MissionPsoPanel({
                                       </span>
                                     </div>
                                     <div className="mission-card-reward mono">
-                                      +{formatRupiahCompact(m.rewardMoney)}
+                                      <PriceTag amount={m.rewardMoney} signed size="xs" />
                                     </div>
                                   </div>
 
@@ -481,8 +482,8 @@ export function MissionPsoPanel({
               {careerView === 'done' && (
                 <div className="mission-done-list">
                   {claimedEntries.length === 0 ? (
-                    <div className="game-card" style={{ textAlign: 'center', padding: 16 }}>
-                      <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                    <div className="game-card u-text-center" style={{ padding: 16 }}>
+                      <span className="u-fs-11-5 u-c-muted">
                         Belum ada misi yang diselesaikan.
                       </span>
                     </div>
@@ -493,7 +494,7 @@ export function MissionPsoPanel({
                         <span className="mono mission-done-num">#{m.order}</span>
                         <strong className="mission-done-title">{m.title}</strong>
                         <span className="mono mission-done-reward">
-                          +{formatRupiahCompact(m.rewardMoney)}
+                          <PriceTag amount={m.rewardMoney} signed size="xs" />
                         </span>
                       </div>
                     ))
@@ -529,7 +530,7 @@ export function MissionPsoPanel({
             const doneGovCount = govList.filter((x) => x.c.status === 'completed').length;
 
             return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="u-col u-gap-10">
               <div className="mission-view-switch">
                 <button
                   type="button"
@@ -561,14 +562,8 @@ export function MissionPsoPanel({
                 <>
                   {currentDay < govState.breachCooldownUntilDay && (
                     <div
-                      className="game-card mono"
-                      style={{
-                        borderColor: 'var(--vermilion)',
-                        background: '#fef2f2',
-                        color: 'var(--vermilion)',
-                        fontSize: 10.5,
-                        fontWeight: 800,
-                      }}
+                      className="game-card mono u-c-vermilion u-fs-10-5 u-fw-800"
+                      style={{ borderColor: 'var(--vermilion)', background: '#fef2f2' }}
                     >
                       Akses MoU Pemerintah dibekukan akibat wanprestasi s/d Hari {govState.breachCooldownUntilDay}
                     </div>
@@ -582,31 +577,25 @@ export function MissionPsoPanel({
                       return (
                         <div
                           key={c.id}
-                          className={`game-card ${c.status === 'active' ? 'highlight' : ''}`}
+                          className={`game-card ${c.status === 'active' ? 'highlight' : ''} u-gap-7`}
                           style={{
-                            gap: 7,
                             borderColor:
-                              c.status === 'breached'
-                                ? 'var(--vermilion)'
-                                : c.status === 'completed'
-                                  ? 'var(--emerald)'
-                                  : undefined,
+                                c.status === 'breached'
+                                  ? 'var(--vermilion)'
+                                  : c.status === 'completed'
+                                    ? 'var(--emerald)'
+                                    : undefined,
                           }}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <div className="u-flex u-between u-items-start u-gap-6">
+                            <div className="u-col u-gap-3">
                               <span
-                                className="badge-tag mono"
-                                style={{
-                                  alignSelf: 'flex-start',
-                                  background: 'var(--cobalt-soft)',
-                                  color: 'var(--cobalt)',
-                                  fontWeight: 800,
-                                }}
+                                className="badge-tag mono u-bg-cobalt-soft u-c-cobalt u-fw-800"
+                                style={{ alignSelf: 'flex-start' }}
                               >
                                 {c.agencyBadge}
                               </span>
-                              <strong style={{ fontSize: 12.5 }}>{c.title}</strong>
+                              <strong className="u-fs-12-5">{c.title}</strong>
                             </div>
                             <span
                               className="badge-tag mono"
@@ -634,13 +623,12 @@ export function MissionPsoPanel({
                           </div>
 
                           {c.status !== 'active' && c.status !== 'completed' && !ev.geometry.isAlreadyOpen && (
-                            <div style={{ display: 'flex', gap: 5 }}>
+                            <div className="u-flex u-gap-5">
                               {(['high_cofund_strict', 'flexible_ops'] as const).map((sid) => (
                                 <button
                                   key={sid}
                                   type="button"
-                                  className={`game-btn ${scheme === sid ? 'primary' : ''}`}
-                                  style={{ flex: 1, padding: '3px 6px', fontSize: 10 }}
+                                  className={`game-btn ${scheme === sid ? 'primary' : ''} u-flex-1 u-p-3-6 u-fs-10`}
                                   onClick={() => {
                                     sfx.click();
                                     setGovSchemes((prev) => ({ ...prev, [c.id]: sid }));
@@ -652,58 +640,53 @@ export function MissionPsoPanel({
                             </div>
                           )}
 
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                          <div className="u-row u-between u-gap-6 u-wrap">
+                            <div className="u-row u-gap-6">
+                              <span className="mono u-fs-10-5 u-c-muted">
                                 {c.fromId}↔{c.toId}
                               </span>
                               <PriceTag amount={ev.quote.playerPaidUnlockRp} tone="price" size="xs" />
                             </div>
                             <span
-                              className="mono"
+                              className="mono u-fs-10-5 u-c-emerald u-fw-600"
                               title={`Singgah ${c.requiredStopStationIds.join(', ')} · Eko ≤ ${formatRupiahExact(ev.quote.maxEconomyFare)} · OTP ≥ ${ev.quote.minOtpPercent}%`}
-                              style={{ fontSize: 10.5, color: 'var(--emerald)', fontWeight: 600 }}
                             >
-                              +{formatRupiahCompact(ev.quote.subsidyPerTrip)}/trip
+                              <PriceTag amount={ev.quote.subsidyPerTrip} signed suffix="per trip" size="xs" />
                             </span>
                           </div>
 
                           {c.status === 'active' ? (
                             <div>
-                              <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
+                              <div className="mono u-flex u-between u-fs-10-5">
                                 <span>
                                   {c.routeActivated ? 'Relasi Aktif' : `Aktifkan ≤ H${c.activationDeadlineDay}`}
                                 </span>
                                 <strong>
-                                  {c.completedTrips}/{c.targetTrips} trip · Bonus {formatRupiahCompact(c.completionBonus)}
+                                  {c.completedTrips}/{c.targetTrips} trip · Bonus <PriceTag amount={c.completionBonus} size="xs" />
                                 </strong>
                               </div>
-                              <div className="meter-track" style={{ marginTop: 4 }}>
+                              <div className="meter-track u-mt-4">
                                 <div
-                                  className="meter-fill"
-                                  style={{
-                                    width: `${Math.min(100, (c.completedTrips / Math.max(1, c.targetTrips)) * 100)}%`,
-                                    background: 'var(--emerald)',
-                                  }}
+                                  className="meter-fill u-bg-emerald"
+                                  style={{ width: `${Math.min(100, (c.completedTrips / Math.max(1, c.targetTrips)) * 100)}%` }}
                                 />
                               </div>
                             </div>
                           ) : c.status === 'completed' ? (
-                            <div style={{ fontSize: 11.5, color: 'var(--emerald)', fontWeight: 800 }}>
-                              ✓ MoU Tuntas · Koridor Aktif Permanen
+                            <div className="u-fs-11-5 u-c-emerald u-fw-800">
+                              <StatusMark ok /> MoU Tuntas · Koridor Aktif Permanen
                             </div>
                           ) : (
-                            <div style={{ display: 'flex', gap: 6 }}>
+                            <div className="u-flex u-gap-6">
                               <button
                                 type="button"
-                                className={`game-btn ${ev.canSign ? 'primary' : ''}`}
-                                style={{ flex: 1 }}
+                                className={`game-btn ${ev.canSign ? 'primary' : ''} u-flex-1`}
                                 disabled={!ev.canSign}
                                 onClick={() => signGovCoopContract(c.id, scheme)}
                               >
                                 <Landmark size={13} />
                                 {ev.canSign
-                                  ? `Teken MoU (${formatRupiahCompact(ev.quote.playerPaidUnlockRp)})`
+                                  ? <>Teken MoU <PriceTag amount={ev.quote.playerPaidUnlockRp} size="xs" /></>
                                   : ev.reason}
                               </button>
                               <button
@@ -734,22 +717,9 @@ export function MissionPsoPanel({
                       isHighlightTutorial ? 'tutorial-red-box' : ''
                     }`}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: 6,
-                      }}
+                    <div className="u-flex u-between u-items-start u-gap-6"
                     >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          fontSize: 13,
-                          fontWeight: 800,
-                        }}
+                      <div className="u-row u-gap-6 u-fs-13 u-fw-800"
                       >
                         <FileText size={14} color="var(--cobalt)" />
                         <span>{c.title}</span>
@@ -758,77 +728,58 @@ export function MissionPsoPanel({
 
                     {c.upfrontGrant > 0 && (
                       <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '6px 10px',
-                          borderRadius: 10,
-                          background: 'var(--emerald-soft)',
-                          border: '1px solid var(--emerald)',
-                          fontSize: 11,
-                          fontWeight: 800,
-                          color: 'var(--emerald)',
-                        }}
+                        className="u-row u-between u-p-6-10 u-r-10 u-bg-emerald-soft u-fs-11 u-fw-800 u-c-emerald"
+                        style={{ border: '1px solid var(--emerald)' }}
                       >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span className="u-row u-gap-5">
                           <Banknote size={14} /> MODAL DI MUKA
                         </span>
-                        <span className="mono">+{formatRupiahCompact(c.upfrontGrant)}</span>
+                        <PriceTag amount={c.upfrontGrant} signed size="xs" />
                       </div>
                     )}
 
                     {c.consistOrder && (
                       <div
-                        style={{
-                          padding: '6px 10px',
-                          borderRadius: 10,
-                          background: 'var(--cobalt-soft)',
-                          border: '1px solid var(--cobalt)',
-                          fontSize: 10.5,
-                          color: 'var(--ink)',
-                        }}
+                        className="u-p-6-10 u-r-10 u-bg-cobalt-soft u-fs-10-5 u-c-ink"
+                        style={{ border: '1px solid var(--cobalt)' }}
                       >
-                        <strong style={{ color: 'var(--cobalt)' }}>Rangkaian:</strong>{' '}
+                        <strong className="u-c-cobalt">Rangkaian:</strong>{' '}
                         {c.consistOrder.summary}
                       </div>
                     )}
 
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    <div className="u-fs-11 u-c-muted">
                       Ekonomi ≤{' '}
-                      <strong className="mono" style={{ color: 'var(--ink)' }}>
-                        {formatRupiahExact(c.maxEconomyFare)}
+                      <strong className="mono u-c-ink">
+                        <PriceTag amount={c.maxEconomyFare} exact size="xs" />
                       </strong>{' '}
                       • OTP ≥{' '}
-                      <strong className="mono" style={{ color: 'var(--ink)' }}>
+                      <strong className="mono u-c-ink">
                         {c.minOtpPercent}%
                       </strong>
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--emerald)', fontWeight: 700 }}>
-                      Subsidi <strong className="mono">{formatRupiahCompact(c.subsidyPerTrip)}</strong>
+                    <div className="u-fs-11 u-c-emerald u-fw-700">
+                      Subsidi <PriceTag amount={c.subsidyPerTrip} size="xs" />
                       /trip • Bonus{' '}
-                      <strong className="mono">{formatRupiahCompact(c.completionBonus)}</strong>
+                      <PriceTag amount={c.completionBonus} size="xs" />
                     </div>
 
                     {c.completed ? (
-                      <div style={{ fontSize: 12, color: 'var(--emerald)', fontWeight: 800 }}>
-                        ✓ Kontrak Tuntas!
+                      <div className="u-fs-12 u-c-emerald u-fw-800">
+                        <StatusMark ok /> Kontrak Tuntas!
                       </div>
                     ) : c.active ? (
                       <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                        <div className="u-flex u-between u-fs-11">
                           <span>Progres</span>
-                          <span className="mono" style={{ fontWeight: 800 }}>
+                          <span className="mono u-fw-800">
                             {c.completedTrips}/{c.targetTrips} trip
                           </span>
                         </div>
-                        <div className="meter-track" style={{ marginTop: 4 }}>
+                        <div className="meter-track u-mt-4">
                           <div
-                            className="meter-fill"
-                            style={{
-                              width: `${Math.min(100, (c.completedTrips / c.targetTrips) * 100)}%`,
-                              background: 'var(--emerald)',
-                            }}
+                            className="meter-fill u-bg-emerald"
+                            style={{ width: `${Math.min(100, (c.completedTrips / c.targetTrips) * 100)}%` }}
                           />
                         </div>
                       </div>
@@ -846,7 +797,7 @@ export function MissionPsoPanel({
                         }}
                       >
                         {c.upfrontGrant > 0
-                          ? `Terima Kontrak (+${formatRupiahCompact(c.upfrontGrant)})`
+                          ? <>Terima Kontrak <PriceTag amount={c.upfrontGrant} signed size="xs" /></>
                           : 'Terima Kontrak'}
                       </button>
                     )}
@@ -860,7 +811,7 @@ export function MissionPsoPanel({
           })()}
 
           {tab === 'news' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <div className="u-col u-gap-7">
               {game.newsLog.map((n) => {
                 const { day, hhmm } = formatSimClock(n.simTimeSec);
                 const border =
@@ -874,25 +825,19 @@ export function MissionPsoPanel({
                 return (
                   <div
                     key={n.id}
-                    className="game-card"
-                    style={{ borderLeft: `4px solid ${border}`, padding: '8px 10px', gap: 3 }}
+                    className="game-card u-p-8-10 u-gap-3"
+                    style={{ borderLeft: `4px solid ${border}` }}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontSize: 11.5,
-                        fontWeight: 800,
-                      }}
+                    <div className="u-flex u-between u-fs-11-5 u-fw-800"
                     >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span className="u-row u-gap-5">
                         <Newspaper size={12} color={border} /> {n.title}
                       </span>
-                      <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                      <span className="mono u-fs-10 u-c-muted">
                         H{day} {hhmm}
                       </span>
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>{n.detail}</div>
+                    <div className="u-fs-11 u-c-muted">{n.detail}</div>
                   </div>
                 );
               })}

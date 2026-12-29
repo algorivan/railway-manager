@@ -1,4 +1,4 @@
-import { formatRupiahCompact } from './format';
+import { formatRupiahCompact, formatRupiahExact } from './format';
 
 export type PriceTagTone = 'price' | 'cost' | 'profit' | 'fee' | 'free';
 
@@ -17,6 +17,10 @@ export function PriceTag({
   tone = 'price',
   size = 'sm',
   compactMenu = false,
+  exact = false,
+  signed = false,
+  total = false,
+  plain = false,
   className = '',
 }: {
   amount?: number;
@@ -26,23 +30,31 @@ export function PriceTag({
   tone?: PriceTagTone;
   size?: 'xs' | 'sm' | 'md';
   compactMenu?: boolean;
+  /** Full number (Rp 1.250.000) instead of the short form (Rp 1,3 jt) */
+  exact?: boolean;
+  /** Puts a + in front of income */
+  signed?: boolean;
+  /** An income, cost total or balance: 0 reads "Rp 0" instead of "Gratis" */
+  total?: boolean;
+  /** No capsule, for large totals that already sit in their own card */
+  plain?: boolean;
   className?: string;
 }) {
-  const isFree = amount === 0 && !label;
+  const isFree = amount === 0 && !label && !total;
   const effectiveTone: PriceTagTone = isFree ? 'free' : tone;
   const formatted =
     label ??
     (amount === undefined
       ? ''
-      : compactMenu
-        ? formatMenuRupiah(amount)
-        : amount === 0
-          ? 'Gratis'
-          : formatRupiahCompact(amount));
+      : isFree
+        ? 'Gratis'
+        : compactMenu
+          ? formatMenuRupiah(amount)
+          : `${signed && amount > 0 ? '+' : ''}${exact ? formatRupiahExact(amount) : formatRupiahCompact(amount)}`);
 
   return (
     <span
-      className={`ui-price-tag tone-${effectiveTone} size-${size}${className ? ` ${className}` : ''}`}
+      className={`ui-price-tag tone-${effectiveTone} size-${size}${plain ? ' is-plain' : ''}${className ? ` ${className}` : ''}`}
     >
       {prefix && <span className="ui-price-tag-prefix">{prefix}</span>}
       <strong className="ui-price-tag-value mono">{formatted}</strong>

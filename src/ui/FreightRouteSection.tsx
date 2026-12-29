@@ -12,7 +12,7 @@ import {
 import { isExpansionUnlocked, isIntermodalLv3Unlocked } from '../sim/researchTree';
 import type { FreightCommodityId, GameState, Route } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
-import { formatRupiahCompact } from './format';
+import { PriceTag } from './PriceTag';
 import { FreightCommodityIcon, FreightTerminalIcon } from './FreightIcons';
 
 const COMMODITY_ORDER: FreightCommodityId[] = [
@@ -45,22 +45,14 @@ function TerminalQuickCard({
 
   return (
     <div
-      style={{
-        padding: '6px 8px',
-        borderRadius: 7,
-        background: ft.level >= 1 ? 'rgba(217,119,6,0.08)' : 'rgba(220,38,38,0.07)',
-        border: `1px solid ${ft.level >= 1 ? '#d97706' : 'var(--vermilion)'}`,
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: 6,
-      }}
+      className="u-row u-p-6-8 u-between u-gap-6"
+      style={{ borderRadius: 7, background: ft.level >= 1 ? 'rgba(217,119,6,0.08)' : 'rgba(220,38,38,0.07)', border: `1px solid ${ft.level >= 1 ? '#d97706' : 'var(--vermilion)'}` }}
     >
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 10, fontWeight: 800, color: ft.level >= 1 ? '#b45309' : 'var(--vermilion)' }}>
+      <div className="u-min-w-0">
+        <div className="u-fs-10 u-fw-800" style={{ color: ft.level >= 1 ? '#b45309' : 'var(--vermilion)' }}>
           {roleLabel}: {station.code} ({ft.level >= 1 ? `Terminal Lv ${ft.level}` : 'Belum Ada Terminal'})
         </div>
-        <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+        <div className="mono u-fs-9 u-c-muted">
           {ft.level >= 1 ? `${cfg.slots} slot` : 'Perlu Terminal Lv 1'}
         </div>
       </div>
@@ -68,8 +60,7 @@ function TerminalQuickCard({
         (needsLv3Rd ? (
           <button
             type="button"
-            className="game-btn"
-            style={{ padding: '3px 7px', fontSize: 9, flexShrink: 0 }}
+            className="game-btn u-p-3-7 u-fs-9 u-shrink-0"
             onClick={() => {
               sfx.click();
               setActivePanel('research');
@@ -80,15 +71,14 @@ function TerminalQuickCard({
         ) : (
           <button
             type="button"
-            className={`game-btn ${ft.level === 0 ? 'primary' : ''}`}
-            style={{ padding: '3px 7px', fontSize: 9, flexShrink: 0 }}
+            className={`game-btn ${ft.level === 0 ? 'primary' : ''} u-p-3-7 u-fs-9 u-shrink-0`}
             disabled={game.cash < cost}
             onClick={() => {
               sfx.click();
               buildOrUpgradeFreightTerminal(stationId);
             }}
           >
-            {ft.level === 0 ? 'Bangun Lv 1' : `Upgrade Lv ${nextLv}`} ({formatRupiahCompact(cost)})
+            {ft.level === 0 ? 'Bangun Lv 1' : `Upgrade Lv ${nextLv}`} <PriceTag amount={cost} size="xs" />
           </button>
         ))}
     </div>
@@ -134,12 +124,12 @@ export function FreightRouteBuilderSection({
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="u-col u-gap-8">
       <div>
-        <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+        <label className="u-block u-fs-10 u-fw-800 u-c-muted u-mb-4">
           KOMODITAS KARGO
         </label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+        <div className="u-grid u-cols-3 u-gap-5">
           {COMMODITY_ORDER.map((cid) => {
             const spec = FREIGHT_COMMODITY_CATALOG[cid];
             const active = commodityId === cid;
@@ -147,13 +137,8 @@ export function FreightRouteBuilderSection({
               <button
                 key={cid}
                 type="button"
-                className={`game-btn ${active ? 'primary' : ''}`}
-                style={{
-                  justifyContent: 'flex-start',
-                  padding: '5px 7px',
-                  fontSize: 10,
-                  gap: 5,
-                }}
+                className={`game-btn ${active ? 'primary' : ''} u-p-5-7 u-fs-10 u-gap-5`}
+                style={{ justifyContent: 'flex-start' }}
                 onClick={() => {
                   sfx.click();
                   onChangeCommodity(cid);
@@ -165,7 +150,7 @@ export function FreightRouteBuilderSection({
                 }}
               >
                 <FreightCommodityIcon commodityId={cid} size={14} />
-                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span className="u-truncate">
                   {spec.shortName}
                 </span>
               </button>
@@ -175,21 +160,20 @@ export function FreightRouteBuilderSection({
       </div>
 
       {/* Origin & Destination Freight Terminal Quick Builder */}
-      <div style={{ display: 'grid', gap: 5 }}>
+      <div className="u-grid u-gap-5">
         <TerminalQuickCard game={game} stationId={fromId} roleLabel="Asal" />
         <TerminalQuickCard game={game} stationId={toId} roleLabel="Tujuan" />
       </div>
 
       {/* Freight Tariff per ton-km + Trucking Competition Elasticity */}
-      <div className="ops-inset" style={{ display: 'grid', gap: 5 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
+      <div className="ops-inset u-grid u-gap-5">
+        <div className="u-row u-between u-gap-6">
+          <span className="u-fs-10 u-fw-800 u-c-muted">
             TARIF ANGKUTAN (Rp / ton-km)
           </span>
           <button
             type="button"
-            className="game-btn"
-            style={{ padding: '2px 6px', fontSize: 9.2 }}
+            className="game-btn u-p-2-6 u-fs-9-2"
             onClick={() => {
               sfx.click();
               onChangeRatePerTonKm(benchmark);
@@ -198,18 +182,21 @@ export function FreightRouteBuilderSection({
             <Wand2 size={10} /> Pasar Rp {benchmark.toLocaleString('id-ID')}
           </button>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="u-row u-gap-8">
           <input
             type="number"
-            className="game-input mono"
-            style={{ width: 120, padding: '4px 7px', fontSize: 11.5 }}
+            className="game-input mono u-p-4-7 u-fs-11-5"
+            style={{ width: 120 }}
             min={150}
             max={4500}
             step={25}
             value={ratePerTonKm}
             onChange={(e) => onChangeRatePerTonKm(Math.max(150, Math.round(Number(e.target.value) || benchmark)))}
           />
-          <div className="mono" style={{ fontSize: 9.5, color: elasticity >= 0.9 ? 'var(--emerald)' : elasticity >= 0.65 ? 'var(--amber)' : 'var(--vermilion)' }}>
+          <div
+            className="mono u-fs-9-5"
+            style={{ color: elasticity >= 0.9 ? 'var(--emerald)' : elasticity >= 0.65 ? 'var(--amber)' : 'var(--vermilion)' }}
+          >
             <Truck size={11} style={{ verticalAlign: 'middle', marginRight: 3 }} />
             Daya Saing Truk: <strong>{Math.round(elasticity * 100)}%</strong> · Est. {dirSupply} ton/hr
           </div>
@@ -219,12 +206,11 @@ export function FreightRouteBuilderSection({
       {/* Optional Link to Active B2B Freight Contract */}
       {activeContracts.length > 0 && (
         <div>
-          <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', display: 'block', marginBottom: 3 }}>
+          <label className="u-block u-fs-10 u-fw-800 u-c-muted u-mb-3">
             TAUTKAN KONTRAK B2B (OPSIONAL)
           </label>
           <select
-            className="game-input"
-            style={{ fontSize: 10.5, padding: '5px 8px' }}
+            className="game-input u-fs-10-5 u-p-5-8"
             value={linkedContractId}
             onChange={(e) => onChangeLinkedContractId(e.target.value)}
           >
@@ -261,50 +247,40 @@ export function FreightRouteDetailCard({
   const elasticity = calculateFreightTariffElasticity(currentRate, benchmark);
 
   return (
-    <div style={{ display: 'grid', gap: 8 }}>
+    <div className="u-grid u-gap-8">
       <div
-        style={{
-          padding: '7px 9px',
-          borderRadius: 8,
-          background: 'rgba(217,119,6,0.09)',
-          border: '1.5px solid #d97706',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 8,
-          flexWrap: 'wrap',
-        }}
+        className="u-row u-p-7-9 u-r-8 u-between u-gap-8 u-wrap"
+        style={{ background: 'rgba(217,119,6,0.09)', border: '1.5px solid #d97706' }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+        <div className="u-row u-gap-7">
           <FreightCommodityIcon commodityId={commodityId} size={18} />
           <div>
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: '#b45309' }}>
+            <div className="u-fs-11-5 u-fw-700 u-c-amber-ink">
               KA BARANG · {comm.name}
             </div>
-            <div className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+            <div className="mono u-fs-10 u-c-muted">
               Hari ini <strong>{Math.round(route.todayCargoTons ?? 0).toLocaleString('id-ID')}t</strong>
             </div>
           </div>
         </div>
-        <span className="badge-tag mono" style={{ background: '#b45309', color: '#fff', fontSize: 9 }}>
+        <span className="badge-tag mono u-bg-amber-ink u-c-white u-fs-9">
           Rp {currentRate.toLocaleString('id-ID')}/ton-km
         </span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+      <div className="u-grid u-cols-2 u-gap-6">
         <TerminalQuickCard game={game} stationId={originId} roleLabel="Asal" />
         <TerminalQuickCard game={game} stationId={destId} roleLabel="Tujuan" />
       </div>
 
-      <div className="ops-inset" style={{ display: 'grid', gap: 6 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)' }}>
+      <div className="ops-inset u-grid u-gap-6">
+        <div className="u-row u-between u-gap-6">
+          <span className="u-fs-10 u-fw-800 u-c-muted">
             ATUR TARIF KARGO (Rp / ton-km)
           </span>
           <button
             type="button"
-            className="game-btn"
-            style={{ padding: '2px 7px', fontSize: 9.5 }}
+            className="game-btn u-p-2-7 u-fs-9-5"
             onClick={() => {
               sfx.click();
               updateRouteFreightTariff(route.id, benchmark);
@@ -313,11 +289,11 @@ export function FreightRouteDetailCard({
             <Wand2 size={10} /> Tarif Pasar (Rp {benchmark.toLocaleString('id-ID')})
           </button>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="u-row u-gap-8 u-wrap">
           <input
             type="number"
-            className="game-input mono"
-            style={{ width: 130, padding: '4px 7px', fontSize: 11.5 }}
+            className="game-input mono u-p-4-7 u-fs-11-5"
+            style={{ width: 130 }}
             min={150}
             max={4500}
             step={25}
@@ -330,16 +306,15 @@ export function FreightRouteDetailCard({
             }}
           />
           <span
-            className="mono"
+            className="mono u-fw-700"
             style={{
               fontSize: 9.8,
-              fontWeight: 700,
               color:
-                elasticity >= 0.9
-                  ? 'var(--emerald)'
-                  : elasticity >= 0.65
-                    ? 'var(--amber)'
-                    : 'var(--vermilion)',
+                  elasticity >= 0.9
+                    ? 'var(--emerald)'
+                    : elasticity >= 0.65
+                      ? 'var(--amber)'
+                      : 'var(--vermilion)',
             }}
           >
             Daya Saing vs Truk: {Math.round(elasticity * 100)}%
@@ -361,15 +336,14 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
 
   if (!freightUnlocked) {
     return (
-      <div className="game-card" style={{ gap: 6 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <strong style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+      <div className="game-card u-gap-6">
+        <div className="u-row u-between">
+          <strong className="u-iflex u-fs-11-5 u-items-center u-gap-5">
             <FreightTerminalIcon size={15} /> Kontrak Kargo B2B / BUMN
           </strong>
           <button
             type="button"
-            className="game-btn primary"
-            style={{ padding: '4px 8px', fontSize: 10 }}
+            className="game-btn primary u-p-4-8 u-fs-10"
             onClick={() => {
               sfx.click();
               setActivePanel('research');
@@ -378,7 +352,7 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
             <Lock size={10} /> Buka di R&amp;D
           </button>
         </div>
-        <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+        <div className="u-fs-10-5 u-c-muted">
           Selesaikan riset <strong>Divisi Logistik &amp; KA Barang</strong> di panel R&amp;D untuk menerima kontrak kargo industri Jawa.
         </div>
       </div>
@@ -386,12 +360,12 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
   }
 
   return (
-    <div className="game-card" style={{ gap: 8 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-        <strong style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#b45309' }}>
+    <div className="game-card u-gap-8">
+      <div className="u-row u-between u-gap-6">
+        <strong className="u-iflex u-fs-11-5 u-items-center u-gap-5 u-c-amber-ink">
           <FileText size={13} /> KONTRAK KARGO B2B / BUMN
         </strong>
-        <span className="mono" style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+        <span className="mono u-fs-9-5 u-c-muted">
           Aktif {activeContracts.length} · Selesai {completedContracts.length}
         </span>
       </div>
@@ -401,76 +375,61 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
         const daysLeft = c.deadlineDay ? Math.max(0, c.deadlineDay - game.lastDailySettlementDay) : c.durationDays;
         return (
           <div
+            className="u-grid u-p-7-9 u-r-8 u-gap-4"
             key={c.id}
-            style={{
-              padding: '7px 9px',
-              borderRadius: 8,
-              background: 'rgba(217,119,6,0.08)',
-              border: '1.5px solid #d97706',
-              display: 'grid',
-              gap: 4,
-            }}
+            style={{ background: 'rgba(217,119,6,0.08)', border: '1.5px solid #d97706' }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800 }}>
+            <div className="u-row u-between u-gap-6">
+              <span className="u-iflex u-items-center u-gap-5 u-fs-10-5 u-fw-800">
                 <FreightCommodityIcon commodityId={c.commodityId} size={14} />
                 {c.title}
               </span>
-              <span className="mono" style={{ fontSize: 9.2, fontWeight: 800, color: '#b45309' }}>
+              <span className="mono u-fs-9-2 u-fw-800 u-c-amber-ink">
                 Sisa {daysLeft} hr
               </span>
             </div>
-            <div className="mono" style={{ fontSize: 9.2, color: 'var(--muted)' }}>
+            <div className="mono u-fs-9-2 u-c-muted">
               {c.partnerName} · {c.fromId} → {c.toId} · Bonus tarif +{c.rateBonusPct}%
             </div>
             <div className="meter-track" style={{ height: 6 }}>
-              <div className="meter-fill" style={{ width: `${pct}%`, background: '#d97706' }} />
+              <div className="meter-fill u-bg-amber-strong" style={{ width: `${pct}%` }} />
             </div>
-            <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.2 }}>
+            <div className="mono u-flex u-between u-fs-9-2">
               <strong>
-                {Math.round(c.deliveredTons).toLocaleString('id-ID')} / {c.targetTons.toLocaleString('id-ID')} ton ({pct}%)
+                {Math.round(c.deliveredTons).toLocaleString('id-ID')} dari {c.targetTons.toLocaleString('id-ID')} ton ({pct}%)
               </strong>
-              <span style={{ color: 'var(--emerald)' }}>Bonus +{formatRupiahCompact(c.completionBonusRp)}</span>
+              <PriceTag amount={c.completionBonusRp} prefix="Bonus" tone="profit" signed size="xs" />
             </div>
           </div>
         );
       })}
 
-      <div style={{ display: 'grid', gap: 6 }}>
+      <div className="u-grid u-gap-6">
         {availableContracts.slice(0, 4).map((c) => {
           const originReady = Boolean(game.stations[c.fromId]?.unlocked);
           const destReady = Boolean(game.stations[c.toId]?.unlocked);
           const corridorUnlocked = originReady && destReady;
           return (
             <div
+              className="u-row u-p-7-9 u-r-8 u-bg-paper u-between u-gap-8"
               key={c.id}
-              style={{
-                padding: '7px 9px',
-                borderRadius: 8,
-                background: 'var(--paper)',
-                border: '1px solid var(--rule-soft)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 8,
-              }}
+              style={{ border: '1px solid var(--rule-soft)' }}
             >
-              <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800 }}>
+              <div className="u-grid u-min-w-0 u-gap-2">
+                <div className="u-iflex u-items-center u-gap-5 u-fs-10-5 u-fw-800">
                   <FreightCommodityIcon commodityId={c.commodityId} size={14} />
                   <span>{c.title}</span>
                 </div>
-                <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>
+                <div className="mono u-fs-9 u-c-muted">
                   {c.partnerName} · {c.fromId} → {c.toId} · Target {c.targetTons.toLocaleString('id-ID')}t ({c.durationDays} hr)
                 </div>
-                <div className="mono" style={{ fontSize: 9, color: 'var(--emerald)' }}>
-                  DP +{formatRupiahCompact(c.upfrontGrantRp)} · Bonus +{formatRupiahCompact(c.completionBonusRp)} · Penalti -{formatRupiahCompact(c.breachPenaltyRp)}
+                <div className="mono u-fs-9 u-c-emerald">
+                  <PriceTag amount={c.upfrontGrantRp} prefix="DP" tone="profit" signed size="xs" /> <PriceTag amount={c.completionBonusRp} prefix="Bonus" tone="profit" signed size="xs" /> <PriceTag amount={-c.breachPenaltyRp} prefix="Penalti" tone="fee" total size="xs" />
                 </div>
               </div>
               <button
                 type="button"
-                className="game-btn primary"
-                style={{ padding: '4px 9px', fontSize: 9.5, flexShrink: 0 }}
+                className="game-btn primary u-p-4-9 u-fs-9-5 u-shrink-0"
                 disabled={!corridorUnlocked}
                 title={corridorUnlocked ? 'Terima kontrak kargo ini' : `Buka koridor ${c.fromId} & ${c.toId} terlebih dahulu`}
                 onClick={() => {
@@ -486,7 +445,7 @@ export function FreightContractsBoard({ game }: { game: GameState }) {
       </div>
 
       {completedContracts.length > 0 && (
-        <div className="mono" style={{ fontSize: 9.5, color: 'var(--emerald)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <div className="mono u-iflex u-fs-9-5 u-c-emerald u-items-center u-gap-4">
           <CheckCircle2 size={12} /> {completedContracts.length} kontrak kargo telah tuntas!
         </div>
       )}

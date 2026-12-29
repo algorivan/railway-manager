@@ -120,40 +120,21 @@ export function RealTrainUnitSvg({
   if (resolvedView === 'side-card') {
     return (
       <div
+        className="u-row u-relative u-w-full u-h-full u-max-w-full u-min-w-0 u-justify-center u-clip"
         onClick={onClick}
         title={effectiveTitle}
         data-asset-version="2"
         data-view="side-card"
         data-length-m={entry.dimensions.lengthMeters}
-        style={{
-          position: 'relative',
-          width: '100%',
-          height: '100%',
-          maxWidth: '100%',
-          minWidth: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: onClick ? 'pointer' : 'default',
-          overflow: 'hidden',
-        }}
+        style={{ cursor: onClick ? 'pointer' : 'default' }}
       >
         <img
+          className="u-block u-w-full u-h-full u-max-w-full"
           src={src}
           alt={effectiveTitle}
           loading="lazy"
           decoding="async"
-          style={{
-            width: '100%',
-            height: '100%',
-            maxWidth: '100%',
-            maxHeight: '100%',
-            objectFit: 'contain',
-            objectPosition: 'center center',
-            display: 'block',
-            filter,
-            pointerEvents: 'none',
-          }}
+          style={{ maxHeight: '100%', objectFit: 'contain', objectPosition: 'center center', filter, pointerEvents: 'none' }}
         />
       </div>
     );
@@ -183,56 +164,32 @@ export function RealTrainUnitSvg({
 
     return (
       <div
+        className="u-row u-relative u-column u-justify-end"
         onClick={onClick}
         title={effectiveTitle}
         data-asset-version="2"
         data-view={resolvedView}
         data-length-m={entry.dimensions.lengthMeters}
         data-ppm={sideMeta.pixelsPerMeter}
-        style={{
-          position: 'relative',
-          flex: '0 0 auto',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'flex-end',
-          cursor: onClick ? 'pointer' : 'default',
-          marginLeft: -trimLeft,
-          marginRight: -trimRight,
-        }}
+        style={{ flex: '0 0 auto', cursor: onClick ? 'pointer' : 'default', marginLeft: -trimLeft, marginRight: -trimRight }}
       >
         {!hideBadge && (
           <span
-            className="mono"
-            style={{
-              fontSize: compact ? 7.5 : 8.5,
-              fontWeight: 800,
-              color: '#fff',
-              background: badge.bg,
-              padding: compact ? '0px 4px' : '1px 5px',
-              borderRadius: 4,
-              marginBottom: 2,
-              letterSpacing: 0.3,
-            }}
+            className="mono u-fw-800 u-c-white u-r-4"
+            style={{ fontSize: compact ? 7.5 : 8.5, background: badge.bg, padding: compact ? '0px 4px' : '1px 5px', marginBottom: 2, letterSpacing: 0.3 }}
           >
             {badge.label}
           </span>
         )}
         <img
+          className="u-block"
           src={src}
           alt={effectiveTitle}
           width={naturalWidth}
           height={imgHeight}
           loading="lazy"
           decoding="async"
-          style={{
-            height: imgHeight,
-            width: 'auto',
-            objectFit: 'contain',
-            display: 'block',
-            filter,
-            pointerEvents: 'none',
-          }}
+          style={{ height: imgHeight, width: 'auto', objectFit: 'contain', filter, pointerEvents: 'none' }}
         />
       </div>
     );
@@ -243,57 +200,29 @@ export function RealTrainUnitSvg({
 
   return (
     <div
+      className="u-row u-relative u-w-full u-h-full u-max-w-full u-min-w-0 u-column u-justify-center"
       onClick={onClick}
       title={effectiveTitle}
       data-asset-version="2"
       data-view="preview"
       data-length-m={entry.dimensions.lengthMeters}
-      style={{
-        position: 'relative',
-        width: '100%',
-        height: '100%',
-        maxWidth: '100%',
-        minWidth: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        cursor: onClick ? 'pointer' : 'default',
-      }}
+      style={{ cursor: onClick ? 'pointer' : 'default' }}
     >
       {!hideBadge && (
         <span
-          className="mono"
-          style={{
-            fontSize: 7.5,
-            fontWeight: 800,
-            color: '#fff',
-            background: badge.bg,
-            padding: '0px 4px',
-            borderRadius: 4,
-            marginBottom: 2,
-            letterSpacing: 0.3,
-          }}
+          className="mono u-fs-7-5 u-fw-800 u-c-white u-p-0-4 u-r-4"
+          style={{ background: badge.bg, marginBottom: 2, letterSpacing: 0.3 }}
         >
           {badge.label}
         </span>
       )}
       <img
+        className="u-block u-w-full u-h-full u-max-w-full"
         src={src}
         alt={title ?? specId}
         loading="lazy"
         decoding="async"
-        style={{
-          width: '100%',
-          height: '100%',
-          maxWidth: '100%',
-          maxHeight: previewMaxHeight,
-          objectFit: 'contain',
-          objectPosition: 'center',
-          display: 'block',
-          filter,
-          pointerEvents: 'none',
-        }}
+        style={{ maxHeight: previewMaxHeight, objectFit: 'contain', objectPosition: 'center', filter, pointerEvents: 'none' }}
       />
     </div>
   );
