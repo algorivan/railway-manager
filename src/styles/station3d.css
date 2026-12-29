@@ -50,6 +50,151 @@
   max-width: 360px;
 }
 
+/* Cinematic mode lies over the main HUD and the dock, but under dialogs and toasts */
+.st3d-stage.is-cinematic {
+  z-index: 54;
+}
+
+.st3d-cine-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(14px + var(--safe-bottom, 0px));
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  background: rgba(12, 28, 52, 0.88);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  transform: translateX(-50%);
+  transition: opacity 0.4s ease;
+}
+
+.st3d-cine-bar.is-idle:not(:focus-within) {
+  opacity: 0;
+}
+
+.st3d-cine-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.st3d-cine-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.st3d-cine-btn.is-exit {
+  background: #005a9c;
+}
+
+/* Card of the train picked by a click or tap */
+.st3d-train-card {
+  position: relative;
+  z-index: 3;
+  align-self: center;
+  width: min(300px, calc(100% - 20px));
+  margin: 0 calc(14px + var(--safe-left, 0px));
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  background: rgba(12, 28, 52, 0.92);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.st3d-stage.is-cinematic .st3d-train-card {
+  margin-top: calc(14px + var(--safe-top, 0px));
+}
+
+.st3d-train-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.st3d-train-card-head > svg {
+  flex-shrink: 0;
+  color: #ffb347;
+}
+
+.st3d-train-card-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.st3d-train-card-title strong,
+.st3d-train-card-title span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st3d-train-card-title strong {
+  font-size: 13px;
+}
+
+.st3d-train-card-title span {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+}
+
+.st3d-train-card-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin: -8px -8px -8px 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.st3d-train-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 9px 0;
+}
+
+.st3d-train-card-facts span {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.13);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.st3d-train-card-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.st3d-train-card-actions .st3d-back-btn {
+  flex: 1;
+  justify-content: center;
+  height: 40px;
+}
+
 /* Top Floating HUD Bar (nested below main TopBar & OpsTickerBar so main-screen menus stay visible) */
 .st3d-topbar {
   position: relative;
@@ -63,6 +208,10 @@
     8px
     calc(14px + var(--safe-left, 0px));
   pointer-events: none;
+}
+
+.st3d-topbar-right > * {
+  flex-shrink: 0;
 }
 
 .st3d-topbar-left,
@@ -255,6 +404,11 @@
   transition: background 0.14s ease, color 0.14s ease;
 }
 
+.st3d-icon-btn.active {
+  background: #ec7d00;
+  color: #ffffff;
+}
+
 .st3d-icon-btn:hover {
   background: #005a9c;
   color: #ffffff;
@@ -331,8 +485,7 @@
   flex-direction: column;
   border-radius: 15px;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(10, 24, 46, 0.88);
-  backdrop-filter: blur(12px);
+  background: rgba(10, 24, 46, 0.95);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
   color: #f8fafc;
   pointer-events: auto;
@@ -781,6 +934,19 @@
   flex-shrink: 0;
 }
 
+@media (max-width: 1020px) {
+  .st3d-topbar .st3d-btn-label {
+    display: none;
+  }
+
+  .st3d-topbar .st3d-back-btn,
+  .st3d-topbar .st3d-icon-btn {
+    min-width: 40px;
+    height: 40px;
+    justify-content: center;
+  }
+}
+
 @media (max-width: 720px) {
   .st3d-topbar {
     flex-wrap: wrap;
@@ -791,6 +957,58 @@
   }
 
   .st3d-clock-pill span {
+    display: none;
+  }
+
+  .st3d-topbar-left,
+  .st3d-topbar-right {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .st3d-topbar-right {
+    justify-content: flex-end;
+  }
+
+  .st3d-mode-switch,
+  .st3d-station-picker,
+  .st3d-quality-picker {
+    height: 40px;
+  }
+
+  /* Only the station code shows; the invisible list covers it and opens on tap */
+  .st3d-station-picker {
+    position: relative;
+    padding: 3px 5px;
+  }
+
+  .st3d-picker-code {
+    height: 32px;
+  }
+
+  .st3d-picker-code::after {
+    content: '';
+    margin-left: 6px;
+    border: 4px solid transparent;
+    border-top-color: currentColor;
+    transform: translateY(2px);
+  }
+
+  .st3d-picker-select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    opacity: 0;
+  }
+
+  .st3d-picker-code:has(+ .st3d-picker-select:focus-visible) {
+    outline: 2px solid #ffffff;
+    outline-offset: 1px;
+  }
+
+  /* The 3D view has its own list of trains */
+  .am4-left-ops.in-3d-scene {
     display: none;
   }
 

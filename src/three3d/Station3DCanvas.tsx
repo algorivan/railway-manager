@@ -50,6 +50,7 @@ import {
   type TrainConsist3DHandle,
 } from './rollingStock3D';
 import type { PlatformSide, TrainMotionState } from './rollingStockMotion';
+import { TrainPicker } from './trainPicking';
 import {
   createAtmosphericSkyShaderMaterial,
   createPostProcessComposer,
@@ -96,6 +97,8 @@ export interface Station3DCanvasProps {
   activeMoveControlsRef?: RefObject<Set<CameraMoveControl>>;
   onLoadProgress: (progress: Station3DLoadProgress) => void;
   onLiveTrainsUpdate: (trains: StationLiveTrainTrackState[]) => void;
+  /** Called with the trainset under a click or tap, or null when it hit none */
+  onPickTrain?: (trainsetId: string | null) => void;
 }
 
 /** Models fetched before the scene opens; the remaining scheduled trains stream in afterwards. */
@@ -104,6 +107,13 @@ const BLOCKING_SPEC_LIMIT = { low: 8, high: 12, ultra: 12 } as const;
 const ASSET_REFRESH_MS = 2000;
 /** A train whose model is still downloading after this long is shown with its procedural model. */
 const MODEL_WAIT_LIMIT_MS = 6000;
+
+/** A press that moves or lasts longer than this turns the camera instead of picking a train. */
+const PICK_MAX_MOVE_PX = 8;
+const PICK_MAX_PRESS_MS = 500;
+/** Extra pick room in meters per meter of distance; fingers need more than a mouse. */
+const PICK_SLACK_MOUSE = 0.003;
+const PICK_SLACK_TOUCH = 0.012;
 
 /** Statuses in which a trainset at a platform keeps its doors open */
 const DWELL_STATUSES: ReadonlySet<TrainStatus> = new Set(['boarding', 'turnaround', 'waiting_schedule']);
@@ -221,6 +231,7 @@ export default function Station3DCanvas({
   activeMoveControlsRef,
   onLoadProgress,
   onLiveTrainsUpdate,
+  onPickTrain,
 }: Station3DCanvasProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -241,10 +252,12 @@ export default function Station3DCanvas({
   const externalMoveControlsRef = useRef(activeMoveControlsRef);
   const onLoadProgressRef = useRef(onLoadProgress);
   const onLiveTrainsUpdateRef = useRef(onLiveTrainsUpdate);
+  const onPickTrainRef = useRef(onPickTrain);
 
   externalMoveControlsRef.current = activeMoveControlsRef;
   onLoadProgressRef.current = onLoadProgress;
   onLiveTrainsUpdateRef.current = onLiveTrainsUpdate;
+  onPickTrainRef.current = onPickTrain;
   followTrainIdRef.current = followTrainId;
   weatherModeRef.current = weatherMode;
 
@@ -714,6 +727,45 @@ export default function Station3DCanvas({
         window.addEventListener('blur', onWindowBlur);
 
         const activeVisuals = new Map<string, ActiveTrainVisual>();
+
+        // A short press without a drag picks the train under it; drags stay with the orbit camera
+        const canvas = renderer.domElement;
+        const picker = new TrainPicker();
+        const press = { id: -1, x: 0, y: 0, timeMs: 0 };
+        let lastHoverMs = 0;
+        const pickAt = (e: PointerEvent) => {
+          const rect = canvas.getBoundingClientRect();
+          return picker.pick(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            1 - ((e.clientY - rect.top) / rect.height) * 2,
+            camera,
+            activeVisuals.values(),
+            e.pointerType === 'mouse' ? PICK_SLACK_MOUSE : PICK_SLACK_TOUCH,
+            stationHandle.root
+          );
+        };
+        const onPointerDown = (e: PointerEvent) => {
+          // A second finger starts a pinch, which is never a pick
+          press.id = e.isPrimary && e.button === 0 ? e.pointerId : -1;
+          press.x = e.clientX;
+          press.y = e.clientY;
+          press.timeMs = e.timeStamp;
+        };
+        const onPointerUp = (e: PointerEvent) => {
+          if (e.pointerId !== press.id) return;
+          press.id = -1;
+          const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+          if (moved > PICK_MAX_MOVE_PX || e.timeStamp - press.timeMs > PICK_MAX_PRESS_MS) return;
+          onPickTrainRef.current?.(pickAt(e));
+        };
+        const onPointerHover = (e: PointerEvent) => {
+          if (e.pointerType !== 'mouse' || e.buttons !== 0 || e.timeStamp - lastHoverMs < 200) return;
+          lastHoverMs = e.timeStamp;
+          canvas.style.cursor = pickAt(e) ? 'pointer' : '';
+        };
+        canvas.addEventListener('pointerdown', onPointerDown);
+        canvas.addEventListener('pointerup', onPointerUp);
+        canvas.addEventListener('pointermove', onPointerHover);
         const modelWaitSince = new Map<string, number>();
         let lastAssetRefreshMs = -Infinity;
         let lastStreamKey = '';
@@ -770,6 +822,7 @@ export default function Station3DCanvas({
           if (document.hidden) spatialAudio.silence();
         };
         document.addEventListener('visibilitychange', onVisibilityAudio);
+        const followTarget = new THREE.Vector3();
         const tmpForward = new THREE.Vector3();
         const tmpRight = new THREE.Vector3();
         const tmpMove = new THREE.Vector3();
@@ -1320,12 +1373,12 @@ export default function Station3DCanvas({
           const followId = followTrainIdRef.current;
           if (followId && activeVisuals.has(followId)) {
             const targetVis = activeVisuals.get(followId)!;
-            const desiredTarget = new THREE.Vector3(
+            followTarget.set(
               targetVis.trackX,
               targetVis.handle.group.position.y + 2.4,
               targetVis.currentZ
             );
-            controls.target.lerp(desiredTarget, 1 - Math.exp(-5.5 * dtSec));
+            controls.target.lerp(followTarget, 1 - Math.exp(-5.5 * dtSec));
             camLerpGoal = null;
           } else if (camLerpGoal) {
             const k = 1 - Math.exp(-6.0 * dtSec);
@@ -1385,6 +1438,9 @@ export default function Station3DCanvas({
           window.removeEventListener('blur', onWindowBlur);
           document.removeEventListener('visibilitychange', onVisibilityAudio);
           spatialAudio.silence();
+          canvas.removeEventListener('pointerdown', onPointerDown);
+          canvas.removeEventListener('pointerup', onPointerUp);
+          canvas.removeEventListener('pointermove', onPointerHover);
           renderer?.domElement.removeEventListener('webglcontextlost', onContextLost);
           renderer?.domElement.removeEventListener('webglcontextrestored', onContextRestored);
           cancelStream();
