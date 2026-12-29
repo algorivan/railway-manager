@@ -101,9 +101,11 @@ export function addLivelyPlatformProps(
     densityScale: number; // 0.55 on Android low, 1.0 on Desktop High/Ultra
     /** Puts the clocks on posts where no canopy carries them */
     standingClocks?: boolean;
+    /** Z range that belongs to stairs or escalators */
+    keepClearZ?: readonly [number, number];
   }
 ): void {
-  const { elevationY, platformHeight, platformLengthM, canopyHeight, densityScale } = options;
+  const { elevationY, platformHeight, platformLengthM, canopyHeight, densityScale, keepClearZ } = options;
   const floorY = elevationY + platformHeight;
   const maxZ = Math.min(72, platformLengthM * 0.36);
   const stepZ = densityScale < 0.7 ? 24 : 16;
@@ -121,6 +123,8 @@ export function addLivelyPlatformProps(
 
     for (let z = -maxZ; z <= maxZ; z += stepZ) {
       if (Math.abs(z) < 6) continue;
+      // The props of a bay stand between 3.6 m before and 6.9 m behind z
+      if (keepClearZ && z + 7.5 > keepClearZ[0] && z - 4.5 < keepClearZ[1]) continue;
       // Sorted recycling bins near every second bay
       binCoords.push([plat.x + (z > 0 ? sideOff * 0.65 : -sideOff * 0.65), z + 2.2]);
 

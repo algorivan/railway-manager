@@ -52,6 +52,7 @@ import {
   type StationSurroundings,
 } from './stationSurroundings3D';
 import { addOverTrackHallSupports } from './overTrackHall3D';
+import { addSkybridge, getSkybridgeZone } from './skybridge3D';
 import { addElevatedDeck, groupTracksByLevel } from './elevatedDeck3D';
 import { addBufferStops, getTerminusSpec, type TerminusSpec } from './stationTerminus';
 import type { TrackLayoutSlot } from './types';
@@ -1206,6 +1207,8 @@ export function buildStationScene3D(
   options?: {
     maxTrees?: number;
     blenderShell?: THREE.Group | null;
+    /** Parts of the bridge over the tracks. */
+    skybridgeParts?: THREE.Group | null;
     surroundings?: StationSurroundings | null;
     densityScale?: number;
     enablePlanarReflection?: boolean;
@@ -1331,6 +1334,10 @@ export function buildStationScene3D(
   if (options?.blenderShell && plan?.overTrackHall) {
     addOverTrackHallSupports(root, registry, layout.platforms, plan.overTrackHall);
   }
+  const skybridge = options?.skybridgeParts ? plan?.skybridge : undefined;
+  if (options?.skybridgeParts && skybridge && layout.farSideX !== null) {
+    addSkybridge(root, registry, options.skybridgeParts, { ...layout, farSideX: layout.farSideX }, skybridge);
+  }
 
   // 3a. Single-pass shared Wet/Polished Platform Planar Reflection (strictly aligned to platform decks, never over tracks!)
   // Coastal & valley stations already devote their Reflector pass to Java Sea / Irrigation Canal so every station uses <= 1 Reflector.
@@ -1364,6 +1371,7 @@ export function buildStationScene3D(
       canopyHeight: canopyH,
       densityScale,
       standingClocks: canopySpans !== undefined,
+      keepClearZ: skybridge && getSkybridgeZone(skybridge),
     });
   }
 

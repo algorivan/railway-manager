@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { OverTrackHall } from './overTrackHall3D';
+import type { Skybridge } from './skybridge3D';
 import type { CanopyStyle } from './platformCanopies3D';
 import {
   MANGGARAI_CANOPY_SPANS,
@@ -61,6 +62,8 @@ export interface StationPlan {
   platformOneHall?: readonly [number, number];
   /** Hall of the station model that spans the tracks. */
   overTrackHall?: OverTrackHall;
+  /** Bridge to the building on the far side, from a model of its own. */
+  skybridge?: Skybridge;
   /** False where the station has its own way across the tracks. */
   hasFootbridge: boolean;
   farSide?: FarSideBuilding;
@@ -98,8 +101,9 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
   ML: {
     model: 'malang',
     canopy: 'gableSteel',
-    canopySpans: [[-104, 104]],
+    canopySpans: [[-104, 58.5], [80.5, 104]],
     hasFootbridge: false,
+    skybridge: { model: 'malang_bridge', z: 76.5, reachM: 1.4 },
     farSide: { depthM: 31, behind: 'yard', minX: 58 },
     plazas: [
       { x: -28, z: -55, width: 16, depth: 100, trees: treesAt(-34, [-100, -88, -20, -8]) },
@@ -107,7 +111,7 @@ const STATION_PLANS: Readonly<Record<string, StationPlan>> = {
     ],
     cameraPresets: () => ({
       overview: { pos: at(142, 11, 20), target: at(80, 7, 56) },
-      platform: { pos: at(-6.6, 3.9, 40), target: at(-2.6, 2.7, 27) },
+      platform: { pos: at(2.25, 4.5, 43), target: at(2.7, 4.4, 70) },
       signal: { pos: at(-66, 12, -30), target: at(-16, 5, -58) },
       aerial: { pos: at(132, 58, 126), target: at(38, 2, 14) },
     }),

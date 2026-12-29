@@ -539,9 +539,11 @@ export default function Station3DCanvas({
             : sceneMode === 'balai_yasa'
               ? resolveFacilityGlbPath('balai_yasa')
               : resolveMajorStationGlbPath(station);
-        const [blenderShell, surroundings] = await Promise.all([
+        const bridgeModel = sceneMode === 'station' ? getStationPlan(station.id)?.skybridge?.model : undefined;
+        const [blenderShell, surroundings, skybridgeParts] = await Promise.all([
           glbPath ? tryLoadBlenderGlb(glbPath) : null,
           sceneMode === 'station' ? loadStationSurroundings(station.id) : null,
+          bridgeModel ? tryLoadBlenderGlb(`models/stations/${bridgeModel}.glb`) : null,
         ]);
         if (disposed) return;
 
@@ -564,6 +566,7 @@ export default function Station3DCanvas({
               : buildStationScene3D(game, station, registry, {
                   maxTrees: profile.maxTrees,
                   blenderShell,
+                  skybridgeParts,
                   surroundings,
                   densityScale,
                   enablePlanarReflection: profile.enablePlanarReflection,
