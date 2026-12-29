@@ -29,6 +29,7 @@ import { isExpansionUnlocked, isIntermodalLv3Unlocked } from '../sim/researchTre
 import { getStationStablingTracks } from '../sim/stationTrackRoles';
 import type { FreightCommodityId, GameState, Station, StationClass } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { hasStation3DView } from '../three3d/station3dAvailability';
 import { formatRupiahCompact } from './format';
 import { FreightCommodityIcon, FreightTerminalIcon } from './FreightIcons';
 import { InfoGuideButton } from './GuidebookPanel';
@@ -986,24 +987,27 @@ function StationDetails({ game, station }: { game: GameState; station: Station }
 
         {/* Placeholder 3: Aksi Cepat (Lihat Stasiun, Details Jadwal & Koridor) */}
         <section className="ssd-actions-bar" aria-label="Navigasi stasiun">
-          <button
-            type="button"
-            className="game-btn primary"
-            onClick={() => {
-              sfx.click();
-              if (station3DId === station.id) {
-                closeStation3DView();
-              } else {
-                openStation3DView(station.id);
-              }
-            }}
-          >
-            <Box size={13} />
-            {station3DId === station.id ? 'Kembali ke Peta' : 'Lihat Stasiun'}
-          </button>
+          {(hasStation3DView(station.id) || station3DId === station.id) && (
+            <button
+              type="button"
+              className="game-btn primary"
+              onClick={() => {
+                sfx.click();
+                if (station3DId === station.id) {
+                  closeStation3DView();
+                } else {
+                  openStation3DView(station.id);
+                }
+              }}
+            >
+              <Box size={13} />
+              {station3DId === station.id ? 'Kembali ke Peta' : 'Lihat Stasiun'}
+            </button>
+          )}
           <button
             type="button"
             className="game-btn"
+            style={{ gridColumn: 'auto' }}
             onClick={() => {
               sfx.click();
               setShowDetails(true);
